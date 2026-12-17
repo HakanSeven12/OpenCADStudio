@@ -233,7 +233,7 @@ pub fn entity_preview_wires(
     }
 }
 
-fn distance_to_entity(entity: &EntityType, pt: [f64; 3]) -> f64 {
+pub(crate) fn distance_to_entity(entity: &EntityType, pt: [f64; 3]) -> f64 {
     let px = pt[0];
     let py = pt[1];
     match entity {

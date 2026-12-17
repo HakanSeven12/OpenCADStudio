@@ -509,10 +509,49 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         run_ent_sel(&b, prompt)
     });
 
+    fn format_nentsel_result(res: crate::bridge::NentSelResult, matrix_4x4: bool) -> Value {
+        let pt_val = Value::from_slice(&[
+            Value::Real(res.pick_pt[0]),
+            Value::Real(res.pick_pt[1]),
+            Value::Real(res.pick_pt[2]),
+        ]);
+        if res.containers.is_empty() {
+            return Value::from_slice(&[Value::Ename(res.handle), pt_val]);
+        }
+        let Some(m) = res.matrix else {
+            return Value::from_slice(&[Value::Ename(res.handle), pt_val]);
+        };
+        let mat_val = if matrix_4x4 {
+            // nentselp: 4x4 homogeneous matrix (row-major)
+            let rows: Vec<Value> = m
+                .iter()
+                .map(|row| Value::from_slice(&row.map(Value::Real)))
+                .collect();
+            Value::from_slice(&rows)
+        } else {
+            // nentsel: 4x3 transposed matrix ((x-axis) (y-axis) (z-axis) (translation))
+            let rows = [
+                Value::from_slice(&[Value::Real(m[0][0]), Value::Real(m[1][0]), Value::Real(m[2][0])]),
+                Value::from_slice(&[Value::Real(m[0][1]), Value::Real(m[1][1]), Value::Real(m[2][1])]),
+                Value::from_slice(&[Value::Real(m[0][2]), Value::Real(m[1][2]), Value::Real(m[2][2])]),
+                Value::from_slice(&[Value::Real(m[0][3]), Value::Real(m[1][3]), Value::Real(m[2][3])]),
+            ];
+            Value::from_slice(&rows)
+        };
+        let containers_val = Value::from_slice(
+            &res.containers.iter().map(|h| Value::Ename(*h)).collect::<Vec<_>>(),
+        );
+        Value::from_slice(&[Value::Ename(res.handle), pt_val, mat_val, containers_val])
+    }
+
     let b = bridge.clone();
     env.def_subr("NENTSEL", move |args, _| {
         let prompt = extract_optional_prompt(args)?;
-        run_ent_sel(&b, prompt)
+        let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
+        match br.nent_sel(prompt, None).map_err(LispError::Cad)? {
+            Some(res) => Ok(format_nentsel_result(res, false)),
+            None => Ok(Value::Nil),
+        }
     });
 
     let b = bridge.clone();
@@ -523,12 +562,12 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
                 actual: args.len(),
             });
         }
-        let prompt = match args.len() {
-            0 => None,
+        let (prompt, pick_pt) = match args.len() {
+            0 => (None, None),
             1 => match &args[0] {
-                Value::Str(s) => Some(s.as_str()),
-                Value::Nil => None,
-                other if parse_point(other).is_some() => None,
+                Value::Str(s) => (Some(s.as_str()), None),
+                Value::Nil => (None, None),
+                other if parse_point(other).is_some() => (None, parse_point(other)),
                 other => {
                     return Err(LispError::TypeError {
                         expected: "string prompt or point list",
@@ -537,13 +576,17 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
                 }
             },
             2 => {
-                if !matches!(args[1], Value::Nil) && parse_point(&args[1]).is_none() {
+                let pt = if matches!(args[1], Value::Nil) {
+                    None
+                } else if let Some(p) = parse_point(&args[1]) {
+                    Some(p)
+                } else {
                     return Err(LispError::TypeError {
                         expected: "point coordinate list '(x y [z]) or nil",
                         actual: args[1].to_string(),
                     });
-                }
-                match &args[0] {
+                };
+                let prompt = match &args[0] {
                     Value::Str(s) => Some(s.as_str()),
                     Value::Nil => None,
                     other => {
@@ -552,11 +595,16 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
                             actual: other.to_string(),
                         })
                     }
-                }
+                };
+                (prompt, pt)
             }
             _ => unreachable!(),
         };
-        run_ent_sel(&b, prompt)
+        let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
+        match br.nent_sel(prompt, pick_pt).map_err(LispError::Cad)? {
+            Some(res) => Ok(format_nentsel_result(res, true)),
+            None => Ok(Value::Nil),
+        }
     });
 
     /// The nine symbol tables `tblsearch` and `tblnext` read.

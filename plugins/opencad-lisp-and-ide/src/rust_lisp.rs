@@ -8270,6 +8270,67 @@ impl CadBridge for OpenCadRustBridge {
         }
     }
 
+    fn nent_sel(
+        &mut self,
+        prompt: Option<&str>,
+        pt: Option<[f64; 3]>,
+    ) -> Result<Option<lisp_cad::bridge::NentSelResult>, String> {
+        use lisp_cad::bridge::NentSelResult;
+
+        if let Some(pick_pt) = pt {
+            self.flush_host_writes_now();
+            const PICK_TOL: f64 = 2.0;
+            let best = with_document(|doc| {
+                let mut best: Option<(f64, NentSelResult)> = None;
+                for ent in canvas_entities(doc) {
+                    let h = ent.common().handle.value();
+                    if let EntityType::Insert(ins) = ent {
+                        if let Some((d, res)) = hit_test_insert(doc, h, ins, pick_pt, mat4_identity(), &[], 0) {
+                            if d <= PICK_TOL && d < best.as_ref().map_or(f64::INFINITY, |(bd, _)| *bd) {
+                                best = Some((d, res));
+                            }
+                        }
+                    } else {
+                        let d = crate::interactive::distance_to_entity(ent, pick_pt);
+                        if d <= PICK_TOL && d < best.as_ref().map_or(f64::INFINITY, |(bd, _)| *bd) {
+                            best = Some((
+                                d,
+                                NentSelResult {
+                                    handle: h,
+                                    pick_pt,
+                                    matrix: None,
+                                    containers: Vec::new(),
+                                },
+                            ));
+                        }
+                    }
+                }
+                best.map(|(_, res)| res)
+            })
+            .ok()
+            .flatten();
+            return Ok(best);
+        }
+
+        let Some((handle, pick_pt)) = self.ent_sel(prompt)? else {
+            return Ok(None);
+        };
+        let nested = with_document(|doc| {
+            let Some(EntityType::Insert(ins)) = doc.get_entity(Handle::new(handle)) else {
+                return None;
+            };
+            hit_test_insert(doc, handle, ins, pick_pt, mat4_identity(), &[], 0).map(|(_, res)| res)
+        })
+        .ok()
+        .flatten();
+        Ok(Some(nested.unwrap_or(NentSelResult {
+            handle,
+            pick_pt,
+            matrix: None,
+            containers: Vec::new(),
+        })))
+    }
+
     fn tbl_search(&self, table: &str, symbol: &str) -> Option<Vec<(i16, DxfValue)>> {
         self.flush_host_writes_now();
         if table.eq_ignore_ascii_case("BLOCK") && is_layout_block(symbol) {
@@ -11227,6 +11288,196 @@ pub(crate) fn parse_angle_input(text: &str, aunits: i64) -> Option<f64> {
         3 => Some(v),                                 // radians
         _ => Some(v.to_radians()),                    // degrees (default)
     }
+}
+
+fn mat4_identity() -> [[f64; 4]; 4] {
+    [
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+    ]
+}
+
+fn mat4_mul(a: [[f64; 4]; 4], b: [[f64; 4]; 4]) -> [[f64; 4]; 4] {
+    let mut out = [[0.0; 4]; 4];
+    for i in 0..4 {
+        for j in 0..4 {
+            out[i][j] = a[i][0] * b[0][j]
+                + a[i][1] * b[1][j]
+                + a[i][2] * b[2][j]
+                + a[i][3] * b[3][j];
+        }
+    }
+    out
+}
+
+fn mat4_transform_pt(m: [[f64; 4]; 4], p: [f64; 3]) -> [f64; 3] {
+    [
+        m[0][0] * p[0] + m[0][1] * p[1] + m[0][2] * p[2] + m[0][3],
+        m[1][0] * p[0] + m[1][1] * p[1] + m[1][2] * p[2] + m[1][3],
+        m[2][0] * p[0] + m[2][1] * p[1] + m[2][2] * p[2] + m[2][3],
+    ]
+}
+
+/// Invert a 3D affine 4×4 matrix (`[R t; 0 1]`). Returns `None` if singular.
+fn mat4_invert_affine(m: [[f64; 4]; 4]) -> Option<[[f64; 4]; 4]> {
+    let a = m[0][0]; let b = m[0][1]; let c = m[0][2];
+    let d = m[1][0]; let e = m[1][1]; let f = m[1][2];
+    let g = m[2][0]; let h = m[2][1]; let i = m[2][2];
+
+    let c00 = e * i - f * h;
+    let c01 = -(d * i - f * g);
+    let c02 = d * h - e * g;
+    let c10 = -(b * i - c * h);
+    let c11 = a * i - c * g;
+    let c12 = -(a * h - b * g);
+    let c20 = b * f - c * e;
+    let c21 = -(a * f - c * d);
+    let c22 = a * e - b * d;
+
+    let det = a * c00 + b * c01 + c * c02;
+    if !det.is_finite() || det.abs() < 1e-12 {
+        return None;
+    }
+    let inv_det = 1.0 / det;
+    let r = [
+        [c00 * inv_det, c10 * inv_det, c20 * inv_det],
+        [c01 * inv_det, c11 * inv_det, c21 * inv_det],
+        [c02 * inv_det, c12 * inv_det, c22 * inv_det],
+    ];
+    let tx = m[0][3];
+    let ty = m[1][3];
+    let tz = m[2][3];
+    Some([
+        [r[0][0], r[0][1], r[0][2], -(r[0][0] * tx + r[0][1] * ty + r[0][2] * tz)],
+        [r[1][0], r[1][1], r[1][2], -(r[1][0] * tx + r[1][1] * ty + r[1][2] * tz)],
+        [r[2][0], r[2][1], r[2][2], -(r[2][0] * tx + r[2][1] * ty + r[2][2] * tz)],
+        [0.0, 0.0, 0.0, 1.0],
+    ])
+}
+
+fn insert_transform_matrix(
+    ins: &ocs_plugin_api::host::codec::entities::Insert,
+    base_pt: [f64; 3],
+) -> [[f64; 4]; 4] {
+    let c = ins.rotation.cos();
+    let s = ins.rotation.sin();
+    let sx = ins.x_scale();
+    let sy = ins.y_scale();
+    let sz = ins.z_scale();
+    let r00 = c * sx;
+    let r01 = -s * sy;
+    let r10 = s * sx;
+    let r11 = c * sy;
+    let tx = ins.insert_point.x - (r00 * base_pt[0] + r01 * base_pt[1]);
+    let ty = ins.insert_point.y - (r10 * base_pt[0] + r11 * base_pt[1]);
+    let tz = ins.insert_point.z - sz * base_pt[2];
+    [
+        [r00, r01, 0.0, tx],
+        [r10, r11, 0.0, ty],
+        [0.0, 0.0, sz, tz],
+        [0.0, 0.0, 0.0, 1.0],
+    ]
+}
+
+fn hit_test_insert(
+    doc: &ocs_plugin_api::host::Document,
+    ins_handle: u64,
+    ins: &ocs_plugin_api::host::codec::entities::Insert,
+    pick_pt: [f64; 3],
+    parent_mat: [[f64; 4]; 4],
+    outer_containers: &[u64],
+    depth: usize,
+) -> Option<(f64, lisp_cad::bridge::NentSelResult)> {
+    use lisp_cad::bridge::NentSelResult;
+
+    if depth >= 16 {
+        return None;
+    }
+
+    let mut best: Option<(f64, NentSelResult)> = None;
+
+    // 1. Check ATTRIBs attached directly to this INSERT (at top level, return 2-element result).
+    if depth == 0 && !ins.attributes.is_empty() {
+        for attr in &ins.attributes {
+            let h = attr.common.handle.value();
+            if h == 0 {
+                continue;
+            }
+            let d = ((pick_pt[0] - attr.insert_point.x).powi(2)
+                + (pick_pt[1] - attr.insert_point.y).powi(2))
+            .sqrt();
+            if d < best.as_ref().map_or(f64::INFINITY, |(bd, _)| *bd) {
+                best = Some((
+                    d,
+                    NentSelResult {
+                        handle: h,
+                        pick_pt,
+                        matrix: None,
+                        containers: Vec::new(),
+                    },
+                ));
+            }
+        }
+    }
+
+    // 2. Inspect block-definition members transformed by this INSERT.
+    let Some(block_rec) = doc.block_records.get(&ins.block_name) else {
+        return best;
+    };
+    let base_pt = [0.0, 0.0, 0.0];
+    let local_mat = insert_transform_matrix(ins, base_pt);
+    let world_mat = mat4_mul(parent_mat, local_mat);
+    let Some(inv_mat) = mat4_invert_affine(world_mat) else {
+        return best;
+    };
+    let local_pick = mat4_transform_pt(inv_mat, pick_pt);
+    let scale_x = (world_mat[0][0].hypot(world_mat[1][0])).max(1e-9);
+    let scale_y = (world_mat[0][1].hypot(world_mat[1][1])).max(1e-9);
+    let avg_scale = 0.5 * (scale_x + scale_y);
+
+    // Containers list is innermost-first per standard CAD LISP.
+    let mut containers = Vec::with_capacity(outer_containers.len() + 1);
+    containers.push(ins_handle);
+    containers.extend_from_slice(outer_containers);
+
+    for member_h in block_objects::members(doc, block_rec) {
+        let Some(member) = doc.get_entity(Handle::new(member_h)) else {
+            continue;
+        };
+        if let EntityType::Insert(nested_ins) = member {
+            if let Some((d, res)) = hit_test_insert(
+                doc,
+                member_h,
+                nested_ins,
+                pick_pt,
+                world_mat,
+                &containers,
+                depth + 1,
+            ) {
+                if d < best.as_ref().map_or(f64::INFINITY, |(bd, _)| *bd) {
+                    best = Some((d, res));
+                }
+            }
+        } else {
+            let local_d = crate::interactive::distance_to_entity(member, local_pick);
+            let world_d = local_d * avg_scale;
+            if world_d < best.as_ref().map_or(f64::INFINITY, |(bd, _)| *bd) {
+                best = Some((
+                    world_d,
+                    NentSelResult {
+                        handle: member_h,
+                        pick_pt,
+                        matrix: Some(world_mat),
+                        containers: containers.clone(),
+                    },
+                ));
+            }
+        }
+    }
+
+    best
 }
 
 /// Validate `getint` text against `initget` bits (1 = NoNull, 2 = NoZero, 4 = NoNegative).

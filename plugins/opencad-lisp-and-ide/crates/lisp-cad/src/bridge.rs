@@ -132,6 +132,17 @@ pub struct LayerProps {
     pub lineweight: Option<i16>,
 }
 
+/// Result of `nentsel` / `nentselp` nested entity selection.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NentSelResult {
+    pub handle: u64,
+    pub pick_pt: [f64; 3],
+    /// 4×4 block-to-WCS homogeneous matrix (only `Some` for geometry inside a block definition).
+    pub matrix: Option<[[f64; 4]; 4]>,
+    /// Enclosing `INSERT` handles, innermost first (empty for top-level entities and `ATTRIB`s).
+    pub containers: Vec<u64>,
+}
+
 /// Result of an interactive `get*` prompt that can also return an `initget` keyword.
 #[derive(Debug, Clone, PartialEq)]
 pub enum GetInput<T> {
@@ -533,6 +544,20 @@ pub trait CadBridge: Send + Sync {
         } else {
             Ok(None)
         }
+    }
+
+    fn nent_sel(
+        &mut self,
+        prompt: Option<&str>,
+        pt: Option<[f64; 3]>,
+    ) -> Result<Option<NentSelResult>, String> {
+        let _ = pt;
+        Ok(self.ent_sel(prompt)?.map(|(handle, pick_pt)| NentSelResult {
+            handle,
+            pick_pt,
+            matrix: None,
+            containers: Vec::new(),
+        }))
     }
 
     // Symbol Tables (tblsearch / tblnext)

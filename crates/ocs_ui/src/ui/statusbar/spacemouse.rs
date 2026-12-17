@@ -82,3 +82,18 @@ pub fn view(
     }
     status_menu::menu_bar(root, entries, 260.)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_menu_marks_what_the_device_does_and_offers_3d_where_a_view_can_turn() {
+        use NavigationMode::{ThreeD, TwoD};
+        let rows = |mode, sheet| NavigationMode::ALL.map(|choice| row_state(choice, mode, sheet));
+        // (marked, enabled) of 2D and of 3D.
+        assert_eq!(rows(ThreeD, false), [(false, true), (true, true)]);
+        assert_eq!(rows(TwoD, false), [(true, true), (false, true)]);
+        assert_eq!(rows(TwoD, true), [(true, true), (false, false)]);
+    }
+}

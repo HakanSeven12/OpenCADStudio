@@ -683,6 +683,10 @@ mod tests {
             assert!(actions.iter().any(|a| a.id == id && !a.label.is_empty()));
         }
         assert!(actions.iter().any(|a| a.id == "LINE" && a.icon.is_some()));
+        // The driver's button list shows these labels, not the command names.
+        for action in actions.iter().filter(|a| a.id.starts_with("SPACEMOUSE")) {
+            assert_ne!(action.label, action.id);
+        }
         assert!(crate::app::commands::is_transparent("SPACEMOUSEPAN"));
         assert!(crate::app::commands::start_allowed("SPACEMOUSE"));
     }

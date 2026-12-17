@@ -641,6 +641,41 @@ mod tests {
         assert!(service.drain().0.is_none());
     }
     #[test]
+    fn settings_of_the_four_older_modes_keep_their_behaviour() {
+        use NavigationMode::{ThreeD, TwoD};
+        for (saved, mode, zoom) in [
+            (r#"{"mode":"auto"}"#, ThreeD, true),
+            (r#"{"mode":"full3-d"}"#, ThreeD, true),
+            (r#"{"mode":"pan-zoom"}"#, TwoD, true),
+            (r#"{"mode":"pan-only"}"#, TwoD, false),
+            ("{}", ThreeD, true),
+        ] {
+            let read: Preferences = serde_json::from_str(saved).unwrap();
+            assert_eq!((read.mode, read.zoom), (mode, zoom), "{saved}");
+        }
+    }
+    #[test]
+    fn settings_round_trip_with_mode_names_that_older_versions_read() {
+        for (mode, zoom, name) in [
+            (NavigationMode::ThreeD, true, "auto"),
+            (NavigationMode::ThreeD, false, "auto"),
+            (NavigationMode::TwoD, true, "pan-zoom"),
+            (NavigationMode::TwoD, false, "pan-only"),
+        ] {
+            let preferences = Preferences {
+                mode,
+                zoom,
+                ..Default::default()
+            };
+            let text = serde_json::to_value(preferences).unwrap();
+            assert_eq!(text["mode"], name);
+            assert_eq!(
+                serde_json::from_value::<Preferences>(text).unwrap(),
+                preferences
+            );
+        }
+    }
+    #[test]
     fn navigation_frames_are_drained_atomically() {
         let service = Service::default();
         service.sync(Some(view()), true);

@@ -69,6 +69,13 @@ struct Site {
 /// sheet of three viewports at 1:1, 1:2 and 1:4. The last one freezes a layer
 /// the block does not use.
 fn site() -> Site {
+    site_with(&[1.0, 2.0, 4.0], 50.0, 60.0, Some(2))
+}
+
+/// [`site`] with a viewport `size` wide at each drawing scale 1:`ratio`, their
+/// centres `step` apart; the one at `frozen_at` freezes a layer the block
+/// does not use.
+fn site_with(ratios: &[f64], size: f64, step: f64, frozen_at: Option<usize>) -> Site {
     let mut scene = Scene::new();
     add_fence_linetype(&mut scene);
     add_layer(&mut scene, "PLAIN");
@@ -96,16 +103,16 @@ fn site() -> Site {
     scene.set_current_layout("Sheet".to_string());
     scene.session.document.header.paper_space_linetype_scaling = true;
     let mut viewports = Vec::new();
-    for (index, ratio) in [1.0, 2.0, 4.0].into_iter().enumerate() {
+    for (index, &ratio) in ratios.iter().enumerate() {
         scene.add_scale(&format!("1:{ratio}"), 1.0, ratio);
         let mut viewport = Viewport::new();
-        viewport.center = Vector3::new(60.0 * index as f64, 0.0, 0.0);
-        viewport.width = 50.0;
-        viewport.height = 50.0;
+        viewport.center = Vector3::new(step * index as f64, 0.0, 0.0);
+        viewport.width = size;
+        viewport.height = size;
         viewport.view_target = Vector3::new(50.0, 20.0, 0.0);
-        viewport.view_height = 50.0 * ratio;
+        viewport.view_height = size * ratio;
         viewport.custom_scale = 1.0 / ratio;
-        if index == 2 {
+        if Some(index) == frozen_at {
             viewport.frozen_layers = vec![other];
         }
         viewports.push(scene.add_entity(EntityType::Viewport(Box::new(viewport))));
@@ -207,6 +214,31 @@ fn each_viewport_walks_the_fence_at_its_own_scale() {
     // A larger drawing scale spaces the fence's dashes further apart: fewer
     // of them along the same line.
     assert!(walks[0] > walks[1] && walks[1] > walks[2], "{walks:?}");
+}
+
+#[test]
+fn each_viewport_draws_the_fence_walked_at_its_own_scale() {
+    // Six scales: the viewports' sets come out with neighbouring content
+    // ids. The key of the overlay cache told those apart only above the
+    // lowest bit, so two viewports shared one overlay, and the one further
+    // out drew the fence walked at the other's scale: its dashes ran into
+    // one line.
+    let Site { scene, viewports, .. } = site_with(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 25.0, 32.0, None);
+    let primitive = frame(&scene);
+    let walk = |wires: &[WireModel]| -> Vec<usize> {
+        wires.iter().filter(|wire| wire.follows_scale()).map(|wire| wire.points.len()).collect()
+    };
+    let mut checked = 0;
+    for viewport in &primitive.viewports {
+        let Some(base) = viewport.arena_base.as_ref() else {
+            continue;
+        };
+        let own = viewport.wires.upgrade().expect("the viewport's set is alive");
+        assert!(!walk(&own).is_empty(), "viewport {checked} walks the fence");
+        assert_eq!(walk(&base.overlay), walk(&own), "viewport {checked}: the overlay's walk is not its own");
+        checked += 1;
+    }
+    assert_eq!(checked, viewports.len(), "every model viewport draws from the base");
 }
 
 #[test]

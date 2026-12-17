@@ -8234,8 +8234,16 @@ impl Scene {
             });
         let depth = self.draw_depth_side_generation(false);
         let hidden_sig = frozen_view.as_ref().map_or(0, |(_, _, sig)| *sig);
-        let overlay_id =
-            (view_content ^ content_id.rotate_left(23) ^ depth.rotate_left(47) ^ hidden_sig.rotate_left(11)) | 1;
+        // Hashed, not mixed by hand: content ids are small counters, and the
+        // low bit that keeps the id from 0 (no overlay) made two of them, one
+        // odd and the even one below, the same id. The viewports of those
+        // two sets then drew each other's walked linetypes from the cache.
+        let overlay_id = {
+            use std::hash::{Hash, Hasher};
+            let mut hasher = rustc_hash::FxHasher::default();
+            (view_content, content_id, depth, hidden_sig).hash(&mut hasher);
+            hasher.finish() | 1
+        };
         let changed = frozen_view.as_ref().map(|(_, changed, _)| Arc::clone(changed));
         let (overlay, overlay_parts) = {
             let mut cache = self.caches.overlay_cache.borrow_mut();

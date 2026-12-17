@@ -109,9 +109,16 @@ fn middle(start: P, end: P, centre: P, clockwise: bool) -> P {
 /// the curve counts as not tangent to the straights beside it.
 const TANGENT_TOLERANCE: f64 = 0.005;
 
-fn horizontal(elements: &[Element]) -> Result<(Vec<P>, Vec<Corner>), &'static str> {
-    if !matches!(elements.first(), Some(Element::Line(..))) {
-        return Err(if elements.is_empty() { "alignment with no horizontal geometry" } else { "alignment that starts on a curve" });
+/// The vertices, the middle of the first segment where that is an arc, and
+/// the corners.
+type Horizontal = (Vec<P>, Option<P>, Vec<Corner>);
+
+fn horizontal(elements: &[Element]) -> Result<Horizontal, &'static str> {
+    let spirals = "alignment with spirals that are not a spiral, curve, spiral between two straights";
+    match elements.first() {
+        None => return Err("alignment with no horizontal geometry"),
+        Some(Element::Spiral { .. }) => return Err(spirals),
+        _ => {}
     }
     for w in elements.windows(2) {
         if distance(w[0].ends().1, w[1].ends().0) > TANGENT_TOLERANCE {
@@ -121,7 +128,22 @@ fn horizontal(elements: &[Element]) -> Result<(Vec<P>, Vec<Corner>), &'static st
     let mut vertices = vec![elements[0].ends().0];
     // One per vertex after the first; the last is dropped at the end.
     let mut corners: Vec<Corner> = Vec::new();
+    // Curves before the first line are arcs through their own points.
+    let mut first_arc = None;
     let mut k = 0;
+    while let Some(Element::Arc { start, end, centre, clockwise }) = elements.get(k) {
+        let mid = middle(*start, *end, *centre, *clockwise);
+        match corners.last_mut() {
+            None => first_arc = Some(mid),
+            Some(before) => *before = Corner::ArcToNext { mid },
+        }
+        vertices.push(*end);
+        corners.push(Corner::Sharp);
+        k += 1;
+    }
+    if matches!(elements.get(k), Some(Element::Spiral { .. })) {
+        return Err(spirals);
+    }
     while k < elements.len() {
         let Element::Line(a, b) = elements[k] else { unreachable!("every run of curves is taken with the line before it") };
         let mut next = k + 1;
@@ -157,7 +179,7 @@ fn horizontal(elements: &[Element]) -> Result<(Vec<P>, Vec<Corner>), &'static st
                 vertices.push(b);
                 corners.push(Corner::Sharp);
                 for curve in curves {
-                    let Element::Arc { start, end, centre, clockwise } = curve else { return Err("alignment with spirals that are not a spiral, curve, spiral between two straights") };
+                    let Element::Arc { start, end, centre, clockwise } = curve else { return Err(spirals) };
                     *corners.last_mut().expect("just pushed") = Corner::ArcToNext { mid: middle(*start, *end, *centre, *clockwise) };
                     vertices.push(*end);
                     corners.push(Corner::Sharp);
@@ -168,16 +190,16 @@ fn horizontal(elements: &[Element]) -> Result<(Vec<P>, Vec<Corner>), &'static st
             break;
         }
         if after.is_none() {
-            return Ok(finished(vertices, corners));
+            return Ok(finished(vertices, first_arc, corners));
         }
         k = next;
     }
-    Ok(finished(vertices, corners))
+    Ok(finished(vertices, first_arc, corners))
 }
 
-fn finished(vertices: Vec<P>, mut corners: Vec<Corner>) -> (Vec<P>, Vec<Corner>) {
+fn finished(vertices: Vec<P>, first_arc: Option<P>, mut corners: Vec<Corner>) -> Horizontal {
     corners.pop();
-    (vertices, corners)
+    (vertices, first_arc, corners)
 }
 
 fn profile(node: Node, name: String) -> Option<Profile> {
@@ -221,7 +243,7 @@ pub fn read(xml: &str) -> Result<Alignments, String> {
             .flat_map(|g| g.children().filter(|c| c.is_element() && c.tag_name().name() != "Feature"))
             .map(element)
             .collect();
-        let (vertices, corners) = match elements.and_then(|e| horizontal(&e)) {
+        let (vertices, first_arc, corners) = match elements.and_then(|e| horizontal(&e)) {
             Ok(h) => h,
             Err(why) => {
                 *out.skipped.entry(why.to_string()).or_insert(0) += 1;
@@ -247,7 +269,7 @@ pub fn read(xml: &str) -> Result<Alignments, String> {
                 }
             }
         }
-        out.alignments.push(Alignment { name, start_chainage, equations, vertices, corners, profiles });
+        out.alignments.push(Alignment { name, start_chainage, equations, vertices, first_arc, corners, profiles });
     }
     Ok(out)
 }
@@ -392,8 +414,30 @@ mod tests {
     fn what_cannot_be_set_out_is_left_out_and_counted() {
         let g = line([0.0, 0.0], [0.0, 169.5]) + &spiral([0.0, 169.5], [2.0, 229.45]);
         assert_eq!(file("", &g, "").skipped.keys().collect::<Vec<_>>(), ["alignment with spirals that are not a spiral, curve, spiral between two straights"]);
-        let g = curve("cw", [0.0, 50.0], [50.0, 50.0], [50.0, 100.0]);
-        assert_eq!(file("", &g, "").skipped.keys().collect::<Vec<_>>(), ["alignment that starts on a curve"]);
+        let g = spiral([0.0, 169.5], [2.0, 229.45]) + &line([2.0, 229.45], [20.0, 500.0]);
+        assert_eq!(file("", &g, "").skipped.keys().collect::<Vec<_>>(), ["alignment with spirals that are not a spiral, curve, spiral between two straights"]);
+    }
+
+    #[test]
+    fn an_alignment_may_start_on_a_curve() {
+        let g = curve("cw", [0.0, 0.0], [50.0, 0.0], [50.0, 50.0]) + &line([50.0, 50.0], [150.0, 50.0]);
+        let got = file("", &g, "");
+        let a = only(&got);
+        assert_eq!(a.vertices.len(), 3);
+        let off = 50.0 / 2f64.sqrt();
+        at(a.first_arc.unwrap(), 50.0 - off, off);
+        assert_eq!(a.corners, [Corner::Sharp]);
+    }
+
+    #[test]
+    fn an_alignment_may_be_curves_only() {
+        let off = 50.0 / 2f64.sqrt();
+        let m = [50.0 - off, off];
+        let one = file("", &curve("cw", [0.0, 0.0], [50.0, 0.0], [50.0, 50.0]), "");
+        assert_eq!((only(&one).vertices.len(), only(&one).corners.len(), only(&one).first_arc.is_some()), (2, 0, true));
+        let two = file("", &(curve("cw", [0.0, 0.0], [50.0, 0.0], m) + &curve("cw", m, [50.0, 0.0], [50.0, 50.0])), "");
+        let a = only(&two);
+        assert!(a.first_arc.is_some() && matches!(a.corners[..], [Corner::ArcToNext { .. }]), "{a:?}");
     }
 
     #[test]

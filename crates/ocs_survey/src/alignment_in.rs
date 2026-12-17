@@ -48,6 +48,9 @@ pub struct Alignment {
     pub start_chainage: f64,
     pub equations: Vec<StationEquation>,
     pub vertices: Vec<[f64; 2]>,
+    /// An alignment that starts on an arc: the middle of the arc from the
+    /// first vertex to the second.
+    pub first_arc: Option<[f64; 2]>,
     /// One per inner vertex.
     pub corners: Vec<Corner>,
     pub profiles: Vec<Profile>,

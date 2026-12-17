@@ -47,6 +47,26 @@ pub(super) fn add_all(doc: &mut document::CadDocument, alignments: &[Alignment],
     out
 }
 
+/// The alignment's vertices, the middle of its first segment where that is
+/// an arc, and its corners, as the drawing can hold them.
+fn writable(a: &Alignment) -> (Vec<[f64; 2]>, Option<[f64; 2]>, Vec<Corner>) {
+    let Some(mid) = a.first_arc else {
+        let (vertices, corners) = without_flat_arcs(&a.vertices, &a.corners);
+        return (vertices, None, corners);
+    };
+    // A vertex ahead of the first puts the first arc among the inner ones.
+    let mut vertices = vec![a.vertices[0]];
+    vertices.extend(&a.vertices);
+    let mut corners = vec![Corner::ArcToNext { mid }];
+    corners.extend(&a.corners);
+    let (mut vertices, mut corners) = without_flat_arcs(&vertices, &corners);
+    vertices.remove(0);
+    match corners.remove(0) {
+        Corner::ArcToNext { mid } => (vertices, Some(mid), corners),
+        _ => (vertices, None, corners),
+    }
+}
+
 /// The vertices and corners as the drawing can hold them. An arc so short
 /// and gentle that the writer takes it for a straight line (its test grows
 /// with the coordinates, so on a map grid a metre of arc can fail it)
@@ -91,15 +111,17 @@ fn without_flat_arcs(vertices: &[[f64; 2]], corners: &[Corner]) -> (Vec<[f64; 2]
     (out, kept)
 }
 
-/// Where, along the alignment, the equation that gives it its start chainage
-/// stands: the writer refuses one at the very start.
+/// Where, along the alignment, the equation that gives an alignment with
+/// station equations its start chainage stands: the writer refuses one at
+/// the very start.
 const START_EQUATION_AT: f64 = 0.001;
 
 /// One alignment into the drawing, with its profile. Returns
 /// what was added; a part that could not be made is described in `errors`.
 fn add_alignment(doc: &mut document::CadDocument, a: &Alignment, name: &str, layer: &str, errors: &mut Vec<String>) -> Vec<document::Handle> {
     let v2 = |p: &[f64; 2]| Vector2::new(p[0], p[1]);
-    let (points, corners) = without_flat_arcs(&a.vertices, &a.corners);
+    let (points, first, corners) = writable(a);
+    let first = first.map_or(c3d::VertexCurve::None, |mid| c3d::VertexCurve::FixedArc { mid: v2(&mid) });
     let vertices: Vec<Vector2> = points.iter().map(v2).collect();
     let curves: Vec<c3d::VertexCurve> = corners
         .iter()
@@ -110,7 +132,11 @@ fn add_alignment(doc: &mut document::CadDocument, a: &Alignment, name: &str, lay
             Corner::ArcToNext { mid } => c3d::VertexCurve::FixedArc { mid: v2(&mid) },
         })
         .collect();
-    let h = match c3d::add_alignment_with_curves(doc, name, &vertices, &curves, Some(layer)) {
+    // `add_station_equations` writes the alignment again from station 0, so
+    // one that has equations starts there, with its start chainage as one
+    // more equation.
+    let start = if a.equations.is_empty() { a.start_chainage } else { 0.0 };
+    let h = match c3d::add_alignment_with_curves_at(doc, name, start, &vertices, first, &curves, Some(layer)) {
         Ok(h) => h,
         Err(e) => {
             errors.push(format!("alignment \"{}\": {e}", a.name));
@@ -119,17 +145,18 @@ fn add_alignment(doc: &mut document::CadDocument, a: &Alignment, name: &str, lay
     };
     let mut made = vec![h];
     let mut equations: Vec<(f64, f64, bool)> = a.equations.iter().map(|e| (e.along, e.ahead, e.increasing)).collect();
-    if a.start_chainage != 0.0 {
+    if !equations.is_empty() && a.start_chainage != 0.0 {
         equations.insert(0, (START_EQUATION_AT, a.start_chainage + START_EQUATION_AT, true));
     }
     if !equations.is_empty() {
         if let Err(e) = c3d::add_station_equations(doc, h, &equations) {
-            errors.push(format!("alignment \"{}\" starts at 0 and has no station equations: {e}", a.name));
+            errors.push(format!("alignment \"{}\" has no station equations: {e}", a.name));
         }
     }
     for profile in &a.profiles {
-        // A profile's stations are distances along the alignment.
-        let pvis: Vec<Vector2> = profile.pvis.iter().map(|p| Vector2::new(p[0] - a.start_chainage, p[1])).collect();
+        // A profile's stations count as the alignment's do, from its start station.
+        let shift = a.start_chainage - start;
+        let pvis: Vec<Vector2> = profile.pvis.iter().map(|p| Vector2::new(p[0] - shift, p[1])).collect();
         let curves: Vec<c3d::VerticalCurve> = profile
             .curves
             .iter()
@@ -217,9 +244,50 @@ mod tests {
     }
 
     #[test]
-    fn chainages_run_from_the_start_chainage() {
+    fn the_start_chainage_is_the_alignment_s_start_station() {
         let (doc, made) = imported(1250.0, &line([0.0, 0.0], [0.0, 300.0], N), "");
+        let a = arch(&doc, made[0]);
+        assert_eq!(a.alignment_start_station(), Some(1250.0));
+        assert!(a.alignment_station_equations().is_empty());
+        close(at(&doc, made[0], 1250.0), [0.0, 0.0]);
         close(at(&doc, made[0], 1350.0), [0.0, 100.0]);
+    }
+
+    #[test]
+    fn a_station_equation_counts_from_the_start_chainage() {
+        let (doc, made) = imported(1000.0, &line([0.0, 0.0], [0.0, 500.0], N), "<StaEquation staInternal=\"1300\" staBack=\"1300\" staAhead=\"2000\"/>");
+        close(at(&doc, made[0], 1200.0), [0.0, 200.0]);
+        close(at(&doc, made[0], 2050.0), [0.0, 350.0]);
+    }
+
+    #[test]
+    fn an_alignment_that_starts_on_a_curve_keeps_its_chainages() {
+        let quarter = std::f64::consts::FRAC_PI_2 * 50.0;
+        let off = 50.0 / 2f64.sqrt();
+        for start in [0.0, 1250.0] {
+            let g = curve("cw", [0.0, 0.0], [50.0, 0.0], [50.0, 50.0], N) + &line([50.0, 50.0], [150.0, 50.0], N);
+            let (doc, made) = imported(start, &g, "");
+            close(at(&doc, made[0], start + quarter / 2.0), [50.0 - off, off]);
+            close(at(&doc, made[0], start + quarter + 60.0), [110.0, 50.0]);
+        }
+    }
+
+    #[test]
+    fn an_alignment_of_one_curve_to_the_left_is_imported() {
+        let quarter = std::f64::consts::FRAC_PI_2 * 50.0;
+        let off = 50.0 / 2f64.sqrt();
+        let (doc, made) = imported(0.0, &curve("ccw", [0.0, 0.0], [-50.0, 0.0], [-50.0, 50.0], N), "");
+        close(at(&doc, made[0], quarter / 2.0), [off - 50.0, off]);
+    }
+
+    #[test]
+    fn a_short_gentle_first_arc_far_from_the_origin_is_imported() {
+        let north = 6900000.0;
+        let turn = 2.0 * 0.01f64.asin();
+        let end = [30.0 * (1.0 - turn.cos()), 30.0 * turn.sin()];
+        let g = curve("cw", [0.0, 0.0], [30.0, 0.0], end, north) + &line(end, [end[0], end[1] + 20.0], north);
+        let (doc, made) = imported(0.0, &g, "");
+        close(at_north(&doc, made[0], 30.0 * turn + 10.0, north), [end[0], end[1] + 10.0]);
     }
 
     #[test]
@@ -257,10 +325,10 @@ mod tests {
     }
 
     #[test]
-    fn the_profile_stands_at_distances_from_the_start() {
+    fn the_profile_stands_at_the_alignment_s_chainages() {
         let (doc, made) = imported(1000.0, &line([0.0, 0.0], [0.0, 500.0], N), "<Profile><ProfAlign name=\"FSL\"><PVI>1000 10</PVI><ParaCurve length=\"80\">1200 12</ParaCurve><PVI>1450 9.5</PVI></ProfAlign></Profile>");
         let pvis: Vec<(f64, f64, f64)> = arch(&doc, made[1]).profile_pvis().iter().map(|p| (p.point.x, p.point.y, p.curve_length)).collect();
-        assert_eq!(pvis, [(0.0, 10.0, 0.0), (200.0, 12.0, 80.0), (450.0, 9.5, 0.0)]);
+        assert_eq!(pvis, [(1000.0, 10.0, 0.0), (1200.0, 12.0, 80.0), (1450.0, 9.5, 0.0)]);
     }
 
     #[test]
@@ -278,9 +346,9 @@ mod tests {
         close(at(&doc, h, 1824.889), [456.0658, 443.9337]);
         close(at(&doc, h, 2200.0), [500.0, 807.3009]);
         let pvis: Vec<(f64, f64, f64)> = arch(&doc, made[1]).profile_pvis().iter().map(|p| (p.point.x, p.point.y, p.curve_length)).collect();
-        for (along, level) in [(0.0, 10.0), (200.0, 12.0), (340.0, 13.4), (400.0, 13.76), (460.0, 13.64), (700.0, 12.2), (900.0, 11.0)] {
-            let got = crate::modules::civil::point_alignment::profile_elevation(&pvis, along).unwrap();
-            assert!((got - level).abs() < 1e-6, "{along}: {got} is not {level}");
+        for (chainage, level) in [(1000.0, 10.0), (1200.0, 12.0), (1340.0, 13.4), (1400.0, 13.76), (1460.0, 13.64), (1700.0, 12.2), (1900.0, 11.0)] {
+            let got = crate::modules::civil::point_alignment::profile_elevation(&pvis, chainage).unwrap();
+            assert!((got - level).abs() < 1e-6, "{chainage}: {got} is not {level}");
         }
     }
 }

@@ -704,9 +704,6 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
 
     fn ssget_point_mode(mode: &str) -> SsgetPointMode {
         let trimmed = mode.trim().trim_start_matches('_').to_ascii_uppercase();
-        if trimmed.starts_with(':') {
-            return SsgetPointMode::None;
-        }
         let base = trimmed.split(':').next().unwrap_or("");
         match base {
             "" => SsgetPointMode::OneOrTwoPoints,
@@ -879,7 +876,6 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             match first {
                 Value::Ename(h) => Some(*h),
                 Value::Int(n) => Some(*n as u64),
-                Value::Nil => None,
                 other => return Err(LispError::TypeError { expected: "ename", actual: other.to_string() }),
             }
         } else {

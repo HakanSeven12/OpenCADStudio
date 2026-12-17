@@ -984,11 +984,18 @@ pub fn check_spatial_entity(mode_upper: &str, points: Option<&[[f64; 3]]>, elist
         Window(Vec<[f64; 2]>),
         Crossing(Vec<[f64; 2]>),
         Fence,
+        SinglePoint([f64; 2]),
     }
     let test = if mode_upper.contains("WP") {
         Test::Window(pts.clone())
     } else if mode_upper.contains("CP") {
         Test::Crossing(pts.clone())
+    } else if mode_upper.contains("BOX") && pts.len() >= 2 {
+        if pts[0][0] <= pts[1][0] {
+            Test::Window(rect(&pts))
+        } else {
+            Test::Crossing(rect(&pts))
+        }
     } else if mode_upper.contains('W') && pts.len() >= 2 {
         Test::Window(rect(&pts))
     } else if mode_upper.contains('C') && pts.len() >= 2 {
@@ -998,17 +1005,33 @@ pub fn check_spatial_entity(mode_upper: &str, points: Option<&[[f64; 3]]>, elist
     } else if pts.len() >= 2 {
         Test::Window(rect(&pts))
     } else {
-        return check_spatial(mode_upper, points, get_entity_bbox(elist));
+        Test::SinglePoint(pts[0])
     };
     let outline = entity_outline(elist);
     if outline.is_empty() {
-        return true;
+        return match get_entity_bbox(elist) {
+            Some(bbox) => check_spatial(mode_upper, points, Some(bbox)),
+            None => false,
+        };
     }
     let segs = outline_segments(&outline);
     let edges = |poly: &[[f64; 2]]| -> Vec<([f64; 2], [f64; 2])> {
         (0..poly.len()).map(|i| (poly[i], poly[(i + 1) % poly.len()])).collect()
     };
     match test {
+        Test::SinglePoint(p) => {
+            const PICK_TOL: f64 = 0.5;
+            let tol_sq = PICK_TOL * PICK_TOL;
+            if segs.is_empty() {
+                outline.iter().flatten().any(|v| {
+                    let dx = p[0] - v[0];
+                    let dy = p[1] - v[1];
+                    dx * dx + dy * dy <= tol_sq
+                })
+            } else {
+                segs.iter().any(|(a, b)| point_to_segment_dist_sq(p, *a, *b) <= tol_sq)
+            }
+        }
         Test::Fence => {
             let fence: Vec<_> = pts.windows(2).map(|w| (w[0], w[1])).collect();
             segs.iter().any(|(a, b)| fence.iter().any(|(c, d)| segments_touch(*a, *b, *c, *d)))
@@ -1025,6 +1048,20 @@ pub fn check_spatial_entity(mode_upper: &str, points: Option<&[[f64; 3]]>, elist
         }
         _ => false,
     }
+}
+
+fn point_to_segment_dist_sq(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
+    let vx = b[0] - a[0];
+    let vy = b[1] - a[1];
+    let len_sq = vx * vx + vy * vy;
+    let t = if len_sq <= 1e-18 {
+        0.0
+    } else {
+        (((p[0] - a[0]) * vx + (p[1] - a[1]) * vy) / len_sq).clamp(0.0, 1.0)
+    };
+    let dx = p[0] - (a[0] + t * vx);
+    let dy = p[1] - (a[1] + t * vy);
+    dx * dx + dy * dy
 }
 
 pub fn check_spatial(

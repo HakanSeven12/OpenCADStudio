@@ -6862,7 +6862,7 @@ impl CadBridge for OpenCadRustBridge {
         let is_all_x = parsed_mode.primary == "X";
         let is_all_a = parsed_mode.primary == "A";
         let is_all = is_all_x || is_all_a;
-        let is_spatial = matches!(parsed_mode.primary.as_str(), "W" | "C" | "WP" | "CP" | "F")
+        let is_spatial = matches!(parsed_mode.primary.as_str(), "W" | "C" | "BOX" | "WP" | "CP" | "F")
             || (parsed_mode.primary.is_empty() && points.is_some_and(|pts| !pts.is_empty()));
         let is_interactive = (points.is_none() || points.unwrap().is_empty())
             && !is_prev
@@ -7088,9 +7088,9 @@ impl CadBridge for OpenCadRustBridge {
             Ok(DxfValue::Str(s)) if !s.trim().is_empty() => s,
             _ => "Model".to_string(),
         };
-        let filter_layout = is_all_a || is_spatial;
-        let exclude_frozen = is_all_a || is_spatial;
-        let exclude_off = is_spatial;
+        let filter_layout = is_all_a || is_spatial || is_last || is_prev || is_implied;
+        let exclude_frozen = is_all_a || is_spatial || is_last || is_prev || is_implied;
+        let exclude_off = is_spatial || is_last || is_prev || is_implied;
         let hidden_layers: std::collections::HashSet<String> = if exclude_frozen || exclude_off {
             with_document(|doc| {
                 doc.layers

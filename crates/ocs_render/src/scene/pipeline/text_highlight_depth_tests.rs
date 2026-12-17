@@ -40,7 +40,7 @@ fn render(device: &wgpu::Device, queue: &wgpu::Queue, hover: bool) -> Vec<u8> {
     pipeline.upload_uniforms(device, queue, &uniforms);
 
     let verts = text_quad(-0.6, 0.6, -0.2, 0.2, 0.05);
-    pipeline.upload_text(device, queue, &verts, &[], &rustc_hash::FxHashMap::default());
+    pipeline.upload_text(device, queue, &verts, &[], None, &rustc_hash::FxHashMap::default());
 
     let mut scene = crate::scene::Scene::new();
     scene.add_entity(EntityType::Wipeout(Wipeout::polygonal(

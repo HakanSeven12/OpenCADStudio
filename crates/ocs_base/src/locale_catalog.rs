@@ -8512,6 +8512,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "XATTACH  Specify rotation angle <0>:" => Some(("insert", "xattach-specify-rotation-angle-0")),
         "XATTACH  Specify scale factor <1.0> (X,Y,Z or pick Corner):" => Some(("insert", "xattach-specify-scale-factor-1-0-x-y-z-or-pick-corner")),
         "XOPEN: opening \"{}\"." => Some(("insert", "xopen-opening")),
+        "XOPEN: \"{}\" is not opened: it is not an image, PDF or other reference file, and it can be a program." => Some(("insert", "xopen-not-a-reference-file")),
         "XREF: {e}" => Some(("insert", "xref")),
         "_mtp Specify first point of mid:" => Some(("common", "mtp-specify-first-point-of-mid")),
         "Base point:" => Some(("common", "from-base-point")),

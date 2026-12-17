@@ -17,6 +17,7 @@ web: The panel is read-only in the web app: you cannot attach or refresh files f
 - The **Details** and **Preview** area shows the selected reference's properties.
 
 ## Notes
+- **Open** shows a drawing in its own tab, and an image, PDF or other document in the program that your computer has for it. It refuses a file of another type: a drawing can name a program as its image.
 - Nested references are read-only here. Edit them in their host drawing.
 - Relative paths need the drawing to be saved first.
 - The panel also opens from the contextual tabs of PDF underlays and point clouds.

@@ -5036,6 +5036,7 @@ insert =
     .xattach-specify-rotation-angle-0 = XATTACH  Buriliş burçagini belgilang <0>:
     .xattach-specify-scale-factor-1-0-x-y-z-or-pick-corner = XATTACH  Masştab koeffitsiyentini belgilang <1.0> (X,Y,Z yoki Burçakni tanlang):
     .xopen-opening = XOPEN: "__ocs_fmt_0__" oçilmoqda.
+    .xopen-not-a-reference-file = XOPEN: "__ocs_fmt_0__" oçilmaydi: u rasm, PDF yoki boşqa havola fayli emas va dastur bölişi mumkin.
     .xref = XREF: __ocs_fmt_0__
     .block-select-objects = BLOCK  Obyektlarni tanlang:
     .block-specify-insertion-base-point = BLOCK  Kiritiş tayanç nuqtasini belgilang:

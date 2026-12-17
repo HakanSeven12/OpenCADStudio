@@ -5007,6 +5007,7 @@ insert =
     .xattach-specify-rotation-angle-0 = XATTACH  指定旋转角度 <0>：
     .xattach-specify-scale-factor-1-0-x-y-z-or-pick-corner = XATTACH  指定比例系数 <1.0>（X、Y、Z 或选取角点）：
     .xopen-opening = XOPEN：正在打开“__ocs_fmt_0__”。
+    .xopen-not-a-reference-file = XOPEN：未打开“__ocs_fmt_0__”：它不是图像、PDF 或其他参照文件，并且可能是程序。
     .xref = XREF：__ocs_fmt_0__
     .block-select-objects = BLOCK  选择对象:
     .block-specify-insertion-base-point = BLOCK  指定插入基点:

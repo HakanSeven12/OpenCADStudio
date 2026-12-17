@@ -5038,6 +5038,7 @@ insert =
     .xattach-specify-rotation-angle-0 = XATTACH  Určete úhel natočení <0>:
     .xattach-specify-scale-factor-1-0-x-y-z-or-pick-corner = XATTACH  Určete měřítko <1.0> (X,Y,Z nebo určete Corner):
     .xopen-opening = XOPEN: otevírá se „__ocs_fmt_0__“.
+    .xopen-not-a-reference-file = XOPEN: „__ocs_fmt_0__“ se neotevře: není to obrázek, PDF ani jiný referenční soubor a může to být program.
     .xref = XREF: __ocs_fmt_0__
     .block-select-objects = BLOCK  Vyberte objekty:
     .block-specify-insertion-base-point = BLOCK  Určete základní bod vložení:

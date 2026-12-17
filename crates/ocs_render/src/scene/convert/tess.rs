@@ -1613,6 +1613,7 @@ fn tessellate_entity_inner(
             )
             .wires;
             if !wires.is_empty() {
+                super::table_picture_snaps::snap_to_borders(&mut wires, table);
                 let aabb = entity_aabb_in(document, e);
                 for wire in &mut wires {
                     if !wire.points.is_empty() || !wire.fill_tris.is_empty() {

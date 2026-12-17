@@ -113,7 +113,7 @@ pub struct AppPrefs {
     pub insunits_def_target: i16,
     /// ZOOMWHEEL: reverse the mouse-wheel zoom direction.
     pub zoom_wheel_reversed: bool,
-    /// PLANLOCK: the model view stays on the drafting plane.
+    /// Drawings open with the 2D lock (PLANLOCK) on.
     pub plan_lock: bool,
     /// Which mouse gestures pan and orbit the model view.
     pub navigation_style: crate::ui::prefs::NavigationStyle,
@@ -1592,12 +1592,11 @@ pub fn view_window<'a>(
                     .width(CONTROL_WIDTH),
                 ),
                 Setting::new(
-                    crate::t!("Lock the model view to the drafting plane"),
+                    crate::t!("Open drawings with the 2D lock on"),
                     switch(prefs.plan_lock)
                         .on_toggle(|v0| Message::Options(OptionsMsg::PlanLockChanged(v0))),
                 )
-                .desc(crate::t!("Orbit gestures pan instead, and a command that tilts the view asks first.").into_owned())
-                .var("PLANLOCK")],
+                .desc(crate::t!("The lock keeps the model view on the drafting plane. Each drawing has its own lock, on the ViewCube.").into_owned())],
             ),
             Section::new(
                 crate::t!("Zoom"),
@@ -2712,7 +2711,7 @@ pub enum OptionsMsg {
     ClipromptLinesChanged(i32),
     /// Toggle reversing the mouse-wheel zoom direction (ZOOMWHEEL).
     ZoomWheelReversedChanged(bool),
-    /// Toggle the lock of the model view to the drafting plane (PLANLOCK).
+    /// Whether drawings open with the 2D lock (PLANLOCK) on.
     PlanLockChanged(bool),
     NavigationStyleChanged(crate::ui::prefs::NavigationStyle),
     TouchpadPanChanged(bool),

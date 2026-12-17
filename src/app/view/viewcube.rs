@@ -224,13 +224,12 @@ pub(super) fn tile_is_whole_canvas(rect: iced::Rectangle, canvas: (f32, f32)) ->
 /// The 2D lock (PLANLOCK) in the cube's lower-right corner: a closed lock
 /// while it is on, an open one while it is off. A click turns it on or off.
 fn plan_lock_button<'a>(locked: bool, size: f32) -> Element<'a, Message> {
-    use crate::ui::window::options::OptionsMsg;
     const LOCKED: &[u8] = include_bytes!("../../../assets/icons/ui/view_lock.svg");
     const UNLOCKED: &[u8] = include_bytes!("../../../assets/icons/ui/view_unlock.svg");
     let lock = vc_btn(
         crate::ui::icons::themed(if locked { LOCKED } else { UNLOCKED }, 13.0),
         size,
-        Message::Options(OptionsMsg::PlanLockChanged(!locked)),
+        Message::ViewCube(ViewCubeMsg::PlanLock(!locked)),
     );
     iced::widget::tooltip(
         lock,
@@ -319,5 +318,37 @@ mod corner_tests {
         let picker_centre = p_right + UCS_PICKER_W * 0.5;
         assert!((cube_centre - picker_centre).abs() < 1e-3);
         assert!(p_top > c_top + VIEWCUBE_REGION_PX);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a click in the lock's corner of the cube sends.
+    fn click_on_the_lock(viewport: Option<document::Handle>, lock: Option<bool>) -> Vec<bool> {
+        let size = VIEWCUBE_REGION_PX;
+        let mut simulator = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            iced::Size::new(size, size),
+            viewcube_nav_controls(viewport, lock),
+        );
+        simulator.point_at(iced::Point::new(size - 11.0, size - 11.0));
+        let _ = simulator.simulate(iced_test::simulator::click());
+        simulator
+            .into_messages()
+            .filter_map(|message| match message {
+                Message::ViewCube(ViewCubeMsg::PlanLock(on)) => Some(on),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_cube_has_a_lock_in_model_space_and_none_in_a_viewport() {
+        assert_eq!(click_on_the_lock(None, Some(false)), [true]);
+        assert_eq!(click_on_the_lock(None, Some(true)), [false]);
+        let viewport = Some(document::Handle::from(0x2A));
+        assert!(click_on_the_lock(viewport, None).is_empty());
     }
 }

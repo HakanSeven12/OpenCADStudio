@@ -1091,6 +1091,8 @@ impl DocumentTab {
         crate::modules::annotate::text::forget_place_of(self.id);
         // So is the viewport VPMAX maximized in it.
         self.vpmax_state = None;
+        // The 2D lock and the plan view it remembers belonged to it too.
+        self.plan_lock = Default::default();
         self.document_generation = self.document_generation.wrapping_add(1);
         self.ifccad_session = ifccad_session;
         self.document_opened_pending = true;

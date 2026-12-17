@@ -430,6 +430,7 @@ struct Connection {
     _shared: Arc<Mutex<Bridge>>,
     policy: Option<(bool, bool, bool, bool)>,
     target: Option<Target>,
+    reader_has_device: bool,
 }
 impl Connection {
     fn open(shared: Arc<Mutex<Bridge>>) -> Result<Self, String> {
@@ -512,6 +513,7 @@ impl Connection {
             _shared: shared,
             policy: None,
             target: None,
+            reader_has_device: false,
         };
         connection.refresh_settings();
         // Iced requests animation frames only while motion is active and
@@ -642,11 +644,21 @@ impl Connection {
             // Native 3DxWare selects the foreground process itself. `focus`
             // is for clients hosted through NLServer; releasing it when the
             // settings UI takes focus can select another application's profile.
-            self.api
-                .write(self.handle, c"active", Value::boolean(view.is_some()));
+            self.api.write(
+                self.handle,
+                c"active",
+                Value::boolean(navlib_active(view.as_ref())),
+            );
             self.api
                 .write(self.handle, c"view.rotatable", Value::boolean(policy.1));
             self.policy = Some(policy);
+        }
+        // The claim comes after NavLib is inactive, or NavLib keeps the device.
+        // A reader that signs in later gets its claim on a later pass.
+        if claims_device(self.reader_has_device, focus, view.as_ref()) {
+            self.reader_has_device = super::host::claim_device();
+        } else {
+            self.reader_has_device = reader_serves(focus, view.as_ref());
         }
         if let Some(view) = view {
             self.target = Some(view.target);
@@ -672,6 +684,23 @@ impl Drop for Connection {
         }
         log::debug!("SpaceMouse: navigation connection closed");
     }
+}
+
+/// NavLib takes the device for a 3D view. On a planar view it depends on
+/// where the host reads the axes from.
+fn navlib_active(view: Option<&View>) -> bool {
+    view.is_some_and(|v| super::host::NAVLIB_ON_PLANAR_VIEWS || !v.planar())
+}
+
+/// Whether the host's axis reader drives the view in place of NavLib. Without
+/// the focus the device belongs to another application.
+fn reader_serves(focus: bool, view: Option<&View>) -> bool {
+    focus && view.is_some() && !navlib_active(view)
+}
+
+/// Whether the axis reader must ask the driver for the device now.
+fn claims_device(has_device: bool, focus: bool, view: Option<&View>) -> bool {
+    !has_device && reader_serves(focus, view)
 }
 
 struct Stop(
@@ -777,6 +806,34 @@ mod tests {
             assert_eq!(std::mem::size_of::<Node>(), 48);
             assert_eq!(std::mem::size_of::<Image>(), 48);
         }
+    }
+    #[test]
+    fn navlib_leaves_planar_views_to_a_reader_that_needs_it_inactive() {
+        let planar = super::super::tests::view();
+        let mut orbit = planar.clone();
+        orbit.rotate = true;
+        assert!(!navlib_active(None));
+        assert!(navlib_active(Some(&orbit)));
+        // Raw Input reads beside an active NavLib; the macOS client framework
+        // sends no axes until NavLib is inactive.
+        assert_eq!(navlib_active(Some(&planar)), cfg!(windows));
+    }
+    #[test]
+    fn the_axis_reader_claims_the_device_once_for_each_focused_planar_view() {
+        let planar = super::super::tests::view();
+        let mut orbit = planar.clone();
+        orbit.rotate = true;
+        // Raw Input needs no claim.
+        let claims = cfg!(target_os = "macos");
+        // The view turned planar, or a planar view got the focus back.
+        assert_eq!(claims_device(false, true, Some(&planar)), claims);
+        // Still the same planar view.
+        assert!(!claims_device(true, true, Some(&planar)));
+        // Another application is in front.
+        assert!(!claims_device(false, false, Some(&planar)));
+        // NavLib has the device.
+        assert!(!claims_device(false, true, Some(&orbit)));
+        assert!(!claims_device(false, true, None));
     }
     #[test]
     #[ignore = "requires an installed, running 3DxWare driver"]

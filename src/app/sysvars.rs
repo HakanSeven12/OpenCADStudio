@@ -405,7 +405,7 @@ fn setvar_zoomwheel(
 /// PLANLOCK.
 fn setvar_planlock(
     app: &mut OpenCADStudio,
-    _i: usize,
+    i: usize,
     _name: &String,
     value: &Option<String>,
 ) -> Outcome {
@@ -417,7 +417,7 @@ fn setvar_planlock(
             }
             None => Err("SETVAR: 0 or 1 required.".into()),
         },
-        None => Ok((format!("PLANLOCK = {}", app.prefs.plan_lock as i32), false)),
+        None => Ok((format!("PLANLOCK = {}", app.plan_lock_on(i) as i32), false)),
     }
 }
 

@@ -215,21 +215,11 @@ fn input(shared: &Mutex<Bridge>, handle: HRAWINPUT) {
     let Ok(mut bridge) = shared.lock() else {
         return;
     };
-    if !bridge.focus
-        || !bridge
-            .view
-            .as_ref()
-            .is_some_and(|v| v.planar() && v.motion_enabled)
-    {
-        return;
-    }
-    let zoom = bridge.view.as_ref().unwrap().zoom;
-    let was_moving = bridge.pan.moving(zoom, false);
-    let mut accepted = false;
-    for report in bytes[header_size + 8..].chunks_exact(width).take(count) {
-        accepted |= bridge.pan.report(report);
-    }
-    if accepted && (was_moving || bridge.pan.moving(zoom, false)) {
-        bridge.wake();
-    }
+    bridge.planar_input(|pan| {
+        let mut accepted = false;
+        for report in bytes[header_size + 8..].chunks_exact(width).take(count) {
+            accepted |= pan.report(report);
+        }
+        accepted
+    });
 }

@@ -1081,7 +1081,6 @@ common =
     .layer-state-name-cannot-be-empty = 圖層狀態名稱不得為空白。
     .layers = 圖層
     .layout = 配置
-    .layout-name-silindi = 已刪除配置 「__ocs_fmt_0__」
     .layout-copied = 配置 「__ocs_fmt_0__」 已複製為 「__ocs_fmt_1__」
     .layout-template-none = __ocs_fmt_0__ 中沒有任何配置符合「__ocs_fmt_1__」
     .layouts-inserted = 已插入配置：__ocs_fmt_0__

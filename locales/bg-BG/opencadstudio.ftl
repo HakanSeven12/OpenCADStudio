@@ -1081,7 +1081,6 @@ common =
     .layer-state-name-cannot-be-empty = Името на състоянието на слой не може да е празно.
     .layers = Слоеве
     .layout = Оформление
-    .layout-name-silindi = Оформление "__ocs_fmt_0__" изтрито
     .layout-copied = Layout "__ocs_fmt_0__" copied as "__ocs_fmt_1__"
     .layout-template-none = No layout in __ocs_fmt_0__ matches "__ocs_fmt_1__"
     .layouts-inserted = Layouts inserted: __ocs_fmt_0__

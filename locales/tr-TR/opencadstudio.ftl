@@ -1064,7 +1064,6 @@ common =
     .layer-state-name-cannot-be-empty = Katman durumu adı boş olamaz.
     .layers = Katmanlar
     .layout = Yerleşim
-    .layout-name-silindi = "__ocs_fmt_0__" yerleşimi silindi
     .layout-copied = Layout "__ocs_fmt_0__" copied as "__ocs_fmt_1__"
     .layout-template-none = __ocs_fmt_0__ içinde "__ocs_fmt_1__" ile eşleşen pafta yok
     .layouts-inserted = Eklenen paftalar: __ocs_fmt_0__

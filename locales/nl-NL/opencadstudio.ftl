@@ -1080,7 +1080,6 @@ common =
     .layer-state-name-cannot-be-empty = Laagstatusnaam kan niet leeg zijn.
     .layers = Lagen
     .layout = Indeling
-    .layout-name-silindi = Lay-out "__ocs_fmt_0__" verwijderd
     .layout-copied = Layout "__ocs_fmt_0__" copied as "__ocs_fmt_1__"
     .layout-template-none = No layout in __ocs_fmt_0__ matches "__ocs_fmt_1__"
     .layouts-inserted = Layouts inserted: __ocs_fmt_0__

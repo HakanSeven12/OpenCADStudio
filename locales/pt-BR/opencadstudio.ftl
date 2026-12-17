@@ -1082,7 +1082,6 @@ common =
     .layer-state-name-cannot-be-empty = O nome do estado de camadas não pode estar vazio.
     .layers = Camadas
     .layout = Layout
-    .layout-name-silindi = O layout “__ocs_fmt_0__” foi excluído
     .layout-copied = Layout "__ocs_fmt_0__" copied as "__ocs_fmt_1__"
     .layout-template-none = No layout in __ocs_fmt_0__ matches "__ocs_fmt_1__"
     .layouts-inserted = Layouts inserted: __ocs_fmt_0__

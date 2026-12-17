@@ -1078,7 +1078,6 @@ common =
     .layer-state-name-cannot-be-empty = Tên trạng thái lớp không được để trống.
     .layers = Lớp
     .layout = Bố cục
-    .layout-name-silindi = Đã xóa bố cục "__ocs_fmt_0__"
     .layout-copied = Bố cục "__ocs_fmt_0__" được sao chép thành "__ocs_fmt_1__"
     .layout-template-none = No layout in __ocs_fmt_0__ matches "__ocs_fmt_1__"
     .layouts-inserted = Layouts inserted: __ocs_fmt_0__

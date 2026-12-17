@@ -1082,7 +1082,6 @@ common =
     .layer-state-name-cannot-be-empty = Le nom d'état du calque ne peut pas être vide.
     .layers = Calques
     .layout = Mise en page
-    .layout-name-silindi = Présentation « __ocs_fmt_0__ » supprimée
     .layout-copied = Layout "__ocs_fmt_0__" copied as "__ocs_fmt_1__"
     .layout-template-none = Aucune présentation dans __ocs_fmt_0__ ne correspond à "__ocs_fmt_1__"
     .layouts-inserted = Présentations insérées : __ocs_fmt_0__

@@ -1081,7 +1081,6 @@ common =
     .layer-state-name-cannot-be-empty = Tason tilan nimi ei voi olla tyhjä.
     .layers = Kerrokset
     .layout = Asettelu
-    .layout-name-silindi = Asettelu "__ocs_fmt_0__" poistettiin
     .layout-copied = Layout "__ocs_fmt_0__" copied as "__ocs_fmt_1__"
     .layout-template-none = No layout in __ocs_fmt_0__ matches "__ocs_fmt_1__"
     .layouts-inserted = Layouts inserted: __ocs_fmt_0__

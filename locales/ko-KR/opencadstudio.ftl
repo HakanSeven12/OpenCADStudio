@@ -1081,7 +1081,6 @@ common =
     .layer-state-name-cannot-be-empty = 레이어 상태 이름은 비워둘 수 없습니다.
     .layers = 레이어
     .layout = 레이아웃
-    .layout-name-silindi = 레이아웃 "__ocs_fmt_0__" 삭제됨
     .layout-copied = Layout "__ocs_fmt_0__" copied as "__ocs_fmt_1__"
     .layout-template-none = No layout in __ocs_fmt_0__ matches "__ocs_fmt_1__"
     .layouts-inserted = Layouts inserted: __ocs_fmt_0__

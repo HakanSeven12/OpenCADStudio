@@ -3995,7 +3995,6 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Layers: {}" => Some(("layers", "layers")),
         "Layout" => Some(("common", "layout")),
         "Layout\nTabs" => Some(("view", "layout-tabs")),
-        "Layout \"{name}\" silindi" => Some(("common", "layout-name-silindi")),
         "Layout \"{source}\" copied as \"{name}\"" => Some(("common", "layout-copied")),
         "No layout in {} matches \"{}\"" => Some(("common", "layout-template-none")),
         "Layouts inserted: {}" => Some(("common", "layouts-inserted")),

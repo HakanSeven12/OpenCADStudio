@@ -1069,7 +1069,6 @@ common =
     .layer-state-name-cannot-be-empty = レイヤー状態名を空にはできません。
     .layers = レイヤー
     .layout = レイアウト
-    .layout-name-silindi = レイアウト "__ocs_fmt_0__" を削除しました
     .layout-copied = Layout "__ocs_fmt_0__" copied as "__ocs_fmt_1__"
     .layout-template-none = No layout in __ocs_fmt_0__ matches "__ocs_fmt_1__"
     .layouts-inserted = Layouts inserted: __ocs_fmt_0__

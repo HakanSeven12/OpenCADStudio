@@ -1085,7 +1085,6 @@ common =
     .layer-state-name-cannot-be-empty = ຊື່ສະຖານະເລເຢີຕ້ອງບໍ່ຫວ່າງເປົ່າ.
     .layers = ເລເຢີ
     .layout = ເລເອົາຕ໌
-    .layout-name-silindi = ລຶບເລເອົາຕ໌ "__ocs_fmt_0__" ແລ້ວ
     .layout-copied = Layout "__ocs_fmt_0__" copied as "__ocs_fmt_1__"
     .layout-template-none = No layout in __ocs_fmt_0__ matches "__ocs_fmt_1__"
     .layouts-inserted = Layouts inserted: __ocs_fmt_0__

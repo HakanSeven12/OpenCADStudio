@@ -1059,7 +1059,6 @@ common =
     .layer-state-name-cannot-be-empty = 层态名称不能为空 。
     .layers = 图层
     .layout = 布局
-    .layout-name-silindi = 布局“__ocs_fmt_0__”已删除
     .layout-copied = 布局“__ocs_fmt_0__”已复制为“__ocs_fmt_1__”
     .layout-template-none = __ocs_fmt_0__ 中没有与“__ocs_fmt_1__”匹配的布局
     .layouts-inserted = 已插入布局：__ocs_fmt_0__

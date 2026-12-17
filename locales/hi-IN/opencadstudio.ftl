@@ -1066,7 +1066,6 @@ common =
     .layer-state-name-cannot-be-empty = लेयर स्थिति का नाम खाली नहीं हो सकता।
     .layers = लेयर
     .layout = लेआउट
-    .layout-name-silindi = लेआउट “__ocs_fmt_0__” हटाया गया
     .layout-copied = Layout "__ocs_fmt_0__" copied as "__ocs_fmt_1__"
     .layout-template-none = No layout in __ocs_fmt_0__ matches "__ocs_fmt_1__"
     .layouts-inserted = Layouts inserted: __ocs_fmt_0__

@@ -1376,7 +1376,7 @@ impl OpenCADStudio {
                 if self.tabs[i].scene.delete_layout(&name) {
                     self.layout_ui.layout_rename_state = None;
                     self.command_line
-                        .push_output(crate::tf!("Layout \"{name}\" silindi").as_ref());
+                        .push_output(crate::tf!("Layout '{name}' deleted.").as_ref());
                     self.tabs[i].dirty = true;
                 }
                 Task::batch([cancel_task, switch_task])

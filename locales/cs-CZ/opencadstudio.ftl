@@ -1087,7 +1087,6 @@ common =
     .layer-state-name-cannot-be-empty = Název stavu hladin nesmí být prázdný.
     .layers = Hladiny
     .layout = Rozvržení
-    .layout-name-silindi = Rozvržení „__ocs_fmt_0__“ bylo odstraněno
     .layout-copied = Rozvržení „__ocs_fmt_0__“ bylo zkopírováno jako „__ocs_fmt_1__“
     .layout-template-none = No layout in __ocs_fmt_0__ matches "__ocs_fmt_1__"
     .layouts-inserted = Layouts inserted: __ocs_fmt_0__

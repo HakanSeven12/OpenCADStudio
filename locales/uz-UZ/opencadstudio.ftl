@@ -1078,7 +1078,6 @@ common =
     .layer-state-name-cannot-be-empty = Qatlam holati nomi böş bölişi mumkin emas.
     .layers = Qatlamlar
     .layout = Maket
-    .layout-name-silindi = "__ocs_fmt_0__" maketi öçirildi
     .layout-copied = "__ocs_fmt_0__" maketi "__ocs_fmt_1__" sifatida nusxalandi
     .layout-template-none = __ocs_fmt_0__ içida "__ocs_fmt_1__" ga mos keladigan maket yöq
     .layouts-inserted = Qöşilgan maketlar: __ocs_fmt_0__

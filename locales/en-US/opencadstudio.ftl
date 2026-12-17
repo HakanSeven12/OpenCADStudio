@@ -1078,7 +1078,6 @@ common =
     .layer-state-name-cannot-be-empty = Layer state name cannot be empty.
     .layers = Layers
     .layout = Layout
-    .layout-name-silindi = Layout "__ocs_fmt_0__" deleted
     .layout-copied = Layout "__ocs_fmt_0__" copied as "__ocs_fmt_1__"
     .layout-template-none = No layout in __ocs_fmt_0__ matches "__ocs_fmt_1__"
     .layouts-inserted = Layouts inserted: __ocs_fmt_0__

@@ -1080,7 +1080,6 @@ common =
     .layer-state-name-cannot-be-empty = A fóliaállapot neve nem lehet üres.
     .layers = Fóliák
     .layout = Elrendezés
-    .layout-name-silindi = A(z) „__ocs_fmt_0__” elrendezés törölve
     .layout-copied = A(z) "__ocs_fmt_0__" elrendezés másolata: "__ocs_fmt_1__"
     .layout-template-none = A(z) __ocs_fmt_0__ fájlban egyik elrendezés sem felel meg ennek: „__ocs_fmt_1__”
     .layouts-inserted = Beszúrt elrendezések: __ocs_fmt_0__

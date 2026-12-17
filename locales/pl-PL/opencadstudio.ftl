@@ -1081,7 +1081,6 @@ common =
     .layer-state-name-cannot-be-empty = Nazwa stanu warstwy nie może być pusta.
     .layers = Warstwy
     .layout = Układ
-    .layout-name-silindi = Układ „__ocs_fmt_0__” został usunięty
     .layout-copied = Layout "__ocs_fmt_0__" copied as "__ocs_fmt_1__"
     .layout-template-none = No layout in __ocs_fmt_0__ matches "__ocs_fmt_1__"
     .layouts-inserted = Layouts inserted: __ocs_fmt_0__

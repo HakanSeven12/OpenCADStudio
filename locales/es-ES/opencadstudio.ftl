@@ -1082,7 +1082,6 @@ common =
     .layer-state-name-cannot-be-empty = El nombre del estado de capa no puede estar vacío.
     .layers = Capas
     .layout = Presentación
-    .layout-name-silindi = Se eliminó la presentación «__ocs_fmt_0__»
     .layout-copied = Layout "__ocs_fmt_0__" copied as "__ocs_fmt_1__"
     .layout-template-none = No layout in __ocs_fmt_0__ matches "__ocs_fmt_1__"
     .layouts-inserted = Layouts inserted: __ocs_fmt_0__

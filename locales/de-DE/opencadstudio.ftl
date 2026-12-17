@@ -1082,7 +1082,6 @@ common =
     .layer-state-name-cannot-be-empty = Der Name des Ebenen-Status kann nicht leer sein.
     .layers = Ebenen
     .layout = Layout
-    .layout-name-silindi = Layout „__ocs_fmt_0__“ gelöscht
     .layout-copied = Layout "__ocs_fmt_0__" copied as "__ocs_fmt_1__"
     .layout-template-none = No layout in __ocs_fmt_0__ matches "__ocs_fmt_1__"
     .layouts-inserted = Layouts inserted: __ocs_fmt_0__

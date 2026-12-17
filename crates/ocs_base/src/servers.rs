@@ -289,6 +289,28 @@ mod tests {
         assert!(allowed(url));
         set_saved([], false);
         assert!(!allowed(url));
+        set_saved([], true);
+        assert!(allowed("https://any.test/a.png"), "all servers");
+        set_saved([], false);
+        assert!(!allowed("https://any.test/a.png"));
+    }
+
+    #[test]
+    fn a_typed_server_takes_the_form_of_the_list() {
+        for (typed, entry_of) in [
+            (r"\\Files", Some(r"\\files")),
+            ("//files/plans/a.dwg", Some(r"\\files")),
+            ("https://Example.com/plans", Some("example.com")),
+            ("http://example.com:8080", Some("example.com")),
+            ("", None),
+            ("files", None),
+            (r"C:\plans", None),
+            (r"\\", None),
+            ("https://", None),
+            (r"\\?\GLOBALROOT\x", None),
+        ] {
+            assert_eq!(entry(typed).as_deref(), entry_of, "{typed}");
+        }
     }
 
     #[test]

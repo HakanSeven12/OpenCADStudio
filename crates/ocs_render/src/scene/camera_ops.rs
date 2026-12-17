@@ -1985,13 +1985,10 @@ impl Scene {
             // Hatches, wipeouts and raster images are GPU-only and may carry
             // no normal wire outline, so include their visible paper bounds.
             let (hatches, wipeouts, images) = self.paper_sheet_render_models();
+            // At the height each one is drawn at, as the model's extents.
             for hatch in hatches.iter().chain(wipeouts.iter()) {
-                for &[x, y] in hatch.boundary.iter() {
-                    include(
-                        hatch.world_origin[0] + x as f64,
-                        hatch.world_origin[1] + y as f64,
-                        0.0,
-                    );
+                for [x, y, z] in hatch.world_outline() {
+                    include(hatch.world_origin[0] + x, hatch.world_origin[1] + y, z);
                 }
             }
             for image in images.iter() {
@@ -2283,15 +2280,15 @@ impl Scene {
             } else {
                 std::sync::Arc::new(self.synced_hatch_models(&self.view_spec(block, None, scale, None, None), false))
             };
+            // Each fill is measured where it is drawn: at its elevation, or
+            // in its own plane, not on Z = 0. The depth a viewport and ZOOM
+            // EXTENTS size from these extents left out a fill far below the
+            // rest of the model, and it was not drawn.
             for hatch in hatches.iter() {
-                for &[x, y] in hatch.boundary.iter() {
-                    // NaN-NaN separators between disconnected paths fall out on
+                for [x, y, z] in hatch.world_outline() {
+                    // NaN separators between disconnected paths fall out on
                     // the finite test — they must not be treated as vertices.
-                    let point = glam::DVec3::new(
-                        hatch.world_origin[0] + x as f64,
-                        hatch.world_origin[1] + y as f64,
-                        0.0,
-                    );
+                    let point = glam::DVec3::new(hatch.world_origin[0] + x, hatch.world_origin[1] + y, z);
                     if point.is_finite() {
                         fold!(Some((point, point)));
                     }

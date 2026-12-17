@@ -146,6 +146,15 @@ pub enum HostRequest {
     MviewSwitchLayout(String),
     /// Cancel MVIEW's temporary Model-space step and return to its layout.
     MviewCancelToLayout(String),
+    /// Open `layout` and place the model area `view` on it (MVIEW started in
+    /// model space).
+    MviewPlaceOnLayout {
+        layout: String,
+        view: Box<document::tables::View>,
+    },
+    /// End that placement and return to model space. `first_open`: the layout
+    /// opened for the first time and still lacks the viewport it gets then.
+    MviewBackToModel { first_open: bool },
     /// Quick-print the bounding box of the given selected entities to a PDF.
     QuickPrint(Vec<document::Handle>),
     /// Open the in-place editor (plain box or rich MText editor, per type) for
@@ -912,6 +921,13 @@ pub enum DocumentEdit {
     MviewCreate {
         viewport: document::entities::Viewport,
         preserve_view: bool,
+    },
+    /// Create a paper-space viewport at its own view and scale. `scale` names
+    /// the scale when it is a listed one; `lock` locks the display.
+    MviewPlace {
+        viewport: document::entities::Viewport,
+        scale: Option<String>,
+        lock: bool,
     },
     /// Create a viewport clipped by either a new polygon boundary or an
     /// existing closed paper-space entity.

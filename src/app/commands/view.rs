@@ -1192,22 +1192,40 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_layoutmanager
 ));
 
+/// How far the model's plan view is turned, in radians as VIEWTWIST counts
+/// them; 0 for a view that is not a plan view.
+fn plan_twist(scene: &crate::scene::Scene) -> f64 {
+    let camera = scene.view_state.camera.borrow();
+    let plan = (camera.rotation * glam::Vec3::Z).z > 1.0 - 1e-6;
+    let twist = -f64::from(camera.roll());
+    // The camera keeps the turn in single precision: no turn reads as none.
+    if plan && twist.abs() > 1e-6 {
+        twist
+    } else {
+        0.0
+    }
+}
+
 /// ── Layout / viewport ──────────────────────────────────────────
 fn start_mview(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::layout::mview::MviewCommand;
     if app.tabs[i].scene.session.current_layout == "Model" {
-        app.command_line.push_error(
-            crate::t!("MVIEW: switch to a paper space layout first.").as_ref(),
-        );
+        let mut layouts = app.tabs[i].scene.layout_names();
+        layouts.retain(|name| name != "Model");
+        if layouts.is_empty() {
+            app.command_line
+                .push_error(crate::t!("MVIEW: switch to a paper space layout first.").as_ref());
+        } else {
+            let new_cmd = MviewCommand::from_model(layouts, plan_twist(&app.tabs[i].scene));
+            app.command_line.push_info(&new_cmd.prompt());
+            app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+        }
     } else {
-        use crate::modules::layout::mview::MviewCommand;
         let scene = &app.tabs[i].scene;
         let layout = scene.session.current_layout.clone();
-        let paper_bounds = scene
-            .printable_area_limits()
-            .or_else(|| scene.paper_limits())
-            .unwrap_or(((0.0, 0.0), (297.0, 210.0)));
         let views = scene.session.document.views.iter().cloned().collect();
-        let new_cmd = MviewCommand::new(layout, paper_bounds, views);
+        let new_cmd = MviewCommand::new(layout, scene.mview_paper_bounds(), views)
+            .with_scales(scene.mview_scales(), scene.default_scale_unit_factor());
         app.command_line.push_info(&new_cmd.prompt());
         app.tabs[i].active_cmd = Some(Box::new(new_cmd));
     }

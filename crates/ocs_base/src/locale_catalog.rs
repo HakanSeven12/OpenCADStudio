@@ -4239,6 +4239,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "MVIEW Insert view  Choose a named view or [New]:" => Some(("layout", "mview-insert-view-choose-a-named-view-or-new")),
         "MVIEW Insert view  No named views; choose [New]:" => Some(("layout", "mview-insert-view-no-named-views-choose-new")),
         "MVIEW Insert view  Specify placement point:" => Some(("layout", "mview-insert-view-specify-placement-point")),
+        "MVIEW  Enter layout name <%{layout}>:" => Some(("layout", "mview-enter-layout-name")),
+        "MVIEW  Specify placement point or enter a scale <%{scale}>:" => Some(("layout", "mview-specify-placement-point-or-scale")),
         "MVIEW New view  Specify first model-space corner:" => Some(("layout", "mview-new-view-specify-first-model-space-corne")),
         "MVIEW New view  Specify opposite model-space corner:" => Some(("layout", "mview-new-view-specify-opposite-model-space-co")),
         "MVIEW Object  Select a circle, full ellipse, or closed polyline:" => Some(("layout", "mview-object-select-a-circle-full-ellipse-or-c")),

@@ -1115,7 +1115,16 @@ impl OpenCADStudio {
         }
         timing.handles = elapsed(t_hit);
         let mut handles: Vec<Handle> =
-            scene::pick::hit_test::box_hit(a, p, crossing, &area_candidates, view_rot, eye, bounds)
+            scene::pick::hit_test::box_hit_clipped(
+                a,
+                p,
+                crossing,
+                &area_candidates,
+                view_rot,
+                eye,
+                bounds,
+                edit_cam.is_some(),
+            )
                 .into_iter()
                 .filter_map(Scene::handle_from_wire_name)
                 .collect();

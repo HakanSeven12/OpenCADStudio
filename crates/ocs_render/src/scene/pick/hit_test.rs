@@ -2229,13 +2229,36 @@ pub fn box_hit<W: WireSource + ?Sized>(
     eye: glam::DVec3,
     bounds: Rectangle,
 ) -> Vec<&str> {
-    // Clamp the selection box to the pane rectangle so it can't reach geometry
-    // the GPU scissored out of a floating viewport (the hit-test wire set runs
-    // past the visible rect). No-op in model space, where bounds is the canvas.
-    let min_x = corner_a.x.min(corner_b.x).max(0.0);
-    let max_x = corner_a.x.max(corner_b.x).min(bounds.width);
-    let min_y = corner_a.y.min(corner_b.y).max(0.0);
-    let max_y = corner_a.y.max(corner_b.y).min(bounds.height);
+    box_hit_clipped(corner_a, corner_b, crossing, wires, view_rot, eye, bounds, true)
+}
+
+/// [`box_hit`], clamping the box to the pane rectangle only when `clip`.
+///
+/// A floating viewport clips: the GPU scissored out what lies past its pane
+/// (the hit-test wire set runs past the visible rect), so the box can't reach
+/// it. Elsewhere the box keeps its off-screen part: a first corner placed
+/// before a zoom or pan still selects everything between the corners.
+#[allow(clippy::too_many_arguments)]
+pub fn box_hit_clipped<W: WireSource + ?Sized>(
+    corner_a: Point,
+    corner_b: Point,
+    crossing: bool,
+    wires: &W,
+    view_rot: Mat4,
+    eye: glam::DVec3,
+    bounds: Rectangle,
+    clip: bool,
+) -> Vec<&str> {
+    let (pane_w, pane_h) = if clip {
+        (bounds.width, bounds.height)
+    } else {
+        (f32::INFINITY, f32::INFINITY)
+    };
+    let pane_min = if clip { 0.0 } else { f32::NEG_INFINITY };
+    let min_x = corner_a.x.min(corner_b.x).max(pane_min);
+    let max_x = corner_a.x.max(corner_b.x).min(pane_w);
+    let min_y = corner_a.y.min(corner_b.y).max(pane_min);
+    let max_y = corner_a.y.max(corner_b.y).min(pane_h);
 
     // A box clamped entirely off the pane holds nothing. A box with no width
     // or no height still selects what lies on it or crosses it, as in the

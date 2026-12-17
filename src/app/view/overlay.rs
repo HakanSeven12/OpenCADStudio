@@ -479,7 +479,9 @@ impl iced::widget::canvas::Program<Message> for MTextPreview {
             });
             frame.fill(
                 &outline,
-                if self.inplace && self.background {
+                if let Some(fill) = cell.fill {
+                    fill
+                } else if self.inplace && self.background {
                     // Show Background: the box is filled, the drawing behind
                     // it hidden.
                     theme.palette().background.weak.color
@@ -494,9 +496,15 @@ impl iced::widget::canvas::Program<Message> for MTextPreview {
             );
             frame.stroke(
                 &outline,
-                Stroke::default()
+                Stroke {
+                    line_dash: iced::widget::canvas::LineDash {
+                        segments: if cell.fill.is_some() { &[4.0, 3.0] } else { &[] },
+                        offset: 0,
+                    },
+                    ..Stroke::default()
+                }
                     .with_color(theme.palette().primary.base.color)
-                    .with_width(2.0),
+                    .with_width(if cell.fill.is_some() { 1.0 } else { 2.0 }),
             );
         }
         if self.inplace {
@@ -3799,6 +3807,7 @@ mod cell_editor_wheel_tests {
                 p(100.0, 160.0),
             ],
             height: 60.0,
+            fill: None,
         };
         let editor = MTextPreview {
             segments: Vec::new(),

@@ -1070,6 +1070,10 @@ impl Scene {
                     }
                 }
             }
+            // The cell being typed in shows its own box, not the band.
+            if cell_edit {
+                continue;
+            }
             for corners in &indicator.outlines {
                 // A band inside each edge of the range: a quarter of the
                 // label text height wide, never thinner than 4 pixels.
@@ -1294,7 +1298,8 @@ mod table_fill_cue_tests {
     }
 
     /// The cell editor hides the table behind its picture; the row and
-    /// column labels and the edited cell's band stay drawn.
+    /// column labels stay drawn, the edited cell's band does not: the typing
+    /// box takes its place.
     #[test]
     fn the_cell_editor_keeps_the_row_and_column_labels() {
         let mut scene = Scene::new();
@@ -1318,10 +1323,11 @@ mod table_fill_cue_tests {
         assert_eq!(picked(&scene), 0, "a command preview hides the labels");
 
         scene.table_edit.table_cell_editing = Some(handle);
-        assert!(picked(&scene) > 0, "the cell editor keeps them");
+        let typing = picked(&scene);
+        assert!(typing > 0, "the cell editor keeps them");
 
         scene.set_command_preview_hidden(&[]);
         scene.table_edit.table_cell_editing = None;
-        assert!(picked(&scene) > 0, "a shown table keeps them");
+        assert_eq!(picked(&scene), typing + 4, "a shown table has the cell's band too");
     }
 }

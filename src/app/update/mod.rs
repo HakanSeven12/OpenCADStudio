@@ -445,6 +445,7 @@ impl OpenCADStudio {
                 self.plot_ui.plot_setup_template = previous;
             }
             self.print_all.print_all_options = false;
+            self.refresh_print_all_setups();
             self.active_modal = Some(PrintAll);
             self.reset_modal_geometry();
             return;

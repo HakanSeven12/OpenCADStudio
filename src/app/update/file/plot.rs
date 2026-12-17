@@ -1455,7 +1455,7 @@ impl OpenCADStudio {
         self.stamp_plot_fields();
         let pages = if all_layouts {
             let i = self.active_tab;
-            let saved = std::mem::take(&mut self.print_all.print_all_layouts);
+            let saved = self.take_print_all_choices();
             self.print_all.print_all_layouts = self.tabs[i]
                 .scene
                 .layout_names()
@@ -1464,7 +1464,7 @@ impl OpenCADStudio {
                 .map(|name| (name, true))
                 .collect();
             let result = self.print_all_pages();
-            self.print_all.print_all_layouts = saved;
+            self.restore_print_all_choices(saved);
             let pages = result?;
             if pages.is_empty() {
                 return Err(
@@ -1495,10 +1495,10 @@ impl OpenCADStudio {
             );
         }
         self.stamp_plot_fields();
-        let saved = std::mem::take(&mut self.print_all.print_all_layouts);
+        let saved = self.take_print_all_choices();
         self.print_all.print_all_layouts = names.iter().cloned().map(|name| (name, true)).collect();
         let result = self.print_all_pages();
-        self.print_all.print_all_layouts = saved;
+        self.restore_print_all_choices(saved);
         let pages = result?;
         if pages.is_empty() {
             return Err(crate::t!("Nothing to publish: no page could be built.").into_owned());
@@ -1681,9 +1681,137 @@ impl OpenCADStudio {
             .map(|name| (name, true))
             .collect();
         self.print_all.print_all_settings_override = false;
+        // Each opening starts from the layouts' own page setups.
+        self.print_all.print_all_setups.clear();
+        self.refresh_print_all_setups();
         self.active_modal = Some(crate::app::ModalKind::PrintAll);
         self.reset_modal_geometry();
         Task::none()
+    }
+
+    /// Set the Print All dialog's choices aside for an output that names its
+    /// own layouts, each plotted with its own page setup.
+    fn take_print_all_choices(&mut self) -> SavedPrintAllChoices {
+        SavedPrintAllChoices {
+            layouts: std::mem::take(&mut self.print_all.print_all_layouts),
+            setups: std::mem::take(&mut self.print_all.print_all_setups),
+            save_to_layouts: std::mem::replace(&mut self.print_all.print_all_save_to_layouts, false),
+        }
+    }
+
+    fn restore_print_all_choices(&mut self, saved: SavedPrintAllChoices) {
+        self.print_all.print_all_layouts = saved.layouts;
+        self.print_all.print_all_setups = saved.setups;
+        self.print_all.print_all_save_to_layouts = saved.save_to_layouts;
+    }
+
+    /// Read again the drawing's named page setups and what each layout and
+    /// each named setup prints on. A choice naming a setup that is gone falls
+    /// back to the layout's own page setup.
+    pub(in crate::app) fn refresh_print_all_setups(&mut self) {
+        let scene = &self.tabs[self.active_tab].scene;
+        let names = scene.page_setup_names();
+        let setup_sheets = names
+            .iter()
+            .filter_map(|name| {
+                let setup = scene.page_setup_get(name)?;
+                Some((name.clone(), page_setup_sheet_label(&setup)))
+            })
+            .collect();
+        let layout_sheets = self
+            .print_all
+            .print_all_layouts
+            .iter()
+            .filter_map(|(name, _)| {
+                let setup = scene.session.plot_settings_for(name)?;
+                Some((name.clone(), page_setup_sheet_label(&setup)))
+            })
+            .collect();
+        self.print_all
+            .print_all_setups
+            .retain(|_, setup| names.iter().any(|name| name == setup));
+        self.print_all.print_all_setup_names = names;
+        self.print_all.print_all_setup_sheets = setup_sheets;
+        self.print_all.print_all_layout_sheets = layout_sheets;
+    }
+
+    /// Write the named page setups chosen in Print All into the selected
+    /// layouts, the way Set Current of the Plot dialog writes one into the
+    /// current layout.
+    pub(in crate::app) fn save_print_all_setups_to_layouts(&mut self) -> Result<(), String> {
+        let assignments: Vec<(String, String)> = self
+            .print_all
+            .print_all_layouts
+            .iter()
+            .filter(|(_, on)| *on)
+            .filter_map(|(layout, _)| {
+                let setup = self.print_all.print_all_setups.get(layout)?;
+                Some((layout.clone(), setup.clone()))
+            })
+            .collect();
+        if assignments.is_empty() {
+            return Ok(());
+        }
+        // One undo step takes the layouts back to their page setups.
+        self.push_undo_snapshot(self.active_tab, "PAGESETUP");
+        for (layout, setup) in &assignments {
+            self.assign_page_setup_to_layout(layout, setup)?;
+        }
+        if !assignments.is_empty() {
+            // The layouts now hold the setups: they are their own again.
+            for (layout, _) in &assignments {
+                self.print_all.print_all_setups.remove(layout);
+            }
+            self.refresh_print_all_setups();
+        }
+        Ok(())
+    }
+
+    /// Make the named page setup `setup` the page setup of `layout`.
+    pub(in crate::app) fn assign_page_setup_to_layout(
+        &mut self,
+        layout: &str,
+        setup: &str,
+    ) -> Result<(), String> {
+        let i = self.active_tab;
+        let settings = self.tabs[i].scene.page_setup_get(setup).ok_or_else(|| {
+            let name = setup;
+            crate::tf!("the drawing has no page setup named '{name}'.").into_owned()
+        })?;
+        let original_layout = self.tabs[i].scene.session.current_layout.clone();
+        let original_viewport = self.tabs[i].scene.session.active_viewport;
+        let original_dialog = self.plot_ui.plot_dialog.clone();
+        let original_style = self.plot_style_panel.active_plot_style.clone();
+        let original_window = self.plot_ui.plot_window;
+        let original_setup = self.plot_ui.plot_setup_template.clone();
+        let original_camera = self.tabs[i].scene.view_state.camera.borrow().clone();
+        let original_camera_generation = self.tabs[i].scene.epochs.camera_generation;
+
+        let scene = &mut self.tabs[i].scene;
+        scene.session.current_layout = layout.to_string();
+        scene.session.active_viewport = None;
+        scene.load_current_layout_state();
+        // A page set on a never-opened layout opens it, as PAGESETUP does.
+        if scene.layout_setup.unopened_layouts.remove(layout) {
+            scene.initialize_layout_default_viewport(layout);
+        }
+        self.plot_ui.plot_dialog.paper_space = true;
+        self.plot_ui.plot_window = None;
+        self.plot_ui.plot_dialog.window = None;
+        self.load_plotsettings_into_dialog(&settings);
+        self.apply_dialog_to_layout();
+
+        self.tabs[i].scene.session.current_layout = original_layout;
+        self.tabs[i].scene.session.active_viewport = original_viewport;
+        self.tabs[i].scene.load_current_layout_state();
+        self.plot_ui.plot_dialog = original_dialog;
+        self.plot_style_panel.active_plot_style = original_style;
+        self.plot_ui.plot_window = original_window;
+        self.plot_ui.plot_setup_template = original_setup;
+        *self.tabs[i].scene.view_state.camera.borrow_mut() = original_camera;
+        self.tabs[i].scene.epochs.camera_generation = original_camera_generation;
+        self.tabs[i].scene.bump_geometry_no_blocks();
+        Ok(())
     }
 
     pub(in crate::app) fn on_print_all_options(&mut self) -> Task<Message> {
@@ -1737,13 +1865,27 @@ impl OpenCADStudio {
 
     pub(in crate::app) fn print_all_pages(&mut self) -> Result<Vec<crate::output::pdf_export::PdfPageInput>, String> {
         self.stamp_plot_fields();
+        if self.print_all.print_all_save_to_layouts {
+            self.save_print_all_setups_to_layouts()?;
+        }
         let available = self.tabs[self.active_tab].scene.layout_names();
+        let scene = &self.tabs[self.active_tab].scene;
         let selected: Vec<(String, Option<document::objects::PlotSettings>)> = self
             .print_all.print_all_layouts
             .iter()
             .filter(|(name, checked)| *checked && available.contains(name))
-            .map(|(name, _)| (name.clone(), None))
-            .collect();
+            .map(|(name, _)| {
+                // A named page setup chosen for the layout, else its own.
+                let setup = match self.print_all.print_all_setups.get(name) {
+                    Some(setup) => Some(scene.page_setup_get(setup).ok_or_else(|| {
+                        let name = setup;
+                        crate::tf!("the drawing has no page setup named '{name}'.").into_owned()
+                    })?),
+                    None => None,
+                };
+                Ok((name.clone(), setup))
+            })
+            .collect::<Result<_, String>>()?;
         if selected.is_empty() {
             return Err(crate::t!("Select at least one layout.").into_owned());
         }
@@ -1819,7 +1961,10 @@ impl OpenCADStudio {
                     })?,
                 };
                 self.enter_plot_layout(i, name);
-                if let Some(dialog) = &override_dialog {
+                // A page setup given for the sheet wins over the shared
+                // Print All options, which stand in for the layout's own.
+                let override_dialog = override_dialog.as_ref().filter(|_| setup.is_none());
+                if let Some(dialog) = override_dialog {
                     self.plot_ui.plot_dialog = dialog.clone();
                     self.plot_style_panel.active_plot_style = override_style.clone().flatten();
                     self.plot_ui.plot_window = original_window;
@@ -3524,6 +3669,7 @@ impl OpenCADStudio {
                 if let Some(previous) = self.print_all.print_all_plot_window_prev.take() {
                     self.plot_ui.plot_window = previous;
                 }
+                self.refresh_print_all_setups();
                 self.active_modal = Some(crate::app::ModalKind::PrintAll);
                 self.reset_modal_geometry();
                 Task::none()
@@ -4822,4 +4968,32 @@ fn rewritten_plot_style_table(
     fresh.named_entries.clone_from(&table.named_entries);
     fresh.load_warnings.clone_from(&table.load_warnings);
     fresh
+}
+
+/// The Print All dialog's choices, set aside while an output that names its
+/// own layouts runs.
+struct SavedPrintAllChoices {
+    layouts: Vec<(String, bool)>,
+    setups: std::collections::HashMap<String, String>,
+    save_to_layouts: bool,
+}
+
+/// What a page setup prints on, for the Print All list:
+/// `ISO A1 (594 × 841 mm) · Landscape`.
+pub(in crate::app) fn page_setup_sheet_label(setup: &document::objects::PlotSettings) -> String {
+    use document::objects::PlotRotation;
+    let paper = crate::io::paper_catalog::from_drawing(
+        &setup.paper_size,
+        setup.paper_width,
+        setup.paper_height,
+    );
+    let (width, height) = (setup.paper_width, setup.paper_height);
+    let turned = matches!(setup.rotation, PlotRotation::Degrees90 | PlotRotation::Degrees270);
+    let (width, height) = if turned { (height, width) } else { (width, height) };
+    let orientation = if width > height {
+        crate::t!("Landscape")
+    } else {
+        crate::t!("Portrait")
+    };
+    format!("{} · {orientation}", paper.display())
 }

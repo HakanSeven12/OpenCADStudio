@@ -1150,6 +1150,10 @@ impl OpenCADStudio {
             candidate_handles.as_ref(),
         ));
         timing.hatch = elapsed(t_hit);
+        // A crossing box has already caught what its edges reach; those
+        // solids need no second test against their triangles (#1872).
+        let caught: Option<rustc_hash::FxHashSet<Handle>> =
+            crossing.then(|| handles.iter().copied().collect());
         handles.extend(scene.mesh_box_hit(
             a,
             p,
@@ -1157,7 +1161,7 @@ impl OpenCADStudio {
             view_rot,
             eye,
             bounds,
-            candidate_handles.as_ref(),
+            caught.as_ref(),
         ));
         handles.extend(scene.block_mesh_box_hit(
             a,
@@ -1166,7 +1170,7 @@ impl OpenCADStudio {
             view_rot,
             eye,
             bounds,
-            candidate_handles.as_ref(),
+            caught.as_ref(),
         ));
         // Reference-only entities (API v9) are plugin-owned display geometry:
         // a box/window selection must not pick them.

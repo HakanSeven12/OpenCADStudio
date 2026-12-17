@@ -13053,7 +13053,8 @@ impl Scene {
         handles
     }
 
-    /// Top-level solid handles caught by a rectangular selection box.
+    /// Top-level solid handles caught by a rectangular selection box,
+    /// past those in `decided` (already caught some other way).
     pub fn mesh_box_hit(
         &self,
         a: iced::Point,
@@ -13062,7 +13063,7 @@ impl Scene {
         view_rot: glam::Mat4,
         eye: glam::DVec3,
         bounds: iced::Rectangle,
-        _candidate_handles: Option<&HashSet<Handle>>,
+        decided: Option<&HashSet<Handle>>,
     ) -> Vec<Handle> {
         let meshes = self.interaction_meshes_arc();
         let lookup = self.mesh_pick_lookup(&meshes);
@@ -13070,6 +13071,9 @@ impl Scene {
         let handles: Vec<Handle> = lookup.keys().copied().collect();
         let mut out = Vec::new();
         for handle in handles {
+            if decided.is_some_and(|decided| decided.contains(&handle)) {
+                continue;
+            }
             if matches!(
                 self.session.document.get_entity(handle),
                 Some(EntityType::Insert(_))
@@ -13715,7 +13719,7 @@ impl Scene {
     /// Parent INSERT handles whose block-internal solid meshes fall in a
     /// rectangular selection box. A block whose visible body is a solid has
     /// no wires to catch, so box/lasso selection must test its instanced
-    /// meshes too.
+    /// meshes too. Handles in `decided` are already caught and skipped.
     pub fn block_mesh_box_hit(
         &self,
         a: iced::Point,
@@ -13724,7 +13728,7 @@ impl Scene {
         view_rot: glam::Mat4,
         eye: glam::DVec3,
         bounds: iced::Rectangle,
-        _candidate_handles: Option<&HashSet<Handle>>,
+        decided: Option<&HashSet<Handle>>,
     ) -> Vec<Handle> {
         if self.models.block_meshes.is_empty() {
             return Vec::new();
@@ -13735,6 +13739,9 @@ impl Scene {
         let handles: Vec<Handle> = lookup.keys().copied().collect();
         let mut out = Vec::new();
         for handle in handles {
+            if decided.is_some_and(|decided| decided.contains(&handle)) {
+                continue;
+            }
             if !matches!(
                 self.session.document.get_entity(handle),
                 Some(EntityType::Insert(_))

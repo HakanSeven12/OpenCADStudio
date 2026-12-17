@@ -3751,13 +3751,13 @@ mod tests {
         let _ = plugin_dispatch_log();
         let _ = app.update(crate::app::Message::DocumentFile(crate::ui::messages::DocumentFileMsg::FileOpened(
             7,
-            Ok((
+            Ok(Box::new((
                 "ocs_opened_dispatch.dxf".to_string(),
                 path.clone(),
                 document,
                 caches,
                 None,
-            )),
+            ))),
         )));
 
         let tab_id = app.tabs[app.active_tab].id;
@@ -7671,7 +7671,7 @@ DEAD
             let caches = crate::scene::build_derived_caches_with_progress(&doc, &|_| {}, None);
             app.update_root(Message::DocumentFile(crate::ui::messages::DocumentFileMsg::FileOpened(
                 id,
-                Ok(("x".into(), path.to_path_buf(), doc, caches, None)),
+                Ok(Box::new(("x".into(), path.to_path_buf(), doc, caches, None))),
             )))
         };
         let prompt_open = |app: &OpenCADStudio| {

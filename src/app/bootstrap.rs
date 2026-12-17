@@ -12,8 +12,10 @@ pub fn run() -> iced::Result {
     let view = OpenCADStudio::view;
     #[cfg(target_os = "android")]
     let view = view_below_status_bar;
-    iced::daemon(OpenCADStudio::boot, OpenCADStudio::update_root, view)
-    .settings(iced::Settings {
+    let daemon = iced::daemon(OpenCADStudio::boot, OpenCADStudio::update_root, view);
+    #[cfg(target_os = "windows")]
+    let daemon = daemon.executor::<WindowsExecutor>();
+    daemon.settings(iced::Settings {
         power_preference: iced::backend::PowerPreference::HighPerformance,
         ..iced::Settings::default()
     })
@@ -62,6 +64,54 @@ pub fn run() -> iced::Result {
             }
         }
     })
+}
+
+/// The Windows smol default stack can overflow while polling nested iced
+/// action streams during a file open. Give only the GUI executor a larger
+/// stack, without changing the environment or the parser/geometry pools.
+#[cfg(target_os = "windows")]
+struct WindowsExecutor {
+    executor: std::sync::Arc<smol::Executor<'static>>,
+    _shutdown: smol::channel::Sender<()>,
+}
+
+#[cfg(target_os = "windows")]
+impl iced::Executor for WindowsExecutor {
+    fn new() -> std::io::Result<Self> {
+        let executor = std::sync::Arc::new(smol::Executor::new());
+        let (shutdown, shutdown_signal) = smol::channel::bounded(1);
+        let workers = std::env::var("SMOL_THREADS")
+            .ok()
+            .and_then(|value| value.parse::<usize>().ok())
+            .unwrap_or(1);
+        for index in 0..workers {
+            let executor = executor.clone();
+            let shutdown_signal = shutdown_signal.clone();
+            std::thread::Builder::new()
+                .name(format!("ocs-ui-executor-{}", index + 1))
+                .stack_size(8 * 1024 * 1024)
+                .spawn(move || {
+                    while std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        smol::block_on(executor.run(shutdown_signal.recv()))
+                    }))
+                    .is_err()
+                    {}
+                })?;
+        }
+        executor.spawn(smol::process::driver()).detach();
+        Ok(Self {
+            executor,
+            _shutdown: shutdown,
+        })
+    }
+
+    fn spawn(&self, future: impl std::future::Future<Output = ()> + Send + 'static) {
+        self.executor.spawn(future).detach();
+    }
+
+    fn block_on<T>(&self, future: impl std::future::Future<Output = T>) -> T {
+        smol::block_on(future)
+    }
 }
 
 /// The window spans the status bar; the view starts below it.

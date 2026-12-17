@@ -115,7 +115,24 @@ fn block(doc: &Document, key: Handle) -> Result<(), String> {
     }
     Ok(())
 }
-fn read_record(doc: &Document, entry: &Entry) -> Result<SavedIfcXrefSnapshotV1, String> {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct StoredSnapshot {
+    pub(super) token: String,
+    bytes: Vec<u8>,
+    pub(super) checksum: String,
+}
+
+impl StoredSnapshot {
+    pub(super) fn decode(&self) -> Result<SavedIfcXrefSnapshotV1, String> {
+        let packet = decode_packet(&self.bytes)?;
+        if packet.token != self.token {
+            return Err("IFC packet token does not match the drawing binding".into());
+        }
+        Ok(packet)
+    }
+}
+
+fn read_record(doc: &Document, entry: &Entry) -> Result<StoredSnapshot, String> {
     let Some(ObjectType::XRecord(record)) = doc.objects.get(&entry.handle) else {
         return Err("Missing IFC continuity record".into());
     };
@@ -176,16 +193,17 @@ fn read_record(doc: &Document, entry: &Entry) -> Result<SavedIfcXrefSnapshotV1, 
     if digest(&bytes) != expected {
         return Err("IFC snapshot checksum mismatch".into());
     }
-    let packet = decode_packet(&bytes)?;
-    if packet.token != entry.key {
-        return Err("IFC packet token does not match the drawing binding".into());
-    }
-    Ok(packet)
+    Ok(StoredSnapshot {
+        token: entry.key.clone(),
+        bytes,
+        checksum: expected.to_owned(),
+    })
 }
-pub fn read_snapshot(
+
+pub(super) fn read_stored_snapshot(
     doc: &Document,
     key: Handle,
-) -> Result<Option<SavedIfcXrefSnapshotV1>, String> {
+) -> Result<Option<StoredSnapshot>, String> {
     block(doc, key)?;
     let Some((_, entries)) = index(doc)? else {
         return Ok(None);
@@ -196,10 +214,53 @@ pub fn read_snapshot(
         .map(|e| read_record(doc, e))
         .transpose()
 }
+pub struct InstalledSnapshot {
+    pub(in super::super) key: Handle,
+    pub(in super::super) packet: super::wire::SavedIfcXrefSnapshotV1,
+    pub(super) checksum: String,
+}
+
+/// Check the installed snapshot once. The proof stays local to the command
+/// until the INSERT and its tracked view tag have actually been committed.
+pub fn verify_installation(doc: &Document, key: Handle) -> Result<InstalledSnapshot, String> {
+    let record =
+        read_stored_snapshot(doc, key)?.ok_or("IFC reference projection could not be installed")?;
+    Ok(InstalledSnapshot {
+        key,
+        packet: record.decode()?,
+        checksum: record.checksum,
+    })
+}
+
+pub fn read_snapshot(
+    doc: &Document,
+    key: Handle,
+) -> Result<Option<SavedIfcXrefSnapshotV1>, String> {
+    read_stored_snapshot(doc, key)?
+        .as_ref()
+        .map(StoredSnapshot::decode)
+        .transpose()
+}
+
 pub fn write_snapshot(
     doc: &mut Document,
     key: Handle,
     packet: &SavedIfcXrefSnapshotV1,
+) -> Result<(), String> {
+    let previous = read_stored_snapshot(doc, key)?;
+    if let Some(record) = &previous {
+        record.decode()?;
+    }
+    write_snapshot_if_unchanged(doc, key, packet, previous.as_ref())
+}
+
+/// The expected record was semantically decoded when its reload guard was
+/// captured. Compare the exact checked bytes before replacing it.
+pub(super) fn write_snapshot_if_unchanged(
+    doc: &mut Document,
+    key: Handle,
+    packet: &SavedIfcXrefSnapshotV1,
+    expected: Option<&StoredSnapshot>,
 ) -> Result<(), String> {
     block(doc, key)?;
     if !token(&packet.token) {
@@ -219,8 +280,9 @@ pub fn write_snapshot(
             return Err("IFC snapshot scope already belongs to another view".into());
         }
     }
-    if let Some(previous) = previous {
-        read_record(doc, previous)?;
+    let actual = previous.map(|entry| read_record(doc, entry)).transpose()?;
+    if actual.as_ref() != expected {
+        return Err("IFC snapshot changed before replacement".into());
     }
     // Work on a private candidate: validation/codec errors never leave half a
     // dictionary or mismatched handle map in the accepted document.
@@ -275,8 +337,13 @@ pub fn write_snapshot(
         };
         d.add_entry(&packet.token, handle);
     }
-    // Validate the exact candidate that will be committed, including binding.
-    read_snapshot(&candidate, key)?.ok_or("IFC snapshot was not installed")?;
+    // encode_packet already validated the input. Verify the installed binding,
+    // checksum and exact payload without rebuilding the entire comparison graph.
+    let installed =
+        read_stored_snapshot(&candidate, key)?.ok_or("IFC snapshot was not installed")?;
+    if installed.token != packet.token || installed.bytes != bytes {
+        return Err("Installed IFC snapshot differs from its validated payload".into());
+    }
     *doc = candidate;
     Ok(())
 }
@@ -288,7 +355,7 @@ pub fn remove_snapshot(doc: &mut Document, key: Handle) -> Result<(), String> {
     let Some(entry) = entries.iter().find(|e| e.block == key) else {
         return Ok(());
     };
-    read_record(doc, entry)?;
+    read_record(doc, entry)?.decode()?;
     let Some(ObjectType::Dictionary(d)) = doc.objects.get_mut(&dictionary) else {
         return Err("Missing IFC dictionary".into());
     };

@@ -3,7 +3,7 @@
 use super::wire::{self, SavedIfcXrefSnapshotV1};
 use bim_drawing::{compare::*, output::*};
 use document::Handle;
-use std::collections::BTreeSet;
+use std::{borrow::Cow, collections::BTreeSet};
 
 // Legacy kinds 1 and 2 start at 2^52 and 2*2^52. Tracked IDs use the
 // disjoint upper half of kind 0, staying exactly representable in JS numbers.
@@ -19,7 +19,7 @@ pub struct StagedLines {
     pub report: FeatureCorrespondenceReport,
 }
 
-fn policy() -> ComparisonPolicy {
+pub(super) fn policy() -> ComparisonPolicy {
     let mut policy = ComparisonPolicy::unchanged_visible_v1();
     let sem = |revision: &str| RevisionedId {
         identity: PersistentId {
@@ -57,7 +57,7 @@ fn stage_feature_lines(
     occupied: &BTreeSet<u64>,
 ) -> Result<StagedLines, String> {
     // A corrupt saved packet is never treated as an empty/new baseline.
-    wire::encode_packet(previous)?;
+    wire::validate(previous)?;
     let policy = policy();
     // Structural and evidence validity remain mandatory even when this pair
     // cannot be compared. A valid changed view may regenerate with fresh keys;
@@ -75,9 +75,11 @@ fn stage_feature_lines(
     // independently qualified strokes under the existing endpoint and provenance
     // checks when the only option change is this known OCS default transition.
     let comparison_baseline = visibility_bias_baseline(&previous.view, &current);
+    let old_lines = line_comparison_view(comparison_baseline.as_ref().unwrap_or(&previous.view));
+    let new_lines = line_comparison_view(&current);
     let comparison = compare_feature_views(
-        comparison_baseline.as_ref().unwrap_or(&previous.view),
-        &current,
+        &old_lines,
+        &new_lines,
         previous.features.as_ref(),
         features.as_ref(),
         &policy,
@@ -171,7 +173,7 @@ fn stage_feature_lines(
         source_digest: digest.into(),
         policy: report.policy.clone(),
     };
-    wire::encode_packet(&packet)?;
+    wire::validate(&packet)?;
     Ok(StagedLines {
         reuse_refusal,
         packet,
@@ -180,7 +182,36 @@ fn stage_feature_lines(
     })
 }
 
-fn visibility_bias_baseline(
+/// V4 marks the whole result partial when one or more objects have incomplete
+/// silhouette coverage. The capture records these objects and ineligible lines.
+/// Compare the locally qualified lines using the usual coverage, provenance and
+/// endpoint checks. Keep the actual quality on the saved snapshot.
+fn line_comparison_view(view: &ComparisonView) -> Cow<'_, ComparisonView> {
+    let semantics = &view.context.generation.semantics;
+    if view.completion != Completion::Partial
+        || view.preparation != PreparationQualification::Qualified
+        || semantics.identity.scheme != "bim-drawing"
+        || semantics.identity.value != "downward-plan"
+        || semantics.revision != "4"
+        || !view
+            .objects
+            .iter()
+            .any(|o| o.projection == WorkStatus::Incomplete)
+    {
+        return Cow::Borrowed(view);
+    }
+    let mut scoped = view.clone();
+    scoped.completion = Completion::Complete;
+    for object in &mut scoped.objects {
+        if object.projection == WorkStatus::Incomplete {
+            object.eligibility =
+                LineEligibility::Ineligible(IneligibilityReason::IncompleteCoverage);
+        }
+    }
+    Cow::Owned(scoped)
+}
+
+pub(super) fn visibility_bias_baseline(
     previous: &ComparisonView,
     current: &ComparisonView,
 ) -> Option<ComparisonView> {
@@ -279,8 +310,7 @@ pub fn stage_reload(
     digest: &str,
     occupied: &BTreeSet<u64>,
 ) -> Result<StagedReload, String> {
-    let view = ocs_ifc::comparison::capture_view(slice).map_err(|e| e.to_string())?;
-    let features = ocs_ifc::comparison::capture_features(slice).map_err(|e| e.to_string())?;
+    let (view, features) = slice.capture_pair().map_err(|e| e.to_string())?;
     let staged = stage_feature_lines(previous, view, Some(features), digest, occupied)?;
     let cad = bind_cad(slice, &staged.packet, &staged.reverse_current)?;
     Ok(StagedReload {
@@ -296,7 +326,17 @@ fn bind_cad(
     packet: &SavedIfcXrefSnapshotV1,
     reverse: &BTreeSet<usize>,
 ) -> Result<ocs_ifc::CadPlan, String> {
-    let mut cad = slice.cad.clone();
+    bind_lines(slice.cad.clone(), packet, reverse)
+}
+
+pub(super) fn bind_lines(
+    mut cad: ocs_ifc::CadPlan,
+    packet: &SavedIfcXrefSnapshotV1,
+    reverse: &BTreeSet<usize>,
+) -> Result<ocs_ifc::CadPlan, String> {
+    if cad.entities.len() != packet.source_handles.len() {
+        return Err("Saved IFC line count differs from CAD".into());
+    }
     for (i, entity) in cad.entities.iter_mut().enumerate() {
         let document::EntityType::Line(line) = entity else {
             return Err("IFC comparison materialization is not a line".into());
@@ -369,7 +409,7 @@ pub fn initial_packet(
         source_digest: digest.into(),
         policy: policy().identity,
     };
-    wire::encode_packet(&packet)?;
+    wire::validate(&packet)?;
     Ok(packet)
 }
 
@@ -379,14 +419,13 @@ pub fn stage_initial(
     token: &str,
     occupied: &BTreeSet<u64>,
 ) -> Result<StagedInitial, String> {
-    let view = ocs_ifc::comparison::capture_view(slice).map_err(|e| e.to_string())?;
+    let (view, features) = slice.capture_pair().map_err(|e| e.to_string())?;
     let mut packet = initial_packet(view, digest, token, occupied)?;
-    packet.features =
-        Some(ocs_ifc::comparison::capture_features(slice).map_err(|e| e.to_string())?);
+    packet.features = Some(features);
     if packet.schema < 2 {
         packet.schema = 2;
     }
-    wire::encode_packet(&packet)?;
+    wire::validate(&packet)?;
     let cad = bind_cad(slice, &packet, &BTreeSet::new())?;
     Ok(StagedInitial { packet, cad })
 }

@@ -3,11 +3,11 @@
 use super::*;
 use bim_drawing::output::PersistentId;
 use bim_drawing_ifc::{
-    load_ifc_with_policy, IfcCsgFailurePolicy, IfcIdentityPolicy, IfcLoadOptions, IfcLoadPolicy,
-    IfcPreparationProfile, IfcSourceDescriptor,
+    load_ifc_for_continuity, load_ifc_with_policy, IfcCsgFailurePolicy, IfcIdentityPolicy,
+    IfcLoadOptions, IfcLoadPolicy, IfcPreparationProfile, IfcSourceDescriptor,
 };
 
-pub(super) fn load(bytes: &[u8], label: &str) -> Result<PlanModel, String> {
+pub(super) fn load(bytes: &[u8], label: &str, continuity: bool) -> Result<PlanModel, String> {
     // This adapter supports one input per prepared model. The caller supplies its
     // source name at load time; it is not inferred anew for each projection.
     let label = if label.is_empty() {
@@ -15,26 +15,28 @@ pub(super) fn load(bytes: &[u8], label: &str) -> Result<PlanModel, String> {
     } else {
         label
     };
-    let report = load_ifc_with_policy(
-        bytes,
-        &IfcLoadOptions {
-            source: IfcSourceDescriptor {
-                identity: PersistentId {
-                    scheme: "ocs.ifc.input".into(),
-                    value: label.into(),
-                },
-                coordinate_system: PersistentId {
-                    scheme: "ocs.ifc.frame".into(),
-                    value: label.into(),
-                },
+    let options = IfcLoadOptions {
+        source: IfcSourceDescriptor {
+            identity: PersistentId {
+                scheme: "ocs.ifc.input".into(),
+                value: label.into(),
             },
-            profile: IfcPreparationProfile::OcsCompatibleV1,
+            coordinate_system: PersistentId {
+                scheme: "ocs.ifc.frame".into(),
+                value: label.into(),
+            },
         },
-        IfcLoadPolicy {
-            csg_failures: IfcCsgFailurePolicy::Warn,
-            object_identity: IfcIdentityPolicy::AllowSnapshotLocal,
-        },
-    )
+        profile: IfcPreparationProfile::OcsCompatibleV1,
+    };
+    let policy = IfcLoadPolicy {
+        csg_failures: IfcCsgFailurePolicy::Warn,
+        object_identity: IfcIdentityPolicy::AllowSnapshotLocal,
+    };
+    let report = if continuity {
+        load_ifc_for_continuity(bytes, &options, policy)
+    } else {
+        load_ifc_with_policy(bytes, &options, policy)
+    }
     .map_err(|e| {
         if e.code == "ifc.invalid_step" {
             format!(
@@ -71,13 +73,9 @@ pub(super) fn load(bytes: &[u8], label: &str) -> Result<PlanModel, String> {
         project_global_id: model.project_global_id().map(str::to_owned),
         // Keep OCS's normalized-BOM digest for existing snapshot-local XREF keys.
         // The shared model retains its independent raw-byte source revision.
-        revision: {
-            use sha2::{Digest, Sha256};
-            Sha256::digest(bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(bytes))
-                .iter()
-                .map(|b| format!("{b:02x}"))
-                .collect()
-        },
+        revision: bytes.strip_prefix(&[0xef, 0xbb, 0xbf])
+            .map(bim_drawing_ifc::ifc_source_revision)
+            .unwrap_or_else(|| model.source_revision().to_owned()),
         sources: model
             .objects()
             .iter()

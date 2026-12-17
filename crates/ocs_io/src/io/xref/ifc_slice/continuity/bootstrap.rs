@@ -11,7 +11,6 @@ use ocs_ifc::{
     comparison::{capture_view, project_cad_slice},
     PlanModel,
 };
-use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, path::Path, sync::Arc};
 
 #[derive(Debug)]
@@ -25,11 +24,8 @@ impl FrozenIfcReloadInput {
     /// warnings, full object identity scan). Future backends must supply an
     /// explicit old preparation route before changing this constructor.
     pub fn prepare(bytes: Arc<Vec<u8>>, label: &str) -> Result<Self, String> {
-        let model = ocs_ifc::load_model_for_source(&bytes, label)?;
-        let digest = Sha256::digest(bytes.as_slice())
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
+        let model = ocs_ifc::load_model_for_xref(&bytes, label)?;
+        let digest = model.source_revision().to_owned();
         Ok(Self {
             bytes,
             model,

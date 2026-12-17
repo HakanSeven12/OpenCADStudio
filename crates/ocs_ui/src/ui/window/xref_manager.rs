@@ -2112,6 +2112,8 @@ pub enum XrefMsg {
     IfcInspectSelection,
     IfcMethodChoice(XrefRowId, super::ifc_xref_details::DrawingMethod),
     IfcApplyMethod(XrefRowId),
+    #[cfg(not(target_arch = "wasm32"))]
+    IfcWorkReady(u64),
     IfcShowAffected(XrefRowId, bool),
     IfcDetailsToggle,
     IfcReviewReady {
@@ -2812,7 +2814,7 @@ impl XrefUi {
                     .xref_manager
                     .ifc_details
                     .as_mut()
-                    .filter(|s| s.row.key == id.key && s.row.saved_path == id.saved_path)
+                    .filter(|s| !s.applying && s.row.key == id.key && s.row.saved_path == id.saved_path)
                 {
                     state.selected = Some(method);
                     return Some(XrefMsg::IfcMethodChoice(id, method));

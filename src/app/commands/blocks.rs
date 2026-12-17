@@ -566,6 +566,10 @@ impl OpenCADStudio {
                             if reload_keys.is_empty() && !pattern.is_empty() && pattern != "*" {
                                 return Some(self.finish_dispatch(cmd));
                             }
+                            #[cfg(not(target_arch = "wasm32"))]
+                            if let Some(task) = self.start_ifc_reload(Some(reload_keys.clone()), Vec::new()) {
+                                return Some(Task::batch([task, self.finish_dispatch(cmd)]));
+                            }
                             self.push_undo_snapshot(i, "XREF-RELOAD");
                             let handles: rustc_hash::FxHashSet<document::types::Handle> = self.tabs
                                 [i]
@@ -2223,6 +2227,10 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 ));
 
 fn start_xreload(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(task) = app.start_ifc_reload(None, Vec::new()) {
+        return Some(Task::batch([task, app.finish_dispatch(command_text)]));
+    }
     // Reload all xrefs for the current drawing. Every direct key
     // leaves the session-unloaded set (reloaded content is live
     // again) with fresh stat baselines on the next refresh. Web:
@@ -2248,14 +2256,50 @@ fn start_xreload(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
             .iter()
             .map(|e| e.key)
             .collect();
-            app.push_undo_snapshot(i, "XREF-RELOAD");
-            let (infos, upgrades) = crate::io::xref::resolve_xrefs_with_ifc_upgrades(
-                &mut app.tabs[i].scene.session.document,
-                base_dir,
-            );
+            #[cfg(not(target_arch = "wasm32"))]
+            let unchanged = {
+                let tab = &app.tabs[i];
+                let mut unchanged = tab.ifc_reload_cache.unchanged(&tab.scene.session.document, base_dir);
+                unchanged.retain(|key| !tab.xref_unloaded.contains(&key.value()));
+                unchanged
+            };
+            #[cfg(target_arch = "wasm32")]
+            let unchanged = std::collections::HashSet::<document::Handle>::new();
+            if !unchanged.is_empty() {
+                let names: Vec<_> = app.tabs[i].scene.session.document.block_records.iter()
+                    .filter(|block| unchanged.contains(&block.handle))
+                    .map(|block| block.name.clone())
+                    .collect();
+                for name in names {
+                    app.command_line.push_info(&crate::tr!("ifc-xref", "source-unchanged", name = name));
+                }
+            }
+            let pending: rustc_hash::FxHashSet<_> = app.tabs[i].scene.session.document.block_records
+                .iter()
+                .filter(|block| (block.flags.is_xref || block.flags.is_xref_overlay)
+                    && !block.xref_path.is_empty() && !unchanged.contains(&block.handle))
+                .map(|block| block.handle)
+                .collect();
+            let (infos, upgrades) = if unchanged.is_empty() {
+                app.push_undo_snapshot(i, "XREF-RELOAD");
+                crate::io::xref::resolve_xrefs_with_ifc_upgrades(
+                    &mut app.tabs[i].scene.session.document, base_dir,
+                )
+            } else if pending.is_empty() {
+                (Vec::new(), Vec::new())
+            } else {
+                app.push_undo_snapshot(i, "XREF-RELOAD");
+                crate::io::xref::resolve_xrefs_for_keys_with_ifc_upgrades(
+                    &mut app.tabs[i].scene.session.document, base_dir, &pending, None,
+                )
+            };
+            let reload_keys: Vec<_> = reload_keys.into_iter()
+                .filter(|key| !unchanged.contains(&document::Handle::new(*key))).collect();
             app.finish_xref_reload_flags(i, &reload_keys, &upgrades, &infos);
             let reloaded=infos.iter().any(|info|matches!(info.status,crate::io::xref::XrefStatus::Loaded|crate::io::xref::XrefStatus::Recovered));
-            if !reloaded {app.discard_last_undo_entry(i);}
+            if !reloaded && (unchanged.is_empty() || !pending.is_empty()) {
+                app.discard_last_undo_entry(i);
+            }
             // `resolve_xrefs` re-merges ALL references — refresh stat
             // baselines for every currently-Loaded entry so no row
             // reports false Stale.
@@ -2287,6 +2331,11 @@ fn start_xreload(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
             #[cfg(target_arch = "wasm32")]
             app.warn_unresolved_xrefs(&infos);
             if reloaded {app.post_ref_op(i);}
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let tab = &mut app.tabs[i];
+                tab.ifc_reload_cache.remember(&tab.scene.session.document, &infos);
+            }
         }
     } else {
         app.command_line.push_error(

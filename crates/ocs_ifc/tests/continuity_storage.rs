@@ -1,11 +1,21 @@
 //! Compile the actual document-only host storage source without ocs_io's UI/solid
 //! dependency graph. Full host reload/history tests remain separate gates.
-#[path = "../../ocs_io/src/io/xref/ifc_slice/continuity/storage.rs"]
-mod storage;
-#[path = "../../ocs_io/src/io/xref/ifc_slice/continuity/wire.rs"]
-mod wire;
+
+// Mirror ifc_slice::continuity so the production visibility boundaries also
+// apply when these modules are compiled in this standalone test crate.
+#[path = "../../ocs_io/src/io/xref/ifc_slice/continuity"]
+mod continuity {
+    use super::legacy;
+    pub(super) mod anchors;
+    pub(super) mod bootstrap;
+    pub(super) mod reconcile;
+    pub(super) mod storage;
+    pub(super) mod transaction;
+    pub(super) mod wire;
+}
 
 use bim_drawing::{compare::*, input::*, output::*};
+use continuity::{anchors, bootstrap, reconcile, storage, transaction, wire};
 use document::{objects::ObjectType, tables::BlockRecord, Document, Format, Handle};
 use std::collections::BTreeSet;
 
@@ -297,9 +307,6 @@ fn removing_one_views_snapshot_preserves_other_blocks() {
     );
 }
 
-#[path = "../../ocs_io/src/io/xref/ifc_slice/continuity/reconcile.rs"]
-mod reconcile;
-
 fn three_line_view() -> ComparisonView {
     let mut view = packet("scope-A").view;
     view.lines[0].contributors[0].presentation.style = None;
@@ -400,9 +407,6 @@ fn staging_rejects_corruption_collisions_and_partial_projection() {
     assert!(reconcile::stage_lines(&exhausted, next, &"cd".repeat(32), &BTreeSet::new()).is_err());
     assert_eq!(wire::encode_packet(&old).unwrap(), bytes);
 }
-
-#[path = "../../ocs_io/src/io/xref/ifc_slice/continuity/anchors.rs"]
-mod anchors;
 
 #[test]
 fn endpoint_and_midpoint_relink_to_new_host_copies_but_other_anchors_stay_unresolved() {
@@ -561,9 +565,6 @@ fn staged_actual_ifc_cad_uses_saved_handles_and_endpoint_order() {
     );
 }
 
-#[path = "../../ocs_io/src/io/xref/ifc_slice/continuity/transaction.rs"]
-mod transaction;
-
 #[test]
 fn host_commit_keeps_unrelated_edits_and_rejects_stale_or_failed_reloads() {
     let (mut doc, a, b) = host();
@@ -681,9 +682,6 @@ fn extracted_legacy_generation_keeps_original_geometry_xdata_and_source_handles(
     invalid.profile = ProjectionProfile::Current;
     assert!(legacy::generate(&model, std::path::Path::new("building.ifc"), &invalid).is_err());
 }
-
-#[path = "../../ocs_io/src/io/xref/ifc_slice/continuity/bootstrap.rs"]
-mod bootstrap;
 
 fn v2_recipe(model: &ocs_ifc::PlanModel) -> legacy::LegacyRecipe {
     let level = model.storeys.first();

@@ -10,13 +10,13 @@ use iced::{Background, Border, Element, Fill, Length, Theme};
 use std::borrow::Cow;
 use std::sync::atomic::Ordering;
 
-use crate::ui::message::Message;
 use crate::io::{
     OPEN_PHASE_CACHING, OPEN_PHASE_FINALIZING, OPEN_PHASE_PARSING, OPEN_PHASE_READING,
     OPEN_PHASE_XREF,
 };
-use std::sync::Arc;
+use crate::ui::message::Message;
 use crate::ui::messages::FileOpenMsg;
+use std::sync::Arc;
 
 const CARD_WIDTH: f32 = 420.0;
 const BAR_TRACK_WIDTH: f32 = 380.0;
@@ -46,6 +46,50 @@ fn format_size(bytes: u64) -> String {
         format!("{:.1} KB", b / KB)
     } else {
         format!("{bytes} B")
+    }
+}
+
+struct SavedIfcCanvas<'a> {
+    open_id: u64,
+    lines: &'a [[[f32; 2]; 2]],
+}
+
+#[derive(Default)]
+struct SavedIfcCanvasState {
+    key: std::cell::Cell<Option<(u64, iced::Color)>>,
+    cache: iced::widget::canvas::Cache,
+}
+
+impl iced::widget::canvas::Program<Message> for SavedIfcCanvas<'_> {
+    type State = SavedIfcCanvasState;
+
+    fn draw(
+        &self,
+        state: &SavedIfcCanvasState,
+        renderer: &iced::Renderer,
+        theme: &Theme,
+        bounds: iced::Rectangle,
+        _cursor: iced::mouse::Cursor,
+    ) -> Vec<iced::widget::canvas::Geometry> {
+        use iced::widget::canvas::{Path, Stroke};
+        let ink = theme.palette().background.base.text;
+        let key = Some((self.open_id, ink));
+        if state.key.replace(key) != key {
+            state.cache.clear();
+        }
+        vec![state.cache.draw(renderer, bounds.size(), |frame| {
+            let size = (bounds.height.min(bounds.width) - 12.).max(0.);
+            let left = (bounds.width - size) * 0.5;
+            let top = (bounds.height - size) * 0.5;
+            let point = |[x, y]: [f32; 2]| iced::Point::new(left + size * x, top + size * y);
+            let lines = Path::new(|builder| {
+                for &[a, b] in self.lines {
+                    builder.move_to(point(a));
+                    builder.line_to(point(b));
+                }
+            });
+            frame.stroke(&lines, Stroke::default().with_width(0.65).with_color(ink));
+        })]
     }
 }
 
@@ -136,8 +180,22 @@ pub fn view<'a>(progress: &'a OpenProgress, _now: Instant) -> Element<'a, Messag
 
     let cancel_row: Element<'_, Message> = container(cancel_btn).align_right(Fill).into();
 
+    let mut content = column![title, name_line, bar_track, phase_line];
+    if let Some(preview) = progress.state.saved_ifc_preview.get() {
+        content = content
+            .push(text(t!("Saved IFC projection")).size(12))
+            .push(
+                iced::widget::canvas(SavedIfcCanvas {
+                    open_id: progress.id,
+                    lines: preview,
+                })
+                .width(Fill)
+                .height(Length::Fixed(144.)),
+            );
+    }
     let card = container(
-        column![title, name_line, bar_track, phase_line, cancel_row]
+        content
+            .push(cancel_row)
             .spacing(10)
             .width(Length::Fixed(CARD_WIDTH)),
     )

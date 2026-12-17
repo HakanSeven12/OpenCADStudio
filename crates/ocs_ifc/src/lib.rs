@@ -39,6 +39,10 @@ pub struct PlanModel {
 }
 
 impl PlanModel {
+    pub fn source_revision(&self) -> &str {
+        self.prepared.source_revision()
+    }
+
     pub fn geometry_quality(&self) -> &bim_drawing_ifc::IfcGeometryQuality {
         self.prepared.geometry_quality()
     }
@@ -64,7 +68,12 @@ pub fn load_model(bytes: &[u8]) -> Result<PlanModel, String> {
 }
 
 pub fn load_model_for_source(bytes: &[u8], source: &str) -> Result<PlanModel, String> {
-    prepared_loader::load(bytes, source)
+    prepared_loader::load(bytes, source, false)
+}
+
+/// Prepare an IFC XREF with scoped diagnostics and optional source feature evidence.
+pub fn load_model_for_xref(bytes: &[u8], source: &str) -> Result<PlanModel, String> {
+    prepared_loader::load(bytes, source, true)
 }
 
 pub fn source_basename(path: &str) -> &str {
@@ -137,10 +146,6 @@ fn materialize_plan(
     profile: bim_drawing::input::ProjectionProfile,
     retain_comparison: bool,
 ) -> Result<(CadPlan, Option<shared_projection::MaterializationEvidence>), String> {
-    use document::entities::Line;
-    use document::types::Vector3;
-    use document::xdata::{ExtendedDataRecord, XDataValue};
-
     let high = (cut_elevation - model.anchor[2]) as f32;
     let low = (cut_elevation - model.anchor[2] - depth) as f32;
     if !high.is_finite() || !low.is_finite() || low >= high {
@@ -151,10 +156,32 @@ fn materialize_plan(
     } else {
         shared_projection::drawing_lines_with_profile(model, cut_elevation, depth, profile)?
     };
+    let entities = materialize_lines(geometry.lines, file, &model.revision,
+        model.project_global_id.as_deref(), &model.sources)?;
+    Ok((
+        CadPlan {
+            entities,
+            warnings: geometry.warnings,
+        },
+        geometry.evidence,
+    ))
+}
+
+// Keep restored and newly projected LINE metadata on exactly the same path.
+fn materialize_lines(
+    lines: Vec<PlanLine>,
+    file: &str,
+    revision: &str,
+    project: Option<&str>,
+    sources: &BTreeMap<u32, IfcElement>,
+) -> Result<Vec<document::EntityType>, String> {
+    use document::entities::Line;
+    use document::types::Vector3;
+    use document::xdata::{ExtendedDataRecord, XDataValue};
+
     let point = |p: [f64; 3]| Vector3::new(p[0], p[1], p[2]);
     let file = &file[..file.floor_char_boundary(250)];
-    let entities = geometry
-        .lines
+    let entities = lines
         .into_iter()
         .map(|segment| {
             let mut line = Line::from_points(point(segment.start), point(segment.end));
@@ -163,18 +190,17 @@ fn materialize_plan(
             for value in [
                 "v1".to_owned(),
                 format!("file={file}"),
-                format!("sha256={}", model.revision),
+                format!("sha256={}", revision),
                 format!(
                     "project={}",
-                    model.project_global_id.as_deref().unwrap_or("")
+                    project.unwrap_or("")
                 ),
             ] {
                 data.add_value(XDataValue::String(value));
             }
             let mut bytes = file.len() + 256;
             for id in segment.sources {
-                let source = model
-                    .sources
+                let source = sources
                     .get(&id)
                     .ok_or("Unknown IFC source element.")?;
                 terrain_only &= source.ifc_type == "IFCSITE";
@@ -202,13 +228,7 @@ fn materialize_plan(
             Ok(document::EntityType::Line(line))
         })
         .collect::<Result<Vec<_>, String>>()?;
-    Ok((
-        CadPlan {
-            entities,
-            warnings: geometry.warnings,
-        },
-        geometry.evidence,
-    ))
+    Ok(entities)
 }
 
 #[cfg(test)]

@@ -67,6 +67,8 @@ mod quick_profile_tests;
 mod geometry_cleanup_tests;
 mod ifc_plan;
 mod ifc_xref_actions;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod ifc_work;
 #[cfg(test)]
 mod layer_variable_tests;
 #[cfg(test)]

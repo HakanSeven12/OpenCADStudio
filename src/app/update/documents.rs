@@ -490,10 +490,11 @@ impl OpenCADStudio {
                     self.update(Message::FileOpen(FileOpenMsg::OpenRecent(path)))
                 }
             }
-            DocumentFileMsg::FileOpened(open_id, Ok((name, path, doc, caches, ifccad_session))) => {
+            DocumentFileMsg::FileOpened(open_id, Ok(drawing)) => {
                 if self.file_jobs.opening.as_ref().map(|opening| opening.id) != Some(open_id) {
                     return Task::none();
                 }
+                let (name, path, doc, caches, ifccad_session) = *drawing;
                 #[cfg(target_arch = "wasm32")]
                 let loaded_name = name.clone();
                 let task = self.on_file_opened(name, path, doc, caches, ifccad_session);
@@ -1753,6 +1754,8 @@ impl OpenCADStudio {
                 row,
                 *result,
             ),
+            #[cfg(not(target_arch = "wasm32"))]
+            XrefMsg::IfcWorkReady(id) => self.finish_ifc_work(id),
             XrefMsg::IfcApplyMethod(row) => self.apply_ifc_reference_method(row),
             XrefMsg::IfcShowAffected(row, repair) => self.show_ifc_affected_dimensions(row, repair),
             XrefMsg::HelpOpen => {
@@ -1822,11 +1825,20 @@ impl OpenCADStudio {
                 return self.dispatch_command("XRELOAD");
                 #[cfg(not(target_arch = "wasm32"))]
                 {
+                    if let Some(task) = self.start_ifc_reload(None, Vec::new()) {
+                        return task;
+                    }
                     self.xref_manager_reload_all();
                     Task::none()
                 }
             }
             XrefMsg::ManagerOp(op) => {
+                #[cfg(not(target_arch = "wasm32"))]
+                if op == crate::ui::window::xref_manager::XrefPaletteOp::Reload {
+                    if let Some(task) = self.start_ifc_menu_reload() {
+                        return task;
+                    }
+                }
                 self.xref_manager_op(op);
                 Task::none()
             }
@@ -1870,6 +1882,12 @@ impl OpenCADStudio {
                 // Row-scoped op: select the row first, then run the op.
                 self.xref_ui.xref_manager.right_click_select(&id);
                 self.xref_ui.xref_manager.row_change_path_open = false;
+                #[cfg(not(target_arch = "wasm32"))]
+                if op == crate::ui::window::xref_manager::XrefPaletteOp::Reload {
+                    if let Some(task) = self.start_ifc_menu_reload() {
+                        return task;
+                    }
+                }
                 self.xref_manager_op(op);
                 Task::none()
             }

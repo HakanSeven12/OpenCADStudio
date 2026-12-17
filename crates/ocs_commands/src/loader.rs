@@ -69,6 +69,10 @@ pub type OpenedDrawing = (
     Option<ocs_save::IfccadSession>,
 );
 
+/// Keep the loaded document and scene caches off the async executor's stack.
+/// The native loader allocates this on its worker before sending the result.
+pub type OpenDrawingResult = Result<Box<OpenedDrawing>, OpenLoadError>;
+
 /// Whether `path` holds IFCCAD content. A `.bak`/`.sv$` copy is judged by its
 /// leading bytes (`bytes`, or the file itself when they are not at hand).
 fn is_ifccad_path(path: &Path, bytes: Option<&[u8]>) -> bool {
@@ -97,7 +101,7 @@ pub async fn open_path_with_phase(
     path: PathBuf,
     progress: Arc<OpenProgressState>,
     view_backgrounds: Option<([f32; 4], [f32; 4])>,
-) -> Result<OpenedDrawing, OpenLoadError> {
+) -> OpenDrawingResult {
     open_path_with_phase_attempt(path, progress, view_backgrounds, OpenAttempt::Strict).await
 }
 
@@ -106,7 +110,7 @@ pub async fn open_path_with_phase(
     _path: PathBuf,
     _progress: Arc<OpenProgressState>,
     _view_backgrounds: Option<([f32; 4], [f32; 4])>,
-) -> Result<OpenedDrawing, OpenLoadError> {
+) -> OpenDrawingResult {
     Err(OpenLoadError::from(
         "filesystem path opening is unavailable on this target",
     ))
@@ -119,7 +123,7 @@ pub async fn recover_path_with_phase(
     view_backgrounds: Option<([f32; 4], [f32; 4])>,
     initial_error: String,
     initial_stats: Option<document::ReadStats>,
-) -> Result<OpenedDrawing, OpenLoadError> {
+) -> OpenDrawingResult {
     open_path_with_phase_attempt(
         path,
         progress,
@@ -135,7 +139,7 @@ async fn open_path_with_phase_attempt(
     progress: Arc<OpenProgressState>,
     view_backgrounds: Option<([f32; 4], [f32; 4])>,
     attempt: OpenAttempt,
-) -> Result<OpenedDrawing, OpenLoadError> {
+) -> OpenDrawingResult {
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -217,6 +221,10 @@ async fn open_path_with_phase_attempt(
                     crate::io::linetypes::repair_document(&mut doc);
                     progress2.set(OPEN_PHASE_XREF, 6000, 0, 1);
                     let t_xref = Instant::now();
+                    let batch = crate::io::xref::ifc_slice::ReadBatch::default();
+                    if let Some(preview) = batch.preview(&doc) {
+                        let _ = progress2.saved_ifc_preview.set(preview);
+                    }
                     let xref_infos = if let Some(base_dir) = path2.parent() {
                         let xref_progress = {
                             let progress = Arc::clone(&progress2);
@@ -244,11 +252,12 @@ async fn open_path_with_phase_attempt(
                                 crate::scene::model::pdf_vector::forget(&def.file_path);
                             }
                         }
-                        crate::io::xref::resolve_xrefs_with_progress_in_session(
+                        crate::io::xref::resolve_xrefs_with_preview(
                             &mut doc,
                             base_dir,
                             Some(xref_progress),
                             ifccad_session.as_ref(),
+                            batch,
                         )
                     } else {
                         Vec::new()
@@ -308,7 +317,7 @@ async fn open_path_with_phase_attempt(
                     caches.timings.caches_ms,
                     caches.timings.finalize_ms,
                 );
-                    Ok((doc, caches, ifccad_session))
+                    Ok(Box::new((name, path2.clone(), doc, caches, ifccad_session)))
                 })
             }));
             let result = match attempted {
@@ -339,10 +348,9 @@ async fn open_path_with_phase_attempt(
             let _ = sender.send(result);
         })
         .map_err(|error| OpenLoadError::from(format!("failed to start parser thread: {error}")))?;
-    let (doc, caches, ifccad_session) = receiver
+    receiver
         .await
-        .map_err(|_| OpenLoadError::from("parser thread stopped without a result"))??;
-    Ok((name, path, doc, caches, ifccad_session))
+        .map_err(|_| OpenLoadError::from("parser thread stopped without a result"))?
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -365,7 +373,7 @@ fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
 pub struct WebOpenOutcome {
     pub name: String,
     pub size_bytes: u64,
-    pub result: Result<OpenedDrawing, OpenLoadError>,
+    pub result: OpenDrawingResult,
     pub recovery_bytes: Option<Arc<[u8]>>,
     pub cache_bytes: Option<Arc<[u8]>>,
     pub record_recent: bool,
@@ -515,7 +523,7 @@ async fn load_web_bytes(
     recovery_mode: bool,
     initial_error: &str,
     mut initial_stats: Option<document::ReadStats>,
-) -> Result<OpenedDrawing, OpenLoadError> {
+) -> OpenDrawingResult {
     progress.set(OPEN_PHASE_PARSING, 1000, 0, 1);
     let is_ifccad = is_ifccad_path(Path::new(name), Some(bytes));
     let (outcome, mut source_sha256, ifccad_session) = if is_ifccad {
@@ -590,7 +598,7 @@ async fn load_web_bytes(
     caches.source_sha256 = source_sha256;
     progress.set(OPEN_PHASE_FINALIZING, 9900, 1, 1);
     let path = PathBuf::from(name);
-    Ok((name.to_string(), path, doc, caches, ifccad_session))
+    Ok(Box::new((name.to_string(), path, doc, caches, ifccad_session)))
 }
 
 /// Web: resolve the XREF blocks inside a freshly opened drawing against the

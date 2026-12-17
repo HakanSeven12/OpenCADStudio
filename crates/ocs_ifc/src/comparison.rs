@@ -18,6 +18,22 @@ pub struct ProjectedCadSlice {
 }
 #[derive(Clone, Debug)]
 pub struct ComparisonCaptureError(pub String);
+
+impl ProjectedCadSlice {
+    /// The revision belongs to the immutable projection, not its editable CAD copy.
+    pub fn source_revision(&self) -> &str {
+        &self.comparison.sources[0].revision
+    }
+
+    /// Check the final CAD copy once before handing both kinds of evidence
+    /// to the same transaction. The caller cannot edit between the two reads.
+    pub fn capture_pair(&self) -> Result<(ComparisonView, FeatureEvidenceSet), ComparisonCaptureError> {
+        check_capture(self)?;
+        validate_feature_evidence(&self.comparison, &self.features)
+            .map_err(|e| ComparisonCaptureError(e.to_string()))?;
+        Ok((self.comparison.clone(), self.features.clone()))
+    }
+}
 impl std::fmt::Display for ComparisonCaptureError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.0)
@@ -46,17 +62,19 @@ pub fn project_cad_slice(
         .iter()
         .map(source_fingerprint)
         .collect::<Result<_, _>>()?;
-    let features = model.prepared.feature_evidence(
+    let mut features = model.prepared.feature_evidence(
         comparison.result_id.clone(),
         comparison.sources[0].identity.clone(),
     );
+    let captured: HashSet<_> = comparison.objects.iter().map(|o| &o.key).collect();
+    features.objects.retain(|e| captured.contains(&e.object));
     let slice = ProjectedCadSlice {
         features,
         cad,
         comparison,
         source_fingerprints,
     };
-    capture_view(&slice).map_err(|e| e.to_string())?;
+    check_capture(&slice).map_err(|e| e.to_string())?;
     Ok(slice)
 }
 
@@ -64,8 +82,8 @@ pub fn project_cad_slice(
 pub fn capture_features(
     slice: &ProjectedCadSlice,
 ) -> Result<FeatureEvidenceSet, ComparisonCaptureError> {
-    let view = capture_view(slice)?;
-    validate_feature_evidence(&view, &slice.features)
+    check_capture(slice)?;
+    validate_feature_evidence(&slice.comparison, &slice.features)
         .map_err(|e| ComparisonCaptureError(e.to_string()))?;
     Ok(slice.features.clone())
 }
@@ -73,6 +91,11 @@ pub fn capture_features(
 /// Re-check the binding to actual CAD entities; a locally edited slice is not
 /// silently accepted as the previous generated baseline.
 pub fn capture_view(slice: &ProjectedCadSlice) -> Result<ComparisonView, ComparisonCaptureError> {
+    check_capture(slice)?;
+    Ok(slice.comparison.clone())
+}
+
+fn check_capture(slice: &ProjectedCadSlice) -> Result<(), ComparisonCaptureError> {
     let error = |s: &str| ComparisonCaptureError(s.into());
     if slice.cad.entities.len() != slice.comparison.lines.len() {
         return Err(error("CAD/comparison stroke counts differ"));
@@ -115,7 +138,7 @@ pub fn capture_view(slice: &ProjectedCadSlice) -> Result<ComparisonView, Compari
     {
         return Err(error("Unsupported comparison capture semantics"));
     }
-    Ok(slice.comparison.clone())
+    Ok(())
 }
 
 fn source_fingerprint(entity: &document::EntityType) -> Result<[u8; 32], String> {
@@ -134,6 +157,13 @@ fn source_fingerprint(entity: &document::EntityType) -> Result<[u8; 32], String>
     }
     Ok(hash.finalize().into())
 }
+
+fn projection_stamp(o: &ProjectionOptions) -> String {
+    format!("v1|identity={:?}|snap={:016x}|minimum={:016x}|crease={:016x}|pixels={}|min_pixel={:016x}|absolute_bias={:016x}|pixel_bias={:016x}",o.identity_policy,o.tolerances.edge_snap_metres.to_bits(),o.tolerances.min_segment_metres.to_bits(),o.tolerances.crease_angle_radians.to_bits(),o.visibility.long_side_pixels,o.visibility.min_pixel_metres.to_bits(),o.visibility.absolute_bias_metres.to_bits(),o.visibility.pixel_bias.to_bits())
+}
+
+mod restore;
+pub use restore::restore_cad_plan;
 
 fn stamp(value: &str, configuration: &str) -> PolicyStamp {
     PolicyStamp {
@@ -203,6 +233,30 @@ fn build_view(
         model.prepared.objects(),
         model.geometry_quality(),
     );
+    // A degraded surface can hide neighboring strokes. Limit this uncertainty
+    // to its available projected bounds in the active depth range.
+    let local_cut = cut - model.anchor[2];
+    let depth = view.generation.view.depth_metres;
+    let mut unknown_occluder = false;
+    let mut occluder_bounds = Vec::new();
+    for step in &model.geometry_quality().affected_step_ids {
+        let bounds = model
+            .prepared
+            .objects()
+            .iter()
+            .find(|o| o.step_id == *step)
+            .and_then(|o| o.bounds_local_metres.as_ref());
+        match bounds {
+            Some(b)
+                if b.min_metres[2] <= local_cut + 0.0001
+                    && b.max_metres[2] >= local_cut - depth - 0.0001 =>
+            {
+                occluder_bounds.push(b)
+            }
+            Some(_) => {}
+            None => unknown_occluder = true,
+        }
+    }
     let mut uncertain_objects = HashSet::new();
     let mut uncertain_all = false;
     for d in &evidence.diagnostics {
@@ -225,7 +279,15 @@ fn build_view(
         let first = *segments.first().ok_or("Missing materialization support")?;
         let role = view.segments[first].role;
         let mut contributors = vec![];
-        let mut eligibility = if uncertain_all {
+        let uncertain_occlusion = role == ProjectionRole::Projected
+            && occluder_bounds.iter().any(|b| {
+                (0..2).all(|axis| {
+                    let [a, z] = actual.map(|p| p[axis] / 1000. - model.anchor[axis]);
+                    a.min(z) <= b.max_metres[axis] + 0.0001
+                        && a.max(z) >= b.min_metres[axis] - 0.0001
+                })
+            });
+        let mut eligibility = if uncertain_all || uncertain_occlusion {
             LineEligibility::Ineligible(IneligibilityReason::UncertainSupport)
         } else {
             LineEligibility::Eligible
@@ -288,14 +350,15 @@ fn build_view(
     }
     let g = view.generation;
     let o = &g.options;
-    let projection_configuration=format!("v1|identity={:?}|snap={:016x}|minimum={:016x}|crease={:016x}|pixels={}|min_pixel={:016x}|absolute_bias={:016x}|pixel_bias={:016x}",o.identity_policy,o.tolerances.edge_snap_metres.to_bits(),o.tolerances.min_segment_metres.to_bits(),o.tolerances.crease_angle_radians.to_bits(),o.visibility.long_side_pixels,o.visibility.min_pixel_metres.to_bits(),o.visibility.absolute_bias_metres.to_bits(),o.visibility.pixel_bias.to_bits());
+    let projection_configuration = projection_stamp(o);
     Ok(ComparisonView{snapshot_contract_version:if g.generator.output_contract_version==2 {2} else {1},result_id:g.result_id,
         context:ComparisonContext{coordinate_system,view:OrthographicView{frame:ViewFrame{origin_metres:[0.,0.,cut],right:g.view.frame.right,up:g.view.frame.up,forward:g.view.frame.forward},depth_metres:g.view.depth_metres,crop:None},
             preparation:stamp("prepared-ifclite30-f32","ocs-compatible-v1;CSG=warn;identity=allow-snapshot-local;single-source"),
             selection:stamp("depth-selection",if g.generator.semantics.revision=="1" {"all"} else {"depth-range;boundary-margin=0.0001"}),
             materialization:stamp("cad-lines","millimetres;rounded-uv-key=0.000001m;cut-first;site-terrain-layer;full-contributors"),
             recipe:stamp("ocs-ifc-generation",&format!("OCS-baseline=eb97af198;IFClite=30.0.0;prepared-f32;projection={}:{} /{};CAD-XDATA-v1",g.generator.semantics.identity.scheme,g.generator.semantics.identity.value,g.generator.semantics.revision)),projection_configuration,generation:g.generator,scene_revision:g.scene_revision,preparation_revision:g.preparation.revision},
-        sources:vec![SourceSnapshot{identity:source,revision:view.sources[0].revision.clone()}],objects,lines,completion:view.completion,preparation:model.comparison_preparation})
+        sources:vec![SourceSnapshot{identity:source,revision:view.sources[0].revision.clone()}],objects,lines,completion:view.completion,
+        preparation:if unknown_occluder { PreparationQualification::UnlocalizedFailure } else { model.comparison_preparation }})
 }
 
 pub(super) fn apply_preparation_scope(

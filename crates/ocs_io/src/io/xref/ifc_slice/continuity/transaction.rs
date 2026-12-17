@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::{
     storage,
-    wire::{self, SavedIfcXrefSnapshotV1},
+    wire::SavedIfcXrefSnapshotV1,
 };
 use document::{
     objects::{AssociativeData, ObjectType},
@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReloadGuard {
     block: BlockRecord,
-    packet: Option<Vec<u8>>,
+    packet: Option<storage::StoredSnapshot>,
     owned: Vec<EntityType>,
     instances: Vec<EntityType>,
     associations: Vec<(Handle, ObjectType)>,
@@ -26,16 +26,39 @@ impl ReloadGuard {
     /// Capture before preparation; an asynchronous result cannot overwrite a
     /// changed target, while unrelated manual drawing edits remain allowed.
     pub fn capture(doc: &Document, key: Handle) -> Result<Self, String> {
+        Self::capture_with_snapshot(doc, key).map(|(guard, _)| guard)
+    }
+
+    pub(super) fn capture_with_snapshot(
+        doc: &Document,
+        key: Handle,
+    ) -> Result<(Self, Option<SavedIfcXrefSnapshotV1>), String> {
+        Self::capture_with_preview(doc, key, None)
+    }
+
+    pub(super) fn capture_with_preview(
+        doc: &Document,
+        key: Handle,
+        preview: Option<storage::InstalledSnapshot>,
+    ) -> Result<(Self, Option<SavedIfcXrefSnapshotV1>), String> {
+        let guard = Self::capture_stored(doc, key)?;
+        let snapshot = match (&guard.packet, preview) {
+            (Some(current), Some(old)) if old.key == key && current.checksum == old.checksum
+                && current.token == old.packet.token => Some(old.packet),
+            (Some(current), _) => Some(current.decode()?),
+            (None, _) => None,
+        };
+        Ok((guard, snapshot))
+    }
+
+    fn capture_stored(doc: &Document, key: Handle) -> Result<Self, String> {
         let block = doc
             .block_records
             .iter()
             .find(|b| b.handle == key)
             .ok_or("IFC XREF block is missing")?
             .clone();
-        let packet = storage::read_snapshot(doc, key)?
-            .as_ref()
-            .map(wire::encode_packet)
-            .transpose()?;
+        let packet = storage::read_stored_snapshot(doc, key)?;
         let mut owned: Vec<_> = doc
             .entities()
             .filter(|e| e.common().owner_handle == key)
@@ -131,15 +154,33 @@ pub fn stage_reload<T>(
     packet: &SavedIfcXrefSnapshotV1,
     replace: impl FnOnce(&mut Document) -> Result<T, String>,
 ) -> Result<(Document, T), String> {
-    wire::encode_packet(packet)?;
-    if ReloadGuard::capture(doc, key)? != *expected {
+    stage_materialization(doc, key, expected, packet, false, replace)
+}
+
+pub(super) fn stage_materialization<T>(
+    doc: &Document,
+    key: Handle,
+    expected: &ReloadGuard,
+    packet: &SavedIfcXrefSnapshotV1,
+    restore_only: bool,
+    replace: impl FnOnce(&mut Document) -> Result<T, String>,
+) -> Result<(Document, T), String> {
+    if ReloadGuard::capture_stored(doc, key)? != *expected {
         return Err(
             "IFC reference changed while preparing reload; old accepted state retained".into(),
         );
     }
     let mut candidate = doc.clone();
     let result = replace(&mut candidate)?;
-    storage::write_snapshot(&mut candidate, key, packet)?;
+    if restore_only {
+        // The guard owns the exact previously decoded bytes. Restoring body
+        // geometry must never write a new snapshot or advance its generation.
+        if expected.packet.is_none() || storage::read_stored_snapshot(&candidate, key)? != expected.packet {
+            return Err("Saved IFC snapshot changed while restoring display geometry".into());
+        }
+    } else {
+        storage::write_snapshot_if_unchanged(&mut candidate, key, packet, expected.packet.as_ref())?;
+    }
     Ok((candidate, result))
 }
 

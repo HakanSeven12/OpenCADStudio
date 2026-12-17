@@ -312,6 +312,207 @@ mod tests {
     use super::*;
     use std::time::Instant;
 
+    /// The reader's state is process-wide, so its tests run one at a time.
+    static SERIAL: Mutex<()> = Mutex::new(());
+
+    fn state(command: u16, axis: [i16; 6]) -> DeviceState {
+        DeviceState {
+            version: 0x6d33,
+            client: 0,
+            command,
+            param: 0,
+            value: 0,
+            time: 0,
+            report: [0; 8],
+            buttons8: 0,
+            axis,
+            address: 0,
+            buttons: 0,
+        }
+    }
+    fn send(kind: u32, mut state: DeviceState) {
+        // SAFETY: the argument is a live DeviceState, as the framework sends.
+        unsafe { message(0, kind, (&mut state as *mut DeviceState).cast()) };
+    }
+    fn reading(view: View) -> Service {
+        let service = Service::default();
+        service.sync(Some(view), true);
+        *READER.lock().unwrap() = Some(service.0.clone());
+        DEVICES.store(0, Ordering::Release);
+        SIGNED_IN.store(true, Ordering::Release);
+        service
+    }
+    fn panning(service: &Service) -> bool {
+        service.0.lock().unwrap().pan.moving(true, false)
+    }
+
+    #[test]
+    fn device_state_matches_the_packed_header_layout() {
+        assert_eq!(std::mem::size_of::<DeviceState>(), 48);
+        assert_eq!(std::mem::offset_of!(DeviceState, time), 12);
+        assert_eq!(std::mem::offset_of!(DeviceState, axis), 30);
+    }
+
+    #[test]
+    fn client_axes_pan_a_focused_2d_view_until_the_device_is_removed() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let service = reading(super::super::tests::view());
+        // SAFETY: the notice takes no pointer.
+        unsafe { added(0) };
+        assert_eq!(connected(), Ok(true));
+        send(DEVICE_STATE, state(HANDLE_AXIS, [350, 0, 0, 0, 0, 0]));
+        assert!(panning(&service));
+        // SAFETY: the notice takes no pointer.
+        unsafe { removed(0) };
+        assert!(!panning(&service));
+        assert_eq!(connected(), Ok(false));
+        *READER.lock().unwrap() = None;
+    }
+
+    #[test]
+    fn buttons_other_messages_and_3d_views_do_not_pan() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let service = reading(super::super::tests::view());
+        send(DEVICE_STATE, state(2, [350, 0, 0, 0, 0, 0]));
+        send(0x3364_5043, state(HANDLE_AXIS, [350, 0, 0, 0, 0, 0]));
+        assert!(!panning(&service));
+        let mut orbit = super::super::tests::view();
+        orbit.rotate = true;
+        let service = reading(orbit);
+        send(DEVICE_STATE, state(HANDLE_AXIS, [350, 0, 0, 0, 0, 0]));
+        assert!(!panning(&service));
+        *READER.lock().unwrap() = None;
+    }
+
+    #[test]
+    fn a_push_from_rest_and_its_release_wake_the_app_and_a_cap_at_rest_does_not() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let service = reading(super::super::tests::view());
+        let (wake, mut woken) = iced::futures::channel::mpsc::channel(4);
+        service.0.lock().unwrap().wake = Some(wake);
+        let mut wakes = |axis| {
+            send(DEVICE_STATE, state(HANDLE_AXIS, axis));
+            woken.try_recv().is_ok()
+        };
+        assert!(!wakes([0; 6]));
+        assert!(wakes([350, 0, 0, 0, 0, 0]));
+        assert!(wakes([0; 6]));
+        assert!(!wakes([0; 6]));
+        *READER.lock().unwrap() = None;
+    }
+
+    #[test]
+    fn an_unfocused_or_paused_view_does_not_pan() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let service = reading(super::super::tests::view());
+        service.sync(Some(super::super::tests::view()), false);
+        send(DEVICE_STATE, state(HANDLE_AXIS, [350, 0, 0, 0, 0, 0]));
+        assert!(!panning(&service));
+        let mut paused = super::super::tests::view();
+        paused.motion_enabled = false;
+        let service = reading(paused);
+        send(DEVICE_STATE, state(HANDLE_AXIS, [350, 0, 0, 0, 0, 0]));
+        assert!(!panning(&service));
+        *READER.lock().unwrap() = None;
+    }
+
+    #[test]
+    fn without_a_signed_in_reader_navlib_reports_the_device() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let _service = reading(super::super::tests::view());
+        assert_eq!(connected(), Ok(false));
+        // A sign-in that waits for the driver has no devices yet.
+        SIGNED_IN.store(false, Ordering::Release);
+        assert_eq!(connected(), Ok(true));
+        *READER.lock().unwrap() = None;
+    }
+
+    /// The calls that reached the fake driver: client, message, parameter.
+    static CLAIMS: Mutex<Vec<(u16, u32, i32)>> = Mutex::new(Vec::new());
+    unsafe extern "C" fn record(client: u16, message: u32, param: i32, _: *mut i32) -> i16 {
+        CLAIMS.lock().unwrap().push((client, message, param));
+        0
+    }
+
+    #[test]
+    fn claiming_the_device_activates_the_registered_client() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        CLAIMS.lock().unwrap().clear();
+        *CLIENT.lock().unwrap() = Some((record, 7));
+        assert!(claim_device());
+        *CLIENT.lock().unwrap() = None;
+        assert_eq!(*CLAIMS.lock().unwrap(), [(7, 0x3364_6163, 0)]);
+    }
+
+    #[test]
+    fn a_stopped_or_refused_reader_does_not_call_the_driver() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        CLAIMS.lock().unwrap().clear();
+        *CLIENT.lock().unwrap() = Some((record, 7));
+        set_client(Some(record), 0);
+        assert!(!claim_device());
+        set_client(None, 7);
+        assert!(!claim_device());
+        assert!(CLAIMS.lock().unwrap().is_empty());
+    }
+
+    /// The driver's helper can start after the app.
+    #[test]
+    fn the_reader_starts_again_until_the_driver_answers_and_then_stays() {
+        struct Reader(Arc<AtomicUsize>);
+        impl Drop for Reader {
+            fn drop(&mut self) {
+                self.0.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+        let (tries, drops) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let (tried, dropped) = (tries.clone(), drops.clone());
+        let thread = AxisThread::start(Duration::from_millis(1), move || {
+            if tried.fetch_add(1, Ordering::SeqCst) < 2 {
+                return Err("no driver".to_owned());
+            }
+            Ok(Reader(dropped.clone()))
+        });
+        let start = Instant::now();
+        while tries.load(Ordering::SeqCst) < 3 && start.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        // Time for more tries, if the thread made them.
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(tries.load(Ordering::SeqCst), 3);
+        assert_eq!(drops.load(Ordering::SeqCst), 0);
+        drop(thread);
+        assert_eq!(drops.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn starting_the_reader_does_not_wait_for_the_driver() {
+        let start = Instant::now();
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let thread = AxisThread::start(Duration::from_secs(5), move || {
+            let _ = held.recv_timeout(Duration::from_secs(5));
+            Err::<(), _>("no driver".to_owned())
+        });
+        assert!(start.elapsed() < Duration::from_secs(1));
+        release.send(()).unwrap();
+        drop(thread);
+        assert!(start.elapsed() < Duration::from_secs(4));
+    }
+
+    #[test]
+    #[ignore = "requires an installed, running 3DxWare driver"]
+    fn the_installed_driver_accepts_the_reader_again_after_it_stops() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        for _ in 0..2 {
+            let reader = AxisReader::start(Service::default().0.clone()).unwrap();
+            assert_ne!(reader.client, 0);
+            assert!(claim_device());
+            drop(reader);
+            assert!(!claim_device());
+            assert_eq!(connected(), Ok(true));
+        }
+    }
+
     #[test]
     fn a_signal_from_another_thread_ends_the_wait_at_once() {
         let wake = Wake::new().unwrap();

@@ -808,6 +808,34 @@ mod tests {
         }
     }
     #[test]
+    fn navlib_leaves_planar_views_to_a_reader_that_needs_it_inactive() {
+        let planar = super::super::tests::view();
+        let mut orbit = planar.clone();
+        orbit.rotate = true;
+        assert!(!navlib_active(None));
+        assert!(navlib_active(Some(&orbit)));
+        // Raw Input reads beside an active NavLib; the macOS client framework
+        // sends no axes until NavLib is inactive.
+        assert_eq!(navlib_active(Some(&planar)), cfg!(windows));
+    }
+    #[test]
+    fn the_axis_reader_claims_the_device_once_for_each_focused_planar_view() {
+        let planar = super::super::tests::view();
+        let mut orbit = planar.clone();
+        orbit.rotate = true;
+        // Raw Input needs no claim.
+        let claims = cfg!(target_os = "macos");
+        // The view turned planar, or a planar view got the focus back.
+        assert_eq!(claims_device(false, true, Some(&planar)), claims);
+        // Still the same planar view.
+        assert!(!claims_device(true, true, Some(&planar)));
+        // Another application is in front.
+        assert!(!claims_device(false, false, Some(&planar)));
+        // NavLib has the device.
+        assert!(!claims_device(false, true, Some(&orbit)));
+        assert!(!claims_device(false, true, None));
+    }
+    #[test]
     #[ignore = "requires an installed, running 3DxWare driver"]
     fn installed_driver_connects_and_reports_device_presence() {
         let shared = Arc::new(Mutex::new(Bridge {

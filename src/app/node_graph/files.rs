@@ -32,6 +32,10 @@ pub struct GraphFiles {
     used: HashSet<(FileKind, PathBuf)>,
     /// The runs in a row that a read started, since the last edit.
     reruns: u32,
+    /// Servers that the nodes named and that were not allowed.
+    refused: std::collections::BTreeSet<String>,
+    /// Such a server was allowed, and the graph did not run since then.
+    run_waits: bool,
 }
 
 /// The most runs in a row that reads start. A graph whose node writes a
@@ -47,6 +51,26 @@ impl GraphFiles {
             .any(|entry| matches!(entry, Entry::Reading(_)))
     }
 
+    /// The servers that the nodes need and that are still not allowed.
+    pub(in crate::app) fn refused_servers(&self) -> Vec<String> {
+        self.refused
+            .iter()
+            .filter(|server| !crate::servers::allowed_server(server))
+            .cloned()
+            .collect()
+    }
+
+    /// A server was allowed: a graph that left out a file runs again.
+    pub(in crate::app) fn run_after_allow(&mut self) {
+        let mut refused = self.refused.iter();
+        self.run_waits |= refused.any(|server| crate::servers::allowed_server(server));
+    }
+
+    /// Whether the graph is to run again after an Allow.
+    pub(in crate::app) fn take_run(&mut self) -> bool {
+        std::mem::take(&mut self.run_waits)
+    }
+
     /// An edit of the graph: the count of runs that reads started begins
     /// again.
     pub(super) fn edited(&mut self) {
@@ -56,6 +80,8 @@ impl GraphFiles {
     /// Starts a run: no entry is used yet.
     pub(super) fn begin_run(&mut self) {
         self.used.clear();
+        self.refused.clear();
+        self.run_waits = false;
     }
 
     /// Ends a run: the entries that it did not use are let go (a read that
@@ -105,6 +131,20 @@ pub(in crate::app) fn read_file(kind: FileKind, path: &std::path::Path) -> FileC
 }
 
 impl OpenCADStudio {
+    /// Whether a node of drawing `i` may use the file at `path`. A graph can
+    /// come from another person, so a server is asked about, as for the
+    /// references of the drawing.
+    pub(super) fn graph_path_allowed(&mut self, i: usize, path: &std::path::Path) -> bool {
+        let path = path.to_string_lossy();
+        if crate::servers::allowed(&path) {
+            return true;
+        }
+        let refused = &mut self.tabs[i].graph_files.refused;
+        refused.extend(crate::servers::server_of(&path));
+        self.check_servers(i);
+        false
+    }
+
     /// The content of the file at `path` for a node of drawing `i`, if it
     /// was read before and did not change since. If not, a read starts
     /// (its task is added to `tasks`) and the answer is `None`.
@@ -115,6 +155,9 @@ impl OpenCADStudio {
         path: PathBuf,
         tasks: &mut Vec<Task<Message>>,
     ) -> Option<FileContent> {
+        if !self.graph_path_allowed(i, &path) {
+            return Some(nothing(kind));
+        }
         let key = (kind, path);
         self.tabs[i].graph_files.used.insert(key.clone());
         let Some(stamp) = Stamp::of(&key.1) else {

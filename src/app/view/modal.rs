@@ -2266,10 +2266,10 @@ impl OpenCADStudio {
                 save_as_dialog_window(&self.save_dialog.save_dialog_filename, &self.save_dialog.save_dialog_format, flow)
             }),
             super::super::ModalKind::ServerPrompt => {
-                let (id, servers) = self.server_prompt.asked()?;
-                let drawing = &self.tabs[self.tab_by_id(id)?].tab_title;
+                let (subject, servers) = self.server_prompt.asked()?;
+                let name = self.server_subject_name(subject)?;
                 automatic_flow(ex, |_| {
-                    crate::ui::window::server_prompt::view_window(drawing, servers)
+                    crate::ui::window::server_prompt::view_window(&name, servers)
                 })
             }
             super::super::ModalKind::MissingFonts => {

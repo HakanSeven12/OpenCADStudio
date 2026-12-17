@@ -9,6 +9,7 @@
 //! unsaved once its sheets are plotted. The PDF is written as the drawings
 //! go, so memory holds one drawing at a time.
 
+use crate::app::server_prompt::Subject;
 use crate::app::{Message, OpenCADStudio};
 use crate::io::dsd::{Sheet, SheetList, Target};
 use iced::Task;
@@ -47,9 +48,39 @@ fn sheet_destination(index: usize) -> String {
     format!("OcsSheet{:06}", index + 1)
 }
 
-/// `path` as the file system resolves it, so that two spellings of a drawing
-/// compare equal; as it is when it does not exist.
+/// The PDF or the folder that a sheet list writes.
+fn output(list: &SheetList) -> &Path {
+    match &list.target {
+        Target::MultiSheetPdf(path) | Target::SingleSheetPdfs(path) => path,
+    }
+}
+
+/// The servers that a sheet list needs and that are not allowed: those of its
+/// drawings and of its output.
+pub(in crate::app) fn servers_of_list_file(path: &Path) -> Vec<String> {
+    let Ok(list) = crate::io::dsd::read(path) else {
+        return Vec::new();
+    };
+    let mut servers: Vec<String> = list
+        .sheets
+        .iter()
+        .map(|sheet| sheet.drawing.as_path())
+        .chain([output(&list)])
+        .map(|file| file.to_string_lossy())
+        .filter(|file| !crate::servers::allowed(file))
+        .filter_map(|file| crate::servers::server_of(&file))
+        .collect();
+    servers.sort();
+    servers.dedup();
+    servers
+}
+
+/// The real path, to compare drawings with. A server that is not allowed is
+/// not contacted for it.
 fn canonical(path: &Path) -> PathBuf {
+    if !crate::servers::allowed(&path.to_string_lossy()) {
+        return path.to_path_buf();
+    }
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
@@ -73,7 +104,20 @@ impl SheetPublish {
 
 impl OpenCADStudio {
     /// `PUBLISH <list.style_dialogs.dsd>`: publish the sheet list at `path`.
+    /// Asks first when a drawing of the list is on a server that is not
+    /// allowed.
     pub(in crate::app) fn start_sheet_publish(&mut self, path: &Path) -> Task<Message> {
+        crate::servers::allow_chosen(path);
+        if servers_of_list_file(path).is_empty() || self.nobody_answers() {
+            return self.publish_sheet_list(path);
+        }
+        self.check_servers_of(Subject::Publish(path.to_path_buf()));
+        Task::none()
+    }
+
+    /// Publishes the list. A sheet on a server that is not allowed fails, and
+    /// nothing is published when the output is on one.
+    pub(in crate::app) fn publish_sheet_list(&mut self, path: &Path) -> Task<Message> {
         // A job a cancelled script left behind ends here, and takes its
         // unfinished file with it.
         self.sheet_sets.sheet_publish = None;
@@ -85,6 +129,15 @@ impl OpenCADStudio {
                 return Task::none();
             }
         };
+        let written = output(&list).to_string_lossy();
+        if let Some(names) =
+            crate::servers::server_of(&written).filter(|_| !crate::servers::allowed(&written))
+        {
+            self.command_line.push_error(
+                crate::tf!("Files on {names} were not loaded: the server is not allowed.").as_ref(),
+            );
+            return Task::none();
+        }
         let pdf = match &list.target {
             Target::MultiSheetPdf(out) => match crate::io::pdf_publish::PublishPdf::create(out) {
                 Ok(pdf) => Some(pdf),
@@ -202,6 +255,14 @@ impl OpenCADStudio {
                 .find(|&k| job.list.sheets[k].drawing != drawing)
                 .unwrap_or(count);
             job.next = end;
+            let name = drawing.to_string_lossy();
+            if !crate::servers::allowed(&name) {
+                let names = crate::servers::server_of(&name).unwrap_or_default();
+                let reason =
+                    crate::tf!("Files on {names} were not loaded: the server is not allowed.");
+                self.fail_sheets(&mut job, start..end, &reason);
+                continue;
+            }
             if !drawing.is_file() {
                 let reason = crate::tf!("drawing {} not found.", drawing.display());
                 self.fail_sheets(&mut job, start..end, &reason);
@@ -348,9 +409,7 @@ impl OpenCADStudio {
                     None => (setup, None),
                 };
                 if let Some(source) = source.filter(|source| !source.is_empty()) {
-                    let same = std::fs::canonicalize(source).ok()
-                        == std::fs::canonicalize(&sheet.drawing).ok();
-                    if !same {
+                    if canonical(Path::new(source)) != canonical(&sheet.drawing) {
                         return Err(crate::tf!(
                             "page setup '{name}' comes from another drawing ({source}); \
                              only the drawing's own page setups are supported."

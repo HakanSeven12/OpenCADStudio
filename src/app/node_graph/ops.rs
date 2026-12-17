@@ -44,7 +44,10 @@ impl AppHost<'_> {
                     separator => separator,
                 };
                 let csv = data::csv_text(&list(&a[0]), &separator);
-                let written = self.file_path(&text(&a[1])).is_some_and(|path| write_text(&path, &csv));
+                let written = self
+                    .file_path(&text(&a[1]))
+                    .filter(|path| self.app.graph_path_allowed(self.i, path))
+                    .is_some_and(|path| write_text(&path, &csv));
                 vec![Value::String(csv), Value::Bool(written)]
             }
             "Selected Objects" => objects(
@@ -412,6 +415,12 @@ impl AppHost<'_> {
                 let Some(point) = vec3(&a[2]).filter(|_| scale > 0.0 && !path.is_empty()) else {
                     return one(Value::Null);
                 };
+                if !self
+                    .app
+                    .graph_path_allowed(self.i, std::path::Path::new(&path))
+                {
+                    return one(Value::Null);
+                }
                 let kind = document::entities::UnderlayType::Pdf;
                 let pages = crate::modules::insert::pdf_attach::underlays_for_pages(
                     kind,

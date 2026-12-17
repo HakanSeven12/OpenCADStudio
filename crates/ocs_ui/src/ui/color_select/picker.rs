@@ -1411,6 +1411,25 @@ mod tests {
         assert_eq!(p.pending(), AcadColor::Index(150));
     }
 
+    /// Tab stops on the panel's buttons and fields, not on each of the 255
+    /// colours of the Index tab; a click still picks one.
+    #[test]
+    fn tab_passes_over_the_colours() {
+        let mut p = picker(AcadColor::Index(140));
+        p.update(ColorPickerMsg::Tab(ColorPickerTab::Index));
+        let mut ui = simulator(&p);
+        let mut stops = 0;
+        let _ = ui.find(|candidate: iced_test::selector::Candidate<'_>| {
+            stops += usize::from(matches!(
+                candidate,
+                iced_test::selector::Candidate::Focusable { .. }
+            ));
+            None::<()>
+        });
+        assert!(stops > 4, "the tabs, Cancel and OK are stops: {stops}");
+        assert!(stops < 30, "the colours are not: {stops}");
+    }
+
     #[test]
     fn eyedropper_picks_a_pixel_and_esc_only_leaves_it() {
         let mut p = picker(AcadColor::Index(30));

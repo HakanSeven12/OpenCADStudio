@@ -3601,3 +3601,7 @@ mod tests {
         assert_eq!(list.prev_selectable(Some(1)), Some(4));
     }
 }
+
+#[cfg(test)]
+#[path = "dropdown_list_focus_tests.rs"]
+mod dropdown_list_focus_tests;

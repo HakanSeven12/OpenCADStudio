@@ -1,4 +1,4 @@
-//! Tab and Shift+Tab after a press in a panel step through the fields of that
+//! Tab and Shift+Tab after a press in a panel step through the controls of that
 //! panel; without one, Tab stays the key of the drawing.
 
 use super::Message;
@@ -240,4 +240,140 @@ fn tab_in_a_panels_own_window_steps_through_it() {
     app.windows.keyboard_panel = None;
     let _ = app.update_root(Message::Dock(DockMsg::PanelPressed(PANEL)));
     assert_eq!(app.windows.keyboard_panel, None);
+}
+
+/// The stops of `panel` as it is drawn, in the order of Tab: the bounds of
+/// each, and whether it is a text field.
+fn stops(app: &OpenCADStudio, panel: PanelId) -> Vec<(Rectangle, bool)> {
+    use iced_test::selector::Candidate;
+    use std::sync::{Arc, Mutex};
+    let mut ui = iced_test::Simulator::with_size(
+        iced::Settings::default(),
+        iced::Size::new(420.0, 900.0),
+        app.panel_body(panel, 420.0, false, &app.tabs[app.active_tab]),
+    );
+    let found = Arc::new(Mutex::new((Vec::new(), Vec::new())));
+    let seen = Arc::clone(&found);
+    // Finds nothing, so the search goes through the whole panel.
+    let _ = ui.find(move |candidate: Candidate<'_>| -> Option<Rectangle> {
+        let mut seen = seen.lock().unwrap();
+        match candidate {
+            Candidate::Focusable { bounds, .. } => seen.0.push(bounds),
+            Candidate::TextInput { bounds, .. } => seen.1.push(bounds),
+            _ => {}
+        }
+        None
+    });
+    let (stops, fields) = &*found.lock().unwrap();
+    stops
+        .iter()
+        .map(|bounds| (*bounds, fields.contains(bounds)))
+        .collect()
+}
+
+/// The Layer Manager's stops that are no text field, with `layers` layers
+/// beside layer 0.
+fn layer_manager_buttons(layers: usize) -> usize {
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    let doc = &mut app.tabs[i].scene.session.document;
+    for n in 0..layers {
+        let mut layer = document::tables::Layer::new(format!("L{n}"));
+        layer.handle = doc.allocate_handle();
+        let _ = doc.layers.add(layer);
+    }
+    let _ = app.dock_set_open(PanelId::Layers, true);
+    app.sync_layer_panel(i);
+    assert_eq!(app.tabs[i].layers.layers.len(), layers + 1);
+    let stops = stops(&app, PanelId::Layers);
+    stops.iter().filter(|(_, field)| !field).count()
+}
+
+#[test]
+fn more_layers_add_no_buttons_to_the_stops_of_the_layer_manager() {
+    let few = layer_manager_buttons(1);
+    assert!(few > 0, "the toolbar is reached");
+    assert_eq!(layer_manager_buttons(11), few);
+}
+
+#[test]
+fn tab_passes_over_the_title_bar_and_the_keys_of_the_calculator() {
+    let mut app = with_panel_pressed();
+    let _ = app.dock_set_open(PanelId::QuickCalc, true);
+    let stops = stops(&app, PanelId::QuickCalc);
+    let title_bar = crate::ui::style::kit_metrics::TITLE_BUTTON;
+    assert!(stops.iter().all(|(bounds, _)| bounds.y > title_bar));
+    let input = stops.iter().position(|(_, field)| *field).unwrap();
+    assert_eq!(
+        stops.len() - input - 1,
+        3,
+        "only the memory buttons follow the input"
+    );
+}
+
+#[test]
+fn tab_goes_from_field_to_field_in_a_row_of_the_traverse_editor() {
+    let mut app = with_panel_pressed();
+    let _ = app.dock_set_open(PanelId::TraverseEditor, true);
+    let stops = stops(&app, PanelId::TraverseEditor);
+    let first = stops.iter().position(|(_, field)| *field).unwrap();
+    let last = stops.iter().rposition(|(_, field)| *field).unwrap();
+    assert!(last > first);
+    assert!(stops[first..=last].iter().all(|(_, field)| *field));
+}
+
+/// Space on a button of a panel that has the focus presses the button, and
+/// does not run the last command again: the drawing gets only the keys that
+/// no widget took.
+#[test]
+fn space_on_a_focused_button_of_a_panel_is_no_key_of_the_drawing() {
+    use iced::event::Status;
+    use iced_test::core::{renderer::Headless, shell, window};
+    use iced_test::runtime::user_interface::{Cache, UserInterface};
+    let mut app = with_panel_pressed();
+    let _ = app.dock_set_open(PanelId::QuickCalc, true);
+    let mut renderer = iced::futures::executor::block_on(iced::Renderer::new(
+        iced_test::core::renderer::Settings::default(),
+        Some("tiny-skia"),
+    ))
+    .expect("headless renderer");
+    let panel = app.panel_body(PanelId::QuickCalc, 320.0, false, &app.tabs[app.active_tab]);
+    let size = iced::Size::new(320.0, 600.0);
+    let mut ui = UserInterface::build(panel, size, Cache::default(), &mut renderer);
+    let space =
+        iced_test::simulator::press_key(iced::keyboard::key::Named::Space, Some(" ".into()));
+    let press = |ui: &mut UserInterface<'_, Message, iced::Theme, iced::Renderer>,
+                 renderer: &mut iced::Renderer| {
+        let mut messages = Vec::new();
+        let (_, statuses) = ui.update(
+            &window::Headless,
+            &shell::Waker::noop(),
+            std::slice::from_ref(&space),
+            iced::mouse::Cursor::Unavailable,
+            renderer,
+            &mut messages,
+        );
+        (messages.len(), statuses[0])
+    };
+    assert_eq!(
+        press(&mut ui, &mut renderer),
+        (0, Status::Ignored),
+        "no focus yet"
+    );
+
+    let step = app.panel_focus_step(PanelId::QuickCalc, true);
+    let mut actions = iced_runtime::task::into_stream(step).expect("a focus step");
+    while let Some(action) = iced::futures::executor::block_on(actions.next()) {
+        if let iced_runtime::Action::Widget(mut operation) = action {
+            loop {
+                ui.operate(&renderer, operation.as_mut());
+                match operation.finish() {
+                    Outcome::Chain(next) => operation = next,
+                    _ => break,
+                }
+            }
+        }
+    }
+    assert_eq!(press(&mut ui, &mut renderer), (1, Status::Captured));
 }

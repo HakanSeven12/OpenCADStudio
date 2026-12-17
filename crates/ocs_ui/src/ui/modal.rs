@@ -766,3 +766,7 @@ fn neutral_close_style(theme: &Theme, status: button::Status) -> button::Style {
 #[cfg(test)]
 #[path = "modal_tab_tests.rs"]
 mod modal_tab_tests;
+
+#[cfg(test)]
+#[path = "modal_tab_controls_tests.rs"]
+mod modal_tab_controls_tests;

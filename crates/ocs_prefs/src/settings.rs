@@ -652,6 +652,9 @@ pub struct UserSettings {
     /// server, the host name for a web server (see `crate::servers`).
     #[serde(default)]
     pub trusted_servers: Vec<String>,
+    /// Drawings may use every server without a question.
+    #[serde(default)]
+    pub allow_all_servers: bool,
     /// Look for a newer release each time the program starts (#4739); off,
     /// Help › Check for Updates still asks on demand.
     #[serde(default = "default_true")]
@@ -1195,6 +1198,7 @@ impl Default for UserSettings {
             default_assoc_prompted: false,
             check_missing_fonts: true,
             trusted_servers: Vec::new(),
+            allow_all_servers: false,
             check_updates_at_startup: true,
             app_menu_recent: true,
             start_recent: true,

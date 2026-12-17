@@ -2295,6 +2295,8 @@ pub(crate) struct OptionsDialog {
     zoom_factor_input: String,
     /// Editable Options buffer for the crosshair colour.
     crosshair_color_input: String,
+    /// The server that is being typed on the Open and Save page.
+    server_input: String,
     /// The search box above the Options pages.
     search: String,
 }
@@ -3580,6 +3582,7 @@ impl OpenCADStudio {
                 options_saved: None,
                 options_restore_confirm: false,
                 zoom_factor_input: 60.to_string(),
+                server_input: String::new(),
                 crosshair_color_input: String::new(),
                 search: String::new(),
             }),

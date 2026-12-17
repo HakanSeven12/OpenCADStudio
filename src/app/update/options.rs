@@ -320,6 +320,33 @@ impl OpenCADStudio {
                 self.persist_settings_if_changed();
                 Task::none()
             }
+            OptionsMsg::AllowAllServersChanged(on) => {
+                self.prefs.allow_all_servers = on;
+                self.trusted_servers_changed();
+                Task::none()
+            }
+            OptionsMsg::ServerInputChanged(text) => {
+                self.options_dialog.server_input = text;
+                Task::none()
+            }
+            OptionsMsg::AddServer => {
+                let typed = &mut self.options_dialog.server_input;
+                if let Some(server) = crate::servers::entry(typed) {
+                    typed.clear();
+                    if !self.prefs.trusted_servers.contains(&server) {
+                        self.prefs.trusted_servers.push(server);
+                    }
+                    self.trusted_servers_changed();
+                }
+                Task::none()
+            }
+            OptionsMsg::RemoveServer(server) => {
+                self.prefs.trusted_servers.retain(|other| *other != server);
+                // Also an "Allow" of this session: the user takes it back.
+                crate::servers::forget(&server);
+                self.trusted_servers_changed();
+                Task::none()
+            }
             OptionsMsg::ZoomFactorInputChanged(value) => {
                 self.options_dialog.zoom_factor_input = value;
                 // A whole number of percent; arithmetic works (`=5*12`).

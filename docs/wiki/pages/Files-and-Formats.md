@@ -18,6 +18,8 @@ DWG, DXF, backup (`.bak`) and autosave (`.sv$`) files can all be opened.
 - **Always allow this server** also keeps the answer for the next time.
 - **Don't allow** leaves the files out. The drawing asks again the next time you open it, or when you reload its references.
 
+The servers that you always allow are in **Options › Open and Save › Files on a Server**. There you can add and remove a server. **Allow all servers without a question** is for an office that keeps all its files on servers: then any drawing can contact any server. A change counts for the files that load after it.
+
 Open CAD Studio does not ask about mapped drives (such as `Z:`), about the server that you open a drawing from, or about a server that you pick a file from. A run without a window, such as a batch conversion, does not ask: it leaves the files out and prints a message.
 
 ## Saving

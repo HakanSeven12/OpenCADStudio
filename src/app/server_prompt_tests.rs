@@ -117,6 +117,19 @@ fn an_image_on_a_web_server_loads_only_after_allow() {
 }
 
 #[test]
+fn always_allow_loads_the_image_too() {
+    let folder = tempfile::tempdir().unwrap();
+    let (port, requests) = picture_server();
+    // Another name than in the other tests: an answer is for the whole process.
+    let path = drawing_with_image(folder.path(), &format!("http://localhost:{port}/a.png"));
+    let mut app = open(&path);
+    assert_eq!(asked(&app), ["localhost"]);
+    answer(&mut app, ServerMsg::AllowAlways);
+    assert!(requests.load(Ordering::SeqCst) > 0);
+    assert_eq!(images(&app), 1);
+}
+
+#[test]
 fn always_allow_keeps_the_server_in_the_settings() {
     let folder = tempfile::tempdir().unwrap();
     let path = drawing_with_image(folder.path(), "https://always.invalid/a.png");
@@ -526,4 +539,61 @@ fn a_local_file_of_the_same_name_does_not_replace_the_path_on_a_server() {
     answer(&mut app, ServerMsg::Allow);
     assert_eq!(named(&app), stored);
     assert_eq!(shown().as_deref(), Some(&b"on the server"[..]));
+}
+
+#[test]
+fn the_options_window_adds_and_removes_servers() {
+    use crate::ui::window::options::OptionsMsg;
+    let mut app = OpenCADStudio::new_for_test();
+    let send = |app: &mut OpenCADStudio, msg| {
+        let _ = app.update(Message::Options(msg));
+    };
+    send(&mut app, OptionsMsg::Open);
+    // Not a server yet: nothing is added and the text stays.
+    send(&mut app, OptionsMsg::ServerInputChanged("options".into()));
+    send(&mut app, OptionsMsg::AddServer);
+    assert!(app.prefs.trusted_servers.is_empty());
+    assert_eq!(app.options_dialog.server_input, "options");
+    for _ in 0..2 {
+        let typed = "https://Options.invalid/plans";
+        send(&mut app, OptionsMsg::ServerInputChanged(typed.into()));
+        send(&mut app, OptionsMsg::AddServer);
+    }
+    assert_eq!(app.prefs.trusted_servers, ["options.invalid"]);
+    assert!(app.options_dialog.server_input.is_empty());
+    // Removing a server also takes back an Allow of this session.
+    crate::servers::allow(["options.invalid".to_string()]);
+    send(&mut app, OptionsMsg::RemoveServer("options.invalid".into()));
+    assert!(app.prefs.trusted_servers.is_empty());
+    assert!(!crate::servers::allowed("https://options.invalid/a.png"));
+}
+
+#[test]
+fn cancel_in_options_puts_the_servers_back() {
+    use crate::ui::window::options::OptionsMsg;
+    let mut app = OpenCADStudio::new_for_test();
+    app.prefs.trusted_servers = vec!["kept.invalid".into()];
+    for msg in [
+        OptionsMsg::Open,
+        OptionsMsg::RemoveServer("kept.invalid".into()),
+        OptionsMsg::ServerInputChanged("//other/share".into()),
+        OptionsMsg::AddServer,
+    ] {
+        let _ = app.update(Message::Options(msg));
+    }
+    assert_eq!(app.prefs.trusted_servers, [r"\\other"]);
+    assert!(app.options_dirty());
+    let _ = app.update(Message::Options(OptionsMsg::Close));
+    assert_eq!(app.prefs.trusted_servers, ["kept.invalid"]);
+}
+
+/// Checked in the settings only: the switch itself is for the whole process,
+/// and other tests run beside this one.
+#[test]
+fn allow_all_servers_is_off_at_first_and_is_kept() {
+    let settings = crate::app::settings::UserSettings::default();
+    assert!(!settings.allow_all_servers);
+    let mut app = OpenCADStudio::new_for_test();
+    app.prefs.allow_all_servers = true;
+    assert!(app.current_settings().allow_all_servers);
 }

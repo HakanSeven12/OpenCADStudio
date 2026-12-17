@@ -19,6 +19,8 @@ struct Servers {
     session: BTreeSet<String>,
     /// Allowed in the settings.
     saved: BTreeSet<String>,
+    /// The settings allow every server.
+    all: bool,
 }
 
 fn servers() -> MutexGuard<'static, Servers> {
@@ -34,7 +36,7 @@ fn servers() -> MutexGuard<'static, Servers> {
 pub fn allowed(raw: &str) -> bool {
     server_of(raw).is_none_or(|server| {
         let servers = servers();
-        servers.session.contains(&server) || servers.saved.contains(&server)
+        servers.all || servers.session.contains(&server) || servers.saved.contains(&server)
     })
 }
 
@@ -49,13 +51,28 @@ pub fn allow_chosen(path: &Path) {
     allow(server_of(&path.to_string_lossy()));
 }
 
-/// The servers that the settings allow.
-pub fn set_saved(list: impl IntoIterator<Item = String>) {
-    servers().saved = list
+/// The servers that the settings allow; `all` allows every one.
+pub fn set_saved(list: impl IntoIterator<Item = String>, all: bool) {
+    let mut servers = servers();
+    servers.all = all;
+    servers.saved = list
         .into_iter()
         .map(|server| server.trim().to_lowercase())
         .filter(|server| !server.is_empty())
         .collect();
+}
+
+/// Takes back an [`allow`].
+pub fn forget(server: &str) {
+    servers().session.remove(server);
+}
+
+/// The server that a user means by `text`, in the form that the list holds: a
+/// network path or a web address, with or without the part after the server.
+pub fn entry(text: &str) -> Option<String> {
+    let server = web_server(text).or_else(|| network_server(text))?;
+    let name = server.trim_start_matches('\\');
+    (!name.is_empty() && !name.starts_with(['?', '.'])).then_some(server)
 }
 
 /// The server that opening `raw` contacts: `\\name` for a network path, the
@@ -90,10 +107,6 @@ pub mod for_tests {
         _only_one: MutexGuard<'static, ()>,
     }
 
-    pub fn refuse(server: &str) {
-        servers().session.remove(server);
-    }
-
     impl Share {
         /// On Windows, `\\127.0.0.1\C$` is the machine's own drive C (the name
         /// `localhost` would become a local path in a file address). `None`
@@ -122,7 +135,7 @@ pub mod for_tests {
                 root,
                 _only_one: only_one,
             };
-            refuse(&share.server());
+            forget(&share.server());
             Some(share)
         }
 
@@ -272,10 +285,32 @@ mod tests {
     #[test]
     fn a_saved_server_is_allowed_while_it_is_in_the_settings() {
         let url = "https://saved.test/a.png";
-        set_saved([" Saved.test ".to_string(), String::new()]);
+        set_saved([" Saved.test ".to_string(), String::new()], false);
         assert!(allowed(url));
-        set_saved([]);
+        set_saved([], false);
         assert!(!allowed(url));
+        set_saved([], true);
+        assert!(allowed("https://any.test/a.png"), "all servers");
+        set_saved([], false);
+        assert!(!allowed("https://any.test/a.png"));
+    }
+
+    #[test]
+    fn a_typed_server_takes_the_form_of_the_list() {
+        for (typed, entry_of) in [
+            (r"\\Files", Some(r"\\files")),
+            ("//files/plans/a.dwg", Some(r"\\files")),
+            ("https://Example.com/plans", Some("example.com")),
+            ("http://example.com:8080", Some("example.com")),
+            ("", None),
+            ("files", None),
+            (r"C:\plans", None),
+            (r"\\", None),
+            ("https://", None),
+            (r"\\?\GLOBALROOT\x", None),
+        ] {
+            assert_eq!(entry(typed).as_deref(), entry_of, "{typed}");
+        }
     }
 
     #[test]

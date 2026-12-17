@@ -38,24 +38,30 @@ fn native_source_json_and_cbor_use_the_production_reader_without_a_guid() {
 }
 
 #[test]
-fn nested_native_source_reader_retains_child_context_json_cbor() {
+fn ifccad_nested_native_source_reader_retains_child_context_json_cbor() {
     let source = load_ifccad_bytes(include_bytes!("fixtures/xref.ifcx"), Default::default())
         .unwrap()
         .into_document();
-    let json = encode_ifccad_document(&source).unwrap();
-    let cbor = encode_ifccad_cbor_document(&source).unwrap();
-    for bytes in [json.bytes(), cbor.bytes()] {
-        let read = ocs_save::read_ifccad_source(bytes).unwrap();
-        let br = read
-            .outcome
-            .document
-            .block_records
-            .get("grondplan")
+    for encoding in [IfccadEncoding::Json, IfccadEncoding::Cbor] {
+        for compressed in [true, false] {
+            let bytes = IfccadStorage {
+                encoding,
+                compressed,
+            }
+            .encode(&source)
             .unwrap();
-        assert_eq!(
-            read.context.external_source(br.handle),
-            Some(&source.external_sources[0])
-        );
+            let read = ocs_save::read_ifccad_source(&bytes).unwrap();
+            let br = read
+                .outcome
+                .document
+                .block_records
+                .get("grondplan")
+                .unwrap();
+            assert_eq!(
+                read.context.external_source(br.handle),
+                Some(&source.external_sources[0])
+            );
+        }
     }
 }
 

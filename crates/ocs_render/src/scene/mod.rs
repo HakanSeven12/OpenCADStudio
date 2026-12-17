@@ -1180,6 +1180,13 @@ impl RenderHandles<'_> {
     }
 }
 
+/// A Civil 3D object: drawn from its record, its markers and labels are
+/// sized by the current annotation scale, so a new scale redraws it.
+fn civil_follows_annotation_scale(entity: &EntityType) -> bool {
+    matches!(entity, EntityType::Extended(x)
+        if matches!(&x.data, document::entities::ExtendedEntityData::Arch(data) if data.civil_kind().is_some()))
+}
+
 #[derive(Default)]
 #[cfg_attr(test, derive(PartialEq))]
 struct SceneDependencyIndex {
@@ -12472,6 +12479,7 @@ impl Scene {
                     | EntityType::Hatch(_)
                     | EntityType::MLine(_)
             ) || crate::scene::annotative::is_annotative(document, entity)
+                || civil_follows_annotation_scale(entity)
             {
                 return false;
             }
@@ -15388,7 +15396,10 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             let annotative = (!hatch && crate::scene::annotative::is_annotative(&self.session.document, entity))
                 || matches!(entity, EntityType::Insert(insert)
                     if crate::scene::annotative::block_is_annotative(&self.session.document, &insert.block_name));
-            let wires_follow_scale = complex_linetype || complex_mline || annotative;
+            // A civil object rebuilt from its record sizes its markers and
+            // labels by the current annotation scale (#5112).
+            let civil = civil_follows_annotation_scale(entity);
+            let wires_follow_scale = complex_linetype || complex_mline || annotative || civil;
             if wires_follow_scale || hatch {
                 render_handles.extend_into(&mut index.annotation_geometry, common.handle);
             }
@@ -15399,6 +15410,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                 let walked_only = complex_linetype
                     && !complex_mline
                     && !annotative
+                    && !civil
                     && matches!(render_handles, RenderHandles::Block(_))
                     && cache::block_cache::linetype_follows_path(entity);
                 if !walked_only {

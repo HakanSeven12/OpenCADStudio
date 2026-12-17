@@ -363,6 +363,9 @@ mod plot_device_persistence_tests;
 mod plot_missing_style_tests;
 
 #[cfg(test)]
+mod plot_print_all_setup_tests;
+
+#[cfg(test)]
 mod background_task_tests;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

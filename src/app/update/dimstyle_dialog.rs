@@ -1549,14 +1549,37 @@ impl OpenCADStudio {
                 _ => None,
             })
             .collect();
-        for handle in stale {
+        for &handle in &stale {
             if let Some(document::EntityType::Dimension(dimension)) =
                 self.tabs[i].scene.session.document.get_entity_mut(handle)
             {
                 crate::entities::dimension::reset_automatic_text_position(dimension.base_mut());
             }
             self.tabs[i].scene.invalidate_dim_block_recorded(handle);
+            // An annotative dimension is drawn from the picture of its scale's
+            // context: drop those too, or every scale keeps the old style.
+            let doc = &mut self.tabs[i].scene.session.document;
+            let contexts: Vec<Handle> = doc
+                .get_entity(handle)
+                .map(|entity| crate::scene::annotative::annotation_context_objects_for_entity(doc, entity))
+                .unwrap_or_default()
+                .into_iter()
+                .map(|(context, _)| context)
+                .collect();
+            for context in contexts {
+                if let Some(document::objects::ObjectType::ObjectContextData(leaf)) = doc.objects.get_mut(&context) {
+                    if let document::objects::ObjectContextKind::Dim(dim) = &mut leaf.kind {
+                        dim.block = Handle::NULL;
+                    }
+                }
+            }
         }
+        // Drawn again now, not at the next regeneration.
+        let changes: Vec<(Handle, crate::scene::ChangeKind)> = stale
+            .into_iter()
+            .map(|handle| (handle, crate::scene::ChangeKind::Modified))
+            .collect();
+        self.tabs[i].scene.bump_entities(&changes);
     }
 
     /// Text style "…": the Text Style manager opens as a child of this

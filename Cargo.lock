@@ -745,12 +745,12 @@ dependencies = [
 [[package]]
 name = "bim-drawing"
 version = "0.1.0"
-source = "git+https://github.com/OpenAEC-Foundation/open-bim-drawing.git?rev=170b60e497f44f422db2e169541fa128cb49c155#170b60e497f44f422db2e169541fa128cb49c155"
+source = "git+https://github.com/OpenAEC-Foundation/open-bim-drawing.git?rev=88c9cae10fb4b54e34da3976951a64d61b76df59#88c9cae10fb4b54e34da3976951a64d61b76df59"
 
 [[package]]
 name = "bim-drawing-ifc"
 version = "0.1.0"
-source = "git+https://github.com/OpenAEC-Foundation/open-bim-drawing.git?rev=170b60e497f44f422db2e169541fa128cb49c155#170b60e497f44f422db2e169541fa128cb49c155"
+source = "git+https://github.com/OpenAEC-Foundation/open-bim-drawing.git?rev=88c9cae10fb4b54e34da3976951a64d61b76df59#88c9cae10fb4b54e34da3976951a64d61b76df59"
 dependencies = [
  "bim-drawing",
  "ifc-lite-core",

@@ -433,7 +433,11 @@
 /// names the point ortho and polar tracking measure its next point from, so
 /// a command restarted after each written segment keeps drawing straight.
 /// The host asks only plugins declaring v71.
-pub const API_VERSION: u32 = 71;
+///
+/// v72 appends `TableOperation::CivilTinSurfaceCreate` (a TIN surface from
+/// the plugin's own triangles, #5095). A v71 host cannot decode it, so a
+/// plugin that sends it declares v72.
+pub const API_VERSION: u32 = 72;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

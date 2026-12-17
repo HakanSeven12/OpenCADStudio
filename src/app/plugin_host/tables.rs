@@ -267,6 +267,13 @@ impl<'a> HostSession<'a> {
             TableOperation::CivilProfileViewStyleSet { view, style } => {
                 self.civil_profile_view_style_set(view, style)
             }
+            TableOperation::CivilTinSurfaceCreate {
+                name,
+                layer,
+                vertices,
+                triangles,
+                hidden,
+            } => self.civil_tin_surface_create(&name, &layer, &vertices, &triangles, hidden),
             TableOperation::LayerViewportColor {
                 layers,
                 layout,
@@ -1070,6 +1077,93 @@ impl<'a> HostSession<'a> {
         self.app.tabs[self.tab].scene.bump_geometry();
         self.publish_document_view();
         Ok(view)
+    }
+
+    /// `TableOperation::CivilTinSurfaceCreate`: the surface LANDXMLIMPORT
+    /// makes of a file's triangles, in one undo step. Everything the request
+    /// itself can get wrong is checked before anything is written.
+    fn civil_tin_surface_create(
+        &mut self,
+        name: &str,
+        layer: &str,
+        vertices: &[[f64; 3]],
+        triangles: &[[u32; 3]],
+        hidden: Vec<bool>,
+    ) -> Result<Handle, String> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err("a surface needs a name".to_owned());
+        }
+        let doc = self.document();
+        if crate::app::commands::surfaces::surfaces(doc)
+            .iter()
+            .any(|(taken, _)| taken.eq_ignore_ascii_case(name))
+        {
+            return Err(format!("a surface named {name:?} already exists"));
+        }
+        if !doc.layers.contains(layer) {
+            return Err(format!("layer {layer:?} does not exist"));
+        }
+        if triangles.is_empty() {
+            return Err("a surface needs at least one triangle".to_owned());
+        }
+        if !hidden.is_empty() && hidden.len() != triangles.len() {
+            return Err(format!(
+                "hidden has {} flag(s) for {} triangle(s): give one per triangle, or none",
+                hidden.len(),
+                triangles.len()
+            ));
+        }
+        if let Some(i) = vertices.iter().position(|v| v.iter().any(|c| !c.is_finite())) {
+            return Err(format!("vertex {i} is not a finite point"));
+        }
+        if let Some(i) = triangles
+            .iter()
+            .position(|t| t.iter().any(|v| *v as usize >= vertices.len()))
+        {
+            return Err(format!(
+                "triangle {i} names a vertex outside the {} given",
+                vertices.len()
+            ));
+        }
+        let points: Vec<document::types::Vector3> = vertices
+            .iter()
+            .map(|[x, y, z]| document::types::Vector3::new(*x, *y, *z))
+            .collect();
+        let faces: Vec<[usize; 3]> = triangles.iter().map(|t| t.map(|v| v as usize)).collect();
+        let hidden = if hidden.is_empty() {
+            vec![false; faces.len()]
+        } else {
+            hidden
+        };
+        let own_scope = !self.undo_group_open();
+        self.push_undo("Create surface");
+        let doc = &mut self.app.tabs[self.tab].scene.session.document;
+        let handle = match document::classes::civil::add_tin_surface_from_triangles(
+            doc,
+            name,
+            &points,
+            &faces,
+            &hidden,
+            Some(layer),
+        ) {
+            Ok(handle) => handle,
+            Err(error) => {
+                if own_scope {
+                    self.app.discard_last_undo_entry(self.tab);
+                }
+                return Err(match error {
+                    document::error::DxfError::Parse(message) => message,
+                    error => error.to_string(),
+                });
+            }
+        };
+        self.app.tabs[self.tab].dirty = true;
+        self.app.tabs[self.tab]
+            .scene
+            .bump_entities(&[(handle, crate::scene::ChangeKind::Added)]);
+        self.publish_document_view();
+        Ok(handle)
     }
 
     /// `TableOperation::LayerViewportColor`: what VPLAYER COLOR writes, for

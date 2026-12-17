@@ -531,6 +531,8 @@ fn read_data_link_file(path: &str) -> Result<DataLinkCsv, String> {
     let link_path = std::fs::canonicalize(path)
         .map(|value| value.to_string_lossy().into_owned())
         .unwrap_or_else(|_| path.to_string());
+    // On Windows this names the server behind a mapped drive.
+    crate::servers::allow_chosen(std::path::Path::new(&link_path));
     Ok(DataLinkCsv { text, link_path })
 }
 

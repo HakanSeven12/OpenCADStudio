@@ -1805,7 +1805,11 @@ pub fn register_underlay_sources(doc: &Document, base_dir: &Path) {
             continue;
         };
         let stored = def.file_path.as_str();
-        if stored.is_empty() || Path::new(stored).is_absolute() && Path::new(stored).exists() {
+        if stored.is_empty()
+            || Path::new(stored).is_absolute()
+                && crate::servers::allowed(stored)
+                && Path::new(stored).exists()
+        {
             continue;
         }
         if let Some(bytes) = resolve_path(stored, base_dir).and_then(|p| std::fs::read(p).ok()) {
@@ -1930,16 +1934,23 @@ pub fn resolve_path(raw: &str, base_dir: &Path) -> Option<PathBuf> {
 #[cfg(not(target_arch = "wasm32"))]
 fn resolve_path_in(raw: &str, base_dir: &Path, search_dirs: &[PathBuf]) -> Option<PathBuf> {
     let p = PathBuf::from(raw.replace('\\', "/"));
-    let direct = if p.is_absolute() {
-        p.clone()
-    } else {
-        base_dir.join(&p)
-    };
-    if direct.is_file() {
-        return Some(direct);
-    }
-    if let Some(found) = host_path_variants(&direct).into_iter().find_map(|c| find_ignoring_case(&c)) {
-        return Some(found);
+    // A path on a server that the user has not allowed is not opened: only
+    // its file name is looked for.
+    if crate::servers::allowed(raw) {
+        let direct = if p.is_absolute() {
+            p.clone()
+        } else {
+            base_dir.join(&p)
+        };
+        if direct.is_file() {
+            return Some(direct);
+        }
+        if let Some(found) = host_path_variants(&direct)
+            .into_iter()
+            .find_map(|c| find_ignoring_case(&c))
+        {
+            return Some(found);
+        }
     }
     let name = p.file_name()?;
     std::iter::once(base_dir.to_path_buf())

@@ -426,17 +426,30 @@ pub fn direct_dependencies(
         }
     };
 
+    named_files(doc, &owner, &mut push);
+    for entity in doc.entities() {
+        scan_inline_fonts(entity, &owner, &mut push);
+    }
+    named_plot_styles(doc, &owner, &mut push);
+    if let Some(name) = active_plot_style {
+        push(Dependency::new(DependencyKind::PlotStyle, name, &owner));
+    }
+    dependencies
+}
+
+/// The files that a drawing's objects and styles name.
+pub(crate) fn named_files(doc: &Document, owner: &str, push: &mut impl FnMut(Dependency)) {
     // This is the only external linetype source reference OCS retains. The
     // linetype table itself is embedded and must not be exported as a made-up
     // `.lin` file.
     if let Some(file) = crate::io::drawing_variable(doc, "CENTERLTYPEFILE") {
-        push(Dependency::new(DependencyKind::Linetype, &file, &owner));
+        push(Dependency::new(DependencyKind::Linetype, &file, owner));
     }
     for record in doc.block_records.iter() {
         push(Dependency::new(
             DependencyKind::Xref,
             &record.xref_path,
-            &owner,
+            owner,
         ));
     }
     for object in doc.objects.values() {
@@ -445,14 +458,14 @@ pub fn direct_dependencies(
                 push(Dependency::new(
                     DependencyKind::Image,
                     &definition.file_name,
-                    &owner,
+                    owner,
                 ));
             }
             document::objects::ObjectType::UnderlayDefinition(definition) => {
                 push(Dependency::new(
                     DependencyKind::Underlay,
                     &definition.file_path,
-                    &owner,
+                    owner,
                 ));
             }
             document::objects::ObjectType::ClassObject(object) => match &object.data {
@@ -461,7 +474,7 @@ pub fn direct_dependencies(
                     push(Dependency::new(
                         DependencyKind::PointCloud,
                         &definition.source_filename,
-                        &owner,
+                        owner,
                     ));
                 }
                 _ => {}
@@ -475,7 +488,7 @@ pub fn direct_dependencies(
             push(Dependency::new(
                 DependencyKind::Image,
                 &image.file_path,
-                &owner,
+                owner,
             ));
         }
     }
@@ -489,41 +502,32 @@ pub fn direct_dependencies(
         } else {
             DependencyKind::Font
         };
-        let mut primary = Dependency::new(primary_kind, &style.font_file, &owner);
+        let mut primary = Dependency::new(primary_kind, &style.font_file, owner);
         primary.bold = bold;
         primary.italic = italic;
         push(primary);
         if !style.true_type_font.trim().is_empty() {
-            push(Dependency::font(
-                &style.true_type_font,
-                &owner,
-                bold,
-                italic,
-            ));
+            push(Dependency::font(&style.true_type_font, owner, bold, italic));
         }
         push(Dependency::new(
             DependencyKind::BigFont,
             &style.big_font_file,
-            &owner,
+            owner,
         ));
     }
-    for entity in doc.entities() {
-        scan_inline_fonts(entity, &owner, &mut push);
-    }
+}
 
+/// The plot style tables that a drawing's layouts name.
+pub(crate) fn named_plot_styles(doc: &Document, owner: &str, push: &mut impl FnMut(Dependency)) {
     for object in doc.objects.values() {
         if let document::objects::ObjectType::Layout(layout) = object {
             push(Dependency::new(
                 DependencyKind::PlotStyle,
                 &layout.plot_style_sheet,
-                &owner,
+                owner,
             ));
         }
     }
-    if let Some(name) = active_plot_style {
-        push(Dependency::new(DependencyKind::PlotStyle, name, &owner));
-    }
-    dependencies
 }
 
 fn scan_inline_fonts(entity: &EntityType, owner: &str, push: &mut impl FnMut(Dependency)) {

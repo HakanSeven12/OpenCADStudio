@@ -571,8 +571,9 @@ pub fn convert(scene: &TdsScene, options: &TdsOptions) -> TdsImport {
                                 .find(|x| x.name == *m)
                                 .and_then(|x| x.map.as_ref());
                             if let Some((file, _)) = map {
-                                let found = std::env::current_dir()
-                                    .is_ok_and(|dir| dir.join(file).is_file());
+                                let found = crate::servers::allowed(file)
+                                    && std::env::current_dir()
+                                        .is_ok_and(|dir| dir.join(file).is_file());
                                 if !found {
                                     out.messages
                                         .push(format!("Cannot find texture map file \"{file}\"."));

@@ -33,6 +33,7 @@ pub mod per_thread;
 pub mod paths;
 pub mod perf;
 pub mod schema_validation;
+pub mod servers;
 pub mod sys;
 pub mod sysinfo;
 pub mod text_match;

@@ -37,6 +37,8 @@ In the External References palette, right-click a reference to:
 
 Missing files are flagged; choose a new path to find them again. `XRELOAD` reloads from the command line.
 
+A reference on a server that you have not allowed counts as missing. See [Files and Formats](Files-and-Formats) for the question about servers.
+
 ## Clipping and adjusting
 
 | | Command | What it does |

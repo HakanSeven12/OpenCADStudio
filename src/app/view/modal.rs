@@ -265,6 +265,7 @@ impl OpenCADStudio {
             Some(K::SaveDialog) => crate::tr!("modal", "save-drawing-as"),
             Some(K::Recovery) => crate::tr!("modal", "recovery-report"),
             Some(K::MissingFonts) => crate::t!("Missing fonts").into_owned(),
+            Some(K::ServerPrompt) => crate::t!("Files on a Server").into_owned(),
             Some(K::RecoveryPrompt) => crate::tr!("modal", "recovery-prompt"),
             Some(K::DrawingRecovery) => crate::tr!("modal", "recovery-prompt"),
             #[cfg(target_arch = "wasm32")]
@@ -2261,6 +2262,13 @@ impl OpenCADStudio {
             super::super::ModalKind::SaveDialog => automatic_flow(ex, |flow| {
                 save_as_dialog_window(&self.save_dialog.save_dialog_filename, &self.save_dialog.save_dialog_format, flow)
             }),
+            super::super::ModalKind::ServerPrompt => {
+                let (id, servers) = self.server_prompt.asked()?;
+                let drawing = &self.tabs[self.tab_by_id(id)?].tab_title;
+                automatic_flow(ex, |_| {
+                    crate::ui::window::server_prompt::view_window(drawing, servers)
+                })
+            }
             super::super::ModalKind::MissingFonts => {
                 let fonts = self.missing_fonts_ui.missing_fonts.as_ref()?;
                 let font_source = &self.missing_fonts_ui.font_source_input;

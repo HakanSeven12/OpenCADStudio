@@ -243,11 +243,15 @@ impl PlotLink {
         let base = self.base.clone().unwrap_or_default();
         // A link written on Windows names its folders with backslashes.
         #[cfg(not(windows))]
-        if url.contains('\\') && !base.join(&path).exists() {
+        if url.contains('\\') && !(crate::servers::allowed(&url) && base.join(&path).exists()) {
             path = std::path::PathBuf::from(url.replace('\\', "/"));
         }
         if path.is_relative() {
             path = base.join(path);
+        }
+        // Only a link to a drawing of this plot matters: no server is needed.
+        if !crate::servers::allowed(&path.to_string_lossy()) {
+            return Some(path);
         }
         Some(std::fs::canonicalize(&path).unwrap_or(path))
     }

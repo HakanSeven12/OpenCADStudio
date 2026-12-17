@@ -99,6 +99,7 @@ impl OpenCADStudio {
         fresh: bool,
         reader: fn(document::entities::UnderlayType, &str, bool) -> UnderlayAttachRead,
     ) -> Task<Message> {
+        crate::servers::allow_chosen(std::path::Path::new(path));
         self.command_line.push_info(&format!(
             "Reading {}…",
             crate::entities::underlay::display_path(path)
@@ -354,6 +355,7 @@ impl OpenCADStudio {
         )
             -> Option<std::sync::Arc<crate::scene::model::point_cloud::CloudPoints>>,
     ) -> Task<Message> {
+        crate::servers::allow_chosen(&path);
         self.command_line.push_info(&format!(
             "Reading {}…",
             crate::entities::underlay::display_path(&path.to_string_lossy())
@@ -803,6 +805,7 @@ impl OpenCADStudio {
         path: &str,
         reader: fn(&str) -> PdfImportFileRead,
     ) -> Task<Message> {
+        crate::servers::allow_chosen(std::path::Path::new(path));
         self.command_line.push_info(&format!("Reading {path}…"));
         let ticket = self.start_window_read(crate::app::ModalKind::PdfImportFile);
         let path = path.to_string();

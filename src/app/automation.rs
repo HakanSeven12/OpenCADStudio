@@ -76,6 +76,7 @@ pub fn export_headless(
     target_version: Option<&str>,
     allow_lossy: bool,
 ) -> i32 {
+    crate::servers::allow_chosen(input);
     let doc = match crate::io::load_file(input) {
         Ok(doc) => doc,
         Err(e) => {
@@ -83,6 +84,13 @@ pub fn export_headless(
             return 1;
         }
     };
+    let servers = crate::io::drawing_servers::refused_servers(&doc);
+    if !servers.is_empty() {
+        eprintln!(
+            "export: files on {} were not loaded: the server is not allowed",
+            servers.join(", ")
+        );
+    }
     let version = match target_version {
         Some(value) => match crate::io::parse_target_version(value) {
             Ok(version) => version,
@@ -1234,6 +1242,7 @@ impl OpenCADStudio {
                     return err("open: missing \"path\"");
                 };
                 let path_buf = PathBuf::from(path);
+                crate::servers::allow_chosen(&path_buf);
                 let bytes = match self.read_drawing(&path_buf) {
                     Ok(b) => b,
                     Err(e) => return err(format!("open: {e}")),
@@ -1276,6 +1285,7 @@ impl OpenCADStudio {
                             crate::app::commands::extraction_eval::EVENT_OPEN,
                             None,
                         );
+                        self.report_refused_servers(i);
                         self.entity_summary()
                     }
                     Err(e) => err(format!("open: {e}")),

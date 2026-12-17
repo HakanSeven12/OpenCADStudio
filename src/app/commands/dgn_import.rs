@@ -57,7 +57,9 @@ fn extension(path: &str) -> String {
         .unwrap_or_default()
 }
 
+/// Whether a file that the user names for an import can be read.
 fn exists(path: &str) -> bool {
+    crate::servers::allow_chosen(std::path::Path::new(path));
     crate::scene::model::pdf_raster::source_bytes(path).is_some()
 }
 

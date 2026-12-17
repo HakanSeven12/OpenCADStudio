@@ -4333,11 +4333,14 @@ impl Scene {
         let normalized = reference.replace('\\', "/");
         let source = std::path::PathBuf::from(&normalized);
         let mut candidates = Vec::new();
-        if source.is_absolute() {
+        let allowed = crate::servers::allowed(reference);
+        if source.is_absolute() && allowed {
             candidates.push(source.clone());
         }
         if let Some(base) = self.models.material_base_dir.as_deref() {
-            candidates.push(base.join(&source));
+            if allowed {
+                candidates.push(base.join(&source));
+            }
             if let Some(name) = source.file_name() {
                 candidates.push(base.join(name));
                 for folder in [
@@ -4376,11 +4379,14 @@ impl Scene {
             }
             let source = std::path::PathBuf::from(reference.replace('\\', "/"));
             let mut candidates = Vec::new();
-            if source.is_absolute() {
+            let allowed = crate::servers::allowed(reference);
+            if source.is_absolute() && allowed {
                 candidates.push(source.clone());
             }
             if let Some(base) = self.models.material_base_dir.as_deref() {
-                candidates.push(base.join(&source));
+                if allowed {
+                    candidates.push(base.join(&source));
+                }
                 if let Some(name) = source.file_name() {
                     candidates.push(base.join(name));
                     for folder in [
@@ -7953,6 +7959,28 @@ mod layer0_inherit_tests {
         let (f_empty, o_empty) = split_face3d_wires_with_handles(&wires, &empty_set);
         assert!(f_empty.is_empty());
         assert_eq!(o_empty.len(), wires.len());
+    }
+
+    #[test]
+    fn backgrounds_and_light_files_on_a_server_wait_until_it_is_allowed() {
+        let folder = tempfile::tempdir().unwrap();
+        let picture = image::RgbaImage::from_pixel(2, 2, image::Rgba([1, 2, 3, 255]));
+        picture.save(folder.path().join("a.png")).unwrap();
+        std::fs::write(
+            folder.path().join("a.ies"),
+            "IESNA:LM-63-1995\nTILT=NONE\n1 1000 1 3 1 1 1 0 0 0\n1 1 1\n0 45 90\n0\n900 500 10\n",
+        )
+        .unwrap();
+        let Some(share) = crate::servers::for_tests::Share::of(folder.path()) else {
+            return;
+        };
+        let (image, light) = (share.path("a.png"), share.path("a.ies"));
+        let scene = Scene::new();
+        assert!(scene.resolve_background_image_uncached(&image).is_none());
+        assert!(scene.photometric_web_profile(&light).is_none());
+        share.allow();
+        assert!(scene.resolve_background_image_uncached(&image).is_some());
+        assert!(scene.photometric_web_profile(&light).is_some());
     }
 
     #[test]

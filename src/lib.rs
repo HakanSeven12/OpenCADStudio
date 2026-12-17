@@ -70,6 +70,7 @@ pub use ocs_commands::plugin_catalog;
 pub mod rest;
 pub use ocs_render::scene;
 pub use ocs_base::schema_validation;
+pub use ocs_base::servers;
 pub use ocs_render::snap;
 pub use ocs_render::tiling;
 pub use ocs_base::sys;

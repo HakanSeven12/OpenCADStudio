@@ -416,6 +416,7 @@ impl OpenCADStudio {
     pub(super) fn update_document_file(&mut self, msg: DocumentFileMsg) -> Task<Message> {
         match msg {
             DocumentFileMsg::FileDropped(path) => {
+                crate::servers::allow_chosen(&path);
                 // Desktop drag & drop (#344): accept the formats the Open
                 // dialog accepts — a drop has no picker filter, so anything
                 // else reports instead of failing silently in the parser.
@@ -1452,6 +1453,7 @@ impl OpenCADStudio {
         path: std::path::PathBuf,
         reader: fn(std::path::PathBuf) -> Result<(std::path::PathBuf, u32, u32), String>,
     ) -> Task<Message> {
+        crate::servers::allow_chosen(&path);
         let tab = &self.tabs[self.active_tab];
         let (tab_id, generation) = (tab.id, tab.document_generation);
         self.file_jobs.pending_image_reads += 1;

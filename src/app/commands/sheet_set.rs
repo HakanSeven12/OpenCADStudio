@@ -1596,32 +1596,88 @@ impl OpenCADStudio {
                 }
             }
         }
-        if self.sheet_sets.sheet_set.settings.locate == 1 {
-            if let Some(data) = self.tabs[i].scene.session.document.sheet_set_data() {
-                let named = PathBuf::from(&data.sheet_set_file_name);
-                // A moved set is looked for next to the drawing.
-                let found = if named.exists() {
-                    Some(named)
-                } else {
-                    path.as_deref().and_then(|p| {
-                        let beside = Path::new(p).parent()?.join(named.file_name()?);
-                        beside.exists().then_some(beside)
-                    })
-                };
-                self.sheet_sets.sheet_set.found = found
-                    .as_ref()
-                    .map(|f| f.to_string_lossy().to_string())
-                    .unwrap_or_default();
-                if let Some(found) = found {
-                    let show = self.sheet_sets.sheet_set.settings.auto_open == 1;
-                    if let Err(e) = self.open_sheet_set(&found, show) {
-                        self.command_line
-                            .push_error(&format!("{}: {e}", found.display()));
-                    }
-                }
+        self.locate_sheet_set(i);
+        task
+    }
+
+    /// Opens the sheet set that the drawing names (SSLOCATE / SSMAUTOOPEN). It
+    /// waits while the set or its files are on a server that is not allowed.
+    pub(in crate::app) fn locate_sheet_set(&mut self, i: usize) {
+        if self.sheet_sets.sheet_set.settings.locate != 1
+            || self.tabs[i]
+                .scene
+                .session
+                .document
+                .sheet_set_data()
+                .is_none()
+        {
+            return;
+        }
+        let found = self.named_sheet_set(i);
+        self.sheet_sets.sheet_set.found = found
+            .as_ref()
+            .map(|f| f.to_string_lossy().to_string())
+            .unwrap_or_default();
+        if !self.sheet_set_servers(i).is_empty() {
+            return;
+        }
+        if let Some(found) = found {
+            let show = self.sheet_sets.sheet_set.settings.auto_open == 1;
+            if let Err(e) = self.open_sheet_set(&found, show) {
+                self.command_line
+                    .push_error(&format!("{}: {e}", found.display()));
             }
         }
-        task
+    }
+
+    /// The sheet set file that the drawing names. A moved set is looked for
+    /// next to the drawing.
+    fn named_sheet_set(&self, i: usize) -> Option<PathBuf> {
+        let data = self.tabs[i].scene.session.document.sheet_set_data()?;
+        let named = PathBuf::from(&data.sheet_set_file_name);
+        if crate::servers::allowed(&data.sheet_set_file_name) && named.exists() {
+            return Some(named);
+        }
+        let beside = self.tabs[i]
+            .current_path
+            .as_deref()?
+            .parent()?
+            .join(named.file_name()?);
+        beside.exists().then_some(beside)
+    }
+
+    /// The servers that opening the drawing's sheet set needs and that are not
+    /// allowed: that of the set, and those of its sheets and folders.
+    pub(in crate::app) fn sheet_set_servers(&self, i: usize) -> Vec<String> {
+        fn look(element: &ss::Element, found: &mut Vec<String>) {
+            let names_a_file = element
+                .attr("propname")
+                .is_some_and(|name| name.ends_with("FileName"));
+            if names_a_file && !crate::servers::allowed(&element.text) {
+                found.extend(crate::servers::server_of(&element.text));
+            }
+            for child in &element.children {
+                look(child, found);
+            }
+        }
+        if self.sheet_sets.sheet_set.settings.locate != 1 {
+            return Vec::new();
+        }
+        let mut found = Vec::new();
+        if let Some(data) = self.tabs[i].scene.session.document.sheet_set_data() {
+            if !crate::servers::allowed(&data.sheet_set_file_name) {
+                found.extend(crate::servers::server_of(&data.sheet_set_file_name));
+            }
+        }
+        let set = self
+            .named_sheet_set(i)
+            .and_then(|path| read_set(&path.to_string_lossy()).ok());
+        if let Some(set) = set {
+            look(&set.root, &mut found);
+        }
+        found.sort();
+        found.dedup();
+        found
     }
 
     /// Before a native save: a drawing that is a sheet of an open set records

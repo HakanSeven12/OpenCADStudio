@@ -967,11 +967,36 @@ pub fn register_font_file(file_name: &str, bytes: &[u8]) -> Option<(String, usiz
 pub fn load_drawing_fonts(base: Option<&std::path::Path>, doc: &document::Document) {
     static LOADED: OnceLock<Mutex<std::collections::HashSet<std::path::PathBuf>>> = OnceLock::new();
 
-    let mut dirs: Vec<_> = base
-        .into_iter()
-        .map(std::path::Path::to_path_buf)
-        .chain(crate::text::font_repo::packaged_font_dirs(base))
-        .collect();
+    // Never recursively scan the drawing directory.
+    // It may contain unrelated projects or symlinks to network shares.
+    let mut dirs: Vec<std::path::PathBuf> = Vec::new();
+
+    if let Some(base_dir) = base {
+        if let Ok(entries) = std::fs::read_dir(base_dir) {
+            for entry in entries.flatten() {
+                if !entry.file_type().is_ok_and(|kind| kind.is_file()) {
+                    continue;
+                }
+
+                let path = entry.path();
+
+                let is_font = path.extension()
+                    .and_then(|ext| ext.to_str())
+                    .is_some_and(|ext| {
+                        ["ttf", "otf", "ttc"]
+                            .iter()
+                            .any(|candidate| ext.eq_ignore_ascii_case(candidate))
+                    });
+
+                if is_font {
+                    dirs.push(path);
+                }
+            }
+        }
+    }
+
+    // Keep dedicated font folders and explicitly referenced fonts.
+    dirs.extend(crate::text::font_repo::packaged_font_dirs(base));
     for style in doc.text_styles.iter() {
         for reference in [&style.font_file, &style.true_type_font] {
             let is_face_file = std::path::Path::new(reference)
@@ -1067,6 +1092,72 @@ pub fn load_drawing_fonts(base: Option<&std::path::Path>, doc: &document::Docume
 
 #[cfg(test)]
 mod tests {
+
+    #[cfg(unix)]
+    #[test]
+    fn drawing_fonts_do_not_scan_unrelated_directories() {
+        let _one = one_at_a_time();
+
+        let root = std::env::temp_dir().join(format!(
+            "ocs-font-scan-regression-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+
+        let base = root.join("drawing");
+        let external = root.join("external");
+
+        std::fs::create_dir_all(base.join("Fonts")).unwrap();
+        std::fs::create_dir_all(base.join("unrelated")).unwrap();
+        std::fs::create_dir_all(&external).unwrap();
+
+        let bytes = include_bytes!(
+            "../../../../web/fonts/greek.ttf"
+        );
+
+        let flat = base.join("Regression-Flat.ttf");
+        let packaged = base.join("Fonts/Regression-Packaged.ttf");
+        let nested = base.join("unrelated/Regression-Nested.ttf");
+        let linked = external.join("Regression-Linked.ttf");
+
+        for path in [&flat, &packaged, &nested, &linked] {
+            std::fs::write(path, bytes).unwrap();
+        }
+
+        std::os::unix::fs::symlink(
+            &external,
+            base.join("network_share"),
+        ).unwrap();
+
+        load_drawing_fonts(
+            Some(&base),
+            &document::Document::new(),
+        );
+
+        {
+            let registered = fonts()
+                .by_path
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+
+            let loaded = |path: &std::path::Path| {
+                registered.contains_key(
+                    &std::fs::canonicalize(path).unwrap()
+                )
+            };
+
+            assert!(loaded(&flat), "Adjacent font was not loaded");
+            assert!(loaded(&packaged), "Packaged font was not loaded");
+            assert!(!loaded(&nested), "Unrelated directory was scanned");
+            assert!(!loaded(&linked), "Directory symlink was followed");
+        }
+
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     use super::*;
 
     /// The tests here share the font database and its caches with each

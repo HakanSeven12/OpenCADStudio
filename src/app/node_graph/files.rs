@@ -6,8 +6,9 @@
 //! cache for its file: a file read before, and not changed since (the same
 //! modification time and size), is given at once. Otherwise a worker reads
 //! the file, the node gives no output for now, and the graph runs again
-//! when the read ends ([`OpenCADStudio::finish_graph_file_read`]). That run
-//! joins the undo step of the run that started the read.
+//! when the read ends and its drawing is the active one
+//! ([`OpenCADStudio::run_waiting_graph`]). That run joins the undo step of the
+//! run that started the read.
 
 use super::{Message, OpenCADStudio};
 use iced::Task;
@@ -34,7 +35,8 @@ pub struct GraphFiles {
     reruns: u32,
     /// Servers that the nodes named and that were not allowed.
     refused: std::collections::BTreeSet<String>,
-    /// Such a server was allowed, and the graph did not run since then.
+    /// The graph is to run again when its drawing is the active one: a read
+    /// ended, or a server was allowed.
     run_waits: bool,
 }
 
@@ -63,11 +65,14 @@ impl GraphFiles {
     /// A server was allowed: a graph that left out a file runs again.
     pub(in crate::app) fn run_after_allow(&mut self) {
         let mut refused = self.refused.iter();
-        self.run_waits |= refused.any(|server| crate::servers::allowed_server(server));
+        if refused.any(|server| crate::servers::allowed_server(server)) {
+            self.run_waits = true;
+            self.reruns = 0;
+        }
     }
 
-    /// Whether the graph is to run again after an Allow.
-    pub(in crate::app) fn take_run(&mut self) -> bool {
+    /// Whether the graph is to run again.
+    fn take_run(&mut self) -> bool {
         std::mem::take(&mut self.run_waits)
     }
 
@@ -211,23 +216,38 @@ impl OpenCADStudio {
         None
     }
 
-    /// Takes a finished read into the cache of its drawing, and runs that
-    /// drawing's graph again, in the undo step of the run that started the
-    /// read when that step is still open. A read for a drawing that was
-    /// closed or replaced, or for a file that changed or that the graph no
-    /// longer reads, is dropped.
-    pub(in crate::app) fn finish_graph_file_read(&mut self, read: FileRead) -> Task<Message> {
+    /// Runs with each message: runs the graph of the active drawing when it
+    /// waited. A node makes its objects in the active drawing, so the graph of
+    /// another drawing waits until the user goes there.
+    pub(in crate::app) fn run_waiting_graph(&mut self) -> Task<Message> {
+        let i = self.active_tab;
+        // A node can send messages while its graph runs.
+        if self.graph_undo_open
+            || self.active_modal.is_some()
+            || !self.tabs[i].graph_files.take_run()
+        {
+            return Task::none();
+        }
+        self.graph_rerun_after_read(i)
+    }
+
+    /// Takes a finished read into the cache of its drawing. Then that drawing's
+    /// graph waits to run again ([`Self::run_waiting_graph`]), in the undo step
+    /// of the run that started the read when that step is still open. A read
+    /// for a drawing that was closed or replaced, or for a file that changed or
+    /// that the graph no longer reads, is dropped.
+    pub(in crate::app) fn finish_graph_file_read(&mut self, read: FileRead) {
         let Some(i) = self
             .tabs
             .iter()
             .position(|tab| tab.id == read.tab_id && tab.document_generation == read.generation)
         else {
-            return Task::none();
+            return;
         };
         let key = (read.kind, read.path);
         let entry = self.tabs[i].graph_files.entries.get(&key);
         if !matches!(entry, Some(Entry::Reading(stamp)) if *stamp == read.stamp) {
-            return Task::none();
+            return;
         }
         let content = match read.content {
             Ok(content) => content,
@@ -246,10 +266,10 @@ impl OpenCADStudio {
             if let Some(pending) = self.tabs[i].history.pending.as_mut() {
                 pending.held = false;
             }
-            return Task::none();
+            return;
         }
         files.reruns += 1;
-        self.graph_rerun_after_read(i)
+        files.run_waits = true;
     }
 }
 

@@ -2227,6 +2227,7 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 ));
 
 fn start_xreload(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.check_servers_again(i);
     #[cfg(not(target_arch = "wasm32"))]
     if let Some(task) = app.start_ifc_reload(None, Vec::new()) {
         return Some(Task::batch([task, app.finish_dispatch(command_text)]));

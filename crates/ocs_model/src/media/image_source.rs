@@ -383,7 +383,9 @@ pub fn live_decode(path: &str) -> Option<DecodedImage> {
 /// `http`/`https` references are a network fetch — synchronous on native, a
 /// one-shot background fetch on the web whose bytes register under the URL
 /// (so the exact URL and any same-name path both resolve afterwards).
+/// A server that the user has not allowed is not contacted.
 pub fn decode_reference(path: &str) -> Option<DecodedImage> {
+    let allowed = crate::servers::allowed(path);
     if is_http_reference(path) {
         // The web fetch registers its bytes under the URL itself; a
         // re-resolve (after the poll re-populates) must read them instead of
@@ -392,7 +394,7 @@ pub fn decode_reference(path: &str) -> Option<DecodedImage> {
         if let Some(bytes) = registered_bytes(path) {
             return decode_or_note(decode_from_memory(&bytes), path);
         }
-        let bytes = fetch_remote(path)?;
+        let bytes = allowed.then(|| fetch_remote(path)).flatten()?;
         return decode_or_note(decode_from_memory(&bytes), path);
     }
     // A reference a region decoder reads is drawn whole through it: a raster
@@ -404,7 +406,10 @@ pub fn decode_reference(path: &str) -> Option<DecodedImage> {
         return decode_or_note(decode_from_memory(&bytes), path);
     }
     #[cfg(not(target_arch = "wasm32"))]
-    if let Some(decoded) = decode_or_note(decode_from_file(path), path) {
+    if let Some(decoded) = allowed
+        .then(|| decode_or_note(decode_from_file(path), path))
+        .flatten()
+    {
         return Some(decoded);
     }
     registered_bytes_by_name(path)

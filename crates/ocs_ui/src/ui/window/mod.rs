@@ -100,6 +100,7 @@ pub mod rename;
 pub mod cui_look;
 pub mod ribbon_customize;
 pub mod select_similar;
+pub mod server_prompt;
 pub mod sheet_set;
 pub mod shortcuts;
 pub mod spell_dialog;

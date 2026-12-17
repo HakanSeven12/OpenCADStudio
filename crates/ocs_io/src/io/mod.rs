@@ -13,6 +13,7 @@ pub mod edit_lock;
 // inside is wasm-only.
 pub mod brep_build;
 pub use crate::catalog::crs;
+pub mod drawing_servers;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod dsd;
 pub mod fbx;
@@ -1233,7 +1234,9 @@ fn resolve_raster_image_paths(doc: &mut Document, base_dir: Option<&Path>) {
     // next to its PDF finds it even when the stored relative path is stale.
     for o in doc.objects.values_mut() {
         if let ObjectType::UnderlayDefinition(def) = o {
-            if def.file_path.trim().is_empty() {
+            // A path on a server that is not allowed stays as it is: a file of
+            // the same name beside the drawing must not replace it.
+            if def.file_path.trim().is_empty() || !crate::servers::allowed(&def.file_path) {
                 continue;
             }
             if let Some(resolved) = resolve_image_file(&def.file_path, base_dir) {

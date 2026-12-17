@@ -498,7 +498,8 @@ fn data_link_choices(doc: &Document) -> Vec<DataLinkChoice> {
             let path_text = path.to_string_lossy().into_owned();
             // The web has no filesystem: a link is valid when its
             // picked bytes are still registered in-session.
-            let valid = path.is_file() || picked_source_bytes(&path_text).is_some();
+            let valid = (crate::servers::allowed(&path_text) && path.is_file())
+                || picked_source_bytes(&path_text).is_some();
             Some(DataLinkChoice {
                 handle,
                 name,
@@ -596,6 +597,16 @@ fn crop_range_at(
         .collect())
 }
 
+/// A drawing's data link can name a file on a server.
+fn check_server(path: &Path) -> Result<(), String> {
+    let path = path.to_string_lossy();
+    if crate::servers::allowed(&path) {
+        return Ok(());
+    }
+    let names = crate::servers::server_of(&path).unwrap_or_default();
+    Err(crate::tf!("Files on {names} were not loaded: the server is not allowed.").into_owned())
+}
+
 fn workbook_metadata(path: &Path) -> Result<(Vec<String>, Vec<String>), String> {
     let ext = path
         .extension()
@@ -613,6 +624,7 @@ fn workbook_metadata(path: &Path) -> Result<(Vec<String>, Vec<String>), String> 
             crate::t!("Pick the file again to load its contents in the browser.").into_owned(),
         );
     }
+    check_server(path)?;
     use calamine::{open_workbook_auto, Reader};
     let workbook = open_workbook_auto(path).map_err(|error| error.to_string())?;
     let sheets = workbook.sheet_names();
@@ -667,6 +679,7 @@ fn read_text_source(path: &Path) -> Result<String, String> {
             crate::t!("Pick the file again to load its contents in the browser.").into_owned(),
         );
     }
+    check_server(path)?;
     std::fs::read_to_string(path).map_err(|error| error.to_string())
 }
 
@@ -757,6 +770,7 @@ pub(crate) fn read_tabular_file(
             crate::t!("Pick the file again to load its contents in the browser.").into_owned(),
         );
     } else {
+        check_server(path)?;
         use calamine::open_workbook_auto;
         let mut workbook = open_workbook_auto(path).map_err(|error| error.to_string())?;
         workbook_rows(&mut workbook, sheet, range_kind, range_value)?
@@ -1125,6 +1139,7 @@ pub(crate) fn data_link_write_path(doc: &Document, handle: Handle) -> Result<Pat
         return Err(crate::t!("Writing to this data link is disabled.").into_owned());
     }
     let path = resolve_link_path(doc, link);
+    check_server(&path)?;
     let writable = path
         .extension()
         .and_then(|value| value.to_str())
@@ -1195,11 +1210,12 @@ fn is_drawing_file(path: &Path) -> bool {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn collect_drawing_paths(
+pub(super) fn collect_drawing_paths(
     path: &Path,
     recursive: bool,
     out: &mut Vec<PathBuf>,
 ) -> Result<(), String> {
+    check_server(path)?;
     if path.is_file() {
         if is_drawing_file(path) {
             out.push(path.to_path_buf());
@@ -2553,6 +2569,7 @@ impl OpenCADStudio {
             // Windows canonical paths carry.
             LinkPathType::Full => std::fs::canonicalize(&input_path)
                 .map(|path| {
+                    crate::servers::allow_chosen(&path);
                     let text = path.to_string_lossy().into_owned();
                     PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(&text).to_string())
                 })

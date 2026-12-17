@@ -901,6 +901,7 @@ impl OpenCADStudio {
     /// which no image change reaches, are left as they are. On a large
     /// drawing their rebuild is most of the wait.
     pub(crate) fn post_image_ref_op(&mut self, i: usize) {
+        self.check_servers(i);
         self.resolve_image_paths(i);
         let tab = &mut self.tabs[i];
         let unloaded = &tab.xref_unloaded;
@@ -974,6 +975,7 @@ impl OpenCADStudio {
     }
 
     pub(crate) fn post_ref_op(&mut self, i: usize) {
+        self.check_servers(i);
         self.resolve_image_paths(i);
         if let Some(session) = &self.tabs[i].ifccad_session {
             session.invalidate_source_generation();
@@ -1100,6 +1102,7 @@ impl OpenCADStudio {
                 self.tabs[i].scene.bump_geometry();
             }
             XrefPaletteOp::Reload => {
+                self.check_servers_again(i);
                 let base_dir: std::path::PathBuf = host
                     .as_ref()
                     .and_then(|p| p.parent().map(|p| p.to_path_buf()))

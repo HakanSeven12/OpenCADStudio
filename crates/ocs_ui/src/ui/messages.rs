@@ -329,6 +329,8 @@ pub enum ModalKind {
     Recovery,
     /// Fonts referenced by the drawing are missing on this machine.
     MissingFonts,
+    /// References of the drawing are on a server that is not allowed yet.
+    ServerPrompt,
     RecoveryPrompt,
     /// The recovery copies (`.sv$`) of drawings a session that ended left
     /// unsaved: open or delete each (DRAWINGRECOVERY, #5064).
@@ -888,7 +890,8 @@ impl ModalKind {
             | K::SheetSet
             | K::PluginDialog
             | K::ExtractionOutdated
-            | K::DataExtractionUnsaved => ToolScope::App,
+            | K::DataExtractionUnsaved
+            | K::ServerPrompt => ToolScope::App,
             #[cfg(not(target_arch = "wasm32"))]
             K::FileInUse | K::ExternalChange => ToolScope::App,
             #[cfg(target_arch = "wasm32")]
@@ -925,7 +928,8 @@ impl ModalKind {
             | K::TraverseNotice
             | K::TraverseUnsaved
             | K::TraverseAdjust
-            | K::DataExtractionUnsaved => true,
+            | K::DataExtractionUnsaved
+            | K::ServerPrompt => true,
             #[cfg(not(target_arch = "wasm32"))]
             K::FileInUse | K::ExternalChange => true,
             _ => false,

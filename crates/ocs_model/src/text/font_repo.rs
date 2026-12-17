@@ -267,8 +267,9 @@ pub fn font_file_path(name: &str, base: Option<&Path>) -> Option<String> {
     found
 }
 
+/// Forgets where font files were found, and which ones are missing.
 #[cfg(not(target_arch = "wasm32"))]
-fn forget_font_paths() {
+pub fn forget_font_paths() {
     #[cfg(test)]
     let _not_counting = KEEP_FONT_PATHS.read().unwrap_or_else(|e| e.into_inner());
     crate::text::shx::forget_missing_files();

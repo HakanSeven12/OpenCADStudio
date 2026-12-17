@@ -128,7 +128,10 @@ pub fn set_settings(mut settings: ShxTextSettings) {
 /// otherwise: no alias stand-in and no TrueType face — measured, a listed
 /// font without its .shx file is not compared at all ("-  0%").
 pub fn resolve_font(name: &str, drawing: Option<&str>) -> Option<String> {
-    if name.to_ascii_lowercase().ends_with(".shx") && std::path::Path::new(name).is_file() {
+    if name.to_ascii_lowercase().ends_with(".shx")
+        && crate::servers::allowed(name)
+        && std::path::Path::new(name).is_file()
+    {
         return Some(name.to_string());
     }
     let label = font_label(name);

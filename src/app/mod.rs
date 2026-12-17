@@ -34,6 +34,7 @@ mod block_actions;
 mod plan_lock;
 #[cfg(test)]
 mod plan_lock_tests;
+mod server_prompt;
 #[doc(hidden)]
 pub use block_actions::{BlockBenchClipboard, BlockBenchHarness};
 mod block_alignment;
@@ -637,6 +638,8 @@ pub(super) struct OpenCADStudio {
     pub(crate) scripts: ScriptRunner,
     /// Fonts a drawing needs that are not installed, and fetching them (`MissingFontsUi`).
     pub(crate) missing_fonts_ui: MissingFontsUi,
+    /// The question about the servers of a drawing's references.
+    pub(crate) server_prompt: server_prompt::ServerPrompt,
     /// The plot style table editor (`PlotStylePanel`).
     pub(crate) plot_style_panel: PlotStylePanel,
     /// What was copied (`ClipboardState`).
@@ -3179,6 +3182,7 @@ impl OpenCADStudio {
                 user_runs: Vec::new(),
                 escape_keeps_rows: false,
             },
+            server_prompt: Default::default(),
             missing_fonts_ui: MissingFontsUi {
                 font_source_input: String::new(),
                 missing_fonts: None,

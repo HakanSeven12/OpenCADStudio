@@ -341,6 +341,8 @@ pub enum Message {
     ColorPicker(crate::ui::color_select::ColorPickerMsg),
     /// Picking a raster image to attach or embed.
     Image(crate::ui::messages::ImageMsg),
+    /// The question about the servers of a drawing's references.
+    Server(crate::ui::window::server_prompt::ServerMsg),
     /// The missing fonts dialog.
     MissingFonts(crate::ui::window::missing_fonts::MissingFontsMsg),
     /// Picking a PDF to attach or import.

@@ -551,11 +551,14 @@ fn load_map_image(map: &MaterialMap, base_dir: Option<&Path>) -> Option<Arc<Mate
     let normalized = map.file_name.trim().replace('\\', "/");
     let source = PathBuf::from(&normalized);
     let mut candidates = Vec::with_capacity(4);
-    if source.is_absolute() {
+    let allowed = crate::servers::allowed(&normalized);
+    if source.is_absolute() && allowed {
         candidates.push(source.clone());
     }
     if let Some(base) = base_dir {
-        candidates.push(base.join(&source));
+        if allowed {
+            candidates.push(base.join(&source));
+        }
         if let Some(name) = source.file_name() {
             candidates.push(base.join(name));
             for folder in ["Textures", "textures", "Materials", "materials"] {

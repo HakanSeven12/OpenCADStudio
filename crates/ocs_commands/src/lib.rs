@@ -16,7 +16,7 @@ pub mod plugin_catalog;
 
 // The layers below, under the paths the commands name them by.
 pub use ocs_base::{
-    config, icon_assets, perf, schema_validation, sys, wildcard, APP_VERSION,
+    config, icon_assets, perf, schema_validation, servers, sys, wildcard, APP_VERSION,
 };
 pub use ocs_base::{perf_record, t, tf, tr};
 pub use ocs_io::io;

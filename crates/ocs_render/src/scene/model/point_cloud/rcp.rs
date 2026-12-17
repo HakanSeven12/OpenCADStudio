@@ -94,11 +94,12 @@ fn entry(node: roxmltree::Node, folder: &Path) -> Option<ScanEntry> {
         return None;
     }
     let relative = value(node, "RelativePath")
-        .filter(|p| !p.is_empty())
+        .filter(|p| !p.is_empty() && crate::servers::allowed(p))
         .map(|p| folder.join(p.replace('\\', "/")))
         .filter(|p| p.is_file());
     let path = relative.or_else(|| {
         value(node, "Path")
+            .filter(|p| crate::servers::allowed(p))
             .map(PathBuf::from)
             .filter(|p| p.is_file())
     })?;

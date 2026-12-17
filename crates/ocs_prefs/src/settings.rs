@@ -648,6 +648,10 @@ pub struct UserSettings {
     /// when a drawing opens (see `crate::io::font_repo`).
     #[serde(default = "default_check_missing_fonts")]
     pub check_missing_fonts: bool,
+    /// Servers that drawings may use without a question: `\\\\name` for a file
+    /// server, the host name for a web server (see `crate::servers`).
+    #[serde(default)]
+    pub trusted_servers: Vec<String>,
     /// Look for a newer release each time the program starts (#4739); off,
     /// Help › Check for Updates still asks on demand.
     #[serde(default = "default_true")]
@@ -1190,6 +1194,7 @@ impl Default for UserSettings {
             otrack: false,
             default_assoc_prompted: false,
             check_missing_fonts: true,
+            trusted_servers: Vec::new(),
             check_updates_at_startup: true,
             app_menu_recent: true,
             start_recent: true,

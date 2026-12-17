@@ -154,6 +154,7 @@ impl OpenCADStudio {
         keys: Option<Vec<u64>>,
         picked: Selection,
     ) -> Option<Task<Message>> {
+        self.check_servers_again(self.active_tab);
         let tab = &self.tabs[self.active_tab];
         let base = tab.current_path.as_deref()?.parent()?.to_path_buf();
         let doc = &tab.scene.session.document;

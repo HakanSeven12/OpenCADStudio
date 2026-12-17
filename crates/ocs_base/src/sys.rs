@@ -756,6 +756,7 @@ pub fn handle_path(h: &rfd::FileHandle) -> std::path::PathBuf {
     // Every dialog result funnels through here — remember its folder so the
     // next dialog opens where the user left off.
     crate::config::remember_dialog_dir(&p);
+    crate::servers::allow_chosen(&p);
     p
 }
 

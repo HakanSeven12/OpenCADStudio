@@ -4333,11 +4333,14 @@ impl Scene {
         let normalized = reference.replace('\\', "/");
         let source = std::path::PathBuf::from(&normalized);
         let mut candidates = Vec::new();
-        if source.is_absolute() {
+        let allowed = crate::servers::allowed(reference);
+        if source.is_absolute() && allowed {
             candidates.push(source.clone());
         }
         if let Some(base) = self.models.material_base_dir.as_deref() {
-            candidates.push(base.join(&source));
+            if allowed {
+                candidates.push(base.join(&source));
+            }
             if let Some(name) = source.file_name() {
                 candidates.push(base.join(name));
                 for folder in [
@@ -4376,11 +4379,14 @@ impl Scene {
             }
             let source = std::path::PathBuf::from(reference.replace('\\', "/"));
             let mut candidates = Vec::new();
-            if source.is_absolute() {
+            let allowed = crate::servers::allowed(reference);
+            if source.is_absolute() && allowed {
                 candidates.push(source.clone());
             }
             if let Some(base) = self.models.material_base_dir.as_deref() {
-                candidates.push(base.join(&source));
+                if allowed {
+                    candidates.push(base.join(&source));
+                }
                 if let Some(name) = source.file_name() {
                     candidates.push(base.join(name));
                     for folder in [

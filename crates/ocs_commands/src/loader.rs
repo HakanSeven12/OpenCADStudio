@@ -144,6 +144,8 @@ async fn open_path_with_phase_attempt(
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| "unknown".into());
+    // A drawing that the user opens from a server may use that server.
+    crate::servers::allow_chosen(&path);
     let path2 = path.clone();
     let progress2 = progress.clone();
     let recovery_available = matches!(attempt, OpenAttempt::Strict);

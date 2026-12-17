@@ -3979,6 +3979,7 @@ modify =
     .stretch-specify-opposite-corner = STRETCH  حدد الزاوية المقابلة:
     .save-block = حفظ الكتلة
     .save-block-edit = حفظ تحرير الكتلة
+    .save-and-close-block-editor = حفظ وإغلاق محرر الكتل
     .scale-manager = مدير المقاييس
     .scale-factor = معامل المقياس:
     .scale-units = المقياس/الوحدات

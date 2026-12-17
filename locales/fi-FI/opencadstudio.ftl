@@ -3962,6 +3962,7 @@ modify =
     .stretch-specify-opposite-corner = STRETCH Määritä vastakkainen kulma:
     .save-block = Tallenna esto
     .save-block-edit = Tallenna lohkon muokkaus
+    .save-and-close-block-editor = Tallenna ja sulje lohkoeditori
     .scale-manager = Asteikon hallinta
     .scale-factor = Skaalaustekijä:
     .scale-units = Mittakaava/yksiköt

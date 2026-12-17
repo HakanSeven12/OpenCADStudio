@@ -3962,6 +3962,7 @@ modify =
     .stretch-specify-opposite-corner = STRETCH Określ przeciwny narożnik:
     .save-block = Zapisz blok
     .save-block-edit = Zapisz edycję bloku
+    .save-and-close-block-editor = Zapisz i zamknij edytor bloków
     .scale-manager = Menedżer skali
     .scale-factor = Współczynnik skali:
     .scale-units = Skala/jednostki

@@ -3963,6 +3963,7 @@ modify =
     .stretch-specify-opposite-corner = STRETCH  Ορίστε απέναντι γωνία:
     .save-block = Αποθήκευση μπλοκ
     .save-block-edit = Αποθήκευση επεξεργασίας μπλοκ
+    .save-and-close-block-editor = Αποθήκευση και κλείσιμο επεξεργαστή μπλοκ
     .scale-manager = Διαχείριση κλιμάκων
     .scale-factor = Συντελεστής κλίμακας:
     .scale-units = Κλίμακα/Μονάδες

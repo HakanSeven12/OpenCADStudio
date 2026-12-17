@@ -3950,6 +3950,7 @@ modify =
     .stretch-specify-opposite-corner = STRETCH  反対側のコーナーを指定:
     .save-block = ブロックを保存
     .save-block-edit = ブロック編集を保存
+    .save-and-close-block-editor = 保存してブロック エディタを閉じる
     .scale-manager = 尺度管理
     .scale-factor = 尺度係数:
     .scale-units = 尺度/単位

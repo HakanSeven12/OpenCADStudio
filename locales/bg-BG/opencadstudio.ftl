@@ -3962,6 +3962,7 @@ modify =
     .stretch-specify-opposite-corner = STRETCH  Посочи противоположен ъгъл:
     .save-block = Запази блок
     .save-block-edit = Запази редакцията на блок
+    .save-and-close-block-editor = Запази и затвори редактора на блокове
     .scale-manager = Мениджър на мащаби
     .scale-factor = Мащабен фактор:
     .scale-units = Мащаб/Единици

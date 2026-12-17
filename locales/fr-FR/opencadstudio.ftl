@@ -3963,6 +3963,7 @@ modify =
     .stretch-specify-opposite-corner = STRETCH Spécifiez le coin opposé:
     .save-block = Enregistrer le bloc
     .save-block-edit = Enregistrer l'édition du bloc
+    .save-and-close-block-editor = Enregistrer et fermer l'éditeur de blocs
     .scale-manager = Gestionnaire d'échelle
     .scale-factor = Facteur d'échelle :
     .scale-units = Échelle/Unités

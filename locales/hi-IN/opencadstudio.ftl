@@ -3947,6 +3947,7 @@ modify =
     .stretch-specify-opposite-corner = STRETCH विपरीत कोने निर्दिष्ट करें:
     .save-block = ब्लॉक सहेजें
     .save-block-edit = ब्लॉक संपादित सहेजें
+    .save-and-close-block-editor = सहेजें और ब्लॉक संपादक बंद करें
     .scale-manager = स्केल मैनेजर
     .scale-factor = स्केल कारक:
     .scale-units = स्केल / यूनिट

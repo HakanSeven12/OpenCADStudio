@@ -3964,6 +3964,7 @@ modify =
     .stretch-specify-opposite-corner = STRETCH  ກຳນົດມຸມກົງກັນຂ້າມ:
     .save-block = ບັນທຶກບລັອກ
     .save-block-edit = ບັນທຶກການແກ້ໄຂບລັອກ
+    .save-and-close-block-editor = ບັນທຶກ ແລະ ປິດຕົວແກ້ໄຂບລັອກ
     .scale-manager = ຕົວຈັດການມາດຕາສ່ວນ
     .scale-factor = ຕົວຄູນມາດຕາສ່ວນ:
     .scale-units = ມາດຕາສ່ວນ/ຫົວໜ່ວຍ

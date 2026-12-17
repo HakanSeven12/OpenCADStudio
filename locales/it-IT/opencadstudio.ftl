@@ -3962,6 +3962,7 @@ modify =
     .stretch-specify-opposite-corner = STRETCH Specificare l'angolo opposto:
     .save-block = Salva blocco
     .save-block-edit = Salva modifica blocco
+    .save-and-close-block-editor = Salva e chiudi editor blocchi
     .scale-manager = Responsabile della bilancia
     .scale-factor = Fattore di scala:
     .scale-units = Scala/Unità

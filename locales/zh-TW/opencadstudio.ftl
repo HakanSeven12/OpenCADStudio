@@ -3962,6 +3962,7 @@ modify =
     .stretch-specify-opposite-corner = STRETCH  指定對角點：
     .save-block = 儲存圖塊
     .save-block-edit = 儲存圖塊編輯
+    .save-and-close-block-editor = 儲存並關閉圖塊編輯器
     .scale-manager = 比例管理器
     .scale-factor = 比例因子：
     .scale-units = 比例/單位

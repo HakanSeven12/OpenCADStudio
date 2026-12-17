@@ -3964,6 +3964,7 @@ modify =
     .stretch-specify-opposite-corner = STRETCH  Specify opposite corner:
     .save-block = Save Block
     .save-block-edit = Save Block Edit
+    .save-and-close-block-editor = Save and Close Block Editor
     .scale-manager = Scale Manager
     .scale-factor = Scale factor:
     .scale-units = Scale/Units

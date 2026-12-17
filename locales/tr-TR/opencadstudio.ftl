@@ -3941,6 +3941,7 @@ modify =
     .stretch-specify-opposite-corner = STRETCH  Karşı köşeyi belirtin:
     .save-block = Bloğu Kaydet
     .save-block-edit = Blok Düzenlemesini Kaydet
+    .save-and-close-block-editor = Kaydet ve Blok Düzenleyiciyi Kapat
     .scale-manager = Ölçek Yöneticisi
     .scale-factor = Ölçek katsayısı:
     .scale-units = Ölçek/Birimler

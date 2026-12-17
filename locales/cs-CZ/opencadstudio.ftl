@@ -3968,6 +3968,7 @@ modify =
     .stretch-specify-opposite-corner = STRETCH  Určete protilehlý roh:
     .save-block = Uložit blok
     .save-block-edit = Uložit úpravy bloku
+    .save-and-close-block-editor = Uložit a zavřít editor bloků
     .scale-manager = Správce měřítek
     .scale-factor = Měřítko:
     .scale-units = Měřítko/jednotky

@@ -3963,6 +3963,7 @@ modify =
     .stretch-specify-opposite-corner = STRETCH Gegenüber liegende Ecke angeben:
     .save-block = Speicherblock
     .save-block-edit = Speicherblock Edit
+    .save-and-close-block-editor = Speichern und Blockeditor schließen
     .scale-manager = Maßstabsverwaltung
     .scale-factor = Skalierung für alle Größen:
     .scale-units = Maßstab/Einheiten

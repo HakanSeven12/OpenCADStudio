@@ -5184,6 +5184,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Save As…" => Some(("styles", "save-as")),
         "Save Block" => Some(("modify", "save-block")),
         "Save Block Edit" => Some(("modify", "save-block-edit")),
+        "Save and Close Block Editor" => Some(("modify", "save-and-close-block-editor")),
         "Save Changes" => Some(("layers", "save-changes")),
         "Save Drawing As" => Some(("common", "save-drawing-as")),
         "Save New State" => Some(("layers", "save-new-state")),

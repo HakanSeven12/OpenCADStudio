@@ -3964,6 +3964,7 @@ modify =
     .stretch-specify-opposite-corner = STRETCH  Qarama-qarşi burçakni belgilang:
     .save-block = Blokni saqlaş
     .save-block-edit = Blok tahririni saqlaş
+    .save-and-close-block-editor = Saqlash va blok muharririni yopish
     .scale-manager = Masştablar boşqaruvçisi
     .scale-factor = Masştab koeffitsiyenti:
     .scale-units = Masştab/Birliklar

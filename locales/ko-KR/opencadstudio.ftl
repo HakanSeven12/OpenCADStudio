@@ -3962,6 +3962,7 @@ modify =
     .stretch-specify-opposite-corner = STRETCH 반대편 모서리 지정:
     .save-block = 블록 저장
     .save-block-edit = 블록 편집 저장
+    .save-and-close-block-editor = 저장하고 블록 편집기 닫기
     .scale-manager = 스케일 관리자
     .scale-factor = 배율:
     .scale-units = 규모/단위

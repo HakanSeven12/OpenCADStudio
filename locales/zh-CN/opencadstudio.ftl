@@ -3939,6 +3939,7 @@ modify =
     .stretch-specify-opposite-corner = STRETCH  指定对角点：
     .save-block = 保存块
     .save-block-edit = 保存块编辑
+    .save-and-close-block-editor = 保存并关闭块编辑器
     .scale-manager = 比例管理器
     .scale-factor = 比例因子：
     .scale-units = 比例/单位

@@ -3967,6 +3967,7 @@ modify =
     .stretch-specify-opposite-corner = STRETCH Укажите противоположный угол:
     .save-block = Сохранить блок
     .save-block-edit = Сохранить изменения блока
+    .save-and-close-block-editor = Сохранить и закрыть редактор блоков
     .scale-manager = Руководитель масштаба
     .scale-factor = Коэффициент масштабирования:
     .scale-units = Масштаб/единицы

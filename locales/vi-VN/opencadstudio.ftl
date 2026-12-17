@@ -3970,6 +3970,7 @@ modify =
     .stretch-specify-opposite-corner = STRETCH Xác định góc đối diện:
     .save-block = Lưu khối
     .save-block-edit = Lưu chỉnh sửa khối
+    .save-and-close-block-editor = Lưu và đóng trình soạn thảo khối
     .scale-manager = Trình quản lý tỷ lệ
     .scale-factor = Hệ số tỷ lệ:
     .scale-units = Tỷ lệ/Đơn vị

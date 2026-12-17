@@ -3959,6 +3959,7 @@ modify =
     .stretch-specify-opposite-corner = STRETCH  Adja meg a szemközti sarkot:
     .save-block = Blokk mentése
     .save-block-edit = Blokkszerkesztés mentése
+    .save-and-close-block-editor = Mentés és a blokkszerkesztő bezárása
     .scale-manager = Léptékkezelő
     .scale-factor = Léptéktényező:
     .scale-units = Lépték/egységek

@@ -3963,6 +3963,7 @@ modify =
     .stretch-specify-opposite-corner = STRETCH Geef de andere hoek aan:
     .save-block = Symbool opslaan
     .save-block-edit = Symboolbewerking opslaan
+    .save-and-close-block-editor = Opslaan en blokeditor sluiten
     .scale-manager = Beheer schalen
     .scale-factor = Schaalfactor voor grootte:
     .scale-units = Schaal/eenheden

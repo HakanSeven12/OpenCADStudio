@@ -5023,6 +5023,7 @@ insert =
     .xattach-specify-rotation-angle-0 = XATTACH  ກໍານົດມຸມໝູນ <0>:
     .xattach-specify-scale-factor-1-0-x-y-z-or-pick-corner = XATTACH  ກໍານົດຕົວຄູນມາດຕາສ່ວນ <1.0> (X,Y,Z ຫຼື ເລືອກແຈ):
     .xopen-opening = XOPEN: ກໍາລັງເປີດ "__ocs_fmt_0__".
+    .xopen-not-a-reference-file = XOPEN: ບໍ່ເປີດ "__ocs_fmt_0__": ມັນບໍ່ແມ່ນຮູບພາບ, PDF ຫຼື ໄຟລ໌ອ້າງອີງອື່ນ ແລະ ອາດເປັນໂປຣແກຣມ.
     .xref = XREF: __ocs_fmt_0__
     .block-select-objects = BLOCK  ເລືອກວັດຖຸ:
     .block-specify-insertion-base-point = BLOCK  ກໍານົດຈຸດພື້ນຖານການແຊກ:

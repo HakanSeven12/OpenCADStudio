@@ -145,6 +145,25 @@ pub const IMAGE_EXTENSIONS: &[&str] = &[
     "bmp", "gif", "jpg", "jpeg", "png", "tif", "tiff", "webp", "jp2",
 ];
 
+/// Whether `path`, the file of a reference, may go to the program that the
+/// system has for it. A drawing can name any file as its image, also a program,
+/// and the system would run it. So only the types that a reference can have
+/// are opened, for the name and for the file that a link leads to: a program
+/// needs no known extension, or none at all.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn is_reference_document(path: &std::path::Path) -> bool {
+    let known = |path: &std::path::Path| {
+        path.extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| {
+                let ext = ext.to_ascii_lowercase();
+                IMAGE_EXTENSIONS.contains(&ext.as_str())
+                    || ["pdf", "dwf", "dwfx", "dgn", "rcp", "rcs", "ifc"].contains(&ext.as_str())
+            })
+    };
+    known(path) && std::fs::canonicalize(path).is_ok_and(|target| known(&target))
+}
+
 impl XAttachCommand {
     pub fn new(request: XrefAttachRequest, placement: XrefPlacement, label: &'static str) -> Self {
         let block_name = path_to_block_name(&request.path);

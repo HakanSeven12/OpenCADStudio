@@ -5022,6 +5022,7 @@ insert =
     .xattach-specify-rotation-angle-0 = XATTACH  Indiquez l'angle de rotation <0>:
     .xattach-specify-scale-factor-1-0-x-y-z-or-pick-corner = XATTACH  Indiquez le facteur d'échelle <1.0> ( X,Y,Z or cliquez le coin ):
     .xopen-opening = XOPEN: opening "__ocs_fmt_0__".
+    .xopen-not-a-reference-file = XOPEN : « __ocs_fmt_0__ » n'est pas ouvert : ce n'est ni une image, ni un PDF, ni un autre fichier de référence, et ce peut être un programme.
     .xref = XREF: __ocs_fmt_0__
     .block-select-objects = BLOCK  Sélectionnez les objets :
     .block-specify-insertion-base-point = BLOCK  Spécifiez le point de base d'insertion :

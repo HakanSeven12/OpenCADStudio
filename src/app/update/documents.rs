@@ -1852,6 +1852,21 @@ impl OpenCADStudio {
                             if let Some(found) = entry.found_at.clone() {
                                 let is_dwg = found.to_ascii_lowercase().ends_with(".dwg")
                                     || found.to_ascii_lowercase().ends_with(".dxf");
+                                #[cfg(not(target_arch = "wasm32"))]
+                                if !is_dwg
+                                    && !crate::modules::insert::xattach::is_reference_document(
+                                        std::path::Path::new(&found),
+                                    )
+                                {
+                                    self.command_line.push_error(
+                                        crate::tf!(
+                                            "XOPEN: \"{}\" is not opened: it is not an image, PDF or other reference file, and it can be a program.",
+                                            found
+                                        )
+                                        .as_ref(),
+                                    );
+                                    return Task::none();
+                                }
                                 self.command_line.push_output(
                                     crate::tf!("XOPEN: opening \"{}\".", found).as_ref(),
                                 );
@@ -1861,7 +1876,10 @@ impl OpenCADStudio {
                                     ));
                                 } else {
                                     #[cfg(not(target_arch = "wasm32"))]
-                                    let _ = open::that_detached(&found);
+                                    return crate::sys::open_local_path(
+                                        std::path::Path::new(&found),
+                                        self.windows.main_window,
+                                    );
                                 }
                             } else {
                                 self.command_line.push_error(

@@ -5022,6 +5022,7 @@ insert =
     .xattach-specify-rotation-angle-0 = XATTACH  Specify rotation angle <0>:
     .xattach-specify-scale-factor-1-0-x-y-z-or-pick-corner = XATTACH  Specify scale factor <1.0> (X,Y,Z or pick Corner):
     .xopen-opening = XOPEN: opening "__ocs_fmt_0__".
+    .xopen-not-a-reference-file = XOPEN: Το «__ocs_fmt_0__» δεν ανοίγει: δεν είναι εικόνα, PDF ή άλλο αρχείο αναφοράς και μπορεί να είναι πρόγραμμα.
     .xref = XREF: __ocs_fmt_0__
     .block-select-objects = BLOCK  Επιλέξτε αντικείμενα:
     .block-specify-insertion-base-point = BLOCK  Καθορίστε σημείο βάσης εισαγωγής:

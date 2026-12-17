@@ -5006,6 +5006,7 @@ insert =
     .xattach-specify-rotation-angle-0 = XATTACH  Specify rotation angle <0>:
     .xattach-specify-scale-factor-1-0-x-y-z-or-pick-corner = XATTACH  Specify scale factor <1.0> (X,Y,Z or pick Corner):
     .xopen-opening = XOPEN: opening "__ocs_fmt_0__".
+    .xopen-not-a-reference-file = XOPEN: "__ocs_fmt_0__" नहीं खोली गई: यह चित्र, PDF या अन्य संदर्भ फ़ाइल नहीं है, और यह प्रोग्राम हो सकती है।
     .xref = XREF: __ocs_fmt_0__
     .block-select-objects = BLOCK  ऑब्जेक्ट चुनें:
     .block-specify-insertion-base-point = BLOCK  सम्मिलन आधार बिंदु निर्दिष्ट करें:

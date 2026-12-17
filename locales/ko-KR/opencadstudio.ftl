@@ -5021,6 +5021,7 @@ insert =
     .xattach-specify-rotation-angle-0 = XATTACH  Specify rotation angle <0>:
     .xattach-specify-scale-factor-1-0-x-y-z-or-pick-corner = XATTACH  Specify scale factor <1.0> (X,Y,Z or pick Corner):
     .xopen-opening = XOPEN: opening "__ocs_fmt_0__".
+    .xopen-not-a-reference-file = XOPEN: "__ocs_fmt_0__"을(를) 열지 않습니다. 이미지, PDF 또는 다른 참조 파일이 아니며 프로그램일 수 있습니다.
     .xref = XREF: __ocs_fmt_0__
     .block-select-objects = BLOCK  객체 선택:
     .block-specify-insertion-base-point = BLOCK  삽입 기준점 지정:

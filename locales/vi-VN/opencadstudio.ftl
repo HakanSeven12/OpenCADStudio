@@ -5029,6 +5029,7 @@ insert =
     .xattach-specify-rotation-angle-0 = XATTACH Chỉ định góc quay <0>:
     .xattach-specify-scale-factor-1-0-x-y-z-or-pick-corner = XATTACH Chỉ định hệ số tỷ lệ <1.0> (X,Y,Z hoặc chọn Góc):
     .xopen-opening = XOPEN: đang mở "__ocs_fmt_0__".
+    .xopen-not-a-reference-file = XOPEN: không mở "__ocs_fmt_0__": đây không phải là hình ảnh, PDF hay tệp tham chiếu khác, và có thể là một chương trình.
     .xref = XREF: __ocs_fmt_0__
     .block-select-objects = BLOCK Chọn đối tượng:
     .block-specify-insertion-base-point = BLOCK Xác định điểm cơ sở chèn:

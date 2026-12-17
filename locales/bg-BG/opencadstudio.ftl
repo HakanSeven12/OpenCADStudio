@@ -5021,6 +5021,7 @@ insert =
     .xattach-specify-rotation-angle-0 = XATTACH  Specify rotation angle <0>:
     .xattach-specify-scale-factor-1-0-x-y-z-or-pick-corner = XATTACH  Specify scale factor <1.0> (X,Y,Z or pick Corner):
     .xopen-opening = XOPEN: opening "__ocs_fmt_0__".
+    .xopen-not-a-reference-file = XOPEN: „__ocs_fmt_0__“ не е отворен: не е изображение, PDF или друг файл за препратка и може да е програма.
     .xref = XREF: __ocs_fmt_0__
     .block-select-objects = BLOCK  Изберете обекти:
     .block-specify-insertion-base-point = BLOCK  Укажете базова точка на вмъкване:

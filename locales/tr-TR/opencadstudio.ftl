@@ -4978,6 +4978,7 @@ insert =
     .xattach-specify-rotation-angle-0 = XATTACH  Specify rotation angle <0>:
     .xattach-specify-scale-factor-1-0-x-y-z-or-pick-corner = XATTACH  Specify scale factor <1.0> (X,Y,Z or pick Corner):
     .xopen-opening = XOPEN: opening "__ocs_fmt_0__".
+    .xopen-not-a-reference-file = XOPEN: "__ocs_fmt_0__" açılmıyor: görüntü, PDF veya başka bir referans dosyası değil ve bir program olabilir.
     .xref = XREF: __ocs_fmt_0__
     .block-select-objects = BLOCK  Nesneleri seçin:
     .block-specify-insertion-base-point = BLOCK  Ekleme taban noktasını belirtin:

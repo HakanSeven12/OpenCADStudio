@@ -60,6 +60,12 @@ This wiki explains how to use it, from the first line you draw to plotting a set
 |---|---|
 | <img src="images/icons/model/box.svg" width="24" alt=""> | **[3D Modelling](3D-Modelling)**: solid primitives, extrude, revolve, sweep, loft, Boolean operations. |
 
+## Civil
+
+| | |
+|---|---|
+| <img src="images/icons/civil/alignment.svg" width="24" alt=""> | **[Civil](Civil)**: survey points, surfaces, alignments, profiles, corridors, parcels and pipe networks. |
+
 ## Tools and customisation
 
 | | |

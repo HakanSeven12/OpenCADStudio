@@ -1,0 +1,38 @@
+---
+summary: Opens the Parcel Layout Tools toolbar to draw lot lines and to subdivide, join and edit parcels.
+related: CREATEPARCELFROMOBJECTS, CREATEPARCELROW, ADDPARCELSEGMENTLABEL, ADDPARCELTABLE, CREATESITE
+---
+
+## Usage
+1. Run the command (Civil › Design › Parcel › Parcel Creation Tools). The **Parcel Layout Tools** toolbar opens and the command line asks `Select from the layout tools or [eXit]`.
+2. Pick a tool on the toolbar. The first drawing tool asks for **Create Parcels - Layout**: the site, parcel style, layers and label styles the new lot lines take (the same settings as [`CREATEPARCELFROMOBJECTS`](CREATEPARCELFROMOBJECTS-Command)). The **Create Parcel** button opens this window at any time.
+3. Follow the tool's prompts. A drawing tool starts again after each lot line, ready for the next.
+4. Type `X` (eXit) or press Esc to end; closing the toolbar ends the command too.
+
+## Tools
+| Tool | What it does |
+|---|---|
+| **Add Fixed Line - Two Points** | A lot line point by point (`Specify start point`, `Specify next point`). |
+| **Fixed Curve (Three point)** / **(Two points and radius)** | A curved lot line through three points, or between two points with a radius (or degree of curvature) and a direction (Clockwise / cOunterclockwise). |
+| **Draw Tangent-Tangent with No Curves** | A lot line of straight segments; returns to the tools' prompt after one line. |
+| **Slide Line - Create** / **Edit** | Subdivides a parcel with lines at an angle (or bearing / azimuth) to the frontage, sized by the layout parameters; Edit moves an attached line. |
+| **Swing Line - Create** / **Edit** | Subdivides a parcel with lines that swing about a point. |
+| **Free Form Create** | A line from an attachment point on the boundary, square to it or in a direction you give, to the boundary it meets. |
+| **Insert PI** / **Delete PI** / **Break Apart PI** | Adds or removes a vertex of a lot line, or parts the line at a vertex by a distance. |
+| **Delete Sub-entity** | Removes one segment of a lot line. |
+| **Parcel Union** / **Dissolve Parcel Union** | Joins parcels into a destination parcel, or undoes a union. |
+| **Pick Sub-entity** / **Sub-entity Editor** | Shows a lot line piece's geometry in **Parcel Layout Parameters**. |
+| **Undo** / **Redo** | Steps back and forward through the edits the toolbar made. |
+
+## Slide and swing lines
+1. `Select parcel to be subdivided or [Pick]` (**Pick** to click inside the parcel instead).
+2. `Select start point on frontage` and `Select end point on frontage`: the frontage runs along the parcel's boundary between them, the way round the pointer showed.
+3. Slide: `Specify angle or [Bearing/aZimuth]`. Swing: `Specify swing point`.
+4. The solved lines show in red with their measures. `Accept result? [Yes/No] <Yes>`.
+5. When no solution meets the parameters: "No solution found." and `Adjust parcel layout parameters or [Angle/eXit] <eXit>`.
+
+## Layout parameters
+The arrow on the toolbar expands it to show the sizing parameters: Minimum Area, Minimum Frontage, Use Minimum Frontage At Offset, Frontage Offset, Minimum Width, Minimum Depth, Use Maximum Depth, Maximum Depth, Multiple Solution Preference, Automatic Mode and Remainder Distribution. The slide and swing tools size the new parcels by them.
+
+## Notes
+- Each edit is one undo step of the drawing as well.

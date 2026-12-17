@@ -66,8 +66,19 @@ def registry():
     icons = {}
     for path in rust_sources():
         text = read(path)
-        for m in re.finditer(r"CommandRegistration\s*\{\s*names:\s*&\[([^\]]*)\]", text):
-            names.update(re.findall(r'"([A-Z0-9_-]+)"', m.group(1)))
+        # The registry's names and the modules' command lists (Civil,
+        # Surface, Mesh).
+        for pattern in (
+            r"CommandRegistration\s*\{\s*names:\s*&\[([^\]]*)\]",
+            r"pub const COMMANDS: &\[&str\] = &\[([^\]]*)\]",
+        ):
+            for m in re.finditer(pattern, text):
+                names.update(re.findall(r'"([A-Z0-9_-]+)"', m.group(1)))
+        # The app's own commands, where a page has been written for them.
+        for m in re.finditer(r"AppCommandStart::new\(\s*&\[([^\]]*)\]", text):
+            for name in re.findall(r'"([A-Z0-9_-]+)"', m.group(1)):
+                if os.path.exists(os.path.join(WIKI, "commands", name.lstrip("-") + ".md")):
+                    names.add(name)
         for m in re.finditer(r'id:\s*"([A-Z0-9_-]+)"[^}]{0,400}?assets/icons/([\w/.-]+\.svg)', text, re.S):
             icons.setdefault(m.group(1), m.group(2))
     reg = read(os.path.join(CRATES, "ocs_commands", "src", "modules", "registry.rs"))
@@ -96,7 +107,7 @@ def aliases():
 
 def shortcuts():
     """command -> [keys] from the default key bindings."""
-    text = read(os.path.join(SRC, "app", "shortcuts.rs"))
+    text = read(os.path.join(CRATES, "ocs_prefs", "src", "shortcuts.rs"))
     body = text[text.index("fn default_bindings") :]
     body = body[: body.index(".into_iter()")]
     pattern = r'\(\s*(?:"([^"]+)"\.to_string\(\)|format!\("([^"]+)"\))\s*,\s*"([A-Z0-9_]+)"\s*\)'

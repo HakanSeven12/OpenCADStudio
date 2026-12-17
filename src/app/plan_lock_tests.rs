@@ -33,6 +33,10 @@ fn on_plane(app: &OpenCADStudio) -> bool {
     app.model_view_on_plane(app.active_tab)
 }
 
+fn locked(app: &OpenCADStudio) -> bool {
+    app.plan_lock_on(app.active_tab)
+}
+
 fn prompt_open(app: &OpenCADStudio) -> bool {
     app.tabs[app.active_tab].active_cmd.is_some()
 }
@@ -43,7 +47,7 @@ fn turning_the_lock_on_puts_a_tilted_view_on_the_plane() {
     type_line(&mut app, "VIEW SWISO");
     assert!(!on_plane(&app));
     type_line(&mut app, "PLANLOCK 1");
-    assert!(app.prefs.plan_lock);
+    assert!(locked(&app));
     assert!(on_plane(&app));
     assert!(!prompt_open(&app), "turning the lock on does not ask");
 }
@@ -61,7 +65,7 @@ fn a_view_command_that_tilts_the_view_asks_and_esc_keeps_the_plan_view() {
     let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     assert!(on_plane(&app));
-    assert!(app.prefs.plan_lock);
+    assert!(locked(&app));
 }
 
 #[test]
@@ -71,7 +75,7 @@ fn allow_once_applies_the_tilt_until_the_view_is_back_on_the_plane() {
     type_line(&mut app, "VIEW SWISO");
     type_line(&mut app, "");
     assert!(!on_plane(&app), "Enter takes the default, Allow once");
-    assert!(app.prefs.plan_lock, "the lock stays on");
+    assert!(locked(&app), "the lock stays on");
     type_line(&mut app, "VIEW SEISO");
     assert!(
         !on_plane(&app) && !prompt_open(&app),
@@ -93,7 +97,7 @@ fn unlock_turns_the_lock_off_and_applies_the_tilt() {
     type_line(&mut app, "PLANLOCK 1");
     type_line(&mut app, "VIEW SWISO");
     type_line(&mut app, "U");
-    assert!(!app.prefs.plan_lock);
+    assert!(!locked(&app));
     assert!(!on_plane(&app));
 }
 
@@ -106,7 +110,7 @@ fn orbit_asks_before_it_starts() {
     assert!(prompt_open(&app) && !app.tabs[i].orbit_mode);
     type_line(&mut app, "");
     assert!(app.tabs[i].orbit_mode, "Allow once starts the orbit");
-    assert!(app.prefs.plan_lock);
+    assert!(locked(&app));
 }
 
 #[test]

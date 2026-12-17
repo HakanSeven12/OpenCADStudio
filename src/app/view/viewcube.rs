@@ -224,13 +224,12 @@ pub(super) fn tile_is_whole_canvas(rect: iced::Rectangle, canvas: (f32, f32)) ->
 /// The 2D lock (PLANLOCK) in the cube's lower-right corner: a closed lock
 /// while it is on, an open one while it is off. A click turns it on or off.
 fn plan_lock_button<'a>(locked: bool, size: f32) -> Element<'a, Message> {
-    use crate::ui::window::options::OptionsMsg;
     const LOCKED: &[u8] = include_bytes!("../../../assets/icons/ui/view_lock.svg");
     const UNLOCKED: &[u8] = include_bytes!("../../../assets/icons/ui/view_unlock.svg");
     let lock = vc_btn(
         crate::ui::icons::themed(if locked { LOCKED } else { UNLOCKED }, 13.0),
         size,
-        Message::Options(OptionsMsg::PlanLockChanged(!locked)),
+        Message::ViewCube(ViewCubeMsg::PlanLock(!locked)),
     );
     iced::widget::tooltip(
         lock,

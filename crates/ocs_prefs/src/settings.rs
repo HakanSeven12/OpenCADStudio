@@ -282,8 +282,8 @@ pub struct UserSettings {
     pub polar: bool,
     pub polar_increment_deg: f32,
     pub zoom_wheel_reversed: bool,
-    /// PLANLOCK: the model view stays on the drafting plane. A command that
-    /// tilts it asks first; orbit gestures pan instead.
+    /// Drawings open with the 2D lock (PLANLOCK) on: the model view stays on
+    /// the drafting plane. Each drawing then has its own state.
     pub plan_lock: bool,
     /// MBUTTONPAN: the middle button pans (on) or a middle click opens the
     /// snap override menu at the cursor (off).

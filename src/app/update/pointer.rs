@@ -509,6 +509,10 @@ impl OpenCADStudio {
             ViewCubeMsg::CursorMoved(p, viewport) => self.on_cursor_moved(p, viewport),
             ViewCubeMsg::Snap(region) => self.on_view_cube_snap(region),
             ViewCubeMsg::SnapWorld(region) => self.on_view_cube_snap_world(region),
+            ViewCubeMsg::PlanLock(on) => {
+                self.set_plan_lock(on);
+                Task::none()
+            }
             ViewCubeMsg::Home => {
                 let i = self.active_tab;
                 self.clear_navigation_hover(i);

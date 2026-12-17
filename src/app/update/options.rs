@@ -46,7 +46,8 @@ impl OpenCADStudio {
                 Task::none()
             }
             OptionsMsg::PlanLockChanged(on) => {
-                self.set_plan_lock(on);
+                // Open documents keep their own state: see `plan_lock.rs`.
+                self.prefs.plan_lock = on;
                 self.persist_settings_if_changed();
                 Task::none()
             }

@@ -1360,6 +1360,8 @@ pub enum ViewCubeMsg {
     SnapWorld(crate::scene::CubeRegion),
     /// ViewCube home button → jump to the default isometric view.
     Home,
+    /// ViewCube lock button → turn the 2D lock of this drawing on or off.
+    PlanLock(bool),
     /// ViewCube roll arrow → roll the view 90° (true = clockwise).
     Roll(bool),
     /// ViewCube nudge triangle → tip / spin the view 90°.

@@ -4,8 +4,11 @@
 //!
 //! One check covers every command: after each message, a tilted model view
 //! goes back to the last view on the plane, and a prompt offers to allow the
-//! tilt once or to unlock. Floating viewports are left alone: their views
-//! belong to the sheet, and changing them would edit the drawing.
+//! tilt once or to unlock.
+//!
+//! Each document has its own lock, for its model space only. Floating
+//! viewports are left alone: their views belong to the sheet, and changing
+//! them would edit the drawing.
 
 use super::*;
 use crate::scene::view::camera::Camera;
@@ -13,6 +16,9 @@ use crate::scene::view::camera::Camera;
 /// The lock's state for one document.
 #[derive(Default)]
 pub(crate) struct TabPlanLock {
+    /// The state of this document. It starts as the option when the document
+    /// opens (`None` until the first check), and changes only for it.
+    on: Option<bool>,
     /// The last view seen on the plane: put back when a command tilts it.
     plan_view: Option<Camera>,
     /// The tilted view a command asked for, while the prompt is open.
@@ -30,25 +36,39 @@ pub(crate) struct TabPlanLock {
 const PROMPT: &str = "_PLANLOCK";
 
 impl OpenCADStudio {
-    /// True when the lock keeps document `i` on the drafting plane now.
-    pub(in crate::app) fn plan_locked(&self, i: usize) -> bool {
-        self.prefs.plan_lock && self.tabs.get(i).is_some_and(|tab| !tab.plan_lock.allowed)
+    /// Whether the lock of document `i` is on. It acts in model space only.
+    pub(in crate::app) fn plan_lock_on(&self, i: usize) -> bool {
+        self.tabs
+            .get(i)
+            .filter(|tab| !tab.is_start)
+            .is_some_and(|tab| tab.plan_lock.on.unwrap_or(self.prefs.plan_lock))
     }
 
-    /// Turns the lock on or off. Turning it on puts each tilted model view
-    /// on its drafting plane.
+    /// True when the lock keeps the model view of document `i` on the drafting
+    /// plane now.
+    pub(in crate::app) fn plan_locked(&self, i: usize) -> bool {
+        self.plan_lock_on(i)
+            && self.tabs.get(i).is_some_and(|tab| {
+                !tab.plan_lock.allowed && tab.scene.session.current_layout == "Model"
+            })
+    }
+
+    /// Turns the lock of the active document on or off. Turning it on puts a
+    /// tilted model view on its drafting plane. From a sheet, that waits for
+    /// the return to model space, where the prompt asks first.
     pub(in crate::app) fn set_plan_lock(&mut self, on: bool) {
-        self.prefs.plan_lock = on;
-        for i in 0..self.tabs.len() {
-            self.tabs[i].plan_lock = TabPlanLock::default();
-            if !on || self.tabs[i].is_start {
-                continue;
-            }
-            self.tabs[i].orbit_mode = false;
-            if !self.model_view_on_plane(i) {
-                let r = self.tabs[i].scene.viewcube_ucs_mat();
-                self.plan_snap_model(i, r);
-            }
+        let i = self.active_tab;
+        self.tabs[i].plan_lock = TabPlanLock {
+            on: Some(on),
+            ..Default::default()
+        };
+        if !on || self.tabs[i].is_start || self.tabs[i].scene.session.current_layout != "Model" {
+            return;
+        }
+        self.tabs[i].orbit_mode = false;
+        if !self.model_view_on_plane(i) {
+            let r = self.tabs[i].scene.viewcube_ucs_mat();
+            self.plan_snap_model(i, r);
         }
     }
 
@@ -88,8 +108,12 @@ impl OpenCADStudio {
     /// Runs after each message: a model view that a command tilted while the
     /// lock is on goes back on the plane, and the prompt asks what to do.
     pub(in crate::app) fn enforce_plan_lock(&mut self) {
+        let start = self.prefs.plan_lock;
+        for tab in self.tabs.iter_mut().filter(|tab| !tab.is_start) {
+            tab.plan_lock.on.get_or_insert(start);
+        }
         let i = self.active_tab;
-        if !self.prefs.plan_lock {
+        if !self.plan_lock_on(i) {
             return;
         }
         let Some(tab) = self.tabs.get(i) else {
@@ -146,7 +170,7 @@ impl OpenCADStudio {
     /// 3DORBIT while the lock is on: ask before the orbit starts. True when
     /// the prompt is open and the orbit waits for it.
     pub(in crate::app) fn plan_lock_holds_orbit(&mut self, i: usize) -> bool {
-        if !self.plan_locked(i) || self.tabs[i].scene.session.current_layout != "Model" {
+        if !self.plan_locked(i) {
             return false;
         }
         self.tabs[i].plan_lock.orbit_asked = true;

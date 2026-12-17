@@ -318,6 +318,18 @@ pub(crate) fn margins_for_settings(
     if paper_unchanged(d, stored) && stored_device == device {
         return stored.margins;
     }
+    // A sheet set by size alone, as a plug-in makes one, names no medium and
+    // no device and is printable to its edges. Naming a device for it must
+    // not give it margins: the printable corner is the paper space origin, so
+    // everything on the layout would move against the sheet.
+    let (width, height) = (stored.paper_width, stored.paper_height);
+    if stored.paper_size.is_empty()
+        && stored_device == PlotDevice::None
+        && stored.margins == document::objects::PaperMargin::new(0.0, 0.0, 0.0, 0.0)
+        && crate::io::paper_catalog::from_drawing("", width, height).canonical == d.paper
+    {
+        return stored.margins;
+    }
     let margins = device.margins_mm(&plot_dialog_paper(d), &d.custom_papers);
     document::objects::PaperMargin::new(margins.left, margins.bottom, margins.right, margins.top)
 }

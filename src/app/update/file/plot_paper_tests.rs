@@ -1727,3 +1727,41 @@ fn a_fitted_window_fills_the_printable_area_exactly() {
         "fit {inset}, printable area gives {expected}"
     );
 }
+
+/// A sheet set by size alone (a plug-in's new layout) names no medium and no
+/// device and has no margins. Exporting it to PDF took the margins of the
+/// plain sheet, and the layout's content moved against the paper by them.
+#[test]
+fn exporting_a_sheet_without_margins_leaves_the_layout_in_place() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    let _ = app.update(Message::Layout(LayoutMsg::Switch("Layout1".into())));
+    let mut stored = app.tabs[i].scene.session.plot_settings_for("Layout1").unwrap();
+    stored.paper_size.clear();
+    stored.printer_name.clear();
+    stored.paper_width = 420.0;
+    stored.paper_height = 297.0;
+    stored.rotation = document::objects::PlotRotation::None;
+    stored.margins = document::objects::PaperMargin::new(0.0, 0.0, 0.0, 0.0);
+    assert!(app.tabs[i].scene.set_layout_plot_settings("Layout1", &stored));
+    let _ = app.on_plot_dialog_open();
+    app.plot_ui.plot_dialog.printer_media = None;
+    let _ = app.on_plot_dlg(PlotDlgMsg::Printer(crate::ui::window::plot::OUT_PDF.into()));
+    // What Export writes into the layout ("Save changes to layout").
+    app.apply_dialog_to_layout();
+    let saved = app.tabs[i].scene.session.plot_settings_for("Layout1").unwrap();
+    assert_eq!(
+        saved.margins,
+        document::objects::PaperMargin::new(0.0, 0.0, 0.0, 0.0),
+        "{} on {}",
+        saved.paper_size,
+        saved.printer_name
+    );
+    // Another sheet picked there does take its own margins.
+    let _ = app.on_plot_dlg(PlotDlgMsg::Paper("ISO_A4_(210.00_x_297.00_MM)".into()));
+    app.apply_dialog_to_layout();
+    let saved = app.tabs[i].scene.session.plot_settings_for("Layout1").unwrap();
+    assert_eq!(saved.paper_size, "ISO_A4_(210.00_x_297.00_MM)");
+    assert!(saved.margins.left > 0.0, "{:?}", saved.margins);
+}

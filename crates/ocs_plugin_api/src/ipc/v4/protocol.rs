@@ -362,6 +362,13 @@ mod tests {
                 view: document::Handle::new(0x2F),
                 style: document::Handle::new(0x30),
             },
+            TableOperation::CivilTinSurfaceCreate {
+                name: "Ground".into(),
+                layer: "C-TOPO".into(),
+                vertices: vec![[0.0, 0.0, 1.0], [10.0, 0.0, 2.0], [0.0, 10.0, 3.0]],
+                triangles: vec![[0, 1, 2]],
+                hidden: vec![false],
+            },
         ] {
             let bytes = bincode::serialize(&PluginRequest::TableOperation {
                 operation: operation.clone(),

@@ -463,6 +463,20 @@ pub enum TableOperation {
     /// writer cannot rewrite exactly (a hand-set range, a style whose title
     /// or axis titles differ). One undo step; returns `view` (API v68).
     CivilProfileViewStyleSet { view: Handle, style: Handle },
+    /// Create a TIN surface from triangles the plugin already has, as
+    /// LANDXMLIMPORT creates one: the triangles are kept as given. Each
+    /// triangle is three indices into `vertices`, counter-clockwise in plan.
+    /// `hidden` is empty (every triangle shows) or one flag per triangle. A
+    /// name a surface already has is refused, as is a layer that does not
+    /// exist and anything the drawing's codec refuses, with its message. One
+    /// undo step; returns the surface's handle (API v72).
+    CivilTinSurfaceCreate {
+        name: String,
+        layer: String,
+        vertices: Vec<[f64; 3]>,
+        triangles: Vec<[u32; 3]>,
+        hidden: Vec<bool>,
+    },
 }
 
 /// Write a layout's PLOTSETTINGS groups, as `TableOperation::LayoutSetPlotSettings`

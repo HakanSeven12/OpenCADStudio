@@ -199,8 +199,8 @@ block2 = "0.5"
 objc2-foundation = { version = "0.2", features = ["NSArray", "NSURL", "NSString", "NSObject", "NSNotification", "NSThread", "NSEnumerator"] }
 
 [patch.crates-io]
-iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "ae2d0657cde580d89aa49d0183876eea901802c3" }
-iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "ae2d0657cde580d89aa49d0183876eea901802c3" }
+iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "752dd451f7e8ebbc87049ae2d926bff9728f9f5a" }
+iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "752dd451f7e8ebbc87049ae2d926bff9728f9f5a" }
 
 # The pinned iced revision plus upstream 478c363df: a mesh clipped out of its
 # layer did not advance the index offset, so every later mesh in that layer
@@ -223,27 +223,34 @@ iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "ae2d065
 # Fork-only (#4843): buttons, check boxes, radio buttons and togglers take
 # the keyboard focus, work with Space (a button with Enter too) and draw a
 # ring while they have it. `Button::focusable(false)` takes a list row out.
+# Fork-only: on D3D12 the device asks for up to 65,536 non-sampler bindings
+# (was 2048), the size of its one shader-visible descriptor heap, so a sheet
+# with many image viewports no longer runs out and panics.
+# Fork-only: Wayland drag and drop (file drops, `window::start_drag`,
+# xdg-toplevel-drag-v1) and `window::set_parent`.
 # Drop the upstream picks when iced is bumped past them.
 [patch."https://github.com/iced-rs/iced.git"]
-iced = { git = "https://github.com/HakanSeven12/iced.git", rev = "ae2d0657cde580d89aa49d0183876eea901802c3" }
-iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "ae2d0657cde580d89aa49d0183876eea901802c3" }
-iced_debug = { git = "https://github.com/HakanSeven12/iced.git", rev = "ae2d0657cde580d89aa49d0183876eea901802c3" }
-iced_futures = { git = "https://github.com/HakanSeven12/iced.git", rev = "ae2d0657cde580d89aa49d0183876eea901802c3" }
-iced_graphics = { git = "https://github.com/HakanSeven12/iced.git", rev = "ae2d0657cde580d89aa49d0183876eea901802c3" }
-iced_program = { git = "https://github.com/HakanSeven12/iced.git", rev = "ae2d0657cde580d89aa49d0183876eea901802c3" }
-iced_renderer = { git = "https://github.com/HakanSeven12/iced.git", rev = "ae2d0657cde580d89aa49d0183876eea901802c3" }
-iced_runtime = { git = "https://github.com/HakanSeven12/iced.git", rev = "ae2d0657cde580d89aa49d0183876eea901802c3" }
-iced_selector = { git = "https://github.com/HakanSeven12/iced.git", rev = "ae2d0657cde580d89aa49d0183876eea901802c3" }
-iced_test = { git = "https://github.com/HakanSeven12/iced.git", rev = "ae2d0657cde580d89aa49d0183876eea901802c3" }
-iced_tiny_skia = { git = "https://github.com/HakanSeven12/iced.git", rev = "ae2d0657cde580d89aa49d0183876eea901802c3" }
-iced_wgpu = { git = "https://github.com/HakanSeven12/iced.git", rev = "ae2d0657cde580d89aa49d0183876eea901802c3" }
-iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "ae2d0657cde580d89aa49d0183876eea901802c3" }
-iced_winit = { git = "https://github.com/HakanSeven12/iced.git", rev = "ae2d0657cde580d89aa49d0183876eea901802c3" }
+iced = { git = "https://github.com/HakanSeven12/iced.git", rev = "752dd451f7e8ebbc87049ae2d926bff9728f9f5a" }
+iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "752dd451f7e8ebbc87049ae2d926bff9728f9f5a" }
+iced_debug = { git = "https://github.com/HakanSeven12/iced.git", rev = "752dd451f7e8ebbc87049ae2d926bff9728f9f5a" }
+iced_futures = { git = "https://github.com/HakanSeven12/iced.git", rev = "752dd451f7e8ebbc87049ae2d926bff9728f9f5a" }
+iced_graphics = { git = "https://github.com/HakanSeven12/iced.git", rev = "752dd451f7e8ebbc87049ae2d926bff9728f9f5a" }
+iced_program = { git = "https://github.com/HakanSeven12/iced.git", rev = "752dd451f7e8ebbc87049ae2d926bff9728f9f5a" }
+iced_renderer = { git = "https://github.com/HakanSeven12/iced.git", rev = "752dd451f7e8ebbc87049ae2d926bff9728f9f5a" }
+iced_runtime = { git = "https://github.com/HakanSeven12/iced.git", rev = "752dd451f7e8ebbc87049ae2d926bff9728f9f5a" }
+iced_selector = { git = "https://github.com/HakanSeven12/iced.git", rev = "752dd451f7e8ebbc87049ae2d926bff9728f9f5a" }
+iced_test = { git = "https://github.com/HakanSeven12/iced.git", rev = "752dd451f7e8ebbc87049ae2d926bff9728f9f5a" }
+iced_tiny_skia = { git = "https://github.com/HakanSeven12/iced.git", rev = "752dd451f7e8ebbc87049ae2d926bff9728f9f5a" }
+iced_wgpu = { git = "https://github.com/HakanSeven12/iced.git", rev = "752dd451f7e8ebbc87049ae2d926bff9728f9f5a" }
+iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "752dd451f7e8ebbc87049ae2d926bff9728f9f5a" }
+iced_winit = { git = "https://github.com/HakanSeven12/iced.git", rev = "752dd451f7e8ebbc87049ae2d926bff9728f9f5a" }
 
-# iced's winit plus a fork-only Android change (#4331): a mouse reports as a
-# mouse (hover, every button, the wheel) instead of as a finger.
+# iced's winit plus two fork-only changes: on Android a mouse reports as a
+# mouse (hover, every button, the wheel) instead of as a finger (#4331); on
+# Wayland drag and drop and xdg-toplevel-drag-v1. The iced fork names the
+# same revision, so both resolve to one winit.
 [patch."https://github.com/iced-rs/winit.git"]
-winit = { git = "https://github.com/HakanSeven12/winit.git", rev = "de4ce85bb064fe7aa471134a60d9375b6fd39b0c" }
+winit = { git = "https://github.com/HakanSeven12/winit.git", rev = "e33d7a0c17b4be3eda5bb4a2b8232054bbc75ce8" }
 
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

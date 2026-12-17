@@ -11405,8 +11405,8 @@ fn hit_test_insert(
             if h == 0 {
                 continue;
             }
-            let d = ((pick_pt[0] - attr.insert_point.x).powi(2)
-                + (pick_pt[1] - attr.insert_point.y).powi(2))
+            let d = ((pick_pt[0] - attr.insertion_point.x).powi(2)
+                + (pick_pt[1] - attr.insertion_point.y).powi(2))
             .sqrt();
             if d < best.as_ref().map_or(f64::INFINITY, |(bd, _)| *bd) {
                 best = Some((

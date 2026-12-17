@@ -109,60 +109,7 @@ impl ParamCurve {
         let point = |code: i16| {
             records.iter().find_map(|(c, v)| match v {
                 DxfValue::Point(p) if *c == code => Some(*p),
-                "HELIX" => {
-                // DXF HELIX: 10=axis base, 11=start point, 12=axis vector,
-                // 40=radius, 41=turns, 42=turn height, 290=handedness (1=CCW, 0=CW)
-                let base = point(10).unwrap_or([0.0, 0.0, 0.0]);
-                let axis = normalize(point(12).unwrap_or([0.0, 0.0, 1.0]))
-                    .unwrap_or([0.0, 0.0, 1.0]);
-                let start_pt = point(11);
-                let mut u_raw = start_pt
-                    .map(|s| {
-                        let d = sub(s, base);
-                        sub(d, scale(axis, dot(d, axis)))
-                    })
-                    .unwrap_or([1.0, 0.0, 0.0]);
-                let r_from_start = norm(u_raw);
-                let u = normalize(u_raw).unwrap_or_else(|| {
-                    u_raw = if axis[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
-                    normalize(cross(axis, u_raw)).unwrap_or([1.0, 0.0, 0.0])
-                });
-                let handed = records
-                    .iter()
-                    .find(|(c, _)| *c == 290)
-                    .and_then(|(_, v)| real(v))
-                    .map(|n| n != 0.0)
-                    .unwrap_or(true);
-                let v_raw = cross(axis, u);
-                let v = if handed { v_raw } else { scale(v_raw, -1.0) };
-                let base_radius = number(40).filter(|r| *r > 0.0).unwrap_or_else(|| {
-                    if r_from_start > 1e-12 { r_from_start } else { 1.0 }
-                });
-                let top_radius = number(43).filter(|r| *r > 0.0).unwrap_or(base_radius);
-                let turns = number(41).filter(|t| *t > 0.0).unwrap_or(1.0);
-                let turn_height = number(42).unwrap_or(0.0);
-                let height = turns * turn_height;
-                let t1 = turns * TAU;
-                if !t1.is_finite() || t1 <= 1e-12 {
-                    return None;
-                }
-                Some(Self {
-                    kind: ParamKind::Helix {
-                        base,
-                        u,
-                        v,
-                        axis,
-                        base_radius,
-                        top_radius,
-                        height,
-                    },
-                    t0: 0.0,
-                    t1,
-                    closed: false,
-                    periodic: false,
-                })
-            }
-            _ => None,
+                _ => None,
             })
         };
         let number = |code: i16| records.iter().find(|(c, _)| *c == code).and_then(|(_, v)| real(v));

@@ -35,6 +35,8 @@
    "why": "A damaged or unusual drawing, or a failed export, should give an error message, never a crash.", "learn": "docs/architecture/HEALTH.md#robustness"},
   {"id": "direct_file_reads", "area": "Robustness", "label": "Direct file reads (fs::read, File::open, ...)", "direction": "down", "baseline": null, "target": null,
    "why": "A file read on the UI thread stops the window while it reads, and a panic in it closes the app; a read on a worker (background_task) does neither. The count cannot see the thread, so it shows each new read to the author and the reviewer.", "learn": "docs/architecture/HEALTH.md#direct-file-reads"},
+  {"id": "file_lookups", "area": "Robustness", "label": "File lookups with no server check (is_file, exists, ...)", "direction": "down", "baseline": null, "target": null,
+   "why": "A path from a drawing can name a server, and on Windows one look at it sends the user's sign-in to that server; servers::allowed asks the user first. The count cannot see where a path comes from, so it shows each new lookup to the author and the reviewer.", "learn": "docs/architecture/HEALTH.md#file-lookups"},
   {"id": "unsafe_undocumented", "area": "Robustness", "label": "unsafe without a SAFETY note", "direction": "down", "baseline": 105, "target": 0,
    "why": "A SAFETY note records why the code is sound, so later changes keep it sound.", "learn": "https://rust-lang.github.io/rust-clippy/master/index.html#undocumented_unsafe_blocks"},
   {"id": "clippy_warnings", "area": "Hygiene", "label": "Clippy warnings", "direction": "down", "baseline": null, "target": 0,

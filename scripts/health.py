@@ -78,6 +78,14 @@ UNSAFE = re.compile(r"\bunsafe\s*(\{|fn\b|impl\b)")
 # does not. The count cannot see the thread, so it is watched, not enforced.
 FILE_READ = re.compile(r"\b(?:fs\s*::\s*read(?:_to_string)?|File\s*::\s*open|image\s*::\s*open"
                        r"|ImageReader\s*::\s*open|Mmap\s*::\s*map)\s*\(")
+# File lookups (HEALTH.md#file-lookups): each call that makes the system look
+# at a path and that FILE_READ does not count. A method counts only with empty
+# brackets, so `map.exists(key)` does not. A file type is already read.
+FILE_LOOKUP = re.compile(r"(?<!file_type\(\))\.(?:is_file|is_dir|is_symlink|exists|try_exists|metadata|symlink_metadata|canonicalize"
+                         r"|read_dir)\(\s*\)"
+                         r"|\b(?:fs\s*::\s*(?:metadata|symlink_metadata|canonicalize|read_dir|exists|copy)"
+                         r"|image\s*::\s*image_dimensions)\s*\(")
+SERVER_CHECK = re.compile(r"\bservers\s*::\s*allow")
 FN = re.compile(r"\bfn\s+([A-Za-z_]\w*)")
 GENERATED = re.compile(r"^\s*//[!/]?\s*(?:@generated\b|Generated\b)", re.M)
 TEST_FN = re.compile(r"#\[test\]")
@@ -103,7 +111,8 @@ STRING_ARMS_IN = "src/app/commands/"
 SOURCE_MEASURES = [
     "upward_pairs", "upward_files", "mutual_pairs", "large_files", "long_functions",
     "message_variants", "panic_sites", "panic_sites_file_load", "unsafe_undocumented",
-    "process_statics", "thread_local_blocks", "direct_file_reads", "string_arms", "test_functions",
+    "process_statics", "thread_local_blocks", "direct_file_reads", "file_lookups", "string_arms",
+    "test_functions",
 ]
 # Measures where a higher number is better; every other measure should fall.
 UP_MEASURES = {"test_functions", "tests", "coverage_core", "coverage_all"}
@@ -297,6 +306,21 @@ def read_findings(code: str, raw: str):
     return tuple((line, raw_lines[line - 1].strip()[:160]) for line in lines)
 
 
+@cached
+def lookup_findings(code: str, raw: str):
+    """One file's file lookups (FILE_LOOKUP), each as (line, text). A function
+    that calls the server check (SERVER_CHECK) is left out."""
+    found = [line_of(code, m.start()) for m in FILE_LOOKUP.finditer(code)]
+    if not found:
+        return ()
+    raw_lines, code_lines = raw.split("\n"), code.split("\n")
+    checked = set()
+    for _, start, n in functions(code):
+        if SERVER_CHECK.search("\n".join(code_lines[start - 1:start - 1 + n])):
+            checked.update(range(start, start + n))
+    return tuple((line, raw_lines[line - 1].strip()[:160]) for line in found if line not in checked)
+
+
 def group_end(code: str, start: int) -> int:
     """The index after the bracket that closes the one at code[start]
     (`{` or `(`), counting only that kind of bracket."""
@@ -346,7 +370,7 @@ def measure_source(root: Path):
 
     large, long_fns, panics, unsafe_undoc, skipped = {}, [], [], [], []
     statics, thread_locals, state = [], [], defaultdict(lambda: {"statics": 0, "thread_local_blocks": 0})
-    reads = []
+    reads, lookups = [], []
     arms = []
     for p in sorted(p for base in source_roots(root) for p in (root / base).rglob("*.rs")):
         text = p.read_text(encoding="utf-8", errors="replace")
@@ -371,6 +395,7 @@ def measure_source(root: Path):
             file_load += found
         unsafe_undoc += [{"file": key, "line": line, "text": text} for line, text in file_unsafe]
         reads += [{"file": key, "line": line, "text": text} for line, text in read_findings(code, raw)]
+        lookups += [{"file": key, "line": line, "text": text} for line, text in lookup_findings(code, raw)]
         if key.startswith(STRING_ARMS_IN):
             arms += [{"file": key, "line": line, "text": text} for line, text in arm_findings(code, raw)]
         file_statics, file_blocks = state_findings(code, raw)
@@ -396,6 +421,7 @@ def measure_source(root: Path):
         "process_statics": len(statics),
         "thread_local_blocks": len(thread_locals),
         "direct_file_reads": len(reads),
+        "file_lookups": len(lookups),
         "string_arms": len(arms),
         "test_functions": sum(test_fns.values()),
     }
@@ -415,6 +441,7 @@ def measure_source(root: Path):
         # {top module: {"statics": n, "thread_local_blocks": n}}, most first.
         "process_state": dict(sorted(state.items(), key=lambda kv: (-sum(kv[1].values()), kv[0]))),
         "direct_file_reads": reads,
+        "file_lookups": lookups,
         "string_arms": arms,
         "test_functions": test_fns,
     }
@@ -710,6 +737,7 @@ LABELS = {
     "unsafe_undocumented": "unsafe without a SAFETY comment",
     "process_statics": "process-wide mutable statics", "thread_local_blocks": "thread_local! blocks",
     "direct_file_reads": "direct file reads (fs::read, File::open, ...)",
+    "file_lookups": "file lookups with no server check (is_file, exists, ...)",
     "string_arms": "string match arms in src/app/commands",
     "test_functions": "test functions (#[test])",
 }
@@ -742,6 +770,7 @@ def compare(base, head):
         "process_statics": new_lines(bd["process_statics"], hd["process_statics"], key=lambda x: (x["file"], x["name"])),
         "thread_local_blocks": new_lines(bd["thread_local_blocks"], hd["thread_local_blocks"]),
         "direct_file_reads": new_lines(bd["direct_file_reads"], hd["direct_file_reads"]),
+        "file_lookups": new_lines(bd["file_lookups"], hd["file_lookups"]),
         "string_arms": new_lines(bd["string_arms"], hd["string_arms"]),
         # Only functions that crossed the limit: one that was already long and
         # grew is the existing debt, not this change's.
@@ -806,6 +835,7 @@ def diff(base_dir: str, markdown: bool, untested_file=None) -> int:
             ("New process-wide mutable statics", [f"`{x['file']}:{x['line']}` `{x['name']}`" for x in added["process_statics"]]),
             ("New thread_local! blocks", [f"`{x['file']}:{x['line']}`" for x in added["thread_local_blocks"]]),
             ("New direct file reads", [f"`{x['file']}:{x['line']}`" for x in added["direct_file_reads"]]),
+            ("New file lookups with no server check", [f"`{x['file']}:{x['line']}`" for x in added["file_lookups"]]),
             ("New string match arms in src/app/commands", [f"`{x['file']}:{x['line']}`" for x in added["string_arms"]]),
             ("Functions now over 150 lines", [f"`{x['file']}:{x['line']}` `{x['name']}` ({x['lines']} lines)" for x in added["long_functions"]]),
             ("Files now over 3,000 lines", [f"`{f}` ({head['details']['large_files'][f]:,} lines)" for f in added["large_files"]]),
@@ -840,6 +870,10 @@ def diff(base_dir: str, markdown: bool, untested_file=None) -> int:
                          "on the UI thread this stops the window and a panic closes the app; "
                          "read user files on a worker (background_task)")
                         for x in added["direct_file_reads"]]
+                     + [(x["file"], x["line"], "File lookup with no server check",
+                         "when the path comes from a drawing or another file, call servers::allowed first: "
+                         "a lookup on a server sends the user's sign-in to it")
+                        for x in added["file_lookups"]]
                      + [(x["file"], x["line"], "Long function", f"{x['name']} is {x['lines']} lines (guide: {LONG_FUNCTION})")
                         for x in added["long_functions"]])
             for f, l, title, msg in notes:

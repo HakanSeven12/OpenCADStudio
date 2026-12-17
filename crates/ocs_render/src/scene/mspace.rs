@@ -102,14 +102,17 @@ impl Scene {
     ) -> Option<crate::scene::viewport_ref::ViewportFrame> {
         use crate::scene::viewport_ref::ViewportFrame;
 
-        let (paper_center, vp_height, locked) = match self.session.document.get_entity(vp_handle) {
-            Some(EntityType::Viewport(vp)) => (
-                glam::DVec2::new(vp.center.x, vp.center.y),
-                vp.height,
-                vp.status.locked,
-            ),
-            _ => return None,
-        };
+        let (paper_center, vp_height, locked, view_direction, twist) =
+            match self.session.document.get_entity(vp_handle) {
+                Some(EntityType::Viewport(vp)) => (
+                    glam::DVec2::new(vp.center.x, vp.center.y),
+                    vp.height,
+                    vp.status.locked,
+                    vp.view_direction,
+                    vp.twist_angle,
+                ),
+                _ => return None,
+            };
         if !paper_center.is_finite() || !vp_height.is_finite() || vp_height < 1e-9 {
             return None;
         }
@@ -121,9 +124,14 @@ impl Scene {
         // view (both in the model XY plane, right-handed, possibly twisted)
         // maps model XY straight onto the sheet; any other view (an
         // elevation, an isometric) first turns model space into its view
-        // plane, with the twist in those rows.
-        let right = (cam.rotation * glam::Vec3::X).as_dvec3();
-        let up = (cam.rotation * glam::Vec3::Y).as_dvec3();
+        // plane, with the twist in those rows. Both, and the height below,
+        // come from the view the camera is made from, in f64: the camera
+        // holds them in f32, and what was measured through the viewport came
+        // out off by that much, by an amount that changed with the processor.
+        let view = self.viewport_view(vp_handle)?;
+        let rotation = Self::view_rotation64(view_direction, twist);
+        let right = rotation * glam::DVec3::X;
+        let up = rotation * glam::DVec3::Y;
         if !right.is_finite() || !up.is_finite() {
             return None;
         }
@@ -135,7 +143,7 @@ impl Scene {
             glam::DMat3::from_cols(right, up, normal).transpose()
         };
         // Model units visible across the viewport's height -> paper per model.
-        let model_height = cam.ortho_size() as f64 * 2.0;
+        let model_height = view.height;
         if !model_height.is_finite() || model_height < 1e-12 {
             return None;
         }
@@ -385,6 +393,90 @@ mod viewport_zoom_tests {
             (first - last).abs() < 1e-9,
             "the notch saturated: {heights:?}"
         );
+    }
+}
+
+#[cfg(test)]
+mod frame_precision_tests {
+    use super::*;
+
+    /// A viewport at 1:10 on a sheet, looking along `direction`.
+    fn viewport_looking(
+        scene: &mut Scene,
+        direction: document::types::Vector3,
+        twist: f64,
+    ) -> Handle {
+        let mut viewport = document::entities::Viewport::new();
+        viewport.center = document::types::Vector3::new(50.0, 50.0, 0.0);
+        viewport.width = 100.0;
+        viewport.height = 100.0;
+        viewport.view_height = 1000.0;
+        viewport.custom_scale = 0.1;
+        viewport.view_direction = direction;
+        viewport.twist_angle = twist;
+        viewport.turn_on();
+        scene.add_entity(EntityType::Viewport(Box::new(viewport)))
+    }
+
+    /// What 100 model units along `along` measure on the sheet.
+    fn on_sheet(frame: &crate::scene::viewport_ref::ViewportFrame, along: glam::DVec3) -> f64 {
+        (frame.model_to_paper(along * 100.0) - frame.model_to_paper(glam::DVec3::ZERO)).length()
+    }
+
+    #[test]
+    fn an_oblique_viewport_measures_in_double_precision() {
+        // Seen from (-1, -1, 1), 100 along X shows 100 * sqrt(2/3) long, a
+        // tenth of that on the sheet. The frame took its axes and its scale
+        // from the camera, which holds them in single precision: a dimension
+        // drawn through the viewport came out 2e-7 of its length off, by an
+        // amount that changed with the processor.
+        let mut scene = Scene::new();
+        let isometric = viewport_looking(
+            &mut scene,
+            document::types::Vector3::new(-1.0, -1.0, 1.0),
+            0.0,
+        );
+        let frame = scene
+            .viewport_frame(isometric)
+            .expect("an oblique parallel view has a frame");
+        assert!(!frame.is_plan());
+        assert_eq!(frame.scale, 0.1, "the viewport shows 1000 units on its 100");
+        let x = on_sheet(&frame, glam::DVec3::X);
+        assert!(
+            (x - 10.0 * (2.0f64 / 3.0).sqrt()).abs() < 1e-12,
+            "100 along X measures {x} on the sheet"
+        );
+        let z = on_sheet(&frame, glam::DVec3::Z);
+        assert!(
+            (z - 10.0 * (2.0f64 / 3.0).sqrt()).abs() < 1e-12,
+            "100 along Z measures {z} on the sheet"
+        );
+    }
+
+    #[test]
+    fn a_twisted_plan_viewport_keeps_its_lengths() {
+        let mut scene = Scene::new();
+        let twisted = viewport_looking(
+            &mut scene,
+            document::types::Vector3::new(0.0, 0.0, 1.0),
+            0.5,
+        );
+        let frame = scene
+            .viewport_frame(twisted)
+            .expect("a plan view has a frame");
+        assert!(frame.is_plan());
+        assert_eq!(frame.scale, 0.1);
+        for along in [
+            glam::DVec3::X,
+            glam::DVec3::Y,
+            glam::DVec3::new(0.6, 0.8, 0.0),
+        ] {
+            let length = on_sheet(&frame, along);
+            assert!(
+                (length - 10.0).abs() < 1e-12,
+                "100 along {along} measures {length} on the sheet"
+            );
+        }
     }
 }
 

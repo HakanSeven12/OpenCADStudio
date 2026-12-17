@@ -35,6 +35,8 @@ mod plan_lock;
 #[cfg(test)]
 mod plan_lock_tests;
 mod server_prompt;
+#[cfg(test)]
+mod server_prompt_tests;
 #[doc(hidden)]
 pub use block_actions::{BlockBenchClipboard, BlockBenchHarness};
 mod block_alignment;

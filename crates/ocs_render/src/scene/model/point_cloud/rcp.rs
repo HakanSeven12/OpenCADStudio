@@ -142,6 +142,28 @@ mod tests {
     }
 
     #[test]
+    fn a_scan_that_the_project_names_on_a_server_waits_until_it_is_allowed() {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("a.rcs"), b"scan").unwrap();
+        let Some(share) = crate::servers::for_tests::Share::of(folder.path()) else {
+            return;
+        };
+        for tag in ["Path", "RelativePath"] {
+            let text = format!(r#"<Scan><{tag} Value="{}"/></Scan>"#, share.path("a.rcs"));
+            let project = roxmltree::Document::parse(&text).unwrap();
+            let found = || entry(project.root_element(), Path::new("other")).is_some();
+            assert!(!found(), "{tag}");
+            // On Windows, a network path replaces the folder it is joined to.
+            if tag == "Path" || cfg!(windows) {
+                let share = share.server();
+                crate::servers::allow([share.clone()]);
+                assert!(found(), "{tag}");
+                crate::servers::for_tests::refuse(&share);
+            }
+        }
+    }
+
+    #[test]
     fn a_project_nested_too_deeply_is_not_read() {
         let ids = |bytes: &[u8]| {
             scans(bytes, Path::new("p.rcp")).map(|s| {

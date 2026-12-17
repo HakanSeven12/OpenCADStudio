@@ -719,6 +719,26 @@ mod tests {
     }
 
     #[test]
+    fn a_texture_on_a_server_loads_only_when_the_server_is_allowed() {
+        let folder = tempfile::tempdir().unwrap();
+        let picture = image::RgbaImage::from_pixel(2, 2, image::Rgba([1, 2, 3, 255]));
+        picture.save(folder.path().join("a.png")).unwrap();
+        let Some(share) = crate::servers::for_tests::Share::of(folder.path()) else {
+            return;
+        };
+        let map = MaterialMap {
+            source: 1,
+            file_name: share.path("a.png"),
+            ..MaterialMap::default()
+        };
+        assert!(load_texture(&map).is_none());
+        // The name beside the drawing needs no server.
+        assert!(load_map_image(&map, Some(folder.path())).is_some());
+        share.allow();
+        assert!(load_texture(&map).is_some());
+    }
+
+    #[test]
     fn texture_sweep_past_budget_evicts_the_oldest() {
         let _lock = MATERIAL_BUDGET_LOCK
             .lock()

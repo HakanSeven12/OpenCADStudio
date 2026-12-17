@@ -65,8 +65,80 @@ pub fn server_of(raw: &str) -> Option<String> {
 }
 
 /// Only Windows opens network paths by their name.
+#[cfg(not(feature = "test-isolation"))]
 fn network_paths() -> bool {
     cfg!(windows)
+}
+
+#[cfg(feature = "test-isolation")]
+fn network_paths() -> bool {
+    cfg!(windows) || for_tests::ON.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// A network path to a real local file, for tests.
+#[cfg(feature = "test-isolation")]
+pub mod for_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    pub(super) static ON: AtomicBool = AtomicBool::new(false);
+
+    /// The network form of a folder. Its server is not allowed at first, and
+    /// one test at a time has it.
+    pub struct Share {
+        root: String,
+        _only_one: MutexGuard<'static, ()>,
+    }
+
+    pub fn refuse(server: &str) {
+        servers().session.remove(server);
+    }
+
+    impl Share {
+        /// On Windows, `\\127.0.0.1\C$` is the machine's own drive C (the name
+        /// `localhost` would become a local path in a file address). `None`
+        /// when the machine does not share it. Elsewhere `//tmp` is the
+        /// local folder `/tmp`.
+        pub fn of(folder: &Path) -> Option<Self> {
+            static ONE: Mutex<()> = Mutex::new(());
+            let only_one = ONE.lock().unwrap_or_else(|error| error.into_inner());
+            let folder = folder.to_string_lossy();
+            let root = match folder.split_once(':') {
+                Some((drive, rest)) if cfg!(windows) => format!(r"\\127.0.0.1\{drive}${rest}"),
+                _ => format!("/{folder}"),
+            };
+            if !Path::new(&root).is_dir() {
+                // CI hides what a passing test prints, so there a skipped test
+                // would look like a passed one.
+                assert!(
+                    std::env::var_os("GITHUB_ACTIONS").is_none(),
+                    "{root} cannot be opened: the network path tests did not run"
+                );
+                eprintln!("{root} cannot be opened: this test needs it");
+                return None;
+            }
+            ON.store(true, Ordering::Relaxed);
+            let share = Self {
+                root,
+                _only_one: only_one,
+            };
+            refuse(&share.server());
+            Some(share)
+        }
+
+        pub fn path(&self, file: &str) -> String {
+            let slash = if cfg!(windows) { '\\' } else { '/' };
+            format!("{}{slash}{file}", self.root)
+        }
+
+        pub fn server(&self) -> String {
+            network_server(&self.root).expect("a network path")
+        }
+
+        pub fn allow(&self) {
+            allow([self.server()]);
+        }
+    }
 }
 
 fn web_server(raw: &str) -> Option<String> {
@@ -112,4 +184,103 @@ fn network_server(raw: &str) -> Option<String> {
     // Any other device name can also lead to the network, so it is asked
     // about under its own name.
     Some(format!("\\\\?\\{first}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn network_paths_give_their_server_in_every_form() {
+        for raw in [
+            r"\\Srv\share\a.png",
+            "//srv/share/a.png",
+            r"\/srv\share\a.png",
+            r"/\srv/share/a.png",
+            r" \\srv\share\a.png",
+            r"\\?\UNC\srv\share\a.png",
+            r"\\.\unc\srv\share\a.png",
+            "//?/UNC/srv/share/a.png",
+            r"\??\UNC\srv\share\a.png",
+            r"\\?\UNC\\srv\share\a.png",
+        ] {
+            assert_eq!(network_server(raw).as_deref(), Some(r"\\srv"), "{raw}");
+        }
+        assert_eq!(
+            network_server(r"\\srv@SSL\dav\a.png").as_deref(),
+            Some(r"\\srv@ssl")
+        );
+        for raw in [
+            r"\\.\C:\..\UNC\srv\share\a.png",
+            "//?/C:/../UNC/srv/share/a.png",
+            r"\\.\Volume{0f1a}\..\UNC\srv\share\a.png",
+        ] {
+            assert!(network_server(raw).is_some(), "{raw} is not local");
+        }
+        assert_eq!(
+            network_server(r"\\?\GLOBALROOT\Device\Mup\srv\share\a.png").as_deref(),
+            Some(r"\\?\globalroot")
+        );
+    }
+
+    #[test]
+    fn local_paths_have_no_server() {
+        for raw in [
+            "",
+            "a.png",
+            r".\images\a.png",
+            r"..\a.png",
+            r"C:\drawings\a.png",
+            "Z:/mapped/a.png",
+            r"\folder\a.png",
+            "/Users/x/a.png",
+            r"\\?\C:\drawings\a.png",
+            r"\\.\c:\drawings\a.png",
+            r"\\?\Volume{0f1a}\a.png",
+        ] {
+            assert_eq!(network_server(raw), None, "{raw}");
+            assert_eq!(web_server(raw), None, "{raw}");
+        }
+    }
+
+    #[test]
+    fn web_addresses_give_their_host() {
+        for raw in [
+            "http://example.com/a.png",
+            "HTTPS://Example.com:8443/a.png?x=1",
+            "https://good.org@example.com/a.png",
+            "https://good.org:pw@example.com",
+            r"https:\\example.com\a.png",
+            " http://example.com#good.org",
+        ] {
+            assert_eq!(web_server(raw).as_deref(), Some("example.com"), "{raw}");
+        }
+        assert_eq!(web_server("http://[::1]:80/a").as_deref(), Some("::1"));
+        assert_eq!(web_server("file://example.com/a.png"), None);
+    }
+
+    #[test]
+    fn a_server_is_refused_until_the_user_allows_it() {
+        let url = "http://refused-until-allowed.test/a.png";
+        let host = "refused-until-allowed.test".to_string();
+        assert!(!allowed(url));
+        allow([host]);
+        assert!(allowed(url));
+        assert!(allowed("a.png"), "a local path needs no answer");
+    }
+
+    #[test]
+    fn a_saved_server_is_allowed_while_it_is_in_the_settings() {
+        let url = "https://saved.test/a.png";
+        set_saved([" Saved.test ".to_string(), String::new()]);
+        assert!(allowed(url));
+        set_saved([]);
+        assert!(!allowed(url));
+    }
+
+    #[test]
+    fn network_paths_are_only_asked_about_on_windows() {
+        // Elsewhere `\\server\share` is a file name and contacts nothing.
+        assert_eq!(server_of(r"\\srv\share\a.png").is_some(), cfg!(windows));
+    }
 }

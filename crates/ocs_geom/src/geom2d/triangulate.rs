@@ -322,6 +322,13 @@ fn rings_from(input: Vec<Vec<[f64; 2]>>) -> (Vec<[f64; 2]>, Vec<[usize; 3]>) {
     let mut invalid = Vec::new();
     for raw in &input {
         let points = sanitize(raw);
+        // A ring cleaned down to fewer than three points covers nothing,
+        // so it fills nothing and cannot spoil its neighbours. Kept as an
+        // invalid ring it did: a loop too small to hold any area, split off
+        // where a boundary kinks a hair's width, dropped the whole fill.
+        if points.len() < 3 {
+            continue;
+        }
         let Some(bounds) = RingBounds::of(&points) else {
             continue;
         };

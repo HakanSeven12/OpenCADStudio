@@ -394,17 +394,78 @@ mod tests {
         assert_eq!(column(&app), Some(json!([1.0, 2.0])));
     }
 
+    /// The user goes to another drawing during the read: the graph waits, or it
+    /// would make its objects in that drawing.
+    #[test]
+    fn a_read_that_ends_in_another_drawing_waits_for_its_own() {
+        use crate::ui::messages::TabMsg;
+        let mut app = new_app();
+        let first = app.active_tab;
+        let spec = crate::app::node_graph::ops::resolve("Rectangle").expect("node type");
+        let node =
+            app.tabs[first]
+                .graph
+                .add_node(PaletteItem::Op(spec), Vec::new(), iced::Point::ORIGIN);
+        for (field, value) in [
+            ("corner", json!({"x": 0.0, "y": 0.0})),
+            ("width", json!(2.0)),
+            ("height", json!(1.0)),
+        ] {
+            let field = field.to_string();
+            let _ = app.on_graph(GraphMsg::Set(Port { node, field }, value));
+        }
+        let objects =
+            |app: &OpenCADStudio, i: usize| app.tabs[i].scene.session.document.entities().count();
+        assert_eq!(objects(&app, first), 1);
+        let path = csv_file("other-drawing", "x\n1\n2\n");
+        let before = undo_steps(&mut app);
+        let (id, task) = read_csv(&mut app, &path);
+        let _ = app.update(Message::Tab(TabMsg::New));
+        let second = app.active_tab;
+        assert_ne!(second, first);
+        app.drive_headless_task(task).expect("the read task");
+        assert_eq!(objects(&app, second), 0, "nothing in the other drawing");
+        assert_eq!(objects(&app, first), 1);
+        let task = app.update(Message::Tab(TabMsg::Switch(first)));
+        app.drive_headless_task(task).expect("the run");
+        assert_eq!(column(&app, id), json!([1.0, 2.0]));
+        assert_eq!(objects(&app, first), 1);
+        assert_eq!(objects(&app, second), 0);
+        assert_eq!(undo_steps(&mut app), before + 1, "one undo step");
+        let _ = std::fs::remove_file(path);
+    }
+
+    /// The graph waits for a window that is open and for a graph that runs.
+    #[test]
+    fn a_waiting_graph_does_not_run_behind_a_window_or_in_another_run() {
+        let mut app = new_app();
+        let i = app.active_tab;
+        app.tabs[i].graph_files.run_waits = true;
+        app.active_modal = Some(crate::app::ModalKind::ServerPrompt);
+        let _ = app.run_waiting_graph();
+        assert!(app.tabs[i].graph_files.run_waits);
+        app.active_modal = None;
+        app.graph_undo_open = true;
+        let _ = app.run_waiting_graph();
+        assert!(app.tabs[i].graph_files.run_waits);
+        app.graph_undo_open = false;
+        let _ = app.run_waiting_graph();
+        assert!(!app.tabs[i].graph_files.run_waits);
+    }
+
     /// Only an Allow for a server that the graph needs makes it run again, and
     /// each run counts as that run.
     #[test]
     fn a_graph_runs_again_only_for_its_own_server() {
         let mut files = GraphFiles::default();
         files.refused.insert("own-graph.invalid".into());
+        files.reruns = MAX_RERUNS;
         files.run_after_allow();
         assert!(!files.take_run(), "another server was allowed");
         crate::servers::allow(["own-graph.invalid".to_string()]);
         files.run_after_allow();
         assert!(files.take_run());
+        assert_eq!(files.reruns, 0, "the new files can be read");
         files.run_after_allow();
         files.begin_run();
         assert!(!files.take_run());

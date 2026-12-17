@@ -773,7 +773,9 @@ fn a_typed_folder_for_a_new_subset_needs_no_question() {
     let Some(SsDialog::Form(form)) = &mut app.sheet_sets.sheet_set.dialog else {
         panic!("the form is open");
     };
-    assert_eq!(form.folder, "https://subset.invalid/sheets");
+    // Windows keeps the folder with backslashes.
+    let server = crate::servers::server_of(&form.folder);
+    assert_eq!(server.as_deref(), Some("subset.invalid"), "{}", form.folder);
     form.title = "More".into();
     let _ = app.update(Message::SheetSet(SheetSetMsg::Ok));
     let _ = app.update(Message::SheetSet(SheetSetMsg::Refresh));

@@ -48,8 +48,13 @@ impl OpenCADStudio {
         // capture only button presses, never CursorMoved — so the move
         // leaks through the stack to the pane mouse_area beneath and
         // would track the crosshair over the dropdown's empty areas.
-        // Drop the move here instead. (#227)
+        // Drop the move here instead. (#227) Its position is still kept: a
+        // middle press over the dropdown closes it and starts a pan from
+        // there, and a stale position made the view jump by the distance
+        // the cursor had travelled meanwhile (#5098).
         if self.ribbon.open_dropdown.is_some() || self.colors.color_picker.is_some() {
+            let i = self.active_tab;
+            self.tabs[i].scene.selection.borrow_mut().input.last_move_pos = Some(p);
             return Task::none();
         }
         let i = self.active_tab;

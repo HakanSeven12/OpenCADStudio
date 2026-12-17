@@ -125,6 +125,15 @@ impl OpenCADStudio {
         );
     }
 
+    /// The servers in the settings changed: they count at once.
+    pub(in crate::app) fn trusted_servers_changed(&mut self) {
+        crate::servers::set_saved(
+            self.prefs.trusted_servers.iter().cloned(),
+            self.prefs.allow_all_servers,
+        );
+        self.persist_settings_if_changed();
+    }
+
     pub(in crate::app) fn tab_by_id(&self, id: u64) -> Option<usize> {
         self.tabs.iter().position(|tab| tab.id == id)
     }
@@ -135,16 +144,9 @@ impl OpenCADStudio {
         let Some((id, servers)) = asked else {
             return Task::none();
         };
-        if answer == ServerMsg::AllowAlways {
-            for server in &servers {
-                if !self.prefs.trusted_servers.contains(server) {
-                    self.prefs.trusted_servers.push(server.clone());
-                }
-            }
-            self.persist_settings_if_changed();
-        }
         if answer != ServerMsg::Refuse {
-            // Other open drawings can need the same server.
+            // Other open drawings can need the same server. Look before the
+            // answer counts: after it, no server is refused.
             let waiting: Vec<usize> = (0..self.tabs.len())
                 .filter(|&i| !self.tabs[i].is_start)
                 .filter(|&i| {
@@ -153,6 +155,14 @@ impl OpenCADStudio {
                         .any(|server| servers.contains(server))
                 })
                 .collect();
+            if answer == ServerMsg::AllowAlways {
+                for server in &servers {
+                    if !self.prefs.trusted_servers.contains(server) {
+                        self.prefs.trusted_servers.push(server.clone());
+                    }
+                }
+                self.trusted_servers_changed();
+            }
             crate::servers::allow(servers);
             self.server_prompt.changed_while_opening = self.file_jobs.opening.is_some();
             for i in waiting {

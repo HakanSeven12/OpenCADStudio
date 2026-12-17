@@ -158,7 +158,7 @@ mod tests {
                 let share = share.server();
                 crate::servers::allow([share.clone()]);
                 assert!(found(), "{tag}");
-                crate::servers::for_tests::refuse(&share);
+                crate::servers::forget(&share);
             }
         }
     }

@@ -1,5 +1,6 @@
 #[cfg(not(target_arch = "wasm32"))]
 pub mod graphics;
+pub mod servers;
 pub mod spacemouse;
 use crate::entities::entry::{EntryConventions, InchMarks, TrigUnit, UnitlessReading};
 use crate::ui::message::Message;
@@ -115,6 +116,12 @@ pub struct AppPrefs {
     pub zoom_wheel_reversed: bool,
     /// Drawings open with the 2D lock (PLANLOCK) on.
     pub plan_lock: bool,
+    /// Drawings may use every server without a question.
+    pub allow_all_servers: bool,
+    /// The servers that drawings may use without a question.
+    pub trusted_servers: Vec<String>,
+    /// The server that is being typed to add.
+    pub server_input: String,
     /// Which mouse gestures pan and orbit the model view.
     pub navigation_style: crate::ui::prefs::NavigationStyle,
     /// Scroll pans and Ctrl+scroll zooms (touchpads).
@@ -665,6 +672,7 @@ pub fn view_window<'a>(
                     .desc(crate::tr!("options", "transmittal-layout-help")),
                 ],
             ),
+            servers::section(&prefs),
         ]
     } else {
         Vec::new()
@@ -2696,6 +2704,13 @@ pub enum OptionsMsg {
     /// Toggle keeping a `.bak` copy when overwriting a drawing (ISAVEBAK).
     BackupOnSaveChanged(bool),
     CheckMissingFontsChanged(bool),
+    /// Drawings may use every server without a question.
+    AllowAllServersChanged(bool),
+    /// The text of the server to add.
+    ServerInputChanged(String),
+    /// Adds the typed server to the allowed ones.
+    AddServer,
+    RemoveServer(String),
     /// Look for a newer release each time the program starts.
     CheckUpdatesAtStartupChanged(bool),
     AppMenuRecentChanged(bool),

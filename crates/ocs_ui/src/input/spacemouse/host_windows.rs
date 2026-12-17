@@ -6,6 +6,10 @@ use super::*;
 /// the windows that NavLib owns on that thread.
 pub(super) use super::worker::Wake;
 
+/// Raw Input reads the device axes for planar views while NavLib stays
+/// active.
+pub(super) const NAVLIB_ON_PLANAR_VIEWS: bool = true;
+
 /// Loads the installed 3DxWare NavLib runtime.
 pub(super) fn load_library() -> Result<libloading::Library, String> {
     // SAFETY: loading runs the DLL's initializers. The search covers only
@@ -19,6 +23,11 @@ pub(super) fn load_library() -> Result<libloading::Library, String> {
 /// returned value drops.
 pub(super) fn start_axis_reader(shared: Arc<Mutex<Bridge>>) -> impl Sized {
     super::raw_input::Listener::start(shared)
+}
+
+/// Raw Input needs no claim: it reads the device beside NavLib.
+pub(super) fn claim_device() -> bool {
+    true
 }
 
 /// Whether a device is connected, read from the hardware. NavLib alone can

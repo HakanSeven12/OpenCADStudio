@@ -29,7 +29,7 @@ mod spnav;
 mod worker;
 
 /// Linux reads the device axes for every view and orbits itself; on Windows
-/// NavLib owns orbit and the raw axes drive only planar views.
+/// and macOS NavLib owns orbit and the device axes drive only planar views.
 const DEVICE_ORBIT: bool = cfg!(target_os = "linux");
 /// Orbit rate at full deflection, in radians per second.
 const ORBIT_SPEED: f64 = 2.;
@@ -304,6 +304,23 @@ impl Bridge {
     fn wake(&mut self) {
         if let Some(wake) = &mut self.wake {
             let _ = wake.try_send(());
+        }
+    }
+    /// Gives raw device axes to the planar pan while a focused planar view
+    /// takes them. `apply` says whether the input held axes.
+    #[cfg(any(windows, target_os = "macos"))]
+    fn planar_input(&mut self, apply: impl FnOnce(&mut pan::Pan) -> bool) {
+        let Some(zoom) = self
+            .view
+            .as_ref()
+            .filter(|v| self.focus && v.planar() && v.motion_enabled)
+            .map(|v| v.zoom)
+        else {
+            return;
+        };
+        let was_moving = self.pan.moving(zoom, false);
+        if apply(&mut self.pan) && (was_moving || self.pan.moving(zoom, false)) {
+            self.wake();
         }
     }
 }

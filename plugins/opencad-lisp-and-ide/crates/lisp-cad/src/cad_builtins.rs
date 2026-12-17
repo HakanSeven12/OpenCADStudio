@@ -1594,18 +1594,29 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         Ok(Value::from_slice(&list_pairs))
     });
 
-    // VLAX aliases. `vlax-get` gives booleans as -1 / 0, not :vlax-true / :vlax-false,
-    // so routines can flip them with `~`.
+    // Convert COM Variant / SafeArray / :VLAX-TRUE / :VLAX-FALSE values to plain
+    // LISP lists and -1 / 0 booleans (used by `vlax-get` and `vlax-invoke`).
+    fn com_to_lisp(val: &Value) -> Value {
+        let plain = crate::variants::com_plain(val);
+        match plain {
+            Value::Sym(ref s) if s.as_str() == ":VLAX-TRUE" => Value::Int(-1),
+            Value::Sym(ref s) if s.as_str() == ":VLAX-FALSE" => Value::Int(0),
+            Value::Cons(ref c) => {
+                Value::cons(com_to_lisp(&c.car), com_to_lisp(&c.cdr))
+            }
+            other => other,
+        }
+    }
+
+    // VLAX aliases. `vlax-get` and `vlax-invoke` unwrap COM Variant / SafeArray
+    // values to plain LISP lists and booleans to -1 / 0.
     env.def_subr("VLAX-GET", move |args, env_rc| {
         let func_opt = env_rc.borrow().get(&lisp_core::Symbol::new("VLAX-GET-PROPERTY"));
         let Some(f) = func_opt else {
             return Ok(Value::Nil);
         };
-        Ok(match lisp_core::apply(&f, args, env_rc)? {
-            Value::Sym(s) if s.as_str() == ":VLAX-TRUE" => Value::Int(-1),
-            Value::Sym(s) if s.as_str() == ":VLAX-FALSE" => Value::Int(0),
-            other => other,
-        })
+        let res = lisp_core::apply(&f, args, env_rc)?;
+        Ok(com_to_lisp(&res))
     });
 
     env.def_subr("VLAX-PUT", move |args, env_rc| {
@@ -1619,11 +1630,23 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
 
     env.def_subr("VLAX-INVOKE", move |args, env_rc| {
         let func_opt = env_rc.borrow().get(&lisp_core::Symbol::new("VLAX-INVOKE-METHOD"));
-        if let Some(f) = func_opt {
-            lisp_core::apply(&f, args, env_rc)
-        } else {
-            Ok(Value::Nil)
+        let Some(f) = func_opt else {
+            return Ok(Value::Nil);
+        };
+        let res = lisp_core::apply(&f, args, env_rc)?;
+        // Unwrap any COM Variant / SafeArray written to output-symbol arguments
+        // (e.g. `(vlax-invoke obj 'GetBoundingBox 'pmin 'pmax)`).
+        for arg in args.iter().skip(2) {
+            if let Value::Sym(sym) = arg {
+                let bound = env_rc.borrow().get(sym);
+                if let Some(v) = bound {
+                    if matches!(v, Value::Variant(_) | Value::SafeArray(_)) {
+                        lisp_core::Env::setq(env_rc, sym.clone(), com_to_lisp(&v));
+                    }
+                }
+            }
         }
+        Ok(com_to_lisp(&res))
     });
 
     // Object Model Reflection & Type introspection

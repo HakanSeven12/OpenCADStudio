@@ -409,7 +409,12 @@ impl OpenCADStudio {
                     None => (setup, None),
                 };
                 if let Some(source) = source.filter(|source| !source.is_empty()) {
-                    if canonical(Path::new(source)) != canonical(&sheet.drawing) {
+                    // A path on a refused server is not looked up, so it
+                    // can't be shown to be the drawing itself (and on Unix
+                    // `//share/x` and `/share/x` compare equal as paths).
+                    let same = crate::servers::allowed(source)
+                        && canonical(Path::new(source)) == canonical(&sheet.drawing);
+                    if !same {
                         return Err(crate::tf!(
                             "page setup '{name}' comes from another drawing ({source}); \
                              only the drawing's own page setups are supported."

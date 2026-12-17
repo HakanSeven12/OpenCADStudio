@@ -14,8 +14,15 @@ forward/back pitches and twisting turns the view about the pivot. Button 1 fits
 the view and button 2 returns to the top view. Axis sensitivity, inversion and
 dead zones are set in spacenavd (`spnavcfg` or `/etc/spnavrc`).
 
-macOS and the web build show an unavailable state; their device adapters are
-not implemented.
+The macOS desktop app uses the installed 3DxWare driver too. NavLib drives 3D
+views, as on Windows. 2D views take the device axes from 3DxWare's client
+framework, which sends them only while NavLib is inactive, so the app makes
+NavLib inactive on 2D views. The driver does not return the device after that, so
+the app asks for it each time a focused view becomes 2D. The Input Monitoring
+permission is not needed.
+
+The web build shows an unavailable state; its device adapter is not
+implemented.
 
 ## Navigation
 
@@ -63,9 +70,13 @@ Use **Open 3Dconnexion settings…** to assign buttons and radial-menu entries.
 The app exports registered CAD command IDs and reuses ribbon labels and icons
 where available. Speed, axis inversion, dominant-axis filtering, and radial-menu
 layout for SDK navigation remain in the driver settings. Pan only and Pan and zoom
-share the app's push/tilt mapping and Pan speed control; driver axis remappings do
-not apply to these flat-navigation modes. Button assignments continue to work in
-all modes.
+share the app's push/tilt mapping and Pan speed control. On macOS, driver axis
+remappings apply to these flat-navigation modes too; on Windows they do not.
+Button assignments continue to work in all modes.
+
+On macOS, add the app bundle `OpenCADStudio.app` as the application in the driver
+settings. A profile made from the executable inside it has no bundle identifier
+and does not match the app.
 
 For orbiting with a fixed up direction, enable **Lock Horizon** in the driver's
 Advanced Settings for Open CAD Studio. The adapter reads `settings.LockHorizon`
@@ -99,7 +110,10 @@ Pause/Resume button remains usable while puck navigation is paused.
 
 - `src/input/spacemouse/`: portable preferences, camera snapshots, and a bounded
   thread-safe bridge. `navlib.rs` contains the Windows ABI and runtime loading.
-  `raw_input.rs` receives SpaceMouse multi-axis HID reports for planar navigation;
+  `host_windows.rs` and `host_macos.rs` hold what differs between the two 3DxWare
+  platforms; `host_macos.rs` also reads the axes for planar navigation there.
+  `raw_input.rs` receives SpaceMouse multi-axis HID reports for planar navigation
+  on Windows;
   `pan.rs` maps pushes and tilts to screen velocity and vertical pressure to zoom.
   The planar path suppresses SDK camera updates so one gesture cannot be applied
   twice. Only 3Dconnexion/legacy Logitech multi-axis

@@ -82,7 +82,9 @@ Viewports on sheets are a different thing; see [Layouts and Viewports](Layouts-a
 
 ## 3D mouse
 
-A 3D mouse (6-axis navigation device) works through its vendor driver: 3DxWare on Windows and macOS, spacenavd on Linux. On macOS it moves 3D views only; 2D views and the pan-only and pan-and-zoom modes do not move with it yet. Choose its behaviour under **Options › User Preferences** or with `SPACEMOUSE`: follow the context, pan only, pan and zoom, or full 3D navigation.
+A 3D mouse (6-axis navigation device) works through its vendor driver: 3DxWare on Windows and macOS, spacenavd on Linux. Choose its behaviour under **Options › User Preferences** or with `SPACEMOUSE`: follow the context, pan only, pan and zoom, or full 3D navigation.
+
+On Windows and macOS, assign the buttons in the 3Dconnexion settings. The axis settings there apply to 3D views and, on macOS, to panning and zooming in 2D views too. On macOS, add the app itself (`OpenCADStudio.app`) to these settings, not a file inside it.
 
 ## 2D lock
 

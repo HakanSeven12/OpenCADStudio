@@ -2167,8 +2167,29 @@ retained_contributors={}",
                 };
                 // A view freezing layers draws a copy of the base's
                 // placements with its frozen objects hidden: the block
-                // geometry stays the base's, one copy for every such view.
-                let from_base = want ^ 0xF00D_0000_0000;
+                // geometry stays the base's. The copy depends on the base and
+                // the objects hidden alone, not on the view's scale: views
+                // hiding the same objects draw the one the first of them made.
+                let from_base = hidden_placements_key(arena_content, vp.draw_depth_generation, base.hidden_sig);
+                let made = base
+                    .hidden
+                    .as_ref()
+                    .filter(|_| inner.analytic_key != from_base && crate::scene::pipeline::analytic_patch_enabled())
+                    .and_then(|_| pipeline.hidden_placements.get(&from_base))
+                    .and_then(crate::scene::pipeline::HiddenPlacements::upgrade);
+                if let Some(lists) = made {
+                    (
+                        inner.gpu_block_wires,
+                        inner.gpu_circles,
+                        inner.gpu_ellipses,
+                        inner.partition_contributors,
+                        inner.partition_depth_generation,
+                    ) = lists;
+                    // Only the slot that made the copy writes into it.
+                    inner.analytic_slots = None;
+                    inner.analytic_key = from_base;
+                    inner.analytic_own = true;
+                }
                 if let Some(hidden) = base.hidden.as_ref().filter(|_| {
                     inner.analytic_key != from_base && crate::scene::pipeline::analytic_patch_enabled()
                 }) {
@@ -2215,6 +2236,10 @@ retained_contributors={}",
                             Ok(_) => {
                                 inner.analytic_key = from_base;
                                 inner.analytic_own = true;
+                                pipeline.hidden_placements.retain(|_, copy| copy.upgrade().is_some());
+                                pipeline
+                                    .hidden_placements
+                                    .insert(from_base, crate::scene::pipeline::HiddenPlacements::of(inner));
                             }
                             Err(reason) => {
                                 inner.analytic_key = u64::MAX;
@@ -8128,6 +8153,13 @@ fn slot_and_owner(
         }
         _ => (&mut inners[slot], None),
     }
+}
+
+/// The key of a copy of the shared base's block, circle and ellipse
+/// placements with the objects of `hidden_sig` left out: the base and those
+/// objects alone set it, not the scale of the view drawing it.
+fn hidden_placements_key(arena_content: u64, depth_generation: u64, hidden_sig: u64) -> u64 {
+    arena_content ^ depth_generation.rotate_left(7) ^ 0xBA5E_0000 ^ hidden_sig.rotate_left(29) ^ 0xF00D_0000_0000
 }
 
 /// What a viewport's culls and level-of-detail passes depend on of its

@@ -11223,6 +11223,7 @@ civil-cmd =
     .create-surface-from-dem = Créer une surface à partir d'un MNT
     .create-surface-from-point-cloud = Créer une surface à partir d'un nuage de points
     .create-surface-from-tin = Créer une surface à partir d'un TIN
+    .create-surface-from-points-and-breaklines = Create Surface from Points and Breaklines
     .create-surface-from-gis = Créer une surface à partir de données SIG
     .create-surface-from-grading = Créer une surface à partir d'un nivellement
     .create-surface-from-corridor = Créer une surface à partir d'un couloir

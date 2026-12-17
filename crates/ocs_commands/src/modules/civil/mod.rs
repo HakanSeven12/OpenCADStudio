@@ -544,6 +544,7 @@ impl CadModule for CivilModule {
                             icon: icon!("surfaces/create"),
                             items: vec![
                                 ("CREATESURFACE", "Create Surface", icon!("surfaces/create")),
+                                ("-CREATESURFACE", "Create Surface from Points and Breaklines", icon!("surfaces/tin")),
                                 ("CREATESURFACEGRIDFROMDEM", "Create Surface from DEM", icon!("surfaces/dem")),
                                 ("SURFACEFROMPOINTCLOUD", "Create Surface from Point Cloud", icon!("surfaces/pointcloud")),
                                 ("CREATESURFACEFROMTIN", "Create Surface from TIN", icon!("surfaces/tin")),

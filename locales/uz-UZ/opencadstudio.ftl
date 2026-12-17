@@ -11222,6 +11222,7 @@ civil-cmd =
     .create-surface-from-dem = DEM dan sirt yaratiş
     .create-surface-from-point-cloud = Nuqtalar bulutidan sirt yaratiş
     .create-surface-from-tin = TIN dan sirt yaratiş
+    .create-surface-from-points-and-breaklines = Create Surface from Points and Breaklines
     .create-surface-from-gis = GIS ma’lumotlaridan sirt yaratiş
     .create-surface-from-grading = Yer tekislaşdan sirt yaratiş
     .create-surface-from-corridor = Koridordan sirt yaratiş

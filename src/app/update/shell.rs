@@ -1424,6 +1424,20 @@ impl OpenCADStudio {
             }
             SpaceMouseMsg::Mode(mode) => {
                 self.prefs.spacemouse.mode = mode;
+                // The user asks for rotation, which the 2D lock would stop.
+                let i = self.active_tab;
+                if mode == crate::input::spacemouse::NavigationMode::ThreeD
+                    && self.plan_lock_on(i)
+                    && self.tabs[i].scene.session.current_layout == "Model"
+                {
+                    self.set_plan_lock(false);
+                    self.command_line
+                        .push_info(&crate::t!("2D lock turned off."));
+                }
+                Task::none()
+            }
+            SpaceMouseMsg::Zoom(zoom) => {
+                self.prefs.spacemouse.zoom = zoom;
                 Task::none()
             }
             SpaceMouseMsg::PanSpeed(speed) => {

@@ -9,7 +9,7 @@ use iced::Fill;
 
 pub const ICON: &[u8] = include_bytes!("../../../../../../assets/icons/ui/spacemouse.svg");
 
-const LINUX_NOTE: &str = "Push to pan, lift or press to zoom; in 3D navigation tilt to pitch and twist to turn about the pivot. Button 1 fits the view, button 2 returns to the top view. Axis sensitivity and inversion are set in spacenavd (spnavcfg or /etc/spnavrc).";
+const LINUX_NOTE: &str = "Push to pan, lift or press to zoom; in 3D tilt to pitch and twist to turn about the pivot. Button 1 fits the view, button 2 returns to the top view. Axis sensitivity and inversion are set in spacenavd (spnavcfg or /etc/spnavrc).";
 
 /// The SpaceMouse settings as a section of User Preferences.
 pub fn view(
@@ -17,6 +17,7 @@ pub fn view(
     status: Status,
     paused: bool,
     details: bool,
+    plan_locked: bool,
 ) -> Vec<Section<'static>> {
     let supported = cfg!(any(windows, target_os = "linux", target_os = "macos"));
     // Linux has no driver UI: the app maps every axis and the buttons itself.
@@ -25,11 +26,19 @@ pub fn view(
     if supported {
         enabled = enabled.on_toggle(|v0| Message::SpaceMouse(SpaceMouseMsg::Enabled(v0)));
     }
-    let mode =
-        crate::ui::dropdown_list::pick_list(Some(preferences.mode), NavigationMode::ALL, |mode| {
-            crate::t!(mode.label()).into_owned()
-        }).style(crate::ui::style::panel_look::choice_style).menu_style(crate::ui::style::panel_look::choice_menu).text_size(crate::ui::style::panel_look::CHOICE_TEXT).padding(crate::ui::style::panel_look::CHOICE_PADDING)
-        .width(CONTROL_WIDTH);
+    let shown = if plan_locked {
+        NavigationMode::TwoD
+    } else {
+        preferences.mode
+    };
+    let mode = crate::ui::dropdown_list::pick_list(Some(shown), NavigationMode::ALL, |mode| {
+        crate::t!(mode.label()).into_owned()
+    })
+    .style(crate::ui::style::panel_look::choice_style)
+    .menu_style(crate::ui::style::panel_look::choice_menu)
+    .text_size(crate::ui::style::panel_look::CHOICE_TEXT)
+    .padding(crate::ui::style::panel_look::CHOICE_PADDING)
+    .width(CONTROL_WIDTH);
     let mode = if supported {
         mode.on_select(|v0| Message::SpaceMouse(SpaceMouseMsg::Mode(v0)))
     } else {
@@ -45,10 +54,17 @@ pub fn view(
     let mut rows = vec![
         Setting::new(crate::t!("Enable SpaceMouse"), enabled),
         Setting::new(crate::t!("Status"), value_text(status_text)),
-        Setting::new(crate::t!("Navigation"), mode)
-            .desc(crate::t!(preferences.mode.description()).into_owned()),
+        Setting::new(crate::t!("Navigation"), mode).desc(if plan_locked {
+            crate::t!("The 2D lock is on. Pick 3D to turn it off.").into_owned()
+        } else {
+            crate::t!(shown.description()).into_owned()
+        }),
     ];
-    if (preferences.mode != NavigationMode::Full3D || linux) && supported {
+    if supported {
+        rows.push(Setting::new(
+            crate::t!("Zoom with lift and press in 2D"),
+            switch(preferences.zoom).on_toggle(|v0| Message::SpaceMouse(SpaceMouseMsg::Zoom(v0))),
+        ));
         rows.push(Setting::new(
             crate::t!("Reverse pan direction"),
             switch(preferences.pan_reversed)
@@ -90,7 +106,7 @@ pub fn view(
             crate::t!(LINUX_NOTE)
         } else {
             crate::t!(
-                "Configure 3D navigation, buttons, and radial menus in 3Dconnexion settings. Pan only and Pan and zoom share the push/tilt mapping and pan settings shown here."
+                "Configure 3D navigation, buttons, and radial menus in 3Dconnexion settings. The pan and zoom settings shown here apply while the cap is in 2D."
             )
         }),
     );

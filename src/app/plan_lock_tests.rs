@@ -140,7 +140,7 @@ fn rotates(app: &OpenCADStudio) -> bool {
 #[test]
 fn the_spacemouse_does_not_rotate_while_locked() {
     let mut app = fresh_app();
-    app.prefs.spacemouse.mode = crate::input::spacemouse::NavigationMode::Full3D;
+    app.prefs.spacemouse.mode = crate::input::spacemouse::NavigationMode::ThreeD;
     assert!(rotates(&app));
     type_line(&mut app, "PLANLOCK 1");
     assert!(!rotates(&app));

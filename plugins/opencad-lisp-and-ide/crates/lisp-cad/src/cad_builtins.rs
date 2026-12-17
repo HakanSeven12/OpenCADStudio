@@ -3239,11 +3239,48 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         if modes.is_empty() {
             return Ok(Value::Nil);
         }
+        if modes.len() == 1 && modes[0] == OsnapMode::None {
+            return Ok(Value::from_slice(&[
+                Value::Real(query_pt[0]),
+                Value::Real(query_pt[1]),
+                Value::Real(query_pt[2]),
+            ]));
+        }
 
         let br = b.lock().unwrap_or_else(|e| e.into_inner());
+
+        let active_tab = match br.get_var("CTAB") {
+            Ok(DxfValue::Str(s)) if !s.trim().is_empty() => s,
+            _ => "Model".to_string(),
+        };
+        let max_dist_sq: Option<f64> = {
+            let aperture = match br.get_var("APERTURE") {
+                Ok(DxfValue::Real(r)) if r > 0.0 => r,
+                Ok(DxfValue::Int(n)) if n > 0 => n as f64,
+                _ => 10.0,
+            };
+            let viewsize = match br.get_var("VIEWSIZE") {
+                Ok(DxfValue::Real(r)) if r > 0.0 => r,
+                Ok(DxfValue::Int(n)) if n > 0 => n as f64,
+                _ => 0.0,
+            };
+            let screen_h = match br.get_var("SCREENSIZE") {
+                Ok(DxfValue::Point(p)) if p[1] > 0.0 => p[1],
+                _ => 0.0,
+            };
+            if viewsize > 0.0 && screen_h > 0.0 {
+                let d = aperture * (viewsize / screen_h);
+                Some(d * d)
+            } else {
+                None
+            }
+        };
+
+        let mut layer_visible: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
         let mut best: Option<([f64; 3], f64)> = None;
-        let want_int = modes.contains(&OsnapMode::Intersection);
+        let want_int = modes.contains(&OsnapMode::Intersection) || modes.contains(&OsnapMode::ApparentInt);
         let mut segs: Vec<([f64; 3], [f64; 3])> = Vec::new();
+        let mut arcs: Vec<OsnapArc> = Vec::new();
         let mut cur = br.ent_next(None);
         let mut visited = 0usize;
         while let Some(h) = cur {
@@ -3252,34 +3289,97 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
                 break;
             }
             if let Ok(recs) = br.ent_get(h, None) {
+                // Filter to active space (CTAB / group 410)
+                let ent_tab = recs
+                    .iter()
+                    .find(|(c, _)| *c == 410)
+                    .and_then(|(_, v)| match v {
+                        DxfValue::Str(s) => Some(s.as_str()),
+                        _ => None,
+                    })
+                    .unwrap_or("Model");
+                if !ent_tab.eq_ignore_ascii_case(&active_tab) {
+                    cur = br.ent_next(Some(h));
+                    continue;
+                }
+                // Filter out frozen (group 70 bit 1) and off (group 62 < 0) layers
+                let layer_name = recs
+                    .iter()
+                    .find(|(c, _)| *c == 8)
+                    .and_then(|(_, v)| match v {
+                        DxfValue::Str(s) => Some(s.as_str()),
+                        _ => None,
+                    })
+                    .unwrap_or("0");
+                let visible = *layer_visible
+                    .entry(layer_name.to_ascii_uppercase())
+                    .or_insert_with(|| {
+                        let Some(lrecs) = br.tbl_search("LAYER", layer_name) else {
+                            return true;
+                        };
+                        let frozen = lrecs.iter().any(|(c, v)| {
+                            *c == 70 && matches!(v, DxfValue::Int(f) if (*f & 1) != 0)
+                        });
+                        let off = lrecs.iter().any(|(c, v)| {
+                            *c == 62 && matches!(v, DxfValue::Int(col) if *col < 0)
+                        });
+                        !frozen && !off
+                    });
+                if !visible {
+                    cur = br.ent_next(Some(h));
+                    continue;
+                }
+
                 for cand in collect_osnap_candidates(&recs, query_pt, &modes) {
                     let dx = cand[0] - query_pt[0];
                     let dy = cand[1] - query_pt[1];
                     let dz = cand[2] - query_pt[2];
                     let d2 = dx * dx + dy * dy + dz * dz;
+                    if max_dist_sq.is_some_and(|lim| d2 > lim) {
+                        continue;
+                    }
                     if best.is_none_or(|(_, best_d2)| d2 < best_d2) {
                         best = Some((cand, d2));
                     }
                 }
                 if want_int {
-                    collect_osnap_segments(&recs, &mut segs);
+                    collect_osnap_segments(&recs, &mut segs, &mut arcs);
                 }
             }
             cur = br.ent_next(Some(h));
         }
 
-        if want_int && segs.len() >= 2 {
-            let cap = segs.len().min(2000);
-            for i in 0..cap {
-                for j in (i + 1)..cap {
+        if want_int {
+            let mut consider = |cand: [f64; 3]| {
+                let dx = cand[0] - query_pt[0];
+                let dy = cand[1] - query_pt[1];
+                let dz = cand[2] - query_pt[2];
+                let d2 = dx * dx + dy * dy + dz * dz;
+                if max_dist_sq.is_some_and(|lim| d2 > lim) {
+                    return;
+                }
+                if best.is_none_or(|(_, best_d2)| d2 < best_d2) {
+                    best = Some((cand, d2));
+                }
+            };
+            let seg_cap = segs.len().min(2000);
+            let arc_cap = arcs.len().min(500);
+            for i in 0..seg_cap {
+                for j in (i + 1)..seg_cap {
                     if let Some(cand) = segment_intersect_2d(segs[i].0, segs[i].1, segs[j].0, segs[j].1) {
-                        let dx = cand[0] - query_pt[0];
-                        let dy = cand[1] - query_pt[1];
-                        let dz = cand[2] - query_pt[2];
-                        let d2 = dx * dx + dy * dy + dz * dz;
-                        if best.is_none_or(|(_, best_d2)| d2 < best_d2) {
-                            best = Some((cand, d2));
-                        }
+                        consider(cand);
+                    }
+                }
+                for a in &arcs[..arc_cap] {
+                    for cand in segment_arc_intersect_2d(segs[i].0, segs[i].1, a) {
+                        consider(cand);
+                    }
+                }
+            }
+            for i in 0..arc_cap {
+                for j in (i + 1)..arc_cap {
+                    for cand in arc_arc_intersect_2d(&arcs[i], &arcs[j]) {
+                        consider(cand);
                     }
                 }
             }
@@ -3312,16 +3412,28 @@ enum OsnapMode {
     Nearest,
     Perpendicular,
     Intersection,
+    ApparentInt,
+    Tangent,
+    None,
+}
+
+struct OsnapArc {
+    center: [f64; 3],
+    radius: f64,
+    /// `Some((start_angle, sweep))` for arcs, `None` for full circles.
+    span: Option<(f64, f64)>,
 }
 
 fn parse_osnap_modes(mode_str: &str) -> Vec<OsnapMode> {
     let mut out = Vec::new();
     for raw in mode_str.split(',') {
         let tok = raw.trim().trim_start_matches('_').to_ascii_uppercase();
-        if tok.is_empty() || tok == "NON" || tok == "NONE" {
+        if tok.is_empty() {
             continue;
         }
-        let mode = if tok.starts_with("END") {
+        let mode = if tok == "NON" || tok == "NONE" {
+            Some(OsnapMode::None)
+        } else if tok.starts_with("END") {
             Some(OsnapMode::End)
         } else if tok.starts_with("MID") {
             Some(OsnapMode::Mid)
@@ -3335,6 +3447,10 @@ fn parse_osnap_modes(mode_str: &str) -> Vec<OsnapMode> {
             Some(OsnapMode::Insert)
         } else if tok.starts_with("INT") {
             Some(OsnapMode::Intersection)
+        } else if tok.starts_with("APP") {
+            Some(OsnapMode::ApparentInt)
+        } else if tok.starts_with("TAN") {
+            Some(OsnapMode::Tangent)
         } else if tok.starts_with("NEA") {
             Some(OsnapMode::Nearest)
         } else if tok.starts_with("PER") {
@@ -3362,19 +3478,137 @@ fn curve_info(records: &[(i16, DxfValue)], handle: u64) -> Result<crate::curve::
     }
 }
 
-fn collect_osnap_segments(recs: &[(i16, DxfValue)], out: &mut Vec<([f64; 3], [f64; 3])>) {
+fn collect_osnap_segments(
+    recs: &[(i16, DxfValue)],
+    out_segs: &mut Vec<([f64; 3], [f64; 3])>,
+    out_arcs: &mut Vec<OsnapArc>,
+) {
     let info = crate::curve::extract_curve_info(recs);
     match &info.geometry {
-        crate::curve::CurveGeometry::Line { start, end, .. } => out.push((*start, *end)),
+        crate::curve::CurveGeometry::Line { start, end, .. } => out_segs.push((*start, *end)),
+        crate::curve::CurveGeometry::Circle { center, radius } => {
+            out_arcs.push(OsnapArc { center: *center, radius: *radius, span: None });
+        }
+        crate::curve::CurveGeometry::Arc { center, radius, start_angle, sweep } => {
+            out_arcs.push(OsnapArc { center: *center, radius: *radius, span: Some((*start_angle, *sweep)) });
+        }
         crate::curve::CurveGeometry::Polyline { segments, .. } => {
             for seg in segments {
-                if let crate::curve::PolySegment::Line { p1, p2, .. } = seg {
-                    out.push((*p1, *p2));
+                match seg {
+                    crate::curve::PolySegment::Line { p1, p2, .. } => out_segs.push((*p1, *p2)),
+                    crate::curve::PolySegment::Arc { center, radius, start_angle, sweep, .. } => {
+                        let (sa, sw) = if *sweep >= 0.0 {
+                            (*start_angle, *sweep)
+                        } else {
+                            (*start_angle + *sweep, -*sweep)
+                        };
+                        out_arcs.push(OsnapArc { center: *center, radius: *radius, span: Some((sa, sw)) });
+                    }
                 }
             }
         }
         _ => {}
     }
+}
+
+fn angle_on_arc(ang: f64, span: Option<(f64, f64)>) -> bool {
+    let Some((start, sweep)) = span else {
+        return true;
+    };
+    let rel = (ang - start).rem_euclid(std::f64::consts::TAU);
+    rel <= sweep + 1e-6
+}
+
+fn segment_arc_intersect_2d(a1: [f64; 3], a2: [f64; 3], arc: &OsnapArc) -> Vec<[f64; 3]> {
+    let mut out = Vec::new();
+    let dx = a2[0] - a1[0];
+    let dy = a2[1] - a1[1];
+    let fx = a1[0] - arc.center[0];
+    let fy = a1[1] - arc.center[1];
+    let a = dx * dx + dy * dy;
+    if a <= 1e-18 {
+        return out;
+    }
+    let b = 2.0 * (fx * dx + fy * dy);
+    let c = fx * fx + fy * fy - arc.radius * arc.radius;
+    let disc = b * b - 4.0 * a * c;
+    if disc < -1e-9 {
+        return out;
+    }
+    let sqrt_d = disc.max(0.0).sqrt();
+    for t in [(-b - sqrt_d) / (2.0 * a), (-b + sqrt_d) / (2.0 * a)] {
+        if (-1e-9..=1.0 + 1e-9).contains(&t) {
+            let tc = t.clamp(0.0, 1.0);
+            let ix = a1[0] + tc * dx;
+            let iy = a1[1] + tc * dy;
+            let iz = a1[2] + tc * (a2[2] - a1[2]);
+            let ang = (iy - arc.center[1]).atan2(ix - arc.center[0]);
+            if angle_on_arc(ang, arc.span) {
+                out.push([ix, iy, iz]);
+            }
+        }
+    }
+    out
+}
+
+fn arc_arc_intersect_2d(a: &OsnapArc, b: &OsnapArc) -> Vec<[f64; 3]> {
+    let mut out = Vec::new();
+    let dx = b.center[0] - a.center[0];
+    let dy = b.center[1] - a.center[1];
+    let d = dx.hypot(dy);
+    if d <= 1e-12 || d > a.radius + b.radius + 1e-9 || d < (a.radius - b.radius).abs() - 1e-9 {
+        return out;
+    }
+    let l = (a.radius * a.radius - b.radius * b.radius + d * d) / (2.0 * d);
+    let h_sq = (a.radius * a.radius - l * l).max(0.0);
+    let h = h_sq.sqrt();
+    let ux = dx / d;
+    let uy = dy / d;
+    let px = a.center[0] + l * ux;
+    let py = a.center[1] + l * uy;
+    let cands = if h <= 1e-9 {
+        vec![[px, py, a.center[2]]]
+    } else {
+        vec![
+            [px - h * uy, py + h * ux, a.center[2]],
+            [px + h * uy, py - h * ux, a.center[2]],
+        ]
+    };
+    for p in cands {
+        let ang_a = (p[1] - a.center[1]).atan2(p[0] - a.center[0]);
+        let ang_b = (p[1] - b.center[1]).atan2(p[0] - b.center[0]);
+        if angle_on_arc(ang_a, a.span) && angle_on_arc(ang_b, b.span) {
+            out.push(p);
+        }
+    }
+    out
+}
+
+fn circle_tangent_points_2d(
+    center: [f64; 3],
+    radius: f64,
+    query: [f64; 3],
+    span: Option<(f64, f64)>,
+) -> Vec<[f64; 3]> {
+    let mut out = Vec::new();
+    let dx = query[0] - center[0];
+    let dy = query[1] - center[1];
+    let d = dx.hypot(dy);
+    if d <= radius + 1e-9 || radius <= 1e-9 {
+        return out;
+    }
+    let base = dy.atan2(dx);
+    let alpha = (radius / d).clamp(-1.0, 1.0).acos();
+    for ang in [base + alpha, base - alpha] {
+        if angle_on_arc(ang, span) {
+            out.push([
+                center[0] + radius * ang.cos(),
+                center[1] + radius * ang.sin(),
+                center[2],
+            ]);
+        }
+    }
+    out
 }
 
 fn segment_intersect_2d(
@@ -3436,7 +3670,7 @@ fn collect_osnap_candidates(
                 }
             }
         }
-        "LINE" | "ARC" | "CIRCLE" | "LWPOLYLINE" | "POLYLINE" => {
+        "LINE" | "ARC" | "CIRCLE" | "LWPOLYLINE" | "POLYLINE" | "ELLIPSE" | "SPLINE" | "RAY" | "XLINE" => {
             let info = crate::curve::extract_curve_info(recs);
             match &info.geometry {
                 crate::curve::CurveGeometry::Line { start, end, .. } => {
@@ -3490,6 +3724,9 @@ fn collect_osnap_candidates(
                             ]);
                         }
                     }
+                    if has(OsnapMode::Tangent) {
+                        pts.extend(circle_tangent_points_2d(*center, *radius, query, None));
+                    }
                     if has(OsnapMode::Nearest) || has(OsnapMode::Perpendicular) {
                         pts.push(crate::curve::curve_closest_point_to(&info, query));
                     }
@@ -3531,6 +3768,14 @@ fn collect_osnap_candidates(
                                 ]);
                             }
                         }
+                    }
+                    if has(OsnapMode::Tangent) {
+                        pts.extend(circle_tangent_points_2d(
+                            *center,
+                            *radius,
+                            query,
+                            Some((*start_angle, *sweep)),
+                        ));
                     }
                     if has(OsnapMode::Nearest) || has(OsnapMode::Perpendicular) {
                         pts.push(crate::curve::curve_closest_point_to(&info, query));
@@ -3583,10 +3828,49 @@ fn collect_osnap_candidates(
                         pts.push(crate::curve::curve_closest_point_to(&info, query));
                     }
                 }
-                crate::curve::CurveGeometry::Empty
-                | crate::curve::CurveGeometry::Parametric(_)
-                | crate::curve::CurveGeometry::Ray { .. }
-                | crate::curve::CurveGeometry::XLine { .. } => {}
+                crate::curve::CurveGeometry::Parametric(c) => {
+                    if let crate::param_curve::ParamKind::Ellipse { center, .. } = &c.kind {
+                        if has(OsnapMode::Center) {
+                            pts.push(*center);
+                        }
+                        if has(OsnapMode::Quadrant) {
+                            for k in 0..4 {
+                                let a = (k as f64) * std::f64::consts::FRAC_PI_2;
+                                let rel = (a - c.t0).rem_euclid(std::f64::consts::TAU);
+                                if c.closed || rel <= (c.t1 - c.t0) + 1e-6 {
+                                    pts.push(c.point(c.t0 + rel));
+                                }
+                            }
+                        }
+                    }
+                    if !c.closed {
+                        if has(OsnapMode::End) {
+                            pts.push(c.point(c.t0));
+                            pts.push(c.point(c.t1));
+                        }
+                        if has(OsnapMode::Mid) {
+                            let half = c.length() * 0.5;
+                            pts.push(c.point(c.param_at_dist(half)));
+                        }
+                    }
+                    if has(OsnapMode::Nearest) || has(OsnapMode::Perpendicular) || has(OsnapMode::Tangent) {
+                        pts.push(c.closest(query).0);
+                    }
+                }
+                crate::curve::CurveGeometry::Ray { base, .. } => {
+                    if has(OsnapMode::End) {
+                        pts.push(*base);
+                    }
+                    if has(OsnapMode::Nearest) || has(OsnapMode::Perpendicular) {
+                        pts.push(crate::curve::curve_closest_point_to(&info, query));
+                    }
+                }
+                crate::curve::CurveGeometry::XLine { .. } => {
+                    if has(OsnapMode::Nearest) || has(OsnapMode::Perpendicular) {
+                        pts.push(crate::curve::curve_closest_point_to(&info, query));
+                    }
+                }
+                crate::curve::CurveGeometry::Empty => {}
             }
         }
         _ => {}
@@ -3649,7 +3933,40 @@ fn resolve_coord_frame(spec: &Value, br: &dyn CadBridge) -> Result<CoordFrame, L
         z_axis: [0.0, 0.0, 1.0],
     };
     match spec {
-        Value::Int(0) | Value::Int(2) | Value::Int(3) => Ok(identity),
+        Value::Int(0) => Ok(identity),
+        Value::Int(2) | Value::Int(3) => {
+            let origin = match br.get_var("TARGET") {
+                Ok(DxfValue::Point(p)) => p,
+                _ => [0.0, 0.0, 0.0],
+            };
+            let viewdir = match br.get_var("VIEWDIR") {
+                Ok(DxfValue::Point(p)) => p,
+                _ => [0.0, 0.0, 1.0],
+            };
+            let twist = match br.get_var("VIEWTWIST") {
+                Ok(DxfValue::Real(r)) if r.is_finite() => r,
+                Ok(DxfValue::Int(n)) => n as f64,
+                _ => 0.0,
+            };
+            let base = arbitrary_axis_frame(viewdir);
+            let (ct, st) = (twist.cos(), twist.sin());
+            let x_axis = normalize_vec3([
+                ct * base.x_axis[0] + st * base.y_axis[0],
+                ct * base.x_axis[1] + st * base.y_axis[1],
+                ct * base.x_axis[2] + st * base.y_axis[2],
+            ]);
+            let y_axis = normalize_vec3([
+                -st * base.x_axis[0] + ct * base.y_axis[0],
+                -st * base.x_axis[1] + ct * base.y_axis[1],
+                -st * base.x_axis[2] + ct * base.y_axis[2],
+            ]);
+            Ok(CoordFrame {
+                origin,
+                x_axis,
+                y_axis,
+                z_axis: base.z_axis,
+            })
+        }
         Value::Int(1) => {
             let origin = match br.get_var("UCSORG") {
                 Ok(DxfValue::Point(p)) => p,

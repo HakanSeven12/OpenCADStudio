@@ -38,6 +38,10 @@ text-panel = Text
 
 To see your change, build and run the app as described in the repository's README and choose the language under **Options › General**.
 
+## Command summaries
+
+The one-line help in ribbon tooltips and in the command line's suggestions comes from the `summary:` line of each command's and system variable's help page, in English. A language can translate them in `locales/<tag>/command-summaries.txt`, one `NAME = summary` per line (German has one: [`locales/de-DE/command-summaries.txt`](https://github.com/HakanSeven12/OpenCADStudio/blob/main/locales/de-DE/command-summaries.txt)). A name missing from the file shows the English summary, so the file can grow a few lines at a time. Keep `NAME` as it is, and command names and options inside the text in English.
+
 ## Adding a new language
 
 1. Copy `locales/en-US/` to `locales/<tag>/`, where `<tag>` is the language tag, such as `sv-SE` or `uk-UA`, and translate `opencadstudio.ftl`. Text you have not translated yet can stay in English, but every key must be there.

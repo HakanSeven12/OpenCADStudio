@@ -314,7 +314,7 @@ fn switch_language(
     result
 }
 
-#[cfg(target_arch = "wasm32")]
+/// The tag of the language the catalog shows, as `de-DE`.
 pub fn active_language_tag() -> String {
     loader()
         .current_languages()
@@ -714,6 +714,36 @@ macro_rules! tf {
         let rendered = format!($template $($args)*);
         $crate::i18n::translate_format($template, rendered)
     }};
+}
+
+/// A command's or system variable's one-line summary in the interface
+/// language, from `locales/<tag>/command-summaries.txt` (`NAME = summary`
+/// lines). `None` where the language has no such file or line, so the
+/// English summary of the help page stays (#3191).
+pub fn command_summary(name: &str) -> Option<&'static str> {
+    type Table = rustc_hash::FxHashMap<Box<str>, &'static str>;
+    static TABLES: OnceLock<Mutex<rustc_hash::FxHashMap<String, &'static Table>>> =
+        OnceLock::new();
+    let tag = active_language_tag();
+    let table = *TABLES
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .entry(tag.clone())
+        .or_insert_with(|| {
+            let mut table = Table::default();
+            if let Some(file) = Localizations::get(&format!("{tag}/command-summaries.txt")) {
+                let text: &'static str =
+                    Box::leak(String::from_utf8_lossy(&file.data).into_owned().into_boxed_str());
+                for line in text.lines().filter(|line| !line.starts_with('#')) {
+                    if let Some((key, summary)) = line.split_once(" = ") {
+                        table.insert(key.trim().into(), summary.trim());
+                    }
+                }
+            }
+            Box::leak(Box::new(table))
+        });
+    table.get(name).copied()
 }
 
 #[cfg(test)]

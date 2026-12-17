@@ -1505,8 +1505,18 @@ impl OpenCADStudio {
                 bounds,
             )
         } else {
+            // With the model split into tiles the grips are drawn in the
+            // active tile: test them there, as a click does.
+            let tile = self.tabs[i].scene.active_model_tile_bounds(vw, vh);
+            let local = iced::Rectangle {
+                x: 0.0,
+                y: 0.0,
+                width: tile.width,
+                height: tile.height,
+            };
+            let p_local = iced::Point::new(p.x - tile.x, p.y - tile.y);
             let cam = self.tabs[i].scene.view_state.camera.borrow();
-            find_hit_grip(p, &self.tabs[i].selected_grips, &cam, bounds)
+            find_hit_grip(p_local, &self.tabs[i].selected_grips, &cam, local)
         };
         match hit {
             Some((grip_index, grip_id, _, _)) => {

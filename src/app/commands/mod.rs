@@ -1816,6 +1816,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "BMPOUT",
         "TIFOUT",
         "SVGOUT",
+        "WMFOUT",
         "EXTERNALREFERENCES",
         "EXTERNALREFERENCESCLOSE",
         "ERSTATE",

@@ -2155,6 +2155,8 @@ impl OpenCADStudio {
     /// fitted into an image the size of the drawing area, on white.
     /// SVGOUT: `handles` as the clipboard's SVG, in drawing coordinates
     /// (one drawing unit to one millimetre, the drawing's origin kept).
+    /// WMFOUT: the same outlines as a placeable Windows metafile, fitted
+    /// tight round them, white drawn black.
     pub(in crate::app) fn raster_out(
         &mut self,
         cmd: &str,
@@ -2174,6 +2176,14 @@ impl OpenCADStudio {
                 return none(self);
             };
             ("svg", "SVG", Box::new(move || Ok(svg.into_bytes())))
+        } else if cmd == "WMFOUT" {
+            let i = self.active_tab;
+            let strokes =
+                crate::output::svg_clipboard::selection_strokes(&self.tabs[i].scene, handles);
+            let Some(wmf) = crate::output::wmf_export::strokes_wmf(&strokes) else {
+                return none(self);
+            };
+            ("wmf", "WMF", Box::new(move || Ok(wmf)))
         } else {
             let (ext, name, format) = match cmd {
                 "JPGOUT" => ("jpg", "JPEG", image::ImageFormat::Jpeg),

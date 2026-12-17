@@ -1358,7 +1358,7 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_plot
 ));
 
-/// PNGOUT / JPGOUT / BMPOUT / TIFOUT / SVGOUT — the selected objects as
+/// PNGOUT / JPGOUT / BMPOUT / TIFOUT / SVGOUT / WMFOUT — the selected objects as
 /// an image file.
 fn start_pngout(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
@@ -1380,7 +1380,7 @@ fn start_pngout(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
-    &["PNGOUT", "JPGOUT", "BMPOUT", "TIFOUT", "SVGOUT"],
+    &["PNGOUT", "JPGOUT", "BMPOUT", "TIFOUT", "SVGOUT", "WMFOUT"],
     start_pngout
 ));
 

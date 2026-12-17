@@ -12,3 +12,4 @@ pub mod print_to_printer;
 pub mod svg_clipboard;
 pub mod svg_export;
 pub mod windows_media;
+pub mod wmf_export;

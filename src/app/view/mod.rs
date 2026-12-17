@@ -5684,18 +5684,23 @@ pub(super) fn doc_tab_bar<'a>(
         // workspace (`dock_workspace_size`). Tabs past the end scroll
         // sideways and are all listed in the ☰ menu; a right-click on the
         // bar outside a tab opens that menu at the pointer.
-        let strip = ContextMenu::new(
-            scrollable(tabs_row)
-                .direction(iced::widget::scrollable::Direction::Horizontal(
-                    iced::widget::scrollable::Scrollbar::new()
-                        .width(0.0)
-                        .scroller_width(0.0),
-                ))
+        // The bar's menu lies under the tabs: a right-click on a tab is taken
+        // by the tab and opens only the tab's own menu.
+        let empty = ContextMenu::new(
+            container(Space::new())
                 .width(Fill)
                 .height(iced::Length::Fixed(km::TAB_H)),
             move || menu::view(doc_tab_menu_items(tabs, active_tab, above_docks)),
         );
-        row![strip, menu_btn].align_y(iced::alignment::Vertical::Top)
+        let strip = scrollable(tabs_row)
+            .direction(iced::widget::scrollable::Direction::Horizontal(
+                iced::widget::scrollable::Scrollbar::new()
+                    .width(0.0)
+                    .scroller_width(0.0),
+            ))
+            .width(Fill)
+            .height(iced::Length::Fixed(km::TAB_H));
+        row![stack![empty, strip], menu_btn].align_y(iced::alignment::Vertical::Top)
     };
     column![
         container(bar)

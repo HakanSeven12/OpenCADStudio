@@ -389,6 +389,90 @@ mod viewport_zoom_tests {
 }
 
 #[cfg(test)]
+mod frame_precision_tests {
+    use super::*;
+
+    /// A viewport at 1:10 on a sheet, looking along `direction`.
+    fn viewport_looking(
+        scene: &mut Scene,
+        direction: document::types::Vector3,
+        twist: f64,
+    ) -> Handle {
+        let mut viewport = document::entities::Viewport::new();
+        viewport.center = document::types::Vector3::new(50.0, 50.0, 0.0);
+        viewport.width = 100.0;
+        viewport.height = 100.0;
+        viewport.view_height = 1000.0;
+        viewport.custom_scale = 0.1;
+        viewport.view_direction = direction;
+        viewport.twist_angle = twist;
+        viewport.turn_on();
+        scene.add_entity(EntityType::Viewport(Box::new(viewport)))
+    }
+
+    /// What 100 model units along `along` measure on the sheet.
+    fn on_sheet(frame: &crate::scene::viewport_ref::ViewportFrame, along: glam::DVec3) -> f64 {
+        (frame.model_to_paper(along * 100.0) - frame.model_to_paper(glam::DVec3::ZERO)).length()
+    }
+
+    #[test]
+    fn an_oblique_viewport_measures_in_double_precision() {
+        // Seen from (-1, -1, 1), 100 along X shows 100 * sqrt(2/3) long, a
+        // tenth of that on the sheet. The frame took its axes and its scale
+        // from the camera, which holds them in single precision: a dimension
+        // drawn through the viewport came out 2e-7 of its length off, by an
+        // amount that changed with the processor.
+        let mut scene = Scene::new();
+        let isometric = viewport_looking(
+            &mut scene,
+            document::types::Vector3::new(-1.0, -1.0, 1.0),
+            0.0,
+        );
+        let frame = scene
+            .viewport_frame(isometric)
+            .expect("an oblique parallel view has a frame");
+        assert!(!frame.is_plan());
+        assert_eq!(frame.scale, 0.1, "the viewport shows 1000 units on its 100");
+        let x = on_sheet(&frame, glam::DVec3::X);
+        assert!(
+            (x - 10.0 * (2.0f64 / 3.0).sqrt()).abs() < 1e-12,
+            "100 along X measures {x} on the sheet"
+        );
+        let z = on_sheet(&frame, glam::DVec3::Z);
+        assert!(
+            (z - 10.0 * (2.0f64 / 3.0).sqrt()).abs() < 1e-12,
+            "100 along Z measures {z} on the sheet"
+        );
+    }
+
+    #[test]
+    fn a_twisted_plan_viewport_keeps_its_lengths() {
+        let mut scene = Scene::new();
+        let twisted = viewport_looking(
+            &mut scene,
+            document::types::Vector3::new(0.0, 0.0, 1.0),
+            0.5,
+        );
+        let frame = scene
+            .viewport_frame(twisted)
+            .expect("a plan view has a frame");
+        assert!(frame.is_plan());
+        assert_eq!(frame.scale, 0.1);
+        for along in [
+            glam::DVec3::X,
+            glam::DVec3::Y,
+            glam::DVec3::new(0.6, 0.8, 0.0),
+        ] {
+            let length = on_sheet(&frame, along);
+            assert!(
+                (length - 10.0).abs() < 1e-12,
+                "100 along {along} measures {length} on the sheet"
+            );
+        }
+    }
+}
+
+#[cfg(test)]
 mod clip_tests {
     use super::*;
 

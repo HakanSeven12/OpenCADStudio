@@ -114,6 +114,11 @@ impl OpenCADStudio {
                 .filter(|grip| grip.insert_handle == handle)?;
             crate::scene::block_properties_table::table(source, definition).ok()??;
             None // No authored description field exists on the current table model.
+        } else if id == super::super::visibility::LOOKUP_GRIP_ID {
+            tab.lookup_grip
+                .as_ref()
+                .filter(|grip| grip.insert_handle == handle)?;
+            None // The tip shows the Lookup property's name and value.
         } else if let Some(alignment) = tab
             .scene
             .alignment_grips(handle)

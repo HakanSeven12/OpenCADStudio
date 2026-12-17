@@ -153,6 +153,7 @@ pub(super) struct DocumentTab {
     pub(super) id: u64,
     pub(super) scene: Box<Scene>,
     pub(super) table_grip: Option<super::visibility::TableGrip>,
+    pub(super) lookup_grip: Option<super::visibility::TableGrip>,
     pub(super) current_path: Option<PathBuf>,
     /// Persistent native edit lease for the drawing currently at
     /// `current_path`. The sidecar portion survives atomic file replacement.
@@ -1008,6 +1009,7 @@ impl DocumentTab {
             action_bars: Default::default(),
             visibility_grip: None,
             table_grip: None,
+            lookup_grip: None,
             wireframe: false,
             render_mode: document::entities::ViewportRenderMode::Wireframe2D,
             visual_style: "Wireframe 2D".into(),

@@ -1326,6 +1326,7 @@ impl OpenCADStudio {
                 .filter(|(_, grip)| {
                     grip.id != crate::app::visibility::VIS_GRIP_ID
                         && grip.id != crate::app::visibility::TABLE_GRIP_ID
+                        && grip.id != crate::app::visibility::LOOKUP_GRIP_ID
                         && !crate::app::block_actions::is_test_grip(grip.id)
                         && !crate::app::block_authoring_edit::is_editor_grip(grip.id)
                         && !crate::scene::assoc_array_grips::is_array_grip(grip.id)
@@ -1354,6 +1355,7 @@ impl OpenCADStudio {
                 .filter(|(_, grip)| {
                     grip.id != crate::app::visibility::VIS_GRIP_ID
                         && grip.id != crate::app::visibility::TABLE_GRIP_ID
+                        && grip.id != crate::app::visibility::LOOKUP_GRIP_ID
                         && !crate::app::block_actions::is_test_grip(grip.id)
                         && !crate::app::block_authoring_edit::is_editor_grip(grip.id)
                         && !crate::scene::assoc_array_grips::is_array_grip(grip.id)
@@ -1551,6 +1553,7 @@ impl OpenCADStudio {
                     && grip_id != crate::scene::GROUP_GRIP_ID
                     && grip_id != crate::app::visibility::VIS_GRIP_ID
                     && grip_id != crate::app::visibility::TABLE_GRIP_ID
+                    && grip_id != crate::app::visibility::LOOKUP_GRIP_ID
                     && !crate::app::block_actions::is_test_grip(grip_id)
                     && !crate::app::block_authoring_edit::is_editor_grip(grip_id)
                     && self

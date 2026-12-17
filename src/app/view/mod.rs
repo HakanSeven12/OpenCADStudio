@@ -7187,6 +7187,7 @@ mod tests {
             header: "Distance1".into(),
             rows: vec!["5.0000".into(), "25.0000".into()],
             current: Some(1),
+            lookup: false,
         };
         let tall = crate::app::visibility::TablePopup {
             insert_handle: document::Handle::new(1),
@@ -7195,6 +7196,7 @@ mod tests {
                 .map(|row| format!("{row}: 5.0000, 25.0000"))
                 .collect(),
             current: Some(7),
+            lookup: false,
         };
         for (popup, anchor, on_the_right) in [
             (&short, iced::Point::new(60.0, 300.0), true),

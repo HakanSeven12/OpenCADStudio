@@ -4372,6 +4372,7 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
         // selection is a visibility-parametric block reference.
         self.refresh_visibility_grip(wo);
         self.refresh_table_grip(wo);
+        self.refresh_lookup_grip(wo);
         self.refresh_test_action_grips(wo);
         self.refresh_authoring_grips(wo);
         self.refresh_array_grips(wo);

@@ -457,6 +457,12 @@ impl OpenCADStudio {
                         self.grip_edit.grip_popup = None;
                         return Task::none();
                     }
+                    if grip_id == crate::app::visibility::LOOKUP_GRIP_ID {
+                        self.open_lookup_popup();
+                        self.grip_edit.grip_hover = None;
+                        self.grip_edit.grip_popup = None;
+                        return Task::none();
+                    }
                     if self.start_test_action_grip(handle, grip_id) {
                         self.sync_dyn_fields();
                         return Task::none();

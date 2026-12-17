@@ -24,12 +24,12 @@ const BAR_TRACK_HEIGHT: f32 = 6.0;
 
 fn phase_label(phase: u8) -> Cow<'static, str> {
     match phase {
-        OPEN_PHASE_READING => t!("Reading fileâ€¦"),
-        OPEN_PHASE_PARSING => t!("Parsing entitiesâ€¦"),
-        OPEN_PHASE_XREF => t!("Loading referencesâ€¦"),
-        OPEN_PHASE_CACHING => t!("Building scene cachesâ€¦"),
-        OPEN_PHASE_FINALIZING => t!("Finalizingâ€¦"),
-        _ => t!("Workingâ€¦"),
+        OPEN_PHASE_READING => t!("Reading file…"),
+        OPEN_PHASE_PARSING => t!("Parsing entities…"),
+        OPEN_PHASE_XREF => t!("Loading references…"),
+        OPEN_PHASE_CACHING => t!("Building scene caches…"),
+        OPEN_PHASE_FINALIZING => t!("Finalizing…"),
+        _ => t!("Working…"),
     }
 }
 
@@ -149,7 +149,7 @@ pub fn view<'a>(progress: &'a OpenProgress, _now: Instant) -> Element<'a, Messag
     )
     .into();
 
-    // â”€â”€ Card body â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ── Card body ────────────────────────────────────────────────────────
     let title = text(t!("Opening file")).size(15);
 
     let name_line = text(format!(
@@ -213,7 +213,7 @@ pub fn view<'a>(progress: &'a OpenProgress, _now: Instant) -> Element<'a, Messag
         }
     });
 
-    // â”€â”€ Backdrop (click-blocker + dim) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ── Backdrop (click-blocker + dim) ────────────────────────────────────
     // It shows the arrow cursor: the viewport below hides the system cursor
     // for its crosshair, which is not drawn while a drawing opens, so Cancel
     // could not be found. (#1727)

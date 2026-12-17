@@ -8742,6 +8742,14 @@ fn cell_text_extents(
                 break_long_words: !words,
             });
             let lines = layout.line_count.max(1) as f64;
+            // First baseline to last, as the lines are drawn: a line whose ink
+            // rises above its capitals (an accent, a round C) sits lower by
+            // that much, which adds up over many lines.
+            let drop = match (layout.line_baselines.first(), layout.line_baselines.last()) {
+                (Some(first), Some(last)) => f64::from(first - last),
+                _ => 0.0,
+            }
+            .max((lines - 1.0) * layout.line_height as f64);
             let (mut low, mut high) = ([f64::MAX; 2], [f64::MIN; 2]);
             for run in &layout.strokes {
                 for point in run.strokes.iter().flatten().chain(&run.fill_tris) {
@@ -8756,7 +8764,7 @@ fn cell_text_extents(
             // bearing: Arial A, j) is not counted (measured: ABC 4130 units).
             // Upright, the box spans at least the lines' text height, from
             // the first line's top to the last baseline (txt "x": 4.5).
-            let lines_height = height + (lines - 1.0) * layout.line_height as f64;
+            let lines_height = height + drop;
             let ink = if low[0] <= high[0] && !text.trim().is_empty() {
                 [
                     high[0] - low[0].max(0.0),
@@ -8770,7 +8778,7 @@ fn cell_text_extents(
                 column: ci,
                 last_row: r1,
                 last_column: c1,
-                height: height + (lines - 1.0) * layout.line_height as f64,
+                height: height + drop,
                 ink,
                 text_height: height,
                 empty: text.trim().is_empty(),

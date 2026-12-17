@@ -2095,3 +2095,70 @@ fn a_table_drawn_from_its_picture_snaps_where_its_borders_meet() {
         .collect();
     assert_eq!(points, corners);
 }
+
+/// A word wider than its cell wraps while it is typed as it does in the
+/// finished table; an ordinary MTEXT still lets it run past its width.
+#[test]
+fn a_long_word_wraps_in_the_cell_editor_as_in_the_table() {
+    let lines = |app: &OpenCADStudio| {
+        let mut tops: Vec<i64> = app
+            .mtext_editor
+            .as_ref()
+            .unwrap()
+            .glyph_boxes
+            .iter()
+            .map(|b| (b.local[1] * 1000.0).round() as i64)
+            .collect();
+        tops.sort_unstable();
+        tops.dedup();
+        tops.len()
+    };
+    let word = "ABCDEFGHIJ".repeat(40);
+    let (mut app, handle) = fixture(&word);
+    start(&mut app, handle);
+    assert!(lines(&app) > 1, "the long word stayed on one line");
+    app.rebuild_mtext_preview();
+    assert!(lines(&app) > 1, "a rebuild put the word back on one line");
+    let template = app.table_edit_ui.table_cell_editor.as_ref().unwrap().picture.text.clone();
+    app.mtext_cancel();
+    app.open_mtext_editor(DVec3::ZERO, None, &word, template.height, Some(template));
+    assert_eq!(lines(&app), 1, "an ordinary MTEXT must not break a word");
+}
+
+/// How far the glyphs of a table reach right and down from its corner.
+fn glyph_reach(app: &OpenCADStudio, handle: Handle) -> (f64, f64) {
+    let document = &app.tabs[app.active_tab].scene.session.document;
+    drawn_glyphs(document, table_in(document, handle))
+        .iter()
+        .fold((0.0, 0.0), |(x, y), g| (f64::max(x, g[0]), f64::max(y, -g[1])))
+}
+
+/// A long word typed in a table that came from a DWG stays in its cell, and
+/// the row grows to hold its lines, at once and after the drawing is saved and
+/// opened again.
+#[test]
+fn a_long_word_typed_in_a_table_from_a_dwg_stays_in_its_cell() {
+    let (mut app, handle) = fixture("x");
+    let i = app.active_tab;
+    if let Some(EntityType::Table(t)) = app.tabs[i].scene.session.document.get_entity_mut(handle) {
+        t.cell_mut(0, 1).unwrap().set_text("");
+    }
+    let (mut app, handle) = reopened_from_dwg(&app, "longword_a");
+    start(&mut app, handle);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar("ABCDEFGHIJ".repeat(40))));
+    assert!(app.commit_table_cell_editor());
+    let height = |app: &OpenCADStudio, handle| {
+        table_in(&app.tabs[app.active_tab].scene.session.document, handle).rows[0].height
+    };
+    let row = height(&app, handle);
+    let (right, bottom) = glyph_reach(&app, handle);
+    assert!(row > 10.0, "the row kept its height {row}");
+    assert!(right <= 20.0, "the text runs {right} past its 20 wide cell");
+    assert!(bottom <= row, "the text ends {bottom} down in a row {row} high");
+
+    let (app, handle) = reopened_from_dwg(&app, "longword_b");
+    let row = height(&app, handle);
+    let (right, bottom) = glyph_reach(&app, handle);
+    assert!(right <= 20.0, "after reopening the text runs {right} past its cell");
+    assert!(bottom <= row, "after reopening the text ends {bottom} down in a row {row} high");
+}

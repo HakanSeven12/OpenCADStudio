@@ -306,7 +306,8 @@ fn fixture_xref(app: &mut OpenCADStudio) -> String {
 
 /// 10 a dynamic block: the record's extension dictionary carries an
 /// `ACAD_ENHANCEDBLOCK` entry whose variants dictionary sources a `*U`
-/// anonymous record. Both records must survive every delete and purge path.
+/// anonymous record. Both records must survive every delete path, and PURGE
+/// while anything references either of them.
 fn attach_dynamic_block(app: &mut OpenCADStudio, record: &str) -> (Handle, Handle) {
     let record_handle = record_handle(app, record);
     // The *U anonymous record the variants dictionary sources.
@@ -1634,18 +1635,57 @@ fn locked_purge_keeps_a_referenced_anonymous_block() {
     assert_eq!(insert_count(&app, &name), 1);
 }
 
-/// A dynamic block and the `*U` record its variants dictionary sources are
-/// both unreferenced, yet both stay: without the dictionary walk the
-/// anonymous `*U` record would qualify on its own.
+/// Nothing references the dynamic block or the `*U` record its variants
+/// dictionary sources, so PURGE takes both, like any other unused block.
 #[test]
-fn locked_purge_keeps_a_dynamic_block_and_its_u_variant() {
+fn locked_purge_removes_an_unreferenced_dynamic_block_and_its_u_variant() {
     let mut app = app();
     let name = fixture_dynamic_block(&mut app);
     let _ = app.dispatch_command("PURGE BLOCKS");
-    assert!(record_exists(&app, &name), "purged a dynamic block");
+    assert!(
+        !record_exists(&app, &name),
+        "the unused dynamic block was kept"
+    );
+    assert!(
+        !record_exists(&app, "*U_BO_VARIANT"),
+        "the *U record of the unused dynamic block was kept"
+    );
+}
+
+/// An INSERT of the `*U` record keeps the dynamic block too: without the
+/// dictionary walk the definition would qualify on its own.
+#[test]
+fn locked_purge_keeps_a_dynamic_block_whose_u_variant_is_referenced() {
+    let mut app = app();
+    let name = fixture_dynamic_block(&mut app);
+    add_insert(&mut app, "*U_BO_VARIANT");
+    let _ = app.dispatch_command("PURGE BLOCKS");
+    assert!(
+        record_exists(&app, &name),
+        "purged a dynamic block whose variant is in use"
+    );
     assert!(
         record_exists(&app, "*U_BO_VARIANT"),
-        "purged the *U record the dynamic block sources"
+        "purged a referenced *U record"
+    );
+    assert_eq!(insert_count(&app, "*U_BO_VARIANT"), 1);
+}
+
+/// An INSERT of the dynamic block keeps its `*U` record too: without the
+/// dictionary walk the anonymous record would qualify on its own.
+#[test]
+fn locked_purge_keeps_the_u_variant_of_a_referenced_dynamic_block() {
+    let mut app = app();
+    let name = fixture_dynamic_block(&mut app);
+    add_insert(&mut app, &name);
+    let _ = app.dispatch_command("PURGE BLOCKS");
+    assert!(
+        record_exists(&app, &name),
+        "purged a referenced dynamic block"
+    );
+    assert!(
+        record_exists(&app, "*U_BO_VARIANT"),
+        "purged the *U record of a dynamic block in use"
     );
 }
 

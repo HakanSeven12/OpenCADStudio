@@ -1,5 +1,11 @@
 // MVIEW — interactive paper-space viewport creation.
 //
+// Started in model space it takes an area of the model to a layout:
+//   Specify first model-space corner:
+//   Specify opposite model-space corner:
+//   Enter layout name <first>:                       (with several layouts)
+//   Specify placement point or enter a scale <1:50>:
+//
 // VPCLIP (and CLIP on a layout viewport) reuses the polygon and object
 // steps to clip an existing viewport:
 //   Select viewport to clip:
@@ -52,6 +58,8 @@ enum Step {
     ChooseView,
     DefineNewFirst,
     DefineNewSecond,
+    /// From model space: the layout the area goes on.
+    ChooseLayout,
     PlaceView,
     /// VPCLIP: the viewport to clip.
     ClipSelect,
@@ -70,6 +78,25 @@ enum Step {
 enum PolygonMode {
     Line,
     Arc,
+}
+
+/// The scale a view is placed at.
+#[derive(Clone)]
+struct ViewScale {
+    label: String,
+    /// Paper units per drawing unit.
+    factor: f64,
+    /// Whether `label` names a scale of the list.
+    listed: bool,
+}
+
+/// What MVIEW started in model space carries.
+struct FromModel {
+    layouts: Vec<String>,
+    /// The turn of the plan view the corners are picked in, in radians.
+    twist: f64,
+    /// The layout opened for the first time, without the viewport it gets then.
+    first_open: bool,
 }
 
 pub struct MviewCommand {
@@ -91,6 +118,13 @@ pub struct MviewCommand {
     arc_sub: Sub,
     /// 2 / 3 / 4: the arrangement (a VPORTS code such as `3R`).
     tiles: &'static str,
+    /// The scales a view can be placed at, as (name, paper per drawing unit).
+    scales: Vec<(String, f64)>,
+    /// Paper units in one drawing unit, for a typed `1:75`.
+    sheet_unit: f64,
+    /// `None`: the view fills half the printable area.
+    scale: Option<ViewScale>,
+    from_model: Option<FromModel>,
 }
 
 impl MviewCommand {
@@ -114,6 +148,139 @@ impl MviewCommand {
             picked: None,
             arc_sub: Sub::None,
             tiles: "",
+            scales: Vec::new(),
+            sheet_unit: 1.0,
+            scale: None,
+            from_model: None,
+        }
+    }
+
+    /// Offer `scales` when a view is placed.
+    pub fn with_scales(mut self, scales: Vec<(String, f64)>, sheet_unit: f64) -> Self {
+        self.scales = scales;
+        self.sheet_unit = sheet_unit;
+        self
+    }
+
+    /// MVIEW started in model space, seen in plan and turned by `twist`.
+    pub fn from_model(layouts: Vec<String>, twist: f64) -> Self {
+        let mut command = Self::new("Model".to_string(), ((0.0, 0.0), (0.0, 0.0)), Vec::new());
+        command.step = Step::DefineNewFirst;
+        command.from_model = Some(FromModel {
+            layouts,
+            twist,
+            first_open: false,
+        });
+        command
+    }
+
+    /// The rest of [`Self::from_model`] on the layout it opened: place `view`
+    /// on the printable area `paper_bounds`, at the largest of `scales` that
+    /// fits it there.
+    pub fn place_from_model(
+        view: View,
+        paper_bounds: ((f64, f64), (f64, f64)),
+        scales: Vec<(String, f64)>,
+        sheet_unit: f64,
+        first_open: bool,
+    ) -> Self {
+        let mut command = Self::from_model(Vec::new(), 0.0).with_scales(scales, sheet_unit);
+        command.paper_bounds = paper_bounds;
+        command.scale = command.fitting_scale(&view);
+        command.view = Some(view);
+        command.step = Step::PlaceView;
+        if let Some(from_model) = &mut command.from_model {
+            from_model.first_open = first_open;
+        }
+        command
+    }
+
+    /// The largest listed scale that shows all of `view` on the printable
+    /// area, or the one that just fits it when every listed scale is too large.
+    fn fitting_scale(&self, view: &View) -> Option<ViewScale> {
+        let ((x0, y0), (x1, y1)) = self.paper_bounds;
+        let just_fits = ((x1 - x0).abs() / view.width).min((y1 - y0).abs() / view.height);
+        if !(just_fits.is_finite() && just_fits > 0.0) {
+            return None;
+        }
+        let listed = self
+            .scales
+            .iter()
+            .filter(|(_, factor)| *factor <= just_fits * (1.0 + 1e-9))
+            .max_by(|a, b| a.1.total_cmp(&b.1));
+        Some(match listed {
+            Some((name, factor)) => ViewScale {
+                label: name.clone(),
+                factor: *factor,
+                listed: true,
+            },
+            None => ViewScale {
+                label: format!("1:{:.0}", self.sheet_unit / just_fits),
+                factor: just_fits,
+                listed: false,
+            },
+        })
+    }
+
+    /// The scale `text` asks for: a name of the list, with or without its
+    /// spaces (a space ends the typed word), or a ratio such as `1:75`.
+    fn typed_scale(&self, text: &str) -> Option<ViewScale> {
+        let squeeze = |text: &str| text.split_whitespace().collect::<String>();
+        let wanted = squeeze(text);
+        if let Some((name, factor)) = self
+            .scales
+            .iter()
+            .find(|(name, _)| squeeze(name).eq_ignore_ascii_case(&wanted))
+        {
+            return Some(ViewScale {
+                label: name.clone(),
+                factor: *factor,
+                listed: true,
+            });
+        }
+        let (paper, drawing) = crate::scene::Scene::parse_scale_name_ratio(text)?;
+        let factor = paper / drawing * self.sheet_unit;
+        (factor.is_finite() && factor > 0.0).then(|| ViewScale {
+            label: text.trim().to_string(),
+            factor,
+            listed: false,
+        })
+    }
+
+    /// The model area between two corners of a box drawn square to the screen.
+    fn picked_view(&self, first: DVec3, second: DVec3) -> Option<View> {
+        let twist = self.from_model.as_ref().map_or(0.0, |from| from.twist);
+        let span = DVec2::from_angle(twist).rotate(second.truncate() - first.truncate());
+        if span.x.abs() < 1e-6 || span.y.abs() < 1e-6 {
+            return None;
+        }
+        let mut view = View::new("");
+        view.width = span.x.abs();
+        view.height = span.y.abs();
+        view.twist_angle = twist;
+        let centre = (first + second) / 2.0;
+        view.target = Vector3::new(centre.x, centre.y, centre.z);
+        Some(view)
+    }
+
+    /// Open `layout` to place the picked area on it.
+    fn place_on(&mut self, layout: String) -> CmdResult {
+        match self.view.take() {
+            Some(view) => CmdResult::Request(HostRequest::MviewPlaceOnLayout {
+                layout,
+                view: Box::new(view),
+            }),
+            None => CmdResult::Cancel,
+        }
+    }
+
+    /// End a view placement: back to model space when MVIEW started there.
+    fn stop_placing(&self) -> CmdResult {
+        match &self.from_model {
+            Some(from) => CmdResult::Request(HostRequest::MviewBackToModel {
+                first_open: from.first_open,
+            }),
+            None => CmdResult::Cancel,
         }
     }
 
@@ -329,6 +496,11 @@ impl MviewCommand {
         Some(viewport)
     }
 
+    /// Placing a view with scales to choose from.
+    fn scale_step(&self) -> bool {
+        self.step == Step::PlaceView && !self.scales.is_empty()
+    }
+
     fn fit_viewport(&self) -> Option<Viewport> {
         let ((x0, y0), (x1, y1)) = self.paper_bounds;
         Self::viewport_from_corners(DVec3::new(x0, y0, 0.0), DVec3::new(x1, y1, 0.0))
@@ -342,7 +514,9 @@ impl MviewCommand {
         let max_width = ((x1 - x0).abs() * 0.5).max(1e-6);
         let max_height = ((y1 - y0).abs() * 0.5).max(1e-6);
         let aspect = source_width / source_height;
-        let (width, height) = if max_width / max_height > aspect {
+        let (width, height) = if let Some(scale) = &self.scale {
+            (source_width * scale.factor, source_height * scale.factor)
+        } else if max_width / max_height > aspect {
             (max_height * aspect, max_height)
         } else {
             (max_width, max_width / aspect)
@@ -559,7 +733,22 @@ impl CadCommand for MviewCommand {
             Step::DefineNewSecond => {
                 t!("MVIEW New view  Specify opposite model-space corner:").into_owned()
             }
-            Step::PlaceView => t!("MVIEW Insert view  Specify placement point:").into_owned(),
+            Step::ChooseLayout => {
+                let layouts = self.from_model.as_ref().map(|from| from.layouts.as_slice());
+                t!(
+                    "MVIEW  Enter layout name <%{layout}>:",
+                    layout = layouts.and_then(|names| names.first()).cloned().unwrap_or_default()
+                )
+                .into_owned()
+            }
+            Step::PlaceView => match &self.scale {
+                Some(scale) => t!(
+                    "MVIEW  Specify placement point or enter a scale <%{scale}>:",
+                    scale = scale.label.clone()
+                )
+                .into_owned(),
+                None => t!("MVIEW Insert view  Specify placement point:").into_owned(),
+            },
             Step::TileArrangement(2) => {
                 t!("MVIEW  Enter viewport arrangement [Horizontal/Vertical] <Vertical>:")
                     .into_owned()
@@ -643,6 +832,17 @@ impl CadCommand for MviewCommand {
                 );
                 options
             }
+            Step::ChooseLayout => self
+                .from_model
+                .iter()
+                .flat_map(|from| &from.layouts)
+                .map(|name| CmdOption::new(name, name))
+                .collect(),
+            Step::PlaceView => self
+                .scales
+                .iter()
+                .map(|(name, _)| CmdOption::new(name, name))
+                .collect(),
             _ => Vec::new(),
         }
     }
@@ -713,28 +913,33 @@ impl CadCommand for MviewCommand {
                 let Some(first) = self.first else {
                     return CmdResult::NeedPoint;
                 };
-                let width = (pt.x - first.x).abs();
-                let height = (pt.y - first.y).abs();
-                if width < 1e-6 || height < 1e-6 {
+                let Some(view) = self.picked_view(first, pt) else {
+                    return CmdResult::NeedPoint;
+                };
+                self.view = Some(view);
+                if let Some(from) = &self.from_model {
+                    if let [only] = from.layouts.as_slice() {
+                        let only = only.clone();
+                        return self.place_on(only);
+                    }
+                    self.step = Step::ChooseLayout;
                     return CmdResult::NeedPoint;
                 }
-                let mut view = View::new("");
-                view.width = width;
-                view.height = height;
-                view.target = Vector3::new(
-                    (first.x + pt.x) / 2.0,
-                    (first.y + pt.y) / 2.0,
-                    (first.z + pt.z) / 2.0,
-                );
-                self.view = Some(view);
                 self.step = Step::PlaceView;
                 CmdResult::Request(HostRequest::MviewSwitchLayout(self.original_layout.clone()))
             }
             Step::PlaceView => match self.placed_viewport(pt) {
-                Some(viewport) => CmdResult::Edit(DocumentEdit::MviewCreate {
-                    viewport,
-                    preserve_view: true,
-                }),
+                Some(viewport) => match &self.scale {
+                    Some(scale) => CmdResult::Edit(DocumentEdit::MviewPlace {
+                        viewport,
+                        scale: scale.listed.then(|| scale.label.clone()),
+                        lock: self.from_model.is_some(),
+                    }),
+                    None => CmdResult::Edit(DocumentEdit::MviewCreate {
+                        viewport,
+                        preserve_view: true,
+                    }),
+                },
                 None => CmdResult::Cancel,
             },
             Step::TileFirst => {
@@ -748,6 +953,7 @@ impl CadCommand for MviewCommand {
                 .unwrap_or(CmdResult::NeedPoint),
             Step::Object
             | Step::ChooseView
+            | Step::ChooseLayout
             | Step::ClipSelect
             | Step::ClipChoice
             | Step::TileArrangement(_) => CmdResult::NeedPoint,
@@ -767,6 +973,20 @@ impl CadCommand for MviewCommand {
                 CmdResult::NeedPoint
             }
             Step::Polygon if self.polygon.len() >= 3 => self.finish_polygon(),
+            Step::ChooseLayout => {
+                let first = self
+                    .from_model
+                    .as_ref()
+                    .and_then(|from| from.layouts.first());
+                match first.cloned() {
+                    Some(layout) => self.place_on(layout),
+                    None => CmdResult::Cancel,
+                }
+            }
+            Step::PlaceView => self.stop_placing(),
+            Step::DefineNewFirst | Step::DefineNewSecond if self.from_model.is_some() => {
+                CmdResult::Cancel
+            }
             Step::DefineNewFirst | Step::DefineNewSecond => {
                 CmdResult::Request(HostRequest::MviewCancelToLayout(self.original_layout.clone()))
             }
@@ -782,6 +1002,10 @@ impl CadCommand for MviewCommand {
 
     fn on_escape(&mut self) -> CmdResult {
         match self.step {
+            Step::PlaceView => self.stop_placing(),
+            Step::DefineNewFirst | Step::DefineNewSecond if self.from_model.is_some() => {
+                CmdResult::Cancel
+            }
             Step::DefineNewFirst | Step::DefineNewSecond => {
                 CmdResult::Request(HostRequest::MviewCancelToLayout(self.original_layout.clone()))
             }
@@ -824,13 +1048,14 @@ impl CadCommand for MviewCommand {
             || (self.step == Step::Polygon && (self.arc_sub.is_scalar() || self.chord_step()))
         {
             InputKind::FreeText
-        } else if self.step == Step::ChooseView {
+        } else if matches!(self.step, Step::ChooseView | Step::ChooseLayout) {
             InputKind::FreeText
         } else if matches!(self.step, Step::TileArrangement(_)) {
             InputKind::SingleToken
         } else if self.step == Step::RectangleFirst
             || self.step == Step::TileFirst
             || self.step == Step::ClipChoice
+            || self.scale_step()
             || (self.step == Step::Polygon && !self.polygon.is_empty())
         {
             InputKind::SingleToken
@@ -843,6 +1068,7 @@ impl CadCommand for MviewCommand {
         self.step == Step::RectangleFirst
             || self.step == Step::TileFirst
             || self.step == Step::ClipChoice
+            || self.scale_step()
             || (self.step == Step::Polygon && !self.polygon.is_empty())
     }
 
@@ -920,6 +1146,24 @@ impl CadCommand for MviewCommand {
                 } else {
                     self.select_view(keyword)
                 }
+            }
+            Step::ChooseLayout => {
+                let layouts = self.from_model.as_ref().map(|from| from.layouts.as_slice());
+                let chosen = layouts
+                    .unwrap_or_default()
+                    .iter()
+                    .find(|name| name.eq_ignore_ascii_case(keyword))
+                    .cloned();
+                Some(match chosen {
+                    Some(layout) => self.place_on(layout),
+                    None => CmdResult::ReportError(
+                        crate::tf!("Layout '{}' does not exist", keyword).into_owned(),
+                    ),
+                })
+            }
+            Step::PlaceView if self.scale_step() => {
+                self.scale = Some(self.typed_scale(keyword)?);
+                Some(CmdResult::NeedPoint)
             }
             _ => None,
         }

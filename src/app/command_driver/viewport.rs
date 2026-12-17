@@ -2,10 +2,14 @@ use super::*;
 use crate::command::result::DocumentEdit;
 
 impl OpenCADStudio {
+    /// `scale` names a listed scale to link to the viewport; `lock` locks its
+    /// display.
     pub(super) fn handle_mview_create(
         &mut self,
         viewport: document::entities::Viewport,
         preserve_view: bool,
+        scale: Option<String>,
+        lock: bool,
     ) {
         let i = self.active_tab;
         let saved_view = preserve_view.then_some({
@@ -21,7 +25,8 @@ impl OpenCADStudio {
             )
         });
         let label = self.history_label_from_active_cmd(i, "MVIEW");
-        let pending = self.begin_undo(i, label, 1, true);
+        // A named scale can add scale objects to the drawing.
+        let pending = self.begin_undo(i, label, 1, scale.is_none());
         let handle = self.commit_entity_handle(document::EntityType::Viewport(Box::new(viewport)));
         if let (Some(handle), Some(saved)) = (handle, saved_view) {
             if let Some(document::EntityType::Viewport(viewport)) =
@@ -36,6 +41,17 @@ impl OpenCADStudio {
                 viewport.twist_angle = saved.6;
                 viewport.status.perspective = saved.7;
             }
+            if let Some(name) = scale {
+                self.tabs[i]
+                    .scene
+                    .set_viewport_scale_named_for(handle, &name);
+            }
+            // Last: a locked viewport takes no scale.
+            if let Some(document::EntityType::Viewport(viewport)) =
+                self.tabs[i].scene.session.document.get_entity_mut(handle)
+            {
+                viewport.status.locked |= lock;
+            }
             self.tabs[i].scene.epochs.camera_generation += 1;
         }
         self.tabs[i].dirty = true;
@@ -46,6 +62,34 @@ impl OpenCADStudio {
         if let Some(pending) = pending {
             self.commit_undo_delta(i, pending);
         }
+    }
+
+    /// Open `layout` and ask where the model area `view` goes on it.
+    pub(super) fn handle_mview_place_on_layout(
+        &mut self,
+        layout: String,
+        view: document::tables::View,
+    ) -> Task<Message> {
+        use crate::command::CadCommand;
+        let i = self.active_tab;
+        let first_open = self.tabs[i].scene.layout_awaits_first_open(&layout);
+        // The viewport a layout gets on first opening would lie under this one.
+        let setup = &mut self.tabs[i].scene.layout_setup;
+        let create_viewport = std::mem::replace(&mut setup.create_viewport, false);
+        let task = self.on_layout_switch_preserving_command(layout);
+        let scene = &mut self.tabs[i].scene;
+        scene.layout_setup.create_viewport = create_viewport;
+        let command = crate::modules::layout::mview::MviewCommand::place_from_model(
+            view,
+            scene.mview_paper_bounds(),
+            scene.mview_scales(),
+            scene.default_scale_unit_factor(),
+            first_open,
+        );
+        self.command_line.push_info(&command.prompt());
+        self.tabs[i].active_cmd = Some(Box::new(command));
+        self.sync_dyn_fields();
+        task
     }
 
     /// VPCLIP: clip `viewport` to a new polygon (`boundary`) or a picked closed

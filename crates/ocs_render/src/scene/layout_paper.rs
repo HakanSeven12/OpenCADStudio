@@ -148,6 +148,32 @@ impl Scene {
         false
     }
 
+    /// Whether `layout_name` has never been opened, so that opening it gives it
+    /// its first viewport (LAYOUTCREATEVIEWPORT).
+    pub fn layout_awaits_first_open(&self, layout_name: &str) -> bool {
+        self.layout_setup.unopened_layouts.contains(layout_name)
+            || self.session.document.objects.values().any(|object| {
+                matches!(object, ObjectType::Layout(layout)
+                    if layout.name == layout_name && page_setup_uninitialized(layout))
+            })
+    }
+
+    /// The area of the current layout MVIEW fits viewports to.
+    pub fn mview_paper_bounds(&self) -> ((f64, f64), (f64, f64)) {
+        self.printable_area_limits()
+            .or_else(|| self.paper_limits())
+            .unwrap_or(((0.0, 0.0), (297.0, 210.0)))
+    }
+
+    /// The scales MVIEW places a view at, as (name, paper per drawing unit).
+    pub fn mview_scales(&self) -> Vec<(String, f64)> {
+        self.scale_picker_list()
+            .into_iter()
+            .filter(|(_, _, factor)| factor.is_finite() && *factor > 0.0)
+            .map(|(name, _, factor)| (name, factor))
+            .collect()
+    }
+
     /// The viewport a layout gets when it first opens (LAYOUTCREATEVIEWPORT),
     /// as the reference makes it: centred on the printable area, 0.8 of its
     /// width and height, showing the model's extents.

@@ -189,6 +189,8 @@ mod layout_saved_without_sheet_tests;
 #[cfg(test)]
 mod paper_sheet_depth_tests;
 #[cfg(test)]
+mod hatch_elevation_depth_tests;
+#[cfg(test)]
 mod viewport_depth_tests;
 pub mod viewport_dimension_pick;
 #[cfg(test)]

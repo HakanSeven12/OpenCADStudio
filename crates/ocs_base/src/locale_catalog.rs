@@ -6398,6 +6398,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "{cmd}: cannot build the transmittal ZIP ({e})." => Some(("file", "cmd-cannot-build-the-transmittal-zip-e")),
         "{cmd}: cannot create folder ({e})." => Some(("file", "cmd-cannot-create-folder-e")),
         "{cmd}: cannot package the drawing ({e})." => Some(("file", "cmd-cannot-package-the-drawing-e")),
+        "{cmd}  The drawing has unsaved changes. Save it before packaging? [Yes/No/Cancel] <Yes>:" => Some(("file", "cmd-the-drawing-has-unsaved-changes-save-before-packaging")),
+        "{cmd}: packaged the last saved copy; its unsaved changes are not included." => Some(("file", "cmd-packaged-the-last-saved-copy")),
         "{cmd}: no hatch objects." => Some(("view", "cmd-no-hatch-objects")),
         "{cmd}: no text or dimension objects." => Some(("view", "cmd-no-text-or-dimension-objects")),
         "{cmd}: not yet implemented." => Some(("view", "cmd-not-yet-implemented")),

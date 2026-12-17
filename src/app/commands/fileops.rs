@@ -707,7 +707,66 @@ fn parse_background_color(args: &[&str]) -> Option<[f32; 4]> {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl OpenCADStudio {
+    /// The drawing has unsaved changes: Yes saves them and packages the
+    /// saved drawing, No packages the last saved copy without them, Cancel
+    /// writes nothing. A script answers on the command line.
+    fn ask_package_unsaved(&mut self, i: usize, cmd: &str) {
+        let cmd = if cmd == "ARCHIVE" { "ARCHIVE" } else { "ETRANSMIT" };
+        let name = cmd;
+        let flow: crate::command::PromptFlow = Box::new(move |answers| {
+            let mut q = crate::command::PromptAnswers::new(answers);
+            let answer = q.keyword(
+                crate::tf!(
+                    "{cmd}  The drawing has unsaved changes. Save it before packaging? [Yes/No/Cancel] <Yes>:",
+                    cmd = name
+                )
+                .into_owned(),
+                Some("Y"),
+                &[("Yes", "Y"), ("No", "N"), ("Cancel", "C")],
+            );
+            match answer {
+                Ok("C") => crate::command::PromptStep::Finish,
+                Ok(answer) => crate::command::PromptStep::Run(format!("_PACKAGE {name} {answer}")),
+                Err(step) => step,
+            }
+        });
+        let c = crate::command::ScriptPromptCommand::new(cmd, flow);
+        self.command_line.push_info(&c.prompt());
+        self.command_line.set_step_options(c.options());
+        self.tabs[i].active_cmd = Some(Box::new(c));
+    }
+
+    /// `_PACKAGE <cmd> Y|N`, the answer to [`Self::ask_package_unsaved`].
+    fn package_answered(&mut self, i: usize, rest: &str) {
+        let mut words = rest.split_whitespace();
+        let (Some(cmd), Some(answer)) = (words.next(), words.next()) else {
+            return;
+        };
+        let cmd = if cmd.eq_ignore_ascii_case("ARCHIVE") { "ARCHIVE" } else { "ETRANSMIT" };
+        if !answer.eq_ignore_ascii_case("Y") {
+            self.archive_native_from(i, cmd, true);
+            return;
+        }
+        let Some(path) = self.tabs[i].current_path.clone() else {
+            return;
+        };
+        // Saved here, before the package reads the file back.
+        let version = self.tabs[i].scene.session.document.version;
+        if let Err(error) = self.save_tab_synchronously_protected_as(i, path, version, false, false) {
+            self.command_line.push_error(&error.to_string());
+            return;
+        }
+        self.tabs[i].dirty = false;
+        self.archive_native(i, cmd);
+    }
+
     fn archive_native(&mut self, i: usize, cmd: &str) {
+        self.archive_native_from(i, cmd, false);
+    }
+
+    /// Package the drawing's file; `unsaved_left_out` says the drawing had
+    /// changes that were not saved into it, which the report then records.
+    fn archive_native_from(&mut self, i: usize, cmd: &str, unsaved_left_out: bool) {
         let Some(src) = self.tabs[i].current_path.clone() else {
             self.command_line.push_error(
                 crate::t!("ARCHIVE: save the drawing first (it has no file path yet).").as_ref(),
@@ -734,7 +793,21 @@ impl OpenCADStudio {
             active_plot_style.as_deref(),
             self.prefs.transmittal_layout,
         ) {
-            Ok(package) => package,
+            Ok(mut package) => {
+                if unsaved_left_out {
+                    let report = package
+                        .entries
+                        .iter_mut()
+                        .find(|(name, _)| name == crate::io::transmit::REPORT_FILE);
+                    if let Some((_, report)) = report {
+                        report.extend_from_slice(
+                            b"\nThe drawing had unsaved changes when it was packaged: this is\n\
+                              its last saved copy, without those changes.\n",
+                        );
+                    }
+                }
+                package
+            }
             Err(error) => {
                 self.command_line.push_error(
                     crate::tf!("{cmd}: cannot package the drawing ({e}).", e = error).as_ref(),
@@ -765,6 +838,15 @@ impl OpenCADStudio {
         // Missing references are reported first: the last line says where
         // the package went, so a warning never reads as a failed export.
         report_package_issues(self, cmd, &package);
+        if unsaved_left_out {
+            self.command_line.push_warning(
+                crate::tf!(
+                    "{cmd}: packaged the last saved copy; its unsaved changes are not included.",
+                    cmd = cmd
+                )
+                .as_ref(),
+            );
+        }
         let copied = package.entries.len();
         self.command_line.push_output(
             crate::tf!(
@@ -1056,7 +1138,13 @@ fn start_archive(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
     let cmd = command_text;
     #[cfg(not(target_arch = "wasm32"))]
     {
-        app.archive_native(i, cmd);
+        // The package is made from the drawing's file: with unsaved changes,
+        // ask whether to save them first (#5114).
+        if app.tabs[i].dirty && app.tabs[i].current_path.is_some() {
+            app.ask_package_unsaved(i, cmd);
+        } else {
+            app.archive_native(i, cmd);
+        }
         Some(app.finish_dispatch(cmd))
     }
     #[cfg(target_arch = "wasm32")]
@@ -1109,6 +1197,19 @@ fn start_dxfout_objects(app: &mut OpenCADStudio, command_text: &str, i: usize) -
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "_DXFOUTOBJECTS ",
     start: start_dxfout_objects,
+});
+
+fn start_package_answered(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    #[cfg(not(target_arch = "wasm32"))]
+    app.package_answered(i, command_text["_PACKAGE ".len()..].trim());
+    #[cfg(target_arch = "wasm32")]
+    let _ = (app, command_text, i);
+    Some(Task::none())
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "_PACKAGE ",
+    start: start_package_answered,
 });
 
 fn start_dxfout_write(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
@@ -2147,6 +2248,56 @@ ZOOM EXTENTS
         )
         .unwrap();
         assert!(report.contains("missing-ocs-etransmit-font.shx"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A drawing with unsaved changes asks first: No packages the last
+    /// saved copy and says so in the report, Yes saves the changes into the
+    /// package (#5114).
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn native_etransmit_asks_about_unsaved_changes() {
+        use crate::ui::command_line::CommandLineMsg;
+        let type_line = |app: &mut OpenCADStudio, text: &str| {
+            let _ = app.update(Message::CommandInput(text.to_string()));
+            let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
+        };
+        let read = |path: &std::path::Path, name: &str| {
+            let mut archive =
+                zip::ZipArchive::new(std::io::Cursor::new(std::fs::read(path).unwrap())).unwrap();
+            let mut bytes = Vec::new();
+            std::io::Read::read_to_end(&mut archive.by_name(name).unwrap(), &mut bytes).unwrap();
+            bytes
+        };
+        let (dir, mut app) = transmittal_command_fixture("unsaved");
+        let i = app.active_tab;
+        let source = app.tabs[i].current_path.clone().unwrap();
+        let saved = std::fs::read(&source).unwrap();
+        let output = dir.join("root_transmit.zip");
+        app.tabs[i].scene.add_entity(document::EntityType::Line(document::Line::from_points(
+            document::types::Vector3::new(0.0, 0.0, 0.0),
+            document::types::Vector3::new(10.0, 0.0, 0.0),
+        )));
+        app.tabs[i].dirty = true;
+
+        let _ = app.dispatch_command("ETRANSMIT");
+        assert!(!output.exists(), "nothing is written before the answer");
+        type_line(&mut app, "N");
+        assert_eq!(read(&output, "root.dxf"), saved, "the last saved copy");
+        let report = read(&output, crate::io::transmit::REPORT_FILE);
+        assert!(String::from_utf8_lossy(&report).contains("unsaved changes"));
+        assert!(app.tabs[i].dirty, "the drawing keeps its unsaved changes");
+
+        let _ = app.dispatch_command("ETRANSMIT");
+        type_line(&mut app, "C");
+        assert_eq!(read(&output, "root.dxf"), saved, "Cancel leaves the package");
+
+        let _ = app.dispatch_command("ETRANSMIT");
+        type_line(&mut app, "");
+        assert!(!app.tabs[i].dirty, "Yes saved the drawing");
+        let packaged = read(&output, "root.dxf");
+        assert_ne!(packaged, saved);
+        assert_eq!(packaged, std::fs::read(&source).unwrap());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

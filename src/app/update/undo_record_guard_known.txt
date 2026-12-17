@@ -7,6 +7,9 @@ DocumentFile(FileOpened)
 Save(Finished)
 UnsavedDialog(Save)
 Script(Line) during EXIT
+# ETRANSMIT/ARCHIVE answered Yes to saving the unsaved changes first.
+CommandLine(Submit) during ARCHIVE
+CommandLine(Submit) during ETRANSMIT
 Script(Pump)
 Tab(New)
 automation:new

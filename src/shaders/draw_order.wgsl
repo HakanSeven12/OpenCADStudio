@@ -31,9 +31,11 @@ fn apply_draw_order(clip: vec4<f32>, order: f32) -> vec4<f32> {
     // The 2-D wireframe (`draw_order_share.y`) sets the depth by the order
     // alone: what is drawn later lies over what is drawn before it, whatever
     // their heights. Only inside the clip volume, so what the view clips
-    // stays clipped.
+    // stays clipped. Orders run from 0 to 2 (`Scene::draw_depth_map`), and a
+    // drawing read from a file spreads a block's members over all of it: the
+    // whole range maps into the depth, or everything past 1 would tie.
     if draw_order_share.y > 0.5 && clip.z >= 0.0 && clip.z <= clip.w {
-        return vec4<f32>(clip.xy, clip.w * (0.5 - 0.45 * clamp(kept, -1.0, 1.0)), clip.w);
+        return vec4<f32>(clip.xy, clip.w * (0.5 - 0.225 * clamp(kept, -2.0, 2.0)), clip.w);
     }
     let room = 0.5 * max(0.0, min(clip.z, clip.w - clip.z));
     let scale = min(0.02 * max(clip.w, 0.0), room / (1.0 + abs(kept)));

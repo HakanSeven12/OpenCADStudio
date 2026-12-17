@@ -584,6 +584,9 @@ fn alignment_label_group(
             }
             group.point_kinds = (1..=13).map(|k| 0x100 | k).collect();
         }
+        // The codec creates these from a recorded class run or record, which
+        // ADDALIGNMENTLABELGROUP does not offer.
+        Kind::StaEqu | Kind::DesignSpeed | Kind::SuperElevation | Kind::VerticalGeomPoint | Kind::Cant => return None,
     }
     (!group.labels.is_empty()).then_some(group)
 }

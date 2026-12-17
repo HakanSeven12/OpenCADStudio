@@ -15,6 +15,7 @@ related: LAYOUT, LAYOUTPANEL, MVIEW, PAGESETUP
 4. Click **OK** to close the dialog.
 
 ## Notes
+- After a click in the list, Up and Down select the layout above or below. They stop at the first and the last layout. After you type a name, click in the list again to use them.
 - The command works only in an open drawing, not on the Start tab.
 - `LAYOUTPANEL` opens the same dialog.
 - For a command-line version that suits scripts, use `-LAYOUT`.

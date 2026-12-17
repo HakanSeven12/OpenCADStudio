@@ -101,6 +101,14 @@ impl OpenCADStudio {
         }
         self.gpu.gpu_status = status;
         let Some(identity) = self.gpu.gpu_status.identity() else {
+            // A device turned up after all: a popup raised before it is
+            // stale, and silencing it now would record an empty verdict.
+            self.pending
+                .pending_startup_modals
+                .retain(|modal| *modal != ModalKind::GpuWarning);
+            if self.active_modal == Some(ModalKind::GpuWarning) {
+                self.close_active_modal();
+            }
             return;
         };
         match &self.gpu.gpu_status {
@@ -302,6 +310,7 @@ mod tests {
                 version: "next-release".to_string(),
                 body: String::new(),
                 asset_url: None,
+                plugin_wire_schema: None,
             },
         ))));
         assert_eq!(app.active_modal, Some(ModalKind::AssocPrompt));

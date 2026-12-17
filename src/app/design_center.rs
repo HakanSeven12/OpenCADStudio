@@ -3,6 +3,7 @@
 //! block merge (`merge_named_content`), so they come with what they need.
 
 use super::{Message, OpenCADStudio};
+use crate::ui::list_keys::ListKeys;
 use crate::ui::window::design_center::{DesignCenterMsg, Source, State, KINDS};
 use document::TableEntry;
 use iced::Task;
@@ -113,8 +114,14 @@ impl OpenCADStudio {
             .iter()
             .position(|(_, s)| matches!(s, Source::Tab(id) if *id == active))
             .unwrap_or(0);
+        let mut source_keys = ListKeys::default();
+        let mut kind_keys = ListKeys::default();
         // Drawings browsed earlier stay listed.
         if let Some(previous) = self.dialogs.design_center.take() {
+            // The panel may be open already: its lists then stay scrolled and
+            // do not report that again.
+            source_keys.view = previous.source_keys.view;
+            kind_keys.view = previous.kind_keys.view;
             sources.extend(
                 previous
                     .sources
@@ -129,6 +136,8 @@ impl OpenCADStudio {
             items: Vec::new(),
             picked: Default::default(),
             pending_load: 0,
+            source_keys,
+            kind_keys,
         };
         state.items = self.design_center_items(&state);
         self.dialogs.design_center = Some(state);
@@ -163,16 +172,23 @@ impl OpenCADStudio {
         let mut task = Task::none();
         match msg {
             DesignCenterMsg::Source(index) => {
+                state.release_keys();
+                state.source_keys.active = true;
                 state.source = index;
                 state.picked.clear();
                 state.items = self.design_center_items(&state);
             }
             DesignCenterMsg::Kind(kind) => {
+                state.release_keys();
+                state.kind_keys.active = true;
                 state.kind = kind;
                 state.picked.clear();
                 state.items = self.design_center_items(&state);
             }
+            DesignCenterMsg::SourceListScrolled(view) => state.source_keys.view = Some(view),
+            DesignCenterMsg::KindListScrolled(view) => state.kind_keys.view = Some(view),
             DesignCenterMsg::Toggle(name) => {
+                state.release_keys();
                 if !state.picked.remove(&name) {
                     state.picked.insert(name);
                 }

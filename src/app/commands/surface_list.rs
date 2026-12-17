@@ -55,7 +55,12 @@ impl OpenCADStudio {
         let Some((names, picked)) = self.tabs[i].active_cmd.as_ref().and_then(|c| c.host_display().and_then(|c| c.surface_list())) else {
             return;
         };
-        self.surface_list = Some(SurfaceList { names, picked, clouds: None });
+        self.surface_list = Some(SurfaceList {
+            names,
+            picked,
+            clouds: None,
+            list_keys: Default::default(),
+        });
         self.active_modal = Some(crate::app::ModalKind::SurfaceList);
     }
 
@@ -64,6 +69,7 @@ impl OpenCADStudio {
             SurfaceListMsg::Pick(k) => {
                 if let Some(state) = self.surface_list.as_mut() {
                     state.picked = k;
+                    state.list_keys.active = true;
                 }
             }
             SurfaceListMsg::Help if self.surface_list.as_ref().is_some_and(|s| s.clouds.is_some()) => {

@@ -42,13 +42,13 @@ Constraint bars next to the geometry show its constraints. <img src="images/icon
 | | Diameter | `DCDIAMETER` | The diameter of a circle or arc. |
 | <img src="images/icons/constrain/convert.svg" width="20" alt=""> | Convert | `DCCONVERT` | Turns an existing dimension into a constraint. |
 
-Double-click a dimensional constraint to change its value. A value can be a number, a name (`width = 120`) or an expression that uses other names (`height = width / 2`).
+Double-click a dimensional constraint to change its value. A value can be a number with or without a unit (`2m`), a name (`width = 120`) or an expression that uses other names (`height = width / 2`).
 
 **Dynamic or annotational.** Dynamic constraints are for editing: they keep their size on screen and do not plot. Annotational constraints look and plot like dimensions. Switch with `DCFORM` or in Properties.
 
 ## The Parameters Manager
 
-<img src="images/icons/constrain/parameters.svg" width="20" alt=""> `PARAMETERS` lists every dimensional constraint and user parameter of the drawing with its expression and value. Edit the expressions here, add your own parameters, and rename them.
+<img src="images/icons/constrain/parameters.svg" width="20" alt=""> `PARAMETERS` lists every dimensional constraint and user parameter of the drawing with its expression and value. Edit the expressions here, add your own parameters, and rename them, then click **Save**; **Cancel** discards the edits. An expression takes units (`width = 2m`), and the values of lengths and angles are shown in the drawing's units.
 
 ## Removing constraints
 

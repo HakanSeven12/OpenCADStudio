@@ -204,3 +204,51 @@ fn a_typed_point_places_the_corner_of_a_rectangle_being_resized() {
         "the rectangle keeps its shape"
     );
 }
+
+/// A second line (0,50)-(60,50) for the hot grip to snap to.
+fn hot_end_with_a_second_line() -> (OpenCADStudio, Handle) {
+    let (mut app, handle) = hot_end_typed_at_the_command_line();
+    let i = app.active_tab;
+    let other = document::entities::Line::from_coords(0.0, 50.0, 0.0, 60.0, 50.0, 0.0);
+    app.tabs[i]
+        .scene
+        .add_entity(document::EntityType::Line(other));
+    // Running osnap off: only the typed override can snap.
+    app.snapper.snap_enabled = false;
+    (app, handle)
+}
+
+#[test]
+fn a_typed_snap_override_snaps_the_hot_grip_placement() {
+    let (mut app, handle) = hot_end_with_a_second_line();
+    let i = app.active_tab;
+    submit(&mut app, "END");
+    assert!(app.tabs[i].active_grip.is_some(), "the grip stays hot");
+    assert!(app.command_line.input.is_empty());
+    assert!(app.snapper.snap_enabled, "the override snaps");
+    assert!(app.snapper.enabled.contains(&crate::snap::SnapType::Endpoint));
+    click(&mut app, DVec3::new(58.0, 48.0, 0.0));
+    assert!(app.tabs[i].active_grip.is_none(), "the grip was placed");
+    let end = line_end(&app, handle);
+    assert!(end.distance(DVec3::new(60.0, 50.0, 0.0)) < 1e-9, "{end:?}");
+    assert!(!app.snapper.snap_enabled, "the override is spent");
+}
+
+#[test]
+fn a_typed_midpoint_override_snaps_the_hot_grip_placement() {
+    let (mut app, handle) = hot_end_with_a_second_line();
+    submit(&mut app, "_mid");
+    click(&mut app, DVec3::new(28.0, 51.0, 0.0));
+    let end = line_end(&app, handle);
+    assert!(end.distance(DVec3::new(30.0, 50.0, 0.0)) < 1e-9, "{end:?}");
+}
+
+#[test]
+fn cancelling_the_grip_drops_a_typed_snap_override() {
+    let (mut app, _) = hot_end_with_a_second_line();
+    submit(&mut app, "END");
+    assert!(app.snapper.pending_override().is_some());
+    assert!(app.cancel_active_grip_edit());
+    assert!(app.snapper.pending_override().is_none());
+    assert!(!app.snapper.snap_enabled, "running osnap is restored");
+}

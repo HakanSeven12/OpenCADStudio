@@ -571,6 +571,9 @@ impl OpenCADStudio {
                 // A press anywhere ends typing in QuickCalc; its own
                 // buttons set it again after their release.
                 self.palettes.quick_calc.typing = false;
+                self.update(Message::Prop(PropMsg::FocusMoved))
+            }
+            PropMsg::FocusMoved => {
                 let mut rename_blur = if self.tabs[self.active_tab].layers.editing.is_some() {
                     crate::ui::properties::focused_widget_task(|v0| Message::Layer(LayerMsg::RenameFocus(v0)))
                 } else {
@@ -1042,7 +1045,7 @@ impl OpenCADStudio {
     /// Tab / Shift+Tab in a Properties field: apply it, then move to the next
     /// (previous) field on screen, wrapping round. `None` when no Properties
     /// field holds the keyboard, so the key keeps its usual meaning.
-    pub(super) fn prop_tab(&mut self, forward: bool) -> Option<Task<Message>> {
+    pub(in crate::app) fn prop_tab(&mut self, forward: bool) -> Option<Task<Message>> {
         let i = self.active_tab;
         let key = self.tabs[i].properties.active_field.clone()?;
         let commit = self.leave_prop_field(key.clone());

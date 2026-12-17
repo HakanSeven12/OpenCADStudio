@@ -311,6 +311,7 @@ impl iced::widget::canvas::Program<Message> for PaneDragSurface {
 use std::sync::Arc;
 
 mod controls;
+mod cursor_prompt;
 mod modal;
 pub(in crate::app) mod overlay;
 mod viewcube;
@@ -842,6 +843,11 @@ pub(crate) fn window_event_with_context(
                 keyboard::Key::Character(value) if !value.is_ascii() => {
                     physical().or_else(|| shortcut_key_name(&key, modifiers))
                 }
+                // A keypad digit names its digit whatever the key reports
+                // with Ctrl held (#5046).
+                _ if matches!(&physical_key, keyboard::key::Physical::Code(code) if format!("{code:?}").starts_with("Numpad")) => {
+                    physical().or_else(|| shortcut_key_name(&key, modifiers))
+                }
                 _ => shortcut_key_name(&key, modifiers).or_else(physical),
             }?;
             if shortcut == "ESCAPE"
@@ -934,6 +940,8 @@ fn physical_glyph(physical: &keyboard::key::Physical) -> Option<keyboard::Key> {
     let glyph = name
         .strip_prefix("Digit")
         .or_else(|| name.strip_prefix("Key"))
+        // Ctrl+1 on the numeric keypad is Ctrl+1 too (#5046).
+        .or_else(|| name.strip_prefix("Numpad"))
         .filter(|glyph| glyph.len() == 1)?;
     Some(keyboard::Key::Character(glyph.to_lowercase().as_str().into()))
 }
@@ -1343,7 +1351,7 @@ impl OpenCADStudio {
             let t_params = crate::perf::enabled().then(iced::time::Instant::now);
             let grid: Vec<crate::ui::overlay::GridParams> = views
                 .into_iter()
-                .map(|(bounds, cam, handle)| {
+                .map(|(bounds, cam, handle, spacing)| {
                     let (origin, mut axes): (glam::DVec3, _) = if is_paper {
                         match tab.ucs_from_viewport(handle) {
                             Some(u) => {
@@ -1373,8 +1381,8 @@ impl OpenCADStudio {
                     // (hardcoded 1.0 base). It now resizes from the DSettings
                     // grid spacing, and honors "Display grid beyond Limits".
                     let (step_x, step_y) = crate::ui::overlay::compute_grid_steps(
-                        self.prefs.grid_spacing_x,
-                        self.prefs.grid_spacing_y,
+                        spacing.grid[0] as f32,
+                        spacing.grid[1] as f32,
                         cam.distance,
                         cam.fov_y,
                         bounds,
@@ -1391,7 +1399,7 @@ impl OpenCADStudio {
                         bounds,
                         step_x,
                         step_y,
-                        major_every: self.prefs.grid_major_every,
+                        major_every: spacing.major_every,
                         origin,
                         axes,
                         limits,
@@ -2623,23 +2631,7 @@ bg={bg_ms:.1}ms n={view_count}"
         // between boxes; typing locks a box to a fixed value while the
         // rest keep tracking the cursor. The field set is maintained in
         // `tab.dyn_fields` by `sync_dyn_fields`.
-        // A pick step (object selection) has no input box, but still shows
-        // its prompt ("Select first object …") near the cursor as a hint.
-        let dyn_picks_object = tab
-            .active_cmd
-            .as_ref()
-            .map(|c| c.needs_entity_pick() || c.object_point_pick().is_some_and(|c| c.needs_structure_point_pick()))
-            .unwrap_or(false);
-        #[cfg(not(target_arch = "wasm32"))]
-        let plugin_grip_active = tab.active_plugin_grip.is_some();
-        #[cfg(target_arch = "wasm32")]
-        let plugin_grip_active = false;
-        let dyn_input_overlay: Option<Element<'_, Message>> = if self.prefs.dyn_input
-            && tab.scene.drawing_feedback_shown()
-            && (tab.active_cmd.is_some() || tab.active_grip.is_some() || plugin_grip_active)
-            && (!tab.dyn_fields.is_empty() || dyn_picks_object)
-            && !self.dyn_pointer_tooltip_hidden(i)
-        {
+        let dyn_input_overlay: Option<Element<'_, Message>> = if self.dyn_boxes_shown() {
             let w = tab.last_cursor_world;
             let base = tab.dyn_anchor.or(self.point_input.last_point);
             // A single distance field on an acquired tracking ray is measured
@@ -2766,6 +2758,11 @@ bg={bg_ms:.1}ms n={view_count}"
                         offset_from_center(project(height_center)?, 18.0),
                     ))
                 });
+            let length_change = tab
+                .active_grip
+                .as_ref()
+                .zip(tab.dyn_anchor)
+                .map(|(grip, fixed)| w.distance(fixed) - grip.origin_world.distance(fixed));
             let boxes: Vec<crate::ui::overlay::DynBox> = tab
                 .dyn_fields
                 .iter()
@@ -2773,6 +2770,13 @@ bg={bg_ms:.1}ms n={view_count}"
                 .map(|(idx, f)| {
                     let value = match (&f.buffer, live) {
                         (Some(b), _) => b.clone(),
+                        (None, _) if f.role == crate::command::DynRole::LengthChange => {
+                            let change = length_change.unwrap_or(0.0);
+                            // Rounding left over at the original length is 0.
+                            crate::entities::common::format_length(
+                                if change.abs() < 1e-9 { 0.0 } else { change },
+                            )
+                        }
                         (None, _) if rectangle_values.is_some() => {
                             let (width, height) = rectangle_values.unwrap();
                             match f.role {
@@ -2848,6 +2852,7 @@ bg={bg_ms:.1}ms n={view_count}"
             // informational lines that also belong in command-line history.
             prompt = prompt.lines().rev().find(|line| !line.trim().is_empty())
                 .unwrap_or("").trim().to_owned();
+            prompt = self.prompt_at_cursor(tab, prompt);
             // DYNPROMPT 0 keeps prompts on the command line, unless it is
             // hidden and the crosshairs are the only place left for them.
             let prompt_here = self.prefs.dyn_prompt || self.prefs.command_line_hidden;
@@ -2881,13 +2886,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 prompt,
                 tracking_hint,
             ))
-        } else if self.prefs.dyn_input
-            && (self.prefs.command_line_hidden || self.prefs.dyn_prompt)
-            && tab.scene.drawing_feedback_shown()
-            && (tab.active_cmd.is_some()
-                || self.pending.pending_setvar.is_some()
-                || !self.command_line.input.is_empty())
-        {
+        } else if self.cursor_prompt_shown() {
             // Dynamic prompts (DYNPROMPT), or the command line hidden
             // (Ctrl+9): a step without value boxes (a keyword, a selection, a
             // name) shows its prompt at the cursor, and what is typed, a
@@ -2898,7 +2897,7 @@ bg={bg_ms:.1}ms n={view_count}"
             // the command line does.
             let box_step = self.box_corner_step();
             let prompt = match &tab.active_cmd {
-                _ if box_step.is_some() => box_step.map(|(text, _)| text).unwrap_or_default(),
+                _ if box_step.is_some() => box_step.as_ref().map(|(text, _)| text.clone()).unwrap_or_default(),
                 Some(command) => command.prompt(),
                 None if self.pending.pending_setvar.is_some() => {
                     self.command_line.history.last().map(|entry| entry.text.clone()).unwrap_or_default()
@@ -2910,24 +2909,18 @@ bg={bg_ms:.1}ms n={view_count}"
                 .rev()
                 .find(|line| !line.trim().is_empty())
                 .unwrap_or("")
-                .trim();
+                .trim()
+                .to_owned();
+            let prompt = match box_step {
+                Some(_) => prompt,
+                None => self.prompt_at_cursor(tab, prompt),
+            };
             let prompt = format!("{prompt} {}", self.command_line.input).trim().to_owned();
             let inline_suffix = self
                 .autocomplete_allowed()
                 .then(|| self.command_line.inline_completion())
                 .flatten();
-            // The first matches for what is typed, as the command line lists them.
-            // Five rows, scrolled so the highlighted match stays in them.
-            // Text typed at a clicked box answers it (Fence / WPolygon /
-            // CPolygon): no command names are offered, as on the command line.
-            let (suggestions, highlighted) = if self.command_line.input.trim().is_empty()
-                || self.input_search_pending()
-                || !self.autocomplete_allowed()
-            {
-                (Vec::new(), 0)
-            } else {
-                self.command_line.dynamic_prompt_rows()
-            };
+            let (suggestions, highlighted) = self.cursor_list_rows();
             (!prompt.is_empty()).then(|| {
                 crate::ui::overlay::dynamic_prompt_overlay(
                     tab.last_cursor_screen,
@@ -2935,6 +2928,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     inline_suffix,
                     suggestions,
                     highlighted,
+                    command_line_inset(self),
                 )
             })
         } else {
@@ -3245,26 +3239,19 @@ bg={bg_ms:.1}ms n={view_count}"
 
             // HATCH's settings float at the drawing's top left (HPDLGMODE,
             // or seTtings).
-            if self.theme.model_space.hatch_dialog_mode != 0 || self.hatch_ui.hatch_panel_shown {
-                if let Some(settings) = tab
-                    .active_cmd
-                    .as_ref()
-                    .and_then(|command| command.hatch_panel().and_then(|c| c.hatch_settings()))
-                {
-                    let mut layers: Vec<String> = tab
-                        .scene
-                        .session.document
-                        .layers
-                        .iter()
-                        .map(|layer| layer.name.clone())
-                        .collect();
-                    layers.sort_by_cached_key(|name| name.to_lowercase());
+            if self.hatch_panel_visible() {
+                if let Some(settings) = self.running_hatch_settings() {
+                    let layers = self.hatch_layer_names();
                     // It fits between its top and the command line.
                     let top = 40.0;
                     let max_height = tab.scene.selection.borrow().view.vp_size.1
                         - top
                         - command_line_inset(self)
                         - 8.0;
+                    // Inherit Properties picks for a new hatch only.
+                    let inherit = tab.active_cmd.as_ref().is_some_and(|command| {
+                        command.hatch_panel().is_some_and(|c| c.hatch_panel_edit().is_none())
+                    });
                     viewport_stack = viewport_stack.push(position_canvas_overlay(
                         iced::Point::new(12.0, top),
                         crate::ui::window::hatch_panel::view(
@@ -3272,6 +3259,7 @@ bg={bg_ms:.1}ms n={view_count}"
                             &self.hatch_ui.hatch_drafts,
                             layers,
                             max_height,
+                            inherit,
                         ),
                     ));
                 }
@@ -3477,7 +3465,9 @@ bg={bg_ms:.1}ms n={view_count}"
             let selection_tools = if tab.is_start {
                 None
             } else if tab.scene.session.table_cells_handle().is_some() {
-                {
+                if !self.panels_shown.show_table_cell_panel {
+                    None
+                } else {
                     let tools = crate::ui::ribbon::table_cell_tools();
                     let align = crate::ui::ribbon::table_cell_alignments();
                     // Rows and columns side by side: above | left,
@@ -4339,6 +4329,7 @@ bg={bg_ms:.1}ms n={view_count}"
                         selection_types,
                         selection_filter: &tab.scene.session.selection_set.selection_filter,
                         tooltip_hidden: self.status_ui.status_menu_tooltip_hidden,
+                        workspace: self.workspace_menu(),
                     };
                     self.status_bar.view(
                         &self.snapper,
@@ -4394,8 +4385,16 @@ bg={bg_ms:.1}ms n={view_count}"
                             quick_properties: self.prefs.quick_properties,
                             selection_filter_active: tab.scene.session.selection_filter_active(),
                             selection_cycling: self.selection_ui.selection_cycling > 0,
+                            lasso: self.prefs.pick_auto & 4 != 0,
                             render_mode: status_render_mode,
                             render_style_name: named_visual_style(&tab.scene, status_render_mode),
+                            view_direction: (tab.scene.session.current_layout == "Model"
+                                || tab.scene.session.active_viewport.is_some())
+                            .then(|| {
+                                crate::ui::popup::view_direction_popup::label_for(
+                                    tab.scene.active_gaze_dir(),
+                                )
+                            }),
                         },
                         crate::ui::statusbar::StatusBarReadout {
                             cursor_world: cursor_coord,
@@ -4917,7 +4916,7 @@ impl OpenCADStudio {
         // Graphics verdict: a device appears inside the first frame and a
         // dropped scene shows up as draws without one, but neither arrives
         // as a message. Tick until the verdict is in — one frame on a
-        // working GPU, three on none — then stop. The Start page draws no
+        // working GPU, two seconds of them on none — then stop. The Start page draws no
         // viewport, so there is nothing to learn there.
         let gpu_probe = if matches!(self.gpu.gpu_status, crate::scene::pipeline::GpuStatus::Unknown)
             && !self.tabs[self.active_tab].is_start
@@ -5201,6 +5200,67 @@ impl OpenCADStudio {
         self.grip_edit.grip_pending.is_none()
             && !self.box_corner_prompt_pending()
             && (tab.active_cmd.is_none() || self.command_line.has_contextual_suggestions())
+    }
+
+    /// Whether the value boxes of Dynamic Input show at the cursor.
+    fn dyn_boxes_shown(&self) -> bool {
+        let i = self.active_tab;
+        let tab = &self.tabs[i];
+        // A pick step (object selection) has no input box, but still shows
+        // its prompt ("Select first object …") near the cursor as a hint.
+        let dyn_picks_object = tab
+            .active_cmd
+            .as_ref()
+            .map(|c| {
+                c.needs_entity_pick()
+                    || c.object_point_pick()
+                        .is_some_and(|c| c.needs_structure_point_pick())
+            })
+            .unwrap_or(false);
+        #[cfg(not(target_arch = "wasm32"))]
+        let plugin_grip_active = tab.active_plugin_grip.is_some();
+        #[cfg(target_arch = "wasm32")]
+        let plugin_grip_active = false;
+        self.prefs.dyn_input
+            && tab.scene.drawing_feedback_shown()
+            && (tab.active_cmd.is_some() || tab.active_grip.is_some() || plugin_grip_active)
+            && (!tab.dyn_fields.is_empty() || dyn_picks_object)
+            && !self.dyn_pointer_tooltip_hidden(i)
+    }
+
+    /// Whether the prompt and what is typed show at the cursor, with no
+    /// value boxes.
+    fn cursor_prompt_shown(&self) -> bool {
+        let tab = &self.tabs[self.active_tab];
+        !self.dyn_boxes_shown()
+            && self.prefs.dyn_input
+            && (self.prefs.command_line_hidden || self.prefs.dyn_prompt)
+            && tab.scene.drawing_feedback_shown()
+            && (tab.active_cmd.is_some()
+                || self.pending.pending_setvar.is_some()
+                || !self.command_line.input.is_empty())
+    }
+
+    /// The first matches for what is typed, as the command line lists them,
+    /// and the highlighted one. Five rows, scrolled so the highlighted match
+    /// stays in them. Text typed at a clicked box answers it (Fence /
+    /// WPolygon / CPolygon): no command names are offered, as on the command
+    /// line.
+    fn cursor_list_rows(&self) -> (Vec<crate::ui::command_line::CursorRow>, usize) {
+        if self.command_line.input.trim().is_empty()
+            || self.input_search_pending()
+            || !self.autocomplete_allowed()
+            || self.command_line.cursor_list_closed()
+        {
+            (Vec::new(), 0)
+        } else {
+            self.command_line.dynamic_prompt_rows()
+        }
+    }
+
+    /// Whether the list of matches is open at the cursor.
+    pub(in crate::app) fn cursor_list_open(&self) -> bool {
+        self.cursor_prompt_shown() && !self.cursor_list_rows().0.is_empty()
     }
 
     pub(super) fn focus_cmd_input(&self) -> Task<Message> {
@@ -5624,18 +5684,23 @@ pub(super) fn doc_tab_bar<'a>(
         // workspace (`dock_workspace_size`). Tabs past the end scroll
         // sideways and are all listed in the ☰ menu; a right-click on the
         // bar outside a tab opens that menu at the pointer.
-        let strip = ContextMenu::new(
-            scrollable(tabs_row)
-                .direction(iced::widget::scrollable::Direction::Horizontal(
-                    iced::widget::scrollable::Scrollbar::new()
-                        .width(0.0)
-                        .scroller_width(0.0),
-                ))
+        // The bar's menu lies under the tabs: a right-click on a tab is taken
+        // by the tab and opens only the tab's own menu.
+        let empty = ContextMenu::new(
+            container(Space::new())
                 .width(Fill)
                 .height(iced::Length::Fixed(km::TAB_H)),
             move || menu::view(doc_tab_menu_items(tabs, active_tab, above_docks)),
         );
-        row![strip, menu_btn].align_y(iced::alignment::Vertical::Top)
+        let strip = scrollable(tabs_row)
+            .direction(iced::widget::scrollable::Direction::Horizontal(
+                iced::widget::scrollable::Scrollbar::new()
+                    .width(0.0)
+                    .scroller_width(0.0),
+            ))
+            .width(Fill)
+            .height(iced::Length::Fixed(km::TAB_H));
+        row![stack![empty, strip], menu_btn].align_y(iced::alignment::Vertical::Top)
     };
     column![
         container(bar)
@@ -5784,14 +5849,31 @@ fn start_page_content<'a>(
     shown: StartPanels,
 ) -> Element<'a, Message> {
     let show_recent = shown.recent;
+    // With Recent Documents in the middle, the left column is as narrow as
+    // the Supporters column (#4919), so the headline steps down to fit it.
     let headline = text("Open CAD Studio")
-        .size(crate::ui::style::start_metrics::HEADLINE)
+        .size(if show_recent && shown.recent_centre {
+            crate::ui::style::start_metrics::HEADLINE * 0.75
+        } else {
+            crate::ui::style::start_metrics::HEADLINE
+        })
         .style(start_primary_style);
+    // In that narrow column the buttons stack, one full-width button per
+    // row (#4919); elsewhere they flow in rows at their own width.
+    let stacked = show_recent && shown.recent_centre;
+    let fill = if stacked { Fill } else { iced::Length::Shrink };
+    let label_text = move |label: String| {
+        text(label)
+            .size(crate::ui::style::start_metrics::ACTION_TEXT)
+            .width(fill)
+            .align_x(iced::alignment::Horizontal::Center)
+    };
 
     // Plain outlined button (Open / New / Help / Contribute).
     let outline_btn = |label: String, msg: Message| {
-        button(text(label).size(crate::ui::style::start_metrics::ACTION_TEXT))
+        button(label_text(label))
             .on_press(msg)
+            .width(fill)
             .padding(crate::ui::style::start_metrics::ACTION_PAD)
             .style(move |theme: &Theme, status| {
                 let pair = match status {
@@ -5820,14 +5902,18 @@ fn start_page_content<'a>(
     // Donate — the prominent call-to-action, using the theme's danger role.
     let donate_btn = {
         button(
-            row![
-                crate::ui::icons::themed_danger_text(crate::ui::icons::HEART, 14.0),
-                text(crate::tr!("start", "donate"))
-                    .size(crate::ui::style::start_metrics::ACTION_TEXT),
-            ]
-            .spacing(5)
-            .align_y(iced::Center),
+            container(
+                row![
+                    crate::ui::icons::themed_danger_text(crate::ui::icons::HEART, 14.0),
+                    text(crate::tr!("start", "donate"))
+                        .size(crate::ui::style::start_metrics::ACTION_TEXT),
+                ]
+                .spacing(5)
+                .align_y(iced::Center),
+            )
+            .center_x(fill),
         )
+        .width(fill)
         .on_press(Message::Ribbon(RibbonMsg::ToolClick {
             tool_id: "DONATE".to_string(),
             event: crate::modules::ModuleEvent::Command("DONATE".to_string()),
@@ -5836,7 +5922,23 @@ fn start_page_content<'a>(
         .style(|theme: &Theme, status| start_action_shape(button::danger(theme, status)))
     };
 
-    let primary_row = WrapFlow::new(vec![
+    // A row of buttons: stacked in the narrow column, else flowing.
+    let flow = |items: Vec<Element<'a, Message>>, row_h: f32| -> Element<'a, Message> {
+        if stacked {
+            column(items)
+                .spacing(crate::ui::style::start_metrics::GAP)
+                .padding([0.0, 16.0])
+                .width(Fill)
+                .into()
+        } else {
+            WrapFlow::new(items)
+                .spacing_x(crate::ui::style::start_metrics::ACTION_GAP)
+                .row_h(row_h)
+                .report_natural_width(action_width_out.clone())
+                .into()
+        }
+    };
+    let primary_row = flow(vec![
         outline_btn(crate::tr!("start", "new-drawing"), Message::Tab(TabMsg::New)).into(),
         // The templates beside the default one, then Browse (NEW asks for a
         // .dwt, .dwg or .dxf); straight to NEW when there is no such folder.
@@ -5892,10 +5994,7 @@ fn start_page_content<'a>(
         },
         outline_btn(crate::tr!("start", "open-file"), Message::FileOpen(FileOpenMsg::OpenFile)).into(),
         donate_btn.into(),
-    ])
-    .spacing_x(crate::ui::style::start_metrics::ACTION_GAP)
-    .row_h(48.0)
-    .report_natural_width(action_width_out.clone());
+    ], 48.0);
 
     #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
     let mut secondary_items: Vec<Element<'a, Message>> = vec![
@@ -5917,7 +6016,8 @@ fn start_page_content<'a>(
     {
         // Filled with the active theme's primary colour.
         secondary_items.push(
-            button(text(crate::t!("OCS Web")).size(crate::ui::style::start_metrics::ACTION_TEXT))
+            button(label_text(crate::t!("OCS Web").to_string()))
+                .width(fill)
                 .on_press(Message::Ribbon(RibbonMsg::ToolClick {
                     tool_id: "WEBVERSION".to_string(),
                     event: crate::modules::ModuleEvent::Command("WEBVERSION".to_string()),
@@ -5929,7 +6029,8 @@ fn start_page_content<'a>(
     }
     #[cfg(target_arch = "wasm32")]
     secondary_items.push(
-        button(text(crate::t!("OCS Desktop")).size(crate::ui::style::start_metrics::ACTION_TEXT))
+        button(label_text(crate::t!("OCS Desktop").to_string()))
+            .width(fill)
             .on_press(Message::FileOpen(FileOpenMsg::OpenUrl(
                 "https://github.com/HakanSeven12/OpenCADStudio/releases/latest".to_string(),
             )))
@@ -5937,23 +6038,24 @@ fn start_page_content<'a>(
             .style(|theme: &Theme, status| start_action_shape(button::primary(theme, status)))
             .into(),
     );
-    let secondary_row = WrapFlow::new(secondary_items)
-        .spacing_x(crate::ui::style::start_metrics::ACTION_GAP)
-        .row_h(44.0)
-        .report_natural_width(action_width_out.clone());
+    let secondary_row = flow(secondary_items, 44.0);
 
     let reddit_btn = button(
-        row![
-            iced::widget::svg(iced::widget::svg::Handle::from_memory(include_bytes!(
-                "../../../assets/icons/reddit.svg"
-            )))
-            .width(crate::ui::style::start_metrics::ACTION_ICON)
-            .height(crate::ui::style::start_metrics::ACTION_ICON),
-            text("r/OpenCADStudio").size(crate::ui::style::start_metrics::ACTION_TEXT),
-        ]
-        .spacing(7)
-        .align_y(iced::Center),
+        container(
+            row![
+                iced::widget::svg(iced::widget::svg::Handle::from_memory(include_bytes!(
+                    "../../../assets/icons/reddit.svg"
+                )))
+                .width(crate::ui::style::start_metrics::ACTION_ICON)
+                .height(crate::ui::style::start_metrics::ACTION_ICON),
+                text("r/OpenCADStudio").size(crate::ui::style::start_metrics::ACTION_TEXT),
+            ]
+            .spacing(7)
+            .align_y(iced::Center),
+        )
+        .center_x(fill),
     )
+    .width(fill)
     .on_press(Message::FileOpen(FileOpenMsg::OpenUrl(
         "https://www.reddit.com/r/OpenCADStudio/".to_string(),
     )))
@@ -6001,6 +6103,7 @@ fn start_page_content<'a>(
     ]
     .spacing(crate::ui::style::start_metrics::GAP_L)
     .align_x(iced::alignment::Horizontal::Center)
+    .padding([0.0, if stacked { 16.0 } else { 0.0 }])
     .width(Fill);
 
     let content = column![
@@ -6011,7 +6114,9 @@ fn start_page_content<'a>(
         Space::new().height(iced::Length::Fixed(crate::ui::style::start_metrics::GAP_L)),
         container(secondary_row).center_x(Fill),
         Space::new().height(iced::Length::Fixed(crate::ui::style::start_metrics::GAP_L)),
-        container(reddit_btn).center_x(Fill),
+        container(reddit_btn)
+            .center_x(Fill)
+            .padding([0.0, if stacked { 16.0 } else { 0.0 }]),
         Space::new().height(iced::Length::Fixed(20.0)),
         sponsors,
         Space::new().height(iced::Length::Fixed(52.0)),
@@ -6028,10 +6133,16 @@ fn start_page_content<'a>(
     const VIDEO_SCROLL_GUTTER: f32 = 14.0;
     let measured_action_w =
         f32::from_bits(action_width_out.load(std::sync::atomic::Ordering::Relaxed));
-    let welcome_wide_min = measured_action_w.max(360.0);
     let avail = (avail_w - 16.0).max(0.0); // minus the page's l/r padding
     // Recent Documents in the middle wants room for more than one column.
     let centre = show_recent && shown.recent_centre;
+    // Beside it, New/Open is a column as wide as the Supporters one, its
+    // buttons wrapping (#4919).
+    let welcome_wide_min = if centre {
+        panel_w
+    } else {
+        measured_action_w.max(360.0)
+    };
     let recent_min_w = if centre { panel_w * 2.0 } else { panel_w };
     let panel_widths = [recent_min_w, panel_w, panel_w, panel_w];
     // A panel hidden in Options takes no room.
@@ -6613,6 +6724,9 @@ fn recent_remove_button<'a>(path: &std::path::Path) -> Element<'a, Message> {
 /// The width of a tile in the Icons view: its name, cut in the middle, with
 /// the pin and remove buttons at its right.
 const ICON_TILE_W: f32 = 176.0;
+/// A large-preview tile: as wide as a side panel's content, so the side
+/// panel shows one per row and the middle a grid (#4919).
+const PREVIEW_TILE_W: f32 = 228.0;
 
 fn recent_tiles<'a>(
     recents: &'a [std::path::PathBuf],
@@ -6624,7 +6738,7 @@ fn recent_tiles<'a>(
         (
             Fill,
             iced::Length::Fixed(crate::ui::style::start_metrics::TILE_PREVIEW_H),
-            Fill,
+            iced::Length::Fixed(PREVIEW_TILE_W),
         )
     } else {
         (
@@ -6680,7 +6794,7 @@ fn recent_tiles<'a>(
                 .map(|p| p.to_string_lossy().into_owned())
                 .unwrap_or_default();
             label = label.push(
-                text(crate::ui::text_util::elide(&dir, 52))
+                text(crate::ui::text_util::elide(&dir, 36))
                     .size(crate::ui::style::text::UI_SMALL)
                     .style(start_muted_style),
             );
@@ -6707,14 +6821,15 @@ fn recent_tiles<'a>(
         })
         .into()
     };
-    if large {
-        column(recents.iter().enumerate().map(tile)).spacing(crate::ui::style::start_metrics::GAP)
+    let gap = if large {
+        crate::ui::style::start_metrics::GAP
     } else {
-        column![iced::widget::Row::with_children(recents.iter().enumerate().map(tile))
-            .spacing(crate::ui::style::start_metrics::GAP_S)
-            .wrap()]
-        .width(Fill)
-    }
+        crate::ui::style::start_metrics::GAP_S
+    };
+    column![iced::widget::Row::with_children(recents.iter().enumerate().map(tile))
+        .spacing(gap)
+        .wrap()]
+    .width(Fill)
 }
 
 pub(super) fn recent_files_panel<'a>(

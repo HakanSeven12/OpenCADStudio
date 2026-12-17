@@ -139,35 +139,7 @@ pub fn control_points(e: &EntityType) -> Result<Vec<DVec3>, &'static str> {
             .iter()
             .map(|v| DVec3::new(v.location.x, v.location.y, p.elevation))
             .collect(),
-        EntityType::Hatch(hatch) => {
-            let axes = hatch_stretch_axes(hatch)?;
-            hatch
-                .paths
-                .iter()
-                .flat_map(|path| match path.edges.as_slice() {
-                    [BoundaryEdge::Polyline(poly)] => poly
-                        .vertices
-                        .iter()
-                        .map(|p| v(axes * Vector3::new(p.x, p.y, hatch.elevation)))
-                        .collect::<Vec<_>>(),
-                    edges => edges
-                        .iter()
-                        .map(|edge| match edge {
-                            BoundaryEdge::Line(line) => {
-                                v(axes * Vector3::new(line.start.x, line.start.y, hatch.elevation))
-                            }
-                            BoundaryEdge::CircularArc(arc) => {
-                                v(axes * Vector3::new(arc.center.x, arc.center.y, hatch.elevation))
-                            }
-                            BoundaryEdge::EllipticArc(arc) => {
-                                v(axes * Vector3::new(arc.center.x, arc.center.y, hatch.elevation))
-                            }
-                            _ => unreachable!("validated hatch boundaries"),
-                        })
-                        .collect::<Vec<_>>(),
-                })
-                .collect()
-        }
+        EntityType::Hatch(hatch) => hatch_control_points(hatch),
         EntityType::Solid(s) if supported(e) => crate::entities::solid::wcs_corners(s)
             .into_iter()
             .map(DVec3::from_array)
@@ -182,6 +154,70 @@ fn finite_points(points: Vec<DVec3>) -> Result<Vec<DVec3>, &'static str> {
         return Err("Stretch targets need finite vertices.");
     }
     Ok(points)
+}
+
+fn hatch_control_points(hatch: &Hatch) -> Vec<DVec3> {
+    let Ok(axes) = hatch_stretch_axes(hatch) else {
+        // Arcs mixed into a line loop, splines: no vertex grips, so
+        // the hatch moves as a whole, from one point on its boundary.
+        return hatch_anchor(hatch).into_iter().collect();
+    };
+    hatch
+        .paths
+        .iter()
+        .flat_map(|path| match path.edges.as_slice() {
+            [BoundaryEdge::Polyline(poly)] => poly
+                .vertices
+                .iter()
+                .map(|p| v(axes * Vector3::new(p.x, p.y, hatch.elevation)))
+                .collect::<Vec<_>>(),
+            edges => edges
+                .iter()
+                .map(|edge| match edge {
+                    BoundaryEdge::Line(line) => {
+                        v(axes * Vector3::new(line.start.x, line.start.y, hatch.elevation))
+                    }
+                    BoundaryEdge::CircularArc(arc) => {
+                        v(axes * Vector3::new(arc.center.x, arc.center.y, hatch.elevation))
+                    }
+                    BoundaryEdge::EllipticArc(arc) => {
+                        v(axes * Vector3::new(arc.center.x, arc.center.y, hatch.elevation))
+                    }
+                    _ => unreachable!("validated hatch boundaries"),
+                })
+                .collect::<Vec<_>>(),
+        })
+        .collect()
+}
+
+fn hatch_anchor(hatch: &Hatch) -> Option<DVec3> {
+    let point = match hatch.paths.first()?.edges.first()? {
+        BoundaryEdge::Line(line) => line.start,
+        BoundaryEdge::CircularArc(arc) => arc.center,
+        BoundaryEdge::EllipticArc(arc) => arc.center,
+        BoundaryEdge::Spline(spline) => {
+            let p = spline.control_points.first()?;
+            Vector2::new(p.x, p.y)
+        }
+        BoundaryEdge::Polyline(poly) => {
+            let p = poly.vertices.first()?;
+            Vector2::new(p.x, p.y)
+        }
+    };
+    Some(v(document::types::Matrix3::arbitrary_axis(hatch.normal)
+        * Vector3::new(point.x, point.y, hatch.elevation)))
+}
+
+/// A hatch the frame holds entirely, or one without vertex grips, moves as a
+/// whole. Native bindings of such a hatch keep only index 0, whatever its
+/// corner count.
+fn hatch_moves_whole(hatch: &Hatch, a: &BlockStretchAction) -> bool {
+    if hatch_stretch_axes(hatch).is_err() {
+        return true;
+    }
+    let points = hatch_control_points(hatch);
+    let polygon = outline(&a.points, points.first().map_or(0.0, |p| p.z));
+    points.iter().all(|p| frame_inside(*p, &polygon))
 }
 
 /// A native Hatch binding numbers the corners in boundary order across
@@ -392,6 +428,28 @@ pub fn bind_existing(
     Ok(bindings)
 }
 
+/// Objects [`apply`] translates whole. Their native bindings can index grips
+/// we do not list (an ellipse's four quadrants), which are never dereferenced.
+fn moves_whole(e: &EntityType) -> bool {
+    matches!(
+        e,
+        EntityType::Circle(_)
+            | EntityType::Ellipse(_)
+            | EntityType::Point(_)
+            | EntityType::Text(_)
+            | EntityType::MText(_)
+            | EntityType::AttributeDefinition(_)
+            | EntityType::Solid3D(_)
+            | EntityType::Region(_)
+            | EntityType::Shape(_)
+            | EntityType::Tolerance(_)
+            | EntityType::Table(_)
+            | EntityType::Ray(_)
+            | EntityType::XLine(_)
+            | EntityType::Insert(_)
+    )
+}
+
 pub fn validate_options(a: &BlockStretchAction) -> Result<(), &'static str> {
     options::validate(&a.offsets)?;
     if a.connections[0].code != a.connections[1].code
@@ -443,7 +501,7 @@ pub fn validate(
         // Whole-object moves can carry native subentity indexes we never dereference.
         if unique.len() != binding.indexes.len()
             || binding.indexes.iter().any(|i| {
-                *i < 0 || (*i as usize >= count && !matches!(entity, EntityType::Circle(_) | EntityType::Solid3D(_) | EntityType::Region(_) | EntityType::Tolerance(_)))
+                *i < 0 || (*i as usize >= count && !moves_whole(entity))
             })
         {
             return Err("A Stretch vertex binding no longer matches its object.");
@@ -549,11 +607,10 @@ pub fn validate_polar(
         if !a.action.dependencies.contains(&binding.handle) || !seen.insert(binding.handle) {
             return Err("The Polar Stretch action has invalid vertex bindings.");
         }
-        let count = control_points(
-            doc.get_entity(binding.handle)
-                .ok_or("A Polar Stretch target is unavailable.")?,
-        )?
-        .len();
+        let entity = doc
+            .get_entity(binding.handle)
+            .ok_or("A Polar Stretch target is unavailable.")?;
+        let count = control_points(entity)?.len();
         let unique = binding
             .indexes
             .iter()
@@ -563,7 +620,7 @@ pub fn validate_polar(
             || binding
                 .indexes
                 .iter()
-                .any(|i| *i < 0 || *i as usize >= count)
+                .any(|i| *i < 0 || (*i as usize >= count && !moves_whole(entity)))
         {
             return Err("A Polar Stretch vertex binding no longer matches its object.");
         }
@@ -659,6 +716,13 @@ pub fn apply(
             &synthetic
         }
     };
+    if matches!(e, EntityType::Hatch(hatch) if hatch_moves_whole(hatch, a)) {
+        crate::entities::dispatch::apply_transform(
+            e,
+            &crate::entities::transform::EntityTransform::Translate(delta),
+        );
+        return Ok(());
+    }
     match e {
         EntityType::Arc(arc) => {
             if !crate::entities::curve::stretch_arc_endpoints(

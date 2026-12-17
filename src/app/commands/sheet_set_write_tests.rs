@@ -220,3 +220,26 @@ fn a_new_sheet_writer_panic_brings_the_form_back() {
     assert!(error.contains("writer panic in the new sheet"), "{error}");
     assert_eq!(sheets(&app), 0, "no sheet joins the set");
 }
+
+/// #4913: a save goes through a file beside the set and a rename, and a
+/// copy read before another session's save is refused instead of
+/// overwriting that save.
+#[test]
+fn a_stale_copy_does_not_overwrite_another_sessions_save() {
+    let dir = std::env::temp_dir().join(format!("ocs-ss-stale-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("set.dst").display().to_string();
+    let mut first = SheetSetDatabase::new("Set", "");
+    write_set(&mut first, &path).expect("a new set is written");
+    let mut mine = read_set(&path).unwrap();
+    let mut theirs = read_set(&path).unwrap();
+    write_set(&mut theirs, &path).expect("the other session saves");
+    let saved = std::fs::read(&path).unwrap();
+    assert!(write_set(&mut mine, &path).is_err(), "the stale copy is refused");
+    assert_eq!(std::fs::read(&path).unwrap(), saved, "their save is kept");
+    let left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert_eq!(left.len(), 1, "no temporary file is left: {left:?}");
+    write_set(&mut theirs, &path).expect("the session that saved last saves again");
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -605,9 +605,9 @@ impl OpenCADStudio {
             .unwrap_or_else(|| "####".into());
         let defaults = crate::scene::creation_style::current_text_defaults(doc);
         self.command_line.push_output(&crate::tf!(
-            "MTEXT Current text style:  \"{}\"  Text height:  {:.4}",
+            "MTEXT Current text style:  \"{}\"  Text height:  {}",
             defaults.style_name,
-            defaults.height
+            crate::entities::prompt_values::length(defaults.height)
         ));
         let command = FieldPlaceCommand::new(
             value,
@@ -1126,6 +1126,38 @@ mod count_table_tests {
         // The item column holds about twenty characters, the count column six.
         assert!(table.columns[0].width >= 20.0 * 2.5 - 1e-9, "{}", table.columns[0].width);
         assert!(table.columns[1].width >= 6.0 * 2.5 - 1e-9, "{}", table.columns[1].width);
+    }
+
+    /// The count field's settings line gives the text height in LUNITS.
+    #[test]
+    fn count_field_text_height_follows_lunits() {
+        use crate::entities::common::{set_unit_context, unit_context, UnitContext};
+        let (mut app, i) = app();
+        let saved = unit_context();
+        set_unit_context(UnitContext {
+            lunits: 4,
+            luprec: 2,
+            ..saved
+        });
+        let height = crate::entities::prompt_values::length(
+            crate::scene::creation_style::current_text_defaults(
+                &app.tabs[i].scene.session.document,
+            )
+            .height,
+        );
+        let before = app.command_line.history.len();
+        let _ = app.start_count_field(i, "\\AcCount {}".into());
+        set_unit_context(saved);
+        assert!(height.ends_with('"'), "{height}");
+        let shown: Vec<_> = app.command_line.history[before..]
+            .iter()
+            .map(|entry| entry.text.as_str())
+            .collect();
+        let expected = format!("Text height:  {height}");
+        assert!(
+            shown.iter().any(|text| text.ends_with(&expected)),
+            "{shown:?}"
+        );
     }
 }
 

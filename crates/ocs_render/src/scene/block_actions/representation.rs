@@ -321,6 +321,11 @@ fn state_name(doc: &Document, def: Handle, insert: Handle) -> Option<(String, us
     let EntityType::Insert(reference) = doc.get_entity(insert)? else {
         return None;
     };
+    if let Some(saved) = super::instance::saved_visibility_name(doc, insert, parameter.eval_node_id) {
+        if let Some(index) = parameter.states.iter().position(|s| s.name == saved) {
+            return Some((saved.to_owned(), index));
+        }
+    }
     let rep = doc.block_records.get(&reference.block_name)?;
     // Array copies in a loaded representation may repeat the source
     // member's element ID with differing visibility; the first member
@@ -369,9 +374,10 @@ pub(super) fn apply_visibility(
 ) -> Result<(), &'static str> {
     let parameter = crate::scene::block_visibility::parameter(doc, def)
         .ok_or("Missing visibility parameter.")?;
+    let index = state;
     let state = parameter
         .states
-        .get(state)
+        .get(index)
         .ok_or("Missing visibility state.")?;
     let flags = parameter
         .all_blocks
@@ -392,6 +398,9 @@ pub(super) fn apply_visibility(
         .ok_or("Missing representation.")?
         .entity_handles
         .clone();
+    let (node, point, name) = (parameter.eval_node_id, parameter.def_point, state.name.clone());
+    super::instance::save_visibility_name(doc, insert, node, point, &name);
+    super::instance::update_attribute_visibility(doc, insert, index);
     for h in members {
         let id = doc.get_entity(h).and_then(authoring::element_id);
         // Array copies carry legacy tags (source id + cell * 100000);

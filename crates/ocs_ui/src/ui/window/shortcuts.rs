@@ -495,13 +495,18 @@ pub struct KeysView<'a> {
 /// Width of the Key and Command columns of the page.
 const PAGE_COLUMN: f32 = 160.0;
 
+/// The id of the page's list, to scroll it to the row an arrow key reaches.
+pub const PAGE_LIST_ID: &str = "shortcuts-page-list";
+
 /// The Keyboard shortcuts page: a search, the keys as caps with their
 /// command and what it does, and the editor's buttons under the list.
-/// `does` tells what a command does; `select` picks a row.
+/// `does` tells what a command does; `select` picks a row; `on_scroll` takes
+/// where the list is scrolled.
 pub fn page<'a>(
     view: &KeysView<'a>,
     does: &dyn Fn(&str) -> String,
     select: impl Fn(usize) -> Message,
+    on_scroll: impl Fn(iced::widget::scrollable::Viewport) -> Message + 'a,
 ) -> Element<'a, Message> {
     use crate::ui::style::panel_look as pl;
     let sm = Message::Shortcut;
@@ -641,7 +646,7 @@ pub fn page<'a>(
                 );
             }
         }
-        pl::list_well(list)
+        pl::list_well_id(list, PAGE_LIST_ID, on_scroll)
     };
 
     let mut problems = column![].spacing(2);

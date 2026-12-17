@@ -75,8 +75,8 @@ pub struct AttrRow {
     pub boundary_width: String,
     /// Annotative attribute (shown; the block decides).
     pub annotative: bool,
-    /// A field (code and referenced objects) the value was set from.
-    pub field: Option<(String, Vec<document::Handle>)>,
+    /// The fields the value is made of, with the text around them.
+    pub field: Option<AttrFields>,
     /// The value was retyped or a field inserted: the stored field is
     /// replaced when the row is written.
     pub field_changed: bool,
@@ -103,6 +103,116 @@ impl PartialEq for AttrRow {
             && self.boundary_width == other.boundary_width
             && self.field_changed == other.field_changed
             && self.annotative == other.annotative
+    }
+}
+
+/// One field of an attribute value.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AttrValueField {
+    pub code: String,
+    pub objects: Vec<document::Handle>,
+    /// What it shows; `####` while it cannot be evaluated.
+    pub value: String,
+    /// Its name, shown beside `####` (#5025).
+    pub name: String,
+}
+
+impl AttrValueField {
+    /// What the editor shows for it: its value, or `#### (Name)` while it
+    /// cannot be evaluated, so fields can be told apart.
+    pub fn label(&self) -> String {
+        if (self.value.is_empty() || self.value == "####") && !self.name.is_empty() {
+            format!("#### ({})", self.name)
+        } else {
+            self.value.clone()
+        }
+    }
+}
+
+/// An attribute value of text and fields (#5024): `template` holds
+/// `%<\_FldIdx n>%` where field `n` goes.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct AttrFields {
+    pub template: String,
+    pub fields: Vec<AttrValueField>,
+}
+
+impl AttrFields {
+    fn field_at(&self, operand: &str) -> Option<&AttrValueField> {
+        let n = operand
+            .strip_prefix("%<\\_FldIdx ")?
+            .strip_suffix(">%")?
+            .trim()
+            .parse::<usize>()
+            .ok()?;
+        self.fields.get(n)
+    }
+
+    /// The fields in the order the value shows them; text that only looks
+    /// like a placeholder stays text.
+    fn placed(&self) -> Vec<(std::ops::Range<usize>, &AttrValueField)> {
+        crate::ui::formula_input::operand_spans(&self.template)
+            .into_iter()
+            .filter_map(|span| Some((span.clone(), self.field_at(&self.template[span])?)))
+            .collect()
+    }
+
+    /// The value with each field as `show` gives it.
+    pub fn render(&self, show: impl Fn(&AttrValueField) -> String) -> String {
+        let (mut out, mut at) = (String::new(), 0);
+        for (span, field) in self.placed() {
+            out.push_str(&self.template[at..span.start]);
+            out.push_str(&show(field));
+            at = span.end;
+        }
+        out.push_str(&self.template[at..]);
+        out
+    }
+
+    /// The chip labels of the value box, one per `%<…>%` of the template.
+    pub fn labels(&self) -> Vec<String> {
+        crate::ui::formula_input::operand_spans(&self.template)
+            .into_iter()
+            .map(|span| {
+                self.field_at(&self.template[span.clone()])
+                    .map_or_else(|| self.template[span].to_string(), AttrValueField::label)
+            })
+            .collect()
+    }
+
+    /// Whether any field is left in the value.
+    pub fn is_empty(&self) -> bool {
+        self.placed().is_empty()
+    }
+
+    /// Put `field` in at byte `at` of the template (moved off a field and
+    /// onto a character boundary); returns the byte after it.
+    pub fn insert(&mut self, at: usize, field: AttrValueField) -> usize {
+        let mut at = at.min(self.template.len());
+        if let Some((span, _)) = self.placed().into_iter().find(|(span, _)| span.start < at && at < span.end) {
+            at = span.end;
+        }
+        while !self.template.is_char_boundary(at) {
+            at += 1;
+        }
+        let operand = format!("%<\\_FldIdx {}>%", self.fields.len());
+        self.fields.push(field);
+        self.template.insert_str(at, &operand);
+        at + operand.len()
+    }
+
+    /// The template and fields to write, numbered in the order they show;
+    /// a field taken out of the value is dropped.
+    pub fn parts(&self) -> (String, Vec<&AttrValueField>) {
+        let (mut template, mut at, mut fields) = (String::new(), 0, Vec::new());
+        for (span, field) in self.placed() {
+            template.push_str(&self.template[at..span.start]);
+            template.push_str(&format!("%<\\_FldIdx {}>%", fields.len()));
+            fields.push(field);
+            at = span.end;
+        }
+        template.push_str(&self.template[at..]);
+        (template, fields)
     }
 }
 
@@ -456,6 +566,12 @@ fn header<'a>(view: &AttrEditorView<'a>) -> Element<'a, Message> {
     .into()
 }
 
+/// The id of the attribute list, to scroll it to the row an arrow key
+/// reaches.
+pub fn list_id() -> iced::widget::Id {
+    iced::widget::Id::new("attribute-editor-list")
+}
+
 /// Attribute tab: the list and the selected row's value. `list_height` is
 /// Fill once the window has its frame, so the list follows a resize (#4518).
 fn attribute_tab<'a>(view: &AttrEditorView<'a>, list_height: Length) -> Element<'a, Message> {
@@ -480,7 +596,14 @@ fn attribute_tab<'a>(view: &AttrEditorView<'a>, list_height: Length) -> Element<
         let line = row![
             cell(r.tag.clone(), Length::FillPortion(3), false),
             cell(r.prompt.clone(), Length::FillPortion(4), false),
-            cell(one_line(&r.value), Length::FillPortion(5), false),
+            cell(
+                one_line(&r.field.as_ref().map_or_else(
+                    || r.value.clone(),
+                    |fields| fields.render(AttrValueField::label),
+                )),
+                Length::FillPortion(5),
+                false,
+            ),
         ]
         .spacing(6);
         list = list.push(
@@ -509,7 +632,15 @@ fn attribute_tab<'a>(view: &AttrEditorView<'a>, list_height: Length) -> Element<
                 }),
         );
     }
-    let list = container(scrollable(list).height(list_height))
+    let list = scrollable(list)
+        .id(list_id())
+        .on_scroll(|viewport| {
+            Message::Attr(AttrMsg::EditorListScrolled(
+                crate::ui::list_keys::ListView::from_viewport(viewport),
+            ))
+        })
+        .height(list_height);
+    let list = container(list)
         .padding(4)
         .width(Fill)
         .height(list_height)
@@ -521,17 +652,33 @@ fn attribute_tab<'a>(view: &AttrEditorView<'a>, list_height: Length) -> Element<
     } else {
         row.value.clone()
     };
-    let mut value = text_input("", &shown)
-        .size(12)
-        .padding([4, 8])
-        .width(Fill)
-        .style(field_style);
-    if !row.multiline {
-        let sel = view.selected;
-        value = value
-            .on_input(move |v| Message::Attr(AttrMsg::EditorInput { idx: sel, value: v }))
-            .on_submit(Message::Attr(AttrMsg::EditorApply));
-    }
+    let sel = view.selected;
+    // A value with fields edits as text and field chips; the caret says
+    // where the next field goes (#5024).
+    let value: Element<'a, Message> = match (&row.field, row.multiline) {
+        (Some(fields), false) => crate::ui::formula_input::formula_input(
+            &fields.template,
+            fields.labels(),
+            "",
+            move |template| Message::Attr(AttrMsg::EditorTemplate { idx: sel, template }),
+        )
+        .on_caret(|at| Message::Attr(AttrMsg::EditorCaret(at)))
+        .on_insert_field(|| Message::Attr(AttrMsg::EditorInsertField))
+        .into(),
+        _ => {
+            let mut value = text_input("", &shown)
+                .size(12)
+                .padding([4, 8])
+                .width(Fill)
+                .style(field_style);
+            if !row.multiline {
+                value = value
+                    .on_input(move |v| Message::Attr(AttrMsg::EditorInput { idx: sel, value: v }))
+                    .on_submit(Message::Attr(AttrMsg::EditorApply));
+            }
+            value.into()
+        }
+    };
     let side = |face: Element<'a, Message>, tip: Cow<'static, str>, m: Option<Message>| {
         let b = button(container(face).center_x(Fill))
             .style(button_style(false))
@@ -892,11 +1039,19 @@ pub enum AttrMsg {
     EditorTab(AttrTab),
     /// Select the row the Text Options / Properties tabs act on.
     EditorSelect(usize),
+    EditorListScrolled(crate::ui::list_keys::ListView),
     /// Live edit of the attribute value at row `idx` (Attribute tab).
     EditorInput {
         idx: usize,
         value: String,
     },
+    /// Live edit of a value with fields: its template.
+    EditorTemplate {
+        idx: usize,
+        template: String,
+    },
+    /// Where the caret is in the selected value's template.
+    EditorCaret(usize),
     // Text Options — all act on the selected row:
     EditorTextStyle(String),
     EditorJustify(String),
@@ -930,4 +1085,21 @@ pub enum AttrMsg {
     EditorAnnotative(bool),
     /// A colour chosen in the colour window.
     EditorColorValue(document::types::Color),
+}
+
+impl AttrMsg {
+    /// Typing in one of the window's text fields. A caret move is not
+    /// typing: the value field also reports one when another row shows in it.
+    pub fn is_typing(&self) -> bool {
+        matches!(
+            self,
+            AttrMsg::EditorInput { .. }
+                | AttrMsg::EditorTemplate { .. }
+                | AttrMsg::EditorHeight(_)
+                | AttrMsg::EditorRotation(_)
+                | AttrMsg::EditorWidth(_)
+                | AttrMsg::EditorOblique(_)
+                | AttrMsg::EditorBoundary(_)
+        )
+    }
 }

@@ -323,6 +323,18 @@ fn oriented_mtext_corner_groups(
         .collect()
 }
 
+/// Opacity of an MTEXT background mask from its transparency (group 441),
+/// packed like other DWG transparencies: 0x02 in the top byte marks an
+/// explicit alpha in the low byte (255 opaque). Anything else (0, ByLayer,
+/// ByBlock) draws the mask opaque. Like a leader's fill, the mask never
+/// drops below 10 % so it stays visible.
+pub fn mtext_background_opacity(transparency: i32) -> f32 {
+    if (transparency as u32) >> 24 != 0x02 {
+        return 1.0;
+    }
+    ((transparency & 0xff) as f32 / 255.0).clamp(0.1, 1.0)
+}
+
 pub fn explicit_mtext_background(entity: &EntityType) -> Option<[f32; 4]> {
     let EntityType::MText(text) = entity else {
         return None;
@@ -332,7 +344,7 @@ pub fn explicit_mtext_background(entity: &EntityType) -> Option<[f32; 4]> {
     }
     text.background_color
         .rgb()
-        .map(|(r, g, b)| [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0])
+        .map(|_| crate::display::tess_util::aci_to_rgba(&text.background_color))
 }
 
 pub fn text_contrast_background(entity: &EntityType, canvas: [f32; 4]) -> [f32; 4] {
@@ -1351,15 +1363,24 @@ fn tessellate_wires(
     // Zoom-adaptive circles scale their segment count from the current zoom level and radius.
     // Relative-PDSIZE points size their glyph from the current zoom so they
     // stay a roughly constant on-screen size; otherwise the header-driven path.
-    let te = crate::entities::circle::relative_render(entity, document, world_per_pixel)
-        .or_else(|| crate::entities::point::relative_render(entity, document, world_per_pixel))
-        .or_else(|| crate::entities::light::relative_render(entity, document, world_per_pixel))
-        .or_else(|| match entity {
-            EntityType::Text(text) => Some(crate::entities::text::to_render_at_scale(
-                text, document, anno_scale,
-            )),
-            _ => convert(entity, document),
-        });
+    let convert_entity = || {
+        crate::entities::circle::relative_render(entity, document, world_per_pixel)
+            .or_else(|| crate::entities::point::relative_render(entity, document, world_per_pixel))
+            .or_else(|| crate::entities::light::relative_render(entity, document, world_per_pixel))
+            .or_else(|| match entity {
+                EntityType::Text(text) => Some(crate::entities::text::to_render_at_scale(
+                    text, document, anno_scale,
+                )),
+                _ => convert(entity, document),
+            })
+    };
+    // A dashed curve is drawn from its points at every zoom, not by the GPU's
+    // exact circles and arcs, so the zoom-independent set samples it finely.
+    let te = if world_per_pixel.is_none() && pattern_length > 0.0 {
+        crate::entities::curve::with_fine_curves(convert_entity)
+    } else {
+        convert_entity()
+    };
     if let Some(mut te) = te {
         if let Some(center) = geometric_center(entity) {
             te.snap_pts.push((center, SnapHint::GeometricCenter));
@@ -1763,11 +1784,15 @@ fn tessellate_wires(
                                 );
                                 // Fill / mask — two triangles behind the glyphs.
                                 if has_fill {
-                                    let fill_color = if m.background_fill_flags & 0x02 != 0 {
+                                    let mut fill_color = if m.background_fill_flags & 0x02 != 0 {
                                         bg_color
                                     } else {
                                         color_or_inherit(&m.background_color, bg_color)
                                     };
+                                    // Group 441: the mask's own transparency,
+                                    // as a leader's background fill does.
+                                    fill_color[3] *=
+                                        mtext_background_opacity(m.background_transparency);
                                     let mut ft = Vec::with_capacity(6 * corner_groups.len());
                                     let mut ftl = Vec::with_capacity(6 * corner_groups.len());
                                     for corners in &corner_groups {
@@ -2591,9 +2616,10 @@ fn tessellate_wires(
 
     // ── Fallback for Viewport / Insert / Hatch / Ole2Frame ────────────────
     let (mut points_f64, snap_pts, tangent_geoms, mut key_vertices) = fallback_geometry(entity);
-    // A clipped viewport's frame follows its clip boundary.
+    // A clipped viewport's frame follows its clip boundary; a boundary kept
+    // with the clipping off draws the rectangle, as the viewport shows.
     if let EntityType::Viewport(viewport) = entity {
-        if !viewport.clip_boundary_handle.is_null() {
+        if crate::entities::viewport::is_clipped(viewport) {
             let polygon = crate::scene::project::clip_boundary_polygon_for_document(
                 document,
                 viewport.clip_boundary_handle,
@@ -3638,6 +3664,52 @@ mod tests {
             assert_eq!(wires(value, 0x03).len(), bare.len() + 1, "{value}: mask");
             assert_eq!(wires(value, 0x10).len(), bare.len() + 1, "{value}: frame");
         }
+    }
+
+    /// Group 441 carries the mask's own transparency, packed with 0x02 in
+    /// the top byte and the alpha in the low byte; the fill takes that
+    /// alpha, and a mask with no explicit transparency stays opaque.
+    #[test]
+    fn mtext_mask_takes_its_transparency() {
+        let fill_alpha = |transparency: i32| {
+            let mut text = document::entities::MText::with_value(
+                "MASK",
+                document::types::Vector3::new(0., 0., 0.),
+            );
+            text.height = 2.5;
+            text.background_fill_flags = 0x01;
+            text.background_color = document::types::Color::Index(1);
+            text.background_transparency = transparency;
+            let wires = tessellate(
+                &document::Document::new(),
+                Handle::new(123),
+                &EntityType::MText(Box::new(text)),
+                false,
+                [1.0; 4],
+                0.0,
+                [0.0; 8],
+                1.0,
+                1.0,
+                None,
+                None,
+                [0.0, 0.0, 0.0, 1.0],
+                false,
+                Default::default(),
+            );
+            let [fill] = &wires
+                .iter()
+                .filter(|wire| !wire.fill_tris.is_empty() && wire.points.is_empty())
+                .collect::<Vec<_>>()[..]
+            else {
+                panic!("one fill");
+            };
+            fill.color[3]
+        };
+        assert_eq!(fill_alpha(0), 1.0, "no transparency: opaque");
+        assert!((fill_alpha(0x0200_0080) - 128.0 / 255.0).abs() < 1e-6, "half");
+        assert_eq!(fill_alpha(0x0200_00ff), 1.0, "explicit opaque");
+        assert_eq!(fill_alpha(0x0200_0000), 0.1, "never below 10 %");
+        assert_eq!(fill_alpha(0x0100_0000), 1.0, "ByBlock: opaque");
     }
 
     /// The window's colour is a choice of colour, not a mask: bit 0 of the

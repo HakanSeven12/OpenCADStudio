@@ -69,6 +69,7 @@ apps:
       - home            # open/save/export drawings in the home directory
       - removable-media # same, on external drives / USB
       - network         # license / Patreon check
+      - cups-control    # printer list, sheets and print jobs through the CUPS socket (#4939)
       - opengl
       - graphics-core22
       - icon-themes
@@ -94,6 +95,11 @@ parts:
       - libxkbcommon-x11-0
       - libfontconfig1
       - libfreetype6
+      # The printer list, default printer and print jobs run lpstat and lp
+      # (cups-client), a printer's sheets come from ipptool (cups-ipp-utils);
+      # the host's copies are not visible inside the snap (#4939).
+      - cups-client
+      - cups-ipp-utils
 
   graphics-core22:
     after: [open-cad-studio]

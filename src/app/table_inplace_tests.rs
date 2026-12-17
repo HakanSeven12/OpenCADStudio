@@ -191,6 +191,42 @@ fn alt_enter_breaks_the_line_in_the_cell_and_enter_still_moves_down() {
     assert_eq!((cell.row, cell.column), (1, 0), "plain Enter still moves down");
 }
 
+/// A new line opened under a middle aligned text moves the text up; the caret
+/// stands below it, not through it.
+#[test]
+fn the_caret_of_a_new_line_stands_clear_of_the_text_above() {
+    let (mut app, handle) = fixture("PUMP");
+    let i = app.active_tab;
+    if let Some(EntityType::Table(table)) = app.tabs[i].scene.session.document.get_entity_mut(handle) {
+        let style = table.cell_mut(0, 0).unwrap().style.get_or_insert_with(Default::default);
+        style.alignment = 5;
+        style.property_flags.insert(document::entities::table::CellStylePropertyFlags::ALIGNMENT);
+    }
+    start(&mut app, handle);
+    let ink = |app: &OpenCADStudio| {
+        app.mtext_editor
+            .as_ref()
+            .unwrap()
+            .preview_wires
+            .iter()
+            .flat_map(|wire| wire.points.iter())
+            .filter(|p| p[1].is_finite())
+            .fold((f32::MAX, f32::MIN), |(lo, hi), p| (lo.min(p[1]), hi.max(p[1])))
+    };
+    let before = ink(&app);
+    let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ALT+ENTER".into())));
+    let after = ink(&app);
+    let editor = app.mtext_editor.as_ref().unwrap();
+    let caret = editor.glyph_boxes.iter().find(|b| b.vis == editor.caret).expect("a caret place");
+    assert!(after.0 > before.0, "the text makes room: {before:?} -> {after:?}");
+    assert!(
+        caret.ymax <= after.0 + 1e-4,
+        "caret {}..{} runs into the text {after:?}",
+        caret.ymin,
+        caret.ymax
+    );
+}
+
 #[test]
 fn tab_enter_and_arrows_move_the_editor_and_highlight() {
     let (mut app, handle) = fixture("first");
@@ -630,6 +666,7 @@ fn drawn_glyphs(document: &document::Document, table: &Table) -> Vec<[f64; 4]> {
         None,
         None,
         &none,
+        Default::default(),
     )
     .iter()
     .flat_map(|wire| wire.text_verts.iter())
@@ -811,7 +848,9 @@ fn copy_mismatches(
         let moved = glyphs_a
             .iter()
             .zip(&glyphs_b)
-            .filter(|(x, y)| x.iter().zip(y.iter()).any(|(p, q)| (p - q).abs() > 1e-3))
+            // Positions only: the UVs are places in the shared glyph atlas,
+            // which other tests running at the same time grow.
+            .filter(|(x, y)| x[..2].iter().zip(&y[..2]).any(|(p, q)| (p - q).abs() > 1e-3))
             .count();
         if moved > 0 {
             out.push(format!(
@@ -1930,4 +1969,75 @@ fn table_wire_colors(wire: &crate::display::wire_model::WireModel) -> Vec<[f32; 
     let mut colors = vec![wire.color];
     colors.extend(wire.text_verts.iter().map(|v| v.color));
     colors
+}
+
+/// A table made shorter than its text, by the bottom arrow or by the Table
+/// height property, keeps every row high enough for its wrapped lines: the
+/// rows grow back instead of sliding under the texts of their neighbours.
+#[test]
+fn a_table_made_shorter_keeps_its_rows_as_high_as_their_text() {
+    let long = "word ".repeat(40);
+    let heights = |app: &OpenCADStudio, handle: Handle| -> Vec<f64> {
+        match app.tabs[app.active_tab]
+            .scene
+            .session
+            .document
+            .get_entity(handle)
+        {
+            Some(EntityType::Table(table)) => table.rows.iter().map(|row| row.height).collect(),
+            _ => panic!("table"),
+        }
+    };
+    let needed = {
+        let (app, handle) = fixture(&long);
+        let document = &app.tabs[app.active_tab].scene.session.document;
+        let Some(EntityType::Table(table)) = document.get_entity(handle) else {
+            panic!("table")
+        };
+        let mut table = (**table).clone();
+        for row in &mut table.rows {
+            row.height = 1.0e-6;
+        }
+        crate::entities::table::settle_table(&mut table, document);
+        table.rows.iter().map(|row| row.height).collect::<Vec<_>>()
+    };
+    let fits = |found: &[f64], how: &str| {
+        for (row, (height, need)) in found.iter().zip(&needed).enumerate() {
+            assert!(
+                *height >= need - 1e-6,
+                "{how}: row {row} is {height} high, its text needs {need}"
+            );
+        }
+        assert!(
+            found.iter().sum::<f64>() < 30.0,
+            "{how}: the table got shorter"
+        );
+    };
+
+    let (mut app, handle) = fixture(&long);
+    let i = app.active_tab;
+    let dragged = app.perform_grip_drag(i, handle, 2, [0.0, -0.5, 0.0]);
+    assert!(dragged.is_ok(), "the drag was refused");
+    fits(&heights(&app, handle), "grip");
+    app.undo_active_tab();
+    assert_eq!(
+        heights(&app, handle),
+        [10.0; 3],
+        "one undo brings the rows back"
+    );
+
+    let (mut app, handle) = fixture(&long);
+    app.automation_op(&format!(
+        r#"{{"op":"select","handles":["{:X}"]}}"#,
+        handle.value()
+    ));
+    app.refresh_properties();
+    let _ = app.update(Message::Prop(crate::ui::properties::PropMsg::GeomInput {
+        field: "tbl_height",
+        value: "0.5".to_owned(),
+    }));
+    let _ = app.update(Message::Prop(crate::ui::properties::PropMsg::GeomCommit(
+        "tbl_height",
+    )));
+    fits(&heights(&app, handle), "property");
 }

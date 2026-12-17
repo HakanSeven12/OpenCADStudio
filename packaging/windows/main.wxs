@@ -21,10 +21,9 @@
       SummaryCodepage='1252' />
 
     <!-- The previous version is removed after the new one is installed, so
-         components that stay (the executable with its Start menu shortcut)
-         are kept instead of being deleted and recreated; a shortcut deleted
-         and recreated during one upgrade drops out of the Start menu (#3593).
-         Component GUIDs must therefore stay the same across releases. -->
+         components that stay (the executable and the shortcuts) are kept
+         instead of being deleted and recreated (#3593). Component GUIDs
+         must therefore stay the same across releases. -->
     <MajorUpgrade
       Schedule='afterInstallExecute'
       DowngradeErrorMessage='!(loc.DowngradeError)' />
@@ -50,17 +49,7 @@
               Name='OpenCADStudio.exe'
               DiskId='1'
               Source='$(var.Source)'
-              KeyPath='yes'>
-              <Shortcut
-                Id='StartMenuShortcut'
-                Directory='ProgramMenuDir'
-                Name='Open CAD Studio'
-                Description='!(loc.Launch)'
-                WorkingDirectory='APPLICATIONROOTDIRECTORY'
-                Icon='AppIcon.ico'
-                IconIndex='0'
-                Advertise='yes' />
-            </File>
+              KeyPath='yes' />
             <File Id='DwgIco' Name='dwg.ico' DiskId='1' Source='packaging\windows\dwg.ico' />
             <File Id='DxfIco' Name='dxf.ico' DiskId='1' Source='packaging\windows\dxf.ico' />
             <File
@@ -212,19 +201,31 @@
         </Directory>
       </Directory>
 
+      <!-- The Start menu shortcut points straight at the executable instead
+           of being advertised: an advertised shortcut carries the product
+           code, so once an upgrade removed the old product, Start and
+           taskbar pins made from it no longer resolved and dropped out
+           (#3593). It sits in Programs itself rather than the old
+           "Open CAD Studio" folder, so removing the previous version's
+           advertised shortcut there cannot take this one along. -->
       <Directory Id='ProgramMenuFolder'>
-        <Directory Id='ProgramMenuDir' Name='Open CAD Studio'>
-          <Component Id='ProgramMenuDirComp' Guid='34a788ba-f9d4-4e73-b1ff-9eb8749b369e'>
-            <RemoveFolder Id='ProgramMenuDir' On='uninstall' />
-            <RegistryValue
-              Root='HKCU'
-              Key='Software\Open CAD Studio'
-              Name='installed'
-              Type='integer'
-              Value='1'
-              KeyPath='yes' />
-          </Component>
-        </Directory>
+        <Component Id='StartMenuShortcutComp' Guid='0d6a3f8e-5b27-4c91-a4e6-8f1b2c7d9e40'>
+          <Shortcut
+            Id='StartMenuShortcut'
+            Name='Open CAD Studio'
+            Description='!(loc.Launch)'
+            Target='[APPLICATIONROOTDIRECTORY]OpenCADStudio.exe'
+            WorkingDirectory='APPLICATIONROOTDIRECTORY'
+            Icon='AppIcon.ico'
+            IconIndex='0' />
+          <RegistryValue
+            Root='HKCU'
+            Key='Software\Open CAD Studio'
+            Name='start_menu_shortcut'
+            Type='integer'
+            Value='1'
+            KeyPath='yes' />
+        </Component>
       </Directory>
       <Directory Id='DesktopFolder' Name='!(loc.Desktop)'>
         <Component Id='DesktopShortcutComp' Guid='c5c7f1c4-3d8a-4efd-b049-4662d9143dcd'>
@@ -255,7 +256,7 @@
       ConfigurableDirectory='APPLICATIONROOTDIRECTORY'>
       <ComponentRef Id='MainExecutable' />
       <ComponentRef Id='DefaultPrograms' />
-      <ComponentRef Id='ProgramMenuDirComp' />
+      <ComponentRef Id='StartMenuShortcutComp' />
       <?ifdef LispPluginDir ?>
       <ComponentRef Id='LispPluginCore' />
       <ComponentRef Id='LispPluginTutorials' />

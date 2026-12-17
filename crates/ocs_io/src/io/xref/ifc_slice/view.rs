@@ -23,6 +23,20 @@ impl View {
         self.token.is_some()
     }
 
+    /// The storey the plan is cut from, its cut height and its projection
+    /// depth, as the reference was attached.
+    pub fn storey(&self) -> &str {
+        &self.storey
+    }
+
+    pub fn cut(&self) -> f64 {
+        self.cut
+    }
+
+    pub fn depth(&self) -> f64 {
+        self.depth
+    }
+
     pub fn new(
         model: &PlanModel,
         storey_index: usize,

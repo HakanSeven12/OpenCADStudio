@@ -139,19 +139,19 @@ impl OpenCADStudio {
         self.push_undo_snapshot(i, "IMPORTPOINTS");
         let layer = super::point_tools::point_layer(&self.tabs[i].scene.session.document, self.tabs[i].active_layer.clone());
         let scene = &mut self.tabs[i].scene;
-        let mut added = Vec::new();
-        for p in &points {
-            let doc = &mut scene.session.document;
-            let at = Vector3::new(p.position[0], p.position[1], p.position[2]);
-            let free = p.number.filter(|n| !c3d::cogo_points(doc).iter().any(|q| q.number == *n));
-            match c3d::add_cogo_point(doc, free, at, p.description.as_deref(), None, Some(&layer)) {
-                Ok(h) => added.push((h, crate::scene::ChangeKind::Added)),
-                Err(e) => {
-                    self.command_line.push_error(&e.to_string());
-                    break;
-                }
+        // One pass over the point database for the whole file (#4921): a
+        // point at a time read and rewrote it for every point.
+        let new: Vec<_> = points
+            .iter()
+            .map(|p| (p.number, Vector3::new(p.position[0], p.position[1], p.position[2]), p.description.as_deref()))
+            .collect();
+        let added: Vec<_> = match c3d::create::add_cogo_points(&mut scene.session.document, &new, Some(&layer)) {
+            Ok(handles) => handles.into_iter().map(|h| (h, crate::scene::ChangeKind::Added)).collect(),
+            Err(e) => {
+                self.command_line.push_error(&e.to_string());
+                Vec::new()
             }
-        }
+        };
         scene.bump_entities(&added);
         self.tabs[i].dirty |= !added.is_empty();
         self.command_line.push_info(&crate::tf!(

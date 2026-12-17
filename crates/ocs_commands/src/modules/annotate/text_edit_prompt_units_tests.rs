@@ -31,3 +31,9 @@ fn textalign_spacing_follows_lunits() {
     let text = plain(&in_drawing_units(|| command.prompt()));
     assert!(text.contains("<1'-6\">"), "{text}");
 }
+
+#[test]
+fn textalign_spacing_readout_follows_lunits() {
+    let text = plain(&in_drawing_units(|| spacing_label(Spacing::Set, 18.0)));
+    assert!(text.contains("1'-6\""), "{text}");
+}

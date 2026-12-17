@@ -878,11 +878,16 @@ impl V4Connection {
             }
         }
         let incoming = self.incoming.lock().unwrap_or_else(|e| e.into_inner());
+        // A zero `wait` still takes what has already arrived (a poll from
+        // the UI thread must not block it); a run of frames that keeps
+        // coming is cut off once the wait is spent.
+        let mut served = 0usize;
         loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
+            if remaining.is_zero() && served >= 64 {
                 return Ok(None);
             }
+            served += 1;
             match incoming.recv_timeout(remaining) {
                 Ok(HostIncoming::Response { id: rid, payload }) => {
                     let mine = self

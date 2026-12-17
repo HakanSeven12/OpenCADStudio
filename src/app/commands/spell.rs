@@ -334,6 +334,7 @@ impl OpenCADStudio {
         state.running = false;
         state.current = None;
         state.status.clear();
+        state.list_keys.active = false;
         self.tabs[i].scene.session.deselect_all();
         self.spell = Some(state);
         self.active_modal = Some(crate::app::ModalKind::Spell);
@@ -525,7 +526,15 @@ impl OpenCADStudio {
                 state.status.clear();
                 self.spell_advance(i);
             }
-            SpellMsg::Replacement(v) | SpellMsg::Suggestion(v) => state.replacement = v,
+            SpellMsg::Replacement(v) => {
+                state.list_keys.active = false;
+                state.replacement = v;
+            }
+            SpellMsg::Suggestion(v) => {
+                state.list_keys.active = true;
+                state.replacement = v;
+            }
+            SpellMsg::ListScrolled(view) => state.list_keys.view = Some(view),
             SpellMsg::Change | SpellMsg::ChangeAll => {
                 let Some(found) = state.current.clone() else {
                     return Task::none();

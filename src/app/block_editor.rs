@@ -438,6 +438,7 @@ impl OpenCADStudio {
             preview,
             description,
             error,
+            list_keys: Default::default(),
         });
         self.active_modal = Some(ModalKind::BlockEditPicker);
         self.reset_modal_geometry();

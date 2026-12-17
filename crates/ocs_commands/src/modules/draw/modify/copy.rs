@@ -158,7 +158,8 @@ impl CadCommand for CopyCommand {
                 )
                 .into_owned(),
                 Step::Displacement => {
-                    crate::t!("Specify displacement <0.0000,0.0000,0.0000>:").into_owned()
+                    let zero = crate::entities::prompt_values::length(0.0);
+                    crate::tf!("Specify displacement <{},{},{}>:", zero, zero, zero).into_owned()
                 }
             };
         }

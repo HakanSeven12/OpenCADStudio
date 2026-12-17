@@ -388,6 +388,7 @@ async fn parse_web_document(name: &str, bytes: &[u8]) -> Result<Document, String
     fix_viewport_status_flags(&mut doc);
     fix_empty_layout_viewport_lists(&mut doc);
     fix_double_placed_dimension_pictures(&mut doc);
+    crate::entities::table::restore_table_text_heights(&mut doc);
     fix_current_style_names(&mut doc);
     Ok(doc)
 }
@@ -487,6 +488,7 @@ pub fn load_bytes(name: &str, bytes: Vec<u8>) -> Result<Document, String> {
             fix_viewport_status_flags(&mut doc);
             fix_empty_layout_viewport_lists(&mut doc);
             fix_double_placed_dimension_pictures(&mut doc);
+            crate::entities::table::restore_table_text_heights(&mut doc);
             fix_current_style_names(&mut doc);
             crate::entities::field::local_header_dates(&mut doc);
             Ok(doc)
@@ -500,6 +502,7 @@ pub fn load_bytes(name: &str, bytes: Vec<u8>) -> Result<Document, String> {
             fix_dxf_attribute_insertion(&mut doc);
             fix_viewport_status_flags(&mut doc);
             fix_double_placed_dimension_pictures(&mut doc);
+            crate::entities::table::restore_table_text_heights(&mut doc);
             fix_current_style_names(&mut doc);
             crate::entities::field::local_header_dates(&mut doc);
             Ok(doc)
@@ -837,6 +840,7 @@ pub fn finalize_loaded_outcome(
     fix_viewport_status_flags(doc);
     fix_empty_layout_viewport_lists(doc);
     fix_double_placed_dimension_pictures(doc);
+    crate::entities::table::restore_table_text_heights(doc);
     fix_current_style_names(doc);
     crate::entities::field::local_header_dates(doc);
     resolve_raster_image_paths(doc, path.parent());
@@ -2474,9 +2478,21 @@ where
         ocs_save::prune_unwritable_dwg_records(&mut doc, version);
     }
     let result = match ext.as_str() {
-        "dxf" => DxfWriter::new(&doc)
-            .write_to_file(&temp_path)
-            .map_err(|e| SaveFailure::other(e.to_string())),
+        "dxf" => {
+            let options = take_dxf_save_options(path);
+            if !options.preview {
+                doc.preview = None;
+            }
+            let mut writer = DxfWriter::new(&doc);
+            if options.version == Some(document::DxfVersion::AC1009) {
+                writer = writer.with_version(document::DxfVersion::AC1009);
+            }
+            if let Some(places) = options.precision {
+                writer = writer.with_precision(places);
+            }
+            writer.set_binary(options.binary);
+            writer.write_to_file(&temp_path).map_err(|e| SaveFailure::other(e.to_string()))
+        }
         other => match ocs_save::external_format(other) {
             Some(format) => {
                 ocs_save::write_external_for_edit(&doc, format, allow_loss, ifccad_session)
@@ -2757,6 +2773,60 @@ pub fn write_file_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         return Err(err);
     }
     commit_atomic_temp(&temp_path, path)
+}
+
+/// The options of a DXF save asked on the command line (DXFOUT, SAVEAS):
+/// the decimal places of its real values, binary output, the DXF version
+/// and whether the preview image is kept.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DxfSaveOptions {
+    pub precision: Option<u8>,
+    pub binary: bool,
+    pub version: Option<document::DxfVersion>,
+    pub preview: bool,
+}
+
+impl Default for DxfSaveOptions {
+    fn default() -> Self {
+        Self { precision: None, binary: false, version: None, preview: true }
+    }
+}
+
+impl DxfSaveOptions {
+    /// From the command line's answers: `{"precision", "binary", "version",
+    /// "preview"}`, each optional.
+    pub fn from_json(value: &serde_json::Value) -> Self {
+        Self {
+            // 16, the most, keeps every value as it is.
+            precision: value["precision"].as_u64().filter(|p| *p < 16).map(|p| p as u8),
+            binary: value["binary"].as_bool().unwrap_or(false),
+            version: value["version"].as_str().and_then(|v| match v {
+                "R12" => Some(document::DxfVersion::AC1009),
+                other => parse_target_version(other).ok(),
+            }),
+            preview: value["preview"].as_bool().unwrap_or(true),
+        }
+    }
+}
+
+// ponytail: options handed to the save of one path through a global, as the
+// save runs on a worker behind several layers; a field on the save request
+// if more callers need them.
+static DXF_SAVE_OPTIONS: std::sync::Mutex<Vec<(PathBuf, DxfSaveOptions)>> = std::sync::Mutex::new(Vec::new());
+
+/// Write the next DXF save to `path` with `options`.
+pub fn set_dxf_save_options(path: &Path, options: DxfSaveOptions) {
+    let mut pending = DXF_SAVE_OPTIONS.lock().unwrap_or_else(|e| e.into_inner());
+    pending.retain(|(p, _)| p != path);
+    pending.push((path.to_path_buf(), options));
+}
+
+fn take_dxf_save_options(path: &Path) -> DxfSaveOptions {
+    let mut pending = DXF_SAVE_OPTIONS.lock().unwrap_or_else(|e| e.into_inner());
+    match pending.iter().position(|(p, _)| p == path) {
+        Some(at) => pending.remove(at).1,
+        None => DxfSaveOptions::default(),
+    }
 }
 
 /// The version a save actually writes. A drawing read from a release the

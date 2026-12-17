@@ -3,26 +3,16 @@ use crate::ui::window::drafting_settings::{DraftingSettingsState, DraftingSettin
 
 /// The Drafting Settings dialog's state, read from the application.
 pub(crate) fn drafting_settings_from_app(app: &OpenCADStudio) -> DraftingSettingsState {
-    let snap_x = app.snapper.snap_spacing_x;
-    let snap_y = app.snapper.snap_spacing_y;
-    // The dialog has no stored "equal" flag, so infer it: equal when
-    // X and Y match. This keeps the checkbox checked for the common
-    // case (including fresh defaults of 10/10).
-    let snap_equal = (snap_x - snap_y).abs() < 1e-6;
-    DraftingSettingsState {
+    let mut state = DraftingSettingsState {
         active_tab: DraftingSettingsTab::SnapAndGrid,
         snap_on: app.snapper.grid_snap(),
         grid_on: app.panels_shown.show_grid,
-        snap_x_input: crate::ui::window::drafting_settings::format_snap_spacing(snap_x),
-        snap_y_input: crate::ui::window::drafting_settings::format_snap_spacing(snap_y),
-        snap_equal,
-        grid_x_input: crate::ui::window::drafting_settings::format_snap_spacing(
-            app.prefs.grid_spacing_x,
-        ),
-        grid_y_input: crate::ui::window::drafting_settings::format_snap_spacing(
-            app.prefs.grid_spacing_y,
-        ),
-        grid_major_input: format!("{}", app.prefs.grid_major_every),
+        snap_x_input: String::new(),
+        snap_y_input: String::new(),
+        snap_equal: true,
+        grid_x_input: String::new(),
+        grid_y_input: String::new(),
+        grid_major_input: String::new(),
         grid_adaptive: app.prefs.grid_adaptive,
         grid_beyond_limits: app.prefs.grid_beyond_limits,
         grid_axes: app.prefs.grid_axes,
@@ -50,7 +40,10 @@ pub(crate) fn drafting_settings_from_app(app: &OpenCADStudio) -> DraftingSetting
         quick_props_on: app.prefs.quick_properties,
         quick_props_float: app.prefs.quick_properties_float,
         selection_cycling_on: app.selection_ui.selection_cycling > 0,
-    }
+        selection_cycling_list: app.selection_ui.selection_cycling.abs() != 1,
+    };
+    state.show_spacing(&app.drafting_settings.spacing);
+    state
 }
 
 impl OpenCADStudio {
@@ -108,8 +101,9 @@ impl OpenCADStudio {
             return true;
         };
         use crate::ui::window::drafting_settings::applied_spacing;
-        let x = applied_spacing(&state.snap_x_input, self.snapper.snap_spacing_x);
-        let y = applied_spacing(&state.snap_y_input, self.snapper.snap_spacing_y);
+        let current = self.drafting_settings.spacing;
+        let x = applied_spacing(&state.snap_x_input, current.snap[0]);
+        let y = applied_spacing(&state.snap_y_input, current.snap[1]);
         let (Some(sx), Some(sy)) = (x, y) else {
             self.command_line
                 .push_error(crate::t!("Snap X and Y spacings must be positive numbers.").as_ref());
@@ -122,8 +116,8 @@ impl OpenCADStudio {
                 live.snap_y_input = live.snap_x_input.clone();
             }
         }
-        let gx = applied_spacing(&state.grid_x_input, self.prefs.grid_spacing_x);
-        let gy = applied_spacing(&state.grid_y_input, self.prefs.grid_spacing_y);
+        let gx = applied_spacing(&state.grid_x_input, current.grid[0]);
+        let gy = applied_spacing(&state.grid_y_input, current.grid[1]);
         let gm = crate::ui::window::drafting_settings::parse_grid_major(&state.grid_major_input);
         let (Some(gx), Some(gy), Some(gm)) = (gx, gy, gm) else {
             self.command_line.push_error(
@@ -133,17 +127,18 @@ impl OpenCADStudio {
             return false;
         };
         self.panels_shown.show_grid = state.grid_on;
-        self.prefs.grid_spacing_x = gx;
-        self.prefs.grid_spacing_y = gy;
-        self.prefs.grid_major_every = gm;
+        self.set_view_spacing(
+            self.active_tab,
+            crate::scene::ViewSpacing {
+                snap: [sx, sy],
+                grid: [gx, gy],
+                major_every: gm,
+            },
+        );
         self.prefs.grid_adaptive = state.grid_adaptive;
         self.prefs.grid_beyond_limits = state.grid_beyond_limits;
         self.prefs.grid_axes = state.grid_axes;
         self.snapper.grid_snap_on = state.snap_on;
-        self.prefs.snap_spacing_x = sx;
-        self.prefs.snap_spacing_y = sy;
-        self.snapper.snap_spacing_x = sx;
-        self.snapper.snap_spacing_y = sy;
         self.prefs.isometric_drafting = state.isometric;
         self.prefs.iso_plane = state.iso_plane;
         self.sync_iso_axes();
@@ -193,6 +188,13 @@ impl OpenCADStudio {
         self.prefs.quick_properties = state.quick_props_on;
         self.prefs.quick_properties_float = state.quick_props_float;
         self.toggle_selection_cycling(state.selection_cycling_on);
+        // SELECTIONCYCLING 2 shows the list box, 1 only the badge (and
+        // Shift+Space); a negative mode keeps its kind while off.
+        let mode = self.selection_ui.selection_cycling;
+        if mode != 0 {
+            let kind = if state.selection_cycling_list { 2 } else { 1 };
+            self.set_selection_cycling(kind * mode.signum());
+        }
         self.sync_vport_display(self.active_tab);
         true
     }
@@ -241,6 +243,7 @@ mod tests {
             quick_props_on: false,
             quick_props_float: false,
             selection_cycling_on: false,
+            selection_cycling_list: true,
         };
         let mut state2 = state1.clone();
         assert!(!state2.is_dirty(&state1));
@@ -293,6 +296,7 @@ mod tests {
             quick_props_on: false,
             quick_props_float: false,
             selection_cycling_on: false,
+            selection_cycling_list: true,
         };
 
         let mut modded = base.clone();

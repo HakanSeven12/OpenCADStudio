@@ -776,6 +776,9 @@ impl OpenCADStudio {
         if let Some(layer_attrs) = req["layer_attributes"].as_bool() {
             request.layer_attributes = layer_attrs;
         }
+        if let Some(pdf_layers) = req["pdf_layers"].as_bool() {
+            request.pdf_layers = pdf_layers;
+        }
         if req.get("upside_down").is_some() {
             request.upside_down = req["upside_down"].as_bool().unwrap_or(false);
         }
@@ -944,6 +947,9 @@ impl OpenCADStudio {
                     }
                     if req["layer_attributes"].is_boolean() {
                         page_dialog.layer_attributes = request.layer_attributes;
+                    }
+                    if req["pdf_layers"].is_boolean() {
+                        page_dialog.pdf_layers = request.pdf_layers;
                     }
                     if req["scale_lineweights"].is_boolean() {
                         page_dialog.scale_lw = request.scale_lw;
@@ -4048,7 +4054,7 @@ impl OpenCADStudio {
             // With a Feature Line menu window open: "site=", "new_site",
             // "name=on|off", "style=", "style_on=on|off", "layer=",
             // "layer_choice=named|current|entity", "erase=", "assign=",
-            // "weed=", "profile=", "mid_ordinate=", "spiral=", "dynamic=",
+            // "weed=", "profile=", "profile_list", "mid_ordinate=", "spiral=", "dynamic=",
             // "template", "template_name=", "template_ok", "assign_mode=0|2",
             // "assign_elevation=", "assign_surface=", "assign_ok",
             // "weed_angle=", "weed_grade=", "weed_length=", "weed_distance=",
@@ -4108,6 +4114,7 @@ impl OpenCADStudio {
                         "assign" => F::Assign(on),
                         "weed" => F::Weed(on),
                         "profile" => F::Profile(value.into()),
+                        "profile_list" => F::ProfileListOpen,
                         "mid_ordinate" => F::MidOrdinate(value.into()),
                         "spiral" => F::Spiral(value.into()),
                         "dynamic" => F::Dynamic(on),
@@ -4289,6 +4296,16 @@ impl OpenCADStudio {
                         "rename_field" => D::RenameField(value.parse().map_err(|_| bad())?),
                         "renumber_increment" => D::RenumberIncrement(value.into()),
                         "ok" if misc && self.dialogs.parcel_dialogs.renumber.is_some() => D::RenumberOk,
+                        "ok" if misc && self.dialogs.parcel_dialogs.table.is_some() => D::TableOk,
+                        "table_layer" => D::TableLayer(value.into()),
+                        "table_apply" => D::TableApply(value.parse().map_err(|_| bad())?, true),
+                        "table_unapply" => D::TableApply(value.parse().map_err(|_| bad())?, false),
+                        "table_pick" => D::TablePick,
+                        "table_split" => D::TableSplit(on),
+                        "table_rows" => D::TableRows(value.into()),
+                        "table_stack" => D::TableStack(value.into()),
+                        "table_offset" => D::TableOffset(value.into()),
+                        "table_tile" => D::TableAcross(value != "down"),
                         "parcel_layer" => D::ParcelLayer(value.into()),
                         "segment_layer" => D::SegmentLayer(value.into()),
                         "area_label" => D::AreaLabel(value.into()),
@@ -6409,6 +6426,28 @@ impl OpenCADStudio {
                     }
                 }
                 return Ok(Task::none());
+            }
+            // Read what an open native dialog shows (#4839): `dialog` names it
+            // as `state` lists it (`modal`, `tool_windows`), else the
+            // front-most one. The answer comes once the window was walked.
+            "dialog_inspect" => {
+                let open: Vec<crate::app::ModalKind> = self
+                    .active_modal
+                    .into_iter()
+                    .chain(self.tool_ui.tool_windows.iter().rev().map(|t| t.kind))
+                    .collect();
+                let kind = match req["dialog"].as_str() {
+                    Some(name) => open.into_iter().find(|k| format!("{k:?}").eq_ignore_ascii_case(name)),
+                    None => open.into_iter().next(),
+                };
+                let Some(kind) = kind else {
+                    return Err(failure("no_dialog", "No dialog of that name is open"));
+                };
+                return Ok(crate::ui::modal::dialog_inspect(kind).map(move |items| {
+                    Message::Control(ControlMsg::DialogInspected(
+                        json!({"dialog":format!("{kind:?}"),"items":items}),
+                    ))
+                }));
             }
             "close_document" => Message::Tab(TabMsg::Close(self.tabs[self.active_tab].id)),
             "toggle_properties" => Message::Panels(PanelsMsg::ToggleProperties),

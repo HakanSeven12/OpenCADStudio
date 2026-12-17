@@ -174,6 +174,11 @@ impl IfccadSession {
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| e.to_string())?;
         for (handle, marker, path, source) in sources.into_iter().flatten() {
+            // IFC definitions use their own recipe/continuity CAD mapping, not
+            // the DWG source-basis and FileDepList preparation below.
+            if source.source.format() == document::ifccad::IfccadExternalSourceFormat::Ifc {
+                continue;
+            }
             if source.source.format() != document::ifccad::IfccadExternalSourceFormat::Dwg {
                 return Err(format!(
                     "XREF {}: convert the external source to DWG before CAD export",
@@ -269,7 +274,8 @@ impl IfccadSession {
             .collect()
     }
 
-    /// Whether this session carries content that ordinary CAD formats cannot retain.
+    /// Whether retained roots lack CAD geometry (diagnostics only).
+    /// Save decisions must use `requires_ifccad_preservation` with the live document.
     pub fn has_blocked_entities(&self) -> bool {
         self.0.as_ref().is_some_and(|context| {
             context
@@ -278,6 +284,17 @@ impl IfccadSession {
                 .blocked_entities()
                 .next()
                 .is_some()
+        })
+    }
+
+    /// Whether a CAD save or recovery snapshot would omit retained source data.
+    /// Reassess the live document after edits, deletion and undo/redo.
+    pub fn requires_ifccad_preservation(&self, doc: &Document) -> bool {
+        self.0.as_ref().is_some_and(|context| {
+            context
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .requires_ifccad_preservation(doc)
         })
     }
 
@@ -300,7 +317,7 @@ impl IfccadSession {
             }
             document::validate_cad_external_sources(doc).map_err(|e| e.to_string())?;
         }
-        if super::is_ifccad_extension(ext) || !self.has_blocked_entities() {
+        if super::is_ifccad_extension(ext) || !self.requires_ifccad_preservation(doc) {
             Ok(())
         } else {
             Err("This drawing has retained IFCCAD content. Save it as .ifccad to keep that content.".into())

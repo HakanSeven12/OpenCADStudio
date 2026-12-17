@@ -16,6 +16,9 @@
 /// units, its colour as drawn on paper, and the text it draws.
 pub struct Stroke {
     pub runs: Vec<Vec<[f64; 2]>>,
+    /// Curves kept as curves (#5027): each run is cubic Bézier spans,
+    /// `[start, control, control, end, control, control, end, …]`.
+    pub curves: Vec<Vec<[f64; 2]>>,
     pub rgb: [u8; 3],
     pub labels: Vec<Label>,
 }
@@ -44,6 +47,7 @@ pub fn strokes_extent(strokes: &[Stroke]) -> Option<([f64; 2], [f64; 2])> {
     };
     for stroke in strokes {
         stroke.runs.iter().flatten().copied().for_each(&mut grow);
+        stroke.curves.iter().flatten().copied().for_each(&mut grow);
         for label in &stroke.labels {
             let [x, y] = label.origin;
             let (sin, cos) = label.rotation.sin_cos();
@@ -64,25 +68,13 @@ pub const CAP_RATIO: f64 = 0.72;
 pub const SVG_FORMAT: &str = "image/svg+xml";
 
 /// The formats one copy puts on this platform's clipboard, with their
-/// bytes: the markup as text, and as SVG. Empty where this module does not
-/// write the clipboard.
+/// bytes: the markup under the SVG format only. As text it reached every
+/// program that pastes text: Rhino ran it as commands, Notepad and Word
+/// showed the markup (#4974). Empty where this module does not write the
+/// clipboard.
 pub fn formats(svg: &str) -> Vec<(&'static str, Vec<u8>)> {
-    if cfg!(target_os = "windows") {
-        let text: Vec<u8> = svg
-            .encode_utf16()
-            .chain([0])
-            .flat_map(u16::to_le_bytes)
-            .collect();
-        vec![
-            ("CF_UNICODETEXT", text),
-            (SVG_FORMAT, svg.as_bytes().to_vec()),
-        ]
-    } else if cfg!(target_os = "linux") {
-        vec![
-            ("UTF8_STRING", svg.as_bytes().to_vec()),
-            ("text/plain;charset=utf-8", svg.as_bytes().to_vec()),
-            (SVG_FORMAT, svg.as_bytes().to_vec()),
-        ]
+    if cfg!(any(target_os = "windows", target_os = "linux")) {
+        vec![(SVG_FORMAT, svg.as_bytes().to_vec())]
     } else {
         Vec::new()
     }
@@ -90,8 +82,7 @@ pub fn formats(svg: &str) -> Vec<(&'static str, Vec<u8>)> {
 
 /// Put `svg` on the system clipboard in all its `formats`, in one write,
 /// and on Windows `strokes` as a metafile with them. `false` when this
-/// platform has no such write, or it failed; the caller then puts the text
-/// there through the GUI toolkit.
+/// platform has no such write, or it failed.
 pub fn write(svg: &str, strokes: &[Stroke]) -> bool {
     let formats = formats(svg);
     if formats.is_empty() {
@@ -188,7 +179,7 @@ mod windows {
     use windows_sys::Win32::Foundation::{GlobalFree, HGLOBAL, POINT, RECT};
     use windows_sys::Win32::Graphics::Gdi::{
         CloseEnhMetaFile, CreateEnhMetaFileW, CreateFontW, CreatePen, DeleteEnhMetaFile,
-        DeleteObject, Polyline, SelectObject, SetBkMode, SetMapMode, SetTextAlign, SetTextColor,
+        DeleteObject, PolyBezier, Polyline, SelectObject, SetBkMode, SetMapMode, SetTextAlign, SetTextColor,
         TextOutW, FW_BOLD, FW_NORMAL, HENHMETAFILE, MM_HIMETRIC, PS_SOLID, TA_BASELINE, TA_LEFT,
         TRANSPARENT,
     };
@@ -242,6 +233,10 @@ mod windows {
                 for run in stroke.runs.iter().filter(|run| run.len() > 1) {
                     let points: Vec<POINT> = run.iter().copied().map(to_device).collect();
                     Polyline(dc, points.as_ptr(), points.len() as i32);
+                }
+                for curve in stroke.curves.iter().filter(|c| c.len() >= 4 && c.len() % 3 == 1) {
+                    let points: Vec<POINT> = curve.iter().copied().map(to_device).collect();
+                    PolyBezier(dc, points.as_ptr(), points.len() as u32);
                 }
                 SelectObject(dc, old);
                 DeleteObject(pen);
@@ -632,5 +627,17 @@ mod tests {
                 (Some(SVG_FORMAT), svg.as_bytes().to_vec()),
             ]
         );
+    }
+
+    /// A copy offers no text: Rhino ran the markup as commands (#4974).
+    #[test]
+    fn a_copy_puts_the_svg_on_no_text_format() {
+        let formats = formats("<svg/>");
+        if cfg!(any(target_os = "windows", target_os = "linux")) {
+            assert_eq!(formats, vec![(SVG_FORMAT, b"<svg/>".to_vec())]);
+            assert_eq!(wayland_offers(&formats), vec![(Some(SVG_FORMAT), b"<svg/>".to_vec())]);
+        } else {
+            assert!(formats.is_empty());
+        }
     }
 }

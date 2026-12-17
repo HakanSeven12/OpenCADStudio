@@ -262,7 +262,13 @@ impl OpenCADStudio {
                 return;
             }
         };
-        if data.points.is_empty() && data.surfaces.is_empty() {
+        for (what, n) in &data.alignments.skipped {
+            self.command_line.push_info(&crate::tf!("LANDXMLIMPORT: left out: {} x {}", n, what));
+        }
+        for note in &data.alignments.notes {
+            self.command_line.push_info(&format!("LANDXMLIMPORT: {note}"));
+        }
+        if data.points.is_empty() && data.surfaces.is_empty() && data.alignments.alignments.is_empty() {
             self.command_line.push_info(
                 crate::t!("LANDXMLIMPORT: no survey points or TIN surfaces found.").as_ref(),
             );
@@ -317,11 +323,28 @@ impl OpenCADStudio {
                 }
             }
         }
+        let surface_count = changes.len();
+        let mut errors = Vec::new();
+        let doc = &mut self.tabs[i].scene.session.document;
+        let made = super::alignment_import::add_all(doc, &data.alignments.alignments, |_| layer.clone(), &mut errors);
+        changes.extend(made.handles.iter().map(|h| (*h, crate::scene::ChangeKind::Added)));
+        // One alignment that could not be made is a warning on an import
+        // that worked; the command fails only when nothing came in.
+        for e in &errors {
+            if changes.is_empty() {
+                self.command_line.push_error(&format!("LANDXMLIMPORT: {e}"));
+            } else {
+                self.command_line.push_info(&format!("LANDXMLIMPORT: warning: {e}"));
+            }
+        }
+        if made.alignments > 0 {
+            self.command_line.push_output(crate::tf!("LANDXMLIMPORT: {} alignment(s), {} profile(s).", made.alignments, made.profiles).as_ref());
+        }
         if !changes.is_empty() {
             self.tabs[i].scene.bump_entities(&changes);
         }
         self.tabs[i].dirty = true;
-        let message = match changes.len() {
+        let message = match surface_count {
             0 => crate::tf!(
                 "LANDXMLIMPORT: imported {} survey point(s). Use ZOOM EXTENTS to view.",
                 data.points.len()
@@ -343,6 +366,19 @@ fn read_landxml_file(path: &str) -> Result<LandXmlData, String> {
     Ok(LandXmlData {
         points: parse_landxml_cgpoints(&xml),
         surfaces: parse_landxml_surfaces(&xml)?,
+        alignments: landxml_alignments(&xml),
+    })
+}
+
+/// The file's alignments. A file that is not well-formed XML still gives
+/// its points and surfaces, with a note about the alignments.
+fn landxml_alignments(xml: &str) -> ocs_survey::landxml_read::Alignments {
+    if !xml.contains("<Alignment") {
+        return Default::default();
+    }
+    ocs_survey::landxml_read::read(xml).unwrap_or_else(|e| ocs_survey::landxml_read::Alignments {
+        notes: vec![format!("the alignments could not be read: {e}")],
+        ..Default::default()
     })
 }
 
@@ -560,13 +596,13 @@ pub(crate) fn apply_link_rows(
     while table.row_count() > rows.len() {
         table.remove_row(table.row_count() - 1);
     }
-    while table.column_count() < columns {
-        let width = table
-            .columns
-            .last()
-            .map(|column| column.width)
-            .unwrap_or(2.0);
-        table.add_column(width);
+    let shown = table.column_count();
+    if shown == 0 {
+        while table.column_count() < columns {
+            table.add_column(2.0);
+        }
+    } else if shown < columns {
+        crate::entities::table::insert_columns_like(table, shown - 1, shown, columns - shown);
     }
     while table.column_count() > columns {
         table.remove_column(table.column_count() - 1);
@@ -840,6 +876,7 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 fn start_regen(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
     // A regen is a field evaluation event (FIELDEVAL bit 16).
     app.tabs[i].scene.update_fields(16, None);
+    app.tabs[i].scene.populate_hatches_from_document();
     app.tabs[i].scene.populate_meshes_from_document();
     // Temporary graphics do not survive it; an open Traverse Editor draws
     // its labels again (measured).
@@ -2065,7 +2102,7 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 
 fn start_landxmlimport_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
-    let path = cmd.trim_start_matches("LANDXMLIMPORT").trim();
+    let path = cmd.trim_start_matches("LANDXMLIMPORT").trim().trim_matches('"');
     if path.is_empty() {
         app.command_line.push_info(
             crate::t!(
@@ -2083,41 +2120,200 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_landxmlimport_args,
 });
 
-/// ── WSCURRENT — the workspace: Classic (menu bar and toolbars, no
-/// ribbon) or Ribbon. Classic shows the Draw, Modify, Layers and
+/// The built-in workspaces (#4930): each one's name, whether it is the
+/// Toolbar layout, and the ribbon tabs it hides of [`WORKSPACE_TABS`].
+pub(in crate::app) const BUILT_IN_WORKSPACES: &[(&str, bool, &[&str])] = &[
+    ("Drafting & Annotation", false, &["model", "mesh", "surface"]),
+    ("3D Basics", false, &["annotate", "layout", "parametric", "mesh", "surface"]),
+    ("3D Modeling", false, &[]),
+    ("Classic", true, &[]),
+];
+
+/// The ribbon tabs a built-in workspace decides. The others (Civil, a
+/// plugin's tabs) keep what the user chose.
+const WORKSPACE_TABS: &[&str] = &[
+    "draw",
+    "annotate",
+    "insert",
+    "layout",
+    "manage",
+    "mesh",
+    "model",
+    "parametric",
+    "surface",
+    "view",
+];
+
+/// A name as typed, for matching: letters and digits only, upper case
+/// ("3dmodeling" names "3D Modeling").
+fn workspace_key(name: &str) -> String {
+    name.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_uppercase())
+        .collect()
+}
+
+impl OpenCADStudio {
+    /// Every workspace offered: the built-in ones, then the saved ones.
+    pub(in crate::app) fn workspace_names(&self) -> Vec<String> {
+        BUILT_IN_WORKSPACES
+            .iter()
+            .map(|(name, ..)| (*name).to_owned())
+            .chain(self.prefs.saved_workspaces.iter().map(|w| w.name.clone()))
+            .collect()
+    }
+
+    /// What the status bar's workspace menu shows.
+    pub(in crate::app) fn workspace_menu(&self) -> crate::ui::popup::workspace_popup::WorkspaceMenu {
+        crate::ui::popup::workspace_popup::WorkspaceMenu {
+            current: self.prefs.workspace.clone(),
+            names: self.workspace_names(),
+            show_label: self.prefs.workspace_label,
+        }
+    }
+
+    /// The workspace a typed name stands for: the one it names, else the
+    /// only one it starts.
+    fn find_workspace(&self, typed: &str) -> Option<String> {
+        let key = workspace_key(typed);
+        if key.is_empty() {
+            return None;
+        }
+        let names = self.workspace_names();
+        if let Some(name) = names.iter().find(|name| workspace_key(name) == key) {
+            return Some(name.clone());
+        }
+        let mut starts = names.iter().filter(|name| workspace_key(name).starts_with(&key));
+        match (starts.next(), starts.next()) {
+            (Some(name), None) => Some(name.clone()),
+            _ => None,
+        }
+    }
+
+    /// Make `name` the current workspace: its layout and its ribbon tabs.
+    pub(in crate::app) fn set_workspace(&mut self, name: &str) {
+        let mut layout = self.ribbon.layout().clone();
+        let toolbar = if let Some((_, toolbar, hidden)) =
+            BUILT_IN_WORKSPACES.iter().find(|(n, ..)| *n == name)
+        {
+            for tab in WORKSPACE_TABS {
+                if hidden.contains(tab) {
+                    layout.hidden_tabs.insert((*tab).to_owned());
+                } else {
+                    layout.hidden_tabs.remove(*tab);
+                }
+            }
+            *toolbar
+        } else if let Some(saved) = self.prefs.saved_workspaces.iter().find(|w| w.name == name) {
+            layout.hidden_tabs = saved.hidden_tabs.clone();
+            layout.hidden_panels = saved.hidden_panels.clone();
+            saved.toolbar
+        } else {
+            return;
+        };
+        self.ribbon.set_layout(layout);
+        self.set_interface_layout(toolbar);
+        self.prefs.workspace = name.to_owned();
+        self.save_config();
+    }
+
+    /// WSSAVE: keep the current layout and ribbon tabs under `name`.
+    fn save_workspace(&mut self, name: &str) {
+        let name = name.trim();
+        if name.is_empty() {
+            return;
+        }
+        if BUILT_IN_WORKSPACES
+            .iter()
+            .any(|(n, ..)| workspace_key(n) == workspace_key(name))
+        {
+            self.command_line
+                .push_error(crate::t!("A built-in workspace has that name.").as_ref());
+            return;
+        }
+        let layout = self.ribbon.layout();
+        let saved = ocs_prefs::settings::SavedWorkspace {
+            name: name.to_owned(),
+            toolbar: self.prefs.ribbon_closed,
+            hidden_tabs: layout.hidden_tabs.clone(),
+            hidden_panels: layout.hidden_panels.clone(),
+        };
+        let workspaces = &mut self.prefs.saved_workspaces;
+        match workspaces
+            .iter_mut()
+            .find(|w| workspace_key(&w.name) == workspace_key(name))
+        {
+            Some(existing) => *existing = saved,
+            None => workspaces.push(saved),
+        }
+        self.prefs.workspace = name.to_owned();
+        self.save_config();
+        self.command_line
+            .push_output(&format!("{} {name}", crate::t!("Workspace saved:")));
+    }
+}
+
+/// ── WSCURRENT — the workspace: a built-in one (Drafting & Annotation,
+/// 3D Basics, 3D Modeling, Classic) or one saved with WSSAVE. Ribbon keeps
+/// the ribbon tabs as they are. Classic shows the Draw, Modify, Layers and
 /// Properties toolbars when no toolbar is shown yet.
 fn start_wscurrent_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
-    let cmd = command_text;
-    let value = cmd
-        .trim_start_matches("WSCURRENT")
-        .trim()
-        .to_ascii_uppercase();
-    match value.as_str() {
-        // The Toolbar and Ribbon layouts of Interface Settings.
-        "CLASSIC" | "C" => app.set_interface_layout(true),
-        "RIBBON" | "R" => app.set_interface_layout(false),
-        _ => {
-            let current = if app.prefs.ribbon_closed {
-                "Classic"
-            } else {
-                "Ribbon"
-            };
-            app.command_line.push_output(&crate::tr!(
-                "toolbar",
-                "workspace",
-                current = current
-            ));
+    let value = command_text.trim_start_matches("WSCURRENT").trim();
+    if value.is_empty() {
+        let current = if !app.prefs.workspace.is_empty() {
+            app.prefs.workspace.clone()
+        } else if app.prefs.ribbon_closed {
+            "Classic".to_owned()
+        } else {
+            "Ribbon".to_owned()
+        };
+        app.command_line.push_output(&crate::tr!(
+            "toolbar",
+            "workspace",
+            current = current
+        ));
+    } else if let Some(name) = app.find_workspace(value) {
+        app.set_workspace(&name);
+    } else if matches!(value.to_ascii_uppercase().as_str(), "RIBBON" | "R") {
+        // The Ribbon layout of Interface Settings, the tabs as they are.
+        app.set_interface_layout(false);
+        if app.prefs.workspace == "Classic" {
+            app.prefs.workspace.clear();
         }
+    } else {
+        app.command_line
+            .push_error(&format!("{} {value}", crate::t!("No workspace is named")));
     }
     Some(Task::none())
 }
+
+/// ── WSSAVE — save the current layout and ribbon tabs as a workspace.
+fn start_wssave_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let name = command_text.trim_start_matches("WSSAVE").trim().to_owned();
+    app.save_workspace(&name);
+    Some(Task::none())
+}
+
+fn start_wssave(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let c = crate::command::FreeTextValuePromptCommand::new("WSSAVE", "WSSAVE  Save workspace as:");
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(&["WSSAVE"], start_wssave));
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "WSSAVE ",
+    start: start_wssave_args,
+});
 
 /// Bare WSCURRENT names the current workspace and asks for a new one.
 fn start_wscurrent(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let _ = start_wscurrent_args(app, command_text, i);
     let c = crate::command::FreeTextValuePromptCommand::new(
         "WSCURRENT",
-        "WSCURRENT  Enter new value [Classic/Ribbon]:",
+        "WSCURRENT  Enter new value [Drafting & Annotation/3D Basics/3D Modeling/Classic/Ribbon]:",
     );
     app.command_line.push_info(&c.prompt());
     app.tabs[i].active_cmd = Some(Box::new(c));
@@ -2598,13 +2794,13 @@ fn start_table_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
                 }
             }
             TableAction::InsertRow(row) if *row <= table.row_count() => {
-                let height = table
-                    .rows
-                    .get((*row).min(table.row_count().saturating_sub(1)))
-                    .map(|row| row.height)
-                    .unwrap_or(0.5);
-                table.insert_row(*row);
-                table.set_row_height(*row, height);
+                if table.row_count() == 0 {
+                    table.insert_row(*row);
+                    table.set_row_height(*row, 0.5);
+                } else {
+                    let source = (*row).min(table.row_count() - 1);
+                    crate::entities::table::insert_rows_like(table, source, *row, 1);
+                }
                 changed = true;
             }
             TableAction::DeleteRow(row)
@@ -2614,12 +2810,12 @@ fn start_table_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
                 changed = true;
             }
             TableAction::InsertColumn(column) if *column <= table.column_count() => {
-                let width = table
-                    .columns
-                    .get((*column).min(table.column_count().saturating_sub(1)))
-                    .map(|column| column.width)
-                    .unwrap_or(2.0);
-                table.insert_column(*column, width);
+                if table.column_count() == 0 {
+                    table.insert_column(*column, 2.0);
+                } else {
+                    let source = (*column).min(table.column_count() - 1);
+                    crate::entities::table::insert_columns_like(table, source, *column, 1);
+                }
                 changed = true;
             }
             TableAction::DeleteColumn(column)
@@ -3827,7 +4023,7 @@ inventory::submit!(crate::app::commands::AppCommandStart::internal(
 fn start_point_object(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
     let kind = crate::modules::civil::point_object::Kind::of(cmd).unwrap();
-    let c = crate::modules::civil::point_object::ObjectPointCommand::new(kind);
+    let c = crate::modules::civil::point_object::ObjectPointCommand::new(kind).with_precisions(&app.tabs[i].scene.session.document);
     app.command_line.push_info(&c.prompt());
     app.tabs[i].active_cmd = Some(Box::new(c));
     Some(app.finish_dispatch(command_text))
@@ -3872,6 +4068,22 @@ inventory::submit!(crate::app::commands::AppCommandMatch {
     start: start_point_surface,
 });
 
+fn start_water_drop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let c = crate::modules::civil::water_drop::WaterDropCommand::new(&app.tabs[i].scene.session.document);
+    if !c.has_surfaces() {
+        app.command_line.push_error(&crate::tr!("water-drop", "no-surfaces"));
+        return Some(Task::none());
+    }
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandMatch {
+    matches: |cmd| cmd == "WATERDROP",
+    start: start_water_drop,
+});
+
 fn start_point_alignment(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
     let kind = crate::modules::civil::point_alignment::Kind::of(cmd).unwrap();
@@ -3903,7 +4115,7 @@ inventory::submit!(crate::app::commands::AppCommandMatch {
 fn start_point_intersect(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
     let kind = crate::modules::civil::point_intersect::Kind::of(cmd).unwrap();
-    let c = crate::modules::civil::point_intersect::IntersectionPointCommand::new(kind);
+    let c = crate::modules::civil::point_intersect::IntersectionPointCommand::new(kind).with_precisions(&app.tabs[i].scene.session.document);
     app.command_line.push_info(&c.prompt());
     app.tabs[i].active_cmd = Some(Box::new(c));
     Some(app.finish_dispatch(command_text))
@@ -4061,13 +4273,13 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 fn start_createptgeodeticdir(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     match crate::io::crs::document_crs(&app.tabs[i].scene.session.document) {
     Ok(Some(crs)) if !crs.is_geographic() => {
-        use crate::modules::civil::point_geodetic::{GeodeticDirectCommand, LocalGrid};
+        use crate::modules::civil::point_geodetic::{Formats, GeodeticDirectCommand, LocalGrid};
         // A transformation the drawing settings switch off leaves
         // the drawing coordinates as grid coordinates.
         let document = &app.tabs[i].scene.session.document;
         let applied = document::classes::civil::transformation_applied(document) != Some(false);
         let transform = crate::io::crs::model_space_geo_data(document).filter(|_| applied).and_then(LocalGrid::of);
-        let c = GeodeticDirectCommand::new(crs, transform);
+        let c = GeodeticDirectCommand::new(crs, transform, Formats::of(document));
         app.command_line.push_info(&c.prompt());
         app.tabs[i].active_cmd = Some(Box::new(c));
     }

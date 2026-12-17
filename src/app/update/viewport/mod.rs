@@ -508,6 +508,9 @@ mod rapid_drawing_tests;
 mod snap_cycle_tests;
 
 #[cfg(test)]
+mod cursor_list_tests;
+
+#[cfg(test)]
 mod zoom_dynamic_cursor_tests;
 
 #[cfg(test)]
@@ -553,6 +556,9 @@ mod stretch_shift_click_tests;
 mod grip_mtp_tests;
 
 #[cfg(test)]
+mod grip_perpendicular_tests;
+
+#[cfg(test)]
 mod grip_typed_point_tests;
 
 #[cfg(test)]
@@ -563,3 +569,9 @@ mod selection_drag_tracking_tests;
 
 #[cfg(test)]
 mod box_preview_schedule_tests;
+
+#[cfg(test)]
+mod intersection_at_line_end_tests;
+
+#[cfg(test)]
+mod snap_marker_flicker_tests;

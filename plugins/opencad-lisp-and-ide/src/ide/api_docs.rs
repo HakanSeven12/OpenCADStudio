@@ -1155,6 +1155,22 @@ pub const API_DOCS: &[ApiDoc] = &[
         dxf_summary: None,
     },
     ApiDoc {
+        name: "gc",
+        signature: "(gc) -> nil",
+        description: "Kept for older programs: memory is freed as values go out of use, so it does nothing.",
+        snippet: "(gc)\n",
+        category: "LISP Extensions",
+        dxf_summary: None,
+    },
+    ApiDoc {
+        name: "acet-str-format",
+        signature: "(acet-str-format format [arg ...]) -> string",
+        description: "Returns format with each %1 to %9 replaced by that argument, as princ shows it.",
+        snippet: "(acet-str-format \"%1 objects on layer %2\" 12 \"WALLS\")\n",
+        category: "LISP Extensions",
+        dxf_summary: None,
+    },
+    ApiDoc {
         name: "vl-string-search",
         signature: "(vl-string-search pattern str [start-pos]) -> integer | nil",
         description: "Returns 0-based index of pattern in str, or nil if not found.",

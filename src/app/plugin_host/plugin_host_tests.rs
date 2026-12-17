@@ -4277,6 +4277,7 @@ fn shared_document_view_read_then_write_xdata_roundtrip() {
     assert!(matches!(got.values[0], XDataValue::Integer32(123)));
 }
 
+mod civil_create;
 mod layer_management;
 
 #[test]

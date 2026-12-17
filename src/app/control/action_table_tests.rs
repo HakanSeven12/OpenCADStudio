@@ -230,6 +230,8 @@ const ROWS: &[Row] = &[
     row("pdf_page_select", "{}", Code("invalid_request")),
     row("dialog_ok", "{}", Code("no_dialog")),
     row("ifc_plan", r#"{"storey":0}"#, Code("no_dialog")),
+    row("dialog_inspect", "{}", Code("no_dialog")),
+    row("dialog_inspect", r#"{"dialog":"Options"}"#, Code("no_dialog")),
     row(
         "dialog_answer",
         r#"{"tag":"T","value":"x"}"#,

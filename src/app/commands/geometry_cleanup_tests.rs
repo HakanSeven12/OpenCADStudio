@@ -3242,3 +3242,39 @@ fn the_list_is_as_tall_as_all_its_lines_and_builds_only_those_in_view() {
     assert!((height - total).abs() < 0.5, "{height} for {total}");
     assert!(children < 50, "{children} children built");
 }
+
+/// TRIM cuts at the outline of a block, and at a block nested in a block.
+#[test]
+fn trim_cuts_at_a_block_and_at_a_block_inside_a_block() {
+    use crate::command::{result::DocumentEdit, CmdResult};
+    use document::entities::Insert;
+    for name in ["FRAME", "OUTER"] {
+        let (mut app, i) = app();
+        let document = &mut app.tabs[i].scene.session.document;
+        let mut define = |name: &str, mut content: EntityType| {
+            let mut record = document::tables::BlockRecord::new(name);
+            record.handle = document.allocate_handle();
+            content.common_mut().owner_handle = record.handle;
+            document.block_records.add(record).unwrap();
+            document.add_entity(content).unwrap();
+        };
+        let edge = Line::from_points(Vector3::new(50.0, 0.0, 0.0), Vector3::new(50.0, 10.0, 0.0));
+        define("FRAME", EntityType::Line(edge));
+        define("OUTER", EntityType::Insert(Insert::new("FRAME", Vector3::ZERO)));
+        let insert = add(&mut app, EntityType::Insert(Insert::new(name, Vector3::ZERO)));
+        let target = line(&mut app, [40.0, 5.0], [55.0, 5.0]);
+        // Picked first, the block is the cutting edge in either TRIMMODE.
+        app.tabs[i].scene.select_entity(insert, false);
+        let _ = app.dispatch_command("TRIM");
+        let cmd = app.tabs[i].active_cmd.as_mut().expect("TRIM runs");
+        let result = cmd.on_entity_pick(target, glam::DVec3::new(53.0, 5.0, 0.0));
+        let CmdResult::Edit(DocumentEdit::ReplaceEntity(_, kept)) = result else {
+            panic!("{name}: the line was not cut");
+        };
+        let [EntityType::Line(line)] = kept.as_slice() else {
+            panic!("{name}: {} pieces left", kept.len());
+        };
+        assert!((line.start.x - 40.0).abs() < 1e-9, "{name}: {:?}", line.start);
+        assert!((line.end.x - 50.0).abs() < 1e-9, "{name}: {:?}", line.end);
+    }
+}

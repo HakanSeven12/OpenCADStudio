@@ -147,6 +147,12 @@ mod degenerate_constraint_tests {
 }
 
 impl OpenCADStudio {
+    /// Whether the floating Hatch panel stands over the drawing while a hatch
+    /// is made or edited: always unless HPDLGMODE is 0, then on request.
+    pub(in crate::app) fn hatch_panel_visible(&self) -> bool {
+        self.theme.model_space.hatch_dialog_mode != 0 || self.hatch_ui.hatch_panel_shown
+    }
+
     /// An edit in the Hatch panel: OK and Cancel end HATCH as Enter and Esc
     /// do; the rest change the running command's settings.
     pub(in crate::app) fn on_hatch_panel(
@@ -181,6 +187,18 @@ impl OpenCADStudio {
                 return self.feed_command(StepInput::Enter);
             }
             M::Cancel => return self.feed_command(StepInput::Escape),
+            M::RemoveBoundaries => return self.feed_command(StepInput::Text("REMOVE".into())),
+            M::Inherit => {
+                let started = self.tabs[i]
+                    .active_cmd
+                    .as_mut()
+                    .and_then(|command| command.hatch_panel_mut())
+                    .is_some_and(|c| c.begin_hatch_inherit());
+                if started {
+                    self.hatch_reprompt();
+                }
+                return Task::none();
+            }
             M::Kind(kind) => {
                 use crate::modules::draw::draw::hatch::HatchFill;
                 if kind != crate::ui::window::hatch_panel::kind_code(&settings.fill) {
@@ -200,9 +218,11 @@ impl OpenCADStudio {
                     };
                 }
             }
-            M::PatternPicker => {
+            M::PatternPicker | M::TabPatternPicker => {
+                let on_tab = matches!(msg, M::TabPatternPicker);
                 let current = match &settings.fill {
                     crate::modules::draw::draw::hatch::HatchFill::Pattern(name) => name.clone(),
+                    crate::modules::draw::draw::hatch::HatchFill::Solid => "SOLID".into(),
                     _ => String::new(),
                 };
                 let picker = &mut self.hatch_ui.hatch_drafts.pattern_picker;
@@ -214,6 +234,7 @@ impl OpenCADStudio {
                     .position(|entry| entry.name.eq_ignore_ascii_case(&current))
                     .unwrap_or(0);
                 *picker = Some((String::new(), focus, current));
+                self.hatch_ui.hatch_drafts.picker_on_tab = on_tab;
                 return iced::widget::operation::focus(iced::widget::Id::new(
                     "hatch-panel-pattern-search",
                 ));
@@ -311,7 +332,16 @@ impl OpenCADStudio {
                 }
                 self.hatch_ui.hatch_drafts.gap = Some(typed);
             }
-            M::Method(method) => settings.method = method,
+            M::Method(method) => {
+                let editing = self.tabs[i]
+                    .active_cmd
+                    .as_ref()
+                    .and_then(|command| command.hatch_panel().and_then(|c| c.hatch_panel_edit()));
+                if let Some((handle, before, after)) = editing {
+                    return self.pick_hatch_boundary(handle, before, after, method);
+                }
+                settings.method = method;
+            }
             M::Islands(code) => {
                 settings.islands = crate::ui::window::hatch_panel::island_style(code)
             }
@@ -371,6 +401,47 @@ impl OpenCADStudio {
         self.refresh_hatch_panel_preview(i);
         Task::none()
     }
+
+    /// Pick Points and Select on a hatch being edited: what the panel changed
+    /// is applied, then the hatch is given a new boundary.
+    fn pick_hatch_boundary(
+        &mut self,
+        handle: document::Handle,
+        before: crate::modules::draw::draw::hatch::HatchSettings,
+        after: crate::modules::draw::draw::hatch::HatchSettings,
+        method: u8,
+    ) -> Task<Message> {
+        // A boundary is drawn only for a new hatch.
+        if method > 1 {
+            return Task::none();
+        }
+        let i = self.active_tab;
+        if before != after {
+            self.apply_hatch_panel_edit(handle, &before, &after);
+            // Refused (a locked layer): the edit goes on as it was.
+            if self.tabs[i].active_cmd.is_some() {
+                return Task::none();
+            }
+        }
+        let name = self.tabs[i]
+            .scene
+            .models
+            .hatches
+            .get(&handle)
+            .map(|model| model.name.clone())
+            .unwrap_or_default();
+        self.apply_cmd_result(crate::command::CmdResult::Edit(
+            crate::command::result::DocumentEdit::HatcheditApply {
+                handle,
+                name,
+                scale: after.scale as f32,
+                angle: after.angle_deg as f32,
+                operation: crate::command::HatchEditOperation::PickBoundary {
+                    select: method == 1,
+                },
+            },
+        ))
+    }
 }
 
 impl OpenCADStudio {
@@ -381,6 +452,9 @@ impl OpenCADStudio {
         msg: crate::ui::window::ribbon_customize::Msg,
     ) -> Task<Message> {
         use crate::ui::window::ribbon_customize::Msg as M;
+        if let Some(state) = self.menus.ribbon_customize.as_mut() {
+            state.follow_keys(&msg);
+        }
         // Going to the Panels or My commands page leaves Keyboard shortcuts.
         if matches!(
             msg,
@@ -416,6 +490,12 @@ impl OpenCADStudio {
             }
             M::Aliases => {
                 self.open_cui_aliases();
+                return Task::none();
+            }
+            M::ListScrolled(list, view) => {
+                if let Some(state) = self.menus.ribbon_customize.as_mut() {
+                    state.keys_mut(list).view = Some(view);
+                }
                 return Task::none();
             }
             M::SelectKey(row) => {
@@ -568,6 +648,7 @@ impl OpenCADStudio {
             | M::Shortcuts
             | M::Aliases
             | M::SelectKey(_)
+            | M::ListScrolled(..)
             | M::AskDelete(_)
             | M::KeepIt => return Task::none(),
             // Handled above.
@@ -1359,12 +1440,16 @@ fn start_hatch(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
         let common = app.tabs[i].scene.session.document.get_entity(*handle)?.common();
         Some((model, common.color, common.transparency))
     });
+    // -HATCH (scripts, LISP) always starts at the internal point prompt,
+    // where its first answers (Properties, Select objects) are read.
+    let pick_start = app.hatch_ui.hatch_dash_start && selected.is_empty();
     let new_cmd = HatchCommand::new(boundary_sources, selected, inherited, plane)
         .with_deferred_screen_sources()
         .with_origin(app.tabs[i].scene.session.document.hatch_origin())
         .with_associative(app.prefs.hatch_associative)
         .with_gap_tolerance(app.prefs.hatch_gap_tolerance)
         .with_prefs(app.hatch_ui.hatch_prefs);
+    let new_cmd = if pick_start { new_cmd.with_pick_start() } else { new_cmd };
     if let Some(message) = new_cmd.start_message() {
         app.command_line.push_output(&message);
     }

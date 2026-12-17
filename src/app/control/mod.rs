@@ -738,6 +738,8 @@ impl OpenCADStudio {
         let response = self.control_request_unguarded(req);
         #[cfg(all(test, not(target_arch = "wasm32")))]
         crate::app::update::undo_record_guard::end(self, undo_guard);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.publish_command_state();
         response
     }
 
@@ -786,6 +788,7 @@ impl OpenCADStudio {
                 | "layers"
                 | "layouts"
                 | "xrefs"
+                | "ifc_elements"
                 | "page_setup_get"
                 | "header"
                 | "history"
@@ -1605,6 +1608,13 @@ impl OpenCADStudio {
             "xref_set_path" => self.control_xref_set_path(req)?,
             "xref_set_type" => self.control_xref_set_type(req)?,
             "entities_delete" => self.control_entities_delete(req)?,
+            "clip" => {
+                let result = self
+                    .control_clip(req)
+                    .map_err(|error| failure("invalid_request", error))?;
+                self.set_control_result(result);
+                Task::none()
+            }
             "entities_transform" => self.control_entities_transform(req)?,
             "node_graph" => self.control_node_graph(req)?,
             "entities_copy_to" => self.control_entities_copy_to(req)?,

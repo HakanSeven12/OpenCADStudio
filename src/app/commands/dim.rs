@@ -1095,6 +1095,50 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_array
 ));
 
+/// ARRAYCLASSIC: the Array window for the selected objects (#4937).
+fn start_arrayclassic(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let handles: Vec<_> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .map(|(h, _)| h)
+        .collect();
+    if handles.is_empty() {
+        use crate::modules::draw::select::SelectObjectsCommand;
+        let cmd = SelectObjectsCommand::new("ARRAYCLASSIC");
+        app.command_line.push_info(&cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(cmd));
+        return Some(app.finish_dispatch(command_text));
+    }
+    let (mut min, mut max) = (glam::DVec2::splat(f64::INFINITY), glam::DVec2::splat(f64::NEG_INFINITY));
+    for wire in app.tabs[i].scene.wire_models_for(&handles) {
+        let [x0, y0, x1, y1] = wire.aabb.map(f64::from);
+        if [x0, y0, x1, y1].iter().all(|v| v.is_finite() && v.abs() < 1e15) {
+            min = min.min(glam::DVec2::new(x0, y0));
+            max = max.max(glam::DVec2::new(x1, y1));
+        }
+    }
+    let (size, middle) = if min.x <= max.x {
+        (max - min, (min + max) * 0.5)
+    } else {
+        (glam::DVec2::ZERO, glam::DVec2::ZERO)
+    };
+    let (row, column) = crate::modules::draw::modify::array::default_rect_spacing(size.x, size.y);
+    app.dialogs.array_classic = Some(crate::ui::window::array_classic::State::new(
+        handles,
+        [middle.x, middle.y],
+        row,
+        column,
+    ));
+    app.active_modal = Some(crate::app::ModalKind::ArrayClassic);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["ARRAYCLASSIC"],
+    start_arrayclassic
+));
+
 fn start_arraypolar(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let handles: Vec<_> = app.tabs[i]
         .scene
@@ -1361,11 +1405,16 @@ fn start_extend(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
         .scene
         .selected_entities()
         .into_iter()
-        .filter(|(_, entity)| is_trim_boundary_entity(entity))
+        .filter(|(_, entity)| {
+            is_trim_boundary_entity(entity)
+                || matches!(entity, document::EntityType::Insert(_))
+        })
         .map(|(handle, _)| handle)
         .collect();
     let all_entities: Vec<_> = entities.into_iter().map(|(_, e)| e).collect();
-    let new_cmd = ExtendCommand::with_boundary_edges(all_entities, initial_edges);
+    let block_boundaries = trim_block_boundaries(app, i);
+    let new_cmd =
+        ExtendCommand::with_block_boundaries(all_entities, block_boundaries, initial_edges);
     app.command_line.push_info(&new_cmd.prompt());
     app.tabs[i].active_cmd = Some(Box::new(new_cmd));
     Some(app.finish_dispatch(command_text))
@@ -2680,6 +2729,88 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_xplode
 ));
 
+/// The contents of every visible block reference, in world space, as
+/// TRIM/EXTEND boundaries tagged with the reference's handle. An external
+/// reference counts too (#5127): its objects only bound, never change, so
+/// the EXPLODE refusal of xrefs does not apply here.
+fn trim_block_boundaries(
+    app: &OpenCADStudio,
+    i: usize,
+) -> Vec<(document::Handle, Vec<document::EntityType>)> {
+    use crate::modules::draw::modify::trim::is_trim_boundary_entity;
+    let visible_inserts = app.tabs[i].scene.visible_entities_for_edit(|entity| {
+        matches!(entity, document::EntityType::Insert(_))
+    });
+    let document = &app.tabs[i].scene.session.document;
+    visible_inserts
+        .into_iter()
+        .filter_map(|entity| {
+            let (handle, entity) = entity;
+            let document::EntityType::Insert(insert) = entity else {
+                return None;
+            };
+            let mut pieces = Vec::new();
+            let mut open = vec![(insert, 0)];
+            while let Some((insert, depth)) = open.pop() {
+                let Some(children) = insert
+                    .block_entities_from_document(document)
+                    .or_else(|| xref_block_entities(document, &insert.block_name))
+                else {
+                    continue;
+                };
+                for child in insert.explode(&children) {
+                    if crate::scene::block_construction::is_construction(child.common()) {
+                        continue;
+                    }
+                    match child {
+                        // A block inside the block cuts through its own
+                        // contents; the limit stops one that holds itself.
+                        document::EntityType::Insert(nested) => {
+                            if depth < 16 {
+                                open.push((nested, depth + 1));
+                            }
+                        }
+                        // Only what can cut: text, fills and dimensions
+                        // would only cost memory.
+                        child if is_trim_boundary_entity(&child) => pieces.push(child),
+                        _ => {}
+                    }
+                }
+            }
+            Some((handle, pieces))
+        })
+        .collect()
+}
+
+/// A resolved external reference's objects, moved so its base point is at
+/// the origin, as `block_entities_from_document` gives an ordinary block's.
+fn xref_block_entities(
+    document: &document::Document,
+    block_name: &str,
+) -> Option<Vec<document::EntityType>> {
+    let record = document.block_records.get(block_name)?;
+    if !(record.flags.is_xref || record.flags.is_xref_overlay) {
+        return None;
+    }
+    let base = match document.get_entity(record.block_entity_handle) {
+        Some(document::EntityType::Block(block)) => block.base_point,
+        _ => record.base_point,
+    };
+    let to_base = document::types::Transform::from_translation(base * -1.0);
+    Some(
+        record
+            .entity_handles
+            .iter()
+            .filter_map(|handle| document.get_entity(*handle))
+            .map(|entity| {
+                let mut entity = entity.clone();
+                entity.as_entity_mut().apply_transform(&to_base);
+                entity
+            })
+            .collect(),
+    )
+}
+
 fn start_trim(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     use crate::modules::draw::modify::trim::{is_trim_boundary_entity, TrimCommand};
     // Only curves cut or get cut: text and the like stay out of
@@ -2717,34 +2848,7 @@ fn start_trim(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<T
         .map(|(handle, _)| handle)
         .collect();
     let all_entities: Vec<_> = entities.into_iter().map(|(_, e)| e).collect();
-    let visible_inserts = app.tabs[i].scene.visible_entities_for_edit(|entity| {
-        matches!(entity, document::EntityType::Insert(_))
-    });
-    let document = &app.tabs[i].scene.session.document;
-    let block_boundaries = visible_inserts
-        .into_iter()
-        .filter_map(|entity| {
-            let (handle, entity) = entity;
-            let document::EntityType::Insert(insert) = entity else {
-                return None;
-            };
-            let children = insert.block_entities_from_document(document)?;
-            let pieces = insert
-                .explode(&children)
-                .into_iter()
-                // Only what can cut (and nested blocks): text,
-                // fills and dimensions would only cost memory.
-                .filter(|child| {
-                    (is_trim_boundary_entity(child)
-                        || matches!(child, document::EntityType::Insert(_)))
-                        && !crate::scene::block_construction::is_construction(
-                            child.common(),
-                        )
-                })
-                .collect();
-            Some((handle, pieces))
-        })
-        .collect();
+    let block_boundaries = trim_block_boundaries(app, i);
     let new_cmd = TrimCommand::with_block_boundaries(
         all_entities,
         block_boundaries,
@@ -2810,7 +2914,7 @@ fn start_dimoverridelist(app: &mut OpenCADStudio, command_text: &str, i: usize) 
     let format_value = |code: i16, value: &document::xdata::XDataValue| {
         use document::xdata::XDataValue as V;
         match value {
-            V::Real(v) => format!("{v:.4}"),
+            V::Real(v) => dov::real_text(code, *v),
             V::Integer16(v) => v.to_string(),
             V::Integer32(v) => v.to_string(),
             V::String(s) => s.clone(),

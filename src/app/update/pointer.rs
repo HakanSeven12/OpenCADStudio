@@ -35,6 +35,19 @@ impl OpenCADStudio {
                 Task::none()
             }
 
+            // With the list of matches open at the cursor, a click in the
+            // drawing closes the list and picks nothing. Its release finds no
+            // press to end.
+            Message::Viewport(ViewportMsg::LeftPressAt(_))
+            | Message::Viewport(ViewportMsg::LeftPress)
+            | Message::Pane(PaneMsg::Press(_))
+            | Message::Pane(PaneMsg::PressAt(..))
+                if !self.nav_input.nav_replay && self.cursor_list_open() =>
+            {
+                self.command_line.close_cursor_list();
+                Task::none()
+            }
+
             // The navigation style may take a left or right press (and its
             // release) for a view drag; otherwise it runs its normal path.
             message @ (Message::Viewport(ViewportMsg::LeftPressAt(_))
@@ -631,7 +644,7 @@ impl OpenCADStudio {
 // How the application handles `SpaceMsg`, the messages of `crate::ui::messages`.
 
 impl OpenCADStudio {
-    pub(super) fn update_space(&mut self, msg: SpaceMsg) -> Task<Message> {
+    pub(in crate::app) fn update_space(&mut self, msg: SpaceMsg) -> Task<Message> {
         match msg {
             SpaceMsg::SplitModelViewport(horizontal) => {
                 let i = self.active_tab;
@@ -1026,7 +1039,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             SelectionMsg::HaloWidthChanged(width) => {
-                self.theme.model_space.selection_halo_width = width.clamp(1, 14);
+                self.theme.model_space.selection_halo_width = width.min(14);
                 self.sync_model_space_theme(false);
                 self.persist_settings_if_changed();
                 Task::none()

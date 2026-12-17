@@ -410,6 +410,109 @@ fn metre_model_a3_layout_uses_millimetre_paper_space() {
 }
 
 #[test]
+fn landscape_letter_at_one_to_one_in_an_inch_drawing() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    app.tabs[i].scene.session.document.header.insertion_units = 1;
+    let _ = app.update(Message::Layout(LayoutMsg::Switch("Layout1".into())));
+    let _ = app.on_plot_dialog_open();
+    let _ = app.on_plot_dlg(PlotDlgMsg::Paper("Letter_(8.50_x_11.00_Inches)".into()));
+    let _ = app.on_plot_dlg(PlotDlgMsg::Orientation("Landscape".into()));
+    let _ = app.on_plot_dlg(PlotDlgMsg::Area("Layout".into()));
+    let _ = app.on_plot_dlg(PlotDlgMsg::PaperUnits("Inches".into()));
+    let _ = app.on_plot_dlg(PlotDlgMsg::SetCurrent);
+
+    let check_sheet = |app: &OpenCADStudio| {
+        let ((x0, y0), (x1, y1)) = app.tabs[app.active_tab].scene.paper_limits().unwrap();
+        let (w, h) = (x1 - x0, y1 - y0);
+        assert!(
+            (w - 11.0).abs() < 1e-9 && (h - 8.5).abs() < 1e-9,
+            "{w} x {h}"
+        );
+        let ps = layout_settings(app);
+        assert_eq!(ps.paper_units, document::objects::PlotPaperUnits::Inches);
+        assert_eq!((ps.scale_numerator, ps.scale_denominator), (1.0, 1.0));
+        assert!((ps.paper_width - 215.9).abs() < 1e-9);
+        assert!((ps.paper_height - 279.4).abs() < 1e-9);
+    };
+    check_sheet(&app);
+    let d = &app.plot_ui.plot_dialog;
+    assert_eq!(d.custom_scale_paper, "1");
+    assert_eq!(d.custom_scale_drawing, "1");
+    assert!(app
+        .command_line
+        .history_plain_text()
+        .contains("11 × 8.5 in"));
+    assert!((app.layout_plot_page().scale - 25.4).abs() < 1e-5);
+
+    let dir = tempfile::tempdir().unwrap();
+    // The PDF still measures 11 by 8.5 inches, in points (72 per inch).
+    let pdf = dir.path().join("letter.pdf");
+    app.export_pdf_direct(&pdf, false).unwrap();
+    let doc = lopdf::Document::load(pdf).unwrap();
+    let page = doc.get_dictionary(doc.get_pages()[&1]).unwrap();
+    let bounds = page.get(b"MediaBox").unwrap().as_array().unwrap();
+    assert!((bounds[2].as_float().unwrap() - 792.0).abs() < 0.01);
+    assert!((bounds[3].as_float().unwrap() - 612.0).abs() < 0.01);
+
+    let path = dir.path().join("letter.dxf");
+    let saved = app.automation_op(&serde_json::json!({"op":"save","path":path}).to_string());
+    assert_eq!(saved["ok"], true, "{saved}");
+    let mut reopened = OpenCADStudio::new_for_test();
+    let opened = reopened.automation_op(&serde_json::json!({"op":"open","path":path}).to_string());
+    assert_eq!(opened["ok"], true, "{opened}");
+    let _ = reopened.update(Message::Layout(LayoutMsg::Switch("Layout1".into())));
+    check_sheet(&reopened);
+}
+
+#[test]
+fn reapplying_an_inch_page_repairs_the_old_one_to_one_scale() {
+    use document::objects::{PlotPaperUnits, ScaledType};
+
+    let mut app = app_with_printer_named_sheet();
+    let i = app.active_tab;
+    app.tabs[i].scene.session.document.header.insertion_units = 1;
+    edit_layout_settings(&mut app, |ps| {
+        ps.paper_units = PlotPaperUnits::Inches;
+        ps.flags.use_standard_scale = false;
+        ps.scale_type = ScaledType::OneToOne;
+        ps.scale_numerator = 1.0;
+        ps.scale_denominator = 25.4;
+    });
+    let _ = app.on_plot_dialog_open();
+    let _ = app.on_plot_dlg(PlotDlgMsg::SetCurrent);
+    assert_eq!(layout_settings(&app).scale_denominator, 1.0);
+}
+
+#[test]
+fn inch_sheets_keep_their_scale_even_in_a_metric_drawing() {
+    use document::objects::{PlotPaperUnits, ScaledType};
+
+    for (standard, scale, denominator) in [
+        (true, ScaledType::OneToOne, 1.0),
+        (false, ScaledType::CustomScale, 2.0),
+    ] {
+        let mut app = app_with_printer_named_sheet();
+        edit_layout_settings(&mut app, |ps| {
+            ps.paper_units = PlotPaperUnits::Inches;
+            ps.flags.use_standard_scale = standard;
+            ps.scale_type = scale;
+            ps.scale_numerator = 1.0;
+            ps.scale_denominator = denominator;
+        });
+        let _ = app.on_plot_dialog_open();
+        let _ = app.on_plot_dlg(PlotDlgMsg::Paper("Letter_(8.50_x_11.00_Inches)".into()));
+        assert_eq!(
+            app.plot_ui.plot_dialog.custom_scale_drawing,
+            denominator.to_string()
+        );
+        let _ = app.on_plot_dlg(PlotDlgMsg::SetCurrent);
+        assert_eq!(layout_settings(&app).scale_denominator, denominator);
+    }
+}
+
+#[test]
 fn metre_model_inch_page_still_uses_millimetre_paper_space() {
     use document::objects::{PlotPaperUnits, PlotType};
 
@@ -1623,4 +1726,42 @@ fn a_fitted_window_fills_the_printable_area_exactly() {
         (inset - expected).abs() < 1e-6,
         "fit {inset}, printable area gives {expected}"
     );
+}
+
+/// A sheet set by size alone (a plug-in's new layout) names no medium and no
+/// device and has no margins. Exporting it to PDF took the margins of the
+/// plain sheet, and the layout's content moved against the paper by them.
+#[test]
+fn exporting_a_sheet_without_margins_leaves_the_layout_in_place() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    let _ = app.update(Message::Layout(LayoutMsg::Switch("Layout1".into())));
+    let mut stored = app.tabs[i].scene.session.plot_settings_for("Layout1").unwrap();
+    stored.paper_size.clear();
+    stored.printer_name.clear();
+    stored.paper_width = 420.0;
+    stored.paper_height = 297.0;
+    stored.rotation = document::objects::PlotRotation::None;
+    stored.margins = document::objects::PaperMargin::new(0.0, 0.0, 0.0, 0.0);
+    assert!(app.tabs[i].scene.set_layout_plot_settings("Layout1", &stored));
+    let _ = app.on_plot_dialog_open();
+    app.plot_ui.plot_dialog.printer_media = None;
+    let _ = app.on_plot_dlg(PlotDlgMsg::Printer(crate::ui::window::plot::OUT_PDF.into()));
+    // What Export writes into the layout ("Save changes to layout").
+    app.apply_dialog_to_layout();
+    let saved = app.tabs[i].scene.session.plot_settings_for("Layout1").unwrap();
+    assert_eq!(
+        saved.margins,
+        document::objects::PaperMargin::new(0.0, 0.0, 0.0, 0.0),
+        "{} on {}",
+        saved.paper_size,
+        saved.printer_name
+    );
+    // Another sheet picked there does take its own margins.
+    let _ = app.on_plot_dlg(PlotDlgMsg::Paper("ISO_A4_(210.00_x_297.00_MM)".into()));
+    app.apply_dialog_to_layout();
+    let saved = app.tabs[i].scene.session.plot_settings_for("Layout1").unwrap();
+    assert_eq!(saved.paper_size, "ISO_A4_(210.00_x_297.00_MM)");
+    assert!(saved.margins.left > 0.0, "{:?}", saved.margins);
 }

@@ -41,7 +41,7 @@ pub fn push_glyph_vertices(
     color: [f32; 4],
     draw_depth: f32,
 ) {
-    out.reserve(quads.len().saturating_mul(6));
+    out.reserve(quads.len().saturating_mul(4));
     // The z split is the same for every vertex of the run: compute it once
     // instead of per vertex (and per duplicate corner below).
     let (zh, zl) = split_ds(origin[2]);

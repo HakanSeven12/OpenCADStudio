@@ -104,6 +104,15 @@ impl ContentKind {
     }
 }
 
+/// One row of the list at the cursor: its icon and text, and what a click on
+/// it sends, the same message as that row of the command line's list.
+#[derive(Debug, Clone)]
+pub struct CursorRow {
+    pub icon: Option<&'static [u8]>,
+    pub label: String,
+    pub pick: CommandLineMsg,
+}
+
 /// A drawing name that contains the text typed at the command line.
 #[derive(Clone, Debug)]
 pub struct ContentMatch {
@@ -239,12 +248,13 @@ fn mcp_status(enabled: bool, busy: bool, waiting: bool) -> (&'static str, fn(&Th
 }
 
 /// Drop a prompt's "[A / B / …]" option listing — used for the pinned line
+/// and the prompt at the crosshairs
 /// when the same options render as clickable buttons beside it. Only a
 /// bracket group that reads as a listing goes (several choices, or a single
 /// choice that is one of `options`); an informational group such as
 /// "[3 objects]" or "[base 1.0,2.0]" stays. Collapses the leftover double
 /// spaces and the orphaned " :" the removal leaves behind.
-fn strip_option_listing(s: &str, options: &[CmdOption]) -> String {
+pub fn strip_option_listing(s: &str, options: &[CmdOption]) -> String {
     let Some(a) = s.find('[') else {
         return s.to_string();
     };
@@ -399,6 +409,9 @@ pub struct CommandLine {
     /// means the first match is pre-selected (highlighted) before keyboard
     /// navigation begins. Reset when input changes.
     pub autocomplete_cursor: Option<usize>,
+    /// What was typed when a click in the drawing closed the list at the
+    /// cursor: the list stays closed until the text changes.
+    cursor_list_closed_for: Option<String>,
     /// The text typed before the arrows wrote a highlighted command into
     /// the input: the list stays the one for it while the cursor is set
     /// (#4695).
@@ -497,6 +510,7 @@ impl Default for CommandLine {
             claimed: false,
             float_offset: iced::Vector::ZERO,
             autocomplete_cursor: None,
+            cursor_list_closed_for: None,
             expanded_groups: rustc_hash::FxHashSet::default(),
             collapsed_this_query: rustc_hash::FxHashSet::default(),
             contextual_suggestions: Vec::new(),
@@ -1164,6 +1178,7 @@ impl CommandLine {
         self.autocomplete_cursor = None;
         self.autocomplete_needle.clear();
         self.collapsed_this_query.clear();
+        self.cursor_list_closed_for = None;
     }
 
     /// The text the suggestion list is for: what was typed, not the
@@ -1466,48 +1481,66 @@ impl CommandLine {
             .collect()
     }
 
-    /// Up to 5 visible row labels windowed around the active cursor for the
+    /// Up to 5 visible rows windowed around the active cursor for the
     /// cursor-anchored dynamic prompt overlay, plus the highlighted offset.
-    pub fn dynamic_prompt_rows(&self) -> (Vec<(Option<&'static [u8]>, String)>, usize) {
+    pub fn dynamic_prompt_rows(&self) -> (Vec<CursorRow>, usize) {
         let rows = self.popup_rows();
         if rows.is_empty() {
             return (Vec::new(), 0);
         }
         let cursor = self.active_cursor(&rows).unwrap_or(0);
         let first = cursor.saturating_sub(4);
-        let labels = rows
+        let rows = rows
             .into_iter()
             .skip(first)
             .take(5)
             .map(|row| match row {
                 // A user's command keeps its picture to the command line's
                 // list: the canvas draws only icon art.
-                PopupRow::Command { name, .. } => (
-                    self.command_icon(&name).filter(|_| crate::ui::user_commands::face(&name).is_none()),
-                    name,
-                ),
-                PopupRow::SystemVariable(name) => (
-                    crate::modules::registry::command_icon(&name)
+                PopupRow::Command { name, .. } => CursorRow {
+                    icon: self
+                        .command_icon(&name)
+                        .filter(|_| crate::ui::user_commands::face(&name).is_none()),
+                    label: name.clone(),
+                    pick: CommandLineMsg::SuggestionPick(name),
+                },
+                PopupRow::SystemVariable(name) => CursorRow {
+                    icon: crate::modules::registry::command_icon(&name)
                         .or_else(|| crate::modules::registry::command_icon("SETVAR")),
-                    name,
-                ),
-                PopupRow::Content(item) => {
-                    (crate::modules::registry::command_icon(item.kind.icon_command()), item.name)
-                }
+                    label: name.clone(),
+                    pick: CommandLineMsg::SuggestionPick(name),
+                },
+                PopupRow::Content(item) => CursorRow {
+                    icon: crate::modules::registry::command_icon(item.kind.icon_command()),
+                    label: item.name.clone(),
+                    pick: CommandLineMsg::ContentSuggestionPick(item),
+                },
                 PopupRow::GroupHeader {
                     group,
                     count,
                     expanded,
                 } => {
                     let arrow = if expanded { "▾" } else { "▸" };
-                    (
-                        crate::modules::registry::command_icon(group.icon_command()),
-                        format!("{arrow} {} ({count})", group.label()),
-                    )
+                    CursorRow {
+                        icon: crate::modules::registry::command_icon(group.icon_command()),
+                        label: format!("{arrow} {} ({count})", group.label()),
+                        pick: CommandLineMsg::ToggleSuggestionGroup(group),
+                    }
                 }
             })
             .collect();
-        (labels, cursor - first)
+        (rows, cursor - first)
+    }
+
+    /// Close the list at the cursor and keep what is typed. The next edit
+    /// opens it again.
+    pub fn close_cursor_list(&mut self) {
+        self.cursor_list_closed_for = Some(self.input.clone());
+    }
+
+    /// Whether the list at the cursor was closed for what is typed now.
+    pub fn cursor_list_closed(&self) -> bool {
+        self.cursor_list_closed_for.as_deref() == Some(self.input.as_str())
     }
 
     /// The icon of command `name`: its own, its alias target's, the user's

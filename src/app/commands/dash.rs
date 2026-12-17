@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::command::{PromptAnswers, PromptFlow, PromptStep, ScriptPromptCommand};
+use crate::entities::prompt_values;
 
 /// A translated line without Fluent's isolation marks around its values.
 macro_rules! trp {
@@ -385,8 +386,7 @@ struct StyleDefaults {
     true_type: bool,
 }
 
-/// What -STYLE knows before it asks: the styles, the fonts it can find and
-/// the drawing's precisions.
+/// What -STYLE knows before it asks: the styles and the fonts it can find.
 #[derive(Clone)]
 struct StyleFlowContext {
     current: String,
@@ -394,7 +394,6 @@ struct StyleFlowContext {
     /// The fonts a typed name is looked up in (lower case): stroke font
     /// stems and TrueType families.
     fonts: Vec<String>,
-    angle_places: usize,
 }
 
 /// `name` names a font -STYLE can use: a known stroke font (with or without
@@ -470,7 +469,11 @@ fn style_flow(context: StyleFlowContext) -> PromptFlow {
         let mut orientation = base.orientation;
         let height = loop {
             let answer = q.text(
-                trp!("text-style", "cmd-height", value = format!("{:.4}", base.height)),
+                trp!(
+                    "text-style",
+                    "cmd-height",
+                    value = prompt_values::length(base.height)
+                ),
                 Some(base.height.to_string()),
             )?;
             let answer = answer.trim();
@@ -493,7 +496,11 @@ fn style_flow(context: StyleFlowContext) -> PromptFlow {
             }
         };
         let width = q.text(
-            trp!("text-style", "cmd-width", value = format!("{:.4}", base.width)),
+            trp!(
+                "text-style",
+                "cmd-width",
+                value = prompt_values::decimal(base.width)
+            ),
             Some(base.width.to_string()),
         )?;
         let width = match factor(&width) {
@@ -510,7 +517,7 @@ fn style_flow(context: StyleFlowContext) -> PromptFlow {
             trp!(
                 "text-style",
                 "cmd-oblique",
-                value = format!("{:.*}", context.angle_places, base.oblique)
+                value = prompt_values::angle(base.oblique.to_radians())
             ),
             // In degrees whatever the drawing's angle unit, as Enter takes it.
             Some(format!("{}d", base.oblique)),
@@ -1167,7 +1174,6 @@ impl OpenCADStudio {
                         current: doc.header.current_text_style_name.clone(),
                         styles,
                         fonts,
-                        angle_places: doc.header.angular_unit_precision.clamp(0, 8) as usize,
                     };
                     start(
                         self,
@@ -1282,6 +1288,31 @@ impl OpenCADStudio {
         self.tabs[i].dirty = true;
         self.commit_layer_undo(i, undo);
         self.refresh_layer_panel();
+    }
+
+    /// Give the layers `names` the named plot style `style`, adding the
+    /// name to the drawing's plot style names when it lacks it (one undo
+    /// step). A drawing that plots by colour has no named styles to give.
+    pub(in crate::app) fn set_layers_plot_style(&mut self, i: usize, names: &[String], style: &str) {
+        let doc = &mut self.tabs[i].scene.session.document;
+        if doc.header.plotstyle_mode {
+            self.command_line.push_error(
+                crate::t!("This drawing uses color-dependent plot styles.").as_ref(),
+            );
+            return;
+        }
+        let Some(handle) = crate::app::properties::ensure_plot_style_entry(doc, style) else {
+            return;
+        };
+        let stored = if style.eq_ignore_ascii_case("Normal") {
+            String::new()
+        } else {
+            style.to_string()
+        };
+        self.edit_layers(i, "LAYER PLOTSTYLE", names, move |layer| {
+            layer.plotstyle_handle = handle;
+            layer.plot_style.clone_from(&stored);
+        });
     }
 
     /// Add the layers in `list` that do not exist yet (one undo step).
@@ -1805,9 +1836,8 @@ impl OpenCADStudio {
                     style
                 };
                 let names = self.listed_layers(i, &arg(2));
-                self.edit_layers(i, "LAYER PLOTSTYLE", &names, move |layer| {
-                    layer.plot_style = style.clone()
-                });
+                let style = if style.is_empty() { "Normal".to_string() } else { style };
+                self.set_layers_plot_style(i, &names, &style);
             }
             "PLOT" => {
                 let names = self.listed_layers(i, &arg(2));
@@ -1954,13 +1984,12 @@ impl OpenCADStudio {
                 )
             };
             lines.push(format!("{head}{}{font}", " ".repeat(pad)));
-            let places = doc.header.angular_unit_precision.clamp(0, 8) as usize;
             lines.push(trp!(
                 "text-style",
                 "list-values",
-                height = format!("{:.4}", style.height),
-                width = format!("{:.4}", style.width_factor),
-                oblique = format!("{:.*}", places, style.oblique_angle.to_degrees())
+                height = prompt_values::length(style.height),
+                width = prompt_values::decimal(style.width_factor),
+                oblique = prompt_values::angle(style.oblique_angle)
             ));
             let mut generation = Vec::new();
             if style.flags.backward {
@@ -2455,21 +2484,12 @@ impl OpenCADStudio {
                     );
                     return;
                 };
-                let fields: Vec<(&str, String, String)> = crate::app::dim_variables::DIM_VARIABLES
-                    .iter()
-                    .map(|variable| {
-                        (
-                            variable.name,
-                            crate::app::dim_variables::get(&first, variable.name)
-                                .unwrap_or_default(),
-                            crate::app::dim_variables::get(&second, variable.name)
-                                .unwrap_or_default(),
-                        )
-                    })
-                    .collect();
                 let mut differences = 0;
-                for (var, first, second) in fields {
-                    if first != second {
+                for variable in crate::app::dim_variables::DIM_VARIABLES {
+                    let var = variable.name;
+                    if let Some((first, second)) =
+                        crate::app::dim_variables::difference(&first, &second, var)
+                    {
                         differences += 1;
                         self.command_line.push_output(
                             crate::tf!(
@@ -2672,5 +2692,98 @@ mod typed_unit_tests {
         assert_eq!(pattern, Some(vec![10.0, -2.5, 0.0]));
         assert_eq!(factor("=100/4"), Some(25.0));
         assert_eq!(factor("2m"), None);
+    }
+
+    /// Architectural lengths to 1/4", angles in gradians.
+    fn architectural() -> crate::entities::common::UnitContext {
+        crate::entities::common::UnitContext {
+            lunits: 4,
+            luprec: 2,
+            aunits: 2,
+            auprec: 0,
+            dimzin: 0,
+            ..crate::entities::common::unit_context()
+        }
+    }
+
+    /// -STYLE offers the height as a length, the width as a plain factor and
+    /// the obliquing angle in the drawing's angle unit. Enter keeps the
+    /// stored values, whatever the prompts show.
+    #[test]
+    fn style_defaults_follow_the_drawing_units() {
+        use crate::command::CadCommand;
+        let saved = crate::entities::common::unit_context();
+        crate::entities::common::set_unit_context(architectural());
+        let mut command = ScriptPromptCommand::new(
+            "-STYLE",
+            style_flow(StyleFlowContext {
+                current: "NOTES".into(),
+                styles: vec![StyleDefaults {
+                    name: "NOTES".into(),
+                    font: "txt".into(),
+                    height: 18.0,
+                    width: 1.5,
+                    oblique: 9.0,
+                    annotative: false,
+                    orientation: false,
+                    true_type: false,
+                }],
+                fonts: vec!["txt".into()],
+            }),
+        );
+        command.on_enter();
+        command.on_enter();
+        let mut prompts = Vec::new();
+        for _ in 0..3 {
+            prompts.push(command.prompt());
+            command.on_enter();
+        }
+        command.on_enter();
+        command.on_enter();
+        let last = command.on_enter();
+        crate::entities::common::set_unit_context(saved);
+        assert_eq!(
+            prompts,
+            [
+                "-STYLE  Specify height of text or [Annotative] <1'-6\">:",
+                "-STYLE  Specify width factor <1.50>:",
+                "-STYLE  Specify obliquing angle <10g>:",
+            ]
+        );
+        let crate::command::CmdResult::Dispatch(line) = last else {
+            panic!("the last answer runs -STYLE");
+        };
+        assert!(
+            line.starts_with(r#"-STYLE ["NOTES","txt","18","1.5","9"#),
+            "{line}"
+        );
+    }
+
+    /// The `?` list shows a style's values the way the prompts do.
+    #[test]
+    fn the_style_list_follows_the_drawing_units() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let doc = &mut app.tabs[i].scene.session.document;
+        let style = doc.text_styles.get_mut("Standard").expect("Standard");
+        style.height = 18.0;
+        style.width_factor = 1.5;
+        style.oblique_angle = 9f64.to_radians();
+        let saved = crate::entities::common::unit_context();
+        crate::entities::common::set_unit_context(architectural());
+        app.list_text_styles(i, "Standard", 0);
+        crate::entities::common::set_unit_context(saved);
+        assert!(
+            app.command_line.history.iter().any(|entry| entry
+                .text
+                .contains("Height: 1'-6\"  Width factor: 1.50  Obliquing angle: 10g")),
+            "{:?}",
+            app.command_line
+                .history
+                .iter()
+                .map(|entry| entry.text.as_str())
+                .collect::<Vec<_>>()
+        );
     }
 }

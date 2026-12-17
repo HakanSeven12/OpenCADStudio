@@ -318,6 +318,18 @@ pub(crate) fn margins_for_settings(
     if paper_unchanged(d, stored) && stored_device == device {
         return stored.margins;
     }
+    // A sheet set by size alone, as a plug-in makes one, names no medium and
+    // no device and is printable to its edges. Naming a device for it must
+    // not give it margins: the printable corner is the paper space origin, so
+    // everything on the layout would move against the sheet.
+    let (width, height) = (stored.paper_width, stored.paper_height);
+    if stored.paper_size.is_empty()
+        && stored_device == PlotDevice::None
+        && stored.margins == document::objects::PaperMargin::new(0.0, 0.0, 0.0, 0.0)
+        && crate::io::paper_catalog::from_drawing("", width, height).canonical == d.paper
+    {
+        return stored.margins;
+    }
     let margins = device.margins_mm(&plot_dialog_paper(d), &d.custom_papers);
     document::objects::PaperMargin::new(margins.left, margins.bottom, margins.right, margins.top)
 }
@@ -480,7 +492,9 @@ pub(crate) fn plot_scene_content(
                         }));
                 }
                 plot_owner_aci(scene, &mut wire);
-                wire.resample_plot_curve();
+                // Paper-space and Model-layout wires keep the relative
+                // tolerance: the plot scale is not known here.
+                wire.resample_plot_curve(None);
                 crate::output::pdf_export::PlotWire { wire, draw_depth }
             })
             .collect::<Vec<_>>()
@@ -948,6 +962,39 @@ pub(crate) fn plot_entity_layers(
 
 
 impl OpenCADStudio {
+    /// Paper-space units per selected page unit. Layouts use physical units,
+    /// so a model's scale list (e.g. 1000 for metres) must stay out of this.
+    fn layout_scale_denominator(&self, ps: &document::objects::PlotSettings) -> f64 {
+        use crate::io::paper_catalog::PaperUnits;
+        use document::objects::{PlotType, ScaledType};
+
+        let units = self.plot_ui.plot_dialog.paper_units;
+        let mut mm_per_unit = 1.0;
+        if ps.plot_type == PlotType::Layout {
+            // Keep an existing sheet's scale across changes of medium (#3131).
+            // A fitted plot's computed ratio says nothing about paper space.
+            let ratio = ps.scale_numerator / ps.scale_denominator;
+            if ps.flags.use_standard_scale {
+                if ps.scale_type == ScaledType::OneToOne {
+                    mm_per_unit = plot_paper_unit_mm(ps.paper_units);
+                }
+            } else if ratio.is_finite() && ratio > 1e-12 {
+                mm_per_unit = ratio * plot_paper_unit_mm(ps.paper_units);
+            }
+        }
+
+        // New layouts start at 1 mm per unit. Older versions also wrote that
+        // value for 1:1 inch sheets (1 in = 25.4 units). On applying Inches,
+        // use the drawing's paper unit for those cases, preserving custom ratios.
+        if units == PaperUnits::Inches
+            && (ps.plot_type != PlotType::Layout || ps.scale_type == ScaledType::OneToOne)
+            && (mm_per_unit - 1.0).abs() < 1e-9
+        {
+            mm_per_unit = self.tabs[self.active_tab].scene.scale_family_unit_mm();
+        }
+        units.to_mm(1.0) / mm_per_unit
+    }
+
     /// The plot scale as `paper : drawing` in the dialog's page-setup unit,
     /// with the standard code it names when it names one. The dialog's
     /// factor is per the drawing's scale-family unit (inches for an imperial
@@ -1029,7 +1076,11 @@ impl OpenCADStudio {
 
     /// Spell the picked scale in the custom fields.
     pub(in crate::app) fn refresh_custom_scale_fields(&mut self) {
-        let ((paper, drawing), _) = self.dialog_plot_scale_ratio();
+        let (paper, drawing) = if self.plot_ui.plot_dialog.area == "Layout" {
+            (1.0, self.layout_scale_denominator(&self.dialog_base_settings()))
+        } else {
+            self.dialog_plot_scale_ratio().0
+        };
         let d = &mut self.plot_ui.plot_dialog;
         d.custom_scale_paper = trim_decimals(&format!("{paper:.6}"));
         d.custom_scale_drawing = trim_decimals(&format!("{drawing:.6}"));
@@ -1158,21 +1209,7 @@ impl OpenCADStudio {
         };
         ps.rotation = plot_dialog_rotation(d, natural);
         let layout_area = d.area == "Layout";
-        // Millimetres one paper-space unit spans in a stored layout plot: a
-        // layout drawn in inches stays in inches when the sheet changes. Any
-        // other plot's scale says nothing about paper space (millimetres).
-        let layout_unit_mm = {
-            let ratio = ps.scale_numerator / ps.scale_denominator;
-            if ps.plot_type == PlotType::Layout
-                && !ps.flags.use_standard_scale
-                && ratio.is_finite()
-                && ratio > 1e-12
-            {
-                ratio * plot_paper_unit_mm(ps.paper_units)
-            } else {
-                1.0
-            }
-        };
+        let layout_scale = layout_area.then(|| self.layout_scale_denominator(&ps));
         ps.plot_type = match d.area.as_str() {
             "Window" => PlotType::Window,
             "Layout" => PlotType::Layout,
@@ -1197,18 +1234,7 @@ impl OpenCADStudio {
             crate::io::paper_catalog::PaperUnits::Inches => PlotPaperUnits::Inches,
             crate::io::paper_catalog::PaperUnits::Millimeters => PlotPaperUnits::Millimeters,
         };
-        if layout_area {
-            // Paper layouts use physical paper-space coordinates, independently
-            // of INSUNITS and the model's scale family, and keep the unit the
-            // layout is drawn in: a metric layout counts 1 mm per unit (on an
-            // inch plotter, 1 inch is 25.4 such units), an inch layout 1 inch
-            // per unit. Using dialog_plot_scale_ratio() here incorrectly
-            // brings the model unit conversion (1000 for metres) into the
-            // paper sheet: A3 then appears as 0.420 x 0.297 instead of 420 x
-            // 297. Resetting an inch layout to millimetres drew ARCH D 914
-            // units wide (#3131).
-            let page_unit_mm = plot_paper_unit_mm(ps.paper_units);
-            let denominator = page_unit_mm / layout_unit_mm;
+        if let Some(denominator) = layout_scale {
             ps.scale_type = ScaledType::OneToOne;
             ps.flags.use_standard_scale = false;
             ps.scale_numerator = 1.0;
@@ -1308,13 +1334,21 @@ impl OpenCADStudio {
 
         self.tabs[i].dirty = true;
         self.tabs[i].scene.bump_geometry_no_blocks();
-        self.command_line.push_info(
-            crate::tf!(
-                "Page setup: {w:.1}×{h:.1} mm  area={plot_area}  \
-                 center={center}  rot={rotation}°"
-            )
-            .as_ref(),
+        // Reopening Plot on the same layout reuses the dialog. Base further
+        // edits on the scale just applied, including a change of plot area.
+        self.plot_ui.plot_setup_template = Some(ps);
+        let summary = crate::tf!(
+            "Page setup: {w:.1}×{h:.1} mm  area={plot_area}  \
+             center={center}  rot={rotation}°"
         );
+        let units = self.plot_ui.plot_dialog.paper_units;
+        if units == crate::io::paper_catalog::PaperUnits::Inches {
+            let inches = |mm| trim_decimals(&format!("{:.4}", units.from_mm(mm)));
+            self.command_line
+                .push_info(&format!("{} × {} in  —  {summary}", inches(w), inches(h)));
+        } else {
+            self.command_line.push_info(summary.as_ref());
+        }
     }
 
     /// Refresh the paper/scale context from the active layout without
@@ -2263,9 +2297,18 @@ impl OpenCADStudio {
                 None
             };
             // Move the ink relative to the printable corner. Keep the clip
-            // anchored to the physical page.
+            // anchored to the physical page. The sheet already starts the
+            // layout's saved plot offset before its origin (#4895), so only
+            // what the dialog changes from it moves the ink further.
             let (offset_x, offset_y) = if plot_layout {
-                (offset_x + origin_x / scale, offset_y + origin_y / scale)
+                let (saved_x, saved_y) = scene
+                    .session
+                    .plot_settings_for(&scene.session.current_layout)
+                    .map_or((0.0, 0.0), |ps| (ps.origin_x, ps.origin_y));
+                (
+                    offset_x + (origin_x - saved_x) / scale,
+                    offset_y + (origin_y - saved_y) / scale,
+                )
             } else {
                 (offset_x, offset_y)
             };
@@ -3112,6 +3155,7 @@ impl OpenCADStudio {
                         .unwrap_or_else(|| "1:1".into());
                 }
                 self.plot_ui.plot_dialog.area = s;
+                self.refresh_custom_scale_fields();
                 Task::none()
             }
             M::Scale(s) => {
@@ -3234,6 +3278,7 @@ impl OpenCADStudio {
                     PlotFlag::LayerAttributes if d.to_file && d.file_svg => {
                         d.layer_attributes = !d.layer_attributes;
                     }
+                    PlotFlag::PdfLayers => d.pdf_layers = !d.pdf_layers,
                     PlotFlag::GeoPdf
                         if (d.to_file || cfg!(target_arch = "wasm32"))
                             && (!(d.file_svg || d.file_dwf || d.file_image)
@@ -4021,6 +4066,7 @@ impl OpenCADStudio {
             text_as_outlines: d.text_as_outlines,
             non_scaling_stroke: d.non_scaling_stroke,
             layer_attributes: d.layer_attributes,
+            pdf_layers: d.pdf_layers,
         }
     }
 
@@ -4583,16 +4629,7 @@ impl OpenCADStudio {
         }
 
         let created = self.plot_style_panel.active_plot_style.is_none();
-        if created {
-            self.plot_style_panel.active_plot_style = Some(crate::io::plot_style::PlotStyleTable::identity(
-                "Custom.ctb",
-            ));
-        }
-        if let Some(entry) = self
-            .plot_style_panel.active_plot_style
-            .as_mut()
-            .and_then(|table| table.aci_entries.get_mut(aci))
-        {
+        if let Some(entry) = self.selected_plot_style_entry_mut() {
             entry.color = color;
             entry.lineweight = lineweight;
             entry.screening = screening;
@@ -4601,6 +4638,130 @@ impl OpenCADStudio {
             self.command_line
                 .push_output(crate::tf!("Created new CTB table, ACI {aci} updated.").as_ref());
         }
+        Task::none()
+    }
+
+    /// The style the plot style editor shows, in a table it creates (an
+    /// empty colour table) when none is loaded.
+    fn selected_plot_style_entry_mut(
+        &mut self,
+    ) -> Option<&mut crate::io::plot_style::PlotStyleEntry> {
+        let panel = &mut self.plot_style_panel;
+        let table = panel.active_plot_style.get_or_insert_with(|| {
+            crate::io::plot_style::PlotStyleTable::identity("Custom.ctb")
+        });
+        if table.is_stb {
+            table.named_entries.get_mut(panel.plotstyle_panel_named.as_deref()?)
+        } else {
+            table.aci_entries.get_mut(panel.plotstyle_panel_aci as usize)
+        }
+    }
+
+    /// Fill the editor's colour, lineweight and screening fields from the
+    /// style it shows.
+    pub(in crate::app) fn refresh_plot_style_buffers(&mut self) {
+        let panel = &mut self.plot_style_panel;
+        let entry = panel.active_plot_style.as_ref().and_then(|table| {
+            if table.is_stb {
+                table.named_entries.get(panel.plotstyle_panel_named.as_deref()?)
+            } else {
+                table.aci_entries.get(panel.plotstyle_panel_aci as usize)
+            }
+        });
+        panel.ps_color_buf = entry
+            .and_then(|e| e.color.map(|[r, g, b]| format!("#{r:02X}{g:02X}{b:02X}")))
+            .unwrap_or_default();
+        panel.ps_lineweight_buf = entry
+            .map(|e| e.lineweight.to_string())
+            .unwrap_or("255".into());
+        panel.ps_screening_buf = entry
+            .map(|e| e.screening.to_string())
+            .unwrap_or("100".into());
+    }
+
+    /// A property of the shown style other than colour, lineweight and
+    /// screening. A pen number that is not a number in range is not taken.
+    pub(in crate::app) fn on_plot_style_entry_edit(
+        &mut self,
+        edit: crate::ui::style::plotstyle::PlotStyleEdit,
+    ) -> Task<Message> {
+        use crate::ui::style::plotstyle::PlotStyleEdit as E;
+        let pen = |text: &str, max: u16| -> Option<u16> {
+            let text = text.trim();
+            if text.is_empty() {
+                return Some(0);
+            }
+            text.parse::<u16>().ok().filter(|n| *n <= max)
+        };
+        let Some(entry) = self.selected_plot_style_entry_mut() else {
+            return Task::none();
+        };
+        match edit {
+            E::Description(text) => entry.description = text,
+            E::Dither(on) => entry.color_policy = (entry.color_policy & !1) | u8::from(on),
+            E::Grayscale(on) => {
+                entry.color_policy = (entry.color_policy & !2) | (u8::from(on) << 1)
+            }
+            E::Pen(text) => {
+                if let Some(n) = pen(&text, 32) {
+                    entry.physical_pen_number = n;
+                }
+            }
+            E::VirtualPen(text) => {
+                if let Some(n) = pen(&text, 255) {
+                    entry.virtual_pen_number = n;
+                }
+            }
+            E::Linetype(n) => entry.linetype = n,
+            E::Adaptive(on) => entry.adaptive_linetype = on,
+            E::EndStyle(n) => entry.end_style = n,
+            E::JoinStyle(n) => entry.join_style = n,
+            E::FillStyle(n) => entry.fill_style = n,
+        }
+        Task::none()
+    }
+
+    /// Add a style to a named table: a copy of Normal under the typed name.
+    pub(in crate::app) fn on_plot_style_add_named(&mut self) -> Task<Message> {
+        let name = self.plot_style_panel.ps_new_style_buf.trim().to_string();
+        let Some(table) = self.plot_style_panel.active_plot_style.as_mut() else {
+            return Task::none();
+        };
+        if !table.is_stb
+            || name.is_empty()
+            || table.named_entries.keys().any(|n| n.eq_ignore_ascii_case(&name))
+        {
+            return Task::none();
+        }
+        let mut entry = table.named_entries.get("Normal").cloned().unwrap_or_default();
+        entry.name = name.clone();
+        entry.localized_name = name.clone();
+        entry.description.clear();
+        let mut table = rewritten_plot_style_table(table);
+        table.named_entries.insert(name.clone(), entry);
+        self.plot_style_panel.active_plot_style = Some(table);
+        self.plot_style_panel.ps_new_style_buf.clear();
+        self.plot_style_panel.plotstyle_panel_named = Some(name);
+        self.refresh_plot_style_buffers();
+        Task::none()
+    }
+
+    /// Delete the shown style of a named table; Normal stays.
+    pub(in crate::app) fn on_plot_style_delete_named(&mut self) -> Task<Message> {
+        let Some(name) = self.plot_style_panel.plotstyle_panel_named.clone() else {
+            return Task::none();
+        };
+        let Some(table) = self.plot_style_panel.active_plot_style.as_ref() else {
+            return Task::none();
+        };
+        if !table.is_stb || name == "Normal" || !table.named_entries.contains_key(&name) {
+            return Task::none();
+        }
+        let mut table = rewritten_plot_style_table(table);
+        table.named_entries.remove(&name);
+        self.plot_style_panel.active_plot_style = Some(table);
+        self.plot_style_panel.plotstyle_panel_named = Some("Normal".into());
+        self.refresh_plot_style_buffers();
         Task::none()
     }
 
@@ -4616,12 +4777,17 @@ impl OpenCADStudio {
             .as_ref()
             .map(|t| t.name.clone())
             .unwrap_or("export.ctb".into());
+        let extension = if default_name.to_ascii_lowercase().ends_with(".stb") {
+            ["stb", "STB"]
+        } else {
+            ["ctb", "CTB"]
+        };
         Task::perform(
             async move {
                 let dialog = crate::sys::file_dialog()
                     .set_title(crate::t!("Save Plot Style Table").as_ref())
                     .set_file_name(&default_name)
-                    .add_filter(crate::t!("Plot Style Files").as_ref(), &["ctb", "CTB"])
+                    .add_filter(crate::t!("Plot Style Files").as_ref(), &extension)
                     .add_filter(crate::t!("All Files").as_ref(), &["*"]);
                 #[cfg(not(target_arch = "wasm32"))]
                 let dialog = match crate::io::plot_style::ensure_plot_styles_dir() {
@@ -4636,4 +4802,24 @@ impl OpenCADStudio {
             |v0| Message::Plot(PlotMsg::StylePanelSavePath(v0)),
         )
     }
+}
+
+/// A copy of `table` that is written out whole when saved. A table read
+/// from a file is saved by replaying that file with only the edited values
+/// replaced, which cannot add or drop a style; after either, the table is
+/// written from its values (Normal first, then the styles by name).
+fn rewritten_plot_style_table(
+    table: &crate::io::plot_style::PlotStyleTable,
+) -> crate::io::plot_style::PlotStyleTable {
+    let mut fresh = crate::io::plot_style::PlotStyleTable::identity(table.name.clone());
+    fresh.is_stb = table.is_stb;
+    fresh.description.clone_from(&table.description);
+    fresh.scale_factor = table.scale_factor;
+    fresh.apply_factor = table.apply_factor;
+    fresh.custom_lineweight_display_units = table.custom_lineweight_display_units;
+    fresh.lineweights.clone_from(&table.lineweights);
+    fresh.aci_entries.clone_from(&table.aci_entries);
+    fresh.named_entries.clone_from(&table.named_entries);
+    fresh.load_warnings.clone_from(&table.load_warnings);
+    fresh
 }

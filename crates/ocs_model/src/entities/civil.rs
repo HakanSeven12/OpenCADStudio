@@ -4,6 +4,7 @@
 //! so each kind is rebuilt from the decoded record.
 
 use document::classes::arch::ArchEntityData;
+use document::classes::civil as c3d;
 use document::classes::arch::ArchObject;
 use document::classes::civil::{
     display_station, parse_format, property, AlignmentPiece, CogoPoint, AssemblyLayout, CivilKind, DisplayComponent, LabelPart, LabelText,
@@ -190,7 +191,7 @@ pub fn surface_contours(data: &ArchEntityData, document: &document::Document) ->
     let components = style_components(document, &handles, "AECC_SURFACE_STYLE");
     let shown = |index| component(document, components.as_deref(), index).is_some();
     let (major_shown, minor_shown) = (shown(SURFACE_MAJOR_CONTOUR), shown(SURFACE_MINOR_CONTOUR));
-    surface
+    engine_tin_of(&surface)
         .contours(minor)
         .into_iter()
         .filter(|(z, _)| if is_major_contour(*z, major) { major_shown } else { minor_shown })
@@ -366,6 +367,47 @@ pub fn surface_tin(data: &ArchEntityData) -> Option<TinSurface> {
     data.tin_surface().or_else(|| grid_surface(data).map(|g| g.to_tin()))
 }
 
+/// A drawing point as the surface engine takes it.
+pub fn engine_point(p: document::types::Vector3) -> ocs_tin::Vector3 {
+    ocs_tin::Vector3::new(p.x, p.y, p.z)
+}
+
+/// A surface engine point as the drawing takes it.
+pub fn drawing_point(p: ocs_tin::Vector3) -> document::types::Vector3 {
+    document::types::Vector3::new(p.x, p.y, p.z)
+}
+
+/// Metres per unit of the drawing's coordinates (INSUNITS; unitless is
+/// metres), the scale the surface engine's tolerances are kept in.
+pub fn metres_per_unit(document: &document::Document) -> f64 {
+    ocs_tin::metres_per_unit(document.header.insertion_units)
+}
+
+/// The surface `handle` (a TIN surface, or a grid surface as triangles) as
+/// the surface engine takes it. `None` when it is no surface.
+pub fn engine_tin(document: &document::Document, handle: document::Handle) -> Option<ocs_tin::Tin> {
+    let Some(document::EntityType::Extended(x)) = document.get_entity(handle) else { return None };
+    let ExtendedEntityData::Arch(data) = &x.data else { return None };
+    Some(engine_tin_of(&surface_tin(data)?))
+}
+
+/// A surface's triangulation as the surface engine takes it.
+pub fn engine_tin_of(tin: &TinSurface) -> ocs_tin::Tin {
+    ocs_tin::Tin {
+        vertices: tin.vertices.iter().map(|v| engine_point(v.position)).collect(),
+        triangles: tin.triangles.iter().map(|t| t.vertices.map(|v| v as usize)).collect(),
+        drawn: tin.triangles.iter().map(|t| t.is_visible()).collect(),
+    }
+}
+
+/// The drawn triangles of surface `handle` with a plan area, as the
+/// engine's overlays take a source. Refused when it is no surface or has
+/// no such triangle.
+pub fn engine_source(document: &document::Document, handle: document::Handle) -> Result<Vec<[ocs_tin::Vector3; 3]>, String> {
+    let tin = engine_tin(document, handle).ok_or("a source is not a surface")?;
+    ocs_tin::overlay::surface_triangles(tin.drawn_triangles()).map_err(|e| e.0)
+}
+
 /// The grids read from the files beside their drawings, by record.
 fn file_grids() -> &'static std::sync::Mutex<std::collections::HashMap<Vec<String>, std::sync::Arc<document::classes::civil::GridSurface>>> {
     static GRIDS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<Vec<String>, std::sync::Arc<document::classes::civil::GridSurface>>>> = std::sync::OnceLock::new();
@@ -489,7 +531,7 @@ fn tin_surface(data: &ArchEntityData, document: &document::Document, out: &mut D
     draw(out, SURFACE_TRIANGLES, 1, &|surface| Arc::new(tin_edges(surface)));
     draw(out, SURFACE_BOUNDARY, 2, &|surface| {
         Arc::new(chains(
-            surface
+            engine_tin_of(surface)
                 .boundary()
                 .into_iter()
                 .map(|run| run.into_iter().map(|p| [p.x, p.y, p.z]).collect()),
@@ -501,7 +543,7 @@ fn tin_surface(data: &ArchEntityData, document: &document::Document, out: &mut D
         let is_major = move |z: f64| is_major_contour(z, major);
         let contours = move |surface: &TinSurface, want_major: bool| {
             chains(
-                surface
+                engine_tin_of(surface)
                     .contours(minor)
                     .into_iter()
                     .filter(|(z, _)| is_major(*z) == want_major)
@@ -539,6 +581,7 @@ fn corridor(data: &ArchEntityData, document: &document::Document, out: &mut Deco
     // Body handles: a null, the corridor style, the code set style, then
     // one feature line style per code, in code order.
     let handles = data.decode().handles;
+    corridor_links(data, &handles, document, out);
     let styles: Vec<&ArchObject> = handles
         .iter()
         .skip(3)
@@ -559,6 +602,62 @@ fn corridor(data: &ArchEntityData, document: &document::Document, out: &mut Deco
                 Some(ProxyStyle::default())
             };
             styled(out, style, points);
+        }
+    }
+}
+
+/// The links of the corridor's applied subassemblies at each built station,
+/// placed by station and offset on their baseline's alignment, at their
+/// elevation above its profile, and styled by their codes through the
+/// corridor's code set style (measured: the links at a station and their
+/// codes as the application lists them).
+fn corridor_links(data: &ArchEntityData, handles: &[u64], document: &document::Document, out: &mut Decoded) {
+    // ponytail: cached on the corridor record alone; an alignment edited
+    // without the corridor rebuilt keeps the links where they were.
+    let links: Vec<(Vec<String>, Vec<[f64; 3]>)> = cached(data, 1, |data| {
+        let baselines = data.corridor_definition()?.baselines;
+        let runs: Vec<Option<(f64, Vec<Vector2>, Vec<Vec<Vector2>>)>> = baselines
+            .iter()
+            .map(|b| {
+                let alignment = arch_of(document, b.alignment, CivilKind::Alignment)?;
+                let profile = arch_of(document, b.profile, CivilKind::Profile).map(|p| p.profile_polylines()).unwrap_or_default();
+                Some((alignment.alignment_start_station().unwrap_or(0.0), alignment.alignment_polylines().into_iter().next()?, profile))
+            })
+            .collect();
+        let mut out = Vec::new();
+        for section in data.corridor_sections() {
+            let Some(Some((start, run, profile))) = runs.get(section.baseline) else { continue };
+            for applied in section.subassemblies {
+                for link in applied.links {
+                    // Offsets are positive to the right of the alignment.
+                    let points: Option<Vec<[f64; 3]>> = link
+                        .points
+                        .iter()
+                        .map(|&i| {
+                            let at = applied.points.get(i)?;
+                            let (p, d) = point_at(run, at.station - start)?;
+                            let base = elevation_at(profile, at.station).unwrap_or(0.0);
+                            Some([p.x + d.y * at.offset, p.y - d.x * at.offset, base + at.elevation])
+                        })
+                        .collect();
+                    if let Some(points) = points.filter(|p| p.len() >= 2) {
+                        out.push((link.codes, points));
+                    }
+                }
+            }
+        }
+        Some(out)
+    });
+    let code_set = handles.get(2).and_then(|h| object_arch(document, *h)).filter(|o| o.dxf_name == "AECC_ROADWAY_STYLE_SET");
+    let entries = code_set.map(|c| c.code_set()).unwrap_or_default();
+    let defaults = code_set.map(|c| c.code_set_defaults()).unwrap_or_default();
+    // A link with several codes draws once, in the style of its last code
+    // the code set lists (measured: a "Top, Datum, Median" link in the
+    // median's style, a "SubBase, Datum" one in the datum's), and the links
+    // in their record order, so a later one covers an earlier one in plan.
+    for (codes, points) in links {
+        if let Some(style) = code_set_styles(document, &entries, &defaults, &codes, "AECC_ROADWAYLINK_STYLE", 1, 4).last() {
+            styled(out, style_component(document, *style, 0), points);
         }
     }
 }
@@ -716,33 +815,8 @@ fn subassembly(data: &ArchEntityData, handle: u64, document: &document::Document
         .find(|o| o.dxf_name == "AECC_ROADWAY_STYLE_SET");
     let entries = code_set.map(|c| c.code_set()).unwrap_or_default();
     let defaults = code_set.map(|c| c.code_set_defaults()).unwrap_or_default();
-    // Every code the set lists draws with its own style; codes it does not
-    // list, or no codes, take a default (uncoded marker, link, shape, then
-    // the same for unlisted codes).
-    let pick = |codes: &[String], class: &str, uncoded: usize, unlisted: usize| -> Vec<u64> {
-        if codes.is_empty() {
-            return defaults.get(uncoded).copied().into_iter().collect();
-        }
-        let listed: Vec<u64> = codes
-            .iter()
-            .filter_map(|code| {
-                entries
-                    .iter()
-                    .find(|(c, style)| c == code && object_arch(document, *style).is_some_and(|o| o.dxf_name == class))
-                    .map(|(_, style)| *style)
-            })
-            .collect();
-        if listed.is_empty() {
-            defaults.get(unlisted).copied().into_iter().collect()
-        } else {
-            listed
-        }
-    };
-    let first_component = |style: u64, index: usize| {
-        let object = object_arch(document, style)?;
-        let components = object.display_components(|h| document.layers.iter().any(|l| l.handle.value() == h));
-        component(document, Some(&components), index)
-    };
+    let pick = |codes: &[String], class: &str, uncoded: usize, unlisted: usize| code_set_styles(document, &entries, &defaults, codes, class, uncoded, unlisted);
+    let first_component = |style: u64, index: usize| style_component(document, style, index);
     let point = |i: u32| {
         let p = origin + shape.points[i as usize];
         [p.x, p.y, 0.0]
@@ -776,6 +850,37 @@ fn subassembly(data: &ArchEntityData, handle: u64, document: &document::Document
         }
     }
     Some(())
+}
+
+/// The styles a code set gives an item with `codes`: every code the set
+/// lists draws with its own style; codes it does not list, or no codes,
+/// take a default (uncoded marker, link, shape, then the same for unlisted
+/// codes).
+fn code_set_styles(document: &document::Document, entries: &[(String, u64)], defaults: &[u64], codes: &[String], class: &str, uncoded: usize, unlisted: usize) -> Vec<u64> {
+    if codes.is_empty() {
+        return defaults.get(uncoded).copied().into_iter().collect();
+    }
+    let listed: Vec<u64> = codes
+        .iter()
+        .filter_map(|code| {
+            entries
+                .iter()
+                .find(|(c, style)| c == code && object_arch(document, *style).is_some_and(|o| o.dxf_name == class))
+                .map(|(_, style)| *style)
+        })
+        .collect();
+    if listed.is_empty() {
+        defaults.get(unlisted).copied().into_iter().collect()
+    } else {
+        listed
+    }
+}
+
+/// Display component `index` of style `style`.
+fn style_component(document: &document::Document, style: u64, index: usize) -> Option<ProxyStyle> {
+    let object = object_arch(document, style)?;
+    let components = object.display_components(|h| document.layers.iter().any(|l| l.handle.value() == h));
+    component(document, Some(&components), index)
 }
 
 /// Point indices around an area, chaining its links end to end.
@@ -1358,7 +1463,20 @@ pub fn has_elevation(z: f64) -> bool {
     z > document::classes::civil::NO_ELEVATION * 0.5
 }
 
-/// A COGO point: its marker, then its label at the point.
+/// Everything in `out`, drawn in plan, moved up to the height `z`.
+fn lift(out: &mut Decoded, z: f64) {
+    for line in &mut out.polylines {
+        Arc::make_mut(&mut line.points).iter_mut().for_each(|p| p[2] += z);
+    }
+    for fill in &mut out.fills {
+        fill.tris.iter_mut().for_each(|p| p[2] += z);
+    }
+    for text in &mut out.texts {
+        text.position[2] += z;
+    }
+}
+
+/// A COGO point: its marker, then its label at the point, at its elevation.
 fn cogo_point(data: &ArchEntityData, document: &document::Document, out: &mut Decoded) -> Option<()> {
     let point = cogo_point_of(data, document)?;
     let at = Vector2::new(point.position.x, point.position.y);
@@ -1409,6 +1527,9 @@ fn cogo_point(data: &ArchEntityData, document: &document::Document, out: &mut De
                 place(out, document, &part, at + offset, 0.0, &value);
             }
         }
+    }
+    if has_elevation(point.position.z) {
+        lift(out, point.position.z);
     }
     Some(())
 }
@@ -1485,12 +1606,16 @@ fn parcel_sections(data: &ArchEntityData, handle: u64, document: &document::Docu
         _ => ("", ""),
     };
     let (area, perimeter) = parcel_measures(data, document).unwrap_or_default();
+    // The drawing's area and distance precisions (measured: 4 and 1 show
+    // 40000.0000sq.m and 800.0m).
+    let precision = document::classes::civil::ambient_precision(document);
+    let (area_places, length_places) = (precision.area.map_or(2, |p| p as usize), precision.distance.map_or(3, |p| p as usize));
     let number = data.parcel_face().map(|f| f.0).or_else(|| data.parcel_entries().map(|e| e.0)).unwrap_or_default();
     let text = |label: &str, field: &'static str, value: String| row(label, field, PropValue::PlainText(value));
     let mut data_rows = vec![
         ro_prop(crate::t!("Parcel Site Name").as_ref(), "ext_civil_parcel_site", site.unwrap_or_default()),
-        ro_prop(crate::t!("Parcel Area").as_ref(), "ext_civil_parcel_area", format!("{area:.2}{area_unit}")),
-        ro_prop(crate::t!("Parcel Perimeter").as_ref(), "ext_civil_parcel_perimeter", format!("{perimeter:.3}{length_unit}")),
+        ro_prop(crate::t!("Parcel Area").as_ref(), "ext_civil_parcel_area", format!("{area:.area_places$}{area_unit}")),
+        ro_prop(crate::t!("Parcel Perimeter").as_ref(), "ext_civil_parcel_perimeter", format!("{perimeter:.length_places$}{length_unit}")),
         text("Parcel Number", PARCEL_NUMBER_FIELD, number.to_string()),
     ];
     // Measured: a parcel without an address or tax ID shows neither row.
@@ -1553,6 +1678,14 @@ pub fn properties(entity: &EntityType, document: &document::Document) -> Vec<cra
         return parcel_sections(data, e.common.handle.value(), document);
     }
     let Some(point) = cogo_point_of(data, document) else { return other_properties(data, e.common.handle.value(), document) };
+    // The styles the point draws with: its group's, or its own.
+    let (point_style, label_style) = point_styles(&point, document);
+    let style_name = |h: u64| {
+        object_arch(document, h)
+            .filter(|_| h != 0)
+            .map(|o| o.decode().strings.into_iter().next().filter(|s| !s.is_empty()).unwrap_or_else(|| "Standard".into()))
+            .unwrap_or_default()
+    };
     vec![crate::entities::object::PropSection {
         title: crate::t!("Class").into_owned(),
         props: vec![
@@ -1563,6 +1696,8 @@ pub fn properties(entity: &EntityType, document: &document::Document) -> Vec<cra
                 value: crate::entities::object::PropValue::PlainText(point.name.clone().unwrap_or_default()),
             },
             ro_prop(crate::t!("Description").as_ref(), "ext_civil_description", point.description.clone().unwrap_or_default()),
+            ro_prop(crate::t!("Point Style").as_ref(), "ext_civil_point_style", style_name(point_style)),
+            ro_prop(crate::t!("Point Label Style").as_ref(), "ext_civil_point_label_style", style_name(label_style)),
             ro_prop(crate::t!("Easting").as_ref(), "ext_civil_easting", format!("{:.4}", point.position.x)),
             ro_prop(crate::t!("Northing").as_ref(), "ext_civil_northing", format!("{:.4}", point.position.y)),
             ro_prop(
@@ -1642,11 +1777,15 @@ fn other_properties(data: &ArchEntityData, _handle: u64, document: &document::Do
                 rows.push(row("Fill Factor", "ext_civil_fill_factor", format!("{fill_factor:.3}")));
                 if let Some(surface) = surface_tin(data) {
                     // Adjusted by the factors.
-                    let (cut, fill) = cut_fill(surface.visible_triangles());
-                    let (cut, fill) = (cut * cut_factor, fill * fill_factor);
+                    let report = ocs_tin::volume::volume_report(surface.visible_triangles().map(|t| t.map(engine_point)));
+                    let (cut, fill) = (report.cut * cut_factor, report.fill * fill_factor);
                     rows.push(row("Cut volume", "ext_civil_cut_volume", format!("{cut:.3}")));
                     rows.push(row("Fill volume", "ext_civil_fill_volume", format!("{fill:.3}")));
                     rows.push(row("Net volume", "ext_civil_net_volume", format!("{:.3}", fill - cut)));
+                    let (cut_area, fill_area, total_area) = (report.cut_area, report.fill_area, report.area);
+                    rows.push(row("Cut area", "ext_civil_cut_area", format!("{cut_area:.3}")));
+                    rows.push(row("Fill area", "ext_civil_fill_area", format!("{fill_area:.3}")));
+                    rows.push(row("Total area", "ext_civil_total_area", format!("{total_area:.3}")));
                 }
             }
             rows
@@ -1662,32 +1801,6 @@ fn other_properties(data: &ArchEntityData, _handle: u64, document: &document::Do
         return Vec::new();
     }
     vec![crate::entities::object::PropSection { title: crate::t!("Class").into_owned(), props: rows }]
-}
-
-/// Cut and fill volumes (both positive) of a volume surface, whose
-/// elevations are the comparison surface minus the base: a triangle whose
-/// depths change sign is split along its zero line, so both are exact.
-fn cut_fill(triangles: impl Iterator<Item = [document::types::Vector3; 3]>) -> (f64, f64) {
-    let (mut cut, mut fill) = (0.0, 0.0);
-    for [p, q, r] in triangles {
-        let area = ((q.x - p.x) * (r.y - p.y) - (r.x - p.x) * (q.y - p.y)).abs() / 2.0;
-        let d = [p.z, q.z, r.z];
-        let total = area * (d[0] + d[1] + d[2]) / 3.0;
-        // The signed volume of the corner the zero line cuts off at `i`.
-        let corner = |i: usize| {
-            let (a, b, c) = (d[i], d[(i + 1) % 3], d[(i + 2) % 3]);
-            area * a.powi(3) / (3.0 * (a - b) * (a - c))
-        };
-        let above = match d.iter().filter(|z| **z > 0.0).count() {
-            0 => 0.0,
-            1 => corner(d.iter().position(|z| *z > 0.0).unwrap_or(0)),
-            2 => total - corner(d.iter().position(|z| *z <= 0.0).unwrap_or(0)),
-            _ => total,
-        };
-        fill += above;
-        cut += above - total;
-    }
-    (cut, fill)
 }
 
 fn surface_name_of(document: &document::Document, h: u64) -> String {
@@ -1908,7 +2021,7 @@ fn label_font(document: &document::Document) -> String {
 /// drawing's unit (0.0025 = 2.5 mm in a metre drawing), so the drawing scale
 /// is the ratio the current annotation scale is named after; a metre
 /// drawing's "1:1000" is often stored converted as 1 = 1.
-fn drawing_scale(document: &document::Document) -> f64 {
+pub fn drawing_scale(document: &document::Document) -> f64 {
     let header = &document.header;
     header
         .current_annotation_scale
@@ -2329,7 +2442,12 @@ const FEATURE_LINE: usize = 0;
 /// topology, with the elevations in the nodes.
 fn feature_line(data: &ArchEntityData, handle: u64, document: &document::Document, out: &mut Decoded) -> Option<()> {
     let container = object_arch(document, data.feature_line_container()?)?;
-    let members = container.site_members();
+    // The site's gradings are listed with its members but own no edge.
+    let grading = |h: &u64| match document.get_entity(Handle::new(*h)) {
+        Some(EntityType::Extended(x)) => matches!(&x.data, ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_GRADING"),
+        _ => false,
+    };
+    let members: Vec<u64> = container.site_members().into_iter().filter(|h| !grading(h)).collect();
     let topology = container.topology()?;
     // A siteless line has a container of its own that lists no members.
     let index = if members.is_empty() && topology.edges.len() == 1 {
@@ -3371,26 +3489,6 @@ mod tests {
 }
 
 #[cfg(test)]
-mod cut_fill_tests {
-    use document::types::Vector3;
-
-    /// The unit square as two triangles, at depth `f(x, y)`.
-    fn square(f: fn(f64, f64) -> f64) -> Vec<[Vector3; 3]> {
-        let v = |x: f64, y: f64| Vector3::new(x, y, f(x, y));
-        vec![[v(0.0, 0.0), v(1.0, 0.0), v(1.0, 1.0)], [v(0.0, 0.0), v(1.0, 1.0), v(0.0, 1.0)]]
-    }
-
-    #[test]
-    fn crossing_planes_split_at_the_zero_line() {
-        let close = |(cut, fill): (f64, f64), want: (f64, f64)| (cut - want.0).abs() < 1e-12 && (fill - want.1).abs() < 1e-12;
-        assert!(close(super::cut_fill(square(|_, _| 2.0).into_iter()), (0.0, 2.0)));
-        assert!(close(super::cut_fill(square(|x, _| -x).into_iter()), (0.5, 0.0)));
-        assert!(close(super::cut_fill(square(|x, _| x - 0.5).into_iter()), (0.125, 0.125)));
-        assert!(close(super::cut_fill(square(|x, y| x + y - 1.0).into_iter()), (1.0 / 6.0, 1.0 / 6.0)));
-    }
-}
-
-#[cfg(test)]
 mod tin_edges_tests {
     use document::classes::civil::{TinSurface, TinTriangle, TinVertex};
     use document::types::Vector3;
@@ -3474,5 +3572,153 @@ mod tin_edges_tests {
         surface.triangles[0].flags = 0x1;
         surface.triangles[1].flags = 0x4;
         assert!(super::tin_edges(&surface).is_empty());
+    }
+}
+
+/// The surface engine the drawing codec builds surface records with:
+/// `ocs_tin`, set once with [`use_surface_engine`].
+struct SurfaceEngine;
+
+static SURFACE_ENGINE: SurfaceEngine = SurfaceEngine;
+
+/// Sets `ocs_tin` as the codec's surface engine (once; later calls do
+/// nothing).
+pub fn use_surface_engine() {
+    c3d::set_surface_engine(&SURFACE_ENGINE);
+}
+
+fn engine_kind(kind: c3d::TinBoundaryType) -> ocs_tin::BoundaryKind {
+    match kind {
+        c3d::TinBoundaryType::Outer => ocs_tin::BoundaryKind::Outer,
+        c3d::TinBoundaryType::Hide => ocs_tin::BoundaryKind::Hide,
+        c3d::TinBoundaryType::Show => ocs_tin::BoundaryKind::Show,
+        c3d::TinBoundaryType::DataClip => ocs_tin::BoundaryKind::DataClip,
+    }
+}
+
+fn engine_definition(definition: &c3d::TinDefinition) -> ocs_tin::definition::TinDefinition {
+    use ocs_tin::definition::{TinBreaklineType as B, TinLines, TinOperation as O};
+    let v2 = |p: document::types::Vector2| ocs_tin::Vector2::new(p.x, p.y);
+    let points = |p: &[document::types::Vector3]| p.iter().map(|p| engine_point(*p)).collect::<Vec<_>>();
+    let lines = |l: &c3d::TinLines| TinLines {
+        polylines: l.polylines.iter().map(|p| points(p)).collect(),
+        mid_ordinate: l.mid_ordinate,
+        maximum_distance: l.maximum_distance,
+        weeding_distance: l.weeding_distance,
+        weeding_angle: l.weeding_angle,
+    };
+    let operation = match &definition.operation {
+        c3d::TinOperation::AddPoints(p) => O::AddPoints(points(p)),
+        c3d::TinOperation::Breaklines(kind, l) => O::Breaklines(
+            match kind {
+                c3d::TinBreaklineType::Standard => B::Standard,
+                c3d::TinBreaklineType::Proximity => B::Proximity,
+                c3d::TinBreaklineType::NonDestructive => B::NonDestructive,
+            },
+            lines(l),
+        ),
+        c3d::TinOperation::Contours(l) => O::Contours(lines(l)),
+        c3d::TinOperation::Boundary { boundary_type, non_destructive, lines: l } => O::Boundary { boundary_type: engine_kind(*boundary_type), non_destructive: *non_destructive, lines: lines(l) },
+        c3d::TinOperation::AddVertex(p) => O::AddVertex(engine_point(*p)),
+        c3d::TinOperation::DeleteVertex(p) => O::DeleteVertex(v2(*p)),
+        c3d::TinOperation::MoveVertex { from, to } => O::MoveVertex { from: v2(*from), to: v2(*to) },
+        c3d::TinOperation::VertexElevation(p) => O::VertexElevation(engine_point(*p)),
+        c3d::TinOperation::SwapEdge(p) => O::SwapEdge(v2(*p)),
+        c3d::TinOperation::AddLine(a, b) => O::AddLine(v2(*a), v2(*b)),
+        c3d::TinOperation::DeleteLine(p) => O::DeleteLine(v2(*p)),
+        c3d::TinOperation::Raise(d) => O::Raise(*d),
+        c3d::TinOperation::PasteSurface => O::PasteSurface,
+        c3d::TinOperation::DrawingObjects { object_type, maintain_edges, points: p } => O::DrawingObjects { object_type: *object_type, maintain_edges: *maintain_edges, points: points(p) },
+        _ => O::Other,
+    };
+    ocs_tin::definition::TinDefinition { operation }
+}
+
+fn engine_triangles(t: &[[document::types::Vector3; 3]]) -> Vec<[ocs_tin::Vector3; 3]> {
+    t.iter().map(|t| t.map(engine_point)).collect()
+}
+
+fn drawing_overlay((vertices, triangles, hidden): (Vec<ocs_tin::Vector3>, Vec<[usize; 3]>, Vec<bool>)) -> c3d::Overlay {
+    (vertices.into_iter().map(drawing_point).collect(), triangles, hidden)
+}
+
+impl c3d::SurfaceEngine for SurfaceEngine {
+    fn build(&self, definitions: &[c3d::TinDefinition], crossing: c3d::TinCrossingElevation, pasted: &[Vec<Vec<[document::types::Vector3; 3]>>], unit: f64) -> Option<(c3d::Triangulation, Vec<bool>)> {
+        use ocs_tin::definition::TinCrossingElevation as C;
+        let definitions: Vec<_> = definitions.iter().map(engine_definition).collect();
+        let crossing = match crossing {
+            c3d::TinCrossingElevation::UseNone => C::UseNone,
+            c3d::TinCrossingElevation::UseFirst => C::UseFirst,
+            c3d::TinCrossingElevation::UseLast => C::UseLast,
+            c3d::TinCrossingElevation::UseAverage => C::UseAverage,
+        };
+        let pasted: Vec<Vec<_>> = pasted.iter().map(|p| p.iter().map(|s| engine_triangles(s)).collect()).collect();
+        let (tin, hidden) = ocs_tin::build::build_pasting(&definitions, crossing, &pasted, unit)?;
+        Some((c3d::Triangulation { vertices: tin.vertices.into_iter().map(drawing_point).collect(), triangles: tin.triangles }, hidden))
+    }
+
+    fn overlay(&self, sources: &[Vec<[document::types::Vector3; 3]>], keep: c3d::MergeKeep, unit: f64) -> Result<c3d::Overlay, String> {
+        let keep = match keep {
+            c3d::MergeKeep::Minimum => ocs_tin::MergeKeep::Minimum,
+            c3d::MergeKeep::Maximum => ocs_tin::MergeKeep::Maximum,
+            c3d::MergeKeep::Last => ocs_tin::MergeKeep::Last,
+        };
+        let sources: Vec<_> = sources.iter().map(|s| engine_triangles(s)).collect();
+        ocs_tin::overlay::overlay(&sources, keep, unit).map(drawing_overlay).map_err(|e| e.0)
+    }
+
+    fn volume_overlay(&self, base: &[[document::types::Vector3; 3]], comparison: &[[document::types::Vector3; 3]], unit: f64, boundaries: &[(c3d::TinBoundaryType, Vec<Vec<document::types::Vector3>>)]) -> Result<c3d::Overlay, String> {
+        let boundaries: Vec<_> = boundaries.iter().map(|(k, rings)| (engine_kind(*k), rings.iter().map(|r| r.iter().map(|p| engine_point(*p)).collect()).collect())).collect();
+        ocs_tin::overlay::volume_overlay(&engine_triangles(base), &engine_triangles(comparison), unit, &boundaries).map(drawing_overlay).map_err(|e| e.0)
+    }
+
+    fn grid_volume(&self, base: Vec<[document::types::Vector3; 3]>, comparison: Vec<[document::types::Vector3; 3]>, spacing: document::types::Vector2, orientation: f64) -> Result<c3d::GridNodes, String> {
+        let g = ocs_tin::volume::grid_volume(engine_triangles(&base), engine_triangles(&comparison), ocs_tin::Vector2::new(spacing.x, spacing.y), orientation).map_err(|e| e.0)?;
+        Ok(c3d::GridNodes {
+            first_column: g.first_column,
+            first_row: g.first_row,
+            rows: g.rows,
+            columns: g.columns.into_iter().map(|(first_row, nodes)| c3d::GridColumn { first_row, nodes }).collect(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod cogo_point_elevation_tests {
+    use document::classes::civil as c3d;
+    use document::entities::ExtendedEntityData;
+    use document::types::Vector3;
+    use document::EntityType;
+
+    /// Every height the point at `z` draws at: marker, fills and label.
+    fn drawn_heights(z: f64) -> Vec<f64> {
+        let mut doc = document::Document::new();
+        let h = c3d::add_cogo_point(&mut doc, Some(1), Vector3::new(1000.0, 2000.0, z), Some("SPOT"), None, None).unwrap();
+        let Some(EntityType::Extended(x)) = doc.get_entity(h) else { panic!("a COGO point") };
+        let ExtendedEntityData::Arch(data) = &x.data else { panic!("a civil entity") };
+        let out = super::decoded(data, h.value(), &doc).expect("the point draws");
+        out.polylines
+            .iter()
+            .flat_map(|p| p.points.iter().map(|p| p[2]))
+            .chain(out.fills.iter().flat_map(|f| f.tris.iter().map(|p| p[2])))
+            .chain(out.texts.iter().map(|t| t.position[2]))
+            .collect()
+    }
+
+    #[test]
+    fn a_point_draws_at_its_elevation() {
+        let heights = drawn_heights(25.3);
+        assert!(!heights.is_empty(), "a marker or a label");
+        assert!(heights.iter().all(|z| *z == 25.3), "{heights:?}");
+    }
+
+    #[test]
+    fn a_point_below_zero_draws_below_zero() {
+        assert!(drawn_heights(-1.25).iter().all(|z| *z == -1.25));
+    }
+
+    #[test]
+    fn a_point_without_an_elevation_draws_at_zero() {
+        assert!(drawn_heights(c3d::NO_ELEVATION).iter().all(|z| *z == 0.0));
     }
 }

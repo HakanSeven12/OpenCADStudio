@@ -1710,6 +1710,28 @@ mod tests {
         );
     }
 
+    /// An RGB image over the display cap is reduced before it becomes RGBA,
+    /// so it is billed 3 B/px, not 3 + 4: the 381 Mpx drone orthophoto of
+    /// #4999 fits the desktop budget.
+    #[test]
+    fn over_cap_rgb_is_billed_without_a_full_rgba_copy() {
+        let footprint =
+            native_footprint(Some(image::ImageFormat::Jpeg), Some(image::ColorType::Rgb8));
+        assert_eq!((footprint.peak_bpp, footprint.decode_bpp), (7, 3));
+        assert_eq!(
+            tier_for_native(
+                14_666,
+                25_986,
+                footprint.peak_bpp,
+                footprint.decode_bpp,
+                footprint.codec_factor,
+                2 * 1024 * 1024 * 1024,
+                8192 * 8192,
+            ),
+            DecodeTier::Downsample
+        );
+    }
+
     /// The per-target constants keep their invariant: the decode budget can
     /// always hold a display-capped image's RGBA, so an OverBudget image
     /// that nevertheless decodes (native headroom) always downsamples too.

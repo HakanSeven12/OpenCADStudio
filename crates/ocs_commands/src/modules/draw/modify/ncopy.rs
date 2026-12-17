@@ -25,6 +25,39 @@ pub struct NcopyCommand {
     insert_names: NestedCopySymbolNames,
     bind_names: NestedCopySymbolNames,
 }
+/// The objects of `insert`'s block, placed as the reference places them.
+/// EXPLODE refuses an external reference and a block that may not be
+/// exploded, but NCOPY copies out of both (#5091): those are read from the
+/// block itself.
+fn members(insert: &document::entities::Insert, document: &Document) -> Vec<EntityType> {
+    let exploded = super::explode::explode_entity(&EntityType::Insert(insert.clone()), document);
+    if !exploded.is_empty() {
+        return exploded;
+    }
+    let Some(record) = document.block_records.get(&insert.block_name) else {
+        return Vec::new();
+    };
+    let base = document
+        .get_entity(record.block_entity_handle)
+        .and_then(|entity| match entity {
+            EntityType::Block(block) => Some(block.base_point),
+            _ => None,
+        })
+        .unwrap_or(record.base_point);
+    let to_base = document::types::Transform::from_translation(base * -1.0);
+    let entities: Vec<EntityType> = record
+        .entity_handles
+        .iter()
+        .filter_map(|handle| document.get_entity(*handle))
+        .map(|entity| {
+            let mut entity = entity.clone();
+            entity.as_entity_mut().apply_transform(&to_base);
+            entity
+        })
+        .collect();
+    insert.explode(&entities)
+}
+
 impl NcopyCommand {
     pub fn new(document: &Document, bind: bool) -> Self {
         fn leaves(
@@ -41,7 +74,7 @@ impl NcopyCommand {
             if !path.insert(name.clone()) {
                 return;
             }
-            for child in super::explode::explode_entity(entity, document) {
+            for child in members(insert, document) {
                 leaves(&child, document, path, output);
             }
             path.remove(&name);

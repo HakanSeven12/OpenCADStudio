@@ -332,7 +332,7 @@ impl OpenCADStudio {
     /// the guide and value boxes stay on the geometry instead of waiting for
     /// the next cursor move.
     pub(in crate::app) fn reproject_dyn_guide(&mut self, i: usize) {
-        if self.tabs[i].active_cmd.is_none() {
+        if self.tabs[i].active_cmd.is_none() && self.tabs[i].active_grip.is_none() {
             return;
         }
         let vp_size = self.tabs[i].scene.selection.borrow().view.vp_size;
@@ -722,26 +722,41 @@ impl OpenCADStudio {
             && (is_gathering || (self.tabs[i].active_cmd.is_none() && self.prefs.pick_first))
         {
             let scene = &self.tabs[i].scene;
-            let mut hits = scene::pick::hit_test::click_hits_all(
+            let mut seen = std::collections::HashSet::new();
+            let hits: Vec<_> = scene::pick::hit_test::click_hits_all(
                 p,
                 &hover_candidates,
                 view_rot,
                 eye,
                 bounds,
-                scene.session.document.header.lineweight_display,
+                scene.lineweights_shown(),
                 crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
             )
             .into_iter()
             .filter_map(Scene::handle_from_wire_name)
             .filter(|&handle| {
                 scene.passes_selection_filter(handle) && !scene.session.is_reference_only(handle)
-            });
-            hits.next()
-                .filter(|first| hits.any(|other| other != *first))
-                .and(cursor.map(|point| (self.tabs[i].id, point)))
+            })
+            .filter(|handle| seen.insert(*handle))
+            .collect();
+            let badge = (hits.len() >= 2)
+                .then(|| cursor.map(|point| (self.tabs[i].id, point)))
+                .flatten();
+            self.status_ui.cycle_hits = if badge.is_some() { hits } else { Vec::new() };
+            badge
         } else {
             None
         };
+        if self.status_ui.cycle_badge.is_none() {
+            self.status_ui.cycle_hits.clear();
+        }
+        if self
+            .selection_ui
+            .space_cycle
+            .is_some_and(|(tab, point, _)| Some((tab, point)) != self.status_ui.cycle_badge)
+        {
+            self.selection_ui.space_cycle = None;
+        }
         let mut hovered = if over_candidate_cap {
             None
         } else {
@@ -751,7 +766,7 @@ impl OpenCADStudio {
                 view_rot,
                 eye,
                 bounds,
-                self.tabs[i].scene.session.document.header.lineweight_display,
+                self.tabs[i].scene.lineweights_shown(),
                 crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                 &self.tabs[i].scene.draw_depth_map(),
             )

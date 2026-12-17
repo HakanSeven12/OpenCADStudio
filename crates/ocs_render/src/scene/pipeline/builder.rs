@@ -2094,10 +2094,10 @@ impl Pipeline {
         });
 
         // The halo is found at full size, and only when the mask changes.
-        let halo_pass = |label: &'static str, entry: &'static str, target: wgpu::TextureFormat| {
+        let halo_pass = |label: &'static str, entry: &'static str, layout: &wgpu::PipelineLayout| {
             crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
                 label: Some(label),
-                layout: Some(&blit_layout),
+                layout: Some(layout),
                 vertex: wgpu::VertexState {
                     module: &blit_shader,
                     entry_point: Some("vs_main"),
@@ -2114,7 +2114,7 @@ impl Pipeline {
                     module: &blit_shader,
                     entry_point: Some(entry),
                     targets: &[Some(wgpu::ColorTargetState {
-                        format: target,
+                        format: super::HALO_FORMAT,
                         blend: None,
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
@@ -2124,10 +2124,12 @@ impl Pipeline {
                 cache: None,
             })
         };
+        let halo_tiles_pipeline =
+            halo_pass("halo_tiles.pipeline", "fs_halo_tiles", &blit_layout);
         let halo_rows_pipeline =
-            halo_pass("halo_rows.pipeline", "fs_halo_rows", super::HALO_FORMAT);
+            halo_pass("halo_rows.pipeline", "fs_halo_rows", &glow_layout);
         let halo_bake_pipeline =
-            halo_pass("halo_bake.pipeline", "fs_halo_bake", super::HALO_FORMAT);
+            halo_pass("halo_bake.pipeline", "fs_halo_bake", &glow_layout);
 
         // The hover / selection halo, composited from the highlight overlay.
         let glow_pipeline = crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
@@ -2311,6 +2313,7 @@ impl Pipeline {
             blit_pipeline,
             glow_pipeline,
             halo_glow: std::sync::atomic::AtomicBool::new(true),
+            halo_tiles_pipeline,
             halo_rows_pipeline,
             halo_bake_pipeline,
             blit_bind_group_layout: blit_bgl,
@@ -2365,6 +2368,8 @@ impl Pipeline {
             gpu_overlay_block_wires: vec![],
             gpu_overlay_circles: vec![],
             gpu_overlay_ellipses: vec![],
+            overlay_shared: Vec::new(),
+            overlay_analytical: false,
             overlay_id: u64::MAX,
             analytic_key: u64::MAX,
             analytic_own: false,

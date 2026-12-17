@@ -81,6 +81,18 @@ impl OpenCADStudio {
                 self.refresh_active_cmd_preview(i);
                 return self.focus_cmd_input();
             }
+            // `<` after a typed distance moves on to the angle field, so
+            // `@100<45` Enter commits the point in one go. Typed before any
+            // value it stays an angle override.
+            if s == "<"
+                && self.prefs.dyn_input
+                && self.command_line.input.is_empty()
+                && self.dyn_angle_advance()
+            {
+                self.command_line.reset_autocomplete();
+                self.refresh_active_cmd_preview(i);
+                return self.focus_cmd_input();
+            }
             // In dynamic point entry, `@` and `#` are coordinate-mode
             // switches rather than command-line text. Consuming them
             // here keeps the prefix out of the command buffer while
@@ -123,6 +135,7 @@ impl OpenCADStudio {
                     .buffer
                     .get_or_insert_with(String::new)
                     .push_str(&s);
+                self.release_other_length_field(i, a);
                 if self.tabs[i]
                     .active_grip
                     .as_ref()
@@ -135,6 +148,7 @@ impl OpenCADStudio {
                     .buffer
                     .get_or_insert_with(String::new)
                     .push_str(&s);
+                self.release_other_length_field(i, a);
                 if self.tabs[i]
                     .active_grip
                     .as_ref()
@@ -525,9 +539,27 @@ impl OpenCADStudio {
                 .as_mut()
                 .map(|c| c.on_point(pt))
         })?;
+        self.sync_last_point_to_anchor(i);
         let task = self.apply_cmd_result(result);
         self.refresh_active_cmd_preview(i);
         Some(task)
+    }
+
+    /// The next point is drawn from the command's anchor when it keeps one
+    /// (COPY's base point, RAY's start): Ortho and Polar then constrain the
+    /// cursor about the same point a typed distance is measured from. With
+    /// the last copy as Ortho's base, a cursor beside it turned vertical
+    /// there, and a distance typed along it went off on a diagonal from the
+    /// base (#3519).
+    pub(in crate::app) fn sync_last_point_to_anchor(&mut self, i: usize) {
+        if let Some(anchor) = self.tabs[i]
+            .active_cmd
+            .as_ref()
+            .and_then(|c| c.point_step_details())
+            .and_then(|cap| cap.resolved_anchor())
+        {
+            self.point_input.last_point = Some(anchor);
+        }
     }
 
     /// Shared Enter commit for a hot custom grip. Typed Dynamic Input and the
@@ -1036,7 +1068,10 @@ fn letter_continues_unit(
     let starts_keyword = options
         .iter()
         .any(|o| o.keyword.to_uppercase().starts_with(&upper));
-    !starts_keyword && crate::entities::entry::ends_in_unit_start(typed, kind)
+    // A unit follows a number: `.y` is a point filter, not the start of `yd`.
+    !starts_keyword
+        && typed.chars().any(|c| c.is_ascii_digit())
+        && crate::entities::entry::ends_in_unit_start(typed, kind)
 }
 
 #[cfg(test)]

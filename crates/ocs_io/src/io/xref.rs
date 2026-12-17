@@ -559,6 +559,27 @@ pub fn merged_copies() -> &'static Mutex<HashMap<Handle, HashMap<Handle, Handle>
     MERGED.get_or_init(|| Mutex::new(HashMap::default()))
 }
 
+/// The plot style each dependent layer has in its own drawing, by name, keyed
+/// by the reference's block record and the layer's name in the host. The
+/// Layer manager marks a dependent layer whose plot style in the host differs
+/// as overridden.
+// ponytail: session-wide like `merged_copies`; two open hosts with the same
+// block record handle and dependent layer name share an entry.
+fn xref_layer_plot_styles() -> &'static Mutex<HashMap<(Handle, String), String>> {
+    static STYLES: OnceLock<Mutex<HashMap<(Handle, String), String>>> = OnceLock::new();
+    STYLES.get_or_init(|| Mutex::new(HashMap::default()))
+}
+
+/// The plot style the dependent layer `layer` of the reference `block` has in
+/// the referenced drawing, when it was loaded in this session.
+pub fn xref_layer_plot_style(block: Handle, layer: &str) -> Option<String> {
+    xref_layer_plot_styles()
+        .lock()
+        .ok()?
+        .get(&(block, layer.to_uppercase()))
+        .cloned()
+}
+
 /// FingerprintGUID of the drawing each xref block last loaded, keyed by the
 /// host's own GUID and the block, so a reload can tell a revision (same
 /// GUID) from another drawing that took the file's place.
@@ -1149,7 +1170,10 @@ fn resolve_xrefs_with_ifc_batch(
                 .and_then(|s| s.external_source(br_handle))
                 .map(|source| source.source.format());
             let ifc_read = ifc_views.get(&br_handle).map(|view| match view {
-                Ok(view) => ifc_sources.read_for_host(&raw_path, base_dir, view, doc, br_handle, upgrades.is_some()),
+                Ok(view) => match session.and_then(|s| s.external_source_bytes(br_handle, &raw_path)) {
+                    Some(source) => ifc_sources.read_bound_for_host(&raw_path, base_dir, view, (doc, br_handle), upgrades.is_some(), &source),
+                    None => ifc_sources.read_for_host(&raw_path, base_dir, view, doc, br_handle, upgrades.is_some()),
+                },
                 Err(error) => ifc_slice::failed_read(&raw_path, base_dir, error),
             });
             let mut read = if let Some(read) = ifc_read {
@@ -1914,12 +1938,76 @@ fn resolve_path_in(raw: &str, base_dir: &Path, search_dirs: &[PathBuf]) -> Optio
     if direct.is_file() {
         return Some(direct);
     }
+    if let Some(found) = host_path_variants(&direct).into_iter().find_map(|c| find_ignoring_case(&c)) {
+        return Some(found);
+    }
     let name = p.file_name()?;
     std::iter::once(base_dir.to_path_buf())
         .chain(std::iter::once(base_dir.join("xref")))
         .chain(search_dirs.iter().cloned())
         .map(|dir| dir.join(name))
         .find(|candidate| candidate.is_file())
+}
+
+/// `path` with its `..` steps taken (never above the root), and the same
+/// host file seen from the other side of a Flatpak sandbox: a path saved
+/// inside it reads `/run/host/var/home/...`, outside it `/var/home/...`
+/// (#4709).
+#[cfg(not(target_arch = "wasm32"))]
+fn host_path_variants(path: &Path) -> Vec<PathBuf> {
+    use std::path::Component;
+    let mut clean = PathBuf::new();
+    for c in path.components() {
+        match c {
+            Component::ParentDir => {
+                if !matches!(clean.components().next_back(), None | Some(Component::RootDir | Component::Prefix(_))) {
+                    clean.pop();
+                }
+            }
+            Component::CurDir => {}
+            c => clean.push(c),
+        }
+    }
+    let mut out = vec![clean.clone()];
+    if let Ok(rest) = clean.strip_prefix("/run/host") {
+        out.push(Path::new("/").join(rest));
+    } else if clean.has_root() && !clean.starts_with("/run") {
+        out.push(Path::new("/run/host").join(clean.strip_prefix("/").unwrap_or(&clean)));
+    }
+    out
+}
+
+/// `path` if it is a file, else the file whose every folder and name match
+/// it apart from letter case: a drawing made on Windows names
+/// `PEOPLE/Marco` for a folder that is `People/MARCO` on disk (#4709).
+#[cfg(not(target_arch = "wasm32"))]
+fn find_ignoring_case(path: &Path) -> Option<PathBuf> {
+    use std::path::Component;
+    if path.is_file() {
+        return Some(path.to_path_buf());
+    }
+    if !path.has_root() {
+        return None;
+    }
+    let mut here = PathBuf::new();
+    for c in path.components() {
+        let Component::Normal(name) = c else {
+            here.push(c);
+            continue;
+        };
+        let exact = here.join(name);
+        if exact.exists() {
+            here = exact;
+            continue;
+        }
+        let wanted = name.to_string_lossy().to_lowercase();
+        let entry = std::fs::read_dir(&here)
+            .ok()?
+            .flatten()
+            .find(|e| e.file_name().to_string_lossy().to_lowercase() == wanted)?;
+        here = entry.path();
+    }
+    here.is_file().then_some(here)
 }
 
 /// Give a block record its BLOCK / ENDBLK markers, linked through the
@@ -2076,6 +2164,30 @@ struct XrefSymbolMaps {
     br_handles: HashMap<Handle, Handle>,
     image_defs: HashMap<Handle, Handle>,
     underlay_defs: HashMap<Handle, Handle>,
+    /// New layer name → the plot style it has in the source drawing.
+    layer_plot_styles: HashMap<String, String>,
+}
+
+/// Entries (name, placeholder handle) of a drawing's ACAD_PLOTSTYLENAME
+/// dictionary: the root dictionary's entry first, the header pointer otherwise.
+fn plot_style_names(doc: &Document) -> Vec<(String, Handle)> {
+    use document::objects::ObjectType;
+    let entries = |handle: Handle| match doc.objects.get(&handle)? {
+        ObjectType::DictionaryWithDefault(d) => Some(d.entries.clone()),
+        ObjectType::Dictionary(d) => Some(d.entries.clone()),
+        _ => None,
+    };
+    let from_root = match doc.objects.get(&doc.header.named_objects_dict_handle) {
+        Some(ObjectType::Dictionary(root)) => root
+            .entries
+            .iter()
+            .find(|(name, _)| name == "ACAD_PLOTSTYLENAME")
+            .and_then(|(_, h)| entries(*h)),
+        _ => None,
+    };
+    from_root
+        .or_else(|| entries(doc.header.acad_plotstylename_dict_handle))
+        .unwrap_or_default()
 }
 
 /// Import a source doc's symbol tables + IMAGE/UNDERLAY definitions into the
@@ -2095,9 +2207,14 @@ fn import_xref_symbols(
 
     // A layer's plot style and material point at objects of the file it came
     // from; carried over verbatim they point at whatever the host keeps under
-    // those handles. Take the host's defaults (its layer 0) instead.
-    // ponytail: every imported layer gets the default plot style and material;
-    // map them by name if a reference ever carries non-default ones.
+    // those handles. A dependent layer the host already records keeps the host's
+    // values (the host saved them, overrides included); otherwise the plot style
+    // is found by name in the host's ACAD_PLOTSTYLENAME, else the host's
+    // defaults (its layer 0) are taken.
+    // ponytail: materials are not mapped by name; a new dependent layer gets
+    // the host's layer 0 material.
+    let host_styles = plot_style_names(doc);
+    let xref_styles = plot_style_names(xref_doc);
     let (host_plotstyle, host_material) = doc
         .layers
         .get("0")
@@ -2126,8 +2243,23 @@ fn import_xref_symbols(
         let new = naming.name_for(SymbolKind::Layer, &old);
         let mut cloned = layer.clone();
         cloned.name = new.clone();
-        cloned.plotstyle_handle = host_plotstyle;
-        cloned.material = host_material;
+        let source_style = xref_styles.iter().find(|(_, h)| *h == layer.plotstyle_handle);
+        if let Some((name, _)) = source_style {
+            maps.layer_plot_styles.insert(new.clone(), name.clone());
+        }
+        let by_name = source_style
+            .and_then(|(name, _)| host_styles.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)))
+            .map(|(_, h)| *h);
+        match doc.layers.get(&new) {
+            Some(saved) if host_styles.iter().any(|(_, h)| *h == saved.plotstyle_handle) => {
+                cloned.plotstyle_handle = saved.plotstyle_handle;
+                cloned.material = saved.material;
+            }
+            _ => {
+                cloned.plotstyle_handle = by_name.unwrap_or(host_plotstyle);
+                cloned.material = host_material;
+            }
+        }
         cloned.set_handle(doc.allocate_handle());
         doc.layers.add_or_replace(cloned);
         maps.layers.insert(old.to_uppercase(), new);
@@ -2470,10 +2602,14 @@ fn merge_xref_block_content(
     doc: &mut Document,
     xref_block_name: &str,
     br_handle: Handle,
-    xref_doc: Document,
+    mut xref_doc: Document,
     track: bool,
 ) {
     let prefix = xref_block_name;
+
+    // Fields in a reference show the host's values (its DWGNAME, …), not the
+    // ones the referenced file computed for itself when it was read.
+    crate::entities::field::update_xref_fields(&mut xref_doc, doc);
 
     // Carry the xref's INSUNITS onto the host BlockRecord. Used at INSERT
     // time so the inserted xref scales to the host's units (INSUNITS).
@@ -2500,6 +2636,11 @@ fn merge_xref_block_content(
         if let Some(layer) = doc.layers.get_mut(name) {
             layer.flags.xref_dependent = true;
             layer.xref_block_record_handle = br_handle;
+        }
+        if let (Some(style), Ok(mut styles)) =
+            (maps.layer_plot_styles.get(name), xref_layer_plot_styles().lock())
+        {
+            styles.insert((br_handle, name.to_uppercase()), style.clone());
         }
     }
     for name in maps.linetypes.values() {

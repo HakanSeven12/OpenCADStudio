@@ -169,6 +169,7 @@ impl OpenCADStudio {
             // description is a text to write.
             BlockEditMsg::PickerName(name) => {
                 if let Some(state) = self.block_dialogs.block_edit_picker.as_mut() {
+                    state.list_keys.active = false;
                     state.name = name.clone();
                     let trimmed = name.trim();
                     state.error = if trimmed.is_empty() {
@@ -203,6 +204,7 @@ impl OpenCADStudio {
             }
             BlockEditMsg::PickerSelect(name) => {
                 if let Some(state) = self.block_dialogs.block_edit_picker.as_mut() {
+                    state.list_keys.active = true;
                     state.name = name.clone();
                     state.error = None;
                     if let Some(tab_idx) = self.tabs.iter().position(|t| t.id == state.document_id)
@@ -216,6 +218,12 @@ impl OpenCADStudio {
                             .map(|b| b.description.clone())
                             .unwrap_or_default();
                     }
+                }
+                Task::none()
+            }
+            BlockEditMsg::PickerListScrolled(view) => {
+                if let Some(state) = self.block_dialogs.block_edit_picker.as_mut() {
+                    state.list_keys.view = Some(view);
                 }
                 Task::none()
             }
@@ -343,14 +351,23 @@ impl OpenCADStudio {
         match msg {
             BlockCycleMsg::Select(index) => {
                 if let Some(state) = self.block_dialogs.block_cycle_order.as_mut() {
+                    state.list_keys.active = true;
                     if index < state.rows.len() {
                         state.selected = Some(index);
                     }
                 }
                 Task::none()
             }
+            BlockCycleMsg::ListScrolled(view) => {
+                if let Some(state) = self.block_dialogs.block_cycle_order.as_mut() {
+                    state.list_keys.view = Some(view);
+                }
+                Task::none()
+            }
             BlockCycleMsg::Enable(index, enabled) => {
                 if let Some(state) = self.block_dialogs.block_cycle_order.as_mut() {
+                    // Its checkbox sits in the row, and a click there selects.
+                    state.list_keys.active = true;
                     if let Some(row) = state.rows.get_mut(index) {
                         row.enabled = enabled;
                         state.selected = Some(index);
@@ -706,6 +723,9 @@ impl OpenCADStudio {
 
 impl OpenCADStudio {
     pub(super) fn update_attr(&mut self, msg: AttrMsg) -> Task<Message> {
+        if msg.is_typing() {
+            self.attribute_editor.attr_editor_list_keys.active = false;
+        }
         match msg {
             AttrMsg::EditorOpen(handle) => {
                 self.open_attribute_editor(handle);
@@ -715,8 +735,16 @@ impl OpenCADStudio {
                 self.attribute_editor.attr_editor_tab = t;
                 Task::none()
             }
+            AttrMsg::EditorListScrolled(view) => {
+                self.attribute_editor.attr_editor_list_keys.view = Some(view);
+                Task::none()
+            }
             AttrMsg::EditorSelect(idx) => {
+                self.attribute_editor.attr_editor_list_keys.active = true;
                 if idx < self.attribute_editor.attr_editor_rows.len() {
+                    if idx != self.attribute_editor.attr_editor_selected {
+                        self.attribute_editor.attr_editor_caret = None;
+                    }
                     self.attribute_editor.attr_editor_selected = idx;
                 }
                 Task::none()
@@ -724,12 +752,31 @@ impl OpenCADStudio {
             AttrMsg::EditorInput { idx, value } => {
                 if let Some(r) = self.attribute_editor.attr_editor_rows.get_mut(idx) {
                     r.value = value;
-                    // Retyping a picked field drops it.
+                    // Retyping the whole value drops its fields.
                     if r.field.take().is_some() {
-                        r.field_changed = false;
+                        r.field_changed = true;
                     }
                 }
                 self.attr_editor_preview();
+                Task::none()
+            }
+            AttrMsg::EditorTemplate { idx, template } => {
+                if let Some(r) = self.attribute_editor.attr_editor_rows.get_mut(idx) {
+                    if let Some(fields) = r.field.as_mut() {
+                        fields.template = template;
+                        r.value = fields.render(|f| f.value.clone());
+                        r.field_changed = true;
+                        // The last field taken out leaves plain text.
+                        if fields.is_empty() {
+                            r.field = None;
+                        }
+                    }
+                }
+                self.attr_editor_preview();
+                Task::none()
+            }
+            AttrMsg::EditorCaret(at) => {
+                self.attribute_editor.attr_editor_caret = Some(at);
                 Task::none()
             }
             AttrMsg::EditorTextStyle(s) => {

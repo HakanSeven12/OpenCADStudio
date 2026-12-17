@@ -2,6 +2,7 @@
 
 use crate::ui::message::Message;
 use crate::t;
+use crate::ui::list_keys::ListView;
 use crate::ui::style::common::muted_style;
 use crate::ui::style::form::{hdivider, vsep};
 use iced::widget::{Space, button, column, container, row, scrollable, text, text_input};
@@ -31,6 +32,11 @@ fn list_item(active: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
             button::subtle(theme, status)
         }
     }
+}
+
+/// The id of the layout list, to scroll it to the row an arrow key reaches.
+pub fn list_id() -> iced::widget::Id {
+    iced::widget::Id::new("layout-manager-list")
 }
 
 pub fn view_window<'a>(
@@ -121,11 +127,20 @@ pub fn view_window<'a>(
     let layout_list = container(
         column![
             text(t!("Layouts")).size(10).style(muted_style),
-            container(scrollable(column(list_items).spacing(2)).height(sizing.height))
-                .style(container::bordered_box)
-                .width(sizing.width)
-                .height(sizing.height)
-                .padding(2),
+            container(
+                scrollable(column(list_items).spacing(2))
+                    .id(list_id())
+                    .on_scroll(|viewport| {
+                        Message::LayoutManager(LayoutManagerMsg::ListScrolled(
+                            ListView::from_viewport(viewport),
+                        ))
+                    })
+                    .height(sizing.height),
+            )
+            .style(container::bordered_box)
+            .width(sizing.width)
+            .height(sizing.height)
+            .padding(2),
         ]
         .spacing(4)
         .height(sizing.height),
@@ -214,6 +229,8 @@ pub enum LayoutManagerMsg {
     #[allow(dead_code)]
     Close,
     Select(String),
+    /// The layout list scrolled.
+    ListScrolled(ListView),
     RenameBuf(String),
     RenameCommit,
     New,

@@ -104,7 +104,9 @@ pub(super) fn component_for_role(role: crate::command::DynRole) -> DynComponent 
         DynRole::X | DynRole::Width => DynComponent::X,
         DynRole::Y | DynRole::Height => DynComponent::Y,
         DynRole::Z => DynComponent::Z,
-        DynRole::Distance | DynRole::Radius | DynRole::Diameter => DynComponent::Distance,
+        DynRole::Distance | DynRole::LengthChange | DynRole::Radius | DynRole::Diameter => {
+            DynComponent::Distance
+        }
         DynRole::Angle => DynComponent::Angle,
         DynRole::Factor | DynRole::Count => DynComponent::Scalar,
     }
@@ -450,6 +452,8 @@ pub(super) struct DocumentTab {
     pub(super) last_crossing_window: Option<([f64; 2], [f64; 2])>,
     /// Colours picked in this drawing this session, newest first. Not saved.
     pub(super) recent_colors: Vec<document::types::Color>,
+    /// The viewport VPMAX maximized in this drawing; `None` while none is.
+    pub(super) vpmax_state: Option<super::VpMaxState>,
 }
 
 impl DocumentTab {
@@ -1059,6 +1063,7 @@ impl DocumentTab {
             transparent_resume: false,
             last_crossing_window: None,
             recent_colors: Vec::new(),
+            vpmax_state: None,
             layer_walk: None,
             layer_walk_rows: Vec::new(),
             layer_walk_picking: false,
@@ -1086,6 +1091,8 @@ impl DocumentTab {
         // gone, and its coordinates are not the new document's.
         crate::modules::draw::draw::attdef::session().forget_place_of(self.id);
         crate::modules::annotate::text::forget_place_of(self.id);
+        // So is the viewport VPMAX maximized in it.
+        self.vpmax_state = None;
         self.document_generation = self.document_generation.wrapping_add(1);
         self.ifccad_session = ifccad_session;
         self.document_opened_pending = true;
@@ -1095,6 +1102,7 @@ impl DocumentTab {
     /// load to announce (CLEAR and its ribbon tool): work started against the
     /// cleared drawing sees the new generation and drops its result.
     pub(super) fn note_drawing_cleared(&mut self) {
+        self.vpmax_state = None;
         self.document_generation = self.document_generation.wrapping_add(1);
     }
 

@@ -325,6 +325,39 @@ impl OpenCADStudio {
         None
     }
 
+    /// DIMUPT: with the style's text placed by hand, the pick that placed a
+    /// linear, aligned or angular dimension line places its text there too,
+    /// rather than at the style's spot on the line (#4880).
+    fn place_dimension_text_at_pick(&self, i: usize, entity: &mut document::EntityType) {
+        use document::entities::Dimension;
+        let (Some(pick), document::EntityType::Dimension(dimension)) =
+            (self.point_input.last_point, entity)
+        else {
+            return;
+        };
+        let lined = matches!(
+            **dimension,
+            Dimension::Linear(_)
+                | Dimension::Aligned(_)
+                | Dimension::Angular2Ln(_)
+                | Dimension::Angular3Pt(_)
+        );
+        let by_hand = crate::entities::dimension::dimension_source_style(
+            &self.tabs[i].scene.session.document,
+            dimension,
+        )
+        .is_some_and(|style| style.dimupt);
+        if !(lined && by_hand) {
+            return;
+        }
+        let base = dimension.base_mut();
+        let normal = (base.normal.x, base.normal.y, base.normal.z);
+        let (x, y, z) =
+            crate::entities::transform::wcs_point_to_ocs((pick.x, pick.y, pick.z), normal);
+        base.text_middle_point = document::types::Vector3::new(x, y, z);
+        base.text_user_positioned = true;
+    }
+
     pub(super) fn handle_commit_dimension(&mut self, result: CmdResult) -> Option<Task<Message>> {
         let i = self.active_tab;
         let CmdResult::Edit(DocumentEdit::CommitDimension {
@@ -350,6 +383,7 @@ impl OpenCADStudio {
                 &self.tabs[i].scene.session.document,
                 &mut entity,
             );
+            self.place_dimension_text_at_pick(i, &mut entity);
         }
         if !self.apply_viewport_dimension_measurement(i, &mut entity) {
             return Some(Task::none());

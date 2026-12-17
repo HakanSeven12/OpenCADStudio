@@ -562,8 +562,14 @@ impl OpenCADStudio {
     }
 
     /// ↑/↓ in the Layer manager's table: the row above or below the anchor
-    /// among the rows shown; Shift extends the selection to it.
-    pub(in crate::app) fn layer_manager_arrow(&mut self, down: bool, extend: bool) -> bool {
+    /// among the rows shown; Shift extends the selection to it. The table
+    /// scrolls to keep that row in view (#5035). `None` leaves the key to
+    /// the rest of the app.
+    pub(in crate::app) fn layer_manager_arrow(
+        &mut self,
+        down: bool,
+        extend: bool,
+    ) -> Option<Task<Message>> {
         let i = self.active_tab;
         let panel = &self.tabs[i].layers;
         if !panel.keys_active
@@ -572,21 +578,22 @@ impl OpenCADStudio {
             || panel.description_edit.is_some()
             || !self.dock_panel_visible(crate::ui::dock::PanelId::Layers)
         {
-            return false;
+            return None;
         }
         let rows = panel.visible_indices();
         if rows.is_empty() {
-            return true;
+            return Some(Task::none());
         }
         let at = panel
             .selected
             .and_then(|row| rows.iter().position(|r| *r == row));
-        let next = match at {
-            Some(at) if down => rows[(at + 1).min(rows.len() - 1)],
-            Some(at) => rows[at.saturating_sub(1)],
-            None if down => rows[0],
-            None => rows[rows.len() - 1],
+        let shown = match at {
+            Some(at) if down => (at + 1).min(rows.len() - 1),
+            Some(at) => at.saturating_sub(1),
+            None if down => 0,
+            None => rows.len() - 1,
         };
+        let next = rows[shown];
         let panel = &mut self.tabs[i].layers;
         if extend {
             if !panel.selected_multi.contains(&next) {
@@ -596,7 +603,18 @@ impl OpenCADStudio {
             panel.selected_multi = vec![next];
         }
         panel.selected = Some(next);
-        true
+        let Some(view) = panel.table_view.as_mut() else {
+            return Some(Task::none());
+        };
+        let Some(offset) = view.offset_for_row(shown, rows.len()) else {
+            return Some(Task::none());
+        };
+        // Known at once, for the next key before the table reports back.
+        view.offset = offset;
+        Some(iced::widget::operation::scroll_to(
+            iced::advanced::widget::Id::new(crate::ui::window::layers::LAYER_TABLE_SCROLL_ID),
+            iced::widget::scrollable::AbsoluteOffset { x: 0.0, y: offset },
+        ))
     }
 
     /// Esc while the Layer manager is typing a name or a transparency drops

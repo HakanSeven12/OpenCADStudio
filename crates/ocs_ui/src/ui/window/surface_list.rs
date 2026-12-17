@@ -18,6 +18,8 @@ pub struct SurfaceList {
     pub picked: usize,
     /// Listing point clouds: their handles, by the names' order.
     pub clouds: Option<Vec<u64>>,
+    /// Up and Down in the list, which does not scroll.
+    pub list_keys: crate::ui::list_keys::ListKeys,
 }
 
 #[derive(Debug, Clone)]

@@ -856,16 +856,16 @@ fn swept(profile: &[sweep::Curve], pieces: &[Piece], frame: [Vec3; 4], tangent: 
 /// A path as sweep curves.
 fn path_curves(pieces: &[Piece]) -> Vec<sweep::Curve> {
     let mut out = Vec::new();
-    let mut last_spline: Option<*const NurbsCurve3> = None;
     for piece in pieces {
         match piece {
             Piece::Line(a, b) => out.push(sweep::Curve::Line { start: a.to_array(), end: b.to_array() }),
             Piece::Planar(plane, curve, forward) => out.extend(plane_curves(plane, curve, *forward).unwrap_or_default()),
-            // A spline's knot spans are one curve.
-            Piece::Spline(curve, ..) => {
-                if last_spline != Some(curve as *const _) {
+            // A spline's knot spans are one curve: its first span stands for
+            // it. Each span holds its own copy of the curve, so telling them
+            // apart by address put the whole curve in once per span (#5116).
+            Piece::Spline(curve, from, _) => {
+                if *from <= curve.domain().0 {
                     out.push(nurbs3(curve));
-                    last_spline = Some(curve as *const _);
                 }
             }
         }
@@ -1285,8 +1285,9 @@ mod tests {
         }
         let length: f64 = points.windows(2).map(|w| Vec3::from(w[0]).distance(Vec3::from(w[1]))).sum();
         let expected = PI * radius * radius * length;
-        // One wall a chord and the two ends.
-        if body.faces.len() != points.len() + 1 {
+        // At most one wall a chord (the kernel joins chords that meet nearly in line into one
+        // wall) and the two ends.
+        if body.faces.len() > points.len() + 1 {
             return Err(format!("{} faces on {} chords", body.faces.len(), points.len() - 1));
         }
         ((volume - expected).abs() < 1e-6 * expected).then_some(()).ok_or(format!("volume {volume}, not {expected}"))
@@ -1365,6 +1366,26 @@ mod tests {
         let mut failed = Vec::new();
         for origin in ORIGINS {
             if let Err(e) = swept_pipe(&ridge, origin, 0.01) {
+                failed.push(format!("{origin:?}: {e}"));
+            }
+        }
+        assert!(failed.is_empty(), "{}", failed.join("\n"));
+    }
+
+    #[test]
+    fn a_pipe_draped_on_a_tin_is_swept_wherever_it_lies() {
+        // #4961 case A: a cable route draped on a TIN, bending slightly in height at each
+        // triangle edge it crosses.
+        let route = [
+            [0.500, 0.000, 8.990], [1.902, 0.000, 9.026], [4.227, 0.000, 9.081], [4.868, 0.000, 9.101], [4.956, 0.004, 9.103],
+            [5.042, 0.015, 9.106], [5.127, 0.034, 9.109], [6.228, 0.329, 9.145], [8.343, 0.896, 9.220], [10.292, 1.418, 9.213],
+            [10.361, 1.439, 9.213], [10.416, 1.460, 9.213], [10.429, 1.465, 9.213], [10.495, 1.497, 9.214], [10.558, 1.532, 9.214],
+            [10.618, 1.573, 9.215], [10.676, 1.617, 9.216], [11.519, 2.325, 9.226], [11.671, 2.452, 9.233], [11.776, 2.540, 9.235],
+            [14.413, 4.753, 9.303],
+        ];
+        let mut failed = Vec::new();
+        for origin in [[0.0, 0.0], [540000.0, 6580000.0]] {
+            if let Err(e) = swept_pipe(&route, origin, 0.01) {
                 failed.push(format!("{origin:?}: {e}"));
             }
         }

@@ -480,7 +480,7 @@ impl CadCommand for ArrayPolarCommand {
                 crate::tf!("ARRAYPOLAR  Enter item count <{}>:", self.default_count).into_owned()
             }
             PolarStep::Angle { count, .. } => crate::tf!(
-                "ARRAYPOLAR  Enter total angle in degrees <{}>  [{count} items]:",
+                "ARRAYPOLAR  Enter total angle <{}>  [{count} items]:",
                 crate::entities::prompt_values::angle(self.default_angle.to_radians())
             )
             .into_owned(),
@@ -1320,7 +1320,7 @@ impl CadCommand for Array3DCommand {
                 levels,
                 row_sp,
             } => {
-                let rs = format!("{:.0}", row_sp);
+                let rs = crate::entities::prompt_values::length(row_sp);
                 t!(
                     "ARRAY3D  Column spacing  [%{rows}×%{cols}×%{levels}, row=%{rs}]:",
                     rows = rows,
@@ -1337,8 +1337,8 @@ impl CadCommand for Array3DCommand {
                 row_sp,
                 col_sp,
             } => {
-                let rs = format!("{:.0}", row_sp);
-                let cs = format!("{:.0}", col_sp);
+                let rs = crate::entities::prompt_values::length(row_sp);
+                let cs = crate::entities::prompt_values::length(col_sp);
                 t!(
                     "ARRAY3D  Level spacing  [%{rows}×%{cols}×%{levels}, r=%{rs} c=%{cs}]:",
                     rows = rows,

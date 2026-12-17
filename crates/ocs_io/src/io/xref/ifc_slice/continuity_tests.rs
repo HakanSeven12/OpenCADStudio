@@ -2174,3 +2174,130 @@ fn ifc_samplehouse_real_revision_reload() {
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+#[test]
+fn native_ifc_source_binding_materializes_the_picture_and_is_isolated_per_tab() {
+    use document::ifccad::IfccadExternalSourceLocation;
+    use std::sync::Arc;
+    let fixture = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/fixtures/ifc-xref/saved-v3-xref.dxf"
+    ));
+    let original_source = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/fixtures/ifc-xref/saved-v3-source.ifc"
+    ));
+    let moved_source = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/fixtures/ifc-xref/wall-moved.ifc"
+    ));
+    let (original, _) = document::Dxf.read(fixture).unwrap();
+    let mut native = document::Ifccad.export_ifccad(&original).unwrap().drawing;
+    let name = "catalogue-tab-owned-source.ifc";
+    for source in &mut native.external_sources {
+        if matches!(
+            source.source,
+            document::ifccad::IfccadExternalSourceContent::Ifc { .. }
+        ) {
+            source.location = IfccadExternalSourceLocation::SearchFileName {
+                file_name: name.into(),
+            };
+            source.cad_path_spelling = None;
+        }
+    }
+    let bytes = document::ifccad::encode_ifccad_document(&native).unwrap();
+    let mut tabs = Vec::new();
+    for source in [original_source.as_slice(), moved_source.as_slice()] {
+        let (opened, session) = ocs_save::read_ifccad_for_edit(bytes.bytes()).unwrap();
+        let mut doc = opened.document;
+        let session = session.unwrap();
+        let block = doc
+            .block_records
+            .iter()
+            .find(|r| r.xref_path == name)
+            .unwrap()
+            .handle;
+        let source_id = session
+            .external_source(block)
+            .expect("IFC block exposes its native source")
+            .id
+            .0;
+        assert_eq!(
+            session.resource_source(1, source_id).unwrap().id.0,
+            source_id
+        );
+        session.prepare_cad_external_sources(&mut doc).unwrap();
+        session
+            .bind_external_source_bytes(block, name, name.into(), Arc::new(source.to_vec()))
+            .unwrap();
+        let infos = crate::io::xref::resolve_xrefs_for_keys_in_session(
+            &mut doc,
+            Path::new(""),
+            &[block].into_iter().collect(),
+            Some(&session),
+        );
+        assert_eq!(
+            infos[0].status,
+            crate::io::xref::XrefStatus::Loaded,
+            "{infos:?}"
+        );
+        tabs.push((doc, session, block));
+    }
+    let picture = |doc: &Document, block| {
+        doc.entities()
+            .filter_map(|entity| match entity {
+                EntityType::Line(line) if line.common.owner_handle == block => {
+                    Some((line.start, line.end))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let first = picture(&tabs[0].0, tabs[0].2);
+    let second = picture(&tabs[1].0, tabs[1].2);
+    assert!(
+        !first.is_empty(),
+        "the IFC card needs actual materialized lines, not just its packet"
+    );
+    assert_ne!(
+        first, second,
+        "same source ID/name in another tab must use that tab's bytes"
+    );
+    let (doc, session, block) = &mut tabs[0];
+    let infos = crate::io::xref::resolve_xrefs_for_keys_in_session(
+        doc,
+        Path::new(""),
+        &[*block].into_iter().collect(),
+        Some(session),
+    );
+    assert_eq!(infos[0].status, crate::io::xref::XrefStatus::Loaded);
+    assert_eq!(picture(doc, *block), first);
+    let packet = continuity::wire::encode_packet(
+        &storage::read_snapshot(doc, *block).unwrap().unwrap(),
+    )
+    .unwrap();
+    session
+        .bind_external_source_bytes(*block, name, name.into(), Arc::new(b"invalid IFC".to_vec()))
+        .unwrap();
+    let failed = crate::io::xref::resolve_xrefs_for_keys_in_session(
+        doc,
+        Path::new(""),
+        &[*block].into_iter().collect(),
+        Some(session),
+    );
+    assert_eq!(failed[0].status, crate::io::xref::XrefStatus::Failed);
+    assert_eq!(
+        picture(doc, *block),
+        first,
+        "failed source leaves the accepted picture intact"
+    );
+    assert_eq!(
+        continuity::wire::encode_packet(&storage::read_snapshot(doc, *block).unwrap().unwrap())
+            .unwrap(),
+        packet
+    );
+    assert!(
+        crate::io::xref::registered_bytes(name).is_none(),
+        "native binding must not populate the process-global filename registry"
+    );
+}

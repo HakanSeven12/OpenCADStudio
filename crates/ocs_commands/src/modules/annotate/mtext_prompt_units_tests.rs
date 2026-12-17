@@ -45,3 +45,11 @@ fn mtext_rotation_counts_from_angbase() {
     ));
     assert!(text.contains("<0d>"), "{text}");
 }
+
+#[test]
+fn mtext_header_height_follows_lunits() {
+    let mut command = MTextCommand::with_defaults(4.5, "Standard".into());
+    command.step = Step::FirstCorner;
+    let text = plain(&in_drawing_units(|| command.prompt()));
+    assert!(text.contains("Text height:  4 1/2\"  "), "{text}");
+}

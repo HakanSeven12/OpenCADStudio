@@ -80,7 +80,7 @@ impl MTextEditorState {
     pub(in crate::app) fn rect_width_field(&self) -> String {
         self.rect_width_draft
             .clone()
-            .unwrap_or_else(|| super::raw_span::number(self.rect_width))
+            .unwrap_or_else(|| crate::entities::common::format_length(self.rect_width))
     }
 
     /// Characters in the text (a fraction counts its glyphs), not counting
@@ -209,7 +209,8 @@ impl crate::app::OpenCADStudio {
                 ed.record_undo();
                 ed.rect_width = width;
                 ed.keep_width = true;
-                ed.rect_width_draft = (super::raw_span::number(width) != value).then_some(value);
+                ed.rect_width_draft = (crate::entities::common::format_length(width) != value)
+                    .then_some(value);
             }
             None => ed.rect_width_draft = Some(value),
         }

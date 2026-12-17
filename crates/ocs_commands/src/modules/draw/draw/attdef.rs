@@ -529,9 +529,9 @@ impl AttdefCommand {
 
     fn status(&self) -> String {
         format!(
-            "Current text style:  \"{}\"  Text height:  {:.4}  Justify:  {}",
+            "Current text style:  \"{}\"  Text height:  {}  Justify:  {}",
             self.spec.style,
-            self.spec.height,
+            crate::entities::prompt_values::length(self.spec.height),
             self.spec.justify.label()
         )
     }

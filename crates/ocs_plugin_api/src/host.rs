@@ -456,6 +456,27 @@ pub enum TableOperation {
         reals: Vec<(i16, f64)>,
         ints: Vec<(i16, i16)>,
     },
+    /// Give the civil profile view `view` the profile view style `style` (an
+    /// `AECC_PROFILE_VIEW_STYLE` object), as the style picker does: the
+    /// view's automatic range re-pads to the new style's grid and its title
+    /// and vertical scale follow the style. Refused for a view or style the
+    /// writer cannot rewrite exactly (a hand-set range, a style whose title
+    /// or axis titles differ). One undo step; returns `view` (API v68).
+    CivilProfileViewStyleSet { view: Handle, style: Handle },
+    /// Create a TIN surface from triangles the plugin already has, as
+    /// LANDXMLIMPORT creates one: the triangles are kept as given. Each
+    /// triangle is three indices into `vertices`, counter-clockwise in plan.
+    /// `hidden` is empty (every triangle shows) or one flag per triangle. A
+    /// name a surface already has is refused, as is a layer that does not
+    /// exist and anything the drawing's codec refuses, with its message. One
+    /// undo step; returns the surface's handle (API v72).
+    CivilTinSurfaceCreate {
+        name: String,
+        layer: String,
+        vertices: Vec<[f64; 3]>,
+        triangles: Vec<[u32; 3]>,
+        hidden: Vec<bool>,
+    },
 }
 
 /// Write a layout's PLOTSETTINGS groups, as `TableOperation::LayoutSetPlotSettings`
@@ -1542,6 +1563,14 @@ pub trait BuiltinPlugin: Send + Sync {
     /// - `region_decoders` (API v66): a list of `{ "name", "extensions" }`
     ///   entries. Images of files with one of the extensions are drawn
     ///   through [`Self::region_info`] and [`Self::decode_region`].
+    /// - `xdata_properties` (API v69): a list of `{ "app", "title",
+    ///   "separator", "rows": [{ "key", "label" }] }` entries, `app` one of the
+    ///   manifest's `xdata_apps`. While the plugin is loaded, the Properties
+    ///   window shows an entity's record under `app` as a read-only section
+    ///   `title` (default: the app), with one row per declared key the
+    ///   record holds as a `key<separator>value` string (separator default
+    ///   `=`), in declared order, named by its `label` (default: the key).
+    ///   Undeclared strings stay out, as does the record's raw row.
     fn declarations(&self) -> Option<&'static str> {
         None
     }
@@ -1806,6 +1835,17 @@ pub trait InteractiveCommand: Send {
     fn on_object_pick_ref(&mut self, _pick: ObjectPickRef) -> CommandStep {
         CommandStep::Cancel
     }
+    /// The point ortho, polar tracking and the Shift axis lock measure the
+    /// next point from (API v71, additive), in world coordinates. A command
+    /// that continues a run another command began (one segment written per
+    /// click, then [`HostApi::start_interactive`] again) names the end of
+    /// that run here, since the host keeps no last point across the restart.
+    /// The host reads it when the command starts and after each step; `None`
+    /// (the default) keeps the host's own last point. Only plugins whose
+    /// manifest declares v71 or newer are asked.
+    fn drafting_base(&self) -> Option<[f64; 3]> {
+        None
+    }
 }
 
 /// A preview wire rendered in real-time during interactive commands.
@@ -1989,6 +2029,26 @@ pub struct PluginGripDecl {
     /// instead of an absolute point.
     #[serde(default)]
     pub reference: Option<PluginGripRef>,
+}
+
+/// One grip declaration of the v70 batch (API v70, additive; the payload of
+/// [`HostApi::set_plugin_grips_based`]): today's [`PluginGrip`] untouched,
+/// beside the point the drag's drafting aids measure from.
+///
+/// Ortho, polar tracking and the Shift axis lock measure a grip drag from
+/// the grip's own point. A grip that moves one end of a straight element
+/// names the element's other end here, so ortho keeps the element straight
+/// and polar tracking turns it to the tracked angle, whatever the grip's
+/// starting point. `None` keeps today's behaviour. The axis constraint, the
+/// snaps and every event rule are unchanged.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PluginGripBased {
+    /// The grip as it declares today.
+    pub grip: PluginGrip,
+    /// The absolute world point ortho, polar tracking and the axis lock
+    /// measure the drag from.
+    #[serde(default)]
+    pub drafting_base: Option<[f64; 3]>,
 }
 
 /// A plugin-declared custom grip point (API v11).
@@ -2997,8 +3057,11 @@ pub trait HostApi {
     /// it submits nothing, writes neither UI nor document state, and records no undo
     /// step. The returned [`crate::dialog::PanelSnapshot`] is UI input, not document
     /// authority or a document revision. An asynchronous
-    /// [`HostNotification::PanelAction`] is not a write window and carries no write
-    /// authority; it may only ask the plugin to enter ordinary command dispatch.
+    /// [`HostNotification::PanelAction`] carries no document write authority: a
+    /// handler may update the plugin's own panels through the host it gets in
+    /// [`BuiltinPlugin::on_notification_with_host`] (API v65; e.g. replace a
+    /// `ListBox`'s rows with [`crate::dialog::DialogValue::ChoiceOptions`]), and
+    /// enters ordinary command dispatch to change the drawing.
     ///
     /// Before any write based on a snapshot, the plugin must reject every snapshot
     /// whose `errors` is non-empty, re-read the authoritative document records, and
@@ -3387,6 +3450,32 @@ pub trait HostApi {
         _grips: Vec<PluginGripDecl>,
     ) -> Result<(), String> {
         Err("Reference-anchored grips are not supported by this host".to_owned())
+    }
+
+    /// The paper sizes the plot device `device` offers, as canonical media
+    /// names (`ISO_A4_(210.00_x_297.00_MM)`), the form a layout's
+    /// `CanonicalMediaName` stores (API v67, additive; appended at the ABI
+    /// tail). A printer lists the sheets it reported; PDF output, a plotter
+    /// configuration and a printer that could not be asked list the paper
+    /// catalogue.
+    fn plot_media_names(&mut self, _device: &str) -> Result<Vec<String>, String> {
+        Err("this host does not list plot media".to_owned())
+    }
+
+    /// Declare the calling plugin's custom grips, each with the point the
+    /// drag's drafting aids measure from (API v70, additive). The batch
+    /// follows the v11 law of [`Self::set_plugin_grips`]: it replaces the
+    /// plugin's grips in this drawing, with the same checks and caps.
+    ///
+    /// The v11 batch keeps its exact payload, so an older plugin's bytes
+    /// decode unchanged; this batch is its tail twin. The default refuses
+    /// with a reason, so a host that does not implement it keeps compiling.
+    fn set_plugin_grips_based(
+        &mut self,
+        _plugin_id: &str,
+        _grips: Vec<PluginGripBased>,
+    ) -> Result<(), String> {
+        Err("Grips with a drafting base are not supported by this host".to_owned())
     }
 }
 

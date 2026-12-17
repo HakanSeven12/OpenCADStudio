@@ -43,7 +43,7 @@ pub enum SnapHint {
 }
 
 /// Geometric primitive used by the tangent-snap engine.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum TangentGeom {
     /// Infinite line through these two world-space points.
     Line { p1: [f32; 3], p2: [f32; 3] },
@@ -1259,6 +1259,10 @@ pub struct WireStyle {
     /// Block-local composed draw-order offset in (-1, 1) for a wire that must
     /// order against its *siblings inside the block*.
     pub depth_override: Option<f32>,
+    /// A block member's complex linetype walked at the annotation scale and
+    /// viewport scale it was expanded for. The rest of the reference holds
+    /// still at another scale; only these wires are drawn again.
+    pub follows_scale: bool,
 }
 
 impl WireStyle {
@@ -1269,6 +1273,7 @@ impl WireStyle {
             && self.pattern_length == 0.0
             && self.pattern == [0.0; 8]
             && self.depth_override.is_none()
+            && !self.follows_scale
     }
 
     pub fn into_optional(self) -> Option<std::sync::Arc<Self>> {
@@ -1381,6 +1386,12 @@ impl WireModel {
         }
         self.style_mut().effective_layer = layer;
         self.compact_style();
+    }
+
+    /// See [`WireStyle::follows_scale`].
+    #[inline]
+    pub fn follows_scale(&self) -> bool {
+        self.style.as_deref().is_some_and(|s| s.follows_scale)
     }
 
     #[inline]
@@ -2169,11 +2180,16 @@ impl WireModel {
     /// takes its points again from its geometry, fine enough that a large
     /// radius stays round on paper. The display set keeps few points for such
     /// curves, since the GPU draws them analytically.
-    // ponytail: relative chord tolerance (2e-5 of the radius), a paper-space
-    // tolerance needs the plot scale here.
-    pub fn resample_plot_curve(&mut self) {
+    ///
+    /// The chord tolerance is relative (sagitta ≤ 2e-5 of the radius), so a
+    /// large radius stays round. `max_sagitta`, in the wire's own units, is
+    /// what the plot can still show: a viewport passes the model length of
+    /// a fraction of its paper size. A curve far smaller than the sheet then
+    /// takes only the points the paper can resolve, never fewer than
+    /// [`PLOT_CURVE_MIN_SEGMENTS`] a turn, instead of ~500 for a
+    /// 0.1 m circle drawn 0.08 mm wide (100 000 of them made a 950 MB page).
+    pub fn resample_plot_curve(&mut self, max_sagitta: Option<f64>) {
         use glam::DVec3;
-        const STEP: f64 = 0.0126; // 2·acos(1 − 2e-5): sagitta ≤ 2e-5·r
         const MAX_POINTS: usize = 16384;
         if self.tangent_geoms.len() != 1
             || self.points.len() < 2
@@ -2266,8 +2282,11 @@ impl WireModel {
         } else {
             return;
         };
-        let n = (((t1 - t0) / STEP).ceil() as usize).min(MAX_POINTS);
-        if n <= last {
+        let n =
+            (((t1 - t0) / plot_curve_step(size, max_sagitta)).ceil() as usize).clamp(1, MAX_POINTS);
+        // Without a plot tolerance the display points are only ever refined;
+        // with one the curve also sheds the points the paper cannot show.
+        if n == last || (n < last && max_sagitta.is_none()) {
             return;
         }
         let mut points = Vec::with_capacity(n + 1);
@@ -2294,6 +2313,29 @@ impl WireModel {
         self.point_marker
             .as_deref()
             .map_or(point, |marker| marker.resolve(point, view_height))
+    }
+}
+
+/// The finest angular step a plotted curve takes: 2·acos(1 − 2e-5), a
+/// sagitta of 2e-5 of the radius.
+const PLOT_CURVE_STEP: f64 = 0.0126;
+
+/// The fewest segments a full turn of a plotted curve takes, however small
+/// it is on paper.
+pub const PLOT_CURVE_MIN_SEGMENTS: u32 = 8;
+
+/// The angular step of a plotted curve of radius `radius`: fine enough that
+/// its sagitta stays within 2e-5 of the radius and, with `max_sagitta`, no
+/// finer than keeping it within `max_sagitta` needs, between
+/// [`PLOT_CURVE_STEP`] and a [`PLOT_CURVE_MIN_SEGMENTS`]-gon.
+pub(crate) fn plot_curve_step(radius: f64, max_sagitta: Option<f64>) -> f64 {
+    let coarsest = std::f64::consts::TAU / f64::from(PLOT_CURVE_MIN_SEGMENTS);
+    match max_sagitta {
+        Some(sagitta) if sagitta.is_finite() && sagitta > 0.0 && radius > 0.0 => {
+            let ratio = (sagitta / radius).min(1.0);
+            (2.0 * (1.0 - ratio).acos()).clamp(PLOT_CURVE_STEP, coarsest)
+        }
+        _ => PLOT_CURVE_STEP,
     }
 }
 
@@ -2490,7 +2532,70 @@ pub fn map_text_verts(
         .collect()
 }
 
+impl WireExtras {
+    /// Whether `other` carries the same aids, bit for bit ([`WireGeom::same_geometry`]).
+    fn same_as(&self, other: &WireExtras) -> bool {
+        fn same_bytes<T: bytemuck::Pod>(a: &[T], b: &[T]) -> bool {
+            bytemuck::cast_slice::<T, u8>(a) == bytemuck::cast_slice::<T, u8>(b)
+        }
+        // An MLINE element's colour is rare: its debug form is exact.
+        fn same_debug<T: std::fmt::Debug>(a: &T, b: &T) -> bool {
+            format!("{a:?}") == format!("{b:?}")
+        }
+        self.snap_pts.len() == other.snap_pts.len()
+            && self.snap_pts.iter().zip(&other.snap_pts).all(|((a, hint_a), (b, hint_b))| {
+                a.to_array().map(f64::to_bits) == b.to_array().map(f64::to_bits)
+                    && std::mem::discriminant(hint_a) == std::mem::discriminant(hint_b)
+            })
+            && same_bytes(&self.fill_tris, &other.fill_tris)
+            && same_bytes(&self.fill_tris_low, &other.fill_tris_low)
+            && same_bytes(&self.pick_tris, &other.pick_tris)
+            && same_bytes(&self.pick_tris_low, &other.pick_tris_low)
+            && same_bytes(&self.taper_widths, &other.taper_widths)
+            && same_bytes(&self.pattern_stations, &other.pattern_stations)
+            && same_bytes(&self.text_verts, &other.text_verts)
+            && match (&self.plot_clip, &other.plot_clip) {
+                (None, None) => true,
+                (Some(a), Some(b)) => same_bytes(a, b),
+                _ => false,
+            }
+            && self.text_by_layer == other.text_by_layer
+            && self.strokes_by_layer == other.strokes_by_layer
+            && self.element_linetype == other.element_linetype
+            && self.tangent_geoms == other.tangent_geoms
+            && self.searchable_text == other.searchable_text
+            && match (&self.element_color, &other.element_color) {
+                (None, None) => true,
+                (Some(ours), Some(theirs)) => same_debug(ours, theirs),
+                _ => false,
+            }
+            && self.solid_normal.map(|n| n.map(f32::to_bits)) == other.solid_normal.map(|n| n.map(f32::to_bits))
+    }
+}
+
 impl WireGeom {
+    /// Whether `other` holds the same geometry, bit for bit: two tessellations
+    /// of one object that may then share a single copy.
+    pub fn same_geometry(&self, other: &WireGeom) -> bool {
+        fn same_points(a: &[[f32; 3]], b: &[[f32; 3]]) -> bool {
+            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.map(f32::to_bits) == b.map(f32::to_bits))
+        }
+        let same_extras = match (self.extras.as_deref(), other.extras.as_deref()) {
+            (None, None) => true,
+            (Some(ours), Some(theirs)) => ours.same_as(theirs),
+            _ => false,
+        };
+        same_extras
+            && same_points(&self.points, &other.points)
+            && self.points_low.same_bits(&other.points_low, self.points.len())
+            && self.key_vertices.len() == other.key_vertices.len()
+            && self
+                .key_vertices
+                .iter()
+                .zip(&other.key_vertices)
+                .all(|(a, b)| a.map(f64::to_bits) == b.map(f64::to_bits))
+    }
+
     pub fn estimated_bytes(&self) -> usize {
         fn bytes<T>(values: &Vec<T>) -> usize {
             values.capacity() * std::mem::size_of::<T>()
@@ -2586,6 +2691,93 @@ impl WireModel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A circle wire as the display set draws it: `display` points round a
+    /// planar circle at UTM-like coordinates, closed.
+    fn plotted_circle(radius: f64, display: usize) -> WireModel {
+        let center = [548_000.0, 8_596_000.0, 0.0];
+        let mut wire = WireModel::default();
+        wire.tangent_geoms.push(TangentGeom::PlanarCircle {
+            center,
+            axis_x: [1.0, 0.0, 0.0],
+            axis_y: [0.0, 1.0, 0.0],
+            radius,
+        });
+        let (mut points, mut low) = (Vec::new(), Vec::new());
+        for k in 0..=display {
+            let t = std::f64::consts::TAU * k as f64 / display as f64;
+            let p = glam::DVec3::new(
+                center[0] + radius * t.cos(),
+                center[1] + radius * t.sin(),
+                0.0,
+            );
+            let high = p.as_vec3();
+            points.push(high.to_array());
+            low.push((p - high.as_dvec3()).as_vec3().to_array());
+        }
+        wire.points = points.into();
+        wire.points_low = low.into();
+        wire
+    }
+
+    #[test]
+    fn a_plotted_curve_far_below_the_paper_resolution_takes_few_points() {
+        // A 0.1 m circle in a 1:2500 viewport 574 mm tall: the sagitta the
+        // viewport passes is 1e-5 of 574 mm, in metres.
+        let max_sagitta = 1e-5 * 574.0 / (574.0 / 1435.0);
+        let mut wire = plotted_circle(0.1, 4);
+        wire.resample_plot_curve(Some(max_sagitta));
+        assert_eq!(wire.points.len(), PLOT_CURVE_MIN_SEGMENTS as usize + 1);
+        // Drawn finer for the screen, it sheds the points the paper cannot show.
+        let mut wire = plotted_circle(0.1, 48);
+        wire.resample_plot_curve(Some(max_sagitta));
+        assert_eq!(wire.points.len(), PLOT_CURVE_MIN_SEGMENTS as usize + 1);
+        // Without the viewport's tolerance it keeps the relative one…
+        let mut wire = plotted_circle(0.1, 4);
+        wire.resample_plot_curve(None);
+        assert!(wire.points.len() > 490, "{}", wire.points.len());
+        // …and never drops a display point.
+        let mut wire = plotted_circle(0.1, 600);
+        wire.resample_plot_curve(None);
+        assert_eq!(wire.points.len(), 601);
+    }
+
+    #[test]
+    fn a_large_plotted_curve_keeps_its_chords_within_the_viewport_tolerance() {
+        // 200 m across in the same viewport (80 mm on paper).
+        let max_sagitta = 1e-5 * 574.0 / (574.0 / 1435.0);
+        let mut wire = plotted_circle(100.0, 64);
+        wire.resample_plot_curve(Some(max_sagitta));
+        let n = wire.points.len();
+        assert!(n > 64 && n < 500, "{n}");
+        let center = glam::DVec3::new(548_000.0, 8_596_000.0, 0.0);
+        for i in 0..n {
+            let p = wire.point_world(i, 1.0);
+            // Every point on the circle…
+            assert!(((p - center).length() - 100.0).abs() < 1e-6);
+            // …and every chord's midpoint within the sagitta of it.
+            if i + 1 < n {
+                let mid = (p + wire.point_world(i + 1, 1.0)) / 2.0;
+                let sagitta = 100.0 - (mid - center).length();
+                assert!(sagitta <= max_sagitta * (1.0 + 1e-6), "{sagitta}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_plot_curve_step_keeps_the_sagitta_and_its_bounds() {
+        let coarsest = std::f64::consts::TAU / f64::from(PLOT_CURVE_MIN_SEGMENTS);
+        assert_eq!(plot_curve_step(1.0, None), PLOT_CURVE_STEP);
+        assert_eq!(plot_curve_step(1.0, Some(0.0)), PLOT_CURVE_STEP);
+        assert_eq!(plot_curve_step(1.0, Some(f64::NAN)), PLOT_CURVE_STEP);
+        assert_eq!(plot_curve_step(1.0, Some(5.0)), coarsest);
+        assert_eq!(plot_curve_step(1.0, Some(1e-9)), PLOT_CURVE_STEP);
+        // In between, the chord's sagitta is the tolerance.
+        let step = plot_curve_step(10.0, Some(0.01));
+        assert!(step > PLOT_CURVE_STEP && step < coarsest);
+        let sagitta = 10.0 * (1.0 - (step / 2.0).cos());
+        assert!((sagitta - 0.01).abs() < 1e-12, "{sagitta}");
+    }
 
     #[test]
     fn the_hover_colour_follows_the_setting_and_falls_back_to_orange() {

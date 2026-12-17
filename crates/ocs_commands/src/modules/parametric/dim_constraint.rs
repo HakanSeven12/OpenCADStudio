@@ -3,8 +3,10 @@ use glam::DVec3;
 
 use crate::command::{CadCommand, CmdOption, CmdResult, CoincidentPick, DimensionPreview};
 use crate::entities::dimension::build::{aligned, angular, linear, radial};
+use crate::scene::named_parameters::{typed_formula, UnitTable};
 use crate::scene::parametric_constraints::{
-    dynamic_dimension_text, measured_expression, resolve_point, ConstraintKind, ParametricRef,
+    constraint_angle_text, constraint_length_text, dynamic_dimension_text, measured_expression,
+    resolve_point, ConstraintKind, ParametricRef,
 };
 use crate::command::result::HostRequest;
 use crate::command::result::DocumentEdit;
@@ -262,11 +264,7 @@ impl DimConstraintCommand {
     }
 
     fn angle_display(&self, degrees: f64) -> String {
-        let decimals = self.angle_decimals;
-        format!(
-            "{:.decimals$}",
-            crate::scene::parametric_constraints::normalize_angle_display(degrees)
-        )
+        constraint_angle_text(degrees, self.angle_decimals)
     }
 
     /// An Angular pick: a line or a polyline segment (text baselines and
@@ -723,20 +721,15 @@ impl CadCommand for DimConstraintCommand {
             Step::AngularLocation { .. } | Step::Location { .. } | Step::RadialLocation { .. } => {
                 format!("{name}  Specify dimension line location:")
             }
-            Step::RadialValue { measured, .. } => format!(
-                "{name}  Enter value or name and value <{}={}>:",
-                self.default_name,
-                measured_expression(measured)
-            ),
             Step::AngularValue { measured, .. } => format!(
                 "{name}  Enter value or name and value <{}={}>:",
                 self.default_name,
-                measured_expression(measured)
+                self.angle_display(measured)
             ),
-            Step::Value { measured, .. } => format!(
+            Step::RadialValue { measured, .. } | Step::Value { measured, .. } => format!(
                 "{name}  Enter value or name and value <{}={}>:",
                 self.default_name,
-                measured_expression(measured)
+                constraint_length_text(measured)
             ),
         }
     }
@@ -800,10 +793,24 @@ impl CadCommand for DimConstraintCommand {
             Step::Value { .. } | Step::AngularValue { .. } | Step::RadialValue { .. } => {
                 let text = text.trim();
                 let (name, expression) = match text.split_once('=') {
-                    Some((name, expression)) => {
-                        (name.trim().to_string(), expression.trim().to_string())
+                    // `=2m + 5`: a leading `=` starts arithmetic, as in any
+                    // entry.
+                    Some((name, expression)) if !name.trim().is_empty() => {
+                        (name.trim().to_string(), expression)
                     }
-                    None => (self.default_name.clone(), text.to_string()),
+                    Some((_, expression)) => (self.default_name.clone(), expression),
+                    None => (self.default_name.clone(), text),
+                };
+                // Here and not in the host: the value Enter takes is already
+                // in drawing units and degrees.
+                let kind = match self.step {
+                    Step::AngularValue { .. } => UnitTable::Angle,
+                    _ => UnitTable::Length,
+                };
+                let expression = match typed_formula(expression, Some(kind)) {
+                    Ok(expression) => expression,
+                    // The step stays, so the prompt comes back.
+                    Err(error) => return Some(Self::report(&error.to_string())),
                 };
                 match self.step {
                     Step::AngularValue { .. } => self.build_angular(name, expression),
@@ -914,7 +921,10 @@ impl CadCommand for DimConstraintCommand {
                     measured,
                     direction,
                 };
-                CmdResult::ReportMeasurement(format!("Dimension text = {measured:.4}"))
+                CmdResult::ReportMeasurement(format!(
+                    "Dimension text = {}",
+                    crate::entities::prompt_values::length(measured)
+                ))
             }
             Step::RadialObject => Self::report(Self::NO_OBJECT),
             Step::RadialLocation { target } => {
@@ -1281,7 +1291,7 @@ impl DimConstraintCommand {
                 // reference prints it, with trailing zeros suppressed.
                 CmdResult::ReportMeasurement(format!(
                     "Dimension text = {}",
-                    measured_expression(measured)
+                    constraint_length_text(measured)
                 ))
             }
             Step::Location { .. }

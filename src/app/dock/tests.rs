@@ -4159,3 +4159,66 @@ fn open_in_its_own_window_moves_a_floating_pallet_out() {
         .iter()
         .any(|w| w.content == crate::app::tool_windows::Detached::Panel(id)));
 }
+
+/// A right-click on a drawing's tab opens the tab's own menu (Open File
+/// Location and the like), not the tab bar's menu on top of it; the empty
+/// part of the bar opens the bar's. Both bar places.
+#[test]
+fn a_right_click_on_a_tab_opens_only_the_tabs_own_menu() {
+    use crate::ui::messages::DocTabMsg;
+    use iced_test::core::{mouse, shell, window};
+    use iced_test::runtime::user_interface::{Cache, UserInterface};
+    for above in [false, true] {
+        let mut app = dock_app();
+        let i = app.active_tab;
+        app.doc_tabs_ui.file_tabs_above_docks = above;
+        app.tabs[i].current_path = Some("plan-a.dwg".into());
+        let name = app.tabs[i].tab_display_name();
+        let tab = find_tab_in_view(&app, &name);
+        // Every message the opened menu can send, one click per 8 px.
+        let menu_at = |at: iced::Point| {
+            let mut sent = Vec::new();
+            for row in 0..40 {
+                let mut renderer = headless_renderer();
+                let mut cache = Cache::default();
+                let item = iced::Point::new(at.x + 30.0, at.y + 4.0 + 8.0 * row as f32);
+                let press = |button| iced::Event::Mouse(mouse::Event::ButtonPressed(button));
+                let release = |button| iced::Event::Mouse(mouse::Event::ButtonReleased(button));
+                let moved = |position| iced::Event::Mouse(mouse::Event::CursorMoved { position });
+                for (point, event) in [
+                    (at, moved(at)),
+                    (at, press(mouse::Button::Right)),
+                    (at, release(mouse::Button::Right)),
+                    (item, moved(item)),
+                    (item, press(mouse::Button::Left)),
+                    (item, release(mouse::Button::Left)),
+                ] {
+                    let mut ui =
+                        UserInterface::build(app.view_main(), VIEW_SIZE, cache, &mut renderer);
+                    let _ = ui.update(
+                        &window::Headless,
+                        &shell::Waker::noop(),
+                        &[event],
+                        mouse::Cursor::Available(point),
+                        &mut renderer,
+                        &mut sent,
+                    );
+                    cache = ui.into_cache();
+                }
+            }
+            let tabs = sent
+                .iter()
+                .any(|m| matches!(m, Message::DocTab(DocTabMsg::OpenFileLocation(_))));
+            let bars = sent.iter().any(|m| {
+                matches!(
+                    m,
+                    Message::Chrome(crate::ui::messages::ChromeMsg::DocTabsAboveDocks(_))
+                )
+            });
+            (tabs, bars)
+        };
+        assert_eq!(menu_at(tab), (true, false), "on the tab, bar above: {above}");
+        let empty = iced::Point::new(tab.x + 400.0, tab.y);
+        assert_eq!(menu_at(empty), (false, true), "on the empty bar, bar above: {above}");
+    }
+}

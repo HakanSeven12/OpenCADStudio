@@ -572,6 +572,7 @@ impl OpenCADStudio {
             Message::Clipboard(msg) => self.update_clipboard(msg),
             Message::Find(message) => self.on_find_message(message),
             Message::Overkill(msg) => self.update_overkill(msg),
+            Message::ArrayClassic(msg) => self.update_array_classic(msg),
             Message::ConformSurface(msg) => self.update_conform_surface(msg),
             Message::ConformString(msg) => self.update_conform_string(msg),
             Message::ConformDrainage(msg) => self.update_conform_drainage(msg),
@@ -953,6 +954,10 @@ impl OpenCADStudio {
             Message::StyleImport(msg) => self.update_style_imports(msg),
             Message::TextStyleCard(message) => self.on_text_style_card(message),
             Message::StyleRename(msg) => self.update_style_rename(msg),
+            Message::StyleListScrolled(kind, view) => {
+                self.style_manager.list_keys.entry(kind).or_default().view = Some(view);
+                Task::none()
+            }
             // ── TableStyle Dialog ─────────────────────────────────────────────
             Message::TableStyle(msg) => self.update_table_style(msg),
 

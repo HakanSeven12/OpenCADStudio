@@ -1698,8 +1698,11 @@ mod fallback_tests {
     #[test]
     fn the_cmap_index_keeps_every_family_that_draws_the_character() {
         for ch in ['A', 'Ğ', 'б', 'Ω', '中', '\u{E000}'] {
+            // The families before the index: a test registering a face in
+            // between must not count as a family the index left out.
+            let families = sysfont::families();
             let listed = families_listing(ch);
-            for family in sysfont::families() {
+            for family in families {
                 let draws = sysfont::with_face_data(&family, |data, index| {
                     let face = ttf_parser::Face::parse(data, index).ok()?;
                     glyph_id(&face, ch)

@@ -37,8 +37,8 @@ impl OpenCADStudio {
         let settings = self.tabs[i].scene.centerline_settings();
         let quoted = |value: &str| format!("\"{value}\"");
         match name {
-            "CENTEREXE" => format!("{:.4}", settings.extension),
-            "CENTERLTSCALE" => format!("{:.4}", settings.linetype_scale),
+            "CENTEREXE" => crate::entities::prompt_values::length(settings.extension),
+            "CENTERLTSCALE" => crate::entities::prompt_values::decimal(settings.linetype_scale),
             "CENTERCROSSSIZE" => quoted(&settings.cross_size),
             "CENTERCROSSGAP" => quoted(&settings.cross_gap),
             "CENTERLTYPEFILE" => quoted(&settings.linetype_file),

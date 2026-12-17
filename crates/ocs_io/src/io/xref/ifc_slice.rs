@@ -90,7 +90,9 @@ impl ReadBatch {
     pub fn preview(&self, doc: &Document) -> Option<crate::io::SavedIfcPreview> {
         let requests = view_requests(doc);
         let mut visible = requests.iter().filter(|(key, _)| {
-            doc.block_records.iter().any(|block| block.handle == **key && !block.flags.is_xref_unloaded)
+            doc.block_records
+                .iter()
+                .any(|block| block.handle == **key && !block.flags.is_xref_unloaded)
         });
         let (&block, view) = visible.next()?;
         if visible.next().is_some() {
@@ -101,7 +103,8 @@ impl ReadBatch {
         let verified = continuity::storage::verify_installation(doc, block).ok()?;
         let packet = &verified.packet;
         if packet.token != token
-            || view.accepted_generation?.to_string() != packet.view.context.generation.semantics.revision
+            || view.accepted_generation?.to_string()
+                != packet.view.context.generation.semantics.revision
             || view.depth != packet.view.context.view.depth_metres
             || !(1..=32768).contains(&packet.view.lines.len())
         {
@@ -120,13 +123,18 @@ impl ReadBatch {
             return None;
         }
         let offset = size.map(|side| (1. - side / span) * 0.5);
-        let preview = packet.view.lines.iter().map(|line| {
-            line.ends_metres.map(|point| {
-                let x = offset[0] + (point[0] - min[0]) / span;
-                let y = offset[1] + (max[1] - point[1]) / span;
-                [x as f32, y as f32]
+        let preview = packet
+            .view
+            .lines
+            .iter()
+            .map(|line| {
+                line.ends_metres.map(|point| {
+                    let x = offset[0] + (point[0] - min[0]) / span;
+                    let y = offset[1] + (max[1] - point[1]) / span;
+                    [x as f32, y as f32]
+                })
             })
-        }).collect();
+            .collect();
         *self.preview.lock().ok()? = Some(verified);
         Some(preview)
     }
@@ -149,10 +157,16 @@ struct SourceFile {
 }
 type SourceModel = OnceLock<Result<SourceFile, String>>;
 
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum ReadSourceKey {
+    Path(PathBuf),
+    BoundResource(u64),
+}
+
 /// Share a source snapshot across slices in one open or reload operation.
 pub struct ReadBatch {
     preview: Mutex<Option<continuity::storage::InstalledSnapshot>>,
-    models: Mutex<HashMap<PathBuf, Arc<SourceModel>>>,
+    models: Mutex<HashMap<ReadSourceKey, Arc<SourceModel>>>,
     registered: bool,
 }
 
@@ -177,7 +191,7 @@ impl ReadBatch {
     }
 
     pub fn read(&self, raw: &str, base: &Path, view: &View) -> XrefRead {
-        self.read_mode(raw, base, view, None, false)
+        self.read_mode(raw, base, view, None, None, false)
     }
     pub fn read_for_host(
         &self,
@@ -188,6 +202,31 @@ impl ReadBatch {
         block: Handle,
         offer_upgrade: bool,
     ) -> XrefRead {
+        self.read_for_host_with_source(raw, base, view, (doc, block), offer_upgrade, None)
+    }
+
+    pub fn read_bound_for_host(
+        &self,
+        raw: &str,
+        base: &Path,
+        view: &View,
+        host: (&Document, Handle),
+        offer_upgrade: bool,
+        source: &ocs_save::ExternalSourceBytes,
+    ) -> XrefRead {
+        self.read_for_host_with_source(raw, base, view, host, offer_upgrade, Some(source))
+    }
+
+    fn read_for_host_with_source(
+        &self,
+        raw: &str,
+        base: &Path,
+        view: &View,
+        host: (&Document, Handle),
+        offer_upgrade: bool,
+        source: Option<&ocs_save::ExternalSourceBytes>,
+    ) -> XrefRead {
+        let (doc, block) = host;
         let choice = match reload_policy::choice(doc, block) {
             Ok(choice) => choice,
             Err(error) => return failed_read(raw, base, &error),
@@ -204,7 +243,7 @@ impl ReadBatch {
                 None => return failed_read(raw, base, METHOD_CHOICE_REQUIRED),
                 Some(reload_policy::Choice::Legacy) => {
                     match continuity::storage::read_snapshot(doc, block) {
-                        Ok(None) => return self.read(raw, base, view),
+                        Ok(None) => return self.read_mode(raw, base, view, None, source, false),
                         Ok(Some(_)) => {
                             return failed_read(
                                 raw,
@@ -220,7 +259,7 @@ impl ReadBatch {
         }
         if !offer_upgrade && view.profile == ProjectionProfile::SharedV2 && view.token.is_none() {
             match continuity::storage::read_snapshot(doc, block) {
-                Ok(None) => return self.read(raw, base, view),
+                Ok(None) => return self.read_mode(raw, base, view, None, source, false),
                 Ok(Some(_)) => {
                     return failed_read(
                         raw,
@@ -231,7 +270,7 @@ impl ReadBatch {
                 Err(error) => return failed_read(raw, base, &error),
             }
         }
-        self.read_mode(raw, base, view, Some((doc, block)), !offer_upgrade)
+        self.read_mode(raw, base, view, Some((doc, block)), source, !offer_upgrade)
     }
     fn read_mode(
         &self,
@@ -239,37 +278,56 @@ impl ReadBatch {
         base: &Path,
         view: &View,
         host: Option<(&Document, Handle)>,
+        source: Option<&ocs_save::ExternalSourceBytes>,
         allow_restore: bool,
     ) -> XrefRead {
         let mut pending = None;
-        let resolved = if self.registered {
+        let resolved = if source.is_some() {
+            Some(base.join(raw))
+        } else if self.registered {
             find_registered_source(raw).map(PathBuf::from)
         } else {
             resolve_path(raw, base)
         };
         let outcome = resolved.as_ref().map(|path| {
-            let key = if self.registered {
-                PathBuf::from(file_name_key(&path.to_string_lossy()))
+            let key = if let Some(source) = source {
+                ReadSourceKey::BoundResource(source.resource_id)
+            } else if self.registered {
+                ReadSourceKey::Path(PathBuf::from(file_name_key(&path.to_string_lossy())))
             } else {
-                path.canonicalize().unwrap_or_else(|_| path.clone())
+                ReadSourceKey::Path(path.canonicalize().unwrap_or_else(|_| path.clone()))
             };
             let slot = self.models.lock().unwrap().entry(key).or_default().clone();
             let source = slot.get_or_init(|| {
-                let bytes = if self.registered {
+                let bytes = if let Some(source) = source {
+                    Arc::clone(&source.bytes)
+                } else if self.registered {
                     registered_bytes(&path.to_string_lossy()).ok_or_else(|| {
                         format!("IFC source is no longer registered: {}", path.display())
                     })?
                 } else {
                     Arc::new(std::fs::read(path).map_err(|error| error.to_string())?)
                 };
-                Ok(SourceFile { bytes, model: OnceLock::new() })
+                Ok(SourceFile {
+                    bytes,
+                    model: OnceLock::new(),
+                })
             });
             let source = source.as_ref().map_err(String::clone)?;
             if allow_restore {
                 if let Some((doc, block)) = host {
                     if let Some((out, staged)) = continuity::runtime::restore_saved(
-                        &source.bytes, path, view, doc, block, self.preview.lock().ok().and_then(|mut slot| {
-                            if slot.as_ref()?.key == block { slot.take() } else { None }
+                        &source.bytes,
+                        path,
+                        view,
+                        doc,
+                        block,
+                        self.preview.lock().ok().and_then(|mut slot| {
+                            if slot.as_ref()?.key == block {
+                                slot.take()
+                            } else {
+                                None
+                            }
                         }),
                     ) {
                         pending = Some(Box::new(staged));
@@ -298,6 +356,7 @@ impl ReadBatch {
         });
         let mut read = read_result(resolved, outcome);
         read.ifc_reload = pending;
+        read.resource_id = source.map(|source| source.resource_id);
         read
     }
 }
@@ -470,8 +529,7 @@ pub fn tracked_view(
     cut: f64,
     depth: f64,
 ) -> Result<View, String> {
-    View::new(model, storey, cut, depth)?
-        .tracked(ProjectionProfile::Current, &fresh_token()?)
+    View::new(model, storey, cut, depth)?.tracked(ProjectionProfile::Current, &fresh_token()?)
 }
 
 #[cfg(test)]

@@ -2229,13 +2229,36 @@ pub fn box_hit<W: WireSource + ?Sized>(
     eye: glam::DVec3,
     bounds: Rectangle,
 ) -> Vec<&str> {
-    // Clamp the selection box to the pane rectangle so it can't reach geometry
-    // the GPU scissored out of a floating viewport (the hit-test wire set runs
-    // past the visible rect). No-op in model space, where bounds is the canvas.
-    let min_x = corner_a.x.min(corner_b.x).max(0.0);
-    let max_x = corner_a.x.max(corner_b.x).min(bounds.width);
-    let min_y = corner_a.y.min(corner_b.y).max(0.0);
-    let max_y = corner_a.y.max(corner_b.y).min(bounds.height);
+    box_hit_clipped(corner_a, corner_b, crossing, wires, view_rot, eye, bounds, true)
+}
+
+/// [`box_hit`], clamping the box to the pane rectangle only when `clip`.
+///
+/// A floating viewport clips: the GPU scissored out what lies past its pane
+/// (the hit-test wire set runs past the visible rect), so the box can't reach
+/// it. Elsewhere the box keeps its off-screen part: a first corner placed
+/// before a zoom or pan still selects everything between the corners.
+#[allow(clippy::too_many_arguments)]
+pub fn box_hit_clipped<W: WireSource + ?Sized>(
+    corner_a: Point,
+    corner_b: Point,
+    crossing: bool,
+    wires: &W,
+    view_rot: Mat4,
+    eye: glam::DVec3,
+    bounds: Rectangle,
+    clip: bool,
+) -> Vec<&str> {
+    let (pane_w, pane_h) = if clip {
+        (bounds.width, bounds.height)
+    } else {
+        (f32::INFINITY, f32::INFINITY)
+    };
+    let pane_min = if clip { 0.0 } else { f32::NEG_INFINITY };
+    let min_x = corner_a.x.min(corner_b.x).max(pane_min);
+    let max_x = corner_a.x.max(corner_b.x).min(pane_w);
+    let min_y = corner_a.y.min(corner_b.y).max(pane_min);
+    let max_y = corner_a.y.max(corner_b.y).min(pane_h);
 
     // A box clamped entirely off the pane holds nothing. A box with no width
     // or no height still selects what lies on it or crosses it, as in the
@@ -3030,23 +3053,29 @@ fn hatch_contains_screen_point(
     // boundary verts are stored as small f32 offsets from
     // `world_origin` (f64). Reconstruct offset-rel WCS before
     // projecting to screen.
-    let (ox, oy) = (hatch.world_origin[0], hatch.world_origin[1]);
-    let screen: Vec<Point> = hatch
-        .boundary
-        .iter()
-        .map(|&[x, y]| {
-            // A vertex behind the eye becomes a path separator, exactly like a
-            // non-finite one: it cannot be part of a visible boundary (#64).
-            projection::project_screen(
-                view_rot,
-                eye,
-                bounds,
-                glam::DVec3::new(x as f64 + ox, y as f64 + oy, 0.0),
-            )
-            .unwrap_or(Point::new(f32::NAN, f32::NAN))
-        })
-        .collect();
+    let screen = hatch_screen_outline(hatch, view_rot, eye, bounds);
     screen.len() >= 3 && point_in_polygon(cursor, &screen)
+}
+
+/// The fill's boundary on the screen, from where each point lies in the
+/// world, height included: a FRONT or RIGHT hatch has no area seen from
+/// above (#4896). A vertex behind the eye splits the boundary at a NaN, like
+/// any other vertex without a screen position (#64).
+fn hatch_screen_outline(
+    hatch: &HatchModel,
+    view_rot: Mat4,
+    eye: glam::DVec3,
+    bounds: Rectangle,
+) -> Vec<Point> {
+    let (ox, oy) = (hatch.world_origin[0], hatch.world_origin[1]);
+    hatch
+        .world_outline()
+        .into_iter()
+        .map(|[x, y, z]| {
+            projection::project_screen(view_rot, eye, bounds, glam::DVec3::new(x + ox, y + oy, z))
+                .unwrap_or(Point::new(f32::NAN, f32::NAN))
+        })
+        .collect()
 }
 
 /// Return Handles of hatches selected by a completed rectangular selection box.
@@ -3068,22 +3097,7 @@ fn hatch_box_hit(
     }
     let inside =
         |point: Point| point.x >= min_x && point.x <= max_x && point.y >= min_y && point.y <= max_y;
-    let (ox, oy) = (hatch.world_origin[0], hatch.world_origin[1]);
-    let screen: Vec<Point> = hatch
-        .boundary
-        .iter()
-        .map(|&[x, y]| {
-            // Behind-eye vertices split the boundary at a NaN, like any other
-            // vertex without a screen position (#64).
-            projection::project_screen(
-                view_rot,
-                eye,
-                bounds,
-                glam::DVec3::new(x as f64 + ox, y as f64 + oy, 0.0),
-            )
-            .unwrap_or(Point::new(f32::NAN, f32::NAN))
-        })
-        .collect();
+    let screen = hatch_screen_outline(hatch, view_rot, eye, bounds);
     if !screen
         .iter()
         .any(|point| point.x.is_finite() && point.y.is_finite())
@@ -3238,22 +3252,7 @@ fn hatch_polygon_hit(
     if poly.len() < 3 || hatch.boundary.is_empty() {
         return false;
     }
-    let (ox, oy) = (hatch.world_origin[0], hatch.world_origin[1]);
-    let screen: Vec<Point> = hatch
-        .boundary
-        .iter()
-        .map(|&[x, y]| {
-            // Behind-eye vertices split the boundary at a NaN, like any other
-            // vertex without a screen position (#64).
-            projection::project_screen(
-                view_rot,
-                eye,
-                bounds,
-                glam::DVec3::new(x as f64 + ox, y as f64 + oy, 0.0),
-            )
-            .unwrap_or(Point::new(f32::NAN, f32::NAN))
-        })
-        .collect();
+    let screen = hatch_screen_outline(hatch, view_rot, eye, bounds);
     if !screen
         .iter()
         .any(|point| point.x.is_finite() && point.y.is_finite())

@@ -8,6 +8,8 @@ related: ALIASEDIT, CUIEXPORT, CUIIMPORT, OPTIONS
 2. Change a binding, add a new one, or reset all shortcuts to the defaults.
 3. Apply your changes. Duplicate keys are ignored, and the dialog asks before it closes with unsaved changes.
 
+After a click on a row, the Up and Down arrow keys select the row above or below, among the rows shown. While the dialog waits for a key combination, the arrow keys belong to the shortcut.
+
 ## Command-line form
 You can also manage shortcuts without the dialog:
 - `SHORTCUTS LIST` (or `SHORTCUTS ?`) opens the dialog.

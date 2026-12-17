@@ -210,6 +210,7 @@ fn reorder_insertion_index(from: usize, to: usize, after: bool, len: usize) -> O
     (insertion != from).then_some(insertion)
 }
 
+mod block_list_keys;
 #[cfg(test)]
 mod block_ops_tests;
 #[cfg(test)]
@@ -224,8 +225,11 @@ pub(in crate::app) mod file;
 pub(super) mod files_palette;
 mod graphic_attributes;
 mod interface_settings;
+mod layout_list_keys;
 pub(in crate::app) mod linetype_manager;
 pub(in crate::app) mod mleader_style;
+mod panel_list_keys;
+mod panel_tab;
 pub(super) mod tool_palettes;
 pub(in crate::app) use file::background_task;
 #[cfg(not(target_arch = "wasm32"))]
@@ -246,9 +250,12 @@ mod document_delta_tests;
 mod image_attach_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod plugin_grips_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod plugin_grips_base_tests;
 pub(crate) mod qselect;
 mod style;
 pub(crate) mod style_import;
+mod style_list_keys;
 pub(in crate::app) mod table_style_cells;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(in crate::app) mod undo_record_guard;
@@ -302,6 +309,9 @@ impl OpenCADStudio {
     /// changes, and the ribbon tool that launched the dialog is de-highlighted.
     pub(in crate::app) fn close_active_modal(&mut self) {
         self.mark_startup_modal_shown();
+        if let Some(kind) = self.active_modal {
+            self.style_manager.list_keys.remove(&kind);
+        }
         use super::ModalKind::*;
         let mut back_to_surface = false;
         let mut back_to_traverse = false;
@@ -320,6 +330,12 @@ impl OpenCADStudio {
             self.save_warnings.conversion_loss_allowed = false;
             self.pending.pending_close = None;
             self.save_dialog.save_dialog_for_unsaved = false;
+        }
+        // Closing the Array window any way but OK takes its preview back.
+        if self.active_modal == Some(ArrayClassic)
+            && self.dialogs.array_classic.take().is_some_and(|state| state.previewed.is_some())
+        {
+            self.undo_steps_reported(1, false);
         }
         if self.active_modal == Some(IfcPlan) {
             self.dialogs.import_dialogs.ifc_plan = None;
@@ -590,6 +606,7 @@ impl OpenCADStudio {
             Some(FeatureLineCorridor) => self.dialogs.feature_line_dialogs.corridor = None,
             Some(ParcelMisc) => {
                 self.dialogs.parcel_dialogs.site_edit = None;
+                self.dialogs.parcel_dialogs.table = None;
                 // Cancel in the Renumber tool's Site window: back to its path.
                 if self.dialogs.parcel_dialogs.renumber.take().is_some_and(|w| w.site_only) {
                     self.parcel_renumber_resume(false);
@@ -895,6 +912,7 @@ impl OpenCADStudio {
             }
             self.xref_ui.xref_manager.keys_active = false;
             self.palettes.files_palette.keys_active = false;
+            self.panel_lists_release_keys();
         }
         // The attribute editor checks a field as the cursor leaves it.
         if let Some(task) = self.attr_editor_leave_check(&msg) {
@@ -915,7 +933,9 @@ impl OpenCADStudio {
                 self.outline_switch_key(),
             )
         });
+        let list_before = self.panel_list_with_keys();
         let mut task = self.update_message(msg);
+        self.settle_panel_list_keys(list_before);
         // The 2D lock (PLANLOCK) checks the view once the message is handled.
         self.enforce_plan_lock();
         // A selection or a refresh in the Xref Manager asked for a preview:
@@ -1010,9 +1030,11 @@ impl OpenCADStudio {
                 .get(self.active_tab)
                 .is_some_and(|tab| tab.scene.session.selection_set.table_cells.is_some());
         self.ribbon.set_table_cell_context(cells_picked);
-        // The Text Editor tab follows the in-place text editor.
+        // The Text Editor tab follows the in-place text editor, the Hatch
+        // tab the running hatch command.
         if !pointer_motion {
             self.sync_text_editor_ribbon();
+            self.sync_hatch_ribbon();
         }
         // The ribbon light follows the pane that is actually rendered, so a
         // session ending, a clean screen or another tab closes the light with it.
@@ -1090,9 +1112,8 @@ impl OpenCADStudio {
         // Annotate > Text: TEXTSIZE (unless it is being typed in) and
         // TEXTLAYER.
         if !self.ribbon.text_height_editing {
-            self.ribbon.text_height = crate::modules::annotate::text_height_label(
-                tab.scene.session.document.header.text_height,
-            );
+            self.ribbon.text_height =
+                crate::modules::annotate::text_height_label(&tab.scene.session.document.header);
         }
         self.ribbon.text_layer =
             crate::io::drawing_variable(&tab.scene.session.document, "TEXTLAYER")
@@ -1117,18 +1138,49 @@ impl OpenCADStudio {
     fn modal_list_arrow(&mut self, msg: &Message) -> Option<Task<Message>> {
         let (direction, shift) = list_arrow(msg)?;
         match (self.active_modal?, direction, shift) {
+            (kind, ArrowKey::Up | ArrowKey::Down, false) if self.has_style_list_keys(kind) => {
+                Some(self.style_list_arrow(kind, direction))
+            }
             (super::ModalKind::LinetypeManager, ArrowKey::Up, false) => {
                 Some(self.linetype_list_step(false))
             }
             (super::ModalKind::LinetypeManager, ArrowKey::Down, false) => {
                 Some(self.linetype_list_step(true))
             }
+            (
+                super::ModalKind::AttMan
+                | super::ModalKind::AttributeEditor
+                | super::ModalKind::BlockCycleOrder
+                | super::ModalKind::BlockVisibility
+                | super::ModalKind::BlockEditPicker,
+                ArrowKey::Up | ArrowKey::Down,
+                false,
+            ) => Some(self.block_list_step(direction)),
             (super::ModalKind::PointStyle, direction, false) => {
                 Some(self.point_style_arrow(direction))
+            }
+            (super::ModalKind::LayerStateManager, ArrowKey::Up | ArrowKey::Down, false) => {
+                Some(self.layer_state_list_step(direction))
+            }
+            (super::ModalKind::LayoutManager, ArrowKey::Up | ArrowKey::Down, false) => {
+                Some(self.layout_manager_list_step(direction))
+            }
+            (super::ModalKind::Rename, ArrowKey::Up | ArrowKey::Down, false) => {
+                Some(self.rename_list_step(direction))
             }
             (super::ModalKind::Plotstyle, ArrowKey::Up | ArrowKey::Down, false) => {
                 Some(self.plotstyle_list_step(direction))
             }
+            (
+                kind @ (super::ModalKind::FindReplace
+                | super::ModalKind::PluginManager
+                | super::ModalKind::PointGroup
+                | super::ModalKind::RibbonCustomize
+                | super::ModalKind::Spell
+                | super::ModalKind::SurfaceList),
+                ArrowKey::Up | ArrowKey::Down,
+                false,
+            ) => Some(self.tool_list_step(kind, direction)),
             (super::ModalKind::AnnoObjectScale, ArrowKey::Up | ArrowKey::Down, shift) => {
                 Some(self.anno_object_arrow(direction, shift))
             }
@@ -1144,6 +1196,7 @@ impl OpenCADStudio {
                 ),
             );
         }
+        self.follow_view_spacing();
         // `$name`, `ans` and `getvar(...)` in typed values read QuickCalc and the
         // drawing through these lookups.
         self.refresh_entry_lookups();
@@ -1199,6 +1252,7 @@ impl OpenCADStudio {
         // closes it and every other keystroke-derived message is swallowed;
         // the modal's own text fields keep working because they emit their own
         // (non-blocked) messages. (#126)
+        self.note_style_list_keys(&msg);
         if let Some(task) = self.modal_list_arrow(&msg) {
             return task;
         }
@@ -1386,8 +1440,8 @@ impl OpenCADStudio {
         } = &msg
         {
             let down = matches!(direction, crate::app::ArrowKey::Down);
-            if self.layer_manager_arrow(down, *extend_selection) {
-                return Task::none();
+            if let Some(task) = self.layer_manager_arrow(down, *extend_selection) {
+                return task;
             }
             // After a click in the Files palette's or the External
             // References list.
@@ -1395,6 +1449,9 @@ impl OpenCADStudio {
                 return task;
             }
             if let Some(task) = self.xref_manager_arrow(*direction) {
+                return task;
+            }
+            if let Some(task) = self.panel_lists_arrow(*direction) {
                 return task;
             }
         }
@@ -1433,6 +1490,10 @@ impl OpenCADStudio {
                 return task;
             }
         }
+        // After a press in a panel, Tab steps through its fields.
+        if let Some(task) = self.panel_tab(&msg) {
+            return task;
+        }
         // An open property list owns Escape, Enter and the arrows: without
         // this they reach the command line or the viewport and dismiss the
         // selection the list was opened for. A list whose panel is hidden or
@@ -1457,19 +1518,6 @@ impl OpenCADStudio {
                 return task;
             }
         }
-        // A command's name is `&'static str`, so this runs on every message —
-        // a mouse move included — without allocating.
-        #[cfg(not(target_arch = "wasm32"))]
-        let active_command = |app: &Self| -> Option<(u64, Option<&'static str>)> {
-            app.tabs.get(app.active_tab).map(|tab| {
-                (
-                    tab.id,
-                    tab.active_cmd.as_ref().map(|command| command.name()),
-                )
-            })
-        };
-        #[cfg(not(target_arch = "wasm32"))]
-        let command_before = active_command(self);
         // A coalesced pointer move may still be owed an answer, and
         // `last_move_pos` carries the cursor for whoever asks next: a bare
         // `ViewportLeftPress` (the overlay click-catchers, and the presses the
@@ -1483,17 +1531,7 @@ impl OpenCADStudio {
         let task = Task::batch([owed, self.update_inner(msg)]);
         let perf_dispatch_ms = crate::perf::elapsed_ms(perf_started);
         #[cfg(not(target_arch = "wasm32"))]
-        {
-            let command_after = active_command(self);
-            if command_before != command_after {
-                if let Some((tab_id, command)) = command_after {
-                    crate::plugin::v4_support::publish_command_state_changed(
-                        tab_id,
-                        command.map(str::to_owned),
-                    );
-                }
-            }
-        }
+        self.publish_command_state();
         self.refresh_gpu_status();
         if self.palettes.graphic_attributes.tracks_selection() {
             let selected = self.tabs[self.active_tab].scene.selected_handles_in_order();
@@ -1758,8 +1796,54 @@ mod prop;
 mod shell;
 mod small_dialogs;
 mod styles;
+mod tool_list_keys;
 
 impl OpenCADStudio {
+    /// Tell plugins the active tab's command when it changed since they
+    /// were last told: after every message, and after a control request,
+    /// which a headless instance serves outside `update` (#4659). A
+    /// command's name is `&'static str`, so this runs on every message — a
+    /// mouse move included — without allocating.
+    ///
+    /// A command parked under a point modifier or a transparent command
+    /// (FROM, M2P, tracking, 'ZOOM) is still the one running, so DIM with a
+    /// FROM in it ends once (#4659). A command that started and ended
+    /// between two looks — a control request that runs a whole `LINE 0,0
+    /// 10,10` — is told as starting and then ending.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn publish_command_state(&mut self) {
+        let now = self.tabs.get(self.active_tab).map(|tab| {
+            (
+                tab.id,
+                tab.suspended_cmd
+                    .as_ref()
+                    .or(tab.active_cmd.as_ref())
+                    .map(|command| command.name()),
+            )
+        });
+        let ran = self.plugins.dispatched_command.take();
+        let publish = crate::plugin::v4_support::publish_command_state_changed;
+        if let (Some((tab_id, verb)), Some((now_tab, None))) = (ran, now) {
+            let idle_before = match self.plugins.published_command {
+                Some((tab, command)) => tab != tab_id || command.is_none(),
+                None => true,
+            };
+            if tab_id == now_tab && idle_before {
+                publish(tab_id, Some(verb));
+                publish(tab_id, None);
+                self.plugins.published_command = now;
+                return;
+            }
+        }
+        if now == self.plugins.published_command {
+            return;
+        }
+        self.plugins.published_command = now;
+        if let Some((tab_id, command)) = now {
+            publish(tab_id, command.map(str::to_owned));
+        }
+    }
+
     /// The colour the Select Color panel shows as "Current", and whether the
     /// selection it edits has mixed colours. A mixed selection starts from the
     /// colour of its most recently drawn object (the highest handle).
@@ -2094,9 +2178,14 @@ mod autosnap_magnet_tests;
 
 #[cfg(test)]
 mod dock_visibility_tests;
+#[cfg(test)]
+mod panel_list_keys_tests;
 
 #[cfg(test)]
 mod free_text_entry_tests;
+
+#[cfg(test)]
+mod block_list_keys_tests;
 
 /// Focus the layer-name field with its whole text selected, so typing
 /// replaces the name instead of reaching the command line (#2610).
@@ -2139,6 +2228,8 @@ fn web_autosave_due(savetime_min: i32) -> bool {
 }
 
 #[cfg(test)]
+mod layout_list_keys_tests;
+#[cfg(test)]
 mod point_style_dialog_tests;
 
 /// The MCP client config (`mcpServers` JSON) and the matching
@@ -2176,9 +2267,13 @@ fn mcp_client_setup() -> (String, String) {
 
 #[cfg(test)]
 mod doc_tab_layouts_tests;
+#[cfg(test)]
+mod style_list_keys_tests;
 
 #[cfg(test)]
 mod shortcut_suggestion_tests;
+#[cfg(test)]
+mod tool_list_keys_tests;
 
 #[cfg(test)]
 mod typed_numbers_tests;
@@ -2189,5 +2284,7 @@ mod typed_row_reads_tests;
 mod dialog_tab_tests;
 #[cfg(test)]
 mod files_palette_keys_tests;
+#[cfg(test)]
+mod panel_tab_tests;
 #[cfg(test)]
 mod xref_manager_keys_tests;

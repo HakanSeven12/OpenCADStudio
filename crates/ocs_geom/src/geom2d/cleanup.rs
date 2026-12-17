@@ -419,6 +419,23 @@ fn shape_bounds(shape: Shape) -> Option<Bounds> {
     analytic_curve_bounds(&[shape.curve()])
 }
 
+/// The median length of the pieces, for the cell size of a grid. A mean
+/// would let a few long pieces (borders, grid lines) make each cell hold
+/// many short ones. `None` when no piece has a finite length.
+fn median_length(pieces: &[Piece]) -> Option<f64> {
+    let mut lengths: Vec<f64> = pieces
+        .iter()
+        .map(|piece| shape_length(piece.shape))
+        .filter(|length| length.is_finite())
+        .collect();
+    if lengths.is_empty() {
+        return None;
+    }
+    let middle = lengths.len() / 2;
+    let (_, median, _) = lengths.select_nth_unstable_by(middle, f64::total_cmp);
+    Some(*median)
+}
+
 /// The pieces near each place, by grid cell.
 struct Grid {
     size: f64,
@@ -450,17 +467,122 @@ impl Grid {
             let low = grid.cell([min[0] - reach, min[1] - reach]);
             let high = grid.cell([max[0] + reach, max[1] + reach]);
             let count = (high.0 - low.0 + 1).saturating_mul(high.1 - low.1 + 1);
-            if !(0..=Self::MAX_CELLS).contains(&count) {
-                grid.everywhere.push(k);
+            if (0..=Self::MAX_CELLS).contains(&count) {
+                for x in low.0..=high.0 {
+                    for y in low.1..=high.1 {
+                        grid.cells.entry((x, y)).or_default().push(k);
+                    }
+                }
                 continue;
             }
-            for x in low.0..=high.0 {
-                for y in low.1..=high.1 {
-                    grid.cells.entry((x, y)).or_default().push(k);
+            // A long line or a large arc goes in the cells along it, not in
+            // all the cells of its bounds or in `everywhere`.
+            let path = match piece.shape {
+                Shape::Line(line) => grid.line_cells(&line, reach),
+                Shape::Arc(arc) => grid.arc_cells(&arc, reach),
+                Shape::Ellipse(_) => None,
+            };
+            match path {
+                Some(cells) => {
+                    for cell in cells {
+                        grid.cells.entry(cell).or_default().push(k);
+                    }
                 }
+                None => grid.everywhere.push(k),
             }
         }
         grid
+    }
+
+    /// The cells that hold a point within `reach` of `line`, column by
+    /// column along its longer axis: in each column, the cells between the
+    /// lowest and the highest point of the line in the column widened by
+    /// `reach`, each side widened by `reach` again. Each cell comes once.
+    /// `None` when there are more than `MAX_CELLS`.
+    fn line_cells(&self, line: &Line, reach: f64) -> Option<Vec<(i64, i64)>> {
+        let (start, end) = (line.start, line.end);
+        let delta = [end[0] - start[0], end[1] - start[1]];
+        // `u` is the axis of the columns, `v` the other one.
+        let u = usize::from(delta[1].abs() > delta[0].abs());
+        let v = 1 - u;
+        let index = |value: f64| (value / self.size).floor() as i64;
+        let first = index(start[u].min(end[u]) - reach);
+        let last = index(start[u].max(end[u]) + reach);
+        // Each column has one cell or more.
+        if last.saturating_sub(first) >= Self::MAX_CELLS {
+            return None;
+        }
+        let mut cells = Vec::new();
+        for column in first..=last {
+            let low = column as f64 * self.size - reach;
+            let high = (column + 1) as f64 * self.size + reach;
+            // The part of the line in the column, as a fraction of it.
+            let (a, b) = if delta[u] == 0.0 {
+                (0.0, 1.0)
+            } else {
+                let (a, b) = ((low - start[u]) / delta[u], (high - start[u]) / delta[u]);
+                (a.min(b).max(0.0), a.max(b).min(1.0))
+            };
+            let (one, two) = (start[v] + a * delta[v], start[v] + b * delta[v]);
+            let from = index(one.min(two) - reach);
+            let to = index(one.max(two) + reach);
+            for row in from..=to {
+                cells.push(if u == 0 { (column, row) } else { (row, column) });
+                if cells.len() as i64 > Self::MAX_CELLS {
+                    return None;
+                }
+            }
+        }
+        Some(cells)
+    }
+
+    /// The cells that hold a point within `reach` of `arc`: those of its
+    /// chords, each widened by how far the arc bows away from it. `None`
+    /// when there are more than `MAX_CELLS`.
+    fn arc_cells(&self, arc: &Arc, reach: f64) -> Option<Vec<(i64, i64)>> {
+        let sweep = arc.sweep();
+        // Chords of at most a quarter turn, which bow at most a quarter of
+        // a cell.
+        let bow = 0.25 * self.size;
+        let step = if bow < arc.radius {
+            (2.0 * (1.0 - bow / arc.radius).acos()).min(PI / 2.0)
+        } else {
+            PI / 2.0
+        };
+        let count = (sweep / step).ceil().max(1.0);
+        // Not finite: a radius or a cell size out of range.
+        if !count.is_finite() || count > Self::MAX_CELLS as f64 {
+            return None;
+        }
+        let count = count as usize;
+        let turn = sweep / count as f64;
+        let bow = arc.radius * (1.0 - (turn / 2.0).cos());
+        let point = |n: usize| {
+            let angle = arc.start_angle + turn * n as f64;
+            [
+                arc.centre[0] + arc.radius * angle.cos(),
+                arc.centre[1] + arc.radius * angle.sin(),
+            ]
+        };
+        let mut cells = Vec::new();
+        for n in 0..count {
+            let chord = Line {
+                start: point(n),
+                end: point(n + 1),
+            };
+            cells.extend(self.line_cells(&chord, reach + bow)?);
+            // Neighbouring chords share cells: count each once.
+            if cells.len() as i64 > Self::MAX_CELLS {
+                cells.sort_unstable();
+                cells.dedup();
+                if cells.len() as i64 > Self::MAX_CELLS {
+                    return None;
+                }
+            }
+        }
+        cells.sort_unstable();
+        cells.dedup();
+        Some(cells)
     }
 
     /// The pieces whose bounds, widened by the reach, hold `p`.
@@ -592,16 +714,7 @@ pub fn end_errors_until(
     let within = |kind: EndErrorKind, d: f64| tolerances.get(kind).is_some_and(|t| d <= t);
     let pieces = pieces_of(curves);
     let ends = ends_of(curves, &pieces);
-    let mean = if pieces.is_empty() {
-        tolerance
-    } else {
-        pieces.iter().map(|p| shape_length(p.shape)).sum::<f64>() / pieces.len() as f64
-    };
-    let size = if mean.is_finite() {
-        mean.max(2.0 * tolerance)
-    } else {
-        2.0 * tolerance
-    };
+    let size = median_length(&pieces).map_or(2.0 * tolerance, |m| m.max(2.0 * tolerance));
     let grid = Grid::new(&pieces, size, tolerance);
 
     // An end is loose when no other piece passes within the weld of it.
@@ -852,12 +965,7 @@ pub fn angle_errors_until(
             .to_degrees()
             - x_axis.to_degrees()
     };
-    let mean = pieces.iter().map(|p| shape_length(p.shape)).sum::<f64>() / pieces.len() as f64;
-    let size = if mean.is_finite() && mean > 0.0 {
-        mean
-    } else {
-        1.0
-    };
+    let size = median_length(&pieces).filter(|&m| m > 0.0).unwrap_or(1.0);
     let grid = Grid::new(&pieces, size, weld);
     // Whether `point` meets geometry other than the line or segment: the
     // next segment of the same polyline counts.
@@ -1920,5 +2028,174 @@ mod tests {
         let stop = AtomicBool::new(true);
         assert_eq!(end_errors_until(&curves, tolerances, weld, &stop), None);
         assert_eq!(angle_errors_until(&curves, &angles, 0.0, weld, &stop), None);
+    }
+
+    fn piece(shape: Shape) -> Piece {
+        Piece {
+            curve: 0,
+            segment: None,
+            shape,
+        }
+    }
+
+    #[test]
+    fn the_cells_are_as_large_as_the_median_piece() {
+        // Nine short lines and one across the drawing.
+        let mut pieces: Vec<Piece> = (0..9)
+            .map(|n| {
+                let y = n as f64;
+                piece(Shape::Line(Line {
+                    start: [0.0, y],
+                    end: [2.0, y],
+                }))
+            })
+            .collect();
+        pieces.push(piece(Shape::Line(Line {
+            start: [0.0, 0.0],
+            end: [10_000.0, 10_000.0],
+        })));
+        assert_eq!(median_length(&pieces), Some(2.0));
+        assert_eq!(median_length(&[]), None);
+    }
+
+    #[test]
+    fn a_long_line_is_listed_in_the_cells_along_it_only() {
+        // Its bounds hold far more than `MAX_CELLS` cells.
+        let long = Line {
+            start: [0.0, 0.0],
+            end: [1_000.0, 700.0],
+        };
+        let grid = Grid::new(&[piece(Shape::Line(long))], 2.5, 0.1);
+        assert!(grid.everywhere.is_empty());
+        assert!(grid.near([500.0, 350.0]).any(|k| k == 0));
+        assert!(!grid.near([500.0, 0.0]).any(|k| k == 0));
+    }
+
+    #[test]
+    fn a_piece_too_long_to_list_is_found_everywhere() {
+        // More than `MAX_CELLS` columns; fewer columns but more than
+        // `MAX_CELLS` cells along it; an arc more than `MAX_CELLS` cells
+        // along, of chords that are not.
+        let shapes = [
+            Shape::Line(Line {
+                start: [0.0, 0.0],
+                end: [100_000.0, 70_000.0],
+            }),
+            Shape::Line(Line {
+                start: [0.0, 0.0],
+                end: [3_000.0, 2_900.0],
+            }),
+            Shape::Arc(Arc {
+                centre: [0.0, 0.0],
+                radius: 100_000.0,
+                start_angle: 0.3,
+                end_angle: 5.0,
+            }),
+        ];
+        for shape in shapes {
+            let grid = Grid::new(&[piece(shape)], 1.0, 0.1);
+            assert_eq!(grid.everywhere, [0], "{shape:?}");
+            assert!(grid.cells.is_empty(), "{shape:?}");
+        }
+    }
+
+    /// Whether the grid of one piece finds it from `point`.
+    fn found(grid: &Grid, point: [f64; 2]) -> bool {
+        grid.near(point).any(|k| k == 0)
+    }
+
+    #[test]
+    fn a_long_line_is_found_from_each_point_within_the_reach() {
+        let (size, reach) = (2.5, 1.0);
+        // Gentle, steep and nearly level; each drawn both ways.
+        let lines = [
+            ([0.0, 0.0], [1_000.0, 700.0]),
+            ([0.3, 0.2], [-300.0, -1_000.0]),
+            ([5.5, 0.0], [1_200.0, -50.0]),
+        ];
+        for (start, end) in lines.into_iter().flat_map(|(a, b)| [(a, b), (b, a)]) {
+            let grid = Grid::new(&[piece(Shape::Line(Line { start, end }))], size, reach);
+            assert!(grid.everywhere.is_empty(), "{start:?} {end:?}");
+            let along = [end[0] - start[0], end[1] - start[1]];
+            let length = along[0].hypot(along[1]);
+            let unit = [along[0] / length, along[1] / length];
+            let normal = [-unit[1], unit[0]];
+            let off = 0.999 * reach;
+            for n in 0..=4_000 {
+                let t = n as f64 / 4_000.0;
+                let on = [start[0] + t * along[0], start[1] + t * along[1]];
+                for side in [-1.0, 1.0] {
+                    let p = [
+                        on[0] + side * off * normal[0],
+                        on[1] + side * off * normal[1],
+                    ];
+                    assert!(found(&grid, p), "{start:?} {end:?} at {p:?}");
+                }
+            }
+            // Past each end, and off the corners.
+            for (point, out) in [(start, -1.0), (end, 1.0)] {
+                for side in [-1.0, 0.0, 1.0] {
+                    let (a, b) = (out * off * 0.7, side * off * 0.7);
+                    let p = [
+                        point[0] + a * unit[0] + b * normal[0],
+                        point[1] + a * unit[1] + b * normal[1],
+                    ];
+                    assert!(found(&grid, p), "{start:?} {end:?} at {p:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_large_arc_is_found_from_each_point_within_the_reach_only() {
+        let (size, reach) = (2.5, 0.75);
+        let arc = Arc {
+            centre: [10.0, -20.0],
+            radius: 300.0,
+            start_angle: 0.3,
+            end_angle: 5.0,
+        };
+        let grid = Grid::new(&[piece(Shape::Arc(arc))], size, reach);
+        assert!(grid.everywhere.is_empty());
+        let at = |angle: f64, radius: f64| {
+            [
+                arc.centre[0] + radius * angle.cos(),
+                arc.centre[1] + radius * angle.sin(),
+            ]
+        };
+        let off = 0.999 * reach;
+        for n in 0..=4_000 {
+            let angle = arc.start_angle + arc.sweep() * n as f64 / 4_000.0;
+            for radius in [arc.radius - off, arc.radius + off] {
+                let p = at(angle, radius);
+                assert!(found(&grid, p), "at {p:?}");
+            }
+        }
+        // Not from the centre, or from the gap between its ends.
+        assert!(!found(&grid, arc.centre));
+        assert!(!found(&grid, at(5.64, arc.radius)));
+    }
+
+    #[test]
+    fn an_end_short_of_the_middle_of_a_long_line_is_an_undershoot() {
+        // Many short lines make the cells small, so the long diagonal line
+        // goes in the cells along it.
+        let mut curves: Vec<Curve> = (0..400)
+            .map(|n| {
+                let (x, y) = ((n % 20) as f64 * 50.0, (n / 20) as f64 * 50.0 - 2_000.0);
+                line([x, y], [x + 1.0, y])
+            })
+            .collect();
+        curves.push(line([0.0, 0.0], [1_000.0, 700.0]));
+        // Upright, 0.05 short of the long line at x = 500.
+        curves.push(line([500.0, 300.0], [500.0, 349.95]));
+        let errors = scan(&curves, 0.1);
+        let end = end(curves.len() - 1, false);
+        let error = errors
+            .iter()
+            .find(|error| error.end == end)
+            .expect("the upright line's end");
+        assert_eq!(error.kind, EndErrorKind::Undershoot);
+        assert!(near(error.target, [500.0, 350.0]), "{error:?}");
     }
 }

@@ -108,6 +108,25 @@ fn display_text(t: &MText, document: &document::Document) -> String {
     out
 }
 
+thread_local! {
+    static EDITOR_LAYOUT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `f` with MTEXT drawn from the layout [`glyph_boxes`] gives the caret:
+/// blank first and last lines keep their place, where a finished drawing drops
+/// them. Without it a middle or bottom aligned text stays put when Enter opens
+/// a line below it, and the caret of that line lands on the text.
+pub fn laid_out_for_editor<R>(f: impl FnOnce() -> R) -> R {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            EDITOR_LAYOUT.set(self.0);
+        }
+    }
+    let _restore = Restore(EDITOR_LAYOUT.replace(true));
+    f()
+}
+
 /// Per-visible-character world-space boxes for the MText editor's
 /// click-to-select preview. Uses the exact same layout opts as `to_render`
 /// so the boxes line up with the rendered glyphs.
@@ -233,7 +252,7 @@ fn to_render(t: &MText, document: &document::Document) -> RenderEntity {
         vertical_text: matches!(t.drawing_direction, DrawingDirection::TopToBottom)
             || matches!(t.drawing_direction, DrawingDirection::ByStyle)
                 && resolved_style.is_vertical,
-        want_glyph_boxes: false,
+        want_glyph_boxes: EDITOR_LAYOUT.get(),
         break_long_words: false,
         columns: columns_of(t),
     });

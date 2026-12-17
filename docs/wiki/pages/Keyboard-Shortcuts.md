@@ -73,11 +73,19 @@ These are the default shortcuts. Change them under `CUI` › **Keyboard Shortcut
 | Up, Down | Earlier and later input |
 | Tab, Shift+Tab | Next and previous dynamic input field |
 
+## In a palette
+
+These keys work after a click in the palette. A click in the drawing, or typing at the command line, gives Tab back to dynamic input.
+
+| Key | Action |
+|---|---|
+| Tab, Shift+Tab | Next and previous text field, in the order of the layout. After the last field, Tab goes to the first. |
+
 ## In a dialog
 
 | Key | Action |
 |---|---|
-| Tab, Shift+Tab | Next and previous text field, in the order of the layout. After the last field, Tab goes to the first. Fields that you cannot edit are passed over in the Dimension Style Manager. |
+| Tab, Shift+Tab | Next and previous text field, in the order of the layout. After the last field, Tab goes to the first. Fields that you cannot edit are passed over. |
 | Esc | Close the dialog |
 
 ## Mouse

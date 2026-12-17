@@ -49,6 +49,11 @@ pub enum HatchEditOperation {
         region: bool,
     },
     BeginAssociate,
+    /// New boundary for the hatch, associative or not: by internal points, or
+    /// by selecting objects first.
+    PickBoundary {
+        select: bool,
+    },
     AssociatePaths(Vec<document::entities::BoundaryPath>),
     DrawOrderBoundary {
         above: bool,
@@ -56,6 +61,8 @@ pub enum HatchEditOperation {
     Separate,
     AddBoundaries(Vec<Handle>),
     RemoveBoundaries(Vec<Handle>),
+    /// Remove the boundary loops nearest these WCS points (#5071).
+    RemovePathsAt(Vec<[f64; 3]>),
     DrawOrderFront,
     DrawOrderBack,
 }
@@ -798,6 +805,19 @@ impl<'a> PromptAnswers<'a> {
             .find(|(label, keyword)| keyword_matches(label, keyword, answer))
             .map(|(_, keyword)| *keyword)
             .ok_or(PromptStep::Retry("Invalid option keyword."))
+    }
+
+    /// The answer as typed, at a prompt that also shows `options` as
+    /// buttons (a value or a keyword, the caller tells them apart).
+    pub fn answer(
+        &mut self,
+        prompt: String,
+        default: Option<String>,
+        options: &[(&'static str, &'static str)],
+    ) -> Result<String, PromptStep> {
+        let answer = self.answers.get(self.pos).cloned();
+        self.pos += 1;
+        answer.ok_or(PromptStep::Ask(prompt, default, options.to_vec()))
     }
 
     pub fn yes_no(&mut self, prompt: String, default: bool) -> Result<bool, PromptStep> {
@@ -2054,6 +2074,9 @@ pub enum DynRole {
     Z,
     /// Linear distance from the anchor.
     Distance,
+    /// How much longer (or, negative, shorter) a line gets: its resulting
+    /// length less the length it had.
+    LengthChange,
     /// Angle from the anchor, degrees.
     Angle,
     /// Distance shown labelled `R` (circle/arc radius).
@@ -2095,7 +2118,10 @@ impl DynRole {
             DynRole::X => "X",
             DynRole::Y => "Y",
             DynRole::Z => "Z",
-            DynRole::Distance | DynRole::Angle | DynRole::Factor => "",
+            DynRole::Distance
+            | DynRole::LengthChange
+            | DynRole::Angle
+            | DynRole::Factor => "",
             DynRole::Radius => "R",
             DynRole::Diameter => "\u{2300}",
             DynRole::Width => "W",
@@ -2121,6 +2147,9 @@ pub enum DynGuide {
     None,
     /// +X reference line and the angle arc (polar point entry).
     Polar,
+    /// As `Polar`, with the measured length drawn as a dimension offset off
+    /// the line, on the side away from the arc (a line's hot end grip).
+    PolarDim,
     /// Dotted projections from the cursor down to the anchor's X and Y axes.
     AxisDelta,
     /// A line from the anchor to the cursor (radius / single distance).
@@ -2945,6 +2974,12 @@ pub trait PointStepDetails {
     /// neighbouring area, so the host skips them all for this step. Default
     /// `false`. (#2009)
     fn wants_raw_point(&self) -> bool {
+        false
+    }
+    /// The step picks the base point of an edit: nothing is drawn to it, so
+    /// Ortho/Polar must not line it up with the last point, which is a corner
+    /// of the selection window. Object snap still applies. Default `false`.
+    fn picks_base_point(&self) -> bool {
         false
     }
     /// The step picks the opposite corner of an axis-aligned rectangle
@@ -3919,6 +3954,11 @@ pub trait PluginCommand {
     fn plugin_command_id(&self) -> Option<u64> {
         None
     }
+    /// The point the plugin named for ortho and polar tracking to measure the
+    /// next point from (API v71); `None` keeps the host's last point.
+    fn drafting_base(&self) -> Option<DVec3> {
+        None
+    }
     /// Run the step stored when the command returned `CmdResult::PluginStep`,
     /// with `host` serving the plugin's reads and table changes meanwhile.
     #[cfg(not(target_arch = "wasm32"))]
@@ -3971,6 +4011,11 @@ pub trait HatchPanel {
     }
     /// Settings edited in the Hatch panel.
     fn set_hatch_settings(&mut self, _settings: crate::entities::hatch::HatchSettings) {}
+    /// The panel's Inherit Properties: ask for a hatch to take the settings
+    /// from. `false` when the command has no such pick (HATCHEDIT).
+    fn begin_hatch_inherit(&mut self) -> bool {
+        false
+    }
     /// HATCHEDIT's panel edit: the hatch, the settings the panel opened
     /// with, and the settings it shows now. Default `None`.
     fn hatch_panel_edit(

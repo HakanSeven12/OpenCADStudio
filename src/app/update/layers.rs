@@ -239,6 +239,10 @@ impl OpenCADStudio {
                 self.set_layer_viewport_style(&name, vp, LayerVpStyle::Transparency(value));
                 Task::none()
             }
+            LayerMsg::TableScrolled(view) => {
+                self.tabs[self.active_tab].layers.table_view = Some(view);
+                Task::none()
+            }
             LayerMsg::New => self.on_layer_new(),
             LayerMsg::NewVpFrozen => self.on_layer_new_with(true),
             LayerMsg::Menu(name, action) => self.on_layer_menu(name, action),
@@ -404,6 +408,12 @@ impl OpenCADStudio {
                     // Lineweight is baked into the cached wires; repaint.
                     self.tabs[i].scene.invalidate_layer_dependencies(&names);
                 }
+                Task::none()
+            }
+            LayerMsg::PlotStyleSet(style) => {
+                let i = self.active_tab;
+                let names = self.selected_layer_names(i);
+                self.set_layers_plot_style(i, &names, &style);
                 Task::none()
             }
             LayerMsg::TransparencyEdit(name, s) => {
@@ -687,11 +697,20 @@ impl OpenCADStudio {
                     .collect();
                 names.sort_by_key(|name| name.to_lowercase());
                 self.load_layer_state_editor(names.into_iter().next());
+                self.layer_manager.layer_state.list_keys.active = false;
                 self.active_modal = Some(super::super::ModalKind::LayerStateManager);
                 Task::none()
             }
             LayerStateMsg::ManagerSelect(name) => {
+                self.layer_manager.layer_state.list_keys.active = true;
                 self.load_layer_state_editor(Some(name));
+                Task::none()
+            }
+            LayerStateMsg::ManagerListScrolled(view) => {
+                let rows = self.layer_state_rows().len();
+                let manager = &mut self.layer_manager.layer_state;
+                manager.list_keys.view = Some(view);
+                manager.list_view_rows = rows;
                 Task::none()
             }
             LayerStateMsg::ManagerNew => {

@@ -229,13 +229,16 @@ pub fn layout_sheet(l: &document::objects::Layout) -> Option<((f64, f64), (f64, 
     } else {
         // The printable area's corner sits at minus the
         // paper image origin (paper-space units, usually
-        // 0); the sheet starts the stored margins (turned
-        // with the plot) before it. LIMMIN is not used; it
-        // goes stale when the device or medium changes.
+        // 0) and minus the plot offset, which prints the
+        // paper-space origin that far into the printable
+        // area (#4895); the sheet starts the stored margins
+        // (turned with the plot) before it. LIMMIN is not
+        // used; it goes stale when the device or medium
+        // changes.
         let (left, bottom, ..) = layout_margins(l);
         (
-            -l.paper_image_origin_x - left * f,
-            -l.paper_image_origin_y - bottom * f,
+            -l.paper_image_origin_x - (l.plot_origin_x + left) * f,
+            -l.paper_image_origin_y - (l.plot_origin_y + bottom) * f,
         )
     };
     Some(((ox, oy), (ox + pw, oy + ph)))

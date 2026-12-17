@@ -35,7 +35,7 @@ fn arraypolar_fill_angle_follows_aunits() {
     };
     assert_eq!(
         in_drawing_units(|| command.prompt()),
-        "ARRAYPOLAR  Enter total angle in degrees <180d>  [6 items]:"
+        "ARRAYPOLAR  Enter total angle <180d>  [6 items]:"
     );
 }
 
@@ -49,5 +49,31 @@ fn arraypath_spacing_keeps_zero_inches() {
     assert_eq!(
         in_drawing_units(|| command.prompt()),
         "ARRAYPATH  Enter distance between items along path <1'-0\">:"
+    );
+}
+
+#[test]
+fn array3d_spacing_readouts_follow_lunits() {
+    let mut command = Array3DCommand::new(vec![]);
+    command.step = Array3DStep::ColSp {
+        rows: 2,
+        cols: 3,
+        levels: 4,
+        row_sp: 18.0,
+    };
+    assert_eq!(
+        in_drawing_units(|| command.prompt()),
+        "ARRAY3D  Column spacing  [2×3×4, row=1'-6\"]:"
+    );
+    command.step = Array3DStep::LvlSp {
+        rows: 2,
+        cols: 3,
+        levels: 4,
+        row_sp: 18.0,
+        col_sp: 30.0,
+    };
+    assert_eq!(
+        in_drawing_units(|| command.prompt()),
+        "ARRAY3D  Level spacing  [2×3×4, r=1'-6\" c=2'-6\"]:"
     );
 }

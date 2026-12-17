@@ -700,6 +700,46 @@ fn rapid_drafting_polar_matches_authoritative_point() {
     }
 }
 
+/// Zoomed out, a grid row is a few pixels, so the grid point one row below
+/// a polar ray is close enough for the ray to take it. It lands on the ray
+/// straight above, where the grid column crosses it: polar keeps the grid
+/// point's distance along the ray, not its distance from the last point,
+/// which would end a 4000-long horizontal line at 4000.31 (#4938).
+#[test]
+fn polar_puts_a_grid_point_straight_onto_its_ray() {
+    for force_full in [true, false] {
+        let mut app = drawing_app("LINE");
+        let i = app.active_tab;
+        let per_unit = screen(&app, glam::DVec3::X).x - screen(&app, glam::DVec3::ZERO).x;
+        // Four pixels between grid rows.
+        let spacing = 4.0 / per_unit;
+        let step = f64::from(spacing);
+        app.snapper.grid_snap_on = true;
+        app.snapper.snap_spacing_x = spacing;
+        app.snapper.snap_spacing_y = spacing;
+        app.prefs.polar = true;
+        app.prefs.polar_increment_deg = 45.0;
+        let start = screen(&app, glam::DVec3::ZERO);
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(start)));
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
+        assert_eq!(app.point_input.last_point, Some(glam::DVec3::ZERO));
+        let first = screen(&app, glam::DVec3::new(60.0 * step, -0.9 * step, 0.0));
+        move_to(&mut app, first);
+        if force_full {
+            app.snap_ui.snap_dwell = None;
+        }
+        let at = screen(&app, glam::DVec3::new(80.0 * step, -0.9 * step, 0.0));
+        move_to(&mut app, at);
+        let point = app.tabs[i].last_cursor_world;
+        assert!(
+            (point.x - 80.0 * step).abs() < 1e-6 * step && point.y.abs() < 1e-6 * step,
+            "full={force_full}: the point is at {point:?}, not on the ray above the grid \
+             point ({}, 0)",
+            80.0 * step
+        );
+    }
+}
+
 #[test]
 fn rapid_drafting_3d_matches_authoritative_z_axis() {
     for polar in [false, true] {
@@ -1144,4 +1184,57 @@ fn drawing_preview_takes_the_current_lineweight() {
         weights.iter().any(|w| (w - want).abs() < 1e-3),
         "preview weights {weights:?}, want {want}"
     );
+}
+
+/// #3519: with ORTHO on, a distance typed after a typed point, without a
+/// mouse move in between, runs along the drafted axis too, not along the
+/// raw cursor direction.
+#[test]
+fn ortho_holds_for_a_second_typed_distance_without_a_mouse_move() {
+    let mut app = drawing_app("LINE");
+    let i = app.active_tab;
+    app.drafting_settings.ortho_mode = true;
+    app.prefs.dyn_input = true;
+    let at = screen(&app, glam::DVec3::ZERO);
+    move_to(&mut app, at);
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(at)));
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
+    let start = app.point_input.last_point.unwrap();
+    let off_axis = screen(&app, glam::DVec3::new(30.0, 100.0, 0.0));
+    move_to(&mut app, off_axis);
+    for step in 1..=2 {
+        assert!(!app.tabs[i].dyn_fields.is_empty(), "step {step}: no boxes");
+        app.tabs[i].dyn_fields[0].buffer = Some("10".into());
+        let _ = app.try_dyn_commit();
+        let point = app.point_input.last_point.unwrap();
+        assert!((point.x - start.x).abs() < 1e-9, "step {step}: {point:?}");
+        assert!((point.y - start.y - 10.0 * f64::from(step)).abs() < 1e-9, "step {step}: {point:?}");
+    }
+}
+
+/// #5086: `@100<45` then one Enter places the point: `<` after a typed
+/// distance moves on to the angle box instead of becoming an angle override
+/// that waits for another Enter.
+#[test]
+fn polar_entry_typed_with_dynamic_input_takes_one_enter() {
+    let mut app = drawing_app("LINE");
+    app.prefs.dyn_input = true;
+    let at = screen(&app, glam::DVec3::ZERO);
+    move_to(&mut app, at);
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(at)));
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
+    let start = app.point_input.last_point.unwrap();
+    let off = screen(&app, glam::DVec3::new(30.0, 10.0, 0.0));
+    move_to(&mut app, off);
+    for c in "@100<45".chars() {
+        let _ = app.update(Message::CommandLine(
+            crate::ui::command_line::CommandLineMsg::AppendChar(c.to_string()),
+        ));
+    }
+    let _ = app.update(Message::CommandLine(
+        crate::ui::command_line::CommandLineMsg::Submit,
+    ));
+    let point = app.point_input.last_point.unwrap();
+    let want = start + glam::DVec3::new(1.0, 1.0, 0.0).normalize() * 100.0;
+    assert!(point.distance(want) < 1e-6, "{point:?}, want {want:?}");
 }

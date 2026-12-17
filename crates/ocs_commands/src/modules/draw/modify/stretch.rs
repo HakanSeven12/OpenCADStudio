@@ -1376,6 +1376,9 @@ impl crate::command::PointStepDetails for StretchCommand {
     fn wants_raw_point(&self) -> bool {
         matches!(&self.step, Step::Mode(mode) if mode.is_path())
     }
+    fn picks_base_point(&self) -> bool {
+        matches!(self.step, Step::Base)
+    }
 }
 
 impl crate::command::ModifierKeys for StretchCommand {

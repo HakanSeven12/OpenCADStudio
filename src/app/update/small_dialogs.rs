@@ -89,6 +89,7 @@ impl OpenCADStudio {
                 let units_before = header.insertion_units;
                 header.insertion_units = state.insertion_units;
                 self.tabs[i].scene.insertion_units_changed(units_before);
+                self.tabs[i].scene.unit_format_changed();
                 self.tabs[i].dirty = true;
                 self.tabs[i].scene.bump_geometry();
                 self.refresh_properties();
@@ -184,6 +185,63 @@ impl OpenCADStudio {
                 self.dispatch_command(&settings.apply_command())
             }
         }
+    }
+}
+
+// ── array_classic ──
+// How the application handles `ArrayClassicMsg`, the messages of `crate::ui::window::array_classic`.
+
+impl OpenCADStudio {
+    pub(super) fn update_array_classic(&mut self, msg: crate::ui::window::array_classic::ArrayClassicMsg) -> Task<Message> {
+        use crate::ui::window::array_classic::ArrayClassicMsg as M;
+        let limit = crate::modules::draw::modify::array::MAX_ARRAY_ITEMS as u64;
+        let Some(state) = self.dialogs.array_classic.as_mut() else {
+            return Task::none();
+        };
+        state.update(&msg);
+        let (handles, base) = (state.handles.clone(), state.base);
+        match msg {
+            M::Preview => {
+                let Some(params) = state.params(limit) else {
+                    return Task::none();
+                };
+                let undo = state.previewed.replace(params).is_some();
+                self.array_classic_apply(handles, base, params, undo)
+            }
+            M::Ok => {
+                let Some(params) = state.params(limit) else {
+                    return Task::none();
+                };
+                let previewed = state.previewed.take();
+                self.close_active_modal();
+                if previewed == Some(params) {
+                    return Task::none();
+                }
+                self.array_classic_apply(handles, base, params, previewed.is_some())
+            }
+            M::Cancel => {
+                self.close_active_modal();
+                Task::none()
+            }
+            M::Kind(_) | M::Field(..) | M::Rotate(_) => Task::none(),
+        }
+    }
+
+    /// Makes the copies, after taking an earlier preview back.
+    fn array_classic_apply(
+        &mut self,
+        handles: Vec<document::Handle>,
+        base: [f64; 2],
+        params: crate::ui::window::array_classic::Params,
+        undo_preview: bool,
+    ) -> Task<Message> {
+        if undo_preview {
+            self.undo_steps_reported(1, false);
+        }
+        let transforms = params.transforms(base);
+        self.apply_cmd_result(crate::command::CmdResult::Edit(
+            crate::command::result::DocumentEdit::BatchCopy(handles, transforms),
+        ))
     }
 }
 
@@ -373,6 +431,12 @@ impl OpenCADStudio {
             }
             NamedParametersMsg::Apply => {
                 self.apply_named_parameter_editor_rows();
+                Task::none()
+            }
+            NamedParametersMsg::Save => {
+                if self.apply_named_parameter_editor_rows() {
+                    self.close_active_modal();
+                }
                 Task::none()
             }
         }
@@ -1110,10 +1174,10 @@ impl OpenCADStudio {
                     return Task::perform(crate::sys::read_clipboard_text(), decide);
                     #[cfg(not(target_arch = "wasm32"))]
                     {
-                        // No text at all: the drawing's copy (written as SVG
-                        // text) was replaced by something else, such as a
-                        // screenshot. Its image is pasted; only when there is
-                        // none does the drawing's own copy come in.
+                        // No text at all: the clipboard holds the drawing's
+                        // copy (written as SVG, not text) or something else,
+                        // such as a screenshot. An image is pasted; only when
+                        // there is none does the drawing's own copy come in.
                         let folder = self.pasted_image_folder();
                         iced::clipboard::read_text().then(move |text| {
                             match text.ok().map(|text| (*text).clone()) {
@@ -1127,6 +1191,30 @@ impl OpenCADStudio {
                     }
                 } else if !self.copied.clipboard.is_empty() {
                     self.update(Message::Command("PASTECLIP".to_string()))
+                } else if focus == PasteFocus::CommandLine
+                    && self.tabs[self.active_tab].active_cmd.is_none()
+                    && !self.dyn_capturing()
+                {
+                    // The empty command line took the whole paste natively:
+                    // with no command running, it is text for the drawing
+                    // (#5070). Typed before it, it stays command input.
+                    let typed = self.command_line.input.clone();
+                    #[cfg(target_arch = "wasm32")]
+                    return Task::perform(crate::sys::read_clipboard_text(), move |text| match text {
+                        Some(text) if !text.is_empty() && text == typed => Message::Clipboard(
+                            ClipboardMsg::SystemClipboardPaste(super::super::SystemClipboardText::Text(text)),
+                        ),
+                        _ => Message::Noop,
+                    });
+                    #[cfg(not(target_arch = "wasm32"))]
+                    iced::clipboard::read_text().map(move |text| match text.ok() {
+                        Some(text) if !text.is_empty() && *text == typed => Message::Clipboard(
+                            ClipboardMsg::SystemClipboardPaste(super::super::SystemClipboardText::Text(
+                                (*text).clone(),
+                            )),
+                        ),
+                        _ => Message::Noop,
+                    })
                 } else if focus == PasteFocus::CommandLine
                     && !(self.dyn_capturing()
                         && self.text_inline.is_none()
@@ -1176,6 +1264,23 @@ impl OpenCADStudio {
                         if text.trim_start().starts_with('<') && text.contains("<svg") =>
                     {
                         self.paste_svg_text(self.active_tab, text)
+                    }
+                    Text::Text(text)
+                        if self.tabs[self.active_tab].active_cmd.is_none()
+                            && (self.command_line.input.trim().is_empty()
+                                || self.command_line.input == text) =>
+                    {
+                        self.command_line.input.clear();
+                        // No command running: another program's text comes
+                        // in as MTEXT at a picked point, as PASTESPEC Text
+                        // places it (#5070).
+                        let i = self.active_tab;
+                        let mut command = self.paste_special_command(i, Some(&text), None, None);
+                        let _ = command.on_text_input("T");
+                        self.command_line.push_info(&command.prompt());
+                        self.tabs[i].active_cmd = Some(command);
+                        self.push_ucs_to_cmd(i);
+                        Task::none()
                     }
                     Text::Text(text) => {
                         // As if typed: rows submit one after another.
@@ -1277,6 +1382,10 @@ impl OpenCADStudio {
                 Task::none()
             }
             ControlMsg::CaptureFrame { redrew } => self.on_control_capture_frame(redrew),
+            ControlMsg::DialogInspected(result) => {
+                self.set_control_result(result);
+                Task::none()
+            }
             ControlMsg::Toggle => {
                 self.control.enabled = !self.control.enabled;
                 self.control.start_enabled = self.control.enabled;
@@ -1389,9 +1498,17 @@ impl OpenCADStudio {
             TableMsg::InsertField(field) => self.on_table_insert_field(field),
             TableMsg::InsertApply => self.on_table_insert_apply(),
             TableMsg::CellsPaste(text) => {
-                if let Some(text) = text {
-                    self.paste_into_table_cells(&text);
+                let Some(text) = text else {
+                    return Task::none();
+                };
+                // Copied objects leave their picture's markup on the
+                // clipboard: they come in as objects, not as cell text.
+                if !self.copied.clipboard.is_empty()
+                    && self.copied.system_clipboard_hash == Some(Self::clipboard_text_hash(&text))
+                {
+                    return Task::done(Message::Command("PASTECLIP".to_string()));
                 }
+                self.paste_into_table_cells(&text);
                 Task::none()
             }
             TableMsg::RowPick(idx) => {
@@ -1575,6 +1692,16 @@ impl OpenCADStudio {
 
 impl OpenCADStudio {
     pub(super) fn update_shortcut(&mut self, msg: ShortcutMsg) -> Task<Message> {
+        // Typing on the Keyboard shortcuts page takes Up and Down back from
+        // its list.
+        if matches!(
+            msg,
+            ShortcutMsg::EditorInput { .. } | ShortcutMsg::EditorFilter(_)
+        ) {
+            if let Some(window) = self.menus.ribbon_customize.as_mut() {
+                window.keys_off();
+            }
+        }
         let task = self.update_shortcut_effect(msg);
         self.autosave_cui_keys();
         task

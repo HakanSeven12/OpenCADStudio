@@ -328,7 +328,27 @@ fn gpu_client() -> Result<&'static OffscreenGpuClient, String> {
                 };
                 while let Ok(job) = rx.recv() {
                     let result = execute_job(&mut ctx, &job);
+                    // Each capture is drawn whole from its scene: give back what
+                    // it uploaded before answering, so captures in a row do not
+                    // pile up render targets and raster tiles on the device.
+                    ctx.pipeline.release_after_capture(&ctx.device);
+                    let _ = ctx.device.poll(wgpu::PollType::wait_indefinitely());
+                    // A device that ran out of memory may stay unusable; start
+                    // the next capture on a new one instead of failing them all.
+                    let device_failed = matches!(
+                        &result,
+                        Err(err) if err.starts_with("wgpu out-of-memory")
+                            || err.starts_with("wgpu internal error")
+                    );
                     let _ = job.reply.send(result);
+                    if device_failed {
+                        match acquire_headless_context() {
+                            Ok(fresh) => ctx = fresh,
+                            Err(err) => {
+                                eprintln!("[offscreen-gpu] could not rebuild the device: {err}");
+                            }
+                        }
+                    }
                 }
             })
             .map_err(|e| format!("Failed to spawn headless wgpu worker thread: {e}"))?;

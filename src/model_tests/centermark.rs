@@ -122,6 +122,7 @@ fn a_marks_cross_wire_keeps_the_snaps_and_vertices() {
         None,
         None,
         &HashSet::default(),
+        Default::default(),
     );
     let cross = wires.last().expect("the mark draws a cross wire");
     assert!(

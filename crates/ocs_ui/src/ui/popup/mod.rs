@@ -9,4 +9,6 @@ pub mod scale_popup;
 pub mod selection_filter_popup;
 pub mod snap_popup;
 pub mod units_popup;
+pub mod view_direction_popup;
 pub mod visual_style_popup;
+pub mod workspace_popup;

@@ -52,9 +52,11 @@ jobs:
           mkdir -p dist
           cp target/release/*."$EXT" "dist/$ASSET"
           acadrust_source=$(grep -E -A3 '^name = "(acadrust|opencadcodec)"' Cargo.lock | grep '^source' | head -1 | sed 's/^source = "//;s/"$//')
+          wire_schema=$(sed -n 's/.*"wire_schema":"\([^"]*\)".*/\1/p' target/release/build/ocs_plugin_api-*/out/version_info.json | head -1)
           sed \
             -e "s|__RUSTC_VERSION__|$(rustc --version)|" \
             -e "s|__ACADRUST_SOURCE__|$acadrust_source|" \
+            -e "s|__WIRE_SCHEMA__|$wire_schema|" \
             plugin.toml > dist/plugin.toml
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:

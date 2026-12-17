@@ -45,6 +45,9 @@ pub enum LayerSortCol {
     Linetype,
     Lineweight,
     Transparency,
+    /// The layer's named plot style (a colour-dependent drawing shows the
+    /// colour's style, greyed).
+    PlotStyle,
     Description,
     /// How many objects are on the layer, block contents included.
     Objects,
@@ -63,6 +66,7 @@ impl LayerSortCol {
             Self::Linetype => "Linetype",
             Self::Lineweight => "Lineweight",
             Self::Transparency => "Transparency",
+            Self::PlotStyle => "PlotStyle",
             Self::Description => "Description",
             Self::Objects => "Objects",
         }
@@ -79,6 +83,7 @@ impl LayerSortCol {
             Self::Linetype => t!("Linetype"),
             Self::Lineweight => t!("Lineweight"),
             Self::Transparency => t!("Transp."),
+            Self::PlotStyle => t!("Plot Style"),
             Self::Description => t!("Description"),
             Self::Objects => t!("Objects"),
         }
@@ -90,6 +95,7 @@ impl LayerSortCol {
             Self::Linetype => COL_LT,
             Self::Lineweight => COL_LW,
             Self::Transparency => COL_TRANS,
+            Self::PlotStyle => COL_PSTYLE,
             Self::Description => COL_DESC,
             Self::Objects => COL_OBJECTS,
             _ => COL_ICON,
@@ -99,7 +105,7 @@ impl LayerSortCol {
 
 /// The columns after Name that can be moved and hidden, in their default
 /// order.
-const COLUMNS: [LayerSortCol; 10] = [
+const COLUMNS: [LayerSortCol; 11] = [
     LayerSortCol::On,
     LayerSortCol::Freeze,
     LayerSortCol::Lock,
@@ -108,6 +114,7 @@ const COLUMNS: [LayerSortCol; 10] = [
     LayerSortCol::Linetype,
     LayerSortCol::Lineweight,
     LayerSortCol::Transparency,
+    LayerSortCol::PlotStyle,
     LayerSortCol::Objects,
     LayerSortCol::Description,
 ];
@@ -376,6 +383,10 @@ pub struct Layer {
     pub linetype: String,
     pub lineweight: LineWeight,
     pub transparency: i32,
+    /// The layer's named plot style (its entry in ACAD_PLOTSTYLENAME).
+    pub plot_style_handle: Handle,
+    /// For a dependent layer, the plot style it has in its reference.
+    pub xref_plot_style: Option<String>,
     pub description: String,
     /// Objects on the layer, and how many of them are inside blocks.
     pub objects: usize,
@@ -408,6 +419,8 @@ impl Layer {
             linetype: "Continuous".to_string(),
             lineweight: LineWeight::Default,
             transparency: 0,
+            plot_style_handle: Handle::NULL,
+            xref_plot_style: None,
             description: String::new(),
             objects: 0,
             in_blocks: 0,
@@ -453,6 +466,8 @@ pub struct LayerPanel {
     /// The last click was in the table, so ↑/↓, Ctrl+A, Del, F2 and Esc act
     /// on its rows. A click in the drawing or typing a command ends it.
     pub keys_active: bool,
+    /// Where the table is scrolled, so ↑/↓ can keep the row in view.
+    pub table_view: Option<crate::ui::list_keys::ListView>,
     pub current_layer: String,
     pub linetype_items: Vec<LinetypeItem>,
     /// Row whose color swatch is open. Name-keyed for the same reason (#44).
@@ -525,6 +540,7 @@ impl Default for LayerPanel {
             counts_key: None,
             tree_key: None,
             keys_active: false,
+            table_view: None,
             current_layer: "0".to_string(),
             linetype_items: vec![LinetypeItem {
                 name: "Continuous".into(),
@@ -1148,6 +1164,17 @@ impl LayerPanel {
                     },
                     lineweight: l.line_weight,
                     transparency: (l.transparency.as_percent() * 100.0).round() as i32,
+                    plot_style_handle: l.plotstyle_handle,
+                    xref_plot_style: l
+                        .flags
+                        .xref_dependent
+                        .then(|| {
+                            crate::io::xref::xref_layer_plot_style(
+                                l.xref_block_record_handle,
+                                &l.name,
+                            )
+                        })
+                        .flatten(),
                     description: l.description.clone(),
                     objects: 0,
                     in_blocks: 0,
@@ -1244,6 +1271,9 @@ impl LayerPanel {
                 LayerSortCol::Linetype => a.linetype.to_lowercase().cmp(&b.linetype.to_lowercase()),
                 LayerSortCol::Lineweight => a.lineweight.value().cmp(&b.lineweight.value()),
                 LayerSortCol::Transparency => a.transparency.cmp(&b.transparency),
+                LayerSortCol::PlotStyle => {
+                    a.plot_style_handle.value().cmp(&b.plot_style_handle.value())
+                }
                 LayerSortCol::Description => a
                     .description
                     .to_lowercase()
@@ -1296,14 +1326,17 @@ impl LayerPanel {
     /// as the pallet and scrolling sideways when the pallet is narrower.
     /// `active_vp`: the layout viewport being worked in, whose columns are
     /// then the only ones shown.
-    pub fn view_panel(
-        &self,
+    /// `plot_styles` are the drawing's named plot styles, `None` when it
+    /// plots by colour.
+    pub fn view_panel<'a>(
+        &'a self,
         name_col_w: f32,
         col_w: &HashMap<LayerSortCol, f32>,
         width: f32,
         chrome: crate::ui::dock::Chrome,
         active_vp: Option<Handle>,
-    ) -> Element<'_, Message> {
+        plot_styles: Option<&'a [(String, Handle)]>,
+    ) -> Element<'a, Message> {
         use crate::ui::dock::PanelId;
         let title_bar = crate::ui::dock::title_bar(
             PanelId::Layers,
@@ -1312,7 +1345,7 @@ impl LayerPanel {
         );
         // No border of its own: docked it runs up to the strip and the
         // drawing as every palette does; floating, its frame draws one.
-        let body = self.view_content(name_col_w, col_w, width, active_vp);
+        let body = self.view_content(name_col_w, col_w, width, active_vp, plot_styles);
         container(column![title_bar, body])
             .width(Length::Fixed(width))
             .height(Length::Fill)
@@ -1324,13 +1357,14 @@ impl LayerPanel {
     }
 
     /// Toolbar and table for a pallet `inner_w` wide.
-    fn view_content(
-        &self,
+    fn view_content<'a>(
+        &'a self,
         name_col_w: f32,
         col_w: &HashMap<LayerSortCol, f32>,
         inner_w: f32,
         active_vp: Option<Handle>,
-    ) -> Element<'_, Message> {
+        plot_styles: Option<&'a [(String, Handle)]>,
+    ) -> Element<'a, Message> {
         // A viewport the columns do not list yet shows them all.
         let active_vp = active_vp.filter(|h| self.vp_cols.iter().any(|vp| vp.handle == *h));
         let band = WidthBand::of(inner_w);
@@ -1540,6 +1574,8 @@ impl LayerPanel {
                 col_w,
                 &columns,
                 self.eye_on(&layer.name),
+                plot_styles,
+                is_anchor,
             );
             let (name, groups, in_group) = (
                 layer.name.clone(),
@@ -1559,6 +1595,11 @@ impl LayerPanel {
 
         let table = scrollable(rows_col)
             .id(iced::advanced::widget::Id::new(LAYER_TABLE_SCROLL_ID))
+            .on_scroll(|viewport| {
+                Message::Layer(LayerMsg::TableScrolled(
+                    crate::ui::list_keys::ListView::from_viewport(viewport),
+                ))
+            })
             .width(Length::Fill)
             .height(Length::Fill);
 
@@ -2104,6 +2145,8 @@ fn layer_row<'a>(
     col_w: &HashMap<LayerSortCol, f32>,
     columns: &[LayerSortCol],
     eye_on: bool,
+    plot_styles: Option<&'a [(String, Handle)]>,
+    is_anchor: bool,
 ) -> Element<'a, Message> {
     let w = |col: LayerSortCol| Length::Fixed(column_width(col_w, col));
     // #22: messages carry the layer name (resolved at dispatch time) so a
@@ -2406,6 +2449,10 @@ fn layer_row<'a>(
         (LayerSortCol::Linetype, lt_cell),
         (LayerSortCol::Lineweight, lw_cell),
         (LayerSortCol::Transparency, trans_cell.into()),
+        (
+            LayerSortCol::PlotStyle,
+            plot_style_cell(layer, plot_styles, is_anchor, w(LayerSortCol::PlotStyle)),
+        ),
         (LayerSortCol::Description, desc_cell.into()),
         (LayerSortCol::Objects, objects_cell),
     ];
@@ -2637,6 +2684,73 @@ fn row_menu(name: &str, groups: &[(String, bool)], in_group: bool) -> Element<'s
 
 // ── Display helpers ───────────────────────────────────────────────────────
 
+/// The Plot Style cell: the layer's named style, a list of the drawing's
+/// styles on the anchor row, or in a colour-dependent drawing the colour's
+/// style, greyed. A dependent layer whose style differs from its reference's
+/// is marked overridden.
+fn plot_style_cell<'a>(
+    layer: &'a Layer,
+    plot_styles: Option<&'a [(String, Handle)]>,
+    is_anchor: bool,
+    width: Length,
+) -> Element<'a, Message> {
+    let Some(styles) = plot_styles else {
+        let label = match layer.color {
+            AcadColor::Index(index) => format!("Color_{index}"),
+            _ => String::new(),
+        };
+        return kit::one_line(text(label))
+            .size(ui_text::UI)
+            .line_height(ui_line())
+            .style(muted_style)
+            .width(width)
+            .into();
+    };
+    let current = styles
+        .iter()
+        .find(|(_, handle)| *handle == layer.plot_style_handle)
+        .map_or("Normal", |(name, _)| name.as_str());
+    let overridden = layer
+        .xref_plot_style
+        .as_deref()
+        .is_some_and(|own| !own.eq_ignore_ascii_case(current));
+    let cell: Element<'a, Message> = if is_anchor {
+        let mut names: Vec<String> = styles.iter().map(|(name, _)| name.clone()).collect();
+        if !names.iter().any(|name| name == "Normal") {
+            names.insert(0, "Normal".to_string());
+        }
+        crate::ui::dropdown_list::pick_list(Some(current.to_string()), names, |name| name.clone())
+            .on_select(|name: String| Message::Layer(LayerMsg::PlotStyleSet(name)))
+            .text_size(ui_text::UI)
+            .padding(kit::FIELD_PAD)
+            .width(width)
+            .into()
+    } else {
+        let label = if overridden {
+            format!("{current} *")
+        } else {
+            current.to_string()
+        };
+        mouse_area(
+            kit::one_line(text(label))
+                .size(ui_text::UI)
+                .line_height(ui_line())
+                .width(width),
+        )
+        .on_press(Message::Layer(LayerMsg::SelectToEdit(layer.name.clone())))
+        .into()
+    };
+    if overridden {
+        crate::ui::kit::tooltip(
+            cell,
+            t!("Overridden in this drawing"),
+            crate::ui::kit::TipPosition::Bottom,
+        )
+    } else {
+        cell
+    }
+}
+
 pub fn iced_color_from_acad(c: &AcadColor) -> Color {
     match c {
         AcadColor::Index(_) | AcadColor::Rgb { .. } => {
@@ -2695,6 +2809,7 @@ const COL_COLOR: f32 = 90.0;
 const COL_LT: f32 = 100.0;
 const COL_LW: f32 = 80.0;
 const COL_TRANS: f32 = 56.0;
+const COL_PSTYLE: f32 = 90.0;
 const COL_DESC: f32 = 200.0;
 /// The filter tree beside the table.
 const TREE_W: f32 = 210.0;
@@ -2816,7 +2931,7 @@ mod more_menu_tests {
             let mut ui = Simulator::with_size(
                 iced::Settings::default(),
                 iced::Size::new(width, 600.0),
-                panel.view_content(140.0, &HashMap::new(), width, None),
+                panel.view_content(140.0, &HashMap::new(), width, None, None),
             );
             assert!(
                 ui.find("Advanced…".to_string()).is_err(),
@@ -2836,7 +2951,7 @@ mod more_menu_tests {
         let mut ui = Simulator::with_size(
             iced::Settings::default(),
             iced::Size::new(360.0, 600.0),
-            panel.view_content(140.0, &HashMap::new(), 360.0, None),
+            panel.view_content(140.0, &HashMap::new(), 360.0, None, None),
         );
         for label in ["New Filter", "Layer States", "Import..."] {
             let bounds = ui
@@ -2866,7 +2981,7 @@ mod table_scroll_tests {
         Simulator::with_size(
             iced::Settings::default(),
             iced::Size::new(width, 400.0),
-            panel.view_content(140.0, widths, width, None),
+            panel.view_content(140.0, widths, width, None, None),
         )
     }
 
@@ -2931,6 +3046,8 @@ mod table_scroll_tests {
 /// The Layer Properties Manager and the layer controls: the messages it sends the application.
 #[derive(Debug, Clone)]
 pub enum LayerMsg {
+    /// The table was scrolled or resized.
+    TableScrolled(crate::ui::list_keys::ListView),
     /// The end of a read of LAYERSTATE IMPORT's or LAYTRANS's files.
     FileRead(Box<LayerFileRead>),
     /// Start dragging the Layer Manager's Name-column divider.
@@ -3019,6 +3136,8 @@ pub enum LayerMsg {
     ColorSet(document::types::Color),
     LinetypeSet(String),
     LineweightSet(LineWeight),
+    /// Give the selected layers a named plot style.
+    PlotStyleSet(String),
     /// Typing in a layer's transparency field: (layer name, text).
     TransparencyEdit(String, String),
     /// Enter in the transparency field applies the typed value.

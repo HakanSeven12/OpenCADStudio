@@ -188,6 +188,43 @@ pub fn entity_boundary_source_on_plane(
     (!segments.is_empty()).then_some(BoundarySource { segments, curves })
 }
 
+/// What a block reference or a dimension draws bounds a hatch the way its
+/// own pieces would, read from the document: the resident wires can still
+/// show it where it was while an edit is being processed, and a hatch
+/// rebuilt from them stayed behind on MOVE (#4907). Other entities give
+/// their own curves.
+fn live_boundary_source(
+    entity: &EntityType,
+    document: &Document,
+    plane: WorkingPlane,
+    tolerance: f64,
+    clip_bounds: Option<([f64; 2], [f64; 2])>,
+) -> Option<BoundarySource> {
+    if !matches!(entity, EntityType::Insert(_) | EntityType::Dimension(_)) {
+        return entity_boundary_source_on_plane(entity, plane, tolerance, clip_bounds);
+    }
+    let mut pending = crate::scene::explode::explode_entity(entity, document);
+    let mut source = BoundarySource {
+        segments: Vec::new(),
+        curves: Vec::new(),
+    };
+    // ponytail: a fixed piece budget stands in for cycle detection between
+    // blocks; past it the resident wires are used as before.
+    let mut budget = 100_000usize;
+    while let Some(piece) = pending.pop() {
+        budget = budget.checked_sub(1)?;
+        if matches!(piece, EntityType::Insert(_) | EntityType::Dimension(_)) {
+            pending.extend(crate::scene::explode::explode_entity(&piece, document));
+        } else if let Some(part) =
+            entity_boundary_source_on_plane(&piece, plane, tolerance, clip_bounds)
+        {
+            source.segments.extend(part.segments);
+            source.curves.extend(part.curves);
+        }
+    }
+    (!source.segments.is_empty()).then_some(source)
+}
+
 /// Finite extents of boundary segments, expanded by `tolerance` so clipped
 /// endpoints weld with the segments that produced the box. `None` when
 /// there is nothing finite to clip against.
@@ -1535,7 +1572,22 @@ impl Scene {
                     })
                     .flat_map(|path| path.boundary_handles.iter())
                     .filter_map(|source| self.session.document.get_entity(*source))
-                    .any(|entity| needs_scene_boundary_sources(entity, plane, WELD_TOLERANCE))
+                    .any(|entity| match entity {
+                        EntityType::Insert(_) | EntityType::Dimension(_) => live_boundary_source(
+                            entity,
+                            &self.session.document,
+                            plane,
+                            WELD_TOLERANCE,
+                            None,
+                        )
+                        .is_none_or(|source| {
+                            source
+                                .curves
+                                .iter()
+                                .any(|curve| matches!(curve, Curve::Ray(_) | Curve::XLine(_)))
+                        }),
+                        _ => needs_scene_boundary_sources(entity, plane, WELD_TOLERANCE),
+                    })
             });
             let all_sources = needs_scene_sources.then(|| {
                 source_scan_count += 1;
@@ -1581,8 +1633,9 @@ impl Scene {
                                 .session.document
                                 .get_entity(*source)
                                 .and_then(|entity| {
-                                    entity_boundary_source_on_plane(
+                                    live_boundary_source(
                                         entity,
+                                        &self.session.document,
                                         plane,
                                         WELD_TOLERANCE,
                                         clip_bounds,

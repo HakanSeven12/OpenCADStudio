@@ -277,6 +277,14 @@ pub struct GlyphAtlas {
     height: u32,
     /// R8 SDF texels, row-major, row 0 = top.
     data: Vec<u8>,
+    /// Per texel of a stroke glyph, the index into [`Self::segments`] of
+    /// its nearest stroke segment ([`NO_SEGMENT`] elsewhere). Zoomed in, the
+    /// shaders measure a pixel against the segments of the texels around it,
+    /// so a slanted stroke and a joint stay exact at any zoom (#4909).
+    nearest: Vec<u32>,
+    /// Stroke segments `[ax, ay, bx, by]` in atlas texel coordinates
+    /// (texel `(i, j)`'s centre at `(i, j)`).
+    segments: Vec<[f32; 4]>,
     /// Cache keyed by (font family, char, bold). `None` = a whitespace/empty
     /// glyph with no ink (nothing to draw), cached so we do not re-resolve it.
     /// Bold bakes the same glyph with a wider pen (a separate atlas entry).
@@ -301,11 +309,21 @@ struct BakedTile {
     w: u32,
     h: u32,
     data: Vec<u8>,
+    /// Per texel, the index into `segments` of its nearest one.
+    nearest: Vec<u32>,
+    /// The stroke segments in tile texel coordinates.
+    segments: Vec<[f32; 4]>,
     plane_min: [f32; 2],
     plane_max: [f32; 2],
     advance: f32,
     pen: f32,
 }
+
+/// [`GlyphAtlas::nearest`] of a texel with no stroke near it.
+pub const NO_SEGMENT: u32 = u32::MAX;
+
+/// Segments per row of the GPU segment texture.
+pub const SEGMENT_TEXTURE_WIDTH: u32 = 1024;
 
 /// Side of the reserved solid (all-255) block at the atlas corner.
 const SOLID_PX: u32 = 4;
@@ -331,6 +349,8 @@ impl GlyphAtlas {
             width,
             height,
             data,
+            nearest: vec![NO_SEGMENT; (width * height) as usize],
+            segments: Vec::new(),
             entries: HashMap::new(),
             cursor_x: solid + SOLID_GUTTER_PX,
             cursor_y: 0,
@@ -359,6 +379,15 @@ impl GlyphAtlas {
     /// Raw R8 texel data (row-major, row 0 = top) for GPU upload.
     pub fn data(&self) -> &[u8] {
         &self.data
+    }
+    /// Per texel, its nearest stroke segment (`R32Uint`), laid out like
+    /// [`Self::data`].
+    pub fn nearest(&self) -> &[u32] {
+        &self.nearest
+    }
+    /// The stroke segments the [`Self::nearest`] texels index.
+    pub fn segments(&self) -> &[[f32; 4]] {
+        &self.segments
     }
     pub fn revision(&self) -> u64 {
         self.revision
@@ -474,6 +503,7 @@ impl GlyphAtlas {
         }
         let new_h = (self.height * 2).min(MAX_ATLAS_PX);
         self.data.resize((self.width * new_h) as usize, 0);
+        self.nearest.resize((self.width * new_h) as usize, NO_SEGMENT);
         self.height = new_h;
         self.revision = next_revision();
         // V is baked against `MAX_ATLAS_PX` and the text shaders scale it by
@@ -506,7 +536,17 @@ impl GlyphAtlas {
             let src = (row * tile.w) as usize;
             self.data[dst..dst + tile.w as usize]
                 .copy_from_slice(&tile.data[src..src + tile.w as usize]);
+            let base = self.segments.len() as u32;
+            for (to, &from) in self.nearest[dst..dst + tile.w as usize]
+                .iter_mut()
+                .zip(&tile.nearest[src..src + tile.w as usize])
+            {
+                *to = if from == NO_SEGMENT { NO_SEGMENT } else { base + from };
+            }
         }
+        let (fx, fy) = (ox as f32, oy as f32);
+        self.segments
+            .extend(tile.segments.iter().map(|s| [s[0] + fx, s[1] + fy, s[2] + fx, s[3] + fy]));
         self.cursor_x += tile.w;
         self.shelf_h = self.shelf_h.max(tile.h);
         self.revision = next_revision();
@@ -670,6 +710,7 @@ fn bake_glyph(g: &Glyph, pen_half: f32) -> Option<BakedTile> {
     }
 
     let mut data = vec![0u8; (w * h) as usize];
+    let mut nearest = vec![NO_SEGMENT; (w * h) as usize];
     for py in 0..h {
         let gy = plane_max[1] - (py as f32 + 0.5) * inv;
         let cy = py / CELL;
@@ -677,13 +718,26 @@ fn bake_glyph(g: &Glyph, pen_half: f32) -> Option<BakedTile> {
             let gx = plane_min[0] + (px as f32 + 0.5) * inv;
             let cell = (cy * cw + px / CELL) as usize;
             let mut d = f32::INFINITY;
+            // Points follow the segments in the tile's segment list.
+            let mut best = NO_SEGMENT;
             for &i in &seg_cells[cell] {
                 let (a, b) = segs[i as usize];
-                d = d.min(dist_point_seg(gx, gy, a, b));
+                let dq = dist_point_seg(gx, gy, a, b);
+                if dq < d {
+                    d = dq;
+                    best = i;
+                }
             }
             for &i in &pt_cells[cell] {
                 let p = point_only[i as usize];
-                d = d.min(dist(gx, gy, p[0], p[1]));
+                let dq = dist(gx, gy, p[0], p[1]);
+                if dq < d {
+                    d = dq;
+                    best = segs.len() as u32 + i;
+                }
+            }
+            if !filled {
+                nearest[(py * w + px) as usize] = best;
             }
             let sd = if filled {
                 let inside = tri_always.iter().chain(tri_cells[cell].iter()).any(|&i| {
@@ -703,6 +757,26 @@ fn bake_glyph(g: &Glyph, pen_half: f32) -> Option<BakedTile> {
         w,
         h,
         data,
+        nearest,
+        segments: if filled {
+            Vec::new()
+        } else {
+            // Glyph units to tile texels, texel (i, j)'s centre at (i, j).
+            let texel = |p: [f32; 2]| {
+                [
+                    (p[0] - plane_min[0]) * PX_PER_UNIT - 0.5,
+                    (plane_max[1] - p[1]) * PX_PER_UNIT - 0.5,
+                ]
+            };
+            segs.iter()
+                .copied()
+                .chain(point_only.iter().map(|&p| (p, p)))
+                .map(|(a, b)| {
+                    let (a, b) = (texel(a), texel(b));
+                    [a[0], a[1], b[0], b[1]]
+                })
+                .collect()
+        },
         plane_min,
         plane_max,
         advance: g.advance,
@@ -775,6 +849,8 @@ fn bake_glyph_ref(g: &Glyph, pen_half: f32) -> Option<BakedTile> {
         w,
         h,
         data,
+        nearest: vec![NO_SEGMENT; (w * h) as usize],
+        segments: Vec::new(),
         plane_min,
         plane_max,
         advance: g.advance,
@@ -1095,6 +1171,75 @@ mod tests {
         let top = at(x0, y0) * (1.0 - tx) + at(x0 + 1.0, y0) * tx;
         let bottom = at(x0, y0 + 1.0) * (1.0 - tx) + at(x0 + 1.0, y0 + 1.0) * tx;
         top * (1.0 - ty) + bottom * ty
+    }
+
+    /// The distance from glyph point `(gx, gy)` to the strokes, measured
+    /// the way the shaders measure it zoomed in: against the nearest
+    /// segments of the 3x3 texels around it.
+    fn stroke_distance(tile: &BakedTile, gx: f32, gy: f32) -> f32 {
+        let at = [
+            (gx - tile.plane_min[0]) * PX_PER_UNIT - 0.5,
+            (tile.plane_max[1] - gy) * PX_PER_UNIT - 0.5,
+        ];
+        let (cx, cy) = ((at[0] + 0.5).floor() as i32, (at[1] + 0.5).floor() as i32);
+        let mut best = f32::INFINITY;
+        for j in -1..=1 {
+            for i in -1..=1 {
+                let x = (cx + i).clamp(0, tile.w as i32 - 1) as u32;
+                let y = (cy + j).clamp(0, tile.h as i32 - 1) as u32;
+                let index = tile.nearest[(y * tile.w + x) as usize];
+                if index == NO_SEGMENT {
+                    continue;
+                }
+                let s = tile.segments[index as usize];
+                best = best.min(dist_point_seg(at[0], at[1], [s[0], s[1]], [s[2], s[3]]));
+            }
+        }
+        best / PX_PER_UNIT
+    }
+
+    /// #4909: zoomed in, the shaders measure a pixel against the nearest
+    /// segments of the texels around it. Along slanted strokes, at any
+    /// sub-texel offset, and through the joints of a V and an A, that is the
+    /// distance to the strokes, so they stay unbroken however far magnified.
+    #[test]
+    fn zoomed_in_strokes_are_measured_exactly() {
+        let mut worst = 0.0f32;
+        let mut check = |strokes: Vec<Vec<[f32; 2]>>| {
+            let glyph = Glyph { strokes: strokes.clone(), advance: 4.0, fill_tris: vec![] };
+            let tile = bake_glyph(&glyph, PEN_HALF_UNITS).expect("stroke bakes");
+            let segs: Vec<_> = strokes.iter().flat_map(|s| s.windows(2).map(|w| (w[0], w[1]))).collect();
+            let exact = |x: f32, y: f32| segs.iter().map(|&(a, b)| dist_point_seg(x, y, a, b)).fold(f32::INFINITY, f32::min);
+            for &(a, b) in &segs {
+                let (nx, ny) = (a[1] - b[1], b[0] - a[0]);
+                let len = (nx * nx + ny * ny).sqrt();
+                for i in 0..=40 {
+                    let t = i as f32 / 40.0;
+                    for off in [0.0f32, 0.05, -0.12] {
+                        let x = a[0] + t * (b[0] - a[0]) + nx / len * off;
+                        let y = a[1] + t * (b[1] - a[1]) + ny / len * off;
+                        worst = worst.max((stroke_distance(&tile, x, y) - exact(x, y)).abs());
+                    }
+                }
+            }
+        };
+        for step in 0..=12 {
+            let angle = step as f32 * std::f32::consts::FRAC_PI_2 / 12.0;
+            let (dx, dy) = (angle.cos(), angle.sin());
+            for phase in 0..10 {
+                let shift = phase as f32 / (10.0 * PX_PER_UNIT);
+                let a = [shift, 0.37 * shift];
+                check(vec![vec![a, [a[0] + 4.0 * dx, a[1] + 4.0 * dy]]]);
+            }
+        }
+        // The V and A of a stroke font.
+        check(vec![vec![[0.0, 9.0], [3.42857, 0.0]], vec![[6.85714, 9.0], [3.42857, 0.0]]]);
+        check(vec![
+            vec![[3.42857, 9.0], [0.0, 0.0]],
+            vec![[3.42857, 9.0], [6.85714, 0.0]],
+            vec![[1.28571, 3.0], [5.57143, 3.0]],
+        ]);
+        assert!(worst < 1e-3, "zoomed-in strokes are off by {worst} glyph units");
     }
 
     /// The value of `const <name>: f32` in a WGSL source.

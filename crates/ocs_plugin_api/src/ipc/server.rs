@@ -522,6 +522,11 @@ pub fn handle_plugin_request(
         SetPluginGripsRef { grips } => {
             PluginResponse::SetPluginGripsResult(host.set_plugin_grips_ref(plugin_id, grips))
         }
+        // API v70: the grip batch with drafting bases, answered like the v11
+        // declaration.
+        SetPluginGripsBased { grips } => {
+            PluginResponse::SetPluginGripsResult(host.set_plugin_grips_based(plugin_id, grips))
+        }
         RefreshPanelTable { panel_id } => PluginResponse::Bool(if plugin_id.is_empty() {
             host.refresh_table(&panel_id)
         } else {
@@ -609,6 +614,7 @@ pub fn handle_plugin_request(
         }
         RemoveGeoLocation => PluginResponse::GeoLocationRemoved(host.remove_geo_location()),
         Xrefs => PluginResponse::Xrefs(host.xrefs()),
+        PlotMediaNames { device } => PluginResponse::PlotMediaNames(host.plot_media_names(&device)),
         SetRibbonEnabled { tool_id, enabled } => {
             PluginResponse::RibbonEnabledSet(host.set_ribbon_enabled(&tool_id, enabled))
         }

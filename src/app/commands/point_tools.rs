@@ -212,8 +212,8 @@ impl OpenCADStudio {
         // the drawing's local-to-grid transformation.
         if let Ok(Some(crs)) = crate::io::crs::document_crs(doc) {
             if !crs.is_geographic() {
-                use crate::modules::civil::point_geodetic::{GeodeticDirectCommand, LocalGrid};
-                let c = GeodeticDirectCommand::new(crs, crate::io::crs::model_space_geo_data(doc).and_then(LocalGrid::of));
+                use crate::modules::civil::point_geodetic::{Formats, GeodeticDirectCommand, LocalGrid};
+                let c = GeodeticDirectCommand::new(crs, crate::io::crs::model_space_geo_data(doc).and_then(LocalGrid::of), Formats::of(doc));
                 for p in &mut points {
                     p.geo = c.geodetic(glam::DVec3::new(p.position[0], p.position[1], 0.0)).map(|(g, latitude, longitude, scale, convergence)| pq::Geo {
                         grid: [g.x, g.y],
@@ -295,6 +295,7 @@ impl OpenCADStudio {
             modify_query: false,
             rows: Vec::new(),
             row: None,
+            row_keys: Default::default(),
             override_raw: (false, String::new()),
             override_elevation: (false, "0".into()),
             override_style: false,
@@ -363,6 +364,18 @@ impl OpenCADStudio {
     pub(in crate::app) fn on_point_group(&mut self, message: PointGroupMsg) -> Task<Message> {
         use crate::modules::civil::point_group_query::Rules;
         let Some(state) = self.point_ui.point_tools.point_group.as_mut() else { return Task::none() };
+        // A list's report of its scroll is no answer to an error on show.
+        match message {
+            PointGroupMsg::RowsScrolled(view) => {
+                state.row_keys.view = Some(view);
+                return Task::none();
+            }
+            PointGroupMsg::ListScrolled(view) => {
+                state.list.list_keys.view = Some(view);
+                return Task::none();
+            }
+            _ => {}
+        }
         state.error = None;
         // A locked group's window takes only its styles, the lock itself,
         // its tabs and lists, and the buttons (measured: every other field
@@ -423,6 +436,8 @@ impl OpenCADStudio {
                     return Task::none();
                 }
                 state.tab = tab;
+                state.row_keys.active = false;
+                state.list.list_keys.active = false;
             }
             PointGroupMsg::Name(s) => state.name = s,
             PointGroupMsg::Description(s) => state.description = s,
@@ -497,7 +512,10 @@ impl OpenCADStudio {
                     state.rows.remove(r);
                 }
             }
-            PointGroupMsg::SelectRow(k) => state.row = Some(k),
+            PointGroupMsg::SelectRow(k) => {
+                state.row = Some(k);
+                state.row_keys.active = true;
+            }
             PointGroupMsg::RowJoint(k, v) => {
                 if let Some(r) = state.rows.get_mut(k) {
                     r.joint = v;
@@ -522,6 +540,7 @@ impl OpenCADStudio {
                 if let Some(r) = state.rows.get_mut(k) {
                     r.value = v;
                 }
+                state.row_keys.active = false;
             }
             PointGroupMsg::RowClose(k, v) => {
                 if let Some(r) = state.rows.get_mut(k) {
@@ -549,7 +568,10 @@ impl OpenCADStudio {
                     state.override_elevation.1 = s;
                 }
             }
-            PointGroupMsg::ListFilter(s) => state.list.filter = s,
+            PointGroupMsg::ListFilter(s) => {
+                state.list.filter = s;
+                state.list.list_keys.active = false;
+            }
             PointGroupMsg::ListSort(col) => {
                 let list = &mut state.list;
                 list.descending = list.sort == col && !list.descending;
@@ -568,7 +590,11 @@ impl OpenCADStudio {
                 };
                 *flag = !*flag;
             }
-            PointGroupMsg::ListPick(n) => state.list.picked = Some(n),
+            PointGroupMsg::ListPick(n) => {
+                state.list.picked = Some(n);
+                state.list.list_keys.active = true;
+            }
+            PointGroupMsg::RowsScrolled(_) | PointGroupMsg::ListScrolled(_) => {}
             PointGroupMsg::ListShow(n) => {
                 // The row double-clicked, else the row picked, else every
                 // point listed.

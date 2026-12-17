@@ -121,3 +121,22 @@ A,0.01,[PLANT1,ltypeshp.shx,s=1.0],-3.0,[PLANT2,ltypeshp.shx,s=1.0],-3.15,[PLANT
 A,5.08,[RIGHT_ARROW,qcadshp.shx,S=2.54,R=180],5.08
 *DRAINAGE2,Drainage reversed----<----<----<----
 A,5.08,[RIGHT_ARROW,qcadshp.shx,S=2.54],5.08
+;;
+;;  Survey linetypes (#4549)
+;;
+*SURVEY_BOUNDARY,Survey property boundary ____ . . ____ . . ____
+A,15,-2.5,0,-2.5,0,-2.5
+*SURVEY_FENCE,Survey fence ----x----x----x----x----
+A,10,-2,["x",STANDARD,S=2,R=0.0,X=-1,Y=-1],-2
+*SURVEY_WALL,Survey wall ----||----||----||----
+A,10,-1.5,["||",STANDARD,S=2,R=0.0,X=-1,Y=-1],-1.5
+*SURVEY_POWER,Survey power line ---- E ---- E ---- E ----
+A,12,-2.5,["E",STANDARD,S=2.5,R=0.0,X=-1.25,Y=-1.25],-2.5
+*SURVEY_WATER,Survey water line ---- W ---- W ---- W ----
+A,12,-2.5,["W",STANDARD,S=2.5,R=0.0,X=-1.25,Y=-1.25],-2.5
+*SURVEY_SEWER,Survey sewer line ---- S ---- S ---- S ----
+A,12,-2.5,["S",STANDARD,S=2.5,R=0.0,X=-1.25,Y=-1.25],-2.5
+*SURVEY_TELECOM,Survey telecom line ---- T ---- T ---- T ----
+A,12,-2.5,["T",STANDARD,S=2.5,R=0.0,X=-1.25,Y=-1.25],-2.5
+*SURVEY_GAS,Survey gas line ---- G ---- G ---- G ----
+A,12,-2.5,["G",STANDARD,S=2.5,R=0.0,X=-1.25,Y=-1.25],-2.5

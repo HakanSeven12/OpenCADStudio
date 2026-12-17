@@ -6,6 +6,41 @@ impl OpenCADStudio {
         self.with_entered_viewport_snap_clip(|app| app.move_viewport_pointer(p))
     }
 
+    /// The end that stays put while a plain line's other end is stretched by
+    /// its grip alone: where the line's perpendicular and tangent feet drop
+    /// from. `None` for any other grip edit.
+    fn stretched_line_fixed_end(
+        &self,
+        grip: &crate::scene::pick::grip::GripEdit,
+    ) -> Option<glam::DVec3> {
+        let [target] = grip.targets.as_slice() else {
+            return None;
+        };
+        if grip.mode != crate::scene::pick::grip::GripEditMode::Stretch || target.is_translate {
+            return None;
+        }
+        // The line as it was before the drag: the document copy follows the
+        // cursor.
+        let Some((_, document::EntityType::Line(line))) = self
+            .grip_edit
+            .grip_originals
+            .iter()
+            .find(|(handle, _)| *handle == grip.handle)
+        else {
+            return None;
+        };
+        let start = glam::DVec3::new(line.start.x, line.start.y, line.start.z);
+        let end = glam::DVec3::new(line.end.x, line.end.y, line.end.z);
+        let tolerance = 1e-9 * (1.0 + start.distance(end));
+        if grip.origin_world.distance(start) <= tolerance {
+            Some(end)
+        } else if grip.origin_world.distance(end) <= tolerance {
+            Some(start)
+        } else {
+            None
+        }
+    }
+
     fn move_viewport_pointer(&mut self, p: Point) -> Task<Message> {
         crate::perf::note_pointer_move();
         // A ribbon dropdown is open over the viewport. Its backdrop
@@ -13,8 +48,13 @@ impl OpenCADStudio {
         // capture only button presses, never CursorMoved — so the move
         // leaks through the stack to the pane mouse_area beneath and
         // would track the crosshair over the dropdown's empty areas.
-        // Drop the move here instead. (#227)
+        // Drop the move here instead. (#227) Its position is still kept: a
+        // middle press over the dropdown closes it and starts a pan from
+        // there, and a stale position made the view jump by the distance
+        // the cursor had travelled meanwhile (#5098).
         if self.ribbon.open_dropdown.is_some() || self.colors.color_picker.is_some() {
+            let i = self.active_tab;
+            self.tabs[i].scene.selection.borrow_mut().input.last_move_pos = Some(p);
             return Task::none();
         }
         let i = self.active_tab;
@@ -437,7 +477,8 @@ impl OpenCADStudio {
                     crate::scene::Scene::handle_from_wire_name(&wire.name) == Some(anchor)
                 });
             }
-            let base = active.origin_world;
+            // API v70: the drafting aids measure from the declared base.
+            let base = active.drafting_base.unwrap_or(active.origin_world);
             self.snapper.from_point = Some(base);
             let (go, gr) = self.drafting_grid_basis(i);
             let construction_ray =
@@ -519,10 +560,11 @@ impl OpenCADStudio {
                     || snap_hit.is_some_and(|hit| hit.snap_type != crate::snap::SnapType::Grid);
                 if acquired_point {
                     if let Some(axis) = axis.try_normalize() {
-                        point = base + axis * (point - base).dot(axis);
+                        let origin = active.origin_world;
+                        point = origin + axis * (point - origin).dot(axis);
                     }
                 } else {
-                    point = cursor_on_projected_axis(p, bounds, view_rot, eye, base, axis)
+                    point = cursor_on_projected_axis(p, bounds, view_rot, eye, active.origin_world, axis)
                         .unwrap_or(point);
                 }
             }
@@ -809,8 +851,12 @@ impl OpenCADStudio {
             }
             // The engaged grip is the rubber-band origin. Perpendicular
             // snapping must drop its foot from this point, including when a
-            // hot-grip set is moved by the same drag vector.
-            self.snapper.from_point = Some(grip.origin_world);
+            // hot-grip set is moved by the same drag vector. A line's end
+            // stretched on its own is the exception: the foot drops from its
+            // fixed end, so the edited line itself lands perpendicular (or
+            // tangent) to the object snapped to.
+            self.snapper.from_point =
+                Some(self.stretched_line_fixed_end(&grip).unwrap_or(grip.origin_world));
             let (go, gr) = self.drafting_grid_basis(i);
             let base = grip.origin_world;
             let construction_ray =
@@ -1049,8 +1095,10 @@ impl OpenCADStudio {
             self.tabs[i].last_cursor_screen = p_full;
 
             // Project the grip's original position into full-canvas coordinates.
-            // Dynamic Input uses this as the polar Distance/Angle anchor.
-            let anchor_ndc = view_rot.project_point3((grip.origin_world - eye).as_vec3());
+            // Dynamic Input uses this as the polar Distance/Angle anchor; a
+            // line's end grip measures from the line's other end.
+            let anchor = self.line_end_grip_anchor(i).unwrap_or(grip.origin_world);
+            let anchor_ndc = view_rot.project_point3((anchor - eye).as_vec3());
 
             self.tabs[i].last_point_screen = Some(Point::new(
                 (anchor_ndc.x + 1.0) * 0.5 * bounds.width + tile_b.x,
@@ -1530,7 +1578,8 @@ impl OpenCADStudio {
                 height: vp_size.1,
             };
             let cursor_world = self.cursor_model_point(i, &edit_cam, p, bounds);
-            let (gx, gy, adaptive) = (self.prefs.grid_spacing_x, self.prefs.grid_spacing_y, self.prefs.grid_adaptive);
+            let [gx, gy] = self.drafting_settings.spacing.grid.map(|step| step as f32);
+            let adaptive = self.prefs.grid_adaptive;
             let visible_step = |distance: f32, fov_y: f32| {
                 let (sx, sy) = crate::ui::overlay::compute_grid_steps(
                     gx, gy, distance, fov_y, bounds, adaptive,
@@ -1826,7 +1875,29 @@ impl OpenCADStudio {
                         );
                     }
                 }
-                snap
+                // An Apparent Intersection, PER or TAN marker, and the hovered
+                // object's offer (#1914), come only from the settled pass: keep
+                // them while they still hold instead of blinking off on every
+                // moved pixel. The cached hit is in canvas pixels; this pass
+                // works in pane pixels.
+                let previous = self.tabs[i].snap_result.map(|mut hit| {
+                    hit.screen.x -= tile_b.x;
+                    hit.screen.y -= tile_b.y;
+                    hit
+                });
+                let radius = self.snapper.osnap_radius_px;
+                crate::snap::keep_settled_only(snap, previous, p, radius, |hit| {
+                    crate::snap::hovers_source(
+                        hit,
+                        &snap_candidates,
+                        cursor_world,
+                        p,
+                        view_rot,
+                        eye,
+                        bounds,
+                        radius,
+                    )
+                })
             } else if live_preview_enabled {
                 // Keep the last sample's marker until the next sample decides.
                 // The object under the cursor offers its nearest point from
@@ -1977,7 +2048,8 @@ impl OpenCADStudio {
             // content), so snap / hit-test / preview run exactly like the
             // main model view — no paper projection, tracks pan/zoom/twist.
             let cursor_world = self.cursor_model_point(i, &edit_cam, p, bounds);
-            let (gx, gy, adaptive) = (self.prefs.grid_spacing_x, self.prefs.grid_spacing_y, self.prefs.grid_adaptive);
+            let [gx, gy] = self.drafting_settings.spacing.grid.map(|step| step as f32);
+            let adaptive = self.prefs.grid_adaptive;
             let visible_step = |distance: f32, fov_y: f32| {
                 let (sx, sy) = crate::ui::overlay::compute_grid_steps(
                     gx, gy, distance, fov_y, bounds, adaptive,
@@ -2628,7 +2700,7 @@ impl OpenCADStudio {
                     view_rot,
                     eye,
                     bounds,
-                    self.tabs[i].scene.session.document.header.lineweight_display,
+                    self.tabs[i].scene.lineweights_shown(),
                     pick_aperture,
                     &self.tabs[i].scene.draw_depth_map(),
                 )
@@ -2712,10 +2784,16 @@ impl OpenCADStudio {
                 // A command that picks on a solid's surface (an edge, a face)
                 // hovers the same point a click would pick, not the plane's.
                 let hover_point = hovered
-                    .filter(|_| {
+                    .filter(|&handle| {
                         self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
                             command.entity_pick_options().is_some_and(|c| c.entity_pick_uses_surface_point())
-                        })
+                        }) || (part == Some(crate::scene::sub_select::PartPick::Segment)
+                            && self.tabs[i]
+                                .scene
+                                .session
+                                .document
+                                .get_entity(handle)
+                                .is_some_and(crate::scene::sub_select::is_brep_entity))
                     })
                     .and_then(|handle| self.solid_pick_point(i, handle, &edit_cam, p, bounds, view_rot, eye))
                     .unwrap_or(effective_wcs);
@@ -2784,7 +2862,7 @@ impl OpenCADStudio {
                         view_rot,
                         eye,
                         bounds,
-                        self.tabs[i].scene.session.document.header.lineweight_display,
+                        self.tabs[i].scene.lineweights_shown(),
                         crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                         &self.tabs[i].scene.draw_depth_map(),
                     )

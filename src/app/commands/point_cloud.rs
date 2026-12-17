@@ -888,7 +888,7 @@ mod display_read_tests {
         );
         let document = &app.tabs[app.active_tab].scene.session.document;
         assert!(!point_cloud::shows_no_points(document, &data));
-        let placed = point_cloud::placed(document, &data, [255; 3], None, &[])
+        let placed = point_cloud::placed(document, &data, [255; 3], None, &[], None)
             .expect("the points after the read");
         assert_eq!(placed.instances.len(), 25);
         assert!(test_is_held(&path), "a cloud the drawing shows is held");

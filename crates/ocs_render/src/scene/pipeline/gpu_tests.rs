@@ -2302,3 +2302,139 @@ fn stubbed_block_text_uploads_one_geometry_for_two_placements() {
     assert_eq!(uploaded[0].draws, [(0..6, 0..2)]);
     assert!(block_on(validation.pop()).is_none());
 }
+
+/// Headless captures in a row, one per drawing that stays open (the layouts
+/// of a sheet set): the GUI frees a slot when its drawing closes or after it
+/// sits idle for some frames, and a capture has neither, so every capture
+/// kept its render targets and raster tiles until the device ran out of
+/// memory. After `release_after_capture` nothing of a capture stays on the
+/// device, the slots do not grow, and a drawing captured again draws what it
+/// drew the first time.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn headless_captures_in_a_row_keep_nothing_between_them() {
+    use crate::scene::model::image_model::{ImageModel, ImageQuadVertex};
+    use document::entities::{Face3D, ViewportRenderMode};
+    use document::types::Vector3;
+
+    let (device, queue) = test_device();
+    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let mut pipeline =
+        MultiPipeline::new_headless(&device, &queue, wgpu::TextureFormat::Rgba8Unorm);
+    // A released slot holds the smallest targets the rounding allows
+    // (128 x 128, about 0.6 MiB); that is all a capture may leave a slot.
+    const RELEASED_SLOT_TARGETS: u64 = 1 << 20;
+
+    // Drawings that stay open while they are captured, one after another.
+    const DRAWINGS: usize = 6;
+    let scenes: Vec<crate::scene::Scene> = (0..DRAWINGS)
+        .map(|n| {
+            let mut scene = crate::scene::Scene::new();
+            let x = n as f64 * 5.0;
+            scene.add_entity(document::EntityType::Face3D(Face3D::new(
+                Vector3::new(x, 0.0, 0.0),
+                Vector3::new(x + 10.0, 0.0, 0.0),
+                Vector3::new(x + 10.0, 10.0, 0.0),
+                Vector3::new(x, 10.0, 0.0),
+            )));
+            scene.view_state.camera.borrow_mut().fit_to_bounds(
+                glam::Vec3::new(-10.0, -10.0, -1.0),
+                glam::Vec3::new(50.0, 50.0, 1.0),
+                1.0,
+            );
+            scene
+        })
+        .collect();
+    let side = OFFSCREEN_SIDE as f32;
+    let frame = |scene: &crate::scene::Scene| {
+        scene.build_viewports(
+            iced::Rectangle::with_size(iced::Size::new(side, side)),
+            ViewportRenderMode::GouraudShadedWithEdges,
+            None,
+            false,
+            false,
+            [1.0; 4],
+        )
+    };
+    // An ortho photo on the sheet: its pixels live as long as the drawing.
+    let pixels = std::sync::Arc::new(vec![180u8; 64 * 64 * 4]);
+    let corners = [
+        [0.0, 0.0, 0.0],
+        [10.0, 0.0, 0.0],
+        [10.0, 10.0, 0.0],
+        [0.0, 10.0, 0.0],
+    ];
+    let uv = [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]];
+    let photo = ImageModel {
+        render_instance: None,
+        entity: None,
+        file_path: "orto.png".into(),
+        pixels: std::sync::Arc::clone(&pixels),
+        width: 64,
+        height: 64,
+        opacity: 1.0,
+        corners,
+        corners_low: [[0.0; 3]; 4],
+        draw_depth: 0.5,
+        verts: [0, 1, 2, 0, 2, 3]
+            .map(|i| ImageQuadVertex {
+                pos: corners[i],
+                uv: uv[i],
+                pos_low: [0.0; 3],
+            })
+            .to_vec(),
+        pixelated: false,
+        use_alpha: false,
+    };
+
+    let mut first_draws = Vec::new();
+    for scene in &scenes {
+        let shown = frame(scene);
+        first_draws.push(draw_offscreen(&device, &queue, &mut pipeline, &shown));
+        let slot = pipeline.slot_by_instance[&shown.viewports[0].instance_id];
+        pipeline.inners[slot].upload_images(&device, &queue, std::slice::from_ref(&photo));
+        let live = pipeline.gpu_live_bytes();
+        let drawn_targets = live.render_targets;
+        assert!(drawn_targets > 0, "the capture drew into its slot");
+        assert!(
+            image_gpu::tile_cache_len() > 0,
+            "the photo is on the device"
+        );
+
+        pipeline.release_after_capture(&device);
+        let live = pipeline.gpu_live_bytes();
+        assert!(
+            live.render_targets < drawn_targets
+                && live.render_targets <= RELEASED_SLOT_TARGETS * pipeline.inners.len() as u64,
+            "no render target of the capture's size outlives it ({} bytes)",
+            live.render_targets
+        );
+        assert_eq!(live.images, 0, "no raster outlives its capture");
+        assert_eq!(live.wire_arena, 0, "no wire arena outlives its capture");
+        assert_eq!(
+            image_gpu::tile_cache_len(),
+            0,
+            "no tile outlives its capture"
+        );
+        assert!(pipeline.slot_by_instance.is_empty());
+    }
+    assert_eq!(
+        pipeline.inners.len(),
+        1,
+        "captures one after another reuse one slot"
+    );
+
+    // The first drawing again: drawn from scratch, the same as the first time.
+    let again = draw_offscreen(&device, &queue, &mut pipeline, &frame(&scenes[0]));
+    assert!(
+        again == first_draws[0],
+        "a released pipeline draws a drawing as it drew it before"
+    );
+    pipeline.release_after_capture(&device);
+
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    assert!(
+        block_on(validation.pop()).is_none(),
+        "GPU validation failed"
+    );
+}

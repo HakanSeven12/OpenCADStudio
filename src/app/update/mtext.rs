@@ -229,7 +229,9 @@ impl OpenCADStudio {
             }
             MTextMsg::ContextGroup(group) => {
                 if let Some(menu) = self.mtext_editor.as_mut().and_then(|ed| ed.context_menu.as_mut()) {
-                    menu.open = if menu.open == group { None } else { group };
+                    // Set, not toggled: the row sends it both on hover and on
+                    // press, as the shared menu's submenus do.
+                    menu.open = group;
                 }
                 Task::none()
             }

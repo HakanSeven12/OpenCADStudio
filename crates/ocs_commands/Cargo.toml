@@ -17,6 +17,7 @@ workspace = true
 [dependencies]
 ocs_base = { path = "../ocs_base" }
 ocs_model = { path = "../ocs_model" }
+ocs_tin = { path = "../ocs_tin" }
 ocs_io = { path = "../ocs_io" }
 ocs_render = { path = "../ocs_render" }
 ocs_session = { path = "../ocs_session" }
@@ -26,7 +27,7 @@ base64 = "0.23"
 iced = { git = "https://github.com/iced-rs/iced.git", rev = "23604ff22ab0aad9e00b9327cb7b8546ed84db39", features = ["image", "svg", "advanced", "canvas", "smol", "markdown"] }
 glam = { version = "0.34", features = ["bytemuck"] }
 log = "0.4"
-document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "29dd78739445ec9969d7333a683c2d3e6111297b", features = ["serde", "mline-pilot"] }
+document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "5cf3f8595be48f216cfc152559c2fdd78b1dcc88", features = ["serde", "mline-pilot"] }
 ocs_geom = { path = "../ocs_geom" }
 ocs_solid = { path = "../ocs_solid" }
 graph = { package = "opencadgraph", git = "https://github.com/HakanSeven12/opencadgraph.git", rev = "5e4dc20c50d1280bed312598fb757ecf71513b54" }

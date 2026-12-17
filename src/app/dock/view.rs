@@ -638,6 +638,16 @@ impl OpenCADStudio {
         floating: bool,
         tab: &'a DocumentTab,
     ) -> Element<'a, Message> {
+        crate::ui::panel_focus::panel_scope(id, self.panel_content(id, width, floating, tab))
+    }
+
+    fn panel_content<'a>(
+        &'a self,
+        id: crate::ui::dock::PanelId,
+        width: f32,
+        floating: bool,
+        tab: &'a DocumentTab,
+    ) -> Element<'a, Message> {
         let chrome = crate::ui::dock::Chrome {
             auto_collapse: self.dock_ui.dock.auto_hides(id),
             floating,
@@ -774,12 +784,16 @@ impl OpenCADStudio {
                     .scene
                     .session.active_viewport
                     .filter(|_| tab.scene.session.current_layout != "Model");
+                let document = &tab.scene.session.document;
+                let plot_styles = (!document.header.plotstyle_mode)
+                    .then(|| crate::app::properties::plot_style_entries(document).unwrap_or(&[]));
                 tab.layers.view_panel(
                     self.layer_manager.layer_name_col_w,
                     &self.layer_manager.layer_col_w,
                     width,
                     chrome,
                     active_vp,
+                    plot_styles,
                 )
             }
             crate::ui::dock::PanelId::Laywalk => self.layer_walk_view(tab, width, chrome),

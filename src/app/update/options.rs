@@ -135,6 +135,14 @@ impl OpenCADStudio {
                 self.persist_settings_if_changed();
                 Task::none()
             }
+            OptionsMsg::LineweightsAlwaysChanged(on) => {
+                self.prefs.lineweights_always = on;
+                for tab in &mut self.tabs {
+                    tab.scene.display_settings.lineweights_always = on;
+                }
+                self.persist_settings_if_changed();
+                Task::none()
+            }
             OptionsMsg::LineSmoothingChanged(on) => {
                 self.prefs.line_smoothing = on;
                 for tab in &mut self.tabs {

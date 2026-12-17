@@ -191,6 +191,180 @@ fn external_matches_search(plugin: &ExternalPlugin, repository: Option<&str>, qu
         .any(|command| matches_search(query, &[command]))
 }
 
+/// A card of the catalog.
+#[derive(Clone, Copy)]
+pub enum CatalogCard<'c> {
+    Installed(&'c ExternalPlugin),
+    Registry(&'c RegistryEntry),
+    /// A repository the user linked.
+    Linked(&'c String),
+}
+
+pub struct CatalogEntry<'c> {
+    /// This build cannot run it: shown in the list's last section.
+    pub incompatible: bool,
+    pub card: CatalogCard<'c>,
+    /// The repository a click selects; a card without one takes no click.
+    pub repository: Option<String>,
+}
+
+/// The cards the search shows, in the order shown.
+pub fn catalog<'c>(
+    disabled: &FxHashSet<String>,
+    externals: &'c [ExternalPlugin],
+    loaded: &FxHashSet<String>,
+    load_errors: &FxHashMap<String, String>,
+    market: &MarketView<'c>,
+) -> Vec<CatalogEntry<'c>> {
+    let mut entries = Vec::new();
+    // Installed external packages (from the plugins folder).
+    for p in externals {
+        let repository = repository_for_external(p, market.registry);
+        if !external_matches_search(p, repository.as_deref(), market.search) {
+            continue;
+        }
+        // Installed just now: its store card carries the Restart button.
+        if repository
+            .as_ref()
+            .is_some_and(|repo| market.installed_now.get(repo) == Some(&true))
+        {
+            continue;
+        }
+        let status = InstalledStatus::of(
+            p,
+            loaded.contains(&p.id),
+            disabled.contains(&p.id),
+            load_errors.get(&p.id).map(String::as_str),
+        );
+        entries.push(CatalogEntry {
+            incompatible: status.incompatible(),
+            card: CatalogCard::Installed(p),
+            repository,
+        });
+    }
+    // Curated registry entries (from the OpenCADStudio repo).
+    for e in market.registry {
+        // A plugin installed just now keeps its card, its button a Restart.
+        if (repository_is_installed(&e.repo, Some(&e.name), externals)
+            && market.installed_now.get(&e.repo) != Some(&true))
+            || !matches_search(market.search, &[&e.name, &e.description, &e.repo])
+        {
+            continue;
+        }
+        entries.push(CatalogEntry {
+            incompatible: market_incompatible(market, &e.repo),
+            card: CatalogCard::Registry(e),
+            repository: Some(e.repo.clone()),
+        });
+    }
+    // User-linked repositories join the same catalog, but curated and installed
+    // repositories are suppressed so every plugin appears only once.
+    for repo in market.repos {
+        if market.registry.iter().any(|entry| entry.repo == *repo)
+            || (repository_is_installed(repo, None, externals)
+                && market.installed_now.get(repo) != Some(&true))
+            || !matches_search(market.search, &[&repository_display_name(repo), repo])
+        {
+            continue;
+        }
+        entries.push(CatalogEntry {
+            incompatible: market_incompatible(market, repo),
+            card: CatalogCard::Linked(repo),
+            repository: Some(repo.clone()),
+        });
+    }
+    // Stable: each section keeps the order above.
+    entries.sort_by_key(|entry| entry.incompatible);
+    entries
+}
+
+/// The id of the catalog list.
+fn catalog_id() -> iced::widget::Id {
+    iced::widget::Id::new("plugin-catalog")
+}
+
+/// The id of the card of `repo` in the catalog.
+fn card_id(repo: &str) -> iced::widget::Id {
+    iced::widget::Id::from(format!("plugin-card-{repo}"))
+}
+
+fn with_card_id<'a>(card: Element<'a, Message>, repo: &str) -> Element<'a, Message> {
+    container(card).id(card_id(repo)).width(Fill).into()
+}
+
+/// Scrolls the catalog as little as possible to show the card of `repo`.
+pub fn show_card<T: Send + 'static>(repo: &str) -> iced::Task<T> {
+    iced::advanced::widget::operate(ShowCard {
+        card_id: card_id(repo),
+        list: None,
+        card: None,
+    })
+}
+
+/// The cards differ in height, so the operation reads where the card is.
+struct ShowCard {
+    card_id: iced::widget::Id,
+    /// The frame of the catalog, and how far it is scrolled.
+    list: Option<(iced::Rectangle, f32)>,
+    card: Option<iced::Rectangle>,
+}
+
+impl ShowCard {
+    /// The offset that shows the card; none when it is in view.
+    fn offset(&self) -> Option<f32> {
+        let ((list, offset), card) = (self.list?, self.card?);
+        // The bounds of a card do not move with the scroll offset.
+        let top = card.y - list.y;
+        let bottom = top + card.height;
+        if top < offset || card.height > list.height {
+            Some(top).filter(|top| *top != offset)
+        } else if bottom > offset + list.height {
+            Some(bottom - list.height)
+        } else {
+            None
+        }
+    }
+}
+
+impl<T: Send + 'static> iced::advanced::widget::Operation<T> for ShowCard {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation<T>)) {
+        operate(self);
+    }
+
+    fn scrollable(
+        &mut self,
+        id: Option<&iced::widget::Id>,
+        bounds: iced::Rectangle,
+        _content_bounds: iced::Rectangle,
+        translation: iced::Vector,
+        _state: &mut dyn iced::advanced::widget::operation::Scrollable,
+    ) {
+        if id == Some(&catalog_id()) {
+            self.list = Some((bounds, translation.y));
+        }
+    }
+
+    fn container(&mut self, id: Option<&iced::widget::Id>, bounds: iced::Rectangle) {
+        if id == Some(&self.card_id) && self.card.is_none() {
+            self.card = Some(bounds);
+        }
+    }
+
+    fn finish(&self) -> iced::advanced::widget::operation::Outcome<T> {
+        use iced::advanced::widget::operation::{scrollable::scroll_to, Outcome};
+        match self.offset() {
+            Some(y) => Outcome::Chain(Box::new(scroll_to(
+                catalog_id(),
+                iced::widget::scrollable::AbsoluteOffset {
+                    x: None,
+                    y: Some(y),
+                },
+            ))),
+            None => Outcome::None,
+        }
+    }
+}
+
 pub fn repository_is_installed(
     repository: &str,
     registry_name: Option<&str>,
@@ -511,6 +685,7 @@ pub fn release_compatible(release: &ReleaseInfo) -> bool {
     ocs_plugin_api::manifest::host_accepts_plugin_version(release.api_version)
         && release.acadrust_compatible
         && release.rustc_compatible
+        && release.wire_schema_compatible
 }
 
 /// A repository whose releases are fetched and none of them installs here
@@ -858,7 +1033,7 @@ fn registry_notice<'a>(m: &MarketView) -> Option<Element<'a, Message>> {
 /// build pushed onto `incompatible` for the list's last section.
 fn marketplace_section<'a>(
     m: &MarketView,
-    externals: &[ExternalPlugin],
+    cards: &[CatalogEntry],
     incompatible: &mut Vec<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     let mut col = column![text(t!("Available plugins")).size(13).style(primary_style)].spacing(6);
@@ -868,14 +1043,10 @@ fn marketplace_section<'a>(
     }
 
     // Curated registry entries (from the OpenCADStudio repo).
-    for e in m.registry {
-        // A plugin installed just now keeps its card, its button a Restart.
-        if (repository_is_installed(&e.repo, Some(&e.name), externals)
-            && m.installed_now.get(&e.repo) != Some(&true))
-            || !matches_search(m.search, &[&e.name, &e.description, &e.repo])
-        {
+    for entry in cards {
+        let CatalogCard::Registry(e) = entry.card else {
             continue;
-        }
+        };
         let tags = m.release_tags.get(&e.repo).cloned().unwrap_or_default();
         let selected = m.selected_tag.get(&e.repo).cloned();
         let mut info = column![text(e.name.clone()).size(14)].spacing(4);
@@ -903,7 +1074,8 @@ fn marketplace_section<'a>(
             column![info, actions].spacing(8),
             m.selected_repo == Some(e.repo.as_str()),
         );
-        if market_incompatible(m, &e.repo) {
+        let card = with_card_id(card, &e.repo);
+        if entry.incompatible {
             incompatible.push(card);
         } else {
             visible += 1;
@@ -911,19 +1083,11 @@ fn marketplace_section<'a>(
         }
     }
 
-    // User-linked repositories join the same catalog, but curated and installed
-    // repositories are suppressed so every plugin appears only once.
-    for repo in m.repos {
-        if m.registry.iter().any(|entry| entry.repo == *repo)
-            || (repository_is_installed(repo, None, externals)
-                && m.installed_now.get(repo) != Some(&true))
-        {
+    for entry in cards {
+        let CatalogCard::Linked(repo) = entry.card else {
             continue;
-        }
+        };
         let display_name = repository_display_name(repo);
-        if !matches_search(m.search, &[&display_name, repo]) {
-            continue;
-        }
         let tags = m.release_tags.get(repo).cloned().unwrap_or_default();
         let selected = m.selected_tag.get(repo).cloned();
         let info = button(
@@ -947,7 +1111,8 @@ fn marketplace_section<'a>(
             column![info, actions].spacing(8),
             m.selected_repo == Some(repo.as_str()),
         );
-        if market_incompatible(m, repo) {
+        let card = with_card_id(card, repo);
+        if entry.incompatible {
             incompatible.push(card);
         } else {
             visible += 1;
@@ -1129,6 +1294,7 @@ pub fn view_window<'a>(
     .size(12)
     .style(muted_style);
 
+    let cards = catalog(disabled, externals, loaded, load_errors, &market);
     let mut list = column![].spacing(10);
     // Installed first, then the store, then whatever this build cannot run.
     let mut incompatible: Vec<Element<'a, Message>> = Vec::new();
@@ -1141,18 +1307,11 @@ pub fn view_window<'a>(
         );
     } else {
         let mut visible_installed = 0usize;
-        for p in externals {
-            let repository = repository_for_external(p, market.registry);
-            if !external_matches_search(p, repository.as_deref(), market.search) {
+        for entry in &cards {
+            let CatalogCard::Installed(p) = entry.card else {
                 continue;
-            }
-            // Installed just now: its store card carries the Restart button.
-            if repository
-                .as_ref()
-                .is_some_and(|repo| market.installed_now.get(repo) == Some(&true))
-            {
-                continue;
-            }
+            };
+            let repository = entry.repository.clone();
             let selected = repository.as_deref() == market.selected_repo;
             let update_tag = repository
                 .as_ref()
@@ -1176,14 +1335,11 @@ pub fn view_window<'a>(
                 pending_approval,
                 market.lockfile_error,
             );
-            if InstalledStatus::of(
-                p,
-                loaded.contains(&p.id),
-                disabled.contains(&p.id),
-                load_error,
-            )
-            .incompatible()
-            {
+            let card = match &entry.repository {
+                Some(repo) => with_card_id(card, repo),
+                None => card,
+            };
+            if entry.incompatible {
                 incompatible.push(card);
                 continue;
             }
@@ -1203,7 +1359,7 @@ pub fn view_window<'a>(
     }
     // Marketplace: install from a linked repository's releases.
     list = list.push(Space::new().height(14));
-    list = list.push(marketplace_section(&market, externals, &mut incompatible));
+    list = list.push(marketplace_section(&market, &cards, &mut incompatible));
     if !incompatible.is_empty() {
         list = list.push(Space::new().height(14));
         list = list.push(text(t!("Incompatible")).size(13).style(primary_style));
@@ -1218,6 +1374,7 @@ pub fn view_window<'a>(
         left: 0.0,
     };
     let catalog = scrollable(container(list.width(Fill)).padding(gutter))
+        .id(catalog_id())
         .height(height)
         .width(Fill);
     let search = text_input(t!("Search plugins…").as_ref(), market.search)
@@ -1462,6 +1619,7 @@ mod tests {
                 rustc_version: None,
                 rustc_declared: false,
                 rustc_compatible: true,
+                wire_schema_compatible: true,
             },
             ReleaseInfo {
                 tag: "v2.0.0".to_string(),
@@ -1472,6 +1630,7 @@ mod tests {
                 rustc_version: None,
                 rustc_declared: false,
                 rustc_compatible: true,
+                wire_schema_compatible: true,
             },
             ReleaseInfo {
                 tag: "v1.9.9".to_string(),
@@ -1482,6 +1641,7 @@ mod tests {
                 rustc_version: None,
                 rustc_declared: false,
                 rustc_compatible: true,
+                wire_schema_compatible: true,
             },
         ];
         assert_eq!(newest_update("1.3.0", &releases).as_deref(), Some("v2.0.0"));
@@ -1502,6 +1662,7 @@ mod tests {
                 rustc_version: None,
                 rustc_declared: false,
                 rustc_compatible: true,
+                wire_schema_compatible: true,
             },
             ReleaseInfo {
                 tag: "v2.0.0".to_string(),
@@ -1514,6 +1675,7 @@ mod tests {
                 rustc_version: None,
                 rustc_declared: false,
                 rustc_compatible: true,
+                wire_schema_compatible: true,
             },
         ];
         assert_eq!(newest_update("1.3.0", &releases).as_deref(), Some("v1.4.0"));
@@ -1532,6 +1694,7 @@ mod tests {
             acadrust_declared: true,
             rustc_version: Some(ocs_plugin_api::version_info::host_rustc_version().to_string()),
             rustc_declared: true,
+            wire_schema: None,
             ribbon_order: 0,
             command_prefixes: Vec::new(),
             dir: std::path::PathBuf::new(),
@@ -1597,3 +1760,7 @@ mod tests {
         assert!(!message.contains("UnknownIssuer"));
     }
 }
+
+#[cfg(test)]
+#[path = "plugin_manager_keys_tests.rs"]
+mod plugin_manager_keys_tests;

@@ -11,8 +11,10 @@ use crate::ui::messages::TextInlineMsg;
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Default)]
 struct PasteFocusProbe {
-    /// The id of the text input whose `focusable` call comes next.
-    pending: Option<Option<iced::advanced::widget::Id>>,
+    /// The id and the bounds of the last text input. Its `focusable` call
+    /// comes next, with the same bounds, unless the input is disabled: then
+    /// there is none, and the next call is another widget's.
+    pending: Option<(Option<iced::advanced::widget::Id>, iced::Rectangle)>,
     focus: Option<crate::app::PasteFocus>,
 }
 
@@ -21,21 +23,21 @@ impl iced::advanced::widget::Operation<crate::app::PasteFocus> for PasteFocusPro
     fn text_input(
         &mut self,
         id: Option<&iced::advanced::widget::Id>,
-        _bounds: iced::Rectangle,
+        bounds: iced::Rectangle,
         _state: &mut dyn iced::advanced::widget::operation::TextInput,
     ) {
-        self.pending = Some(id.cloned());
+        self.pending = Some((id.cloned(), bounds));
     }
 
     fn focusable(
         &mut self,
         _id: Option<&iced::advanced::widget::Id>,
-        _bounds: iced::Rectangle,
+        bounds: iced::Rectangle,
         state: &mut dyn iced::advanced::widget::operation::Focusable,
     ) {
         // A text input reports `text_input` then `focusable`; other
         // focusables (text editors) only the latter.
-        let Some(id) = self.pending.take() else {
+        let Some((id, _)) = self.pending.take().filter(|(_, at)| *at == bounds) else {
             return;
         };
         if state.is_focused() {
@@ -368,3 +370,7 @@ impl OpenCADStudio {
     }
 
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "clipboard_focus_tests.rs"]
+mod clipboard_focus_tests;

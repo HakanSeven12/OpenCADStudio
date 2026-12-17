@@ -584,6 +584,9 @@ fn alignment_label_group(
             }
             group.point_kinds = (1..=13).map(|k| 0x100 | k).collect();
         }
+        // The codec creates these from a recorded class run or record, which
+        // ADDALIGNMENTLABELGROUP does not offer.
+        Kind::StaEqu | Kind::DesignSpeed | Kind::SuperElevation | Kind::VerticalGeomPoint | Kind::Cant => return None,
     }
     (!group.labels.is_empty()).then_some(group)
 }
@@ -605,22 +608,12 @@ impl OpenCADStudio {
                 }
                 self.push_undo_snapshot(i, name);
                 let doc = &mut self.tabs[i].scene.session.document;
-                let mut failed = None;
-                for p in &req.points {
-                    match c3d::add_cogo_point(doc, None, Vector3::new(p.x, p.y, p.z), None, None, layer) {
-                        Ok(h) => changes.push((h, ChangeKind::Added)),
-                        Err(e) => {
-                            failed = Some(refused(e));
-                            break;
-                        }
-                    }
-                }
-                match failed {
-                    // Nothing written: the drawing is as it was.
-                    Some(error) if changes.is_empty() => return Err(error),
-                    Some(error) => format!("{} {error}", crate::tf!("{} point(s) created.", changes.len())),
-                    None => crate::tf!("{} point(s) created.", changes.len()).into_owned(),
-                }
+                // One pass over the point database for all of them.
+                let new: Vec<_> = req.points.iter().map(|p| (None, Vector3::new(p.x, p.y, p.z), None)).collect();
+                // Nothing written on a refusal: the drawing is as it was.
+                let handles = c3d::create::add_cogo_points(doc, &new, layer).map_err(refused)?;
+                changes.extend(handles.into_iter().map(|h| (h, ChangeKind::Added)));
+                crate::tf!("{} point(s) created.", changes.len()).into_owned()
             }
             "CREATEPOINTLABELSTYLE" => {
                 let points = req.objects[0].clone();
@@ -630,12 +623,22 @@ impl OpenCADStudio {
                     return Err(crate::t!("The text height must be positive and the color 1 to 255.").into_owned());
                 }
                 let orientation = req.text("orientation").and_then(|t| crate::modules::civil::LABEL_ORIENTATIONS.iter().position(|o| *o == t)).map(|o| o as i32);
+                // The height is given as plotted, as the style editor shows
+                // it: millimetres, or inches in an imperial drawing; the
+                // style keeps it in drawing units.
+                let units = self.tabs[i].scene.session.document.header.insertion_units;
+                let typed_mm = if matches!(units, 1 | 2 | 3 | 10 | 21) { 25.4 } else { 1.0 };
+                let height = match crate::entities::units::insunits_to_mm(units) {
+                    Some(unit_mm) if units != 0 => height.map(|h| h * typed_mm / unit_mm),
+                    _ => height,
+                };
+                let named = req.text("name").map(str::trim).filter(|n| !n.is_empty()).map(str::to_string);
                 self.push_undo_snapshot(i, name);
                 let doc = &mut self.tabs[i].scene.session.document;
-                // The first free "Point Label Style n".
+                // The name given, else the first free "Point Label Style n".
                 let mut k = 1;
                 let (style, h) = loop {
-                    let style = format!("Point Label Style {k}");
+                    let style = named.clone().unwrap_or_else(|| format!("Point Label Style {k}"));
                     let made = c3d::add_point_label_style(doc, &style, |s| {
                         if orientation.is_some() {
                             s.settings.orientation = orientation;
@@ -651,6 +654,9 @@ impl OpenCADStudio {
                     });
                     match made {
                         Ok(h) => break (style, h),
+                        Err(e) if named.is_some() && e.to_string().contains("exists") => {
+                            return Err(crate::tf!("A label style named {} already exists.", style).into_owned());
+                        }
                         Err(e) if k < 1000 && e.to_string().contains("exists") => k += 1,
                         Err(e) => return Err(refused(e)),
                     }
@@ -825,10 +831,12 @@ impl OpenCADStudio {
                     texts: texts.iter().map(|t| t.to_string()).collect(),
                     sources: sources.iter().map(|h| h.value()).collect(),
                 };
+                // A feature line's arcs become chords within 1 mm.
+                let mid_ordinate = 0.001 * 1000.0 / super::commands::units_mm(doc.header.insertion_units);
                 let lines = |sources: &[Handle]| c3d::TinLines {
                     objects: sources.len() as u32,
                     polylines: Vec::new(),
-                    mid_ordinate: 1.0,
+                    mid_ordinate,
                     maximum_distance: 0.0,
                     weeding_distance: 0.0,
                     weeding_angle: 0.0,
@@ -883,6 +891,84 @@ impl OpenCADStudio {
                 changes.push((alignment, ChangeKind::Modified));
                 changes.push((h, ChangeKind::Added));
                 crate::tf!("Profile {} created.", profile).into_owned()
+            }
+            "SURFACEINTERSECT" => {
+                let pick = |slot: usize| req.objects[slot].first().copied().ok_or_else(|| crate::t!("Select a TIN surface.").into_owned());
+                let (a, b) = (pick(0)?, pick(1)?);
+                let min_length = req.value("min_length", 0.001);
+                if min_length.is_nan() || min_length < 0.0 {
+                    return Err(crate::t!("The minimum length cannot be negative.").into_owned());
+                }
+                let layer = self.tabs[i].active_layer.clone();
+                // Worked out before the undo snapshot, so a refused pick leaves no empty undo step.
+                let result = crate::scene::surface_intersect::compute(&self.tabs[i].scene.session.document, a, b, min_length)?;
+                self.push_undo_snapshot(i, name);
+                let doc = &mut self.tabs[i].scene.session.document;
+                let (h, report) = crate::scene::surface_intersect::add(doc, a, b, &layer, min_length, &result)?;
+                changes.push((h, ChangeKind::Added));
+                let mut message = crate::tf!("Surface intersection: {} string(s), {} closed, {} long.", report.strings, report.closed, crate::entities::common::format_length(report.length)).into_owned();
+                if report.coincident_edges > 0 {
+                    message.push(' ');
+                    message.push_str(&crate::tf!("The surfaces coincide over {}, outlined by {} grey string(s).", crate::entities::common::format_area(report.coincident_area), report.coincident_edges));
+                }
+                message
+            }
+            "SURFACETIE" => {
+                use crate::scene::surface_tie::{self as tie, Corners, Missing, TieLink, TieSettings, TieSide};
+                let base = req.objects[0].first().copied().ok_or_else(|| crate::t!("Select a base string.").into_owned())?;
+                let target = req.objects[1].first().copied().ok_or_else(|| crate::t!("Select a TIN surface.").into_owned())?;
+                let slope = |key: &str, default: &str| tie::parse_slope(req.text(key).unwrap_or(default)).ok_or_else(|| crate::t!("A slope is 1 in x, x:1 or a percentage.").into_owned());
+                let (cut_grade, fill_grade) = (slope("cut", "1 in 2")?, slope("fill", "1 in 4")?);
+                let (interval, max_distance) = (req.value("interval", 1.0), req.value("max_distance", 50.0));
+                if !(interval > 0.0 && interval.is_finite() && max_distance > 0.0 && max_distance.is_finite()) {
+                    return Err(crate::t!("The interval and the longest batter must be more than 0.").into_owned());
+                }
+                let chainage = |key: &str| match req.text(key).map(str::trim) {
+                    None | Some(".") => Ok(None),
+                    Some(text) => crate::entities::common::parse_typed_length(text).filter(|v| v.is_finite()).map(Some).ok_or_else(|| crate::t!("A chainage is a number, or . for the end of the string.").into_owned()),
+                };
+                let (start, stop) = (chainage("start")?, chainage("stop")?);
+                if matches!((start, stop), (Some(a), Some(b)) if b < a) {
+                    return Err(crate::t!("The end chainage is before the start chainage.").into_owned());
+                }
+                let side = match req.text("side") {
+                    Some("Left") => TieSide::Left,
+                    Some("Both") => TieSide::Both,
+                    _ => TieSide::Right,
+                };
+                let corners = if req.text("corners") == Some("Square") { Corners::Square } else { Corners::Round };
+                let yes = |key: &str| req.text(key) == Some("Yes");
+                let settings = TieSettings { side, cut_grade, fill_grade, interval, corners, start, stop, max_distance, batter_lines: yes("lines") };
+                let link = TieLink { base, target, alignment: req.objects[2].first().copied(), surface: None, settings };
+                let layer = self.tabs[i].active_layer.clone();
+                self.push_undo_snapshot(i, name);
+                let doc = &mut self.tabs[i].scene.session.document;
+                let (h, report) = tie::create(doc, link, &layer, yes("surface"))?;
+                changes.push((h, ChangeKind::Added));
+                let mut message = crate::tf!("Surface tie: {} batter(s), {} daylight string(s).", report.stations, report.strings).into_owned();
+                if !report.missing.is_empty() {
+                    let why = |m: Missing| match m {
+                        Missing::OffSurface => crate::t!("off the surface"),
+                        Missing::NotReached => crate::t!("not reached"),
+                        Missing::InGap => crate::t!("in a gap"),
+                    };
+                    let mut listed: Vec<String> = report.missing.iter().take(20).map(|m| format!("{} ({})", crate::entities::common::format_length(m.chainage), why(m.why))).collect();
+                    if report.missing.len() > 20 {
+                        listed.push("...".into());
+                    }
+                    message.push(' ');
+                    message.push_str(&crate::tf!("No daylight at {} station(s): {}.", report.missing.len(), listed.join(", ")));
+                }
+                if report.trimmed > 0 {
+                    message.push(' ');
+                    message.push_str(&crate::tf!("{} batter(s) cut off at inside corners.", report.trimmed));
+                }
+                if let Some(surface) = report.surface {
+                    changes.push((surface, ChangeKind::Added));
+                    message.push(' ');
+                    message.push_str(&crate::t!("The batters' TIN surface is made too."));
+                }
+                message
             }
             "CREATESURFACEPROFILE" => {
                 let alignment = *req.objects[0].first().ok_or("no alignment")?;
@@ -1773,9 +1859,11 @@ impl OpenCADStudio {
                     }
                 }
                 let doc = &self.tabs[i].scene.session.document;
-                // Coordinates as the drawing's units show them: 4 places, m or '.
+                // Coordinates as the drawing's units show them: its coordinate
+                // precision (4 places where it keeps none), m or '.
                 let unit = crate::modules::civil::point_alignment::unit_mark(doc.header.insertion_units);
-                let (n, e) = (format!("{:.4}{unit}", at.y), format!("{:.4}{unit}", at.x));
+                let places = c3d::ambient_precision(doc).coordinate.map_or(4, |p| p as usize);
+                let (n, e) = (format!("{:.*}{unit}", places, at.y), format!("{:.*}{unit}", places, at.x));
                 self.tabs[i].dirty = true;
                 self.tabs[i].scene.bump_entities(&[(point, ChangeKind::Added)]);
                 if echo {

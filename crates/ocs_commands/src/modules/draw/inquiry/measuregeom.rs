@@ -585,8 +585,8 @@ impl MeasureGeomCommand {
 
     fn arc_prompt(&self) -> String {
         if self.chord_step() {
-            let default = format!("{:.4}", self.tangent_degrees());
-            let default = default.trim_end_matches('0').trim_end_matches('.');
+            let default =
+                crate::entities::prompt_values::angle(self.tangent_degrees().to_radians());
             return crate::tr!("measurement", "arc-chord-direction", default = default);
         }
         match self.arc_sub {
@@ -2330,6 +2330,22 @@ mod measurement_tests {
             1
         ))
         .contains("3.0000"));
+    }
+
+    /// The typed chord is read from the X axis, not from ANGBASE, so the
+    /// default is too.
+    #[test]
+    fn chord_direction_default_follows_aunits() {
+        use crate::modules::prompt_units_test_support::{in_drawing_units, plain, with_angbase_90};
+        let mut command = MeasureGeomCommand::new();
+        command.arc_sub = Sub::ArcRadiusAngleDir { r: 1.0, angle: 1.0 };
+        command.tangent = Some(Vec2::Y);
+        for text in [
+            in_drawing_units(|| command.arc_prompt()),
+            with_angbase_90(|| command.arc_prompt()),
+        ] {
+            assert!(plain(&text).ends_with("<90d>:"), "{text}");
+        }
     }
 }
 

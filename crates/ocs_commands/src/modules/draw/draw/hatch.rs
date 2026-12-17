@@ -260,6 +260,18 @@ enum HatchStep {
     Width,
     /// Draw: Length's distance along the last segment.
     Length,
+    /// Properties: the pattern name, Solid or User defined.
+    PropPattern,
+    /// Properties: a named pattern's scale, then its angle.
+    PropScale,
+    PropAngle,
+    /// Properties, User defined: the lines' angle, spacing and crossing.
+    UserAngle,
+    UserSpacing,
+    UserDouble,
+    /// remove Boundaries: each pick takes away the boundary nearest it, an
+    /// island alone or a whole area when it is the outer one (#5071).
+    RemoveBoundary,
 }
 
 /// A draw-mode boundary made by a drawing command's own steps.
@@ -587,6 +599,11 @@ pub struct HatchCommand {
     plane: WorkingPlane,
     /// HPGAPTOL: gaps up to this size count as closed for a picked point.
     gap_tolerance: f64,
+    /// Properties, User defined: the spacing typed before the crossing.
+    user_spacing: f64,
+    /// The Hatch panel's Inherit Properties: the next pick is a hatch whose
+    /// settings the panel takes (#4982).
+    inherit_pick: bool,
 }
 
 impl HatchCommand {
@@ -630,6 +647,7 @@ impl HatchCommand {
             fill: None,
             angle_override: None,
             scale_override: None,
+            user_spacing: 1.0,
             default_origin: [0.0, 0.0],
             associative: true,
             separate_hatches: false,
@@ -649,6 +667,7 @@ impl HatchCommand {
             inherited,
             plane,
             gap_tolerance: 0.0,
+            inherit_pick: false,
         };
         command.set_object_selection(selected_objects);
         command
@@ -664,6 +683,12 @@ impl HatchCommand {
         self.gradient = true;
         self.inherited = None;
         self.fill = Some(HatchFill::Gradient(GradientKind::Linear, false));
+        self
+    }
+
+    /// Start at the internal point prompt whatever method was used last.
+    pub fn with_pick_start(mut self) -> Self {
+        self.mode = HatchMode::PickInside;
         self
     }
 
@@ -749,6 +774,48 @@ impl HatchCommand {
         self.point_regions.len() + self.object_regions.len()
     }
 
+    /// Takes away the boundary nearest `p`: an island ring alone, or the
+    /// whole area when the nearest ring is its outer one.
+    fn remove_boundary_at(&mut self, p: [f64; 2]) -> bool {
+        let p = glam::DVec2::from(p);
+        let ring_distance = |ring: &Vec<[f64; 2]>| {
+            (0..ring.len())
+                .map(|i| {
+                    let a = glam::DVec2::from(ring[i]);
+                    let b = glam::DVec2::from(ring[(i + 1) % ring.len()]);
+                    let t = ((p - a).dot(b - a) / (b - a).length_squared().max(1e-300))
+                        .clamp(0.0, 1.0);
+                    p.distance(a + (b - a) * t)
+                })
+                .fold(f64::INFINITY, f64::min)
+        };
+        let mut best: Option<(f64, bool, usize, usize)> = None;
+        for (objects, regions) in [(false, &self.point_regions), (true, &self.object_regions)] {
+            for (r, region) in regions.iter().enumerate() {
+                for (k, ring) in region.iter().enumerate() {
+                    let d = ring_distance(ring);
+                    if best.is_none_or(|(bd, ..)| d < bd) {
+                        best = Some((d, objects, r, k));
+                    }
+                }
+            }
+        }
+        let Some((_, objects, r, k)) = best else {
+            return false;
+        };
+        let regions = if objects {
+            &mut self.object_regions
+        } else {
+            &mut self.point_regions
+        };
+        if k == 0 {
+            regions.remove(r);
+        } else {
+            regions[r].remove(k);
+        }
+        true
+    }
+
     /// Switch to a boundary method typed at a prompt.
     fn choose(&mut self, mode: HatchMode) -> CmdResult {
         self.mode = mode;
@@ -777,7 +844,7 @@ impl HatchCommand {
             crate::tr!(
                 "hatch-cmd",
                 "current-path",
-                width = format!("{:.4}", self.prefs.width),
+                width = crate::entities::prompt_values::length(self.prefs.width),
                 alignment = self.alignment_label()
             )
         } else {
@@ -804,6 +871,104 @@ impl HatchCommand {
         } else {
             HatchFill::Pattern(name)
         }
+    }
+
+    /// The current fill's name as the Properties prompt offers it.
+    fn fill_name(&self) -> String {
+        match self.current_fill() {
+            HatchFill::Solid => "SOLID".into(),
+            HatchFill::Pattern(name) => name,
+            HatchFill::User { .. } => "_USER".into(),
+            fill => fill_pattern(&fill, 0.0, &self.gradient_colors).0,
+        }
+    }
+
+    fn user_double(&self) -> bool {
+        matches!(self.current_fill(), HatchFill::User { double: true, .. })
+    }
+
+    /// The Properties option's answers, typed at the command line: a
+    /// pattern by name with its scale and angle, Solid, or User defined
+    /// lines with their angle, spacing and crossing. Enter keeps a value.
+    /// They go through the Hatch panel's settings.
+    fn on_properties(&mut self, input: &str) -> CmdResult {
+        let upper = input.trim().to_ascii_uppercase();
+        let mut settings = self.current_settings();
+        let number = || input.trim().parse::<f64>().ok().filter(|v| v.is_finite());
+        let next = match self.step {
+            HatchStep::PropPattern => match upper.as_str() {
+                "" => match settings.fill {
+                    HatchFill::Pattern(_) => HatchStep::PropScale,
+                    HatchFill::User { .. } => HatchStep::UserAngle,
+                    _ => HatchStep::Main,
+                },
+                "S" | "SOLID" => {
+                    settings.fill = HatchFill::Solid;
+                    HatchStep::Main
+                }
+                "U" | "USER" | "_USER" => HatchStep::UserAngle,
+                name => match crate::scene::model::hatch_patterns::find(name) {
+                    Some(entry) => {
+                        settings.fill = HatchFill::Pattern(entry.name.clone());
+                        HatchStep::PropScale
+                    }
+                    None => return CmdResult::ReportError(crate::tr!("hatch-cmd", "unknown-pattern")),
+                },
+            },
+            HatchStep::PropScale | HatchStep::UserSpacing => {
+                if !upper.is_empty() {
+                    match parse_number(input) {
+                        Some(value) if value > 0.0 => {
+                            if self.step == HatchStep::PropScale {
+                                settings.scale = value;
+                            } else {
+                                self.user_spacing = value;
+                            }
+                        }
+                        Some(_) => return CmdResult::ReportError(crate::tr!("hatch-cmd", "positive")),
+                        None => return CmdResult::ReportError(crate::tr!("hatch-cmd", "numeric")),
+                    }
+                }
+                if self.step == HatchStep::PropScale {
+                    HatchStep::PropAngle
+                } else {
+                    HatchStep::UserDouble
+                }
+            }
+            HatchStep::PropAngle | HatchStep::UserAngle => {
+                if !upper.is_empty() {
+                    match number() {
+                        Some(value) => settings.angle_deg = value,
+                        None => return CmdResult::ReportError(crate::tr!("hatch-cmd", "numeric")),
+                    }
+                }
+                if self.step == HatchStep::PropAngle {
+                    HatchStep::Main
+                } else {
+                    if let HatchFill::User { spacing, .. } = self.current_fill() {
+                        self.user_spacing = spacing;
+                    }
+                    HatchStep::UserSpacing
+                }
+            }
+            HatchStep::UserDouble => {
+                let double = match upper.as_str() {
+                    "" => self.user_double(),
+                    "Y" | "YES" => true,
+                    "N" | "NO" => false,
+                    _ => return CmdResult::ReportError(t!("Invalid option keyword.").into_owned()),
+                };
+                settings.fill = HatchFill::User {
+                    spacing: self.user_spacing,
+                    double,
+                };
+                HatchStep::Main
+            }
+            _ => HatchStep::Main,
+        };
+        self.apply_settings(settings);
+        self.step = next;
+        CmdResult::NeedPoint
     }
 
     /// The settings the Hatch panel shows.
@@ -1407,7 +1572,9 @@ impl CadCommand for HatchCommand {
     }
 
     fn prompt(&self) -> String {
-        let text = if let Some(shape) = &self.shape {
+        let text = if self.inherit_pick {
+            t!("Select hatch object:").into_owned()
+        } else if let Some(shape) = &self.shape {
             shape.prompt()
         } else {
             match self.step {
@@ -1425,8 +1592,43 @@ impl CadCommand for HatchCommand {
                     width = crate::entities::prompt_values::length(self.prefs.width)
                 ),
                 HatchStep::Length => crate::tr!("hatch-cmd", "length"),
+                HatchStep::PropPattern => {
+                    crate::tr!("hatch-cmd", "prop-pattern", current = self.fill_name())
+                }
+                HatchStep::PropScale => crate::tr!(
+                    "hatch-cmd",
+                    "prop-scale",
+                    value = crate::entities::prompt_values::length(self.current_settings().scale)
+                ),
+                HatchStep::PropAngle => crate::tr!(
+                    "hatch-cmd",
+                    "prop-angle",
+                    value = format!("{}", self.current_settings().angle_deg)
+                ),
+                HatchStep::UserAngle => crate::tr!(
+                    "hatch-cmd",
+                    "user-angle",
+                    value = format!("{}", self.current_settings().angle_deg)
+                ),
+                HatchStep::UserSpacing => crate::tr!(
+                    "hatch-cmd",
+                    "user-spacing",
+                    value = crate::entities::prompt_values::length(self.user_spacing)
+                ),
+                HatchStep::UserDouble => crate::tr!(
+                    "hatch-cmd",
+                    "user-double",
+                    value = if self.user_double() { "Y" } else { "N" }
+                ),
+                HatchStep::RemoveBoundary => crate::tr!("hatch-cmd", "remove"),
                 HatchStep::Main => match self.mode {
+                    HatchMode::PickInside if self.region_count() > 0 => {
+                        crate::tr!("hatch-cmd", "pick-more")
+                    }
                     HatchMode::PickInside => crate::tr!("hatch-cmd", "pick"),
+                    HatchMode::SelectObjects if self.region_count() > 0 => {
+                        crate::tr!("hatch-cmd", "select-more")
+                    }
                     HatchMode::SelectObjects => crate::tr!("hatch-cmd", "select"),
                     HatchMode::Manual if self.manual_pts.is_empty() => {
                         if self.prefs.path {
@@ -1461,6 +1663,9 @@ impl CadCommand for HatchCommand {
 
     fn options(&self) -> Vec<crate::command::CmdOption> {
         use crate::command::CmdOption;
+        if self.inherit_pick {
+            return Vec::new();
+        }
         if let Some(shape) = &self.shape {
             let mut options = shape.command().options();
             options.retain(|option| option.keyword != "TTT");
@@ -1473,6 +1678,11 @@ impl CadCommand for HatchCommand {
         };
         match self.step {
             HatchStep::DrawMode => vec![CmdOption::new("Area", "A"), CmdOption::new("Path", "P")],
+            HatchStep::PropPattern => vec![
+                CmdOption::new("Solid", "S"),
+                CmdOption::new("User defined", "U"),
+            ],
+            HatchStep::UserDouble => vec![CmdOption::new("Yes", "Y"), CmdOption::new("No", "N")],
             HatchStep::Alignment => vec![
                 CmdOption::new("Center", "C"),
                 CmdOption::new("Inside", "I"),
@@ -1481,11 +1691,15 @@ impl CadCommand for HatchCommand {
             HatchStep::Main => match self.mode {
                 HatchMode::PickInside => {
                     let mut options = vec![
+                        CmdOption::new("Properties", "P"),
                         CmdOption::new("Select objects", "S"),
                         CmdOption::new("Draw", "D"),
-                        CmdOption::new("Undo", "U"),
-                        CmdOption::new("seTtings", "T"),
                     ];
+                    if self.region_count() > 0 {
+                        options.push(CmdOption::new("remove Boundaries", "B"));
+                    }
+                    options.push(CmdOption::new("Undo", "U"));
+                    options.push(CmdOption::new("seTtings", "T"));
                     accept(&mut options);
                     options
                 }
@@ -1493,9 +1707,12 @@ impl CadCommand for HatchCommand {
                     let mut options = vec![
                         CmdOption::new("picK internal point", "K"),
                         CmdOption::new("Draw", "D"),
-                        CmdOption::new("Undo", "U"),
-                        CmdOption::new("seTtings", "T"),
                     ];
+                    if self.region_count() > 0 {
+                        options.push(CmdOption::new("remove Boundaries", "B"));
+                    }
+                    options.push(CmdOption::new("Undo", "U"));
+                    options.push(CmdOption::new("seTtings", "T"));
                     accept(&mut options);
                     options
                 }
@@ -1551,6 +1768,9 @@ impl CadCommand for HatchCommand {
     }
 
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
+        if self.inherit_pick {
+            return CmdResult::NeedPoint;
+        }
         if let Some(shape) = &mut self.shape {
             if shape.wants_tangent() {
                 return CmdResult::ReportMeasurement(crate::tr!("hatch-cmd", "ttr-requires-star"));
@@ -1560,13 +1780,27 @@ impl CadCommand for HatchCommand {
         }
         let pt = self.plane.to_local(pt);
         match self.step {
-            HatchStep::DrawMode | HatchStep::Alignment => {
+            HatchStep::DrawMode
+            | HatchStep::Alignment
+            | HatchStep::PropPattern
+            | HatchStep::UserDouble => {
                 return CmdResult::ReportError(t!("Invalid option keyword.").into_owned());
             }
-            HatchStep::Width => return CmdResult::NeedPoint,
+            HatchStep::Width
+            | HatchStep::PropScale
+            | HatchStep::PropAngle
+            | HatchStep::UserAngle
+            | HatchStep::UserSpacing => return CmdResult::NeedPoint,
             HatchStep::Length => {
                 let last = self.manual_pts.last().copied().unwrap_or(pt);
                 return self.add_length(last.distance(pt));
+            }
+            HatchStep::RemoveBoundary => {
+                self.remove_boundary_at([pt.x, pt.y]);
+                if self.region_count() == 0 {
+                    self.step = HatchStep::Main;
+                }
+                return CmdResult::NeedPoint;
             }
             HatchStep::Main => {}
         }
@@ -1635,6 +1869,11 @@ impl CadCommand for HatchCommand {
     }
 
     fn on_enter(&mut self) -> CmdResult {
+        if self.inherit_pick {
+            // Enter or Esc leaves the pick and keeps the command.
+            self.inherit_pick = false;
+            return CmdResult::NeedPoint;
+        }
         if let Some(shape) = &mut self.shape {
             if shape.wants_tangent() {
                 return CmdResult::ReportMeasurement(crate::tr!("hatch-cmd", "ttr-requires"));
@@ -1649,7 +1888,10 @@ impl CadCommand for HatchCommand {
             return self.finish_shape(result);
         }
         match self.step {
-            HatchStep::Alignment | HatchStep::Width | HatchStep::Length => {
+            HatchStep::Alignment
+            | HatchStep::Width
+            | HatchStep::Length
+            | HatchStep::RemoveBoundary => {
                 self.step = HatchStep::Main;
                 return CmdResult::NeedPoint;
             }
@@ -1657,6 +1899,12 @@ impl CadCommand for HatchCommand {
                 self.step = HatchStep::Main;
                 return self.current_mode();
             }
+            HatchStep::PropPattern
+            | HatchStep::PropScale
+            | HatchStep::PropAngle
+            | HatchStep::UserAngle
+            | HatchStep::UserSpacing
+            | HatchStep::UserDouble => return self.on_properties(""),
             HatchStep::Main => {}
         }
         if self.mode == HatchMode::Manual {
@@ -1752,7 +2000,31 @@ impl CadCommand for HatchCommand {
     }
 
     fn on_escape(&mut self) -> CmdResult {
+        if self.inherit_pick {
+            self.inherit_pick = false;
+            return CmdResult::NeedPoint;
+        }
         CmdResult::Cancel
+    }
+
+    fn needs_entity_pick(&self) -> bool {
+        self.inherit_pick
+    }
+
+    fn on_entity_pick(&mut self, handle: Handle, _pt: DVec3) -> CmdResult {
+        if !self.inherit_pick || handle.is_null() {
+            return CmdResult::NeedPoint;
+        }
+        self.inherit_pick = false;
+        CmdResult::Request(HostRequest::HatchInherit(handle))
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
     }
 
     fn wants_text_input(&self) -> bool {
@@ -1760,6 +2032,9 @@ impl CadCommand for HatchCommand {
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
+        if self.inherit_pick {
+            return Some(CmdResult::NeedPoint);
+        }
         let input = text.trim();
         let upper = input.to_ascii_uppercase();
         let point_or_keyword =
@@ -1830,6 +2105,19 @@ impl CadCommand for HatchCommand {
                     Some(value) => Some(self.add_length(value)),
                     None if typed_point => None,
                     None => Some(CmdResult::ReportError(crate::tr!("hatch-cmd", "numeric"))),
+                };
+            }
+            HatchStep::PropPattern
+            | HatchStep::PropScale
+            | HatchStep::PropAngle
+            | HatchStep::UserAngle
+            | HatchStep::UserSpacing
+            | HatchStep::UserDouble => return Some(self.on_properties(input)),
+            HatchStep::RemoveBoundary => {
+                return if typed_point {
+                    None
+                } else {
+                    Some(point_or_keyword())
                 };
             }
             HatchStep::Main => {}
@@ -1925,7 +2213,16 @@ impl CadCommand for HatchCommand {
                     // reference takes picK at its own pick prompt.
                     "S" | "SELECT" => Some(self.choose(HatchMode::SelectObjects)),
                     "K" | "PICK" => Some(self.choose(HatchMode::PickInside)),
+                    // At Select objects, P is Previous.
+                    "P" | "PROPERTIES" if picking => {
+                        self.step = HatchStep::PropPattern;
+                        Some(CmdResult::NeedPoint)
+                    }
                     "D" | "DRAW" => Some(self.choose(HatchMode::Manual)),
+                    "B" | "REMOVE" if self.region_count() > 0 => {
+                        self.step = HatchStep::RemoveBoundary;
+                        Some(CmdResult::NeedPoint)
+                    }
                     "T" | "SETTINGS" => Some(CmdResult::Request(HostRequest::ShowHatchPanel)),
                     "U" | "UNDO" if picking => {
                         self.point_regions.pop();
@@ -2002,13 +2299,26 @@ impl CadCommand for HatchCommand {
 
 impl crate::command::PointStepDetails for HatchCommand {
     fn wants_raw_point(&self) -> bool {
-        self.shape.is_none() && self.mode == HatchMode::PickInside && self.step == HatchStep::Main
+        !self.inherit_pick
+            && self.shape.is_none()
+            && (self.step == HatchStep::RemoveBoundary
+                || self.mode == HatchMode::PickInside && self.step == HatchStep::Main)
+    }
+}
+
+impl crate::command::EntityPickOptions for HatchCommand {
+    fn entity_pick_includes_fills(&self) -> bool {
+        true
+    }
+    fn entity_pick_highlights_hover(&self) -> bool {
+        true
     }
 }
 
 impl crate::command::SelectionGathering for HatchCommand {
     fn is_selection_gathering(&self) -> bool {
-        self.shape.is_none()
+        !self.inherit_pick
+            && self.shape.is_none()
             && self.mode == HatchMode::SelectObjects
             && self.step == HatchStep::Main
     }
@@ -2089,6 +2399,10 @@ impl crate::command::HatchPanel for HatchCommand {
     }
     fn set_hatch_settings(&mut self, settings: HatchSettings) {
         self.apply_settings(settings);
+    }
+    fn begin_hatch_inherit(&mut self) -> bool {
+        self.inherit_pick = true;
+        true
     }
     fn hatch_preview_models(&self) -> Option<Vec<HatchModel>> {
         let mut rings = self.combined_rings();

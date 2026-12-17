@@ -1980,7 +1980,7 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 /// them, and in the drawing's units with every place LUPREC asks for, as LIST
 /// writes them.
 fn start_massprop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
-    use crate::entities::prompt_values::{area, decimal, length};
+    use crate::entities::prompt_values::{area_value as area, decimal, length};
     let selected = app.tabs[i].scene.selected_entities();
     let plane = app.tabs[i].ucs_xform().working_plane();
     if selected.is_empty() {
@@ -1991,6 +1991,10 @@ fn start_massprop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
         app.tabs[i].active_cmd = Some(Box::new(cmd));
         return Some(Task::none());
     } else {
+        // Running totals for a closing summary line over several objects:
+        // (count, area or volume, perimeter, weighted centroid, all in the XY plane).
+        let mut flat = (0usize, 0.0, 0.0, DVec3::ZERO, true);
+        let mut solid = (0usize, 0.0, DVec3::ZERO);
         for (handle, _) in &selected {
             if let Some(entity) = app.tabs[i].scene.session.document.get_entity(*handle) {
                 use crate::entities::traits::EntityTypeOps;
@@ -2022,6 +2026,9 @@ fn start_massprop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
                     };
                     // Volume and moments are not lengths: they keep the
                     // decimal form at LUPREC in every LUNITS mode.
+                    solid.0 += 1;
+                    solid.1 += p.volume;
+                    solid.2 += DVec3::from(p.centroid) * p.volume;
                     let [x, y, z] = p.centroid.map(length);
                     let [ix, iy, iz] = p.moment_of_inertia.map(decimal);
                     let [pxy, pyz, pzx] = p.product_of_inertia.map(decimal);
@@ -2064,7 +2071,13 @@ fn start_massprop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
                     let centroid = plane.to_local(world);
                     // An object in the UCS XY plane has a 2D centroid; any
                     // other a 3D one, as the Reference Application gives a region's.
-                    let text = if lies_in_xy_plane(entity, plane, world) {
+                    let in_plane = lies_in_xy_plane(entity, plane, world);
+                    flat.0 += 1;
+                    flat.1 += props.area;
+                    flat.2 += props.perimeter;
+                    flat.3 += centroid * props.area;
+                    flat.4 &= in_plane;
+                    let text = if in_plane {
                         crate::tf!(
                             "{}  Area={}  Perimeter={}  Centroid=({},{})",
                             crate::entities::names::dxf_name(entity),
@@ -2087,6 +2100,46 @@ fn start_massprop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
                     app.command_line.push_output(text.as_ref());
                 }
             }
+        }
+        // Several objects: one line with their sum, for quantities (#4981).
+        // The centroid is the area- (or volume-) weighted mean of theirs.
+        if flat.0 > 1 {
+            let c = if flat.1.abs() > 0.0 { flat.3 / flat.1 } else { DVec3::ZERO };
+            let text = if flat.4 {
+                crate::tf!(
+                    "Total ({})  Area={}  Perimeter={}  Centroid=({},{})",
+                    flat.0,
+                    area(flat.1),
+                    length(flat.2),
+                    length(c.x),
+                    length(c.y),
+                )
+            } else {
+                crate::tf!(
+                    "Total ({})  Area={}  Perimeter={}  Centroid=({},{},{})",
+                    flat.0,
+                    area(flat.1),
+                    length(flat.2),
+                    length(c.x),
+                    length(c.y),
+                    length(c.z),
+                )
+            };
+            app.command_line.push_output(text.as_ref());
+        }
+        if solid.0 > 1 {
+            let c = if solid.1.abs() > 0.0 { solid.2 / solid.1 } else { DVec3::ZERO };
+            app.command_line.push_output(
+                crate::tf!(
+                    "Total ({})  Volume={}  Centroid=({},{},{})",
+                    solid.0,
+                    decimal(solid.1),
+                    length(c.x),
+                    length(c.y),
+                    length(c.z),
+                )
+                .as_ref(),
+            );
         }
     }
     // The report runs past the few overlay lines (a solid's Volume line

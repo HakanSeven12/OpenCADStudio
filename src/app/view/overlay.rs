@@ -296,6 +296,10 @@ impl MTextPreview {
 
 #[derive(Default)]
 struct MTextPreviewState {
+    /// The glyph strokes and fills, tessellated once per change of the text
+    /// or its placement rather than on every frame (#5070).
+    glyphs: iced::widget::canvas::Cache,
+    glyphs_key: std::cell::Cell<u64>,
     dragging: bool,
     /// A ruler drag: where it started (px) and the box width then.
     width_drag: Option<(f32, f32)>,
@@ -456,7 +460,7 @@ impl iced::widget::canvas::Program<Message> for MTextPreview {
 
     fn draw(
         &self,
-        _state: &MTextPreviewState,
+        state: &MTextPreviewState,
         renderer: &iced::Renderer,
         theme: &Theme,
         bounds: iced::Rectangle,
@@ -638,43 +642,91 @@ impl iced::widget::canvas::Program<Message> for MTextPreview {
             }
         }
         let shows_through = self.drawing_shows_through();
-        for (tris, col) in &self.fills {
-            let col = if shows_through {
-                *col
-            } else {
-                readable_on(*col, theme.palette().background.base)
-            };
-            let path = Path::new(|p| {
-                for t in tris.chunks_exact(3) {
-                    p.move_to(map(t[0].0, t[0].1));
-                    p.line_to(map(t[1].0, t[1].1));
-                    p.line_to(map(t[2].0, t[2].1));
-                    p.close();
+        // The glyphs are cached: rebuilding their paths every frame (each
+        // caret blink and mouse move) made a text of a few lines crawl.
+        let key = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::hash::DefaultHasher::new();
+            for (tris, col) in &self.fills {
+                for (x, y) in tris {
+                    (x.to_bits(), y.to_bits()).hash(&mut h);
                 }
-            });
-            frame.fill(&path, col);
-        }
-        for (seg, col, width) in &self.segments {
-            if seg.len() < 2 {
-                continue;
+                [col.r, col.g, col.b].map(f32::to_bits).hash(&mut h);
             }
-            let path = Path::new(|p| {
-                p.move_to(map(seg[0].0, seg[0].1));
-                for &(x, y) in &seg[1..] {
-                    p.line_to(map(x, y));
+            for (seg, col, width) in &self.segments {
+                for (x, y) in seg {
+                    (x.to_bits(), y.to_bits()).hash(&mut h);
                 }
-            });
-            // Where the drawing shows through the editor the strokes already
-            // carry colours for its background (the sheet in a layout); only
-            // an editor with a surface of its own needs them made readable on
-            // the theme.
-            let col = if shows_through {
-                *col
-            } else {
-                readable_on(*col, theme.palette().background.base)
-            };
-            frame.stroke(&path, Stroke::default().with_color(col).with_width(*width));
+                [col.r, col.g, col.b, *width].map(f32::to_bits).hash(&mut h);
+            }
+            for corner in self.cell.iter().flat_map(|cell| cell.corners) {
+                (corner.x.to_bits(), corner.y.to_bits()).hash(&mut h);
+            }
+            [
+                self.minx,
+                self.miny,
+                self.scale,
+                self.content_h,
+                self.rotation.0,
+                self.rotation.1,
+                bounds.width,
+                bounds.height,
+            ]
+            .map(f32::to_bits)
+            .hash(&mut h);
+            let base = theme.palette().background.base;
+            [base.color.r, base.color.g, base.color.b, base.text.r, base.text.g, base.text.b]
+                .map(f32::to_bits)
+                .hash(&mut h);
+            (shows_through, self.ruler.is_some()).hash(&mut h);
+            h.finish()
+        };
+        if state.glyphs_key.replace(key) != key {
+            state.glyphs.clear();
         }
+        let glyphs = state.glyphs.draw(renderer, bounds.size(), |glyph_frame| {
+            for (tris, col) in &self.fills {
+                let col = if shows_through {
+                    *col
+                } else {
+                    readable_on(*col, theme.palette().background.base)
+                };
+                let path = Path::new(|p| {
+                    for t in tris.chunks_exact(3) {
+                        p.move_to(map(t[0].0, t[0].1));
+                        p.line_to(map(t[1].0, t[1].1));
+                        p.line_to(map(t[2].0, t[2].1));
+                        p.close();
+                    }
+                });
+                glyph_frame.fill(&path, col);
+            }
+            for (seg, col, width) in &self.segments {
+                if seg.len() < 2 {
+                    continue;
+                }
+                let path = Path::new(|p| {
+                    p.move_to(map(seg[0].0, seg[0].1));
+                    for &(x, y) in &seg[1..] {
+                        p.line_to(map(x, y));
+                    }
+                });
+                // Where the drawing shows through the editor the strokes already
+                // carry colours for its background (the sheet in a layout); only
+                // an editor with a surface of its own needs them made readable on
+                // the theme.
+                let col = if shows_through {
+                    *col
+                } else {
+                    readable_on(*col, theme.palette().background.base)
+                };
+                glyph_frame.stroke(&path, Stroke::default().with_color(col).with_width(*width));
+            }
+        });
+        let mut layers = vec![
+            std::mem::replace(&mut frame, Frame::new(renderer, bounds.size())).into_geometry(),
+            glyphs,
+        ];
         if let Some(ruler) = self.ruler.filter(|_| !self.inplace) {
             // The box width: a rule between the box edges with end ticks and
             // a handle on the edge that moves.
@@ -737,21 +789,27 @@ impl iced::widget::canvas::Program<Message> for MTextPreview {
                     .with_width(1.5),
             );
         } else if collapsed {
+            // The caret spans the line's band, the height the selection
+            // highlight fills, not the glyph's own box (#5070).
+            let band = |b| line_band(&self.boxes, b);
             let bar = if let Some(b) = self.boxes.iter().find(|b| b.vis == self.caret) {
                 let cx = if b.is_rtl { b.xmax } else { b.xmin };
-                Some((cx, b.ymin, b.ymax))
+                let (low, high) = band(b);
+                Some((cx, low, high))
             } else if self.caret > 0 {
                 self.boxes
                     .iter()
                     .find(|b| b.vis == self.caret - 1)
                     .map(|b| {
                         let cx = if b.is_rtl { b.xmin } else { b.xmax };
-                        (cx, b.ymin, b.ymax)
+                        let (low, high) = band(b);
+                        (cx, low, high)
                     })
             } else {
                 self.boxes.first().map(|b| {
                     let cx = if b.is_rtl { b.xmax } else { b.xmin };
-                    (cx, b.ymin, b.ymax)
+                    let (low, high) = band(b);
+                    (cx, low, high)
                 })
             };
             if let Some((cx, y0, y1)) = bar {
@@ -769,7 +827,8 @@ impl iced::widget::canvas::Program<Message> for MTextPreview {
                 );
             }
         }
-        vec![frame.into_geometry()]
+        layers.push(frame.into_geometry());
+        layers
     }
 }
 
@@ -1078,7 +1137,10 @@ pub(super) fn mtext_inplace_overlay<'a>(
     let surface = with_editor_menus(ed, cell, angle, bottom_inset, toolbar_setting_on, surface);
     // Keep the commonly edited fields visible together on a normal viewport.
     // The first row still scrolls horizontally when the viewport is narrow.
-    let toolbar_width = size.0.min(1000.0).max(1.0);
+    // The toolbar takes the width its controls need and scrolls sideways
+    // only in a window narrower than that; this is the width it is kept
+    // inside the window by.
+    let toolbar_width = size.0.min(1200.0).max(1.0);
     // With the ribbon's Text Editor tab on show (MTEXTTOOLBAR 2), the text
     // has no toolbar of its own; a panel the tab opens shows by the text.
     if !show_toolbar {
@@ -1121,8 +1183,7 @@ pub(super) fn mtext_inplace_overlay<'a>(
         .spacing(2),
     )
     .style(container::bordered_box)
-    .padding(3)
-    .width(toolbar_width);
+    .padding(3);
     let x = cell
         .corners
         .iter()
@@ -1147,9 +1208,11 @@ pub(super) fn mtext_inplace_overlay<'a>(
         (x + ed.toolbar_offset.x).clamp(0.0, (size.0 - toolbar_width).max(0.0)),
         (toolbar_y + ed.toolbar_offset.y).clamp(0.0, (size.1 - 100.0).max(0.0)),
     );
+    // Laid out at its own width and kept inside the canvas: a toolbar wider
+    // than the room right of the text moves left.
     mouse_area(stack![
         surface,
-        position_canvas_overlay(anchor, toolbar.into())
+        position_canvas_overlay_clamped(anchor, 0.0, Vector::ZERO, toolbar.into())
     ])
     .on_move(|v0| Message::MText(MTextMsg::ToolbarMove(v0)))
     .on_release(Message::MText(MTextMsg::ToolbarRelease))
@@ -1490,6 +1553,13 @@ fn mtext_editor_content<'a>(
     // ── Row 2: character formatting, undo, alignment and the menus ─────────
     // Below its full width the row scrolls sideways; the thin bar sits
     // under the controls, never over them.
+    // The floating toolbar is as wide as its controls (#5070): its rows
+    // scroll only when the window is narrower than that.
+    let row_width = if toolbar_only {
+        iced::Length::Shrink
+    } else {
+        width
+    };
     let row2 = iced::widget::scrollable(mtext_toolbar::format_row(ed))
         .id("mtext-toolbar-2")
         .direction(iced::widget::scrollable::Direction::Horizontal(
@@ -1498,7 +1568,7 @@ fn mtext_editor_content<'a>(
                 .scroller_width(4)
                 .spacing(2),
         ))
-        .width(width);
+        .width(row_width);
 
     if toolbar_only {
         let fields = scrollable(row1)
@@ -1507,7 +1577,7 @@ fn mtext_editor_content<'a>(
                     .width(3)
                     .scroller_width(3),
             ))
-            .width(width);
+            .width(row_width);
         return column![
             fields,
             row![row2, mtext_toolbar::compact_status_bar(ed)]
@@ -1515,7 +1585,6 @@ fn mtext_editor_content<'a>(
                 .align_y(iced::Alignment::Center)
         ]
         .spacing(2)
-        .width(width)
         .into();
     }
 

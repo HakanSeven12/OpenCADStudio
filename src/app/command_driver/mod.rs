@@ -406,6 +406,8 @@ impl OpenCADStudio {
         // counter left high.
         if outermost {
             self.report_pending_network_moves(i);
+            #[cfg(not(target_arch = "wasm32"))]
+            self.sync_plugin_drafting_base(self.active_tab);
         }
         let i = self.active_tab;
         // A typed `<angle` does not outlive the command it was typed in.
@@ -1123,6 +1125,7 @@ impl OpenCADStudio {
                 self.hatch_reprompt();
             }
             CmdResult::Request(HostRequest::HatchBoundaryMissed(lead)) => self.hatch_boundary_missed(lead),
+            CmdResult::Request(HostRequest::HatchInherit(handle)) => self.hatch_inherit(handle),
             CmdResult::Edit(DocumentEdit::CommitHatchContinue {
                 hatch,
                 entity_style,

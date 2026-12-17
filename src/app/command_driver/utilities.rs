@@ -335,8 +335,10 @@ impl OpenCADStudio {
         if !had_grip {
             return false;
         }
-        // A typed `<angle` does not outlive the grip it was typed at.
+        // A typed `<angle` does not outlive the grip it was typed at, nor
+        // does a one-shot snap override.
         self.keys.angle_override = None;
+        self.snapper.clear_override();
 
         // An Add-Leader arrow being placed is still provisional.
         if let Some((handle, grip_id)) = self.grip_edit.grip_add_provisional.take() {
@@ -1748,6 +1750,7 @@ impl OpenCADStudio {
             || tokens[0].eq_ignore_ascii_case("TOOLBAR")
             || tokens[0].eq_ignore_ascii_case("-TOOLBAR")
             || tokens[0].eq_ignore_ascii_case("WSCURRENT")
+            || tokens[0].eq_ignore_ascii_case("WSSAVE")
             // `OBJECTSCALE ADD|DELETE <scale>` names its scale on the same
             // line; a bare OBJECTSCALE asks for objects first.
             || tokens[0].eq_ignore_ascii_case("OBJECTSCALE")
@@ -2276,30 +2279,26 @@ impl OpenCADStudio {
         kw: &str,
     ) -> Option<Vec<Handle>> {
         // The selectable objects of the current space: those drawn with wires,
-        // and fills (hatches have no wire of their own).
+        // and fills (hatches have no wire of their own). On a layout the wires
+        // include the model seen through its viewports, which is not on the
+        // sheet, so every object is checked for its owner.
         let space_objects = || -> Vec<Handle> {
             let scene = &self.tabs[i].scene;
             let space = scene.interaction_block_handle();
-            let mut handles: Vec<Handle> = scene
+            let in_space = |h: &Handle| {
+                scene.session.document.get_entity(*h).is_some_and(|e| {
+                    let owner = e.common().owner_handle;
+                    owner == space || owner.is_null()
+                })
+            };
+            let mut seen = std::collections::HashSet::new();
+            scene
                 .entity_wires()
                 .iter()
                 .filter_map(|w| crate::scene::Scene::handle_from_wire_name(&w.name))
-                .collect();
-            let fills: Vec<Handle> = scene
-                .models
-                .hatches
-                .keys()
-                .copied()
-                .filter(|h| {
-                    !handles.contains(h)
-                        && scene.session.document.get_entity(*h).is_some_and(|e| {
-                            let owner = e.common().owner_handle;
-                            owner == space || owner.is_null()
-                        })
-                })
-                .collect();
-            handles.extend(fills);
-            handles
+                .chain(scene.models.hatches.keys().copied())
+                .filter(|h| seen.insert(*h) && in_space(h))
+                .collect()
         };
         match kw.trim().trim_start_matches('_').to_ascii_uppercase().as_str() {
             // Every selectable object of the current space.
@@ -2662,6 +2661,35 @@ impl OpenCADStudio {
         Some(self.feed_command(StepInput::EntityPick(found.unwrap_or(Handle::NULL), wcs)))
     }
 
+    /// A handle typed (or sent by LISP as `0x…`) at a selection prompt adds
+    /// that object to the set, as a click on it would; fed as an object pick
+    /// it ended the command instead. `None` when the command is not
+    /// gathering a selection or the handle names no object.
+    fn select_typed_handle(&mut self, i: usize, handle: Handle) -> Option<Task<Message>> {
+        let gathering = self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
+            command
+                .selection_gathering()
+                .is_some_and(|cap| cap.is_selection_gathering())
+        });
+        if !gathering || self.tabs[i].scene.session.document.get_entity(handle).is_none() {
+            return None;
+        }
+        self.point_input.last_pick = Some((vec![handle], self.selection_ui.select_remove_mode));
+        if self.selection_ui.select_remove_mode {
+            self.tabs[i].scene.deselect_entity(handle);
+        } else {
+            self.tabs[i].scene.select_entity(handle, false);
+        }
+        self.refresh_properties();
+        let handles: Vec<Handle> = self.tabs[i]
+            .scene
+            .selected_entities()
+            .into_iter()
+            .map(|(h, _)| h)
+            .collect();
+        Some(self.feed_command(StepInput::SelectionComplete(handles)))
+    }
+
     pub(in crate::app) fn feed_active_cmd(&mut self, token: &str) -> Task<Message> {
         let i = self.active_tab;
         if self.point_input.typed_window_corner.is_some() {
@@ -2689,6 +2717,9 @@ impl OpenCADStudio {
                 if !hex.is_empty() {
                     if let Ok(v) = u64::from_str_radix(hex, 16) {
                         let handle = Handle::new(v);
+                        if let Some(task) = self.select_typed_handle(i, handle) {
+                            return task;
+                        }
                         let pt = self.tabs[i]
                             .scene
                             .session
@@ -2740,6 +2771,9 @@ impl OpenCADStudio {
             }
             if let Ok(v) = u64::from_str_radix(token.trim_start_matches("0x"), 16) {
                 let handle = Handle::new(v);
+                if let Some(task) = self.select_typed_handle(i, handle) {
+                    return task;
+                }
                 let pt = self.tabs[i]
                     .scene
                     .session.document

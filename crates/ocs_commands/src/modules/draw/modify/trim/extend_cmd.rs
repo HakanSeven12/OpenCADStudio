@@ -6,6 +6,9 @@ use crate::command::result::DocumentEdit;
 
 pub struct ExtendCommand {
     pub all_entities: Vec<EntityType>,
+    /// Block and xref contents in world space, by their reference: they
+    /// bound like any edge but are never extended themselves.
+    pub block_boundaries: Vec<(Handle, Vec<EntityType>)>,
     pub entity_index: ModifyEntityIndex,
     pub geos: Vec<Geo>,
     /// Replacements sent to the host, applied once their handles are known.
@@ -52,12 +55,35 @@ impl ExtendCommand {
     /// Objects selected before the command are its boundary edges, as TRIM
     /// takes them as cutting edges.
     pub fn with_boundary_edges(all_entities: Vec<EntityType>, initial_edges: Vec<Handle>) -> Self {
+        Self::with_block_boundaries(all_entities, Vec::new(), initial_edges)
+    }
+
+    /// As [`with_boundary_edges`](Self::with_boundary_edges), with the
+    /// contents of block references (xrefs included) as boundaries (#5127).
+    pub fn with_block_boundaries(
+        all_entities: Vec<EntityType>,
+        block_boundaries: Vec<(Handle, Vec<EntityType>)>,
+        initial_edges: Vec<Handle>,
+    ) -> Self {
+        let block_boundaries = block_boundaries
+            .into_iter()
+            .map(|(handle, entities)| {
+                (
+                    handle,
+                    entities
+                        .into_iter()
+                        .map(entity_with_lwpolyline_world_xy_owned)
+                        .collect(),
+                )
+            })
+            .collect();
         let all_entities: Vec<EntityType> = all_entities
             .into_iter()
             .map(entity_with_lwpolyline_world_xy_owned)
             .collect();
         let mut cmd = Self {
             all_entities,
+            block_boundaries,
             entity_index: ModifyEntityIndex::empty(),
             geos: Vec::new(),
             pending: Vec::new(),
@@ -90,6 +116,12 @@ impl ExtendCommand {
                 .collect();
             build_geos(&picked)
         };
+        for (insert_handle, entities) in &self.block_boundaries {
+            if self.edge_set.is_empty() || self.edge_set.contains(insert_handle) {
+                self.geos
+                    .extend(build_geos_with_handle(entities, Some(*insert_handle)));
+            }
+        }
         if self.implied_edges {
             imply_edge_geos(&mut self.geos);
         }

@@ -263,8 +263,11 @@ impl DimContinueCommand {
                 leader,
                 is_x,
             } => {
-                let to_dimension = Transform::rotation(-state.style.horizontal_direction);
-                let from_dimension = Transform::rotation(state.style.horizontal_direction);
+                // Group 51 holds minus the angle of the UCS X axis the ordinate
+                // reads along: turn into that UCS, line up, turn back.
+                let ucs_x = -state.style.horizontal_direction;
+                let to_dimension = Transform::rotation(-ucs_x);
+                let from_dimension = Transform::rotation(ucs_x);
                 let feature = Vec2::from(to_dimension.apply_point(point.into()));
                 let source_leader = Vec2::from(to_dimension.apply_point((*leader).into()));
                 let leader = if *is_x {
@@ -920,3 +923,7 @@ fn push_local(points: &mut Vec<[f64; 3]>, plane: Plane, point: Vec2) {
 inventory::submit!(crate::command::CommandRegistration {
     names: &["DIMCONTINUE"]
 });
+
+#[cfg(test)]
+#[path = "dim_continue_ordinate_ucs_tests.rs"]
+mod dim_continue_ordinate_ucs_tests;

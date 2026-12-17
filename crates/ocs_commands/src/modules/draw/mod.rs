@@ -16,6 +16,8 @@ pub mod select;
 pub mod units;
 
 #[cfg(test)]
+mod length_readout_tests;
+#[cfg(test)]
 mod prompt_units_tests;
 
 use crate::modules::{CadModule, IconKind, ModuleEvent, RibbonGroup, RibbonItem, ToolDef};
@@ -38,8 +40,8 @@ impl CadModule for DrawModule {
         use groups::{group, ungroup};
         use inquiry::{area, dist, measuregeom};
         use layers::{
-            layfrz, layiso, laylck, layoff, layon, laythw, layulk, layuniso, laywalk, make_current,
-            match_layer, panel,
+            layfrz, layiso, laylck, layoff, laystate, layon, laythw, layulk, layuniso, laywalk,
+            make_current, match_layer, panel,
         };
         use modify::{
             array, copy, delete, explode, fillet, mirror, offset, rotate, scale, stretch,
@@ -184,6 +186,7 @@ impl CadModule for DrawModule {
                                 layuniso::tool(),
                                 match_layer::laycur_tool(),
                                 match_layer::copy_to_layer_tool(),
+                                laystate::tool(),
                             ],
                         },
                     ],

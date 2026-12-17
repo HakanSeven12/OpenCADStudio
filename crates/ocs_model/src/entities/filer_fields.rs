@@ -71,6 +71,16 @@ fn field_id(index: usize) -> &'static str {
 /// The record's fields, texts and handle references, when `entity` is kept
 /// as a raw record the codec decodes.
 pub fn section(entity: &EntityType) -> Option<PropSection> {
+    // A COGO point's record is a pointer into the drawing's point database:
+    // its number, position and styles show as the point's own rows, and a
+    // raw field changed here loses the point.
+    if let EntityType::Extended(extended) = entity {
+        if let document::entities::ExtendedEntityData::Arch(data) = &extended.data {
+            if data.dxf_name == "AECC_COGO_POINT" {
+                return None;
+            }
+        }
+    }
     // A record too large to read shows its size where its fields would be.
     if let Some(raw) = raw_record(entity).filter(|raw| raw.len() > LIMIT) {
         let size = raw.len() as f64 / (1024.0 * 1024.0);

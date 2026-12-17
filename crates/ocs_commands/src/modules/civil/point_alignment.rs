@@ -84,9 +84,18 @@ pub fn unit_mark(insertion_units: i16) -> &'static str {
 /// A station as the reference writes it: hundreds, `+`, the rest with two
 /// decimals (`4+35.24`, `-0+50.00`).
 pub fn format_station(s: f64) -> String {
-    let cents = (s.abs() * 100.0).round() as i64;
-    let sign = if s < 0.0 && cents > 0 { "-" } else { "" };
-    format!("{sign}{}+{:02}.{:02}", cents / 10_000, cents / 100 % 100, cents % 100)
+    format_station_with(s, 2)
+}
+
+/// A station with `places` decimals (measured: the station precision, `0+97.574189`
+/// with 6 and `0+97.6` with 1).
+pub fn format_station_with(s: f64, places: usize) -> String {
+    let scale = 10i64.pow(places as u32);
+    let total = (s.abs() * scale as f64).round() as i64;
+    let sign = if s < 0.0 && total > 0 { "-" } else { "" };
+    let units = total / scale;
+    let whole = format!("{sign}{}+{:02}", units / 100, units % 100);
+    if places == 0 { whole } else { format!("{whole}.{:0places$}", total % scale) }
 }
 
 /// A profile of the picked alignment: its PVIs (station, elevation, curve
@@ -357,8 +366,11 @@ fn circumcentre(a: DVec2, b: DVec2, c: DVec2) -> Option<DVec2> {
 /// An alignment's profiles: name and PVIs (station, elevation, vertical
 /// curve length); a surface profile gives its sampled points. By name
 /// (measured: "EG - Surface (1)" comes before the older "Layout (1)").
-pub fn alignment_profiles(document: &document::Document, alignment: u64) -> Vec<(String, Vec<(f64, f64, f64)>)> {
-    let mut profiles: Vec<(String, Vec<(f64, f64, f64)>)> = document
+/// Each profile of an alignment: its name, its points (station,
+/// elevation, curve length) and the form its record names (design,
+/// sampled from a surface, ...), when it reads.
+pub fn alignment_profiles(document: &document::Document, alignment: u64) -> Vec<(String, Vec<(f64, f64, f64)>, Option<document::classes::civil::ProfileForm>)> {
+    let mut profiles: Vec<(String, Vec<(f64, f64, f64)>, Option<document::classes::civil::ProfileForm>)> = document
         .entities()
         .filter_map(|e| match e {
             EntityType::Extended(x) => match &x.data {
@@ -373,7 +385,7 @@ pub fn alignment_profiles(document: &document::Document, alignment: u64) -> Vec<
                 pvis = a.profile_surface_chain();
             }
             let pvis: Vec<(f64, f64, f64)> = pvis.iter().map(|p| (p.point.x, p.point.y, p.curve_length)).collect();
-            (pvis.len() >= 2).then(|| (a.profile_name().unwrap_or_default(), pvis))
+            (pvis.len() >= 2).then(|| (a.profile_name().unwrap_or_default(), pvis, a.profile_header().map(|h| h.form())))
         })
         .collect();
     profiles.sort_by_key(|p| logical_key(&p.0));
@@ -520,6 +532,12 @@ pub struct AlignmentPointCommand {
     station_indicator: f64,
     /// The drawing is in metres: offsets and stations in messages carry `m`.
     metric: bool,
+    /// The decimal places of the offset prompt's default: the drawing's
+    /// unitless precision (measured: 8 and 1 places for 8 and 1).
+    unitless: usize,
+    /// Station and distance precisions of the station/offset report.
+    station_places: usize,
+    distance_places: usize,
 }
 
 impl AlignmentPointCommand {
@@ -546,6 +564,9 @@ impl AlignmentPointCommand {
             elevation_indicator: -99999.0,
             station_indicator: -99999.0,
             metric: false,
+            unitless: 3,
+            station_places: 2,
+            distance_places: 3,
         }
     }
 
@@ -761,7 +782,7 @@ impl CadCommand for AlignmentPointCommand {
             Step::Alignment => t("Select alignment:"),
             Step::Profile => t("Select a profile or [None] <None>:"),
             Step::Station => t("Specify station along baseline:"),
-            Step::Offset => crate::tf!("Specify an offset <{:.3}>:", self.offset).into_owned(),
+            Step::Offset => crate::tf!("Specify an offset <{}>:", format!("{:.*}", self.unitless, self.offset)).into_owned(),
             Step::Segments => crate::tf!("Enter the number of segments <{}>:", self.segments).into_owned(),
             Step::StartStation | Step::EndStation if self.first_point.is_some() => {
                 let default = if matches!(self.step, Step::EndStation) { self.end_station } else { self.start_station };
@@ -769,7 +790,7 @@ impl CadCommand for AlignmentPointCommand {
             }
             Step::StartStation => crate::tf!("Starting station <{}>:", format_station(self.shown(self.start_station))).into_owned(),
             Step::EndStation => crate::tf!("Ending station <{}>:", format_station(self.shown(self.end_station))).into_owned(),
-            Step::Interval => crate::tf!("Enter an interval <{:.3}>:", self.interval).into_owned(),
+            Step::Interval => crate::tf!("Enter an interval <{}>:", format!("{:.*}", self.unitless, self.interval)).into_owned(),
             Step::Radial => t("Specify a point that is radial or perpendicular to the current alignment:"),
             Step::Format => t("Enter file format (1/2/3/4/5/6): <0>:"),
             Step::Delimiter => t("Enter a delimiter (1/2): <0>:"),
@@ -896,7 +917,7 @@ impl CadCommand for AlignmentPointCommand {
                 let unit = if self.metric { "m" } else { "" };
                 self.queue.push_back((at, elevation));
                 self.next();
-                CmdResult::ReportMessage(format!("{}\n{}", crate::tf!("Station: {}", format_station(station)), crate::tf!("Offset: {}", format!("{offset:.3}{unit}"))))
+                CmdResult::ReportMessage(format!("{}\n{}", crate::tf!("Station: {}", format_station_with(station, self.station_places)), crate::tf!("Offset: {}", format!("{offset:.*}{unit}", self.distance_places))))
             }
             _ => CmdResult::NeedPoint,
         }
@@ -1141,6 +1162,10 @@ impl crate::command::PickInjection for AlignmentPointCommand {
         let Some(mut alignment) = Alignment::of(e) else { return };
         let EntityType::Extended(x) = e else { return };
         self.metric = document.header.insertion_units == 6;
+        let precision = document::classes::civil::ambient_precision(document);
+        self.unitless = precision.unitless.map_or(3, |p| p as usize);
+        self.station_places = precision.station.map_or(2, |p| p as usize);
+        self.distance_places = precision.distance.map_or(3, |p| p as usize);
         (alignment.profiles, alignment.viewed) = profiles_of(document, x.common.handle.value());
         self.alignment = Some(alignment);
     }

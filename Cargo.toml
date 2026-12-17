@@ -39,6 +39,7 @@ members = [
     "crates/ocs_constraints",
     "crates/ocs_expr",
     "crates/ocs_survey",
+    "crates/ocs_tin",
 ]
 
 # Clippy warns at an `unsafe` block that has no `// SAFETY:` comment, the
@@ -77,7 +78,7 @@ clap = { version = "4", features = ["derive", "string"] }
 env_logger = "0.11"
 log = "0.4"
 svgtypes = "0.16"
-document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "29dd78739445ec9969d7333a683c2d3e6111297b", features = ["serde", "mline-pilot"] }
+document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "5cf3f8595be48f216cfc152559c2fdd78b1dcc88", features = ["serde", "mline-pilot"] }
 # 2D curve algebra, the B-rep model and the constraint solver (from
 # opencadkernel); the operations on solids are Solidcore's.
 ocs_geom = { path = "crates/ocs_geom" }
@@ -198,8 +199,8 @@ block2 = "0.5"
 objc2-foundation = { version = "0.2", features = ["NSArray", "NSURL", "NSString", "NSObject", "NSNotification", "NSThread", "NSEnumerator"] }
 
 [patch.crates-io]
-iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "0f01b1598037c2b92c48d7f2da952728222640ce" }
-iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "0f01b1598037c2b92c48d7f2da952728222640ce" }
+iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "332be2a648809f7f9066f82c4591ffd01820d587" }
+iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "332be2a648809f7f9066f82c4591ffd01820d587" }
 
 # The pinned iced revision plus upstream 478c363df: a mesh clipped out of its
 # layer did not advance the index offset, so every later mesh in that layer
@@ -217,22 +218,24 @@ iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "0f01b15
 # dialog window's canvas no longer shows in the main window on OpenGL.
 # Fork-only (#4586): a tooltip that snapping into the window would push
 # over its own button opens on the other side, or below, instead.
+# Fork-only (#4843): a text input that cannot be edited (no `on_input`) is no
+# stop for a focus step, so Tab in a dialog passes over it.
 # Drop the upstream picks when iced is bumped past them.
 [patch."https://github.com/iced-rs/iced.git"]
-iced = { git = "https://github.com/HakanSeven12/iced.git", rev = "0f01b1598037c2b92c48d7f2da952728222640ce" }
-iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "0f01b1598037c2b92c48d7f2da952728222640ce" }
-iced_debug = { git = "https://github.com/HakanSeven12/iced.git", rev = "0f01b1598037c2b92c48d7f2da952728222640ce" }
-iced_futures = { git = "https://github.com/HakanSeven12/iced.git", rev = "0f01b1598037c2b92c48d7f2da952728222640ce" }
-iced_graphics = { git = "https://github.com/HakanSeven12/iced.git", rev = "0f01b1598037c2b92c48d7f2da952728222640ce" }
-iced_program = { git = "https://github.com/HakanSeven12/iced.git", rev = "0f01b1598037c2b92c48d7f2da952728222640ce" }
-iced_renderer = { git = "https://github.com/HakanSeven12/iced.git", rev = "0f01b1598037c2b92c48d7f2da952728222640ce" }
-iced_runtime = { git = "https://github.com/HakanSeven12/iced.git", rev = "0f01b1598037c2b92c48d7f2da952728222640ce" }
-iced_selector = { git = "https://github.com/HakanSeven12/iced.git", rev = "0f01b1598037c2b92c48d7f2da952728222640ce" }
-iced_test = { git = "https://github.com/HakanSeven12/iced.git", rev = "0f01b1598037c2b92c48d7f2da952728222640ce" }
-iced_tiny_skia = { git = "https://github.com/HakanSeven12/iced.git", rev = "0f01b1598037c2b92c48d7f2da952728222640ce" }
-iced_wgpu = { git = "https://github.com/HakanSeven12/iced.git", rev = "0f01b1598037c2b92c48d7f2da952728222640ce" }
-iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "0f01b1598037c2b92c48d7f2da952728222640ce" }
-iced_winit = { git = "https://github.com/HakanSeven12/iced.git", rev = "0f01b1598037c2b92c48d7f2da952728222640ce" }
+iced = { git = "https://github.com/HakanSeven12/iced.git", rev = "332be2a648809f7f9066f82c4591ffd01820d587" }
+iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "332be2a648809f7f9066f82c4591ffd01820d587" }
+iced_debug = { git = "https://github.com/HakanSeven12/iced.git", rev = "332be2a648809f7f9066f82c4591ffd01820d587" }
+iced_futures = { git = "https://github.com/HakanSeven12/iced.git", rev = "332be2a648809f7f9066f82c4591ffd01820d587" }
+iced_graphics = { git = "https://github.com/HakanSeven12/iced.git", rev = "332be2a648809f7f9066f82c4591ffd01820d587" }
+iced_program = { git = "https://github.com/HakanSeven12/iced.git", rev = "332be2a648809f7f9066f82c4591ffd01820d587" }
+iced_renderer = { git = "https://github.com/HakanSeven12/iced.git", rev = "332be2a648809f7f9066f82c4591ffd01820d587" }
+iced_runtime = { git = "https://github.com/HakanSeven12/iced.git", rev = "332be2a648809f7f9066f82c4591ffd01820d587" }
+iced_selector = { git = "https://github.com/HakanSeven12/iced.git", rev = "332be2a648809f7f9066f82c4591ffd01820d587" }
+iced_test = { git = "https://github.com/HakanSeven12/iced.git", rev = "332be2a648809f7f9066f82c4591ffd01820d587" }
+iced_tiny_skia = { git = "https://github.com/HakanSeven12/iced.git", rev = "332be2a648809f7f9066f82c4591ffd01820d587" }
+iced_wgpu = { git = "https://github.com/HakanSeven12/iced.git", rev = "332be2a648809f7f9066f82c4591ffd01820d587" }
+iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "332be2a648809f7f9066f82c4591ffd01820d587" }
+iced_winit = { git = "https://github.com/HakanSeven12/iced.git", rev = "332be2a648809f7f9066f82c4591ffd01820d587" }
 
 # iced's winit plus a fork-only Android change (#4331): a mouse reports as a
 # mouse (hover, every button, the wheel) instead of as a finger.
@@ -241,7 +244,7 @@ winit = { git = "https://github.com/HakanSeven12/winit.git", rev = "de4ce85bb064
 
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-mimalloc = { version = "0.1", default-features = false }
+mimalloc = { version = "0.1", default-features = false, features = ["no_thp"] }
 getrandom = "0.4"
 ocs_mcp = { path = "crates/ocs_mcp" }
 ocs_plugin_api = { path = "crates/ocs_plugin_api", features = ["host"] }

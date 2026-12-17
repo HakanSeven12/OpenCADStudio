@@ -561,6 +561,7 @@ impl OpenCADStudio {
                 | Message::CommandInput(_)
         ) {
             self.windows.keyboard_tool = None;
+            self.windows.keyboard_panel = None;
         }
         match self.windows.keyboard_tool {
             Some(kind)
@@ -995,6 +996,17 @@ impl OpenCADStudio {
             {
                 self.dock_drag_cancel()
             }
+            // No drawing takes Tab in a pallet's own window: it always steps
+            // through the pallet's fields.
+            Some(Detached::Panel(panel)) if matches!(key.as_str(), "TAB" | "SHIFT+TAB") => {
+                let forward = key == "TAB";
+                if panel == crate::ui::dock::PanelId::Properties {
+                    if let Some(task) = self.prop_tab(forward) {
+                        return task;
+                    }
+                }
+                self.panel_focus_step(panel, forward)
+            }
             Some(Detached::Panel(crate::ui::dock::PanelId::ExternalReferences)) => {
                 let arrow = match key.as_str() {
                     "ARROWUP" => self.xref_manager_arrow(crate::ui::messages::ArrowKey::Up),
@@ -1014,6 +1026,22 @@ impl OpenCADStudio {
                     _ => return Task::none(),
                 };
                 self.files_palette_arrow(direction)
+                    .unwrap_or_else(Task::none)
+            }
+            // The other panels with a list: Up and Down in it, as docked.
+            Some(Detached::Panel(
+                panel @ (crate::ui::dock::PanelId::SheetSetManager
+                | crate::ui::dock::PanelId::PointCloudManager
+                | crate::ui::dock::PanelId::GeometryCleanup
+                | crate::ui::dock::PanelId::TraverseEditor
+                | crate::ui::dock::PanelId::DesignCenter),
+            )) => {
+                let direction = match key.as_str() {
+                    "ARROWUP" => crate::ui::messages::ArrowKey::Up,
+                    "ARROWDOWN" => crate::ui::messages::ArrowKey::Down,
+                    _ => return Task::none(),
+                };
+                self.panel_list_arrow(panel, direction)
                     .unwrap_or_else(Task::none)
             }
             // The Layer manager in a window of its own: its rows' keys, as
@@ -1223,10 +1251,13 @@ impl OpenCADStudio {
                 // The text editor's windows share one key, and so do all plugin
                 // dialogs, so a remembered size belongs to whichever of them was
                 // last open (a small dialog opened at a large one's size): they
-                // keep only its place.
+                // keep only its place. Create Feature Lines is one window for
+                // three forms of different sizes (drawn, from objects, from an
+                // alignment): each opens at its own size, in the same place.
                 .map(|placement| {
                     let shared = kind == ModalKind::MTextDialog
                         || kind == ModalKind::PluginDialog
+                        || kind == ModalKind::FeatureLineCreate
                         || kind.fixed_size();
                     let (w, h) = if shared {
                         (natural_w, natural_h)

@@ -6,7 +6,7 @@ ribbon: Annotate tab › Dimensions panel
 
 ## Usage
 1. Run `DIMSTYLE`. The Dimension Style Manager opens.
-2. Pick a style in the list on the left. A preview and the style settings show on the right.
+2. Pick a style in the list on the left. A preview and the style settings show on the right. After a click in the list, the Up and Down arrow keys select the style above or below; they stop at the first and the last style.
 3. Change settings on the tabs: **Lines**, **Symbols and Arrows**, **Text**, **Fit**, **Primary Units**, **Alternate Units** and **Tolerances**.
 4. Click **Apply** to save the changes.
 
@@ -49,4 +49,6 @@ The buttons above the list:
 
 Type `?` at a name prompt to list the styles.
 
-In a script, `-DIMSTYLE ["VARIABLES", style, variable, value]` sets one variable of a style. A size takes a unit name (`DIMASZ 2cm`), a factor takes arithmetic (`DIMSCALE =3/2`). DIMJOGANG is in radians: a plain number stays radians.
+The lists of values show a size in the drawing's units (`1'-6"` in an architectural drawing), a factor with the decimal places that LUPREC sets, and the jog angle in degrees.
+
+In a script, `-DIMSTYLE ["VARIABLES", style, variable, value]` sets one variable of a style. A size takes a unit name (`DIMASZ 2cm`), a factor takes arithmetic (`DIMSCALE =3/2`). DIMJOGANG is in degrees, from 5 to 90; an angle unit name converts (`50g`).

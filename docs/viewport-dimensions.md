@@ -1,13 +1,15 @@
 # Dimensions through layout viewports
 
-In paper space, snap to model geometry displayed through a planar, orthographic
-viewport. `DIMLINEAR`, `DIMALIGNED`, `DIMANGULAR`, `DIMRADIUS`, and `DIMDIAMETER`
+In paper space, snap to model geometry displayed through an orthographic
+viewport: a plan view, an elevation or an isometric/oblique parallel view. `DIMLINEAR`, `DIMALIGNED`, `DIMANGULAR`, `DIMRADIUS`, and `DIMDIAMETER`
 also support their usual object-pick modes through these viewports.
 
 ## Measurement
 
 - Model geometry supplies the viewport scale. A 100-unit model length displayed
   at 1:10 measures 100, although it occupies 10 paper units.
+- In a view other than plan, a dimension measures the length as the view shows
+  it: a 100-unit edge seen in a southwest isometric view measures 81.65.
 - A paper-space centerline or free sheet point can be combined with model
   geometry through one viewport, in either pick order. The paper-space span is
   measured using that viewport's scale.
@@ -40,6 +42,12 @@ source entity, and snap feature. Intersections retain both source chains.
 Source edits and viewport changes update the dimension and its compensation,
 preserving style overrides and user-positioned text on the sheet.
 
+A dimension on a 3D solid, body or surface follows it too: a corner, an edge
+middle, a circular edge's centre or quadrant, or a face centre. The feature is
+kept by its place in the body's list of features, so an edit that changes the
+body's topology (adds or removes edges) can move the dimension to another
+feature.
+
 A sheet centerline stays on the sheet; a model endpoint follows its viewport.
 Moving the viewport therefore changes the distance between them. Undo/redo and
 DXF/DWG saves preserve the references.
@@ -54,7 +62,9 @@ records. A successful refresh regenerates its displayed and exported geometry.
 
 Unsupported cases preserve saved dimensions:
 
-- Perspective or oblique views; missing or malformed reference chains.
+- Perspective views, which have no linear mapping to the sheet; object picks
+  (selecting the object instead of its points) in views other than plan;
+  missing or malformed reference chains.
 - Array instances without an addressable instance index, nesting beyond eight
   levels, and radial measurements of nonuniformly scaled circles or arcs.
 - Intersections without two identifiable source chains inside a batched block.

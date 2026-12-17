@@ -120,9 +120,12 @@ impl OpenCADStudio {
         if !ortho && !self.prefs.polar {
             return None;
         }
-        // A rectangle's opposite corner stays free, or it flattens (#4280).
+        // A rectangle's opposite corner stays free, or it flattens (#4280),
+        // and so does a base point, which nothing is drawn to.
         if self.tabs[tab].active_cmd.as_ref().is_some_and(|command| {
-            command.point_step_details().is_some_and(|c| c.picks_rectangle_corner())
+            command
+                .point_step_details()
+                .is_some_and(|c| c.picks_rectangle_corner() || c.picks_base_point())
         }) {
             return None;
         }
@@ -453,6 +456,51 @@ impl OpenCADStudio {
             .set_active_tile_grid_snap(grid_on, snap_on);
     }
 
+    /// Use `spacing` in tab `i`'s active view, and keep it in the drawing. As
+    /// the grid toggles, it makes no undo step; it does mark the drawing as
+    /// changed, because only a save keeps it.
+    pub(in crate::app) fn set_view_spacing(
+        &mut self,
+        i: usize,
+        spacing: crate::scene::ViewSpacing,
+    ) {
+        if self.tabs[i].scene.active_view_spacing() != spacing {
+            self.tabs[i].scene.set_active_view_spacing(spacing);
+            self.tabs[i].dirty = true;
+        }
+        self.use_view_spacing(i, spacing);
+    }
+
+    /// Take over the spacing of the active view when another drawing, pane or
+    /// viewport became active, or UNDO changed it, since the last message.
+    pub(in crate::app) fn follow_view_spacing(&mut self) {
+        let i = self.active_tab;
+        if let Some(tab) = self.tabs.get(i) {
+            let spacing = tab.scene.active_view_spacing();
+            if spacing != self.drafting_settings.spacing {
+                self.use_view_spacing(i, spacing);
+            }
+        }
+    }
+
+    /// Put `spacing`, of tab `i`, into the live grid and the snap engine.
+    fn use_view_spacing(&mut self, i: usize, spacing: crate::scene::ViewSpacing) {
+        if self.drafting_settings.spacing != spacing {
+            // The Drafting Settings dialog can stay open while another
+            // drawing or viewport becomes active: OK must not write the
+            // spacing of the last one into it.
+            let units = crate::entities::common::UnitContext::from_header(
+                &self.tabs[i].scene.session.document.header,
+            );
+            crate::entities::common::with_unit_context(units, || {
+                self.show_toggle_in_drafting_settings(|state| state.show_spacing(&spacing));
+            });
+        }
+        self.drafting_settings.spacing = spacing;
+        self.snapper.snap_spacing_x = spacing.snap[0] as f32;
+        self.snapper.snap_spacing_y = spacing.snap[1] as f32;
+    }
+
     /// Grid origin plus the rotated/isometric axes used by both drawing and snap.
     pub(in crate::app) fn drafting_grid_basis(
         &self,
@@ -484,6 +532,7 @@ impl OpenCADStudio {
         if let Some((grid_on, _snap_on)) = self.tabs[i].scene.active_tile_grid_snap() {
             self.panels_shown.show_grid = grid_on;
         }
+        self.use_view_spacing(i, self.tabs[i].scene.active_view_spacing());
         if let Some((on, at_origin)) = self.tabs[i].scene.session.active_vport_ucs_icon() {
             self.prefs.show_ucs_icon = on;
             self.ribbon.set_ucs_icon(on);
@@ -1066,7 +1115,16 @@ impl OpenCADStudio {
         }
         timing.handles = elapsed(t_hit);
         let mut handles: Vec<Handle> =
-            scene::pick::hit_test::box_hit(a, p, crossing, &area_candidates, view_rot, eye, bounds)
+            scene::pick::hit_test::box_hit_clipped(
+                a,
+                p,
+                crossing,
+                &area_candidates,
+                view_rot,
+                eye,
+                bounds,
+                edit_cam.is_some(),
+            )
                 .into_iter()
                 .filter_map(Scene::handle_from_wire_name)
                 .collect();
@@ -1447,8 +1505,18 @@ impl OpenCADStudio {
                 bounds,
             )
         } else {
+            // With the model split into tiles the grips are drawn in the
+            // active tile: test them there, as a click does.
+            let tile = self.tabs[i].scene.active_model_tile_bounds(vw, vh);
+            let local = iced::Rectangle {
+                x: 0.0,
+                y: 0.0,
+                width: tile.width,
+                height: tile.height,
+            };
+            let p_local = iced::Point::new(p.x - tile.x, p.y - tile.y);
             let cam = self.tabs[i].scene.view_state.camera.borrow();
-            find_hit_grip(p, &self.tabs[i].selected_grips, &cam, bounds)
+            find_hit_grip(p_local, &self.tabs[i].selected_grips, &cam, local)
         };
         match hit {
             Some((grip_index, grip_id, _, _)) => {

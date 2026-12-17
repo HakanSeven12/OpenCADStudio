@@ -61,13 +61,15 @@ fn t(s: &'static str) -> String {
     crate::t!(s).into_owned()
 }
 
-fn slope_text(grade: f64) -> String {
-    if grade == 0.0 { t("Horizontal") } else { format!("{:.2}:1", 100.0 / grade) }
+fn slope_text(grade: f64, places: usize) -> String {
+    if grade == 0.0 { t("Horizontal") } else { format!("{:.*}:1", places, 100.0 / grade) }
 }
 
-fn grade_lines(grade: f64) -> [String; 2] {
-    let slope = crate::tf!("Slope: (run:rise): {}", slope_text(grade)).into_owned();
-    let percent = crate::tf!("Grade: (percent): {:.2}", grade).into_owned();
+/// The slope and grade lines, with the grade/slope precision (measured:
+/// `12`, `8:1` with none and `12.5`, `8.0:1` with one place).
+fn grade_lines(grade: f64, places: usize) -> [String; 2] {
+    let slope = crate::tf!("Slope: (run:rise): {}", slope_text(grade, places)).into_owned();
+    let percent = crate::tf!("Grade: (percent): {}", format!("{grade:.places$}")).into_owned();
     if GRADE_FIRST.get() { [percent, slope] } else { [slope, percent] }
 }
 
@@ -110,7 +112,17 @@ enum Step {
 pub struct InterpolatePointCommand {
     kind: Kind,
     step: Step,
-    metric: bool,
+    /// The mark after elevations (`m`, `'` or none).
+    mark: &'static str,
+    /// Decimal places of the drawing's elevation, unitless and grade/slope
+    /// precisions (measured: elevations take the first, the elevation
+    /// difference, horizontal distance, offset and distance the second,
+    /// the grade default the third) and of its angle precision (measured:
+    /// the spacing between points takes it).
+    elevation_places: usize,
+    unitless: usize,
+    grade_places: usize,
+    angle_places: usize,
     /// COGO point positions by handle (Interpolate picks them).
     cogo: HashMap<Handle, DVec3>,
     /// Line, arc and polyline ends by handle (the Entity option).
@@ -150,10 +162,15 @@ impl InterpolatePointCommand {
                 ends.insert(h, span);
             }
         }
+        let precision = document::classes::civil::ambient_precision(document);
         InterpolatePointCommand {
             kind,
             step: if kind == Kind::Interpolate { Step::PickPoint { second: false } } else { Step::First },
-            metric: document.header.insertion_units == 6,
+            mark: super::point_alignment::unit_mark(document.header.insertion_units),
+            elevation_places: precision.elevation.map_or(3, |p| p as usize),
+            unitless: precision.unitless.map_or(3, |p| p as usize),
+            grade_places: precision.grade_slope.map_or(2, |p| p as usize),
+            angle_places: precision.angle.map_or(4, |p| p as usize),
             cogo,
             ends,
             picked: None,
@@ -176,7 +193,7 @@ impl InterpolatePointCommand {
     }
 
     fn unit(&self) -> &'static str {
-        if self.metric { "m" } else { "" }
+        self.mark
     }
 
     fn horizontal(&self) -> f64 {
@@ -215,16 +232,16 @@ impl InterpolatePointCommand {
     fn control_given(&mut self) -> CmdResult {
         let unit = self.unit();
         let diff = self.b.z - self.a.z;
-        let [g1, g2] = grade_lines(self.grade());
+        let [g1, g2] = grade_lines(self.grade(), self.grade_places);
         let lines = [
             crate::tf!(
-                "First Elev: {}, Second Elev: {}, Elevation Difference: {:.3}",
-                format!("{:.3}{unit}", self.a.z),
-                format!("{:.3}{unit}", self.b.z),
-                diff
+                "First Elev: {}, Second Elev: {}, Elevation Difference: {}",
+                format!("{:.*}{unit}", self.elevation_places, self.a.z),
+                format!("{:.*}{unit}", self.elevation_places, self.b.z),
+                format!("{:.*}", self.unitless, diff)
             )
             .into_owned(),
-            crate::tf!("Horiz Dist: {:.3}", self.horizontal()).into_owned(),
+            crate::tf!("Horiz Dist: {}", format!("{:.*}", self.unitless, self.horizontal())).into_owned(),
             g1,
             g2,
         ];
@@ -402,22 +419,22 @@ impl CadCommand for InterpolatePointCommand {
             Step::PickPoint { second: true } => t("Pick a second point object:"),
             Step::First | Step::CrossFirst => t("Specify first point or [Entity]:"),
             Step::Entity => t("Select an arc, line, lot line, feature line, or polyline or [Points]:"),
-            Step::FirstElevation => crate::tf!("Specify an elevation for the first control point <{}>:", format!("{:.3}{unit}", self.a.z)).into_owned(),
+            Step::FirstElevation => crate::tf!("Specify an elevation for the first control point <{}>:", format!("{:.*}{unit}", self.elevation_places, self.a.z)).into_owned(),
             Step::Second | Step::CrossSecond => t("Specify second point:"),
             Step::SecondElevation => {
-                crate::tf!("Specify an elevation for the second control point or [Difference/Slope/Grade] <{}>:", format!("{:.3}{unit}", self.b.z)).into_owned()
+                crate::tf!("Specify an elevation for the second control point or [Difference/Slope/Grade] <{}>:", format!("{:.*}{unit}", self.elevation_places, self.b.z)).into_owned()
             }
             Step::Difference => t("Elevation Difference <.>:"),
-            Step::Grade if self.as_grade => crate::tf!("Grade (percent) or [Slope] <{:.2}>:", 0.0).into_owned(),
+            Step::Grade if self.as_grade => crate::tf!("Grade (percent) or [Slope] <{}>:", format!("{:.*}", self.grade_places, 0.0)).into_owned(),
             Step::Grade => crate::tf!("Slope (run:rise) or [Grade] <{}>:", t("Horizontal")).into_owned(),
             Step::Value(Value::Distance) if self.by_grade => t("Distance:"),
-            Step::Value(Value::Distance) => crate::tf!("Distance <{:.3}>:", 0.0).into_owned(),
-            Step::Value(Value::Elevation) => crate::tf!("Elevation <{}>:", format!("{:.3}{unit}", 0.0)).into_owned(),
+            Step::Value(Value::Distance) => crate::tf!("Distance <{}>:", format!("{:.*}", self.unitless, 0.0)).into_owned(),
+            Step::Value(Value::Elevation) => crate::tf!("Elevation <{}>:", format!("{:.*}{unit}", self.elevation_places, 0.0)).into_owned(),
             Step::Value(Value::Count) => crate::tf!("Enter number of points <{}>:", 0).into_owned(),
             Step::Value(Value::Foot) => t("Please specify a location that is perpendicular to the interpolated line:"),
-            Step::Value(Value::Spacing) => crate::tf!("Distance between points <{:.4}>:", self.spacing).into_owned(),
-            Step::Value(Value::Step) => crate::tf!("Elevation Difference <{}>:", format!("{:.3}{unit}", self.rise_step)).into_owned(),
-            Step::Offset | Step::CrossOffset => crate::tf!("Specify an offset <{:.3}>:", self.offset).into_owned(),
+            Step::Value(Value::Spacing) => crate::tf!("Distance between points <{}>:", format!("{:.*}", self.angle_places, self.spacing)).into_owned(),
+            Step::Value(Value::Step) => crate::tf!("Elevation Difference <{}>:", format!("{:.*}{unit}", self.elevation_places, self.rise_step)).into_owned(),
+            Step::Offset | Step::CrossOffset => crate::tf!("Specify an offset <{}>:", format!("{:.*}", self.unitless, self.offset)).into_owned(),
             Step::Description => crate::tf!("Enter a point description <{}>:", self.description.as_deref().unwrap_or(".")).into_owned(),
         }
     }

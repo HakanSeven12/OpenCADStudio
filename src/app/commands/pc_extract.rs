@@ -45,6 +45,7 @@ impl OpenCADStudio {
                 color,
                 None,
                 &crate::scene::model::point_cloud::hidden(data),
+                None,
             ) {
                 clouds.push((common.handle, placed));
             }

@@ -54,6 +54,9 @@ pub struct HatcheditCommand {
     )>,
     association_paths: Vec<document::entities::BoundaryPath>,
     association_missed: bool,
+    /// remove boundaries: the picks, in WCS; each takes away the hatch's
+    /// loop nearest it (#5071).
+    remove_points: Vec<[f64; 3]>,
     /// The Hatch panel's settings as it opened on the hatch, and as edited.
     panel: Option<(
         crate::modules::draw::draw::hatch::HatchSettings,
@@ -94,6 +97,7 @@ impl HatcheditCommand {
             association_sources: None,
             association_paths: Vec::new(),
             association_missed: false,
+            remove_points: Vec::new(),
             panel: None,
         }
     }
@@ -135,6 +139,7 @@ impl HatcheditCommand {
             association_sources: None,
             association_paths: Vec::new(),
             association_missed: false,
+            remove_points: Vec::new(),
             panel: None,
         }
     }
@@ -171,6 +176,12 @@ impl HatcheditCommand {
         command.association_sources = Some((plane, sources));
         command
     }
+    /// Ask for boundary objects before internal points.
+    pub fn selecting_objects(mut self) -> Self {
+        self.input = Some("associate-select");
+        self
+    }
+
     fn add_association_rings(
         &mut self,
         rings: Vec<Vec<[f64; 2]>>,
@@ -338,6 +349,7 @@ impl CadCommand for HatcheditCommand {
                 "associate-select"=>"Select boundary objects:",
                 "associate-point" if self.association_missed=>"No closed boundary found. Specify internal point or [Select objects]:",
                 "associate-point"=>"Specify internal point or [Select objects]:",
+                "remove-point"=>"Pick a boundary to remove <Enter to finish>:",
                 _=>"Specify value:",
             }.into();
         }
@@ -346,8 +358,8 @@ impl CadCommand for HatcheditCommand {
             HatcheditStep::EditOptions {
                 name, scale, angle, ..
             } => {
-                let scale = format!("{scale:.4}");
-                let angle = format!("{angle:.1}");
+                let scale = crate::entities::prompt_values::decimal(f64::from(*scale));
+                let angle = crate::entities::prompt_values::angle(f64::from(*angle).to_radians());
                 t!(
                     "HATCHEDIT  Pattern:%{name}  Scale:%{scale}  Angle:%{angle}  [Style/Origin/Properties/COlor/LAyer/Transparency/DRaw order/ASsociate/DIsassociate/ANnotative/recreate Boundary/separate Hatches] <Properties>:",
                     name = name,
@@ -441,6 +453,7 @@ impl CadCommand for HatcheditCommand {
             crate::command::CmdOption::new("Disassociate", "DI"),
             crate::command::CmdOption::new("Annotative", "AN"),
             crate::command::CmdOption::new("Recreate boundary", "B"),
+            crate::command::CmdOption::new("REmove boundaries", "RE"),
             crate::command::CmdOption::new("Separate hatches", "H"),
             crate::command::CmdOption::enter("Properties"),
         ]
@@ -688,6 +701,12 @@ impl CadCommand for HatcheditCommand {
             self.input = Some(input);
             return Some(CmdResult::NeedPoint);
         }
+        if matches!(keyword.as_str(), "RE" | "REMOVE")
+            && matches!(self.step, HatcheditStep::EditOptions { .. })
+        {
+            self.input = Some("remove-point");
+            return Some(CmdResult::NeedPoint);
+        }
         if matches!(keyword.as_str(), "H" | "HATCHES" | "SEPARATE") {
             return self.apply_result(HatchEditOperation::Separate);
         }
@@ -819,6 +838,10 @@ impl CadCommand for HatcheditCommand {
             }
             return CmdResult::NeedPoint;
         }
+        if self.input == Some("remove-point") {
+            self.remove_points.push(pt.to_array());
+            return CmdResult::NeedPoint;
+        }
         if self.input == Some("associate-point") {
             if let Some((plane, sources)) = &self.association_sources {
                 let point = plane.to_local(pt);
@@ -899,6 +922,9 @@ impl CadCommand for HatcheditCommand {
                 self.input = Some("associate-point");
                 CmdResult::NeedPoint
             }
+            Some("remove-point") if !self.remove_points.is_empty() => self
+                .apply_result(HatchEditOperation::RemovePathsAt(self.remove_points.clone()))
+                .unwrap_or(CmdResult::Cancel),
             Some("associate-point") => {
                 if self.association_paths.is_empty() {
                     CmdResult::Cancel
@@ -955,7 +981,7 @@ impl CadCommand for HatcheditCommand {
 
 impl crate::command::PointStepDetails for HatcheditCommand {
     fn wants_raw_point(&self) -> bool {
-        self.input == Some("associate-point")
+        matches!(self.input, Some("associate-point" | "remove-point"))
     }
 }
 

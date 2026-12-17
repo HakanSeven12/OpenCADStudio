@@ -127,7 +127,12 @@ impl ImageGpu {
     ) -> Vec<Self> {
         let mut slots = rustc_hash::FxHashMap::default();
         let mut groups: Vec<Vec<&ImageModel>> = Vec::new();
-        for (index, model) in models.iter().enumerate() {
+        // Back to front: an image's see-through pixels (a PDF page's paper)
+        // blend over what lies under it only when that is drawn first; the
+        // depth test alone would leave it out wherever the upper one drew.
+        let mut order: Vec<(usize, &ImageModel)> = models.iter().enumerate().collect();
+        order.sort_by(|a, b| a.1.draw_depth.total_cmp(&b.1.draw_depth));
+        for (index, model) in order {
             let key = model
                 .render_instance
                 .map(|instance| (true, instance.source_id))
@@ -306,6 +311,21 @@ type TileEntry = (std::sync::Weak<Vec<u8>>, wgpu::Device, wgpu::Texture);
 thread_local! {
     static TILES: std::cell::RefCell<rustc_hash::FxHashMap<TileKey, TileEntry>> =
         Default::default();
+}
+
+/// Let go of every tile texture this thread keeps, and say how many there
+/// were. A texture some slot still draws stays alive through that slot.
+pub fn release_tile_cache() -> usize {
+    TILES.with_borrow_mut(|tiles| {
+        let count = tiles.len();
+        tiles.clear();
+        count
+    })
+}
+
+/// How many tile textures this thread keeps.
+pub fn tile_cache_len() -> usize {
+    TILES.with_borrow(|tiles| tiles.len())
 }
 
 /// The texture for one tile (`[x, y, width, height]` in pixels) of `model`.

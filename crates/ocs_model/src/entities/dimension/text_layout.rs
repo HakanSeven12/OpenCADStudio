@@ -24,6 +24,36 @@ pub fn moved_text_reach(style: &DimStyle, text_height: f64, dim_scale: f64) -> f
 /// (measured: lifted at 0.00001 degrees off, not at 0.0001).
 pub const ANGULAR_LEVEL_TOLERANCE: f64 = 1e-6;
 
+/// The angle of the X axis of the UCS a dimension was drawn in. Its
+/// horizontal direction (group 51) holds the negative of that angle; text
+/// forced horizontal lies along this axis and turned text reads upright in
+/// that UCS rather than in the world.
+pub fn dimension_ucs_x_angle(base: &DimensionBase) -> f64 {
+    -base.horizontal_direction
+}
+
+/// Runs `place` with the points and the line direction turned into the UCS
+/// the dimension was drawn in, so its readable side and "above" mean upright
+/// in that UCS, and turns its answer back into the world.
+fn place_in_ucs(
+    base: &DimensionBase,
+    points: [Vector3; 3],
+    (ax, ay): (f64, f64),
+    place: impl FnOnce([Vector3; 3], f64, f64) -> Vector3,
+) -> Vector3 {
+    let ucs = dimension_ucs_x_angle(base);
+    if ucs == 0.0 {
+        return place(points, ax, ay);
+    }
+    let turn = |v: Vector3, angle: f64| {
+        let (sin, cos) = angle.sin_cos();
+        Vector3::new(v.x * cos - v.y * sin, v.x * sin + v.y * cos, v.z)
+    };
+    let direction = turn(Vector3::new(ax, ay, 0.0), -ucs);
+    let placed = place(points.map(|p| turn(p, -ucs)), direction.x, direction.y);
+    turn(placed, ucs)
+}
+
 /// DIMTMOVE 1 angular text the user placed.
 pub fn angular_text_moved(dim: &Dimension, style: Option<&DimStyle>) -> bool {
     style.is_some_and(|s| s.dimtmove == 1)
@@ -54,7 +84,7 @@ pub fn angular_text_on_leader(
     let height = s.dimtxt * scale;
     let width = dimension_text_width(dim, style, height, document);
     let mid = ((start + end) * 0.5) as f64;
-    let direction = dim.base().horizontal_direction;
+    let direction = dimension_ucs_x_angle(dim.base());
     !angular_text_meets_arc(
         [vertex.x as f64, vertex.y as f64],
         radius as f64,
@@ -166,7 +196,7 @@ pub fn dimtmove_one_text(
     // Text turned by its own rotation hangs from a hook along the
     // dimension's horizontal direction, like horizontal text does.
     let angle = if turned {
-        base.horizontal_direction
+        dimension_ucs_x_angle(base)
     } else {
         dimension_text_rotation(dim, style)
     };
@@ -789,7 +819,7 @@ pub fn attachment_to_text_align(
 
 /// Reading rotation for a dimension's measurement text, resolving the style
 /// flags the same way the live renderer does: explicit text_rotation, then
-/// DIMTIH/DIMTOH force-horizontal (along horizontal_direction), else the
+/// DIMTIH/DIMTOH force-horizontal (along the UCS X axis), else the
 /// natural dim-line angle (+90° for DIMJUST 3/4). Shared by the live text entity and
 /// the bake so a reloaded dimension's text reads at the same angle. (#181)
 pub fn dimension_text_rotation(dim: &Dimension, style: Option<&DimStyle>) -> f64 {
@@ -805,11 +835,12 @@ pub fn dimension_text_rotation(dim: &Dimension, style: Option<&DimStyle>) -> f64
     } else if angular_text_moved(dim, style) {
         // DIMTMOVE 1 angular text a user placed reads horizontally, on its
         // arc as on a leader (measured).
-        base.horizontal_direction
+        dimension_ucs_x_angle(base)
     } else if (outside && dimtoh) || (!outside && dimtih) {
-        // Text forced horizontal reads along the dimension's horizontal
-        // direction; text aligned with the dimension line ignores it.
-        base.horizontal_direction
+        // Text forced horizontal reads along the X axis of the UCS the
+        // dimension was drawn in; text aligned with the dimension line
+        // ignores it.
+        dimension_ucs_x_angle(base)
     } else {
         let mut r = dimension_text_natural_rotation(dim);
         if dimjust == 3 || dimjust == 4 {
@@ -1041,7 +1072,7 @@ pub fn dimension_text_natural_rotation(dim: &Dimension) -> f64 {
                 (d.chord_point.y - d.override_center.y).atan2(d.chord_point.x - d.override_center.x)
             }
             Dimension::Ordinate(d) => {
-                let axis_rotation = -d.base.horizontal_direction;
+                let axis_rotation = dimension_ucs_x_angle(&d.base);
                 if d.is_ordinate_type_x {
                     axis_rotation + std::f64::consts::FRAC_PI_2
                 } else {
@@ -1049,15 +1080,33 @@ pub fn dimension_text_natural_rotation(dim: &Dimension) -> f64 {
                 }
             }
         };
-    // Clamp to (-π/2, π/2] so text never appears upside-down.
+    // Keep the text within (-π/2, π/2] of the X axis of the UCS the
+    // dimension was drawn in, so it never reads upside-down in that UCS (in a
+    // UCS turned half a turn it reads upside-down in the world). The angle
+    // may come in any turn (a linear dimension stores 0-360°): wrap it first.
     let pi = std::f64::consts::PI;
-    if angle > pi / 2.0 {
-        angle - pi
-    } else if angle <= -pi / 2.0 {
-        angle + pi
+    let wrap = |angle: f64| {
+        if angle > pi || angle <= -pi {
+            (angle + pi).rem_euclid(2.0 * pi) - pi
+        } else {
+            angle
+        }
+    };
+    let ucs = dimension_ucs_x_angle(dim.base());
+    let local = wrap(angle - ucs);
+    // A line square to that axis can land a hair either side of it, from
+    // the file's rounding or once the two angles are added: it reads bottom
+    // to top.
+    let local = if (local.abs() - pi / 2.0).abs() < 1.0e-6 {
+        pi / 2.0
+    } else if local > pi / 2.0 {
+        local - pi
+    } else if local <= -pi / 2.0 {
+        local + pi
     } else {
-        angle
-    }
+        local
+    };
+    wrap(local + ucs)
 }
 
 /// Where a dimension's text sits by its style in this drawing (its
@@ -1419,7 +1468,12 @@ pub fn dimension_text_pos_f64(
                     && !dimension_text_reads_horizontal(dim, style)
                     && point_on_line(d.angle_vertex, d.definition_point, point, perp_off) =>
             {
-                lift_off_line(d.angle_vertex, d.definition_point, point, perp_off, dimtad)
+                place_in_ucs(
+                    base,
+                    [d.angle_vertex, d.definition_point, point],
+                    (0.0, 0.0),
+                    |[a, b, point], _, _| lift_off_line(a, b, point, perp_off, dimtad),
+                )
             }
             // A diameter whose text the user dragged keeps the grip point on
             // the leader and lifts the text by the DIMTAD offset (#1323).
@@ -1431,7 +1485,12 @@ pub fn dimension_text_pos_f64(
                     && dimtad != 0
                     && diameter_point_on_leader(d, point, perp_off) =>
             {
-                lift_off_line(d.angle_vertex, d.definition_point, point, perp_off, dimtad)
+                place_in_ucs(
+                    base,
+                    [d.angle_vertex, d.definition_point, point],
+                    (0.0, 0.0),
+                    |[a, b, point], _, _| lift_off_line(a, b, point, perp_off, dimtad),
+                )
             }
             _ => point,
         };
@@ -1441,42 +1500,56 @@ pub fn dimension_text_pos_f64(
         Dimension::Linear(d) => {
             let ax = d.rotation.cos();
             let ay = d.rotation.sin();
-            text_on_dim_line(
-                d.first_point,
-                d.second_point,
-                d.definition_point,
-                ax,
-                ay,
-                dimjust,
-                perp_off,
-                text_w,
-                dimgap,
-                arrow,
-                dimtix,
-                dimatfit,
-                dimtad,
-                horizontal_outside,
+            place_in_ucs(
+                base,
+                [d.first_point, d.second_point, d.definition_point],
+                (ax, ay),
+                |[first, second, defpt], ax, ay| {
+                    text_on_dim_line(
+                        first,
+                        second,
+                        defpt,
+                        ax,
+                        ay,
+                        dimjust,
+                        perp_off,
+                        text_w,
+                        dimgap,
+                        arrow,
+                        dimtix,
+                        dimatfit,
+                        dimtad,
+                        horizontal_outside,
+                    )
+                },
             )
         }
         Dimension::Aligned(d) => {
             let dx = d.second_point.x - d.first_point.x;
             let dy = d.second_point.y - d.first_point.y;
             let len = (dx * dx + dy * dy).sqrt().max(1e-12);
-            text_on_dim_line(
-                d.first_point,
-                d.second_point,
-                d.definition_point,
-                dx / len,
-                dy / len,
-                dimjust,
-                perp_off,
-                text_w,
-                dimgap,
-                arrow,
-                dimtix,
-                dimatfit,
-                dimtad,
-                horizontal_outside,
+            place_in_ucs(
+                base,
+                [d.first_point, d.second_point, d.definition_point],
+                (dx / len, dy / len),
+                |[first, second, defpt], ax, ay| {
+                    text_on_dim_line(
+                        first,
+                        second,
+                        defpt,
+                        ax,
+                        ay,
+                        dimjust,
+                        perp_off,
+                        text_w,
+                        dimgap,
+                        arrow,
+                        dimtix,
+                        dimatfit,
+                        dimtad,
+                        horizontal_outside,
+                    )
+                },
             )
         }
         Dimension::Angular2Ln(_) | Dimension::Angular3Pt(_) => {
@@ -1551,18 +1624,16 @@ pub fn dimension_text_pos_f64(
             let dx = d.chord_point.x - d.override_center.x;
             let dy = d.chord_point.y - d.override_center.y;
             let length = dx.hypot(dy).max(1.0e-12);
-            text_on_single_arrow_dim_line(
-                d.override_center,
-                d.chord_point,
-                d.definition_point,
-                dx / length,
-                dy / length,
-                perp_off,
-                text_w,
-                arrow,
-                dimtix,
-                dimatfit,
-                dimtad,
+            place_in_ucs(
+                base,
+                [d.override_center, d.chord_point, d.definition_point],
+                (dx / length, dy / length),
+                |[center, chord, defpt], ax, ay| {
+                    text_on_single_arrow_dim_line(
+                        center, chord, defpt, ax, ay, perp_off, text_w, arrow, dimtix, dimatfit,
+                        dimtad,
+                    )
+                },
             )
         }
         Dimension::Diameter(d) => {
@@ -1579,22 +1650,29 @@ pub fn dimension_text_pos_f64(
                     text_w,
                 );
             }
-            text_on_dim_line(
-                d.angle_vertex,
-                d.definition_point,
-                d.angle_vertex,
-                dx / len,
-                dy / len,
-                // DIMJUST places linear and angular text only.
-                0,
-                perp_off,
-                text_w,
-                dimgap,
-                arrow,
-                dimtix,
-                dimatfit,
-                dimtad,
-                horizontal_outside,
+            place_in_ucs(
+                base,
+                [d.angle_vertex, d.definition_point, d.angle_vertex],
+                (dx / len, dy / len),
+                |[vertex, point, defpt], ax, ay| {
+                    text_on_dim_line(
+                        vertex,
+                        point,
+                        defpt,
+                        ax,
+                        ay,
+                        // DIMJUST places linear and angular text only.
+                        0,
+                        perp_off,
+                        text_w,
+                        dimgap,
+                        arrow,
+                        dimtix,
+                        dimatfit,
+                        dimtad,
+                        horizontal_outside,
+                    )
+                },
             )
         }
         Dimension::Ordinate(d) => {
@@ -1607,7 +1685,18 @@ pub fn dimension_text_pos_f64(
             } else {
                 1.0
             };
-            let perpendicular_sign = if delta.dot(&perpendicular) < 0.0 {
+            // DIMTAD stands the text on the side its letters stand on,
+            // whichever way the leader jogs: work it out in the dimension's
+            // plane, where the text rotation is measured.
+            let rotation = dimension_text_rotation(dim, style);
+            let up = (-rotation.sin(), rotation.cos());
+            let ucs_x = -base.horizontal_direction;
+            let side = if d.is_ordinate_type_x {
+                (ucs_x.cos(), ucs_x.sin())
+            } else {
+                (-ucs_x.sin(), ucs_x.cos())
+            };
+            let perpendicular_sign = if up.0 * side.0 + up.1 * side.1 < 0.0 {
                 -1.0
             } else {
                 1.0

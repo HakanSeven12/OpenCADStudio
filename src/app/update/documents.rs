@@ -746,6 +746,38 @@ impl OpenCADStudio {
                 self.close_active_modal();
                 self.drain_pending_open()
             }
+            // Drawing Recovery (#5064): the window stays open for the rest.
+            RecoveryMsg::CopyOpen(path) => {
+                // A drawing opened again leaves the list; a copy stays, to
+                // be deleted once its work is saved.
+                self.file_jobs.recovery_drawings.retain(|drawing| *drawing != path);
+                if self.file_jobs.recovery_copies.is_empty()
+                    && self.file_jobs.recovery_drawings.is_empty()
+                {
+                    self.close_active_modal();
+                }
+                if self.file_jobs.opening.is_some() {
+                    self.pending.pending_opens.push_back(path);
+                    Task::none()
+                } else {
+                    self.update(Message::FileOpen(FileOpenMsg::OpenRecent(path)))
+                }
+            }
+            RecoveryMsg::CopyDelete(path) => {
+                #[cfg(not(target_arch = "wasm32"))]
+                if let Err(error) = std::fs::remove_file(&path) {
+                    self.command_line
+                        .push_error(&format!("{}: {error}", path.display()));
+                    return Task::none();
+                }
+                self.file_jobs.recovery_copies.retain(|copy| *copy != path);
+                if self.file_jobs.recovery_copies.is_empty()
+                    && self.file_jobs.recovery_drawings.is_empty()
+                {
+                    self.close_active_modal();
+                }
+                Task::none()
+            }
             RecoveryMsg::Attempt => {
                 let open_id = self.next_open_id();
                 let Some(opening) = self.file_jobs.opening.as_mut() else {

@@ -143,14 +143,14 @@ impl OpenCADStudio {
         #[cfg(not(target_arch = "wasm32"))]
         {
             // Where the platform has a registered SVG format, the markup
-            // goes there as well as text, in one write; drawing programs
-            // read it from there (#2018); on Windows a metafile goes with it
-            // (#3431). Elsewhere the toolkit writes text.
-            if crate::sys::clipboard_svg::write(&svg, &strokes) {
-                Task::none()
-            } else {
-                iced::clipboard::write(svg).discard()
+            // goes there, never as text (#4974); drawing programs read it
+            // from there (#2018); on Windows a metafile goes with it
+            // (#3431). Elsewhere nothing is written, and a paste here takes
+            // the drawing's own copy whatever text the clipboard holds.
+            if !crate::sys::clipboard_svg::write(&svg, &strokes) {
+                self.copied.system_clipboard_hash = None;
             }
+            Task::none()
         }
     }
 
@@ -171,6 +171,7 @@ impl OpenCADStudio {
         self.copied.clipboard_deps = deps;
         self.copied.clipboard_source_tab = self.tabs.get(i).map(|tab| tab.id);
         self.copied.system_clipboard_hash = None;
+        self.copied.table_cells = None;
         count
     }
 
@@ -1120,6 +1121,10 @@ fn start_copyclip(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
             None => Some(Task::none()),
         };
     }
+    // Picked table cells are copied, not the table they are in.
+    if let Some(task) = app.copy_table_cells(i) {
+        return Some(task);
+    }
     let handles: Vec<_> = app.tabs[i]
         .scene
         .selected_entities()
@@ -1178,6 +1183,9 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 ));
 
 fn start_cutclip(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    if let Some(task) = app.cut_table_cells(i) {
+        return Some(task);
+    }
     let handles = app.clipboard_selection(i, true);
     if handles.is_empty() {
         use crate::modules::draw::select::SelectObjectsCommand;
@@ -2345,6 +2353,14 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 
 fn start_paste(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     if app.copied.clipboard.is_empty() {
+        // Paste from a menu or the ribbon goes into the picked cells too.
+        if app.tabs[i].scene.session.selection_set.table_cells.is_some() {
+            return Some(Task::done(Message::Clipboard(
+                crate::ui::messages::ClipboardMsg::PasteShortcutResolved(
+                    crate::ui::messages::PasteFocus::None,
+                ),
+            )));
+        }
         return Some(app.read_system_clipboard_for_paste());
     } else {
         let wires = app.tabs[i].scene.wires_for_entities(&app.copied.clipboard);
@@ -4025,14 +4041,8 @@ mod svg_clipboard_format_tests {
             .iter()
             .map(|(format, _)| format.as_ref())
             .collect();
-        if cfg!(target_os = "windows") {
-            assert_eq!(formats, ["CF_UNICODETEXT", "image/svg+xml"]);
-        } else {
-            assert_eq!(
-                formats,
-                ["UTF8_STRING", "text/plain;charset=utf-8", "image/svg+xml"]
-            );
-        }
+        // No text format: text-only programs got the markup (#4974).
+        assert_eq!(formats, ["image/svg+xml"]);
         let (_, svg) = written[0]
             .iter()
             .find(|(format, _)| *format == "image/svg+xml")
@@ -4061,10 +4071,6 @@ inventory::submit!(crate::command::CommandStart::new(
 inventory::submit!(crate::command::CommandStart::new(&["IMAGECLIP"], || {
     Box::new(crate::modules::insert::pdf_clip::PdfClipCommand::image())
 }));
-
-inventory::submit!(crate::command::CommandStart::new(&["VPCLIP"], || Box::new(
-    crate::modules::layout::mview::MviewCommand::vpclip_select()
-)));
 
 fn start_ifc_v2_reload(app:&mut OpenCADStudio,command_text:&str,i:usize)->Option<Task<Message>> {
     #[cfg(target_arch="wasm32")]

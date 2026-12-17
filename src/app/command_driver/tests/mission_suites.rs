@@ -746,6 +746,32 @@ mod mission_m042_tests {
         );
     }
 
+    /// #4913: an attribute of a block reference takes a field too.
+    #[test]
+    fn a_field_goes_onto_an_attribute() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        app.tabs[i].scene.session.document.source_path = Some(r"C:\work\SHEET.dwg".to_string());
+        let mut insert = document::entities::Insert::new("FRAME", document::types::Vector3::new(0.0, 0.0, 0.0));
+        insert
+            .attributes
+            .push(document::entities::AttributeEntity::new("TITLE".into(), "old".into()));
+        let insert = app.tabs[i].scene.add_entity(document::EntityType::Insert(insert));
+        let attribute = |app: &OpenCADStudio| match app.tabs[i].scene.session.document.get_entity(insert) {
+            Some(document::EntityType::Insert(ins)) => ins.attributes[0].clone(),
+            _ => panic!("the insert is gone"),
+        };
+        let handle = attribute(&app).common.handle;
+
+        let _ = app.run_command_line(&format!("-FIELD {:X} FILENAME", handle.value()));
+
+        assert_eq!(attribute(&app).get_value(), "SHEET.dwg", "{}", all_output(&app));
+        let (code, _) = crate::entities::field::whole_text_field(&app.tabs[i].scene.session.document, handle)
+            .expect("the attribute carries the field");
+        assert!(code.contains("Filename"), "{code}");
+    }
+
     #[test]
     fn the_expression_can_be_read_back_without_changing_it() {
         let mut app = OpenCADStudio::new_for_test();
@@ -949,8 +975,10 @@ mod mission_m058_tests {
         if let Some(document::EntityType::Viewport(vp)) =
             app.tabs[i].scene.session.document.get_entity_mut(target)
         {
-            vp.custom_scale = 0.02; // 1:50
-            vp.view_height = 0.0;
+            // 1:50, as a view 50 times the viewport's height: with no view
+            // height the sheet frames the model by itself, not at 1:50.
+            vp.custom_scale = 0.02;
+            vp.view_height = vp.height * 50.0;
             vp.status.locked = true;
         }
         app.tabs[i].scene.session.active_viewport = Some(target);
@@ -994,7 +1022,10 @@ mod mission_m058_tests {
                 .abs()
                 < 1e-9
         );
-        assert_eq!(app.tabs[i].scene.session.active_viewport, Some(target));
+        assert_eq!(
+            app.tabs[i].scene.session.active_viewport, None,
+            "VPMIN returns to the sheet"
+        );
         let other_after = vp(&app, other);
         assert!((other_after.width - other_before.width).abs() < 1e-9);
         assert!((other_after.center.x - other_before.center.x).abs() < 1e-9);
@@ -1050,6 +1081,1177 @@ mod mission_m058_tests {
             center.y,
             center.z
         );
+    }
+
+    /// Two viewports from `VPORTS 2H`, the first one active.
+    fn two_viewports() -> (OpenCADStudio, document::Handle) {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        enter_layout(&mut app);
+        let _ = app.run_command_line("VPORTS 2H");
+        let _ = app.feed_active_cmd("F");
+        let handles = viewports(&app);
+        assert_eq!(handles.len(), 2, "{}", all_output(&app));
+        let i = app.active_tab;
+        app.tabs[i].scene.session.active_viewport = Some(handles[0]);
+        (app, handles[0])
+    }
+
+    /// The rectangle the sheet outlines `viewport` with: the bounds of the
+    /// wire named after it, from the sheet's cached wires.
+    fn drawn_outline(app: &OpenCADStudio, viewport: document::Handle) -> [f64; 4] {
+        let wires = app.tabs[app.active_tab].scene.entity_wires_arc();
+        let outline = wires
+            .iter()
+            .find(|wire| wire.name == viewport.value().to_string())
+            .expect("the sheet outlines the viewport");
+        // The drawn line itself: the wire's box also reaches the viewport's
+        // snap points, its rectangle's corners.
+        let mut drawn = [
+            f64::INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NEG_INFINITY,
+        ];
+        for (k, high) in outline.points.iter().enumerate() {
+            let low = outline.points_low.get(k).unwrap_or([0.0; 3]);
+            let (x, y) = (
+                high[0] as f64 + low[0] as f64,
+                high[1] as f64 + low[1] as f64,
+            );
+            if x.is_finite() && y.is_finite() {
+                drawn = [
+                    drawn[0].min(x),
+                    drawn[1].min(y),
+                    drawn[2].max(x),
+                    drawn[3].max(y),
+                ];
+            }
+        }
+        drawn
+    }
+
+    /// The rectangle `viewport` covers on the sheet.
+    fn covered(app: &OpenCADStudio, viewport: document::Handle) -> [f64; 4] {
+        let vp = vp(app, viewport);
+        let (half_width, half_height) = (vp.width / 2.0, vp.height / 2.0);
+        [
+            vp.center.x - half_width,
+            vp.center.y - half_height,
+            vp.center.x + half_width,
+            vp.center.y + half_height,
+        ]
+    }
+
+    fn same_rectangle(a: [f64; 4], b: [f64; 4]) -> bool {
+        a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-3)
+    }
+
+    #[test]
+    fn maximizing_redraws_the_viewport_outline() {
+        let (mut app, target) = two_viewports();
+        assert!(same_rectangle(
+            drawn_outline(&app, target),
+            covered(&app, target)
+        ));
+
+        let _ = app.run_command_line("VPMAX");
+
+        let (drawn, maximized) = (drawn_outline(&app, target), covered(&app, target));
+        assert!(
+            same_rectangle(drawn, maximized),
+            "the sheet outlines the maximized viewport at {maximized:?}, not at {drawn:?}"
+        );
+    }
+
+    #[test]
+    fn restoring_redraws_the_viewport_outline() {
+        let (mut app, target) = two_viewports();
+        let _ = app.run_command_line("VPMAX");
+        // A wheel zoom inside the maximized viewport redraws the sheet with
+        // the maximized outline.
+        let i = app.active_tab;
+        app.tabs[i].scene.zoom_active_viewport(1.0, None);
+        assert!(same_rectangle(
+            drawn_outline(&app, target),
+            covered(&app, target)
+        ));
+
+        let _ = app.run_command_line("VPMIN");
+
+        let (drawn, restored) = (drawn_outline(&app, target), covered(&app, target));
+        assert!(
+            same_rectangle(drawn, restored),
+            "the sheet outlines the restored viewport at {restored:?}, not at {drawn:?}"
+        );
+    }
+
+    /// A new drawing with a short model line, on a paper layout with the four
+    /// viewports of `VPORTS 4`, one in each corner of the sheet. Returns the
+    /// line.
+    fn sheet_over_a_line(app: &mut OpenCADStudio) -> document::Handle {
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let line = app.tabs[i].scene.add_entity(document::EntityType::Line(
+            document::entities::Line::from_points(
+                document::types::Vector3::new(480.0, 290.0, 0.0),
+                document::types::Vector3::new(520.0, 310.0, 0.0),
+            ),
+        ));
+        enter_layout(app);
+        let _ = app.run_command_line("VPORTS 4");
+        let _ = app.feed_active_cmd("F");
+        assert_eq!(viewports(app).len(), 4, "{}", all_output(app));
+        line
+    }
+
+    /// Where `points` of the model show on the sheet through `viewport`.
+    fn on_sheet(
+        app: &OpenCADStudio,
+        viewport: document::Handle,
+        points: &[glam::DVec3],
+    ) -> Vec<glam::DVec3> {
+        let frame = app.tabs[app.active_tab]
+            .scene
+            .viewport_frame(viewport)
+            .expect("the viewport shows the model on the sheet");
+        points
+            .iter()
+            .map(|&point| frame.model_to_paper(point))
+            .collect()
+    }
+
+    #[test]
+    fn maximizing_keeps_the_model_where_it_is_on_the_sheet() {
+        use document::types::Vector3;
+        let target = Vector3::new(500.0, 300.0, 0.0);
+        // The view: its direction, twist, target and centre, and whether
+        // VPMAX starts on the sheet. The last two are views saved with their
+        // target at the origin and their position in the view centre.
+        let cases = [
+            (
+                "plan view",
+                Vector3::UNIT_Z,
+                0.0,
+                target,
+                Vector3::ZERO,
+                false,
+            ),
+            (
+                "twisted plan view",
+                Vector3::UNIT_Z,
+                30f64.to_radians(),
+                target,
+                Vector3::ZERO,
+                false,
+            ),
+            (
+                "isometric view",
+                Vector3::new(-1.0, -1.0, 1.0),
+                0.0,
+                target,
+                Vector3::ZERO,
+                false,
+            ),
+            (
+                "view centre, from the sheet",
+                Vector3::UNIT_Z,
+                0.0,
+                Vector3::ZERO,
+                target,
+                true,
+            ),
+            (
+                "isometric view centre, from the sheet",
+                Vector3::new(-1.0, -1.0, 1.0),
+                0.0,
+                Vector3::ZERO,
+                target,
+                true,
+            ),
+        ];
+        for (case, direction, twist, view_target, view_center, from_the_sheet) in cases {
+            let mut app = OpenCADStudio::new_for_test();
+            sheet_over_a_line(&mut app);
+            let i = app.active_tab;
+            let viewport = app.tabs[i].scene.first_user_viewport().expect("a viewport");
+            if let Some(document::EntityType::Viewport(vp)) =
+                app.tabs[i].scene.session.document.get_entity_mut(viewport)
+            {
+                vp.view_direction = direction;
+                vp.twist_angle = twist;
+                vp.view_target = view_target;
+                vp.view_center = view_center;
+                vp.view_height = vp.height * 50.0; // 1:50
+                vp.custom_scale = 0.02;
+            }
+            app.tabs[i].scene.notify_viewport_changed(viewport);
+            if !from_the_sheet {
+                app.tabs[i].scene.session.active_viewport = Some(viewport);
+            }
+            let (center, height) = (vp(&app, viewport).center, vp(&app, viewport).height);
+            let points = [
+                glam::DVec3::new(500.0, 300.0, 0.0),
+                glam::DVec3::new(540.0, 325.0, 0.0),
+                glam::DVec3::new(470.0, 310.0, 15.0),
+            ];
+            let before = on_sheet(&app, viewport, &points);
+
+            let _ = app.run_command_line("VPMAX");
+
+            // The viewport grew, and its centre moved right and down the sheet.
+            let maximized = vp(&app, viewport);
+            assert!(
+                maximized.height > height + 1.0
+                    && (maximized.center.x - center.x).abs() > 1.0
+                    && (maximized.center.y - center.y).abs() > 1.0,
+                "{case}: {}",
+                all_output(&app)
+            );
+            let after = on_sheet(&app, viewport, &points);
+            for (point, (before, after)) in points.iter().zip(before.iter().zip(&after)) {
+                assert!(
+                    (*after - *before).length() < 1e-3,
+                    "{case}: the model point {point} moved on the sheet from {before} to {after}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn maximizing_from_inside_keeps_a_view_the_sheet_frames_in_place() {
+        use document::types::Vector3;
+        // Inside the viewport with a view the sheet frames by itself, as an
+        // undo inside it can leave one: a view with no height, and a view
+        // saved at the origin whose centre misses the model.
+        let cases = [
+            (
+                "no view height",
+                Vector3::new(500.0, 300.0, 0.0),
+                Vector3::ZERO,
+                0.0,
+            ),
+            (
+                "a view saved at the origin that misses the model",
+                Vector3::ZERO,
+                Vector3::new(5000.0, -3000.0, 0.0),
+                50.0,
+            ),
+        ];
+        // Every case reports what moved, so one case does not hide another.
+        let close = |a: glam::DVec3, b: glam::DVec3| (a - b).length() < 1e-3;
+        let mut moved = Vec::new();
+        for (case, view_target, view_center, model_per_sheet) in cases {
+            let mut app = OpenCADStudio::new_for_test();
+            sheet_over_a_line(&mut app);
+            let i = app.active_tab;
+            // The sheet frames the line at about 2:1, so the points show
+            // apart from one another.
+            app.tabs[i].scene.display_settings.local_extent_max = 25.0;
+            let viewport = app.tabs[i].scene.first_user_viewport().expect("a viewport");
+            if let Some(document::EntityType::Viewport(vp)) =
+                app.tabs[i].scene.session.document.get_entity_mut(viewport)
+            {
+                vp.view_target = view_target;
+                vp.view_center = view_center;
+                vp.view_height = vp.height * model_per_sheet;
+            }
+            app.tabs[i].scene.notify_viewport_changed(viewport);
+            app.tabs[i].scene.session.active_viewport = Some(viewport);
+            let points = [
+                glam::DVec3::new(500.0, 300.0, 0.0),
+                glam::DVec3::new(540.0, 325.0, 0.0),
+                glam::DVec3::new(470.0, 310.0, 15.0),
+            ];
+            let before = on_sheet(&app, viewport, &points);
+            let centre = vp(&app, viewport).center;
+            assert!(
+                close(before[0], glam::DVec3::new(centre.x, centre.y, 0.0)),
+                "{case}: the sheet frames the model by itself, so the line's middle shows \
+                 at the viewport's centre {centre:?}, not at {}",
+                before[0]
+            );
+
+            let _ = app.run_command_line("VPMAX");
+
+            let after = on_sheet(&app, viewport, &points);
+            for (point, (before, after)) in points.iter().zip(before.iter().zip(&after)) {
+                if !close(*after, *before) {
+                    moved.push(format!(
+                        "{case}: VPMAX moved the model point {point} on the sheet from {before} to {after}"
+                    ));
+                }
+            }
+
+            let _ = app.run_command_line("VPMIN");
+
+            let restored = on_sheet(&app, viewport, &points);
+            for (point, (before, restored)) in points.iter().zip(before.iter().zip(&restored)) {
+                if !close(*restored, *before) {
+                    moved.push(format!(
+                        "{case}: after VPMIN the model point {point} shows at {restored}, not at {before}"
+                    ));
+                }
+            }
+        }
+        assert!(moved.is_empty(), "{}", moved.join("\n"));
+    }
+
+    #[test]
+    fn restoring_gives_back_the_whole_view() {
+        use document::types::Vector3;
+        let (mut app, viewport) = two_viewports();
+        let i = app.active_tab;
+        let layer = app.tabs[i]
+            .scene
+            .session
+            .document
+            .layers
+            .get("0")
+            .map(|layer| layer.handle)
+            .expect("layer 0");
+        if let Some(document::EntityType::Viewport(vp)) =
+            app.tabs[i].scene.session.document.get_entity_mut(viewport)
+        {
+            vp.view_target = Vector3::new(500.0, 300.0, 0.0);
+            vp.view_center = Vector3::new(2.0, 3.0, 0.0);
+            vp.view_height = vp.height * 50.0;
+            vp.custom_scale = 0.02;
+            vp.twist_angle = 0.25;
+            vp.front_clip_z = 5.0;
+            vp.back_clip_z = -5.0;
+        }
+        let before = vp(&app, viewport).clone();
+
+        let _ = app.run_command_line("VPMAX");
+        // While maximized: a wheel zoom at the cursor, a pan, a view turned in
+        // 3-D with its own centre, twist, lens and clipping, a layer frozen in
+        // the viewport, and its display locked.
+        let center = vp(&app, viewport).center;
+        app.tabs[i].scene.zoom_active_viewport(
+            2.0,
+            Some(glam::Vec2::new(
+                center.x as f32 + 20.0,
+                center.y as f32 + 10.0,
+            )),
+        );
+        app.tabs[i].scene.pan_active_viewport(
+            30.0,
+            -20.0,
+            iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(1000.0, 800.0)),
+        );
+        if let Some(document::EntityType::Viewport(vp)) =
+            app.tabs[i].scene.session.document.get_entity_mut(viewport)
+        {
+            vp.view_direction = Vector3::new(1.0, -1.0, 1.0);
+            vp.view_center = Vector3::new(7.0, -4.0, 0.0);
+            vp.twist_angle = 0.5;
+            vp.lens_length = 35.0;
+            vp.status.perspective = true;
+            vp.status.front_clipping = true;
+            vp.status.back_clipping = true;
+            vp.status.front_clip_not_at_eye = true;
+            vp.front_clip_z = 12.0;
+            vp.back_clip_z = -12.0;
+            vp.custom_scale = 0.01;
+            vp.frozen_layers.push(layer);
+            vp.status.locked = true;
+        }
+        assert_ne!(vp(&app, viewport).view_target, before.view_target);
+
+        let _ = app.run_command_line("VPMIN");
+
+        let restored = vp(&app, viewport);
+        assert_eq!(
+            (restored.center, restored.width, restored.height),
+            (before.center, before.width, before.height)
+        );
+        assert_eq!(restored.view_target, before.view_target);
+        assert_eq!(restored.view_center, before.view_center);
+        assert_eq!(restored.view_height, before.view_height);
+        assert_eq!(restored.custom_scale, before.custom_scale);
+        assert_eq!(restored.view_direction, before.view_direction);
+        assert_eq!(restored.twist_angle, before.twist_angle);
+        assert_eq!(restored.lens_length, before.lens_length);
+        assert_eq!(
+            (restored.front_clip_z, restored.back_clip_z),
+            (before.front_clip_z, before.back_clip_z)
+        );
+        let flags = |vp: &document::entities::Viewport| {
+            (
+                vp.status.perspective,
+                vp.status.front_clipping,
+                vp.status.back_clipping,
+                vp.status.front_clip_not_at_eye,
+            )
+        };
+        assert_eq!(flags(restored), flags(&before));
+        assert!(
+            restored.frozen_layers.contains(&layer),
+            "a layer frozen in the viewport while maximized stays frozen"
+        );
+        assert!(restored.status.locked, "a lock set while maximized stays");
+    }
+
+    #[test]
+    fn restoring_gives_back_a_view_saved_in_its_centre() {
+        use document::types::Vector3;
+        // From the sheet, a view saved with its target at the origin and its
+        // position in the view centre: entering the viewport moves the
+        // position into the target, and VPMIN puts the view back as saved.
+        let mut app = OpenCADStudio::new_for_test();
+        sheet_over_a_line(&mut app);
+        let i = app.active_tab;
+        let viewport = app.tabs[i].scene.first_user_viewport().expect("a viewport");
+        if let Some(document::EntityType::Viewport(vp)) =
+            app.tabs[i].scene.session.document.get_entity_mut(viewport)
+        {
+            vp.view_target = Vector3::ZERO;
+            vp.view_center = Vector3::new(500.0, 300.0, 0.0);
+            vp.view_height = vp.height * 50.0; // 1:50
+            vp.custom_scale = 0.02;
+        }
+        app.tabs[i].scene.notify_viewport_changed(viewport);
+        let before = vp(&app, viewport).clone();
+        let points = [
+            glam::DVec3::new(500.0, 300.0, 0.0),
+            glam::DVec3::new(540.0, 325.0, 0.0),
+        ];
+        let shown = on_sheet(&app, viewport, &points);
+
+        let _ = app.run_command_line("VPMAX");
+
+        assert_ne!(
+            vp(&app, viewport).view_center,
+            before.view_center,
+            "precondition: VPMAX enters the viewport, which moves its view centre into the \
+             target"
+        );
+
+        let _ = app.run_command_line("VPMIN");
+
+        let restored = vp(&app, viewport);
+        assert_eq!(
+            (
+                restored.view_target,
+                restored.view_center,
+                restored.view_height
+            ),
+            (before.view_target, before.view_center, before.view_height)
+        );
+        let after = on_sheet(&app, viewport, &points);
+        for (point, (shown, after)) in points.iter().zip(shown.iter().zip(&after)) {
+            assert!(
+                (*after - *shown).length() < 1e-3,
+                "after VPMIN the model point {point} shows at {after}, not at {shown}"
+            );
+        }
+    }
+
+    /// The annotation scale `viewport` names, as the drawing keeps it.
+    fn annotation_scale(
+        app: &OpenCADStudio,
+        viewport: document::Handle,
+    ) -> Option<document::Handle> {
+        app.tabs[app.active_tab]
+            .scene
+            .session
+            .document
+            .viewport_annotation_scale(viewport)
+    }
+
+    #[test]
+    fn restoring_gives_back_the_annotation_scale() {
+        // At 1:50 before VPMAX, and 1:100 picked from the scale list while
+        // maximized.
+        let (mut app, viewport) = two_viewports();
+        let i = app.active_tab;
+        let fifty = app.tabs[i]
+            .scene
+            .set_viewport_scale_named_for(viewport, "1:50");
+        assert!(fifty.is_some());
+        let _ = app.run_command_line("VPMAX");
+        assert!(app.tabs[i]
+            .scene
+            .set_viewport_scale_named_for(viewport, "1:100")
+            .is_some());
+
+        let _ = app.run_command_line("VPMIN");
+
+        assert_eq!(
+            annotation_scale(&app, viewport),
+            fifty,
+            "VPMIN gives back the 1:50 annotation scale with the 1:50 scale"
+        );
+
+        // No annotation scale before VPMAX, and 1:100 picked while
+        // maximized.
+        let (mut app, viewport) = two_viewports();
+        let i = app.active_tab;
+        if let Some(record) = app.tabs[i]
+            .scene
+            .session
+            .document
+            .xrecord_mut(viewport, "ASDK_XREC_ANNOTATION_SCALE_INFO")
+        {
+            record.remove_by_code(340);
+        }
+        assert_eq!(annotation_scale(&app, viewport), None);
+        let _ = app.run_command_line("VPMAX");
+        assert!(app.tabs[i]
+            .scene
+            .set_viewport_scale_named_for(viewport, "1:100")
+            .is_some());
+
+        let _ = app.run_command_line("VPMIN");
+
+        assert_eq!(
+            annotation_scale(&app, viewport),
+            None,
+            "VPMIN leaves the viewport naming no annotation scale, as before"
+        );
+
+        // At 1:50 before VPMAX, and the 1:50 scale deleted from the drawing
+        // while maximized.
+        let (mut app, viewport) = two_viewports();
+        let i = app.active_tab;
+        assert!(app.tabs[i]
+            .scene
+            .set_viewport_scale_named_for(viewport, "1:50")
+            .is_some());
+        let _ = app.run_command_line("VPMAX");
+        assert!(app.tabs[i].scene.remove_scale("1:50"));
+
+        let _ = app.run_command_line("VPMIN");
+
+        assert_eq!(
+            annotation_scale(&app, viewport),
+            None,
+            "VPMIN names no scale for a scale deleted while maximized"
+        );
+    }
+
+    /// Selects `handle`, with its grips and its Properties.
+    fn select(app: &mut OpenCADStudio, handle: document::Handle) {
+        let i = app.active_tab;
+        app.tabs[i].scene.select_entity(handle, true);
+        app.tabs[i].selected_handle = Some(handle);
+        app.refresh_properties();
+        assert_ne!(app.tabs[i].properties.title, "No selection");
+        assert!(!app.tabs[i].selected_grips.is_empty());
+    }
+
+    fn assert_nothing_selected(app: &OpenCADStudio, after: &str) {
+        let tab = &app.tabs[app.active_tab];
+        assert!(
+            tab.scene.selected_handles_in_order().is_empty(),
+            "after {after}, nothing is selected"
+        );
+        assert_eq!(
+            tab.properties.title, "No selection",
+            "after {after}, Properties shows no selection"
+        );
+        assert!(
+            tab.selected_grips.is_empty(),
+            "after {after}, no grips are left on the drawing"
+        );
+        assert!(
+            !app.ucs_icon_ui.ucs_icon_selected,
+            "after {after}, the UCS icon is not selected"
+        );
+    }
+
+    #[test]
+    fn maximizing_and_restoring_drop_the_selection() {
+        let mut app = OpenCADStudio::new_for_test();
+        let line = sheet_over_a_line(&mut app);
+        let i = app.active_tab;
+        let viewport = app.tabs[i].scene.first_user_viewport().expect("a viewport");
+        let other = viewports(&app)
+            .into_iter()
+            .find(|&handle| handle != viewport)
+            .expect("a second viewport");
+        // On the sheet, the other viewport and the UCS icon are selected.
+        select(&mut app, other);
+        app.ucs_icon_ui.ucs_icon_selected = true;
+
+        let _ = app.run_command_line("VPMAX");
+
+        assert_eq!(
+            app.tabs[i].scene.session.active_viewport,
+            Some(viewport),
+            "VPMAX works in the viewport it maximizes"
+        );
+        assert_nothing_selected(&app, "VPMAX");
+
+        // In the maximized viewport, the model line and the UCS icon are
+        // selected.
+        select(&mut app, line);
+        app.ucs_icon_ui.ucs_icon_selected = true;
+
+        let _ = app.run_command_line("VPMIN");
+
+        assert_eq!(
+            app.tabs[i].scene.session.active_viewport, None,
+            "VPMIN returns to the sheet"
+        );
+        assert_nothing_selected(&app, "VPMIN");
+
+        // Inside the viewport, the line and the UCS icon are selected.
+        app.tabs[i].scene.session.active_viewport = Some(viewport);
+        select(&mut app, line);
+        app.ucs_icon_ui.ucs_icon_selected = true;
+
+        let _ = app.run_command_line("VPMAX");
+
+        assert_nothing_selected(&app, "VPMAX from inside the viewport");
+
+        // Back on the sheet while maximized, the other viewport and the UCS
+        // icon are selected.
+        app.tabs[i].scene.session.active_viewport = None;
+        select(&mut app, other);
+        app.ucs_icon_ui.ucs_icon_selected = true;
+
+        let _ = app.run_command_line("VPMIN");
+
+        assert_nothing_selected(&app, "VPMIN from the sheet");
+    }
+
+    #[test]
+    fn maximizing_keeps_a_scale_set_exactly() {
+        // A view height that f32 does not hold: entering the viewport pins
+        // its view, and VPMAX works at the scale that was set.
+        let mut changed = Vec::new();
+        for (case, inside) in [
+            ("from the sheet", false),
+            ("from inside the viewport", true),
+        ] {
+            let (mut app, viewport) = two_viewports();
+            let i = app.active_tab;
+            if let Some(document::EntityType::Viewport(vp)) =
+                app.tabs[i].scene.session.document.get_entity_mut(viewport)
+            {
+                vp.view_height = 6172.8;
+            }
+            app.tabs[i].scene.notify_viewport_changed(viewport);
+            if !inside {
+                app.tabs[i].scene.session.active_viewport = None;
+            }
+            let scale = |app: &OpenCADStudio| {
+                let vp = vp(app, viewport);
+                crate::scene::vp_effective_scale(vp.custom_scale, vp.view_height, vp.height)
+            };
+            let before = scale(&app);
+
+            let _ = app.run_command_line("VPMAX");
+
+            let after = scale(&app);
+            if ((after - before) / before).abs() > 1e-12 {
+                changed.push(format!(
+                    "{case}: VPMAX works at scale {after}, not at {before}"
+                ));
+            }
+        }
+        assert!(changed.is_empty(), "{}", changed.join("\n"));
+    }
+
+    #[test]
+    fn maximizing_shows_a_clipped_viewport_whole() {
+        let (mut app, viewport) = two_viewports();
+        let i = app.active_tab;
+        // A triangle inside the viewport's lower left half clips it.
+        let [x0, y0, x1, y1] = covered(&app, viewport);
+        let (x0, y0, x1, y1) = (x0 + 10.0, y0 + 10.0, x1 - 10.0, y1 - 10.0);
+        let mut triangle = document::entities::LwPolyline::from_points(
+            [(x0, y0), (x1, y0), (x0, y1)]
+                .map(|(x, y)| document::types::Vector2::new(x, y))
+                .to_vec(),
+        );
+        triangle.is_closed = true;
+        let triangle = app.tabs[i]
+            .scene
+            .add_entity(document::EntityType::LwPolyline(triangle));
+        if let Some(document::EntityType::Viewport(vp)) =
+            app.tabs[i].scene.session.document.get_entity_mut(viewport)
+        {
+            vp.clip_boundary_handle = triangle;
+            vp.status.non_rectangular_clipping = true;
+        }
+        // As VPCLIP tells the sheet.
+        app.tabs[i].scene.bump_entities(&[
+            (viewport, crate::scene::ChangeKind::Modified),
+            (triangle, crate::scene::ChangeKind::Modified),
+        ]);
+        app.tabs[i].scene.epochs.camera_generation += 1;
+        // Near the upper right corner: inside the rectangle, outside the
+        // triangle.
+        let corner = glam::DVec2::new(x1 - 1.0, y1 - 1.0);
+        let shows = |app: &OpenCADStudio| {
+            app.tabs[app.active_tab]
+                .scene
+                .viewport_displays_paper_point(viewport, corner)
+        };
+        assert!(
+            !shows(&app),
+            "precondition: the triangle clips the corner away"
+        );
+        let clipped = [x0, y0, x1, y1];
+        let drawn = drawn_outline(&app, viewport);
+        assert!(
+            same_rectangle(drawn, clipped),
+            "precondition: the sheet outlines the clipped viewport by its triangle, \
+             {clipped:?}, not {drawn:?}"
+        );
+
+        let _ = app.run_command_line("VPMAX");
+
+        assert!(
+            !crate::entities::viewport::is_clipped(vp(&app, viewport)),
+            "the maximized viewport is not clipped"
+        );
+        assert!(shows(&app), "the maximized viewport shows its whole area");
+        let (drawn, maximized) = (drawn_outline(&app, viewport), covered(&app, viewport));
+        assert!(
+            same_rectangle(drawn, maximized),
+            "the sheet outlines the maximized viewport at {maximized:?}, not at {drawn:?}"
+        );
+
+        let _ = app.run_command_line("VPMIN");
+
+        let restored = vp(&app, viewport);
+        assert!(
+            crate::entities::viewport::is_clipped(restored)
+                && restored.clip_boundary_handle == triangle,
+            "VPMIN clips the viewport by the triangle again"
+        );
+        assert!(
+            !shows(&app),
+            "the restored viewport clips the corner away again"
+        );
+        let drawn = drawn_outline(&app, viewport);
+        assert!(
+            same_rectangle(drawn, clipped),
+            "the sheet outlines the restored viewport by its triangle, {clipped:?}, not \
+             {drawn:?}"
+        );
+    }
+
+    #[test]
+    fn restoring_a_viewport_an_undo_took_away_returns_to_the_sheet() {
+        let (mut app, viewport) = two_viewports();
+        let i = app.active_tab;
+        let _ = app.run_command_line("VPMAX");
+        // The undo takes back VPORTS, and the maximized viewport with it.
+        let _ = app.update(crate::app::Message::History(
+            crate::ui::messages::HistoryMsg::Undo,
+        ));
+        assert!(
+            app.tabs[i]
+                .scene
+                .session
+                .document
+                .get_entity(viewport)
+                .is_none(),
+            "precondition: the undo took the viewport away"
+        );
+
+        let _ = app.run_command_line("VPMIN");
+
+        assert!(
+            all_output(&app).contains("VPMIN: the maximized viewport is gone."),
+            "{}",
+            all_output(&app)
+        );
+        assert_eq!(
+            app.tabs[i].scene.session.active_viewport, None,
+            "VPMIN returns to the sheet"
+        );
+    }
+
+    #[test]
+    fn each_drawing_keeps_its_own_maximized_viewport() {
+        let (mut app, viewport) = two_viewports();
+        let first = app.active_tab;
+        let before = covered(&app, viewport);
+        let _ = app.run_command_line("VPMAX");
+
+        // A second drawing, on a layout of the same name.
+        let _ = app.update(crate::app::Message::Tab(crate::ui::messages::TabMsg::New));
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        enter_layout(&mut app);
+        assert_ne!(
+            app.active_tab, first,
+            "precondition: the second drawing is active"
+        );
+        let _ = app.run_command_line("VPMIN");
+        assert!(
+            all_output(&app).contains("VPMIN: no viewport is maximized."),
+            "the second drawing has no viewport maximized: {}",
+            all_output(&app)
+        );
+
+        let _ = app.update(crate::app::Message::Tab(
+            crate::ui::messages::TabMsg::Switch(first),
+        ));
+        let _ = app.run_command_line("VPMIN");
+
+        let restored = covered(&app, viewport);
+        assert!(
+            same_rectangle(restored, before),
+            "VPMIN in the first drawing puts its viewport back at {before:?}, not at \
+             {restored:?}"
+        );
+    }
+
+    #[test]
+    fn restoring_follows_a_renamed_layout() {
+        let (mut app, viewport) = two_viewports();
+        let i = app.active_tab;
+        let before = covered(&app, viewport);
+        let _ = app.run_command_line("VPMAX");
+        // Renamed while maximized, as the Layout Manager renames it.
+        let name = app.tabs[i].scene.session.current_layout.clone();
+        app.tabs[i].scene.rename_layout(&name, "Renamed");
+        app.tabs[i].scene.set_current_layout("Renamed".to_string());
+
+        let _ = app.run_command_line("VPMIN");
+
+        let restored = covered(&app, viewport);
+        assert!(
+            same_rectangle(restored, before),
+            "VPMIN puts the viewport back at {before:?}, not at {restored:?}: {}",
+            all_output(&app)
+        );
+        assert_eq!(
+            app.tabs[i].scene.session.active_viewport, None,
+            "VPMIN returns to the sheet"
+        );
+    }
+
+    #[test]
+    fn a_viewport_maximized_in_a_layout_or_drawing_gone_does_not_hold_vpmax() {
+        let mut held = Vec::new();
+        for case in ["its layout deleted", "a new drawing in its tab"] {
+            let (mut app, _) = two_viewports();
+            let i = app.active_tab;
+            let _ = app.run_command_line("VPMAX");
+            if case == "its layout deleted" {
+                app.tabs[i]
+                    .scene
+                    .add_layout("Other")
+                    .expect("a second layout");
+                let name = app.tabs[i].scene.session.current_layout.clone();
+                let _ = app.update(crate::app::Message::Layout(
+                    crate::ui::messages::LayoutMsg::Delete(name),
+                ));
+            } else {
+                let _ = app.automation_op(r#"{"op":"new"}"#);
+            }
+            enter_layout(&mut app);
+            let _ = app.run_command_line("VPORTS 2H");
+            let _ = app.feed_active_cmd("F");
+
+            let _ = app.run_command_line("VPMAX");
+
+            let output = all_output(&app);
+            if output.contains("VPMAX: a viewport is already maximized.")
+                || output.matches("VPMAX: viewport maximized").count() != 2
+            {
+                held.push(format!("{case}: VPMAX does not maximize again:\n{output}"));
+            }
+        }
+        assert!(held.is_empty(), "{}", held.join("\n"));
+    }
+
+    /// Model points near the line of `sheet_over_a_line`.
+    const NEAR_THE_LINE: [glam::DVec3; 3] = [
+        glam::DVec3::new(500.0, 300.0, 0.0),
+        glam::DVec3::new(540.0, 325.0, 0.0),
+        glam::DVec3::new(470.0, 310.0, 15.0),
+    ];
+
+    /// The first of the four viewports of `sheet_over_a_line`, at 1:50 over
+    /// the line and entered; with `clipped`, a triangle over its lower left
+    /// half clips it. Returns the viewport and the triangle.
+    fn viewport_over_a_line(
+        app: &mut OpenCADStudio,
+        clipped: bool,
+    ) -> (document::Handle, document::Handle) {
+        sheet_over_a_line(app);
+        let i = app.active_tab;
+        let viewport = app.tabs[i].scene.first_user_viewport().expect("a viewport");
+        if let Some(document::EntityType::Viewport(vp)) =
+            app.tabs[i].scene.session.document.get_entity_mut(viewport)
+        {
+            vp.view_target = document::types::Vector3::new(500.0, 300.0, 0.0);
+            vp.view_center = document::types::Vector3::ZERO;
+            vp.view_height = vp.height * 50.0;
+            vp.custom_scale = 0.02;
+        }
+        let triangle = if clipped {
+            let [x0, y0, x1, y1] = covered(app, viewport);
+            let mut triangle = document::entities::LwPolyline::from_points(
+                [(x0, y0), (x1, y0), (x0, y1)]
+                    .map(|(x, y)| document::types::Vector2::new(x, y))
+                    .to_vec(),
+            );
+            triangle.is_closed = true;
+            let triangle = app.tabs[i]
+                .scene
+                .add_entity(document::EntityType::LwPolyline(triangle));
+            if let Some(document::EntityType::Viewport(vp)) =
+                app.tabs[i].scene.session.document.get_entity_mut(viewport)
+            {
+                vp.clip_boundary_handle = triangle;
+                vp.status.non_rectangular_clipping = true;
+            }
+            triangle
+        } else {
+            document::Handle::NULL
+        };
+        app.tabs[i].scene.notify_viewport_changed(viewport);
+        app.tabs[i].scene.session.active_viewport = Some(viewport);
+        (viewport, triangle)
+    }
+
+    /// A four-sided boundary inside the rectangle `[x0, y0, x1, y1]`, and its
+    /// extents.
+    fn boundary_inside([x0, y0, x1, y1]: [f64; 4]) -> (Vec<(f64, f64)>, [f64; 4]) {
+        let (w, h) = (x1 - x0, y1 - y0);
+        let points = [(0.2, 0.2), (0.8, 0.3), (0.7, 0.8), (0.3, 0.7)]
+            .map(|(u, v)| (x0 + u * w, y0 + v * h))
+            .to_vec();
+        (
+            points,
+            [x0 + 0.2 * w, y0 + 0.2 * h, x0 + 0.8 * w, y0 + 0.8 * h],
+        )
+    }
+
+    /// VPCLIP on `viewport`, typed while it is maximized: Polygonal through
+    /// `boundary`, or with no point, Delete. Then VPMIN, as after any work
+    /// in a maximized viewport. Whether VPCLIP took every answer.
+    fn clip_while_maximized(
+        app: &mut OpenCADStudio,
+        viewport: document::Handle,
+        boundary: &[(f64, f64)],
+    ) -> bool {
+        clip_with_while_maximized(app, "VPCLIP", viewport, boundary)
+    }
+
+    /// [`clip_while_maximized`] with `command`: VPCLIP, or CLIP, which
+    /// hands a viewport to VPCLIP.
+    fn clip_with_while_maximized(
+        app: &mut OpenCADStudio,
+        command: &str,
+        viewport: document::Handle,
+        boundary: &[(f64, f64)],
+    ) -> bool {
+        use crate::command::StepInput;
+        let i = app.active_tab;
+        let _ = app.run_command_line(command);
+        let _ = app.feed_command(StepInput::EntityPick(viewport, glam::DVec3::ZERO));
+        if boundary.is_empty() {
+            let _ = app.feed_command(StepInput::Text("D".into()));
+        } else {
+            let _ = app.feed_command(StepInput::Enter);
+            for &(x, y) in boundary {
+                let _ = app.feed_command(StepInput::Point(glam::DVec3::new(x, y, 0.0)));
+            }
+            let _ = app.feed_command(StepInput::Text("C".into()));
+        }
+        let done = app.tabs[i].active_cmd.is_none();
+        if !done {
+            let _ = app.feed_command(StepInput::Escape);
+        }
+        let _ = app.run_command_line("VPMIN");
+        done
+    }
+
+    #[test]
+    fn a_boundary_drawn_while_maximized_clips_the_viewport_put_back() {
+        // Whether the viewport was clipped before VPMAX, and the command:
+        // VPCLIP, or CLIP handing the viewport to VPCLIP.
+        let mut wrong = Vec::new();
+        for (case, clipped, command) in [
+            ("clipped before", true, "VPCLIP"),
+            ("not clipped before", false, "VPCLIP"),
+            ("clipped before, through CLIP", true, "CLIP"),
+            ("not clipped before, through CLIP", false, "CLIP"),
+        ] {
+            let mut app = OpenCADStudio::new_for_test();
+            let (viewport, triangle) = viewport_over_a_line(&mut app, clipped);
+            let i = app.active_tab;
+            let before = vp(&app, viewport).clone();
+            let on_sheet_before = on_sheet(&app, viewport, &NEAR_THE_LINE);
+            let (boundary, extents) = boundary_inside(covered(&app, viewport));
+            let _ = app.run_command_line("VPMAX");
+
+            if !clip_with_while_maximized(&mut app, command, viewport, &boundary) {
+                wrong.push(format!("{case}: VPCLIP did not end:\n{}", all_output(&app)));
+                continue;
+            }
+
+            let after = vp(&app, viewport).clone();
+            if !crate::entities::viewport::is_clipped(&after)
+                || after.clip_boundary_handle == triangle
+            {
+                wrong.push(format!(
+                    "{case}: the viewport is not clipped by the new boundary \
+                     (boundary {:?}, clipping {})",
+                    after.clip_boundary_handle, after.status.non_rectangular_clipping
+                ));
+            }
+            if clipped
+                && app.tabs[i]
+                    .scene
+                    .session
+                    .document
+                    .get_entity(triangle)
+                    .is_some()
+            {
+                wrong.push(format!("{case}: the old boundary stays in the drawing"));
+            }
+            let covers = covered(&app, viewport);
+            if !same_rectangle(covers, extents) {
+                wrong.push(format!(
+                    "{case}: the viewport covers {covers:?}, not the boundary's extents {extents:?}"
+                ));
+            }
+            let on_sheet_after = on_sheet(&app, viewport, &NEAR_THE_LINE);
+            for (point, (b, a)) in NEAR_THE_LINE
+                .iter()
+                .zip(on_sheet_before.iter().zip(&on_sheet_after))
+            {
+                if (*a - *b).length() > 1e-3 {
+                    wrong.push(format!(
+                        "{case}: the model point {point} moved on the sheet from {b} to {a}"
+                    ));
+                }
+            }
+            let scale = |vp: &document::entities::Viewport| {
+                crate::scene::vp_effective_scale(vp.custom_scale, vp.view_height, vp.height)
+            };
+            if (scale(&after) - scale(&before)).abs() > 1e-9 {
+                wrong.push(format!(
+                    "{case}: the scale went from {} to {}",
+                    scale(&before),
+                    scale(&after)
+                ));
+            }
+            let (x0, y0, x1, y1) = (extents[0], extents[1], extents[2], extents[3]);
+            let shows = |x: f64, y: f64| {
+                app.tabs[i]
+                    .scene
+                    .viewport_displays_paper_point(viewport, glam::DVec2::new(x, y))
+            };
+            // Inside the boundary, and inside its extents but outside it.
+            if !shows((x0 + x1) / 2.0, (y0 + y1) / 2.0) || shows(x1 - 0.5, y0 + 0.5) {
+                wrong.push(format!(
+                    "{case}: the viewport is not clipped to the boundary"
+                ));
+            }
+            if app.tabs[i].vpmax_state.is_some() {
+                wrong.push(format!("{case}: a viewport is still maximized"));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn deleting_the_clip_while_maximized_unclips_the_viewport_put_back() {
+        let mut app = OpenCADStudio::new_for_test();
+        let (viewport, triangle) = viewport_over_a_line(&mut app, true);
+        let i = app.active_tab;
+        let before = covered(&app, viewport);
+        let on_sheet_before = on_sheet(&app, viewport, &NEAR_THE_LINE);
+        let _ = app.run_command_line("VPMAX");
+
+        assert!(
+            clip_while_maximized(&mut app, viewport, &[]),
+            "VPCLIP takes Delete for a viewport clipped before VPMAX:\n{}",
+            all_output(&app)
+        );
+
+        let after = vp(&app, viewport);
+        assert!(
+            after.clip_boundary_handle.is_null() && !after.status.non_rectangular_clipping,
+            "the clip is gone (boundary {:?}, clipping {})",
+            after.clip_boundary_handle,
+            after.status.non_rectangular_clipping
+        );
+        assert!(
+            app.tabs[i]
+                .scene
+                .session
+                .document
+                .get_entity(triangle)
+                .is_none(),
+            "the old boundary goes with the clip"
+        );
+        let covers = covered(&app, viewport);
+        assert!(
+            same_rectangle(covers, before),
+            "the viewport covers {covers:?}, not {before:?} as before VPMAX"
+        );
+        let on_sheet_after = on_sheet(&app, viewport, &NEAR_THE_LINE);
+        for (b, a) in on_sheet_before.iter().zip(&on_sheet_after) {
+            assert!(
+                (*a - *b).length() < 1e-3,
+                "the model moved on the sheet from {b} to {a}"
+            );
+        }
+        // Near the upper right corner: outside the triangle, shown again.
+        assert!(app.tabs[i].scene.viewport_displays_paper_point(
+            viewport,
+            glam::DVec2::new(before[2] - 1.0, before[3] - 1.0)
+        ));
+        assert!(
+            app.tabs[i].vpmax_state.is_none(),
+            "no viewport stays maximized"
+        );
+    }
+
+    #[test]
+    fn undoing_a_clip_drawn_while_maximized_gives_back_the_viewport() {
+        let mut app = OpenCADStudio::new_for_test();
+        let (viewport, triangle) = viewport_over_a_line(&mut app, true);
+        let i = app.active_tab;
+        let before = covered(&app, viewport);
+        let on_sheet_before = on_sheet(&app, viewport, &NEAR_THE_LINE);
+        let (boundary, _) = boundary_inside(before);
+        let _ = app.run_command_line("VPMAX");
+        assert!(clip_while_maximized(&mut app, viewport, &boundary));
+
+        let _ = app.update(crate::app::Message::History(
+            crate::ui::messages::HistoryMsg::Undo,
+        ));
+
+        let after = vp(&app, viewport);
+        assert!(
+            crate::entities::viewport::is_clipped(after)
+                && after.clip_boundary_handle == triangle
+                && app.tabs[i]
+                    .scene
+                    .session
+                    .document
+                    .get_entity(triangle)
+                    .is_some(),
+            "the undo clips the viewport by the triangle again (boundary {:?}, clipping {})",
+            after.clip_boundary_handle,
+            after.status.non_rectangular_clipping
+        );
+        let covers = covered(&app, viewport);
+        assert!(
+            same_rectangle(covers, before),
+            "the viewport covers {covers:?}, not {before:?} as before VPMAX"
+        );
+        let on_sheet_after = on_sheet(&app, viewport, &NEAR_THE_LINE);
+        for (b, a) in on_sheet_before.iter().zip(&on_sheet_after) {
+            assert!(
+                (*a - *b).length() < 1e-3,
+                "the model moved on the sheet from {b} to {a}"
+            );
+        }
     }
 }
 

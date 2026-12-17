@@ -267,7 +267,7 @@ impl OpenCADStudio {
         layers.sort_by_key(|l| l.to_lowercase());
         let alignment = self.dialogs.feature_line_dialogs.alignment;
         let alignment_name = alignment.and_then(|h| doc.get_entity(h)).and_then(arch).and_then(|a| a.alignment_name()).unwrap_or_default();
-        let profiles: Vec<(String, Vec<(f64, f64, f64)>)> = alignment.map(|h| crate::modules::civil::point_alignment::alignment_profiles(doc, h.value())).unwrap_or_default();
+        let profiles = alignment.map(|h| crate::modules::civil::point_alignment::alignment_profiles(doc, h.value())).unwrap_or_default();
         let w = FeatureLineWindow {
             form,
             // Measured: the drawing's first site (<None> without one).
@@ -288,6 +288,24 @@ impl OpenCADStudio {
             weed: form == FeatureLineForm::Alignment,
             alignment: alignment_name,
             profiles: profiles.iter().map(|p| p.0.clone()).collect(),
+            profile_details: profiles
+                .iter()
+                .map(|(_, pvis, form)| {
+                    use crate::modules::civil::point_alignment::format_station;
+                    use document::classes::civil::ProfileForm as F;
+                    // The range is the points' (a design record keeps its
+                    // header stations at zero, measured).
+                    let (first, last) = (pvis.first().map_or(0.0, |p| p.0), pvis.last().map_or(0.0, |p| p.0));
+                    let range = format!("{} \u{2013} {}", format_station(first), format_station(last));
+                    match form {
+                        Some(F::Design) => format!("{} \u{00B7} {range}", crate::t!("Layout profile")),
+                        Some(F::Sampled | F::SampledInPieces) => format!("{} \u{00B7} {range}", crate::t!("Surface profile")),
+                        _ => range,
+                    }
+                })
+                .collect(),
+            profile_surfaces: profiles.iter().map(|p| matches!(p.2, Some(document::classes::civil::ProfileForm::Sampled | document::classes::civil::ProfileForm::SampledInPieces))).collect(),
+            profile_open: false,
             profile: 0,
             mid_ordinate: "0.1000".into(),
             spiral: "0.2500".into(),
@@ -394,6 +412,13 @@ impl OpenCADStudio {
             None => vec![String::new(); paths.len()],
         };
         let fallback = feature_line_layer(doc);
+        // The site keeps different marks and ids for a drawn line and one
+        // made from objects.
+        let origin = match label {
+            "DRAWFEATURELINE" => c3d::FeatureLineOrigin::Drawn,
+            "CREATEFEATURELINES" => c3d::FeatureLineOrigin::FromObjects,
+            _ => c3d::FeatureLineOrigin::Created,
+        };
         for (k, (points, source_layer, _, closed)) in paths.iter().enumerate() {
             let layer = s.layer.clone().or_else(|| source_layer.clone()).unwrap_or_else(|| fallback.clone());
             if doc.layers.get(&layer).is_none() {
@@ -403,11 +428,8 @@ impl OpenCADStudio {
             let name = names.get(k).map_or("", String::as_str);
             // A closed line is written closed, without its repeated first point.
             let repeated = vertices.len() > 3 && vertices.first().map(|v| (v.point.x, v.point.y)) == vertices.last().map(|v| (v.point.x, v.point.y));
-            if *closed && repeated {
-                c3d::add_closed_feature_line(doc, site, name, &vertices[..vertices.len() - 1], Some(&layer), s.style).map_err(refused)?;
-            } else {
-                c3d::add_feature_line_with(doc, site, name, &vertices, Some(&layer), s.style).map_err(refused)?;
-            }
+            let vertices = if *closed && repeated { &vertices[..vertices.len() - 1] } else { &vertices[..] };
+            c3d::add_feature_line_from(doc, site, name, vertices, *closed && repeated, Some(&layer), s.style, origin).map_err(refused)?;
         }
         self.tabs[i].dirty = true;
         self.tabs[i].scene.bump_geometry();
@@ -453,7 +475,11 @@ impl OpenCADStudio {
                 M::Erase(b) => w.erase = *b,
                 M::Assign(b) => w.assign = *b,
                 M::Weed(b) => w.weed = *b,
-                M::Profile(v) => w.profile = w.profiles.iter().position(|s| s == v).unwrap_or(w.profile),
+                M::Profile(v) => {
+                    w.profile = w.profiles.iter().position(|s| s == v).unwrap_or(w.profile);
+                    w.profile_open = false;
+                }
+                M::ProfileListOpen => w.profile_open = !w.profile_open,
                 M::MidOrdinate(v) => w.mid_ordinate = v.clone(),
                 M::Spiral(v) => w.spiral = v.clone(),
                 M::Dynamic(b) => w.dynamic = *b,
@@ -706,21 +732,28 @@ impl OpenCADStudio {
     }
 
     fn open_weed(&mut self, alignment: bool) {
+        // The drawing's weed settings, written with its precisions, unit
+        // and angle format (measured: metric template 000.5000 (d), 0.20%,
+        // 10.000m, 0.100m; a feet drawing 0.5000 (d), 0.010%, 5.0000',
+        // 0.1000'); from an alignment the angle is off.
+        let doc = &self.tabs[self.active_tab].scene.session.document;
+        let s = c3d::weed_settings(doc).unwrap_or(c3d::WeedSettings { angle_on: true, angle: 0.5f64.to_radians(), grade_on: true, grade: 0.002, length_on: true, length: 10.0, distance_on: true, distance: 0.1 });
+        let p = c3d::ambient_precision(doc);
+        let unit = crate::modules::civil::point_alignment::unit_mark(doc.header.insertion_units);
+        let (distance, grade, angle) = (p.distance.map_or(3, |v| v as usize), p.grade.map_or(2, |v| v as usize), p.angle.map_or(4, |v| v as usize));
+        let width = if p.angle_format == Some(2708) { 4 + angle } else { 0 };
         let d = &mut self.dialogs.feature_line_dialogs;
         let Some(w) = d.create.as_mut() else { return };
-        // Measured defaults: from objects angle 0.5, grade 0.20%, length
-        // 10, 3D distance 0.1; from an alignment the angle is off, grade
-        // 0.010%, length 5.
         w.weed_window = Some(WeedWindow {
-            angle_on: true,
-            angle: "0.5000 (d)".into(),
+            angle_on: s.angle_on,
+            angle: format!("{:0width$.angle$} (d)", s.angle.to_degrees()),
             angle_enabled: !alignment,
-            grade_on: true,
-            grade: if alignment { "0.010%".into() } else { "0.20%".into() },
-            length_on: true,
-            length: if alignment { "5.000".into() } else { "10.000".into() },
-            distance_on: true,
-            distance: "0.100".into(),
+            grade_on: s.grade_on,
+            grade: format!("{:.grade$}%", s.grade * 100.0),
+            length_on: s.length_on,
+            length: format!("{:.distance$}{unit}", s.length),
+            distance_on: s.distance_on,
+            distance: format!("{:.distance$}{unit}", s.distance),
             weeded: (0, 0),
         });
         self.count_weeded();

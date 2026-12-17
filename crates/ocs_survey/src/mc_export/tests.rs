@@ -27,12 +27,12 @@ fn grid() -> Surface {
             faces.push([a, a + 5, a + 4]);
         }
     }
-    let breakline = Line { name: "TOE".into(), layer: "DESIGN".into(), points: vec![[E, N, 100.0], [E + 30.0, N, 100.3]], closed: false };
+    let breakline = Line { name: "TOE".into(), layer: "DESIGN".into(), points: vec![[E, N, 100.0], [E + 30.0, N, 100.3]], ..Line::default() };
     Surface { name: "FSL".into(), layer: "SURFACES".into(), points, faces, breaklines: vec![breakline] }
 }
 
 fn line(name: &str, layer: &str, points: &[[f64; 2]]) -> Line {
-    Line { name: name.into(), layer: layer.into(), points: points.iter().map(|p| [E + p[0], N + p[1], 50.0 + p[0] / 10.0]).collect(), closed: false }
+    Line { name: name.into(), layer: layer.into(), points: points.iter().map(|p| [E + p[0], N + p[1], 50.0 + p[0] / 10.0]).collect(), ..Line::default() }
 }
 
 fn design() -> Design {
@@ -317,7 +317,7 @@ fn with_string_names_each_line_carries_its_name() {
 #[test]
 fn a_breakline_that_is_also_a_line_is_drawn_once() {
     let mut d = design();
-    d.lines.push(Line { name: "TOE".into(), layer: "DESIGN".into(), points: d.surfaces[0].breaklines[0].points.clone(), closed: false });
+    d.lines.push(Line { name: "TOE".into(), layer: "DESIGN".into(), points: d.surfaces[0].breaklines[0].points.clone(), ..Line::default() });
     let text = dxf_of(&d, &dxf::Options::default());
     assert_eq!(entities(&text).iter().filter(|x| x.0 == "POLYLINE").count(), 3);
 }
@@ -332,150 +332,11 @@ fn layers_keep_their_names_and_tags_keep_to_what_r12_takes() {
     assert_eq!(dxf::symbol("  "), "0");
 }
 
-/// A 12da archive read back: each string as `(model, name, closed, points)`.
-fn strings_12da(text: &str) -> Vec<(String, String, bool, Vec<[f64; 3]>)> {
-    let lines: Vec<&str> = text.lines().map(str::trim).collect();
-    let unquote = |s: &str| s.trim().trim_matches('"').to_string();
-    let mut out = Vec::new();
-    let mut model = String::new();
-    let mut k = 0;
-    while k < lines.len() {
-        let line = lines[k];
-        k += 1;
-        if let Some(m) = line.strip_prefix("model ") {
-            model = unquote(m);
-        } else if line == "string super {" {
-            let (mut name, mut closed, mut points) = (String::new(), false, Vec::new());
-            while lines[k] != "}" {
-                let inner = lines[k];
-                k += 1;
-                if let Some(n) = inner.strip_prefix("name") {
-                    name = unquote(n);
-                } else if let Some(c) = inner.strip_prefix("closed") {
-                    closed = c.trim() == "1";
-                } else if inner == "segment_visible_data {" {
-                    while lines[k] != "}" {
-                        assert!(lines[k].split_whitespace().all(|f| f == "1"), "every segment drawn");
-                        k += 1;
-                    }
-                    k += 1;
-                } else if inner == "data_3d {" {
-                    while lines[k] != "}" {
-                        let v: Vec<f64> = lines[k].split_whitespace().map(|v| v.parse().unwrap()).collect();
-                        points.push([v[0], v[1], v[2]]);
-                        k += 1;
-                    }
-                    k += 1;
-                }
-            }
-            k += 1;
-            out.push((model.clone(), name, closed, points));
-        }
-    }
-    out
-}
-
-/// The `tin` blocks of a 12da archive read back: `(model, name, points,
-/// triangles)`, the triangles as written (1-based).
-fn tins_12da(text: &str) -> Vec<(String, String, Vec<[f64; 3]>, Vec<[usize; 3]>)> {
-    let lines: Vec<&str> = text.lines().map(str::trim).collect();
-    let unquote = |s: &str| s.trim().trim_matches('"').to_string();
-    let mut out = Vec::new();
-    let mut model = String::new();
-    let mut k = 0;
-    while k < lines.len() {
-        let block = lines[k];
-        k += 1;
-        if block != "model {" && block != "tin {" {
-            continue;
-        }
-        let (mut name, mut points, mut triangles) = (String::new(), Vec::new(), Vec::new());
-        while lines[k] != "}" {
-            let inner = lines[k];
-            k += 1;
-            if let Some(n) = inner.strip_prefix("name") {
-                name = unquote(n);
-            } else if inner == "points {" || inner == "triangles {" {
-                while lines[k] != "}" {
-                    let v: Vec<&str> = lines[k].split_whitespace().collect();
-                    if inner == "points {" {
-                        points.push([v[0].parse().unwrap(), v[1].parse().unwrap(), v[2].parse().unwrap()]);
-                    } else {
-                        triangles.push([v[0].parse().unwrap(), v[1].parse().unwrap(), v[2].parse().unwrap()]);
-                    }
-                    k += 1;
-                }
-                k += 1;
-            }
-        }
-        k += 1;
-        if block == "model {" {
-            model = name;
-        } else {
-            out.push((model.clone(), name, points, triangles));
-        }
-    }
-    out
-}
-
 #[test]
-fn the_12da_reads_back() {
-    let mut d = design();
-    d.lines[1].name = "SW \"1\"".into();
-    d.lines[1].layer = "DRAINAGE LOT".into();
-    d.lines.push(line("PIT", "DRAINAGE LOT", &[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 0.0]]));
-    let (prepared, _) = prepare(&d);
-    let text = da12::write(&prepared, &da12::Options::default());
-    assert!(text.starts_with("null -999\n//"), "the archive's first line, then comments");
-    let strings = strings_12da(&text);
-    let got: Vec<(&str, &str, bool, usize)> = strings.iter().map(|s| (s.0.as_str(), s.1.as_str(), s.2, s.3.len())).collect();
-    assert_eq!(
-        got,
-        [("KERB", "KB01", false, 3), ("DRAINAGE LOT", "SW '1'", false, 2), ("DRAINAGE LOT", "PIT", true, 3), ("DESIGN", "TOE", false, 2)],
-        "one model per layer, names kept, the breakline in its own layer's model"
-    );
-    assert_eq!(strings[0].3, [[E, N, 50.0], [E + 20.0, N, 52.0], [E + 20.0, N + 5.0, 52.0]], "easting, northing, level");
-    assert_eq!(text.matches("model \"DRAINAGE LOT\"").count(), 1, "a model is written once");
-}
-
-#[test]
-fn the_12da_surface_reads_back() {
-    let (prepared, _) = prepare(&design());
-    let text = da12::write_tins(&prepared, &da12::Options::default()).expect("a surface to write");
-    assert!(text.starts_with("null -999\n//"));
-    let tins = tins_12da(&text);
-    assert_eq!(tins.len(), 1);
-    let (model, name, points, triangles) = &tins[0];
-    assert_eq!((model.as_str(), name.as_str()), ("SURFACES", "FSL"), "the surface's layer is its model");
-    assert_eq!((points.len(), triangles.len()), (16, 16));
-    assert_eq!(points[0], [E, N, 100.0], "easting, northing, level");
-    let s = &prepared.surfaces[0].surface;
-    for (t, f) in triangles.iter().zip(&s.faces) {
-        assert_eq!(*t, f.map(|v| v + 1), "triangles numbered from 1");
-        assert!(t.iter().all(|&v| (1..=16).contains(&v)));
-    }
-    let mut no_surface = design();
-    no_surface.surfaces.clear();
-    let (prepared, _) = prepare(&no_surface);
-    assert_eq!(da12::write_tins(&prepared, &da12::Options::default()), None);
-}
-
-#[test]
-fn the_12da_holds_surface_and_lines_together() {
-    let (prepared, _) = prepare(&design());
-    let text = da12::write_one(&prepared, &da12::Options::default());
-    assert_eq!(text.matches("null -999").count(), 1, "one archive");
-    let tins = tins_12da(&text);
-    assert_eq!(tins.len(), 1);
-    assert_eq!((tins[0].1.as_str(), tins[0].2.len(), tins[0].3.len()), ("FSL", 16, 16));
-    let strings = strings_12da(&text);
-    let names: Vec<(&str, &str)> = strings.iter().map(|s| (s.0.as_str(), s.1.as_str())).collect();
-    assert_eq!(names, [("KERB", "KB01"), ("DRAINAGE", "SW1"), ("DESIGN", "TOE")]);
-    assert!(text.find("tin {").unwrap() < text.find("string super {").unwrap(), "the surface first");
-    assert_eq!(text, {
-        let lines = da12::write(&prepared, &da12::Options::default());
-        let tin = da12::write_tins(&prepared, &da12::Options::default()).unwrap();
-        let head = lines.find("\nmodel ").unwrap();
-        format!("{}{}", tin, &lines[head..])
-    }, "the same parts as the separate archives");
+fn a_lines_own_string_name_is_written_as_it_is_even_when_repeated() {
+    let own = |name: &str, x: f64| Line { own_name: true, ..line(name, "FSL", &[[x, 0.0], [x, 10.0]]) };
+    let design = Design { lines: vec![own("ES10", 0.0), own("ES10", 5.0), line("FSL", "FSL", &[[9.0, 0.0], [9.0, 9.0]]), line("FSL", "FSL", &[[12.0, 0.0], [12.0, 9.0]])], ..Design::default() };
+    let (prepared, _) = prepare(&design);
+    let names: Vec<&str> = prepared.lines.iter().map(|l| l.name.as_str()).collect();
+    assert_eq!(names, ["ES10", "ES10", "FSL", "FSL_2"]);
 }

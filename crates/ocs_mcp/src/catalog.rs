@@ -57,12 +57,17 @@ impl Catalog {
         if let Some(cached) = self.merged.read().unwrap().clone() {
             return cached;
         }
-        let merged = {
-            let mut tools = self.tools.as_array().cloned().unwrap_or_default();
-            tools.extend(self.dynamic.read().unwrap().iter().cloned());
-            Value::Array(tools)
-        };
-        *self.merged.write().unwrap() = Some(merged.clone());
+        // Built under the cache's write lock, which `replace_dynamic` also
+        // holds while it swaps the layer: a list built from the old layer
+        // can never be cached after the swap.
+        let mut cache = self.merged.write().unwrap();
+        if let Some(cached) = cache.clone() {
+            return cached;
+        }
+        let mut tools = self.tools.as_array().cloned().unwrap_or_default();
+        tools.extend(self.dynamic.read().unwrap().iter().cloned());
+        let merged = Value::Array(tools);
+        *cache = Some(merged.clone());
         merged
     }
 
@@ -79,6 +84,7 @@ impl Catalog {
                 .filter_map(|tool| tool["name"].as_str().map(str::to_string))
                 .collect()
         }
+        let mut cache = self.merged.write().unwrap();
         let changed = {
             let mut dynamic = self.dynamic.write().unwrap();
             let changed = names(&dynamic) != names(&tools);
@@ -86,7 +92,7 @@ impl Catalog {
             changed
         };
         *self.routes.write().unwrap() = routes;
-        *self.merged.write().unwrap() = None;
+        *cache = None;
         changed
     }
 
@@ -298,6 +304,7 @@ fn generated_tool_name(plugin_id: &str, command_id: &str) -> String {
 /// `compare_captures` joined `ocs_read` for stateless visual diffing of cached captures (with optional `include_diff_image`).
 /// `takeoff` gained optional `output_path` and `format` for direct CSV/JSON file export.
 /// `draworder` joined execute for declarative front/back/above/below entity reordering.
+/// `dialog_inspect` reads what any open native dialog shows: its texts and text fields, with bounds.
 /// `check_clearances` gained `size`, `search_radius`, and `step` for clear-placement search near a point.
 /// `measure_text` joined `ocs_read` for exact rendered text/MText bounding-box measurement.
 /// `blocks` gained `include_definitions` for block definition local extents and entity counts.
@@ -312,7 +319,7 @@ fn generated_tool_name(plugin_id: &str, command_id: &str) -> String {
 /// `ocs_capture` and `ocs_render` gained optional `output_path` to write rendered PNGs directly to disk.
 /// `pointer` gained optional `settle`: the rollover is picked while its modifier keys are held.
 #[cfg(test)]
-pub(crate) const TOOL_SCHEMA_DIGEST: &str = "25664e933d00b5d540802e627dbc32f65f1d4e0443177ce3087dcf3c49ca1833";
+pub(crate) const TOOL_SCHEMA_DIGEST: &str = "7c31361319ae0d68971e869f7e2cba2575e43f92d283f77451de90cd7baf4183";
 
 
 pub const INSTRUCTIONS: &str = "Prefer intent tools: ocs_inspect, ocs_query, ocs_run, ocs_new/open/save, ocs_render. Inspect and drive plugin panel surfaces with ocs_panels and ocs_panel_action. Use ocs_read/ocs_execute for advanced work and explicit envelopes. ocs_session_id is optional with one session. Intent calls need no request_id, but reuse one to retry a mutation; after an uncertain outcome query the operation, and never replay a mutation with a new id. Read capabilities and record_schema before unfamiliar ops; use entity_schema for creation, validate for preflight. Preserve document_id and revision from state. running/waiting_input are not completion: follow state.command.accepts, options, input_example. Let the geometry kernel do the math. Before delivery audit the target format/version, then save_verified or ocs_save_verified to an absolute path. Announce the bridge build on connection and change. For batches use response_detail: summary; bindings reuse earlier results. Read guides via cad://guides/{name} or ocs_read op: guide, parameters.name: workflow, architecture, capture, plugin-panels, batch-bindings. Read architecture before floorplan vectorization; capture before visual verification.";

@@ -234,6 +234,19 @@ impl<'a> HostSession<'a> {
         plugin_id: &str,
         grips: Vec<ocs_plugin_api::host::PluginGrip>,
     ) -> Result<(), String> {
+        self.check_plugin_grips(plugin_id, &grips)?;
+        let tab = self.tab;
+        self.app.tabs[tab].plugin_grips.declare(plugin_id, grips)?;
+        Ok(())
+    }
+
+    /// The v11 checks of a grip batch: a loaded, alive owner and live
+    /// anchors.
+    fn check_plugin_grips(
+        &self,
+        plugin_id: &str,
+        grips: &[ocs_plugin_api::host::PluginGrip],
+    ) -> Result<(), String> {
         let known = crate::plugin::grip_points::visibility(&self.app.plugin_ui.disabled_plugins)(plugin_id);
         if !known {
             return Err(format!(
@@ -243,7 +256,7 @@ impl<'a> HostSession<'a> {
         }
         // Anchors accept ANY live entity handle — never a type restriction —
         // and never add host-side movement semantics (the points are absolute).
-        for grip in &grips {
+        for grip in grips {
             if let Some(anchor) = grip.anchor {
                 if self.document().get_entity(anchor).is_none() {
                     return Err(format!(
@@ -253,9 +266,27 @@ impl<'a> HostSession<'a> {
                 }
             }
         }
-        let tab = self.tab;
-        self.app.tabs[tab].plugin_grips.declare(plugin_id, grips)?;
         Ok(())
+    }
+
+    /// Declare the calling plugin's custom grips with the point each drag's
+    /// drafting aids measure from (API v70). The grips are checked as the
+    /// v11 batch of [`Self::set_plugin_grips`] checks them, then stored
+    /// with their bases in one whole-batch replace.
+    pub fn set_plugin_grips_based(
+        &mut self,
+        plugin_id: &str,
+        grips: Vec<ocs_plugin_api::host::PluginGripBased>,
+    ) -> Result<(), String> {
+        let (plain, bases): (Vec<_>, Vec<_>) = grips
+            .into_iter()
+            .map(|based| (based.grip, based.drafting_base))
+            .unzip();
+        self.check_plugin_grips(plugin_id, &plain)?;
+        let tab = self.tab;
+        self.app.tabs[tab]
+            .plugin_grips
+            .declare_based(plugin_id, plain.into_iter().zip(bases).collect())
     }
 
     /// Declare the calling plugin's custom grip points with the API v52

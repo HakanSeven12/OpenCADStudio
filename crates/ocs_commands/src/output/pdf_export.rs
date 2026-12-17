@@ -1926,7 +1926,9 @@ fn append_pdf_page(
                 ops.push(Op::EndMarkedContent);
                 item_tag_open = false;
             }
+            // A flat PDF (no layer information) has no layer runs at all.
             let layer = match &item {
+                _ if !options.pdf_layers => None,
                 DrawItem::WireFill(wire) | DrawItem::Wire(wire) | DrawItem::Text(wire) => {
                     crate::output::plot::wire_layer(&wire.wire, entity_layers)
                 }
@@ -2178,7 +2180,7 @@ fn append_pdf_page(
             // `aci == 0` is an explicit true colour and plots as drawn, like the
             // hatch pass (#1621); only a pure white there is an unresolved colour 7.
             if !color_overridden && (wire.aci != 0 || [r, g, b] == [1.0; 3]) {
-                [r, g, b] = adapt_to_paper([r, g, b]);
+                [r, g, b] = index_to_paper(wire.aci, [r, g, b]);
             }
             [r, g, b] = plotted_color([r, g, b], a, screening, options);
 
@@ -2979,7 +2981,7 @@ fn emit_wire_fills(
                 }
             }
             if !color_overridden && (wire.aci != 0 || [r, g, b] == [1.0; 3]) {
-                [r, g, b] = adapt_to_paper([r, g, b]);
+                [r, g, b] = index_to_paper(wire.aci, [r, g, b]);
             }
             [r, g, b] = plotted_color([r, g, b], a, screening, options);
         }
@@ -3308,7 +3310,7 @@ fn emit_hatch(
         // A gradient's stops are true colours: its white plots white.
         && !matches!(hatch.pattern, HatchPattern::Gradient { .. })
     {
-        [r, g, b] = adapt_to_paper([r, g, b]);
+        [r, g, b] = index_to_paper(hatch.aci, [r, g, b]);
     }
     [r, g, b] = plotted_color([r, g, b], a, screening, options);
     // `boundary` holds f32 offsets from the f64 `world_origin`, so resolve the
@@ -3525,6 +3527,12 @@ pub fn adapt_to_paper([r, g, b]: [f32; 3]) -> [f32; 3] {
     }
 }
 
+/// [`adapt_to_paper`] for a colour drawn by index `aci`: the sheet takes the
+/// index's own RGB, not the colour the screen draws it in.
+pub fn index_to_paper(aci: u8, rgb: [f32; 3]) -> [f32; 3] {
+    adapt_to_paper(crate::display::screen_palette::plot_rgb(aci, rgb))
+}
+
 /// Invisible searchable text layer for laid-out runs (`Tr 3`).
 ///
 /// Each `SearchableTextRun` carries the visible string plus its final
@@ -3633,7 +3641,7 @@ fn emit_searchable_text(
             let rgb = ctb_color.unwrap_or_else(|| {
                 let raw = [run.color[0], run.color[1], run.color[2]];
                 if wire.aci != 0 || raw == [1.0; 3] {
-                    adapt_to_paper(raw)
+                    index_to_paper(wire.aci, raw)
                 } else {
                     raw
                 }
@@ -4010,7 +4018,7 @@ fn emit_text(
             let rgb = ctb_color.unwrap_or_else(|| {
                 let raw = [quad[0].color[0], quad[0].color[1], quad[0].color[2]];
                 if wire.aci != 0 || raw == [1.0; 3] {
-                    adapt_to_paper(raw)
+                    index_to_paper(wire.aci, raw)
                 } else {
                     raw
                 }
@@ -4897,6 +4905,26 @@ mod tests {
         assert!(text.contains("FIRST_LAYER"), "{text}");
         assert!(text.contains("SECOND_LAYER"), "{text}");
         assert!(!text.contains("OUTER_INSERT"), "{text}");
+    }
+
+    #[test]
+    fn a_flat_pdf_has_no_optional_content() {
+        let mut wire = WireModel::solid(
+            "126".into(),
+            vec![[10.0, 20.0, 0.0], [30.0, 40.0, 0.0]],
+            WireModel::WHITE,
+            false,
+        );
+        wire.set_effective_layer(Some(std::sync::Arc::from("FIRST_LAYER")));
+        let mut page = test_page(vec![PlotWire {
+            wire,
+            draw_depth: 0.0,
+        }]);
+        page.options.pdf_layers = false;
+        let bytes = render_pdf_bytes(&[page], None).unwrap();
+        let text = pdf_stream_text(&bytes);
+        assert!(!text.contains("FIRST_LAYER"), "{text}");
+        assert!(!String::from_utf8_lossy(&bytes).contains("OCProperties"));
     }
 
     #[test]

@@ -433,11 +433,32 @@ pub const DYNAMIC_DIMENSION_GLYPH: &str = "\u{1F512}";
 /// The on-screen text height of a dynamic dimension, in pixels.
 pub const DYNAMIC_DIMENSION_TEXT_PX: f32 = 12.0;
 
+/// A dimensional constraint's length in the drawing's LUNITS and LUPREC, with
+/// the trailing zeros dropped: `100`, `111.8034`, `5'-9"`.
+pub fn constraint_length_text(value: f64) -> String {
+    use crate::entities::common::{format_length, without_trailing_zeros};
+    without_trailing_zeros(|| format_length(value))
+}
+
+/// A dimensional constraint's angle, given in degrees, within one turn and in
+/// the drawing's AUNITS. Decimal degrees take `decimals`, the precision of the
+/// dimension (DIMADEC); the other formats take AUPREC.
+pub fn constraint_angle_text(degrees: f64, decimals: usize) -> String {
+    use crate::entities::common::{format_angle, unit_context};
+    let degrees = normalize_angle_display(degrees);
+    if unit_context().aunits == 0 {
+        format!("{degrees:.decimals$}")
+    } else {
+        format_angle(degrees.to_radians())
+    }
+}
+
 /// The text a dynamic dimension shows: CONSTRAINTNAMEFORMAT 0 = name,
-/// 1 = value, 2 = name=value, the value with its trailing zeros dropped
-/// (`d9=80`, `d1=111.8034`). A parameter defined by a formula shows the
-/// formula behind `fx:` (`fx: len=d1*2`); a reference (driven) constraint's
-/// text sits in parentheses; an annotational one prints its value with four decimals.
+/// 1 = value, 2 = name=value, the value in the drawing's units with its
+/// trailing zeros dropped (`d9=80`, `d1=111.8034`). A parameter defined by a
+/// formula shows the formula behind `fx:` (`fx: len=d1*2`); a reference
+/// (driven) constraint's text sits in parentheses; an annotational one prints
+/// every decimal place.
 pub fn dynamic_dimension_text(
     name: &str,
     value: f64,
@@ -450,24 +471,13 @@ pub fn dynamic_dimension_text(
     let formula = expression
         .map(str::trim)
         .filter(|source| !source.is_empty() && source.parse::<f64>().is_err());
-    let shown = match formula {
-        Some(source) => source.to_string(),
+    let shown = match (formula, angle_decimals) {
+        (Some(source), _) => source.to_string(),
         // An angle shows at angular precision, within one turn (`ang1=27`).
-        None if angle_decimals.is_some() => {
-            let decimals = angle_decimals.unwrap_or(0);
-            format!("{:.decimals$}", normalize_angle_display(value))
-        }
-        // An annotational dimension keeps four decimals (`d1=100.0000`).
-        None if annotational => format!("{value:.4}"),
-        None => {
-            let text = format!("{value:.4}");
-            let text = text.trim_end_matches('0').trim_end_matches('.');
-            if text.is_empty() || text == "-" {
-                "0".to_string()
-            } else {
-                text.to_string()
-            }
-        }
+        (None, Some(decimals)) => constraint_angle_text(value, decimals),
+        // An annotational dimension keeps every place (`d1=100.0000`).
+        (None, None) if annotational => crate::entities::prompt_values::length(value),
+        (None, None) => constraint_length_text(value),
     };
     let text = match format {
         0 => name.to_string(),
@@ -1936,11 +1946,18 @@ pub fn vertical_glyph_label(constraint: &ParametricConstraint) -> &'static str {
 /// value for a dimensional kind (Distance/Angle/Radius).
 pub fn glyph_label(constraint: &ParametricConstraint) -> String {
     match (constraint.kind, &constraint.driving_param) {
-        (ConstraintKind::Angle, Some(DrivingValue::Literal(value))) => {
-            format!("{} {value:.1}°", constraint.kind.glyph_symbol())
+        (
+            ConstraintKind::Angle | ConstraintKind::Angle3Point,
+            Some(DrivingValue::Literal(value)),
+        ) => {
+            let degrees = crate::entities::common::unit_context().aunits == 0;
+            let mark = if degrees { "°" } else { "" };
+            let text = constraint_angle_text(*value, 1);
+            format!("{} {text}{mark}", constraint.kind.glyph_symbol())
         }
         (_, Some(DrivingValue::Literal(value))) => {
-            format!("{} {value:.2}", constraint.kind.glyph_symbol())
+            let text = constraint_length_text(*value);
+            format!("{} {text}", constraint.kind.glyph_symbol())
         }
         // A named reference has no single resolved number to show without
         // threading `ParameterTable` into every glyph-render call site

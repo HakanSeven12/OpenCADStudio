@@ -82,6 +82,55 @@ fn visual_style_properties_text(style: &document::objects::VisualStyle) -> Strin
 impl OpenCADStudio {
     /// Rebuild the PropertiesPanel from the current entity selection.
     /// Preserves UI state (open pickers, edit buffer) across refreshes.
+    /// The Properties sections loaded plugins declare for `xd`'s records
+    /// (API v69 `xdata_properties`), each with the app it reads.
+    fn plugin_xdata_property_sections(
+        &self,
+        xd: &document::xdata::ExtendedData,
+    ) -> Vec<(String, crate::scene::model::object::PropSection)> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = xd;
+            Vec::new()
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let apps: Vec<&str> = xd.records().iter().map(|rec| rec.application_name.as_str()).collect();
+            let disabled = self.disabled_plugin_ids();
+            let declared: Vec<ocs_plugin_api::process::XdataProperties> = crate::plugin::external::with_manager(|manager| {
+                manager
+                    .xdata_owners(&apps, |id| disabled.contains(id))
+                    .iter()
+                    .flat_map(|process| process.xdata_properties())
+                    .collect()
+            });
+            let mut out = Vec::new();
+            for rec in xd.records() {
+                let Some(declaration) = declared.iter().find(|d| d.app.eq_ignore_ascii_case(&rec.application_name)) else {
+                    continue;
+                };
+                let strings: Vec<&str> = rec
+                    .values
+                    .iter()
+                    .filter_map(|value| match value {
+                        document::xdata::XDataValue::String(text) => Some(text.as_str()),
+                        _ => None,
+                    })
+                    .collect();
+                let props = declaration
+                    .rows_of(&strings)
+                    .into_iter()
+                    .map(|(label, value)| crate::entities::common::ro_prop(&label, "xdata_value", value))
+                    .collect();
+                out.push((
+                    rec.application_name.clone(),
+                    crate::scene::model::object::PropSection { title: declaration.title.clone(), props },
+                ));
+            }
+            out
+        }
+    }
+
     /// Sections and title of the Properties panel's single-object page for
     /// `handle` — also what the node graph shows as a node's ports.
     #[allow(clippy::ptr_arg)]
@@ -470,7 +519,22 @@ impl OpenCADStudio {
                 });
             }
             if !xd.is_empty() && !matches!(source_entity, document::EntityType::Ole2Frame(_)) {
+                // A loaded plugin's declared `key=value` strings are rows of
+                // their own section (#4962); that record's raw row goes.
+                let declared = self.plugin_xdata_property_sections(xd);
+                for (_, section) in &declared {
+                    sections.push(section.clone());
+                }
                 let mut xd_props = Vec::new();
+                // A string's name (a DXF's name tag) is a row of its
+                // own; the raw record it came from is not repeated below.
+                let string_name = crate::app::commands::string_name::record(xd);
+                if let Some((_, name)) = string_name {
+                    sections.push(crate::scene::model::object::PropSection {
+                        title: t!("String").into_owned(),
+                        props: vec![ro_prop(t!("String name").as_ref(), "string_name", name.to_string())],
+                    });
+                }
                 // A hyperlink shows on its own row; inspection data is the
                 // dimension's own; a centre object's association shows as its
                 // own Geometry rows (the stored object carries no such data).
@@ -484,6 +548,8 @@ impl OpenCADStudio {
                         // A cloud's arc length is its Arc Length row.
                         && rec.application_name != crate::entities::revcloud::APP
                         && !(ifc_source.is_some() && rec.application_name == crate::ifc_plan::source::APPLICATION)
+                        && !declared.iter().any(|(app, _)| app.eq_ignore_ascii_case(&rec.application_name))
+                        && !string_name.is_some_and(|(app, _)| app == rec.application_name)
                 }) {
                     let value_text = rec
                         .values
@@ -581,6 +647,39 @@ impl OpenCADStudio {
                             .into_owned(),
                     };
                 }
+            }
+        }
+
+        // A block-content leader lists its block's attribute values as a
+        // block reference does, under the block's name (#4926).
+        if let document::EntityType::MultiLeader(ml) = entity {
+            let doc = &self.tabs[i].scene.session.document;
+            let definitions = crate::entities::multileader::block_content_definitions(doc, ml);
+            let mut props: Vec<crate::scene::model::object::Property> = Vec::new();
+            for (index, definition) in definitions.iter().enumerate() {
+                if definition.flags.constant {
+                    continue;
+                }
+                let nth = definitions[..index].iter().filter(|d| d.tag == definition.tag).count();
+                props.push(crate::scene::model::object::Property {
+                    label: definition.tag.clone(),
+                    field: "attr",
+                    value: crate::scene::model::object::PropValue::AttrText {
+                        tag: definition.tag.clone(),
+                        nth,
+                        value: crate::entities::multileader::block_attribute_value(ml, definition, index),
+                    },
+                });
+            }
+            let block = ml
+                .block_content_handle
+                .and_then(|h| doc.block_records.iter().find(|r| r.handle == h))
+                .map(|r| r.name.clone());
+            if let (false, Some(block)) = (props.is_empty(), block) {
+                sections.push(crate::scene::model::object::PropSection {
+                    title: format!("Block:{block}"),
+                    props,
+                });
             }
         }
 
@@ -1392,7 +1491,7 @@ impl OpenCADStudio {
                 set_row(
                     &mut sections,
                     "linetype_scale",
-                    crate::entities::common::format_length(table.common.linetype_scale),
+                    crate::entities::common::format_decimal(table.common.linetype_scale),
                 );
 
                 let mut names: Vec<String> = doc
@@ -2601,6 +2700,7 @@ impl OpenCADStudio {
                     let view_height = camera.ortho_size() as f64 * 2.0;
                     let view_width = view_height * aspect;
                     let format_length = crate::entities::common::format_length;
+                    let format_decimal = crate::entities::common::format_decimal;
                     let read_only = |label: &str, value: String| Property {
                         label: label.to_string(),
                         field: "drawing_property",
@@ -2758,7 +2858,7 @@ impl OpenCADStudio {
                                 },
                                 read_only(
                                     t!("Linetype scale").as_ref(),
-                                    format_length(header.current_entity_linetype_scale),
+                                    format_decimal(header.current_entity_linetype_scale),
                                 ),
                                 Property {
                                     label: t!("Lineweight").into_owned(),
@@ -2926,6 +3026,7 @@ impl OpenCADStudio {
                                         self.prefs.show_constraint_values,
                                     ),
                                 }];
+                                let kinds = scene.parameter_kinds();
                                 props.extend(scene.named_parameters().iter().enumerate().map(
                                     |(index, parameter)| {
                                         Property {
@@ -2938,6 +3039,13 @@ impl OpenCADStudio {
                                                 resolved: scene
                                                     .named_parameters()
                                                     .resolve(&parameter.name)
+                                                    .map(|value| {
+                                                        let kind = kinds.get(&parameter.name);
+                                                        scene.parameter_value_display(
+                                                            value,
+                                                            kind.copied(),
+                                                        )
+                                                    })
                                                     .map_err(|error| error.to_string()),
                                             },
                                         }
@@ -5438,6 +5546,22 @@ pub(super) fn aggregate_sections(
         insert_total(&mut result, "area", t!("Total area").into_owned(), "total_area", crate::entities::common::format_area(area));
         insert_total(&mut result, "length", t!("Total length").into_owned(), "total_length", crate::entities::common::format_length(length));
     }
+    // The same for 2D polylines, spline-fit ones included (#5004).
+    if selected.len() > 1
+        && selected
+            .iter()
+            .all(|(_, entity)| matches!(entity, document::EntityType::Polyline2D(_)))
+    {
+        let (area, length) = selected
+            .iter()
+            .filter_map(|(_, entity)| match entity {
+                document::EntityType::Polyline2D(pline) => Some(crate::entities::polyline::polyline2d_area_length(pline)),
+                _ => None,
+            })
+            .fold((0.0, 0.0), |(a, l), (area, length)| (a + area, l + length));
+        insert_total(&mut result, "pl2_area", t!("Total area").into_owned(), "total_area", crate::entities::common::format_area(area));
+        insert_total(&mut result, "pl2_length", t!("Total length").into_owned(), "total_length", crate::entities::common::format_length(length));
+    }
     result
 }
 
@@ -5898,9 +6022,15 @@ fn dynamic_dimension_sections(
                 "dyn_constraint_value",
                 // An angle's value reads at the angular precision, as on the
                 // dimension and in -PARAMETERS.
-                PropValue::ReadOnly(match &constraint.driving_param {
-                    Some(DrivingValue::Named(name)) if set.local_parameters.is_empty() => {
-                        scene.parameter_value_text(name)
+                PropValue::ReadOnly(match (&constraint.driving_param, value) {
+                    (Some(DrivingValue::Named(name)), Some(value))
+                        if set.local_parameters.is_empty() =>
+                    {
+                        let kinds = scene.parameter_kinds();
+                        scene.parameter_value_display(value, kinds.get(name).copied())
+                    }
+                    (Some(DrivingValue::Named(_)), None) if set.local_parameters.is_empty() => {
+                        "**".to_string()
                     }
                     _ => value.map(|v| format!("{v:.4}")).unwrap_or_default(),
                 }),
@@ -6127,6 +6257,43 @@ pub(crate) fn plot_style_entries(
         })
         .and_then(|(_, handle)| entries(*handle))
         .or_else(|| entries(doc.header.acad_plotstylename_dict_handle))
+}
+
+/// The placeholder of the named plot style `name` in the drawing's
+/// ACAD_PLOTSTYLENAME dictionary (matched ignoring case), added to the
+/// dictionary when it has none by that name. `None` when the drawing has no
+/// such dictionary (a colour-dependent drawing).
+pub(crate) fn ensure_plot_style_entry(
+    doc: &mut document::Document,
+    name: &str,
+) -> Option<document::Handle> {
+    use document::objects::{ObjectType, PlaceHolder};
+    if let Some((_, handle)) = plot_style_entries(doc)?
+        .iter()
+        .find(|(entry, _)| entry.eq_ignore_ascii_case(name))
+    {
+        return Some(*handle);
+    }
+    let dictionary = crate::scene::annotative::as_dict(doc, doc.header.named_objects_dict_handle)
+        .and_then(|root| {
+            root.entries
+                .iter()
+                .find(|(entry, _)| entry == "ACAD_PLOTSTYLENAME")
+                .map(|(_, handle)| *handle)
+        })
+        .unwrap_or(doc.header.acad_plotstylename_dict_handle);
+    let handle = doc.allocate_handle();
+    let mut placeholder = PlaceHolder::new();
+    placeholder.handle = handle;
+    placeholder.owner = dictionary;
+    let entries = match doc.objects.get_mut(&dictionary)? {
+        ObjectType::DictionaryWithDefault(d) => &mut d.entries,
+        ObjectType::Dictionary(d) => &mut d.entries,
+        _ => return None,
+    };
+    entries.push((name.to_string(), handle));
+    doc.objects.insert(handle, ObjectType::PlaceHolder(placeholder));
+    Some(handle)
 }
 
 pub(crate) fn lineweight_options() -> Vec<String> {
@@ -7425,5 +7592,26 @@ mod polyline_total_tests {
         assert_eq!(row(&sections, "total_length"), Some(crate::entities::common::format_length(20.0)));
         // One polyline has no totals.
         assert_eq!(row(&aggregate_sections(&selected[..1], &[]), "total_area"), None);
+    }
+
+    /// #5004: several 2D polylines (spline-fit ones are 2D polylines) show
+    /// their summed area and length too.
+    #[test]
+    fn several_2d_polylines_show_their_total_area_and_length() {
+        use document::entities::{Polyline2D, Vertex2D};
+        use document::types::Vector3;
+        let square2d = |x: f64, side: f64| {
+            let mut pline = Polyline2D::new();
+            for (vx, vy) in [(x, 0.0), (x + side, 0.0), (x + side, side), (x, side)] {
+                pline.add_vertex(Vertex2D::new(Vector3::new(vx, vy, 0.0)));
+            }
+            pline.close();
+            EntityType::Polyline2D(pline)
+        };
+        let (a, b) = (square2d(0.0, 2.0), square2d(10.0, 3.0));
+        let selected = [(Handle::new(1), &a), (Handle::new(2), &b)];
+        let sections = aggregate_sections(&selected, &[]);
+        assert_eq!(row(&sections, "total_area"), Some(crate::entities::common::format_area(13.0)));
+        assert_eq!(row(&sections, "total_length"), Some(crate::entities::common::format_length(20.0)));
     }
 }

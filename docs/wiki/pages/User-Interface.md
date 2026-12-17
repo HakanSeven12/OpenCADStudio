@@ -45,7 +45,7 @@ To hide the ribbon, use `RIBBONCLOSE`; `RIBBON` brings it back. `CLEANSCREEN` (*
 
 Everything in the program is a command, and every command can be typed. The command line:
 
-- **Suggests** matching commands and system variables as you type, each with a one-line description. Arrow keys move through the list; Enter runs the highlighted one. Every command that runs when you type its name is in the list. The steps that other commands and buttons use are not, and if you type the name of a step, the command line answers "Unknown command".
+- **Suggests** matching commands and system variables as you type, each with a one-line description. Arrow keys move through the list; Enter runs the highlighted one, and a click runs the one under the pointer. With `DYNPROMPT` on, the list opens at the crosshairs and takes a click there too. Every command that runs when you type its name is in the list. The steps that other commands and buttons use are not, and if you type the name of a step, the command line answers "Unknown command".
 - **Accepts aliases**: `L` for `LINE`, `C` for `CIRCLE`, `TR` for `TRIM` and so on. See the [Command Reference](Command-Reference) and [Customization](Customization#command-aliases).
 - **Shows options** in square brackets, for example `[Polyline/Radius]`. Type the capital letter of an option, or click it.
 - **Repeats the last command** when you press Enter or Space at an empty prompt.
@@ -82,6 +82,8 @@ The bar also shows Model/Paper Space, the annotation scale and its options, the 
 ## Palettes
 
 Palettes are panels that stay open beside the drawing. Dock them on any side or stack them as tabs. **Detach palette** on a docked palette's title bar (or a double-click on it) makes it float over the drawing. Drag a palette past the edge of the main window and it becomes a window of its own (on a second monitor, say); drag that window back over a dock edge to dock it again, with the usual preview. On Windows such a window snaps to the screen's edges like any other. Hold Ctrl while dragging to keep a palette from docking. A palette opens where it was last.
+
+After a click in a palette, **Tab** moves to its next text field and **Shift+Tab** to the previous one. While a command runs, Tab does this only when the cursor is in a field of the palette; otherwise it goes to the next dynamic input field.
 
 | Palette | Command |
 |---|---|

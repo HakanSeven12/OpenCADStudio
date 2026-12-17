@@ -33,12 +33,13 @@ iced_aw = { git = "https://github.com/HakanSeven12/iced_aw.git", rev = "cf24e649
 glam = { version = "0.34", features = ["bytemuck"] }
 log = "0.4"
 svgtypes = "0.16"
-document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "29dd78739445ec9969d7333a683c2d3e6111297b", features = ["serde", "mline-pilot"] }
+document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "5cf3f8595be48f216cfc152559c2fdd78b1dcc88", features = ["serde", "mline-pilot"] }
 ocs_geom = { path = "../ocs_geom" }
 graph = { package = "opencadgraph", git = "https://github.com/HakanSeven12/opencadgraph.git", rev = "5e4dc20c50d1280bed312598fb757ecf71513b54" }
 dwg-thumbnailer = { path = "../dwg-thumbnailer" }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "tiff", "webp", "gif"] }
 roxmltree = "0.21"
+ocs_survey = { path = "../ocs_survey" }
 resvg = { version = "0.45", default-features = false, features = ["raster-images"] }
 inventory = "0.3"
 rustc-hash = "2"

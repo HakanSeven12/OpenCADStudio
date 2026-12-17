@@ -153,13 +153,13 @@ impl CadCommand for LinearDimensionCommand {
             };
         }
         if self.awaiting_angle {
-            return t!("DIMLINEAR  Specify text angle (degrees):").into_owned();
+            return t!("DIMLINEAR  Specify text angle:").into_owned();
         }
         if self.awaiting_rotation {
             if self.rotation_from.is_some() {
                 return t!("Specify second point:").into_owned();
             }
-            return t!("DIMLINEAR  Specify dimension line angle (degrees):").into_owned();
+            return t!("DIMLINEAR  Specify dimension line angle:").into_owned();
         }
         if self.selecting_object {
             return t!("DIMLINEAR  Select object to dimension:").into_owned();
@@ -353,7 +353,7 @@ impl CadCommand for LinearDimensionCommand {
             return CmdResult::NeedPoint;
         };
         let Some((first, second)) = dimension_source_points(&entity, point) else {
-            return CmdResult::NeedPoint;
+            return CmdResult::ReportMessage(crate::t!("Object selected is not a line, arc, circle, polyline or edge.").into_owned());
         };
         if first.distance_squared(second) <= 1e-24 {
             return CmdResult::NeedPoint;

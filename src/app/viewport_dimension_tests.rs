@@ -192,8 +192,12 @@ fn entered_viewport_ranks_the_visible_intersection_at_a_curved_clip_edge() {
 }
 
 fn hit(frame: ViewportFrame, source: Handle, model: DVec3) -> SnapResult {
+    hit_on(Some(frame), source, model)
+}
+
+fn hit_on(frame: Option<ViewportFrame>, source: Handle, model: DVec3) -> SnapResult {
     SnapResult {
-        world: frame.model_to_paper(model),
+        world: frame.map_or(model, |frame| frame.model_to_paper(model)),
         model_point: Some(model),
         screen: iced::Point::ORIGIN,
         snap_type: SnapType::Endpoint,
@@ -203,7 +207,7 @@ fn hit(frame: ViewportFrame, source: Handle, model: DVec3) -> SnapResult {
         extension_base2: None,
         extension_origin: None,
         extension_dir: None,
-        viewport: Some(frame.viewport),
+        viewport: frame.map(|frame| frame.viewport),
         source: Some(DimensionAssociationSource::inferred(source)),
         secondary_source: None,
     }
@@ -1724,4 +1728,83 @@ fn alignspace_command_picks_model_then_paper_points() {
     let frame = app.tabs[i].scene.viewport_frame(initial.viewport).unwrap();
     let got = frame.model_to_paper(DVec3::new(110.0, 20.0, 0.0));
     assert!((got - DVec3::new(40.0, 70.0, 0.0)).length() < 1e-4, "{got}");
+}
+
+/// An isometric viewport (#4880): a dimension snapped through it measures
+/// the length as the view shows it, at the viewport's scale, and stays
+/// associated.
+#[test]
+fn viewport_dimension_through_an_oblique_view_measures_the_apparent_length() {
+    let (mut app, line, frame) = fixture();
+    let i = app.active_tab;
+    if let Some(EntityType::Viewport(vp)) = app.tabs[i].scene.session.document.get_entity_mut(frame.viewport) {
+        vp.view_direction = Vector3::new(-1.0, -1.0, 1.0);
+    }
+    app.tabs[i].scene.notify_viewport_changed(frame.viewport);
+    let frame = app.tabs[i].scene.viewport_frame(frame.viewport).expect("an oblique parallel view has a frame");
+    assert!(!frame.is_plan());
+    finish_aligned(&mut app, line, frame);
+    let doc = &app.tabs[i].scene.session.document;
+    // 100 along X seen from (-1,-1,1): 100 * sqrt(2/3).
+    assert!((displayed(doc) - 100.0 * (2.0f64 / 3.0).sqrt()).abs() < 1e-6, "{}", displayed(doc));
+    let handle = dimension(doc).base().common.handle;
+    assert!(app.tabs[i]
+        .scene
+        .dimension_association_status(handle)
+        .iter()
+        .all(|(_, status)| *status == crate::scene::dimension_assoc::ReferenceStatus::Resolved));
+}
+
+/// #4880: a dimension snapped to two corners of a solid stays associated
+/// and follows the solid when it moves.
+#[test]
+fn dimension_on_solid_corners_follows_the_solid() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    let body = ocs_solid::model::make_box([0.0; 3], [10.0, 20.0, 30.0]).unwrap();
+    let entity = super::model_ops::entity_with_boolean_body(
+        EntityType::Solid3D(document::entities::Solid3D::new()),
+        &body,
+    )
+    .unwrap();
+    let scene = &mut app.tabs[i].scene;
+    scene.session.document.header.dimension_associativity = 2;
+    let solid = scene.add_entity(entity);
+    scene.models.solid_models.insert(solid, body);
+    let _ = app.dispatch_command("DIMALIGNED");
+    for corner in [DVec3::ZERO, DVec3::new(10.0, 0.0, 0.0)] {
+        let mut hit = hit_on(None, solid, corner);
+        hit.snap_type = SnapType::Vertex;
+        assert!(app.record_accepted_snap(i, Some(hit), None, corner));
+        let result = app.tabs[i].active_cmd.as_mut().unwrap().on_point(corner);
+        app.sync_dimension_snaps(i);
+        let _ = app.apply_cmd_result(result);
+    }
+    let _ = app.feed_command(StepInput::Point(DVec3::new(5.0, -5.0, 0.0)));
+    let handle = dimension(&app.tabs[i].scene.session.document).base().common.handle;
+    let status = app.tabs[i].scene.dimension_association_status(handle);
+    assert!(
+        !status.is_empty()
+            && status
+                .iter()
+                .all(|(_, s)| *s == crate::scene::dimension_assoc::ReferenceStatus::Resolved),
+        "{status:?}"
+    );
+    app.tabs[i].scene.transform_entities(
+        &[solid],
+        &crate::entities::transform::EntityTransform::Translate(DVec3::new(0.0, 7.0, 0.0)),
+    );
+    app.tabs[i]
+        .scene
+        .bump_entities(&[(solid, crate::scene::ChangeKind::Modified)]);
+    let Dimension::Aligned(aligned) = dimension(&app.tabs[i].scene.session.document) else {
+        panic!("aligned")
+    };
+    assert!(
+        (aligned.first_point.y - 7.0).abs() < 1e-9 && (aligned.second_point.y - 7.0).abs() < 1e-9,
+        "{:?} {:?}",
+        aligned.first_point,
+        aligned.second_point
+    );
 }

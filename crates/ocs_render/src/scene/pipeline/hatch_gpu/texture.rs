@@ -15,17 +15,27 @@ const DATA_TEX_WIDTH: u32 = 1024;
 struct HatchVertex {
     pos: [f32; 3],
     _pad: f32,
+    /// Where the point lies in the pattern's frame (see the storage path).
+    pattern_xy: [f32; 2],
+    _pad2: [f32; 2],
 }
 
 pub(super) fn vertex_layout<'a>() -> wgpu::VertexBufferLayout<'a> {
     wgpu::VertexBufferLayout {
         array_stride: std::mem::size_of::<HatchVertex>() as u64,
         step_mode: wgpu::VertexStepMode::Vertex,
-        attributes: &[wgpu::VertexAttribute {
-            offset: 0,
-            shader_location: 0,
-            format: wgpu::VertexFormat::Float32x3,
-        }],
+        attributes: &[
+            wgpu::VertexAttribute {
+                offset: 0,
+                shader_location: 0,
+                format: wgpu::VertexFormat::Float32x3,
+            },
+            wgpu::VertexAttribute {
+                offset: 16,
+                shader_location: 5,
+                format: wgpu::VertexFormat::Float32x2,
+            },
+        ],
     }
 }
 
@@ -227,16 +237,21 @@ impl TextureHatch {
         }
 
         let origin = model.world_origin;
-        let (mesh_points, indices) = model.fill_mesh();
+        let (mesh_points, indices) = model.drawn_mesh();
         if mesh_points.is_empty() || indices.is_empty() {
             return None;
         }
-        let height = model.plane_height();
+        let place = model.drawn_placement();
         let vertices: Vec<HatchVertex> = mesh_points
             .into_iter()
-            .map(|[x, y]| HatchVertex {
-                pos: [x, y, height([x, y])],
-                _pad: 0.0,
+            .map(|pattern_xy| {
+                let ([x, y], z) = place(pattern_xy);
+                HatchVertex {
+                    pos: [x, y, z],
+                    _pad: 0.0,
+                    pattern_xy,
+                    _pad2: [0.0; 2],
+                }
             })
             .collect();
         let vertex_buffer = crate::scene::pipeline::gpu_upload::upload_buffer(

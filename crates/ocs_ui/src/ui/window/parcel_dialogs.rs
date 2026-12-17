@@ -519,6 +519,31 @@ pub struct RenumberWindow {
     pub field: usize,
 }
 
+/// Add Parcel Table (measured defaults: layer C-PROP-TABL, split at 20
+/// rows, 3 tables a stack, 40 mm apart, tiled across).
+#[derive(Debug, Clone)]
+pub struct ParcelTableWindow {
+    /// The table styles offered (one: area, perimeter, segment lengths and
+    /// bearings).
+    pub style: String,
+    pub layer: String,
+    /// The parcel area label styles, alphabetical, and whether their
+    /// parcels go in the table.
+    pub label_styles: Vec<(String, u64, bool)>,
+    /// The parcels picked from the drawing.
+    pub picked: Vec<u64>,
+    /// The parcels the table lists: the picked ones and those of the
+    /// ticked styles.
+    pub count: usize,
+    pub split: bool,
+    pub max_rows: String,
+    pub max_stack: String,
+    pub offset: String,
+    /// Tile across (else down).
+    pub across: bool,
+    pub error: Option<String>,
+}
+
 /// The property fields a parcel style's name template takes (measured:
 /// the counter is not one of them).
 /// The Name Template window's name field (focused when the window opens).
@@ -767,6 +792,15 @@ pub enum ParcelDialogMsg {
     RenameIncrement(String),
     RenameInsertCounter,
     RenameField(usize),
+    TableLayer(String),
+    TableApply(usize, bool),
+    TablePick,
+    TableSplit(bool),
+    TableRows(String),
+    TableStack(String),
+    TableOffset(String),
+    TableAcross(bool),
+    TableOk,
     Style(String),
     ParcelLayer(String),
     SegmentLayer(String),
@@ -1533,6 +1567,73 @@ pub fn view_renumber<'a>(state: &'a RenumberWindow, sizing: crate::ui::modal::Mo
         body = body.push(band);
     }
     column![scrollable(body).height(Fill), footer("renumber", msg(ParcelDialogMsg::RenumberOk))].spacing(10).padding([10, 12]).width(sizing.width).into()
+}
+
+/// Add Parcel Table: the style, its layer, the parcels (by their area
+/// label's style, or picked) and how a long table splits.
+pub fn view_parcel_table<'a>(state: &'a ParcelTableWindow, sizing: crate::ui::modal::ModalSizing) -> Element<'a, Message> {
+    let line = |label: String, content: Element<'a, Message>| -> Element<'a, Message> { row![small(label).width(Fill), content].spacing(8).align_y(iced::Center).into() };
+    let field = |value: &'a str, on: fn(String) -> ParcelDialogMsg, enabled: bool| {
+        let f = text_input("", value).size(11).padding([4, 8]).width(Length::Fixed(110.0)).style(field_style);
+        if enabled { f.on_input(move |s| msg(on(s))) } else { f }
+    };
+    let style = column![
+        labelled(t!("Table style").into_owned(), choice(state.style.clone(), vec![state.style.clone()], |_| ParcelDialogMsg::DismissError, false)),
+        labelled(
+            t!("Table layer").into_owned(),
+            text_input("", &state.layer).size(11).padding([4, 8]).width(Fill).style(field_style).on_input(|s| msg(ParcelDialogMsg::TableLayer(s))),
+        ),
+    ]
+    .spacing(8);
+    let styles = column(state.label_styles.iter().enumerate().map(|(k, (name, _, on))| {
+        row![
+            iced::widget::checkbox(*on).on_toggle(move |b| msg(ParcelDialogMsg::TableApply(k, b))).size(14),
+            small(name.clone()).width(Fill),
+        ]
+        .spacing(8)
+        .align_y(iced::Center)
+        .into()
+    }))
+    .spacing(5);
+    let count = match state.count {
+        0 => t!("No parcels selected.").into_owned(),
+        n => crate::tf!("{} parcel(s) selected.", n).into_owned(),
+    };
+    let pick = row![
+        tooltip(
+            button(crate::ui::icons::themed(PICK_ICON, 13.0)).on_press(msg(ParcelDialogMsg::TablePick)).style(button_style(false)).padding([3, 7]),
+            container(small(t!("Pick from drawing").into_owned())).padding(4).style(container::rounded_box),
+            tooltip::Position::Top,
+        ),
+        small(count).style(muted_style),
+    ]
+    .spacing(8)
+    .align_y(iced::Center);
+    let parcels = column![small(t!("Parcels whose area label takes a ticked style").into_owned()).style(muted_style), scrollable(styles).height(Length::Fixed(110.0)), pick].spacing(8);
+    let tiles = row![
+        button(small(t!("Across").into_owned())).on_press_maybe(state.split.then(|| msg(ParcelDialogMsg::TableAcross(true)))).style(button_style(state.across)).padding([4, 12]),
+        button(small(t!("Down").into_owned())).on_press_maybe(state.split.then(|| msg(ParcelDialogMsg::TableAcross(false)))).style(button_style(!state.across)).padding([4, 12]),
+    ]
+    .spacing(4);
+    let split = column![
+        switch_row(t!("Split table").into_owned(), state.split, ParcelDialogMsg::TableSplit),
+        line(t!("Maximum rows per table").into_owned(), field(&state.max_rows, ParcelDialogMsg::TableRows, state.split).into()),
+        line(t!("Maximum tables per stack").into_owned(), field(&state.max_stack, ParcelDialogMsg::TableStack, state.split).into()),
+        line(t!("Offset (mm)").into_owned(), field(&state.offset, ParcelDialogMsg::TableOffset, state.split).into()),
+        line(t!("Tile tables").into_owned(), tiles.into()),
+    ]
+    .spacing(6);
+    let mut body = column![
+        heading(PARCEL_ICON, t!("Parcel Table").into_owned(), t!("Area, perimeter, segment lengths and bearings of each parcel.").into_owned()),
+        card(t!("Style").into_owned(), style),
+        card(t!("Parcels").into_owned(), parcels),
+        card(t!("Split").into_owned(), split),
+    ]
+    .spacing(10);
+    if let Some(band) = error_band(&state.error) {
+        body = body.push(band);
+    }
+    column![scrollable(body).height(Fill), footer("table", msg(ParcelDialogMsg::TableOk))].spacing(10).padding([10, 12]).width(sizing.width).into()
 }
 
 /// Site Properties (a new site, or an existing one's): the sections listed

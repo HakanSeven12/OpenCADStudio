@@ -438,6 +438,26 @@ fn run_undo_step(
     Some(Box::new(step))
 }
 
+/// The answer to `GetDraftingBase`: the command's declared base, `None` for
+/// a cdylib built before API v71 (its vtable has no slot for the method).
+fn drafting_base_answer(
+    interactive: &InteractiveRegistry,
+    command_id: u64,
+    api_version: u32,
+) -> HostResponse {
+    if api_version < 71 {
+        return HostResponse::DraftingBase(None);
+    }
+    let registry = interactive.borrow();
+    let Some(cmd) = registry.get(&command_id) else {
+        return HostResponse::Error(format!("unknown interactive command {command_id}"));
+    };
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cmd.drafting_base())) {
+        Ok(base) => HostResponse::DraftingBase(base),
+        Err(_) => HostResponse::Error("drafting_base() panicked".to_string()),
+    }
+}
+
 fn handle_host_request(
     plugin: &dyn BuiltinPlugin,
     interactive: &InteractiveRegistry,
@@ -665,6 +685,7 @@ fn handle_host_request(
         HostRequest::GetInputKind { .. } => {
             HostResponse::InputKind(crate::host::InteractiveInputKind::Point)
         }
+        HostRequest::GetDraftingBase { .. } => HostResponse::DraftingBase(None),
         HostRequest::ExecuteCode { .. } => {
             HostResponse::Error("ExecuteCode requires V4 protocol".to_string())
         }
@@ -1114,6 +1135,9 @@ fn handle_host_request_v4(
                 Ok(()) => HostResponse::Bool(true),
                 Err(error) => HostResponse::Error(error),
             })
+        }
+        HostRequest::GetDraftingBase { command_id } => {
+            Some(drafting_base_answer(interactive, command_id, api_version))
         }
         HostRequest::GetInputKind { command_id } => {
             if api_version < 28 {

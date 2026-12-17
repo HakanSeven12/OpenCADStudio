@@ -409,7 +409,35 @@
 /// `HostResponse::RegionInfo`, response tag 17). A plugin that declares a
 /// region decoder declares v66.
 ///
-pub const API_VERSION: u32 = 66;
+/// v67 lets a plugin ask for the paper sizes of a plot device, as canonical
+/// media names (`HostApi::plot_media_names`, `PluginRequest::PlotMediaNames`).
+/// A plugin that asks declares v67.
+///
+/// v68 appends `TableOperation::CivilProfileViewStyleSet` (a civil profile
+/// view's style). A v67 host cannot decode it, so a plugin that sends it
+/// declares v68.
+///
+/// v69 reads the `xdata_properties` key of a plugin's declarations: the
+/// `key=value` strings of its XDATA records that the Properties window shows
+/// as rows (`BuiltinPlugin::declarations`). An older host ignores the key,
+/// so a plugin that declares it declares v69.
+///
+/// v70 appends `PluginRequest::SetPluginGripsBased` (request tag 79) with
+/// the `HostApi` default `set_plugin_grips_based` and the struct
+/// `PluginGripBased`: a custom grip names the point ortho, polar tracking
+/// and the Shift axis lock measure its drag from, such as the other end of
+/// the element it stretches. A plugin that sends it declares v70.
+/// v71 appends `InteractiveCommand::drafting_base` with
+/// `HostRequest::GetDraftingBase` (request tag 27) and
+/// `HostResponse::DraftingBase` (response tag 18): an interactive command
+/// names the point ortho and polar tracking measure its next point from, so
+/// a command restarted after each written segment keeps drawing straight.
+/// The host asks only plugins declaring v71.
+///
+/// v72 appends `TableOperation::CivilTinSurfaceCreate` (a TIN surface from
+/// the plugin's own triangles, #5095). A v71 host cannot decode it, so a
+/// plugin that sends it declares v72.
+pub const API_VERSION: u32 = 72;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

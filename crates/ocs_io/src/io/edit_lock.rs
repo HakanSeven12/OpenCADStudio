@@ -195,6 +195,10 @@ impl EditLease {
                 )));
             }
             Err(TryLockError::Error(error)) => {
+                // A folder without file locks (a Flatpak document portal
+                // answers ENOSYS) keeps no lock: leave no lock file behind.
+                drop(sidecar);
+                let _ = std::fs::remove_file(&lock_path);
                 return Err(EditLeaseError::Unavailable(format!(
                     "Could not acquire edit lock {}: {error}",
                     lock_path.display()

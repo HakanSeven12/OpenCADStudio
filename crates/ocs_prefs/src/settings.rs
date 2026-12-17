@@ -256,6 +256,17 @@ pub const DEFAULT_GRIP_OBJECT_LIMIT: i32 = 100;
 /// constant alongside the application's `apply_grip_budget` as `ui_grip_budget`.
 pub const MAX_SELECTED_GRIPS: usize = 4096;
 
+/// A workspace saved with WSSAVE: the layout (Toolbar or Ribbon) and the
+/// ribbon tabs and panels it hides.
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SavedWorkspace {
+    pub name: String,
+    pub toolbar: bool,
+    pub hidden_tabs: std::collections::BTreeSet<String>,
+    pub hidden_panels: std::collections::BTreeSet<String>,
+}
+
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UserSettings {
@@ -334,6 +345,12 @@ pub struct UserSettings {
     pub status_bar_hidden: bool,
     /// RIBBONCLOSE hid the ribbon; RIBBON brings it back.
     pub ribbon_closed: bool,
+    /// The workspace WSCURRENT last set; empty before any (#4930).
+    pub workspace: String,
+    /// The workspaces saved with WSSAVE.
+    pub saved_workspaces: Vec<SavedWorkspace>,
+    /// The status bar names the current workspace beside its button.
+    pub workspace_label: bool,
     /// COMMANDLINEHIDE (Ctrl+9) hid the command line; COMMANDLINE shows it.
     pub command_line_hidden: bool,
     /// The Layer Manager's column order; a hidden column is led by `-`.
@@ -527,12 +544,10 @@ pub struct UserSettings {
     pub conform_pit_level_mm: f64,
     /// MCEXPORT: the DXF "with string names", the name tag the names go
     /// under (as the field controllers expect it) and the surfaces'
-    /// triangles in the DXF, and the 12da archives, as last chosen.
+    /// triangles in the DXF, as last chosen.
     pub mc_string_names: bool,
     pub mc_name_tag: String,
     pub mc_faces: bool,
-    /// `OFF`, `SEPARATE` or `ONE`.
-    pub mc_12da: String,
     /// CONFORMPOINT: the last pairing (`NEAREST`, `DESC`, `DESCNEAREST`),
     /// search distance (drawing units, 0 for no limit), whether nearest is
     /// measured in 3D, plan check (`RADIAL`, `EN`,
@@ -607,6 +622,10 @@ pub struct UserSettings {
     /// LINESMOOTHING: lines drawn with soft edges; off draws them with sharp
     /// pixels, a thin line exactly one pixel wide.
     pub line_smoothing: bool,
+    /// Show lineweights in every drawing, whatever its own `$LWDISPLAY`
+    /// says. Off leaves it to each drawing (#4932).
+    #[serde(default)]
+    pub lineweights_always: bool,
     /// Isometric drafting changes the grid and crosshair to the active axis
     /// pair. Session-only: a persisted On turned every drawing's crosshair
     /// into the isoplane pair (one vertical, one diagonal line) on every
@@ -798,21 +817,6 @@ pub struct UserSettings {
     pub command_line_font: String,
     /// Command line text size in pixels (8–24).
     pub command_line_font_size: u16,
-    /// SNAPUNIT X/Y spacing used by grid snap. 10 matches the Drafting
-    /// Settings dialog defaults; older configs without these keys fall
-    /// back via `default_snap_spacing`.
-    #[serde(default = "default_snap_spacing")]
-    pub snap_spacing_x: f32,
-    #[serde(default = "default_snap_spacing")]
-    pub snap_spacing_y: f32,
-    /// GRIDUNIT X/Y display spacing (grid resizing). Falls back to 10.
-    #[serde(default = "default_snap_spacing")]
-    pub grid_spacing_x: f32,
-    #[serde(default = "default_snap_spacing")]
-    pub grid_spacing_y: f32,
-    /// GRIDMAJOR: every Nth grid line is a brighter major line.
-    #[serde(default = "default_grid_major")]
-    pub grid_major_every: u32,
     /// Adaptive grid scaling (default on).
     #[serde(default = "default_true")]
     pub grid_adaptive: bool,
@@ -965,31 +969,8 @@ fn default_commandline_fade_ms() -> i32 {
     3000
 }
 
-/// Default SNAPUNIT spacing shown in the Drafting Settings dialog.
-fn default_snap_spacing() -> f32 {
-    10.0
-}
-
-fn default_grid_major() -> u32 {
-    5
-}
-
 fn default_true() -> bool {
     true
-}
-
-/// Clamp a major-line interval to the range the dialog accepts.
-pub fn sanitize_grid_major(v: u32) -> u32 {
-    v.clamp(2, 100)
-}
-
-/// Clamp a snap spacing to the positive range the dialog accepts.
-pub fn sanitize_snap_spacing(v: f32) -> f32 {
-    if v.is_finite() && v > 0.0 && v <= 1e9 {
-        v
-    } else {
-        10.0
-    }
 }
 
 fn deserialize_commandline_fade_ms<'de, D>(de: D) -> Result<i32, D::Error>
@@ -1045,6 +1026,9 @@ impl Default for UserSettings {
         Self {
             block_editor: BlockEditorPreferences::default(),
             spacemouse: crate::input::spacemouse::Preferences::default(),
+            workspace: String::new(),
+            saved_workspaces: Vec::new(),
+            workspace_label: false,
             dyn_input: true,
             dyn_mode: 3,
             dyn_pointer_cartesian: false,
@@ -1176,7 +1160,6 @@ impl Default for UserSettings {
             mc_string_names: false,
             mc_name_tag: String::new(),
             mc_faces: true,
-            mc_12da: "SEPARATE".into(),
             conform_point_pair: "NEAREST".into(),
             conform_point_search: 0.5,
             conform_point_3d: false,
@@ -1200,6 +1183,7 @@ impl Default for UserSettings {
             command_text_color: None,
             lineweight_display_scale: 100,
             line_smoothing: true,
+            lineweights_always: false,
             isometric_drafting: false,
             iso_plane: IsoPlane::Left,
             snap_angle_deg: 0.0,
@@ -1266,11 +1250,6 @@ impl Default for UserSettings {
             command_line_opacity: 80,
             command_line_font: String::new(),
             command_line_font_size: 11,
-            snap_spacing_x: 10.0,
-            snap_spacing_y: 10.0,
-            grid_spacing_x: 10.0,
-            grid_spacing_y: 10.0,
-            grid_major_every: 5,
             grid_adaptive: true,
             grid_beyond_limits: true,
             grid_axes: true,
@@ -1562,6 +1541,16 @@ mod tests {
         let minimal: UserSettings = serde_json::from_str(r#"{"pick_add": true}"#).unwrap();
         assert_eq!(minimal.quad_width, 6);
         assert_eq!(minimal.quad_hover_delay_ms, 300);
+    }
+
+    /// The spacings were app settings before each drawing kept its own.
+    #[test]
+    fn a_settings_file_with_the_old_grid_spacing_loads() {
+        let old = r#"{"snap_spacing_x": 2.5, "grid_spacing_y": 5.0, "grid_major_every": 4, "grid_axes": false}"#;
+        let settings: UserSettings = serde_json::from_str(old).unwrap();
+        assert!(!settings.grid_axes, "the other values are read");
+        let saved = serde_json::to_string(&settings).unwrap();
+        assert!(!saved.contains("grid_spacing"), "{saved}");
     }
 
     #[test]

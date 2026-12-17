@@ -41,6 +41,10 @@ impl OpenCADStudio {
     pub(in crate::app) fn open_attribute_value_form(&mut self, handle: document::Handle) {
         let i = self.active_tab;
         let doc = &self.tabs[i].scene.session.document;
+        if let Some(document::EntityType::MultiLeader(ml)) = doc.get_entity(handle) {
+            self.open_leader_attribute_form(handle, &ml.clone());
+            return;
+        }
         let Some(document::EntityType::Insert(ins)) = doc.get_entity(handle) else {
             return;
         };
@@ -76,6 +80,58 @@ impl OpenCADStudio {
         self.active_modal = Some(ModalKind::InsertAttributes);
     }
 
+    /// The form on a block-content multileader's values: each of its
+    /// block's definitions but the constant ones (#4926). `indices` count the
+    /// block's definitions.
+    fn open_leader_attribute_form(
+        &mut self,
+        handle: document::Handle,
+        ml: &document::entities::MultiLeader,
+    ) {
+        let i = self.active_tab;
+        let doc = &self.tabs[i].scene.session.document;
+        let Some(block) = ml
+            .block_content_handle
+            .and_then(|h| doc.block_records.iter().find(|r| r.handle == h))
+            .map(|r| r.name.clone())
+        else {
+            return;
+        };
+        let mut rows = Vec::new();
+        let mut indices = Vec::new();
+        let mut multiline = Vec::new();
+        for (index, ad) in crate::entities::multileader::block_content_definitions(doc, ml)
+            .into_iter()
+            .enumerate()
+        {
+            if ad.flags.constant {
+                continue;
+            }
+            rows.push(InsertAttrRow {
+                tag: ad.tag.clone(),
+                label: if ad.prompt.is_empty() { ad.tag.clone() } else { ad.prompt.clone() },
+                value: crate::entities::multileader::block_attribute_value(ml, ad, index),
+            });
+            indices.push(index);
+            multiline.push(false);
+        }
+        if rows.is_empty() {
+            return;
+        }
+        self.attribute_dialogs.insert_attr_dialog = Some(InsertAttrState {
+            block_name: block,
+            rows,
+            first: 0,
+            edit: Some(AttrFormEdit {
+                handle,
+                indices,
+                multiline,
+                editing: None,
+            }),
+        });
+        self.active_modal = Some(ModalKind::InsertAttributes);
+    }
+
     /// ATTEDIT's OK: the values go onto the block reference as one step.
     fn apply_attribute_value_form(
         &mut self,
@@ -86,17 +142,37 @@ impl OpenCADStudio {
         let i = self.active_tab;
         self.push_undo_snapshot(i, "ATTEDIT");
         let mut changed = false;
-        if let Some(document::EntityType::Insert(ins)) =
-            self.tabs[i].scene.session.document.get_entity_mut(handle)
-        {
-            for (index, row) in indices.into_iter().zip(rows) {
-                if let Some(a) = ins.attributes.get_mut(index) {
-                    if a.get_value() != row.value {
-                        a.set_value(row.value);
-                        changed = true;
+        let doc = &mut self.tabs[i].scene.session.document;
+        let definitions: Vec<document::Handle> = match doc.get_entity(handle) {
+            Some(document::EntityType::MultiLeader(ml)) => {
+                crate::entities::multileader::block_content_definitions(doc, ml)
+                    .iter()
+                    .map(|d| d.common.handle)
+                    .collect()
+            }
+            _ => Vec::new(),
+        };
+        match doc.get_entity_mut(handle) {
+            Some(document::EntityType::Insert(ins)) => {
+                for (index, row) in indices.into_iter().zip(rows) {
+                    if let Some(a) = ins.attributes.get_mut(index) {
+                        if a.get_value() != row.value {
+                            a.set_value(row.value);
+                            changed = true;
+                        }
                     }
                 }
             }
+            Some(document::EntityType::MultiLeader(ml)) => {
+                for (index, row) in indices.into_iter().zip(rows) {
+                    if let Some(&definition) = definitions.get(index) {
+                        changed |= crate::entities::multileader::set_block_attribute_value(
+                            ml, definition, index, &row.value,
+                        );
+                    }
+                }
+            }
+            _ => {}
         }
         if changed {
             self.tabs[i]

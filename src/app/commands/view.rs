@@ -1323,25 +1323,44 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 ));
 
 /// ── VPMAX / VPMIN — enlarge the active viewport and put it back ──
-/// The viewport grows to the printable area at its current scale;
-/// VPMIN restores the saved rectangle, view height and active
-/// viewport, so scale, lock state and model centre are unchanged.
+/// The viewport grows to the printable area at its scale, with the model
+/// where it was on the sheet (in a perspective view, the target's plane),
+/// and VPMAX works inside it; a viewport clipped by a polygon shows the
+/// whole area meanwhile. VPMIN puts back its rectangle, its clipping, its
+/// whole view and its annotation scale and returns to the sheet. Both drop
+/// the selection, as a change of space does. Each drawing keeps its own.
 fn start_vpmax(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
-    let scene = &app.tabs[i].scene;
-    if scene.session.current_layout == "Model" {
+    if app.tabs[i].scene.session.current_layout == "Model" {
         app.command_line
             .push_error(crate::t!("VPMAX: switch to a paper layout first.").as_ref());
         return Some(Task::none());
     }
-    if app.layout_ui.vpmax_state.is_some() {
+    // A viewport maximized in a layout since deleted, or taken away by an
+    // undo, no longer holds VPMAX back.
+    let tab = &mut app.tabs[i];
+    if tab
+        .vpmax_state
+        .as_ref()
+        .is_some_and(|saved| !saved.is_live(&tab.scene.session.document))
+    {
+        tab.vpmax_state = None;
+    }
+    if app.tabs[i].vpmax_state.is_some() {
         app.command_line
             .push_error(crate::t!("VPMAX: a viewport is already maximized.").as_ref());
         return Some(Task::none());
     }
-    let Some(handle) = scene
-        .session.active_viewport
-        .or_else(|| scene.first_user_viewport())
+    let scene = &app.tabs[i].scene;
+    let Some((layout, _)) = scene
+        .session
+        .find_layout(|name| name == scene.session.current_layout)
     else {
+        app.command_line
+            .push_error(crate::t!("VPMAX: switch to a paper layout first.").as_ref());
+        return Some(Task::none());
+    };
+    let active = scene.session.active_viewport;
+    let Some(handle) = active.or_else(|| scene.first_user_viewport()) else {
         app.command_line.push_error(
             crate::t!("VPMAX: this layout has no viewport to maximize.").as_ref(),
         );
@@ -1353,37 +1372,54 @@ fn start_vpmax(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option
             .push_error(crate::t!("VPMAX: the active viewport is gone.").as_ref());
         return Some(Task::none());
     };
+    // VPMIN puts back the viewport as it is now.
+    let before = vp.clone();
+    let annotation_scale = scene.session.document.viewport_annotation_scale(handle);
+    // Work inside the viewport, entered as a double click enters it, which
+    // first pins a view that frames itself, so its scale is the one shown.
+    // From inside, what the cursor marked over the old rectangle goes, and
+    // the view is pinned again: an undo inside the viewport may have put
+    // back one that the sheet frames by itself.
+    let task = if active == Some(handle) {
+        app.reset_space_interaction_state();
+        app.tabs[i].scene.normalize_active_viewport_view();
+        Task::none()
+    } else {
+        app.update_space(SpaceMsg::EnterViewport(handle))
+    };
+    // Entering keeps the selection for a command that goes on in the
+    // viewport; VPMAX has none, so nothing stays selected.
+    app.tabs[i].scene.session.deselect_all();
+    app.refresh_properties();
+    let scene = &app.tabs[i].scene;
+    let Some(document::EntityType::Viewport(vp)) = scene.session.document.get_entity(handle) else {
+        return Some(task);
+    };
     let scale =
         crate::scene::vp_effective_scale(vp.custom_scale, vp.view_height, vp.height);
-    let saved = crate::app::VpMaxState {
-        layout: scene.session.current_layout.clone(),
-        handle,
-        center: vp.center,
-        width: vp.width,
-        height: vp.height,
-        view_height: vp.view_height,
-        scale,
-        active_viewport: scene.session.active_viewport,
-    };
     let ((x0, y0), (x1, y1)) = scene
         .printable_area_limits()
         .unwrap_or(((0.0, 0.0), (297.0, 210.0)));
     let (uw, uh) = ((x1 - x0).max(1.0), (y1 - y0).max(1.0));
-    let (cx, cy) = (x0 + uw / 2.0, y0 + uh / 2.0);
+    let center = document::types::Vector3::new(x0 + uw / 2.0, y0 + uh / 2.0, 0.0);
+    // A viewport clipped by a polygon shows the whole printable area while
+    // maximized; VPMIN clips it again.
     if let Some(document::EntityType::Viewport(vp)) =
         app.tabs[i].scene.session.document.get_entity_mut(handle)
     {
-        vp.center = document::types::Vector3::new(cx, cy, 0.0);
-        vp.width = uw;
-        vp.height = uh;
-        // Keep the paper-per-model scale: height / view_height.
-        if vp.view_height.abs() > 1e-9 && scale.abs() > 1e-12 {
-            vp.view_height = uh / scale;
-        }
+        vp.status.non_rectangular_clipping = false;
     }
-    app.tabs[i].scene.session.active_viewport = Some(handle);
+    app.tabs[i]
+        .scene
+        .resize_viewport_keeping_model(handle, center, uw, uh);
     app.tabs[i].scene.epochs.camera_generation += 1;
-    app.layout_ui.vpmax_state = Some(saved);
+    app.tabs[i].vpmax_state = Some(crate::app::VpMaxState {
+        layout,
+        handle,
+        viewport: before,
+        annotation_scale,
+        scale,
+    });
     app.command_line.push_output(
         crate::tf!(
             "VPMAX: viewport maximized to {uw:.1}×{uh:.1} at scale {}.",
@@ -1391,7 +1427,7 @@ fn start_vpmax(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option
         )
         .as_ref(),
     );
-    Some(Task::none())
+    Some(task)
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
@@ -1399,53 +1435,173 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_vpmax
 ));
 
+/// Back on the sheet, as PSPACE returns to it. Leaving the viewport drops
+/// what the cursor marked; already on the sheet, that goes here.
+fn return_to_the_sheet(app: &mut OpenCADStudio, i: usize) -> Task<Message> {
+    if app.tabs[i].scene.session.active_viewport.is_none() {
+        app.reset_space_interaction_state();
+    }
+    app.update_space(SpaceMsg::ExitViewport)
+}
+
 fn start_vpmin(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
-    let Some(saved) = app.layout_ui.vpmax_state.clone() else {
+    let tab = &app.tabs[i];
+    let Some(saved) = tab.vpmax_state.as_ref() else {
         app.command_line
             .push_error(crate::t!("VPMIN: no viewport is maximized.").as_ref());
         return Some(Task::none());
     };
-    if app.tabs[i].scene.session.current_layout != saved.layout {
+    let session = &tab.scene.session;
+    let live = saved.is_live(&session.document);
+    let in_its_layout = session
+        .find_layout(|name| name == session.current_layout)
+        .is_some_and(|(layout, _)| layout == saved.layout);
+    if live && !in_its_layout {
+        let name = match session.document.objects.get(&saved.layout) {
+            Some(document::objects::ObjectType::Layout(layout)) => layout.name.clone(),
+            _ => String::new(),
+        };
         app.command_line.push_error(
             crate::tf!(
                 "VPMIN: return to layout '{}' before restoring the viewport.",
-                saved.layout
+                name
             )
             .as_ref(),
         );
         return Some(Task::none());
     }
-    let Some(document::EntityType::Viewport(vp)) =
-        app.tabs[i].scene.session.document.get_entity_mut(saved.handle)
-    else {
-        app.layout_ui.vpmax_state = None;
-        app.command_line
-            .push_error(crate::t!("VPMIN: the maximized viewport is gone.").as_ref());
+    let Some(saved) = app.tabs[i].vpmax_state.take() else {
         return Some(Task::none());
     };
-    vp.center = saved.center;
-    vp.width = saved.width;
-    vp.height = saved.height;
-    vp.view_height = saved.view_height;
-    app.tabs[i].scene.session.active_viewport = saved.active_viewport;
+    let viewport = if live {
+        app.tabs[i]
+            .scene
+            .session
+            .document
+            .get_entity_mut(saved.handle)
+    } else {
+        None
+    };
+    let Some(document::EntityType::Viewport(vp)) = viewport else {
+        // An undo took the viewport away, or its layout went. In its layout
+        // VPMIN still ends on the sheet.
+        app.command_line
+            .push_error(crate::t!("VPMIN: the maximized viewport is gone.").as_ref());
+        let task = if in_its_layout {
+            return_to_the_sheet(app, i)
+        } else {
+            Task::none()
+        };
+        return Some(task);
+    };
+    // The rectangle and the whole view as they were before VPMAX: what was
+    // zoomed, panned, turned or clipped while maximized goes, and the rest
+    // (lock, frozen layers) stays as it is now.
+    let before = &saved.viewport;
+    vp.center = before.center;
+    vp.width = before.width;
+    vp.height = before.height;
+    vp.view_target = before.view_target;
+    vp.view_center = before.view_center;
+    vp.view_height = before.view_height;
+    vp.custom_scale = before.custom_scale;
+    vp.view_direction = before.view_direction;
+    vp.twist_angle = before.twist_angle;
+    vp.lens_length = before.lens_length;
+    vp.front_clip_z = before.front_clip_z;
+    vp.back_clip_z = before.back_clip_z;
+    vp.status.perspective = before.status.perspective;
+    vp.status.non_rectangular_clipping = before.status.non_rectangular_clipping;
+    vp.status.front_clipping = before.status.front_clipping;
+    vp.status.back_clipping = before.status.back_clipping;
+    vp.status.front_clip_not_at_eye = before.status.front_clip_not_at_eye;
+    // A scale picked while maximized also named the annotation scale, which
+    // goes back with the scale. A scale deleted meanwhile is not named again.
+    let doc = &mut app.tabs[i].scene.session.document;
+    if doc.viewport_annotation_scale(saved.handle) != saved.annotation_scale {
+        let scale = saved.annotation_scale.filter(|scale| {
+            matches!(
+                doc.objects.get(scale),
+                Some(document::objects::ObjectType::Scale(_))
+            )
+        });
+        match scale {
+            Some(scale) => doc.set_viewport_annotation_scale(saved.handle, scale),
+            None => {
+                if let Some(record) =
+                    doc.xrecord_mut(saved.handle, "ASDK_XREC_ANNOTATION_SCALE_INFO")
+                {
+                    // Also drops the record's DWG reference to the scale.
+                    record.remove_by_code(340);
+                }
+            }
+        }
+    }
+    app.tabs[i].scene.notify_viewport_changed(saved.handle);
     app.tabs[i].scene.epochs.camera_generation += 1;
-    app.layout_ui.vpmax_state = None;
     app.tabs[i].dirty = true;
+    let task = return_to_the_sheet(app, i);
     app.command_line.push_output(
         crate::tf!(
             "VPMIN: viewport restored to {:.1}×{:.1} at scale {}.",
-            saved.width,
-            saved.height,
+            before.width,
+            before.height,
             viewport_scale_text(saved.scale)
         )
         .as_ref(),
     );
-    Some(Task::none())
+    Some(task)
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
     &["VPMIN", "-VPMIN"],
     start_vpmin
+));
+
+impl OpenCADStudio {
+    /// Put back, as VPMIN does, the viewport VPMAX maximized in drawing `i`
+    /// when it is maximized in the layout on screen; `None` when there is no
+    /// such viewport. For work on the sheet that the maximized viewport would
+    /// get wrong: what it changes stays when VPMIN later puts back the
+    /// viewport, and an undo would give back the maximized one.
+    pub(in crate::app) fn put_back_maximized_viewport(
+        &mut self,
+        i: usize,
+    ) -> Option<Task<Message>> {
+        let tab = &self.tabs[i];
+        let saved = tab.vpmax_state.as_ref()?;
+        let session = &tab.scene.session;
+        let here = saved.is_live(&session.document)
+            && session
+                .find_layout(|name| name == session.current_layout)
+                .is_some_and(|(layout, _)| layout == saved.layout);
+        if !here {
+            return None;
+        }
+        start_vpmin(self, "VPMIN", i)
+    }
+}
+
+/// ── VPCLIP — clip a viewport by a boundary, or delete its clip ──
+/// A viewport maximized in the layout goes back first, as VPMIN puts it
+/// back: the boundary is drawn over the viewport as it stays on the sheet,
+/// Delete is offered for the clip it had, and an undo takes back only the
+/// clip.
+fn start_vpclip(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let restored = app.put_back_maximized_viewport(i);
+    let command = crate::modules::layout::mview::MviewCommand::vpclip_select();
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    let task = app.finish_dispatch(command_text);
+    Some(match restored {
+        Some(restored) => Task::batch([restored, task]),
+        None => task,
+    })
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["VPCLIP"],
+    start_vpclip
 ));
 
 /// ── VPLAYER — per-viewport layer freeze/thaw ──────────────────
@@ -1922,6 +2078,7 @@ fn dialog_help_topic(kind: ModalKind) -> Option<&'static str> {
         ModalKind::SelectSimilarSettings => "SELECTSIMILAR",
         ModalKind::FindReplace => "FIND",
         ModalKind::Overkill => "OVERKILL",
+        ModalKind::ArrayClassic => "ARRAYCLASSIC",
         ModalKind::ConformSurface => "CONFORMSURFACE",
         ModalKind::ConformString => "CONFORMSTRING",
         ModalKind::ConformDrainage => "CONFORMDRAINAGE",

@@ -262,6 +262,8 @@ pub(super) const INPUT_ACTIONS: &[&str] = &[
     "OTRACK",
     "DYNINPUT",
     "TOGGLESELECTIONCYCLING",
+    "SELECTIONCYCLE",
+    "QPTOGGLE",
     "TOGGLEGROUPS",
     "NEXTVIEWPORT",
     "SELECTALL",
@@ -276,6 +278,42 @@ pub(super) const INPUT_ACTIONS: &[&str] = &[
 ];
 
 impl OpenCADStudio {
+    /// Objects overlap under the cursor where the selection-cycling badge
+    /// shows: Shift+Space has something to cycle.
+    fn can_cycle_selection(&self) -> bool {
+        let tab = &self.tabs[self.active_tab];
+        self.status_ui
+            .cycle_badge
+            .is_some_and(|(id, _)| id == tab.id)
+            && self.status_ui.cycle_hits.len() >= 2
+    }
+
+    /// Light the next of the objects overlapping under the cursor; a click
+    /// there then picks it instead of the one on top.
+    fn cycle_selection_highlight(&mut self) {
+        let i = self.active_tab;
+        let Some((id, point)) = self.status_ui.cycle_badge.filter(|(id, _)| *id == self.tabs[i].id)
+        else {
+            return;
+        };
+        let hits = &self.status_ui.cycle_hits;
+        if hits.len() < 2 {
+            return;
+        }
+        // The top object is what a plain click takes, so the first press
+        // moves on to the second.
+        let next = match self.selection_ui.space_cycle {
+            Some((_, _, lit)) => hits
+                .iter()
+                .position(|h| *h == lit)
+                .map_or(1, |at| (at + 1) % hits.len()),
+            None => 1,
+        };
+        let handle = hits[next];
+        self.selection_ui.space_cycle = Some((id, point, handle));
+        self.tabs[i].scene.set_hover_highlight(Some(handle));
+    }
+
     /// Commit the working rows to the live bindings, discarding an
     /// unfinished draft and reporting duplicates. Shared by Apply and
     /// Apply-and-Exit.
@@ -443,6 +481,9 @@ impl OpenCADStudio {
         let builtin = match key {
             "CTRL+TAB" => Some("NEXTDRAWING".to_string()),
             "CTRL+SHIFT+TAB" => Some("PREVDRAWING".to_string()),
+            // Shift+Space lights the next of the objects overlapping under
+            // the cursor; with nothing to cycle it stays a Space.
+            "SHIFT+SPACE" if self.can_cycle_selection() => Some("SELECTIONCYCLE".to_string()),
             _ => None,
         };
         let builtin = builtin.filter(|_| !self.shortcut_editor.shortcut_bindings.contains_key(key));
@@ -521,6 +562,11 @@ impl OpenCADStudio {
             "OTRACK" => Message::StatusBar(StatusBarMsg::ToggleOTrack),
             "DYNINPUT" => Message::StatusBar(StatusBarMsg::ToggleDynInput),
             "TOGGLESELECTIONCYCLING" => Message::StatusBar(StatusBarMsg::ToggleSelectionCycling),
+            "SELECTIONCYCLE" => {
+                self.cycle_selection_highlight();
+                return Task::none();
+            }
+            "QPTOGGLE" => Message::StatusBar(StatusBarMsg::ToggleQuickProperties),
             "TOGGLEGROUPS" => {
                 let header = &mut self.tabs[self.active_tab].scene.session.document.header;
                 header.pick_style ^= 1;

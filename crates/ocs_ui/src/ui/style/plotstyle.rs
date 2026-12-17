@@ -4,7 +4,7 @@ use crate::ui::message::Message;
 use crate::t;
 use crate::ui::style::common::muted_style;
 use crate::ui::style::form::{field_style, hdivider, vsep};
-use iced::widget::{button, column, container, row, scrollable, text, text_input, Space};
+use iced::widget::{button, checkbox, column, container, row, scrollable, text, text_input, Space};
 use iced::{Background, Border, Element, Theme};
 use std::borrow::Cow;
 use std::fmt;
@@ -41,6 +41,121 @@ fn plot_lineweight_options() -> Vec<PlotLineweightItem> {
     );
 
     options
+}
+
+/// An edit of one property of the style the editor shows.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PlotStyleEdit {
+    Description(String),
+    Dither(bool),
+    Grayscale(bool),
+    /// Physical pen number as typed; empty is automatic (0).
+    Pen(String),
+    /// Virtual pen number as typed; empty is automatic (0).
+    VirtualPen(String),
+    Linetype(u8),
+    Adaptive(bool),
+    EndStyle(u8),
+    JoinStyle(u8),
+    FillStyle(u8),
+}
+
+/// The plot linetypes a style can take, by their number in the table;
+/// 31 keeps the object's own linetype.
+pub const PLOT_LINETYPES: &[(u8, &str)] = &[
+    (31, "Use object linetype"),
+    (0, "Solid"),
+    (1, "Dashed"),
+    (2, "Dotted"),
+    (3, "Dash Dot"),
+    (4, "Short Dash"),
+    (5, "Medium Dash"),
+    (6, "Long Dash"),
+    (7, "Short Dash X2"),
+    (8, "Medium Dash X2"),
+    (9, "Long Dash X2"),
+    (10, "Medium Long Dash"),
+    (11, "Medium Dash Short Dash Short Dash"),
+    (12, "Long Dash Short Dash"),
+    (13, "Long Dash Dot Dot"),
+    (14, "Long Dash Dot"),
+    (15, "Medium Dash Dot Short Dash Dot"),
+    (16, "Sparse Dot"),
+    (17, "ISO Dash"),
+    (18, "ISO Dash Space"),
+    (19, "ISO Long Dash Dot"),
+    (20, "ISO Long Dash Double Dot"),
+    (21, "ISO Long Dash Triple Dot"),
+    (22, "ISO Dot"),
+    (23, "ISO Long Dash Short Dash"),
+    (24, "ISO Long Dash Double Short Dash"),
+    (25, "ISO Dash Dot"),
+    (26, "ISO Double Dash Dot"),
+    (27, "ISO Dash Double Dot"),
+    (28, "ISO Double Dash Double Dot"),
+    (29, "ISO Dash Triple Dot"),
+    (30, "ISO Double Dash Triple Dot"),
+];
+
+pub const END_STYLES: &[(u8, &str)] = &[
+    (4, "Use object end style"),
+    (0, "Butt"),
+    (1, "Square"),
+    (2, "Round"),
+    (3, "Diamond"),
+];
+
+pub const JOIN_STYLES: &[(u8, &str)] = &[
+    (5, "Use object join style"),
+    (0, "Miter"),
+    (1, "Bevel"),
+    (2, "Round"),
+    (3, "Diamond"),
+];
+
+pub const FILL_STYLES: &[(u8, &str)] = &[
+    (73, "Use object fill style"),
+    (64, "Solid"),
+    (65, "Checkerboard"),
+    (66, "Crosshatch"),
+    (67, "Diamonds"),
+    (68, "Horizontal Bars"),
+    (69, "Slant Left"),
+    (70, "Slant Right"),
+    (71, "Square Dots"),
+    (72, "Vertical Bars"),
+];
+
+/// A drop-down row for one of the numbered choices above.
+fn choice_list<'a>(
+    options: &'static [(u8, &'static str)],
+    current: u8,
+    edit: fn(u8) -> PlotStyleEdit,
+) -> Element<'a, Message> {
+    let items: Vec<PlotLineweightItem> = options
+        .iter()
+        .map(|&(index, label)| PlotLineweightItem {
+            index,
+            label: t!(label).into_owned(),
+        })
+        .collect();
+    let selected = items.iter().find(|item| item.index == current).cloned();
+    crate::ui::dropdown_list::pick_list(selected, items, |item| item.to_string())
+        .on_select(move |item: PlotLineweightItem| {
+            Message::Plot(PlotMsg::StylePanelEntryEdit(edit(item.index)))
+        })
+        .text_size(11)
+        .padding([3, 5])
+        .width(iced::Length::Fill)
+        .into()
+}
+
+/// A named table's styles in the order the editor lists them: Normal first,
+/// the rest by name.
+pub fn named_style_order(table: &crate::io::plot_style::PlotStyleTable) -> Vec<String> {
+    let mut names: Vec<String> = table.named_entries.keys().cloned().collect();
+    names.sort_by_cached_key(|name| (name != "Normal", name.to_lowercase()));
+    names
 }
 
 fn btn_s(accent: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
@@ -103,12 +218,15 @@ pub fn view_window<'a>(
     document: &'a document::Document,
     table: Option<&'a crate::io::plot_style::PlotStyleTable>,
     selected_aci: u8,
+    selected_named: Option<&'a str>,
+    new_name_buf: &'a str,
     color_buf: &'a str,
     lw_buf: &'a str,
     screen_buf: &'a str,
     sizing: crate::ui::modal::ModalSizing,
 ) -> Element<'a, Message> {
-    let show_layer_usage = !table.is_some_and(|table| table.is_stb);
+    let is_stb = table.is_some_and(|table| table.is_stb);
+    let show_layer_usage = !is_stb;
 
     let layer_usage = if show_layer_usage {
         build_layer_usage(document)
@@ -235,7 +353,10 @@ pub fn view_window<'a>(
             ))
         })
         .height(sizing.height);
-    let aci_list = container(
+    let aci_list = if is_stb {
+        named_list(table, selected_named, new_name_buf, sizing)
+    } else {
+        container(
         column![
             row![
                 text(t!("ACI Color Index"))
@@ -272,7 +393,9 @@ pub fn view_window<'a>(
         right: 8.0,
         bottom: 12.0,
         left: 12.0,
-    });
+    })
+    .into()
+    };
 
     // ── Right: Edit panel ─────────────────────────────────────────────────
     let selected_layers = layer_usage
@@ -285,7 +408,13 @@ pub fn view_window<'a>(
     } else {
         selected_layers.join(", ")
     };
-    let entry = table.and_then(|t| t.aci_entries.get(selected_aci as usize));
+    let entry = table.and_then(|t| {
+        if t.is_stb {
+            t.named_entries.get(selected_named?)
+        } else {
+            t.aci_entries.get(selected_aci as usize)
+        }
+    });
     let cur_color = entry
         .and_then(|e| e.color.map(|[r, g, b]| format!("#{r:02X}{g:02X}{b:02X}")))
         .unwrap_or_else(|| t!("(none)").into());
@@ -319,12 +448,19 @@ pub fn view_window<'a>(
         .cloned()
         .unwrap_or_else(|| lw_items[0].clone());
 
-    let edit_panel = container(
+    let edit_panel = scrollable(
         column![
-            row![
-                text(t!("ACI:")).size(11).style(muted_style).width(100),
-                text(format!("{selected_aci}")).size(11),
-            ]
+            if is_stb {
+                row![
+                    text(t!("Style:")).size(11).style(muted_style).width(100),
+                    text(selected_named.unwrap_or_default().to_string()).size(11),
+                ]
+            } else {
+                row![
+                    text(t!("ACI:")).size(11).style(muted_style).width(100),
+                    text(format!("{selected_aci}")).size(11),
+                ]
+            }
             .spacing(8)
             .align_y(iced::Center),
             if show_layer_usage {
@@ -357,8 +493,9 @@ pub fn view_window<'a>(
                         b: (rgb & 0xFF) as u8,
                     });
 
-                let display_color =
-                    selected_color.unwrap_or(document::types::Color::Index(selected_aci));
+                let display_color = selected_color.unwrap_or(document::types::Color::Index(
+                    if is_stb { 7 } else { selected_aci },
+                ));
 
                 let (swatch_color, _) = crate::ui::properties::acad_color_display(display_color);
 
@@ -415,6 +552,7 @@ pub fn view_window<'a>(
                 crate::entities::entry::EntryKind::Count,
                 field_style,
             ),
+            entry_properties(entry),
             Space::new().height(8),
             // ── Current values ───────────────────────────────────────────────
             text(t!("Current values:")).size(10).style(muted_style),
@@ -464,14 +602,12 @@ pub fn view_window<'a>(
             } else {
                 container(Space::new().height(0))
             },
-            Space::new().height(sizing.height),
         ]
         .spacing(8)
-        .height(sizing.height),
+        .padding([12, 12]),
     )
     .width(sizing.width)
-    .height(sizing.height)
-    .padding([12, 12]);
+    .height(sizing.height);
 
     let body = row![aci_list, vsep(sizing.height), edit_panel].height(sizing.height);
 
@@ -483,6 +619,186 @@ pub fn view_window<'a>(
         .width(sizing.width)
         .height(sizing.height)
         .into()
+}
+
+/// The styles of a named table, with the field and buttons that add and
+/// delete one. Normal is always there and cannot be deleted.
+fn named_list<'a>(
+    table: Option<&'a crate::io::plot_style::PlotStyleTable>,
+    selected: Option<&'a str>,
+    new_name_buf: &'a str,
+    sizing: crate::ui::modal::ModalSizing,
+) -> Element<'a, Message> {
+    let names = table.map(named_style_order).unwrap_or_default();
+    let rows: Vec<Element<'a, Message>> = names
+        .into_iter()
+        .map(|name| {
+            let is_sel = selected == Some(name.as_str());
+            button(text(name.clone()).size(11))
+                .on_press(Message::Plot(PlotMsg::StylePanelSelectNamed(name)))
+                .style(move |theme: &Theme, st| {
+                    let palette = theme.palette();
+                    let pair = match (is_sel, st) {
+                        (true, _) => Some(palette.primary.strong),
+                        (false, button::Status::Hovered | button::Status::Pressed) => {
+                            Some(palette.background.strong)
+                        }
+                        _ => None,
+                    };
+                    button::Style {
+                        background: pair.map(|p| Background::Color(p.color)),
+                        text_color: pair.map(|p| p.text).unwrap_or(palette.background.base.text),
+                        ..Default::default()
+                    }
+                })
+                .padding([3, 8])
+                .width(iced::Length::Fill)
+                .into()
+        })
+        .collect();
+    let can_delete = selected.is_some_and(|name| name != "Normal");
+    let add_name = new_name_buf.trim();
+    let can_add = !add_name.is_empty()
+        && table.is_some_and(|t| {
+            !t.named_entries.keys().any(|name| name.eq_ignore_ascii_case(add_name))
+        });
+    container(
+        column![
+            text(t!("Plot Styles")).size(10).style(muted_style),
+            container(scrollable(column(rows).spacing(1)).height(iced::Length::Fill))
+                .style(|theme: &Theme| {
+                    let palette = theme.palette();
+                    container::Style {
+                        background: Some(Background::Color(palette.background.weak.color)),
+                        border: Border {
+                            color: palette.background.neutral.color,
+                            width: 1.0,
+                            radius: 3.0.into(),
+                        },
+                        ..Default::default()
+                    }
+                })
+                .width(iced::Length::Fill)
+                .height(iced::Length::Fill)
+                .padding(2),
+            text_input(t!("New style name").as_ref(), new_name_buf)
+                .on_input(|v| Message::Plot(PlotMsg::StylePanelNewNameBuf(v)))
+                .on_submit_maybe(can_add.then_some(Message::Plot(PlotMsg::StylePanelAddNamed)))
+                .size(11)
+                .padding([4, 8])
+                .style(field_style),
+            row![
+                button(text(t!("Add Style")).size(11))
+                    .on_press_maybe(can_add.then_some(Message::Plot(PlotMsg::StylePanelAddNamed)))
+                    .style(btn_s(false))
+                    .padding([4, 10]),
+                button(text(t!("Delete Style")).size(11))
+                    .on_press_maybe(
+                        can_delete.then_some(Message::Plot(PlotMsg::StylePanelDeleteNamed))
+                    )
+                    .style(btn_s(false))
+                    .padding([4, 10]),
+            ]
+            .spacing(6),
+        ]
+        .spacing(6)
+        .height(sizing.height),
+    )
+    .width(280)
+    .height(sizing.height)
+    .padding(iced::Padding {
+        top: 12.0,
+        right: 8.0,
+        bottom: 12.0,
+        left: 12.0,
+    })
+    .into()
+}
+
+/// The style's other properties: description, colour handling, pens,
+/// linetype and the line end, join and fill styles.
+fn entry_properties<'a>(
+    entry: Option<&'a crate::io::plot_style::PlotStyleEntry>,
+) -> Element<'a, Message> {
+    let Some(entry) = entry else {
+        return Space::new().height(0).into();
+    };
+    let edit = |e: PlotStyleEdit| Message::Plot(PlotMsg::StylePanelEntryEdit(e));
+    let lbl = |s: Cow<'static, str>| text(s).size(11).style(muted_style).width(120);
+    let pen = |n: u16| if n == 0 { String::new() } else { n.to_string() };
+    let auto = t!("Automatic").into_owned();
+    column![
+        row![
+            lbl(t!("Description:")),
+            text_input("", &entry.description)
+                .on_input(move |v| edit(PlotStyleEdit::Description(v)))
+                .size(11)
+                .padding([4, 8])
+                .style(field_style),
+        ]
+        .align_y(iced::Center),
+        row![
+            Space::new().width(120),
+            checkbox(entry.color_policy & 1 != 0)
+                .label(t!("Dither"))
+                .text_size(11)
+                .on_toggle(move |on| edit(PlotStyleEdit::Dither(on))),
+            checkbox(entry.color_policy & 2 != 0)
+                .label(t!("Grayscale"))
+                .text_size(11)
+                .on_toggle(move |on| edit(PlotStyleEdit::Grayscale(on))),
+        ]
+        .spacing(16)
+        .align_y(iced::Center),
+        row![
+            lbl(t!("Pen #:")),
+            text_input(&auto, &pen(entry.physical_pen_number))
+                .on_input(move |v| edit(PlotStyleEdit::Pen(v)))
+                .size(11)
+                .padding([4, 8])
+                .style(field_style),
+        ]
+        .align_y(iced::Center),
+        row![
+            lbl(t!("Virtual pen #:")),
+            text_input(&auto, &pen(entry.virtual_pen_number))
+                .on_input(move |v| edit(PlotStyleEdit::VirtualPen(v)))
+                .size(11)
+                .padding([4, 8])
+                .style(field_style),
+        ]
+        .align_y(iced::Center),
+        row![
+            lbl(t!("Linetype:")),
+            choice_list(PLOT_LINETYPES, entry.linetype, PlotStyleEdit::Linetype),
+        ]
+        .align_y(iced::Center),
+        row![
+            Space::new().width(120),
+            checkbox(entry.adaptive_linetype)
+                .label(t!("Adaptive"))
+                .text_size(11)
+                .on_toggle(move |on| edit(PlotStyleEdit::Adaptive(on))),
+        ]
+        .align_y(iced::Center),
+        row![
+            lbl(t!("Line end style:")),
+            choice_list(END_STYLES, entry.end_style, PlotStyleEdit::EndStyle),
+        ]
+        .align_y(iced::Center),
+        row![
+            lbl(t!("Line join style:")),
+            choice_list(JOIN_STYLES, entry.join_style, PlotStyleEdit::JoinStyle),
+        ]
+        .align_y(iced::Center),
+        row![
+            lbl(t!("Fill style:")),
+            choice_list(FILL_STYLES, entry.fill_style, PlotStyleEdit::FillStyle),
+        ]
+        .align_y(iced::Center),
+    ]
+    .spacing(8)
+    .into()
 }
 
 #[cfg(test)]

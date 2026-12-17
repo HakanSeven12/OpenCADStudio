@@ -332,6 +332,36 @@ pub fn action_grips(
     grips
 }
 
+/// A state governs the definition, but the displayed value belongs to the INSERT.
+pub fn update_attribute_visibility(doc: &mut Document, insert: Handle, index: usize) {
+    let Some((_, parameter)) = doc.dynamic_visibility_for_insert(insert) else {
+        return;
+    };
+    let Some(state) = parameter.states.get(index) else {
+        return;
+    };
+    let mut flags = parameter
+        .all_blocks
+        .iter()
+        .filter_map(|h| {
+            let EntityType::AttributeDefinition(def) = doc.get_entity(*h)? else {
+                return None;
+            };
+            Some((def.tag.clone(), !state.visible_blocks.contains(h)))
+        })
+        .collect::<Vec<_>>();
+    if let Some(EntityType::Insert(reference)) = doc.get_entity_mut(insert) {
+        for attr in &mut reference.attributes {
+            if let Some(i) = flags
+                .iter()
+                .position(|(tag, _)| tag.eq_ignore_ascii_case(&attr.tag))
+            {
+                attr.common.invisible = flags.remove(i).1;
+            }
+        }
+    }
+}
+
 /// Whether the reference's visibility state shows a parameter. States saved
 /// by other CAD programs list the parameters they show; a definition whose
 /// states list none (as this program's authoring leaves them) shows all.
@@ -1329,7 +1359,7 @@ fn evaluate_input(
             frame.end = end;
         }
     }
-    let action_bases = update_action_bases(
+    let mut action_bases = update_action_bases(
         doc,
         insert,
         def,
@@ -1371,6 +1401,30 @@ fn evaluate_input(
     }
     let mut result = materialize(doc, insert, def, &evaluated)?;
     save_resolved_frames(&mut result, &parameters, insert, &resolved_frames)?;
+    // Evaluation discounts the previous Move transport from a dependent
+    // scale pivot. Persist the new transport alongside the resolved frame.
+    let actions = super::actions(doc, def);
+    for (handle, pivot) in &mut action_bases {
+        let Some((_, _, _, owner)) = actions.iter().find(|a| a.0 == *handle) else {
+            continue;
+        };
+        let Some(p) = parameters.iter().find(|p| p.id == *owner) else {
+            continue;
+        };
+        let carried = actions.iter().any(|(_, action, kind, _)| {
+            *kind == Kind::Move
+                && action.dependencies.contains(&p.handle)
+                && action.action_ids.contains(owner)
+        });
+        if carried {
+            if let (Some(old), Some(new)) = (
+                previous_frames.get(&p.handle),
+                resolved_frames.get(&p.handle),
+            ) {
+                *pivot += new.base - old.base;
+            }
+        }
+    }
     save_action_bases(&mut result, insert, def, &action_bases)?;
     // Newly generated representation members (array copies) inherit the
     // definition's first-state invisibility; reapply this reference's
@@ -2198,7 +2252,48 @@ pub fn materialize(
             }
         }
     }
+    update_attribute_positions(doc, &mut scene.session.document, insert);
     Ok(scene.session.document)
+}
+
+// ATTRIBs live in drawing coordinates and retain their own value and handle.
+// Compare the two evaluated placements so unrelated edits keep manual offsets.
+fn update_attribute_positions(before: &Document, after: &mut Document, insert: Handle) {
+    let Some(EntityType::Insert(old)) = before.get_entity(insert) else {
+        return;
+    };
+    if old.attributes.is_empty() {
+        return;
+    }
+    let Some(EntityType::Insert(new)) = after.get_entity(insert) else {
+        return;
+    };
+    let mut previous = crate::scene::Scene::attributes_from_definitions(before, old, |_| None);
+    let mut current = crate::scene::Scene::attributes_from_definitions(after, new, |_| None);
+    let Some(EntityType::Insert(reference)) = after.get_entity_mut(insert) else {
+        return;
+    };
+    for attribute in &mut reference.attributes {
+        let Some(from) = previous
+            .iter()
+            .position(|a| a.tag.eq_ignore_ascii_case(&attribute.tag))
+        else {
+            continue;
+        };
+        let Some(to) = current
+            .iter()
+            .position(|a| a.tag.eq_ignore_ascii_case(&attribute.tag))
+        else {
+            continue;
+        };
+        let from = previous.remove(from);
+        let to = current.remove(to);
+        attribute.insertion_point =
+            attribute.insertion_point + (to.insertion_point - from.insertion_point);
+        attribute.alignment_point =
+            attribute.alignment_point + (to.alignment_point - from.alignment_point);
+        attribute.rotation += to.rotation - from.rotation;
+    }
 }
 
 pub(super) fn save_resolved_frames(

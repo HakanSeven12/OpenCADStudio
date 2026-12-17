@@ -19,4 +19,4 @@ related: DCANGULAR, DCONSTRAINT, PARAMETERS
 ## Notes
 - Any current selection is cleared when the command starts; you pick the objects inside the command.
 - The constraint gets the next free angular parameter name unless you type one.
-- The angle is shown with the drawing's angular precision.
+- The value takes angle units, for example `45d30'`, `50g` or `0.5r`, and is saved in degrees. A plain number counts the drawing's angle unit ([`AUNITS`](AUNITS-System-Variable)). The default in angle brackets and the value on the constraint are shown in that unit. A length is refused.

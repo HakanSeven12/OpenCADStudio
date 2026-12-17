@@ -99,6 +99,7 @@ impl HostApi for HostSession<'_> {
         let dialog = command.modal_dialog();
         self.app.tabs[self.tab].active_cmd =
             Some(Box::new(PluginInteractiveAdapter { inner: command }));
+        self.app.sync_plugin_drafting_base(self.tab);
         if let Some(def) = dialog {
             self.app.open_plugin_dialog_on_tab(self.tab, def, None);
         }
@@ -224,6 +225,19 @@ impl HostApi for HostSession<'_> {
     fn xrefs(&mut self) -> Result<Vec<ocs_plugin_api::host::XrefInfo>, String> {
         Ok(self.xrefs())
     }
+    fn plot_media_names(&mut self, device: &str) -> Result<Vec<String>, String> {
+        use crate::output::plot_device::{cached_printer_capabilities, PlotDevice};
+        // The sheets a printer reported when the plot dialog asked it; the
+        // catalogue otherwise, as the plot dialog lists them.
+        let printer_sheets = match PlotDevice::from_stored_name(device).0 {
+            PlotDevice::Printer(name) => cached_printer_capabilities(&name)
+                .map(|caps| caps.media.iter().map(|m| m.paper.canonical.to_string()).collect()),
+            _ => None,
+        };
+        Ok(printer_sheets.unwrap_or_else(|| {
+            crate::io::paper_catalog::catalog().iter().map(|p| p.canonical.to_string()).collect()
+        }))
+    }
     /// The op requests ride the authenticated twin of `op_invoke`: the
     /// registry dispatch gets the calling plugin's id (the transport's,
     /// never wire-carried) together with the tab session, so the write op
@@ -285,6 +299,13 @@ impl HostApi for HostSession<'_> {
         grips: Vec<ocs_plugin_api::host::PluginGripDecl>,
     ) -> Result<(), String> {
         self.set_plugin_grips_ref(plugin_id, grips)
+    }
+    fn set_plugin_grips_based(
+        &mut self,
+        plugin_id: &str,
+        grips: Vec<ocs_plugin_api::host::PluginGripBased>,
+    ) -> Result<(), String> {
+        self.set_plugin_grips_based(plugin_id, grips)
     }
     fn entities_batch(
         &self,

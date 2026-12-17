@@ -53,10 +53,10 @@ fn conversion_loss_short_list_keeps_compact_dialog_and_existing_actions() {
     with_ui_test(|| {
         let mut app = OpenCADStudio::new_for_test();
         app.active_modal = Some(ModalKind::ConversionLoss);
-        app.save_warnings.conversion_losses = vec!["First diagnostic".into()];
+        app.save_warnings.conversion_losses = vec!["First diagnostic".into(); 4];
         let mut ui =
             Simulator::with_size(iced::Settings::default(), (1024.0, 768.0), warning(&app));
-        let first = visible(&mut ui, "• First diagnostic");
+        let first = visible(&mut ui, "• First diagnostic (×4)");
         let save = visible(&mut ui, t!("Save anyway").as_ref());
         assert!(save.y - first.y < 100.0, "short list should stay compact");
         capture(&mut ui, "short");

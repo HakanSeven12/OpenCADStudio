@@ -48,7 +48,7 @@ fn place(planes: &[ocs_geom::space::Plane], points: &[[f64; 3]]) -> Place {
     }
 }
 
-fn same_extent(a: &ocs_solid::model::Brep, b: &ocs_solid::model::Brep) -> bool {
+pub(super) fn same_extent(a: &ocs_solid::model::Brep, b: &ocs_solid::model::Brep) -> bool {
     match (ocs_solid::model::aabb(a), ocs_solid::model::aabb(b)) {
         (Some(a), Some(b)) => (0..3).all(|axis| {
             (a.min[axis] - b.min[axis]).abs() <= 1e-7 && (a.max[axis] - b.max[axis]).abs() <= 1e-7

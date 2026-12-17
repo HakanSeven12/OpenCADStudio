@@ -138,6 +138,8 @@ impl OpenCADStudio {
             }
         }
 
+        // Grid and spacing follow the drawing that shows now, as at a switch.
+        self.adopt_view_display(self.active_tab);
         self.ribbon
             .set_block_testing(self.tabs[self.active_tab].block_test.is_some());
         self.ribbon
@@ -147,6 +149,8 @@ impl OpenCADStudio {
         self.sync_ribbon_from_selection();
         #[cfg(not(target_arch = "wasm32"))]
         v4_support::on_tab_closed(closing_id);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.persist_session_drawings();
         #[cfg(target_arch = "wasm32")]
         self.persist_web_session();
         #[cfg(windows)]

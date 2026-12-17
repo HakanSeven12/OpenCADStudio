@@ -101,6 +101,21 @@ impl OpenCADStudio {
                 self.save_config();
                 Task::none()
             }
+            PanelsMsg::ToggleTableCellPanel => {
+                self.panels_shown.show_table_cell_panel ^= true;
+                self.ribbon
+                    .set_table_cell_panel(self.panels_shown.show_table_cell_panel);
+                self.save_config();
+                Task::none()
+            }
+            PanelsMsg::ToggleHatchPanel => {
+                let shown = self.hatch_panel_visible();
+                self.theme.model_space.hatch_dialog_mode = if shown { 0 } else { 2 };
+                self.hatch_ui.hatch_panel_shown = false;
+                self.hatch_ui.hatch_drafts.pattern_picker = None;
+                self.save_config();
+                Task::none()
+            }
             PanelsMsg::ToggleCleanScreen => {
                 self.clean_screen_saved.clean_screen ^= true;
                 self.clean_screen_saved.clean_screen_properties = false;
@@ -569,6 +584,11 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
+            StatusBarMsg::ToggleWorkspaceLabel => {
+                self.prefs.workspace_label ^= true;
+                self.save_config();
+                Task::none()
+            }
             StatusBarMsg::ToggleQuickProperties => {
                 self.prefs.quick_properties ^= true;
                 // The Quick Properties copy of the row, and its list, go with
@@ -583,6 +603,12 @@ impl OpenCADStudio {
             }
             StatusBarMsg::ToggleSelectionCycling => {
                 self.toggle_selection_cycling(self.selection_ui.selection_cycling <= 0);
+                self.persist_settings_if_changed();
+                Task::none()
+            }
+            // Options › Selection › Allow Press and Drag for Lasso (#5061).
+            StatusBarMsg::ToggleLasso => {
+                self.prefs.pick_auto ^= 4;
                 self.persist_settings_if_changed();
                 Task::none()
             }
@@ -620,6 +646,7 @@ impl OpenCADStudio {
                 // is written down.
                 self.push_undo_snapshot(i, "LUNITS");
                 self.tabs[i].scene.session.document.header.linear_unit_format = code;
+                self.tabs[i].scene.unit_format_changed();
                 self.tabs[i].dirty = true;
                 self.tabs[i].scene.bump_geometry();
                 self.refresh_properties();
@@ -1349,7 +1376,7 @@ impl OpenCADStudio {
                 if self.tabs[i].scene.delete_layout(&name) {
                     self.layout_ui.layout_rename_state = None;
                     self.command_line
-                        .push_output(crate::tf!("Layout \"{name}\" silindi").as_ref());
+                        .push_output(crate::tf!("Layout '{name}' deleted.").as_ref());
                     self.tabs[i].dirty = true;
                 }
                 Task::batch([cancel_task, switch_task])
@@ -1446,6 +1473,14 @@ impl OpenCADStudio {
             RibbonMsg::TextHeightSubmit => {
                 self.ribbon.text_height_editing = false;
                 let i = self.active_tab;
+                // The text shown is rounded to LUPREC: Enter on it keeps the
+                // exact height.
+                let shown = crate::modules::annotate::text_height_label(
+                    &self.tabs[i].scene.session.document.header,
+                );
+                if self.ribbon.text_height == shown {
+                    return Task::none();
+                }
                 // TEXTSIZE is a length in the drawing's unit (`2.5mm`, `=5/2`).
                 match crate::entities::common::parse_typed_length(&self.ribbon.text_height) {
                     Some(height) if height.is_finite() && height > 0.0 => {
@@ -1683,6 +1718,7 @@ impl OpenCADStudio {
                 } else {
                     current
                 };
+                self.layout_ui.layout_manager_keys.active = false;
                 self.active_modal = Some(super::super::ModalKind::LayoutManager);
                 Task::none()
             }
@@ -1691,6 +1727,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             LayoutManagerMsg::Select(name) => {
+                self.layout_ui.layout_manager_keys.active = true;
                 self.layout_ui.layout_manager_rename_buf = if name == "Model" {
                     String::new()
                 } else {
@@ -1699,7 +1736,12 @@ impl OpenCADStudio {
                 self.layout_ui.layout_manager_selected = name;
                 Task::none()
             }
+            LayoutManagerMsg::ListScrolled(view) => {
+                self.layout_ui.layout_manager_keys.view = Some(view);
+                Task::none()
+            }
             LayoutManagerMsg::RenameBuf(s) => {
+                self.layout_ui.layout_manager_keys.active = false;
                 self.layout_ui.layout_manager_rename_buf = s;
                 Task::none()
             }

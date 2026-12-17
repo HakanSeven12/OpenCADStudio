@@ -132,12 +132,148 @@ pub fn record_nurbs(curve: &ocs_geom::space::NurbsCurve3) -> r::Curve {
 
 /// The surface through a network of curves: `us` crossing `vs` (SURFNETWORK).
 ///
+/// The curves may be picked in any order and drawn either way: each family is put in order
+/// along the other and turned to run one way before the surface is built.
+///
 /// # Errors
-/// What Solidcore refuses (curves that do not cross once, a family out of order, …).
+/// What Solidcore refuses (curves that do not cross once, …), naming the curves by their place
+/// in the selection.
 pub fn network(us: &[Span], vs: &[Span]) -> Result<Brep, String> {
     let us = us.iter().map(polynomial).collect::<Result<Vec<_>, _>>()?;
     let vs = vs.iter().map(polynomial).collect::<Result<Vec<_>, _>>()?;
-    Ok(solidcore_ops::network::gordon(&us, &vs).map_err(err("network"))?.0)
+    if us.len() < 2 || vs.len() < 2 {
+        return Err("select at least two curves in each direction".into());
+    }
+    let near = Nearest::of(&us, &vs).ok_or("a curve with no points")?;
+    let (us, vs, u_of, v_of) = near.ordered(us, vs);
+    solidcore_ops::network::gordon(&us, &vs).map(|made| made.0).map_err(|e| match e {
+        solidcore_ops::Error::NoCrossing { u, v, count } => {
+            let (u, v) = (u_of[u], v_of[v]);
+            if count == 0 {
+                format!(
+                    "first-direction curve {} and second-direction curve {} do not meet: they are {:.6} apart. \
+                     Every curve of one direction must cross every curve of the other.",
+                    u + 1,
+                    v + 1,
+                    near.gap[u][v]
+                )
+            } else {
+                format!("first-direction curve {} and second-direction curve {} cross {count} times, not once", u + 1, v + 1)
+            }
+        }
+        solidcore_ops::Error::NetworkGap { u, v, gap } => format!(
+            "first-direction curve {} and second-direction curve {} are up to {gap:.6} apart where they cross",
+            u_of[u] + 1,
+            v_of[v] + 1
+        ),
+        e => format!("network: {e}"),
+    })
+}
+
+/// Where each u-curve of a network comes nearest each v-curve: the gap, and the fraction of the
+/// way along each curve, from points sampled along them.
+struct Nearest {
+    gap: Vec<Vec<f64>>,
+    on_u: Vec<Vec<f64>>,
+    on_v: Vec<Vec<f64>>,
+}
+
+impl Nearest {
+    const SAMPLES: usize = 256;
+
+    fn of(us: &[r::Curve], vs: &[r::Curve]) -> Option<Self> {
+        let sample = |c: &r::Curve| crate::geometry::points_on(c, natural_range(c), Self::SAMPLES);
+        let us = us.iter().map(sample).collect::<Option<Vec<_>>>()?;
+        let vs = vs.iter().map(sample).collect::<Option<Vec<_>>>()?;
+        let (mut gap, mut on_u, mut on_v) = (Vec::new(), Vec::new(), Vec::new());
+        for a in &us {
+            let (mut g, mut ta, mut tb) = (Vec::new(), Vec::new(), Vec::new());
+            for b in &vs {
+                // ponytail: closest sampled segment pair, O(n²) per pair; fine for 64 × 64 curves
+                let mut best = (f64::INFINITY, 0.0, 0.0);
+                for i in 0..Self::SAMPLES {
+                    for j in 0..Self::SAMPLES {
+                        let (d, s, t) = segment_gap(a[i], a[i + 1], b[j], b[j + 1]);
+                        if d < best.0 {
+                            best = (d, (i as f64 + s) / Self::SAMPLES as f64, (j as f64 + t) / Self::SAMPLES as f64);
+                        }
+                    }
+                }
+                g.push(best.0);
+                ta.push(best.1);
+                tb.push(best.2);
+            }
+            gap.push(g);
+            on_u.push(ta);
+            on_v.push(tb);
+        }
+        Some(Self { gap, on_u, on_v })
+    }
+
+    /// The families in order along each other and each curve turned to run one way, with the
+    /// place in the selection of each curve as ordered.
+    fn ordered(&self, us: Vec<r::Curve>, vs: Vec<r::Curve>) -> (Vec<r::Curve>, Vec<r::Curve>, Vec<usize>, Vec<usize>) {
+        let by = |key: &dyn Fn(usize) -> f64, n: usize| {
+            let mut order: Vec<usize> = (0..n).collect();
+            order.sort_by(|&a, &b| key(a).total_cmp(&key(b)));
+            order
+        };
+        // the u-curves along the first v-curve, the v-curves along the first of those
+        let u_of = by(&|u| self.on_v[u][0], us.len());
+        let v_of = by(&|v| self.on_u[u_of[0]][v], vs.len());
+        let (v_first, v_last) = (v_of[0], v_of[v_of.len() - 1]);
+        let (u_first, u_last) = (u_of[0], u_of[u_of.len() - 1]);
+        let us = u_of
+            .iter()
+            .map(|&u| turned(&us[u], self.on_u[u][v_first] > self.on_u[u][v_last]))
+            .collect();
+        let vs = v_of
+            .iter()
+            .map(|&v| turned(&vs[v], self.on_v[u_first][v] > self.on_v[u_last][v]))
+            .collect();
+        (us, vs, u_of, v_of)
+    }
+}
+
+/// The shortest distance between segments `a0 a1` and `b0 b1`, and the fraction along each
+/// where it is.
+fn segment_gap(a0: [f64; 3], a1: [f64; 3], b0: [f64; 3], b1: [f64; 3]) -> (f64, f64, f64) {
+    let sub = |p: [f64; 3], q: [f64; 3]| [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
+    let dot = |p: [f64; 3], q: [f64; 3]| p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+    let (d1, d2, r) = (sub(a1, a0), sub(b1, b0), sub(a0, b0));
+    let (a, e, f) = (dot(d1, d1), dot(d2, d2), dot(d2, r));
+    let (c, b) = (dot(d1, r), dot(d1, d2));
+    let clamp = |x: f64| if x.is_finite() { x.clamp(0.0, 1.0) } else { 0.0 };
+    let denom = a * e - b * b;
+    let mut s = if denom > 1e-300 { clamp((b * f - c * e) / denom) } else { 0.0 };
+    let mut t = if e > 0.0 { (b * s + f) / e } else { 0.0 };
+    if !(0.0..=1.0).contains(&t) {
+        t = t.clamp(0.0, 1.0);
+        s = if a > 0.0 { clamp((b * t - c) / a) } else { 0.0 };
+    }
+    let p = [a0[0] + d1[0] * s, a0[1] + d1[1] * s, a0[2] + d1[2] * s];
+    let q = [b0[0] + d2[0] * t, b0[1] + d2[1] * t, b0[2] + d2[2] * t];
+    let d = sub(p, q);
+    (dot(d, d).sqrt(), s, t)
+}
+
+/// `curve` run the other way when `turn`, over the same natural range.
+fn turned(curve: &r::Curve, turn: bool) -> r::Curve {
+    if !turn {
+        return curve.clone();
+    }
+    match curve {
+        r::Curve::Line { start, end } => r::Curve::Line { start: *end, end: *start },
+        r::Curve::Polyline { points } => r::Curve::Polyline { points: points.iter().rev().copied().collect() },
+        r::Curve::Spline { knots, points } => {
+            let (a, b) = (knots[0], knots[knots.len() - 1]);
+            r::Curve::Spline {
+                knots: knots.iter().rev().map(|k| a + b - k).collect(),
+                points: points.iter().rev().copied().collect(),
+            }
+        }
+        other => other.clone(),
+    }
 }
 
 /// The patch filling a closed loop of boundary curves (SURFPATCH): a Coons patch for three or

@@ -49,6 +49,7 @@ mod entity_hooks;
 mod manager;
 mod region;
 mod v4;
+pub use entity_hooks::XdataProperties;
 pub use region::RegionDecoderSpec;
 pub use manager::{
     AttachOutcome, DispatchResult, NotificationHandler, PluginManager, RecordSchemaLookup,
@@ -346,6 +347,9 @@ impl HostApi for StepHost<'_> {
     fn xrefs(&mut self) -> Result<Vec<crate::host::XrefInfo>, String> {
         self.host.xrefs()
     }
+    fn plot_media_names(&mut self, device: &str) -> Result<Vec<String>, String> {
+        self.host.plot_media_names(device)
+    }
     fn table_operation(&mut self, operation: crate::host::TableOperation) -> Result<Handle, String> {
         self.host.table_operation(operation)
     }
@@ -551,6 +555,7 @@ fn ui_blocking_cap(kind: &'static str) -> Option<Duration> {
         "InteractiveEvent"
         | "GetPrompt"
         | "GetInputKind"
+        | "GetDraftingBase"
         | "NeedsEntityPick"
         | "IsSelectionGathering"
         | "AcceptsDragSelection"
@@ -599,6 +604,7 @@ pub(crate) fn request_kind(req: &HostRequest) -> &'static str {
         HostRequest::ContextMenu { .. } => "ContextMenu",
         HostRequest::RegionInfo { .. } => "RegionInfo",
         HostRequest::DecodeRegion { .. } => "DecodeRegion",
+        HostRequest::GetDraftingBase { .. } => "GetDraftingBase",
         HostRequest::Shutdown => "Shutdown",
     }
 }
@@ -719,8 +725,30 @@ static HOST_LANGUAGE: Mutex<String> = Mutex::new(String::new());
 // pumps set this after enqueueing; a burst needs only one host update.
 static BACKGROUND_WORK: AtomicBool = AtomicBool::new(false);
 
+/// Counts every [`note_background_work`], so a waiter can sleep until the
+/// next frame from any runner instead of polling on a timer.
+static WORK_ARRIVALS: (std::sync::Mutex<u64>, std::sync::Condvar) =
+    (std::sync::Mutex::new(0), std::sync::Condvar::new());
+
 pub(crate) fn note_background_work() {
     BACKGROUND_WORK.store(true, Ordering::Release);
+    let (count, arrived) = &WORK_ARRIVALS;
+    *count.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+    arrived.notify_all();
+}
+
+/// How many times runner work has arrived so far: pass it to
+/// [`wait_background_work`].
+pub fn background_work_count() -> u64 {
+    *WORK_ARRIVALS.0.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Block (off the UI thread) until runner work arrives after `seen` (a
+/// [`background_work_count`]) or `timeout` passes.
+pub fn wait_background_work(seen: u64, timeout: std::time::Duration) {
+    let (count, arrived) = &WORK_ARRIVALS;
+    let guard = count.lock().unwrap_or_else(|e| e.into_inner());
+    let _ = arrived.wait_timeout_while(guard, timeout, |count| *count == seen);
 }
 
 /// Take the signal that a runner has queued work or disconnected. The desktop
@@ -1485,6 +1513,26 @@ impl PluginProcess {
                     other => Err(Box::new(other)),
                 },
             )
+        }
+    }
+
+    /// Ask the plugin process for the point an interactive command's ortho and
+    /// polar tracking measure from (API v71). `None` for an older plugin.
+    pub fn get_drafting_base(&self, command_id: u64) -> Result<Option<[f64; 3]>, PluginError> {
+        if self.manifest.api_version < 71 {
+            return Ok(None);
+        }
+        let request = HostRequest::GetDraftingBase { command_id };
+        if let Some(v4) = &self.v4 {
+            match self.call_unhosted(v4, request, &mut |_| {})? {
+                HostResponse::DraftingBase(base) => Ok(base),
+                other => Err(PluginError::UnexpectedResponse(Box::new(other))),
+            }
+        } else {
+            self.call_simple(request, "GetDraftingBase", "get_drafting_base", |resp| match resp {
+                HostResponse::DraftingBase(base) => Ok(base),
+                other => Err(Box::new(other)),
+            })
         }
     }
 
@@ -2358,13 +2406,24 @@ fn generate_socket_name() -> String {
     // would re-open the guessing/squatting the suffix exists to close): the
     // pid+counter name alone stays unique within this host process, matching
     // the pre-hardening shape.
-    match getrandom::fill(&mut bytes) {
+    let name = match getrandom::fill(&mut bytes) {
         Ok(()) => format!(
             "ocs_plugin_{}_{n}_{:016x}",
             std::process::id(),
             u64::from_le_bytes(bytes)
         ),
         Err(_) => format!("ocs_plugin_{}_{n}", std::process::id()),
+    };
+    snap_socket_name(std::env::var("SNAP_INSTANCE_NAME").ok().as_deref(), name)
+}
+
+/// A strictly confined snap may bind only abstract sockets named
+/// `@snap.<instance>.*` (#4934). The runner connects to the name it is
+/// handed, so only the host's name needs the prefix.
+fn snap_socket_name(instance: Option<&str>, name: String) -> String {
+    match instance {
+        Some(instance) if !instance.is_empty() => format!("snap.{instance}.{name}"),
+        _ => name,
     }
 }
 

@@ -36,8 +36,12 @@ pub enum StatusPill {
     QuickProps,
     SelFilter,
     SelCycle,
+    /// Press and drag selects with a lasso (PICKAUTO bit 4, #5061).
+    Lasso,
     Vp,
+    ViewDirection,
     VisualStyle,
+    Workspace,
     CleanScreen,
 }
 
@@ -70,8 +74,11 @@ impl StatusPill {
         StatusPill::QuickProps,
         StatusPill::SelFilter,
         StatusPill::SelCycle,
+        StatusPill::Lasso,
         StatusPill::Vp,
+        StatusPill::ViewDirection,
         StatusPill::VisualStyle,
+        StatusPill::Workspace,
         StatusPill::CleanScreen,
     ];
 
@@ -103,8 +110,11 @@ impl StatusPill {
             StatusPill::QuickProps => "quickprops",
             StatusPill::SelFilter => "selfilter",
             StatusPill::SelCycle => "selcycle",
+            StatusPill::Lasso => "lasso",
             StatusPill::Vp => "vp",
+            StatusPill::ViewDirection => "view_direction",
             StatusPill::VisualStyle => "visual_style",
+            StatusPill::Workspace => "workspace",
             StatusPill::CleanScreen => "cleanscreen",
         }
     }
@@ -137,8 +147,11 @@ impl StatusPill {
             StatusPill::QuickProps => "Quick Properties",
             StatusPill::SelFilter => "Selection Filtering",
             StatusPill::SelCycle => "Selection Cycling",
+            StatusPill::Lasso => "Allow Press and Drag for Lasso",
             StatusPill::Vp => "Viewport Count",
+            StatusPill::ViewDirection => "View Direction",
             StatusPill::VisualStyle => "Visual Style",
+            StatusPill::Workspace => "Workspace Switching",
             StatusPill::CleanScreen => "Clean Screen",
         }
     }
@@ -166,6 +179,7 @@ impl Default for StatusBarConfig {
             StatusPill::Units,
             StatusPill::Transparency,
             StatusPill::SelCycle,
+            StatusPill::Lasso,
             StatusPill::Vp,
             StatusPill::Quad,
             // The viewport controls bar already shows it; the pill is for

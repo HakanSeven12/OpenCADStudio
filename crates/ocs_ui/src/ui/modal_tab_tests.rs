@@ -1,50 +1,76 @@
-//! The dialog Tab step: it wraps at both ends and passes over the fields in
-//! a skip container (disabled fields).
+//! The dialog Tab step: it wraps at both ends and passes over the disabled
+//! fields (text fields with no `on_input`).
 
 use super::*;
+use iced::advanced::layout::{self, Layout, Limits};
 use iced::advanced::widget::operation::{Operation, Outcome};
-use iced::widget::Id;
-use iced::Rectangle;
+use iced::advanced::widget::Tree;
+use iced::advanced::Widget;
+use iced::widget::{text_input, Column, TextInput};
+use iced::{Size, Theme};
 
-type Paragraph = <iced::Renderer as iced::advanced::text::Renderer>::Paragraph;
-type Field = iced::widget::text_input::State<Paragraph>;
-
-/// Four fields: `a`, then `disabled` in a skip container, then `b` and `c`.
-#[derive(Default)]
+/// A dialog's fields, laid out with the null renderer.
 struct Fields {
-    a: Field,
-    disabled: Field,
-    b: Field,
-    c: Field,
+    column: Column<'static, (), Theme, ()>,
+    tree: Tree,
+    node: layout::Node,
+    names: Vec<&'static str>,
 }
 
 impl Fields {
-    fn walk(&mut self, operation: &mut dyn Operation<()>) {
-        let bounds = Rectangle::default();
-        operation.container(None, bounds);
-        operation.traverse(&mut |operation| {
-            operation.focusable(None, bounds, &mut self.a);
-            operation.container(Some(&Id::new(TAB_SKIP_ID)), bounds);
-            operation.traverse(&mut |operation| {
-                operation.focusable(None, bounds, &mut self.disabled);
-            });
-            operation.focusable(None, bounds, &mut self.b);
-            operation.focusable(None, bounds, &mut self.c);
-        });
+    /// One text field for each name; `disabled` has no `on_input`.
+    fn new(names: &[&'static str]) -> Self {
+        let mut column = Column::with_children(names.iter().map(|name| {
+            let field = TextInput::<(), Theme, ()>::new("", "");
+            if *name == "disabled" {
+                field.into()
+            } else {
+                field.on_input(|_| ()).into()
+            }
+        }));
+        let mut tree = Tree::new(&column as &dyn Widget<(), Theme, ()>);
+        // A column makes its children's trees in `diff`, not in `Tree::new`.
+        Widget::<(), Theme, ()>::diff(&mut column, &mut tree);
+        let node = Widget::<(), Theme, ()>::layout(
+            &mut column,
+            &mut tree,
+            &(),
+            &Limits::new(Size::ZERO, Size::new(300.0, 300.0)),
+        );
+        Self {
+            column,
+            tree,
+            node,
+            names: names.to_vec(),
+        }
+    }
+
+    fn state(&mut self, at: usize) -> &mut text_input::State<()> {
+        self.tree.children[at]
+            .state
+            .downcast_mut::<text_input::State<()>>()
+    }
+
+    fn operate(&mut self, operation: &mut dyn Operation<()>) {
+        Widget::<(), Theme, ()>::operate(
+            &mut self.column,
+            &mut self.tree,
+            Layout::new(&self.node),
+            &(),
+            operation,
+        );
     }
 
     fn step(&mut self, forward: bool) {
         let mut operation: Box<dyn Operation<()>> = Box::new(TabStep {
             forward,
             counting: true,
-            skip_next: false,
-            skip_depth: 0,
             current: 0,
             total: 0,
             focused: None,
         });
         loop {
-            self.walk(operation.as_mut());
+            self.operate(operation.as_mut());
             match operation.finish() {
                 Outcome::Chain(next) => operation = next,
                 _ => break,
@@ -52,23 +78,18 @@ impl Fields {
         }
     }
 
-    fn focused(&self) -> Vec<&'static str> {
-        [
-            ("a", &self.a),
-            ("disabled", &self.disabled),
-            ("b", &self.b),
-            ("c", &self.c),
-        ]
-        .into_iter()
-        .filter(|(_, field)| field.is_focused())
-        .map(|(name, _)| name)
-        .collect()
+    fn focused(&mut self) -> Vec<&'static str> {
+        let names = self.names.clone();
+        (0..names.len())
+            .filter(|&at| self.state(at).is_focused())
+            .map(|at| names[at])
+            .collect()
     }
 }
 
 #[test]
 fn tab_passes_over_a_disabled_field_and_wraps() {
-    let mut fields = Fields::default();
+    let mut fields = Fields::new(&["a", "disabled", "b", "c"]);
     fields.step(true);
     assert_eq!(fields.focused(), ["a"]);
     fields.step(true);
@@ -81,7 +102,7 @@ fn tab_passes_over_a_disabled_field_and_wraps() {
 
 #[test]
 fn shift_tab_goes_back_and_wraps() {
-    let mut fields = Fields::default();
+    let mut fields = Fields::new(&["a", "disabled", "b", "c"]);
     fields.step(false);
     assert_eq!(fields.focused(), ["c"], "with no focus, the last field");
     fields.step(false);
@@ -93,37 +114,60 @@ fn shift_tab_goes_back_and_wraps() {
 }
 
 #[test]
-fn a_focused_disabled_field_gives_up_the_focus() {
-    let mut fields = Fields::default();
-    fields.disabled.focus();
+fn after_a_click_in_a_disabled_field_tab_goes_on_from_it() {
+    let mut fields = Fields::new(&["a", "disabled", "b", "c"]);
+    fields.state(1).focus();
     fields.step(true);
-    assert_eq!(fields.focused(), ["a"]);
+    assert_eq!(fields.focused(), ["b"], "the next field, and only it");
+
+    fields.state(2).unfocus();
+    fields.state(1).focus();
+    fields.step(false);
+    assert_eq!(fields.focused(), ["a"], "the previous field, and only it");
 }
 
 #[test]
-fn a_dialog_of_disabled_fields_keeps_none_focused() {
-    let mut fields = Fields::default();
-    let mut operation: Box<dyn Operation<()>> = Box::new(TabStep {
-        forward: true,
-        counting: true,
-        skip_next: false,
-        skip_depth: 0,
-        current: 0,
-        total: 0,
-        focused: None,
-    });
-    fields.disabled.focus();
-    // Only the disabled field is walked: no field to count.
-    let bounds = Rectangle::default();
-    loop {
-        operation.container(Some(&Id::new(TAB_SKIP_ID)), bounds);
-        operation.traverse(&mut |operation| {
-            operation.focusable(None, bounds, &mut fields.disabled);
-        });
-        match operation.finish() {
-            Outcome::Chain(next) => operation = next,
-            _ => break,
-        }
-    }
+fn a_dialog_of_disabled_fields_gets_no_focus() {
+    let mut fields = Fields::new(&["disabled"]);
+    fields.step(true);
     assert!(fields.focused().is_empty());
+}
+
+/// The `focused` value of each text field that `dialog_inspect` reports.
+fn inspected_focus(inspect: &Inspect) -> Vec<bool> {
+    let Outcome::Some(items) = inspect.finish() else {
+        panic!("the walk gives the items");
+    };
+    items
+        .as_array()
+        .expect("an array")
+        .iter()
+        .map(|item| item["focused"].as_bool().expect("a `focused` value"))
+        .collect()
+}
+
+#[test]
+fn dialog_inspect_gives_the_focus_of_disabled_fields_too() {
+    let mut fields = Fields::new(&["disabled", "a", "disabled", "b"]);
+    fields.state(3).focus();
+    let mut inspect = Inspect::default();
+    fields.operate(&mut iced::advanced::widget::operation::black_box(
+        &mut inspect,
+    ));
+    assert_eq!(inspected_focus(&inspect), [false, false, false, true]);
+}
+
+#[test]
+fn dialog_inspect_keeps_the_focus_of_the_next_widget_off_a_disabled_field() {
+    let mut fields = Fields::new(&["disabled"]);
+    let mut inspect = Inspect::default();
+    fields.operate(&mut iced::advanced::widget::operation::black_box(
+        &mut inspect,
+    ));
+    // A focused widget that is no text field (a text editor), below the field.
+    let mut editor = text_input::State::<()>::new();
+    editor.focus();
+    let below = iced::Rectangle::new(iced::Point::new(0.0, 100.0), Size::new(300.0, 80.0));
+    inspect.focusable(None, below, &mut editor);
+    assert_eq!(inspected_focus(&inspect), [false]);
 }

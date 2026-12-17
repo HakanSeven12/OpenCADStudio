@@ -1,0 +1,499 @@
+//! The colours an index colour (ACI) is drawn in on screen.
+//!
+//! An index's RGB ([`aci_to_rgb`]) is what its properties show and what a
+//! plot without a plot style prints. The screen draws the indices from the
+//! DXF display palette instead, [`SCREEN`]: darker shades for most hues
+//! (index 12 is 165,0,0, not 204,0,0) and another grey ramp (250-255 run
+//! 0, 101, 102, 153, 204, 255, not 51 to 255).
+//!
+//! The background changes some of them, as it turns colour 7 black on a light
+//! sheet: on a light background the greys 251-255 darken (255 to 179, so it
+//! still shows on white paper) and the dark blues and purples ending in 9 lose
+//! the lift that keeps them visible on a dark one ([`ON_LIGHT`]).
+//!
+//! Those entries reach the background adaptation (`adapt_to_bg`, and the
+//! shaders' `resolve_bg` through `src/shaders/screen_palette.wgsl`) with a
+//! mark: their green is lowered by `(entry + 1) * MARK`, a tenth of a display
+//! step at most. A colour chosen by value is a whole number of steps, so the
+//! mark tells an index's screen colour from the same RGB chosen as a true
+//! colour, and the entries that share a colour (129, 139, 149) from each other.
+
+use document::types::aci_to_rgb;
+
+use super::tess_util::authored_rgb;
+
+/// What a mark lowers green by, per entry of [`ON_LIGHT`].
+pub const MARK: f32 = 1.0 / 65536.0;
+
+/// The screen colour of each index on a dark background, 0-255. Index 0 is
+/// unused.
+///
+/// These are the values of `DXF_DEFAULT_COLORS` in ezdxf (`ezdxf/colors.py`,
+/// MIT), all 255 of them. They were checked against screen captures of a
+/// drawing with one filled square per index on a dark model background,
+/// sampled at the centre of each square.
+pub const SCREEN: [[u8; 3]; 256] = [
+    [0, 0, 0],
+    [255, 0, 0],
+    [255, 255, 0],
+    [0, 255, 0],
+    [0, 255, 255],
+    [0, 0, 255],
+    [255, 0, 255],
+    [255, 255, 255],
+    [128, 128, 128],
+    [192, 192, 192],
+    [255, 0, 0],
+    [255, 127, 127],
+    [165, 0, 0],
+    [165, 82, 82],
+    [127, 0, 0],
+    [127, 63, 63],
+    [76, 0, 0],
+    [76, 38, 38],
+    [38, 0, 0],
+    [38, 19, 19],
+    [255, 63, 0],
+    [255, 159, 127],
+    [165, 41, 0],
+    [165, 103, 82],
+    [127, 31, 0],
+    [127, 79, 63],
+    [76, 19, 0],
+    [76, 47, 38],
+    [38, 9, 0],
+    [38, 23, 19],
+    [255, 127, 0],
+    [255, 191, 127],
+    [165, 82, 0],
+    [165, 124, 82],
+    [127, 63, 0],
+    [127, 95, 63],
+    [76, 38, 0],
+    [76, 57, 38],
+    [38, 19, 0],
+    [38, 28, 19],
+    [255, 191, 0],
+    [255, 223, 127],
+    [165, 124, 0],
+    [165, 145, 82],
+    [127, 95, 0],
+    [127, 111, 63],
+    [76, 57, 0],
+    [76, 66, 38],
+    [38, 28, 0],
+    [38, 33, 19],
+    [255, 255, 0],
+    [255, 255, 127],
+    [165, 165, 0],
+    [165, 165, 82],
+    [127, 127, 0],
+    [127, 127, 63],
+    [76, 76, 0],
+    [76, 76, 38],
+    [38, 38, 0],
+    [38, 38, 19],
+    [191, 255, 0],
+    [223, 255, 127],
+    [124, 165, 0],
+    [145, 165, 82],
+    [95, 127, 0],
+    [111, 127, 63],
+    [57, 76, 0],
+    [66, 76, 38],
+    [28, 38, 0],
+    [33, 38, 19],
+    [127, 255, 0],
+    [191, 255, 127],
+    [82, 165, 0],
+    [124, 165, 82],
+    [63, 127, 0],
+    [95, 127, 63],
+    [38, 76, 0],
+    [57, 76, 38],
+    [19, 38, 0],
+    [28, 38, 19],
+    [63, 255, 0],
+    [159, 255, 127],
+    [41, 165, 0],
+    [103, 165, 82],
+    [31, 127, 0],
+    [79, 127, 63],
+    [19, 76, 0],
+    [47, 76, 38],
+    [9, 38, 0],
+    [23, 38, 19],
+    [0, 255, 0],
+    [127, 255, 127],
+    [0, 165, 0],
+    [82, 165, 82],
+    [0, 127, 0],
+    [63, 127, 63],
+    [0, 76, 0],
+    [38, 76, 38],
+    [0, 38, 0],
+    [19, 38, 19],
+    [0, 255, 63],
+    [127, 255, 159],
+    [0, 165, 41],
+    [82, 165, 103],
+    [0, 127, 31],
+    [63, 127, 79],
+    [0, 76, 19],
+    [38, 76, 47],
+    [0, 38, 9],
+    [19, 88, 23],
+    [0, 255, 127],
+    [127, 255, 191],
+    [0, 165, 82],
+    [82, 165, 124],
+    [0, 127, 63],
+    [63, 127, 95],
+    [0, 76, 38],
+    [38, 76, 57],
+    [0, 38, 19],
+    [19, 88, 28],
+    [0, 255, 191],
+    [127, 255, 223],
+    [0, 165, 124],
+    [82, 165, 145],
+    [0, 127, 95],
+    [63, 127, 111],
+    [0, 76, 57],
+    [38, 76, 66],
+    [0, 38, 28],
+    [19, 88, 88],
+    [0, 255, 255],
+    [127, 255, 255],
+    [0, 165, 165],
+    [82, 165, 165],
+    [0, 127, 127],
+    [63, 127, 127],
+    [0, 76, 76],
+    [38, 76, 76],
+    [0, 38, 38],
+    [19, 88, 88],
+    [0, 191, 255],
+    [127, 223, 255],
+    [0, 124, 165],
+    [82, 145, 165],
+    [0, 95, 127],
+    [63, 111, 127],
+    [0, 57, 76],
+    [38, 66, 126],
+    [0, 28, 38],
+    [19, 88, 88],
+    [0, 127, 255],
+    [127, 191, 255],
+    [0, 82, 165],
+    [82, 124, 165],
+    [0, 63, 127],
+    [63, 95, 127],
+    [0, 38, 76],
+    [38, 57, 126],
+    [0, 19, 38],
+    [19, 28, 88],
+    [0, 63, 255],
+    [127, 159, 255],
+    [0, 41, 165],
+    [82, 103, 165],
+    [0, 31, 127],
+    [63, 79, 127],
+    [0, 19, 76],
+    [38, 47, 126],
+    [0, 9, 38],
+    [19, 23, 88],
+    [0, 0, 255],
+    [127, 127, 255],
+    [0, 0, 165],
+    [82, 82, 165],
+    [0, 0, 127],
+    [63, 63, 127],
+    [0, 0, 76],
+    [38, 38, 126],
+    [0, 0, 38],
+    [19, 19, 88],
+    [63, 0, 255],
+    [159, 127, 255],
+    [41, 0, 165],
+    [103, 82, 165],
+    [31, 0, 127],
+    [79, 63, 127],
+    [19, 0, 76],
+    [47, 38, 126],
+    [9, 0, 38],
+    [23, 19, 88],
+    [127, 0, 255],
+    [191, 127, 255],
+    [82, 0, 165],
+    [124, 82, 165],
+    [63, 0, 127],
+    [95, 63, 127],
+    [38, 0, 76],
+    [57, 38, 126],
+    [19, 0, 38],
+    [28, 19, 88],
+    [191, 0, 255],
+    [223, 127, 255],
+    [124, 0, 165],
+    [145, 82, 165],
+    [95, 0, 127],
+    [111, 63, 127],
+    [57, 0, 76],
+    [66, 38, 76],
+    [28, 0, 38],
+    [88, 19, 88],
+    [255, 0, 255],
+    [255, 127, 255],
+    [165, 0, 165],
+    [165, 82, 165],
+    [127, 0, 127],
+    [127, 63, 127],
+    [76, 0, 76],
+    [76, 38, 76],
+    [38, 0, 38],
+    [88, 19, 88],
+    [255, 0, 191],
+    [255, 127, 223],
+    [165, 0, 124],
+    [165, 82, 145],
+    [127, 0, 95],
+    [127, 63, 111],
+    [76, 0, 57],
+    [76, 38, 66],
+    [38, 0, 28],
+    [88, 19, 88],
+    [255, 0, 127],
+    [255, 127, 191],
+    [165, 0, 82],
+    [165, 82, 124],
+    [127, 0, 63],
+    [127, 63, 95],
+    [76, 0, 38],
+    [76, 38, 57],
+    [38, 0, 19],
+    [88, 19, 28],
+    [255, 0, 63],
+    [255, 127, 159],
+    [165, 0, 41],
+    [165, 82, 103],
+    [127, 0, 31],
+    [127, 63, 79],
+    [76, 0, 19],
+    [76, 38, 47],
+    [38, 0, 9],
+    [88, 19, 23],
+    [0, 0, 0],
+    [101, 101, 101],
+    [102, 102, 102],
+    [153, 153, 153],
+    [204, 204, 204],
+    [255, 255, 255],
+];
+
+/// The indices drawn in another colour on a light background, besides 7,
+/// with that colour.
+///
+/// These are the entries where `DXF_DEFAULT_PAPERSPACE_COLORS` in ezdxf
+/// (`ezdxf/colors.py`) differs from `DXF_DEFAULT_COLORS`, but 7, which the
+/// background adaptation already turns black. They were checked the same way
+/// as [`SCREEN`], on a white sheet. 255 ends darker than 254 there: white
+/// paper would hide it otherwise.
+pub const ON_LIGHT: [(u8, [u8; 3]); 26] = [
+    (109, [19, 38, 23]),
+    (119, [19, 38, 28]),
+    (129, [19, 38, 33]),
+    (139, [19, 38, 38]),
+    (147, [38, 66, 76]),
+    (149, [19, 33, 38]),
+    (157, [38, 57, 76]),
+    (159, [19, 28, 38]),
+    (167, [38, 47, 76]),
+    (169, [19, 23, 38]),
+    (177, [38, 38, 76]),
+    (179, [19, 19, 38]),
+    (187, [47, 38, 76]),
+    (189, [23, 19, 38]),
+    (197, [57, 38, 76]),
+    (199, [28, 19, 38]),
+    (209, [33, 19, 38]),
+    (219, [38, 19, 38]),
+    (229, [38, 19, 33]),
+    (239, [38, 19, 28]),
+    (249, [38, 19, 23]),
+    (251, [45, 45, 45]),
+    (252, [91, 91, 91]),
+    (253, [137, 137, 137]),
+    (254, [183, 183, 183]),
+    (255, [179, 179, 179]),
+];
+
+fn entry(index: u8) -> Option<usize> {
+    ON_LIGHT.iter().position(|(i, _)| *i == index)
+}
+
+/// True when green sits off a whole display step, as only a mark puts it: the
+/// quick test that spares every other colour the table walk.
+fn off_step(rgb: [f32; 3]) -> bool {
+    let steps = rgb[1] * 255.0;
+    (steps - steps.round()).abs() > 0.002
+}
+
+fn marked(rgb: [u8; 3], entry: usize) -> [f32; 3] {
+    [
+        rgb[0] as f32 / 255.0,
+        rgb[1] as f32 / 255.0 - (entry + 1) as f32 * MARK,
+        rgb[2] as f32 / 255.0,
+    ]
+}
+
+/// The colour `index` draws in on a dark background, marked when the
+/// background changes it. Colour 7 is pure white, which the adaptation turns
+/// black on a light background; index 250 is kept a hair off pure black, as it
+/// stays black on both.
+pub fn screen_rgb(index: u8) -> [f32; 3] {
+    if index == 7 {
+        return [1.0; 3];
+    }
+    let rgb = SCREEN[index as usize];
+    match entry(index) {
+        Some(entry) => marked(rgb, entry),
+        None => authored_rgb([
+            rgb[0] as f32 / 255.0,
+            rgb[1] as f32 / 255.0,
+            rgb[2] as f32 / 255.0,
+        ]),
+    }
+}
+
+/// The colour `index` draws in on a light background, colour 7 aside.
+pub fn screen_rgb_on_light(index: u8) -> [f32; 3] {
+    match entry(index) {
+        Some(entry) => marked(ON_LIGHT[entry].1, entry),
+        None => screen_rgb(index),
+    }
+}
+
+/// An index's screen colour moved to a light or a dark background, for a
+/// colour that is one; `None` for any other colour.
+pub fn for_background(rgb: [f32; 3], light: bool) -> Option<[f32; 3]> {
+    if !off_step(rgb) {
+        return None;
+    }
+    ON_LIGHT
+        .iter()
+        .enumerate()
+        .find_map(|(entry, (index, on_light))| {
+            let dark = marked(SCREEN[*index as usize], entry);
+            let lit = marked(*on_light, entry);
+            if light && rgb == dark {
+                Some(lit)
+            } else if !light && rgb == lit {
+                Some(dark)
+            } else {
+                None
+            }
+        })
+}
+
+/// True for a colour the background changes: an index's marked screen
+/// colour, on either background.
+pub fn is_marked(rgb: [f32; 3]) -> bool {
+    for_background(rgb, true).is_some() || for_background(rgb, false).is_some()
+}
+
+/// The colour a plot prints for `rgb` drawn by `index`: the index's own RGB
+/// when `rgb` is its screen colour on either background, or is any index's
+/// marked screen colour (an inline index colour in a text); `rgb` otherwise.
+/// Colour 7 is left to the plot's own adaptation to the sheet.
+pub fn plot_rgb(index: u8, rgb: [f32; 3]) -> [f32; 3] {
+    let marked_index = off_step(rgb)
+        .then(|| {
+            ON_LIGHT
+                .iter()
+                .enumerate()
+                .find_map(|(entry, (index, on_light))| {
+                    (rgb == marked(SCREEN[*index as usize], entry)
+                        || rgb == marked(*on_light, entry))
+                    .then_some(*index)
+                })
+        })
+        .flatten();
+    let index = match marked_index {
+        Some(index) => index,
+        None if index == 0 || index == 7 => return rgb,
+        None if rgb != screen_rgb(index) => return rgb,
+        None => index,
+    };
+    aci_to_rgb(index).map_or(rgb, |(r, g, b)| {
+        authored_rgb([r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0])
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The shaders adapt by their own copy of [`ON_LIGHT`].
+    #[test]
+    fn the_shaders_hold_the_same_palette() {
+        let source = include_str!("../../../../src/shaders/screen_palette.wgsl");
+        let rows: Vec<[u8; 3]> = source
+            .split("vec3<f32>(")
+            .skip(1)
+            .filter_map(|rest| {
+                let inside = rest.split(')').next()?;
+                let values: Vec<u8> = inside
+                    .split(',')
+                    .map(|v| v.trim().trim_end_matches(".0").parse().ok())
+                    .collect::<Option<_>>()?;
+                values.try_into().ok()
+            })
+            .collect();
+        let dark: Vec<[u8; 3]> = ON_LIGHT
+            .iter()
+            .map(|(index, _)| SCREEN[*index as usize])
+            .collect();
+        let light: Vec<[u8; 3]> = ON_LIGHT.iter().map(|(_, rgb)| *rgb).collect();
+        assert_eq!(rows, [dark, light].concat());
+        assert!(source.contains(&format!("{}u", ON_LIGHT.len())));
+        assert!(source.contains("/ 65536.0") && MARK == 1.0 / 65536.0);
+    }
+
+    /// A mark stays below half a display step, and no two marked colours meet.
+    #[test]
+    fn marks_round_to_the_colour_and_stay_apart() {
+        let mut seen: Vec<[f32; 3]> = Vec::new();
+        for (entry, (index, on_light)) in ON_LIGHT.iter().enumerate() {
+            for (rgb, steps) in [
+                (screen_rgb(*index), SCREEN[*index as usize]),
+                (screen_rgb_on_light(*index), *on_light),
+            ] {
+                assert_eq!(
+                    rgb.map(|c| (c * 255.0).round() as u8),
+                    steps,
+                    "entry {entry}"
+                );
+                assert!(
+                    !seen.contains(&rgb),
+                    "index {index} repeats a marked colour"
+                );
+                seen.push(rgb);
+            }
+        }
+    }
+
+    #[test]
+    fn a_plot_prints_the_index_rgb() {
+        assert_eq!(plot_rgb(12, screen_rgb(12)), [204.0 / 255.0, 0.0, 0.0]);
+        assert_eq!(plot_rgb(1, screen_rgb_on_light(253)), [173.0 / 255.0; 3]);
+        assert_eq!(
+            plot_rgb(255, screen_rgb_on_light(255)),
+            authored_rgb([1.0; 3])
+        );
+        // A true colour equal to a screen colour plots as chosen.
+        let chosen = [165.0 / 255.0, 0.0, 0.0];
+        assert_eq!(plot_rgb(0, chosen), chosen);
+        assert_eq!(plot_rgb(7, [1.0; 3]), [1.0; 3]);
+    }
+}

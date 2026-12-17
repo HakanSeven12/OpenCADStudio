@@ -168,13 +168,17 @@ impl CadModule for TextEditorModule {
                         RibbonItem::LabeledDropdown {
                             id: "MTED_BULLETS",
                             label: "Bullets and Numbering",
-                            icon: glyph("•"),
+                            icon: svg(include_bytes!("../../../../../assets/icons/ui/list.svg")),
                             items: vec![
                                 ("_MTED LIST OFF", "Off", glyph("")),
                                 ("_MTED LIST NUMBER", "Numbered", glyph("1.")),
                                 ("_MTED LIST LOWER", "Lettered Lowercase", glyph("a.")),
                                 ("_MTED LIST UPPER", "Lettered Uppercase", glyph("A.")),
-                                ("_MTED LIST BULLET", "Bulleted", glyph("•")),
+                                (
+                                    "_MTED LIST BULLET",
+                                    "Bulleted",
+                                    svg(include_bytes!("../../../../../assets/icons/ui/list.svg")),
+                                ),
                                 ("_MTED LIST START", "Start", glyph("")),
                                 ("_MTED LIST CONTINUE", "Continue", glyph("")),
                                 (
@@ -189,7 +193,7 @@ impl CadModule for TextEditorModule {
                         RibbonItem::LabeledDropdown {
                             id: "MTED_LINESPACING",
                             label: "Line Spacing",
-                            icon: glyph("≡"),
+                            icon: svg(include_bytes!("../../../../../assets/icons/mt_line_spacing.svg")),
                             items: vec![
                                 ("_MTED SPACING 1", "1.0x", glyph("")),
                                 ("_MTED SPACING 1.5", "1.5x", glyph("")),
@@ -314,11 +318,15 @@ impl CadModule for TextEditorModule {
                         RibbonItem::LabeledDropdown {
                             id: "MTED_MORE",
                             label: "More",
-                            icon: glyph("☰"),
+                            icon: svg(include_bytes!("../../../../../assets/icons/ui/more.svg")),
                             items: more_items(),
                             default: "_MTED CHARSET",
                         },
-                        small("_MTED RULER", "Ruler", glyph("⊢")),
+                        small(
+                            "_MTED RULER",
+                            "Ruler",
+                            svg(include_bytes!("../../../../../assets/icons/mt_ruler.svg")),
+                        ),
                         RibbonItem::ToolGrid {
                             columns: vec![
                                 vec![tool(

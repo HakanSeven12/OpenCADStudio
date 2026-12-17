@@ -22,6 +22,9 @@ pub struct UpdateInfo {
     /// The release file this install can put in place of itself, when it
     /// can (an AppImage, the Windows portable program or the installer).
     pub asset_url: Option<String>,
+    /// The plugin wire schema the release's host writes, from its
+    /// `-plugin-compat.json` asset; none when the release has none.
+    pub plugin_wire_schema: Option<String>,
 }
 
 /// How this install takes a newer release in.
@@ -221,10 +224,35 @@ fn fetch_latest_if_outdated() -> Option<UpdateInfo> {
             })?
         })
     });
+    // The plugin compatibility asset says which wire schema the new host
+    // writes, so the notice can name the add-ons it will not load (#3898).
+    let plugin_wire_schema = metadata
+        .get("assets")
+        .and_then(|assets| assets.as_array())
+        .and_then(|assets| {
+            assets.iter().find_map(|asset| {
+                asset.get("name")?.as_str()?.ends_with("-plugin-compat.json").then(|| {
+                    asset.get("browser_download_url")?.as_str().map(str::to_string)
+                })?
+            })
+        })
+        .and_then(|url| {
+            let text = agent
+                .get(&url)
+                .header("User-Agent", crate::network::USER_AGENT)
+                .call()
+                .ok()?
+                .body_mut()
+                .read_to_string()
+                .ok()?;
+            let info: serde_json::Value = serde_json::from_str(&text).ok()?;
+            info.get("wire_schema")?.as_str().map(str::to_string)
+        });
     Some(UpdateInfo {
         version: latest,
         body: notes,
         asset_url,
+        plugin_wire_schema,
     })
 }
 

@@ -823,10 +823,33 @@ pub fn family_for_reference(reference: &str) -> Option<String> {
     if reference.is_empty() {
         return None;
     }
+    // `@Family` names the vertical-writing use of a face, which Windows offers
+    // only for a face that covers an East Asian code page: text set in it
+    // uses that face, and the `@` name of any other face names no font.
+    if let Some(face) = reference.strip_prefix('@') {
+        let family = family_for_reference(face)?;
+        return with_face_data(&family, covers_east_asian_code_page)?.then_some(family);
+    }
     // The file name is exact; the family lookup ends in a prefix/subset match
     // that a longer file name loses to (`ISOCPEUI.TTF` would take `ISOCP`), so
     // an installed face file answers first.
     family_for_file(reference).or_else(|| canonical_family_name(reference))
+}
+
+/// Whether a face's OS/2 table lists a Japanese, Chinese or Korean code page
+/// (bits 17 to 21 of `ulCodePageRange1`).
+fn covers_east_asian_code_page(data: &[u8], index: u32) -> bool {
+    let Ok(face) = ttf_parser::RawFace::parse(data, index) else {
+        return false;
+    };
+    let Some(code_pages) = face
+        .table(ttf_parser::Tag::from_bytes(b"OS/2"))
+        .and_then(|os2| os2.get(78..82))
+    else {
+        return false;
+    };
+    u32::from_be_bytes([code_pages[0], code_pages[1], code_pages[2], code_pages[3]]) & 0x003E_0000
+        != 0
 }
 
 /// Resolve a file-valued font reference against its owning drawing before the
@@ -944,22 +967,30 @@ pub fn register_font_file(file_name: &str, bytes: &[u8]) -> Option<(String, usiz
 pub fn load_drawing_fonts(base: Option<&std::path::Path>, doc: &document::Document) {
     static LOADED: OnceLock<Mutex<std::collections::HashSet<std::path::PathBuf>>> = OnceLock::new();
 
+    let is_face_file = |path: &std::path::Path| {
+        path.extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| {
+                ["ttf", "otf", "ttc"]
+                    .iter()
+                    .any(|candidate| extension.eq_ignore_ascii_case(candidate))
+            })
+    };
+    // Only the font files right beside the drawing, never its folder: a
+    // recursive scan walks unrelated projects and linked shares (#4852).
     let mut dirs: Vec<_> = base
+        .and_then(|base| std::fs::read_dir(base).ok())
         .into_iter()
-        .map(std::path::Path::to_path_buf)
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .map(|entry| entry.path())
+        .filter(|path| is_face_file(path))
         .chain(crate::text::font_repo::packaged_font_dirs(base))
         .collect();
     for style in doc.text_styles.iter() {
         for reference in [&style.font_file, &style.true_type_font] {
-            let is_face_file = std::path::Path::new(reference)
-                .extension()
-                .and_then(|extension| extension.to_str())
-                .is_some_and(|extension| {
-                    ["ttf", "otf", "ttc"]
-                        .iter()
-                        .any(|candidate| extension.eq_ignore_ascii_case(candidate))
-                });
-            if !is_face_file {
+            if !is_face_file(std::path::Path::new(reference)) {
                 continue;
             }
             // The named file only: its folder may be huge or a share (#4852).
@@ -1046,6 +1077,50 @@ pub fn load_drawing_fonts(base: Option<&std::path::Path>, doc: &document::Docume
 mod tests {
     use super::*;
 
+    /// The drawing's folder gives only the font files right beside it: no
+    /// subfolder and no linked share is scanned (#4852).
+    #[cfg(unix)]
+    #[test]
+    fn drawing_fonts_do_not_scan_unrelated_directories() {
+        let _one = one_at_a_time();
+        let root = std::env::temp_dir().join(format!(
+            "ocs-font-scan-regression-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let base = root.join("drawing");
+        let external = root.join("external");
+        std::fs::create_dir_all(base.join("Fonts")).unwrap();
+        std::fs::create_dir_all(base.join("unrelated")).unwrap();
+        std::fs::create_dir_all(&external).unwrap();
+        let bytes = include_bytes!("../../../../web/fonts/greek.ttf");
+        let flat = base.join("Regression-Flat.ttf");
+        let packaged = base.join("Fonts/Regression-Packaged.ttf");
+        let nested = base.join("unrelated/Regression-Nested.ttf");
+        let linked = external.join("Regression-Linked.ttf");
+        for path in [&flat, &packaged, &nested, &linked] {
+            std::fs::write(path, bytes).unwrap();
+        }
+        std::os::unix::fs::symlink(&external, base.join("network_share")).unwrap();
+
+        load_drawing_fonts(Some(&base), &document::Document::new());
+
+        {
+            let registered = fonts().by_path.lock().unwrap_or_else(|e| e.into_inner());
+            let loaded = |path: &std::path::Path| {
+                registered.contains_key(&std::fs::canonicalize(path).unwrap())
+            };
+            assert!(loaded(&flat), "the font beside the drawing");
+            assert!(loaded(&packaged), "the font in its Fonts folder");
+            assert!(!loaded(&nested), "an unrelated subfolder was scanned");
+            assert!(!loaded(&linked), "a linked folder was followed");
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     /// The tests here share the font database and its caches with each
     /// other, and one of them poisons the database lock on purpose: they
     /// run one at a time.
@@ -1126,6 +1201,67 @@ mod tests {
         );
         assert_eq!(family_for_file("no-such-face-9f3.ttf"), None);
         assert_eq!(family_for_reference("   "), None);
+    }
+
+    /// The bundled face with its family renamed (same length) and, when
+    /// `east_asian`, a Japanese code page added to its OS/2 table.
+    fn renamed_face(family: &[u8; 9], east_asian: bool) -> Vec<u8> {
+        let mut bytes =
+            std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../web/fonts/greek.ttf"))
+                .expect("bundled web font");
+        let table = |bytes: &[u8], tag: &[u8; 4]| {
+            let count = u16::from_be_bytes([bytes[4], bytes[5]]) as usize;
+            (0..count).map(|i| 12 + 16 * i).find(|&at| &bytes[at..at + 4] == tag).map(|at| {
+                let word = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap());
+                (word(at + 8) as usize, word(at + 12) as usize)
+            })
+        };
+        let (name, length) = table(&bytes, b"name").unwrap();
+        let wide = |text: &[u8]| text.iter().flat_map(|&b| [0, b]).collect::<Vec<u8>>();
+        for (from, to) in [
+            (b"Noto Sans".to_vec(), family.to_vec()),
+            (wide(b"Noto Sans"), wide(family)),
+        ] {
+            let mut at = name;
+            while let Some(found) =
+                bytes[at..name + length].windows(from.len()).position(|w| w == from)
+            {
+                at += found;
+                bytes[at..at + to.len()].copy_from_slice(&to);
+                at += to.len();
+            }
+        }
+        if east_asian {
+            let (os2, _) = table(&bytes, b"OS/2").unwrap();
+            bytes[os2 + 79] |= 0x02; // bit 17 of ulCodePageRange1: JIS/Japan
+        }
+        bytes
+    }
+
+    /// `@Family` names the vertical-writing use of a face that covers an East
+    /// Asian code page: text set in it uses that face. Any other face has no
+    /// such name.
+    #[test]
+    fn at_prefix_names_only_an_east_asian_face() {
+        let _one = one_at_a_time();
+        let (vertical, _) = register_font_file(
+            "C:\\Fonts\\AtPrefixVert-Test.ttf",
+            &renamed_face(b"Vertxtest", true),
+        )
+        .expect("a face");
+        assert_eq!(vertical, "Vertxtest");
+        assert_eq!(family_for_reference("@Vertxtest").as_deref(), Some("Vertxtest"));
+        assert_eq!(family_for_reference(" @Vertxtest ").as_deref(), Some("Vertxtest"));
+
+        let (latin, _) = register_font_file(
+            "C:\\Fonts\\AtPrefixLatin-Test.ttf",
+            &renamed_face(b"Latnxtest", false),
+        )
+        .expect("a face");
+        assert_eq!(latin, "Latnxtest");
+        assert_eq!(family_for_reference("Latnxtest").as_deref(), Some("Latnxtest"));
+        assert_eq!(family_for_reference("@Latnxtest"), None);
+        assert_eq!(family_for_reference("@"), None);
     }
 
     #[test]

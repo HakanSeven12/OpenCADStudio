@@ -2,6 +2,7 @@
 //! table: name, kind and field. SETVAR reads and writes them through it.
 
 use super::entry::{parse_entry, EntryKind, LENGTH};
+use super::prompt_values;
 use document::document::HeaderVariables as Header;
 
 /// How a header variable's value is written and read back.
@@ -477,19 +478,21 @@ impl HeaderVar {
                         .filter(|x| x.is_finite() && *x > 0.0)
                         .map(|x| {
                             set(h, x);
-                            (format!("{name} = {x}"), true)
+                            (format!("{name} = {}", real_text(x, *length)), true)
                         })
                         .ok_or_else(|| "SETVAR: positive numeric value required.".into())
                 } else {
                     parsed
                         .map(|x| {
                             set(h, x);
-                            (format!("{name} = {x}"), true)
+                            (format!("{name} = {}", real_text(x, *length)), true)
                         })
                         .map_err(|_| "SETVAR: numeric value required.".into())
                 }
             }
-            (HeaderValue::Real { get, .. }, None) => Ok((format!("{name} = {}", get(h)), false)),
+            (HeaderValue::Real { get, length, .. }, None) => {
+                Ok((format!("{name} = {}", real_text(get(h), *length)), false))
+            }
             (HeaderValue::Int { set, limit, .. }, Some(v)) => match (read_int(v), limit) {
                 (Err(_), _) => Err("SETVAR: integer value required.".into()),
                 (Ok(x), IntLimit::Range(min, max)) if !(*min..=*max).contains(&x) => {
@@ -518,3 +521,12 @@ impl HeaderVar {
     }
 }
 
+/// A real as SETVAR writes it: a length in the drawing's units, any other
+/// real at LUPREC.
+fn real_text(value: f64, length: bool) -> String {
+    if length {
+        prompt_values::length(value)
+    } else {
+        prompt_values::decimal(value)
+    }
+}

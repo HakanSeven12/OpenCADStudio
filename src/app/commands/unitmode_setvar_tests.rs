@@ -42,8 +42,11 @@ fn unitmode_sets_the_drawing_and_refuses_other_values() {
 #[test]
 fn a_prompt_default_follows_unitmode() {
     let mut app = architectural_drawing();
-    app.prefs.grid_spacing_x = 17.5;
-    app.prefs.grid_spacing_y = 17.5;
+    let spacing = crate::scene::ViewSpacing {
+        grid: [17.5; 2],
+        ..Default::default()
+    };
+    app.set_view_spacing(app.active_tab, spacing);
     let _ = app.dispatch_command("UNITMODE 1");
     type_line(&mut app, "GRIDUNIT");
     let prompt = app.command_line.history.last().unwrap().text.clone();

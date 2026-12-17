@@ -1,6 +1,8 @@
 #!/bin/sh
 
 export XKB_CONFIG_ROOT="$SNAP/usr/share/X11/xkb"
+# ipptool reads its test files (get-printer-attributes.test) from here.
+export CUPS_DATADIR="$SNAP/usr/share/cups"
 
 if [ -n "${WAYLAND_DISPLAY:-}" ]; then
     case "$WAYLAND_DISPLAY" in

@@ -2130,7 +2130,9 @@ impl Scene {
         let mut hasher = rustc_hash::FxHasher::default();
         (
             target_block,
-            self.session.current_layout.as_str(),
+            // The layer walk is the one input the active layout changes: a
+            // sheet showing the same model reuses the walk of another.
+            Self::layer_walk_sig(self.render_space_layer_walk(target_block, viewport)),
             hatch_bg.map(f32::to_bits),
             tint_selected,
             frozen.map(Self::frozen_layers_sig),
@@ -2204,24 +2206,32 @@ impl Scene {
                 }
                 derived
             }
-            None => {
-                if crate::perf::enabled() {
-                    crate::perf_record!(
-                        "[perf] fills-walk full inputs={inputs:x} known={}",
-                        self.memos.instanced_fills.borrow().len()
-                    );
+            None => match self.fills_from_unfrozen(spec, tint_selected, &walk) {
+                // Not kept: the unfrozen fills are, and this costs a filter.
+                Some(fills) => return std::sync::Arc::new(fills),
+                None => {
+                    if crate::perf::enabled() {
+                        crate::perf_record!(
+                            "[perf] fills-walk full inputs={inputs:x} known={}",
+                            self.memos.instanced_fills.borrow().len()
+                        );
+                    }
+                    let targets =
+                        self.content_walk_targets(self.render_scene_root(target_block).content_block());
+                    walk(Some(&targets))
                 }
-                let targets =
-                    self.content_walk_targets(self.render_scene_root(target_block).content_block());
-                walk(Some(&targets))
-            }
+            },
         };
         let fills = std::sync::Arc::new(fills);
         let mut memo = self.memos.instanced_fills.borrow_mut();
         // One per source drawn (the sheet's own fills and its viewports');
-        // a bound keeps abandoned ones from piling up.
+        // a bound keeps abandoned ones from piling up. The model's own walk
+        // serves every sheet: it goes last.
         if memo.len() >= 8 && !memo.contains_key(&inputs) {
-            memo.clear();
+            memo.retain(|_, walk| walk.model);
+            if memo.len() >= 8 {
+                memo.clear();
+            }
         }
         memo.insert(
             inputs,
@@ -2229,9 +2239,48 @@ impl Scene {
                 epoch: self.epochs.geometry_epoch,
                 scale: annotation_scale_handle,
                 fills: std::sync::Arc::clone(&fills),
+                model: frozen.is_none_or(|frozen| frozen.is_empty())
+                    && target_block == self.model_space_block_handle(),
             },
         );
         fills
+    }
+
+    /// A view freezing layers draws the fills of the same view with nothing
+    /// frozen, less the references the frozen layers reach, which are walked
+    /// again with the layers frozen: the walk of every reference is the
+    /// bulk of the time a sheet takes to show its viewports.
+    ///
+    /// `None` when the view freezes nothing, overrides a layer's style, or
+    /// the layer index is not built: the full walk answers it then.
+    fn fills_from_unfrozen(
+        &self,
+        spec: &ViewSpec,
+        tint_selected: bool,
+        walk: &dyn Fn(Option<&rustc_hash::FxHashSet<Handle>>) -> Vec<(Handle, HatchModel)>,
+    ) -> Option<Vec<(Handle, HatchModel)>> {
+        let frozen = spec.frozen.filter(|frozen| !frozen.is_empty())?;
+        if self.viewport_style_key(spec.style_viewport) != 0 {
+            return None;
+        }
+        let started = crate::perf::enabled().then(iced::time::Instant::now);
+        let (hidden, changed, _) = self.frozen_view_hidden(frozen, &[])?;
+        let unfrozen = self.instanced_fills_for_scale(&ViewSpec { frozen: None, ..*spec }, tint_selected);
+        let mut affected: rustc_hash::FxHashSet<Handle> = (*hidden).clone();
+        affected.extend(changed.iter().copied());
+        let mut fills: Vec<(Handle, HatchModel)> =
+            unfrozen.iter().filter(|(host, _)| !affected.contains(host)).cloned().collect();
+        let kept = fills.len();
+        fills.extend(walk(Some(&affected)));
+        if let Some(started) = started {
+            crate::perf_record!(
+                "[perf] fills-unfrozen {:.1}ms affected={} kept={kept} total={}",
+                crate::perf::elapsed_ms(Some(started)),
+                affected.len(),
+                fills.len()
+            );
+        }
+        Some(fills)
     }
 
     /// Fresh fills for just the given INSERTs (as `synced_hatch_models`
@@ -2521,7 +2570,12 @@ impl Scene {
                 }
 
                 if context.is_instanced() {
-                    return true;
+                    return crate::scene::render_graph::member_leads_to_kind(
+                        document,
+                        entity,
+                        &mut hatch_block_memo,
+                        &|entity| matches!(entity, EntityType::Hatch(_)),
+                    );
                 }
                 if (self.session.visibility.object_isolation.hides(common.handle)
                     && (plot_only || !self.session.is_revealed(common.handle)))
@@ -2759,7 +2813,12 @@ impl Scene {
                     return false;
                 }
                 if context.is_instanced() {
-                    return true;
+                    return crate::scene::render_graph::member_leads_to_kind(
+                        &self.session.document,
+                        entity,
+                        &mut wipeout_block_memo,
+                        &|entity| matches!(entity, EntityType::Wipeout(_)),
+                    );
                 }
                 if self.entity_temporarily_hidden(common.handle)
                     || (plot_only
@@ -3150,26 +3209,12 @@ impl Scene {
             boundary_exterior.push(depth == 0);
             boundary_sources.push(sources);
         }
-        // The batched hatch renderer keeps boundaries in a GPU storage
-        // buffer (no fixed length), so a hatch with many island loops must
-        // retain *every* loop or even-odd island detection breaks. The old
-        // flat `truncate(1024)` cut complex multi-loop hatches mid-boundary:
-        // trailing islands were dropped and the final partial loop was left
-        // open, flipping the even-odd parity so the fill bled across the
-        // rest of the shape. Only guard against pathological vertex counts,
-        // and when trimming, cut at a whole-loop (NaN sentinel) boundary so
-        // no sub-loop is ever left open. (#148)
+        // The kernel triangulates each boundary on the CPU, so a hatch keeps
+        // at most this many boundary vertices. Every loop must survive the
+        // limit or even-odd island detection breaks: a dropped outline leaves
+        // only its islands filled. Past the limit the loops are thinned below,
+        // after spline refinement, not dropped.
         const MAX_HATCH_MODEL_VERTS: usize = 16_384;
-        if boundary.len() > MAX_HATCH_MODEL_VERTS {
-            // Drop only whole trailing loops: cut at the last NaN sentinel
-            // at/before the cap. If the first loop alone exceeds the cap,
-            // keep it whole rather than leaving it open.
-            let cut = boundary[..MAX_HATCH_MODEL_VERTS]
-                .iter()
-                .rposition(|&[x, y]| x.is_nan() || y.is_nan())
-                .unwrap_or(boundary.len());
-            boundary.truncate(cut);
-        }
 
         // When the HATCH carries its own resolved pattern-line geometry
         // (angle + world-unit offset, exactly as the DWG stores it), use THAT
@@ -3187,7 +3232,7 @@ impl Scene {
         // The gradient's first stop is the fill's start colour (not the
         // entity colour); capture it so the HatchModel draws stop-0 → stop-1.
         let mut gradient_color1: Option<[f32; 4]> = None;
-        let mut pattern = if dxf.gradient_color.is_enabled() {
+        let pattern = if dxf.gradient_color.is_enabled() {
             let stop = |i: usize| {
                 dxf.gradient_color
                     .colors
@@ -3312,51 +3357,6 @@ impl Scene {
             [0.0, 0.0]
         };
 
-        // Anchor the prebaked families near the geometry, tracking the pattern
-        // origin. The DWG base points sit at the pattern's *authored* origin,
-        // which on a UTM drawing can be ~1e6 units from the hatch. Handing the
-        // shader `base - world_origin` (~1e6) is wrong two ways: it consumes
-        // `x0/y0` as f32 (so ~0.5 m quantization shreds the phase — boundaries
-        // are unaffected, they ride the double-single relative-to-eye path), AND
-        // it evaluates the pattern that far from its origin. Multi-family
-        // aggregate patterns (AR-CONC, AR-SAND, GRAVEL, …) are effectively
-        // quasi-periodic: their families only cohere into the intended
-        // stones/grains near their shared origin and dissolve into scattered
-        // dashes at large offsets.
-        //
-        // So fold the origin's offset from `world_origin` down to a small,
-        // coherence-safe remainder on a grid of `spacing * 64` (many multiples
-        // of the pattern spacing — well inside the coherence range yet far
-        // larger than any realistic grip drag). Applying ONE common fold (from
-        // the reference line) preserves each family's relative phase, which is
-        // what forms the stones. Because the origin grip / Origin X/Y edit
-        // shifts every base point by the same delta, the sub-grid remainder
-        // tracks that delta 1:1, so the grip still moves the fill; a grid
-        // crossing (a whole `spacing * 64` drag) is never hit in practice.
-        if prebaked {
-            if let model::hatch_model::HatchPattern::Pattern(fams) = &mut pattern {
-                if let Some(rb) = dxf.pattern.lines.first().map(|l| l.base_point) {
-                    let spacing = dxf
-                        .pattern
-                        .lines
-                        .iter()
-                        .map(|l| l.offset.length())
-                        .fold(0.0_f64, f64::max)
-                        .max(1e-6);
-                    let cell = spacing * 64.0;
-                    let fold = |v: f64, o: f64| -> f64 {
-                        let d = v - o;
-                        d - (d / cell).round() * cell
-                    };
-                    let ox = fold(rb.x, world_origin[0]);
-                    let oy = fold(rb.y, world_origin[1]);
-                    for (fam, ln) in fams.iter_mut().zip(dxf.pattern.lines.iter()) {
-                        fam.x0 = (ln.base_point.x - rb.x + ox) as f32;
-                        fam.y0 = (ln.base_point.y - rb.y + oy) as f32;
-                    }
-                }
-            }
-        }
         let project = |point: [f64; 2]| {
             let [x, y] = to_xy(point[0], point[1]);
             [
@@ -3386,6 +3386,10 @@ impl Scene {
             }
         }
 
+        if boundary.len() > MAX_HATCH_MODEL_VERTS {
+            thin_hatch_boundary(&mut boundary, &mut local_boundary, MAX_HATCH_MODEL_VERTS);
+        }
+
         let boundary_f32: Vec<[f32; 2]> = boundary
             .iter()
             .map(|&[x, y]| {
@@ -3398,7 +3402,7 @@ impl Scene {
             .collect();
 
         let storage = crate::entities::curve::ocs_plane(dxf.normal, dxf.elevation);
-        Some(HatchModel {
+        let mut model = HatchModel {
             entity: None,
             effective_layer: None,
             pattern_origin: Some([dxf.pattern_origin().x, dxf.pattern_origin().y]),
@@ -3434,7 +3438,56 @@ impl Scene {
             },
             world_origin,
             draw_depth: 0.0,
-        })
+        };
+        // Anchor the prebaked families near the geometry, tracking the pattern
+        // origin. The DWG base points sit at the pattern's *authored* origin,
+        // which on a UTM drawing can be ~1e6 units from the hatch. Handing the
+        // shader `base - world_origin` (~1e6) is wrong two ways: it consumes
+        // `x0/y0` as f32 (so ~0.5 m quantization shreds the phase — boundaries
+        // are unaffected, they ride the double-single relative-to-eye path), AND
+        // it evaluates the pattern that far from its origin. Multi-family
+        // aggregate patterns (AR-CONC, AR-SAND, GRAVEL, …) are effectively
+        // quasi-periodic: their families only cohere into the intended
+        // stones/grains near their shared origin and dissolve into scattered
+        // dashes at large offsets.
+        //
+        // So fold the origin's offset from `world_origin` down to a small,
+        // coherence-safe remainder on a grid of `spacing * 64` (many multiples
+        // of the pattern spacing — well inside the coherence range yet far
+        // larger than any realistic grip drag). Applying ONE common fold (from
+        // the reference line) preserves each family's relative phase, which is
+        // what forms the stones. Because the origin grip / Origin X/Y edit
+        // shifts every base point by the same delta, the sub-grid remainder
+        // tracks that delta 1:1, so the grip still moves the fill; a grid
+        // crossing (a whole `spacing * 64` drag) is never hit in practice.
+        // A fill that does not lie level is patterned in its own plane, from
+        // its anchor there rather than from `world_origin` (#4896).
+        let anchor = model.pattern_anchor();
+        if prebaked {
+            if let model::hatch_model::HatchPattern::Pattern(fams) = &mut model.pattern {
+                if let Some(rb) = dxf.pattern.lines.first().map(|l| l.base_point) {
+                    let spacing = dxf
+                        .pattern
+                        .lines
+                        .iter()
+                        .map(|l| l.offset.length())
+                        .fold(0.0_f64, f64::max)
+                        .max(1e-6);
+                    let cell = spacing * 64.0;
+                    let fold = |v: f64, o: f64| -> f64 {
+                        let d = v - o;
+                        d - (d / cell).round() * cell
+                    };
+                    let ox = fold(rb.x, anchor[0]);
+                    let oy = fold(rb.y, anchor[1]);
+                    for (fam, ln) in fams.iter_mut().zip(dxf.pattern.lines.iter()) {
+                        fam.x0 = (ln.base_point.x - rb.x + ox) as f32;
+                        fam.y0 = (ln.base_point.y - rb.y + oy) as f32;
+                    }
+                }
+            }
+        }
+        Some(model)
     }
 
     /// Decode and cache all RasterImage entities from the current document.
@@ -4157,6 +4210,10 @@ impl Scene {
         // and named parameters into the fresh one.
         self.session.parametric_constraints.clear();
         self.session.named_parameters = crate::scene::named_parameters::ParameterTable::new();
+        // Nor its never-opened layouts: a layout of the next drawing with the
+        // same name would be fitted to its page on its first showing, losing
+        // the view it was saved with.
+        self.layout_setup.unopened_layouts.clear();
         self.bump_constraints_epoch();
         self.bump_geometry();
         self.bump_layout_epoch();
@@ -5016,4 +5073,112 @@ pub fn wire_thumbnail_bgra(wires: &[WireModel], size: usize) -> Option<Vec<[u8; 
 thread_local! {
     /// The image rasters drawn on this thread, for the tests that count them.
     pub(super) static IMAGE_SEEDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Thins a hatch boundary longer than `cap` vertices until it fits, keeping
+/// every loop. Loops are separated by a NaN vertex; `local` runs parallel to
+/// `boundary` and keeps the same vertices. Each loop is simplified with a
+/// tolerance that starts at a millionth of the boundary's extent and doubles
+/// until the whole boundary fits. Only when even the smallest loops cannot fit
+/// are trailing loops dropped, whole.
+fn thin_hatch_boundary(boundary: &mut Vec<[f64; 2]>, local: &mut Vec<[f32; 2]>, cap: usize) {
+    let is_break = |p: &[f64; 2]| !(p[0].is_finite() && p[1].is_finite());
+    let parallel = local.len() == boundary.len();
+    let mut loops = Vec::new();
+    let mut start = 0;
+    for (index, point) in boundary.iter().enumerate() {
+        if is_break(point) {
+            loops.push(start..index);
+            start = index + 1;
+        }
+    }
+    loops.push(start..boundary.len());
+    let (mut min, mut max) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for point in boundary.iter().filter(|p| !is_break(p)) {
+        for axis in 0..2 {
+            min[axis] = min[axis].min(point[axis]);
+            max[axis] = max[axis].max(point[axis]);
+        }
+    }
+    let extent = (max[0] - min[0]).hypot(max[1] - min[1]);
+    if parallel && extent.is_finite() && extent > 0.0 {
+        let mut tolerance = extent * 1e-6;
+        for _ in 0..48 {
+            let mut keep: Vec<bool> = boundary.iter().map(is_break).collect();
+            let mut total = loops.len() - 1;
+            for range in &loops {
+                total += keep_loop_vertices(boundary, range.clone(), tolerance, &mut keep);
+            }
+            if total <= cap {
+                let kept = |index: &usize| keep[*index];
+                *boundary = (0..boundary.len()).filter(kept).map(|i| boundary[i]).collect();
+                *local = (0..local.len()).filter(kept).map(|i| local[i]).collect();
+                return;
+            }
+            tolerance *= 2.0;
+        }
+    }
+    let cut = boundary[..cap]
+        .iter()
+        .rposition(is_break)
+        .unwrap_or(boundary.len());
+    boundary.truncate(cut);
+    if parallel {
+        local.truncate(cut);
+    }
+}
+
+/// Marks in `keep` the vertices of the loop `range` that a Douglas-Peucker
+/// pass with `tolerance` retains, and returns how many that is. The loop is
+/// split at the vertex farthest from its first, so a closed loop keeps at
+/// least three vertices; loops of four or fewer are kept whole.
+fn keep_loop_vertices(
+    points: &[[f64; 2]],
+    range: std::ops::Range<usize>,
+    tolerance: f64,
+    keep: &mut [bool],
+) -> usize {
+    if range.len() <= 4 {
+        keep[range.clone()].iter_mut().for_each(|k| *k = true);
+        return range.len();
+    }
+    let distance = |p: [f64; 2], a: [f64; 2], b: [f64; 2]| {
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let length = dx * dx + dy * dy;
+        let t = if length > 0.0 {
+            (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        (p[0] - a[0] - t * dx).hypot(p[1] - a[1] - t * dy)
+    };
+    let (first, last) = (range.start, range.end - 1);
+    let far = (first + 1..last)
+        .max_by(|&i, &j| {
+            let di = distance(points[i], points[first], points[first]);
+            let dj = distance(points[j], points[first], points[first]);
+            di.total_cmp(&dj)
+        })
+        .unwrap_or(last);
+    keep[first] = true;
+    keep[far] = true;
+    keep[last] = true;
+    let mut count = if far == last { 2 } else { 3 };
+    let mut stack = vec![(first, far), (far, last)];
+    while let Some((a, b)) = stack.pop() {
+        if b <= a + 1 {
+            continue;
+        }
+        let (index, worst) = (a + 1..b)
+            .map(|i| (i, distance(points[i], points[a], points[b])))
+            .max_by(|x, y| x.1.total_cmp(&y.1))
+            .unwrap();
+        if worst > tolerance {
+            keep[index] = true;
+            count += 1;
+            stack.push((a, index));
+            stack.push((index, b));
+        }
+    }
+    count
 }

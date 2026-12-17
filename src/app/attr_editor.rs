@@ -7,7 +7,9 @@
 //! labelled EATTEDIT, opened on the first change.
 use super::{Message, ModalKind, OpenCADStudio};
 use crate::modules::draw::modify::attedit::{AtteditCommand, AtteditKind};
-use crate::ui::window::attribute_editor::{AttrAnswer, AttrField, AttrRow, AttrTab};
+use crate::ui::window::attribute_editor::{
+    AttrAnswer, AttrField, AttrFields, AttrRow, AttrTab, AttrValueField,
+};
 use document::entities::{AttachmentPoint, HorizontalAlignment, VerticalAlignment};
 use document::{EntityType, Handle};
 use iced::Task;
@@ -231,11 +233,37 @@ impl OpenCADStudio {
             .map(|(index, a)| {
                 let mut row = crate::app::update::command::attr_row_from_entity(a, &meta);
                 row.index = index;
+                row.field = attr_fields(doc, a.common.handle);
                 row
             })
             .filter(|row| !row.is_constant)
             .collect();
         Some((ins.block_name.clone(), rows))
+    }
+
+    /// A block reference, or a multileader whose content is a block: the
+    /// objects whose attribute values ATTEDIT edits.
+    fn has_block_attributes(&self, i: usize, handle: Handle) -> bool {
+        match self.tabs[i].scene.session.document.get_entity(handle) {
+            Some(EntityType::Insert(_)) => true,
+            Some(EntityType::MultiLeader(ml)) => {
+                ml.content_type == document::entities::LeaderContentType::Block
+            }
+            _ => false,
+        }
+    }
+
+    /// A block-content multileader with a value to edit (#4926).
+    pub(in crate::app) fn leader_has_editable_attributes(&self, i: usize, handle: Handle) -> bool {
+        let doc = &self.tabs[i].scene.session.document;
+        match doc.get_entity(handle) {
+            Some(EntityType::MultiLeader(ml)) => {
+                crate::entities::multileader::block_content_definitions(doc, ml)
+                    .iter()
+                    .any(|d| !d.flags.constant)
+            }
+            _ => false,
+        }
     }
 
     /// Why this object cannot be edited, in the words of the prompt that
@@ -256,10 +284,7 @@ impl OpenCADStudio {
                 "Error selecting entity."
             });
         }
-        if !matches!(
-            self.tabs[i].scene.session.document.get_entity(handle),
-            Some(EntityType::Insert(_))
-        ) {
+        if !self.has_block_attributes(i, handle) {
             return Some(match (classic, reselect) {
                 (true, _) => "No object found.",
                 (false, true) => "The selected entity is not a block.",
@@ -275,7 +300,8 @@ impl OpenCADStudio {
         }
         let editable = self
             .attr_editor_rows_of(i, handle)
-            .is_some_and(|(_, rows)| !rows.is_empty());
+            .is_some_and(|(_, rows)| !rows.is_empty())
+            || self.leader_has_editable_attributes(i, handle);
         if !editable {
             return Some(if classic {
                 "That block has no editable attributes."
@@ -298,11 +324,7 @@ impl OpenCADStudio {
             .map(|(h, _)| h)
             .collect();
         if let [handle] = selected[..] {
-            let is_insert = matches!(
-                self.tabs[i].scene.session.document.get_entity(handle),
-                Some(EntityType::Insert(_))
-            );
-            if is_insert {
+            if self.has_block_attributes(i, handle) {
                 match self.attedit_refusal(i, handle, AtteditKind::Enhanced, false) {
                     None => {
                         self.open_attribute_editor(handle);
@@ -336,6 +358,12 @@ impl OpenCADStudio {
             }
             return;
         }
+        // A block-content multileader keeps only its values: it edits in
+        // the value form (#4926).
+        if self.leader_has_editable_attributes(i, handle) {
+            self.open_attribute_value_form(handle);
+            return;
+        }
         let Some((block, rows)) = self.attr_editor_rows_of(i, handle) else {
             return;
         };
@@ -360,11 +388,13 @@ impl OpenCADStudio {
         self.attribute_editor.attr_editor_block = block;
         self.attribute_editor.attr_editor_rows = rows;
         self.attribute_editor.attr_editor_selected = 0;
+        self.attribute_editor.attr_editor_caret = None;
         self.attribute_editor.attr_editor_tab = AttrTab::Attribute;
         self.attribute_editor.attr_editor_handle = Some(handle);
         self.attribute_editor.attr_editor_error = None;
         self.attribute_editor.attr_editor_asking = false;
         self.attribute_editor.attr_editor_editing = None;
+        self.attribute_editor.attr_editor_list_keys = Default::default();
         self.active_modal = Some(ModalKind::AttributeEditor);
         self.modal_frame.modal_offset = iced::Vector::ZERO;
         self.modal_frame.modal_resize = iced::Vector::ZERO;
@@ -466,25 +496,39 @@ impl OpenCADStudio {
                 .scene
                 .bump_entities(&[(handle, crate::scene::ChangeKind::Modified)]);
         }
-        // Fields picked in the Field dialog go onto their attributes.
-        let fielded: Vec<(usize, Option<(String, Vec<Handle>)>, String)> = self
+        // The fields of an edited value go onto their attributes: its text
+        // as a template, each field a FIELD of its own.
+        let fielded: Vec<(usize, Option<AttrFields>)> = self
             .attribute_editor.attr_editor_rows
             .iter()
             .filter(|r| r.field_changed)
-            .map(|r| (r.index, r.field.clone(), r.value.clone()))
+            .map(|r| (r.index, r.field.clone()))
             .collect();
-        for (index, field, value) in fielded {
+        for (index, fields) in fielded {
             let attr_handle = match self.tabs[i].scene.session.document.get_entity(handle) {
                 Some(EntityType::Insert(ins)) => ins.attributes.get(index).map(|a| a.common.handle),
                 _ => None,
             };
-            if let Some(attr_handle) = attr_handle.filter(|h| !h.is_null()) {
-                crate::entities::field::set_text_field(
-                    &mut self.tabs[i].scene.session.document,
-                    attr_handle,
-                    field,
-                    &value,
-                );
+            let Some(attr_handle) = attr_handle.filter(|h| !h.is_null()) else {
+                continue;
+            };
+            let document = &mut self.tabs[i].scene.session.document;
+            match fields.filter(|f| !f.is_empty()) {
+                Some(fields) => {
+                    let (template, parts) = fields.parts();
+                    let children = parts
+                        .into_iter()
+                        .map(|f| {
+                            let mut child = document::fields::NewField::new(f.code.clone(), &f.value);
+                            child.objects = f.objects.clone();
+                            child
+                        })
+                        .collect();
+                    document.set_text_field(attr_handle, &template, children);
+                }
+                None => {
+                    document.remove_text_field(attr_handle);
+                }
             }
         }
         for row in &mut self.attribute_editor.attr_editor_rows {
@@ -606,15 +650,28 @@ impl OpenCADStudio {
     }
 
     /// The Field dialog closed with a field for the selected row.
+    /// The field goes in at the caret, beside the text and fields already
+    /// there (#5024); a value edited as one line takes it at its end.
     pub(in crate::app) fn attr_editor_field_back(
         &mut self,
         field: Option<(String, Vec<Handle>)>,
         value: String,
     ) {
-        if let Some(r) = self.attribute_editor.attr_editor_rows.get_mut(self.attribute_editor.attr_editor_selected) {
-            r.value = value;
-            r.field = field;
+        let caret = self.attribute_editor.attr_editor_caret.take();
+        let selected = self.attribute_editor.attr_editor_selected;
+        if let (Some(r), Some((code, objects))) =
+            (self.attribute_editor.attr_editor_rows.get_mut(selected), field)
+        {
+            let name = crate::entities::field::field_name(&code);
+            let fields = r.field.get_or_insert_with(|| AttrFields {
+                template: r.value.clone(),
+                fields: Vec::new(),
+            });
+            let at = caret.unwrap_or(fields.template.len());
+            let after = fields.insert(at, AttrValueField { code, objects, value, name });
+            r.value = fields.render(|f| f.value.clone());
             r.field_changed = true;
+            self.attribute_editor.attr_editor_caret = Some(after);
         }
         self.attr_editor_preview();
         self.active_modal = Some(ModalKind::AttributeEditor);
@@ -712,6 +769,7 @@ impl OpenCADStudio {
             Message::Attr(AttrMsg::EditorTab(_))
                 | Message::Attr(AttrMsg::EditorSelect(_))
                 | Message::Attr(AttrMsg::EditorInput { .. })
+                | Message::Attr(AttrMsg::EditorTemplate { .. })
                 | Message::Attr(AttrMsg::EditorTextStyle(_))
                 | Message::Attr(AttrMsg::EditorJustify(_))
                 | Message::Attr(AttrMsg::EditorHeight(_))
@@ -771,6 +829,21 @@ impl OpenCADStudio {
             }
         }
     }
+}
+
+/// The fields an attribute's value is made of, as the editor edits them.
+fn attr_fields(doc: &document::Document, host: Handle) -> Option<AttrFields> {
+    let (template, fields) = crate::entities::field::text_fields(doc, host)?;
+    let fields = fields
+        .into_iter()
+        .map(|(code, objects, value)| AttrValueField {
+            name: crate::entities::field::field_name(&code),
+            code,
+            objects,
+            value,
+        })
+        .collect();
+    Some(AttrFields { template, fields }).filter(|f| !f.is_empty())
 }
 
 #[cfg(test)]

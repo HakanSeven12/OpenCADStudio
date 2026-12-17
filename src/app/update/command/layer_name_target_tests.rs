@@ -547,6 +547,7 @@ fn layer_panel_click(app: &OpenCADStudio, label: &str) -> Vec<Message> {
             title_hovered: false,
         },
         None,
+        None,
     );
     let mut ui = iced_test::Simulator::with_size(
         iced::Settings::default(),

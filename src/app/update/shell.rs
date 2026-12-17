@@ -480,6 +480,37 @@ impl OpenCADStudio {
 // ── app_update ──
 // How the application handles `UpdateMsg`, the messages of `crate::ui::messages`.
 
+/// The release notes, led by the add-ons installed here that the new version
+/// will not load: their wire schema is not the one it writes (#3898).
+fn update_notice_body(info: &crate::io::update_check::UpdateInfo) -> String {
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(schema) = info.plugin_wire_schema.as_deref() {
+        let names: Vec<String> = crate::plugin::external::discover()
+            .into_iter()
+            .filter(|plugin| {
+                !plugin.bundled
+                    && plugin.lib_present
+                    && !crate::plugin_catalog::wire_schema_compatible_with(
+                        plugin.api_version,
+                        plugin.wire_schema.as_deref(),
+                        schema,
+                    )
+            })
+            .map(|plugin| if plugin.name.is_empty() { plugin.id } else { plugin.name })
+            .collect();
+        if !names.is_empty() {
+            let warning = crate::tr!(
+                "view",
+                "update-plugins-need-update",
+                version = info.version.as_str(),
+                names = names.join(", ")
+            );
+            return format!("**{warning}**\n\n{}", info.body);
+        }
+    }
+    info.body.clone()
+}
+
 impl OpenCADStudio {
     pub(super) fn update_app_update(&mut self, msg: UpdateMsg) -> Task<Message> {
         match msg {
@@ -488,8 +519,9 @@ impl OpenCADStudio {
                 let Some(info) = latest else {
                     return Task::none();
                 };
+                let body = update_notice_body(&info);
                 self.lifecycle.update_notice_version = Some(info.version);
-                self.lifecycle.update_notice_body = Some(info.body);
+                self.lifecycle.update_notice_body = Some(body);
                 self.lifecycle.update_notice_asset = info.asset_url;
                 self.pending.pending_startup_modals
                     .push_back(super::super::ModalKind::UpdateNotice);
@@ -504,8 +536,9 @@ impl OpenCADStudio {
                     ));
                     return Task::none();
                 };
+                let body = update_notice_body(&info);
                 self.lifecycle.update_notice_version = Some(info.version);
-                self.lifecycle.update_notice_body = Some(info.body);
+                self.lifecycle.update_notice_body = Some(body);
                 self.lifecycle.update_notice_asset = info.asset_url;
                 self.active_modal = Some(super::super::ModalKind::UpdateNotice);
                 self.reset_modal_geometry();
@@ -866,31 +899,37 @@ impl OpenCADStudio {
                 // Walk the widget tree for the focused text input's visible
                 // text. iced calls `text_input` then `focusable` back-to-back
                 // on the same widget, so remembering the last text seen pairs
-                // it with the focus check. (An empty field reports its
+                // it with the focus check. A disabled input has no
+                // `focusable` call, so the bounds say whether the call is
+                // the same widget's. (An empty field reports its
                 // placeholder — that's iced's "visible text" contract.)
                 use iced::advanced::widget::operation::{Focusable, Outcome, TextInput};
                 use iced::advanced::widget::{Id, Operation};
                 #[derive(Default)]
                 struct FocusedText {
-                    last_text: Option<String>,
+                    last_text: Option<(String, iced::Rectangle)>,
                     found: Option<String>,
                 }
                 impl Operation<Option<String>> for FocusedText {
                     fn text_input(
                         &mut self,
                         _id: Option<&Id>,
-                        _bounds: iced::Rectangle,
+                        bounds: iced::Rectangle,
                         state: &mut dyn TextInput,
                     ) {
-                        self.last_text = Some(state.text().to_owned());
+                        self.last_text = Some((state.text().to_owned(), bounds));
                     }
                     fn focusable(
                         &mut self,
                         _id: Option<&Id>,
-                        _bounds: iced::Rectangle,
+                        bounds: iced::Rectangle,
                         state: &mut dyn Focusable,
                     ) {
-                        let text = self.last_text.take();
+                        let text = self
+                            .last_text
+                            .take()
+                            .filter(|(_, at)| *at == bounds)
+                            .map(|(text, _)| text);
                         if state.is_focused() && self.found.is_none() {
                             self.found = text;
                         }

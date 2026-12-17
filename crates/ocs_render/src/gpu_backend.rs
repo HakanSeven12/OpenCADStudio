@@ -252,7 +252,7 @@ pub fn active_gpu() -> ActiveGpu {
     ACTIVE.get().cloned().unwrap_or_default()
 }
 
-/// Short `Adapter (backend)` text for the About dialog.
+/// Short `Adapter (backend), driver` text for the About dialog.
 pub fn active_gpu_summary() -> String {
     let a = active_gpu();
     let backend = match a.backend.as_deref() {
@@ -269,9 +269,15 @@ pub fn active_gpu_summary() -> String {
             }
         }
     };
-    match a.adapter {
+    let gpu = match a.adapter {
         Some(name) => format!("{name} ({backend})"),
         None => backend.to_string(),
+    };
+    // The driver version (Mesa's, on Linux) says most about a slow GPU.
+    if a.driver.is_empty() {
+        gpu
+    } else {
+        format!("{gpu}, {}", a.driver)
     }
 }
 

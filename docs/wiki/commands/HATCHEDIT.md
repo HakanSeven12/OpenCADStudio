@@ -23,8 +23,10 @@ ribbon: Draw tab › Modify panel
 | **Disassociate** (`DI`) | Removes the link between the hatch and its boundary. |
 | **Annotative** (`AN`) | Makes the hatch annotative or not (**Yes**/**No**). |
 | **Recreate boundary** (`B`) | Draws a new boundary around the hatch as a **Region** or **Polyline**, and asks whether to link the hatch to it. |
+| **REmove boundaries** (`RE`) | Click near each boundary of the hatch to take away, then press Enter. The hatch keeps at least one boundary. The Hatch settings panel's **Remove boundaries** button starts it too. |
 | **Separate hatches** (`H`) | Splits a hatch with several separate areas into one hatch per area. |
 
 ## Notes
 - The command is also on the right-click menu of a selected hatch.
 - The default pattern angle in angle brackets uses the drawing's angle format ([`AUNITS`](AUNITS-System-Variable), [`AUPREC`](AUPREC-System-Variable)), and the default pattern scale is a decimal number with [`LUPREC`](LUPREC-System-Variable) places.
+- The scale and the angle shown beside the options use the same formats.

@@ -69,7 +69,7 @@ fn near_coincident_materialization_does_not_invent_full_span_support() {
 }
 
 #[test]
-fn actual_v2_v4_generation_pair_preserves_only_unchanged_supported_strokes() {
+fn actual_v2_v4_generation_pair_needs_the_same_projection_configuration() {
     let model = input();
     let old = project_cad_slice(
         &model,
@@ -104,9 +104,12 @@ fn actual_v2_v4_generation_pair_preserves_only_unchanged_supported_strokes() {
         previous: next.context.generation.semantics.clone(),
         current: next.context.generation.semantics.clone(),
     });
+    // Current projects with its own visibility biases (2eb67d148), so a
+    // SharedV2 view is a different projection configuration even with the
+    // pair allowed: its strokes are not carried over.
     assert_eq!(
-        compare_views(&old, &next, &policy).unwrap().matches.len(),
-        old.lines.len()
+        compare_views(&old, &next, &policy).unwrap_err().code,
+        ComparisonErrorCode::IncompatibleContext
     );
     assert_eq!(
         compare_views(&next, &next, &policy).unwrap().matches.len(),

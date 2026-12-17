@@ -19,7 +19,7 @@ use std::path::Path;
 
 use sha2::{Digest, Sha256};
 
-use crate::output::pdf_export::{adapt_to_paper, dash_ranges, MIN_PLOT_PATTERN_MM};
+use crate::output::pdf_export::{adapt_to_paper, dash_ranges, index_to_paper, MIN_PLOT_PATTERN_MM};
 use crate::output::plot::{PlotImage, PlotOptions, PlotPage, PlotQuality, PlotWire};
 use crate::io::plot_style::PlotStyleTable;
 use crate::output::svg_export::{plot_stamp_label, plotted_color, stamp_wire_from_atlas};
@@ -572,7 +572,7 @@ fn emit_wire(stream: &mut Stream, wire: &WireModel, context: &Context) {
         }
     }
     if !color_overridden && (wire.aci != 0 || [r, g, b] == [1.0; 3]) {
-        [r, g, b] = adapt_to_paper([r, g, b]);
+        [r, g, b] = index_to_paper(wire.aci, [r, g, b]);
     }
     let color = rgb_bytes(plotted_color([r, g, b], a, screening, context.options));
     let scale = context.map.scale;
@@ -721,7 +721,7 @@ fn emit_wire_fills(stream: &mut Stream, wire: &WireModel, context: &Context) {
             }
         }
         if !color_overridden && (wire.aci != 0 || [r, g, b] == [1.0; 3]) {
-            [r, g, b] = adapt_to_paper([r, g, b]);
+            [r, g, b] = index_to_paper(wire.aci, [r, g, b]);
         }
         [r, g, b] = plotted_color([r, g, b], a, screening, context.options);
     }
@@ -777,7 +777,7 @@ fn emit_hatch(stream: &mut Stream, hatch: &HatchModel, context: &Context) {
         && hatch.aci != 0
         && !(hatch.aci == 7 && matches!(hatch.pattern, HatchPattern::Solid))
     {
-        [r, g, b] = adapt_to_paper([r, g, b]);
+        [r, g, b] = index_to_paper(hatch.aci, [r, g, b]);
     }
     [r, g, b] = plotted_color([r, g, b], a, screening, context.options);
 
@@ -1281,7 +1281,7 @@ fn emit_text(stream: &mut Stream, wire: &WireModel, context: &Context) {
     let plotted = |[r, g, b, a]: [f32; 4]| {
         let rgb = style_color.unwrap_or_else(|| {
             if wire.aci != 0 || [r, g, b] == [1.0; 3] {
-                adapt_to_paper([r, g, b])
+                index_to_paper(wire.aci, [r, g, b])
             } else {
                 [r, g, b]
             }

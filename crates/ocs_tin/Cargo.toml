@@ -1,0 +1,14 @@
+[package]
+name = "ocs_tin"
+version = "0.1.0"
+edition = "2021"
+license = "MPL-2.0"
+description = "OpenCADStudio's TIN and grid surface engine: building, cutting, overlaying, intersecting and measuring surfaces"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# The overlay's maps hash at a fixed seed, so every run walks them in one order.
+foldhash = "0.2"

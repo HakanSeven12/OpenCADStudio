@@ -312,8 +312,8 @@ impl CadCommand for ActionCommand {
                 .into_owned()
             } else {
                 crate::tf!(
-                    "BACTION  Enter angle offset in degrees <{}>:",
-                    self.angle_offset.to_degrees()
+                    "BACTION  Enter angle offset <{}>:",
+                    crate::entities::prompt_values::angle(self.angle_offset)
                 )
                 .into_owned()
             };

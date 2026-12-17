@@ -56,6 +56,15 @@ impl ResidualView<'_> {
 }
 
 impl PointResiduals {
+    /// Whether both hold the same residuals for `len` points, bit for bit.
+    pub fn same_bits(&self, other: &Self, len: usize) -> bool {
+        let (ours, theirs) = (self.view(), other.view());
+        (0..len).all(|index| {
+            ours.get(index).map(|value| value.map(f32::to_bits))
+                == theirs.get(index).map(|value| value.map(f32::to_bits))
+        })
+    }
+
     /// Inline storage for a 5-point `RenderObject::Dot` residual (`[v, v, 0, v, v]`).
     #[inline]
     pub fn uniform_dot(residual: [f32; 3]) -> Self {

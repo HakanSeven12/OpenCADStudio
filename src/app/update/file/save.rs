@@ -1722,6 +1722,7 @@ impl OpenCADStudio {
                         );
                     }
                     self.tabs[i].current_path = Some(outcome.path.clone());
+                    self.persist_session_drawings();
                     self.tabs[i].scene.session.document.version = outcome.version;
                     if matches!(
                         outcome.purpose,
@@ -2662,7 +2663,15 @@ impl OpenCADStudio {
                 .map(|n| n.to_string_lossy())
                 .unwrap_or_default()
         ));
-        let Some(copy) = [self.autosave_target(i), beside].into_iter().find(|copy| {
+        let target = self.autosave_target(i);
+        // A copy that startup already moved aside (#5064).
+        let recovered = target.with_file_name(
+            target
+                .file_name()
+                .map(|n| n.to_string_lossy().replace(".ocs-autosave.sv$", ".ocs-recovered.sv$"))
+                .unwrap_or_default(),
+        );
+        let Some(copy) = [target, recovered, beside].into_iter().find(|copy| {
             modified(copy)
                 .zip(modified(path))
                 .is_some_and(|(copy_time, file_time)| copy_time > file_time)

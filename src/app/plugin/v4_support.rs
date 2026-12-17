@@ -571,8 +571,8 @@ fn record_test_dispatch(notification: &HostNotification) {
         HostNotification::DocumentChangedV4 { tab_id, version } => {
             format!("DocumentChangedV4({tab_id}, {version})")
         }
-        HostNotification::CommandStateChanged { tab_id, .. } => {
-            format!("CommandStateChanged({tab_id})")
+        HostNotification::CommandStateChanged { tab_id, command } => {
+            format!("CommandStateChanged({tab_id}, {command:?})")
         }
         HostNotification::DocumentChangedRegions {
             entities, records, ..
@@ -643,4 +643,49 @@ fn record_test_dispatch(notification: &HostNotification) {
 #[cfg(test)]
 pub fn take_test_dispatch_log() -> Vec<String> {
     TEST_DISPATCH_LOG.with(|log| std::mem::take(&mut *log.borrow_mut()))
+}
+
+#[cfg(test)]
+mod command_state_tests {
+    use crate::app::{Message, OpenCADStudio};
+    use crate::ui::command_line::CommandLineMsg;
+
+    fn line(app: &mut OpenCADStudio, text: &str) -> Vec<String> {
+        let _ = app.update(Message::CommandInput(text.to_string()));
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
+        super::take_test_dispatch_log()
+            .into_iter()
+            .filter(|l| l.starts_with("CommandState"))
+            .collect()
+    }
+
+    /// #4659: a point modifier inside DIM is part of DIM, and a command a
+    /// control request runs from start to end is told as both.
+    #[test]
+    fn a_command_is_told_once_and_a_whole_run_is_told_too() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        app.prefs.dyn_input = false;
+        let _ = super::take_test_dispatch_log();
+        let tab = app.tabs[app.active_tab].id;
+        assert_eq!(line(&mut app, "DIM"), [format!("CommandStateChanged({tab}, Some(\"DIM\"))")]);
+        assert_eq!(line(&mut app, "FROM"), Vec::<String>::new());
+        for _ in 0..4 {
+            let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
+        }
+        let _ = super::take_test_dispatch_log();
+        assert!(app.tabs[app.active_tab].active_cmd.is_none(), "{:?} {:?}", app.tabs[app.active_tab].active_cmd.as_ref().map(|c| c.name()), app.tabs[app.active_tab].suspended_cmd.as_ref().map(|c| c.name()));
+        let _ = app.automation_op(r#"{"op":"run","cmd":"LINE 0,0 10,10 "}"#);
+        let log: Vec<String> = super::take_test_dispatch_log()
+            .into_iter()
+            .filter(|l| l.starts_with("CommandState"))
+            .collect();
+        assert_eq!(
+            log,
+            [
+                format!("CommandStateChanged({tab}, Some(\"LINE\"))"),
+                format!("CommandStateChanged({tab}, None)"),
+            ]
+        );
+    }
 }

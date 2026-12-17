@@ -14,6 +14,7 @@ pub mod linetype_style;
 pub mod mesh_model;
 pub mod point_residuals;
 pub mod render_entity;
+pub mod screen_palette;
 pub mod solid_mesh;
 pub mod tess_util;
 pub mod text_vertex;

@@ -159,6 +159,8 @@ impl OpenCADStudio {
                     .as_ref(),
                 );
                 self.plot_style_panel.active_plot_style = Some(table);
+                self.plot_style_panel.plotstyle_panel_named = Some("Normal".into());
+                self.refresh_plot_style_buffers();
                 if self.dialog_open(super::super::ModalKind::Plotstyle) {
                     self.plot_style_panel.plotstyle_panel_baseline = Some(self.plot_style_panel.active_plot_style.clone());
                 }
@@ -221,26 +223,12 @@ impl OpenCADStudio {
                         }
                     }
                 }
-                // Initialise edit buffers for ACI 1.
+                // Start on ACI 1, or a named table's Normal style.
                 self.plot_style_panel.plotstyle_panel_aci = 1;
+                self.plot_style_panel.plotstyle_panel_named = Some("Normal".into());
                 self.plot_style_panel.plotstyle_keys_active = true;
                 self.plot_style_panel.plotstyle_list_view = None;
-                let entry = self
-                    .plot_style_panel.active_plot_style
-                    .as_ref()
-                    .and_then(|t| t.aci_entries.get(1));
-                self.plot_style_panel.ps_color_buf = entry
-                    .and_then(|e| {
-                        e.color
-                            .map(|[r, g, b]| format!("#{:02X}{:02X}{:02X}", r, g, b))
-                    })
-                    .unwrap_or_default();
-                self.plot_style_panel.ps_lineweight_buf = entry
-                    .map(|e| e.lineweight.to_string())
-                    .unwrap_or("255".into());
-                self.plot_style_panel.ps_screening_buf = entry
-                    .map(|e| e.screening.to_string())
-                    .unwrap_or("100".into());
+                self.refresh_plot_style_buffers();
                 // When launched from PLOT, preserve the parent dialog so the Plot Style
                 // editor can appear above it instead of replacing it.
                 if self.active_modal == Some(super::super::ModalKind::Plot) {
@@ -265,23 +253,24 @@ impl OpenCADStudio {
             PlotMsg::StylePanelSelectAci(aci) => {
                 self.plot_style_panel.plotstyle_panel_aci = aci;
                 self.plot_style_panel.plotstyle_keys_active = true;
-                let entry = self
-                    .plot_style_panel.active_plot_style
-                    .as_ref()
-                    .and_then(|t| t.aci_entries.get(aci as usize));
-                self.plot_style_panel.ps_color_buf = entry
-                    .and_then(|e| {
-                        e.color
-                            .map(|[r, g, b]| format!("#{:02X}{:02X}{:02X}", r, g, b))
-                    })
-                    .unwrap_or_default();
-                self.plot_style_panel.ps_lineweight_buf = entry
-                    .map(|e| e.lineweight.to_string())
-                    .unwrap_or("255".into());
-                self.plot_style_panel.ps_screening_buf = entry
-                    .map(|e| e.screening.to_string())
-                    .unwrap_or("100".into());
+                self.refresh_plot_style_buffers();
                 Task::none()
+            }
+            PlotMsg::StylePanelSelectNamed(name) => {
+                self.plot_style_panel.plotstyle_panel_named = Some(name);
+                self.refresh_plot_style_buffers();
+                Task::none()
+            }
+            PlotMsg::StylePanelNewNameBuf(name) => {
+                self.plot_style_panel.plotstyle_keys_active = false;
+                self.plot_style_panel.ps_new_style_buf = name;
+                Task::none()
+            }
+            PlotMsg::StylePanelAddNamed => self.on_plot_style_add_named(),
+            PlotMsg::StylePanelDeleteNamed => self.on_plot_style_delete_named(),
+            PlotMsg::StylePanelEntryEdit(edit) => {
+                self.plot_style_panel.plotstyle_keys_active = false;
+                self.on_plot_style_entry_edit(edit)
             }
             PlotMsg::StyleListScrolled(view) => {
                 self.plot_style_panel.plotstyle_list_view = Some(view);
@@ -361,13 +350,23 @@ impl OpenCADStudio {
             }
             PlotMsg::StylePanelSave => self.on_plot_style_panel_save(),
             PlotMsg::StylePanelSavePath(Some(path)) => {
+                let extension = if self
+                    .plot_style_panel
+                    .active_plot_style
+                    .as_ref()
+                    .is_some_and(|table| table.is_stb)
+                {
+                    "stb"
+                } else {
+                    "ctb"
+                };
                 let path = if path
                     .extension()
-                    .is_some_and(|extension| extension.eq_ignore_ascii_case("ctb"))
+                    .is_some_and(|e| e.eq_ignore_ascii_case(extension))
                 {
                     path
                 } else {
-                    path.with_extension("ctb")
+                    path.with_extension(extension)
                 };
                 if let Some(table) = &self.plot_style_panel.active_plot_style {
                     match table.save(&path) {

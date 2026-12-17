@@ -848,10 +848,16 @@ impl OpenCADStudio {
         self.install_native_edit_guard(i, &path, opened_fingerprint);
         self.tabs[i].scene.models.material_base_dir = path.parent().map(std::path::Path::to_path_buf);
         self.tabs[i].scene.session.document = doc;
+        // The tab may be the starting drawing's, whose layouts were never
+        // opened. The opened file's layouts show as it saved them: one with
+        // the same name is not fitted to its page on its first showing.
+        self.tabs[i].scene.layout_setup.unopened_layouts.clear();
         self.tabs[i].xref_unloaded =
             crate::io::xref_model::UnloadSet::from_document(&self.tabs[i].scene.session.document);
         self.tabs[i].ifccad_alpha_acknowledged = false;
-        if let Some(session) = ifccad_session.as_ref().filter(|s| s.has_blocked_entities()) {
+        if let Some(session) = ifccad_session.as_ref().filter(|session| {
+            session.requires_ifccad_preservation(&self.tabs[i].scene.session.document)
+        }) {
             for (id, reason) in session.blocked_entities() {
                 self.command_line.push_info(
                     crate::tf!("IFCCAD entity {id} retained without geometry: {reason}").as_ref(),
@@ -1045,6 +1051,8 @@ impl OpenCADStudio {
         // it for the next boot's restore flow (web session memory).
         #[cfg(target_arch = "wasm32")]
         self.persist_web_session();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.persist_session_drawings();
         // A running script or an automation open does not stop at the
         // recovery dialog; the report is already written and the repairs
         // were on the command line.

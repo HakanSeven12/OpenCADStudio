@@ -105,6 +105,8 @@ impl fmt::Display for SelectionGroup {
 struct HatchPatternPreview {
     pattern: crate::scene::model::hatch_model::HatchPattern,
     padding: f32,
+    /// Turns the sample, in radians.
+    angle: f32,
 }
 
 impl canvas::Program<Message> for HatchPatternPreview {
@@ -166,7 +168,7 @@ impl canvas::Program<Message> for HatchPatternPreview {
                     color: [1.0; 4],
                     aci: 0,
                     line_weight_px: 1.0,
-                    angle_offset: 0.0,
+                    angle_offset: self.angle,
                     scale: hatch_preview_scale(&self.pattern),
                     draw_depth: 0.0,
                 };
@@ -222,6 +224,23 @@ pub fn hatch_pattern_preview(
     canvas(HatchPatternPreview {
         pattern,
         padding: 4.0,
+        angle: 0.0,
+    })
+    .width(Length::Fill)
+    .height(height)
+    .into()
+}
+
+/// A sample that fills its place to the edge, turned by `angle_deg`.
+pub fn hatch_pattern_swatch(
+    pattern: crate::scene::model::hatch_model::HatchPattern,
+    angle_deg: f32,
+    height: f32,
+) -> Element<'static, Message> {
+    canvas(HatchPatternPreview {
+        pattern,
+        padding: 0.5,
+        angle: angle_deg.to_radians(),
     })
     .width(Length::Fill)
     .height(height)
@@ -234,6 +253,7 @@ pub fn compact_hatch_pattern_preview(
     canvas(HatchPatternPreview {
         pattern,
         padding: 0.5,
+        angle: 0.0,
     })
     .width(Length::Fill)
     .height(ROW_H)
@@ -273,9 +293,9 @@ pub struct PatternPickerMessages {
 }
 
 pub fn hatch_pattern_picker_content<'a>(
-    search_value: &'a str,
+    search_value: &str,
     focus: usize,
-    current: &'a str,
+    current: &str,
     messages: PatternPickerMessages,
 ) -> Element<'a, Message> {
     let PatternPickerMessages {
@@ -1649,13 +1669,11 @@ impl PropertiesPanel {
         // Only typed text is checked: the shown value (or *VARIES*) is not
         // typed. A row that links takes a drawing parameter's name, which is
         // no number, so a name there is left to the commit.
-        let checked = typed
-            .zip(kind)
-            .filter(|(text, _)| link.is_none() || !looks_like_name(text));
-        let ti: Element<'a, Message> = match checked {
-            Some((text, kind)) => crate::ui::style::panel_look::number_checked(
+        let checked = typed.filter(|text| link.is_none() || !looks_like_name(text));
+        let ti: Element<'a, Message> = match kind {
+            Some(kind) => crate::ui::style::panel_look::number_checked(
                 ti,
-                text,
+                checked.unwrap_or_default(),
                 kind.entry_kind(),
                 text_input_style,
             ),
@@ -1918,7 +1936,7 @@ impl PropertiesPanel {
         index: usize,
         name: &'a str,
         formula: &'a str,
-        resolved: &'a Result<f64, String>,
+        resolved: &'a Result<String, String>,
     ) -> Element<'a, Message> {
         use crate::ui::window::named_parameters::ParamField;
 
@@ -1971,7 +1989,7 @@ impl PropertiesPanel {
             .width(Length::FillPortion(3));
 
         let (value_text, is_error) = match resolved {
-            Ok(v) => (format!("{v:.4}"), false),
+            Ok(value) => (value.clone(), false),
             Err(_) => ("—".to_string(), true),
         };
         let value_label = container(
@@ -2788,6 +2806,9 @@ pub enum PropMsg {
     /// sweep — which resolves as `PropSyncActive` — reveals whether a property
     /// value field was clicked and can select its whole value.
     PointerPressed,
+    /// The keyboard focus may have left a field (a press, or Tab in a
+    /// panel): the field it left applies what was typed.
+    FocusMoved,
     /// Toggle the inline color picker dropdown open/closed.
     ColorPickerToggle,
     /// A Properties dropdown toggle and whether Quick Properties sent it.
@@ -2874,6 +2895,76 @@ mod tests {
                 "{theme}: list head must be opaque"
             );
         }
+    }
+
+    #[test]
+    fn custom_scale_keeps_the_digits_and_enter_after_a_leading_point() {
+        use crate::entities::common::{parse_prop, PropKind};
+        use crate::ui::message::Message;
+        use iced::keyboard::{self, key, Key};
+        use iced_test::core::{renderer::Headless, shell, widget::operation::focusable, window};
+        use iced_test::runtime::user_interface::{Cache, UserInterface};
+
+        let _guard = crate::ui::headless_ui_lock();
+        let mut renderer = iced::futures::executor::block_on(iced::Renderer::new(
+            Default::default(),
+            Some("tiny-skia"),
+        ))
+        .expect("headless renderer");
+        let mut panel = super::PropertiesPanel::default();
+        let mut cache = Cache::default();
+        // Rebuild the actual row after each keystroke. The second point
+        // brings up the error tooltip, then Backspace clears it again.
+        let keys: [(key::Code, Key, &str); 5] = [
+            (key::Code::Period, Key::Character(".".into()), "."),
+            (key::Code::Digit5, Key::Character("5".into()), ".5"),
+            (key::Code::Period, Key::Character(".".into()), ".5."),
+            (key::Code::Backspace, Key::Named(key::Named::Backspace), ".5"),
+            (key::Code::Enter, Key::Named(key::Named::Enter), ".5"),
+        ];
+        for (code, key, expected) in keys {
+            let row = panel.render_edit_row("Custom scale", "vscale", "", Some(PropKind::Factor));
+            let mut ui = UserInterface::build(row, iced::Size::new(360.0, 40.0), cache, &mut renderer);
+            if panel.edit_buf.is_empty() {
+                ui.operate(&renderer, &mut focusable::focus(prop_geom_field_id("vscale")));
+            }
+            let event = iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                text: match &key {
+                    Key::Character(c) => Some(c.clone()),
+                    _ => None,
+                },
+                key: key.clone(),
+                modified_key: key,
+                physical_key: keyboard::key::Physical::Code(code),
+                location: keyboard::Location::Standard,
+                modifiers: keyboard::Modifiers::empty(),
+                repeat: false,
+            });
+            let mut messages = Vec::new();
+            let (_, statuses) = ui.update(
+                &window::Headless,
+                &shell::Waker::noop(),
+                &[event],
+                iced::mouse::Cursor::Unavailable,
+                &mut renderer,
+                &mut messages,
+            );
+            assert_eq!(statuses, [iced::event::Status::Captured], "{code:?}");
+            cache = ui.into_cache();
+            if code == key::Code::Enter {
+                assert!(matches!(messages.as_slice(), [Message::Prop(PropMsg::GeomCommit("vscale"))]));
+            } else {
+                let [Message::Prop(PropMsg::GeomInput { field: "vscale", value })] = messages.as_slice()
+                else {
+                    panic!("Custom scale lost {code:?}");
+                };
+                assert_eq!(value, expected);
+                panel.edit_buf.insert(FieldKey::Geom("vscale"), value.clone());
+            }
+        }
+        assert_eq!(parse_prop(".5", PropKind::Factor), Some(0.5));
+        assert_eq!(parse_prop("-.5", PropKind::Factor), Some(-0.5));
+        assert_eq!(parse_prop(".", PropKind::Factor), None);
     }
 
     #[test]

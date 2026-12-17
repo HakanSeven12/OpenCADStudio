@@ -295,7 +295,78 @@ impl HatchModel {
     /// Whether the fill lies on Z = 0 everywhere, where the screen cull
     /// measures its XY box.
     pub fn lies_on_ground(&self) -> bool {
-        self.plane_height_terms() == [0.0; 3]
+        self.lies_level() && self.plane_height_terms() == [0.0; 3]
+    }
+
+    /// A fill that does not lie level is drawn in its own plane, where its
+    /// pattern is laid out too: seen from above, a FRONT or RIGHT hatch is a
+    /// line with no area (#4896). The plane, the outline in it and the point
+    /// of the plane the drawn frame runs from (the outline's box centre, so
+    /// the frame's numbers stay small).
+    fn plane_frame(&self) -> Option<(FillPlane, &[[f32; 2]], [f64; 2])> {
+        if self.lies_level() {
+            return None;
+        }
+        let plane = self.fill_plane?;
+        let outline = self.fill_plane_boundary.as_deref()?;
+        Some((plane, outline, plane_anchor(outline)?))
+    }
+
+    /// The boundary in the frame the fill is drawn and patterned in: world XY
+    /// from `world_origin` for a level fill, its own plane from the anchor
+    /// for any other.
+    fn drawn_outline(&self) -> std::borrow::Cow<'_, [[f32; 2]]> {
+        match self.plane_frame() {
+            None => std::borrow::Cow::Borrowed(self.boundary.as_slice()),
+            Some((_, outline, anchor)) => outline
+                .iter()
+                .map(|&[x, y]| {
+                    if x.is_finite() && y.is_finite() {
+                        [(x as f64 - anchor[0]) as f32, (y as f64 - anchor[1]) as f32]
+                    } else {
+                        [f32::NAN, f32::NAN]
+                    }
+                })
+                .collect(),
+        }
+    }
+
+    /// The point the pattern's families are laid out from: `world_origin`
+    /// for a level fill, the plane anchor for any other.
+    pub fn pattern_anchor(&self) -> [f64; 2] {
+        self.plane_frame().map_or(self.world_origin, |(_, _, anchor)| anchor)
+    }
+
+    /// Where a point of the drawn frame ([`Self::drawn_mesh`]) lies: its
+    /// world XY from `world_origin` and its height.
+    pub fn drawn_placement(&self) -> impl Fn([f32; 2]) -> ([f32; 2], f32) + Copy {
+        let frame = self.plane_frame().map(|(plane, _, anchor)| (plane, anchor));
+        let height = self.plane_height();
+        let origin = self.world_origin;
+        move |point: [f32; 2]| {
+            let Some((plane, anchor)) = frame else {
+                return (point, height(point));
+            };
+            let (u, v) = (anchor[0] + point[0] as f64, anchor[1] + point[1] as f64);
+            let at = |i: usize| plane.origin[i] + u * plane.x_axis[i] + v * plane.y_axis[i];
+            ([(at(0) - origin[0]) as f32, (at(1) - origin[1]) as f32], at(2) as f32)
+        }
+    }
+
+    /// The boundary in world coordinates, `world_origin`-relative, with each
+    /// point's height; non-finite points separate the paths.
+    pub fn world_outline(&self) -> Vec<[f64; 3]> {
+        let place = self.drawn_placement();
+        self.drawn_outline()
+            .iter()
+            .map(|&point| {
+                if !(point[0].is_finite() && point[1].is_finite()) {
+                    return [f64::NAN; 3];
+                }
+                let ([x, y], z) = place(point);
+                [x as f64, y as f64, z as f64]
+            })
+            .collect()
     }
 
     /// `[height at the anchor, slope along X, slope along Y]` of the plane.
@@ -415,7 +486,7 @@ impl HatchModel {
         shift: f32,
     ) -> Option<ocs_geom::geom2d::GradientFrame> {
         let boundary: Vec<[f64; 2]> = self
-            .boundary
+            .drawn_outline()
             .iter()
             .filter(|point| point[0].is_finite() && point[1].is_finite())
             .map(|point| [point[0] as f64, point[1] as f64])
@@ -464,6 +535,30 @@ impl HatchModel {
 
     /// Indexed local-space fill mesh with even-odd loop containment.
     pub fn fill_mesh(&self) -> (Vec<[f32; 2]>, Vec<u32>) {
+        outline_mesh(&self.boundary)
+    }
+
+    /// [`Self::fill_mesh`] in the frame the fill is drawn in; place its
+    /// points with [`Self::drawn_placement`].
+    pub fn drawn_mesh(&self) -> (Vec<[f32; 2]>, Vec<u32>) {
+        outline_mesh(&self.drawn_outline())
+    }
+}
+
+/// The centre of an outline's box: the point of a fill plane a fill that
+/// does not lie level is drawn and patterned from.
+pub fn plane_anchor(outline: &[[f32; 2]]) -> Option<[f64; 2]> {
+    let (mut min, mut max) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for &[x, y] in outline.iter().filter(|p| p[0].is_finite() && p[1].is_finite()) {
+        for (axis, value) in [(0, x as f64), (1, y as f64)] {
+            min[axis] = min[axis].min(value);
+            max[axis] = max[axis].max(value);
+        }
+    }
+    min[0].is_finite().then(|| [(min[0] + max[0]) * 0.5, (min[1] + max[1]) * 0.5])
+}
+
+fn outline_mesh(outline: &[[f32; 2]]) -> (Vec<[f32; 2]>, Vec<u32>) {
         // Some DWGs contain closed paths that run from A to B and back to A.
         // They have no area, but passing them to the polygon triangulator can
         // make it reject the other, valid rings as well. Discard only paths
@@ -480,7 +575,7 @@ impl HatchModel {
         };
         let mut rings = Vec::new();
         let mut ring = Vec::new();
-        for &[x, y] in self.boundary.iter() {
+        for &[x, y] in outline.iter() {
             if x.is_finite() && y.is_finite() {
                 ring.push([x as f64, y as f64]);
             } else if has_three_points(&ring) {
@@ -508,8 +603,9 @@ impl HatchModel {
             }
         }
         (vertices, indices)
-    }
+}
 
+impl HatchModel {
     /// CPU-side rasteriser for `HatchPattern::Pattern` — produces the line
     /// segments inside the boundary so non-GPU consumers (PDF export,
     /// `paper_canvas`, print preview) can draw the actual pattern instead

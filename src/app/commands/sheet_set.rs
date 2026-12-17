@@ -101,7 +101,30 @@ pub(crate) fn read_set(_path: &str) -> Result<SheetSetDatabase, String> {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn write_set(db: &mut SheetSetDatabase, path: &str) -> Result<(), String> {
-    db.write(path).map_err(|e| e.to_string())
+    // Another session may have saved the set since this copy was read
+    // (a shared folder): refuse rather than overwrite its change (#4913).
+    if db.path.as_deref() == Some(path) {
+        if let Ok(on_disk) = SheetSetDatabase::read(path) {
+            if on_disk.root.prop("DbFingerPrint") != db.root.prop("DbFingerPrint") {
+                return Err(crate::t!(
+                    "The sheet set was changed by another session, so this change was not written. The set shows that session's change now; make yours again."
+                )
+                .into_owned());
+            }
+        }
+    }
+    // Write beside it and rename over it, so a reader sees the old file or
+    // the new one, never half of one.
+    let temp = format!("{path}.{}.tmp", std::process::id());
+    let written = db
+        .write(&temp)
+        .and_then(|()| std::fs::rename(&temp, path).map_err(Into::into))
+        .map_err(|e| e.to_string());
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    db.path = Some(path.to_string());
+    written
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -852,15 +875,19 @@ impl OpenCADStudio {
                 continue;
             };
             let key = ss::path_key(&path);
-            if self
-                .sheet_sets.sheet_set
-                .seen
-                .insert(key, modified)
-                .is_none_or(|t| t == modified)
-            {
-                continue;
+            let seen = &mut self.sheet_sets.sheet_set.seen;
+            match seen.get(&key) {
+                Some(&t) if t == modified => continue,
+                None => {
+                    seen.insert(key, modified);
+                    continue;
+                }
+                Some(_) => {}
             }
+            // Only a read that succeeds counts the change as seen: a file
+            // caught mid-write is read again on the next poll (#4913).
             if let Ok(fresh) = read_set(&path) {
+                seen.insert(key, modified);
                 if fresh.root != db.root {
                     *db = fresh;
                     changed = true;
@@ -882,6 +909,10 @@ impl OpenCADStudio {
         };
         if let Err(e) = write_set(db, &path) {
             self.command_line.push_error(&format!("{path}: {e}"));
+            // What is on disk is the set now; show it, not the refused copy.
+            if let Ok(fresh) = read_set(&path) {
+                *db = fresh;
+            }
         }
         self.sheet_sets_changed();
     }
@@ -967,7 +998,11 @@ impl OpenCADStudio {
                     self.sheet_sets.sheet_set.collapsed.insert(id);
                 }
             }
-            SheetSetMsg::Select(id) => self.sheet_sets.sheet_set.selected = Some(id),
+            SheetSetMsg::Select(id) => {
+                self.sheet_sets.sheet_set.selected = Some(id);
+                self.sheet_sets.sheet_set.list_keys.active = true;
+            }
+            SheetSetMsg::ListScrolled(view) => self.sheet_sets.sheet_set.list_keys.view = Some(view),
             SheetSetMsg::Activate(id) => {
                 self.sheet_sets.sheet_set.selected = Some(id.clone());
                 if self.component_kind(&id) == Some(ComponentKind::Sheet) {
@@ -1518,6 +1553,7 @@ impl OpenCADStudio {
         };
         let path = PathBuf::from(&reference.file_name);
         if let Some(k) = self.tab_showing(&path) {
+            self.refresh_open_sheet_fields(k);
             return Task::batch([
                 self.update(Message::Tab(TabMsg::Switch(k))),
                 Task::done(Message::Layout(LayoutMsg::Switch(reference.name))),
@@ -1532,14 +1568,19 @@ impl OpenCADStudio {
         self.update(Message::FileOpen(FileOpenMsg::OpenRecent(path)))
     }
 
+    /// A sheet's fields show the open sets' current values: every way a
+    /// drawing is opened or brought forward runs this (#5026).
+    pub(in crate::app) fn refresh_open_sheet_fields(&mut self, i: usize) {
+        if !self.sheet_sets.sheet_set.sets.is_empty() && refresh_sheet_fields(&mut self.tabs[i].scene) {
+            self.tabs[i].dirty = true;
+        }
+    }
+
     /// After a drawing opened: switch to the sheet layout that was asked for,
     /// and locate the sheet set the drawing names (SSLOCATE / SSMAUTOOPEN).
     pub(in crate::app) fn sheet_set_after_open(&mut self, i: usize) -> Task<Message> {
         let mut task = Task::none();
-        // A sheet's fields show its current values once it is open.
-        if !self.sheet_sets.sheet_set.sets.is_empty() && refresh_sheet_fields(&mut self.tabs[i].scene) {
-            self.tabs[i].dirty = true;
-        }
+        self.refresh_open_sheet_fields(i);
         let path = self.tabs[i]
             .current_path
             .as_ref()
@@ -3035,6 +3076,9 @@ impl OpenCADStudio {
         );
         if let Err(e) = write_set(db, &write.dst) {
             self.command_line.push_error(&format!("{}: {e}", write.dst));
+            if let Ok(fresh) = read_set(&write.dst) {
+                *db = fresh;
+            }
         }
         // "Open in drawing editor" (off by default) opens the new sheet.
         self.close_active_modal();

@@ -8,6 +8,7 @@
 //! This module owns the persisted layout and the pure geometry used to draw
 //! and hit-test it; the app owns the transient drag / hover state.
 
+use crate::ui::panel_focus::PanelFocus;
 use crate::ui::prefs::DockSide;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -96,6 +97,15 @@ pub enum DockMsg {
     FloatBarPointer(iced::Point),
     /// Bring floating `panel` to the front.
     FloatRaise(PanelId),
+    /// A press in the content of `panel`: Tab steps through its fields.
+    PanelPressed(PanelId),
+    /// Tab (`forward`) or Shift+Tab while `panel` has the Tab key, with
+    /// where the keyboard focus is.
+    PanelTab {
+        panel: PanelId,
+        forward: bool,
+        focus: PanelFocus,
+    },
     /// The pointer left the edge column; collapse any auto-collapsing panel.
     HoverExit,
     /// The pointer entered the edge column again: keep its group revealed.

@@ -12,13 +12,19 @@ fn adaptive_text_sampling_passes_derivative_uniformity_validation(
     #[case] name: &str,
     #[case] source: &str,
 ) {
-    let draw_order = include_str!("../src/shaders/draw_order.wgsl");
-    let composed = format!("{draw_order}\n{source}");
+    // The helpers `draw_order_shader!` prepends, in its order.
+    let prelude = [
+        include_str!("../src/shaders/draw_order.wgsl"),
+        include_str!("../src/shaders/dash_layout.wgsl"),
+        include_str!("../src/shaders/screen_palette.wgsl"),
+    ]
+    .join("\n");
+    let composed = format!("{prelude}\n{source}");
 
     pretty_assertions::assert_eq!(
-        &composed[..draw_order.len()],
-        draw_order,
-        "the shared draw_order helper must be prepended verbatim to {name}"
+        &composed[..prelude.len()],
+        prelude,
+        "the shared helpers must be prepended verbatim to {name}"
     );
 
     let module = naga::front::wgsl::parse_str(&composed)

@@ -5,7 +5,7 @@ use iced::wgpu;
 pub use crate::display::text_vertex::{split_ds, TextVertex};
 
 use crate::scene::text::glyph_quads::GlyphQuad;
-use crate::scene::text::sdf_atlas::GlyphAtlas;
+use crate::scene::text::sdf_atlas::{GlyphAtlas, SEGMENT_TEXTURE_WIDTH};
 pub use crate::display::text_vertex::push_glyph_vertices;
 
 // ── Vertex ────────────────────────────────────────────────────────────────
@@ -230,6 +230,13 @@ pub fn translate_verts(verts: &[TextVertex], delta: [f64; 3]) -> Vec<TextVertex>
 pub struct TextAtlasGpu {
     pub bind_group: wgpu::BindGroup,
     _texture: wgpu::Texture,
+    /// Per texel, its nearest stroke segment (`R32Uint`), laid out like
+    /// `_texture`.
+    nearest: wgpu::Texture,
+    /// The stroke segments (`Rgba32Float`, [`SEGMENT_TEXTURE_WIDTH`] a row).
+    segments: wgpu::Texture,
+    /// Segments written to `segments` so far.
+    segments_written: std::sync::atomic::AtomicUsize,
     _sampler: wgpu::Sampler,
     /// The atlas generation the texels came from (a reset rewinds packing).
     generation: u64,
@@ -242,15 +249,18 @@ impl TextAtlasGpu {
         &'a self,
         counter: &mut super::gpu_memory::ResourceCounter<'a>,
     ) -> u64 {
-        counter.texture(&self._texture)
+        counter.texture(&self._texture) + counter.texture(&self.nearest) + counter.texture(&self.segments)
     }
 
-    /// Device bytes this atlas holds. `R8`, so one byte per texel.
+    /// Device bytes this atlas holds: a byte per texel of the `R8` field,
+    /// four of the `R32Uint` nearest segments, and the segments.
     pub fn gpu_bytes(&self) -> u64 {
-        u64::from(self._texture.width()) * u64::from(self._texture.height())
+        u64::from(self._texture.width()) * u64::from(self._texture.height()) * 5
+            + u64::from(self.segments.width()) * u64::from(self.segments.height()) * 16
     }
 
-    /// Bind-group layout for group 1: `{ R8 atlas texture, linear sampler }`.
+    /// Bind-group layout for group 1: `{ R8 atlas texture, linear sampler,
+    /// R32Uint nearest segments, Rgba32Float segments }`.
     pub fn bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
         crate::scene::pipeline::shared_bind_group_layout(device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("text.atlas.bgl"),
@@ -271,6 +281,26 @@ impl TextAtlasGpu {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Uint,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         })
     }
@@ -287,6 +317,7 @@ impl TextAtlasGpu {
             || self._texture.height() != h
             || self.generation != crate::text::sdf_atlas::generation()
             || atlas.shelf_top() < from
+            || segment_rows(atlas.segments().len()) > self.segments.height()
         {
             return false;
         }
@@ -313,6 +344,30 @@ impl TextAtlasGpu {
                     depth_or_array_layers: 1,
                 },
             );
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &self.nearest,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d { x: 0, y: from, z: 0 },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                bytemuck::cast_slice(&atlas.nearest()[start..end]),
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(w * 4),
+                    rows_per_image: Some(to - from),
+                },
+                wgpu::Extent3d {
+                    width: w,
+                    height: to - from,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+        let written = self.segments_written.load(Ordering::Relaxed);
+        if atlas.segments().len() > written {
+            write_segments(queue, &self.segments, atlas.segments(), written);
+            self.segments_written.store(atlas.segments().len(), Ordering::Relaxed);
         }
         self.shelf_top.store(atlas.shelf_top(), Ordering::Relaxed);
         true
@@ -355,6 +410,48 @@ impl TextAtlasGpu {
             },
         );
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let texture_of = |label, width, height, format| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            })
+        };
+        let nearest = texture_of("text.atlas.nearest", w, h, wgpu::TextureFormat::R32Uint);
+        queue.write_texture(
+            nearest.as_image_copy(),
+            bytemuck::cast_slice(atlas.nearest()),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(w * 4),
+                rows_per_image: Some(h),
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
+        // Room to grow before the texture has to be made again.
+        let rows = segment_rows(atlas.segments().len()).next_power_of_two().max(16);
+        let segments = texture_of(
+            "text.atlas.segments",
+            SEGMENT_TEXTURE_WIDTH,
+            rows,
+            wgpu::TextureFormat::Rgba32Float,
+        );
+        write_segments(queue, &segments, atlas.segments(), 0);
+        let nearest_view = nearest.create_view(&wgpu::TextureViewDescriptor::default());
+        let segments_view = segments.create_view(&wgpu::TextureViewDescriptor::default());
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("text.atlas.sampler"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -377,16 +474,64 @@ impl TextAtlasGpu {
                     binding: 1,
                     resource: wgpu::BindingResource::Sampler(&sampler),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&nearest_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&segments_view),
+                },
             ],
         });
         Self {
             bind_group,
             _texture: texture,
+            segments_written: std::sync::atomic::AtomicUsize::new(atlas.segments().len()),
+            nearest,
+            segments,
             _sampler: sampler,
             generation: crate::text::sdf_atlas::generation(),
             shelf_top: std::sync::atomic::AtomicU32::new(atlas.shelf_top()),
         }
     }
+}
+
+/// Rows of the segment texture `count` segments fill.
+fn segment_rows(count: usize) -> u32 {
+    (count as u32).div_ceil(SEGMENT_TEXTURE_WIDTH)
+}
+
+/// Write the rows of `segments` from the one holding segment `from` on,
+/// whole rows, the last padded.
+fn write_segments(queue: &wgpu::Queue, texture: &wgpu::Texture, segments: &[[f32; 4]], from: usize) {
+    let width = SEGMENT_TEXTURE_WIDTH as usize;
+    let first = from / width;
+    let rows = segment_rows(segments.len()) as usize;
+    if rows <= first {
+        return;
+    }
+    let mut texels = segments[first * width..].to_vec();
+    texels.resize((rows - first) * width, [0.0; 4]);
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d { x: 0, y: first as u32, z: 0 },
+            aspect: wgpu::TextureAspect::All,
+        },
+        bytemuck::cast_slice(&texels),
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(SEGMENT_TEXTURE_WIDTH * 16),
+            rows_per_image: Some((rows - first) as u32),
+        },
+        wgpu::Extent3d {
+            width: SEGMENT_TEXTURE_WIDTH,
+            height: (rows - first) as u32,
+            depth_or_array_layers: 1,
+        },
+    );
 }
 
 // ── Pipeline ─────────────────────────────────────────────────────────────────

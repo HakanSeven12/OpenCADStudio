@@ -1747,9 +1747,9 @@ impl CadCommand for ArcCSECommand {
             0 => t!("ARC  Specify center:").into_owned(),
             1 => t!("ARC  Specify start point:").into_owned(),
             _ => {
-                let cx = format!("{:.2}", self.c.x);
-                let cy = format!("{:.2}", self.c.y);
-                let r = format!("{:.3}", self.r);
+                let cx = crate::entities::prompt_values::length(self.c.x);
+                let cy = crate::entities::prompt_values::length(self.c.y);
+                let r = crate::entities::prompt_values::length(self.r);
                 t!(
                     "ARC  Specify end point  [c=(%{cx},%{cy}) r=%{r}]:",
                     cx = cx,
@@ -2729,7 +2729,7 @@ impl CadCommand for ArcSCECommand {
             0 => t!("ARC SCE  Specify start point:").into_owned(),
             1 => t!("ARC SCE  Specify center:").into_owned(),
             _ => {
-                let r = format!("{:.3}", self.r);
+                let r = crate::entities::prompt_values::length(self.r);
                 t!("ARC SCE  Specify end point  [r=%{r}]:", r = r).into_owned()
             }
         }
@@ -2839,9 +2839,9 @@ impl CadCommand for ArcSCACommand {
             0 => t!("ARC SCA  Specify start point:").into_owned(),
             1 => t!("ARC SCA  Specify center:").into_owned(),
             _ => {
-                let sa = format!("{:.1}°", self.sa.to_degrees());
+                let sa = crate::entities::prompt_values::direction(self.sa);
                 t!(
-                    "ARC SCA  Click end direction or type arc span in degrees  [start=%{sa}]:",
+                    "ARC SCA  Click end direction or type arc span  [start=%{sa}]:",
                     sa = sa
                 )
                 .into_owned()
@@ -2997,7 +2997,7 @@ impl CadCommand for ArcSCLCommand {
             0 => t!("ARC SCL  Specify start point:").into_owned(),
             1 => t!("ARC SCL  Specify center:").into_owned(),
             _ => {
-                let r = format!("{:.3}", self.r);
+                let r = crate::entities::prompt_values::length(self.r);
                 t!(
                     "ARC SCL  Click chord end or type chord length  [r=%{r}]:",
                     r = r
@@ -3539,9 +3539,9 @@ impl CadCommand for ArcCSACommand {
             0 => t!("ARC CSA  Specify center:").into_owned(),
             1 => t!("ARC CSA  Specify start point:").into_owned(),
             _ => {
-                let sa = format!("{:.1}°", self.sa.to_degrees());
+                let sa = crate::entities::prompt_values::direction(self.sa);
                 t!(
-                    "ARC CSA  Click end direction or type arc span in degrees  [start=%{sa}]:",
+                    "ARC CSA  Click end direction or type arc span  [start=%{sa}]:",
                     sa = sa
                 )
                 .into_owned()
@@ -3693,7 +3693,7 @@ impl CadCommand for ArcCSLCommand {
             0 => t!("ARC CSL  Specify center:").into_owned(),
             1 => t!("ARC CSL  Specify start point:").into_owned(),
             _ => {
-                let r = format!("{:.3}", self.r);
+                let r = crate::entities::prompt_values::length(self.r);
                 t!(
                     "ARC CSL  Click chord end or type chord length  [r=%{r}]:",
                     r = r

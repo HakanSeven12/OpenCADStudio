@@ -1,7 +1,6 @@
 //! Machine-control export: one design (TIN surfaces and named lines) as a
 //! LandXML 1.2 file ([`landxml`]) and a matching DXF ([`dxf`]), the two
-//! formats machine-control upload pages accept and convert, and the lines
-//! as a 12da text archive ([`da12`]) for the controller's design folder.
+//! formats machine-control upload pages accept and convert.
 //!
 //! [`prepare`] checks the design first and reports what it changed,
 //! instead of handing an importer something it refuses: every name set and
@@ -12,7 +11,6 @@
 //! Coordinates are `[east, north, level]` in drawing units throughout;
 //! LandXML writes them northing first, as its schema says.
 
-pub mod da12;
 pub mod dxf;
 pub mod landxml;
 
@@ -27,6 +25,9 @@ pub struct Line {
     pub points: Vec<[f64; 3]>,
     /// The last point joins back to the first.
     pub closed: bool,
+    /// The line carries a string name of its own (from a DXF):
+    /// it is written as it is, also when other lines have the same name.
+    pub own_name: bool,
 }
 
 /// A TIN surface: its points and the triangles over them (indices into
@@ -123,13 +124,17 @@ fn flat(a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> bool {
 }
 
 /// Gives every empty name `<kind> <n>` and makes repeats unique with
-/// `_2`, `_3` ... (names compared ignoring case, as importers do).
-fn unique_names<'a>(names: impl Iterator<Item = &'a mut String>, kind: &str, findings: &mut Findings) {
-    let mut names: Vec<&mut String> = names.collect();
-    let mut taken: Vec<String> = names.iter().filter(|n| !n.trim().is_empty()).map(|n| n.trim().to_lowercase()).collect();
+/// `_2`, `_3` ... (names compared ignoring case, as importers do). A name
+/// marked as the item's own stays as it is: strings share names.
+fn unique_names<'a>(names: impl Iterator<Item = (&'a mut String, bool)>, kind: &str, findings: &mut Findings) {
+    let mut names: Vec<(&mut String, bool)> = names.collect();
+    let mut taken: Vec<String> = names.iter().filter(|n| !n.0.trim().is_empty()).map(|n| n.0.trim().to_lowercase()).collect();
     let mut seen: HashMap<String, usize> = HashMap::new();
     let mut unnamed = 0;
-    for name in names.iter_mut() {
+    for (name, own) in names.iter_mut() {
+        if *own && !name.trim().is_empty() {
+            continue;
+        }
         let was = name.to_string();
         let trimmed = name.trim().to_string();
         let base = if trimmed.is_empty() {
@@ -330,12 +335,12 @@ fn boundaries(surface: &Surface, findings: &mut Findings) -> Vec<(Vec<[f64; 3]>,
 pub fn prepare(design: &Design) -> (Prepared, Findings) {
     let mut findings = Findings::default();
     let mut surfaces: Vec<Surface> = design.surfaces.iter().map(|s| clean_surface(s, &mut findings)).collect();
-    unique_names(surfaces.iter_mut().map(|s| &mut s.name), "Surface", &mut findings);
+    unique_names(surfaces.iter_mut().map(|s| (&mut s.name, false)), "Surface", &mut findings);
     for s in &mut surfaces {
-        unique_names(s.breaklines.iter_mut().map(|b| &mut b.name), "Breakline", &mut findings);
+        unique_names(s.breaklines.iter_mut().map(|b| (&mut b.name, b.own_name)), "Breakline", &mut findings);
     }
     let mut lines: Vec<Line> = design.lines.iter().filter_map(|l| clean_line(l, &mut findings)).collect();
-    unique_names(lines.iter_mut().map(|l| &mut l.name), "Line", &mut findings);
+    unique_names(lines.iter_mut().map(|l| (&mut l.name, l.own_name)), "Line", &mut findings);
     let surfaces = surfaces
         .into_iter()
         .map(|surface| {

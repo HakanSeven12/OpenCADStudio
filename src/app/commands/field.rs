@@ -960,12 +960,19 @@ fn start_field_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
             .push_error(crate::t!("-FIELD: expected a hex object handle.").as_ref());
         return Some(Task::none());
     };
-    if !matches!(
-        app.tabs[i].scene.session.document.get_entity(handle),
-        Some(document::EntityType::Text(_) | document::EntityType::MText(_))
-    ) {
+    let document = &app.tabs[i].scene.session.document;
+    let hosts_text = match document.get_entity(handle) {
+        Some(document::EntityType::Text(_) | document::EntityType::MText(_)) => true,
+        Some(_) => false,
+        // An attribute lives on its block reference (#4913).
+        None => document.entities().any(|e| {
+            matches!(e, document::EntityType::Insert(ins)
+                if ins.attributes.iter().any(|a| a.common.handle == handle))
+        }),
+    };
+    if !hosts_text {
         app.command_line.push_error(
-            crate::t!("-FIELD: the handle must name a Text or MText object.").as_ref(),
+            crate::t!("-FIELD: the handle must name a Text, MText or attribute object.").as_ref(),
         );
         return Some(Task::none());
     }
@@ -1191,6 +1198,53 @@ mod tests {
         assert_eq!(state.name, "CustomDP");
         assert_eq!(state.custom_property, "Job No");
         assert_eq!(state.code().0, r"\AcVar CustomDP.Job No");
+    }
+
+    /// A CTAB system variable field previews the open tab, and a REGEN on
+    /// one sheet leaves every sheet's CTAB field its own sheet's name.
+    #[test]
+    fn a_ctab_field_previews_the_open_tab_and_each_sheet_keeps_its_name() {
+        use crate::app::Message;
+        use crate::ui::messages::LayoutMsg;
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let document = &mut app.tabs[i].scene.session.document;
+        document.add_layout("Sheet 2").unwrap();
+        let mut hosts = Vec::new();
+        for layout in ["Layout1", "Sheet 2"] {
+            let host = document
+                .add_entity_to_layout(EntityType::MText(Box::new(MText::new())), layout)
+                .unwrap();
+            crate::entities::field::set_text_field(
+                document,
+                host,
+                Some((r"\AcVar ctab".into(), vec![])),
+                "old",
+            );
+            hosts.push(host);
+        }
+        let _ = app.update(Message::Layout(LayoutMsg::Switch("Layout1".into())));
+
+        app.open_field_dialog(FieldTarget::NewText);
+        let other = crate::ui::window::field_dialog::CATEGORIES
+            .iter()
+            .position(|(name, _)| *name == "Other")
+            .unwrap();
+        let _ = app.on_field_dialog(FieldDialogMsg::Category(other));
+        let _ = app.on_field_dialog(FieldDialogMsg::Name("SystemVariable"));
+        let _ = app.on_field_dialog(FieldDialogMsg::SysVar("ctab".into()));
+        let state = app.field_dialogs.field_dialog.as_ref().unwrap();
+        assert_eq!(state.code().0, r"\AcVar ctab");
+        assert_eq!(state.preview, "Layout1");
+
+        let _ = app.run_command_line("REGEN");
+        let shown = |host| match app.tabs[i].scene.session.document.get_entity(host) {
+            Some(EntityType::MText(m)) => m.value.clone(),
+            other => panic!("expected the MText, got {other:?}"),
+        };
+        assert_eq!(shown(hosts[0]), "Layout1");
+        assert_eq!(shown(hosts[1]), "Sheet 2");
     }
 
     #[test]

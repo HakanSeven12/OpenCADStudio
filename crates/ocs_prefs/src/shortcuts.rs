@@ -81,6 +81,8 @@ pub fn default_bindings() -> BTreeMap<String, String> {
         // Group selection on and off (PICKSTYLE bit 1), as in AutoCAD.
         (format!("{ACCEL}+SHIFT+A"), "TOGGLEGROUPS"),
         (format!("{ACCEL}+H"), "TOGGLEGROUPS"),
+        // Quick Properties on and off (#5043).
+        (format!("{ACCEL}+SHIFT+P"), "QPTOGGLE"),
         ("ENTER".to_string(), "FINALIZE"),
         ("SPACE".to_string(), "COMMANDSPACE"),
         ("ESCAPE".to_string(), "CANCEL"),

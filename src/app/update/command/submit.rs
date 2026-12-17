@@ -166,6 +166,10 @@ impl OpenCADStudio {
         {
             let i = self.active_tab;
 
+            // A grip mode's keyword typed while a grip is hot.
+            if let Some(task) = self.grip_mode_keyword() {
+                return task;
+            }
             // MTP / M2P while a grip is hot (no command runs a grip edit):
             // pick the two points, and their midpoint places the grip.
             if self.grip_point_prompt(i) {
@@ -173,6 +177,14 @@ impl OpenCADStudio {
                 if raw.eq_ignore_ascii_case("MTP") || raw.eq_ignore_ascii_case("M2P") {
                     self.command_line.input.clear();
                     self.start_mtp_modifier(i);
+                    return self.focus_cmd_input();
+                }
+                // `END`, `MID`, `NON`, ... while a grip is hot: a one-shot
+                // object snap for its placement, as at a command's point
+                // prompt.
+                if let Some(kind) = crate::snap::parse_snap_override(raw) {
+                    self.command_line.input.clear();
+                    self.apply_snap_override(kind);
                     return self.focus_cmd_input();
                 }
             }

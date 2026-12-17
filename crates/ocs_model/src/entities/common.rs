@@ -154,8 +154,31 @@ pub fn set_unit_context(ctx: UnitContext) {
 /// always written, no zero feet and the inches always (`6"`, `1'-0"`):
 /// DIMZIN 3, where 0 would drop the zero inches too.
 pub fn with_all_places<T>(f: impl FnOnce() -> T) -> T {
+    with_unit_context(
+        UnitContext {
+            dimzin: 3,
+            ..unit_context()
+        },
+        f,
+    )
+}
+
+/// Runs `f` with the trailing zeros of each number dropped (`100`, `1'`),
+/// whatever DIMZIN says: the form of a dimensional constraint's text.
+pub fn without_trailing_zeros<T>(f: impl FnOnce() -> T) -> T {
+    with_unit_context(
+        UnitContext {
+            dimzin: 8,
+            ..unit_context()
+        },
+        f,
+    )
+}
+
+/// Runs `f` with the unit settings `ctx`, then puts the thread's own back.
+pub fn with_unit_context<T>(ctx: UnitContext, f: impl FnOnce() -> T) -> T {
     let saved = unit_context();
-    set_unit_context(UnitContext { dimzin: 3, ..saved });
+    set_unit_context(ctx);
     let out = f();
     set_unit_context(saved);
     out
@@ -218,16 +241,42 @@ fn trailing_zeros(text: String, dimzin: i16) -> String {
 }
 
 /// A dimensionless decimal (a linetype scale) at the drawing's linear
-/// precision, whatever its linear unit format.
+/// precision, whatever its linear unit format. A scale is a factor, not a
+/// length, so it takes more places when LUPREC would round it away: 0.05 at
+/// LUPREC 0 reads `0.05`, not `0`.
 pub fn format_decimal(value: f64) -> String {
     let ctx = unit_context();
-    let precision = ctx.luprec.max(0).min(15) as usize;
+    let mut precision = ctx.luprec.max(0).min(15) as usize;
+    let tolerance = 1e-9 * value.abs().max(1.0);
+    while precision < 10 && value.is_finite() {
+        let scale = 10f64.powi(precision as i32);
+        if ((value * scale).round() / scale - value).abs() <= tolerance {
+            break;
+        }
+        precision += 1;
+    }
     without_negative_zero(trailing_zeros(fixed(value, precision), ctx.dimzin))
 }
 
 /// Format an area with the drawing's linear precision. Area stays a decimal
 /// scalar even when linear distances use architectural or fractional notation.
+/// Engineering and architectural units count 1 unit as 1 inch, so their area
+/// also reads in square feet: `576 sq in (4 sq ft)`.
 pub fn format_area(value: f64) -> String {
+    let ctx = unit_context();
+    if matches!(ctx.lunits, 3 | 4) {
+        return format!(
+            "{} sq in ({} sq ft)",
+            format_area_value(value),
+            format_area_value(value / 144.0)
+        );
+    }
+    format_area_value(value)
+}
+
+/// An area as a bare number at the drawing's linear precision, for a value
+/// that is typed back (a prompt's default).
+pub fn format_area_value(value: f64) -> String {
     let ctx = unit_context();
     let precision = ctx.luprec.max(0).min(15) as usize;
     if ctx.lunits == 1 {
@@ -1510,6 +1559,15 @@ mod length_format_tests {
         // Values that are not ties keep their reading.
         assert_eq!(with_units(2, 2, 1.0049), "1.00");
         assert_eq!(with_units(2, 4, 1.005), "1.0050");
+    }
+
+    #[test]
+    fn architectural_area_also_reads_in_square_feet() {
+        with_units(4, 2, 0.0);
+        assert_eq!(format_area(576.0), "576.00 sq in (4.00 sq ft)");
+        assert_eq!(format_area_value(576.0), "576.00");
+        with_units(2, 2, 0.0);
+        assert_eq!(format_area(576.0), "576.00");
     }
 
     #[test]

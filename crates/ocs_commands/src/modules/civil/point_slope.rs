@@ -39,8 +39,8 @@ fn t(s: &'static str) -> String {
 }
 
 /// A slope as typed: run:rise ("4.00:1", Horizontal at 0) or percent.
-fn slope_text(grade: f64) -> String {
-    if grade == 0.0 { t("Horizontal") } else { format!("{:.2}:1", 100.0 / grade) }
+fn slope_text(grade: f64, places: usize) -> String {
+    if grade == 0.0 { t("Horizontal") } else { format!("{:.*}:1", places, 100.0 / grade) }
 }
 
 /// A run:rise slope of 0 is vertical: the grade (percent) it stands for
@@ -48,12 +48,13 @@ fn slope_text(grade: f64) -> String {
 const VERTICAL: f64 = 1e10;
 
 /// The two lines a slope or grade answer echoes, the answered one first.
-fn echo(grade: f64, as_grade: bool) -> String {
-    let slope = crate::tf!("Slope: (run:rise): {}", slope_text(grade)).into_owned();
+/// Measured: with the drawing's grade/slope precision.
+fn echo(grade: f64, as_grade: bool, places: usize) -> String {
+    let slope = crate::tf!("Slope: (run:rise): {}", slope_text(grade, places)).into_owned();
     let percent = if grade == VERTICAL {
         crate::tf!("Grade: (percent): {}", t("Vertical")).into_owned()
     } else {
-        crate::tf!("Grade: (percent): {:.2}", grade).into_owned()
+        crate::tf!("Grade: (percent): {}", format!("{grade:.places$}")).into_owned()
     };
     if as_grade { format!("{percent}\n{slope}") } else { format!("{slope}\n{percent}") }
 }
@@ -78,7 +79,14 @@ enum Step {
 pub struct SlopePointCommand {
     kind: Kind,
     step: Step,
-    metric: bool,
+    /// The mark after elevations (`m`, `'` or none).
+    mark: &'static str,
+    /// Decimal places of the drawing's elevation, unitless and grade/slope
+    /// precisions (measured: the start elevation, the offset default and
+    /// the slope echo).
+    elevation_places: usize,
+    unitless: usize,
+    grade_places: usize,
     start: DVec3,
     direction: Option<DVec2>,
     second: DVec3,
@@ -99,10 +107,14 @@ pub struct SlopePointCommand {
 
 impl SlopePointCommand {
     pub fn new(kind: Kind, document: &document::Document) -> Self {
+        let precision = document::classes::civil::ambient_precision(document);
         SlopePointCommand {
             kind,
             step: Step::Start,
-            metric: document.header.insertion_units == 6,
+            mark: super::point_alignment::unit_mark(document.header.insertion_units),
+            elevation_places: precision.elevation.map_or(3, |p| p as usize),
+            unitless: precision.unitless.map_or(3, |p| p as usize),
+            grade_places: precision.grade_slope.map_or(2, |p| p as usize),
             start: DVec3::ZERO,
             direction: None,
             second: DVec3::ZERO,
@@ -121,8 +133,7 @@ impl SlopePointCommand {
 
     /// The start point's elevation, shown before the direction prompt.
     fn elevation_line(&self) -> String {
-        let unit = if self.metric { "m" } else { "" };
-        crate::tf!("Elevation <{}>", format!("{:.3}{unit}", self.start.z)).into_owned()
+        crate::tf!("Elevation <{}>", format!("{:.*}{}", self.elevation_places, self.start.z, self.mark)).into_owned()
     }
 
     /// Back to the direction prompt for the next run from the same start.
@@ -188,7 +199,7 @@ impl SlopePointCommand {
         let z = self.start.z + g1 * x;
         self.queue = VecDeque::from([at.extend(z)]);
         self.step = Step::AddPoint;
-        CmdResult::ReportMessage(crate::tf!("New point: X: {:.3}, Y: {:.3}, Z: {:.3}", at.x, at.y, z).into_owned())
+        CmdResult::ReportMessage(crate::tf!("New point: X: {}, Y: {}, Z: {}", format!("{:.*}", self.unitless, at.x), format!("{:.*}", self.unitless, at.y), format!("{:.*}", self.unitless, z)).into_owned())
     }
 
     fn next(&mut self) -> Option<String> {
@@ -207,7 +218,7 @@ impl SlopePointCommand {
 
     /// `grade` in percent (a slope answer converted by the caller).
     fn grade_given(&mut self, grade: f64) -> CmdResult {
-        let line = echo(grade, self.as_grade);
+        let line = echo(grade, self.as_grade, self.grade_places);
         if self.step == (Step::Grade { second: false }) && self.kind == Kind::HighLow {
             self.first_grade = grade;
             self.grade = grade;
@@ -246,19 +257,19 @@ impl CadCommand for SlopePointCommand {
             Step::Second => t("Specify second point:"),
             Step::Grade { second } => {
                 let default = if *second { self.first_grade } else { 0.0 };
-                let slope = slope_text(default);
+                let slope = slope_text(default, 2);
                 match (self.kind == Kind::HighLow && !self.toggled, *second, self.as_grade) {
                     (true, false, false) => crate::tf!("First Slope (run:rise) or [Grade] <{}>:", slope).into_owned(),
                     (true, true, false) => crate::tf!("Second Slope (run:rise) or [Grade] <{}>:", slope).into_owned(),
-                    (true, true, true) => crate::tf!("Second Grade (percent) or [Slope] <{:.2}>:", default).into_owned(),
-                    (_, _, true) => crate::tf!("Grade (percent) or [Slope] <{:.2}>:", default).into_owned(),
+                    (true, true, true) => crate::tf!("Second Grade (percent) or [Slope] <{}>:", format!("{default:.*}", self.grade_places)).into_owned(),
+                    (_, _, true) => crate::tf!("Grade (percent) or [Slope] <{}>:", format!("{default:.*}", self.grade_places)).into_owned(),
                     _ => crate::tf!("Slope (run:rise) or [Grade] <{}>:", slope).into_owned(),
                 }
             }
             Step::Distance => t("Distance:"),
             Step::EndElevation => t("Ending Elevation:"),
             Step::Count => crate::tf!("Enter the number of intermediate points <{}>:", self.count).into_owned(),
-            Step::Offset => crate::tf!("Specify an offset <{:.3}>:", self.offset).into_owned(),
+            Step::Offset => crate::tf!("Specify an offset <{}>:", format!("{:.*}", self.unitless, self.offset)).into_owned(),
             Step::Ending => t("Add ending point [Yes/No] <Yes>:"),
             Step::AddPoint => t("Add point [Yes/No] <Yes>:"),
             Step::Description => crate::tf!("Enter a point description <{}>:", self.description.as_deref().unwrap_or(".")).into_owned(),

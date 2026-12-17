@@ -183,6 +183,7 @@ impl CadCommand for MvsetupCommand {
     }
 
     fn prompt(&self) -> String {
+        let no_gap = || crate::entities::prompt_values::length(0.0);
         t!(match self.step {
             Step::PaperSpace => "MVSETUP  Enable paper space? [No/Yes] <Y>:",
             Step::Scale => "MVSETUP  Enter the scale factor <1>:",
@@ -198,8 +199,18 @@ impl CadCommand for MvsetupCommand {
             Step::SecondCorner => "MVSETUP  Specify opposite corner:",
             Step::Columns => "MVSETUP  Enter number of viewports in X direction <2>:",
             Step::Rows => "MVSETUP  Enter number of viewports in Y direction <2>:",
-            Step::GapX => "MVSETUP  Specify distance between viewports in X direction <0>:",
-            Step::GapY => "MVSETUP  Specify distance between viewports in Y direction <0>:",
+            Step::GapX =>
+                return crate::tf!(
+                    "MVSETUP  Specify distance between viewports in X direction <{}>:",
+                    no_gap()
+                )
+                .into_owned(),
+            Step::GapY =>
+                return crate::tf!(
+                    "MVSETUP  Specify distance between viewports in Y direction <{}>:",
+                    no_gap()
+                )
+                .into_owned(),
             Step::Delete => "MVSETUP  Select the objects to delete:",
             Step::Viewports => "MVSETUP  Select the viewports to scale:",
             Step::PaperUnits => "MVSETUP  Enter the number of paper space units <1>:",
@@ -407,5 +418,19 @@ mod typed_unit_tests {
         assert_eq!(command.columns, 6);
         command.step = Step::Rows;
         assert!(command.on_text_input("2.5").is_none(), "not a whole number");
+    }
+
+    /// The gap between viewports is a length: its default follows LUNITS.
+    #[test]
+    fn mvsetup_gap_defaults_follow_lunits() {
+        use crate::modules::prompt_units_test_support::in_drawing_units;
+        let mut command = MvsetupCommand::new(None, ((0.0, 0.0), (100.0, 100.0)));
+        for (step, axis) in [(Step::GapX, "X"), (Step::GapY, "Y")] {
+            command.step = step;
+            assert_eq!(
+                in_drawing_units(|| command.prompt()),
+                format!("MVSETUP  Specify distance between viewports in {axis} direction <0\">:")
+            );
+        }
     }
 }

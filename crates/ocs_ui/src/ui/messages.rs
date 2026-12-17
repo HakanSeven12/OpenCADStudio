@@ -190,7 +190,7 @@ pub enum ContextMenuNav {
 /// Which in-canvas modal dialog is currently open (Plan B). At most one shows
 /// at a time; dialog-specific data lives in its own fields. Closed via the
 /// modal's ✕ (`Message::CloseModal`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ModalKind {
     /// FILTER (and the Layer Manager's Layer Filter): a floating window.
     Filter,
@@ -330,10 +330,15 @@ pub enum ModalKind {
     /// Fonts referenced by the drawing are missing on this machine.
     MissingFonts,
     RecoveryPrompt,
+    /// The recovery copies (`.sv$`) of drawings a session that ended left
+    /// unsaved: open or delete each (DRAWINGRECOVERY, #5064).
+    DrawingRecovery,
     Options,
     FindReplace,
     /// OVERKILL settings for the selected objects.
     Overkill,
+    /// ARRAYCLASSIC: a rectangular or polar array set up in one window.
+    ArrayClassic,
     /// CONFORMSURFACE: the surface conformance report's settings.
     ConformSurface,
     /// CONFORMSTRING: the string conformance report's settings.
@@ -869,6 +874,7 @@ impl ModalKind {
             | K::SaveDialog
             | K::Recovery
             | K::RecoveryPrompt
+            | K::DrawingRecovery
             | K::ConversionLoss
             | K::AecDropWarning
             | K::ImportFile
@@ -1322,6 +1328,10 @@ pub enum RecoveryMsg {
     Decline,
     SaveAs,
     ShowLog,
+    /// Drawing Recovery: open this recovery copy in a tab of its own.
+    CopyOpen(std::path::PathBuf),
+    /// Drawing Recovery: delete this recovery copy.
+    CopyDelete(std::path::PathBuf),
 }
 
 /// The point style dialog: the messages it sends the application.
@@ -1376,6 +1386,8 @@ pub enum ControlMsg {
     CaptureFrame {
         redrew: bool,
     },
+    /// What a `dialog_inspect` request found in the dialog: its result.
+    DialogInspected(serde_json::Value),
     Toggle,
     /// Copy a ready-to-paste MCP client config for this install (#2401).
     CopySetup,
@@ -1563,6 +1575,7 @@ pub enum BlockEditMsg {
     ChangesCancel,
     PickerName(String),
     PickerSelect(String),
+    PickerListScrolled(crate::ui::list_keys::ListView),
     PickerApply,
     /// Switch to an already-open BEDIT block tab.
     Switch(String),
@@ -1793,6 +1806,7 @@ pub enum ToleranceDialogMsg {
 #[derive(Debug, Clone)]
 pub enum BlockCycleMsg {
     Select(usize),
+    ListScrolled(crate::ui::list_keys::ListView),
     Enable(usize, bool),
     Move(usize, bool),
     Apply,
@@ -1962,8 +1976,12 @@ pub enum StatusBarMsg {
     ToggleTransparencyDisplay,
     /// Toggle the Quick Properties floating panel.
     ToggleQuickProperties,
+    /// Show or hide the current workspace's name on the status bar (#4930).
+    ToggleWorkspaceLabel,
     /// Toggle selection cycling for overlapping objects.
     ToggleSelectionCycling,
+    /// Toggle press-and-drag lasso selection (PICKAUTO bit 4).
+    ToggleLasso,
     /// Toggle the selection-filter type picker open/closed.
     ToggleSelectionFilterPopup,
     /// Close the selection-filter type picker.
@@ -2018,6 +2036,10 @@ pub enum PanelsMsg {
     ToggleFileTabs,
     /// Toggle the layout tabs at the bottom (LAYOUTTAB).
     ToggleLayoutTabs,
+    /// Toggle the floating Table Cell panel.
+    ToggleTableCellPanel,
+    /// Toggle the floating Hatch panel (HPDLGMODE).
+    ToggleHatchPanel,
     /// Toggle clean-screen mode (hide ribbon + side panels).
     ToggleCleanScreen,
     /// Toggle a ribbon dropdown open/closed.
@@ -2298,12 +2320,14 @@ pub enum AttachFileMsg {
     AttachPicked(std::path::PathBuf, u32),
 }
 
-/// A LANDXMLIMPORT read: the `<CgPoint>` survey points and the TIN surfaces,
+/// A LANDXMLIMPORT read: the `<CgPoint>` survey points, the TIN surfaces and
+/// the alignments,
 /// in drawing coordinates (x = easting, y = northing).
 #[derive(Debug, Clone, Default)]
 pub struct LandXmlData {
     pub points: Vec<[f64; 3]>,
     pub surfaces: Vec<LandXmlSurface>,
+    pub alignments: ocs_survey::landxml_read::Alignments,
 }
 
 /// A LandXML `<Surface>` TIN definition: its points and faces as given,

@@ -426,8 +426,12 @@ impl MlineEditCommand {
                 }
             }
             Tool::CornerJoint => {
-                move_closest_end(&mut first, &first_target.style, first_end?, intersection);
-                move_closest_end(&mut second, &second_target.style, second_end?, intersection);
+                let (first_end, second_end) = (first_end?, second_end?);
+                move_closest_end(&mut first, &first_target.style, first_end, intersection);
+                move_closest_end(&mut second, &second_target.style, second_end, intersection);
+                miter_corner(&mut first, first_end, &mut second, second_end);
+                crate::modules::draw::draw::mline::sync_mline_element_parameters(&mut first, &first_target.style);
+                crate::modules::draw::draw::mline::sync_mline_element_parameters(&mut second, &second_target.style);
             }
             _ => return None,
         }
@@ -998,6 +1002,10 @@ fn gap_elements(
     elements: Option<Vec<usize>>,
 ) {
     let normal = DVec3::new(mline.normal.x, mline.normal.y, mline.normal.z);
+    // The fill is cut only where the whole multiline is: a gap in its outer
+    // lines alone (a tee, an open or merged cross) leaves the fill whole, or
+    // the opening showed as a hole (#2068).
+    let whole = elements.is_none();
     let elements = elements.unwrap_or_else(|| (0..mline.style_element_count).collect());
     for element in elements {
         let Some((a, b)) = element_segment(mline, segment, element) else {
@@ -1018,9 +1026,34 @@ fn gap_elements(
         let high = crossings.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         if let Some(element) = mline.vertices[segment].segments.get_mut(element) {
             remove_drawn_range(&mut element.parameters, length, low, high);
-            add_cut_range(&mut element.area_fill_parameters, length, low, high);
+            if whole {
+                add_cut_range(&mut element.area_fill_parameters, length, low, high);
+            }
         }
     }
+}
+
+/// The ends of a corner joint, both at the corner, meet along its bisector:
+/// each end's miter runs along it, so a line of one meets the matching line
+/// of the other and the fill closes the corner, instead of both ending
+/// square across the centre lines (#2068).
+fn miter_corner(first: &mut MLine, first_end: usize, second: &mut MLine, second_end: usize) {
+    let into = |mline: &MLine, end: usize| {
+        let before = if end == 0 { 1 } else { end.checked_sub(1)? };
+        let at = mline.vertices.get(end)?.position;
+        let from = mline.vertices.get(before)?.position;
+        DVec3::new(at.x - from.x, at.y - from.y, at.z - from.z).try_normalize()
+    };
+    let (Some(a), Some(b)) = (into(first, first_end), into(second, second_end)) else {
+        return;
+    };
+    // The bisector of the two arms leaving the corner.
+    let Some(miter) = (-(a + b)).try_normalize() else {
+        return;
+    };
+    let miter = document::types::Vector3::new(miter.x, miter.y, miter.z);
+    first.vertices[first_end].miter = miter;
+    second.vertices[second_end].miter = miter;
 }
 
 /// The outer element of `segment` on the side of `toward`.

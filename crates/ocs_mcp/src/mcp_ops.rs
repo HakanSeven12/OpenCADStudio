@@ -863,6 +863,11 @@ pub static PLOT: OpDef = OpDef {
             "SVG only: tag each drawn item with its drawing layer as data-layer groups the consumer can toggle.",
         ),
         opt(
+            "pdf_layers",
+            Ty::Bool,
+            "PDF only: put each drawing layer in its own PDF layer (default true); false plots a flat PDF.",
+        ),
+        opt(
             "non_scaling_stroke",
             Ty::Bool,
             "SVG only: keep stroke widths constant under downstream SVG transforms (web maps).",

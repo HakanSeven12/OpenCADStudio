@@ -26,3 +26,4 @@ On a layout:
 ## Notes
 - If the viewports do not fit in the bounding area with the gaps you gave, the command stops with a message.
 - The numbers of columns and rows are whole numbers and take arithmetic (`=2*2`); see [Typing numbers](Precision-Drawing#typing-numbers).
+- The default distances between viewports in angle brackets use the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)).

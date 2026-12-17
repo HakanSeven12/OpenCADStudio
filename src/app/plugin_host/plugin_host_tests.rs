@@ -7749,8 +7749,8 @@ fn op_invoke_entity_create_refuses_bad_field_keys_and_an_all_refused_request() {
                         r#""/civil/glyph":"x"}}"#,
                     ),
                 ),
-                item(2, r#"{"kind":"cogo_point","params":{"/common/layer":"Walls"}}"#),
-                item(3, r#"{"kind":"cogo_point","params":{"/civil/name":"P1"}}"#),
+                item(2, r#"{"kind":"cogo_point","params":{"/civil/position":[0,0,null],"/common/layer":"Walls"}}"#),
+                item(3, r#"{"kind":"cogo_point","params":{"/civil/position":[0,0,null],"/civil/name":"   "}}"#),
                 item(4, r#"{"kind":"cogo_point","params":{"/common/handle":"1F"}}"#),
                 item(5, r#"{"kind":"alignment","params":{}}"#),
                 item(6, r#"{"kind":"tin_surface","params":{"/civil/name":""}}"#),
@@ -7793,9 +7793,9 @@ fn op_invoke_entity_create_refuses_bad_field_keys_and_an_all_refused_request() {
     assert_eq!(errors(0)[0].path, "/from_entity");
     assert_eq!(errors(1)[0].code, "UnknownField");
     assert_eq!(errors(1)[0].path, "/civil/glyph");
-    assert_eq!(errors(2)[0].code, "NotServedByCreate");
+    assert_eq!(errors(2)[0].code, "UnknownLayer");
     assert_eq!(errors(2)[0].path, "/common/layer");
-    assert_eq!(errors(3)[0].code, "NotServedByCreate");
+    assert_eq!(errors(3)[0].code, "InvalidValue");
     assert_eq!(errors(3)[0].path, "/civil/name");
     // A given handle carries the boundary's own code.
     assert_eq!(errors(4)[0].code, "HostAssignedField");

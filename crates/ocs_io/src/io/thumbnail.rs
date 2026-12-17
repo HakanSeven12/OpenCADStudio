@@ -48,9 +48,34 @@ pub fn from_screenshot(
         cropped.size.height,
         cropped.rgba.to_vec(),
     )?;
-    let (cw, ch) = canvas_dims(cropped.size.width as f64 / cropped.size.height as f64);
+    let rgba = trim_to_content(rgba);
+    let (cw, ch) = canvas_dims(rgba.width() as f64 / rgba.height() as f64);
     let resized = image::imageops::resize(&rgba, cw, ch, image::imageops::FilterType::Triangle);
     encode(image::DynamicImage::ImageRgba8(resized).into_rgb8(), png)
+}
+
+/// The part of a clean capture the drawing covers, with a small margin: the
+/// view around it is the background colour (the corner pixel), and keeping it
+/// would shrink the drawing to a few faint pixels in a window-shaped strip.
+/// A capture showing nothing but background is kept whole.
+fn trim_to_content(img: image::RgbaImage) -> image::RgbaImage {
+    let bg = img.get_pixel(0, 0).0;
+    let differs = |p: &image::Rgba<u8>| (0..3).any(|c| p.0[c].abs_diff(bg[c]) > 16);
+    let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0, 0);
+    for (x, y, p) in img.enumerate_pixels() {
+        if differs(p) {
+            (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+        }
+    }
+    if x0 > x1 {
+        return img;
+    }
+    let margin = ((x1 - x0).max(y1 - y0) / 16).max(4);
+    let x0 = x0.saturating_sub(margin);
+    let y0 = y0.saturating_sub(margin);
+    let x1 = (x1 + margin).min(img.width() - 1);
+    let y1 = (y1 + margin).min(img.height() - 1);
+    image::imageops::crop_imm(&img, x0, y0, x1 - x0 + 1, y1 - y0 + 1).to_image()
 }
 
 /// Longest edge of the generated thumbnail, in pixels.
@@ -216,6 +241,20 @@ mod tests {
         v.extend_from_slice(&((14 + bi_size + palette) as u32).to_le_bytes());
         v.extend_from_slice(dib);
         v
+    }
+
+    #[test]
+    fn trim_keeps_the_drawing_and_a_margin() {
+        let mut img = image::RgbaImage::from_pixel(1000, 400, image::Rgba([40, 44, 52, 255]));
+        for i in 450..550 {
+            img.put_pixel(i, 150, image::Rgba([255, 255, 255, 255]));
+            img.put_pixel(500, i - 350, image::Rgba([255, 255, 255, 255]));
+        }
+        let t = trim_to_content(img);
+        // 100 x 100 of drawing plus 6 px on each side.
+        assert_eq!((t.width(), t.height()), (112, 112));
+        let blank = image::RgbaImage::from_pixel(50, 20, image::Rgba([0, 0, 0, 255]));
+        assert_eq!(trim_to_content(blank).dimensions(), (50, 20));
     }
 
     #[test]

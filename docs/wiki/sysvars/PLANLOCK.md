@@ -15,6 +15,7 @@ related: PLAN, 3DORBIT, NAVVCUBE, SPACEMOUSE
 ## Notes
 - **Model space only.** The lock does nothing on a paper sheet or inside a layout viewport: there you can turn the view of the viewport as without the lock, and the ViewCube shows no lock button.
 - Each open drawing has its own lock. A change affects only the current drawing.
+- In a split model view, each view has its own lock. A change affects only the active view: the one under the cursor, which shows the ViewCube. A new view starts with the lock of the view that you split.
 - Turn it on when you draw only in 2D, to stop an accidental orbit. Turning it on sets a tilted view to the plan view.
 - While it is on, an orbit gesture of the mouse pans instead, the trackpad does not orbit, and a 3D mouse only pans and zooms. Picking **3D** for the 3D mouse turns `PLANLOCK` off.
 - A command or a ViewCube click that tilts the view asks first: **Allow once** shows the tilted view and allows 3D until the view is back in plan view, **Unlock** turns `PLANLOCK` off. Esc keeps the plan view. [`3DORBIT`](3DORBIT-Command) asks before it starts.

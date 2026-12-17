@@ -97,7 +97,7 @@ On Windows and macOS, assign the buttons in the 3Dconnexion settings, which that
 
 If you draw only in 2D, lock the model view to the drafting plane: click the lock in the lower-right corner of the ViewCube, or set [`PLANLOCK`](PLANLOCK-System-Variable) to 1. The view stays a plan view. An orbit gesture of the mouse pans instead, and a 3D mouse only pans and zooms. Picking **3D** for the 3D mouse turns the lock off. A command or a ViewCube click that would tilt the view asks first: allow it once, or unlock.
 
-The lock is limited to model space, and each drawing has its own. It does nothing on a paper sheet or inside a viewport.
+The lock is limited to model space, and each drawing has its own. In a split model view, each view has its own lock, so you can keep one view flat and turn another. The lock does nothing on a paper sheet or inside a viewport.
 
 ## Several drawings
 

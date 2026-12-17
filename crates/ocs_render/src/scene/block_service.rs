@@ -255,7 +255,13 @@ fn is_enhanced_block_key(key: &str) -> bool {
 /// Handles PURGE may not remove either: dynamic blocks (above), plus every
 /// anonymous record a dynamic block sources its `*U` variants from.
 fn dynamic_block_handles(document: &Document) -> HashSet<Handle> {
-    let mut protected: HashSet<Handle> = HashSet::new();
+    dynamic_families(document).into_iter().flatten().collect()
+}
+
+/// Each dynamic block with the anonymous records its dictionary reaches.
+fn dynamic_families(document: &Document) -> Vec<HashSet<Handle>> {
+    let records: HashSet<Handle> = document.block_records.iter().map(|r| r.handle).collect();
+    let mut families = Vec::new();
     for record in document.block_records.iter() {
         let Some(dictionary) = extension_dictionary(document, record.handle) else {
             continue;
@@ -267,12 +273,12 @@ fn dynamic_block_handles(document: &Document) -> HashSet<Handle> {
         {
             continue;
         }
-        protected.insert(record.handle);
-        collect_dictionary_tree(document, dictionary.handle, &mut protected);
+        let mut family = HashSet::from([record.handle]);
+        collect_dictionary_tree(document, dictionary.handle, &mut family);
+        family.retain(|handle| records.contains(handle));
+        families.push(family);
     }
-    let records: HashSet<Handle> = document.block_records.iter().map(|r| r.handle).collect();
-    protected.retain(|handle| records.contains(handle));
-    protected
+    families
 }
 
 /// Every handle reachable from a dynamic block's extension dictionary: the
@@ -308,8 +314,21 @@ fn extension_dictionary(
 /// caller's loop (a removed definition frees whatever only its members
 /// referenced), so this is one evaluation of the fixed point.
 pub fn purge_candidates(document: &Document, open_edits: &[Handle]) -> Vec<String> {
-    let dynamic = dynamic_block_handles(document);
     let (handles, names) = referenced_blocks(document);
+    // A dynamic block nothing references, by itself or through one of its
+    // `*U` variants, is purged like any other block (#5143); one in use
+    // keeps its variants too.
+    let named: HashSet<Handle> = document
+        .block_records
+        .iter()
+        .filter(|record| names.contains(&record.name.to_ascii_uppercase()))
+        .map(|record| record.handle)
+        .collect();
+    let dynamic: HashSet<Handle> = dynamic_families(document)
+        .into_iter()
+        .filter(|family| family.iter().any(|h| handles.contains(h) || named.contains(h)))
+        .flatten()
+        .collect();
     document
         .block_records
         .iter()
@@ -334,8 +353,13 @@ fn referenced_blocks(document: &Document) -> (HashSet<Handle>, HashSet<String>) 
         for use_ in entity_block_uses(document, entity, 1.0) {
             if !use_.block.is_null() {
                 handles.insert(use_.block);
+                // A `*U` variant uses the dynamic block it was evaluated from.
+                handles.extend(representation_source(document, use_.block));
             }
             names.insert(use_.insert.block_name.to_ascii_uppercase());
+        }
+        if let EntityType::Insert(insert) = entity {
+            handles.extend(document.dynamic_definition_for_insert(insert.common.handle));
         }
     }
     for style in document.dim_styles.iter() {
@@ -453,6 +477,20 @@ pub fn erase_unreferenced(scene: &mut Scene, names: &[String]) -> usize {
     stored.len()
 }
 
+/// The dynamic block an evaluated `*U` record names in its
+/// `AcDbBlockRepBTag` data.
+fn representation_source(document: &Document, record: Handle) -> Option<Handle> {
+    document
+        .object_xdata(record)?
+        .get_record("AcDbBlockRepBTag")?
+        .values
+        .iter()
+        .find_map(|value| match value {
+            document::xdata::XDataValue::Handle(handle) if !handle.is_null() => Some(*handle),
+            _ => None,
+        })
+}
+
 /// Erase the definitions named `stored`: their members, both markers and the
 /// referencing `inserts`. Returns how many entities went.
 fn erase_definitions(scene: &mut Scene, stored: &[String], inserts: &[Handle]) -> usize {
@@ -493,6 +531,12 @@ fn erase_definitions(scene: &mut Scene, stored: &[String], inserts: &[Handle]) -
         scene.session.document.remove_entity(handle);
         scene.clear_derived_caches_for(handle);
     }
+    let gone: HashSet<Handle> = stored
+        .iter()
+        .filter_map(|name| scene.session.document.block_records.get(name))
+        .map(|record| record.handle)
+        .collect();
+    drop_objects_owned_by(&mut scene.session.document, &gone);
     for name in stored {
         scene.session.document.block_records.remove(name);
     }
@@ -500,6 +544,35 @@ fn erase_definitions(scene: &mut Scene, stored: &[String], inserts: &[Handle]) -
     scene.invalidate_dependency_index();
     scene.bump_entities_restyled_with_block_deps(&removed_changes, &[], stored);
     erased
+}
+
+/// Drop the objects whose owner chain reaches one of the records `gone`:
+/// their extension dictionaries and what those hold (a dynamic block's
+/// evaluation graph and its nodes), so no object outlives its record.
+fn drop_objects_owned_by(document: &mut Document, gone: &HashSet<Handle>) {
+    if gone.is_empty() {
+        return;
+    }
+    let owned: Vec<Handle> = document
+        .objects
+        .keys()
+        .copied()
+        .filter(|&handle| {
+            let mut at = handle;
+            // ponytail: depth cap for a cyclic owner chain; real trees are a few levels deep.
+            for _ in 0..32 {
+                match document.object_owner(at) {
+                    Some(owner) if gone.contains(&owner) => return true,
+                    Some(owner) if !owner.is_null() && owner != at => at = owner,
+                    _ => return false,
+                }
+            }
+            false
+        })
+        .collect();
+    for handle in owned {
+        document.objects.remove(&handle);
+    }
 }
 
 /// Drop `SortEntitiesTable` objects whose owning block record is gone (a
@@ -1052,10 +1125,34 @@ mod tests {
                 .to_string(),
             "block \"SVC_DYN\" holds dynamic-block data"
         );
+        // Nothing references it: PURGE takes it and its variant (#5143).
+        let candidates = purge_candidates(&scene.session.document, &[]);
+        assert!(candidates.contains(&"SVC_DYN".to_string()));
+        assert!(candidates.contains(&"*U_VARIANT".to_string()));
+        // A reference to the variant keeps the whole family.
+        add_insert(&mut scene, "*U_VARIANT", None);
+        let candidates = purge_candidates(&scene.session.document, &[]);
         assert!(
-            !purge_candidates(&scene.session.document, &[]).contains(&"SVC_DYN".to_string())
-                && !purge_candidates(&scene.session.document, &[]).contains(&"*U_VARIANT".to_string()),
-            "purge took a dynamic block or its variant"
+            !candidates.contains(&"SVC_DYN".to_string())
+                && !candidates.contains(&"*U_VARIANT".to_string()),
+            "purge took a dynamic block in use or its variant"
+        );
+    }
+
+    #[test]
+    fn purging_a_dynamic_block_takes_its_dictionaries() {
+        let mut scene = scene();
+        define(&mut scene, "SVC_DYN");
+        let record = attach_dynamic_block(&mut scene, "SVC_DYN");
+        let xdict = scene.session.document.extension_dictionary_handle(record).unwrap();
+        for name in purge_candidates(&scene.session.document, &[]) {
+            erase(&mut scene, &name).expect("a candidate erases");
+        }
+        assert!(scene.session.document.block_records.get("SVC_DYN").is_none());
+        assert!(scene.session.document.block_records.get("*U_VARIANT").is_none());
+        assert!(
+            !scene.session.document.objects.values().any(|o| matches!(o, ObjectType::Dictionary(d) if d.owner == record || d.owner == xdict)),
+            "a dictionary outlived its record"
         );
     }
 

@@ -856,16 +856,16 @@ fn swept(profile: &[sweep::Curve], pieces: &[Piece], frame: [Vec3; 4], tangent: 
 /// A path as sweep curves.
 fn path_curves(pieces: &[Piece]) -> Vec<sweep::Curve> {
     let mut out = Vec::new();
-    let mut last_spline: Option<*const NurbsCurve3> = None;
     for piece in pieces {
         match piece {
             Piece::Line(a, b) => out.push(sweep::Curve::Line { start: a.to_array(), end: b.to_array() }),
             Piece::Planar(plane, curve, forward) => out.extend(plane_curves(plane, curve, *forward).unwrap_or_default()),
-            // A spline's knot spans are one curve.
-            Piece::Spline(curve, ..) => {
-                if last_spline != Some(curve as *const _) {
+            // A spline's knot spans are one curve: its first span stands for
+            // it. Each span holds its own copy of the curve, so telling them
+            // apart by address put the whole curve in once per span (#5116).
+            Piece::Spline(curve, from, _) => {
+                if *from <= curve.domain().0 {
                     out.push(nurbs3(curve));
-                    last_spline = Some(curve as *const _);
                 }
             }
         }

@@ -5919,6 +5919,7 @@ impl MultiPipeline {
         self.shared_overlays.clear();
         self.text_atlas = None;
         self.analytic_base = None;
+        self.hidden_placements.clear();
         self.mesh_batch_cache.clear();
         self.block_geometry.clear();
         for inner in &mut self.inners {
@@ -5986,6 +5987,7 @@ impl MultiPipeline {
             .retain(|_, entry| std::sync::Arc::strong_count(&entry.1) > 1);
         self.block_geometry.clear();
         self.prune_shared_overlays();
+        self.hidden_placements.retain(|_, copy| copy.upgrade().is_some());
         if self.inners.iter().all(|inner| inner.slot_id == u64::MAX) {
             self.analytic_base = None;
         }
@@ -6455,6 +6457,11 @@ pub struct MultiPipeline {
     /// placements, keyed like a slot's `analytic_key`: views freezing layers
     /// each draw a copy of the placements (`Pipeline::hide_analytic`).
     pub(in crate::scene) analytic_base: Option<(u64, AnalyticCopy)>,
+    /// Those copies, keyed like a slot's `analytic_key`: one copy depends only
+    /// on the base and the objects hidden, so views hiding the same objects
+    /// draw the copy the first of them made, whatever their scale. Only the
+    /// slots drawing a copy keep it.
+    pub(in crate::scene) hidden_placements: rustc_hash::FxHashMap<u64, HiddenPlacements>,
     /// The glyph atlas every slot draws text with, and the revision of the
     /// CPU atlas it holds (`share_text_atlas`).
     pub(in crate::scene) text_atlas: Option<(u64, std::sync::Arc<text_gpu::TextAtlasGpu>)>,
@@ -6665,6 +6672,50 @@ struct AnalyticSource<'a> {
     depth_generation: u64,
     contributors: &'a wire_arena::ContributorSet,
     partition_depth_generation: u64,
+}
+
+/// A view's copy of the base's block, circle and ellipse placements with the
+/// objects it hides left out, held weakly by the pipeline for the other views
+/// hiding the same objects (`MultiPipeline::hidden_placements`).
+pub(in crate::scene) struct HiddenPlacements {
+    blocks: std::sync::Weak<Vec<BlockWireGpu>>,
+    circles: std::sync::Weak<Vec<CircleGpu>>,
+    ellipses: std::sync::Weak<Vec<EllipseGpu>>,
+    contributors: wire_arena::ContributorSet,
+    partition_depth_generation: u64,
+}
+
+impl HiddenPlacements {
+    /// The copy `slot` draws.
+    pub(in crate::scene) fn of(slot: &Pipeline) -> Self {
+        Self {
+            blocks: std::sync::Arc::downgrade(&slot.gpu_block_wires),
+            circles: std::sync::Arc::downgrade(&slot.gpu_circles),
+            ellipses: std::sync::Arc::downgrade(&slot.gpu_ellipses),
+            contributors: slot.partition_contributors.clone(),
+            partition_depth_generation: slot.partition_depth_generation,
+        }
+    }
+
+    /// The copy while a slot still draws it.
+    #[allow(clippy::type_complexity)]
+    pub(in crate::scene) fn upgrade(
+        &self,
+    ) -> Option<(
+        std::sync::Arc<Vec<BlockWireGpu>>,
+        std::sync::Arc<Vec<CircleGpu>>,
+        std::sync::Arc<Vec<EllipseGpu>>,
+        wire_arena::ContributorSet,
+        u64,
+    )> {
+        Some((
+            self.blocks.upgrade()?,
+            self.circles.upgrade()?,
+            self.ellipses.upgrade()?,
+            self.contributors.clone(),
+            self.partition_depth_generation,
+        ))
+    }
 }
 
 /// GPU copies of `source`'s instance buffers, with its recorded slots pointed
@@ -7142,6 +7193,7 @@ impl MultiPipeline {
             mesh_batch_cache: Default::default(),
             wire_buffer_cache: rustc_hash::FxHashMap::default(),
             shared_overlays: rustc_hash::FxHashMap::default(),
+            hidden_placements: rustc_hash::FxHashMap::default(),
             text_atlas: None,
             analytic_base: None,
             arena_pool: ArenaPool::default(),
@@ -7172,6 +7224,7 @@ impl iced::widget::shader::Pipeline for MultiPipeline {
             mesh_batch_cache: Default::default(),
             wire_buffer_cache: rustc_hash::FxHashMap::default(),
             shared_overlays: rustc_hash::FxHashMap::default(),
+            hidden_placements: rustc_hash::FxHashMap::default(),
             text_atlas: None,
             analytic_base: None,
             arena_pool: ArenaPool::default(),

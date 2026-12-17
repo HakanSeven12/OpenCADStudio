@@ -2772,20 +2772,31 @@ fn start_trim(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<T
             let document::EntityType::Insert(insert) = entity else {
                 return None;
             };
-            let children = insert.block_entities_from_document(document)?;
-            let pieces = insert
-                .explode(&children)
-                .into_iter()
-                // Only what can cut (and nested blocks): text,
-                // fills and dimensions would only cost memory.
-                .filter(|child| {
-                    (is_trim_boundary_entity(child)
-                        || matches!(child, document::EntityType::Insert(_)))
-                        && !crate::scene::block_construction::is_construction(
-                            child.common(),
-                        )
-                })
-                .collect();
+            let mut pieces = Vec::new();
+            let mut open = vec![(insert, 0)];
+            while let Some((insert, depth)) = open.pop() {
+                let Some(children) = insert.block_entities_from_document(document) else {
+                    continue;
+                };
+                for child in insert.explode(&children) {
+                    if crate::scene::block_construction::is_construction(child.common()) {
+                        continue;
+                    }
+                    match child {
+                        // A block inside the block cuts through its own
+                        // contents; the limit stops one that holds itself.
+                        document::EntityType::Insert(nested) => {
+                            if depth < 16 {
+                                open.push((nested, depth + 1));
+                            }
+                        }
+                        // Only what can cut: text, fills and dimensions
+                        // would only cost memory.
+                        child if is_trim_boundary_entity(&child) => pieces.push(child),
+                        _ => {}
+                    }
+                }
+            }
             Some((handle, pieces))
         })
         .collect();

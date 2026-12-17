@@ -60,13 +60,13 @@ fn open(app: &mut OpenCADStudio, path: &std::path::Path) {
     let _ = app.update(crate::app::Message::DocumentFile(
         crate::ui::messages::DocumentFileMsg::FileOpened(
             11,
-            Ok((
+            Ok(Box::new((
                 "saved_on_layout1.dxf".to_string(),
                 path.to_path_buf(),
                 document,
                 caches,
                 None,
-            )),
+            ))),
         ),
     ));
 }

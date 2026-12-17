@@ -772,6 +772,69 @@ mod upgrade_tests {
     }
 
     #[test]
+    fn ifc_reload_uses_tab_bound_bytes_and_rejects_rebinding_during_work() {
+        use document::{ifccad::IfccadExternalSourceLocation, Format};
+        use std::sync::Arc;
+        let _lock = crate::headless_ui_lock();
+        let (mut app, dir, _) = setup();
+        let i = app.active_tab;
+        let (original, _) = document::Dxf
+            .read(include_bytes!(
+                "../../../tests/fixtures/ifc-xref/saved-v3-xref.dxf"
+            ))
+            .unwrap();
+        let mut native = document::Ifccad.export_ifccad(&original).unwrap().drawing;
+        let name = "bound-only.ifc";
+        for source in &mut native.external_sources {
+            source.location = IfccadExternalSourceLocation::SearchFileName {
+                file_name: name.into(),
+            };
+            source.cad_path_spelling = None;
+        }
+        let bytes = document::ifccad::encode_ifccad_document(&native).unwrap();
+        let (opened, session) = ocs_save::read_ifccad_for_edit(bytes.bytes()).unwrap();
+        let session = session.unwrap();
+        let mut doc = opened.document;
+        let block = doc
+            .block_records
+            .iter()
+            .find(|r| r.xref_path == name)
+            .unwrap()
+            .handle;
+        session.prepare_cad_external_sources(&mut doc).unwrap();
+        let bind = |bytes: &[u8]| {
+            session
+                .bind_external_source_bytes(block, name, name.into(), Arc::new(bytes.to_vec()))
+                .unwrap();
+        };
+        bind(include_bytes!(
+            "../../../tests/fixtures/ifc-xref/saved-v3-source.ifc"
+        ));
+        app.tabs[i].scene.session.document = doc;
+        app.tabs[i].current_path = Some(dir.path().join("host.ifccad"));
+        app.tabs[i].ifccad_session = Some(session.clone());
+        assert!(!dir.path().join(name).exists());
+        let reload = |app: &mut OpenCADStudio| {
+            app.start_ifc_reload(Some(vec![block.value()]), Vec::new())
+                .unwrap()
+        };
+        let initial_depth = app.tabs[i].history.undo_stack.len();
+        let task = reload(&mut app);
+        app.drive_headless_task(task).unwrap();
+        assert_eq!(app.tabs[i].history.undo_stack.len(), initial_depth + 1);
+        let accepted = app.tabs[i].scene.session.document.clone();
+        assert!(!ifc_slice::source_keys(&accepted, block).unwrap().is_empty());
+        let undo = app.tabs[i].history.undo_stack.len();
+        let task = reload(&mut app);
+        bind(include_bytes!(
+            "../../../tests/fixtures/ifc-xref/wall-moved.ifc"
+        ));
+        app.drive_headless_task(task).unwrap();
+        assert_eq!(app.tabs[i].history.undo_stack.len(), undo);
+        assert_eq!(app.tabs[i].scene.session.document, accepted);
+    }
+
+    #[test]
     fn ifc_menu_reload_routes_share_one_job_and_discard_late_results() {
         use crate::ui::window::xref_manager::{XrefMsg, XrefPaletteOp};
         let _lock = crate::headless_ui_lock();

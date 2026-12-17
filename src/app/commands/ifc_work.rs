@@ -56,6 +56,7 @@ impl OpenCADStudio {
         let tab = &self.tabs[self.active_tab];
         let target = (tab.id, tab.document_generation, tab.edit_revision);
         let host = tab.current_path.clone();
+        let source_generation = tab.ifccad_session.as_ref().map(|s| s.source_generation());
         let base = host
             .as_deref()
             .and_then(Path::parent)
@@ -113,6 +114,8 @@ impl OpenCADStudio {
                         }
                         if (tab.id, tab.document_generation, tab.edit_revision) != target
                             || tab.current_path != host
+                            || tab.ifccad_session.as_ref().map(|s| s.source_generation())
+                                != source_generation
                             || tab.active_block_edit.is_some()
                             || tab.active_cmd.is_some()
                             || tab.scene.session.document != before
@@ -155,6 +158,8 @@ impl OpenCADStudio {
         let base = tab.current_path.as_deref()?.parent()?.to_path_buf();
         let doc = &tab.scene.session.document;
         let mut paths = Vec::new();
+        let session = tab.ifccad_session.clone();
+        let mut disk_keys = FxHashSet::default();
         let mut ifcs = FxHashSet::default();
         let mut other = FxHashSet::default();
         for b in doc.block_records.iter().filter(|b| {
@@ -165,7 +170,16 @@ impl OpenCADStudio {
                     .is_none_or(|keys| keys.contains(&b.handle.value()))
         }) {
             if ifc_slice::is_ifc(Path::new(&b.xref_path)) {
-                paths.push(b.xref_path.clone());
+                // A tab can bind bytes independently of a same-named disk file.
+                // Only disk-backed sources can use a disk hash to skip reload.
+                if session
+                    .as_ref()
+                    .and_then(|s| s.external_source_bytes(b.handle, &b.xref_path))
+                    .is_none()
+                {
+                    paths.push(b.xref_path.clone());
+                    disk_keys.insert(b.handle);
+                }
                 ifcs.insert(b.handle);
             } else {
                 other.insert(b.handle);
@@ -175,7 +189,7 @@ impl OpenCADStudio {
             return None;
         }
         let mut cache = tab.ifc_reload_cache.clone();
-        cache.restrict_to(&ifcs);
+        cache.restrict_to(&disk_keys);
         let unloaded: Vec<_> = ifcs
             .iter()
             .filter(|h| tab.xref_unloaded.contains(&h.value()))
@@ -202,7 +216,12 @@ impl OpenCADStudio {
                 let (infos, upgrades) = if ifcs.is_empty() {
                     Default::default()
                 } else {
-                    xref::resolve_xrefs_for_keys_with_ifc_upgrades(doc, base, &ifcs, None)
+                    xref::resolve_xrefs_for_keys_with_ifc_upgrades(
+                        doc,
+                        base,
+                        &ifcs,
+                        session.as_ref(),
+                    )
                 };
                 Ok((ifcs, infos, upgrades, retained))
             },

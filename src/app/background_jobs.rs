@@ -99,25 +99,38 @@ impl JobRegistry {
     /// The jobs to show at `now`: `None` until one has run for
     /// [`SHOW_AFTER`]; then all of them, so the count is true.
     pub(crate) fn view_at(&self, now: Instant) -> Option<JobsView> {
-        let jobs = self.jobs();
-        if !jobs
-            .iter()
-            .any(|job| is_visible(now.saturating_duration_since(job.started)))
-        {
-            return None;
-        }
-        let percent = match jobs.as_slice() {
-            [job] => job
-                .progress
-                .as_ref()
-                .map(|p| p.load(Ordering::Relaxed).min(100) as u8),
-            _ => None,
-        };
-        Some(JobsView {
-            labels: jobs.iter().map(|job| job.label.clone()).collect(),
-            percent,
-        })
+        view_of(self.jobs().iter(), now)
     }
+
+    /// [`Self::view_at`] as if the jobs called `label` ran alone. A test of
+    /// `background_task` shares the process-wide registry with the jobs of
+    /// the tests running beside it, and one of those shown shows every job.
+    #[cfg(test)]
+    pub(crate) fn view_at_of(&self, label: &str, now: Instant) -> Option<JobsView> {
+        view_of(self.jobs().iter().filter(|job| job.label == label), now)
+    }
+}
+
+/// What the status bar shows of `jobs` at `now` ([`JobRegistry::view_at`]).
+fn view_of<'a>(jobs: impl Iterator<Item = &'a Job> + Clone, now: Instant) -> Option<JobsView> {
+    if !jobs
+        .clone()
+        .any(|job| is_visible(now.saturating_duration_since(job.started)))
+    {
+        return None;
+    }
+    let mut first_two = jobs.clone();
+    let percent = match (first_two.next(), first_two.next()) {
+        (Some(job), None) => job
+            .progress
+            .as_ref()
+            .map(|p| p.load(Ordering::Relaxed).min(100) as u8),
+        _ => None,
+    };
+    Some(JobsView {
+        labels: jobs.map(|job| job.label.clone()).collect(),
+        percent,
+    })
 }
 
 /// The registry `background_task` reports to.

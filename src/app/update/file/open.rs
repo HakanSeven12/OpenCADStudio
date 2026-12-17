@@ -1066,12 +1066,12 @@ impl OpenCADStudio {
             Task::none()
         } else {
             // The servers come first: a font can be on one of them.
-            self.ask_about_servers();
+            let ask_task = self.ask_about_servers();
             #[cfg(not(target_arch = "wasm32"))]
             if self.active_modal.is_none() {
                 self.offer_missing_fonts(i);
             }
-            self.drain_pending_open()
+            Task::batch([ask_task, self.drain_pending_open()])
         };
         let startup_script_task = if !self.pending.pending_startup_script_lines.is_empty() {
             let lines = std::mem::take(&mut self.pending.pending_startup_script_lines);

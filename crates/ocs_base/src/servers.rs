@@ -34,10 +34,13 @@ fn servers() -> MutexGuard<'static, Servers> {
 /// Whether the app may open `raw`, a path or web address from a drawing. A
 /// local path always may.
 pub fn allowed(raw: &str) -> bool {
-    server_of(raw).is_none_or(|server| {
-        let servers = servers();
-        servers.all || servers.session.contains(&server) || servers.saved.contains(&server)
-    })
+    server_of(raw).is_none_or(|server| allowed_server(&server))
+}
+
+/// Whether the user allowed `server`, in the form that [`server_of`] gives.
+pub fn allowed_server(server: &str) -> bool {
+    let servers = servers();
+    servers.all || servers.session.contains(server) || servers.saved.contains(server)
 }
 
 /// Allows servers until the app closes.

@@ -458,3 +458,6 @@ fn session_running(id: &str) -> bool {
         }
     }
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod opened_layout_view_tests;

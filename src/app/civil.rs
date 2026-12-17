@@ -801,21 +801,27 @@ impl OpenCADStudio {
             "-CREATESURFACE" => {
                 let doc = &self.tabs[i].scene.session.document;
                 let cogo = c3d::cogo_points(doc);
+                // The first COGO point of each number, as a search from the start finds it.
+                let mut by_number = std::collections::HashMap::new();
+                for c in &cogo {
+                    by_number.entry(c.number).or_insert(c.position);
+                }
                 let mut points: Vec<Vector3> = Vec::new();
+                let mut taken = std::collections::HashSet::new();
                 for h in &req.objects[0] {
                     let p = match doc.get_entity(*h) {
                         Some(EntityType::Point(p)) => Some(p.location),
                         Some(EntityType::Extended(x)) => match &x.data {
                             document::entities::ExtendedEntityData::Arch(a) => a
                                 .cogo_point_number()
-                                .and_then(|n| cogo.iter().find(|c| c.number == n))
-                                .map(|c| c.position),
+                                .and_then(|n| by_number.get(&n).copied()),
                             _ => None,
                         },
                         _ => None,
                     };
                     // A surface takes one point per plan position.
-                    if let Some(p) = p.filter(|p| !points.iter().any(|q| q.x == p.x && q.y == p.y)) {
+                    // As `==` has it: -0.0 is 0.0 (+ 0.0 makes it so), and NaN matches nothing.
+                    if let Some(p) = p.filter(|p| p.x.is_nan() || p.y.is_nan() || taken.insert(((p.x + 0.0).to_bits(), (p.y + 0.0).to_bits()))) {
                         points.push(p);
                     }
                 }

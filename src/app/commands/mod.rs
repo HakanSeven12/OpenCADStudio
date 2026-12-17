@@ -28,6 +28,8 @@ mod linetype_cmd_tests;
 #[cfg(test)]
 mod linetype_imperial_tests;
 #[cfg(test)]
+mod mview_model_tests;
+#[cfg(test)]
 mod setvar_readout_units_tests;
 #[cfg(test)]
 mod sysvar_handler_units_tests;

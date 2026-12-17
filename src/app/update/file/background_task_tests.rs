@@ -55,11 +55,13 @@ fn worker_panic_is_reported_on_the_command_line() {
     assert!(error.contains("worker exploded"), "error = {error}");
 }
 
-/// What the status bar would list at `ahead` from now: the labels of the
-/// registry's view, so a test only looks at its own, uniquely named job.
+/// What the status bar would list at `ahead` from now if this test's own,
+/// uniquely named job ran alone. The registry is the process's: a job of a
+/// test running beside this one that has been shown would list this one too
+/// while it is still young.
 fn listed(label: &str, ahead: std::time::Duration) -> bool {
     crate::app::background_jobs::global()
-        .view_at(iced::time::Instant::now() + ahead)
+        .view_at_of(label, iced::time::Instant::now() + ahead)
         .is_some_and(|view| view.labels.iter().any(|l| l == label))
 }
 

@@ -607,6 +607,62 @@ class DirectFileReads(unittest.TestCase):
         self.assertIn("::warning file=src/app/a.rs,line=2,title=Direct file read::", out)
 
 
+class FileLookups(unittest.TestCase):
+    def test_counts_each_lookup_of_a_path_in_production_code(self):
+        v, d = health.measure_source(tree({"app/a.rs": textwrap.dedent("""\
+            fn f(p: &Path) {
+                let a = p.is_file();
+                let b = Path::new(&data.file_name).exists();
+                let c = p.canonicalize().ok();
+                let d = std::fs::metadata(p);
+                let e = fs :: read_dir (p);
+                let f = p.is_dir() || p.try_exists();
+                let g = image::image_dimensions(p);
+                let h = std::fs::copy(p, q);
+                let i = fs::read(p);
+                let j = exists(p);
+                let k = map.exists(p);
+                let l = entry.file_type().is_dir();
+            }
+            """)}))
+        self.assertEqual([x["line"] for x in d["file_lookups"]], [2, 3, 4, 5, 6, 7, 7, 8, 9])
+        self.assertEqual(v["file_lookups"], 9)
+
+    def test_a_function_that_asks_about_the_server_is_left_out(self):
+        _, d = health.measure_source(tree({"app/a.rs": textwrap.dedent("""\
+            fn asks(p: &str) -> bool {
+                crate::servers::allowed(p) && Path::new(p).is_file()
+            }
+            fn chosen(p: &Path) -> bool {
+                ocs_base::servers::allow_chosen(p);
+                p.exists()
+            }
+            fn does_not(p: &str) -> bool {
+                // servers::allowed(p)
+                Path::new(p).is_file()
+            }
+            """)}))
+        self.assertEqual([x["line"] for x in d["file_lookups"]], [10])
+
+    def test_skips_test_code(self):
+        self.assertEqual(values({"app/tests.rs": "fn t() { p.is_file(); }\n"})["file_lookups"], 0)
+
+    def test_a_new_lookup_is_listed_with_its_line(self):
+        base = tree({"app/a.rs": "fn f() {\n    p.is_file();\n}\n"})
+        head = tree({"app/a.rs": "fn f() {\n    p.is_file();\n}\nfn g() {\n    q.exists();\n}\n"})
+        _, out = run_in(head, ["diff", str(base), "--markdown"])
+        self.assertIn("file lookups with no server check (is_file, exists, ...): 1 → 2", out)
+        self.assertIn("New file lookups with no server check (1)", out)
+        self.assertIn("- `src/app/a.rs:5`", out)
+        self.assertNotIn("`src/app/a.rs:2`", out)
+
+    def test_annotation_in_github_actions(self):
+        base = tree({"app/a.rs": "fn f() {}\n"})
+        head = tree({"app/a.rs": "fn f() {}\nfn g() { p.is_file(); }\n"})
+        _, out = run_in(head, ["diff", str(base)], github_actions=True)
+        self.assertIn("::warning file=src/app/a.rs,line=2,title=File lookup with no server check::", out)
+
+
 class Coverage(unittest.TestCase):
     cfg = {"layers": {0, 1, 2, 3, 4}, "exclude": ["src/perf.rs"]}
 

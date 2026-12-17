@@ -1376,6 +1376,19 @@ impl Scene {
         }
 
         let metric = self.drawing_is_metric();
+        // The entries are in another order than the panes were (the active one
+        // is first), and they do not hold the 2D lock: find it by the rectangle.
+        let old_tiles = self.view_state.model_tiles.borrow().clone();
+        let plan_lock = |vp: &document::tables::VPort| {
+            old_tiles
+                .iter()
+                .find(|tile| {
+                    let (ll, ur) = Self::tile_rect_to_vport(tile.rect);
+                    Self::vport_rect_matches(vp, ll, ur)
+                })
+                .map(|tile| tile.plan_lock.clone())
+                .unwrap_or_default()
+        };
         let tiles: Vec<ModelTile> = active_vports
             .iter()
             .filter_map(|vp| {
@@ -1386,6 +1399,7 @@ impl Scene {
                     grid_on: vp.grid_on,
                     snap_on: vp.snap_on,
                     spacing: ViewSpacing::of_vport(vp, metric),
+                    plan_lock: plan_lock(vp),
                 })
             })
             .collect();

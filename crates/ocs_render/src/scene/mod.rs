@@ -2998,6 +2998,22 @@ pub struct ModelTile {
     pub snap_on: bool,
     /// Snap and grid spacing for this viewport alone, in the same VPort entry.
     pub spacing: ViewSpacing,
+    /// The 2D lock of this viewport alone. The file does not store it.
+    pub plan_lock: PlanLock,
+}
+
+/// The 2D lock (PLANLOCK) of one Model pane. The app applies it.
+#[derive(Clone, Default)]
+pub struct PlanLock {
+    /// `None` until the app gives the pane its start state.
+    pub on: Option<bool>,
+    /// The last view seen on the drafting plane: put back when a command
+    /// tilts it.
+    pub plan_view: Option<Camera>,
+    /// "Allow once": the view may leave the plane until it is back on it.
+    pub allowed: bool,
+    /// The camera generation the lock last checked.
+    pub seen: u64,
 }
 
 #[derive(Clone)]
@@ -4290,6 +4306,7 @@ impl ViewState {
                 grid_on: false,
                 snap_on: false,
                 spacing: ViewSpacing::default(),
+                plan_lock: PlanLock::default(),
             }]),
             active_model_tile: std::cell::Cell::new(0),
             // One pane mapped to tile 0 — matches the single default tile above.

@@ -12,6 +12,14 @@ DWG, DXF, backup (`.bak`) and autosave (`.sv$`) files can all be opened.
 
 **Missing fonts and references.** When a drawing uses fonts or external references that cannot be found, it still opens: substitute fonts are used and missing references are listed in the External References palette.
 
+**Files on a server.** A drawing can name files on a file server (`\\server\share`) or a web server (`https://...`). The drawing opens without them, and Open CAD Studio asks if you allow the server. Allow only servers that you know: a server can see that you opened the drawing, and a file server also gets your sign-in.
+
+- **Allow** loads the files. All drawings can use this server until you close the program.
+- **Always allow this server** also keeps the answer for the next time.
+- **Don't allow** leaves the files out. The drawing asks again the next time you open it, or when you reload its references.
+
+Open CAD Studio does not ask about mapped drives (such as `Z:`), about the server that you open a drawing from, or about a server that you pick a file from. A run without a window, such as a batch conversion, does not ask: it leaves the files out and prints a message.
+
 ## Saving
 
 | Command | Key | What it does |

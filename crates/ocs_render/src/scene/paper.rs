@@ -336,6 +336,9 @@ impl Scene {
         };
         let annotation_scale = self.session.paper_annotation_scale_handle();
         let annotation_all_visible = self.annotation_all_visible();
+        let sheet_frozen = self
+            .sheet_frozen_layers()
+            .map_or(0, |frozen| Self::frozen_layers_sig(&frozen));
         let reuse = {
             let cache = self.caches.paper_sheet_render_cache.borrow();
             if let Some(cache) = cache.get(&self.session.current_layout) {
@@ -343,6 +346,7 @@ impl Scene {
                 // block, and the sheet's annotation scale can hide it.
                 let hatch_memo = std::cell::RefCell::new(std::collections::HashMap::new());
                 if cache.layout == self.session.current_layout
+                    && cache.sheet_frozen == sheet_frozen
                     && cache.selected == selected
                     && cache.paper_bg == self.view_state.paper_bg_color
                     && cache.annotation_scale == annotation_scale
@@ -407,6 +411,7 @@ impl Scene {
                 paper_bg: self.view_state.paper_bg_color,
                 annotation_scale,
                 annotation_all_visible,
+                sheet_frozen,
                 hatches: Arc::clone(&hatches),
                 fill_hosts,
                 wipeouts: Arc::clone(&wipeouts),
@@ -527,11 +532,13 @@ impl Scene {
         // visible set hide here as if frozen — captured once, like the walk
         // never changes within a build.
         let layer_walk = self.render_space_layer_walk(layout_block, None);
+        let sheet_frozen = self.sheet_frozen_layers();
         let layer_hidden = |layer: &str| {
             self.session.document.layers.get(layer).is_some_and(|l| {
                 l.flags.off
                     || l.flags.frozen
                     || layer_walk.is_some_and(|walk| !walk.contains(&l.handle))
+                    || sheet_frozen.as_ref().is_some_and(|frozen| frozen.contains(&l.handle))
             })
         };
         let mut models: Vec<HatchModel> = Vec::new();
@@ -630,10 +637,10 @@ impl Scene {
     }
     pub fn paper_plot_hatches(&self) -> Arc<Vec<HatchModel>> {
         let layout_block = self.current_layout_block_handle();
-
+        let frozen = self.sheet_frozen_layers();
         Arc::new(self.plot_hatches_for_block(
             layout_block,
-            None,
+            frozen.as_ref(),
             self.session.paper_annotation_scale_handle(),
             self.annotation_all_visible(),
             false,
@@ -782,6 +789,26 @@ impl Scene {
         )
     }
 
+    /// The layers frozen in the current layout's sheet viewport (the paper
+    /// itself, id 1): the sheet hides its own objects on them, in that layout
+    /// only. What a viewport onto the model shows follows that viewport's own
+    /// list. `None` in Model, or when the sheet freezes no layer.
+    pub(super) fn sheet_frozen_layers(&self) -> Option<HashSet<Handle>> {
+        if self.session.current_layout == "Model" {
+            return None;
+        }
+        match self
+            .session
+            .document
+            .get_entity(self.current_layout_sheet_viewport_handle())
+        {
+            Some(EntityType::Viewport(sheet)) if !sheet.frozen_layers.is_empty() => {
+                Some(sheet.frozen_layers.iter().copied().collect())
+            }
+            _ => None,
+        }
+    }
+
     /// Paper-layout wipeout fills (paper hit-testing / export). Same rationale as
     /// `paper_canvas_hatches` — only include wipeouts owned by the
     /// active paper layout block, so model wipeouts (drawn through their
@@ -789,9 +816,10 @@ impl Scene {
     /// copy on the paper sheet.
     pub fn paper_canvas_wipeouts(&self) -> Arc<Vec<HatchModel>> {
         let layout_block = self.current_layout_block_handle();
+        let frozen = self.sheet_frozen_layers();
         Arc::new(self.wipeout_models_for_block_graph(
             layout_block,
-            None,
+            frozen.as_ref(),
             self.session.paper_annotation_scale_handle(),
             self.annotation_all_visible(),
             self.view_state.paper_bg_color,
@@ -802,9 +830,10 @@ impl Scene {
 
     pub fn paper_plot_wipeouts(&self) -> Arc<Vec<HatchModel>> {
         let layout_block = self.current_layout_block_handle();
+        let frozen = self.sheet_frozen_layers();
         Arc::new(self.plot_wipeouts_for_block(
             layout_block,
-            None,
+            frozen.as_ref(),
             self.session.paper_annotation_scale_handle(),
             self.annotation_all_visible(),
         ))

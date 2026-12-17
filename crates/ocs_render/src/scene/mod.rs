@@ -2224,6 +2224,9 @@ struct PaperSheetRenderCache {
     /// together they decide which annotative fills the sheet shows.
     annotation_scale: Option<Handle>,
     annotation_all_visible: bool,
+    /// The layers the sheet viewport freezes (`Scene::sheet_frozen_layers`),
+    /// as their signature.
+    sheet_frozen: u64,
     hatches: Arc<Vec<HatchModel>>,
     /// The block references that placed fills in `hatches`: one repointed to
     /// a block without fills (BLOCKREPLACE) still changes them.
@@ -7602,7 +7605,9 @@ impl Scene {
         }
         let layout_block = self.current_layout_block_handle();
         let scale = self.session.paper_annotation_scale_handle();
-        let base = self.resident_wires_for(&self.view_spec(layout_block, None, scale, None, None));
+        let frozen = self.sheet_frozen_layers();
+        let base =
+            self.resident_wires_for(&self.view_spec(layout_block, None, scale, frozen.as_ref(), None));
         let mut wires = (*base).clone();
         // The overall "sheet" viewport now IS the paper view itself, so its own
         // border rectangle must not be drawn as an entity on the sheet.
@@ -8770,9 +8775,10 @@ impl Scene {
         } else {
             self.session.paper_annotation_scale_handle()
         };
+        let frozen = self.sheet_frozen_layers();
         self.placed_images(
             self.current_layout_block_handle(),
-            None,
+            frozen.as_ref(),
             scale,
             self.annotation_all_visible(),
             None,
@@ -9075,9 +9081,10 @@ impl Scene {
     /// paper sheet (mirrors `paper_canvas_hatches`).
     pub fn paper_sheet_images(&self) -> Arc<Vec<ImageModel>> {
         let layout_block = self.current_layout_block_handle();
+        let frozen = self.sheet_frozen_layers();
         Arc::new(self.image_models(
             layout_block,
-            None,
+            frozen.as_ref(),
             self.session.paper_annotation_scale_handle(),
             self.annotation_all_visible(),
             None,

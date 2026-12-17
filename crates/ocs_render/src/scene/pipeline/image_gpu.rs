@@ -127,7 +127,12 @@ impl ImageGpu {
     ) -> Vec<Self> {
         let mut slots = rustc_hash::FxHashMap::default();
         let mut groups: Vec<Vec<&ImageModel>> = Vec::new();
-        for (index, model) in models.iter().enumerate() {
+        // Back to front: an image's see-through pixels (a PDF page's paper)
+        // blend over what lies under it only when that is drawn first; the
+        // depth test alone would leave it out wherever the upper one drew.
+        let mut order: Vec<(usize, &ImageModel)> = models.iter().enumerate().collect();
+        order.sort_by(|a, b| a.1.draw_depth.total_cmp(&b.1.draw_depth));
+        for (index, model) in order {
             let key = model
                 .render_instance
                 .map(|instance| (true, instance.source_id))

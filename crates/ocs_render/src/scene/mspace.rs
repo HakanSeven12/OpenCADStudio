@@ -102,14 +102,17 @@ impl Scene {
     ) -> Option<crate::scene::viewport_ref::ViewportFrame> {
         use crate::scene::viewport_ref::ViewportFrame;
 
-        let (paper_center, vp_height, locked) = match self.session.document.get_entity(vp_handle) {
-            Some(EntityType::Viewport(vp)) => (
-                glam::DVec2::new(vp.center.x, vp.center.y),
-                vp.height,
-                vp.status.locked,
-            ),
-            _ => return None,
-        };
+        let (paper_center, vp_height, locked, view_direction, twist) =
+            match self.session.document.get_entity(vp_handle) {
+                Some(EntityType::Viewport(vp)) => (
+                    glam::DVec2::new(vp.center.x, vp.center.y),
+                    vp.height,
+                    vp.status.locked,
+                    vp.view_direction,
+                    vp.twist_angle,
+                ),
+                _ => return None,
+            };
         if !paper_center.is_finite() || !vp_height.is_finite() || vp_height < 1e-9 {
             return None;
         }
@@ -121,9 +124,14 @@ impl Scene {
         // view (both in the model XY plane, right-handed, possibly twisted)
         // maps model XY straight onto the sheet; any other view (an
         // elevation, an isometric) first turns model space into its view
-        // plane, with the twist in those rows.
-        let right = (cam.rotation * glam::Vec3::X).as_dvec3();
-        let up = (cam.rotation * glam::Vec3::Y).as_dvec3();
+        // plane, with the twist in those rows. Both, and the height below,
+        // come from the view the camera is made from, in f64: the camera
+        // holds them in f32, and what was measured through the viewport came
+        // out off by that much, by an amount that changed with the processor.
+        let view = self.viewport_view(vp_handle)?;
+        let rotation = Self::view_rotation64(view_direction, twist);
+        let right = rotation * glam::DVec3::X;
+        let up = rotation * glam::DVec3::Y;
         if !right.is_finite() || !up.is_finite() {
             return None;
         }
@@ -135,7 +143,7 @@ impl Scene {
             glam::DMat3::from_cols(right, up, normal).transpose()
         };
         // Model units visible across the viewport's height -> paper per model.
-        let model_height = cam.ortho_size() as f64 * 2.0;
+        let model_height = view.height;
         if !model_height.is_finite() || model_height < 1e-12 {
             return None;
         }

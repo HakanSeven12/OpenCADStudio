@@ -1145,6 +1145,22 @@ impl Scene {
         true
     }
 
+    /// The rotation of a camera looking along `view_direction`, turned by
+    /// `twist`, in f64: the camera's own (`camera_from_view_mode`) is f32.
+    pub(super) fn view_rotation64(
+        view_direction: document::types::Vector3,
+        twist: f64,
+    ) -> glam::DQuat {
+        let vd64 = glam::DVec3::new(view_direction.x, view_direction.y, view_direction.z)
+            .normalize_or(glam::DVec3::Z);
+        let yaw64 = if vd64.x.abs() < 1e-6 && vd64.y.abs() < 1e-6 {
+            0.0
+        } else {
+            vd64.x.atan2(-vd64.y)
+        };
+        view::camera::yaw_pitch_to_dquat(yaw64, vd64.z.clamp(-1.0, 1.0).asin(), -twist)
+    }
+
     /// Decode a saved view into a `Camera`. This is the single shared decoder
     /// for both a model-space VPORT table entry (tiled) and a paper-space
     /// VIEWPORT entity (floating): tiled vs floating only changes *where* the
@@ -1200,15 +1216,7 @@ impl Scene {
         // target far from the drawing stores a view_center hundreds of
         // millions of units long, and f32 axes, true to ~1e-7, then misplace
         // the content by tens of units.
-        let vd64 = glam::DVec3::new(view_direction.x, view_direction.y, view_direction.z)
-            .normalize_or(glam::DVec3::Z);
-        let yaw64 = if vd64.x.abs() < 1e-6 && vd64.y.abs() < 1e-6 {
-            0.0
-        } else {
-            vd64.x.atan2(-vd64.y)
-        };
-        let rotation64 =
-            view::camera::yaw_pitch_to_dquat(yaw64, vd64.z.clamp(-1.0, 1.0).asin(), -twist);
+        let rotation64 = Self::view_rotation64(view_direction, twist);
         let target = base
             + rotation64 * glam::DVec3::X * view_center.x
             + rotation64 * glam::DVec3::Y * view_center.y;

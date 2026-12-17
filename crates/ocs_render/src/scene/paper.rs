@@ -963,6 +963,27 @@ impl Scene {
             Some(EntityType::Viewport(vp)) => vp,
             _ => return None,
         };
+        let view = self.viewport_view(vp_handle)?;
+        self.camera_from_view_mode(
+            vp.view_direction,
+            view.target,
+            view.center,
+            view.height,
+            vp.twist_angle,
+            vp.status.perspective,
+            vp.lens_length,
+        )
+    }
+
+    /// The target, view centre and height a floating viewport's camera is
+    /// made from: its saved view, or the auto-fit's. Kept apart from the
+    /// camera, which holds its height in f32, for what measures through the
+    /// viewport ([`Scene::viewport_frame`]).
+    pub(super) fn viewport_view(&self, vp_handle: Handle) -> Option<ViewportView> {
+        let vp = match self.session.document.get_entity(vp_handle) {
+            Some(EntityType::Viewport(vp)) => vp,
+            _ => return None,
+        };
 
         // Floating-viewport–specific step: decide saved-view vs auto-fit, then
         // hand the effective view to the shared `camera_from_view` decoder so
@@ -1030,20 +1051,25 @@ impl Scene {
         // sits far away — that case still falls through to the overlap test.
         let center_set = vp.view_center.x.abs() > 1e-6 || vp.view_center.y.abs() > 1e-6;
 
-        if let Some(cam) = self.camera_from_view_mode(
-            vp.view_direction,
-            vp.view_target,
-            document::types::Vector2 {
+        let saved = ViewportView {
+            target: vp.view_target,
+            center: document::types::Vector2 {
                 x: vp.view_center.x,
                 y: vp.view_center.y,
             },
-            saved_h,
+            height: saved_h,
+        };
+        if let Some(cam) = self.camera_from_view_mode(
+            vp.view_direction,
+            saved.target,
+            saved.center,
+            saved.height,
             vp.twist_angle,
             vp.status.perspective,
             vp.lens_length,
         ) {
             if target_set || !center_set {
-                return Some(cam);
+                return Some(saved);
             }
             let half_h = saved_h * 0.5;
             let half_w = half_h * aspect_d;
@@ -1079,7 +1105,7 @@ impl Scene {
                 && ty + half_h >= by0
                 && ty - half_h <= by1;
             if overlaps {
-                return Some(cam);
+                return Some(saved);
             }
         }
 
@@ -1090,15 +1116,12 @@ impl Scene {
             y: cy,
             z: vp.view_target.z,
         };
-        self.camera_from_view_mode(
-            vp.view_direction,
-            tgt,
-            document::types::Vector2::ZERO,
-            fit_h,
-            vp.twist_angle,
-            vp.status.perspective,
-            vp.lens_length,
-        )
+        // A view no camera can be made from has none (`camera_from_view_mode`).
+        (fit_h.abs() >= 1e-9).then_some(ViewportView {
+            target: tgt,
+            center: document::types::Vector2::ZERO,
+            height: fit_h,
+        })
     }
 
     /// Collect model-space WireModels visible through `vp_handle`, respecting
@@ -1722,4 +1745,15 @@ fn frozen_wires_layout(wires: &[WireModel]) -> Option<FrozenWiresLayout> {
         }
     }
     Some(layout)
+}
+
+/// The view a floating viewport's camera is made from ([`Scene::viewport_view`]).
+#[derive(Clone, Copy, Debug)]
+pub(super) struct ViewportView {
+    /// WCS point the view looks at.
+    pub target: document::types::Vector3,
+    /// Offset of the view's centre from `target`, in the view plane.
+    pub center: document::types::Vector2,
+    /// Model units shown across the viewport's height.
+    pub height: f64,
 }

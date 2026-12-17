@@ -282,6 +282,13 @@ impl<'a> HostSession<'a> {
                 first_arc,
                 curves,
             } => self.civil_alignment_create(name, &layer, start_station, vertices, first_arc, &curves),
+            TableOperation::CivilProfileCreate {
+                alignment,
+                name,
+                layer,
+                pvis,
+                curves,
+            } => self.civil_profile_create(alignment, &name, &layer, &pvis, &curves),
             TableOperation::LayerViewportColor {
                 layers,
                 layout,
@@ -1270,6 +1277,95 @@ impl<'a> HostSession<'a> {
             } else {
                 errors.join("; ")
             });
+        };
+        self.app.tabs[self.tab].dirty = true;
+        self.app.tabs[self.tab]
+            .scene
+            .bump_entities(&[(handle, crate::scene::ChangeKind::Added)]);
+        self.publish_document_view();
+        Ok(handle)
+    }
+
+    /// `TableOperation::CivilProfileCreate`: a layout profile on an
+    /// alignment, in one undo step. Everything the request itself can get
+    /// wrong is checked before anything is written.
+    fn civil_profile_create(
+        &mut self,
+        alignment: Handle,
+        name: &str,
+        layer: &str,
+        pvis: &[[f64; 2]],
+        curves: &[ocs_plugin_api::host::CivilProfileCurve],
+    ) -> Result<Handle, String> {
+        use document::classes::civil as c3d;
+        use ocs_plugin_api::host::CivilProfileCurve as Curve;
+        let name = name.trim();
+        if name.is_empty() {
+            return Err("a profile needs a name".to_owned());
+        }
+        let doc = self.document();
+        let is_alignment = match doc.get_entity(alignment) {
+            Some(document::EntityType::Extended(x)) => match &x.data {
+                document::entities::ExtendedEntityData::Arch(a) => a.alignment_name().is_some(),
+                _ => false,
+            },
+            _ => false,
+        };
+        if !is_alignment {
+            return Err(format!("{:X} is not an alignment", alignment.value()));
+        }
+        if !doc.layers.contains(layer) {
+            return Err(format!("layer {layer:?} does not exist"));
+        }
+        if pvis.len() < 2 {
+            return Err("a profile needs at least two PVIs".to_owned());
+        }
+        if curves.len() != pvis.len() - 2 {
+            return Err(format!(
+                "{} curve(s) for {} PVIs: give one per inner PVI, {}",
+                curves.len(),
+                pvis.len(),
+                pvis.len() - 2
+            ));
+        }
+        if let Some(i) = pvis.iter().position(|p| p.iter().any(|c| !c.is_finite())) {
+            return Err(format!("PVI {i} is not a finite station and elevation"));
+        }
+        let positive = |v: f64| v.is_finite() && v > 0.0;
+        let mut vertical = Vec::with_capacity(curves.len());
+        for (i, curve) in curves.iter().enumerate() {
+            vertical.push(match *curve {
+                Curve::None => c3d::VerticalCurve::None,
+                Curve::Parabola { length } if positive(length) => c3d::VerticalCurve::Parabola(length),
+                Curve::Asymmetric { before, after } if positive(before) && positive(after) => {
+                    c3d::VerticalCurve::Asymmetric { before, after }
+                }
+                Curve::Circular { radius } if positive(radius) => c3d::VerticalCurve::Circular(radius),
+                _ => {
+                    return Err(format!(
+                        "curve {i}: a length and a radius must be greater than 0"
+                    ))
+                }
+            });
+        }
+        let points: Vec<document::types::Vector2> = pvis
+            .iter()
+            .map(|[station, elevation]| document::types::Vector2::new(*station, *elevation))
+            .collect();
+        let own_scope = !self.undo_group_open();
+        self.push_undo("Create profile");
+        let doc = &mut self.app.tabs[self.tab].scene.session.document;
+        let handle = match c3d::add_profile_with_curves(doc, alignment, name, &points, &vertical, Some(layer)) {
+            Ok(handle) => handle,
+            Err(error) => {
+                if own_scope {
+                    self.app.discard_last_undo_entry(self.tab);
+                }
+                return Err(match error {
+                    document::error::DxfError::Parse(message) => message,
+                    error => error.to_string(),
+                });
+            }
         };
         self.app.tabs[self.tab].dirty = true;
         self.app.tabs[self.tab]

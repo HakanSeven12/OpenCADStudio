@@ -441,7 +441,11 @@
 /// v73 appends `TableOperation::CivilAlignmentCreate` (a civil alignment from
 /// the plugin's own geometry, #5095). A v72 host cannot decode it, so a
 /// plugin that sends it declares v73.
-pub const API_VERSION: u32 = 73;
+///
+/// v74 appends `TableOperation::CivilProfileCreate` (a layout profile on a
+/// civil alignment, #5095). A v73 host cannot decode it, so a plugin that
+/// sends it declares v74.
+pub const API_VERSION: u32 = 74;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

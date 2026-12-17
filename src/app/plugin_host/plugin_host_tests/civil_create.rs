@@ -174,3 +174,51 @@ fn an_alignment_request_that_is_wrong_is_refused_and_changes_nothing() {
         assert_eq!(host.document().entities().count(), before, "{error}");
     }
 }
+
+fn profile(alignment: Handle, name: &str, layer: &str, curves: Vec<ocs_plugin_api::host::CivilProfileCurve>) -> TableOperation {
+    TableOperation::CivilProfileCreate {
+        alignment,
+        name: name.to_string(),
+        layer: layer.to_string(),
+        pvis: vec![[1000.0, 10.0], [1150.0, 12.0], [1300.0, 10.0]],
+        curves,
+    }
+}
+
+fn parabola(length: f64) -> Vec<ocs_plugin_api::host::CivilProfileCurve> {
+    vec![ocs_plugin_api::host::CivilProfileCurve::Parabola { length }]
+}
+
+#[test]
+fn a_profile_is_created_on_its_alignment_as_one_undo_step() {
+    let mut app = app();
+    let mut host = HostSession::new(&mut app, 0);
+    let alignment = host.table_operation(road("MC01", "DESIGN", arc(50.0))).unwrap();
+    let before = host.document().entities().count();
+    let handle = host.table_operation(profile(alignment, "FSL", "DESIGN", parabola(80.0))).unwrap();
+    assert_eq!(layer_of(&host, handle), "DESIGN");
+    app.undo_steps(1);
+    let doc = &app.tabs[0].scene.session.document;
+    assert_eq!(doc.entities().count(), before);
+    assert!(doc.get_entity(alignment).is_some(), "the alignment is its own step");
+}
+
+#[test]
+fn a_profile_request_that_is_wrong_is_refused_and_changes_nothing() {
+    let mut app = app();
+    let mut host = HostSession::new(&mut app, 0);
+    let alignment = host.table_operation(road("MC01", "DESIGN", arc(50.0))).unwrap();
+    let surface = host.table_operation(square("Ground", "DESIGN", Vec::new())).unwrap();
+    let before = host.document().entities().count();
+    for (operation, why) in [
+        (profile(alignment, "", "DESIGN", parabola(80.0)), "needs a name"),
+        (profile(surface, "FSL", "DESIGN", parabola(80.0)), "is not an alignment"),
+        (profile(alignment, "FSL", "NOWHERE", parabola(80.0)), "does not exist"),
+        (profile(alignment, "FSL", "DESIGN", Vec::new()), "0 curve(s) for 3 PVIs"),
+        (profile(alignment, "FSL", "DESIGN", parabola(-1.0)), "must be greater than 0"),
+    ] {
+        let error = host.table_operation(operation).unwrap_err();
+        assert!(error.contains(why), "{error}");
+        assert_eq!(host.document().entities().count(), before, "{error}");
+    }
+}

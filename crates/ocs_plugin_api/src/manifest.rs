@@ -437,7 +437,11 @@
 /// v72 appends `TableOperation::CivilTinSurfaceCreate` (a TIN surface from
 /// the plugin's own triangles, #5095). A v71 host cannot decode it, so a
 /// plugin that sends it declares v72.
-pub const API_VERSION: u32 = 72;
+///
+/// v73 appends `TableOperation::CivilAlignmentCreate` (a civil alignment from
+/// the plugin's own geometry, #5095). A v72 host cannot decode it, so a
+/// plugin that sends it declares v73.
+pub const API_VERSION: u32 = 73;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

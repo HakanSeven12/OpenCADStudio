@@ -125,7 +125,7 @@ pub(in crate::app) fn units_mm(insertion_units: i16) -> f64 {
     conform_surface::units(insertion_units).0
 }
 
-mod alignment_import;
+pub(crate) mod alignment_import;
 mod import_points;
 pub(in crate::app) mod string_name;
 mod process_linework;

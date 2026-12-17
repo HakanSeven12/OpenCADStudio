@@ -477,6 +477,41 @@ pub enum TableOperation {
         triangles: Vec<[u32; 3]>,
         hidden: Vec<bool>,
     },
+    /// Create a civil alignment through `vertices` (easting, northing), as
+    /// LANDXMLIMPORT creates one. `curves` says what happens at each inner
+    /// vertex, so it has two entries fewer than `vertices`. An alignment
+    /// that starts on an arc gives the middle of the arc from the first
+    /// vertex to the second as `first_arc`. `start_station` is the station
+    /// of the first vertex. A name an alignment already has is numbered, as
+    /// on import. Refused for a layer that does not exist and for anything
+    /// the drawing's codec refuses, with its message. One undo step; returns
+    /// the alignment's handle (API v73).
+    CivilAlignmentCreate {
+        name: String,
+        layer: String,
+        start_station: f64,
+        vertices: Vec<[f64; 2]>,
+        first_arc: Option<[f64; 2]>,
+        curves: Vec<CivilAlignmentCurve>,
+    },
+}
+
+/// What an alignment does at an inner vertex, in
+/// [`TableOperation::CivilAlignmentCreate`].
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum CivilAlignmentCurve {
+    /// The straights meet at the vertex.
+    None,
+    /// An arc of this radius, tangent to the straights either side.
+    Arc { radius: f64 },
+    /// Clothoids of these lengths either side of an arc of this radius.
+    SpiralCurveSpiral {
+        spiral_in: f64,
+        radius: f64,
+        spiral_out: f64,
+    },
+    /// The segment from this vertex to the next is an arc through `mid`.
+    FixedArc { mid: [f64; 2] },
 }
 
 /// Write a layout's PLOTSETTINGS groups, as `TableOperation::LayoutSetPlotSettings`

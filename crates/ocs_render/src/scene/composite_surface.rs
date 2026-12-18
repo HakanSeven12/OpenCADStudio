@@ -17,6 +17,8 @@
 //! (and the composites that use those, each after its sources); a deleted
 //! source is dropped from the list. The rebuilt surface keeps its handle,
 //! name, description, style, layer and colour, so whatever uses it follows.
+//! One that cannot be worked out again keeps its old shape; the session
+//! remembers that ([`CompositeRebuilds`]), the drawing stores nothing of it.
 
 use document::classes::civil as c3d;
 use document::entities::ExtendedEntityData;
@@ -24,6 +26,8 @@ use document::types::Color;
 use document::xdata::XDataValue;
 use document::{Document, EntityType, Handle};
 use ocs_model::entities::civil::{drawing_point, engine_source, metres_per_unit};
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
+use std::hash::{Hash, Hasher};
 
 /// The application name under which a lowest or highest composite keeps
 /// its method and sources.
@@ -484,8 +488,8 @@ pub fn set_layer_and_color(
 
 /// The composites to rebuild after `changed` changed (and `removed` was
 /// deleted), each after the ones among them it is made from, with the
-/// sources each keeps. A composite that loses every source is left as it
-/// is.
+/// sources each keeps: none for a composite that lost them all, which cannot
+/// be rebuilt.
 pub fn rebuild_order(
     document: &Document,
     changed: &[Handle],
@@ -540,12 +544,157 @@ pub fn rebuild_order(
             composite
                 .sources
                 .retain(|s| !removed.contains(s) && document.get_entity(*s).is_some());
-            (!composite.sources.is_empty()).then_some((c, composite))
+            Some((c, composite))
         })
         .collect()
 }
 
+/// An automatic rebuild that failed, for the command line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FailedRebuild {
+    /// The composite's name.
+    pub name: String,
+    pub reason: String,
+}
+
+/// What this session knows of its composites' rebuilds. Kept by what the
+/// composite and its sources held at the time, so it stays right through
+/// undo and redo; never written to the drawing.
+#[derive(Default)]
+pub struct CompositeRebuilds {
+    /// The states of a composite and its sources it was made in.
+    made: HashSet<(Handle, u64)>,
+    /// The states of its sources a composite could not be made from, and why.
+    refused: HashMap<(Handle, u64), String>,
+    /// The failure last told of each composite, until a rebuild works.
+    told: HashMap<Handle, String>,
+    /// Failures the app has yet to show; it prints and clears them.
+    pub notices: Vec<FailedRebuild>,
+}
+
+impl CompositeRebuilds {
+    fn failed(&mut self, document: &Document, handle: Handle, reason: String) {
+        if let Some(state) = sources_state(document, handle) {
+            self.refused.insert((handle, state), reason.clone());
+        }
+        if self.told.get(&handle) != Some(&reason) {
+            self.told.insert(handle, reason.clone());
+            self.notices.push(FailedRebuild {
+                name: surface_name(document, handle),
+                reason,
+            });
+        }
+    }
+
+    /// After undo or redo a failure is told of again.
+    pub(in crate::scene) fn forget_told(&mut self) {
+        self.told.clear();
+    }
+}
+
+/// How a composite stands to its sources.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Standing {
+    /// Made from its sources as they are.
+    UpToDate,
+    /// It could not be made again and keeps its old shape.
+    Failed(String),
+    /// A source was deleted and it has not been made again since.
+    SourceDeleted,
+    /// The composite of this name it is made from is out of date.
+    SourceOutOfDate(String),
+    /// Not made in this session, so nothing is known.
+    NotChecked,
+}
+
+/// The name of the surface `handle`.
+pub fn surface_name(document: &Document, handle: Handle) -> String {
+    document
+        .get_entity(handle)
+        .and_then(arch)
+        .and_then(|a| a.surface_name())
+        .unwrap_or_default()
+}
+
+/// A digest of the composite's method and of its sources' contents.
+fn sources_state(document: &Document, handle: Handle) -> Option<u64> {
+    let composite = composite_of(document, handle)?;
+    let mut h = rustc_hash::FxHasher::default();
+    composite.method.keyword().hash(&mut h);
+    for s in &composite.sources {
+        s.value().hash(&mut h);
+        let record = document.get_entity(*s).and_then(arch);
+        record
+            .map(|a| (&a.raw_dwg_data, &a.raw_dxf_codes))
+            .hash(&mut h);
+    }
+    Some(h.finish())
+}
+
+/// [`sources_state`] with the composite's own contents.
+fn whole_state(document: &Document, handle: Handle) -> Option<u64> {
+    let mut h = rustc_hash::FxHasher::default();
+    sources_state(document, handle)?.hash(&mut h);
+    let own = tin_record(document, handle)?;
+    (&own.raw_dwg_data, &own.raw_dxf_codes).hash(&mut h);
+    Some(h.finish())
+}
+
 impl crate::scene::Scene {
+    /// Remembers that the composite `handle` was just made from its sources
+    /// as they are.
+    pub fn note_composite_made(&mut self, handle: Handle) {
+        self.composite_rebuilds.told.remove(&handle);
+        if let Some(state) = whole_state(&self.session.document, handle) {
+            self.composite_rebuilds.made.insert((handle, state));
+        }
+    }
+
+    /// How the composite `handle` stands to its sources, as far as this
+    /// session knows; `None` when it is no composite.
+    pub fn composite_standing(&self, handle: Handle) -> Option<Standing> {
+        self.standing(handle, &mut Vec::new())
+    }
+
+    fn standing(&self, handle: Handle, seen: &mut Vec<Handle>) -> Option<Standing> {
+        let document = &self.session.document;
+        let composite = composite_of(document, handle)?;
+        if seen.contains(&handle) {
+            return Some(Standing::NotChecked);
+        }
+        seen.push(handle);
+        let known = &self.composite_rebuilds;
+        if !known.refused.is_empty() {
+            let reason = sources_state(document, handle)
+                .and_then(|state| known.refused.get(&(handle, state)));
+            if let Some(reason) = reason {
+                return Some(Standing::Failed(reason.clone()));
+            }
+        }
+        if composite
+            .sources
+            .iter()
+            .any(|s| document.get_entity(*s).is_none())
+        {
+            return Some(Standing::SourceDeleted);
+        }
+        for s in &composite.sources {
+            if !matches!(
+                self.standing(*s, seen),
+                None | Some(Standing::UpToDate | Standing::NotChecked)
+            ) {
+                return Some(Standing::SourceOutOfDate(surface_name(document, *s)));
+            }
+        }
+        let made = whole_state(document, handle)
+            .is_some_and(|state| known.made.contains(&(handle, state)));
+        Some(if made {
+            Standing::UpToDate
+        } else {
+            Standing::NotChecked
+        })
+    }
+
     /// Works out again every composite surface made from a surface among
     /// `changes` (a deleted source is dropped from its list), and the
     /// composites made from those. Returns the composites rebuilt.
@@ -579,19 +728,32 @@ impl crate::scene::Scene {
         if order.is_empty() {
             return Vec::new();
         }
-        // The surfaces are rebuilt outside the entity delta.
-        self.session.poison_undo_recording();
         let mut rebuilt = Vec::new();
         for (handle, composite) in order {
-            if update(
-                &mut self.session.document,
-                handle,
-                composite.method,
-                &composite.sources,
-            )
-            .is_ok()
-            {
-                rebuilt.push((handle, crate::scene::ChangeKind::Modified));
+            let made = if composite.sources.is_empty() {
+                Err("every source surface was deleted".to_string())
+            } else {
+                prepare(
+                    &self.session.document,
+                    Some(handle),
+                    composite.method,
+                    &composite.sources,
+                )
+                .and_then(|prepared| {
+                    // The surfaces are rebuilt outside the entity delta.
+                    self.session.poison_undo_recording();
+                    apply_update(&mut self.session.document, handle, &prepared)
+                })
+            };
+            match made {
+                Ok(()) => {
+                    self.note_composite_made(handle);
+                    rebuilt.push((handle, crate::scene::ChangeKind::Modified));
+                }
+                Err(reason) => {
+                    self.composite_rebuilds
+                        .failed(&self.session.document, handle, reason)
+                }
             }
         }
         if !rebuilt.is_empty() {

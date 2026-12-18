@@ -472,6 +472,8 @@ pub enum MenuContext {
         single_xref: bool,
         /// Exactly one OLE object carrying an extractable document or table is selected.
         single_ole: bool,
+        /// Exactly one composite surface is selected: its edit row is offered.
+        single_composite: bool,
         selected_constraint: Option<ConstraintId>,
         isolation_active: bool,
         /// Recently run commands, newest first.
@@ -502,6 +504,7 @@ pub fn build_context_menu(ctx: &MenuContext, open_submenu: Option<SubmenuId>) ->
             single_block,
             single_xref,
             single_ole,
+            single_composite,
             selected_constraint,
             isolation_active,
             recent_cmds,
@@ -517,6 +520,7 @@ pub fn build_context_menu(ctx: &MenuContext, open_submenu: Option<SubmenuId>) ->
             *single_block,
             *single_xref,
             *single_ole,
+            *single_composite,
             *selected_constraint,
             *isolation_active,
             recent_cmds,
@@ -736,6 +740,7 @@ fn idle_rows(
     single_block: Option<bool>,
     single_xref: bool,
     single_ole: bool,
+    single_composite: bool,
     selected_constraint: Option<ConstraintId>,
     isolation_active: bool,
     recent_cmds: &[String],
@@ -874,6 +879,12 @@ fn idle_rows(
             rows.push(MenuRow::Item(cmd(
                 crate::tr!("ole-props", "ctx-to-table"),
                 "OLETOTABLE",
+            )));
+        }
+        if single_composite {
+            rows.push(MenuRow::Item(cmd(
+                t!("Edit Composite Surface...").into_owned(),
+                "CREATECOMPOSITESURFACE",
             )));
         }
         rows.push(MenuRow::Item(
@@ -1239,6 +1250,7 @@ mod tests {
             single_block: None,
             single_xref: false,
             single_ole: false,
+            single_composite: false,
             selected_constraint: None,
             isolation_active: false,
             recent_cmds: vec!["LINE".into(), "CIRCLE".into()],
@@ -1672,6 +1684,7 @@ mod customization_tests {
             single_block: None,
             single_xref: false,
             single_ole: false,
+            single_composite: false,
             selected_constraint: None,
             isolation_active: false,
             recent_cmds: vec!["LINE".into()],

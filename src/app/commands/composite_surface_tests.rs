@@ -271,3 +271,131 @@ fn the_palette_makes_and_changes_a_composite() {
     let _ = app.update(crate::app::Message::CompositeSurface(M::Apply));
     assert!(handle(&app, "New Composite Surface (1)").is_some());
 }
+
+fn select(app: &mut OpenCADStudio, handles: &[Handle]) {
+    let scene = &mut app.tabs[app.active_tab].scene;
+    scene.session.selection_set.selected.clear();
+    for h in handles {
+        scene.select_entity(*h, false);
+    }
+}
+
+/// The Composite Surface rows the Properties panel shows, as label = value.
+fn rows(app: &mut OpenCADStudio) -> Vec<String> {
+    use crate::scene::model::object::PropValue;
+    app.refresh_properties();
+    let panel = &app.tabs[app.active_tab].properties;
+    panel
+        .sections
+        .iter()
+        .filter(|s| s.title == "Composite Surface")
+        .flat_map(|s| &s.props)
+        .map(|p| match &p.value {
+            PropValue::ReadOnly(v) => format!("{} = {v}", p.label),
+            _ => panic!("{} can be edited", p.label),
+        })
+        .collect()
+}
+
+/// Properties: the method, the sources in order and the status of each kind
+/// of composite, nothing for a plain surface.
+#[test]
+fn properties_show_a_composite_and_no_plain_surface() {
+    let (mut app, i) = app();
+    let (ground, design, dig) = job(&mut app);
+    for (word, label) in [
+        ("PASTE", "Paste in order"),
+        ("LOWEST", "Lowest"),
+        ("HIGHEST", "Highest"),
+    ] {
+        run(
+            &mut app,
+            &format!(
+                r#"CREATECOMPOSITESURFACE NAME "{word}" METHOD {word} SOURCE "Dig" SOURCE "Ground""#
+            ),
+        );
+        let made = handle(&app, word).unwrap();
+        select(&mut app, &[made]);
+        assert_eq!(
+            rows(&mut app),
+            [
+                format!("Method = {label}"),
+                "Source 1 = Dig".into(),
+                "Source 2 = Ground".into(),
+                "Status = Up to date".into(),
+            ]
+        );
+    }
+    for plain in [ground, design, dig] {
+        select(&mut app, &[plain]);
+        assert!(rows(&mut app).is_empty());
+    }
+    // Every source gone: one error for each composite, and the rows say so.
+    let doc = &mut app.tabs[i].scene.session.document;
+    doc.remove_entity(ground);
+    doc.remove_entity(dig);
+    app.tabs[i]
+        .scene
+        .bump_entities(&[(ground, ChangeKind::Removed), (dig, ChangeKind::Removed)]);
+    let _ = app.update(Message::CommandInput(String::new()));
+    let told = |app: &OpenCADStudio| {
+        app.command_line
+            .history
+            .iter()
+            .filter(|e| e.text.contains("keeps its old shape"))
+            .count()
+    };
+    assert_eq!(told(&app), 3);
+    let _ = app.update(Message::CommandInput(String::new()));
+    assert_eq!(told(&app), 3);
+    let low = handle(&app, "LOWEST").unwrap();
+    select(&mut app, &[low]);
+    assert_eq!(
+        rows(&mut app),
+        [
+            "Method = Lowest",
+            "Source 1 = (deleted)",
+            "Source 2 = (deleted)",
+            "Status = Out of date, the last update failed: every source surface was deleted",
+        ]
+    );
+}
+
+/// The right-click menu offers the edit for one composite alone, and it
+/// opens the palette on that one.
+#[test]
+fn the_menu_edits_the_selected_composite() {
+    use crate::ui::popup::context_menu::{MenuAction, MenuRow};
+    let offered = |app: &OpenCADStudio| {
+        app.current_context_menu().rows.into_iter().find_map(|row| match row {
+            MenuRow::Item(item) if item.label == "Edit Composite Surface..." => Some(item.action),
+            _ => None,
+        })
+    };
+    let (mut app, _) = app();
+    let (ground, ..) = job(&mut app);
+    for name in ["One", "Two"] {
+        run(
+            &mut app,
+            &format!(
+                r#"CREATECOMPOSITESURFACE NAME "{name}" METHOD HIGHEST SOURCE "Design" SOURCE "Dig""#
+            ),
+        );
+    }
+    let (one, two) = (handle(&app, "One").unwrap(), handle(&app, "Two").unwrap());
+    select(&mut app, &[]);
+    assert_eq!(offered(&app), None);
+    select(&mut app, &[ground]);
+    assert_eq!(offered(&app), None);
+    select(&mut app, &[one, two]);
+    assert_eq!(offered(&app), None);
+    select(&mut app, &[two]);
+    let Some(MenuAction::Command(line)) = offered(&app) else {
+        panic!("offered for a composite")
+    };
+    let _ = app.update(Message::Command(line));
+    let state = app.dialogs.composite_surface_dialog.as_ref().unwrap();
+    assert_eq!(state.editing.as_deref(), Some("Two"));
+    assert_eq!(state.method, "HIGHEST");
+    assert_eq!(state.sources, ["Design", "Dig"]);
+}

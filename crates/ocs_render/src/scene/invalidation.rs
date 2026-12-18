@@ -1889,6 +1889,7 @@ impl Scene {
     /// only the geometry epoch and the journal: the caller has already
     /// rebuilt whatever derived caches it owns.
     pub fn bump_history_epoch(&mut self) {
+        self.composite_rebuilds.forget_told();
         let epoch = GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
         self.epochs.geometry_epoch = epoch;
         self.push_geometry_delta(epoch, Vec::new(), true);

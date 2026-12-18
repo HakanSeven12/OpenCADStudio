@@ -422,6 +422,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Point Label Style" => Some(("civil-cmd", "points-group-point-label-style")),
         "Point Number" => Some(("civil-cmd", "points-group-point-number")),
         "Easting" => Some(("civil-cmd", "points-group-easting")),
+        "Part Size" => Some(("civil-cmd", "network-part-size")),
         "Northing" => Some(("civil-cmd", "points-group-northing")),
         "Point List" => Some(("civil-cmd", "points-group-point-list")),
         "True" => Some(("civil-cmd", "points-group-true")),

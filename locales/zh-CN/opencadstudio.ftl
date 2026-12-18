@@ -11681,6 +11681,7 @@ civil-cmd =
     .one-point-group-rule = 请使用以下之一：选定的点、名称格式、描述格式或高程范围。
     .pressure-network-points = 压力管网至少需要两个点。
     .pipe-network-created = 已创建管网 __ocs_fmt_0__，包含 __ocs_fmt_1__ 个检查井。
+    .network-part-size = 零件尺寸
     .pressure-network-created = 已创建压力管网 __ocs_fmt_0__，包含 __ocs_fmt_1__ 段管道。
     .point-group-created = 已创建点组 __ocs_fmt_0__。
     .accept-corridor = 按 Enter 创建走廊，或 [曲面/锁定]：

@@ -11628,6 +11628,7 @@ civil-cmd =
     .one-point-group-rule = Yalnız birini kullanın: seçili noktalar, ad deseni, açıklama deseni veya kot aralığı.
     .pressure-network-points = Basınçlı ağ için en az iki nokta gerekir.
     .pipe-network-created = __ocs_fmt_0__ boru ağı __ocs_fmt_1__ yapıyla oluşturuldu.
+    .network-part-size = Parça boyutu
     .pressure-network-created = __ocs_fmt_0__ basınçlı ağı __ocs_fmt_1__ boruyla oluşturuldu.
     .point-group-created = __ocs_fmt_0__ nokta grubu oluşturuldu.
     .accept-corridor = Koridoru oluşturmak için Enter'a basın veya [Yüzeyler/Kilit]:

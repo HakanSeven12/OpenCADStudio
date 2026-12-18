@@ -11694,6 +11694,7 @@ civil-cmd =
     .one-point-group-rule = Ezek egyikét használja: kijelölt pontok, névminta, leírásminta vagy magassági tartomány.
     .pressure-network-points = A nyomócső-hálózathoz legalább két pont szükséges.
     .pipe-network-created = A(z) __ocs_fmt_0__ csőhálózat létrehozva __ocs_fmt_1__ műtárggyal.
+    .network-part-size = Alkatrészméret
     .pressure-network-created = A(z) __ocs_fmt_0__ nyomócső-hálózat létrehozva __ocs_fmt_1__ csővel.
     .point-group-created = A(z) __ocs_fmt_0__ pontcsoport létrehozva.
     .accept-corridor = Nyomja meg az Entert a korridor létrehozásához, vagy [Surfaces/Lock]:

@@ -11715,6 +11715,7 @@ civil-cmd =
     .one-point-group-rule = Quyidagilardan birini işlating: tanlangan nuqtalar, nom şabloni, tavsif şabloni yoki balandlik diapazoni.
     .pressure-network-points = Bosimli tarmoq uçun kamida ikkita nuqta kerak.
     .pipe-network-created = __ocs_fmt_0__ quvur tarmoği __ocs_fmt_1__ ta inşoot bilan yaratildi.
+    .network-part-size = Qism oʻlchami
     .pressure-network-created = __ocs_fmt_0__ bosimli tarmoği __ocs_fmt_1__ ta quvur bilan yaratildi.
     .point-group-created = __ocs_fmt_0__ nuqtalar guruhi yaratildi.
     .accept-corridor = Koridorni yaratiş uçun Enter ni bosing yoki [Sirtlar/Qulflaş]:

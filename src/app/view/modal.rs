@@ -53,6 +53,7 @@ impl OpenCADStudio {
             Some(K::Overkill) => crate::t!("Delete Duplicate Objects").into_owned(),
             Some(K::ArrayClassic) => crate::t!("Array").into_owned(),
             Some(K::ConformSurface) => crate::t!("Surface Conformance").into_owned(),
+            Some(K::CompositeSurface) => crate::t!("Create Composite Surface").into_owned(),
             Some(K::ConformString) => crate::t!("String Conformance").into_owned(),
             Some(K::ConformDrainage) => crate::t!("Drainage Conformance").into_owned(),
             Some(K::McExport) => crate::t!("Machine Control Export").into_owned(),
@@ -598,6 +599,12 @@ impl OpenCADStudio {
                 let state = self.dialogs.conform_surface_dialog.as_ref()?;
                 automatic_flow(ex, |flow| {
                     crate::ui::window::conform_surface::view_window(state, flow)
+                })
+            }
+            super::super::ModalKind::CompositeSurface => {
+                let state = self.dialogs.composite_surface_dialog.as_ref()?;
+                automatic_flow(ex, |flow| {
+                    crate::ui::window::composite_surface::view_window(state, flow)
                 })
             }
             super::super::ModalKind::ConformString => {

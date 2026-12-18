@@ -1141,6 +1141,9 @@ impl OpenCADStudio {
     /// has no list keys, or the key is not one of its keys: the key then goes
     /// on to the modal key filter.
     fn modal_list_arrow(&mut self, msg: &Message) -> Option<Task<Message>> {
+        if self.active_modal == Some(super::ModalKind::CompositeSurface) {
+            return self.composite_surface_arrow(msg);
+        }
         let (direction, shift) = list_arrow(msg)?;
         match (self.active_modal?, direction, shift) {
             (kind, ArrowKey::Up | ArrowKey::Down, false) if self.has_style_list_keys(kind) => {

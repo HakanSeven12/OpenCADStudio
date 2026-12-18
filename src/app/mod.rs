@@ -1230,6 +1230,8 @@ pub(crate) struct DialogStates {
     overkill_dialog: Option<crate::ui::window::overkill::State>,
     array_classic: Option<crate::ui::window::array_classic::State>,
     conform_surface_dialog: Option<crate::ui::window::conform_surface::State>,
+    /// The CREATECOMPOSITESURFACE palette.
+    pub(crate) composite_surface_dialog: Option<crate::ui::window::composite_surface::State>,
     conform_string_dialog: Option<crate::ui::window::conform_string::State>,
     conform_drainage_dialog: Option<crate::ui::window::conform_drainage::State>,
     mc_export_dialog: Option<crate::ui::window::mc_export::State>,
@@ -3107,6 +3109,7 @@ impl OpenCADStudio {
                 overkill_dialog: None,
                 array_classic: None,
                 conform_surface_dialog: None,
+                composite_surface_dialog: None,
                 conform_string_dialog: None,
                 conform_drainage_dialog: None,
                 mc_export_dialog: None,

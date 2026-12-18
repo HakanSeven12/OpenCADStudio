@@ -52,6 +52,7 @@ pub mod render_graph;
 pub mod clip_boundary;
 pub mod section_cull;
 pub mod sub_select;
+pub mod composite_surface;
 pub mod surface_intersect;
 pub mod surface_tie;
 pub mod text;

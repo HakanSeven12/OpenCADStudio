@@ -40,6 +40,8 @@ pub enum Message {
     ArrayClassic(crate::ui::window::array_classic::ArrayClassicMsg),
     /// The CONFORMSURFACE dialog.
     ConformSurface(crate::ui::window::conform_surface::ConformSurfaceMsg),
+    /// The CREATECOMPOSITESURFACE palette.
+    CompositeSurface(crate::ui::window::composite_surface::CompositeSurfaceMsg),
     /// The CONFORMSTRING dialog.
     ConformString(crate::ui::window::conform_string::ConformStringMsg),
     /// The CONFORMDRAINAGE dialog.

@@ -205,6 +205,8 @@ fn only_a_window_of_its_own_is_raised() {
         opener: None,
         folded: false,
         fold_gen: 0,
+        maximized: false,
+        title_bar_pressed: false,
     });
     assert!(app.raise_tool_window(kind).is_some());
     assert!(app.raise_tool_window(ModalKind::MlStyle).is_none());

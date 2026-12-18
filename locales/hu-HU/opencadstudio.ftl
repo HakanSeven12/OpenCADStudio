@@ -9786,6 +9786,9 @@ tool-windows =
     .detach = Megnyitás külön ablakban
     .command-history = Parancselőzmények
     .drop-file-hint = Húzza ide a fájlt a megnyitáshoz vagy beszúráshoz
+    .move-to-new-window = Áthelyezés új ablakba
+    .dock-to-main-window = Dokkolás a főablakba
+    .click-to-activate = Kattintson az aktiváláshoz
 
 ifccad-ui =
     .alpha-title = IFCCAD alfa — figyelmeztetés mentéskor

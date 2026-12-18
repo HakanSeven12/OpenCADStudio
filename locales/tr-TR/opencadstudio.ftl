@@ -9720,6 +9720,9 @@ tool-windows =
     .detach = Kendi penceresinde aç
     .command-history = Komut Geçmişi
     .drop-file-hint = Açmak veya eklemek için dosyayı bırakın
+    .move-to-new-window = Yeni Pencereye Taşı
+    .dock-to-main-window = Ana Pencereye Yerleştir
+    .click-to-activate = Etkinleştirmek için tıklayın
 
 ifccad-ui =
     .alpha-title = IFCCAD alpha — save warning

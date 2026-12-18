@@ -308,6 +308,84 @@ impl OpenCADStudio {
             }
         }
     }
+
+    /// Title-bar actions for a detached drawing window (`Detached::Document(tab_id)`).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::app) fn on_doc_window_title_bar(
+        &mut self,
+        tab_id: u64,
+        msg: TitleBarMsg,
+    ) -> Task<Message> {
+        let Some(id) = self.doc_window_id(tab_id) else {
+            return Task::none();
+        };
+        match msg {
+            TitleBarMsg::Press => {
+                if let Some(w) = self.windows.os_windows.iter_mut().find(|w| w.id == id) {
+                    w.title_bar_pressed = true;
+                }
+                Task::none()
+            }
+            TitleBarMsg::Move => {
+                let pressed = self
+                    .windows
+                    .os_windows
+                    .iter_mut()
+                    .find(|w| w.id == id)
+                    .is_some_and(|w| {
+                        let was = w.title_bar_pressed;
+                        w.title_bar_pressed = false;
+                        was
+                    });
+                if !pressed {
+                    return Task::none();
+                }
+                // On Wayland with xdg-toplevel-drag-v1, dragging the single
+                // title bar moves/snaps the window AND lets dropping onto the
+                // main tab bar re-dock it in one unified gesture.
+                if self.windows.wayland_toplevel_drag {
+                    return self.start_wayland_doc_window_drag(tab_id);
+                }
+                iced::window::drag(id)
+            }
+            TitleBarMsg::Release => {
+                if let Some(w) = self.windows.os_windows.iter_mut().find(|w| w.id == id) {
+                    w.title_bar_pressed = false;
+                }
+                Task::none()
+            }
+            TitleBarMsg::DoubleClick => {
+                if let Some(w) = self.windows.os_windows.iter_mut().find(|w| w.id == id) {
+                    w.title_bar_pressed = false;
+                }
+                match crate::ui::title_bar::double_click() {
+                    DoubleClick::Maximize => {
+                        self.on_doc_window_title_bar(tab_id, TitleBarMsg::ToggleMaximize)
+                    }
+                    DoubleClick::Minimize => iced::window::minimize(id, true),
+                    DoubleClick::Nothing => Task::none(),
+                }
+            }
+            TitleBarMsg::ToggleMaximize => {
+                if let Some(w) = self.windows.os_windows.iter_mut().find(|w| w.id == id) {
+                    w.title_bar_pressed = false;
+                    w.maximized = !w.maximized;
+                }
+                iced::window::toggle_maximize(id)
+            }
+            TitleBarMsg::Minimize => iced::window::minimize(id, true),
+            TitleBarMsg::Close => {
+                self.update(Message::Tab(crate::ui::messages::TabMsg::Close(tab_id)))
+            }
+            TitleBarMsg::Resize(direction) => iced::window::drag_resize(id, direction),
+            TitleBarMsg::Maximized(maximized) => {
+                if let Some(w) = self.windows.os_windows.iter_mut().find(|w| w.id == id) {
+                    w.maximized = maximized;
+                }
+                Task::none()
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -367,6 +445,47 @@ mod title_bar_tests {
         assert!(!app.windows.main_maximized);
         let _ = app.update_root(Message::TitleBar(TitleBarMsg::ToggleMaximize));
         assert!(app.windows.main_maximized);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn detached_document_custom_title_bar_moves_maximizes_and_renders() {
+        use crate::ui::messages::TabMsg;
+        let mut app = app();
+        let _ = app.update_root(Message::Tab(TabMsg::New));
+        let _ = app.update_root(Message::Tab(TabMsg::New));
+        let tab_id = app.tabs[app.active_tab].id;
+        let _ = app.update_root(Message::Tab(TabMsg::Detach(tab_id)));
+        let doc_win = app.doc_window_id(tab_id).expect("detached doc window");
+
+        assert!(app.os_window_view(doc_win).is_some());
+        let _ = app.update_root(Message::DocWindowTitleBar(
+            tab_id,
+            TitleBarMsg::ToggleMaximize,
+        ));
+        assert!(app
+            .windows
+            .os_windows
+            .iter()
+            .find(|w| w.id == doc_win)
+            .is_some_and(|w| w.maximized));
+        assert!(app.os_window_view(doc_win).is_some());
+
+        let _ = app.update_root(Message::DocWindowTitleBar(tab_id, TitleBarMsg::Press));
+        assert!(app
+            .windows
+            .os_windows
+            .iter()
+            .find(|w| w.id == doc_win)
+            .is_some_and(|w| w.title_bar_pressed));
+        let _ = app.update_root(Message::DocWindowTitleBar(tab_id, TitleBarMsg::Move));
+        assert!(app
+            .windows
+            .os_windows
+            .iter()
+            .find(|w| w.id == doc_win)
+            .is_some_and(|w| !w.title_bar_pressed));
+        crate::app::tool_windows::unregister_document_window(doc_win);
     }
 }
 
@@ -1431,6 +1550,8 @@ impl OpenCADStudio {
             }
             SpaceMouseMsg::Focus(id, focused) => {
                 #[cfg(not(target_arch = "wasm32"))]
+                let mut extra_tasks = Vec::new();
+                #[cfg(not(target_arch = "wasm32"))]
                 let float = {
                     if focused {
                         self.windows.focused_window = Some(id);
@@ -1447,10 +1568,22 @@ impl OpenCADStudio {
                 };
                 #[cfg(target_arch = "wasm32")]
                 let float = Task::none();
-                if Some(id) == self.windows.main_window {
+                #[cfg(not(target_arch = "wasm32"))]
+                let is_doc_win = self.doc_window_tab_id(id);
+                #[cfg(target_arch = "wasm32")]
+                let is_doc_win: Option<u64> = None;
+                if Some(id) == self.windows.main_window || is_doc_win.is_some() {
                     self.space_mouse.spacemouse_focused = focused;
                     if !focused {
                         self.release_pointer_navigation();
+                    }
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                if focused {
+                    if let Some(tab_id) = is_doc_win {
+                        if let Some(idx) = self.tabs.iter().position(|t| t.id == tab_id) {
+                            extra_tasks.push(self.activate_tab_focus(idx));
+                        }
                     }
                 }
                 // Key tips close when the window loses focus, and an Alt
@@ -1458,7 +1591,19 @@ impl OpenCADStudio {
                 // no longer counts as a lone tap.
                 crate::ui::ribbon::keytip_note_focus_changed();
                 if !focused && self.ribbon.keytips_active() {
+                    #[cfg(not(target_arch = "wasm32"))]
+                    {
+                        extra_tasks.push(float);
+                        extra_tasks.push(self.hide_keytips());
+                        return Task::batch(extra_tasks);
+                    }
+                    #[cfg(target_arch = "wasm32")]
                     return Task::batch([float, self.hide_keytips()]);
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                if !extra_tasks.is_empty() {
+                    extra_tasks.push(float);
+                    return Task::batch(extra_tasks);
                 }
                 float
             }

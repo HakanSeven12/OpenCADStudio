@@ -427,6 +427,20 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
+            #[cfg(not(target_arch = "wasm32"))]
+            DocumentFileMsg::FileDroppedOn(win_id, path) => {
+                self.windows.file_drop_hover_window = None;
+                // If dropped onto a detached document window, make that drawing
+                // active first so PDF/image/SVG/DOCX drops attach into it.
+                if let Some(tab_id) = self.doc_window_tab_id(win_id) {
+                    if let Some(idx) = self.tabs.iter().position(|tab| tab.id == tab_id) {
+                        if idx != self.active_tab {
+                            let _ = self.activate_tab_focus(idx);
+                        }
+                    }
+                }
+                self.update(Message::DocumentFile(DocumentFileMsg::FileDropped(path)))
+            }
             DocumentFileMsg::FileDropped(path) => {
                 #[cfg(not(target_arch = "wasm32"))]
                 {

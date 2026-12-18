@@ -9805,6 +9805,9 @@ tool-windows =
     .detach = Open in its own window
     .command-history = Command History
     .drop-file-hint = Pudota tiedosto avataksesi tai lisätäksesi
+    .move-to-new-window = Siirrä uuteen ikkunaan
+    .dock-to-main-window = Telakoi pääikkunaan
+    .click-to-activate = Aktivoi napsauttamalla
 
 ifccad-ui =
     .alpha-title = IFCCAD alpha — save warning

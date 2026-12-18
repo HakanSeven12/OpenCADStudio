@@ -9783,6 +9783,9 @@ tool-windows =
     .detach = Open in its own window
     .command-history = Command History
     .drop-file-hint = ファイルをドロップして開くまたは挿入
+    .move-to-new-window = 新しいウィンドウに移動
+    .dock-to-main-window = メインウィンドウにドッキング
+    .click-to-activate = クリックしてアクティブ化
 
 ifccad-ui =
     .alpha-title = IFCCAD alpha — save warning

@@ -91,6 +91,8 @@ fn fonts() -> &'static SysFonts {
             {
                 db.load_fonts_dir(dir);
             }
+            let ids: Vec<fontdb::ID> = db.faces().map(|face| face.id).collect();
+            adopt_legacy_family_names(&mut db, &ids);
             db
         };
         #[cfg(target_arch = "wasm32")]
@@ -167,6 +169,77 @@ fn face_family(face: &fontdb::FaceInfo, family: &str) -> String {
     } else {
         format!("{family}{STYLE_SEP}{b}{i}")
     }
+}
+
+/// Give each face of `ids` that its typographic family (name 16) folds into
+/// a wider family the family name it has for Windows and for drawings too
+/// (name 1), first: Arial Narrow is condensed "Arial" by name 16 and "Arial
+/// Narrow" by name 1. A text style naming its file, or `\fArial Narrow`, then
+/// finds that face instead of the wider family's regular one; the
+/// typographic name stays, so the face is still one of that family's. Only a
+/// face of another width or weight than regular and bold can differ, so only
+/// those are read. A renamed face goes back into `db` under a new id.
+fn adopt_legacy_family_names(db: &mut fontdb::Database, ids: &[fontdb::ID]) {
+    for &id in ids {
+        let Some(face) = db.face(id) else {
+            continue;
+        };
+        if face.stretch == fontdb::Stretch::Normal && matches!(face.weight.0, 400 | 700) {
+            continue;
+        }
+        let Some(Some(legacy)) = db.with_face_data(id, legacy_family_name) else {
+            continue;
+        };
+        let Some(face) = db.face(id) else {
+            continue;
+        };
+        if face
+            .families
+            .iter()
+            .any(|(name, _)| name.eq_ignore_ascii_case(&legacy))
+        {
+            continue;
+        }
+        let mut info = face.clone();
+        info.families
+            .insert(0, (legacy, fontdb::Language::English_UnitedStates));
+        db.remove_face(id);
+        db.push_face_info(info);
+    }
+}
+
+/// The family a face names for Windows (name 1), in US English when it has it.
+fn legacy_family_name(data: &[u8], index: u32) -> Option<String> {
+    let face = ttf_parser::Face::parse(data, index).ok()?;
+    let names: Vec<_> = face
+        .names()
+        .into_iter()
+        .filter(|name| name.name_id == ttf_parser::name_id::FAMILY && name.is_unicode())
+        .collect();
+    names
+        .iter()
+        .find(|name| name.language_id == 0x0409)
+        .or(names.first())
+        .and_then(|name| name.to_string())
+}
+
+/// For a family name that a face carries ahead of its typographic family
+/// (see [`adopt_legacy_family_names`]): that typographic family with the
+/// face's width and weight, which is how a font system that knows the face
+/// only by its typographic family finds it (`Arial`, condensed, for `Arial
+/// Narrow`). `None` for any other family.
+pub fn typographic_face(family: &str) -> Option<(String, fontdb::Stretch, fontdb::Weight)> {
+    let canonical = canonical_family_name(family)?;
+    let db = fonts().db.lock().unwrap_or_else(|e| e.into_inner());
+    let face = db.face(db.query(&fontdb::Query {
+        families: &[fontdb::Family::Name(&canonical)],
+        ..Default::default()
+    })?)?;
+    let (first, _) = face.families.first()?;
+    let (typographic, _) = face.families.get(1)?;
+    first
+        .eq_ignore_ascii_case(&canonical)
+        .then(|| (typographic.clone(), face.stretch, face.weight))
 }
 
 /// Sorted, de-duplicated family names of every face currently in `db`.
@@ -926,6 +999,12 @@ pub fn register_font_file(file_name: &str, bytes: &[u8]) -> Option<(String, usiz
         let mut db = sys.db.lock().unwrap_or_else(|e| e.into_inner());
         let before: std::collections::HashSet<fontdb::ID> = db.faces().map(|f| f.id).collect();
         db.load_font_data(bytes.to_vec());
+        let loaded: Vec<fontdb::ID> = db
+            .faces()
+            .map(|face| face.id)
+            .filter(|id| !before.contains(id))
+            .collect();
+        adopt_legacy_family_names(&mut db, &loaded);
         let added: Vec<(fontdb::ID, String)> = db
             .faces()
             .filter(|face| !before.contains(&face.id))
@@ -1025,6 +1104,12 @@ pub fn load_drawing_fonts(base: Option<&std::path::Path>, doc: &document::Docume
         for dir in &dirs {
             crate::text::ttf_glyph::load_font_path(&mut db, dir);
         }
+        let loaded: Vec<fontdb::ID> = db
+            .faces()
+            .map(|face| face.id)
+            .filter(|id| !before.contains(id))
+            .collect();
+        adopt_legacy_family_names(&mut db, &loaded);
         let added: Vec<(String, std::path::PathBuf, FileFace)> = db
             .faces()
             .filter(|face| !before.contains(&face.id))

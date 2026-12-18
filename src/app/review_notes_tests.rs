@@ -271,3 +271,23 @@ fn sample_fixture_reads_as_documented() {
     assert_eq!(edited[1].author.as_deref(), Some("Reviewer"));
     assert_eq!(edited[1].body, "Grid line B is missing.");
 }
+
+#[test]
+fn an_older_dwg_save_lists_the_review_notes() {
+    let mut app = app();
+    let i = app.active_tab;
+    assert!(app
+        .conversion_losses_to_confirm(i, "dwg", document::DxfVersion::AC1027)
+        .is_none());
+    start_note(&mut app, 1.0, 1.0);
+    type_text(&mut app, "x");
+    let _ = app.on_review_note(ReviewNoteMsg::Commit);
+    let losses = app
+        .conversion_losses_to_confirm(i, "dwg", document::DxfVersion::AC1027)
+        .unwrap();
+    assert_eq!(losses.len(), 1);
+    assert!(losses[0].contains("review note"), "{losses:?}");
+    assert!(app
+        .conversion_losses_to_confirm(i, "dwg", document::DxfVersion::AC1032)
+        .is_none());
+}

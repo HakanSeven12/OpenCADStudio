@@ -12,6 +12,7 @@ fn discrete_snap_preview_is_rate_limited_to_60_hz() {
     let dwell = crate::app::SnapDwell {
         last_move_at: last,
         last_preview_snap_at: last,
+        preview_snap_interval: crate::app::SnapDwell::sample_interval(std::time::Duration::ZERO),
         point: Point::new(0.0, 0.0),
         tab: 0,
         preview_dirty: false,
@@ -20,6 +21,14 @@ fn discrete_snap_preview_is_rate_limited_to_60_hz() {
     };
     assert!(!dwell.discrete_preview_due_at(last + std::time::Duration::from_millis(15)));
     assert!(dwell.discrete_preview_due_at(last + std::time::Duration::from_millis(16)));
+}
+
+#[test]
+fn slow_discrete_snap_samples_leave_time_for_visual_updates() {
+    use std::time::Duration;
+    assert_eq!(crate::app::SnapDwell::sample_interval(Duration::from_millis(2)), Duration::from_millis(16));
+    assert_eq!(crate::app::SnapDwell::sample_interval(Duration::from_millis(25)), Duration::from_millis(50));
+    assert_eq!(crate::app::SnapDwell::sample_interval(Duration::from_secs(1)), Duration::from_millis(200));
 }
 
 fn drawing_app(command: &str) -> OpenCADStudio {
@@ -203,7 +212,7 @@ fn moving_line_previews_intersection_without_waiting_for_dwell() {
     let outside = Point::new(crossing.x + clear, crossing.y + clear);
     let sampled_move = |app: &mut OpenCADStudio, at| {
         app.snap_ui.snap_dwell.as_mut().unwrap().last_preview_snap_at =
-            Instant::now() - std::time::Duration::from_millis(20);
+            Instant::now() - std::time::Duration::from_millis(250);
         move_to(app, at);
         assert!(!app.snap_ui.snap_dwell.as_ref().unwrap().snap_resolved);
         app.tabs[tab].snap_result
@@ -434,6 +443,36 @@ fn rapid_drawing_zigzag_uses_button_positions_without_hover_or_duplicate_release
             let entities: Vec<_> = app.tabs[app.active_tab].scene.session.document.entities().collect();
             assert_eq!(entities.len(), if command == "LINE" { 3 } else { 1 });
         }
+    }
+}
+
+#[test]
+fn drawing_preview_and_dynamic_input_follow_the_owed_pointer_before_the_snap_pass() {
+    for command in ["LINE", "PLINE"] {
+        let mut app = drawing_app(command);
+        let i = app.active_tab;
+        let first = screen(&app, glam::DVec3::new(40.0, 30.0, 0.0));
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(first)));
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
+        let initial = screen(&app, glam::DVec3::new(50.0, 40.0, 0.0));
+        move_to(&mut app, initial);
+        let _ = app.on_snap_dwell_tick();
+        assert!(!app.tabs[i].scene.previews.preview_wires.is_empty(), "{command}");
+        let previous = app.tabs[i].scene.previews.preview_wires[0].points.clone();
+        let latest = screen(&app, glam::DVec3::new(90.0, 60.0, 0.0));
+        app.pointer_pulses.move_pass_due = Some(Instant::now() + std::time::Duration::from_secs(10));
+        let _ = app.on_pointer_move_coalesced(latest);
+        assert_eq!(app.tabs[i].last_cursor_screen, latest, "{command}");
+        assert_eq!(app.pointer_pulses.move_owed, Some((latest, i)));
+        assert_eq!(app.tabs[i].scene.previews.preview_wires[0].points, previous);
+        let _ = app.update(Message::Snap(SnapMsg::DwellTick));
+        assert_eq!(app.pointer_pulses.move_owed, Some((latest, i)), "snap tick must keep the move owed");
+        assert_ne!(app.tabs[i].scene.previews.preview_wires[0].points, previous, "{command}");
+        assert!(!app.snap_ui.snap_dwell.as_ref().unwrap().preview_dirty);
+        assert_eq!(app.tabs[i].last_cursor_screen, latest);
+        let _ = app.flush_owed_pointer_move(&Message::Viewport(ViewportMsg::LeftPress));
+        assert!(app.pointer_pulses.move_owed.is_none());
+        assert_eq!(app.tabs[i].last_cursor_screen, latest);
     }
 }
 
@@ -669,7 +708,7 @@ fn stretch_cursor_move_keeps_live_lines_visible_even_during_fast_pointer_updates
     // A subsequent move normally takes the low-cost SnapDwell path.
     // Make the 60 Hz overlay budget due without sleeping.
     let dwell = app.snap_ui.snap_dwell.as_mut().expect("STRETCH dwell");
-    dwell.last_preview_snap_at = Instant::now() - std::time::Duration::from_millis(100);
+    dwell.last_preview_snap_at = Instant::now() - std::time::Duration::from_millis(250);
     let second = glam::DVec3::new(48.0, 42.0, 0.0);
     let _ = app.on_viewport_move(screen(&app, second));
     assert!(
@@ -1194,7 +1233,7 @@ fn nearest_holds_on_the_live_pass_while_moving_along_a_line() {
     app.snap_ui.snap_dwell = None;
     for x in [12.0, 14.0, 16.0, 18.0, 20.0] {
         if let Some(dwell) = app.snap_ui.snap_dwell.as_mut() {
-            dwell.last_preview_snap_at = Instant::now() - std::time::Duration::from_millis(50);
+            dwell.last_preview_snap_at = Instant::now() - std::time::Duration::from_millis(250);
         }
         let mut at = screen(&app, glam::DVec3::new(x, 10.0, 0.0));
         at.y += 3.0;

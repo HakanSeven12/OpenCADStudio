@@ -469,7 +469,7 @@ impl Scene {
         })
     }
 
-    fn preview_wires_for_entity(
+    pub(super) fn preview_wires_for_entity(
         &self,
         context: &std::cell::OnceCell<TessellationContext>,
         handle: Handle,
@@ -833,6 +833,73 @@ mod tests {
         let resolved = contexts_resolved(|| wires = s.wire_models_for(&handles));
         assert_eq!(wires.len(), 25, "one wire for each line");
         assert_eq!(resolved, 1, "not one for each of the 25 entities");
+    }
+
+    #[test]
+    fn line_preview_does_not_build_the_block_cache() {
+        let mut scene = Scene::new();
+        let handle = scene.add_entity(line(0.0));
+        assert!(scene.caches.block_defn_cache.borrow().is_empty());
+        assert_eq!(scene.wire_models_for(&[handle]).len(), 1);
+        assert!(scene.caches.block_defn_cache.borrow().is_empty());
+    }
+
+    #[test]
+    fn changed_overlay_reuses_unchanged_runs_and_replaces_edited_geometry() {
+        let mut scene = Scene::new();
+        let base_epoch = scene.epochs.geometry_epoch;
+        let a = scene.add_entity(line(0.0));
+        let b = scene.add_entity(line(100.0));
+        let changes = scene.replay_interaction_changes_since(base_epoch).unwrap();
+        let first = scene.interaction_overlay_changed_index(base_epoch, &changes, None);
+        assert_eq!(first.wires.len(), 2);
+        let EntityType::Line(mut moved) = line(200.0) else { unreachable!() };
+        moved.common.handle = b;
+        assert!(scene.update_entity(EntityType::Line(moved)));
+        let changes = scene.replay_interaction_changes_since(base_epoch).unwrap();
+        let second = scene.interaction_overlay_changed_index(base_epoch, &changes, None);
+        assert_eq!(second.wires.len(), 2);
+        assert_eq!(second.wires[second.ranges[&a].start].aabb, first.wires[first.ranges[&a].start].aabb);
+        assert!(second.wires[second.ranges[&b].start].aabb[0] > 150.0);
+        assert!(!Arc::ptr_eq(&first, &second));
+        assert!(Arc::ptr_eq(&second, &scene.interaction_overlay_changed_index(base_epoch, &changes, None)));
+        scene.erase_entities(&[a]);
+        let changes = scene.replay_interaction_changes_since(base_epoch).unwrap();
+        let third = scene.interaction_overlay_changed_index(base_epoch, &changes, None);
+        assert!(!third.ranges.contains_key(&a));
+        assert_eq!(third.wires.len(), 1);
+    }
+
+    #[test]
+    fn changed_overlay_uses_geometry_from_the_current_resident_set() {
+        let mut scene = Scene::new();
+        let base_epoch = scene.epochs.geometry_epoch;
+        scene.add_entity(line(0.0));
+        let wires = scene.whole_hit_test_wires();
+        let changes = scene.replay_interaction_changes_since(base_epoch).unwrap();
+        let resolved = contexts_resolved(|| {
+            let overlay = scene.interaction_overlay_changed_index(base_epoch, &changes, Some(&wires));
+            assert_eq!(overlay.wires.len(), 1);
+        });
+        assert_eq!(resolved, 0, "current resident geometry needs no new tessellation context");
+    }
+
+    #[test]
+    fn background_index_can_become_the_base_after_an_intervening_edit() {
+        let mut scene = Scene::new();
+        scene.add_entity(line(0.0));
+        let wires = scene.whole_hit_test_wires();
+        let epoch = scene.epochs.geometry_epoch;
+        let space = scene.interaction_space_key();
+        let source = Arc::as_ptr(&wires) as usize;
+        let index = Arc::new(InteractionIndex::build(&wires));
+        let added = scene.add_entity(line(100.0));
+        assert!(scene.install_prepared_interaction_index_for_space(
+            epoch, source, Arc::downgrade(&wires), index, Some(space),
+        ));
+        let (base_epoch, _, changes) = scene.interaction_overlay_base().unwrap();
+        assert_eq!(base_epoch, epoch);
+        assert!(changes.iter().any(|&(handle, kind)| handle == added && matches!(kind, ChangeKind::Added)));
     }
 
     #[test]

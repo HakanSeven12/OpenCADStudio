@@ -43,7 +43,7 @@ fn turn_off(scene: &mut Scene, layer: &str) {
 }
 
 fn block_cache(scene: &Scene) -> Arc<crate::scene::cache::block_cache::BlockCache> {
-    scene.tessellation_context().3
+    scene.active_block_cache_arc()
 }
 
 #[test]

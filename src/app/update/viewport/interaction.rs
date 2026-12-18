@@ -260,9 +260,97 @@ impl OpenCADStudio {
     /// [`Self::on_viewport_move`] and is never withheld.
     pub(in crate::app) fn on_pointer_move_coalesced(&mut self, p: Point) -> Task<Message> {
         if self.defer_pointer_move(p) {
+            self.update_coalesced_cursor_preview(p);
             return Task::none();
         }
         self.on_viewport_move(p)
+    }
+
+    /// The simple drawing previews can follow an unsampled cursor without
+    /// querying the resident drawing. Keep entity-pick, drag and special snap
+    /// or drafting constraints on their normal pointer path.
+    pub(in crate::app) fn coalesced_point_preview_allowed(&self) -> bool {
+        let i = self.active_tab;
+        let Some(tab) = self.tabs.get(i) else {
+            return false;
+        };
+        let input = tab.scene.selection.borrow();
+        !input.input.middle_down
+            && !input.input.left_down
+            && input.gesture.box_anchor.is_none()
+            && tab.active_grip.is_none()
+            && !tab.pan_mode
+            && !tab.orbit_mode
+            && !tab.zoom_dynamic_mode
+            && self.nav_input.nav_held == crate::app::settings::NavButtons::default()
+            && self.nav_input.nav_pending.is_none()
+            && self.ribbon.open_dropdown.is_none()
+            && self.colors.color_picker.is_none()
+            && tab.active_cmd.as_ref().is_some_and(|command| {
+                matches!(
+                    command.name(),
+                    "LINE" | "PLINE" | "RECT" | "RECTANG" | "CIRCLE" | "ARC"
+                        | "ELLIPSE" | "ELLIPSE_CENTER" | "XLINE" | "RAY" | "3DPOLY" | "POINT"
+                )
+            })
+            && self.plain_point_preview_allowed(i, tab.scene.session.active_viewport.is_some())
+    }
+
+    /// Update the screen position immediately; the frame pulse rebuilds the
+    /// rubber band from the latest projected point. The expensive snap query
+    /// remains owed and is still resolved in order before a dependent input.
+    fn update_coalesced_cursor_preview(&mut self, p: Point) {
+        let i = self.active_tab;
+        if self.ribbon.open_dropdown.is_some() || self.colors.color_picker.is_some() {
+            return;
+        }
+        if !self.coalesced_point_preview_allowed() {
+            // The prompt is cursor-anchored even for commands whose geometry
+            // or entity-pick preview needs the full pass.
+            if let Some(tab) = self.tabs.get_mut(i) {
+                if tab.active_cmd.is_some() && !tab.scene.selection.borrow().input.middle_down
+                    && !tab.pan_mode && !tab.orbit_mode && !tab.zoom_dynamic_mode
+                {
+                    tab.last_cursor_screen = p;
+                }
+            }
+            return;
+        }
+        let world = crate::snap::pulling_snap(
+            self.tabs[i].snap_result,
+            p,
+            self.snapper.osnap_radius_px,
+        )
+        .map(|hit| hit.world)
+        .unwrap_or_else(|| self.drafted_cursor_at(i, p));
+        let tab = &mut self.tabs[i];
+        tab.last_cursor_world = world;
+        tab.last_cursor_screen = p;
+        tab.measurement.live_visible = true;
+        {
+            let mut selection = tab.scene.selection.borrow_mut();
+            selection.input.last_move_pos = Some(p);
+            selection.input.pointer_away = false;
+        }
+        let now = Instant::now();
+        if self.snap_ui.snap_dwell.as_ref().is_some_and(|dwell| dwell.tab != i) {
+            self.snap_ui.snap_dwell = None;
+        }
+        let dwell = self.snap_ui.snap_dwell.get_or_insert(crate::app::SnapDwell {
+            last_move_at: now,
+            last_preview_snap_at: now,
+            preview_snap_interval: crate::app::SnapDwell::sample_interval(std::time::Duration::ZERO),
+            point: p,
+            tab: i,
+            preview_dirty: false,
+            snap_resolved: false,
+            full_snap_due: now,
+        });
+        dwell.point = p;
+        dwell.tab = i;
+        dwell.last_move_at = now;
+        dwell.preview_dirty = true;
+        dwell.snap_resolved = false;
     }
 
     /// Whether to leave this position for a later frame instead of answering
@@ -310,10 +398,15 @@ impl OpenCADStudio {
     /// Answer a withheld pointer move before a message that may read the
     /// cursor position it would have written.
     ///
-    /// A move and its own tick are exempt: the first supersedes the withheld
-    /// position and the second is what finally answers it.
+    /// Moves and their frame tick are exempt. A plain drawing's snap frame
+    /// also shares the coalescing gate, allowing its visual update to draw
+    /// before the next expensive sample.
     pub(in crate::app) fn flush_owed_pointer_move(&mut self, msg: &Message) -> Task<Message> {
         if self.pointer_pulses.move_owed.is_none()
+            || (matches!(
+                crate::app::update::unwrap_doc_window(msg),
+                Message::Snap(crate::ui::messages::SnapMsg::DwellTick) | Message::Tick(_)
+            ) && self.coalesced_point_preview_allowed())
             || matches!(
                 crate::app::update::unwrap_doc_window(msg),
                 Message::Viewport(ViewportMsg::Move(_))
@@ -344,8 +437,30 @@ impl OpenCADStudio {
         }
         // Still resting. The subscription brings another frame, and the
         // position stays owed until one of them is past the gap.
-        if self.pointer_pulses.move_pass_due.is_some_and(|due| Instant::now() < due) {
+        let now = Instant::now();
+        if self.pointer_pulses.move_pass_due.is_some_and(|due| now < due) {
+            if self.coalesced_point_preview_allowed()
+                && self.snap_ui.snap_dwell.as_ref().is_some_and(|dwell| dwell.preview_dirty)
+            {
+                self.refresh_active_cmd_preview(tab);
+                if let Some(dwell) = self.snap_ui.snap_dwell.as_mut() {
+                    dwell.preview_dirty = false;
+                }
+            }
             return Task::none();
+        }
+        // If a full snap is already due, resolve it directly at the latest
+        // owed position. Running a discrete sample first would repeat the
+        // spatial query on the next snap tick.
+        if self.coalesced_point_preview_allowed()
+            && self.snap_ui.snap_dwell.as_ref().is_some_and(|dwell| {
+                dwell.tab == tab && dwell.point == p
+                    && (now >= dwell.full_snap_due
+                        || now.duration_since(dwell.last_move_at).as_millis() >= crate::app::SNAP_DWELL_MS)
+            })
+        {
+            self.pointer_pulses.move_owed = None;
+            return self.on_snap_dwell_tick();
         }
         self.on_viewport_move(p)
     }

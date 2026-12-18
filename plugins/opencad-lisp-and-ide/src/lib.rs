@@ -60,6 +60,7 @@ impl BuiltinPlugin for OpenCadLispPlugin {
             }
             HostNotification::SelectionChangedV4 { tab_id, handles } => {
                 context::set_active_tab_id(tab_id);
+                rust_lisp::ensure_tab_initialized_headless(tab_id);
                 reactor_events::selection_changed(tab_id);
                 let u64s: Vec<u64> = handles.into_iter().map(|h| h.value()).collect();
                 interactive::update_selection_for_tab(tab_id, u64s.clone());
@@ -69,17 +70,30 @@ impl BuiltinPlugin for OpenCadLispPlugin {
                 context::set_active_tab_id(tab_id);
                 rust_lisp::invalidate_ent_next_cache();
                 let _ = rust_lisp::ensure_tab_initialized_headless(tab_id);
+                reactor_events::document_event(tab_id, ":VLR-DOCUMENTCREATED");
+            }
+            HostNotification::TabActivated { tab_id } => {
+                // A drawing gets its scripts-folder routines on its first
+                // notification, whichever comes first: an open whose
+                // `DocumentOpened` came before the plugin was listening still
+                // has its reactors from the first pick.
+                context::set_active_tab_id(tab_id);
+                rust_lisp::ensure_tab_initialized_headless(tab_id);
+                reactor_events::document_event(tab_id, ":VLR-DOCUMENTBECAMECURRENT");
             }
             HostNotification::DocumentTabClosed { tab_id } => {
+                reactor_events::document_event(tab_id, ":VLR-DOCUMENTTOBEDESTROYED");
                 reactor_events::tab_closed(tab_id);
                 rust_lisp::clean_tab_state(tab_id);
             }
             HostNotification::CommandStateChanged { tab_id, command } => {
                 context::set_active_tab_id(tab_id);
+                rust_lisp::ensure_tab_initialized_headless(tab_id);
                 reactor_events::command_state_changed(tab_id, command);
             }
             HostNotification::SelectionChangedDigest { tab_id, .. } => {
                 context::set_active_tab_id(tab_id);
+                rust_lisp::ensure_tab_initialized_headless(tab_id);
                 reactor_events::selection_changed(tab_id);
             }
             HostNotification::DocumentChangedDelta { tab_id, added, modified, deleted, full_refresh_required, .. } => {

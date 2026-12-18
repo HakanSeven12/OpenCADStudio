@@ -629,6 +629,10 @@ pub struct InteractionIndex {
     #[cfg(not(target_arch = "wasm32"))]
     screen_preparing: std::sync::atomic::AtomicBool,
     wires: SpatialSet<u32>,
+    // Instance stubs carry their features in a shared prototype. Discrete
+    // snaps must find nearby stubs even without a local explicit feature.
+    stub_wires: SpatialSet<u32>,
+    unbounded_stubs: Vec<u32>,
     box_entities: SpatialSet<u64>,
     // Selection groups point into a single array of indices into the same
     // WireModel snapshot the renderer uses, including noncontiguous groups.
@@ -735,12 +739,17 @@ impl WireIndexEntries {
     }
 }
 
-fn append_wire_index_entries(wire_idx: u32, wire: &WireModel, batch: &mut WireIndexEntries) {
+fn append_wire_index_entries(
+    wire_idx: u32,
+    wire: &WireModel,
+    batch: &mut WireIndexEntries,
+    prototype_heights: &mut PrototypeHeights,
+) {
     // Drawn underlay content: neither picked nor snapped.
     if wire.is_display_only() {
         return;
     }
-    if let Some(aabb) = finite_wire_aabb3(wire) {
+    if let Some(aabb) = finite_wire_aabb3_cached(wire, prototype_heights) {
         batch.wire_entries.push(Entry3::new(aabb, wire_idx));
     } else if !holds_nothing(wire) {
         // Every query lists a wire with no finite box. A blank slot of the
@@ -900,6 +909,8 @@ impl InteractionHandleIndex {
 impl InteractionIndex {
     pub(in crate::scene) fn estimated_bytes(&self) -> usize {
         self.wires.estimated_bytes()
+            + self.stub_wires.estimated_bytes()
+            + self.unbounded_stubs.capacity() * std::mem::size_of::<u32>()
             + self.box_entities.estimated_bytes()
             + self.box_anonymous_wires.estimated_bytes()
             + self.segments.0.estimated_bytes()
@@ -955,9 +966,11 @@ impl InteractionIndex {
         // Write straight into final buffers. Flattening every worker's batch
         // kept a second copy of almost the entire index alive during open.
         let mut entries = WireIndexEntries::with_capacity(wires);
+        let mut prototype_heights = PrototypeHeights::default();
         for (index, wire) in wires.iter().enumerate() {
-            append_wire_index_entries(index as u32, wire, &mut entries);
+            append_wire_index_entries(index as u32, wire, &mut entries, &mut prototype_heights);
         }
+        drop(prototype_heights);
         let WireIndexEntries {
             wire_entries,
             segments: segment_entries,
@@ -976,6 +989,13 @@ impl InteractionIndex {
         let collect_elapsed = collect_started.elapsed();
         #[cfg(not(target_arch = "wasm32"))]
         let spatial_started = iced::time::Instant::now();
+
+        let stub_wires = SpatialSet::build(
+            wire_entries.iter().copied()
+                .filter(|entry| wires[entry.value as usize].stub().is_some()).collect(),
+        );
+        let unbounded_stubs = unbounded_wires.iter().copied()
+            .filter(|&index| wires[index as usize].stub().is_some()).collect();
 
         // Window/crossing selection starts with one conservative box per CAD
         // entity. Its wires remain grouped for exact boundary hit tests.
@@ -1085,6 +1105,8 @@ impl InteractionIndex {
             #[cfg(not(target_arch = "wasm32"))]
             screen_preparing: std::sync::atomic::AtomicBool::new(false),
             wires,
+            stub_wires,
+            unbounded_stubs,
             box_entities,
             box_entity_ranges,
             box_wire_indices,
@@ -1179,10 +1201,15 @@ impl InteractionIndex {
         } else {
             &[]
         };
-        let mut keys: Vec<(u64, u32)> = indices
-            .into_iter()
-            .chain(self.unbounded_wires.iter().copied())
-            .chain(screen_unbounded.iter().copied())
+        self.wire_keys(
+            indices.into_iter()
+                .chain(self.unbounded_wires.iter().copied())
+                .chain(screen_unbounded.iter().copied()),
+        )
+    }
+
+    fn wire_keys(&self, indices: impl IntoIterator<Item = u32>) -> Vec<(u64, u32)> {
+        let mut keys: Vec<(u64, u32)> = indices.into_iter()
             .filter_map(|index| {
                 self.wire_handles
                     .get(index as usize)
@@ -1228,10 +1255,12 @@ impl InteractionIndex {
             // The live preview consumes only the discrete feature indexes
             // below. Querying the general wire BVH here also returns thousands
             // of broad-phase wires that have no snap feature in the aperture.
-            Vec::new()
+            self.stub_wires.query_xy(aabb)
         };
         if category.includes_general_wires() {
             wire_indices.extend_from_slice(&self.unbounded_wires);
+        } else {
+            wire_indices.extend_from_slice(&self.unbounded_stubs);
         }
         let segments = if category.includes_continuous_segments() {
             self.segments.query_xy(aabb)
@@ -1267,7 +1296,7 @@ impl InteractionIndex {
         let mut wire_indices = if category.includes_general_wires() {
             self.wires.query_screen(screen_rect, view_rot, eye, bounds)
         } else {
-            Vec::new()
+            self.stub_wires.query_screen(screen_rect, view_rot, eye, bounds)
         };
         // Screen-sized point markers are needed by entity picking, but adding
         // every such marker to an OSNAP query turns a local cursor query into
@@ -1275,6 +1304,8 @@ impl InteractionIndex {
         // features are queried independently below.
         if category.includes_general_wires() {
             wire_indices.extend_from_slice(&self.unbounded_wires);
+        } else {
+            wire_indices.extend_from_slice(&self.unbounded_stubs);
         }
         let segments = if category.includes_continuous_segments() {
             self.segments
@@ -1307,9 +1338,10 @@ impl InteractionIndex {
     }
 
     pub fn snap_candidate_keys(&self, parts: &SnapCandidateParts) -> Vec<(u64, u32)> {
-        // `parts.wire_indices` is already sorted and deduplicated, so read it
-        // in place and let `queried_wire_keys` merge the unbounded extension.
-        self.queried_wire_keys(parts.wire_indices.iter().copied(), false)
+        // Snap parts already contain the appropriate unbounded extension for
+        // their category. Reintroducing every unbounded wire here defeats the
+        // discrete preview's local feature query on an edited drawing.
+        self.wire_keys(parts.wire_indices.iter().copied())
     }
 
     fn snap_candidates_from_parts(
@@ -2748,7 +2780,16 @@ fn misses_query(wire: &WireModel, query: [f64; 4]) -> bool {
             .all(|point| outside(point[0], point[1]))
 }
 
+// The same nested prototype may be referenced thousands of times. Its Z
+// range is independent of a translated instance's position, so walk it once
+// per index build. Prototype arcs remain alive throughout the build.
+type PrototypeHeights = rustc_hash::FxHashMap<*const Vec<WireModel>, [f64; 2]>;
+
 fn finite_wire_aabb3(wire: &WireModel) -> Option<[f64; 6]> {
+    finite_wire_aabb3_cached(wire, &mut PrototypeHeights::default())
+}
+
+fn finite_wire_aabb3_cached(wire: &WireModel, prototype_heights: &mut PrototypeHeights) -> Option<[f64; 6]> {
     if let Some(marker) = wire.point_marker.as_deref().copied() {
         if !marker.origin.is_finite() {
             return None;
@@ -2832,12 +2873,22 @@ fn finite_wire_aabb3(wire: &WireModel) -> Option<[f64; 6]> {
         ]);
     }
     if let Some(stub) = wire.stub() {
-        for inner in stub.prototype.iter() {
-            if let Some(inner) = finite_wire_aabb3(inner) {
-                aabb[2] = aabb[2].min(inner[2] + stub.delta[2]);
-                aabb[5] = aabb[5].max(inner[5] + stub.delta[2]);
+        let key = Arc::as_ptr(&stub.prototype);
+        let [min_z, max_z] = if let Some(&heights) = prototype_heights.get(&key) {
+            heights
+        } else {
+            let mut heights = [f64::INFINITY, f64::NEG_INFINITY];
+            for inner in stub.prototype.iter() {
+                if let Some(inner) = finite_wire_aabb3_cached(inner, prototype_heights) {
+                    heights[0] = heights[0].min(inner[2]);
+                    heights[1] = heights[1].max(inner[5]);
+                }
             }
-        }
+            prototype_heights.insert(key, heights);
+            heights
+        };
+        aabb[2] = aabb[2].min(min_z + stub.delta[2]);
+        aabb[5] = aabb[5].max(max_z + stub.delta[2]);
     }
     // Nothing measurable was carried.
     if aabb[0] > aabb[3] || aabb[1] > aabb[4] {
@@ -3434,12 +3485,35 @@ mod area_query_tests {
                 category,
             )
         };
+        let preview_parts = index.snap_candidate_parts_xy(aabb, SnapQueryCategory::DiscretePreview);
+        assert_eq!(index.snap_candidate_keys(&preview_parts), vec![(21, 0)]);
         let preview = remapped(local_runs(), SnapQueryCategory::DiscretePreview);
         assert_eq!(preview.len(), 1);
         assert_eq!(preview.source_wire(0).unwrap().name, "21");
 
         let full = remapped(local_runs(), SnapQueryCategory::Full);
         assert_eq!(full.len(), 2, "full snap still includes unbounded wires");
+    }
+
+    #[test]
+    fn discrete_preview_finds_features_inside_a_nearby_instance_stub() {
+        let mut leaf = wire("1", vec![[1.0, 1.0, 0.0], [2.0, 1.0, 0.0]], [1.0, 1.0, 2.0, 1.0]);
+        leaf.key_vertices = vec![[1.0, 1.0, 0.0], [2.0, 1.0, 0.0]];
+        let mut stub = crate::scene::model::instance_model::stub_wire(
+            Arc::new(vec![leaf]), [1.0, 1.0, 2.0, 1.0], [10.0, 0.0, 0.0], 0.0,
+        );
+        stub.name = "23".into();
+        let wires = Arc::new(vec![stub]);
+        let index = InteractionIndex::build(&wires);
+        let near = [10.9, 0.9, 11.1, 1.1];
+        let parts = index.snap_candidate_parts_xy(near, SnapQueryCategory::DiscretePreview);
+        assert_eq!(index.snap_candidate_keys(&parts), vec![(23, 0)]);
+        let candidates = index.query_snap_xy_with_category(wires, near, SnapQueryCategory::DiscretePreview)
+            .materialize_stubs();
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(candidates.source_wire(0).unwrap().key_vertices[0], [11.0, 1.0, 0.0]);
+        let far = index.snap_candidate_parts_xy([0.0, 0.0, 0.1, 0.1], SnapQueryCategory::DiscretePreview);
+        assert!(index.snap_candidate_keys(&far).is_empty());
     }
 
     #[test]

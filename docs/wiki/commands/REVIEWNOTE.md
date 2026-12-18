@@ -5,7 +5,7 @@ ribbon: Annotate tab › Markup panel
 ---
 
 ## Usage
-1. At `REVIEWNOTE  Specify note location:`, pick the point the comment is about.
+1. At `REVIEWNOTE  Specify note location or [Resolved]:`, pick the point the comment is about.
 2. In the **Review Note** dialog, type the comment and click **OK**.
 
 Select one note to see its conversation in a card beside the marker; **Edit** on the card opens the dialog. The card only shows the note: selecting it changes nothing in the drawing. A click anywhere outside the card folds it away and leaves the note selected; click the marker, or select the note again, to open it.
@@ -19,6 +19,9 @@ To reply to a note, double-click its marker, or select only the note and run `RE
 Each of these is one undo step. **Reply** with an empty box changes nothing.
 
 The note shows as a small marker on the layer `REVIEW-NOTES`. The command makes the layer when the drawing does not have it, with plotting off. Turn the layer off or freeze it to hide all notes.
+
+## Resolved notes
+A resolved note's marker draws dimmed. At the first prompt, type `R` (**Resolved**) to hide the resolved notes, or to show them again. Hidden notes neither draw nor pick, in every open drawing, and nothing in the drawing changes; the choice is kept with your settings. Other programs show resolved notes like open ones; only their `STATUS` attribute differs.
 
 ## The conversation
 A note keeps its conversation as text, one entry after another, with one blank line between them. Each entry starts with the author and the date:

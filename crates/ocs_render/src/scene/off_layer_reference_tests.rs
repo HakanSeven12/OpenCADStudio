@@ -1,0 +1,126 @@
+//! A block reference on a layer that is turned off still draws what its block
+//! holds on layers that are on: only its members on layer 0, which show on
+//! the reference's layer, go with it. The same holds for a reference or a
+//! dimension nested inside a block. A frozen layer hides the whole reference.
+
+use document::entities::{Dimension, DimensionLinear, Insert, Line};
+use document::tables::Layer;
+use document::types::Vector3;
+use document::EntityType;
+
+use crate::scene::model::instance_model::expand_stubs;
+use crate::scene::Scene;
+
+fn line_on(layer: &str, y: f64) -> EntityType {
+    let mut line = Line::from_points(Vector3::new(0.0, y, 0.0), Vector3::new(1.0, y, 0.0));
+    line.common.layer = layer.to_string();
+    EntityType::Line(line)
+}
+
+fn insert_on(block: &str, layer: &str) -> EntityType {
+    let mut insert = Insert::new(block, Vector3::ZERO);
+    insert.common.layer = layer.into();
+    EntityType::Insert(insert)
+}
+
+/// A dimension on `layer` whose picture block is `block`.
+fn dimension_on(block: &str, layer: &str) -> EntityType {
+    let mut dimension = DimensionLinear::new(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0));
+    dimension.base.block_name = block.to_string();
+    dimension.base.common.layer = layer.into();
+    EntityType::Dimension(Box::new(Dimension::Linear(dimension)))
+}
+
+/// Layers REF and PLAIN, OFF turned off and FROZEN frozen, and a block PARTS
+/// of a line on PLAIN and a line on layer 0.
+fn scene_with_parts() -> Scene {
+    let mut scene = Scene::new();
+    for name in ["REF", "PLAIN", "OFF", "FROZEN"] {
+        let mut layer = Layer::new(name);
+        layer.handle = scene.session.document.allocate_handle();
+        layer.flags.off = name == "OFF";
+        layer.flags.frozen = name == "FROZEN";
+        scene.session.document.layers.add(layer).unwrap();
+    }
+    scene
+        .define_block_from_owned_entities(
+            vec![line_on("PLAIN", 0.0), line_on("0", 1.0)],
+            "PARTS",
+            glam::DVec3::ZERO,
+        )
+        .expect("the definition is created");
+    scene
+}
+
+/// `scene` with `member` inside a block OUTER placed on REF.
+fn nest(scene: &mut Scene, member: EntityType) {
+    scene
+        .define_block_from_owned_entities(vec![member], "OUTER", glam::DVec3::ZERO)
+        .expect("the outer definition is created");
+    scene.add_entity(insert_on("OUTER", "REF"));
+}
+
+/// The layers the model's lines show on.
+fn layers_seen(scene: &Scene) -> Vec<String> {
+    let wires = scene.entity_wires();
+    let mut layers: Vec<String> = expand_stubs(&wires)
+        .iter()
+        .filter(|wire| !wire.points.is_empty())
+        .filter_map(|wire| wire.effective_layer_str().map(str::to_string))
+        .collect();
+    layers.sort();
+    layers.dedup();
+    layers
+}
+
+#[test]
+fn a_reference_on_an_off_layer_draws_its_members_on_layers_that_are_on() {
+    let mut scene = scene_with_parts();
+    scene.add_entity(insert_on("PARTS", "OFF"));
+
+    assert_eq!(
+        layers_seen(&scene),
+        ["PLAIN"],
+        "the line on PLAIN shows; the line on layer 0 shows on OFF and is hidden"
+    );
+}
+
+#[test]
+fn a_nested_reference_on_an_off_layer_draws_its_members_on_layers_that_are_on() {
+    let mut scene = scene_with_parts();
+    nest(&mut scene, insert_on("PARTS", "OFF"));
+
+    assert_eq!(layers_seen(&scene), ["PLAIN"]);
+}
+
+#[test]
+fn a_nested_dimension_on_an_off_layer_draws_its_picture_on_layers_that_are_on() {
+    let mut scene = scene_with_parts();
+    nest(&mut scene, dimension_on("PARTS", "OFF"));
+
+    assert_eq!(layers_seen(&scene), ["PLAIN"]);
+}
+
+#[test]
+fn a_reference_on_a_frozen_layer_hides_all_its_members() {
+    let mut scene = scene_with_parts();
+    scene.add_entity(insert_on("PARTS", "FROZEN"));
+    assert_eq!(layers_seen(&scene), Vec::<String>::new());
+
+    let mut scene = scene_with_parts();
+    nest(&mut scene, insert_on("PARTS", "FROZEN"));
+    assert_eq!(layers_seen(&scene), Vec::<String>::new());
+}
+
+#[test]
+fn layer_0_turned_off_leaves_a_reference_on_another_layer_whole() {
+    let mut scene = scene_with_parts();
+    scene.session.document.layers.get_mut("0").unwrap().flags.off = true;
+    scene.add_entity(insert_on("PARTS", "REF"));
+
+    assert_eq!(
+        layers_seen(&scene),
+        ["PLAIN", "REF"],
+        "the line on layer 0 shows on REF"
+    );
+}

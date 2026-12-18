@@ -1461,7 +1461,7 @@ impl Primitive {
             let split_upload = !headless
                 && inner.cached_wire_id == u64::MAX
                 && vp_wires.len() >= 100_000
-                && split_dx12_upload_enabled(device);
+                && split_cold_upload_enabled(device);
             if split_upload {
                 // Retire copies for fills and glyphs while the CPU packs the
                 // wire arena. The first draw still uses the same resources.
@@ -3640,17 +3640,23 @@ pub fn performance_audit_report_gpu_live(pipeline: &crate::scene::pipeline::Mult
     report_gpu_live(pipeline);
 }
 
-/// Separate the three biggest cold-copy batches on DX12. Keep the normal
-/// one-submit path for small views and other backends.
-fn split_dx12_upload_enabled(device: &iced::wgpu::Device) -> bool {
+/// Separate the three biggest cold-copy batches on DX12 and Vulkan. Keep the
+/// normal one-submit path for small views and other backends.
+fn split_cold_upload_enabled(device: &iced::wgpu::Device) -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| std::env::var_os("OCS_DX12_SPLIT_UPLOAD").as_deref() != Some("0".as_ref()))
         && splits_cold_uploads(device.adapter_info().backend)
 }
 
 /// The backends whose cold uploads go in several submissions.
+///
+/// Each submission lets wgpu take back the staging of the copies before it.
+/// In one, the staging of every viewport a sheet uploads is alive at once.
+/// Vulkan allocates staging where the CPU can write, and with a resizable
+/// BAR that is video memory: a sheet of 23 viewports held 2.4 GB more of it
+/// and ran an 8 GB card out of memory; every frame after that failed.
 fn splits_cold_uploads(backend: iced::wgpu::Backend) -> bool {
-    backend == iced::wgpu::Backend::Dx12
+    matches!(backend, iced::wgpu::Backend::Dx12 | iced::wgpu::Backend::Vulkan)
 }
 
 #[cfg(test)]

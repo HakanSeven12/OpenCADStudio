@@ -710,30 +710,16 @@ pub fn adapt_mtext_paragraphs(
 
     let entity_height = entity_height.max(1e-6);
     let doc = parse_mtext(s, true);
-    // Paragraph indents and tab stops: a text whose `\px…;` code sets them
-    // measures them in text heights, the later bare `\p…;` codes of the same
-    // text included (one `\px` code opens the text, the paragraphs after it
-    // write `\p`). A text with bare codes only (older editors and
-    // text-to-MTEXT converters, which centre each line with it) measures
-    // them in drawing units (#1918). A block sets them when one of its
-    // comma-separated codes starts with i, l, r or t; alignment (`ql`, `qc`,
-    // …) and spacing codes don't.
-    let sets_indent = |props: &str| {
-        props
-            .split(';')
-            .next()
-            .unwrap_or("")
-            .split(',')
-            .any(|code| code.starts_with(['i', 'l', 'r', 't']))
-    };
-    let has_px_indent = s
-        .match_indices("\\px")
-        .any(|(i, _)| sets_indent(&s[i + 3..]));
-    let para_unit = if !has_px_indent {
-        1.0
-    } else {
-        entity_height
-    };
+    // Paragraph indents and tab stops: from a text's first `\px…;` code on,
+    // every paragraph code measures them in text heights, the bare `\p…;`
+    // codes after it included (one `\px` code opens the text, the paragraphs
+    // after it write `\p`), whatever that first code sets: an alignment
+    // (`\pxqc;`) or a line spacing (`\pxsm1.5;`) switches the units as an
+    // indent does. Codes before it measure in drawing units, as a text with
+    // bare codes only does (older editors and text-to-MTEXT converters,
+    // which centre each line with it; #1918). The explode of a text reads
+    // its codes the same way.
+    let mut in_text_heights = false;
 
     fn map_align(a: MTextParagraphAlignment) -> Option<ParagraphAlign> {
         match a {
@@ -785,6 +771,8 @@ pub fn adapt_mtext_paragraphs(
     let mut carried_ls: Option<ParaLineSpacing> = None;
     for para in &doc.paragraphs {
         let props = &para.properties;
+        in_text_heights |= props.in_text_heights;
+        let para_unit = if in_text_heights { entity_height } else { 1.0 };
         // `b#` and `a#` are multiples of the text height, like the `\px`
         // indents: `\pxb2;` leaves two heights of space before the paragraph.
         if let Some(v) = props.spacing_before {

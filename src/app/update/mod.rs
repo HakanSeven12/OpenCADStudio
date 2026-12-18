@@ -1531,6 +1531,7 @@ impl OpenCADStudio {
         let undo_guard = undo_record_guard::begin_message(self, &msg);
         let owed = self.flush_owed_pointer_move(&msg);
         let task = Task::batch([owed, self.update_inner(msg)]);
+        let task = Task::batch([task, self.run_waiting_graph()]);
         let perf_dispatch_ms = crate::perf::elapsed_ms(perf_started);
         #[cfg(not(target_arch = "wasm32"))]
         self.publish_command_state();

@@ -87,25 +87,13 @@ impl OpenCADStudio {
         self.check_servers(i);
     }
 
-    /// Runs after each message: opens the question when one is due, and runs
-    /// the node graph that waited for an answer.
+    /// Runs after each message: opens the question when one is due.
     pub(in crate::app) fn ask_about_servers(&mut self) -> Task<Message> {
         // A node can send messages while its graph runs: a question that it
         // opened here would get the Escape that ends the node's command.
         if self.graph_undo_open {
             return Task::none();
         }
-        let question = self.ask_next_question();
-        // A graph makes its objects in the active drawing, so that of another
-        // drawing waits until the user goes there.
-        let i = self.active_tab;
-        if self.active_modal.is_none() && self.tabs[i].graph_files.take_run() {
-            return Task::batch([question, self.graph_run(i)]);
-        }
-        question
-    }
-
-    fn ask_next_question(&mut self) -> Task<Message> {
         if let Some((subject, _)) = &self.server_prompt.asked {
             let open = self.active_modal == Some(ModalKind::ServerPrompt);
             if self.server_subject_name(subject).is_none() {

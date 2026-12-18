@@ -1240,7 +1240,10 @@ impl OpenCADStudio {
 impl OpenCADStudio {
     pub(super) fn update_background(&mut self, msg: BackgroundMsg) -> Task<Message> {
         match msg {
-            BackgroundMsg::GraphFileRead(read) => self.finish_graph_file_read(*read),
+            BackgroundMsg::GraphFileRead(read) => {
+                self.finish_graph_file_read(*read);
+                Task::none()
+            }
             BackgroundMsg::GraphLoadRead(tab_id, generation, read) => {
                 self.finish_control_graph_load(tab_id, generation, read)
             }

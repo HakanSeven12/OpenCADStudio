@@ -509,6 +509,11 @@ pub enum TableOperation {
         pvis: Vec<[f64; 2]>,
         curves: Vec<CivilProfileCurve>,
     },
+    /// Give the group called `name` the name `new_name`; an unnamed group
+    /// (`*A1`) given a name becomes a named one. Refused for an unknown
+    /// group, a name AutoCAD would not accept or one another group has.
+    /// Returns the group's handle (API v76).
+    GroupRename { name: String, new_name: String },
 }
 
 /// The vertical curve at an inner PVI, in

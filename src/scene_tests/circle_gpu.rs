@@ -23,19 +23,16 @@ fn donut_polyline_tessellates_to_analytical_arcs() {
         &reference_only,
         Default::default(),
     );
-    assert_eq!(
-        wires.len(),
-        2,
-        "donut should split into 2 analytical arc wires"
-    );
-    for w in &wires {
-        assert_eq!(w.world_width, 20.0);
-        assert_eq!(w.tangent_geoms.len(), 1);
-        assert!(matches!(
-            w.tangent_geoms[0],
-            crate::scene::model::wire_model::TangentGeom::Arc { .. }
-        ));
-    }
+    // A polyline's constant-width arcs are batched into one wire, one
+    // analytical arc per segment (efb1c8871).
+    assert_eq!(wires.len(), 1, "donut's two arcs batch into one wire");
+    let w = &wires[0];
+    assert_eq!(w.world_width, 20.0);
+    assert_eq!(w.tangent_geoms.len(), 2);
+    assert!(w
+        .tangent_geoms
+        .iter()
+        .all(|g| matches!(g, crate::scene::model::wire_model::TangentGeom::Arc { .. })));
 
     let depth_map = rustc_hash::FxHashMap::default();
     let partitioned = crate::scene::pipeline::wire_arena::partition_wires(&wires, &depth_map);

@@ -449,7 +449,11 @@
 /// v75 lets `entity.create@1` take `/civil/name` and `/common/layer` (an
 /// existing layer) for a `cogo_point` (#5095). A v74 host refuses either, so
 /// a plugin that sends them declares v75.
-pub const API_VERSION: u32 = 75;
+///
+/// v76 appends `TableOperation::GroupRename` (a group made by `entmakex` gets
+/// its name from `dictadd`, #5221). A v75 host cannot decode it, so a plugin
+/// that sends it declares v76.
+pub const API_VERSION: u32 = 76;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

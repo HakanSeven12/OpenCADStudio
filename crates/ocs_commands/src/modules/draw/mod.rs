@@ -133,6 +133,15 @@ impl CadModule for DrawModule {
                             items: vec![
                                 (mtext::tool().id, mtext::tool().label, mtext::tool().icon),
                                 (text::tool().id, text::tool().label, text::tool().icon),
+                                // The style managers, at the foot of each
+                                // list (#5216).
+                                (
+                                    "STYLE",
+                                    "Text Style",
+                                    IconKind::Svg(include_bytes!(
+                                        "../../../../../assets/icons/text_style.svg"
+                                    )),
+                                ),
                             ],
                             default: "MTEXT",
                         },
@@ -140,7 +149,17 @@ impl CadModule for DrawModule {
                             id: "ANNOTATION_DIMENSIONS",
                             label: "Dimensions",
                             icon: linear_dim::ICON,
-                            items: crate::modules::annotate::dimension_menu_items(),
+                            items: {
+                                let mut items = crate::modules::annotate::dimension_menu_items();
+                                items.push((
+                                    "DIMSTYLE",
+                                    "Dimension Style",
+                                    IconKind::Svg(include_bytes!(
+                                        "../../../../../assets/icons/dim_style.svg"
+                                    )),
+                                ));
+                                items
+                            },
                             default: "DIMLINEAR",
                         },
                         RibbonItem::LargeDropdown {
@@ -157,6 +176,13 @@ impl CadModule for DrawModule {
                                     mleader_cmd::tool().id,
                                     mleader_cmd::tool().label,
                                     mleader_cmd::tool().icon,
+                                ),
+                                (
+                                    "MLEADERSTYLE",
+                                    "Multileader Style",
+                                    IconKind::Svg(include_bytes!(
+                                        "../../../../../assets/icons/mleader.svg"
+                                    )),
                                 ),
                             ],
                             default: "LEADER",

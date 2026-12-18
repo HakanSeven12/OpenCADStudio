@@ -30,7 +30,14 @@ impl<'a> HostSession<'a> {
         name: &str,
         members: &[Handle],
     ) -> Result<Handle, String> {
-        let name = validated_symbol_name(name, "group name")?;
+        // `*` asks for an unnamed group, which is given the next `*A<n>` name
+        // (#5221).
+        let unnamed = name.trim() == "*";
+        let name = if unnamed {
+            crate::app::helpers::next_group_auto_name(&self.app.tabs[self.tab].scene)
+        } else {
+            validated_symbol_name(name, "group name")?
+        };
         if self.group_named(&name).is_some() {
             return Err(format!("a group named \"{name}\" already exists"));
         }
@@ -39,6 +46,11 @@ impl<'a> HostSession<'a> {
         handles.retain(|handle| seen.insert(*handle));
         self.push_undo("Group");
         let handle = self.app.tabs[self.tab].scene.create_group(name, handles);
+        if let Some(document::objects::ObjectType::Group(group)) =
+            self.app.tabs[self.tab].scene.session.document.objects.get_mut(&handle)
+        {
+            group.unnamed = unnamed;
+        }
         self.finish_group_change();
         Ok(handle)
     }
@@ -109,6 +121,32 @@ impl<'a> HostSession<'a> {
             .ok_or_else(|| format!("no group named \"{}\"", name.trim()))?;
         self.push_undo("Group Delete");
         self.app.tabs[self.tab].scene.delete_group_named(name.trim());
+        self.finish_group_change();
+        Ok(group_handle)
+    }
+
+    /// `TableOperation::GroupRename`.
+    pub(super) fn group_rename(&mut self, name: &str, new_name: &str) -> Result<Handle, String> {
+        let group_handle = self
+            .group_named(name.trim())
+            .map(|group| group.handle)
+            .ok_or_else(|| format!("no group named \"{}\"", name.trim()))?;
+        let new_name = validated_symbol_name(new_name, "group name")?;
+        if self
+            .group_named(&new_name)
+            .is_some_and(|group| group.handle != group_handle)
+        {
+            return Err(format!("a group named \"{new_name}\" already exists"));
+        }
+        self.push_undo("Group Rename");
+        let scene = &mut self.app.tabs[self.tab].scene;
+        scene.session.rename_group_named(name.trim(), &new_name);
+        if let Some(document::objects::ObjectType::Group(group)) =
+            scene.session.document.objects.get_mut(&group_handle)
+        {
+            group.unnamed = false;
+        }
+        scene.bump_groups_epoch();
         self.finish_group_change();
         Ok(group_handle)
     }

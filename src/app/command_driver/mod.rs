@@ -99,6 +99,7 @@ mod tests;
 mod text_edit;
 mod transform;
 mod utilities;
+pub(in crate::app) use utilities::{quoted_words, unquote};
 mod viewport;
 
 pub(crate) use clipboard::{

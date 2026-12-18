@@ -1603,7 +1603,11 @@ impl Ribbon {
     }
 
     pub fn select_dropdown_item(&mut self, dropdown_id: &'static str, cmd: &'static str) {
-        self.last_cmd.insert(dropdown_id, cmd);
+        // A style manager at the foot of a list opens its window; the face
+        // keeps the tool last drawn with (#5216).
+        if !matches!(cmd, "STYLE" | "DIMSTYLE" | "MLEADERSTYLE") {
+            self.last_cmd.insert(dropdown_id, cmd);
+        }
         self.close_dropdown();
     }
 

@@ -38,7 +38,7 @@ required-features = ["ide-gui"]
 
 [features]
 default = []
-ide-gui = ["dep:iced", "dep:iced_aw", "dep:fontdb", "dep:rfd"]
+ide-gui = ["dep:iced", "dep:iced_aw", "dep:fontdb"]
 
 [dependencies]
 ocs_plugin_api = { path = "../../crates/ocs_plugin_api", features = ["host"] }
@@ -54,7 +54,8 @@ lisp-cad = { path = "crates/lisp-cad" }
 iced = { git = "https://github.com/iced-rs/iced.git", rev = "23604ff22ab0aad9e00b9327cb7b8546ed84db39", features = ["svg", "advanced", "canvas", "smol", "markdown", "highlighter"], optional = true }
 iced_aw = { git = "https://github.com/HakanSeven12/iced_aw.git", rev = "cf24e6498265ed6a5f91a8c5b0c92734c0c4c925", features = ["menu", "context_menu", "color_picker", "drop_down"], optional = true }
 fontdb = { version = "0.23", optional = true }
-rfd = { version = "0.18", optional = true }
+# `getfiled` opens the system file dialog from the plugin library itself.
+rfd = "0.18"
 
 [dev-dependencies]
 interprocess = "2.4"

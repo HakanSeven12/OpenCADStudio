@@ -103,6 +103,42 @@ impl<'a> HostSession<'a> {
             "CTEXTSTYLE" => Some(HostSettingValue::Text(
                 self.document().header.current_text_style_name.clone(),
             )),
+            // The program a routine runs in, for routines that branch on it
+            // (#5223).
+            "PRODUCT" => Some(HostSettingValue::Text("OpenCAD Studio".to_string())),
+            "_VERNUM" => Some(HostSettingValue::Text(env!("CARGO_PKG_VERSION").to_string())),
+            "_PKSER" => Some(HostSettingValue::Text(String::new())),
+            // The drawing's file. A drawing never saved is in the Documents
+            // folder, where a first save offers to put it (#5223).
+            "DWGNAME" | "DWGPREFIX" | "DWGTITLED" => {
+                let path = self
+                    .document()
+                    .source_path
+                    .as_deref()
+                    .filter(|path| !path.is_empty())
+                    .map(std::path::Path::new);
+                Some(match name.to_ascii_uppercase().as_str() {
+                    "DWGTITLED" => HostSettingValue::Number(f64::from(u8::from(path.is_some()))),
+                    "DWGNAME" => HostSettingValue::Text(
+                        path.and_then(|path| path.file_name())
+                            .map(|file| file.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| "Drawing1.dwg".to_string()),
+                    ),
+                    _ => {
+                        let folder = match path {
+                            Some(path) => path.parent().map(std::path::Path::to_path_buf),
+                            None => crate::sys::documents_dir(),
+                        };
+                        let mut prefix = folder
+                            .map(|folder| folder.to_string_lossy().into_owned())
+                            .unwrap_or_default();
+                        if !prefix.is_empty() && !prefix.ends_with(['/', '\\']) {
+                            prefix.push(std::path::MAIN_SEPARATOR);
+                        }
+                        HostSettingValue::Text(prefix)
+                    }
+                })
+            }
             "CELTYPE" => Some(HostSettingValue::Text(
                 self.document().header.current_linetype_name.clone(),
             )),

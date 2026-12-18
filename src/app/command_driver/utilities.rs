@@ -1791,6 +1791,12 @@ impl OpenCADStudio {
             // LAYTRANS takes its standards file and FROM=TO pairs on one line.
             || tokens[0].eq_ignore_ascii_case("LAYTRANS")
             || tokens[0].eq_ignore_ascii_case("-LAYTRANS")
+            // LAYOFF MODE INSTANT/BATCH changes how the next picks work.
+            // Dispatch this form as a whole so its new pick prompt stays open.
+            || (tokens[0].eq_ignore_ascii_case("LAYOFF")
+                && tokens.get(1).is_some_and(|sub| {
+                    matches!(sub.to_ascii_uppercase().as_str(), "MODE" | "SETTINGS" | "INSTANT" | "BATCH")
+                }))
             // ATTSYNC <block> names its block on the line; a bare ATTSYNC
             // still asks its [?/Name/Select] question.
             || (tokens[0].eq_ignore_ascii_case("ATTSYNC") && tokens.len() > 1)
@@ -3006,7 +3012,7 @@ fn upper_verb(line: &str) -> Option<String> {
 /// name with spaces) staying one word with its quotes, so the line can be
 /// rejoined for the next command unchanged. Only a quote that starts a word
 /// opens a run, so inch marks (`@5'6",0`) stay plain words.
-fn quoted_words(line: &str) -> Vec<&str> {
+pub(in crate::app) fn quoted_words(line: &str) -> Vec<&str> {
     let mut words = Vec::new();
     let mut start = None;
     let mut quoted = false;
@@ -3027,7 +3033,7 @@ fn quoted_words(line: &str) -> Vec<&str> {
 }
 
 /// A word as a prompt takes it: without the quotes that kept it whole.
-fn unquote(word: &str) -> &str {
+pub(in crate::app) fn unquote(word: &str) -> &str {
     word.strip_prefix('"')
         .and_then(|rest| rest.strip_suffix('"'))
         .unwrap_or(word)

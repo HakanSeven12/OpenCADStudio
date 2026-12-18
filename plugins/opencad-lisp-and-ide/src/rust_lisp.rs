@@ -3082,6 +3082,15 @@ impl OpenCadRustBridge {
         let mut handles: Vec<u64> = Vec::new();
         let mut index: HashMap<u64, usize> = HashMap::new();
         let mut last_main_handle: Option<u64> = None;
+        // Each handle is listed once: a second listing would send ENTNEXT
+        // back to the first one's successor, and a walk to nil never ends
+        // (#5219).
+        let push = |hv: u64, handles: &mut Vec<u64>, index: &mut HashMap<u64, usize>| {
+            if let std::collections::hash_map::Entry::Vacant(slot) = index.entry(hv) {
+                slot.insert(handles.len());
+                handles.push(hv);
+            }
+        };
         let _ = with_host(|h| {
             let doc = h.document();
             let chains = attrib_chains(doc);
@@ -3108,25 +3117,22 @@ impl OpenCadRustBridge {
                 if matches!(ent, EntityType::AttributeEntity(_)) && flat.contains(&hv) {
                     continue; // listed with its INSERT
                 }
-                index.entry(hv).or_insert(handles.len());
-                handles.push(hv);
+                push(hv, &mut handles, &mut index);
                 if let EntityType::Insert(_) = ent {
                     // An INSERT's ATTRIBs and closing SEQEND follow it, as in a drawing database.
                     if let Some(&ci) = chain_by_insert.get(&hv) {
                         let c = &chains[ci];
                         for &ah in &c.attribs {
-                            index.entry(ah).or_insert(handles.len());
-                            handles.push(ah);
+                            push(ah, &mut handles, &mut index);
                         }
-                        index.entry(c.seqend).or_insert(handles.len());
-                        handles.push(c.seqend);
+                        push(c.seqend, &mut handles, &mut index);
                     }
                 } else if matches!(ent, EntityType::Polyline2D(_) | EntityType::Polyline3D(_)) {
                     // A heavy POLYLINE's VERTEX entities and closing SEQEND follow it.
-                    let start = handles.len();
-                    dxf_entities::push_polyline_children(ent, hv, &mut handles);
-                    for pos in start..handles.len() {
-                        index.entry(handles[pos]).or_insert(pos);
+                    let mut children = Vec::new();
+                    dxf_entities::push_polyline_children(ent, hv, &mut children);
+                    for child in children {
+                        push(child, &mut handles, &mut index);
                     }
                 }
             }
@@ -3136,14 +3142,11 @@ impl OpenCadRustBridge {
                 for ent in list.iter() {
                     let hv = ent.common().handle.value();
                     if !index.contains_key(&hv) {
-                        index.insert(hv, handles.len());
-                        handles.push(hv);
-                        if matches!(ent, EntityType::Polyline2D(_) | EntityType::Polyline3D(_)) {
-                            let start = handles.len();
-                            dxf_entities::push_polyline_children(ent, hv, &mut handles);
-                            for pos in start..handles.len() {
-                                index.entry(handles[pos]).or_insert(pos);
-                            }
+                        push(hv, &mut handles, &mut index);
+                        let mut children = Vec::new();
+                        dxf_entities::push_polyline_children(ent, hv, &mut children);
+                        for child in children {
+                            push(child, &mut handles, &mut index);
                         }
                     }
                 }
@@ -4752,7 +4755,7 @@ fn dispatch_command_tokens_to_host(norm_args: &[String], mut send: impl FnMut(&s
 
     if verb == "-DIMSTYLE" && norm_args.len() > 1 && !norm_args[1].trim_start().starts_with('[') {
         send("-DIMSTYLE");
-        send(&norm_args[1..].join(" "));
+        send(&join_command_tokens(&norm_args[1..]));
     } else if verb == "-LINETYPE"
         && norm_args.len() > 1
         && !(norm_args.len() == 4
@@ -4760,21 +4763,38 @@ fn dispatch_command_tokens_to_host(norm_args: &[String], mut send: impl FnMut(&s
             && !norm_args[2..].iter().any(|a| a.eq_ignore_ascii_case("ENTER")))
     {
         send("-LINETYPE");
-        send(&norm_args[1..].join(" "));
+        send(&join_command_tokens(&norm_args[1..]));
     } else if verb == "-ATTEDIT"
         && norm_args.len() > 1
         && matches!(second_upper.as_str(), "Y" | "YES" | "N" | "NO" | "ENTER")
     {
         send("-ATTEDIT");
-        send(&norm_args[1..].join(" "));
+        send(&join_command_tokens(&norm_args[1..]));
     } else if verb == "-WBLOCK" && norm_args.len() > 1 {
         send(&format!("_-WBLOCKFILE {}", norm_args[1]));
         if norm_args.len() > 2 {
-            send(&norm_args[2..].join(" "));
+            send(&join_command_tokens(&norm_args[2..]));
         }
     } else {
-        send(&norm_args.join(" "));
+        send(&join_command_tokens(norm_args));
     }
+}
+
+/// The command line words of `tokens`: a token holding a space stays one
+/// answer, so it goes in double quotes (`(command "-DIMSTYLE" "_R" "RBCT DIM
+/// 20")`, #5220). A token already in quotes is left as it is.
+fn join_command_tokens(tokens: &[String]) -> String {
+    tokens
+        .iter()
+        .map(|token| {
+            if token.contains(char::is_whitespace) && !token.starts_with('"') {
+                format!("\"{token}\"")
+            } else {
+                token.clone()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 impl OpenCadRustBridge {
@@ -5367,6 +5387,27 @@ impl OpenCadRustBridge {
             return Ok(handle);
         }
 
+        if obj_type.as_deref() == Some("GROUP") {
+            // An unnamed group of the 340 members; `dictadd` on the group
+            // dictionary names it (#5221).
+            self.flush_host_writes_now();
+            let members: Vec<ocs_plugin_api::host::Handle> = elist
+                .iter()
+                .filter_map(|(code, value)| match (code, value) {
+                    (340, DxfValue::Handle(h)) => Some(ocs_plugin_api::host::Handle::new(*h)),
+                    _ => None,
+                })
+                .collect();
+            let made = with_host(|h| {
+                block_objects::table_op_synced(
+                    h,
+                    ocs_plugin_api::host::TableOperation::GroupCreate { name: "*".into(), members },
+                )
+            })
+            .map_err(|e| e.to_string())??;
+            self.invalidate_ent_next_cache();
+            return Ok(made.value());
+        }
         if obj_type.as_deref() == Some("LAYER") {
             self.flush_host_writes_now();
             return make_layer_record(elist);
@@ -8784,7 +8825,10 @@ impl CadBridge for OpenCadRustBridge {
         ext: &str,
         flags: i32,
     ) -> Result<Option<String>, String> {
-        #[cfg(all(feature = "ide-gui", not(test)))]
+        // The plugin library is built without the IDE's GUI feature, so the
+        // dialog must not depend on it, or `getfiled` is nil in every routine
+        // (#5223).
+        #[cfg(not(test))]
         {
             if active_interactive().is_some() || crate::context::get_worker_tx().is_some() {
                 let mut dlg = rfd::FileDialog::new();
@@ -8908,6 +8952,35 @@ impl CadBridge for OpenCadRustBridge {
         key: &str,
         new_obj: u64,
     ) -> Result<Option<u64>, String> {
+        // A group (one `entmakex` made) put in the group dictionary takes
+        // the key as its name (#5221).
+        self.flush_host_writes_now();
+        let group = with_document(|doc| {
+            let name = match doc.objects.get(&ocs_plugin_api::host::Handle::new(new_obj)) {
+                Some(ocs_plugin_api::host::document::objects::ObjectType::Group(group)) => {
+                    Some(group.name.clone())
+                }
+                _ => None,
+            };
+            (doc.header.acad_group_dict_handle.value() == dict_handle)
+                .then_some(name)
+                .flatten()
+        })
+        .ok()
+        .flatten();
+        if let Some(current) = group {
+            if current.eq_ignore_ascii_case(key) {
+                return Ok(Some(new_obj));
+            }
+            if self.group_names().iter().any(|name| name.eq_ignore_ascii_case(key)) {
+                return Ok(None);
+            }
+            table_op(ocs_plugin_api::host::TableOperation::GroupRename {
+                name: current,
+                new_name: key.to_owned(),
+            })?;
+            return Ok(Some(new_obj));
+        }
         if dict_handle != lisp_cad::activex::DICT_ROOT_HANDLE
             && !self.dictionaries.contains_key(&dict_handle)
         {

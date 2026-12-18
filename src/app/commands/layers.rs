@@ -2118,12 +2118,30 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 
 /// ── Layer object commands ──────────────────────────────────────
 fn start_layoff(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    if app.prefs.layoff_instant {
+        let cmd = crate::modules::draw::layers::layoff::LayoffInstantCommand::default();
+        app.tabs[i].scene.session.deselect_all();
+        app.command_line.push_info(&cmd.prompt());
+        app.command_line.set_step_options(cmd.options());
+        app.tabs[i].active_cmd = Some(Box::new(cmd));
+        return Some(Task::batch([
+            app.command_interaction_index_task(),
+            app.finish_dispatch(command_text),
+        ]));
+    }
     let selected = app.tabs[i].scene.selected_entities();
     if selected.is_empty() {
         // Gather a selection (picks and windows, as LAYFRZ does); Enter
         // comes back here with it. (#4273)
-        let cmd = crate::modules::draw::select::SelectObjectsCommand::new("LAYOFF");
+        let cmd = crate::modules::draw::select::SelectObjectsCommand::with_selection_keyword(
+            "LAYOFF",
+            "Select objects or [Mode]:",
+            "Mode",
+            "MODE",
+            || crate::command::CmdResult::Dispatch("LAYOFF MODE".to_string()),
+        );
         app.command_line.push_info(&cmd.prompt());
+        app.command_line.set_step_options(cmd.options());
         app.tabs[i].active_cmd = Some(Box::new(cmd));
         return Some(app.command_interaction_index_task());
     } else {
@@ -2169,6 +2187,47 @@ fn start_layoff(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
 inventory::submit!(crate::app::commands::AppCommandStart::new(
     &["LAYOFF"],
     start_layoff
+));
+
+fn start_layoff_mode(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let current = if app.prefs.layoff_instant { "INSTANT" } else { "BATCH" };
+    let command = crate::command::KeywordCommand::new(
+        "LAYOFF MODE",
+        "LAYOFF  Mode [Instant/Batch]:",
+        vec![("Instant", "INSTANT", None), ("Batch", "BATCH", None)],
+    ).with_default(current);
+    app.command_line.push_info(&command.prompt());
+    app.command_line.set_step_options(command.options());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["LAYOFF MODE", "LAYOFF SETTINGS"],
+    start_layoff_mode
+));
+
+fn start_layoff_instant(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.prefs.layoff_instant = true;
+    app.persist_settings_if_changed();
+    start_layoff(app, command_text, i)
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["LAYOFF MODE INSTANT", "LAYOFF SETTINGS INSTANT", "LAYOFF INSTANT"],
+    start_layoff_instant
+));
+
+fn start_layoff_batch(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.prefs.layoff_instant = false;
+    app.persist_settings_if_changed();
+    app.tabs[i].scene.session.deselect_all();
+    start_layoff(app, command_text, i)
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["LAYOFF MODE BATCH", "LAYOFF SETTINGS BATCH", "LAYOFF BATCH"],
+    start_layoff_batch
 ));
 
 fn start_layfrz(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {

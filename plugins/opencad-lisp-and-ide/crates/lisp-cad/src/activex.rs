@@ -1492,6 +1492,33 @@ fn vlax_invoke_method_inner(
                 Ok(Value::Nil)
             }
             "COPYOBJECTS" => activex_layouts::copy_objects(br, extra),
+            // The object a handle string (HandleToObject) or an ObjectID (the
+            // handle as a number here) names (#5223).
+            "HANDLETOOBJECT" | "OBJECTIDTOOBJECT" | "OBJECTIDTOOBJECT32" => {
+                let handle = match extra.first() {
+                    Some(Value::Str(text)) if method_upper == "HANDLETOOBJECT" => {
+                        u64::from_str_radix(text.trim(), 16).ok()
+                    }
+                    Some(Value::Int(id)) if method_upper != "HANDLETOOBJECT" => u64::try_from(*id).ok(),
+                    Some(Value::Real(id)) if method_upper != "HANDLETOOBJECT" && id.fract() == 0.0 && *id > 0.0 => {
+                        Some(*id as u64)
+                    }
+                    Some(other) => {
+                        return Err(LispError::TypeError {
+                            expected: if method_upper == "HANDLETOOBJECT" { "handle string" } else { "object id" },
+                            actual: other.to_string(),
+                        })
+                    }
+                    None => return Err(LispError::WrongArgCount { expected: "1", actual: 0 }),
+                };
+                match handle.filter(|h| *h != 0 && br.ent_get(*h, None).is_ok()) {
+                    Some(h) => {
+                        mark_vla_alive(h);
+                        Ok(Value::VlaObject(h))
+                    }
+                    None => Err(LispError::Cad("Unknown handle".to_string())),
+                }
+            }
             _ => Err(LispError::Cad(format!(
                 "ActiveX method '{}' is not supported on IAcadDocument",
                 method_upper

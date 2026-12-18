@@ -2417,6 +2417,16 @@ mod civil_proxy_tests {
         } else {
             vec![ProxyGraphicRecord::Unknown { record_type: 16, data: 0u32.to_le_bytes().to_vec() }, polyline]
         };
+        arch_object(dxf_name, records, document)
+    }
+
+    /// An application object of class `dxf_name` whose saved display is
+    /// `records`.
+    fn arch_object(
+        dxf_name: &str,
+        records: Vec<ProxyGraphicRecord>,
+        document: &mut document::Document,
+    ) -> EntityType {
         let mut common = EntityCommon::default();
         common.handle = document.allocate_handle();
         common.layer = "0".into();
@@ -2455,6 +2465,53 @@ mod civil_proxy_tests {
             &HashSet::default(),
             Default::default(),
         )
+    }
+
+    /// A saved display of traits alone (layer, colour, linetype) and no
+    /// geometry, as Civil 3D keeps for an object that shows nothing.
+    fn traits_only() -> Vec<ProxyGraphicRecord> {
+        [(16u32, 0u32), (14, 7), (18, 0)]
+            .into_iter()
+            .map(|(record_type, value)| ProxyGraphicRecord::Unknown {
+                record_type,
+                data: value.to_le_bytes().to_vec(),
+            })
+            .collect()
+    }
+
+    /// An object whose saved display draws nothing draws nothing: no
+    /// stand-in line at the origin.
+    #[test]
+    fn an_object_whose_saved_display_draws_nothing_draws_nothing() {
+        let mut document = document::Document::new();
+        for class in ["AECC_TIN_SURFACE", "AECC_SURFACE_CONTOUR_LABEL_GROUP", "AEC_WALL"] {
+            let object = arch_object(class, traits_only(), &mut document);
+            let drawn: Vec<_> = wires(&document, &object)
+                .into_iter()
+                .filter(|wire| !wire.points.is_empty())
+                .map(|wire| wire.points.to_vec())
+                .collect();
+            assert!(drawn.is_empty(), "{class} drew {drawn:?}");
+        }
+    }
+
+    /// ZOOM Extents frames the drawing, not the origin such an object marked.
+    #[test]
+    fn zoom_extents_leaves_out_an_object_that_draws_nothing() {
+        let mut scene = crate::scene::Scene::new();
+        let line = document::entities::Line::from_points(
+            document::types::Vector3::new(350_000.0, 6_297_000.0, 0.0),
+            document::types::Vector3::new(350_100.0, 6_297_050.0, 0.0),
+        );
+        scene.add_entity(EntityType::Line(line));
+        let object = arch_object("AECC_TIN_SURFACE", traits_only(), &mut scene.session.document);
+        scene.add_entity(object);
+
+        let (min, _) = scene.model_space_extents().expect("the model has extents");
+        assert!(
+            min.x > 349_000.0 && min.y > 6_296_000.0,
+            "the extents reach {min:?}, the line starts at (350000, 6297000)"
+        );
     }
 
     /// A Civil 3D object draws the display cache Civil 3D saved, decoded

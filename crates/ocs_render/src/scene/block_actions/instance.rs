@@ -1753,83 +1753,57 @@ pub fn reset(doc: &Document, insert: Handle) -> Result<Option<Document>, &'stati
     let def = doc
         .dynamic_definition_for_insert(insert)
         .ok_or("Select a dynamic block reference.")?;
-    let parameters = all_parameters(doc, def);
-    let default = |parameter: &Parameter| {
-        if parameter.flip {
-            Value::Flip(false)
-        } else {
-            Value::Point(parameter.end)
-        }
+    let def_name = doc
+        .block_records
+        .iter()
+        .find(|record| record.handle == def)
+        .map(|record| record.name.clone())
+        .ok_or("The dynamic block definition is unavailable.")?;
+    let is_anonymous = match doc.get_entity(insert) {
+        Some(EntityType::Insert(ins)) => !ins.block_name.eq_ignore_ascii_case(&def_name),
+        _ => return Err("Select a block reference."),
     };
-    let history = match table_history_owner(doc, insert)? {
-        Some(owner) => entry(doc, owner, "ACAD_ENHANCEDBLOCKHISTORY")?,
-        None => None,
-    };
-    let unchanged = parameters.iter().all(|p| {
-        if p.flip {
-            value(doc, insert, p).ok() == Some(default(p))
-                && frame(doc, insert, p).ok()
-                    == Some(ParameterFrame {
-                        base: p.base,
-                        end: p.end,
-                    })
-        } else {
-            frame(doc, insert, p).ok()
-                == Some(ParameterFrame {
-                    base: p.base,
-                    end: p.end,
-                })
-        }
-    }) && (crate::scene::block_visibility::parameter(doc, def).is_none()
-        || super::representation::visibility_state(doc, doc, def, insert) == Some(0))
-        && history.is_none()
-        && load_action_bases(doc, insert, def)?.is_empty()
-        && doc.get_entity(insert).is_none_or(|entity| {
-            entity
-                .common()
-                .extended_data
-                .get_record(super::flip_graph::INPUTS)
-                .is_none()
-        });
-    if unchanged {
+    let rep_dict = doc
+        .get_entity(insert)
+        .and_then(|e| e.common().xdictionary_handle)
+        .and_then(|xdict| entry(doc, xdict, "AcDbBlockRepresentation").ok().flatten());
+    let has_rep_etag = doc.get_entity(insert).is_some_and(|entity| {
+        entity
+            .common()
+            .extended_data
+            .get_record("AcDbBlockRepETag")
+            .is_some()
+    });
+    let has_canonical_inputs = doc.get_entity(insert).is_some_and(|entity| {
+        entity
+            .common()
+            .extended_data
+            .get_record(super::flip_graph::INPUTS)
+            .is_some()
+    });
+    if !is_anonymous && rep_dict.is_none() && !has_rep_etag && !has_canonical_inputs {
         return Ok(None);
     }
-    let mut evaluated = doc.clone();
-    for p in &parameters {
-        super::set_value(&mut evaluated, p, default(p))?;
+    let mut result = doc.clone();
+    if let Some(EntityType::Insert(ins)) = result.get_entity_mut(insert) {
+        ins.block_name = def_name;
     }
-    super::rebuild(&mut evaluated, doc, def)?;
-    let mut result = materialize(doc, insert, def, &evaluated)?;
-    for p in &parameters {
-        if p.flip {
-            save(&mut result, insert, p, default(p))?;
-            save_frame(
-                &mut result,
-                insert,
-                p,
-                ParameterFrame {
-                    base: p.base,
-                    end: p.end,
-                },
-            )?;
-        } else {
-            save_frame(
-                &mut result,
-                insert,
-                p,
-                ParameterFrame {
-                    base: p.base,
-                    end: p.end,
-                },
-            )?;
+    if let Some(rep_handle) = rep_dict {
+        if let Some(xdict) = result
+            .get_entity(insert)
+            .and_then(|e| e.common().xdictionary_handle)
+        {
+            if let Some(ObjectType::Dictionary(dictionary)) = result.objects.get_mut(&xdict) {
+                dictionary.entries.retain(|(_, h)| *h != rep_handle);
+            }
         }
+        remove_owned_cache(&mut result, rep_handle);
     }
-    if crate::scene::block_visibility::parameter(&result, def).is_some() {
-        super::representation::apply_visibility(&mut result, def, insert, 0)?;
-    }
-    clear_table_history(&mut result, insert, history)?;
+    crate::entities::dispatch::set_entity_xdata(&mut result, insert, "AcDbBlockRepETag", None);
     clear_canonical_inputs(&mut result, insert);
-    clear_action_bases(&mut result, insert, def)?;
+    if crate::scene::block_visibility::parameter(&result, def).is_some() {
+        update_attribute_visibility(&mut result, insert, 0);
+    }
     Ok(Some(result))
 }
 

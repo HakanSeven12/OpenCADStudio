@@ -5260,3 +5260,35 @@ fn appdata_cache_class_tags_written_for_new_records() {
     assert_eq!(tags(flip_id), (6_887_019, 9_372_877));
     assert_eq!(tags(scale_id), (2_551_693, 3_435_815));
 }
+
+#[test]
+fn block_reset_detaches_anonymous_representation_and_clears_caches() {
+    let (mut doc, def, handles) = fixture();
+    let lin = linear(&mut doc, def);
+    create(&mut doc, def, Kind::Move, lin, &[handles[0]], DVec3::ZERO).unwrap();
+    let insert = doc
+        .add_entity(EntityType::Insert(document::entities::Insert::new(
+            "ACTIONS",
+            Vector3::ZERO,
+        )))
+        .unwrap();
+    let evaluated =
+        instance::evaluate_value(&doc, insert, lin, Value::Point(DVec3::new(18., 0., 0.)))
+            .unwrap()
+            .unwrap();
+    let EntityType::Insert(before) = evaluated.get_entity(insert).unwrap() else {
+        panic!()
+    };
+    assert_ne!(before.block_name, "ACTIONS");
+    let reset = instance::reset(&evaluated, insert).unwrap().unwrap();
+    let EntityType::Insert(after) = reset.get_entity(insert).unwrap() else {
+        panic!()
+    };
+    assert_eq!(after.block_name, "ACTIONS");
+    assert!(after
+        .common
+        .extended_data
+        .get_record("AcDbBlockRepETag")
+        .is_none());
+    assert!(instance::reset(&reset, insert).unwrap().is_none());
+}

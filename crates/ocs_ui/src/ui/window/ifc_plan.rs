@@ -411,20 +411,35 @@ pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Ele
     .spacing(4);
     if o.show_layers {
         let names: Vec<&str> = match o.layers {
-            LayerMode::Object => crate::ifc_plan::layers::OBJECT_LAYERS.to_vec(),
+            LayerMode::Object | LayerMode::LegacyObject => state
+                .model
+                .iter()
+                .flat_map(|m| m.object_layers())
+                .map(String::as_str)
+                .collect(),
             LayerMode::Current => vec![&state.current_layer],
             LayerMode::Standard => crate::ifc_plan::LAYERS.map(|v| v.0).to_vec(),
         };
         let mut grid = column![].spacing(3);
-        for entries in names.chunks(3) {
+        let columns = match names.iter().map(|name| name.len()).max().unwrap_or(0) {
+            0..=17 => 3,
+            18..=26 => 2,
+            _ => 1,
+        };
+        for entries in names.chunks(columns) {
             let mut cells = row![].spacing(6);
             for name in entries {
                 cells = cells.push(text(*name).font(iced::Font::MONOSPACE).size(11).width(Fill));
             }
             grid = grid.push(cells.width(Fill));
         }
+        let height = if names.len() > columns * 4 {
+            Length::Fixed(74.0)
+        } else {
+            Length::Shrink
+        };
         layers = layers.push(
-            container(grid)
+            container(scrollable(grid.padding([0, 10])).height(height))
                 .padding([5, 8])
                 .width(Fill)
                 .style(well_style),

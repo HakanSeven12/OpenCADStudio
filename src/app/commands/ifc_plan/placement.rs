@@ -180,7 +180,8 @@ mod tests {
                     .replace(
                         "IFCCARTESIANPOINT((6.,0.,0.))",
                         "IFCCARTESIANPOINT((6.3,0.,0.))",
-                    );
+                    )
+                    .replace("#41=IFCWALL(", "#41=IFCBEAM(");
                 std::fs::write(dir.path().join("two-walls.ifc"), changed).unwrap();
                 let t = app.dispatch_command("XRELOAD");
                 app.drive_headless_task(t).unwrap();
@@ -192,6 +193,12 @@ mod tests {
             assert!(doc.entities().any(
                 |e| matches!(e,EntityType::Line(line) if line.common.layer.ends_with("|IFC-WALL"))
             ));
+            assert_eq!(
+                doc.entities().any(
+                    |e| matches!(e,EntityType::Line(line) if line.common.layer.ends_with("|IFC-BEAM"))
+                ),
+                n == 1
+            );
             let views = crate::io::xref::ifc_slice::view_requests(doc);
             assert_eq!(
                 views.values().next().unwrap().as_ref().unwrap().layers,

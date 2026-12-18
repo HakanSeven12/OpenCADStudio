@@ -715,6 +715,7 @@ impl OpenCADStudio {
                 "file":d.filename,"loading":d.pending,"error":d.error,"warning":d.warning,
                 "storeys":d.model.as_ref().map_or(Vec::new(),|m|m.storeys.iter().enumerate().map(|(i,s)|json!({"index":i,"name":s.name,"global_id":s.global_id,"elevation":s.elevation})).collect()),
                 "storey":d.selected.as_ref().map(|c|c.index),"height":d.height,"depth":d.depth,
+                "object_layers":d.model.as_ref().map(|m|m.object_layers()),
                 "coordinate_units":d.coordinate_unit(),"plan_units":"m","output":format!("{:?}", d.options.output),"layers":format!("{:?}", d.options.layers),
                 "placement":format!("{:?}", d.options.location),"x":d.options.x,"y":d.options.y})),
             "layout":tab.scene.session.current_layout,

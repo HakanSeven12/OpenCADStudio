@@ -31,7 +31,7 @@ fn ifc_warning_is_visible_and_create_remains_enabled() {
     );
     for label in [
         crate::tr!("ifc2plan", "lines-info"),
-        "IFC-FURNITURE".to_string(),
+        "IFC-WALL".to_string(),
     ] {
         let field = loaded.find(label.as_str()).unwrap();
         let bounds = field.bounds();
@@ -43,6 +43,8 @@ fn ifc_warning_is_visible_and_create_remains_enabled() {
             "{label}: {visible:?} vs {bounds:?}"
         );
     }
+    assert!(loaded.find("IFC-FURNITURE").is_err());
+    assert!(loaded.find("IFC-OTHER").is_err());
     let warning = loaded.find(restored.warning.as_deref().unwrap()).unwrap();
     let visible = warning.visible_bounds().expect("warning must be visible");
     assert!(

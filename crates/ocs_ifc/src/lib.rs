@@ -37,9 +37,15 @@ pub struct PlanModel {
     pub project_global_id: Option<String>,
     pub revision: String,
     sources: BTreeMap<u32, IfcElement>,
+    object_layers: Vec<String>,
 }
 
 impl PlanModel {
+    /// Distinct CAD layers for all prepared objects, before storey and visibility filtering.
+    pub fn object_layers(&self) -> &[String] {
+        &self.object_layers
+    }
+
     pub fn source_revision(&self) -> &str {
         self.prepared.source_revision()
     }

@@ -105,7 +105,8 @@ impl View {
             record.add_value(XDataValue::String(token.clone()));
             match self.layers {
                 ocs_ifc::layers::LayerMode::Standard => (),
-                ocs_ifc::layers::LayerMode::Object => record.add_value(XDataValue::String("layers/object-1".into())),
+                ocs_ifc::layers::LayerMode::LegacyObject => record.add_value(XDataValue::String("layers/object-1".into())),
+                ocs_ifc::layers::LayerMode::Object => record.add_value(XDataValue::String("layers/object-2".into())),
                 ocs_ifc::layers::LayerMode::Current => record.add_value(XDataValue::String("layers/inherit-1".into())),
             }
         }
@@ -117,7 +118,8 @@ impl View {
         let (fields, layers) = match record.values.as_slice() {
             [XDataValue::String(v), _, _, _, _, _, _, XDataValue::String(mode)] if v == "tracked-v1" => {
                 let mode = match mode.as_str() {
-                    "layers/object-1" => ocs_ifc::layers::LayerMode::Object,
+                    "layers/object-1" => ocs_ifc::layers::LayerMode::LegacyObject,
+                    "layers/object-2" => ocs_ifc::layers::LayerMode::Object,
                     "layers/inherit-1" => ocs_ifc::layers::LayerMode::Current,
                     _ => return None,
                 };

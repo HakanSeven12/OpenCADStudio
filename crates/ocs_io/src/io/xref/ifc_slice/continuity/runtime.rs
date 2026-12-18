@@ -404,7 +404,7 @@ fn validate_source(doc: &Document, p: &SavedIfcXrefSnapshotV1, layers: ocs_ifc::
         if ends != p.view.lines[i].ends_metres
             || line.start.z != 0.
             || line.end.z != 0.
-            || p.view.lines[i].presentation.style.as_deref().map(|role| layers.name(&line.common, role, "0")) != Some(line.common.layer.as_str())
+            || p.view.lines[i].presentation.style.as_deref().map(|role| layers.name(&line.common, role, "0")).as_deref() != Some(line.common.layer.as_str())
             || keys.len() != 1
             || u64::from_str_radix(keys[0], 16).ok() != Some(h.value())
         {

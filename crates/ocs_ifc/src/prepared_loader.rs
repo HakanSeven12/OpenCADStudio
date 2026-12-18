@@ -76,6 +76,9 @@ pub(super) fn load(bytes: &[u8], label: &str, continuity: bool) -> Result<PlanMo
         revision: bytes.strip_prefix(&[0xef, 0xbb, 0xbf])
             .map(bim_drawing_ifc::ifc_source_revision)
             .unwrap_or_else(|| model.source_revision().to_owned()),
+        object_layers: super::layers::model_layers(
+            model.objects().iter().map(|o| o.ifc_type.as_str()),
+        ),
         sources: model
             .objects()
             .iter()

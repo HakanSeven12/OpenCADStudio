@@ -408,6 +408,8 @@ impl OpenCADStudio {
                     }
                 }
             }
+            let members: Vec<Handle> = changes.iter().map(|&(handle, _)| handle).collect();
+            crate::scene::clipboard::kernel::reseed_pasted_fills(&mut self.tabs[i].scene, &members);
             if !new_blocks.is_empty() || !changes.is_empty() {
                 self.tabs[i]
                     .scene

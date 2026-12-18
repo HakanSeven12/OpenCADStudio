@@ -45,3 +45,17 @@ impl CadCommand for ReviewNotePointCommand {
 inventory::submit!(crate::command::CommandRegistration {
     names: &["REVIEWNOTE"]
 });
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picked_point_goes_to_the_host() {
+        let mut command = ReviewNotePointCommand;
+        match command.on_point(DVec3::new(5.0, -2.5, 0.0)) {
+            CmdResult::Dispatch(line) => assert_eq!(line, "REVIEWNOTE_POINT_PICKED 5 -2.5 0"),
+            _ => panic!("the point is not dispatched"),
+        }
+    }
+}

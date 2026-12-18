@@ -10,7 +10,18 @@ use ocs_session::review_notes as notes;
 /// The size of a new note's marker on screen, in pixels.
 const MARKER_PIXELS: f64 = 24.0;
 
+#[cfg(test)]
+thread_local! {
+    /// Stands in for the computer's user name in tests: `Some(None)` is a
+    /// computer that gives none.
+    pub(super) static SYSTEM_NAME: std::cell::RefCell<Option<Option<String>>> = const { std::cell::RefCell::new(None) };
+}
+
 fn system_name() -> Option<String> {
+    #[cfg(test)]
+    if let Some(name) = SYSTEM_NAME.with(|name| name.borrow().clone()) {
+        return name;
+    }
     ocs_model::entities::field::login_name()
 }
 

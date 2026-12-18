@@ -1,0 +1,273 @@
+use super::review_notes::review_note_author;
+
+#[test]
+fn author_prefers_the_setting() {
+    assert_eq!(review_note_author("  Pat  ").as_deref(), Some("Pat"));
+}
+
+#[test]
+fn author_falls_back_to_the_system_name() {
+    assert_eq!(
+        review_note_author(""),
+        ocs_model::entities::field::login_name()
+    );
+    assert_eq!(
+        review_note_author("   "),
+        ocs_model::entities::field::login_name()
+    );
+}
+
+use super::OpenCADStudio;
+use crate::ui::window::review_note::ReviewNoteMsg;
+use document::entities::Insert;
+use document::EntityType;
+use iced::widget::text_editor::{Action, Edit};
+use ocs_session::review_notes as notes;
+
+/// A drawing in a sized view, with a name for the entries.
+fn app() -> OpenCADStudio {
+    let mut app = OpenCADStudio::new_for_test();
+    let _ = app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
+    app.prefs.review_note_name = "Tester".into();
+    app
+}
+
+fn type_text(app: &mut OpenCADStudio, text: &str) {
+    for c in text.chars() {
+        let _ = app.on_review_note(ReviewNoteMsg::Reply(Action::Edit(Edit::Insert(c))));
+    }
+}
+
+fn start_note(app: &mut OpenCADStudio, x: f64, y: f64) {
+    let _ = app.dispatch_command("REVIEWNOTE");
+    let _ = app.dispatch_command(&format!("REVIEWNOTE_POINT_PICKED {x} {y} 0"));
+}
+
+fn notes_in(app: &OpenCADStudio) -> Vec<Insert> {
+    let doc = &app.tabs[app.active_tab].scene.session.document;
+    doc.entities()
+        .filter_map(|e| match e {
+            EntityType::Insert(insert) if notes::is_note(doc, insert) => Some(insert.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn undo_count(app: &OpenCADStudio) -> usize {
+    let tab = app.active_tab;
+    app.tabs[tab]
+        .history
+        .undo_stack
+        .step_labels(app.open_command_run(tab))
+        .len()
+}
+
+#[test]
+fn reviewnote_creates_one_note_in_one_undo_step() {
+    let mut app = app();
+    app.finish_all_pending_history();
+    let before = undo_count(&app);
+    start_note(&mut app, 5.0, 5.0);
+    assert_eq!(app.active_modal, Some(crate::app::ModalKind::ReviewNote));
+    type_text(&mut app, "Check this.");
+    let _ = app.on_review_note(ReviewNoteMsg::Commit);
+    app.finish_all_pending_history();
+    assert_eq!(app.active_modal, None);
+
+    let placed = notes_in(&app);
+    assert_eq!(placed.len(), 1);
+    let note = &placed[0];
+    assert_eq!(
+        note.insert_point,
+        document::types::Vector3::new(5.0, 5.0, 0.0)
+    );
+    assert_eq!(note.common.layer, notes::LAYER_NAME);
+    let entries = notes::thread::parse(&notes::note_comment(note));
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].author.as_deref(), Some("Tester"));
+    assert_eq!(
+        entries[0].date.as_deref(),
+        Some(super::review_notes::today().as_str())
+    );
+    assert_eq!(entries[0].body, "Check this.");
+    assert_eq!(notes::note_status(note), notes::NoteStatus::Open);
+    assert!(app.tabs[app.active_tab].dirty);
+    assert_eq!(undo_count(&app), before + 1);
+
+    app.undo_active_tab();
+    let doc = &app.tabs[app.active_tab].scene.session.document;
+    assert!(notes_in(&app).is_empty());
+    assert!(notes::note_block(doc).is_none());
+    assert!(!doc.layers.contains(notes::LAYER_NAME));
+}
+
+#[test]
+fn cancel_creates_nothing() {
+    let mut app = app();
+    app.finish_all_pending_history();
+    let before = undo_count(&app);
+    start_note(&mut app, 1.0, 1.0);
+    type_text(&mut app, "Never mind.");
+    let _ = app.update(crate::app::Message::CloseModal);
+    app.finish_all_pending_history();
+    let doc = &app.tabs[app.active_tab].scene.session.document;
+    assert!(notes::note_block(doc).is_none());
+    assert!(!doc.layers.contains(notes::LAYER_NAME));
+    assert_eq!(undo_count(&app), before);
+    assert!(!app.tabs[app.active_tab].dirty);
+}
+
+#[test]
+fn empty_first_comment_cannot_commit() {
+    let mut app = app();
+    start_note(&mut app, 1.0, 1.0);
+    type_text(&mut app, "  ");
+    let _ = app.on_review_note(ReviewNoteMsg::Commit);
+    assert_eq!(app.active_modal, Some(crate::app::ModalKind::ReviewNote));
+    assert!(app.dialogs.review_note.as_ref().unwrap().error.is_some());
+    assert!(notes::note_block(&app.tabs[app.active_tab].scene.session.document).is_none());
+}
+
+#[test]
+fn missing_name_is_asked_once_and_saved() {
+    let mut app = app();
+    app.prefs.review_note_name = String::new();
+    super::review_notes::SYSTEM_NAME.with(|name| *name.borrow_mut() = Some(None));
+    start_note(&mut app, 1.0, 1.0);
+    type_text(&mut app, "x");
+    let _ = app.on_review_note(ReviewNoteMsg::Commit);
+    assert!(notes_in(&app).is_empty(), "no author, no note");
+    let _ = app.on_review_note(ReviewNoteMsg::Name("Pat".into()));
+    let _ = app.on_review_note(ReviewNoteMsg::Commit);
+    assert_eq!(app.prefs.review_note_name, "Pat");
+    let entries = notes::thread::parse(&notes::note_comment(&notes_in(&app)[0]));
+    assert_eq!(entries[0].author.as_deref(), Some("Pat"));
+}
+
+#[test]
+fn marker_scale_follows_the_zoom() {
+    let mut app = app();
+    let i = app.active_tab;
+    let place = |app: &mut OpenCADStudio, size: f64| {
+        app.tabs[i]
+            .scene
+            .view_state
+            .camera
+            .borrow_mut()
+            .fit_to_bounds_f64(
+                glam::DVec3::new(0.0, 0.0, 0.0),
+                glam::DVec3::new(size, size, 0.0),
+                800.0 / 600.0,
+            );
+        start_note(app, 1.0, 1.0);
+        type_text(app, "x");
+        let _ = app.on_review_note(ReviewNoteMsg::Commit);
+    };
+    place(&mut app, 100.0);
+    place(&mut app, 400.0);
+    let placed = notes_in(&app);
+    assert_eq!(placed.len(), 2);
+    let ratio = placed[1].x_scale() / placed[0].x_scale();
+    assert!((ratio - 4.0).abs() < 1e-3, "scale ratio {ratio}");
+}
+
+/// The sample drawing for a check in other programs: its four notes are
+/// described in `tests/fixtures/review-notes/sample.md`.
+fn sample_path() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+        .join("review-notes")
+        .join("sample.dwg")
+}
+
+fn set_note(app: &mut OpenCADStudio, index: usize, change: impl FnOnce(&mut Insert)) {
+    let i = app.active_tab;
+    let handle = {
+        let doc = &app.tabs[i].scene.session.document;
+        let mut found: Vec<_> = doc
+            .entities()
+            .filter_map(|e| match e {
+                EntityType::Insert(insert) if notes::is_note(doc, insert) => {
+                    Some((insert.insert_point.x, insert.common.handle))
+                }
+                _ => None,
+            })
+            .collect();
+        found.sort_by(|a, b| a.0.total_cmp(&b.0));
+        found[index].1
+    };
+    if let Some(EntityType::Insert(insert)) =
+        app.tabs[i].scene.session.document.get_entity_mut(handle)
+    {
+        change(insert);
+    }
+}
+
+#[test]
+#[ignore = "writes the sample drawing: OCS_REVIEW_NOTES_SAMPLE=<path>"]
+fn write_review_notes_sample() {
+    let path = std::env::var_os("OCS_REVIEW_NOTES_SAMPLE")
+        .expect("OCS_REVIEW_NOTES_SAMPLE names the file to write");
+    let mut app = app();
+    for x in [0.0, 5.0, 10.0, 15.0] {
+        start_note(&mut app, x, 0.0);
+        type_text(&mut app, "Wall thickness does not match section A-A.");
+        let _ = app.on_review_note(ReviewNoteMsg::Commit);
+    }
+    let first = notes::note_comment(&notes_in(&app)[0]);
+    let reply = notes::thread::append(
+        &first,
+        "Drafter",
+        "2026-12-18",
+        "Fixed in rev C, see detail 4.",
+    );
+    set_note(&mut app, 1, |n| notes::set_note_comment(n, &reply));
+    set_note(&mut app, 2, |n| {
+        notes::set_note_comment(n, &reply);
+        notes::set_note_status(n, notes::NoteStatus::Resolved);
+    });
+    // As another program's attribute editor may leave it: loose text before
+    // the first header and a colour code.
+    set_note(&mut app, 3, |n| {
+        let comment = n
+            .attributes
+            .iter_mut()
+            .find(|a| a.tag == notes::TAG_COMMENT)
+            .unwrap();
+        let coded = "Checked on site.\\P\\PReviewer, 2026-12-17:\\P{\\C1;Grid line B} is missing.";
+        comment.value = coded.into();
+        comment.embedded_mtext.as_mut().unwrap().value = coded.into();
+    });
+    let doc = &app.tabs[app.active_tab].scene.session.document;
+    let bytes = crate::io::save_to_bytes(doc, "dwg", document::DxfVersion::AC1032).unwrap();
+    std::fs::write(path, bytes).unwrap();
+}
+
+#[test]
+fn sample_fixture_reads_as_documented() {
+    let bytes = std::fs::read(sample_path()).expect("the sample drawing");
+    let doc = crate::io::load_bytes("sample.dwg", bytes).unwrap();
+    let mut found: Vec<&Insert> = doc
+        .entities()
+        .filter_map(|e| match e {
+            EntityType::Insert(insert) if notes::is_note(&doc, insert) => Some(insert),
+            _ => None,
+        })
+        .collect();
+    found.sort_by(|a, b| a.insert_point.x.total_cmp(&b.insert_point.x));
+    assert_eq!(found.len(), 4);
+    let entries = |n: &Insert| notes::thread::parse(&notes::note_comment(n));
+    assert_eq!(entries(found[0]).len(), 1);
+    assert_eq!(notes::note_status(found[0]), notes::NoteStatus::Open);
+    assert_eq!(entries(found[1]).len(), 2);
+    assert_eq!(entries(found[1])[1].author.as_deref(), Some("Drafter"));
+    assert_eq!(notes::note_status(found[2]), notes::NoteStatus::Resolved);
+    let edited = entries(found[3]);
+    assert_eq!(edited[0].author, None);
+    assert_eq!(edited[0].body, "Checked on site.");
+    assert_eq!(edited[1].author.as_deref(), Some("Reviewer"));
+    assert_eq!(edited[1].body, "Grid line B is missing.");
+}

@@ -1298,6 +1298,17 @@ impl Default for UserSettings {
 mod tests {
     use super::*;
 
+    /// The name on review notes starts empty, so it follows the computer's
+    /// user name until the user types one in Options.
+    #[test]
+    fn review_note_name_starts_empty_and_options_sets_it() {
+        let mut settings = UserSettings::default();
+        assert_eq!(settings.review_note_name, "");
+        let msg = ocs_ui::ui::window::options::OptionsMsg::ReviewNoteNameChanged("Pat".into());
+        assert!(settings.apply_option(msg).is_none());
+        assert_eq!(settings.review_note_name, "Pat");
+    }
+
     /// The Options read-out has to say what a notch really does, or it is
     /// worse than no read-out. These are the percentages of the law in
     /// `Camera::zoom`, which is where the number comes from: the default

@@ -200,6 +200,8 @@ mod recent;
 /// can build a kind's generic record catalog from this module's field walk.
 pub(crate) mod record_api;
 mod review_notes;
+#[cfg(test)]
+mod review_notes_tests;
 /// `pub(crate)` so the host's bounded reads (`plugin::reads`, stage S03b)
 /// can serve a kind's decoded `/civil` values. The reads have no web build,
 /// so the re-export is gated out there with them.

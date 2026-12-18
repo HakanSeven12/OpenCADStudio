@@ -241,3 +241,9 @@ pub fn set_note_status(insert: &mut Insert, status: NoteStatus) {
         attribute.set_value(status.as_attribute());
     }
 }
+
+#[cfg(test)]
+mod thread_tests;
+
+#[cfg(test)]
+mod note_tests;

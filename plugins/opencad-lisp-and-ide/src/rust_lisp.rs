@@ -6352,9 +6352,9 @@ impl CadBridge for OpenCadRustBridge {
             };
             if let Some(ent) = buffered_ent {
                 let mut dxf = entity_to_dxf(&ent);
-                let layouts = with_host(|host| entity_header::Layouts::of(host.document()))
-                    .unwrap_or_default();
-                entity_header::add(&mut dxf, &ent, &layouts);
+                let _ = with_host(|host| {
+                    entity_header::add_for_doc(&mut dxf, &ent, host.document());
+                });
                 return Ok(dxf);
             }
             if needs_flush {
@@ -6362,47 +6362,58 @@ impl CadBridge for OpenCadRustBridge {
             }
             let mut retry_after_flush = false;
             let _ = with_host(|host| {
+                let doc = host.document();
+                let direct_ent = doc.get_entity(h);
                 // If writes are buffered and `h` is not a plain top-level entity (e.g., a
                 // nested ATTRIB / SEQEND whose parent INSERT may be buffered), flush first
                 // so `insert_child_to_dxf` sees the latest INSERT state.
-                if has_pending
-                    && !host.document().get_entity(h).is_some_and(|e| {
-                        !matches!(e, EntityType::AttributeEntity(_) | EntityType::Seqend(_))
-                    })
-                {
+                let is_plain_direct = direct_ent.is_some_and(|e| {
+                    !matches!(e, EntityType::AttributeEntity(_) | EntityType::Seqend(_))
+                });
+                if has_pending && !is_plain_direct {
                     retry_after_flush = true;
                     return;
                 }
-                // An ATTRIB inside an INSERT (or a VERTEX/SEQEND of a heavy POLYLINE) is read from its owner.
-                if let Some(dxf) = insert_child_to_dxf(host.document(), handle, app_list, Some(host))
-                    .or_else(|| dxf_entities::polyline_child_to_dxf(host.document(), handle))
+                if is_plain_direct {
+                    let ent = direct_ent.unwrap();
+                    let mut dxf = entity_to_dxf_with_xdata(ent, h, app_list, Some(host));
+                    entity_header::add_for_doc(&mut dxf, ent, doc);
+                    result = Some(dxf);
+                } else if let Some(dxf) = insert_child_to_dxf(doc, handle, app_list, Some(host))
+                    .or_else(|| dxf_entities::polyline_child_to_dxf(doc, handle))
                 {
                     result = Some(dxf);
-                } else if let Some(ent) = host.document().get_entity(h) {
+                } else if let Some(ent) = direct_ent {
                     let mut dxf = entity_to_dxf_with_xdata(ent, h, app_list, Some(host));
-                    entity_header::add(&mut dxf, ent, &entity_header::Layouts::of(host.document()));
+                    entity_header::add_for_doc(&mut dxf, ent, doc);
                     result = Some(dxf);
                 } else {
-                    result = dynamic_blocks::object_to_dxf(host.document(), handle);
+                    result = dynamic_blocks::object_to_dxf(doc, handle);
                 }
             });
             if retry_after_flush {
                 self.flush_host_writes_now();
                 let _ = with_host(|host| {
-                    if let Some(dxf) = insert_child_to_dxf(host.document(), handle, app_list, Some(host))
-                        .or_else(|| dxf_entities::polyline_child_to_dxf(host.document(), handle))
+                    let doc = host.document();
+                    let direct_ent = doc.get_entity(h);
+                    let is_plain_direct = direct_ent.is_some_and(|e| {
+                        !matches!(e, EntityType::AttributeEntity(_) | EntityType::Seqend(_))
+                    });
+                    if is_plain_direct {
+                        let ent = direct_ent.unwrap();
+                        let mut dxf = entity_to_dxf_with_xdata(ent, h, app_list, Some(host));
+                        entity_header::add_for_doc(&mut dxf, ent, doc);
+                        result = Some(dxf);
+                    } else if let Some(dxf) = insert_child_to_dxf(doc, handle, app_list, Some(host))
+                        .or_else(|| dxf_entities::polyline_child_to_dxf(doc, handle))
                     {
                         result = Some(dxf);
-                    } else if let Some(ent) = host.document().get_entity(h) {
+                    } else if let Some(ent) = direct_ent {
                         let mut dxf = entity_to_dxf_with_xdata(ent, h, app_list, Some(host));
-                        entity_header::add(
-                            &mut dxf,
-                            ent,
-                            &entity_header::Layouts::of(host.document()),
-                        );
+                        entity_header::add_for_doc(&mut dxf, ent, doc);
                         result = Some(dxf);
                     } else {
-                        result = dynamic_blocks::object_to_dxf(host.document(), handle);
+                        result = dynamic_blocks::object_to_dxf(doc, handle);
                     }
                 });
             }
@@ -6445,15 +6456,25 @@ impl CadBridge for OpenCadRustBridge {
             self.flush_host_writes_now();
             return self.mod_table_record(handle_val, &table, &name, elist);
         }
-        if let Some(layout) = layout_named_by(handle_val) {
-            // A LAYOUT object: its page setup groups go to the host.
-            let groups = lisp_cad::plot_settings_part(elist).to_vec();
-            return self.set_layout_plot(&layout, &groups);
+        let elist_etype = elist.iter().find(|(c, _)| *c == 0).and_then(|(_, v)| match v {
+            DxfValue::Str(s) => Some(s.as_str()),
+            _ => None,
+        });
+        let maybe_layout = elist_etype.is_none_or(|s| s.eq_ignore_ascii_case("LAYOUT"));
+        if maybe_layout {
+            if let Some(layout) = layout_named_by(handle_val) {
+                // A LAYOUT object: its page setup groups go to the host.
+                let groups = lisp_cad::plot_settings_part(elist).to_vec();
+                return self.set_layout_plot(&layout, &groups);
+            }
         }
         let mut handle = Handle::new(handle_val);
         let mut attrib_idx: Option<usize> = None;
         let mut poly_vertex_idx: Option<usize> = None;
 
+        let maybe_insert_child = elist_etype.is_none_or(|s| {
+            s.eq_ignore_ascii_case("ATTRIB") || s.eq_ignore_ascii_case("SEQEND")
+        });
         if !self.dict_objects.contains_key(&handle_val) {
             // A VERTEX/SEQEND of a heavy POLYLINE is edited through its owner polyline.
             if let Some((owner, child)) = dxf_entities::decode_polyline_child(handle_val) {
@@ -6464,13 +6485,15 @@ impl CadBridge for OpenCadRustBridge {
                         poly_vertex_idx = Some(idx);
                     }
                 }
-            } else if let Some((owner, idx, is_seqend)) = insert_child_owner(handle_val) {
-                // An ATTRIB inside an INSERT is edited through its owner (see apply_elist_to_entity).
-                if is_seqend {
-                    return Ok(());
+            } else if maybe_insert_child {
+                if let Some((owner, idx, is_seqend)) = insert_child_owner(handle_val) {
+                    // An ATTRIB inside an INSERT is edited through its owner (see apply_elist_to_entity).
+                    if is_seqend {
+                        return Ok(());
+                    }
+                    handle = owner;
+                    attrib_idx = idx;
                 }
-                handle = owner;
-                attrib_idx = idx;
             }
         }
 
@@ -7130,6 +7153,8 @@ impl CadBridge for OpenCadRustBridge {
             let mut scanned = 0usize;
             let mut skipped_any = false;
             let mut seen: std::collections::HashSet<u64> = candidates.iter().map(|(h, _)| *h).collect();
+            let need_full_dxf =
+                early_filter.is_some() || points.is_some_and(|p| !p.is_empty());
             let _ = with_host(|host| {
                 let mut early_cache: std::collections::HashMap<(&str, &str, u64), bool> =
                     std::collections::HashMap::new();
@@ -7166,6 +7191,20 @@ impl CadBridge for OpenCadRustBridge {
                     if !seen.insert(ent.common().handle.value()) {
                         continue;
                     }
+                    if !need_full_dxf {
+                        let tab = layouts
+                            .place(ent.common().owner_handle.value())
+                            .map(|(_, name)| name)
+                            .unwrap_or("Model");
+                        candidates.push((
+                            ent.common().handle.value(),
+                            vec![
+                                (8, DxfValue::Str(ent.common().layer.clone())),
+                                (410, DxfValue::Str(tab.to_string())),
+                            ],
+                        ));
+                        continue;
+                    }
                     let mut elist = entity_list(ent, &layouts);
                     if let Some(apps) = app_list {
                         add_filter_xdata(&mut elist, host, ent, apps);
@@ -7199,23 +7238,36 @@ impl CadBridge for OpenCadRustBridge {
         let filter_layout = is_all_a || is_spatial || is_last || is_prev || is_implied;
         let exclude_frozen = is_all_a || is_spatial || is_last || is_prev || is_implied;
         let exclude_off = is_spatial || is_last || is_prev || is_implied;
-        let hidden_layers: std::collections::HashSet<String> = if exclude_frozen || exclude_off {
+        let (hidden_layers, locked_layers): (
+            std::collections::HashSet<String>,
+            std::collections::HashSet<String>,
+        ) = if exclude_frozen || exclude_off || reject_locked {
             with_document(|doc| {
-                doc.layers
-                    .iter()
-                    .filter(|l| (exclude_frozen && l.is_frozen()) || (exclude_off && l.is_off()))
-                    .map(|l| l.name.to_ascii_uppercase())
-                    .collect()
+                let mut hidden = std::collections::HashSet::new();
+                let mut locked = std::collections::HashSet::new();
+                for l in doc.layers.iter() {
+                    if (exclude_frozen && l.is_frozen()) || (exclude_off && l.is_off()) {
+                        hidden.insert(l.name.to_ascii_uppercase());
+                    }
+                    if reject_locked && l.is_locked() {
+                        locked.insert(l.name.to_ascii_uppercase());
+                    }
+                }
+                (hidden, locked)
             })
             .unwrap_or_default()
         } else {
-            std::collections::HashSet::new()
+            (std::collections::HashSet::new(), std::collections::HashSet::new())
         };
 
+        let filter_valid = filter.is_none_or(lisp_cad::is_dxf_filter_valid);
         let mut matches = Vec::new();
         // The handles already in `matches`: a list search per candidate is quadratic on a large selection.
         let mut matched: std::collections::HashSet<u64> = std::collections::HashSet::new();
         for (handle, elist) in candidates {
+            if !filter_valid {
+                break;
+            }
             if filter_layout {
                 let ent_tab = elist
                     .iter()
@@ -7229,7 +7281,7 @@ impl CadBridge for OpenCadRustBridge {
                     continue;
                 }
             }
-            if !hidden_layers.is_empty() {
+            if !hidden_layers.is_empty() || !locked_layers.is_empty() {
                 let layer_name = elist
                     .iter()
                     .find(|(c, _)| *c == 8)
@@ -7238,28 +7290,8 @@ impl CadBridge for OpenCadRustBridge {
                         _ => None,
                     })
                     .unwrap_or("0");
-                if hidden_layers.contains(&layer_name.to_ascii_uppercase()) {
-                    continue;
-                }
-            }
-            // 1. Locked layer check
-            if reject_locked {
-                let layer_name = elist
-                    .iter()
-                    .find(|(c, _)| *c == 8)
-                    .and_then(|(_, v)| match v {
-                        DxfValue::Str(s) => Some(s.as_str()),
-                        _ => None,
-                    })
-                    .unwrap_or("0");
-                let is_locked = if let Some(b) = active_interactive() {
-                    b.query_layer_locked(layer_name)
-                } else {
-                    with_host(|h| {
-                        h.document().layers.get(layer_name).map(|l| l.is_locked()).unwrap_or(false)
-                    }).unwrap_or(false)
-                };
-                if is_locked {
+                let upper = layer_name.to_ascii_uppercase();
+                if hidden_layers.contains(&upper) || locked_layers.contains(&upper) {
                     continue;
                 }
             }
@@ -7276,9 +7308,9 @@ impl CadBridge for OpenCadRustBridge {
                 }
             }
 
-            // 3. DXF Filter check
+            // 3. DXF Filter check (pre-validated once above)
             if let Some(filt) = filter {
-                if !lisp_cad::eval_dxf_filter(&elist, filt) {
+                if !lisp_cad::eval_dxf_filter_unchecked(&elist, filt) {
                     continue;
                 }
             }
@@ -8465,6 +8497,89 @@ impl CadBridge for OpenCadRustBridge {
             matrix: None,
             containers: Vec::new(),
         })))
+    }
+
+    fn osnap_fast(
+        &self,
+        query_pt: [f64; 3],
+        mode_str: &str,
+    ) -> Option<Result<Option<[f64; 3]>, String>> {
+        self.flush_host_writes_now();
+        let max_dist_sq: Option<f64> = {
+            let aperture = match self.get_var("APERTURE") {
+                Ok(DxfValue::Real(r)) if r > 0.0 => r,
+                Ok(DxfValue::Int(n)) if n > 0 => n as f64,
+                _ => 10.0,
+            };
+            let viewsize = match self.get_var("VIEWSIZE") {
+                Ok(DxfValue::Real(r)) if r > 0.0 => r,
+                Ok(DxfValue::Int(n)) if n > 0 => n as f64,
+                _ => 0.0,
+            };
+            let screen_h = match self.get_var("SCREENSIZE") {
+                Ok(DxfValue::Point(p)) if p[1] > 0.0 => p[1],
+                _ => 0.0,
+            };
+            if viewsize > 0.0 && screen_h > 0.0 {
+                let d = aperture * (viewsize / screen_h);
+                Some(d * d)
+            } else {
+                None
+            }
+        };
+
+        let mut scanner = match lisp_cad::OsnapScanner::new(query_pt, mode_str, max_dist_sq) {
+            Ok(s) => s,
+            Err(early) => return Some(Ok(early)),
+        };
+
+        let active_tab = match self.get_var("CTAB") {
+            Ok(DxfValue::Str(s)) if !s.trim().is_empty() => s,
+            _ => "Model".to_string(),
+        };
+        let cull_box = if !scanner.wants_tangent() {
+            scanner.max_dist().map(|r| {
+                (
+                    [query_pt[0] - r, query_pt[1] - r],
+                    [query_pt[0] + r, query_pt[1] + r],
+                )
+            })
+        } else {
+            None
+        };
+
+        let _ = with_document(|doc| {
+            let layouts = entity_header::Layouts::of(doc);
+            let hidden_layers: std::collections::HashSet<String> = doc
+                .layers
+                .iter()
+                .filter(|l| l.is_frozen() || l.is_off())
+                .map(|l| l.name.to_ascii_uppercase())
+                .collect();
+            for ent in canvas_entities(doc) {
+                if !hidden_layers.is_empty()
+                    && hidden_layers.contains(&ent.common().layer.to_ascii_uppercase())
+                {
+                    continue;
+                }
+                let ent_tab = layouts
+                    .place(ent.common().owner_handle.value())
+                    .map(|(_, name)| name)
+                    .unwrap_or("Model");
+                if !ent_tab.eq_ignore_ascii_case(&active_tab) {
+                    continue;
+                }
+                if let (Some(cull), Some(eb)) = (cull_box, exact_box(ent)) {
+                    if !boxes_meet(cull, eb) {
+                        continue;
+                    }
+                }
+                let elist = entity_list(ent, &layouts);
+                scanner.visit_records(&elist);
+            }
+        });
+
+        Some(Ok(scanner.finish()))
     }
 
     fn tbl_search(&self, table: &str, symbol: &str) -> Option<Vec<(i16, DxfValue)>> {

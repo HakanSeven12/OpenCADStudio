@@ -382,6 +382,43 @@ fn along_a_straight_string(angle: f64, level: f64) -> Vec<[Vector3; 3]> {
     tris
 }
 
+/// A surface record takes the triangles: none is thinner than 1e-12 of its
+/// length, and no two use one edge in the same direction.
+fn assert_storable(tin: &Tin) {
+    let mut edges = std::collections::HashSet::new();
+    for t in &tin.triangles {
+        let [a, b, c] = t.map(|v| tin.vertices[v]);
+        let longest = [(a, b), (b, c), (c, a)]
+            .iter()
+            .map(|(p, q)| (q.x - p.x).powi(2) + (q.y - p.y).powi(2))
+            .fold(0.0, f64::max);
+        let area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+        assert!(area > 1e-12 * longest, "{area:e} over {longest}");
+        for k in 0..3 {
+            assert!(edges.insert((t[k], t[(k + 1) % 3])), "an edge used twice");
+        }
+    }
+}
+
+/// A point a hair inside a 2 km straight edge leaves no triangle a surface
+/// record refuses, neither drawn nor in the fill outside the edge.
+#[test]
+fn points_nearly_in_line_leave_no_thin_triangles() {
+    for step in 0..2000 {
+        let (dy, dx) = (0.1 + step as f64 * 0.003).sin_cos();
+        let at = |s: f64, left: f64, z: f64| {
+            Vector3::new(E + s * dx - left * dy, N + s * dy + left * dx, z)
+        };
+        let pair = |z: f64| -> Tris {
+            let [a, b, c] = [0.0, 1000.0, 2000.0].map(|s| at(s, 0.0, z));
+            let top = at(900.0, 500.0, z + 2.0);
+            vec![[a, b, top], [b, c, top]]
+        };
+        let tin = extreme_surface(&[pair(20.0), pair(21.0)], Extreme::Lowest, 1.0).unwrap();
+        assert_storable(&tin);
+    }
+}
+
 /// Triangles that rounding to the overlay's grid turns over (the long
 /// straight strings of a design leave them) do not read as overlapping.
 #[test]
@@ -394,7 +431,9 @@ fn triangles_thinner_than_the_grid_make_a_composite() {
             along_a_straight_string(angle + 0.01, 20.2),
         ];
         for which in [Extreme::Lowest, Extreme::Highest] {
-            let result = drawn(&extreme_surface(&sources, which, 1.0).unwrap());
+            let tin = extreme_surface(&sources, which, 1.0).unwrap();
+            assert_storable(&tin);
+            let result = drawn(&tin);
             for (s, left) in [
                 (20.3, 2.0),
                 (50.1, -10.0),

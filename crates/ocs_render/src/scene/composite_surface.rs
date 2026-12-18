@@ -266,7 +266,8 @@ pub fn work_out(
 
 /// Adds `tin` as a static TIN surface with `props` (and `style`, the
 /// drawing's default when `None`): written first as a surface of its own
-/// triangles, then copied with the name, description and style.
+/// triangles, then, when it has a description or a style of its own, copied
+/// with them.
 fn add_static(
     document: &mut Document,
     props: &c3d::SurfaceProperties,
@@ -283,6 +284,12 @@ fn add_static(
         props.layer.as_deref(),
     )
     .map_err(refused)?;
+    // Writing a large surface takes seconds: the copy only when there is
+    // something to add to the first one.
+    let style = properties_of(document, first).and_then(|p| p.style);
+    if props.description.is_empty() && (props.style.is_none() || props.style == style) {
+        return Ok(first);
+    }
     let stored = tin_record(document, first).and_then(|a| a.tin_surface());
     document.remove_entity(first);
     let stored = stored.ok_or("the composite surface could not be written")?;

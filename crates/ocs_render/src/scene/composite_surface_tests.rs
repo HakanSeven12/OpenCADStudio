@@ -559,6 +559,29 @@ fn empty(scene: &mut crate::scene::Scene, h: Handle) {
     replace(doc, none, h);
 }
 
+/// Without a description the surface is written once; it reads back the
+/// same, and a rebuild keeps its name and empty description.
+#[test]
+fn a_lowest_without_a_description_reads_back() {
+    let mut doc = drawing();
+    let ground = surface(&mut doc, "Ground", (0.0, 0.0), (20.0, 20.0), level(10.0), no_hole);
+    let dig = surface(&mut doc, "Dig", (4.0, 4.0), (12.0, 12.0), level(9.0), no_hole);
+    let plain = CompositeProperties {
+        description: String::new(),
+        ..props("Bottom")
+    };
+    let low = create(&mut doc, &plain, Method::Lowest, &[ground, dig]).unwrap();
+    for _ in 0..2 {
+        let read = round_trip(&doc);
+        assert!(near(at(&read, low, 8.0, 8.0), 9.0) && near(at(&read, low, 1.0, 1.0), 10.0));
+        assert_eq!(drawn(&read, low), drawn(&doc, low));
+        let kept = properties_of(&read, low).unwrap();
+        assert_eq!((kept.name.as_str(), kept.description.as_str()), ("Bottom", ""));
+        assert_eq!(composite_of(&read, low).unwrap().sources, vec![ground, dig]);
+        update(&mut doc, low, Method::Lowest, &[ground, dig]).unwrap();
+    }
+}
+
 /// The failures told of the composite "Bottom"; one of any other at most.
 fn told(scene: &mut crate::scene::Scene) -> Vec<FailedRebuild> {
     let (bottom, others): (Vec<_>, Vec<_>) =

@@ -771,7 +771,8 @@ fn merge(sources: &[Source], keep: MergeKeep) -> Result<Merged, Error> {
     };
     let n = sources.len();
     let z = elevations(&last, sources, keep);
-    Ok(finish(&last.cdt, z, |t| last.state[t * n..(t + 1) * n].iter().all(|c| *c == NONE)))
+    let hidden = last.state.chunks(n).map(|c| c.iter().all(|c| *c == NONE)).collect();
+    Ok(finish(last.cdt, z, hidden))
 }
 
 /// The elevation of `p` on the kept one of the planes `covering` gives
@@ -821,13 +822,69 @@ fn elevations(cut: &Arrangement, sources: &[Source], keep: MergeKeep) -> Vec<f64
     z
 }
 
+/// The longest edge of triangle `t` when it is too thin to keep: its
+/// height under 4e-12 of its length (a surface record refuses 1e-12).
+fn thin(cdt: &Cdt, t: usize) -> Option<usize> {
+    let tri = cdt.tri[t];
+    if tri.iter().any(|v| *v < 4) {
+        return None;
+    }
+    let (k, square) = longest(cdt, t);
+    let [a, b, c] = tri.map(|v| cdt.pts[v as usize]);
+    (orient(a, b, c) as f64 <= 4e-12 * square).then_some(k)
+}
+
+/// The longest edge of triangle `t` and its squared length on the grid.
+fn longest(cdt: &Cdt, t: usize) -> (usize, f64) {
+    let square = |k: usize| {
+        let (p, q) = (cdt.at(t as u32, k), cdt.at(t as u32, (k + 1) % 3));
+        ((q.0 - p.0) as f64).powi(2) + ((q.1 - p.1) as f64).powi(2)
+    };
+    (0..3).map(|k| (k, square(k))).max_by(|a, b| a.1.total_cmp(&b.1)).unwrap()
+}
+
+/// Turns the longest edge of each too thin triangle, so its middle point
+/// joins the triangle across: the edge moves by less than the grid, and
+/// both halves are as hidden as the triangle across was.
+fn turn_thin(cdt: &mut Cdt, hidden: &mut [bool]) {
+    for first in 0..cdt.tri.len() {
+        let mut todo = vec![first];
+        // Points a grid step apart may turn in circles.
+        let mut left = 256;
+        while let Some(t) = todo.pop() {
+            let Some(mut k) = thin(cdt, t) else { continue };
+            if left == 0 {
+                break;
+            }
+            left -= 1;
+            let mut turn = t;
+            if !cdt.convex(t as u32, k) {
+                // The triangle across is nearly in line too, beyond one end:
+                // its own longest edge first.
+                if cdt.nbr[t][k] == NONE {
+                    continue;
+                }
+                turn = cdt.nbr[t][k] as usize;
+                k = longest(cdt, turn).0;
+                if !cdt.convex(turn as u32, k) {
+                    continue;
+                }
+            }
+            let u = cdt.flip(turn as u32, k) as usize;
+            hidden[turn] = hidden[u];
+            todo.extend([t, turn, u]);
+        }
+    }
+}
+
 /// The merge on the triangulation `cdt`, with its points' elevations `z`.
-fn finish(cdt: &Cdt, mut z: Vec<f64>, is_hidden: impl Fn(usize) -> bool) -> Merged {
+fn finish(mut cdt: Cdt, mut z: Vec<f64>, mut is_hidden: Vec<bool>) -> Merged {
+    turn_thin(&mut cdt, &mut is_hidden);
     let (mut triangles, mut hidden) = (Vec::new(), Vec::new());
     for (t, tri) in cdt.tri.iter().enumerate() {
         if tri.iter().all(|v| *v >= 4) {
             triangles.push(tri.map(|v| v as usize));
-            hidden.push(is_hidden(t));
+            hidden.push(is_hidden[t]);
         }
     }
     // A point only hidden triangles use takes the elevation of a
@@ -847,7 +904,7 @@ fn finish(cdt: &Cdt, mut z: Vec<f64>, is_hidden: impl Fn(usize) -> bool) -> Merg
         }
     }
     let z = z.into_iter().map(|e| if e.is_nan() { 0.0 } else { e }).collect();
-    (cdt.pts.clone(), z, triangles, hidden)
+    (cdt.pts, z, triangles, hidden)
 }
 
 /// How far, in metres, a point may be off a plane and still be on it when
@@ -1081,7 +1138,8 @@ fn merge_kept(first: &Arrangement, z: &[f64], crossings: &[(Seg, u32)], sources:
             }
         };
     }
-    Ok(finish(&last.cdt, heights, |t| last.state[t] == NONE))
+    let hidden = last.state.iter().map(|c| *c == NONE).collect();
+    Ok(finish(last.cdt, heights, hidden))
 }
 
 /// How far `mine` is below (above) `other`: zero or more where it is kept.
@@ -2025,8 +2083,27 @@ mod tests {
         merge(&sources, MergeKeep::Last).unwrap();
     }
 
-    /// Fewer than two surfaces, a surface given twice, or a handle that is
-    /// not a surface: refused.
+    /// Points off a 600 m line by a grid step or two: the triangles along
+    /// it are turned away, the area stays covered once and the halves take
+    /// the hidden flag of the triangle across.
+    #[test]
+    fn thin_triangles_are_turned_away() {
+        let l = 10_000_000_001;
+        let nodes = [(0, 0), (l, 2), (5_000_000_000, 1), (7_000_000_000, 2), (l / 2, 4_000_000_000), (l / 2, -4_000_000_000)];
+        let mut cdt = Cdt::new(&nodes);
+        cdt.constrain(4, 5).unwrap();
+        let real = |cdt: &Cdt| (0..cdt.tri.len()).filter(|t| cdt.tri[*t].iter().all(|v| *v >= 4)).collect::<Vec<_>>();
+        let area = |cdt: &Cdt, t: usize| orient(cdt.at(t as u32, 0), cdt.at(t as u32, 1), cdt.at(t as u32, 2));
+        let before: i128 = real(&cdt).iter().map(|t| area(&cdt, *t)).sum();
+        assert!(real(&cdt).iter().any(|t| thin(&cdt, *t).is_some()));
+        let mut hidden: Vec<bool> = (0..cdt.tri.len()).map(|t| cdt.tri[t].contains(&9)).collect();
+        turn_thin(&mut cdt, &mut hidden);
+        let after = real(&cdt);
+        assert!(after.iter().all(|t| thin(&cdt, *t).is_none() && area(&cdt, *t) > 0));
+        assert_eq!(after.iter().map(|t| area(&cdt, *t)).sum::<i128>(), before);
+        assert!(after.iter().all(|t| hidden[*t] == cdt.tri[*t].contains(&9)));
+    }
+
     /// The cells along a segment hold every grid point within the padding
     /// of it, each cell once, and far fewer than its rectangle's.
     #[test]
@@ -2050,6 +2127,8 @@ mod tests {
         assert!(count < 5_000, "{count} cells");
     }
 
+    /// Fewer than two surfaces, a surface given twice, or a handle that is
+    /// not a surface: refused.
     #[test]
     fn bad_sources_are_refused() {
         let mut doc = CadDocument::new();

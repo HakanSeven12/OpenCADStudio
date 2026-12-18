@@ -297,6 +297,21 @@ fn rows(app: &mut OpenCADStudio) -> Vec<String> {
         .collect()
 }
 
+/// A whole line given at the command line or by a script makes the composite
+/// and leaves the palette closed; the bare command opens it.
+#[test]
+fn a_whole_line_does_not_open_the_palette() {
+    let (mut app, _) = app();
+    job(&mut app);
+    let _ = app
+        .run_command_line(r#"CREATECOMPOSITESURFACE NAME "Low" METHOD LOWEST SOURCE "Ground" SOURCE "Dig""#);
+    assert!(handle(&app, "Low").is_some());
+    assert!(app.dialogs.composite_surface_dialog.is_none());
+    assert_eq!(app.active_modal, None);
+    let _ = app.run_command_line("CREATECOMPOSITESURFACE");
+    assert!(app.dialogs.composite_surface_dialog.is_some());
+}
+
 /// Properties: the method, the sources in order and the status of each kind
 /// of composite, nothing for a plain surface.
 #[test]

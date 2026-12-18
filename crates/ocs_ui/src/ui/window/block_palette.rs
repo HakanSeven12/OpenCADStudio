@@ -560,7 +560,9 @@ impl BlockPalette {
             .iter()
             .filter_map(|item| match item {
                 Item::Current(name) => Some(name.clone()),
-                Item::Ref(r) if !r.drawing => Some(r.name.clone()),
+                // A whole drawing inserted here is a block of this drawing
+                // too, named after the file.
+                Item::Ref(r) => Some(r.name.clone()),
                 _ => None,
             })
             .collect()
@@ -859,6 +861,14 @@ fn thumb<'a>(palette: &'a BlockPalette, item: &Item, size: f32) -> Element<'a, M
                         .height(Length::Fixed(size))
                         .into();
                 }
+            }
+            // A whole drawing already inserted here draws as its block does;
+            // the drawing's saved thumbnail stands in elsewhere.
+            if let Some(p) = preview(&r.name).filter(|p| r.drawing && p.wires().is_some()) {
+                return canvas(BlockPreviewCanvas::cached(p))
+                    .width(Fill)
+                    .height(Length::Fixed(size))
+                    .into();
             }
             match file_thumb(&r.source) {
                 Some(h) if r.drawing => image(h).width(Fill).height(Length::Fixed(size)).into(),

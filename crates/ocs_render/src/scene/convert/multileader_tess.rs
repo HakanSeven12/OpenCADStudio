@@ -394,7 +394,14 @@ impl MultiLeaderFrameTess for MultiLeader {
 
                 // A leader of type None draws neither its arrowhead nor its
                 // landing: only the content shows.
-                if draw_arrow && !invisible {
+                // As a leader's, the arrowhead is left off when it is longer
+                // than the first segment it would sit on (#5213).
+                let first_segment = {
+                    let tip = &line.points[0];
+                    let next = line.points.get(1).unwrap_or(cp);
+                    ((next.x - tip.x).powi(2) + (next.y - tip.y).powi(2)).sqrt() as f32
+                };
+                if draw_arrow && !invisible && arrow_size <= first_segment {
                     let tip = &line.points[0];
                     let tip_f = p3(tip);
                     // A curve leaves the tip along its own first step.

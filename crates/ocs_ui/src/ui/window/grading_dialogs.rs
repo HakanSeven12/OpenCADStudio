@@ -482,7 +482,8 @@ fn view_create_group(w: &CreateGroupWindow) -> Element<'_, Message> {
     let number = |value: &str, on: fn(String) -> GradingDialogMsg, kind: crate::entities::entry::EntryKind| -> Element<'_, Message> {
         let input = text_input("", value).size(11).padding([4, 8]).width(Fill);
         match auto {
-            true => crate::ui::style::panel_look::number_checked(input.on_input(move |s| msg(on(s))), value, kind, field_style),
+            // The angle is shown with its degree mark, "3.0000 (d)".
+            true => crate::ui::style::panel_look::number_checked(input.on_input(move |s| msg(on(s))), value.trim().trim_end_matches("(d)"), kind, field_style),
             false => input.style(field_style).into(),
         }
     };
@@ -949,18 +950,29 @@ pub fn view_volume_panel<'a>(state: &'a VolumeTools, group: String, width: f32, 
     .spacing(3)
     .align_y(iced::Center);
     let mut col: iced::widget::Column<'a, Message> = column![tools].spacing(6);
+    // The group's volumes now (the newest history row), shown collapsed too.
+    let now: [String; 4] = state.history.first().cloned().unwrap_or_default();
+    let [cut_now, fill_now, net_now, _] = now;
+    let value = |label: String, v: String| column![small(label).style(muted_style), small(v)].spacing(2).width(Fill);
+    col = col.push(
+        container(row![value(crate::tr!("grading-cmd", "gr-volume-cut"), cut_now), value(t!("Fill").into_owned(), fill_now), value(t!("Net").into_owned(), net_now)].spacing(8))
+            .padding(6)
+            .width(Fill)
+            .style(crate::ui::window::pdf_dialogs::well_style),
+    );
     if state.expanded {
-        let cols = |cells: [String; 4], muted: bool| {
+        // The row number first: 1 is the newest, on top.
+        let cols = |number: String, cells: [String; 4], muted: bool| {
             let cell = |s: String, w: Length| {
                 let t = small(s);
                 container(if muted { t.style(muted_style) } else { t }).width(w)
             };
             let [a, b, c, d] = cells;
-            row![cell(a, Length::FillPortion(2)), cell(b, Length::FillPortion(2)), cell(c, Length::FillPortion(3)), cell(d, Length::FillPortion(3))].spacing(8)
+            row![cell(number, Length::Fixed(22.0)), cell(a, Length::FillPortion(2)), cell(b, Length::FillPortion(2)), cell(c, Length::FillPortion(3)), cell(d, Length::FillPortion(3))].spacing(8)
         };
-        let mut table = column![cols([t!("Cut").into_owned(), t!("Fill").into_owned(), t!("Net").into_owned(), t!("Description").into_owned()], true)].spacing(3);
-        for h in &state.history {
-            table = table.push(cols(h.clone(), false));
+        let mut table = column![cols(String::new(), [crate::tr!("grading-cmd", "gr-volume-cut"), t!("Fill").into_owned(), t!("Net").into_owned(), t!("Description").into_owned()], true)].spacing(3);
+        for (n, h) in state.history.iter().enumerate() {
+            table = table.push(cols((n + 1).to_string(), h.clone(), false));
         }
         col = col.push(card(t!("History").into_owned(), scrollable(table).height(Length::Fixed(160.0))));
     }

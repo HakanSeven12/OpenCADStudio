@@ -424,6 +424,8 @@ impl OpenCADStudio {
 
     /// CREATEGRADINGGROUP: the Create Grading Group window.
     pub(in crate::app) fn open_create_grading_group(&mut self) {
+        // In the drawing's units (measured: "10.000m", "3.0000 (d)").
+        let spacing = self.length_text(10.0);
         let doc = &self.tabs[self.active_tab].scene.session.document;
         let styles = surface_styles(doc);
         let style = styles
@@ -446,8 +448,8 @@ impl OpenCADStudio {
             use_group_name: true,
             styles,
             style,
-            spacing: "10.000".into(),
-            angle: "3.0000".into(),
+            spacing,
+            angle: "3.0000 (d)".into(),
             base_on: false,
             surfaces,
             base: 0,
@@ -477,12 +479,13 @@ impl OpenCADStudio {
         if taken.contains(&name) {
             return fail(self, crate::t!("A grading group with this name already exists.").into_owned());
         }
-        if w.auto_surface {
-            let length = |s: &str| crate::entities::common::parse_typed_length(s).filter(|v| v.is_finite() && *v > 0.0);
-            if length(&w.spacing).is_none() || crate::entities::common::parse_typed_degrees(&w.angle).filter(|v| v.is_finite() && *v > 0.0).is_none() {
-                return fail(self, crate::t!("The tessellation spacing and angle must be more than 0.").into_owned());
-            }
-        }
+        let spacing = crate::entities::common::parse_typed_length(&w.spacing).filter(|v| v.is_finite() && *v > 0.0);
+        let angle = crate::entities::common::parse_typed_degrees(w.angle.trim().trim_end_matches("(d)").trim()).filter(|v| v.is_finite() && *v > 0.0);
+        let tessellation = match (spacing, angle) {
+            (Some(s), Some(a)) => (s, a.to_radians()),
+            _ if w.auto_surface => return fail(self, crate::t!("The tessellation spacing and angle must be more than 0.").into_owned()),
+            _ => grading::TESSELLATION,
+        };
         self.push_undo_snapshot(i, "CREATEGRADINGGROUP");
         let doc = &mut self.tabs[i].scene.session.document;
         let mut added = Vec::new();
@@ -516,7 +519,7 @@ impl OpenCADStudio {
         // The group's surface: Create Surface over a TIN surface named after
         // the group (or by the surface template), in the style chosen.
         let base = w.base_on.then(|| w.surfaces.get(w.base).map(|s| s.1)).flatten();
-        self.open_create_surface(Purpose::Grading(group.value(), base));
+        self.open_create_surface(Purpose::Grading(group.value(), base, tessellation.0, tessellation.1));
         if let Some(s) = self.dialogs.surface_dialogs.create.as_mut() {
             if w.use_group_name {
                 s.name = name;
@@ -608,14 +611,23 @@ impl OpenCADStudio {
         };
         match grading::volumes(doc, Handle::new(group), base) {
             Ok((cut, fill)) => {
-                let net = match fill > cut {
+                // Equal at the two places shown is a cut of 0.00.
+                let net = match fill - cut >= 0.005 {
                     true => crate::tf!("Fill: {}", volume_text(doc, fill - cut)).into_owned(),
-                    false => crate::tf!("Cut: {}", volume_text(doc, cut - fill)).into_owned(),
+                    false => crate::tf!("Cut: {}", volume_text(doc, (cut - fill).max(0.0))).into_owned(),
                 };
                 let row = [volume_text(doc, cut), volume_text(doc, fill), net, description];
                 self.dialogs.grading_dialogs.volume.history.insert(0, row);
             }
             Err(e) => self.command_line.push_error(&e),
+        }
+    }
+
+    /// A grading or an infill came or went: the open Volume Tools note it
+    /// (measured: a "Grading Group modified" history row).
+    fn grading_modified(&mut self) {
+        if self.dialogs.grading_dialogs.volume.open {
+            self.grading_history(crate::t!("Grading Group modified").into_owned());
         }
     }
 
@@ -637,12 +649,12 @@ impl OpenCADStudio {
                 self.tabs[i].dirty = true;
                 self.tabs[i].scene.bump_geometry();
                 let text = self.length_text(step);
+                // Only the history tells (measured: nothing on the command line).
                 let line = match up {
-                    true => crate::tf!("Feature lines raised {}", text),
-                    false => crate::tf!("Feature lines lowered {}", text),
+                    true => crate::tf!("Group raised {}", text),
+                    false => crate::tf!("Group lowered {}", text),
                 }
                 .into_owned();
-                self.command_line.push_output(&line);
                 self.grading_history(line);
             }
             Err(e) => {
@@ -705,11 +717,10 @@ impl OpenCADStudio {
                 self.tabs[i].scene.bump_geometry();
                 let text = self.length_text(at.abs());
                 let line = match at >= 0.0 {
-                    true => crate::tf!("Feature lines raised {}", text),
-                    false => crate::tf!("Feature lines lowered {}", text),
+                    true => crate::tf!("Group raised {}", text),
+                    false => crate::tf!("Group lowered {}", text),
                 }
                 .into_owned();
-                self.command_line.push_output(&line);
                 self.grading_pop();
                 self.grading_history(line);
             }
@@ -757,8 +768,15 @@ impl OpenCADStudio {
         let Some(criteria) = self.grading_doc().current().cloned() else { return };
         let d = self.grading_doc();
         let c = CreateGradingCommand::new(criteria, d.precision, d.unit);
-        let picked = u64::from_str_radix(args.trim(), 16).ok().map(Handle::new);
         let doc = &self.tabs[i].scene.session.document;
+        let picked = match args.trim().strip_prefix('@') {
+            // A typed point: the feature line within a pick box of it.
+            Some(typed) => crate::entities::coord_parse::parse_coord(typed).and_then(|(p, _)| {
+                let tolerance = self.tabs[i].scene.world_per_pixel().map_or(0.0, |w| w as f64) * 5.0;
+                grading::footprint_at(doc, [p.x, p.y], tolerance.max(1e-6))
+            }),
+            None => u64::from_str_radix(args.trim(), 16).ok().map(Handle::new),
+        };
         match picked.filter(|h| doc.get_entity(*h).is_some_and(grading::is_footprint)) {
             Some(h) => self.run_grading_command(i, Box::new(c.with_footprint(h.value()))),
             None => {
@@ -830,6 +848,7 @@ impl OpenCADStudio {
             Ok(_) => {
                 self.tabs[i].dirty = true;
                 self.tabs[i].scene.bump_geometry();
+                self.grading_modified();
             }
             Err(e) => {
                 self.discard_last_undo_entry(i);
@@ -869,6 +888,7 @@ impl OpenCADStudio {
             Ok(Some(_)) => {
                 self.tabs[i].dirty = true;
                 self.tabs[i].scene.bump_geometry();
+                self.grading_modified();
                 self.run_grading_command(i, Box::new(GradingInfillCommand));
             }
             Ok(None) => self.discard_last_undo_entry(i),
@@ -900,6 +920,7 @@ impl OpenCADStudio {
                     Ok(()) => {
                         self.tabs[i].dirty = true;
                         self.tabs[i].scene.bump_geometry();
+                        self.grading_modified();
                     }
                     Err(e) => {
                         self.discard_last_undo_entry(i);

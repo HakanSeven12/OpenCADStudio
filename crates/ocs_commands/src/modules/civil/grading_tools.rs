@@ -398,6 +398,8 @@ impl CadCommand for CreateGradingCommand {
         }
         let coordinate = is_typed_point(&typed);
         match self.step {
+            // A typed point picks the feature line through it (measured).
+            Step::Feature if coordinate => Some(CmdResult::Dispatch(format!("{GRADING_FEATURE} @{typed}"))),
             Step::Feature => Some(Self::invalid()),
             Step::Side | Step::Start if coordinate => None,
             Step::Side | Step::Start => Some(CmdResult::ReportError(crate::t!("Point or option keyword required.").into_owned())),

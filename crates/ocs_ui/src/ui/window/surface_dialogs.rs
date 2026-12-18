@@ -123,7 +123,7 @@ pub struct NameStep {
 }
 
 /// What OK makes of the Create Surface window.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Purpose {
     /// A new surface.
     Create,
@@ -131,9 +131,9 @@ pub enum Purpose {
     Detach(u64),
     /// A TIN surface from the points of the drawing's point clouds.
     PointCloud,
-    /// A grading group's automatic surface (the group's record and its
-    /// volume base surface).
-    Grading(u64, Option<u64>),
+    /// A grading group's automatic surface (the group's record, its
+    /// volume base surface and its tessellation spacing and angle in radians).
+    Grading(u64, Option<u64>, f64, f64),
 }
 
 /// How Create Surface from Point Cloud weeds out the points off the ground.

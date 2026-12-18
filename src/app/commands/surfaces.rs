@@ -1017,8 +1017,8 @@ impl OpenCADStudio {
                 }
                 // The group's automatic surface: linked, then built from
                 // the group's gradings.
-                if let Purpose::Grading(group, base) = w.purpose {
-                    if let Err(e) = crate::scene::grading::set_group_surfaces(doc, Handle::new(group), Some(h), base.map(Handle::new)) {
+                if let Purpose::Grading(group, base, spacing, angle) = w.purpose {
+                    if let Err(e) = crate::scene::grading::set_group_surfaces(doc, Handle::new(group), Some(h), base.map(Handle::new), (spacing, angle)) {
                         self.command_line.push_error(&e);
                     }
                 }

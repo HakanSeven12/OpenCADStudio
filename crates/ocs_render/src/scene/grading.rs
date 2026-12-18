@@ -38,12 +38,10 @@ const INFILL: &str = "INFILL";
 const GROUP_SURFACE: &str = "GROUPSURFACE";
 const GROUP_BASE: &str = "GROUPBASE";
 
-/// The angle between the projections of a corner's fan (10°): the corner's
-/// volume is then within 0.5 % of the true rounded corner's.
-const FAN_STEP: f64 = std::f64::consts::PI / 18.0;
-
-/// An interval no footprint reaches: stations only at the vertices.
-const NO_INTERVAL: f64 = 1e12;
+/// A group's tessellation when it has none of its own: projections every
+/// 10 units along a footprint and every 3° round a corner (measured: the
+/// Create Grading Group defaults).
+pub const TESSELLATION: (f64, f64) = (10.0, 3.0 * std::f64::consts::PI / 180.0);
 
 /// Plan points closer than this are one point when areas are traced.
 const NEAR: f64 = 1e-6;
@@ -256,6 +254,24 @@ pub fn chainage_of(document: &Document, footprint: Handle, point: [f64; 2]) -> O
     nearest(&segments, point).map(|(_, c)| c)
 }
 
+/// The footprint passing within `tolerance` of the plan `point`, the
+/// nearest first (a typed point at "Select the feature:").
+pub fn footprint_at(document: &Document, point: [f64; 2], tolerance: f64) -> Option<Handle> {
+    document
+        .entities()
+        .filter(|e| is_footprint(e))
+        .filter_map(|e| {
+            let h = e.common().handle;
+            let (segments, _) = footprint_segments(document, h)?;
+            let (s, c) = nearest(&segments, point)?;
+            let foot = s.at(c);
+            let d = (foot.x - point[0]).hypot(foot.y - point[1]);
+            (d <= tolerance).then_some((h, d))
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(h, _)| h)
+}
+
 /// Whether `entity` can be graded from (a feature line; lot lines are not
 /// read as footprints yet).
 pub fn is_footprint(entity: &EntityType) -> bool {
@@ -324,8 +340,8 @@ fn project(
 }
 
 /// Every projection of the stations, a corner's fan spread every
-/// [`FAN_STEP`].
-fn try_all(aim: &Aim, spec: &Spec, settings: &TieSettings, stations: &[Station]) -> Result<Vec<Tried>, String> {
+/// `fan_step` radians.
+fn try_all(aim: &Aim, spec: &Spec, settings: &TieSettings, stations: &[Station], fan_step: f64) -> Result<Vec<Tried>, String> {
     let mut out = Vec::new();
     for station in stations {
         match *station {
@@ -336,7 +352,7 @@ fn try_all(aim: &Aim, spec: &Spec, settings: &TieSettings, stations: &[Station])
                 valley: valley.then_some(direction),
             }),
             Station::Fan { chainage, base, from, turn } => {
-                let count = ((turn.abs() / FAN_STEP).ceil() as usize).max(1);
+                let count = ((turn.abs() / fan_step).ceil() as usize).max(1);
                 for k in 0..=count {
                     let direction = tie::rotate(from, turn * k as f64 / count as f64);
                     out.push(Tried {
@@ -397,8 +413,16 @@ impl Run {
     /// The footprint under the run, from its first projection to its last.
     fn base(&self, segments: &[tie::Segment]) -> Vec<Vector3> {
         if self.ring {
-            let mut b: Vec<Vector3> = segments.iter().map(|s| s.a).collect();
-            b.push(segments[0].a);
+            // Through every foot too: a destructive hide boundary keeps a
+            // triangle with a corner on its edge but not at its vertex.
+            let mut at: Vec<(f64, Vector3)> = segments.iter().map(|s| (s.from, s.a)).chain(self.feet().map(|(_, f)| (f.chainage, f.base))).collect();
+            at.sort_by(|p, q| p.0.total_cmp(&q.0));
+            let mut b: Vec<Vector3> = at.into_iter().map(|(_, p)| p).collect();
+            b.dedup_by(|p, q| (p.x - q.x).hypot(p.y - q.y) <= SAME);
+            if b.len() > 1 && (b[0].x - b[b.len() - 1].x).hypot(b[0].y - b[b.len() - 1].y) <= SAME {
+                b.pop();
+            }
+            b.push(b[0]);
             return b;
         }
         let mut feet = self.feet();
@@ -440,7 +464,7 @@ impl Run {
 }
 
 /// The settings the surface tie's stations and checks read.
-fn settings_of(spec: &Spec, reach: f64) -> TieSettings {
+fn settings_of(spec: &Spec, reach: f64, interval: f64) -> TieSettings {
     TieSettings {
         side: match spec.side {
             Side::Left => TieSide::Left,
@@ -448,7 +472,7 @@ fn settings_of(spec: &Spec, reach: f64) -> TieSettings {
         },
         cut_grade: spec.cut_grade,
         fill_grade: spec.fill_grade,
-        interval: NO_INTERVAL,
+        interval,
         corners: Corners::Round,
         start: None,
         stop: None,
@@ -498,12 +522,13 @@ fn work_out(document: &Document, link: &Link) -> Result<Graded, String> {
         Aim::Tin(_, reach) => reach,
         _ => total,
     };
-    let settings = settings_of(s, reach);
+    let tessellation = tessellation_of(document, link.group);
+    let settings = settings_of(s, reach, tessellation.0);
     let (lo, hi) = s.range.unwrap_or((f64::NEG_INFINITY, f64::INFINITY));
     let ends: Vec<f64> = s.range.map(|(a, b)| vec![a, b]).unwrap_or_default();
     let keep = |c: f64, _: Vector3| (lo - SAME..=hi + SAME).contains(&c);
     let stations = tie::stations(&segments, closed, settings.side, &settings, &ends, &keep);
-    let tried = try_all(&aim, s, &settings, &stations)?;
+    let tried = try_all(&aim, s, &settings, &stations, tessellation.1)?;
     let crosses = tie::crosses_a_valley(&tried, &settings, total, closed);
     // The runs of projections that reach the target.
     let (mut runs, mut run, mut broken): (Vec<Vec<usize>>, Vec<usize>, bool) = (Vec::new(), Vec::new(), false);
@@ -947,13 +972,28 @@ pub fn delete(document: &mut Document, member: Handle) -> Result<(), String> {
     rebuild(document, group).map(|_| ())
 }
 
+/// The group's tessellation spacing and angle (radians), kept with its
+/// automatic surface; [`TESSELLATION`] without one.
+fn tessellation_of(document: &Document, group: Handle) -> (f64, f64) {
+    document
+        .entities()
+        .filter_map(values_of)
+        .find_map(|values| match values {
+            [XDataValue::String(kind), XDataValue::Handle(g), _, XDataValue::Real(s), XDataValue::Real(a)] if kind == GROUP_SURFACE && *g == group => {
+                Some((*s, *a))
+            }
+            _ => None,
+        })
+        .unwrap_or(TESSELLATION)
+}
+
 /// The group's automatic surface and its volume base surface.
 pub fn group_surfaces(document: &Document, group: Handle) -> (Option<Handle>, Option<Handle>) {
     let (mut surface, mut base, mut listed) = (None, None, None);
     for e in document.entities() {
         let Some(values) = values_of(e) else { continue };
         match values {
-            [XDataValue::String(kind), XDataValue::Handle(g), XDataValue::Handle(b)] if kind == GROUP_SURFACE && *g == group => {
+            [XDataValue::String(kind), XDataValue::Handle(g), XDataValue::Handle(b), ..] if kind == GROUP_SURFACE && *g == group => {
                 surface = Some(e.common().handle);
                 base = (*b != Handle::NULL).then_some(*b);
             }
@@ -969,7 +1009,13 @@ pub fn group_surfaces(document: &Document, group: Handle) -> (Option<Handle>, Op
 
 /// Links `surface` to `group` as its automatic surface (and `base` as its
 /// volume base surface), then builds it from the group's members.
-pub fn set_group_surfaces(document: &mut Document, group: Handle, surface: Option<Handle>, base: Option<Handle>) -> Result<(), String> {
+pub fn set_group_surfaces(
+    document: &mut Document,
+    group: Handle,
+    surface: Option<Handle>,
+    base: Option<Handle>,
+    tessellation: (f64, f64),
+) -> Result<(), String> {
     let kind_on = |document: &Document, h: Handle| {
         document.get_entity(h).and_then(values_of).and_then(|v| match v.first() {
             Some(XDataValue::String(k)) => Some(k.clone()),
@@ -1014,6 +1060,8 @@ pub fn set_group_surfaces(document: &mut Document, group: Handle, surface: Optio
                 XDataValue::String(GROUP_SURFACE.into()),
                 XDataValue::Handle(group),
                 XDataValue::Handle(b.unwrap_or(Handle::NULL)),
+                XDataValue::Real(tessellation.0),
+                XDataValue::Real(tessellation.1),
             ];
             crate::entities::dispatch::set_entity_xdata(document, s, GRADING_APP, Some(values));
         }
@@ -1098,7 +1146,13 @@ fn rebuild(document: &mut Document, group: Handle) -> Result<Option<Handle>, Str
 /// graded faces against `base`: the exact overlay of the faces on the
 /// base's drawn triangles; cut where the base is above the faces.
 pub fn volumes(document: &Document, group: Handle, base: Handle) -> Result<(f64, f64), String> {
-    let faces: Vec<[ocs_tin::Vector3; 3]> = faces_of(document, group).into_iter().map(|t| t.map(engine_point)).collect();
+    // The group's surface when it has one (its triangulation of the graded
+    // faces, as the volumes are measured), else the faces themselves.
+    let surface = group_surfaces(document, group).0.and_then(|s| engine_tin(document, s));
+    let faces: Vec<[ocs_tin::Vector3; 3]> = match surface {
+        Some(tin) => tin.drawn_triangles(),
+        None => faces_of(document, group).into_iter().map(|t| t.map(engine_point)).collect(),
+    };
     if faces.is_empty() {
         return Err("the grading group has no graded faces".into());
     }
@@ -1112,9 +1166,8 @@ pub fn volumes(document: &Document, group: Handle, base: Handle) -> Result<(f64,
 }
 
 /// Raises (negative: lowers) the footprints of the group's gradings by
-/// `dz` and works the gradings out again. Returns how many footprints moved.
-/// The group's infills go: they were bounded by the lines as they were
-/// (measured: the group's volumes after a raise leave the infill out).
+/// `dz`, lifts its infills with them and works the gradings out again.
+/// Returns how many footprints moved.
 pub fn raise(document: &mut Document, group: Handle, dz: f64) -> Result<usize, String> {
     if !dz.is_finite() {
         return Err("the height is not a number".into());
@@ -1144,8 +1197,10 @@ pub fn raise(document: &mut Document, group: Handle, dz: f64) -> Result<usize, S
         }
         c3d::set_feature_line_vertices(document, f, &vertices).map_err(tie::refused)?;
     }
+    // An infill lies on the footprints round it, so it rises with them
+    // (measured: pad and infill raised 1.000m adds the infill's 1600 m³).
     for infill in infills {
-        remove_member(document, infill);
+        lift_infill(document, infill, dz);
     }
     let mut failed = None;
     for grading in gradings {
@@ -1155,6 +1210,25 @@ pub fn raise(document: &mut Document, group: Handle, dz: f64) -> Result<usize, S
     }
     rebuild(document, group)?;
     failed.map_or(Ok(footprints.len()), Err)
+}
+
+/// Moves the boundary an infill keeps, and the line in its block, by `dz`.
+fn lift_infill(document: &mut Document, infill: Handle, dz: f64) {
+    let Some(i) = document.get_entity(infill).and_then(infill_of) else { return };
+    let mut values = vec![XDataValue::String(INFILL.into()), XDataValue::Handle(i.group)];
+    values.extend(i.boundary.iter().map(|p| XDataValue::Point3D(Vector3::new(p.x, p.y, p.z + dz))));
+    crate::entities::dispatch::set_entity_xdata(document, infill, GRADING_APP, Some(values));
+    let lines: Vec<Handle> = tie::record_of(document, infill)
+        .and_then(|record| document.block_records.iter().find(|r| r.handle == record))
+        .map(|r| r.entity_handles.clone())
+        .unwrap_or_default();
+    for h in lines {
+        if let Some(EntityType::Polyline3D(polyline)) = document.get_entity_mut(h) {
+            for v in &mut polyline.vertices {
+                v.position.z += dz;
+            }
+        }
+    }
 }
 
 /// The graded faces of `group` (for volumes and its surface).

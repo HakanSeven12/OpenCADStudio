@@ -63,23 +63,76 @@ fn decode_cp1252_or_utf8(bytes: &[u8]) -> String {
     if let Ok(s) = std::str::from_utf8(bytes) {
         return s.to_string();
     }
-    // 0x80..=0x9F in Windows-1252; the five undefined slots map to the C1 control of the same value.
-    const CP1252_HIGH: [char; 32] = [
-        '\u{20AC}', '\u{81}', '\u{201A}', '\u{0192}', '\u{201E}', '\u{2026}', '\u{2020}', '\u{2021}',
-        '\u{02C6}', '\u{2030}', '\u{0160}', '\u{2039}', '\u{0152}', '\u{8D}', '\u{017D}', '\u{8F}',
-        '\u{90}', '\u{2018}', '\u{2019}', '\u{201C}', '\u{201D}', '\u{2022}', '\u{2013}', '\u{2014}',
-        '\u{02DC}', '\u{2122}', '\u{0161}', '\u{203A}', '\u{0153}', '\u{9D}', '\u{017E}', '\u{0178}',
-    ];
-    bytes
-        .iter()
-        .map(|&b| match b {
-            0x80..=0x9F => CP1252_HIGH[(b - 0x80) as usize],
-            _ => b as char,
-        })
-        .collect()
+    ansi_encoding().decode_without_bom_handling(bytes).0.into_owned()
 }
 
-/// Decode `.lsp` source bytes as UTF-8 (stripping an optional UTF-8 BOM), falling back to Windows-1252.
+/// The system's ANSI code page, which a file saved as "ANSI" (Notepad and
+/// similar editors) is written in: Windows-1253 on a Greek system,
+/// Windows-1251 on a Russian one. Windows-1252 when it is not known.
+pub fn ansi_encoding() -> &'static encoding_rs::Encoding {
+    static ENCODING: std::sync::OnceLock<&'static encoding_rs::Encoding> = std::sync::OnceLock::new();
+    ENCODING.get_or_init(|| code_page_encoding(system_code_page()).unwrap_or(encoding_rs::WINDOWS_1252))
+}
+
+#[cfg(windows)]
+fn system_code_page() -> u32 {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetACP() -> u32;
+    }
+    // SAFETY: GetACP takes no arguments and only reads process state.
+    unsafe { GetACP() }
+}
+
+/// Elsewhere there is no ANSI code page: the one Windows would use for the
+/// locale's language.
+#[cfg(not(windows))]
+fn system_code_page() -> u32 {
+    let locale = ["LC_ALL", "LC_CTYPE", "LANG"]
+        .iter()
+        .filter_map(|k| std::env::var(k).ok())
+        .find(|v| !v.is_empty())
+        .unwrap_or_default();
+    let lang = locale.split(['_', '.', '@', '-']).next().unwrap_or("").to_ascii_lowercase();
+    match lang.as_str() {
+        "el" => 1253,
+        "ru" | "uk" | "be" | "bg" | "sr" | "mk" => 1251,
+        "pl" | "cs" | "sk" | "hu" | "sl" | "hr" | "ro" => 1250,
+        "tr" | "az" => 1254,
+        "he" => 1255,
+        "ar" | "fa" | "ur" => 1256,
+        "lt" | "lv" | "et" => 1257,
+        "vi" => 1258,
+        "th" => 874,
+        "ja" => 932,
+        "zh" if locale.contains("TW") || locale.contains("HK") => 950,
+        "zh" => 936,
+        "ko" => 949,
+        _ => 1252,
+    }
+}
+
+fn code_page_encoding(code_page: u32) -> Option<&'static encoding_rs::Encoding> {
+    Some(match code_page {
+        874 => encoding_rs::WINDOWS_874,
+        932 => encoding_rs::SHIFT_JIS,
+        936 => encoding_rs::GBK,
+        949 => encoding_rs::EUC_KR,
+        950 => encoding_rs::BIG5,
+        1250 => encoding_rs::WINDOWS_1250,
+        1251 => encoding_rs::WINDOWS_1251,
+        1252 => encoding_rs::WINDOWS_1252,
+        1253 => encoding_rs::WINDOWS_1253,
+        1254 => encoding_rs::WINDOWS_1254,
+        1255 => encoding_rs::WINDOWS_1255,
+        1256 => encoding_rs::WINDOWS_1256,
+        1257 => encoding_rs::WINDOWS_1257,
+        1258 => encoding_rs::WINDOWS_1258,
+        _ => return None,
+    })
+}
+
+/// Decode `.lsp` source bytes as UTF-8 (stripping an optional UTF-8 BOM), falling back to the system's ANSI code page.
 pub fn decode_lsp_bytes(bytes: &[u8]) -> String {
     let s = decode_cp1252_or_utf8(bytes);
     s.strip_prefix('\u{FEFF}').unwrap_or(&s).to_string()
@@ -516,4 +569,14 @@ pub fn register(env: &mut Env) {
             Err(_) => Value::Nil,
         })
     });
+}
+
+#[cfg(test)]
+mod ansi_tests {
+    #[test]
+    fn greek_ansi_source_decodes_with_its_code_page() {
+        // "Δώσε" saved as ANSI on a Greek system (#5188).
+        let text = super::code_page_encoding(1253).unwrap().decode_without_bom_handling(b"\xC4\xFE\xF3\xE5").0;
+        assert_eq!(text, "Δώσε");
+    }
 }

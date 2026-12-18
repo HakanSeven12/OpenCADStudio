@@ -2183,6 +2183,7 @@ dependencies = [
 name = "lisp-core"
 version = "0.2.0"
 dependencies = [
+ "encoding_rs",
  "thiserror 2.0.21",
 ]
 

@@ -194,6 +194,29 @@ class Diff(unittest.TestCase):
         self.assertIn("Functions now over 150 lines (1)", out)
         self.assertIn("`other`", out)
 
+    def test_growth_of_a_long_function_is_listed_but_not_counted(self):
+        base = {"io/a.rs": body(200), "io/c.rs": body(300).replace("fn long", "fn shrinks"),
+                "io/d.rs": body(170).replace("fn long", "fn same")}
+        head = {"io/a.rs": body(260), "io/c.rs": body(250).replace("fn long", "fn shrinks"),
+                "io/d.rs": "fn x() {}\n" + body(171).replace("fn long", "fn same")}
+        _, out = run_in(tree(head), ["diff", str(tree(base)), "--markdown"])
+        self.assertIn("No change to the source measures.", out)
+        self.assertIn("Long functions that grew (2), not counted against this pull request", out)
+        self.assertIn("- grows `long` (`src/io/a.rs:1`) by 60 lines, to 260", out)
+        self.assertIn("- grows `same` (`src/io/d.rs:2`) by 1 line, to 171", out)
+        self.assertLess(out.index("`long`"), out.index("`same`"))     # the most growth first
+        self.assertNotIn("shrinks", out)
+        self.assertNotIn("Made worse", out)
+
+    def test_growth_is_left_out_when_a_name_is_long_a_different_number_of_times(self):
+        twice = body(200) + body(160)
+        _, out = run_in(tree({"io/a.rs": twice}), ["diff", str(tree({"io/a.rs": body(150) + body(160)})), "--markdown"])
+        self.assertIn("Functions now over 150 lines (1)", out)
+        self.assertNotIn("Long functions that grew", out)
+        _, out = run_in(tree({"io/a.rs": body(200) + body(170)}), ["diff", str(tree({"io/a.rs": twice})), "--markdown"])
+        self.assertIn("- grows `long` (`src/io/a.rs:201`) by 10 lines, to 170", out)
+        self.assertNotIn("`src/io/a.rs:1`", out)
+
     def test_annotations_in_github_actions(self):
         head = dict(self.base, **{"io/b.rs": "fn g() { c.expect(\"x\"); }\n"})
         _, out = run_in(tree(head), ["diff", str(tree(self.base))], github_actions=True)

@@ -1034,6 +1034,7 @@ mod layer_command_tests {
 #[cfg(test)]
 mod layer_tool_tests {
     use crate::app::OpenCADStudio;
+    use crate::command::StepInput;
     use document::entities::Line;
     use document::types::Vector3;
 
@@ -1056,6 +1057,57 @@ mod layer_tool_tests {
             .get(name)
             .cloned()
             .expect("the layer exists")
+    }
+
+    #[test]
+    fn layoff_instant_closes_each_layer_and_keeps_picking() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let _ = app.run_command_line("-LAYER NEW WALLS");
+        let _ = app.run_command_line("-LAYER NEW DIMS");
+        let walls = draw_on(&mut app, "WALLS", 0.0);
+        let dims = draw_on(&mut app, "DIMS", 5.0);
+        let i = app.active_tab;
+
+        let _ = app.run_command_line("LAYOFF");
+        assert!(!app.prefs.layoff_instant);
+        let _ = app.feed_command(StepInput::Text("MODE".to_string()));
+        let _ = app.feed_command(StepInput::Text("INSTANT".to_string()));
+        assert!(app.prefs.layoff_instant);
+        assert!(app.tabs[i].active_cmd.as_ref().unwrap().needs_entity_pick());
+
+        let _ = app.feed_command(StepInput::EntityPick(walls, glam::DVec3::ZERO));
+        assert!(layer(&app, "WALLS").flags.off);
+        assert!(!layer(&app, "DIMS").flags.off);
+        let _ = app.feed_command(StepInput::EntityPick(walls, glam::DVec3::ZERO));
+        let _ = app.feed_command(StepInput::EntityPick(dims, glam::DVec3::ZERO));
+        assert!(layer(&app, "DIMS").flags.off);
+        assert!(app.tabs[i].active_cmd.is_some());
+
+        let _ = app.feed_command(StepInput::Text("U".to_string()));
+        assert!(layer(&app, "WALLS").flags.off);
+        assert!(!layer(&app, "DIMS").flags.off);
+        let _ = app.feed_command(StepInput::EntityPick(dims, glam::DVec3::ZERO));
+        assert!(layer(&app, "DIMS").flags.off);
+        let _ = app.feed_command(StepInput::Enter);
+        assert!(app.tabs[i].active_cmd.is_none());
+
+        let _ = app.run_command_line("LAYOFF");
+        assert!(app.tabs[i].active_cmd.as_ref().unwrap().needs_entity_pick());
+        let _ = app.feed_command(StepInput::Text("MODE".to_string()));
+        let _ = app.feed_command(StepInput::Text("BATCH".to_string()));
+        assert!(!app.prefs.layoff_instant);
+        assert!(app.tabs[i].active_cmd.as_ref().unwrap().selection_gathering().is_some());
+        let _ = app.feed_command(StepInput::Escape);
+        let _ = app.run_command_line("-LAYER ON WALLS");
+        let _ = app.run_command_line("-LAYER ON DIMS");
+        let _ = app.run_command_line("LAYOFF");
+        let _ = app.feed_command(StepInput::SelectionComplete(vec![walls, dims]));
+        assert!(!layer(&app, "WALLS").flags.off);
+        assert!(!layer(&app, "DIMS").flags.off);
+        let _ = app.feed_command(StepInput::Enter);
+        assert!(layer(&app, "WALLS").flags.off);
+        assert!(layer(&app, "DIMS").flags.off);
     }
 
     /// LAYOFF and LAYFRZ pick the layers of the selection. The current layer

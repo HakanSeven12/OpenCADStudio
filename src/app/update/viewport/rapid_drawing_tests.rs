@@ -571,6 +571,56 @@ fn a_move_during_a_command_asks_for_the_interaction_index() {
 }
 
 #[test]
+fn layoff_instant_hides_layers_with_successive_viewport_clicks() {
+    use crate::command::StepInput;
+    use document::{entities::Line, types::Vector3, EntityType};
+
+    let mut app = drawing_app("LINE");
+    let _ = app.feed_command(StepInput::Escape);
+    let _ = app.run_command_line("-LAYER NEW WALLS");
+    let _ = app.run_command_line("-LAYER NEW DIMS");
+    let i = app.active_tab;
+    for (layer, y) in [("WALLS", 30.0), ("DIMS", 70.0)] {
+        let mut line = Line::from_points(
+            Vector3::new(40.0, y, 0.0),
+            Vector3::new(80.0, y, 0.0),
+        );
+        line.common.layer = layer.to_string();
+        app.tabs[i].scene.add_entity(EntityType::Line(line));
+    }
+    app.tabs[i].scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
+        glam::DVec3::new(35.0, 25.0, 0.0),
+        glam::DVec3::new(85.0, 75.0, 0.0),
+        800.0 / 600.0,
+    );
+    let _ = app.run_command_line("LAYOFF MODE INSTANT");
+    assert!(app.prefs.layoff_instant);
+    assert!(app.tabs[i].active_cmd.as_ref().unwrap().needs_entity_pick());
+    for (layer, y) in [("WALLS", 30.0), ("DIMS", 70.0)] {
+        let tile = app.tabs[i].scene.active_model_tile_bounds(800.0, 600.0);
+        let point = app.tabs[i].scene.view_state.camera.borrow()
+            .project(
+                glam::DVec3::new(60.0, y, 0.0),
+                iced::Rectangle::with_size(iced::Size::new(tile.width, tile.height)),
+            )
+            .unwrap();
+        let at = Point::new(tile.x + point.x, tile.y + point.y);
+        move_to(&mut app, at);
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(at)));
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
+        assert!(
+            app.tabs[i].scene.session.document.layers.get(layer).unwrap().flags.off,
+            "click at {at:?} should turn off {layer}",
+        );
+        assert!(app.tabs[i].active_cmd.is_some());
+    }
+    let _ = app.feed_command(StepInput::Escape);
+    assert!(app.tabs[i].active_cmd.is_none());
+    assert!(app.tabs[i].scene.session.document.layers.get("WALLS").unwrap().flags.off);
+    assert!(app.tabs[i].scene.session.document.layers.get("DIMS").unwrap().flags.off);
+}
+
+#[test]
 fn stretch_cursor_move_keeps_live_lines_visible_even_during_fast_pointer_updates() {
     use crate::command::{CadCommand, CmdResult};
     use crate::modules::draw::modify::stretch::StretchCommand;

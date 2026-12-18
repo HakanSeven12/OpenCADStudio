@@ -586,6 +586,8 @@ pub struct UserSettings {
     pub dgn_import: crate::modules::insert::dgn_import::DgnImportSettings,
     /// Nested-copy symbol handling: false inserts, true binds.
     pub ncopy_bind: bool,
+    /// LAYOFF closes each picked object's layer immediately when enabled.
+    pub layoff_instant: bool,
     /// How the node graph shows links (wires, labels, or labels with the
     /// selected node's wires); unknown names fall back to wires.
     #[serde(default, deserialize_with = "deserialize_link_display")]
@@ -1191,6 +1193,7 @@ impl Default for UserSettings {
             pdf_shx_text: Default::default(),
             dgn_import: Default::default(),
             ncopy_bind: false,
+            layoff_instant: false,
             cursor_type: CursorType::Crosshair,
             crosshair_color: None,
             snap_marker_color: None,

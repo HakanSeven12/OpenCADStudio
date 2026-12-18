@@ -82,11 +82,15 @@ fn handle_of(wire: &WireModel) -> Handle {
 }
 
 /// The segments an outline draws, in world coordinates: its own points, or
-/// the shape it moves.
+/// the shape it moves (and turns, when its stub carries a turn).
 fn segments(wire: &WireModel) -> Vec<[[f64; 3]; 2]> {
-    let (shape, delta) = match wire.stub() {
-        Some(stub) => (&stub.prototype[0], stub.delta),
-        None => (wire, [0.0; 3]),
+    let (shape, delta, linear) = match wire.stub() {
+        Some(stub) => (&stub.prototype[0], stub.delta, stub.linear),
+        None => (wire, [0.0; 3], None),
+    };
+    let turn = |p: [f64; 3]| match linear {
+        Some(rows) => std::array::from_fn(|row| (0..3).map(|column| rows[row][column] * p[column]).sum::<f64>()),
+        None => p,
     };
     let points: Vec<Option<[f64; 3]>> = shape
         .points
@@ -95,11 +99,12 @@ fn segments(wire: &WireModel) -> Vec<[[f64; 3]; 2]> {
         .map(|(index, point)| {
             let low = shape.points_low.get(index).unwrap_or([0.0; 3]);
             point[0].is_finite().then(|| {
-                [
-                    point[0] as f64 + low[0] as f64 + delta[0],
-                    point[1] as f64 + low[1] as f64 + delta[1],
-                    point[2] as f64 + low[2] as f64 + delta[2],
-                ]
+                let local = turn([
+                    point[0] as f64 + low[0] as f64,
+                    point[1] as f64 + low[1] as f64,
+                    point[2] as f64 + low[2] as f64,
+                ]);
+                [local[0] + delta[0], local[1] + delta[1], local[2] + delta[2]]
             })
         })
         .collect();

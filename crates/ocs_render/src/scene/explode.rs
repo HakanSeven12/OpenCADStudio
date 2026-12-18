@@ -2867,16 +2867,19 @@ mod tests {
             Some(EntityType::Dimension(d)) => d.base().block_name.clone(),
             _ => panic!("dimension missing"),
         };
-        // The dimension line is the segment spanning both x extents; it must be
-        // horizontal at the definition-point level (y = 8).
-        let dim_line = baked_segments(&doc, &name)
+        // The dimension line is the level pieces (text centred on it, as
+        // DIMTAD 0 puts it, leaves a gap): together they span both x extents
+        // at the definition-point level (y = 8).
+        let pieces: Vec<_> = baked_segments(&doc, &name)
             .into_iter()
-            .find(|(a, b)| (a.x - 0.0).abs() < 1e-6 && (b.x - 10.0).abs() < 1e-6)
-            .expect("dimension line segment");
+            .filter(|(a, b)| (a.y - b.y).abs() < 1e-6)
+            .collect();
+        let lo = pieces.iter().map(|(a, b)| a.x.min(b.x)).fold(f64::INFINITY, f64::min);
+        let hi = pieces.iter().map(|(a, b)| a.x.max(b.x)).fold(f64::NEG_INFINITY, f64::max);
+        assert!(lo.abs() < 1e-6 && (hi - 10.0).abs() < 1e-6, "dimension line segment from 0 to 10, got {pieces:?}");
         assert!(
-            (dim_line.0.y - 8.0).abs() < 1e-6 && (dim_line.1.y - 8.0).abs() < 1e-6,
-            "dimension line must be level at y=8, got {:?}",
-            dim_line
+            pieces.iter().all(|(a, _)| (a.y - 8.0).abs() < 1e-6),
+            "dimension line must be level at y=8, got {pieces:?}"
         );
     }
 
@@ -3381,15 +3384,18 @@ mod tests {
             Some(EntityType::Dimension(d)) => d.base().block_name.clone(),
             _ => panic!("dimension missing"),
         };
-        // Dimension line spans both y extents and must be vertical at x = 8.
-        let dim_line = baked_segments(&doc, &name)
+        // The dimension line's vertical pieces (DIMTAD 0 leaves a gap for
+        // the text) span both y extents and stand at x = 8.
+        let pieces: Vec<_> = baked_segments(&doc, &name)
             .into_iter()
-            .find(|(a, b)| (a.y - 0.0).abs() < 1e-6 && (b.y - 10.0).abs() < 1e-6)
-            .expect("dimension line segment");
+            .filter(|(a, b)| (a.x - b.x).abs() < 1e-6)
+            .collect();
+        let lo = pieces.iter().map(|(a, b)| a.y.min(b.y)).fold(f64::INFINITY, f64::min);
+        let hi = pieces.iter().map(|(a, b)| a.y.max(b.y)).fold(f64::NEG_INFINITY, f64::max);
+        assert!(lo.abs() < 1e-6 && (hi - 10.0).abs() < 1e-6, "dimension line segment from 0 to 10, got {pieces:?}");
         assert!(
-            (dim_line.0.x - 8.0).abs() < 1e-6 && (dim_line.1.x - 8.0).abs() < 1e-6,
-            "dimension line must be vertical at x=8, got {:?}",
-            dim_line
+            pieces.iter().all(|(a, _)| (a.x - 8.0).abs() < 1e-6),
+            "dimension line must be vertical at x=8, got {pieces:?}"
         );
     }
 

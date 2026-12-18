@@ -597,6 +597,67 @@ pub fn action_base(
     Ok(None)
 }
 
+/// Native `(1071, 1071)` class signature tags stored at the head of
+/// `AppDataCache/ACAD_ENHANCEDBLOCKDATA/<node_id>` XRecords.
+fn object_class_tags(doc: &Document, handle: Handle) -> (i32, i32) {
+    match doc.objects.get(&handle) {
+        Some(ObjectType::BlockVisibilityParameter(_)) => (135_625_452, 184_556_386),
+        Some(ObjectType::DynamicBlock(object)) => match &object.data {
+            DynamicBlockData::LinearParameter(_) => (18_597_260, 25_303_744),
+            DynamicBlockData::FlipParameter(_) => (6_887_019, 9_372_877),
+            DynamicBlockData::ScaleAction(_) => (2_551_693, 3_435_815),
+            DynamicBlockData::AlignmentParameter(_) => (82_446_124, 112_284_408),
+            DynamicBlockData::BasePointParameter(_) => (82_437_801, 112_294_725),
+            DynamicBlockData::VerticalConstraintParameter(_) => (758_938_381, 1_206_874_891),
+            DynamicBlockData::HorizontalConstraintParameter(_) => (105_960_582, 676_247_459),
+            _ => (0, 0),
+        },
+        _ => (0, 0),
+    }
+}
+
+fn object_eval_node_id(doc: &Document, handle: Handle) -> Option<i32> {
+    match doc.objects.get(&handle)? {
+        ObjectType::BlockVisibilityParameter(p) => Some(p.eval_node_id),
+        ObjectType::DynamicBlock(object) => match &object.data {
+            DynamicBlockData::LinearParameter(p) => Some(p.parameter.parameter.element.eval.node_id),
+            DynamicBlockData::FlipParameter(p) => Some(p.parameter.parameter.element.eval.node_id),
+            DynamicBlockData::ScaleAction(a) => Some(a.action.action.element.eval.node_id),
+            DynamicBlockData::AlignmentParameter(p) => Some(p.parameter.parameter.element.eval.node_id),
+            DynamicBlockData::BasePointParameter(p) => Some(p.parameter.parameter.element.eval.node_id),
+            DynamicBlockData::VerticalConstraintParameter(p) => {
+                Some(p.constraint.parameter.parameter.element.eval.node_id)
+            }
+            DynamicBlockData::HorizontalConstraintParameter(p) => {
+                Some(p.constraint.parameter.parameter.element.eval.node_id)
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn node_class_tags(doc: &Document, insert: Handle, node_id: i32) -> (i32, i32) {
+    let Some(def) = definition(doc, insert) else {
+        return (0, 0);
+    };
+    let Ok(Some(graph)) = authoring::graph(doc, def) else {
+        return (0, 0);
+    };
+    let Some(ObjectType::DynamicBlock(object)) = doc.objects.get(&graph) else {
+        return (0, 0);
+    };
+    let DynamicBlockData::EvaluationGraph(graph) = &object.data else {
+        return (0, 0);
+    };
+    graph
+        .nodes
+        .iter()
+        .find(|node| object_eval_node_id(doc, node.expression) == Some(node_id))
+        .map(|node| object_class_tags(doc, node.expression))
+        .unwrap_or((0, 0))
+}
+
 pub fn save_action_base(
     doc: &mut Document,
     insert: Handle,
@@ -606,6 +667,7 @@ pub fn save_action_base(
     if !base.is_finite() {
         return Err("The action base point must be finite.");
     }
+    let (tag_a, tag_b) = node_class_tags(doc, insert, node_id);
     let mut owner = doc.ensure_extension_dictionary(insert);
     for key in [
         "AcDbBlockRepresentation",
@@ -641,8 +703,8 @@ pub fn save_action_base(
         r.reactors.push(owner);
         r.cloning_flags = document::objects::DictionaryCloningFlags::KeepExisting;
         r.entries = vec![
-            XRecordEntry::int32(1071, 0),
-            XRecordEntry::int32(1071, 0),
+            XRecordEntry::int32(1071, tag_a),
+            XRecordEntry::int32(1071, tag_b),
             XRecordEntry::int16(70, 25),
             XRecordEntry::int16(70, 104),
             XRecordEntry::new(10, XRecordValue::Point3D(base.x, base.y, base.z)),
@@ -900,10 +962,11 @@ fn ensure_record(
 }
 
 fn ensure_cache(doc: &mut Document, insert: Handle, p: &Parameter) -> Result<Handle, &'static str> {
+    let (tag_a, tag_b) = object_class_tags(doc, p.handle);
     ensure_record(doc, insert, p.id, || {
         let mut entries = vec![
-            XRecordEntry::int32(1071, 0),
-            XRecordEntry::int32(1071, 0),
+            XRecordEntry::int32(1071, tag_a),
+            XRecordEntry::int32(1071, tag_b),
             XRecordEntry::int16(70, 25),
             XRecordEntry::int16(70, 104),
         ];

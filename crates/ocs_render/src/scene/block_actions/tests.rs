@@ -5214,3 +5214,49 @@ fn dependent_scale_ignores_move_transport_already_in_its_cached_base() {
     assert_eq!(circle.center, Vector3::new(14., 3., 0.));
     assert_eq!(circle.radius, 2.);
 }
+
+#[test]
+fn appdata_cache_class_tags_written_for_new_records() {
+    let (mut doc, def, handles) = fixture();
+    let lin = linear(&mut doc, def);
+    let scale = create(&mut doc, def, Kind::Scale, lin, &[handles[1]], DVec3::ZERO).unwrap();
+    let flip = super::super::block_orientation_parameter::create(
+        &mut doc,
+        def,
+        super::super::block_orientation_parameter::Kind::Flip,
+        Vector3::ZERO,
+        Vector3::UNIT_Y * 10.,
+        Vector3::UNIT_X,
+    )
+    .unwrap();
+    create(&mut doc, def, Kind::Flip, flip, &[handles[0]], DVec3::ZERO).unwrap();
+    let insert = doc
+        .add_entity(EntityType::Insert(document::entities::Insert::new(
+            "ACTIONS",
+            Vector3::ZERO,
+        )))
+        .unwrap();
+    let evaluated = instance::evaluate_value(&doc, insert, lin, Value::Point(DVec3::new(20., 0., 0.)))
+        .unwrap()
+        .unwrap();
+    let evaluated = instance::evaluate_value(&evaluated, insert, flip, Value::Flip(true))
+        .unwrap()
+        .unwrap();
+    let params = all_parameters(&evaluated, def);
+    let lin_id = params.iter().find(|p| p.handle == lin).unwrap().id;
+    let flip_id = params.iter().find(|p| p.handle == flip).unwrap().id;
+    let scale_id = action_node_id(&evaluated, scale).unwrap();
+    let tags = |node_id: i32| {
+        let h = instance::cache(&evaluated, insert, node_id).unwrap().unwrap();
+        let ObjectType::XRecord(r) = evaluated.objects.get(&h).unwrap() else {
+            panic!()
+        };
+        (
+            r.entries[0].value.as_i32().unwrap(),
+            r.entries[1].value.as_i32().unwrap(),
+        )
+    };
+    assert_eq!(tags(lin_id), (18_597_260, 25_303_744));
+    assert_eq!(tags(flip_id), (6_887_019, 9_372_877));
+    assert_eq!(tags(scale_id), (2_551_693, 3_435_815));
+}

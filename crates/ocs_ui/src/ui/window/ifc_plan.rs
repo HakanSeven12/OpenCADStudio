@@ -1,16 +1,140 @@
 use std::sync::Arc;
 
-use iced::widget::{button, column, container, row, scrollable, text, text_input, Space};
+use iced::widget::{button, column, container, row, scrollable, text, text_input};
 use iced::{Element, Fill};
 
 use crate::ifc_plan::PlanModel;
-use crate::ui::dropdown_list::pick_list;
 use crate::ui::message::Message;
 use crate::ui::style::form::{dialog_button, dialog_button_styled_opt, field_style};
 use crate::ui::window::import_dialogs::{ImportDialogMsg, ReadTicket};
 
+use super::pdf_dialogs::{card, well_style};
+use crate::entities::{
+    common::{parse_typed_length, unit_context, with_unit_context, UnitContext},
+    units::insunits_to_mm,
+};
+use crate::ifc_plan::layers::LayerMode;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Output {
+    Lines,
+    Block,
+    Xref,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Location {
+    Origin,
+    Pick,
+    Coordinates,
+}
+
+#[derive(Clone, Debug)]
+pub struct Options {
+    pub output: Output,
+    pub location: Location,
+    pub layers: LayerMode,
+    pub host_units: i16,
+    pub x: String,
+    pub y: String,
+    pub rotation: String,
+    pub show_layers: bool,
+}
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            output: Output::Lines,
+            location: Location::Origin,
+            layers: LayerMode::Standard,
+            host_units: 6,
+            x: "0".into(),
+            y: "0".into(),
+            rotation: "0".into(),
+            show_layers: false,
+        }
+    }
+}
+
+impl Options {
+    /// Always degrees counterclockwise, independent of ANGBASE, ANGDIR and AUNITS.
+    pub fn rotation_degrees(&self) -> Option<f64> {
+        crate::entities::common::parse_typed_degrees(&self.rotation)
+            .map(|degrees| degrees.rem_euclid(360.0))
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum Setting {
+    Output(Output),
+    Location(Location),
+    Layers(LayerMode),
+    X(String),
+    Y(String),
+    Rotation(String),
+    Preset(u16),
+    Details,
+}
+
+fn symbol(code: i16) -> &'static str {
+    match code {
+        4 => "mm",
+        5 => "cm",
+        6 => "m",
+        1 => "in",
+        2 => "ft",
+        _ => crate::entities::units::insunits_name(code),
+    }
+}
+fn length(text: &str, code: i16) -> Option<f64> {
+    let value = with_unit_context(
+        UnitContext {
+            insunits: code,
+            ..unit_context()
+        },
+        || parse_typed_length(text),
+    )?;
+    value.is_finite().then_some(value)
+}
+impl IfcPlanDialog {
+    pub fn coordinate_unit(&self) -> i16 {
+        if insunits_to_mm(self.options.host_units).is_some() {
+            self.options.host_units
+        } else {
+            4
+        }
+    }
+
+    pub fn change(&mut self, action: Setting) {
+        match action {
+            Setting::Output(v) => self.options.output = v,
+            Setting::Location(v) => self.options.location = v,
+            Setting::Layers(v) => self.options.layers = v,
+            Setting::X(v) => self.options.x = v,
+            Setting::Y(v) => self.options.y = v,
+            Setting::Rotation(v) => self.options.rotation = v,
+            Setting::Preset(v) => self.options.rotation = v.to_string(),
+            Setting::Details => self.options.show_layers = !self.options.show_layers,
+        }
+    }
+    /// Both picked and typed positions are expressed in host drawing coordinates.
+    pub fn position(&self) -> Option<[f64; 2]> {
+        if let Some(pt) = self.picked {
+            return Some(pt);
+        }
+        if self.options.location != Location::Coordinates {
+            return Some([0.; 2]);
+        }
+        let unit = self.coordinate_unit();
+        Some([
+            length(&self.options.x, unit)?,
+            length(&self.options.y, unit)?,
+        ])
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum IfcPlanMsg {
+    Setting(Setting),
     Browse,
     Picked(ReadTicket, Option<String>),
     Loaded(ReadTicket, Result<Arc<PlanModel>, String>),
@@ -33,6 +157,8 @@ pub struct StoreyChoice {
 
 /// The last successful import in this Studio session.
 pub struct PreviousIfcPlan {
+    path: std::path::PathBuf,
+    options: Options,
     filename: String,
     model: Arc<PlanModel>,
     selected: StoreyChoice,
@@ -49,8 +175,14 @@ pub struct IfcXrefTarget {
 }
 
 pub struct IfcPlanDialog {
+    pub options: Options,
+    pub target: Option<IfcXrefTarget>,
+    pub drawing: String,
+    pub current_layer: String,
+    pub picked: Option<[f64; 2]>,
+    pub awaiting_point: bool,
     pub filename: String,
-    pub xref: Option<IfcXrefTarget>,
+
     pub model: Option<Arc<PlanModel>>,
     pub choices: Vec<StoreyChoice>,
     pub selected: Option<StoreyChoice>,
@@ -65,7 +197,13 @@ impl IfcPlanDialog {
     pub fn new(filename: String) -> Self {
         Self {
             filename,
-            xref: None,
+            options: Options::default(),
+            target: None,
+            drawing: String::new(),
+            current_layer: "0".into(),
+            picked: None,
+            awaiting_point: false,
+
             model: None,
             choices: Vec::new(),
             selected: None,
@@ -80,6 +218,12 @@ impl IfcPlanDialog {
     pub fn from_previous(previous: &PreviousIfcPlan) -> Self {
         let mut dialog = Self::new(previous.filename.clone());
         dialog.set_model(previous.model.clone());
+        dialog.options = previous.options.clone();
+        dialog.target = Some(IfcXrefTarget {
+            path: previous.path.clone(),
+            tab_id: 0,
+            document_generation: 0,
+        });
         dialog.selected = Some(previous.selected.clone());
         dialog.height = previous.height.clone();
         dialog.depth = previous.depth.clone();
@@ -114,6 +258,12 @@ impl IfcPlanDialog {
 
     pub fn previous(&self) -> Option<PreviousIfcPlan> {
         Some(PreviousIfcPlan {
+            path: self
+                .target
+                .as_ref()
+                .map(|t| t.path.clone())
+                .unwrap_or_else(|| self.filename.clone().into()),
+            options: self.options.clone(),
             filename: self.filename.clone(),
             model: self.model.clone()?,
             selected: self.selected.clone()?,
@@ -126,8 +276,8 @@ impl IfcPlanDialog {
     pub fn elevations(&self) -> Option<(f64, f64)> {
         let model = self.model.as_ref()?;
         let offset = self.cut_offset()?;
-        // The cut depth and height are lengths in the drawing's unit.
-        let depth = crate::entities::common::parse_typed_length(&self.depth)?;
+        // Section parameters always use metres, independently of the drawing.
+        let depth = length(&self.depth, 6)?;
         let choice = self.selected.as_ref()?;
         let base = if model.storeys.is_empty() {
             0.0
@@ -139,7 +289,7 @@ impl IfcPlanDialog {
     }
 
     pub fn cut_offset(&self) -> Option<f64> {
-        crate::entities::common::parse_typed_length(&self.height)
+        length(&self.height, 6)
     }
 }
 
@@ -147,119 +297,296 @@ fn msg(message: IfcPlanMsg) -> Message {
     Message::ImportDialog(ImportDialogMsg::IfcPlan(message))
 }
 
-pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Element<'_, Message> {
-    let label = |title| text(title).size(12);
-    let editable = !state.pending && state.model.is_some();
-    let storeys = pick_list(
-        state.selected.as_ref(),
-        state.choices.as_slice(),
-        |choice: &StoreyChoice| choice.label.clone(),
-    )
-    .placeholder(crate::tr!("ifc2plan", "choose-storey"))
-    .width(Fill);
-    let storeys = if editable {
-        storeys.on_select(|choice| msg(IfcPlanMsg::Storey(choice)))
-    } else {
-        storeys
-    };
-    let height = crate::ui::style::panel_look::number_checked(
-        text_input("1.2", &state.height)
-            .on_input_maybe(editable.then_some(|s| msg(IfcPlanMsg::Height(s))))
-            .padding([6, 8]),
-        &state.height,
-        crate::entities::entry::LENGTH,
-        field_style,
-    );
-    let depth = crate::ui::style::panel_look::number_checked(
-        text_input("1.5", &state.depth)
-            .on_input_maybe(editable.then_some(|s| msg(IfcPlanMsg::Depth(s))))
-            .padding([6, 8]),
-        &state.depth,
-        crate::entities::entry::LENGTH,
-        field_style,
-    );
-
-    // A detached window is sized before the IFC load completes.
-    let mut controls = column![
-        row![
-            text(&state.filename).size(13).width(Fill),
-            dialog_button_styled_opt(
-                crate::tr!("ifc2plan", "choose-file"),
-                (!state.pending).then(|| msg(IfcPlanMsg::Browse)),
-                button::secondary,
-            ),
-        ]
-        .align_y(iced::Center)
-        .spacing(8),
-        column![label(crate::tr!("ifc2plan", "storey")), storeys].spacing(4),
-        row![
-            column![label(crate::tr!("ifc2plan", "height")), height]
+fn segmented<'a, T: Copy + PartialEq + 'a>(
+    items: Vec<(T, String)>,
+    chosen: T,
+    change: fn(T) -> Setting,
+    enabled: bool,
+) -> Element<'a, Message> {
+    let mut group = row![].spacing(2);
+    for (v, label) in items {
+        group = group.push(
+            button(text(label).size(12).width(Fill).align_x(iced::Center))
+                .style(crate::ui::style::form::button_style(v == chosen))
                 .width(Fill)
-                .spacing(4),
-            column![label(crate::tr!("ifc2plan", "depth")), depth]
-                .width(Fill)
-                .spacing(4)
-        ]
-        .spacing(12),
-    ]
-    .spacing(10);
-
-    // IFC warning status area: reserve room during loading; keep the footer reachable.
-    let status: Option<Element<'_, Message>> = if state.pending {
-        Some(
-            text(if state.model.is_some() && state.xref.is_some() {
-                crate::tr!("ifc-xref", "attaching")
-            } else if state.model.is_some() {
-                crate::tr!("ifc2plan", "generating")
-            } else {
-                crate::tr!("ifc2plan", "reading")
-            })
-            .size(12)
-            .into(),
-        )
-    } else if let Some(error) = &state.error {
-        Some(
-            text(error)
-                .size(12)
-                .style(|theme: &iced::Theme| text::Style {
-                    color: Some(theme.palette().danger.base.color),
-                })
-                .into(),
-        )
-    } else {
-        state.warning.as_ref().map(|warning| {
-            text(warning)
-                .size(12)
-                .style(|theme: &iced::Theme| text::Style {
-                    color: Some(crate::ui::style::chrome::warning(theme)),
-                })
-                .into()
-        })
-    };
-    if let Some(status) = status {
-        controls = controls.push(container(scrollable(status)).width(Fill).height(50));
+                .padding([6, 3])
+                .on_press_maybe(enabled.then(|| msg(IfcPlanMsg::Setting(change(v))))),
+        );
     }
-    let ready = !state.pending && state.elevations().is_some();
-    controls
+    container(group)
+        .padding(3)
+        .style(well_style)
+        .width(Fill)
+        .into()
+}
+
+pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Element<'_, Message> {
+    use iced::Length;
+    let editable = !state.pending && state.model.is_some();
+    let o = &state.options;
+    let caption = |s: String| text(s).size(12);
+    let input = |value: &str, change: fn(String) -> IfcPlanMsg| {
+        text_input("", value)
+            .size(12)
+            .padding([6, 8])
+            .style(field_style)
+            .on_input_maybe(editable.then_some(move |s| msg(change(s))))
+    };
+    let mut floors = column![].spacing(2);
+    for choice in state.choices.iter().rev() {
+        floors = floors.push(
+            button(text(choice.label.clone()).size(12).width(Fill))
+                .style(crate::ui::style::form::button_style(
+                    state.selected.as_ref() == Some(choice),
+                ))
+                .width(Fill)
+                .padding([7, 8])
+                .on_press_maybe(editable.then(|| msg(IfcPlanMsg::Storey(choice.clone())))),
+        );
+    }
+    let storeys = card(
+        crate::tr!("ifc2plan", "storey"),
+        container(scrollable(floors).height(130))
+            .padding(3)
+            .style(well_style)
+            .width(Fill),
+    );
+    let unit = symbol(state.coordinate_unit());
+    let peil = state
+        .elevations()
+        .map(|(z, d)| format!("{z:+.3} m   ↓   {:+.3} m", z - d))
+        .unwrap_or_default();
+    let plan = card(
+        crate::tr!("ifc2plan", "plan-label"),
+        column![
+            caption(format!("{} (m)", crate::tr!("ifc2plan", "cut-label"))),
+            input(&state.height, IfcPlanMsg::Height),
+            caption(format!("{} (m)", crate::tr!("ifc2plan", "depth-label"))),
+            input(&state.depth, IfcPlanMsg::Depth),
+            caption(peil)
+        ]
+        .spacing(6),
+    );
+    let mut placement = column![
+        caption(crate::tr!("insert", "xref-attach-insertion-point")),
+        segmented(
+            vec![
+                (Location::Origin, crate::tr!("common", "origin")),
+                (Location::Pick, crate::tr!("insert", "pdfui-on-screen")),
+                (Location::Coordinates, crate::tr!("common", "coordinates"))
+            ],
+            o.location,
+            Setting::Location,
+            editable
+        )
+    ]
+    .spacing(6);
+    placement = placement.push(match o.location {
+        Location::Coordinates => row![
+            text(format!("X ({unit})")).size(12),
+            input(&o.x, |s| IfcPlanMsg::Setting(Setting::X(s))),
+            text(format!("Y ({unit})")).size(12),
+            input(&o.y, |s| IfcPlanMsg::Setting(Setting::Y(s)))
+        ]
+        .spacing(6)
+        .align_y(iced::Center)
+        .height(32),
+        _ => row![caption(if o.location == Location::Pick {
+            crate::tr!("ifc2plan", "pick-after")
+        } else {
+            "X = 0     Y = 0".into()
+        })]
+        .align_y(iced::Center)
+        .height(18),
+    });
+    let rotation = o.rotation_degrees();
+    let presets = [0u16, 90, 180, 270];
+    let chosen = presets
+        .into_iter()
+        .find(|&v| rotation == Some(f64::from(v)))
+        .unwrap_or(u16::MAX);
+    placement = placement
+        .push(caption(crate::tr!("common", "rotation")))
         .push(
             row![
-                Space::new().width(Fill),
+                segmented(
+                    presets.into_iter().map(|v| (v, format!("{v}°"))).collect(),
+                    chosen,
+                    Setting::Preset,
+                    editable
+                ),
+                container(input(&o.rotation, |s| IfcPlanMsg::Setting(Setting::Rotation(s))))
+                    .width(78),
+                text("°").size(12)
+            ]
+            .spacing(6)
+            .align_y(iced::Center),
+        )
+        .push(text(crate::tr!("ifc2plan", "rotation-hint")).size(11));
+    let mut layers = column![
+        segmented(
+            vec![
+                (LayerMode::Standard, crate::tr!("common", "standard")),
+                (LayerMode::Object, crate::tr!("ifc2plan", "by-type")),
+                (LayerMode::Current, crate::tr!("layers", "current-layer"))
+            ],
+            o.layers,
+            Setting::Layers,
+            editable
+        ),
+        button(
+            text(format!(
+                "{} {}",
+                if o.show_layers { "−" } else { "+" },
+                crate::tr!("ifc2plan", "layer-names")
+            ))
+            .size(11)
+        )
+        .style(button::text)
+        .padding(2)
+        .on_press(msg(IfcPlanMsg::Setting(Setting::Details)))
+    ]
+    .spacing(4);
+    if o.show_layers {
+        let names: Vec<&str> = match o.layers {
+            LayerMode::Object | LayerMode::LegacyObject => state
+                .model
+                .iter()
+                .flat_map(|m| m.object_layers())
+                .map(String::as_str)
+                .collect(),
+            LayerMode::Current => vec![&state.current_layer],
+            LayerMode::Standard => crate::ifc_plan::LAYERS.map(|v| v.0).to_vec(),
+            LayerMode::LegacyStandard => crate::ifc_plan::LEGACY_LAYERS.map(|v| v.0).to_vec(),
+        };
+        let mut grid = column![].spacing(3);
+        let columns = match names.iter().map(|name| name.len()).max().unwrap_or(0) {
+            0..=17 => 3,
+            18..=26 => 2,
+            _ => 1,
+        };
+        for entries in names.chunks(columns) {
+            let mut cells = row![].spacing(6);
+            for name in entries {
+                cells = cells.push(text(*name).font(iced::Font::MONOSPACE).size(11).width(Fill));
+            }
+            grid = grid.push(cells.width(Fill));
+        }
+        let height = if names.len() > columns * 4 {
+            Length::Fixed(74.0)
+        } else {
+            Length::Shrink
+        };
+        layers = layers.push(
+            container(scrollable(grid.padding([0, 10])).height(height))
+                .padding([5, 8])
+                .width(Fill)
+                .style(well_style),
+        );
+    }
+    let modes = segmented(
+        vec![
+            (Output::Lines, crate::tr!("ifc2plan", "loose")),
+            (Output::Block, crate::tr!("ifc2plan", "block-label")),
+            (Output::Xref, "XREF".into()),
+        ],
+        o.output,
+        Setting::Output,
+        editable,
+    );
+    let info = match o.output {
+        Output::Lines => crate::tr!("ifc2plan", "lines-info"),
+        Output::Block => crate::tr!("ifc2plan", "block-info"),
+        Output::Xref => crate::tr!("ifc2plan", "xref-info"),
+    };
+    let modes = column![modes, text(info).size(11)].spacing(5);
+    let left = column![storeys, plan]
+        .spacing(8)
+        .width(Length::FillPortion(39));
+    let right = column![
+        card(crate::tr!("insert", "pdfui-placement"), placement),
+        card(crate::tr!("common", "layers"), layers),
+        card(crate::tr!("insert", "pdfui-import-options"), modes)
+    ]
+    .spacing(8)
+    .width(Length::FillPortion(61));
+    let ready = editable && state.elevations().is_some() && state.position().is_some()
+        && rotation.is_some();
+    let status = if state.pending {
+        if state.model.is_none() {
+            crate::tr!("ifc2plan", "reading")
+        } else if o.output == Output::Xref {
+            crate::tr!("ifc-xref", "attaching")
+        } else {
+            crate::tr!("ifc2plan", "generating")
+        }
+    } else if let Some(err) = &state.error {
+        err.clone()
+    } else if state.selected.is_none() {
+        crate::tr!("ifc2plan", "choose-storey")
+    } else if rotation.is_none() {
+        crate::tr!("ifc2plan", "invalid-rotation")
+    } else if !ready {
+        crate::tr!("ifc2plan", "check-values")
+    } else {
+        state.warning.clone().unwrap_or_default()
+    };
+    let status = if !state.pending && (state.error.is_some() || state.warning.is_some() || !ready) {
+        text(status).size(12).style(|t: &iced::Theme| text::Style {
+            color: Some(crate::ui::style::chrome::warning(t)),
+        })
+    } else {
+        text(status).size(12)
+    };
+    container(
+        column![
+            row![
+                text(state.filename.clone()).size(13).width(Fill),
+                dialog_button_styled_opt(
+                    crate::tr!("ifc2plan", "choose-file"),
+                    (!state.pending).then(|| msg(IfcPlanMsg::Browse)),
+                    button::secondary
+                )
+            ]
+            .spacing(8)
+            .align_y(iced::Center),
+            scrollable(row![left, right].spacing(10)).height(if sizing.height == Fill {
+                Fill
+            } else {
+                Length::Fixed(492.0)
+            }),
+            container(scrollable(status)).height(42).width(Fill),
+            row![
+                text(format!(
+                    "{} · {}",
+                    state.drawing,
+                    if o.host_units == 0 {
+                        format!("{} (1 = 1 mm)", symbol(0))
+                    } else {
+                        unit.to_owned()
+                    }
+                ))
+                .size(12)
+                .width(Fill),
                 dialog_button(crate::t!("Cancel"), Message::CloseModal, false),
                 dialog_button_styled_opt(
-                    if state.xref.is_some() {
+                    if o.output == Output::Xref {
                         crate::t!("Attach").into_owned()
                     } else {
-                        crate::tr!("ifc2plan", "create")
+                        crate::tr!("common", "import")
                     },
                     ready.then(|| msg(IfcPlanMsg::Import)),
-                    button::primary,
-                ),
+                    button::primary
+                )
             ]
-            .spacing(8),
-        )
-        .padding(16)
-        .width(sizing.width)
-        .into()
+            .spacing(8)
+            .align_y(iced::Center)
+        ]
+        .spacing(8),
+    )
+    .padding(16)
+    .width(sizing.width)
+    .into()
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -276,7 +603,10 @@ mod tests {
 
         for xref in [false, true] {
             let mut state = IfcPlanDialog::new("two-walls.ifc".into());
-            state.xref = xref.then(|| IfcXrefTarget {
+            if xref {
+                state.options.output = Output::Xref;
+            }
+            state.target = xref.then(|| IfcXrefTarget {
                 path: state.filename.clone().into(),
                 tab_id: 0,
                 document_generation: 0,
@@ -285,7 +615,7 @@ mod tests {
             let loading_height = {
                 let mut loading = Simulator::with_size(
                     iced::Settings::default(),
-                    (430.0, 285.0),
+                    (780.0, 674.0),
                     view(&state, ModalSizing::INTRINSIC),
                 );
                 let footer = loading.find(cancel.as_str()).unwrap().bounds();
@@ -298,13 +628,15 @@ mod tests {
             state.pending = false;
             let mut loaded = Simulator::with_size(
                 iced::Settings::default(),
-                (430.0, loading_height),
+                (780.0, loading_height),
                 view(&state, ModalSizing::FILL),
             );
             for label in [
-                crate::tr!("ifc2plan", "storey"),
-                crate::tr!("ifc2plan", "height"),
-                crate::tr!("ifc2plan", "depth"),
+                crate::tr!("common", "rotation"),
+                "90°".to_owned(),
+                crate::tr!("ifc2plan", "storey").to_uppercase(),
+                format!("{} (m)", crate::tr!("ifc2plan", "cut-label")),
+                format!("{} (m)", crate::tr!("ifc2plan", "depth-label")),
             ] {
                 let target = loaded.find(label.as_str()).unwrap();
                 let visible = target.visible_bounds().expect("field must be visible");
@@ -317,7 +649,7 @@ mod tests {
             let primary = if xref {
                 crate::t!("Attach").into_owned()
             } else {
-                crate::tr!("ifc2plan", "create")
+                crate::tr!("common", "import")
             };
             loaded.click(primary.as_str()).unwrap();
             assert!(loaded.into_messages().any(|message| matches!(
@@ -335,6 +667,40 @@ mod ifc_warning_ui_tests;
 mod typed_unit_tests {
     use super::IfcPlanDialog;
     use crate::entities::common::{set_unit_context, unit_context, UnitContext};
+
+    #[test]
+    fn ifc_import_xy_uses_drawing_units_but_plan_fields_stay_in_metres() {
+        use super::Location;
+        let mut d = IfcPlanDialog::new("two-walls.ifc".into());
+        d.options.location = Location::Coordinates;
+        d.options.x = "25".into();
+        d.options.y = "-2".into();
+        for host in [4, 5, 6, 0] {
+            d.options.host_units = host;
+            assert_eq!(d.position(), Some([25., -2.]));
+            assert_eq!(d.cut_offset(), Some(1.2));
+            assert_eq!(super::length(&d.depth, 6), Some(1.5));
+        }
+        d.options.host_units = 4;
+        d.options.x = "1,2 m".into();
+        d.height = "1200 mm".into();
+        assert_eq!(d.position(), Some([1200., -2.]));
+        assert_eq!(d.cut_offset(), Some(1.2));
+    }
+
+    #[test]
+    fn ifc_rotation_accepts_decimal_commas_and_normalizes_negative_angles() {
+        let mut d = IfcPlanDialog::new("two-walls.ifc".into());
+        assert_eq!(d.options.rotation_degrees(), Some(0.));
+        d.change(super::Setting::Rotation("-17,5".into()));
+        assert_eq!(d.options.rotation_degrees(), Some(342.5));
+        d.change(super::Setting::Preset(270));
+        assert_eq!(d.options.rotation_degrees(), Some(270.));
+        for invalid in ["", "NaN", "inf", "12 mm"] {
+            d.change(super::Setting::Rotation(invalid.into()));
+            assert_eq!(d.options.rotation_degrees(), None, "{invalid}");
+        }
+    }
 
     #[test]
     fn the_cut_height_is_a_length() {

@@ -1217,8 +1217,8 @@ impl OpenCADStudio {
                 let state = self.dialogs.import_dialogs.ifc_plan.as_ref()?;
                 sized_flow(
                     ex,
-                    430,
-                    285,
+                    780,
+                    674,
                     |flow| crate::ui::window::ifc_plan::view(state, flow),
                 )
             }

@@ -6418,7 +6418,39 @@ impl OpenCADStudio {
                     };
                     state.selected = Some(choice);
                 }
-                for (key, field) in [("height", &mut state.height), ("depth", &mut state.depth)] {
+                use crate::ifc_plan::layers::LayerMode;
+                use crate::ui::window::ifc_plan::{Location, Output, Setting};
+                if let Some(v) = req.get("output").and_then(Value::as_str) {
+                    state.change(Setting::Output(match v {
+                        "lines" => Output::Lines,
+                        "block" => Output::Block,
+                        "xref" => Output::Xref,
+                        _ => return Err(failure("bad_argument", "Unknown IFC output")),
+                    }));
+                }
+                if let Some(v) = req.get("layers").and_then(Value::as_str) {
+                    state.change(Setting::Layers(match v {
+                        "standard" => LayerMode::Standard,
+                        "object" => LayerMode::Object,
+                        "current" => LayerMode::Current,
+                        _ => return Err(failure("bad_argument", "Unknown IFC layer mode")),
+                    }));
+                }
+                if let Some(v) = req.get("placement").and_then(Value::as_str) {
+                    state.change(Setting::Location(match v {
+                        "origin" => Location::Origin,
+                        "pick" => Location::Pick,
+                        "xy" => Location::Coordinates,
+                        _ => return Err(failure("bad_argument", "Unknown IFC placement")),
+                    }));
+                }
+                for (key, field) in [
+                    ("height", &mut state.height),
+                    ("depth", &mut state.depth),
+                    ("x", &mut state.options.x),
+                    ("y", &mut state.options.y),
+                    ("rotation", &mut state.options.rotation),
+                ] {
                     match req.get(key) {
                         Some(Value::String(s)) => *field = s.clone(),
                         Some(Value::Number(n)) => *field = n.to_string(),

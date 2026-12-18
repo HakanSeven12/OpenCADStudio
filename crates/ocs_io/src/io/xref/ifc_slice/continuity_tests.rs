@@ -309,6 +309,52 @@ fn ifc_saved_open_preview_uses_the_dwg_snapshot_without_the_ifc_source() {
     assert!(saved_open_preview(&reopened).is_none());
 }
 
+#[test]
+fn ifc_site_uses_actual_role_on_new_plans_and_preserves_old_xref_layers() {
+    use ocs_ifc::layers::LayerMode;
+    let text = std::str::from_utf8(ifc_plan::TWO_WALLS_FIXTURE).unwrap()
+        .replace("#10,(#11)", "#10,(#40)")
+        .replace("#40=IFCWALL('0000000000000000000006',$,'Fixed wall',$,$,#30,#25,$,.STANDARD.);",
+            "#40=IFCSITE('0000000000000000000006',$,'Site',$,$,#30,#25,$,.ELEMENT.,$,$,$,$,$);")
+        .replace("(#40,#41),#12", "(#41),#12")
+        .replace("#42=IFCREL", "#43=IFCRELAGGREGATES('0000000000000000000009',$,$,$,#40,(#11));\n#42=IFCREL");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("site.ifc");
+    std::fs::write(&path, &text).unwrap();
+    let model = ifc_plan::load_model_for_xref(text.as_bytes(), "site.ifc").unwrap();
+    assert!(model.object_layers().iter().any(|name| name == "IFC-SITE"));
+    for (cut, role) in [(1.2, "IFC-CUT"), (4., "IFC-PROJECTION")] {
+        let plan = ifc_plan::cad_plan(&model, "site.ifc", cut, 5.).unwrap();
+        assert!(plan.entities.iter().any(|e| {
+            ifc_plan::source::read(e.common()).unwrap().elements.iter()
+                .any(|element| element.ifc_type == "IFCSITE") && e.common().layer == role
+        }));
+        for (mode, expected) in [
+            (LayerMode::Standard, role),
+            (LayerMode::LegacyStandard, "IFC-TERRAIN"),
+            (LayerMode::Object, "IFC-SITE"),
+        ] {
+            let mut view = tracked_view(&model, 0, cut, 5.).unwrap();
+            view.layers = mode;
+            let ready = prepare_attachment(&model, &path, &view).unwrap();
+            let (mut original, _, _) = attached_read(&path, &ready.view, ready.read, 0);
+            host::strip_resolved_xref_content(&mut original);
+            for format in [&document::Dwg as &dyn Format, &document::Dxf as &dyn Format] {
+                let (saved, loss) = format.write(&original).unwrap();
+                assert!(loss.is_empty(), "{loss:?}");
+                let (mut fresh, _) = format.read(&saved).unwrap();
+                let infos = host::resolve_xrefs(&mut fresh, dir.path());
+                assert_eq!(infos[0].status, XrefStatus::Loaded, "{:?}", infos[0].diagnostics);
+                assert_eq!(view_requests(&fresh).values().next().unwrap().as_ref().unwrap().layers, mode);
+                assert_eq!(fresh.layers.contains("IFC|IFC-TERRAIN"), mode == LayerMode::LegacyStandard);
+                assert!(fresh.entities().any(|e| matches!(e, EntityType::Line(line)
+                    if line.start.x < 1000. && line.common.layer == format!("IFC|{expected}"))),
+                    "{mode:?} at {cut} m");
+            }
+        }
+    }
+}
+
 fn attached(path: &Path, tracked: bool) -> (Document, Handle, Handle) {
     attached_with_floor(path, tracked, 0)
 }

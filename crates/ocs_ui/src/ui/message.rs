@@ -135,6 +135,7 @@ pub enum Message {
     Purge(crate::ui::window::purge::PurgeMsg),
     DwgProps(crate::ui::window::drawing_properties::DwgPropsMsg),
     GeographicLocation(crate::ui::window::geographic_location::GeographicLocationMsg),
+    ReviewNote(crate::ui::window::review_note::ReviewNoteMsg),
     /// The Select Similar settings (SELECTSIMILARMODE).
     SelectSimilarSettings(crate::ui::messages::SelectSimilarSettingsMsg),
     /// The warnings a save can stop at: objects the target format drops, conversion losses.

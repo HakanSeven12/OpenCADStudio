@@ -33,6 +33,7 @@ pub mod ordinate_dim;
 pub mod point_table_cmd;
 pub mod qdim;
 pub mod radius_dim;
+pub mod review_note;
 pub mod table_cmd;
 pub mod text;
 pub mod text_edit;
@@ -400,6 +401,7 @@ impl CadModule for AnnotateModule {
                             ],
                             default: "REVCLOUD_RECTANGULAR",
                         },
+                        RibbonItem::LargeTool(review_note::tool()),
                     ],
                 },
                 // ── Annotation Scaling ───────────────────────────────────────

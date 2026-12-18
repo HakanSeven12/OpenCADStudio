@@ -620,6 +620,7 @@ impl OpenCADStudio {
         self.tabs[i].scene.set_edge_smooth(self.theme.model_space.edge_smooth);
         self.tabs[i].scene.caches.object_data_cache = caches.object_data;
         let prepared_geometry = caches.prepared_geometry.take();
+        self.refresh_review_notes(i);
         // Invalidate the wire cache so the new document is tessellated.
         self.tabs[i].scene.bump_geometry();
         if let Some(mut prepared) = prepared_geometry {

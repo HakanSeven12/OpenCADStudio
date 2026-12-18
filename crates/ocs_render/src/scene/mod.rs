@@ -5784,6 +5784,10 @@ impl Scene {
         if !self.parametrics.hidden_dynamic_dimensions.is_empty() {
             return;
         }
+        // Nor had it the resolved review notes, which draw faded or hidden.
+        if !self.session.visibility.resolved_notes.is_empty() {
+            return;
+        }
         if prepared.wires.is_empty() && prepared.resident_layout.is_none() {
             // Nothing for Model; the sheet's block definitions, memo and
             // draw order still describe the drawing as it is.
@@ -6256,6 +6260,29 @@ impl Scene {
         {
             *wires = crate::scene::model::instance_model::expand_stubs(wires).into_owned();
         }
+        // Only the copies that are resolved review notes are expanded to be
+        // faded: the rest of the drawing keeps its instancing.
+        let resolved = &self.session.visibility.resolved_notes;
+        let resolved_stub = |wire: &WireModel| {
+            wire.stub().is_some()
+                && Self::handle_from_wire_name(&wire.name).is_some_and(|h| resolved.contains(&h))
+        };
+        if !resolved.is_empty() && wires.iter().any(resolved_stub) {
+            let mut expanded = Vec::with_capacity(wires.len());
+            for wire in wires.drain(..) {
+                if resolved_stub(&wire) {
+                    expanded.extend(
+                        crate::scene::model::instance_model::expand_stubs(std::slice::from_ref(
+                            &wire,
+                        ))
+                        .into_owned(),
+                    );
+                } else {
+                    expanded.push(wire);
+                }
+            }
+            *wires = expanded;
+        }
         if let Some(count) = &self.highlights.count_display {
             for w in wires.iter_mut() {
                 let (color, class) = match Self::handle_from_wire_name(&w.name) {
@@ -6287,6 +6314,20 @@ impl Scene {
                             vertex.color =
                                 crate::scene::cache::block_cache::fade_toward_bg(vertex.color, bg);
                         }
+                    }
+                }
+            }
+        }
+        // A resolved review note draws faded, like a revealed object.
+        if !self.session.visibility.resolved_notes.is_empty() {
+            for wire in wires.iter_mut() {
+                if Self::handle_from_wire_name(&wire.name)
+                    .is_some_and(|handle| self.session.visibility.resolved_notes.contains(&handle))
+                {
+                    wire.color = crate::scene::cache::block_cache::fade_toward_bg(wire.color, bg);
+                    for vertex in &mut wire.text_verts {
+                        vertex.color =
+                            crate::scene::cache::block_cache::fade_toward_bg(vertex.color, bg);
                     }
                 }
             }
@@ -6427,6 +6468,7 @@ mod layout_paper;
 impl Scene {
 }
 
+mod review_notes;
 mod scale_list;
 mod view_spacing;
 
@@ -6440,6 +6482,7 @@ impl Scene {
             || self.session.visibility.mtext_editor_hidden == Some(handle)
             || self.session.visibility.refedit_hidden == Some(handle)
             || self.parametrics.hidden_dynamic_dimensions.contains(&handle)
+            || self.review_note_hidden(handle)
     }
 
     /// Replace the command-owned source hide set and refresh only handles whose
@@ -14060,7 +14103,9 @@ impl Scene {
             || !self.previews.command_preview_hidden.is_empty()
             || !self.parametrics.hidden_dynamic_dimensions.is_empty()
             || self.session.visibility.mtext_editor_hidden.is_some()
-            || self.session.visibility.refedit_hidden.is_some();
+            || self.session.visibility.refedit_hidden.is_some()
+            || (self.session.visibility.hide_resolved_notes
+                && !self.session.visibility.resolved_notes.is_empty());
         let layer_walk = self.render_space_layer_walk(block_handle, style_viewport);
         let walk_hides = |layer: LayerRef<'doc>| {
             layer_walk.is_some_and(|walk| layer.is_some_and(|layer| !walk.contains(&layer.handle)))

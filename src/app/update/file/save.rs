@@ -2462,7 +2462,7 @@ impl OpenCADStudio {
     ) -> Option<Vec<String>> {
         let Some(format) = ocs_save::external_format(ext) else {
             // An older DWG or DXF target has no place for some drawing
-            // properties or MTEXT data: both are listed.
+            // properties, MTEXT data or multiline review notes: all are listed.
             let mut losses = self
                 .drawing_properties_loss(i, ext, version)
                 .unwrap_or_default();
@@ -2473,6 +2473,7 @@ impl OpenCADStudio {
                         .into_iter()
                         .map(|(loss, count)| loss.message(count)),
                 );
+                losses.extend(crate::io::review_note_losses_on_save(doc, ext, version));
             }
             return (!losses.is_empty()).then_some(losses);
         };

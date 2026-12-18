@@ -29,6 +29,7 @@ mod solid_history;
 mod viewports;
 mod display;
 mod reveal;
+pub mod review_notes;
 mod scale_list;
 mod layout_state;
 mod selection;
@@ -321,6 +322,12 @@ impl UndoRecording {
 /// reference-only designations, the MText editor's hidden entity and the
 /// entities REFEDIT keeps.
 pub struct Visibility {
+    /// The review notes whose status is resolved, kept in step with the
+    /// drawing when an edit, an undo or an open changes it. They draw dimmed.
+    pub resolved_notes: rustc_hash::FxHashSet<Handle>,
+    /// The "Hide resolved notes" option: resolved notes neither draw nor
+    /// pick. Session state from the user's settings; never written to DWG/DXF.
+    pub hide_resolved_notes: bool,
     /// The visibility state each dynamic block shows in the Block Editor,
     /// by block record.
     pub visibility_states: HashMap<Handle, usize>,
@@ -372,6 +379,8 @@ impl Visibility {
             refedit_hidden: None,
             block_visibility_reveal: false,
             block_construction_hidden: Default::default(),
+            resolved_notes: Default::default(),
+            hide_resolved_notes: false,
         }
     }
 }

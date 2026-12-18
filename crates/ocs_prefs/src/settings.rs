@@ -362,6 +362,11 @@ pub struct UserSettings {
     pub double_click_block_refedit: bool,
     /// When true, double-clicking a block with attributes opens ATTEDIT.
     pub double_click_block_attedit: bool,
+    /// The author name on review note entries; empty means the computer's
+    /// user name.
+    pub review_note_name: String,
+    /// Resolved review notes neither draw nor pick.
+    pub hide_resolved_review_notes: bool,
     /// What a right-click in the drawing area does (SHORTCUTMENU).
     pub right_click_mode: RightClickMode,
     /// Hold duration that turns a time-sensitive right-click into the menu,
@@ -1089,6 +1094,8 @@ impl Default for UserSettings {
             select_similar_mode: crate::scene::SELECT_SIMILAR_DEFAULT,
             double_click_block_refedit: false,
             double_click_block_attedit: true,
+            review_note_name: String::new(),
+            hide_resolved_review_notes: false,
             right_click_mode: RightClickMode::ShortcutMenu,
             right_click_hold_ms: 250,
             context_submenus_beside: false,
@@ -1293,6 +1300,17 @@ impl Default for UserSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The name on review notes starts empty, so it follows the computer's
+    /// user name until the user types one in Options.
+    #[test]
+    fn review_note_name_starts_empty_and_options_sets_it() {
+        let mut settings = UserSettings::default();
+        assert_eq!(settings.review_note_name, "");
+        let msg = ocs_ui::ui::window::options::OptionsMsg::ReviewNoteNameChanged("Pat".into());
+        assert!(settings.apply_option(msg).is_none());
+        assert_eq!(settings.review_note_name, "Pat");
+    }
 
     /// The Options read-out has to say what a notch really does, or it is
     /// worse than no read-out. These are the percentages of the law in
@@ -1655,6 +1673,7 @@ impl UserSettings {
             M::PickBoxChanged(value) => self.pick_box = value.clamp(0, 50),
             M::DoubleClickBlockRefeditChanged(on) => self.double_click_block_refedit = on,
             M::DoubleClickBlockAtteditChanged(on) => self.double_click_block_attedit = on,
+            M::ReviewNoteNameChanged(name) => self.review_note_name = name,
             M::CursorTypeChanged(value) => self.cursor_type = value,
             M::QnewTemplateChanged(path) => self.qnew_template = path,
             M::TransmittalLayoutChanged(layout) => self.transmittal_layout = layout,

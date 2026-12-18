@@ -2093,6 +2093,7 @@ fn dialog_help_topic(kind: ModalKind) -> Option<&'static str> {
         ModalKind::Purge => "PURGE",
         ModalKind::DrawingProperties => "DWGPROPS",
         ModalKind::GeographicLocation => "GEOGRAPHICLOCATION",
+        ModalKind::ReviewNote => "REVIEWNOTE",
         ModalKind::SelectSimilarSettings => "SELECTSIMILAR",
         ModalKind::FindReplace => "FIND",
         ModalKind::Overkill => "OVERKILL",

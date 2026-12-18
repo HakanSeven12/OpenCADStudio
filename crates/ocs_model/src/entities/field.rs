@@ -69,21 +69,7 @@ impl FieldContext for OcsFieldContext<'_> {
     }
 
     fn login(&self) -> Option<String> {
-        // The account's display name, as the reference shows it.
-        if let Some(name) = display_name() {
-            return Some(name);
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            for var in ["USER", "LOGNAME", "USERNAME"] {
-                if let Ok(v) = std::env::var(var) {
-                    if !v.is_empty() {
-                        return Some(v);
-                    }
-                }
-            }
-        }
-        None
+        login_name()
     }
 
     fn getvar(&self, name: &str) -> Option<String> {
@@ -863,6 +849,25 @@ pub fn stamp_save_dates(document: &mut Document) {
     }
     h.update_date_julian = local;
     h.universal_update_date_julian = utc;
+}
+
+/// The computer's user name: the account's display name, as the reference
+/// shows it, else the login name.
+pub fn login_name() -> Option<String> {
+    if let Some(name) = display_name() {
+        return Some(name);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        for var in ["USER", "LOGNAME", "USERNAME"] {
+            if let Ok(v) = std::env::var(var) {
+                if !v.is_empty() {
+                    return Some(v);
+                }
+            }
+        }
+    }
+    None
 }
 
 /// The signed-in account's display name, when it has one.

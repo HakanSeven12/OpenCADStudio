@@ -161,6 +161,19 @@ impl OpenCADStudio {
             self.refresh_properties();
             return Some(self.dispatch_command(command));
         }
+        // A review note opens its own dialog, whatever the attribute
+        // double-click option says: its attributes are its conversation.
+        if self.tabs[i].active_block_edit.is_none() && self.review_note_insert(i, handle).is_some()
+        {
+            self.tabs[i].scene.session.deselect_all();
+            self.tabs[i].scene.select_entity(handle, true);
+            self.tabs[i].selected_handle = Some(handle);
+            self.refresh_properties();
+            self.open_review_note(crate::ui::window::review_note::ReviewNoteTarget::Existing(
+                handle,
+            ));
+            return Some(Task::none());
+        }
         // Double-clicking a block with attributes opens the
         // attribute editor (edit its values). For blocks without
         // attributes, Options > Drawing chooses BEDIT (default)

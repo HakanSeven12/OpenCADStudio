@@ -3581,6 +3581,15 @@ bg={bg_ms:.1}ms n={view_count}"
                     menu,
                 ));
             }
+            // The conversation of the one selected review note, beside it.
+            if let Some((at, card)) = self.review_note_card(self.active_tab) {
+                viewport_stack = viewport_stack.push(overlay::position_canvas_overlay_clamped(
+                    at,
+                    command_line_inset,
+                    iced::Vector::new(6.0, 0.0),
+                    card,
+                ));
+            }
             if let Some((cursor, tip)) = self.hovered_dynamic_grip_tip() {
                 viewport_stack =
                     viewport_stack.push(overlay::grip_tip_overlay(cursor, command_line_inset, tip));

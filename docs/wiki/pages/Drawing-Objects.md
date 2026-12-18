@@ -97,6 +97,7 @@ Before the first corner you can set **Chamfer** or **Fillet** corners, an **Elev
 | <img src="images/icons/region.svg" width="24" alt=""> | Region | `REGION` | A flat area object made from closed shapes; it can be combined with Union, Subtract and Intersect. |
 | <img src="images/icons/wipeout.svg" width="24" alt=""> | Wipeout | `WIPEOUT` (`WO`) | A polygon that hides what is behind it, for clean space under text. |
 | <img src="images/icons/revcloud.svg" width="24" alt=""> | Revision Cloud | `REVCLOUD` | A cloud outline to mark changes. Rectangular, polygonal or freehand; the arc length can be set. |
+| <img src="images/icons/reviewnote.svg" width="24" alt=""> | Review Note | `REVIEWNOTE` | A reviewer's comment at a point, shown as a small note that does not plot. |
 | | 2D Solid | `SOLID` | A filled triangle or quadrilateral. |
 
 ## Hatches

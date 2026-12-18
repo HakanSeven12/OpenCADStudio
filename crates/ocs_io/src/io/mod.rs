@@ -1587,6 +1587,33 @@ impl MTextTargetLoss {
     }
 }
 
+/// The warning for review notes when `ext` at `version` has no multiline
+/// attribute: the writer then keeps each conversation as a single-line
+/// attribute, its line breaks as paragraph codes, which other programs show
+/// on one line. DWG has multiline attributes from 2018, DXF from 2000 (it
+/// writes them as one attribute per line). Pinned by
+/// `review_note_save_loss_tests`.
+pub fn review_note_losses_on_save(
+    doc: &document::Document,
+    ext: &str,
+    version: document::DxfVersion,
+) -> Option<String> {
+    let multiline = match ext {
+        "dwg" | "dwt" => version >= document::DxfVersion::AC1032,
+        "dxf" => version >= document::DxfVersion::AC1015,
+        _ => return None,
+    };
+    if multiline {
+        return None;
+    }
+    let (_, block) = ocs_session::review_notes::note_block(doc)?;
+    let count = doc
+        .entities()
+        .filter(|e| matches!(e, document::EntityType::Insert(i) if i.block_name.eq_ignore_ascii_case(&block)))
+        .count();
+    (count > 0).then(|| crate::tr!("review-note-dialog", "save-loss", count = count.to_string()))
+}
+
 /// How many MTEXT objects, in any space or block definition, would lose each
 /// [`MTextTargetLoss`] when written as a `target_version` DWG or DXF.
 pub fn mtext_losses_on_save(
@@ -1649,6 +1676,8 @@ impl From<String> for OpenAttemptFailure {
 
 #[cfg(test)]
 mod mtext_save_loss_tests;
+#[cfg(test)]
+mod review_note_save_loss_tests;
 
 mod backup;
 pub use backup::{backup_folder, set_backup_folder, write_backup};

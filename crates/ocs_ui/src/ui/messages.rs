@@ -320,6 +320,8 @@ pub enum ModalKind {
     Purge,
     DrawingProperties,
     GeographicLocation,
+    /// REVIEWNOTE: a review note's conversation.
+    ReviewNote,
     SelectSimilarSettings,
     BlockSaveAs,
     BlockVisibility,

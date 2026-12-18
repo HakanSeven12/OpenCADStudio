@@ -1912,6 +1912,36 @@ impl OpenCADStudio {
         iced::Task::none()
     }
 
+    /// The Slope row of the selected pipes: the typed fall in percent
+    /// (`2`, `2%` or `-1.5 %`), each pipe's start held and its end's
+    /// elevation moved.
+    pub(super) fn commit_pipe_slope(&mut self) -> iced::Task<crate::app::Message> {
+        let i = self.active_tab;
+        let field = crate::entities::civil::PIPE_SLOPE;
+        self.tabs[i].properties.active_field = None;
+        let Some(typed) = self.tabs[i].properties.edit_buf.remove(&crate::ui::properties::FieldKey::Geom(field)) else {
+            return iced::Task::none();
+        };
+        let Some(percent) = typed.trim().trim_end_matches('%').trim().parse::<f64>().ok().filter(|v| v.is_finite()) else {
+            self.command_line.push_error(&crate::t!("Invalid input"));
+            self.refresh_properties();
+            return iced::Task::none();
+        };
+        let handles = self.property_target_handles(i);
+        self.push_undo_snapshot(i, "PROPERTIES");
+        for h in handles {
+            match c3d::set_pipe_slope(&mut self.tabs[i].scene.session.document, h, c3d::PipeSlope::Fall(percent / 100.0)) {
+                Err(document::error::DxfError::Parse(message)) => self.command_line.push_error(&message),
+                Err(e) => self.command_line.push_error(&e.to_string()),
+                Ok(()) => {}
+            }
+        }
+        self.tabs[i].dirty = true;
+        self.tabs[i].scene.bump_geometry();
+        self.refresh_properties();
+        iced::Task::none()
+    }
+
     /// A parcel's Information row written to the selected parcels (Style,
     /// Parcel Area Label Style, Label Is Pinned, Name, Description). A
     /// cleared name gives the parcel back its style's name template.

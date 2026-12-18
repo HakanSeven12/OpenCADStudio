@@ -1896,6 +1896,9 @@ impl OpenCADStudio {
         if field == crate::entities::civil::NETWORK_PART_NAME {
             return self.commit_network_part_name();
         }
+        if field == crate::entities::civil::PIPE_SLOPE {
+            return self.commit_pipe_slope();
+        }
         if field == crate::entities::civil::PARCEL_NUMBER_FIELD {
             return self.commit_parcel_number();
         }

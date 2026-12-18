@@ -8575,3 +8575,7 @@ fn opaque([r, g, b, _]: [f32; 4]) -> [f32; 4] {
 #[cfg(test)]
 #[path = "off_canvas_slot_tests.rs"]
 mod off_canvas_slot_tests;
+
+#[cfg(test)]
+#[path = "settle_frame_tests.rs"]
+mod settle_frame_tests;

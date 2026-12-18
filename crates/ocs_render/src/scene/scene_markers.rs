@@ -237,3 +237,54 @@ impl Scene {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use document::entities::Line;
+    use document::objects::{GeoData, ObjectType};
+    use document::types::Vector3;
+    use document::EntityType;
+
+    use crate::scene::Scene;
+
+    /// A drawing at map coordinates whose geographic location puts its
+    /// design point far from it: the marker is drawn there.
+    fn located_far_from_its_design_point() -> Scene {
+        let mut scene = Scene::new();
+        let line = Line::from_points(
+            Vector3::new(350_000.0, 6_297_000.0, 0.0),
+            Vector3::new(350_100.0, 6_297_050.0, 0.0),
+        );
+        scene.add_entity(EntityType::Line(line));
+        let document = &mut scene.session.document;
+        let mut geo = GeoData::default();
+        geo.handle = document.allocate_handle();
+        geo.design_point = Vector3::new(500_000.0, 5_572_242.0, 0.0);
+        document.objects.insert(geo.handle, ObjectType::GeoData(Box::new(geo)));
+        scene.bump_geometry();
+        scene
+    }
+
+    #[test]
+    fn the_geographic_marker_is_drawn_at_the_design_point() {
+        let scene = located_far_from_its_design_point();
+        assert!(
+            scene
+                .entity_wires()
+                .iter()
+                .any(|wire| wire.name.as_str().starts_with("geomarker-")),
+            "the marker shows"
+        );
+    }
+
+    /// ZOOM Extents frames the drawing; the marker is a nonprint helper.
+    #[test]
+    fn zoom_extents_leaves_out_the_geographic_marker() {
+        let scene = located_far_from_its_design_point();
+        let (min, max) = scene.model_space_extents().expect("the model has extents");
+        assert!(
+            min.y > 6_296_000.0 && max.x < 351_000.0,
+            "the extents reach {min:?} to {max:?}; the line spans (350000, 6297000) to (350100, 6297050)"
+        );
+    }
+}

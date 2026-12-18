@@ -8280,9 +8280,37 @@ impl CadBridge for OpenCadRustBridge {
         if let Some(pick_pt) = pt {
             self.flush_host_writes_now();
             const PICK_TOL: f64 = 2.0;
+            let active_tab = match self.get_var("CTAB") {
+                Ok(DxfValue::Str(s)) if !s.trim().is_empty() => s,
+                _ => "Model".to_string(),
+            };
             let best = with_document(|doc| {
+                let layouts = entity_header::Layouts::of(doc);
+                let hidden_layers: std::collections::HashSet<String> = doc
+                    .layers
+                    .iter()
+                    .filter(|l| l.is_frozen() || l.is_off())
+                    .map(|l| l.name.to_ascii_uppercase())
+                    .collect();
                 let mut best: Option<(f64, NentSelResult)> = None;
                 for ent in canvas_entities(doc) {
+                    if !hidden_layers.is_empty()
+                        && hidden_layers.contains(&ent.common().layer.to_ascii_uppercase())
+                    {
+                        continue;
+                    }
+                    let sg = entity_header::space_groups(ent, &layouts);
+                    let ent_tab = sg
+                        .iter()
+                        .find(|(c, _)| *c == 410)
+                        .and_then(|(_, v)| match v {
+                            DxfValue::Str(s) => Some(s.as_str()),
+                            _ => None,
+                        })
+                        .unwrap_or("Model");
+                    if !ent_tab.eq_ignore_ascii_case(&active_tab) {
+                        continue;
+                    }
                     let h = ent.common().handle.value();
                     if let EntityType::Insert(ins) = ent {
                         if let Some((d, res)) = hit_test_insert(doc, h, ins, pick_pt, mat4_identity(), &[], 0) {
@@ -11426,7 +11454,8 @@ fn hit_test_insert(
     let Some(block_rec) = doc.block_records.get(&ins.block_name) else {
         return best;
     };
-    let base_pt = [0.0, 0.0, 0.0];
+    let bp = block_objects::base_point(doc, block_rec);
+    let base_pt = [bp.x, bp.y, bp.z];
     let local_mat = insert_transform_matrix(ins, base_pt);
     let world_mat = mat4_mul(parent_mat, local_mat);
     let Some(inv_mat) = mat4_invert_affine(world_mat) else {

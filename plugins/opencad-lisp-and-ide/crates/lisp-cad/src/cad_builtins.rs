@@ -3479,10 +3479,22 @@ fn curve_info(br: &dyn CadBridge, handle: u64) -> Result<crate::curve::CurveInfo
                 })
                 .unwrap_or("");
             if stype.eq_ignore_ascii_case("VERTEX") {
-                if let Some((_, DxfValue::Point(pt))) = srecs.iter().find(|(c, _)| *c == 10) {
-                    verts.push((10, DxfValue::Point(*pt)));
-                    if let Some((_, b)) = srecs.iter().find(|(c, _)| *c == 42) {
-                        verts.push((42, b.clone()));
+                // Skip polyface mesh face-index records (group 70 bit 128 without bit 64).
+                let vflags = srecs
+                    .iter()
+                    .find(|(c, _)| *c == 70)
+                    .and_then(|(_, v)| match v {
+                        DxfValue::Int(f) => Some(*f),
+                        _ => None,
+                    })
+                    .unwrap_or(0);
+                let is_face_record = (vflags & 128) != 0 && (vflags & 64) == 0;
+                if !is_face_record {
+                    if let Some((_, DxfValue::Point(pt))) = srecs.iter().find(|(c, _)| *c == 10) {
+                        verts.push((10, DxfValue::Point(*pt)));
+                        if let Some((_, b)) = srecs.iter().find(|(c, _)| *c == 42) {
+                            verts.push((42, b.clone()));
+                        }
                     }
                 }
             } else {

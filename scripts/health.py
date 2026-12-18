@@ -846,6 +846,23 @@ def new_lines(base, head, key=lambda x: (x["file"], x["text"])):
     return out
 
 
+def grown_long_functions(base, head):
+    """Functions over the limit in base and in head that are longer in head:
+    (head's entry, lines in base). Matched by file and name, in line order;
+    a name that is long a different number of times on the two sides is
+    left out, because its pairs are not certain."""
+    sides = defaultdict(lambda: ([], []))
+    for side, fns in ((0, base), (1, head)):
+        for f in fns:
+            sides[(f["file"], f["name"])][side].append(f)
+    out = []
+    for b, h in sides.values():
+        if len(b) == len(h):
+            out += [(y, x["lines"]) for x, y in zip(sorted(b, key=lambda f: f["line"]), sorted(h, key=lambda f: f["line"]))
+                    if y["lines"] > x["lines"]]
+    return sorted(out, key=lambda t: (t[1] - t[0]["lines"], t[0]["file"], t[0]["line"]))
+
+
 def compare(base, head):
     """What changed: measure deltas plus the findings behind the worse ones."""
     deltas = {k: (base["values"][k], head["values"][k]) for k in SOURCE_MEASURES
@@ -868,6 +885,7 @@ def compare(base, head):
         "large_files": [f for f in hd["large_files"] if f not in bd["large_files"]],
         "mutual_pairs": [p for p in hd["mutual_pairs"] if p not in bd["mutual_pairs"]],
     }
+    added["grown_long_functions"] = grown_long_functions(bd["long_functions"], hd["long_functions"])
     bt, ht = bd.get("test_functions", {}), hd.get("test_functions", {})
     added["fewer_tests"] = sorted((f, bt[f], ht.get(f, 0)) for f in bt if ht.get(f, 0) < bt[f])
     removed_upward = sorted((p, f) for p, fs in bd["upward"].items() for f in fs if f not in hd["upward"].get(p, {}))
@@ -938,6 +956,16 @@ def diff(base_dir: str, markdown: bool, untested_file=None) -> int:
                 for i in items:
                     print(f"- {i}")
                 print("\n</details>\n")
+        grown = added["grown_long_functions"]
+        if grown:
+            # Neutral, not under "Made worse": the function was long before
+            # this change. The line shows where long functions keep growing.
+            print(f"<details><summary>Long functions that grew ({len(grown)}), "
+                  "not counted against this pull request</summary>\n")
+            for x, before in grown:
+                print(f"- grows `{x['name']}` (`{x['file']}:{x['line']}`) by {x['lines'] - before:,} "
+                      f"line{'s' if x['lines'] - before != 1 else ''}, to {x['lines']:,}")
+            print("\nNew behaviour in a function of its own, called from here, keeps them from growing.\n\n</details>\n")
         if untested:
             print("**No tests yet** in these files you edited, as of the last release. A test here counts "
                   "toward the coverage goal on the Code Health wiki page:\n")

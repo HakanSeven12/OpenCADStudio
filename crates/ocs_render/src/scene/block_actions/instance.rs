@@ -124,6 +124,44 @@ pub fn save_visibility_name(
     }
 }
 
+/// Update the cached visibility grip point on a reference, creating the record
+/// with `fallback_name` when no visibility cache exists yet.
+pub fn save_visibility_point(
+    doc: &mut Document,
+    insert: Handle,
+    id: i32,
+    point: document::types::Vector3,
+    fallback_name: &str,
+) {
+    let handle = match cache(doc, insert, id) {
+        Ok(Some(handle)) => handle,
+        Ok(None) => {
+            save_visibility_name(doc, insert, id, point, fallback_name);
+            return;
+        }
+        Err(_) => return,
+    };
+    let Some(ObjectType::XRecord(record)) = doc.objects.get_mut(&handle) else {
+        return;
+    };
+    if let Some(XRecordValue::Point3D(x, y, z)) = record
+        .entries
+        .iter_mut()
+        .find_map(|entry| matches!(entry.value, XRecordValue::Point3D(..)).then_some(&mut entry.value))
+    {
+        *x = point.x;
+        *y = point.y;
+        *z = point.z;
+    } else {
+        record.entries.push(XRecordEntry::new(
+            10,
+            XRecordValue::Point3D(point.x, point.y, point.z),
+        ));
+    }
+    record.raw_data.clear();
+    record.raw_dwg_data = None;
+}
+
 pub fn clear_canonical_inputs(doc: &mut Document, insert: Handle) {
     crate::entities::dispatch::set_entity_xdata(doc, insert, super::flip_graph::INPUTS, None);
 }

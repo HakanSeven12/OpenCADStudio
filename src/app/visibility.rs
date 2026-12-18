@@ -907,14 +907,24 @@ impl OpenCADStudio {
         {
             return;
         }
-        // `def_point` is a block-definition coordinate (see the codec's
-        // BlockVisibilityParameter), so the grip follows the same base-point
-        // convention as the rendered reference.
-        let point = crate::scene::block_grips::config::locations(doc, def_block, param.handle)
-            .ok()
-            .and_then(|grips| grips.into_iter().next())
-            .map(|grip| grip.point)
-            .unwrap_or(param.def_point);
+        // Prefer the reference's evaluated visibility grip point from
+        // AppDataCache when present (e.g. reflected by FlipAction), falling
+        // back to the definition VisibilityGrip / def_point.
+        let point = crate::scene::block_actions::instance::action_base(
+            doc,
+            handle,
+            param.eval_node_id,
+        )
+        .ok()
+        .flatten()
+        .map(|p| document::types::Vector3::new(p.x, p.y, p.z))
+        .or_else(|| {
+            crate::scene::block_grips::config::locations(doc, def_block, param.handle)
+                .ok()
+                .and_then(|grips| grips.into_iter().next())
+                .map(|grip| grip.point)
+        })
+        .unwrap_or(param.def_point);
         let wp = crate::scene::render_graph::insert_transform(doc, ins).apply(point);
         let state_names: Vec<String> = param.states.iter().map(|s| s.name.clone()).collect();
         let anon_name = ins.block_name.clone();

@@ -296,6 +296,72 @@ impl Plan {
         Ok(bases)
     }
 
+    fn update_visibility_point(
+        &self,
+        doc: &mut Document,
+        def: Handle,
+        insert: Handle,
+        anchor: Option<(Handle, DVec3)>,
+        states: &[bool],
+        active: &BTreeMap<Handle, ParameterFrame>,
+    ) {
+        let Some(vis) = super::super::block_visibility::parameter(doc, def).cloned() else {
+            return;
+        };
+        let all_actions = actions(doc, def);
+        let step_includes_vis: Vec<bool> = self
+            .steps
+            .iter()
+            .map(|step| {
+                all_actions.iter().any(|(h, record, _, _)| {
+                    *h == step.action && record.dependencies.contains(&vis.handle)
+                })
+            })
+            .collect();
+        if !step_includes_vis.iter().any(|&included| included) {
+            return;
+        }
+        let mut point = crate::scene::block_grips::config::locations(doc, def, vis.handle)
+            .ok()
+            .and_then(|grips| grips.into_iter().next())
+            .map(|grip| v(grip.point))
+            .unwrap_or_else(|| v(vis.def_point));
+        if let Some((_, origin)) = anchor {
+            point = self.anchored_point(point, origin, states);
+        } else {
+            for ((step, &enabled), &included) in self
+                .steps
+                .iter()
+                .zip(states)
+                .zip(&step_includes_vis)
+            {
+                if !enabled || !included {
+                    continue;
+                }
+                let Some(axis) = active.get(&step.axis).copied().or_else(|| {
+                    self.parameters
+                        .iter()
+                        .find(|p| p.handle == step.axis)
+                        .map(|p| ParameterFrame {
+                            base: p.base,
+                            end: p.end,
+                        })
+                }) else {
+                    continue;
+                };
+                if let Ok(reflected) = Self::reflected(point, axis) {
+                    point = reflected;
+                }
+            }
+        }
+        let fallback_name = vis
+            .states
+            .first()
+            .map(|state| state.name.as_str())
+            .unwrap_or("");
+        instance::save_visibility_point(doc, insert, vis.eval_node_id, native(point), fallback_name);
+    }
+
     fn keep_origin(
         evaluated: &mut Document,
         definition: Handle,
@@ -801,6 +867,7 @@ impl Plan {
         let mut result = instance::materialize(doc, insert, def, evaluated)?;
         instance::save_resolved_frames(&mut result, &self.parameters, insert, &visible)?;
         instance::save_action_bases(&mut result, insert, def, &action_bases)?;
+        self.update_visibility_point(&mut result, def, insert, anchor, &states, &active);
         if self.keep_cache {
             self.write(&mut result, insert, &canonical);
         } else {
@@ -1211,6 +1278,9 @@ impl Plan {
         };
         instance::save_resolved_frames(&mut result, &self.parameters, insert, &visible)?;
         instance::save_action_bases(&mut result, insert, def, &action_bases)?;
+        if !testing {
+            self.update_visibility_point(&mut result, def, insert, anchor, &states, &active);
+        }
         if selected.flip {
             instance::save(
                 &mut result,

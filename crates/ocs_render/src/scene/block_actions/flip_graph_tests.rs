@@ -1083,3 +1083,75 @@ fn alignment_dependencies_and_rebased_scale_pivot_in_coupled_flips() {
         circle.center_wcs()
     );
 }
+
+#[test]
+fn coupled_flip_updates_cached_visibility_grip_point() {
+    let (mut doc, def, geometry) = super::tests::fixture();
+    let basepoint = block_basepoint::create(&mut doc, def, Vector3::ZERO).unwrap();
+    let (_, base) = block_basepoint::parameter(&doc, def).unwrap();
+    let base_id = base.parameter.parameter.element.eval.node_id;
+    let visibility =
+        block_visibility::create(&mut doc, def, Vector3::new(-5., 15., 0.)).unwrap();
+    let visibility_id = block_visibility::parameter(&doc, def).unwrap().eval_node_id;
+    let first = orientation::create(
+        &mut doc,
+        def,
+        orientation::Kind::Flip,
+        Vector3::new(15., -10., 0.),
+        Vector3::new(15., 0., 0.),
+        Vector3::new(15., -5., 0.),
+    )
+    .unwrap();
+    let second = orientation::create(
+        &mut doc,
+        def,
+        orientation::Kind::Flip,
+        Vector3::new(15., -3., 0.),
+        Vector3::new(0., -3., 0.),
+        Vector3::new(5., -3., 0.),
+    )
+    .unwrap();
+    let parameters = all_parameters(&doc, def);
+    let a = create(&mut doc, def, Kind::Flip, first, &geometry, DVec3::ZERO).unwrap();
+    let b = create(&mut doc, def, Kind::Flip, second, &geometry, DVec3::ZERO).unwrap();
+    for (action, target) in [(a, second), (b, first)] {
+        let ObjectType::DynamicBlock(object) = doc.objects.get_mut(&action).unwrap() else {
+            panic!()
+        };
+        let DynamicBlockData::FlipAction(action) = &mut object.data else {
+            panic!()
+        };
+        action.action.dependencies.extend([basepoint, visibility, target]);
+        action.action.action_ids.extend([
+            base_id,
+            visibility_id,
+            parameters.iter().find(|p| p.handle == target).unwrap().id,
+        ]);
+    }
+    let insert = doc
+        .add_entity(EntityType::Insert(document::entities::Insert::new(
+            "ACTIONS",
+            Vector3::ZERO,
+        )))
+        .unwrap();
+    instance::save_action_base(&mut doc, insert, base_id, DVec3::ZERO).unwrap();
+
+    let flipped_x = instance::evaluate_value(&doc, insert, first, Value::Flip(true))
+        .unwrap()
+        .unwrap();
+    let p_x = instance::action_base(&flipped_x, insert, visibility_id)
+        .unwrap()
+        .unwrap();
+    assert!(p_x.distance(DVec3::new(5., 15., 0.)) < 1e-6, "got {p_x:?}");
+
+    let flipped_xy = instance::evaluate_value(&flipped_x, insert, second, Value::Flip(true))
+        .unwrap()
+        .unwrap();
+    let p_xy = instance::action_base(&flipped_xy, insert, visibility_id)
+        .unwrap()
+        .unwrap();
+    assert!(
+        p_xy.distance(DVec3::new(5., -15., 0.)) < 1e-6,
+        "got {p_xy:?}"
+    );
+}

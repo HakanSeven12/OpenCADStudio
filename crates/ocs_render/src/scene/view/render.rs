@@ -3645,7 +3645,34 @@ pub fn performance_audit_report_gpu_live(pipeline: &crate::scene::pipeline::Mult
 fn split_dx12_upload_enabled(device: &iced::wgpu::Device) -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| std::env::var_os("OCS_DX12_SPLIT_UPLOAD").as_deref() != Some("0".as_ref()))
-        && device.adapter_info().backend == iced::wgpu::Backend::Dx12
+        && splits_cold_uploads(device.adapter_info().backend)
+}
+
+/// The backends whose cold uploads go in several submissions.
+fn splits_cold_uploads(backend: iced::wgpu::Backend) -> bool {
+    backend == iced::wgpu::Backend::Dx12
+}
+
+#[cfg(test)]
+mod cold_upload_split_tests {
+    use super::*;
+    use iced::wgpu::Backend;
+
+    #[test]
+    fn a_vulkan_cold_upload_goes_in_several_submissions() {
+        // In one submission, every staging copy of a sheet's viewports was
+        // alive at once. On Vulkan that staging can sit in video memory, and
+        // a sheet of 23 viewports ran an 8 GB card out of it.
+        assert!(splits_cold_uploads(Backend::Vulkan));
+        assert!(splits_cold_uploads(Backend::Dx12));
+    }
+
+    #[test]
+    fn the_other_backends_keep_one_submission() {
+        for backend in [Backend::Metal, Backend::Gl, Backend::BrowserWebGpu, Backend::Noop] {
+            assert!(!splits_cold_uploads(backend), "{backend:?}");
+        }
+    }
 }
 
 fn frame_memory_enabled() -> bool {

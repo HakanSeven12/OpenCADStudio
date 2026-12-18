@@ -100,6 +100,11 @@ impl OpenCADStudio {
             (p, sel.view.vp_size)
         };
         let (vw, vh) = vp_size;
+        // A click outside a review note's card folds it away, and does
+        // nothing else.
+        if self.review_note_card_press(i, p) {
+            return Task::none();
+        }
 
         if self.tabs[i].active_cmd.is_none() {
             if let Some((kind, references)) = self.constraint_glyph_under(i, p) {

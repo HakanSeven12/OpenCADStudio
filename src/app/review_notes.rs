@@ -94,11 +94,136 @@ impl OpenCADStudio {
         self.reset_modal_geometry();
     }
 
+    /// The note the card is for, with its entries and status: one note
+    /// selected, no command running and the dialog closed. A drawing with no
+    /// note block is answered before the selection is read.
+    pub(in crate::app) fn review_note_card_content(
+        &self,
+        i: usize,
+    ) -> Option<(Handle, Vec<EntryView>, bool)> {
+        let tab = &self.tabs[i];
+        notes::note_block(&tab.scene.session.document)?;
+        if tab.is_start
+            || tab.active_cmd.is_some()
+            || !self.command_line.input.is_empty()
+            || self.active_modal == Some(ModalKind::ReviewNote)
+        {
+            return None;
+        }
+        let selected = &tab.scene.session.selection_set.selected;
+        if selected.len() != 1 {
+            return None;
+        }
+        let handle = *selected.iter().next()?;
+        let note = self.review_note_insert(i, handle)?;
+        // Folded by a click outside it, for as long as the selection stays.
+        let generation = tab.scene.session.selection_set.membership_generation;
+        if self.dialogs.review_note_card_folded == Some((i, handle, generation)) {
+            return None;
+        }
+        let resolved = notes::note_status(note) == NoteStatus::Resolved;
+        Some((handle, entry_views(&notes::note_comment(note)), resolved))
+    }
+
+    /// A press on the canvas of tab `i` at `p`: off the selected note's
+    /// marker, its card folds away (the note stays selected); on the marker,
+    /// the card opens again. True when the press folded an open card: that
+    /// click is used up, as a click off a popup is, and starts no selection.
+    pub(in crate::app) fn review_note_card_press(&mut self, i: usize, p: iced::Point) -> bool {
+        let shown = self
+            .review_note_card_content(i)
+            .map(|(handle, _, _)| handle);
+        let selection = &self.tabs[i].scene.session.selection_set;
+        let generation = selection.membership_generation;
+        let handle = match selection.selected.iter().collect::<Vec<_>>()[..] {
+            [handle] => *handle,
+            _ => return false,
+        };
+        if self.review_note_insert(i, handle).is_none() {
+            return false;
+        }
+        if self.review_note_marker_hit(i, handle, p) {
+            self.dialogs.review_note_card_folded = None;
+            return false;
+        }
+        self.dialogs.review_note_card_folded = Some((i, handle, generation));
+        shown == Some(handle)
+    }
+
+    /// Whether `p` on the canvas is on the marker of the note `handle`.
+    fn review_note_marker_hit(&self, i: usize, handle: Handle, p: iced::Point) -> bool {
+        let Some(note) = self.review_note_insert(i, handle) else {
+            return false;
+        };
+        let base = glam::DVec3::new(
+            note.insert_point.x,
+            note.insert_point.y,
+            note.insert_point.z,
+        );
+        let corner = base + glam::DVec3::new(note.x_scale(), note.y_scale(), 0.0);
+        let (Some(a), Some(b)) = (
+            self.review_note_screen_point(i, base),
+            self.review_note_screen_point(i, corner),
+        ) else {
+            return false;
+        };
+        // A few pixels of slack, as a pick has.
+        let slack = 4.0;
+        p.x >= a.x.min(b.x) - slack
+            && p.x <= a.x.max(b.x) + slack
+            && p.y >= a.y.min(b.y) - slack
+            && p.y <= a.y.max(b.y) + slack
+    }
+
+    /// The card beside the selected note, and its place on the canvas: the
+    /// marker's top right corner.
+    pub(in crate::app) fn review_note_card(
+        &self,
+        i: usize,
+    ) -> Option<(iced::Point, iced::Element<'_, Message>)> {
+        let (handle, entries, resolved) = self.review_note_card_content(i)?;
+        let note = self.review_note_insert(i, handle)?;
+        let corner = glam::DVec3::new(
+            note.insert_point.x + note.x_scale(),
+            note.insert_point.y + note.y_scale(),
+            note.insert_point.z,
+        );
+        let at = self.review_note_screen_point(i, corner)?;
+        Some((
+            at,
+            crate::ui::window::review_note::card(handle, entries, resolved),
+        ))
+    }
+
+    /// A drawing point on the canvas of tab `i`: through the model camera
+    /// in Model, through the paper view on a layout.
+    fn review_note_screen_point(&self, i: usize, p: glam::DVec3) -> Option<iced::Point> {
+        let tab = &self.tabs[i];
+        let (vw, vh) = tab.scene.selection.borrow().view.vp_size;
+        let camera = tab.scene.view_state.camera.borrow();
+        if tab.scene.session.current_layout != "Model" {
+            // The paper view, as its grips are placed.
+            let half_h = f64::from(camera.ortho_size());
+            let half_w = half_h * f64::from(if vh > 0.0 { vw / vh } else { 1.0 });
+            let x = (p.x - camera.target.x + half_w) / (2.0 * half_w) * f64::from(vw);
+            let y = (camera.target.y + half_h - p.y) / (2.0 * half_h) * f64::from(vh);
+            return (x.is_finite() && y.is_finite()).then(|| iced::Point::new(x as f32, y as f32));
+        }
+        let tile = tab.scene.active_model_tile_bounds(vw, vh);
+        let at = camera.projector(tile)(p)?;
+        Some(iced::Point::new(tile.x + at.x, tile.y + at.y))
+    }
+
     pub(in crate::app) fn on_review_note(&mut self, msg: ReviewNoteMsg) -> Task<Message> {
+        if let ReviewNoteMsg::Open(handle) = msg {
+            self.open_review_note(ReviewNoteTarget::Existing(handle));
+            return Task::none();
+        }
         let Some(state) = self.dialogs.review_note.as_mut() else {
             return Task::none();
         };
         match msg {
+            ReviewNoteMsg::Open(_) => {}
             ReviewNoteMsg::Reply(action) => {
                 state.reply.perform(action);
                 state.error = None;

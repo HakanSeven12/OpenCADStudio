@@ -5,7 +5,7 @@ use crate::ui::message::Message;
 use crate::ui::style::form::{dialog_button, field_style};
 use crate::ui::style::panel_look;
 use iced::widget::{column, container, row, scrollable, text, text_editor, text_input, Space};
-use iced::{Element, Fill, Length};
+use iced::{Background, Border, Element, Fill, Length, Theme};
 
 /// The note the dialog works on: one to place at a world point, or one in
 /// the drawing.
@@ -24,6 +24,8 @@ pub struct EntryView {
 
 #[derive(Debug, Clone)]
 pub enum ReviewNoteMsg {
+    /// Opens the dialog on a note in the drawing (the card's Edit button).
+    Open(document::Handle),
     Reply(text_editor::Action),
     Raw(text_editor::Action),
     Name(String),
@@ -185,4 +187,64 @@ pub fn view(state: &State, sizing: crate::ui::modal::ModalSizing) -> Element<'_,
         .width(sizing.width)
         .height(sizing.height)
         .into()
+}
+
+/// The card beside a selected note: its status, its entries and an Edit
+/// button. It shows the note only; nothing in the drawing changes.
+pub fn card<'a>(
+    handle: document::Handle,
+    entries: Vec<EntryView>,
+    resolved: bool,
+) -> Element<'a, Message> {
+    let status = if resolved {
+        crate::tr!("review-note-dialog", "status-resolved")
+    } else {
+        crate::tr!("review-note-dialog", "status-open")
+    };
+    let entries = column(entries.into_iter().map(|entry| {
+        column![
+            text(entry.header).size(11).color(panel_look::MUTED()),
+            text(entry.body).size(12).width(Fill),
+        ]
+        .spacing(2)
+        .into()
+    }))
+    .spacing(8);
+    let header = row![
+        text(crate::tr!("review-note-dialog", "title")).size(12),
+        Space::new().width(Fill),
+        text(status).size(11).color(panel_look::MUTED()),
+    ];
+    let edit = row![
+        Space::new().width(Fill),
+        dialog_button(
+            crate::tr!("review-note-dialog", "edit"),
+            msg(ReviewNoteMsg::Open(handle)),
+            true
+        ),
+    ];
+    container(
+        column![
+            header,
+            scrollable(entries).height(Length::Shrink.max(220.0)),
+            edit
+        ]
+        .spacing(8),
+    )
+    .padding([8, 10])
+    .width(Length::Fixed(300.0))
+    .style(|theme: &Theme| {
+        let palette = theme.palette();
+        container::Style {
+            background: Some(Background::Color(palette.background.weak.color)),
+            text_color: Some(palette.background.weak.text),
+            border: Border {
+                color: palette.background.neutral.color,
+                width: 1.0,
+                radius: 3.0.into(),
+            },
+            ..Default::default()
+        }
+    })
+    .into()
 }

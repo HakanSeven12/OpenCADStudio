@@ -1174,6 +1174,9 @@ pub(crate) struct DialogStates {
     drawing_properties: Option<crate::ui::window::drawing_properties::State>,
     geographic_location: Option<crate::ui::window::geographic_location::State>,
     review_note: Option<crate::ui::window::review_note::State>,
+    /// The review-note card a click outside folded: the tab, the note and
+    /// the selection it was folded for.
+    review_note_card_folded: Option<(usize, document::Handle, u64)>,
     purge_dialog: Option<crate::ui::window::purge::State>,
     /// The Purge dialog's choice, for the PURGE it runs.
     purge_only: Option<purge_dialog::PurgeOnly>,
@@ -3067,6 +3070,7 @@ impl OpenCADStudio {
                 drawing_properties: None,
                 geographic_location: None,
                 review_note: None,
+                review_note_card_folded: None,
                 purge_dialog: None,
                 purge_only: None,
                 select_similar_settings: None,

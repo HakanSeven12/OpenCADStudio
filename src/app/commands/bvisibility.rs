@@ -90,12 +90,14 @@ impl OpenCADStudio {
             )
             .expect("validated Rotation grip count");
         }
-        if perpendicular {
+        // A new Alignment parameter is Perpendicular; Tangent is the
+        // explicit choice, so the type chosen is always written.
+        if kind == crate::scene::block_orientation_parameter::Kind::Alignment {
             crate::scene::block_orientation_parameter::set_alignment_type(
                 &mut self.tabs[i].scene.session.document,
                 definition,
                 parameter,
-                true,
+                perpendicular,
             )
             .expect("validated Alignment parameter placement");
         }

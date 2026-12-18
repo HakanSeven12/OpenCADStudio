@@ -145,10 +145,12 @@ fn block_alignment_runtime_grip_events_preview_history_and_native_roundtrips() {
                 "{testing} {perpendicular}: {:?}",
                 aligned.anchor
             );
+            // The target line is vertical. Perpendicular lays the axis along
+            // it (the mating face meets the curve); Tangent turns it across.
             if perpendicular {
-                assert!(aligned.direction.y.abs() < 1e-6);
-            } else {
                 assert!(aligned.direction.x.abs() < 1e-6);
+            } else {
+                assert!(aligned.direction.y.abs() < 1e-6);
             }
             assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
             assert_eq!(

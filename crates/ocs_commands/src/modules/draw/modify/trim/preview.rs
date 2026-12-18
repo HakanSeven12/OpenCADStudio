@@ -217,8 +217,8 @@ pub fn entity_pts(e: &EntityType) -> Vec<[f32; 3]> {
             let far_y = by + r.direction.y * 20.0;
             let far_z = bz + r.direction.z * 20.0;
             vec![
-                [bx as f32, bz as f32, by as f32],
-                [far_x as f32, far_z as f32, far_y as f32],
+                [bx as f32, by as f32, bz as f32],
+                [far_x as f32, far_y as f32, far_z as f32],
             ]
         }
         _ => vec![],

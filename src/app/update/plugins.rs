@@ -445,7 +445,7 @@ impl OpenCADStudio {
                         .cloned()
                     {
                         match crate::plugin::external::approve_plugin(&plugin, &expected_sha256) {
-                            Ok(_) => {
+                            Ok(_) if self.plugin_ui.disabled_plugins.contains(&id) => {
                                 self.plugins.plugin_load_errors.remove(&id);
                                 self.plugin_ui.marketplace_status = crate::t!(
                                     "Approved '%{id}'. Restart to load.",
@@ -453,6 +453,22 @@ impl OpenCADStudio {
                                 )
                                 .into_owned();
                             }
+                            // Load the approved library now (#5195): a rebuilt
+                            // plugin replaces its running copy in place.
+                            Ok(_) => match crate::plugin::external::reload_plugin(&id, self) {
+                                Ok(loaded) => {
+                                    self.plugins.plugin_load_errors.remove(&loaded);
+                                    self.plugin_ui.loaded_plugin_ids.insert(loaded);
+                                    self.plugin_ui.marketplace_status.clear();
+                                    self.refresh_plugin_tools();
+                                    self.rebuild_ribbon_modules();
+                                }
+                                Err(e) => {
+                                    self.plugin_ui.marketplace_status =
+                                        crate::tf!("Plugin '{id}' failed to load: {e}").into_owned();
+                                    self.plugins.plugin_load_errors.insert(id.clone(), e);
+                                }
+                            },
                             Err(err) => {
                                 self.plugin_ui.marketplace_status = crate::t!(
                                     "Approval failed for '%{id}': %{error}",

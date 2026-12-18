@@ -961,27 +961,20 @@ impl crate::command::HoverEntity for TrimCommand {
                     return vec![];
                 }
                 let t_click = curve.parameter_at([pt.x, pt.y]);
-                let survivors = trim_ray(r, &ts, t_click);
-                // Show a finite preview section (20 units) for the original ray
-                let far = [
-                    (bx + r.direction.x * 20.0) as f32,
-                    (by + r.direction.y * 20.0) as f32,
-                    r.base_point.z as f32,
-                ];
-                let base = [bx as f32, by as f32, r.base_point.z as f32];
-                let removed =
-                    WireModel::solid("trim_rm".into(), vec![base, far], TRIM_REMOVE_GRAY, false);
-                let mut out = vec![removed];
-                for (i, e) in survivors.iter().enumerate() {
-                    let pts = entity_pts(e);
-                    out.push(WireModel::solid(
-                        format!("trim_keep_{i}"),
-                        pts,
-                        WireModel::CYAN,
-                        false,
-                    ));
-                }
-                out
+                let (ta, tb) = infinite_removed_span(&ts, t_click, 0.0, r.direction);
+                let at = |t: f64| {
+                    [
+                        (bx + r.direction.x * t) as f32,
+                        (by + r.direction.y * t) as f32,
+                        (r.base_point.z + r.direction.z * t) as f32,
+                    ]
+                };
+                vec![WireModel::solid(
+                    "trim_rm".into(),
+                    vec![at(ta), at(tb)],
+                    TRIM_REMOVE_GRAY,
+                    false,
+                )]
             }
             Some(EntityType::XLine(x)) => {
                 let bx = x.base_point.x;
@@ -994,30 +987,20 @@ impl crate::command::HoverEntity for TrimCommand {
                     return vec![];
                 }
                 let t_click = curve.parameter_at([pt.x, pt.y]);
-                let survivors = trim_xline(x, &ts, t_click);
-                let neg = [
-                    (bx - x.direction.x * 20.0) as f32,
-                    (by - x.direction.y * 20.0) as f32,
-                    x.base_point.z as f32,
-                ];
-                let pos_pt = [
-                    (bx + x.direction.x * 20.0) as f32,
-                    (by + x.direction.y * 20.0) as f32,
-                    x.base_point.z as f32,
-                ];
-                let removed =
-                    WireModel::solid("trim_rm".into(), vec![neg, pos_pt], TRIM_REMOVE_GRAY, false);
-                let mut out = vec![removed];
-                for (i, e) in survivors.iter().enumerate() {
-                    let pts = entity_pts(e);
-                    out.push(WireModel::solid(
-                        format!("trim_keep_{i}"),
-                        pts,
-                        WireModel::CYAN,
-                        false,
-                    ));
-                }
-                out
+                let (ta, tb) = infinite_removed_span(&ts, t_click, f64::NEG_INFINITY, x.direction);
+                let at = |t: f64| {
+                    [
+                        (bx + x.direction.x * t) as f32,
+                        (by + x.direction.y * t) as f32,
+                        (x.base_point.z + x.direction.z * t) as f32,
+                    ]
+                };
+                vec![WireModel::solid(
+                    "trim_rm".into(),
+                    vec![at(ta), at(tb)],
+                    TRIM_REMOVE_GRAY,
+                    false,
+                )]
             }
             Some(EntityType::Ellipse(e)) => {
                 let a = (e.major_axis.x.powi(2) + e.major_axis.y.powi(2)).sqrt();
@@ -1221,3 +1204,16 @@ impl crate::command::DragSelection for TrimCommand {
 }
 
 // ══════════════════════════════════════════════════════════════════════════
+
+/// The stretch of a ray or construction line that a pick at `t_click`
+/// removes (#5194): from the nearest cut below it (or `lower`, a ray's base)
+/// to the nearest cut above it. An end that runs to infinity is drawn as far
+/// as the line itself is (1e6 units), so the preview marks only that side.
+fn infinite_removed_span(ts: &[f64], t_click: f64, lower: f64, direction: Vector3) -> (f64, f64) {
+    let reach = 1.0e6 / direction.x.hypot(direction.y).hypot(direction.z).max(1e-12);
+    let below = ts.iter().copied().filter(|&t| t < t_click).fold(lower, f64::max);
+    let above = ts.iter().copied().filter(|&t| t > t_click).fold(f64::INFINITY, f64::min);
+    let low = if below.is_finite() { below } else { above.min(t_click) - reach };
+    let high = if above.is_finite() { above } else { low.max(t_click) + reach };
+    (low, high)
+}

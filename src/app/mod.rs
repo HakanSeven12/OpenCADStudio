@@ -410,6 +410,9 @@ struct SelectionCycle {
     point: Point,
     handles: Vec<document::Handle>,
     modifiers: Option<(bool, bool)>,
+    /// A command's object pick (TRIM, EXTEND, ...): the picked point, fed
+    /// with the chosen object.
+    entity_pick: Option<glam::DVec3>,
 }
 
 /// The settled hover pick skips its wire sweep when the pick aperture holds

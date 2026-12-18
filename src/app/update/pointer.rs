@@ -1215,6 +1215,9 @@ impl OpenCADStudio {
                     return Task::none();
                 }
                 self.tabs[i].scene.set_hover_highlight(None);
+                if let Some(point) = cycle.entity_pick {
+                    return self.feed_command(crate::command::StepInput::EntityPick(handle, point));
+                }
                 if let Some((shift, remove)) = cycle.modifiers {
                     if !self.commit_point_selection(i, handle, shift, remove) {
                         return Task::none();

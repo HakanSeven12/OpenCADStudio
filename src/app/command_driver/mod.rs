@@ -2637,6 +2637,7 @@ impl OpenCADStudio {
                     point: self.quick_properties_anchor,
                     handles: candidates,
                     modifiers: None,
+                    entity_pick: None,
                 });
                 return Some(Task::none());
             }

@@ -190,7 +190,11 @@ fn resolve_px_hw_base(px_hw: f32) -> f32 {
     let draw_depth = in.params.z;
 
     let center_rel = (center_high - u.eye_high) + (center_low - u.eye_low);
-    let world_pos_rel = center_rel + (u_val * axis_x + v_val * axis_y) * ext;
+    // An arc's quad covers the arc alone, not its whole circle: a flat
+    // polyline bulge has a huge radius, and a circle-sized quad per segment
+    // shaded the screen many times over (#5205).
+    let local_xy = arc_quad_corner(u_val, v_val, radius, ext, in.axis_x.w, in.axis_y.w);
+    let world_pos_rel = center_rel + local_xy.x * axis_x + local_xy.y * axis_y;
 
     var clip_pos = u.view_rot * vec4<f32>(world_pos_rel, 1.0);
     raw_depth = clip_pos.zw;
@@ -201,7 +205,7 @@ fn resolve_px_hw_base(px_hw: f32) -> f32 {
     out.raw_depth = raw_depth;
     // Divided per fragment: WebGL2 has no noperspective interpolation (#3543).
     out.clip_xyw = vec3<f32>(clip_pos.xy, clip_pos.w);
-    out.local_pos = vec2<f32>(u_val * ext, v_val * ext);
+    out.local_pos = local_xy;
     out.radius = radius;
     out.hw_ends = vec2<f32>(hw_a, hw_b);
     out.color = color;
@@ -225,6 +229,35 @@ fn resolve_px_hw_base(px_hw: f32) -> f32 {
     out.is_world = is_world;
 
     return out;
+}
+
+// The quad corner (u, v in -1..1) in the circle's plane: the bounding box of
+// the arc from `sa` to `ea`, or of the whole circle, grown by the margin
+// `ext - radius`.
+fn arc_quad_corner(u_val: f32, v_val: f32, radius: f32, ext: f32, sa: f32, ea: f32) -> vec2<f32> {
+    var sweep = mod_tau(ea - sa);
+    if sweep <= 1e-5 && abs(ea - sa) > 1e-5 {
+        sweep = TAU;
+    }
+    if sweep >= TAU - 1e-5 {
+        return vec2<f32>(u_val, v_val) * ext;
+    }
+    let ps = vec2<f32>(cos(sa), sin(sa)) * radius;
+    let pe = vec2<f32>(cos(sa + sweep), sin(sa + sweep)) * radius;
+    var lo = min(ps, pe);
+    var hi = max(ps, pe);
+    for (var k = 0u; k < 4u; k++) {
+        let a = f32(k) * 0.25 * TAU;
+        if mod_tau(a - sa) <= sweep {
+            let p = vec2<f32>(cos(a), sin(a)) * radius;
+            lo = min(lo, p);
+            hi = max(hi, p);
+        }
+    }
+    let margin = ext - radius;
+    lo -= vec2<f32>(margin);
+    hi += vec2<f32>(margin);
+    return mix(lo, hi, vec2<f32>(u_val, v_val) * 0.5 + 0.5);
 }
 
 fn mod_tau(val: f32) -> f32 {

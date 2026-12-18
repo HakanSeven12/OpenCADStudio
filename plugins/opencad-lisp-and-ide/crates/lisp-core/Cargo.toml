@@ -6,3 +6,4 @@ license.workspace = true
 
 [dependencies]
 thiserror.workspace = true
+encoding_rs = "0.8"

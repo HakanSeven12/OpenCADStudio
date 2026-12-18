@@ -1126,6 +1126,45 @@ pub fn normalize_block_origins(doc: &mut Document) {
         if let Some(record) = doc.block_records.get_mut(&name) {
             record.base_point = Vector3::ZERO;
         }
+        shift_reference_clips(doc, &name, offset);
+    }
+}
+
+/// An XCLIP boundary ends in its block's coordinates, so it follows the
+/// block's contents when they move to a zero origin (#5201).
+fn shift_reference_clips(doc: &mut Document, block: &str, offset: document::types::Vector3) {
+    use document::objects::ObjectType;
+    let entry = |doc: &Document, dict: document::types::Handle, key: &str| {
+        let entries = match doc.objects.get(&dict)? {
+            ObjectType::Dictionary(d) => &d.entries,
+            ObjectType::DictionaryWithDefault(d) => &d.entries,
+            _ => return None,
+        };
+        entries
+            .iter()
+            .find(|(k, _)| k.trim().eq_ignore_ascii_case(key))
+            .map(|(_, h)| *h)
+    };
+    let filters: Vec<_> = doc
+        .entities()
+        .filter_map(|entity| match entity {
+            document::EntityType::Insert(insert)
+                if insert.block_name.eq_ignore_ascii_case(block) =>
+            {
+                let xdict = insert.common.xdictionary_handle.filter(|h| !h.is_null())?;
+                let filter = entry(doc, xdict, "ACAD_FILTER")?;
+                entry(doc, filter, "SPATIAL")
+            }
+            _ => None,
+        })
+        .collect();
+    for handle in filters {
+        if let Some(ObjectType::SpatialFilter(filter)) = doc.objects.get_mut(&handle) {
+            let m = &mut filter.inverse_block_transform.m;
+            m[0][3] += offset.x;
+            m[1][3] += offset.y;
+            m[2][3] += offset.z;
+        }
     }
 }
 

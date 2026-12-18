@@ -21,6 +21,51 @@ mod locale_catalog;
 #[folder = "../../locales/"]
 struct Localizations;
 
+/// Folders whose `<tag>/<file>` is read instead of the embedded copy, so a
+/// translation can be tried or fixed without a new build (#5171): the
+/// `locales` folder in the user's config folder, then the one next to the
+/// executable.
+#[cfg(not(target_arch = "wasm32"))]
+fn override_dirs() -> &'static [std::path::PathBuf] {
+    static DIRS: OnceLock<Vec<std::path::PathBuf>> = OnceLock::new();
+    DIRS.get_or_init(|| {
+        let exe_dir = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf));
+        crate::config::config_dir()
+            .into_iter()
+            .chain(exe_dir)
+            .map(|dir| dir.join("locales"))
+            .collect()
+    })
+}
+
+/// A locale file (`de-DE/opencadstudio.ftl`): the first override folder that
+/// has it, else the embedded one.
+fn locale_file(path: &str) -> Option<Cow<'static, [u8]>> {
+    #[cfg(not(target_arch = "wasm32"))]
+    for dir in override_dirs() {
+        if let Ok(data) = std::fs::read(dir.join(path)) {
+            return Some(Cow::Owned(data));
+        }
+    }
+    Localizations::get(path).map(|file| file.data)
+}
+
+/// The catalogs as the loader sees them: [`locale_file`] for each file, the
+/// embedded set for which languages exist.
+struct Locales;
+
+impl i18n_embed::I18nAssets for Locales {
+    fn get_files(&self, file_path: &str) -> Vec<Cow<'_, [u8]>> {
+        locale_file(file_path).into_iter().collect()
+    }
+
+    fn filenames_iter(&self) -> Box<dyn Iterator<Item = String> + '_> {
+        Box::new(Localizations::iter().map(|name| name.to_string()))
+    }
+}
+
 /// User-selectable UI language. `System` keeps following the platform's
 /// preferred locale while explicit choices remain stable across restarts.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq, Serialize, Deserialize)]
@@ -224,7 +269,7 @@ fn load_language(
         requested.push(loader.fallback_language().clone());
     }
     #[allow(unused_variables)]
-    let selected = i18n_embed::select(loader, &Localizations, &requested)?;
+    let selected = i18n_embed::select(loader, &Locales, &requested)?;
     #[cfg(not(target_arch = "wasm32"))]
     if let Some(language) = selected.first() {
         ocs_plugin_api::process::set_host_language(&language.to_string());
@@ -265,7 +310,7 @@ pub fn loader() -> &'static FluentLanguageLoader {
         if let Err(error) = load_language(&loader, Language::System) {
             eprintln!("Unable to load system UI language: {error}");
             loader
-                .load_languages(&Localizations, &[loader.fallback_language().clone()])
+                .load_languages(&Locales, &[loader.fallback_language().clone()])
                 .expect("fallback UI language must be embedded");
         }
         loader
@@ -732,9 +777,9 @@ pub fn command_summary(name: &str) -> Option<&'static str> {
         .entry(tag.clone())
         .or_insert_with(|| {
             let mut table = Table::default();
-            if let Some(file) = Localizations::get(&format!("{tag}/command-summaries.txt")) {
+            if let Some(file) = locale_file(&format!("{tag}/command-summaries.txt")) {
                 let text: &'static str =
-                    Box::leak(String::from_utf8_lossy(&file.data).into_owned().into_boxed_str());
+                    Box::leak(String::from_utf8_lossy(&file).into_owned().into_boxed_str());
                 for line in text.lines().filter(|line| !line.starts_with('#')) {
                     if let Some((key, summary)) = line.split_once(" = ") {
                         table.insert(key.trim().into(), summary.trim());

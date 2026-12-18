@@ -1110,6 +1110,22 @@ impl DocumentTab {
         self.document_opened_pending = true;
     }
 
+    /// Automation replaces the document in place without installing the GUI
+    /// open worker's caches. A handle can recur in an unrelated drawing.
+    pub(super) fn reset_automated_drawing_references(&mut self) {
+        self.xref_unloaded =
+            crate::io::xref_model::UnloadSet::from_document(&self.scene.session.document);
+        self.xref_relative_on_save.clear();
+        self.xref_stat_cache = Default::default();
+        self.xref_notified.clear();
+        self.xref_missing = 0;
+        self.xref_report.clear();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.ifc_reload_cache = Default::default();
+        }
+    }
+
     /// A fresh drawing replaced this tab's content in place, without a file
     /// load to announce (CLEAR and its ribbon tool): work started against the
     /// cleared drawing sees the new generation and drops its result.

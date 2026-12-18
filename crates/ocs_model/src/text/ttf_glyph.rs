@@ -2090,10 +2090,16 @@ fn build_shaped(family: &str, text: &str) -> Option<ShapedRun> {
     let mut fs = font_system().lock().unwrap_or_else(|e| e.into_inner());
     // A styled family shapes with the bold / italic face it names.
     let (name, bold, italic) = sysfont::split_style(family);
-    let attrs = if name.is_empty() {
-        Attrs::new()
-    } else {
-        Attrs::new().family(Family::Name(name))
+    // The shaper's own database knows a face like Arial Narrow only by its
+    // typographic family, Arial, at its own width and weight.
+    let typographic = sysfont::typographic_face(name);
+    let attrs = match &typographic {
+        _ if name.is_empty() => Attrs::new(),
+        Some((family, stretch, weight)) => Attrs::new()
+            .family(Family::Name(family))
+            .stretch(*stretch)
+            .weight(*weight),
+        None => Attrs::new().family(Family::Name(name)),
     };
     let attrs = if bold {
         attrs.weight(cosmic_text::Weight::BOLD)

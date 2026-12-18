@@ -67,7 +67,12 @@ fn acquire_headless_context() -> Result<HeadlessGpuContext, String> {
     let instance = wgpu::Instance::new(desc);
 
     let mut candidates: Vec<wgpu::Adapter> = Vec::new();
-    if let Ok(hw) = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())) {
+    // The same adapter the window asks for (bootstrap.rs), so a capture
+    // draws on the GPU the window does (#5200).
+    if let Ok(hw) = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::HighPerformance,
+        ..Default::default()
+    })) {
         candidates.push(hw);
     }
     if let Ok(sw) = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
@@ -112,7 +117,7 @@ fn acquire_headless_context() -> Result<HeadlessGpuContext, String> {
                     device,
                     queue,
                     pipeline,
-                    adapter_name: info.name,
+                    adapter_name: format!("{} ({:?})", info.name, info.backend),
                     software,
                 });
             }

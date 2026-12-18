@@ -485,6 +485,7 @@ mod title_bar_tests {
             .iter()
             .find(|w| w.id == doc_win)
             .is_some_and(|w| !w.title_bar_pressed));
+        crate::app::tool_windows::unregister_document_window(doc_win);
     }
 }
 

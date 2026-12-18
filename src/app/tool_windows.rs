@@ -3509,7 +3509,6 @@ pub(in crate::app) mod tests {
         let mut app = OpenCADStudio::new_for_test();
         let main_id = iced::window::Id::unique();
         app.windows.main_window = Some(main_id);
-        set_main_window(main_id);
 
         let _ = app.update_root(Message::Tab(TabMsg::New));
         let _ = app.update_root(Message::Tab(TabMsg::New));
@@ -3579,7 +3578,6 @@ pub(in crate::app) mod tests {
         let mut app = OpenCADStudio::new_for_test();
         let main_id = iced::window::Id::unique();
         app.windows.main_window = Some(main_id);
-        set_main_window(main_id);
 
         let _ = app.update_root(Message::Tab(TabMsg::New));
         let _ = app.update_root(Message::Tab(TabMsg::New));
@@ -3603,7 +3601,6 @@ pub(in crate::app) mod tests {
         let mut app = OpenCADStudio::new_for_test();
         let main_id = iced::window::Id::unique();
         app.windows.main_window = Some(main_id);
-        set_main_window(main_id);
         app.windows.wayland_toplevel_drag = true;
 
         let _ = app.update_root(Message::Tab(TabMsg::New));
@@ -3639,7 +3636,6 @@ pub(in crate::app) mod tests {
         let mut app = OpenCADStudio::new_for_test();
         let main_id = iced::window::Id::unique();
         app.windows.main_window = Some(main_id);
-        set_main_window(main_id);
 
         let _ = app.update_root(Message::Tab(TabMsg::New));
         let _ = app.update_root(Message::Tab(TabMsg::New));
@@ -3687,6 +3683,7 @@ pub(in crate::app) mod tests {
         assert_eq!(app.tabs[app.active_tab].id, second_id);
         assert!(app.tabs[first_idx].active_cmd.is_none());
         assert!(app.tabs[first_idx].dyn_fields.is_empty());
+        unregister_document_window(doc_win);
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -3696,7 +3693,6 @@ pub(in crate::app) mod tests {
         let mut app = OpenCADStudio::new_for_test();
         let main_id = iced::window::Id::unique();
         app.windows.main_window = Some(main_id);
-        set_main_window(main_id);
 
         let _ = app.update_root(Message::Tab(TabMsg::New));
         let tab_id = app.tabs[app.active_tab].id;
@@ -3726,5 +3722,8 @@ pub(in crate::app) mod tests {
             Some((Point::new(20.0, 25.0), app.active_tab))
         );
         assert_eq!(app.pointer_pulses.move_withheld, 2);
+        if let Some(doc_win) = app.doc_window_id(tab_id) {
+            unregister_document_window(doc_win);
+        }
     }
 }

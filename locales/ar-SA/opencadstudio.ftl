@@ -8165,6 +8165,7 @@ review-note-dialog =
     .options-section = Review Notes
     .options-name = Name on review notes
     .options-name-hint = Computer user name
+    .save-loss = { $count } review note(s): each conversation is saved as a single-line attribute, which other programs show on one line
 dwgprops-dialog =
     .title = Drawing Properties
     .tab-general = General

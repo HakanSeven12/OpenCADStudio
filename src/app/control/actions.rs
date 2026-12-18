@@ -6449,6 +6449,7 @@ impl OpenCADStudio {
                     ("depth", &mut state.depth),
                     ("x", &mut state.options.x),
                     ("y", &mut state.options.y),
+                    ("rotation", &mut state.options.rotation),
                 ] {
                     match req.get(key) {
                         Some(Value::String(s)) => *field = s.clone(),

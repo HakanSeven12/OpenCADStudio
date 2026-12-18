@@ -8371,6 +8371,8 @@ dgn-import =
     .nothing-to-import = The DGN model has nothing that can be imported.
 
 ifc2plan =
+    .rotation-hint = धनात्मक कोण प्रविष्टि बिंदु के चारों ओर घड़ी की विपरीत दिशा में घुमाते हैं।
+    .invalid-rotation = डिग्री में मान्य घुमाव कोण दर्ज करें।
     .block-label = ब्लॉक
     .lines-info = IFC लिंक के बिना हर रेखा अलग संपादित करें।
     .block-info = IFC लिंक के बिना एक स्थानीय ब्लॉक।

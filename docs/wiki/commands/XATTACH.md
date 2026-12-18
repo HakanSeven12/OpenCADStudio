@@ -12,7 +12,13 @@ ribbon: Insert tab › Reference panel (Attach XREF)
    - `Enter X scale factor, specify opposite corner, or [Corner/XYZ] <1>:` and `Enter Y scale factor <use X scale factor>:`
    - `Specify rotation angle <0>:`
 
-For an IFC file, choose the storey, cut height and viewing depth in the **IFC Floor Plan** dialog, then click **Attach**. The cut height and the viewing depth are lengths in the drawing unit (`120cm`); a box whose text does not read shows a red edge. The floor plan uses the `IFC-CUT`, `IFC-PROJECTION` and `IFC-TERRAIN` layers. OCS saves the source path and the floor plan settings in the host DWG or DXF. It regenerates the plan from the IFC when you reopen the drawing or run `XRELOAD`.
+For an IFC file, **IFC Floor Plan** opens with **XREF** selected. Choose the storey and enter the cut height and view depth in metres. Choose the drawing origin, enter X and Y in drawing units, or choose **On screen** to pick the insertion point after clicking **Attach**. Choose a quarter turn or enter a rotation in degrees. Positive values turn the plan counterclockwise about the insertion point.
+
+- **Standard** puts cut lines on `IFC-CUT` and visible lines below the cut on `IFC-PROJECTION`, including site geometry. Existing references that use `IFC-TERRAIN` keep their original layer scheme.
+- **By object type** lists the classes with geometry in the loaded model. The selected floor plan uses only the layers it needs. For example, `IfcWallStandardCase` and `IfcWall` share `IFC-WALL`.
+- **Current layer** uses the active drawing layer for the insertion. The reference geometry inherits it through layer 0.
+
+The host DWG or DXF stores the source path, plan settings, insertion point and rotation. Use `XRELOAD` to update a linked plan. To create an independent copy in the current drawing, select **Loose objects** or **Block** instead.
 
 In the web app, the browser keeps the selected IFC bytes for the current session. To update an IFC or supply a missing source, drop the IFC with the matching filename on the page, then run `XRELOAD` or use **Refresh** in External References. A fresh browser session needs the referenced IFC files again.
 

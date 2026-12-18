@@ -8385,6 +8385,8 @@ dgn-import =
     .nothing-to-import = The DGN model has nothing that can be imported.
 
 ifc2plan =
+    .rotation-hint = Positive Winkel drehen gegen den Uhrzeigersinn um den Einfügepunkt.
+    .invalid-rotation = Geben Sie einen gültigen Drehwinkel in Grad ein.
     .block-label = Block
     .lines-info = Linien einzeln bearbeiten. Keine IFC-Verknüpfung.
     .block-info = Als lokalen Block ohne IFC-Verknüpfung einfügen.

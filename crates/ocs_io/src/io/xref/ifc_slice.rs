@@ -529,7 +529,10 @@ pub fn tracked_view(
     cut: f64,
     depth: f64,
 ) -> Result<View, String> {
-    View::new(model, storey, cut, depth)?.tracked(ProjectionProfile::Current, &fresh_token()?)
+    let mut view = View::new(model, storey, cut, depth)?
+        .tracked(ProjectionProfile::Current, &fresh_token()?)?;
+    view.layers = ocs_ifc::layers::LayerMode::Standard;
+    Ok(view)
 }
 
 #[cfg(test)]

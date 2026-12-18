@@ -8359,6 +8359,8 @@ dgn-import =
     .nothing-to-import = 该 DGN 模型没有可导入的内容。
 
 ifc2plan =
+    .rotation-hint = 正角度以插入点为中心逆时针旋转。
+    .invalid-rotation = 请输入有效的旋转角度（度）。
     .block-label = 块
     .lines-info = 可单独编辑每条线，不关联 IFC 文件。
     .block-info = 插入一个不关联 IFC 文件的本地块。

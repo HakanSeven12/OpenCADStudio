@@ -1218,7 +1218,7 @@ impl OpenCADStudio {
                 sized_flow(
                     ex,
                     780,
-                    588,
+                    674,
                     |flow| crate::ui::window::ifc_plan::view(state, flow),
                 )
             }

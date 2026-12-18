@@ -10,7 +10,7 @@ fn ifc_warning_is_visible_and_create_remains_enabled() {
     let height = {
         let mut loading = Simulator::with_size(
             iced::Settings::default(),
-            (780., 588.),
+            (780., 674.),
             view(&state, ModalSizing::INTRINSIC),
         );
         let cancel_bounds = loading.find(cancel.as_str()).unwrap().bounds();

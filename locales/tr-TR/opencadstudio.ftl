@@ -8306,6 +8306,8 @@ dgn-import =
     .nothing-to-import = DGN modelinde içe aktarılabilecek bir şey yok.
 
 ifc2plan =
+    .rotation-hint = Pozitif açılar, ekleme noktası etrafında saat yönünün tersine döndürür.
+    .invalid-rotation = Derece cinsinden geçerli bir döndürme açısı girin.
     .block-label = Blok
     .lines-info = Çizgileri IFC bağlantısı olmadan ayrı ayrı düzenleyin.
     .block-info = IFC bağlantısı olmayan tek bir yerel blok.

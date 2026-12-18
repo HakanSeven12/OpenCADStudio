@@ -639,7 +639,7 @@ impl OpenCADStudio {
         view: &crate::io::xref::ifc_slice::View,
         read: crate::io::xref::XrefRead,
     ) {
-        self.place_ifc_at(i, path, view, read, [0., 0.]);
+        self.place_ifc_at(i, path, view, read, [0., 0.], 0.);
     }
 
     pub(super) fn place_ifc_at(
@@ -649,11 +649,13 @@ impl OpenCADStudio {
         view: &crate::io::xref::ifc_slice::View,
         read: crate::io::xref::XrefRead,
         point: [f64; 2],
+        rotation: f64,
     ) {
         let mut insert = document::entities::Insert::new(
             "",
             document::types::Vector3::new(point[0], point[1], 0.),
         );
+        insert.rotation = rotation;
         view.set_on_insert(&mut insert);
         let request = XrefAttachRequest {
             path: path.to_string_lossy().into_owned(),

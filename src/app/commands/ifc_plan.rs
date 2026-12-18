@@ -295,6 +295,9 @@ impl OpenCADStudio {
                     state.error = Some("Attach an IFC slice to a DWG or DXF drawing.".into());
                     return Task::none();
                 }
+                if state.options.rotation_degrees().is_none() {
+                    return Task::none();
+                }
                 if state.options.location == Location::Pick && state.picked.is_none() {
                     return self.pick_ifc_insertion();
                 }
@@ -407,6 +410,9 @@ impl OpenCADStudio {
                         let Some(point) = state.position() else {
                             return Task::none();
                         };
+                        let Some(degrees) = state.options.rotation_degrees() else {
+                            return Task::none();
+                        };
                         let Some((tab_id, generation)) = state
                             .target
                             .as_ref()
@@ -427,7 +433,7 @@ impl OpenCADStudio {
                         }
                         let ready = std::sync::Arc::unwrap_or_clone(ready);
                         self.finish_ifc_dialog();
-                        self.place_ifc_at(i, &ready.path, &ready.view, ready.read, point);
+                        self.place_ifc_at(i, &ready.path, &ready.view, ready.read, point, degrees.to_radians());
                     }
                     Err(error) => state.error = Some(error),
                 }
@@ -1189,6 +1195,15 @@ mod upgrade_tests {
                 _ => None,
             })
             .unwrap();
+        let EntityType::Insert(reference) = doc.get_entity(insert).unwrap() else {
+            panic!()
+        };
+        let (s, c) = reference.rotation.sin_cos();
+        let world = |p: Vector3| {
+            reference.insert_point + Vector3::new(c * p.x - s * p.y, s * p.x + c * p.y, 0.)
+        };
+        let first = world(first);
+        let second = if two_anchors { world(second) } else { second };
         let dimension = doc
             .add_entity(EntityType::Dimension(Box::new(
                 document::entities::Dimension::Linear(
@@ -1327,6 +1342,36 @@ mod upgrade_tests {
                 "{name}: undo restored the two links"
             );
         }
+    }
+
+    #[test]
+    fn actual_ifc_rotated_insert_follows_model_displacement_in_drawing_coordinates() {
+        let _lock = crate::headless_ui_lock();
+        let (mut app, dir, block) = setup();
+        offer(&mut app, dir.path(), block);
+        apply_method(&mut app, crate::ui::window::ifc_xref_details::DrawingMethod::Current);
+        let doc = &mut app.tabs[app.active_tab].scene.session.document;
+        let h = doc.entities().find_map(|e| match e {
+            EntityType::Insert(i) if i.block_name == "IFC" => Some(i.common.handle),
+            _ => None,
+        }).unwrap();
+        let EntityType::Insert(insert) = doc.get_entity_mut(h).unwrap() else { panic!() };
+        let radians = 43_f64.to_radians();
+        insert.rotation = radians;
+        insert.insert_point = Vector3::new(12000., -2000., 0.);
+        let (dim, _, first, second) = add_follow_dimension(&mut app, block, true, true);
+        let source = std::str::from_utf8(ifc_plan::TWO_WALLS_FIXTURE)
+            .unwrap().replace("(6.,0.,0.)", "(7.,0.,0.)");
+        std::fs::write(dir.path().join("building.ifc"), source).unwrap();
+        let task = app.dispatch_command("XRELOAD");
+        app.drive_headless_task(task).unwrap();
+        let (after, fixed) = dimension_points(&app, dim);
+        assert!((after.x - first.x - 1000. * radians.cos()).abs() < 0.01);
+        assert!((after.y - first.y - 1000. * radians.sin()).abs() < 0.01);
+        assert!((fixed.x - second.x).abs() < 0.01 && (fixed.y - second.y).abs() < 0.01);
+        assert_eq!(ifc_slice::unresolved(
+            &app.tabs[app.active_tab].scene.session.document, Some(dim), Some(block)
+        ), 0);
     }
 
     #[test]

@@ -8403,6 +8403,8 @@ dgn-import =
     .nothing-to-import = The DGN model has nothing that can be imported.
 
 ifc2plan =
+    .rotation-hint = تدور الزوايا الموجبة عكس عقارب الساعة حول نقطة الإدراج.
+    .invalid-rotation = أدخل زاوية دوران صالحة بالدرجات.
     .block-label = كتلة
     .lines-info = حرّر كل خط على حدة دون ارتباط بملف IFC.
     .block-info = كتلة محلية واحدة دون ارتباط بملف IFC.

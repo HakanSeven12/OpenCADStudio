@@ -8386,6 +8386,8 @@ dgn-import =
     .nothing-to-import = The DGN model has nothing that can be imported.
 
 ifc2plan =
+    .rotation-hint = 양의 각도는 삽입점을 중심으로 시계 반대 방향으로 회전합니다.
+    .invalid-rotation = 유효한 회전 각도를 도 단위로 입력하세요.
     .block-label = 블록
     .lines-info = IFC 연결 없이 각 선을 개별 편집합니다.
     .block-info = IFC 연결 없이 로컬 블록 하나로 삽입합니다.

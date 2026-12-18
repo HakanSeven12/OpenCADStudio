@@ -37,6 +37,7 @@ pub struct Options {
     pub host_units: i16,
     pub x: String,
     pub y: String,
+    pub rotation: String,
     pub show_layers: bool,
 }
 impl Default for Options {
@@ -48,8 +49,17 @@ impl Default for Options {
             host_units: 6,
             x: "0".into(),
             y: "0".into(),
+            rotation: "0".into(),
             show_layers: false,
         }
+    }
+}
+
+impl Options {
+    /// Always degrees counterclockwise, independent of ANGBASE, ANGDIR and AUNITS.
+    pub fn rotation_degrees(&self) -> Option<f64> {
+        crate::entities::common::parse_typed_degrees(&self.rotation)
+            .map(|degrees| degrees.rem_euclid(360.0))
     }
 }
 
@@ -60,6 +70,8 @@ pub enum Setting {
     Layers(LayerMode),
     X(String),
     Y(String),
+    Rotation(String),
+    Preset(u16),
     Details,
 }
 
@@ -99,6 +111,8 @@ impl IfcPlanDialog {
             Setting::Layers(v) => self.options.layers = v,
             Setting::X(v) => self.options.x = v,
             Setting::Y(v) => self.options.y = v,
+            Setting::Rotation(v) => self.options.rotation = v,
+            Setting::Preset(v) => self.options.rotation = v.to_string(),
             Setting::Details => self.options.show_layers = !self.options.show_layers,
         }
     }
@@ -385,6 +399,30 @@ pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Ele
         .align_y(iced::Center)
         .height(18),
     });
+    let rotation = o.rotation_degrees();
+    let presets = [0u16, 90, 180, 270];
+    let chosen = presets
+        .into_iter()
+        .find(|&v| rotation == Some(f64::from(v)))
+        .unwrap_or(u16::MAX);
+    placement = placement
+        .push(caption(crate::tr!("common", "rotation")))
+        .push(
+            row![
+                segmented(
+                    presets.into_iter().map(|v| (v, format!("{v}°"))).collect(),
+                    chosen,
+                    Setting::Preset,
+                    editable
+                ),
+                container(input(&o.rotation, |s| IfcPlanMsg::Setting(Setting::Rotation(s))))
+                    .width(78),
+                text("°").size(12)
+            ]
+            .spacing(6)
+            .align_y(iced::Center),
+        )
+        .push(text(crate::tr!("ifc2plan", "rotation-hint")).size(11));
     let mut layers = column![
         segmented(
             vec![
@@ -419,6 +457,7 @@ pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Ele
                 .collect(),
             LayerMode::Current => vec![&state.current_layer],
             LayerMode::Standard => crate::ifc_plan::LAYERS.map(|v| v.0).to_vec(),
+            LayerMode::LegacyStandard => crate::ifc_plan::LEGACY_LAYERS.map(|v| v.0).to_vec(),
         };
         let mut grid = column![].spacing(3);
         let columns = match names.iter().map(|name| name.len()).max().unwrap_or(0) {
@@ -471,7 +510,8 @@ pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Ele
     ]
     .spacing(8)
     .width(Length::FillPortion(61));
-    let ready = editable && state.elevations().is_some() && state.position().is_some();
+    let ready = editable && state.elevations().is_some() && state.position().is_some()
+        && rotation.is_some();
     let status = if state.pending {
         if state.model.is_none() {
             crate::tr!("ifc2plan", "reading")
@@ -484,6 +524,8 @@ pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Ele
         err.clone()
     } else if state.selected.is_none() {
         crate::tr!("ifc2plan", "choose-storey")
+    } else if rotation.is_none() {
+        crate::tr!("ifc2plan", "invalid-rotation")
     } else if !ready {
         crate::tr!("ifc2plan", "check-values")
     } else {
@@ -508,7 +550,11 @@ pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Ele
             ]
             .spacing(8)
             .align_y(iced::Center),
-            scrollable(row![left, right].spacing(10)).height(406),
+            scrollable(row![left, right].spacing(10)).height(if sizing.height == Fill {
+                Fill
+            } else {
+                Length::Fixed(492.0)
+            }),
             container(scrollable(status)).height(42).width(Fill),
             row![
                 text(format!(
@@ -569,7 +615,7 @@ mod tests {
             let loading_height = {
                 let mut loading = Simulator::with_size(
                     iced::Settings::default(),
-                    (780.0, 588.0),
+                    (780.0, 674.0),
                     view(&state, ModalSizing::INTRINSIC),
                 );
                 let footer = loading.find(cancel.as_str()).unwrap().bounds();
@@ -586,6 +632,8 @@ mod tests {
                 view(&state, ModalSizing::FILL),
             );
             for label in [
+                crate::tr!("common", "rotation"),
+                "90°".to_owned(),
                 crate::tr!("ifc2plan", "storey").to_uppercase(),
                 format!("{} (m)", crate::tr!("ifc2plan", "cut-label")),
                 format!("{} (m)", crate::tr!("ifc2plan", "depth-label")),
@@ -638,6 +686,20 @@ mod typed_unit_tests {
         d.height = "1200 mm".into();
         assert_eq!(d.position(), Some([1200., -2.]));
         assert_eq!(d.cut_offset(), Some(1.2));
+    }
+
+    #[test]
+    fn ifc_rotation_accepts_decimal_commas_and_normalizes_negative_angles() {
+        let mut d = IfcPlanDialog::new("two-walls.ifc".into());
+        assert_eq!(d.options.rotation_degrees(), Some(0.));
+        d.change(super::Setting::Rotation("-17,5".into()));
+        assert_eq!(d.options.rotation_degrees(), Some(342.5));
+        d.change(super::Setting::Preset(270));
+        assert_eq!(d.options.rotation_degrees(), Some(270.));
+        for invalid in ["", "NaN", "inf", "12 mm"] {
+            d.change(super::Setting::Rotation(invalid.into()));
+            assert_eq!(d.options.rotation_degrees(), None, "{invalid}");
+        }
     }
 
     #[test]

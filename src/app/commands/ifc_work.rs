@@ -373,7 +373,9 @@ impl OpenCADStudio {
                         return;
                     }
                 };
-                let Some([x, y]) = state.position() else {
+                let (Some([x, y]), Some(degrees)) =
+                    (state.position(), state.options.rotation_degrees())
+                else {
                     return;
                 };
                 app.dialogs.import_dialogs.previous_ifc_plan = state.previous();
@@ -388,6 +390,7 @@ impl OpenCADStudio {
                 }
                 let mut insert =
                     document::entities::Insert::new(&name, document::types::Vector3::new(x, y, 0.));
+                insert.rotation = degrees.to_radians();
                 view.set_on_insert(&mut insert);
                 app.refresh_layer_panel();
                 let _ =

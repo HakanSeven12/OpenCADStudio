@@ -58,7 +58,7 @@ impl View {
                 .ok_or("IFC storey GlobalId is missing.")?
         };
         Ok(Self {
-            layers: Default::default(),
+            layers: ocs_ifc::layers::LayerMode::LegacyStandard,
             project,
             storey,
             cut,
@@ -104,7 +104,8 @@ impl View {
         if let Some(token) = &self.token {
             record.add_value(XDataValue::String(token.clone()));
             match self.layers {
-                ocs_ifc::layers::LayerMode::Standard => (),
+                ocs_ifc::layers::LayerMode::LegacyStandard => (),
+                ocs_ifc::layers::LayerMode::Standard => record.add_value(XDataValue::String("layers/roles-1".into())),
                 ocs_ifc::layers::LayerMode::LegacyObject => record.add_value(XDataValue::String("layers/object-1".into())),
                 ocs_ifc::layers::LayerMode::Object => record.add_value(XDataValue::String("layers/object-2".into())),
                 ocs_ifc::layers::LayerMode::Current => record.add_value(XDataValue::String("layers/inherit-1".into())),
@@ -118,6 +119,7 @@ impl View {
         let (fields, layers) = match record.values.as_slice() {
             [XDataValue::String(v), _, _, _, _, _, _, XDataValue::String(mode)] if v == "tracked-v1" => {
                 let mode = match mode.as_str() {
+                    "layers/roles-1" => ocs_ifc::layers::LayerMode::Standard,
                     "layers/object-1" => ocs_ifc::layers::LayerMode::LegacyObject,
                     "layers/object-2" => ocs_ifc::layers::LayerMode::Object,
                     "layers/inherit-1" => ocs_ifc::layers::LayerMode::Current,
@@ -125,7 +127,7 @@ impl View {
                 };
                 (&record.values[..7],mode)
             }
-            values => (values, ocs_ifc::layers::LayerMode::Standard),
+            values => (values, ocs_ifc::layers::LayerMode::LegacyStandard),
         };
         let (values, profile, token, accepted_generation) = match fields {
             [XDataValue::String(version), ..] if version == "v1" && record.values.len() == 5 => (

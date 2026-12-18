@@ -8388,6 +8388,8 @@ dgn-import =
     .nothing-to-import = DGN modelida import qilinadigan heç narsa yöq.
 
 ifc2plan =
+    .rotation-hint = Musbat burchak kiritish nuqtasi atrofida soat miliga teskari yo‘nalishda aylantiradi.
+    .invalid-rotation = Yaroqli burilish burchagini darajalarda kiriting.
     .block-label = Blok
     .lines-info = Chiziqlarni IFC bilan bog‘lamasdan alohida tahrirlang.
     .block-info = IFC bilan bog‘lanmagan bitta mahalliy blok.

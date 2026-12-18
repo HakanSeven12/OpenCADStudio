@@ -8394,6 +8394,8 @@ dgn-import =
     .nothing-to-import = Mô hình DGN không có nội dung nào có thể nhập.
 
 ifc2plan =
+    .rotation-hint = Góc dương xoay ngược chiều kim đồng hồ quanh điểm chèn.
+    .invalid-rotation = Nhập góc xoay hợp lệ theo độ.
     .block-label = Khối
     .lines-info = Chỉnh sửa từng đường riêng lẻ, không liên kết IFC.
     .block-info = Một khối cục bộ không liên kết IFC.

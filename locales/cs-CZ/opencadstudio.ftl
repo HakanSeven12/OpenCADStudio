@@ -8390,6 +8390,8 @@ dgn-import =
     .nothing-to-import = Model DGN neobsahuje nic, co by bylo možné importovat.
 
 ifc2plan =
+    .rotation-hint = Kladný úhel otáčí kolem bodu vložení proti směru hodinových ručiček.
+    .invalid-rotation = Zadejte platný úhel otočení ve stupních.
     .block-label = Blok
     .lines-info = Jednotlivě upravitelné čáry bez vazby na IFC.
     .block-info = Jeden místní blok bez vazby na IFC.

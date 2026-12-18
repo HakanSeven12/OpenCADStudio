@@ -348,6 +348,24 @@ pub fn prepare(
     }
 }
 
+// The stored comparison recipe still records IFC-TERRAIN for site-only
+// spans. Resolve the visible layer without changing that evidence or its keys.
+fn display_role(
+    layers: ocs_ifc::layers::LayerMode,
+    line: &bim_drawing::compare::ComparisonLine,
+) -> Option<&str> {
+    use bim_drawing::output::ProjectionRole;
+    let style = line.presentation.style.as_deref()?;
+    if layers == ocs_ifc::layers::LayerMode::Standard && style == ocs_ifc::TERRAIN_LAYER {
+        Some(match line.role {
+            ProjectionRole::Cut => ocs_ifc::CUT_LAYER,
+            ProjectionRole::Projected => ocs_ifc::PROJECTION_LAYER,
+        })
+    } else {
+        Some(style)
+    }
+}
+
 fn source_document(
     layers: ocs_ifc::layers::LayerMode,
     mut cad: CadPlan,
@@ -357,6 +375,14 @@ fn source_document(
     let mut doc = Document::new();
     doc.header.insertion_units = 4;
     super::super::register_app(&mut doc, ocs_ifc::source::APPLICATION);
+    if layers == ocs_ifc::layers::LayerMode::Standard {
+        for (entity, line) in cad.entities.iter_mut().zip(&packet.view.lines) {
+            if entity.common().layer == ocs_ifc::TERRAIN_LAYER {
+                entity.common_mut().layer = display_role(layers, line)
+                    .ok_or("Missing IFC comparison style")?.to_owned();
+            }
+        }
+    }
     // Layer zero in a referenced block inherits the host INSERT's layer.
     layers.apply(&mut doc, &mut cad.entities, "0")?;
     for warning in warnings.iter().chain(&cad.warnings) {
@@ -404,7 +430,9 @@ fn validate_source(doc: &Document, p: &SavedIfcXrefSnapshotV1, layers: ocs_ifc::
         if ends != p.view.lines[i].ends_metres
             || line.start.z != 0.
             || line.end.z != 0.
-            || p.view.lines[i].presentation.style.as_deref().map(|role| layers.name(&line.common, role, "0")).as_deref() != Some(line.common.layer.as_str())
+            || display_role(layers, &p.view.lines[i])
+                .map(|role| layers.name(&line.common, role, "0")).as_deref()
+                != Some(line.common.layer.as_str())
             || keys.len() != 1
             || u64::from_str_radix(keys[0], 16).ok() != Some(h.value())
         {

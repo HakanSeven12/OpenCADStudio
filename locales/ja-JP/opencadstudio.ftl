@@ -8372,6 +8372,8 @@ dgn-import =
     .nothing-to-import = The DGN model has nothing that can be imported.
 
 ifc2plan =
+    .rotation-hint = 正の角度は挿入点を中心に反時計回りに回転します。
+    .invalid-rotation = 有効な回転角度を度単位で入力してください。
     .block-label = ブロック
     .lines-info = 各線分を個別に編集できます。IFC とのリンクはありません。
     .block-info = IFC とリンクしない単一のローカルブロックとして挿入します。

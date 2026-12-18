@@ -8387,6 +8387,8 @@ dgn-import =
     .nothing-to-import = The DGN model has nothing that can be imported.
 
 ifc2plan =
+    .rotation-hint = Положителният ъгъл завърта обратно на часовниковата стрелка около точката на вмъкване.
+    .invalid-rotation = Въведете валиден ъгъл на завъртане в градуси.
     .block-label = Блок
     .lines-info = Редактирайте линиите поотделно без връзка с IFC.
     .block-info = Един локален блок без връзка с IFC.

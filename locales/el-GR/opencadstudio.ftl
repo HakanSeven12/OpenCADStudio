@@ -8387,6 +8387,8 @@ dgn-import =
     .nothing-to-import = The DGN model has nothing that can be imported.
 
 ifc2plan =
+    .rotation-hint = Οι θετικές γωνίες περιστρέφουν αριστερόστροφα γύρω από το σημείο εισαγωγής.
+    .invalid-rotation = Εισαγάγετε έγκυρη γωνία περιστροφής σε μοίρες.
     .block-label = Μπλοκ
     .lines-info = Επεξεργασία μεμονωμένων γραμμών χωρίς σύνδεση IFC.
     .block-info = Ένα τοπικό μπλοκ χωρίς σύνδεση IFC.

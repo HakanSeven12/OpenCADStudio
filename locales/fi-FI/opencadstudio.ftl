@@ -8384,6 +8384,8 @@ dgn-import =
     .nothing-to-import = The DGN model has nothing that can be imported.
 
 ifc2plan =
+    .rotation-hint = Positiivinen kulma kiertää vastapäivään lisäyspisteen ympäri.
+    .invalid-rotation = Anna kelvollinen kiertokulma asteina.
     .block-label = Lohko
     .lines-info = Muokkaa viivoja erikseen ilman IFC-linkkiä.
     .block-info = Yksi paikallinen lohko ilman IFC-linkkiä.

@@ -8385,6 +8385,8 @@ dgn-import =
     .nothing-to-import = The DGN model has nothing that can be imported.
 
 ifc2plan =
+    .rotation-hint = Positief draait linksom rond het invoegpunt.
+    .invalid-rotation = Vul een geldige rotatiehoek in graden in.
     .block-label = Blok
     .lines-info = Elke lijn is afzonderlijk bewerkbaar. Geen koppeling met het IFC-bestand.
     .block-info = De plattegrond wordt één lokaal blok zonder bronkoppeling.

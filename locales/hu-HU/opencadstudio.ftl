@@ -8365,6 +8365,8 @@ dgn-import =
     .nothing-to-import = A DGN-modell nem tartalmaz importálható elemet.
 
 ifc2plan =
+    .rotation-hint = Pozitív szögnél a forgatás a beillesztési pont körül balra történik.
+    .invalid-rotation = Adjon meg érvényes forgatási szöget fokban.
     .block-label = Blokk
     .lines-info = A vonalak külön szerkeszthetők IFC-kapcsolat nélkül.
     .block-info = Egy helyi blokk IFC-kapcsolat nélkül.

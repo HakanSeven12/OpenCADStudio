@@ -144,6 +144,11 @@ mod tests {
             state.options.output = Output::Block;
             state.options.location = Location::Coordinates;
             state.options.layers = LayerMode::Object;
+            if n == 1 {
+                state.options.rotation = "-17,5".into();
+            } else {
+                assert_eq!(state.options.rotation, "-17,5");
+            }
             assert_eq!(state.cut_offset(), Some(1.2));
             state.options.x = (n * 12000).to_string();
             state.options.y = "-3000".into();
@@ -151,7 +156,9 @@ mod tests {
             let doc = &app.tabs[i].scene.session.document;
             assert_eq!(doc.header.insertion_units, 4);
             assert!(doc.layers.contains("IFC-WALL"));
-            assert!(doc.entities().any(|e|matches!(e,EntityType::Insert(ins) if ins.insert_point.x==f64::from(n*12000) && ins.insert_point.y == -3000.)));
+            assert!(doc.entities().any(|e| matches!(e, EntityType::Insert(ins)
+                if ins.insert_point.x == f64::from(n * 12000) && ins.insert_point.y == -3000.
+                    && (ins.rotation.to_degrees() - 342.5).abs() < 1e-8)));
         }
         assert_eq!(count, app.tabs.len());
         let doc = &app.tabs[i].scene.session.document;
@@ -163,6 +170,46 @@ mod tests {
         );
     }
     #[test]
+    fn ifc_invalid_rotation_does_not_begin_a_pick_or_change_the_drawing() {
+        let _lock = crate::headless_ui_lock();
+        let (mut app, _dir) = start();
+        let i = app.active_tab;
+        let undo = app.tabs[i].history.undo_stack.len();
+        let state = app.dialogs.import_dialogs.ifc_plan.as_mut().unwrap();
+        state.options.location = Location::Pick;
+        state.options.rotation = "invalid".into();
+        run(&mut app);
+        assert!(app.tabs[i].active_cmd.is_none());
+        assert_eq!(app.tabs[i].history.undo_stack.len(), undo);
+        assert!(!app.dialogs.import_dialogs.ifc_plan.as_ref().unwrap().pending);
+    }
+
+    #[test]
+    fn ifc_loose_lines_rotate_around_the_chosen_point() {
+        let _lock = crate::headless_ui_lock();
+        let (mut app, _dir) = start();
+        let state = app.dialogs.import_dialogs.ifc_plan.as_mut().unwrap();
+        state.options.location = Location::Coordinates;
+        state.options.rotation = "90".into();
+        state.options.x = "12000".into();
+        state.options.y = "-3000".into();
+        run(&mut app);
+        let doc = &app.tabs[app.active_tab].scene.session.document;
+        assert!(!doc.layers.contains("IFC-TERRAIN"));
+        let mut ys = Vec::new();
+        for e in doc.entities() {
+            if let EntityType::Line(line) = e {
+                for p in [line.start, line.end] {
+                    assert!((p.x - 12000.).abs() <= 2000.01);
+                    ys.push(p.y);
+                }
+            }
+        }
+        assert!(ys.iter().any(|y| (y - 3100.).abs() < 0.01));
+        assert!(ys.iter().any(|y| (y + 3100.).abs() < 0.01));
+    }
+
+    #[test]
     fn ifc_import_object_layers_survive_xref_reload() {
         let _lock = crate::headless_ui_lock();
         let (mut app, dir) = start();
@@ -172,6 +219,7 @@ mod tests {
         state.options.layers = LayerMode::Object;
         state.options.location = Location::Coordinates;
         state.options.x = "12345".into();
+        state.options.rotation = "43".into();
         run(&mut app);
         for n in 0..2 {
             if n == 1 {
@@ -189,7 +237,8 @@ mod tests {
             let doc = &app.tabs[i].scene.session.document;
             assert!(doc
                 .entities()
-                .any(|e| matches!(e,EntityType::Insert(ins) if ins.insert_point.x==12345.)));
+                .any(|e| matches!(e,EntityType::Insert(ins) if ins.insert_point.x==12345.
+                    && (ins.rotation.to_degrees() - 43.).abs() < 1e-8)));
             assert!(doc.entities().any(
                 |e| matches!(e,EntityType::Line(line) if line.common.layer.ends_with("|IFC-WALL"))
             ));
@@ -326,6 +375,16 @@ impl OpenCADStudio {
             return Err(crate::tr!("ifc-xref", "job-failed"));
         }
         let block = options.output == Output::Block;
+        let degrees = options.rotation_degrees()
+            .ok_or_else(|| crate::tr!("ifc2plan", "invalid-rotation"))?;
+        // Keep cardinal directions exact, even with large model coordinates.
+        let (sin, cos) = match degrees {
+            0.0 => (0., 1.),
+            90.0 => (1., 0.),
+            180.0 => (0., -1.),
+            270.0 => (-1., 0.),
+            _ => degrees.to_radians().sin_cos(),
+        };
         let scale = 1. / crate::entities::units::insunits_to_mm(options.host_units).unwrap_or(1.);
         let at = Vector3::new(point[0], point[1], 0.);
         for entity in &mut plan.entities {
@@ -333,8 +392,14 @@ impl OpenCADStudio {
                 return Err(crate::tr!("ifc-xref", "job-failed"));
             };
             for p in [&mut line.start, &mut line.end] {
-                p.x = p.x * scale + if block { 0. } else { at.x };
-                p.y = p.y * scale + if block { 0. } else { at.y };
+                let (x, y) = (p.x * scale, p.y * scale);
+                // Block definitions stay local. Only loose lines need the
+                // rotation and translation baked into their coordinates.
+                (p.x, p.y) = if block {
+                    (x, y)
+                } else {
+                    (at.x + cos * x - sin * y, at.y + sin * x + cos * y)
+                };
                 if !p.x.is_finite() || !p.y.is_finite() {
                     return Err(crate::tr!("ifc2plan", "check-values"));
                 }
@@ -359,6 +424,7 @@ impl OpenCADStudio {
                     .define_block_from_owned_entities(plan.entities, &name, glam::DVec3::ZERO)
                     .map_err(|e| format!("{e:?}"))?;
                 let mut insert = document::entities::Insert::new(name, at);
+                insert.rotation = degrees.to_radians();
                 insert.common.layer = current.to_owned();
                 scene.add_entity(EntityType::Insert(insert));
             } else {

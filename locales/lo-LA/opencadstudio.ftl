@@ -8388,6 +8388,8 @@ dgn-import =
     .nothing-to-import = The DGN model has nothing that can be imported.
 
 ifc2plan =
+    .rotation-hint = ມຸມບວກໝຸນທວນເຂັມໂມງອ້ອມຈຸດແຊກ.
+    .invalid-rotation = ປ້ອນມຸມໝຸນທີ່ຖືກຕ້ອງເປັນອົງສາ.
     .block-label = ບລັອກ
     .lines-info = ແກ້ໄຂແຕ່ລະເສັ້ນໄດ້ໂດຍບໍ່ເຊື່ອມກັບ IFC.
     .block-info = ບລັອກດຽວທີ່ບໍ່ເຊື່ອມກັບ IFC.

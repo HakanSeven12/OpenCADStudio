@@ -7,6 +7,8 @@ use document::{entities::EntityCommon, types::LineWeight, Document, EntityType};
 pub enum LayerMode {
     #[default]
     Standard,
+    /// XREFs created before the explicit cut/projection-only setting.
+    LegacyStandard,
     Object,
     Current,
     /// Fixed buckets used by existing layers/object-1 XREFs only.
@@ -82,7 +84,7 @@ fn stroke_layer<'a>(classes: impl Iterator<Item = &'a str>) -> String {
 impl LayerMode {
     pub fn name(self, common: &EntityCommon, role: &str, current: &str) -> String {
         match self {
-            Self::Standard => role.to_owned(),
+            Self::Standard | Self::LegacyStandard => role.to_owned(),
             Self::Current => current.to_owned(),
             Self::Object => stroke_layer(
                 super::source::read(common)
@@ -121,9 +123,12 @@ impl LayerMode {
             }
             Ok(())
         };
-        if self == Self::Standard {
+        if matches!(self, Self::Standard | Self::LegacyStandard) {
             for (name, weight) in super::LAYERS {
                 ensure(doc, name, weight)?;
+            }
+            if self == Self::LegacyStandard {
+                ensure(doc, super::TERRAIN_LAYER, 13)?;
             }
         } else {
             for entity in entities {

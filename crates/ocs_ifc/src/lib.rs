@@ -11,7 +11,8 @@ use std::collections::BTreeMap;
 pub const CUT_LAYER: &str = "IFC-CUT";
 pub const PROJECTION_LAYER: &str = "IFC-PROJECTION";
 pub const TERRAIN_LAYER: &str = "IFC-TERRAIN";
-pub const LAYERS: [(&str, i16); 3] = [(CUT_LAYER, 35), (PROJECTION_LAYER, 13), (TERRAIN_LAYER, 13)];
+pub const LAYERS: [(&str, i16); 2] = [(CUT_LAYER, 35), (PROJECTION_LAYER, 13)];
+pub const LEGACY_LAYERS: [(&str, i16); 3] = [LAYERS[0], LAYERS[1], (TERRAIN_LAYER, 13)];
 
 #[cfg(all(any(test, feature = "test-hooks"), not(target_arch = "wasm32")))]
 pub const TWO_WALLS_FIXTURE: &[u8] = include_bytes!(concat!(
@@ -163,8 +164,14 @@ fn materialize_plan(
     } else {
         shared_projection::drawing_lines_with_profile(model, cut_elevation, depth, profile)?
     };
-    let entities = materialize_lines(geometry.lines, file, &model.revision,
-        model.project_global_id.as_deref(), &model.sources)?;
+    // Frozen keys and comparison snapshots retain their original presentation.
+    // New editable plans use the actual cut/projection role for every class.
+    let keep_site_layer =
+        retain_comparison || profile != bim_drawing::input::ProjectionProfile::Current;
+    let entities = materialize_lines(
+        geometry.lines, file, &model.revision, model.project_global_id.as_deref(),
+        &model.sources, keep_site_layer,
+    )?;
     Ok((
         CadPlan {
             entities,
@@ -181,6 +188,7 @@ fn materialize_lines(
     revision: &str,
     project: Option<&str>,
     sources: &BTreeMap<u32, IfcElement>,
+    keep_site_layer: bool,
 ) -> Result<Vec<document::EntityType>, String> {
     use document::entities::Line;
     use document::types::Vector3;
@@ -192,7 +200,7 @@ fn materialize_lines(
         .into_iter()
         .map(|segment| {
             let mut line = Line::from_points(point(segment.start), point(segment.end));
-            let mut terrain_only = true;
+            let mut terrain_only = keep_site_layer;
             let mut data = ExtendedDataRecord::new(source::APPLICATION);
             for value in [
                 "v1".to_owned(),

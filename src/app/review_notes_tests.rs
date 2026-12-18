@@ -291,3 +291,388 @@ fn an_older_dwg_save_lists_the_review_notes() {
         .conversion_losses_to_confirm(i, "dwg", document::DxfVersion::AC1032)
         .is_none());
 }
+
+// ── Existing notes: replies, status, raw text, double-click ─────────────
+
+/// Places a note through the dialog and gives its handle.
+fn place(app: &mut OpenCADStudio, x: f64, text: &str) -> document::Handle {
+    start_note(app, x, 0.0);
+    type_text(app, text);
+    let _ = app.on_review_note(ReviewNoteMsg::Commit);
+    app.finish_all_pending_history();
+    let doc = &app.tabs[app.active_tab].scene.session.document;
+    doc.entities()
+        .find_map(|e| match e {
+            EntityType::Insert(insert)
+                if notes::is_note(doc, insert) && insert.insert_point.x == x =>
+            {
+                Some(insert.common.handle)
+            }
+            _ => None,
+        })
+        .unwrap()
+}
+
+fn note_at(app: &OpenCADStudio, handle: document::Handle) -> Insert {
+    match app.tabs[app.active_tab]
+        .scene
+        .session
+        .document
+        .get_entity(handle)
+    {
+        Some(EntityType::Insert(insert)) => insert.clone(),
+        _ => panic!("no note"),
+    }
+}
+
+fn open(app: &mut OpenCADStudio, handle: document::Handle) {
+    app.open_review_note(crate::ui::window::review_note::ReviewNoteTarget::Existing(
+        handle,
+    ));
+    assert_eq!(app.active_modal, Some(crate::app::ModalKind::ReviewNote));
+}
+
+fn commit(app: &mut OpenCADStudio) {
+    let _ = app.on_review_note(ReviewNoteMsg::Commit);
+    app.finish_all_pending_history();
+}
+
+#[test]
+fn opening_a_note_shows_its_entries_and_status() {
+    let mut app = app();
+    let note = place(&mut app, 0.0, "First.");
+    open(&mut app, note);
+    let state = app.dialogs.review_note.as_ref().unwrap();
+    assert_eq!(state.entries.len(), 1);
+    assert!(state.entries[0].header.contains("Tester"));
+    assert_eq!(state.entries[0].body, "First.");
+    assert!(!state.status_resolved);
+}
+
+#[test]
+fn reply_appends_one_entry_in_one_undo_step() {
+    let mut app = app();
+    let note = place(&mut app, 0.0, "First.");
+    let before = undo_count(&app);
+    open(&mut app, note);
+    type_text(&mut app, "Second.");
+    commit(&mut app);
+    assert_eq!(app.active_modal, None);
+    let entries = notes::thread::parse(&notes::note_comment(&note_at(&app, note)));
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[1].body, "Second.");
+    assert_eq!(undo_count(&app), before + 1);
+}
+
+#[test]
+fn undo_reply_restores_the_thread() {
+    let mut app = app();
+    let note = place(&mut app, 0.0, "First.");
+    let first = notes::note_comment(&note_at(&app, note));
+    open(&mut app, note);
+    type_text(&mut app, "Second.");
+    commit(&mut app);
+    app.undo_active_tab();
+    assert_eq!(notes::note_comment(&note_at(&app, note)), first);
+}
+
+#[test]
+fn empty_reply_changes_nothing() {
+    let mut app = app();
+    let note = place(&mut app, 0.0, "First.");
+    app.tabs[app.active_tab].dirty = false;
+    let before = undo_count(&app);
+    open(&mut app, note);
+    type_text(&mut app, "  \n");
+    commit(&mut app);
+    assert_eq!(app.active_modal, None);
+    assert_eq!(undo_count(&app), before);
+    assert!(!app.tabs[app.active_tab].dirty);
+}
+
+#[test]
+fn resolve_sets_status_and_reopen_clears_it() {
+    let mut app = app();
+    let note = place(&mut app, 0.0, "First.");
+    let before = undo_count(&app);
+    open(&mut app, note);
+    let _ = app.on_review_note(ReviewNoteMsg::ToggleStatus);
+    commit(&mut app);
+    assert_eq!(
+        notes::note_status(&note_at(&app, note)),
+        notes::NoteStatus::Resolved
+    );
+    assert_eq!(undo_count(&app), before + 1);
+    open(&mut app, note);
+    assert!(app.dialogs.review_note.as_ref().unwrap().status_resolved);
+    let _ = app.on_review_note(ReviewNoteMsg::ToggleStatus);
+    commit(&mut app);
+    assert_eq!(
+        notes::note_status(&note_at(&app, note)),
+        notes::NoteStatus::Open
+    );
+    assert_eq!(undo_count(&app), before + 2);
+}
+
+#[test]
+fn resolve_commits_at_once_and_closes_the_dialog() {
+    let mut app = app();
+    let note = place(&mut app, 0.0, "First.");
+    let before = undo_count(&app);
+    open(&mut app, note);
+    let _ = app.on_review_note(ReviewNoteMsg::ToggleStatus);
+    app.finish_all_pending_history();
+    assert_eq!(app.active_modal, None);
+    assert_eq!(
+        notes::note_status(&note_at(&app, note)),
+        notes::NoteStatus::Resolved
+    );
+    assert_eq!(undo_count(&app), before + 1);
+}
+
+#[test]
+fn cancel_on_an_existing_note_changes_nothing() {
+    let mut app = app();
+    let note = place(&mut app, 0.0, "First.");
+    let first = notes::note_comment(&note_at(&app, note));
+    app.tabs[app.active_tab].dirty = false;
+    let before = undo_count(&app);
+    open(&mut app, note);
+    type_text(&mut app, "Second.");
+    let _ = app.update(crate::app::Message::CloseModal);
+    app.finish_all_pending_history();
+    assert_eq!(notes::note_comment(&note_at(&app, note)), first);
+    assert_eq!(undo_count(&app), before);
+    assert!(!app.tabs[app.active_tab].dirty);
+}
+
+#[test]
+fn redo_brings_back_a_reply_and_a_resolve() {
+    let mut app = app();
+    let note = place(&mut app, 0.0, "First.");
+    open(&mut app, note);
+    type_text(&mut app, "Second.");
+    commit(&mut app);
+    let replied = notes::note_comment(&note_at(&app, note));
+    app.undo_active_tab();
+    app.redo_active_tab();
+    assert_eq!(notes::note_comment(&note_at(&app, note)), replied);
+    open(&mut app, note);
+    let _ = app.on_review_note(ReviewNoteMsg::ToggleStatus);
+    app.finish_all_pending_history();
+    app.undo_active_tab();
+    assert_eq!(
+        notes::note_status(&note_at(&app, note)),
+        notes::NoteStatus::Open
+    );
+    app.redo_active_tab();
+    assert_eq!(
+        notes::note_status(&note_at(&app, note)),
+        notes::NoteStatus::Resolved
+    );
+}
+
+#[test]
+fn a_reply_keeps_other_programs_formatting() {
+    let mut app = app();
+    let note = place(&mut app, 0.0, "First.");
+    let coded = "Reviewer, 2026-12-17:\\P{\\C1;red} at 90\\U+00B0";
+    if let Some(EntityType::Insert(insert)) = app.tabs[app.active_tab]
+        .scene
+        .session
+        .document
+        .get_entity_mut(note)
+    {
+        for comment in insert
+            .attributes
+            .iter_mut()
+            .filter(|a| a.tag == notes::TAG_COMMENT)
+        {
+            comment.value = coded.into();
+            comment.embedded_mtext.as_mut().unwrap().value = coded.into();
+        }
+    }
+    open(&mut app, note);
+    type_text(&mut app, "Done.");
+    commit(&mut app);
+    let placed = note_at(&app, note);
+    let comment = placed
+        .attributes
+        .iter()
+        .find(|a| a.tag == notes::TAG_COMMENT)
+        .unwrap();
+    assert!(comment
+        .embedded_mtext
+        .as_ref()
+        .unwrap()
+        .value
+        .starts_with(coded));
+    assert_eq!(notes::thread::parse(&notes::note_comment(&placed)).len(), 2);
+}
+
+#[test]
+fn reply_and_resolve_in_one_commit_is_one_undo_step() {
+    let mut app = app();
+    let note = place(&mut app, 0.0, "First.");
+    let before = undo_count(&app);
+    open(&mut app, note);
+    type_text(&mut app, "Done.");
+    let _ = app.on_review_note(ReviewNoteMsg::ToggleStatus);
+    commit(&mut app);
+    let placed = note_at(&app, note);
+    assert_eq!(notes::thread::parse(&notes::note_comment(&placed)).len(), 2);
+    assert_eq!(notes::note_status(&placed), notes::NoteStatus::Resolved);
+    assert_eq!(undo_count(&app), before + 1);
+}
+
+#[test]
+fn a_reply_needs_no_name_when_nothing_is_appended() {
+    let mut app = app();
+    let note = place(&mut app, 0.0, "First.");
+    app.prefs.review_note_name = String::new();
+    super::review_notes::SYSTEM_NAME.with(|name| *name.borrow_mut() = Some(None));
+    open(&mut app, note);
+    let _ = app.on_review_note(ReviewNoteMsg::ToggleStatus);
+    commit(&mut app);
+    assert_eq!(
+        notes::note_status(&note_at(&app, note)),
+        notes::NoteStatus::Resolved
+    );
+}
+
+#[test]
+fn edit_text_saves_the_raw_text_as_typed() {
+    let mut app = app();
+    let note = place(&mut app, 0.0, "First.");
+    open(&mut app, note);
+    let _ = app.on_review_note(ReviewNoteMsg::EditText(true));
+    assert!(app.dialogs.review_note.as_ref().unwrap().raw.is_some());
+    // Select all, then type text that has no header.
+    let _ = app.on_review_note(ReviewNoteMsg::Raw(Action::SelectAll));
+    for c in "free text, no header".chars() {
+        let _ = app.on_review_note(ReviewNoteMsg::Raw(Action::Edit(Edit::Insert(c))));
+    }
+    commit(&mut app);
+    assert_eq!(
+        notes::note_comment(&note_at(&app, note)),
+        "free text, no header"
+    );
+}
+
+#[test]
+fn edit_text_then_back_shows_the_edited_entries() {
+    let mut app = app();
+    let note = place(&mut app, 0.0, "First.");
+    open(&mut app, note);
+    let _ = app.on_review_note(ReviewNoteMsg::EditText(true));
+    let _ = app.on_review_note(ReviewNoteMsg::Raw(Action::SelectAll));
+    for c in "A, 2026-12-01:\nx\n\nB, 2026-12-02:\ny".chars() {
+        let _ = app.on_review_note(ReviewNoteMsg::Raw(Action::Edit(Edit::Insert(c))));
+    }
+    let _ = app.on_review_note(ReviewNoteMsg::EditText(false));
+    let state = app.dialogs.review_note.as_ref().unwrap();
+    assert!(state.raw.is_none());
+    assert_eq!(state.entries.len(), 2);
+}
+
+#[test]
+fn hand_edited_comment_is_shown_unchanged() {
+    let mut app = app();
+    let note = place(&mut app, 0.0, "First.");
+    if let Some(EntityType::Insert(insert)) = app.tabs[app.active_tab]
+        .scene
+        .session
+        .document
+        .get_entity_mut(note)
+    {
+        let comment = insert
+            .attributes
+            .iter_mut()
+            .find(|a| a.tag == notes::TAG_COMMENT)
+            .unwrap();
+        comment.embedded_mtext.as_mut().unwrap().value =
+            "Checked on site.\\P\\PReviewer, 2026-12-17:\\Pok".into();
+    }
+    open(&mut app, note);
+    let state = app.dialogs.review_note.as_ref().unwrap();
+    assert_eq!(state.entries.len(), 2);
+    assert_eq!(state.entries[0].body, "Checked on site.");
+    assert!(!state.entries[0].header.contains("Tester"));
+}
+
+fn select_only(app: &mut OpenCADStudio, handle: document::Handle) {
+    let i = app.active_tab;
+    app.tabs[i].scene.session.deselect_all();
+    app.tabs[i].scene.select_entity(handle, true);
+    app.tabs[i].selected_handle = Some(handle);
+}
+
+#[test]
+fn reviewnote_with_one_selected_note_opens_it() {
+    let mut app = app();
+    let note = place(&mut app, 0.0, "First.");
+    select_only(&mut app, note);
+    let _ = app.dispatch_command("REVIEWNOTE");
+    assert_eq!(app.active_modal, Some(crate::app::ModalKind::ReviewNote));
+    assert!(matches!(
+        app.dialogs.review_note.as_ref().unwrap().target,
+        crate::ui::window::review_note::ReviewNoteTarget::Existing(h) if h == note
+    ));
+    assert!(app.tabs[app.active_tab].active_cmd.is_none());
+}
+
+/// A double-click on the left edge of the marker of `handle`.
+fn double_click_note(
+    app: &mut OpenCADStudio,
+    handle: document::Handle,
+) -> Option<iced::Task<crate::app::Message>> {
+    let i = app.active_tab;
+    let insert = note_at(app, handle);
+    let (width, height) = app.tabs[i].scene.selection.borrow().view.vp_size;
+    let bounds = iced::Rectangle {
+        x: 0.0,
+        y: 0.0,
+        width,
+        height,
+    };
+    let edge = glam::DVec3::new(
+        insert.insert_point.x,
+        insert.insert_point.y + 0.5 * insert.y_scale(),
+        0.0,
+    );
+    let at = app.tabs[i]
+        .scene
+        .view_state
+        .camera
+        .borrow()
+        .project(edge, bounds)
+        .unwrap();
+    app.double_click_edit(i, iced::Point::new(at.x, at.y), &None, bounds)
+}
+
+#[test]
+fn double_click_on_a_note_opens_the_note_dialog() {
+    for attedit in [true, false] {
+        let mut app = app();
+        app.prefs.double_click_block_attedit = attedit;
+        let note = place(&mut app, 0.0, "First.");
+        assert!(double_click_note(&mut app, note).is_some());
+        assert_eq!(
+            app.active_modal,
+            Some(crate::app::ModalKind::ReviewNote),
+            "ATTEDIT double-click {attedit}"
+        );
+    }
+}
+
+#[test]
+fn double_click_on_another_attributed_block_still_opens_the_attribute_editor() {
+    let mut app = app();
+    let note = place(&mut app, 0.0, "First.");
+    // The same block, without the tag: an ordinary attributed block.
+    let doc = &mut app.tabs[app.active_tab].scene.session.document;
+    let record = notes::note_block(doc).unwrap().0;
+    doc.remove_object_xdata_record(record, notes::APP_NAME);
+    assert!(double_click_note(&mut app, note).is_some());
+    assert_ne!(app.active_modal, Some(crate::app::ModalKind::ReviewNote));
+}

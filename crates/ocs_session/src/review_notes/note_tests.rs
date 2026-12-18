@@ -228,3 +228,34 @@ fn note_round_trips_through_dwg_2018_and_dxf() {
         check_note(&read, comment);
     }
 }
+
+/// A reply is added to the stored text, so another program's codes in the
+/// earlier entries stay as they are.
+#[test]
+fn a_reply_keeps_the_codes_of_earlier_entries() {
+    let mut doc = Document::new();
+    ensure_note_block(&mut doc);
+    let mut note = new_note(&doc, Vector3::new(0.0, 0.0, 0.0), 1.0, "x");
+    let coded = "Reviewer, 2026-12-17:\\P{\\C1;red} at 90\\U+00B0";
+    for comment in note.attributes.iter_mut().filter(|a| a.tag == TAG_COMMENT) {
+        comment.value = coded.into();
+        comment.embedded_mtext.as_mut().unwrap().value = coded.into();
+    }
+    append_note_entry(&mut note, "Drafter", "2026-12-18", "C:\\done\n");
+    let expected = format!("{coded}\\P\\PDrafter, 2026-12-18:\\PC:\\\\done");
+    let comment = attribute(&note, TAG_COMMENT);
+    assert_eq!(comment.value, expected);
+    assert_eq!(comment.embedded_mtext.as_ref().unwrap().value, expected);
+    let entries = thread::parse(&note_comment(&note));
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[1].body, "C:\\done");
+}
+
+#[test]
+fn a_reply_to_an_empty_note_has_no_leading_break() {
+    let mut doc = Document::new();
+    ensure_note_block(&mut doc);
+    let mut note = new_note(&doc, Vector3::new(0.0, 0.0, 0.0), 1.0, "");
+    append_note_entry(&mut note, "A", "2026-12-17", "x");
+    assert_eq!(attribute(&note, TAG_COMMENT).value, "A, 2026-12-17:\\Px");
+}

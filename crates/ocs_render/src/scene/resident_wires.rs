@@ -1562,6 +1562,7 @@ impl Scene {
         // survived its delta marks a visibility-only change: its wires come
         // back from the memo, provided it was built under this display context.
         let avp = self.model_style_viewport(style_viewport);
+        self.drop_memos_for_moved_depths();
         let memo_ok = !styled
             && self.tessellation.resident_tess_guard.get()
             == tess_memo_guard(None, anno, annotation_scale_handle, all_visible, self.key_bg(bg), avp)

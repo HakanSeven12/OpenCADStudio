@@ -3770,6 +3770,9 @@ pub struct Tessellation {
     viewport_complex_lt_baked: RefCell<HashMap<Handle, f32>>,
     /// Annotation, background and viewport signature.
     resident_tess_guard: std::cell::Cell<u64>,
+    /// The draw-depth generation both memos were filled under: see
+    /// [`Scene::drop_memos_for_moved_depths`].
+    memo_depth_generation: std::cell::Cell<u64>,
     /// The same, by part ([`tess_memo_guard_parts`]): a change of only the
     /// annotation scale or the background drops just the runs depending on
     /// it, so switching between Model and a layout keeps the rest.
@@ -3865,6 +3868,7 @@ impl Tessellation {
             base_fade_handles: RefCell::new(Default::default()),
             viewport_complex_lt_baked: RefCell::new(HashMap::default()),
             resident_tess_guard: std::cell::Cell::new(0),
+            memo_depth_generation: std::cell::Cell::new(0),
             resident_tess_guard_parts: std::cell::Cell::new(None),
             resident_tess_atlas: std::cell::Cell::new(0),
             tess_memo_atlas: std::cell::Cell::new(0),
@@ -5447,6 +5451,11 @@ impl Scene {
         // Loading a linetype does not move the block epoch, and a cache built
         // before the drawing had a complex one kept no path for its children.
         key = key.rotate_left(13) ^ crate::catalog::linetypes::defines_complex_lt(&self.session.document) as u64;
+        // Members bake their block-local rank from the depth map, so a full
+        // rebuild that moves depths without a block edit (a pasted block's
+        // members after BCLOSE, #5167) must not hand back the old ranks.
+        self.draw_depth_map();
+        key = key.rotate_left(13) ^ self.draw_depth_generation();
         let family = key;
         let scale_mix = |handle: Option<Handle>| {
             handle.map_or(0, |handle| (handle.value() | 1 << 56).wrapping_mul(0x9E37_79B9_7F4A_7C15))
@@ -12453,6 +12462,21 @@ impl Scene {
 
     /// The resident memo lost runs the geometry journal does not name: a
     /// parked memo can no longer be brought up to date.
+    /// A reference's runs bake its members' ranks from the depth map, so a
+    /// rebuild of the map that moved depths without an edit of the reference
+    /// (a pasted block's members after BCLOSE, #5167) drops both memos, as a
+    /// geometry bump does. Rare: incremental adds keep every depth.
+    pub(crate) fn drop_memos_for_moved_depths(&self) {
+        self.draw_depth_map();
+        let generation = self.draw_depth_generation();
+        if self.tessellation.memo_depth_generation.replace(generation) != generation {
+            self.tessellation.tess_memo.borrow_mut().clear();
+            self.tessellation.resident_tess_memo.borrow_mut().clear();
+            *self.tessellation.resident_memo_backing.borrow_mut() = MemoBacking::default();
+            self.note_resident_memo_drop();
+        }
+    }
+
     pub(crate) fn note_resident_memo_drop(&self) {
         let drops = &self.tessellation.resident_memo_drops;
         drops.set(drops.get() + 1);
@@ -14345,6 +14369,9 @@ impl Scene {
         let base_ok = is_model_block && frozen_empty;
         let resident = base_ok && view_aabb.is_none() && resident_memo_enabled();
         let memo_active = base_ok && (view_aabb.is_some() || resident);
+        if memo_active {
+            self.drop_memos_for_moved_depths();
+        }
         // Reported in one line below. `tess_ms` / `memo_misses` are assigned by
         // both branches; the rest exist only on the memo path and stay zero.
         let mut classify_ms = 0.0f64;

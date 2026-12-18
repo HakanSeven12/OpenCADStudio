@@ -1827,8 +1827,9 @@ impl Scene {
             sources.retain(|handle, _| wanted.contains(handle));
             return sources;
         }
+        // Picked objects count wherever they are, on screen or not (#5199).
         let wanted = handles.iter().copied().collect();
-        self.boundary_sources_for_screen(plane, tolerance, Some(&wanted))
+        self.boundary_sources_near(plane, tolerance, None, Some(&wanted))
     }
 
     fn boundary_sources_for_screen(

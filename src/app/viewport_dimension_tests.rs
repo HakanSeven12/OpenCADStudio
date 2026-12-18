@@ -85,7 +85,7 @@ fn moving_intersection_uses_the_entered_viewport_camera_and_model_point() {
     let _ = app.on_viewport_move(outside);
     assert!(app.tabs[i].snap_result.is_none());
     app.snap_ui.snap_dwell.as_mut().unwrap().last_preview_snap_at =
-        iced::time::Instant::now() - std::time::Duration::from_millis(20);
+        iced::time::Instant::now() - std::time::Duration::from_millis(250);
 
     let cursor = Point::new(target.x + 3.0, target.y + 3.0);
     let _ = app.on_viewport_move(cursor);
@@ -181,7 +181,7 @@ fn entered_viewport_ranks_the_visible_intersection_at_a_curved_clip_edge() {
     assert!(app.tabs[i].snap_result.is_none());
 
     app.snap_ui.snap_dwell.as_mut().unwrap().last_preview_snap_at =
-        iced::time::Instant::now() - std::time::Duration::from_millis(20);
+        iced::time::Instant::now() - std::time::Duration::from_millis(250);
     let _ = app.on_viewport_move(cursor);
     let preview = app.tabs[i].snap_result.expect("visible crossing before dwell");
     assert_eq!(preview.snap_type, SnapType::Intersection);

@@ -129,7 +129,7 @@ fn a_small_move_keeps_the_cycle_and_leaving_the_aperture_ends_it() {
     app.snap_ui.snap_dwell
         .as_mut()
         .expect("the full pass arms the dwell")
-        .last_preview_snap_at = Instant::now() - std::time::Duration::from_millis(100);
+        .last_preview_snap_at = Instant::now() - std::time::Duration::from_millis(250);
     let on_p = screen(&app, P);
     move_to(&mut app, on_p);
     assert_at(&app, Q, "a small move");

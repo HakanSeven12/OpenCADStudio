@@ -266,6 +266,7 @@ impl OpenCADStudio {
             self.snap_ui.snap_dwell = Some(crate::app::SnapDwell {
                 last_move_at: Instant::now(),
                 last_preview_snap_at: Instant::now(),
+                preview_snap_interval: crate::app::SnapDwell::sample_interval(std::time::Duration::ZERO),
                 point,
                 tab: i,
                 preview_dirty: false,

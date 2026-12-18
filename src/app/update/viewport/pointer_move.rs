@@ -41,6 +41,27 @@ impl OpenCADStudio {
         }
     }
 
+    pub(in crate::app) fn plain_point_preview_allowed(&self, i: usize, viewport_editing: bool) -> bool {
+        (self.tabs[i].scene.session.current_layout == "Model" || viewport_editing)
+            && self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
+                !command.needs_entity_pick()
+                    && !command.object_point_pick().is_some_and(|c| c.needs_structure_point_pick())
+                    && !command.tangent_input().is_some_and(|c| c.needs_tangent_pick())
+                    && !command.selection_gathering().is_some_and(|cap| cap.is_selection_gathering())
+                    && !command.drag_selection().is_some_and(|c| c.window_corner_pick())
+                    && !command.point_step_details().is_some_and(|cap| cap.wants_raw_point())
+                    && command.cursor_constraint().and_then(|c| c.cursor_axis()).is_none()
+            })
+            && !self.keys.shift_down
+            && self.keys.angle_override.is_none()
+            && self.keys.axis_lock_dir.is_none()
+            && !(self.snapper.grid_snap()
+                || !self.snapper.tracking_points.is_empty()
+                || self.snapper.parallel_ref.is_some()
+                || (self.snapper.snap_enabled
+                    && self.snapper.is_on(crate::snap::SnapType::Parallel)))
+    }
+
     fn move_viewport_pointer(&mut self, p: Point) -> Task<Message> {
         crate::perf::note_pointer_move();
         // A ribbon dropdown is open over the viewport. Its backdrop
@@ -1687,24 +1708,7 @@ impl OpenCADStudio {
         // below to preserve their authoritative constraint resolution. Ortho
         // and Polar constraints take the fast path when none of those special
         // constraints are active.
-        let fast_point = (self.tabs[i].scene.session.current_layout == "Model" || edit_cam.is_some())
-            && self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
-                !command.needs_entity_pick()
-                    && !command.object_point_pick().is_some_and(|c| c.needs_structure_point_pick())
-                    && !command.tangent_input().is_some_and(|c| c.needs_tangent_pick())
-                    && !command.selection_gathering().is_some_and(|cap| cap.is_selection_gathering())
-                    && !command.drag_selection().is_some_and(|c| c.window_corner_pick())
-                    && !command.point_step_details().is_some_and(|cap| cap.wants_raw_point())
-                    && command.cursor_constraint().and_then(|c| c.cursor_axis()).is_none()
-            })
-            && !self.keys.shift_down
-            && self.keys.angle_override.is_none()
-            && self.keys.axis_lock_dir.is_none()
-            && !(self.snapper.grid_snap()
-                || !self.snapper.tracking_points.is_empty()
-                || self.snapper.parallel_ref.is_some()
-                || (self.snapper.snap_enabled
-                    && self.snapper.is_on(crate::snap::SnapType::Parallel)));
+        let fast_point = self.plain_point_preview_allowed(i, edit_cam.is_some());
         if fast_point && self.snap_ui.snap_dwell.is_some() {
             let throttle_started = crate::perf::enabled().then(Instant::now);
             let (vw, vh) = vp_size;
@@ -1725,7 +1729,7 @@ impl OpenCADStudio {
             // On large drawings, finding snap candidates can cost more
             // than updating the cursor. Keep the crosshair and
             // rubber-band current for every event, but cap this expensive
-            // preview pass at 60 Hz. Click and settled-dwell paths still run
+            // preview pass at 60 Hz or less when queries are slow. Click and settled-dwell paths still run
             // the authoritative full snap at the exact pointer position.
             let live_preview_enabled = self.snapper.has_live_preview_enabled();
             let run_live_preview = live_preview_enabled
@@ -1733,6 +1737,7 @@ impl OpenCADStudio {
                     .snap_ui.snap_dwell
                     .as_ref()
                     .is_some_and(|dwell| dwell.discrete_preview_due_at(Instant::now()));
+            let sample_started = run_live_preview.then(Instant::now);
             // A command that hides its resident sources must keep
             // its edited geometry updating during the lightweight mouse path,
             // unlike a point-only rubber band. Cap it to the same 60 Hz
@@ -2019,6 +2024,9 @@ impl OpenCADStudio {
                 dwell.snap_resolved = false;
                 if run_live_preview || refresh_replacement_preview {
                     dwell.last_preview_snap_at = Instant::now();
+                    if let Some(started) = sample_started {
+                        dwell.preview_snap_interval = crate::app::SnapDwell::sample_interval(started.elapsed());
+                    }
                 }
             }
             let throttle_ms = crate::perf::elapsed_ms(throttle_started);
@@ -3162,6 +3170,7 @@ impl OpenCADStudio {
             self.snap_ui.snap_dwell = Some(crate::app::SnapDwell {
                 last_move_at: Instant::now(),
                 last_preview_snap_at: Instant::now(),
+                preview_snap_interval: crate::app::SnapDwell::sample_interval(move_started.elapsed()),
                 point: p_full,
                 tab: i,
                 preview_dirty: false,

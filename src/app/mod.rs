@@ -380,8 +380,10 @@ pub struct QuadDwellPick {
 pub struct SnapDwell {
     pub last_move_at: iced::time::Instant,
     /// Last expensive discrete-snap preview pass. The crosshair still follows
-    /// every pointer event; this caps large-scene preview snapping to 60 Hz.
+    /// every pointer event; this caps preview snapping to at most 60 Hz.
     pub last_preview_snap_at: iced::time::Instant,
+    /// Slow queries get an adaptive gap, leaving time to draw live feedback.
+    pub preview_snap_interval: std::time::Duration,
     pub point: iced::Point,
     pub tab: usize,
     /// Coalesce pointer moves into one preview rebuild on the next frame.
@@ -396,8 +398,14 @@ pub struct SnapDwell {
 
 impl SnapDwell {
     pub fn discrete_preview_due_at(&self, now: iced::time::Instant) -> bool {
-        now.duration_since(self.last_preview_snap_at)
-            >= std::time::Duration::from_millis(SNAP_PREVIEW_INTERVAL_MS as u64)
+        now.duration_since(self.last_preview_snap_at) >= self.preview_snap_interval
+    }
+
+    pub fn sample_interval(cost: std::time::Duration) -> std::time::Duration {
+        cost.saturating_mul(2).clamp(
+            std::time::Duration::from_millis(SNAP_PREVIEW_INTERVAL_MS as u64),
+            std::time::Duration::from_millis(200),
+        )
     }
 }
 

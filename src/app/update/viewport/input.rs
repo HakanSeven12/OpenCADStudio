@@ -982,6 +982,9 @@ impl OpenCADStudio {
     /// pointer position runs the full snap pipeline. Preview work is limited
     /// to one rebuild per frame while the pointer is still moving.
     pub(in crate::app) fn on_snap_dwell_tick(&mut self) -> Task<Message> {
+        if self.pointer_pulses.move_owed.is_some() && self.coalesced_point_preview_allowed() {
+            return self.on_move_coalesce_tick();
+        }
         let Some(dwell) = self.snap_ui.snap_dwell.clone() else {
             return Task::none();
         };

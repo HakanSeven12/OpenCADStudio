@@ -45,6 +45,8 @@ mod gpu_tests;
 pub mod gpu_upload;
 pub mod hatch_gpu;
 #[cfg(test)]
+mod hatch_lod_reuse_tests;
+#[cfg(test)]
 mod hatch_tone_tests;
 #[cfg(test)]
 mod hatch_visual_style_tests;
@@ -5412,6 +5414,25 @@ fn aabb_offscreen(
 /// 25% pad on each side — matches `view_world_aabb` (wire path), keeps edge
 /// geometry rendered while panning before the next upload reaches the GPU.
 const OFFSCREEN_MARGIN_FRAC: f32 = 0.25;
+
+/// The view a hatch visibility pass ([`Pipeline::compute_hatch_lod`]) was
+/// worked out for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct HatchLodView {
+    pub view_rot: glam::Mat4,
+    pub eye: glam::DVec3,
+    pub clip: [u32; 2],
+    /// [`hatch_gpu::HatchGpu::resident_generation`] of the opaque and the
+    /// translucent fills.
+    pub fills: [u64; 2],
+}
+
+impl HatchLodView {
+    /// Whether the visibility worked out for `self` still holds for `now`.
+    pub(crate) fn still_holds(&self, _now: &HatchLodView) -> bool {
+        false
+    }
+}
 
 /// [`aabb_offscreen`] for a box that has a real depth extent. A tilted or
 /// perspective view maps the far face to a different screen rect than the near

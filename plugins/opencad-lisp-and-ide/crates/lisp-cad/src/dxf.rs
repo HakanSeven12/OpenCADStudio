@@ -437,6 +437,21 @@ pub fn eval_dxf_filter(elist: &[(i16, DxfValue)], filter: &[(i16, DxfValue)]) ->
     eval_filter_slice(elist, filter, 0).0
 }
 
+/// Evaluate a pre-validated DXF filter against `elist` without re-validating
+/// group structure on every entity.
+pub fn eval_dxf_filter_unchecked(elist: &[(i16, DxfValue)], filter: &[(i16, DxfValue)]) -> bool {
+    if filter.is_empty() {
+        return true;
+    }
+    eval_filter_slice(elist, filter, 0).0
+}
+
+/// Returns `true` if `filter` has balanced `<AND`/`AND>`, `<OR`/`OR>`, `<NOT`/`NOT>`, `<XOR`/`XOR>`
+/// clauses; call once before looping with [`eval_dxf_filter_unchecked`].
+pub fn is_dxf_filter_valid(filter: &[(i16, DxfValue)]) -> bool {
+    filter.is_empty() || filter_is_well_formed(filter)
+}
+
 fn eval_filter_slice(
     elist: &[(i16, DxfValue)],
     filter: &[(i16, DxfValue)],
@@ -730,68 +745,86 @@ pub(crate) fn ellipse_bbox_3d(elist: &[(i16, DxfValue)]) -> Option<([f64; 3], [f
 
 pub fn get_entity_bbox(elist: &[(i16, DxfValue)]) -> Option<[f64; 4]> {
     let elist = crate::activex_attdef::own_groups(elist);
-    if elist
-        .iter()
-        .any(|(c, v)| *c == 0 && matches!(v, DxfValue::Str(s) if s.eq_ignore_ascii_case("HATCH")))
-    {
+    let mut etype = "";
+    for (code, val) in elist {
+        if *code == 0 {
+            if let DxfValue::Str(s) = val {
+                etype = s.as_str();
+                break;
+            }
+        }
+    }
+    if etype.eq_ignore_ascii_case("HATCH") {
         return crate::activex_hatch::boundary_box(elist)
             .map(|(min, max)| [min[0], min[1], max[0], max[1]]);
     }
-    if elist
-        .iter()
-        .any(|(c, v)| *c == 0 && matches!(v, DxfValue::Str(s) if s.eq_ignore_ascii_case("ELLIPSE")))
-    {
+    if etype.eq_ignore_ascii_case("ELLIPSE") {
         if let Some((min, max)) = ellipse_bbox_3d(elist) {
             return Some([min[0], min[1], max[0], max[1]]);
         }
     }
-    let mut points: Vec<[f64; 3]> = Vec::new();
-    let mut p10 = None;
-    let mut rad = None;
-    let mut etype = "";
-    // Left text on the baseline has no alignment point: its group 11 stays at 0,0,0.
-    let is_text = elist.iter().any(|(code, val)| {
-        *code == 0
-            && matches!(val, DxfValue::Str(s) if ["TEXT", "ATTRIB", "ATTDEF"].iter().any(|t| s.eq_ignore_ascii_case(t)))
-    });
-    // Group 11 on MTEXT, RAY, and XLINE is a direction vector, not a spatial coordinate.
-    let is_dir11 = elist.iter().any(|(code, val)| {
-        *code == 0
-            && matches!(val, DxfValue::Str(s) if ["MTEXT", "RAY", "XLINE"].iter().any(|t| s.eq_ignore_ascii_case(t)))
-    });
-    // Group 73 is the vertical alignment of TEXT, but the field length of the other two.
-    let is_plain_text = elist.iter().any(|(code, val)| {
-        *code == 0 && matches!(val, DxfValue::Str(s) if s.eq_ignore_ascii_case("TEXT"))
-    });
-    let vertical = if is_plain_text { 73 } else { 74 };
-    let justified = elist.iter().any(|(code, val)| {
-        (*code == 72 || *code == vertical) && matches!(val, DxfValue::Int(n) if *n != 0)
-    });
+    let is_text = etype.eq_ignore_ascii_case("TEXT")
+        || etype.eq_ignore_ascii_case("ATTRIB")
+        || etype.eq_ignore_ascii_case("ATTDEF");
+    let is_dir11 = etype.eq_ignore_ascii_case("MTEXT")
+        || etype.eq_ignore_ascii_case("RAY")
+        || etype.eq_ignore_ascii_case("XLINE");
+    let vertical = if etype.eq_ignore_ascii_case("TEXT") { 73 } else { 74 };
+
+    let mut p10: Option<[f64; 3]> = None;
+    let mut p11_deferred: Option<[f64; 3]> = None;
+    let mut rad: Option<f64> = None;
+    let mut justified = false;
+    let mut pt_count = 0usize;
+    let mut min_x = f64::INFINITY;
+    let mut min_y = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
+
+    let mut push_pt = |p: [f64; 3]| {
+        pt_count += 1;
+        min_x = min_x.min(p[0]);
+        min_y = min_y.min(p[1]);
+        max_x = max_x.max(p[0]);
+        max_y = max_y.max(p[1]);
+    };
 
     for (code, val) in elist {
         match (*code, val) {
-            (0, DxfValue::Str(s)) => etype = s.as_str(),
+            (72, DxfValue::Int(n)) if *n != 0 => justified = true,
+            (c, DxfValue::Int(n)) if c == vertical && *n != 0 => justified = true,
             (10, DxfValue::Point(p)) => {
                 if p10.is_none() {
                     p10 = Some(*p);
                 }
-                points.push(*p);
+                push_pt(*p);
             }
-            (11, _) if (is_text && !justified) || is_dir11 => {}
-            (11..=16, DxfValue::Point(p)) => points.push(*p),
+            (11, DxfValue::Point(p)) => {
+                if is_dir11 {
+                    // Direction vector, not a spatial coordinate
+                } else if is_text {
+                    p11_deferred = Some(*p);
+                } else {
+                    push_pt(*p);
+                }
+            }
+            (12..=16, DxfValue::Point(p)) => push_pt(*p),
             (40, DxfValue::Real(r)) => rad = Some(*r),
             (40, DxfValue::Int(n)) => rad = Some(*n as f64),
             _ => {}
         }
     }
+    if is_text && justified {
+        if let Some(p) = p11_deferred {
+            push_pt(p);
+        }
+    }
 
     let is_radial = etype.eq_ignore_ascii_case("CIRCLE")
         || etype.eq_ignore_ascii_case("ARC")
-        || (points.len() == 1
+        || (pt_count == 1
             && !is_text
-            && !etype.eq_ignore_ascii_case("MTEXT")
-            && !etype.eq_ignore_ascii_case("RAY")
-            && !etype.eq_ignore_ascii_case("XLINE")
+            && !is_dir11
             && !etype.eq_ignore_ascii_case("DIMENSION")
             && !etype.eq_ignore_ascii_case("ARC_DIMENSION")
             && !etype.eq_ignore_ascii_case("LARGE_RADIAL_DIMENSION"));
@@ -802,19 +835,9 @@ pub fn get_entity_bbox(elist: &[(i16, DxfValue)]) -> Option<[f64; 4]> {
         }
     }
 
-    if points.is_empty() {
+    if pt_count == 0 {
         None
     } else {
-        let mut min_x = f64::INFINITY;
-        let mut min_y = f64::INFINITY;
-        let mut max_x = f64::NEG_INFINITY;
-        let mut max_y = f64::NEG_INFINITY;
-        for p in points {
-            min_x = min_x.min(p[0]);
-            min_y = min_y.min(p[1]);
-            max_x = max_x.max(p[0]);
-            max_y = max_y.max(p[1]);
-        }
         Some([min_x, min_y, max_x, max_y])
     }
 }
@@ -1007,6 +1030,27 @@ pub fn check_spatial_entity(mode_upper: &str, points: Option<&[[f64; 3]]>, elist
     } else {
         Test::SinglePoint(pts[0])
     };
+    // Cheap AABB pre-rejection before expensive outline tessellation.
+    if let Some(bbox) = get_entity_bbox(elist) {
+        let pad = if matches!(test, Test::SinglePoint(_)) { 0.5 + 1e-4 } else { 1e-4 };
+        let mut s_min_x = f64::INFINITY;
+        let mut s_min_y = f64::INFINITY;
+        let mut s_max_x = f64::NEG_INFINITY;
+        let mut s_max_y = f64::NEG_INFINITY;
+        for p in &pts {
+            s_min_x = s_min_x.min(p[0]);
+            s_min_y = s_min_y.min(p[1]);
+            s_max_x = s_max_x.max(p[0]);
+            s_max_y = s_max_y.max(p[1]);
+        }
+        if bbox[2] < s_min_x - pad
+            || bbox[0] > s_max_x + pad
+            || bbox[3] < s_min_y - pad
+            || bbox[1] > s_max_y + pad
+        {
+            return false;
+        }
+    }
     let outline = entity_outline(elist);
     if outline.is_empty() {
         return match get_entity_bbox(elist) {

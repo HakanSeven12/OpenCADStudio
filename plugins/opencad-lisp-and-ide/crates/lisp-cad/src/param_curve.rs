@@ -253,18 +253,33 @@ impl ParamCurve {
                 let p = *degree;
                 let n = ctrl.len();
                 let t = t.clamp(self.t0, self.t1);
-                let mut k = p;
-                while k < n - 1 && t >= knots[k + 1] {
-                    k += 1;
-                }
-                // de Boor on homogeneous points.
-                let mut d: Vec<[f64; 4]> = (0..=p)
-                    .map(|j| {
+                // Binary search for knot span k in [p, n - 1] such that knots[k] <= t < knots[k + 1]
+                let k = if n <= p + 1 {
+                    p
+                } else {
+                    let span = knots[p + 1..n].partition_point(|&kv| kv <= t);
+                    p + span
+                };
+                // de Boor on homogeneous points (stack buffer for degrees < 16).
+                let mut stack_d = [[0.0f64; 4]; 16];
+                let mut heap_d;
+                let d: &mut [[f64; 4]] = if p < 16 {
+                    for j in 0..=p {
                         let i = j + k - p;
                         let w = weights.get(i).copied().unwrap_or(1.0);
-                        [ctrl[i][0] * w, ctrl[i][1] * w, ctrl[i][2] * w, w]
-                    })
-                    .collect();
+                        stack_d[j] = [ctrl[i][0] * w, ctrl[i][1] * w, ctrl[i][2] * w, w];
+                    }
+                    &mut stack_d[..=p]
+                } else {
+                    heap_d = (0..=p)
+                        .map(|j| {
+                            let i = j + k - p;
+                            let w = weights.get(i).copied().unwrap_or(1.0);
+                            [ctrl[i][0] * w, ctrl[i][1] * w, ctrl[i][2] * w, w]
+                        })
+                        .collect::<Vec<_>>();
+                    &mut heap_d[..]
+                };
                 for r in 1..=p {
                     for j in (r..=p).rev() {
                         let i = j + k - p;
@@ -398,24 +413,43 @@ impl ParamCurve {
         self.length_between(self.t0, self.t1)
     }
 
+    #[inline]
+    fn gauss_length(&self, a: f64, b: f64) -> f64 {
+        if b <= a {
+            return 0.0;
+        }
+        let (m, r) = ((a + b) * 0.5, (b - a) * 0.5);
+        GAUSS
+            .iter()
+            .map(|(x, wt)| wt * norm(self.first_deriv(m + r * x)))
+            .sum::<f64>()
+            * r
+    }
+
     pub fn param_at_dist(&self, d: f64) -> f64 {
-        let total = self.length();
         if d <= 0.0 {
             return self.t0;
         }
-        if d >= total {
-            return self.t1;
-        }
-        let (mut lo, mut hi) = (self.t0, self.t1);
-        for _ in 0..60 {
-            let mid = (lo + hi) / 2.0;
-            if self.length_between(self.t0, mid) < d {
-                lo = mid;
-            } else {
-                hi = mid;
+        let cuts = self.pieces(self.t0, self.t1);
+        let mut acc = 0.0;
+        for w in cuts.windows(2) {
+            let seg_len = self.gauss_length(w[0], w[1]);
+            if acc + seg_len >= d {
+                let target = d - acc;
+                let (mut lo, mut hi) = (w[0], w[1]);
+                for _ in 0..48 {
+                    let mid = (lo + hi) * 0.5;
+                    if self.gauss_length(w[0], mid) < target {
+                        lo = mid;
+                    } else {
+                        hi = mid;
+                    }
+                }
+                return (lo + hi) * 0.5;
             }
+            acc += seg_len;
         }
-        (lo + hi) / 2.0
+        self.t1
     }
 
     /// The closest point of the curve and its parameter.
@@ -427,7 +461,15 @@ impl ParamCurve {
             let d = sub(p, pt);
             d[0] * d[0] + d[1] * d[1] + d[2] * d[2]
         };
-        let best = (0..=n).min_by(|a, b| d2(at(*a)).total_cmp(&d2(at(*b)))).unwrap_or(0);
+        let mut best = 0usize;
+        let mut best_d2 = d2(at(0));
+        for i in 1..=n {
+            let val = d2(at(i));
+            if val < best_d2 {
+                best_d2 = val;
+                best = i;
+            }
+        }
         let (mut lo, mut hi) = (at(best.saturating_sub(1)), at((best + 1).min(n)));
         for _ in 0..100 {
             let m1 = lo + (hi - lo) / 3.0;

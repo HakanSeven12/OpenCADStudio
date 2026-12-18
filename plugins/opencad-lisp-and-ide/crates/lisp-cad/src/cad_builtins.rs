@@ -3217,24 +3217,18 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
                 })
             }
         };
-        let modes = parse_osnap_modes(mode_str);
-        if modes.is_empty() {
-            return Ok(Value::Nil);
-        }
-        if modes.len() == 1 && modes[0] == OsnapMode::None {
-            return Ok(Value::from_slice(&[
-                Value::Real(query_pt[0]),
-                Value::Real(query_pt[1]),
-                Value::Real(query_pt[2]),
-            ]));
-        }
-
         let br = b.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(fast_res) = br.osnap_fast(query_pt, mode_str) {
+            return match fast_res.map_err(LispError::Cad)? {
+                Some(pt) => Ok(Value::from_slice(&[
+                    Value::Real(pt[0]),
+                    Value::Real(pt[1]),
+                    Value::Real(pt[2]),
+                ])),
+                None => Ok(Value::Nil),
+            };
+        }
 
-        let active_tab = match br.get_var("CTAB") {
-            Ok(DxfValue::Str(s)) if !s.trim().is_empty() => s,
-            _ => "Model".to_string(),
-        };
         let max_dist_sq: Option<f64> = {
             let aperture = match br.get_var("APERTURE") {
                 Ok(DxfValue::Real(r)) if r > 0.0 => r,
@@ -3258,11 +3252,23 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             }
         };
 
+        let mut scanner = match OsnapScanner::new(query_pt, mode_str, max_dist_sq) {
+            Ok(s) => s,
+            Err(Some(pt)) => {
+                return Ok(Value::from_slice(&[
+                    Value::Real(pt[0]),
+                    Value::Real(pt[1]),
+                    Value::Real(pt[2]),
+                ]));
+            }
+            Err(None) => return Ok(Value::Nil),
+        };
+
+        let active_tab = match br.get_var("CTAB") {
+            Ok(DxfValue::Str(s)) if !s.trim().is_empty() => s,
+            _ => "Model".to_string(),
+        };
         let mut layer_visible: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
-        let mut best: Option<([f64; 3], f64)> = None;
-        let want_int = modes.contains(&OsnapMode::Intersection) || modes.contains(&OsnapMode::ApparentInt);
-        let mut segs: Vec<([f64; 3], [f64; 3])> = Vec::new();
-        let mut arcs: Vec<OsnapArc> = Vec::new();
         let mut cur = br.ent_next(None);
         let mut visited = 0usize;
         while let Some(h) = cur {
@@ -3271,7 +3277,6 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
                 break;
             }
             if let Ok(recs) = br.ent_get(h, None) {
-                // Filter to active space (CTAB / group 410)
                 let ent_tab = recs
                     .iter()
                     .find(|(c, _)| *c == 410)
@@ -3284,7 +3289,6 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
                     cur = br.ent_next(Some(h));
                     continue;
                 }
-                // Filter out frozen (group 70 bit 1) and off (group 62 < 0) layers
                 let layer_name = recs
                     .iter()
                     .find(|(c, _)| *c == 8)
@@ -3293,82 +3297,36 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
                         _ => None,
                     })
                     .unwrap_or("0");
-                let visible = *layer_visible
-                    .entry(layer_name.to_ascii_uppercase())
-                    .or_insert_with(|| {
-                        let Some(lrecs) = br.tbl_search("LAYER", layer_name) else {
-                            return true;
-                        };
-                        let frozen = lrecs.iter().any(|(c, v)| {
-                            *c == 70 && matches!(v, DxfValue::Int(f) if (*f & 1) != 0)
-                        });
-                        let off = lrecs.iter().any(|(c, v)| {
-                            *c == 62 && matches!(v, DxfValue::Int(col) if *col < 0)
-                        });
-                        !frozen && !off
-                    });
+                let visible = if let Some(&v) = layer_visible.get(layer_name) {
+                    v
+                } else {
+                    let v = match br.tbl_search("LAYER", layer_name) {
+                        None => true,
+                        Some(lrecs) => {
+                            let frozen = lrecs.iter().any(|(c, v)| {
+                                *c == 70 && matches!(v, DxfValue::Int(f) if (*f & 1) != 0)
+                            });
+                            let off = lrecs.iter().any(|(c, v)| {
+                                *c == 62 && matches!(v, DxfValue::Int(col) if *col < 0)
+                            });
+                            !frozen && !off
+                        }
+                    };
+                    layer_visible.insert(layer_name.to_string(), v);
+                    v
+                };
                 if !visible {
                     cur = br.ent_next(Some(h));
                     continue;
                 }
 
-                for cand in collect_osnap_candidates(&recs, query_pt, &modes) {
-                    let dx = cand[0] - query_pt[0];
-                    let dy = cand[1] - query_pt[1];
-                    let dz = cand[2] - query_pt[2];
-                    let d2 = dx * dx + dy * dy + dz * dz;
-                    if max_dist_sq.is_some_and(|lim| d2 > lim) {
-                        continue;
-                    }
-                    if best.is_none_or(|(_, best_d2)| d2 < best_d2) {
-                        best = Some((cand, d2));
-                    }
-                }
-                if want_int {
-                    collect_osnap_segments(&recs, &mut segs, &mut arcs);
-                }
+                scanner.visit_records(&recs);
             }
             cur = br.ent_next(Some(h));
         }
 
-        if want_int {
-            let mut consider = |cand: [f64; 3]| {
-                let dx = cand[0] - query_pt[0];
-                let dy = cand[1] - query_pt[1];
-                let dz = cand[2] - query_pt[2];
-                let d2 = dx * dx + dy * dy + dz * dz;
-                if max_dist_sq.is_some_and(|lim| d2 > lim) {
-                    return;
-                }
-                if best.is_none_or(|(_, best_d2)| d2 < best_d2) {
-                    best = Some((cand, d2));
-                }
-            };
-            let seg_cap = segs.len().min(2000);
-            let arc_cap = arcs.len().min(500);
-            for i in 0..seg_cap {
-                for j in (i + 1)..seg_cap {
-                    if let Some(cand) = segment_intersect_2d(segs[i].0, segs[i].1, segs[j].0, segs[j].1) {
-                        consider(cand);
-                    }
-                }
-                for a in &arcs[..arc_cap] {
-                    for cand in segment_arc_intersect_2d(segs[i].0, segs[i].1, a) {
-                        consider(cand);
-                    }
-                }
-            }
-            for i in 0..arc_cap {
-                for j in (i + 1)..arc_cap {
-                    for cand in arc_arc_intersect_2d(&arcs[i], &arcs[j]) {
-                        consider(cand);
-                    }
-                }
-            }
-        }
-
-        match best {
-            Some((pt, _)) => Ok(Value::from_slice(&[
+        match scanner.finish() {
+            Some(pt) => Ok(Value::from_slice(&[
                 Value::Real(pt[0]),
                 Value::Real(pt[1]),
                 Value::Real(pt[2]),
@@ -3404,6 +3362,143 @@ struct OsnapArc {
     radius: f64,
     /// `Some((start_angle, sweep))` for arcs, `None` for full circles.
     span: Option<(f64, f64)>,
+}
+
+/// Reusable single-pass `osnap` evaluator shared between the generic `CadBridge`
+/// fallback and host-side fast-path `osnap_fast`.
+pub struct OsnapScanner {
+    query_pt: [f64; 3],
+    modes: Vec<OsnapMode>,
+    max_dist_sq: Option<f64>,
+    max_dist: Option<f64>,
+    want_int: bool,
+    best: Option<([f64; 3], f64)>,
+    segs: Vec<([f64; 3], [f64; 3])>,
+    arcs: Vec<OsnapArc>,
+}
+
+impl OsnapScanner {
+    /// Returns `Err(Some(query_pt))` for `"NON"` alone, `Err(None)` if no valid modes.
+    pub fn new(
+        query_pt: [f64; 3],
+        mode_str: &str,
+        max_dist_sq: Option<f64>,
+    ) -> Result<Self, Option<[f64; 3]>> {
+        let modes = parse_osnap_modes(mode_str);
+        if modes.is_empty() {
+            return Err(None);
+        }
+        if modes.len() == 1 && modes[0] == OsnapMode::None {
+            return Err(Some(query_pt));
+        }
+        let want_int =
+            modes.contains(&OsnapMode::Intersection) || modes.contains(&OsnapMode::ApparentInt);
+        Ok(Self {
+            query_pt,
+            modes,
+            max_dist_sq,
+            max_dist: max_dist_sq.map(f64::sqrt),
+            want_int,
+            best: None,
+            segs: Vec::new(),
+            arcs: Vec::new(),
+        })
+    }
+
+    /// Aperture search radius in world units, if bounded.
+    #[inline]
+    pub fn max_dist(&self) -> Option<f64> {
+        self.max_dist
+    }
+
+    /// True if `TAN` mode is active (tangent points can lie farther than `max_dist` if
+    /// the query point is outside a large circle; callers can pad box culling accordingly).
+    #[inline]
+    pub fn wants_tangent(&self) -> bool {
+        self.modes.contains(&OsnapMode::Tangent)
+    }
+
+    #[inline]
+    fn consider(&mut self, cand: [f64; 3]) {
+        let dx = cand[0] - self.query_pt[0];
+        let dy = cand[1] - self.query_pt[1];
+        let dz = cand[2] - self.query_pt[2];
+        let d2 = dx * dx + dy * dy + dz * dz;
+        if self.max_dist_sq.is_some_and(|lim| d2 > lim) {
+            return;
+        }
+        if self.best.is_none_or(|(_, best_d2)| d2 < best_d2) {
+            self.best = Some((cand, d2));
+        }
+    }
+
+    pub fn visit_records(&mut self, recs: &[(i16, DxfValue)]) {
+        let etype = recs
+            .iter()
+            .find(|(c, _)| *c == 0)
+            .and_then(|(_, v)| match v {
+                DxfValue::Str(s) => Some(s.as_str()),
+                _ => None,
+            })
+            .unwrap_or("");
+        let is_curve = matches!(
+            etype,
+            "LINE" | "ARC" | "CIRCLE" | "LWPOLYLINE" | "POLYLINE" | "ELLIPSE" | "SPLINE" | "RAY" | "XLINE"
+        ) || matches!(
+            etype.to_ascii_uppercase().as_str(),
+            "LINE" | "ARC" | "CIRCLE" | "LWPOLYLINE" | "POLYLINE" | "ELLIPSE" | "SPLINE" | "RAY" | "XLINE"
+        );
+        let curve_opt = if is_curve {
+            Some(crate::curve::extract_curve_info(recs))
+        } else {
+            None
+        };
+        for cand in collect_osnap_candidates_with_curve(recs, curve_opt.as_ref(), self.query_pt, &self.modes) {
+            self.consider(cand);
+        }
+        if self.want_int {
+            if let Some(info) = &curve_opt {
+                collect_osnap_segments_from_curve(
+                    info,
+                    self.query_pt,
+                    self.max_dist,
+                    &mut self.segs,
+                    &mut self.arcs,
+                );
+            }
+        }
+    }
+
+    pub fn finish(mut self) -> Option<[f64; 3]> {
+        if self.want_int {
+            let seg_cap = self.segs.len().min(2000);
+            let arc_cap = self.arcs.len().min(500);
+            for i in 0..seg_cap {
+                let (a1, a2) = self.segs[i];
+                for j in (i + 1)..seg_cap {
+                    let (b1, b2) = self.segs[j];
+                    if let Some(cand) = segment_intersect_2d(a1, a2, b1, b2) {
+                        self.consider(cand);
+                    }
+                }
+                for a_idx in 0..arc_cap {
+                    let cands = segment_arc_intersect_2d(a1, a2, &self.arcs[a_idx]);
+                    for cand in cands {
+                        self.consider(cand);
+                    }
+                }
+            }
+            for i in 0..arc_cap {
+                for j in (i + 1)..arc_cap {
+                    let cands = arc_arc_intersect_2d(&self.arcs[i], &self.arcs[j]);
+                    for cand in cands {
+                        self.consider(cand);
+                    }
+                }
+            }
+        }
+        self.best.map(|(pt, _)| pt)
+    }
 }
 
 fn parse_osnap_modes(mode_str: &str) -> Vec<OsnapMode> {
@@ -3516,31 +3611,65 @@ fn curve_info(br: &dyn CadBridge, handle: u64) -> Result<crate::curve::CurveInfo
     }
 }
 
-fn collect_osnap_segments(
-    recs: &[(i16, DxfValue)],
+fn seg_near_aperture(a: [f64; 3], b: [f64; 3], q: [f64; 3], max_dist: Option<f64>) -> bool {
+    let Some(r) = max_dist else {
+        return true;
+    };
+    let min_x = a[0].min(b[0]) - r;
+    let max_x = a[0].max(b[0]) + r;
+    let min_y = a[1].min(b[1]) - r;
+    let max_y = a[1].max(b[1]) + r;
+    q[0] >= min_x && q[0] <= max_x && q[1] >= min_y && q[1] <= max_y
+}
+
+fn arc_near_aperture(center: [f64; 3], radius: f64, q: [f64; 3], max_dist: Option<f64>) -> bool {
+    let Some(r) = max_dist else {
+        return true;
+    };
+    let d = (q[0] - center[0]).hypot(q[1] - center[1]);
+    d <= radius + r && d + r >= radius
+}
+
+fn collect_osnap_segments_from_curve(
+    info: &crate::curve::CurveInfo,
+    query: [f64; 3],
+    max_dist: Option<f64>,
     out_segs: &mut Vec<([f64; 3], [f64; 3])>,
     out_arcs: &mut Vec<OsnapArc>,
 ) {
-    let info = crate::curve::extract_curve_info(recs);
     match &info.geometry {
-        crate::curve::CurveGeometry::Line { start, end, .. } => out_segs.push((*start, *end)),
+        crate::curve::CurveGeometry::Line { start, end, .. } => {
+            if seg_near_aperture(*start, *end, query, max_dist) {
+                out_segs.push((*start, *end));
+            }
+        }
         crate::curve::CurveGeometry::Circle { center, radius } => {
-            out_arcs.push(OsnapArc { center: *center, radius: *radius, span: None });
+            if arc_near_aperture(*center, *radius, query, max_dist) {
+                out_arcs.push(OsnapArc { center: *center, radius: *radius, span: None });
+            }
         }
         crate::curve::CurveGeometry::Arc { center, radius, start_angle, sweep } => {
-            out_arcs.push(OsnapArc { center: *center, radius: *radius, span: Some((*start_angle, *sweep)) });
+            if arc_near_aperture(*center, *radius, query, max_dist) {
+                out_arcs.push(OsnapArc { center: *center, radius: *radius, span: Some((*start_angle, *sweep)) });
+            }
         }
         crate::curve::CurveGeometry::Polyline { segments, .. } => {
             for seg in segments {
                 match seg {
-                    crate::curve::PolySegment::Line { p1, p2, .. } => out_segs.push((*p1, *p2)),
+                    crate::curve::PolySegment::Line { p1, p2, .. } => {
+                        if seg_near_aperture(*p1, *p2, query, max_dist) {
+                            out_segs.push((*p1, *p2));
+                        }
+                    }
                     crate::curve::PolySegment::Arc { center, radius, start_angle, sweep, .. } => {
-                        let (sa, sw) = if *sweep >= 0.0 {
-                            (*start_angle, *sweep)
-                        } else {
-                            (*start_angle + *sweep, -*sweep)
-                        };
-                        out_arcs.push(OsnapArc { center: *center, radius: *radius, span: Some((sa, sw)) });
+                        if arc_near_aperture(*center, *radius, query, max_dist) {
+                            let (sa, sw) = if *sweep >= 0.0 {
+                                (*start_angle, *sweep)
+                            } else {
+                                (*start_angle + *sweep, -*sweep)
+                            };
+                            out_arcs.push(OsnapArc { center: *center, radius: *radius, span: Some((sa, sw)) });
+                        }
                     }
                 }
             }
@@ -3676,8 +3805,9 @@ fn segment_intersect_2d(
     }
 }
 
-fn collect_osnap_candidates(
+fn collect_osnap_candidates_with_curve(
     recs: &[(i16, DxfValue)],
+    curve_opt: Option<&crate::curve::CurveInfo>,
     query: [f64; 3],
     modes: &[OsnapMode],
 ) -> Vec<[f64; 3]> {
@@ -3709,7 +3839,14 @@ fn collect_osnap_candidates(
             }
         }
         "LINE" | "ARC" | "CIRCLE" | "LWPOLYLINE" | "POLYLINE" | "ELLIPSE" | "SPLINE" | "RAY" | "XLINE" => {
-            let info = crate::curve::extract_curve_info(recs);
+            let owned;
+            let info = match curve_opt {
+                Some(c) => c,
+                None => {
+                    owned = crate::curve::extract_curve_info(recs);
+                    &owned
+                }
+            };
             match &info.geometry {
                 crate::curve::CurveGeometry::Line { start, end, .. } => {
                     if has(OsnapMode::End) {

@@ -12946,6 +12946,74 @@ impl Scene {
         self.interaction_candidates_in_aabb(wires, aabb, screen_rect, view_rot, eye, bounds)
     }
 
+    /// `interaction_box_candidates` for a crossing box. In a tilted or
+    /// perspective view the block copies that project wholly inside the box
+    /// come back as caught handles instead of expanded candidates: the box
+    /// catches them whatever their wires are, and expanding 50 000 of them
+    /// was most of a whole-drawing crossing window (#1872).
+    pub fn interaction_crossing_box_candidates(
+        &self,
+        wires: Arc<Vec<WireModel>>,
+        aabb: [f64; 4],
+        screen_rect: [f32; 4],
+        view_rot: glam::Mat4,
+        eye: glam::DVec3,
+        bounds: iced::Rectangle,
+    ) -> (
+        crate::scene::pick::interaction_index::InteractionCandidates,
+        Vec<Handle>,
+    ) {
+        let flat_ortho = view_rot.z_axis.x.abs() < 1e-9
+            && view_rot.z_axis.y.abs() < 1e-9
+            && (view_rot.w_axis.w - 1.0).abs() < 1e-6;
+        if flat_ortho
+            || !self.interaction_source_is_resident(&wires, bounds.height)
+            || !self.interaction_index_worthwhile(&wires)
+        {
+            let candidates =
+                self.interaction_box_candidates(wires, aabb, screen_rect, view_rot, eye, bounds);
+            return (candidates, Vec::new());
+        }
+        let pad_px = self.indexed_interaction_pick_radius(&wires, 0.0, bounds.height, true);
+        let mut candidates = self.indexed_interaction_candidates_screen_stubbed(
+            wires,
+            [
+                screen_rect[0] - pad_px,
+                screen_rect[1] - pad_px,
+                screen_rect[2] + pad_px,
+                screen_rect[3] + pad_px,
+            ],
+            view_rot,
+            eye,
+            bounds,
+            false,
+            None,
+        );
+        // The pane clips the box, so a copy counts as inside only within
+        // both.
+        let inner = [
+            screen_rect[0].max(0.0),
+            screen_rect[1].max(0.0),
+            screen_rect[2].min(bounds.width),
+            screen_rect[3].min(bounds.height),
+        ];
+        let mut caught = Vec::new();
+        if inner[0] <= inner[2] && inner[1] <= inner[3] {
+            let frustum = crate::scene::pick::interaction_index::ScreenRectFrustum::new(
+                inner, view_rot, eye, bounds,
+            );
+            let mut seen = HashSet::default();
+            for name in candidates.take_contained_stubs(&frustum) {
+                if let Some(handle) = Self::handle_from_wire_name(&name) {
+                    if seen.insert(handle) {
+                        caught.push(handle);
+                    }
+                }
+            }
+        }
+        (self.materialize_stubs_cached(candidates), caught)
+    }
+
     /// An already prepared resident index is required by incremental box
     /// previews. Its identity also invalidates a preview when an index is
     /// replaced asynchronously during the gesture.
@@ -13803,69 +13871,70 @@ impl Scene {
         let meshes = self.interaction_meshes_arc();
         let lookup = self.mesh_pick_lookup(&meshes);
         let boxes = self.mesh_pick_boxes(&meshes);
-        let handles: Vec<Handle> = lookup.keys().copied().collect();
-        let mut out = Vec::new();
-        for handle in handles {
-            if decided.is_some_and(|decided| decided.contains(&handle)) {
-                continue;
-            }
-            if !matches!(
-                self.session.document.get_entity(handle),
-                Some(EntityType::Insert(_))
-            ) {
-                continue;
-            }
-            let Some(indices) = lookup.get(&handle) else {
-                continue;
-            };
-            let test = |set: &MeshLodSet| {
-                set.geometry_lods().first().is_some_and(|mesh| {
-                    // A solid clear inside or clear outside the box is told
-                    // from the box around its vertices.
-                    let told = boxes
-                        .get(&(std::ptr::from_ref(mesh) as usize))
-                        .and_then(|local| {
-                            pick::hit_test::box_hit_from_bounds(
+        // The document is read here, in order; the solids are tested in
+        // parallel below. A box across a drawing of 60 000 references
+        // leaves thousands of solids on its edge, each tested triangle by
+        // triangle (#1872).
+        let work: Vec<(Handle, _)> = lookup
+            .iter()
+            .filter(|(handle, _)| !decided.is_some_and(|decided| decided.contains(handle)))
+            .filter(|(handle, _)| {
+                matches!(
+                    self.session.document.get_entity(**handle),
+                    Some(EntityType::Insert(_))
+                )
+            })
+            .map(|(&handle, indices)| (handle, indices))
+            .collect();
+        use crate::par::prelude::*;
+        work.par_iter()
+            .filter_map(|&(handle, indices)| {
+                let test = |set: &MeshLodSet| {
+                    set.geometry_lods().first().is_some_and(|mesh| {
+                        // A solid clear inside or clear outside the box is told
+                        // from the box around its vertices.
+                        let told = boxes
+                            .get(&(std::ptr::from_ref(mesh) as usize))
+                            .and_then(|local| {
+                                pick::hit_test::box_hit_from_bounds(
+                                    a,
+                                    b,
+                                    local,
+                                    set.instance_transform,
+                                    view_rot,
+                                    eye,
+                                    bounds,
+                                )
+                            });
+                        told.unwrap_or_else(|| {
+                            !pick::hit_test::mesh_box_hit(
                                 a,
                                 b,
-                                local,
-                                set.instance_transform,
+                                crossing,
+                                std::iter::once((handle, mesh, set.instance_transform)),
                                 view_rot,
                                 eye,
                                 bounds,
                             )
-                        });
-                    told.unwrap_or_else(|| {
-                        !pick::hit_test::mesh_box_hit(
-                            a,
-                            b,
-                            crossing,
-                            std::iter::once((handle, mesh, set.instance_transform)),
-                            view_rot,
-                            eye,
-                            bounds,
-                        )
-                        .is_empty()
+                            .is_empty()
+                        })
                     })
-                })
-            };
-            let mut sets = indices
-                .iter()
-                .filter_map(|&index| meshes.get(index as usize));
-            let hit = if crossing {
-                sets.any(test)
-            } else {
-                let mut count = 0;
-                sets.all(|set| {
-                    count += 1;
-                    test(set)
-                }) && count > 0
-            };
-            if hit {
-                out.push(handle);
-            }
-        }
-        out
+                };
+                let mut sets = indices
+                    .iter()
+                    .filter_map(|&index| meshes.get(index as usize));
+                let hit = if crossing {
+                    sets.any(test)
+                } else {
+                    let mut count = 0;
+                    sets.all(|set| {
+                        count += 1;
+                        test(set)
+                    }) && count > 0
+                };
+                hit.then_some(handle)
+            })
+            .collect()
     }
 
     /// Parent INSERT handles whose block-internal solid meshes fall in a lasso.

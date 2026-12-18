@@ -59,6 +59,22 @@ fn beside(a: Vector3, b: Vector3, p: Vector3) -> Option<f64> {
     (t > EPS && t < 1.0 - EPS).then(|| orient(a, b, p).abs() / len)
 }
 
+/// Segments `a b` and `c d` meet or come within a small plan distance of
+/// each other (a superset of [`crosses`], for following a segment).
+fn touches(a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> bool {
+    const NEAR: f64 = 1e-6;
+    let (d1, d2, d3, d4) = (orient(a, b, c), orient(a, b, d), orient(c, d, a), orient(c, d, b));
+    if d1 * d2 <= 0.0 && d3 * d4 <= 0.0 {
+        return true;
+    }
+    let to = |p: Vector3, s: Vector3, e: Vector3| {
+        let len2 = (e.x - s.x).powi(2) + (e.y - s.y).powi(2);
+        let t = if len2 > 0.0 { (((p.x - s.x) * (e.x - s.x) + (p.y - s.y) * (e.y - s.y)) / len2).clamp(0.0, 1.0) } else { 0.0 };
+        (s.x + (e.x - s.x) * t - p.x).hypot(s.y + (e.y - s.y) * t - p.y)
+    };
+    to(c, a, b).min(to(d, a, b)).min(to(a, c, d)).min(to(b, c, d)) < NEAR
+}
+
 /// Segments `a b` and `c d` cross at a point inside both.
 fn crosses(a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> bool {
     let (d1, d2, d3, d4) = (orient(a, b, c), orient(a, b, d), orient(c, d, a), orient(c, d, b));
@@ -165,6 +181,10 @@ struct Mesh {
     vertex_cells: Cells<usize>,
     /// The triangle a point search starts its walk from.
     hint: std::cell::Cell<usize>,
+    /// Per vertex, the last triangle made with it (it may have gone since).
+    last_at: Vec<usize>,
+    /// The side of the plan cells.
+    cell_size: f64,
     clip: Option<Vec<Vector3>>,
     /// Directed edge → the triangle holding it, kept with `triangles`.
     edges: HashMap<(usize, usize), usize>,
@@ -193,6 +213,8 @@ impl Mesh {
             fixed: Fixed::new(size),
             vertex_cells,
             hint: std::cell::Cell::new(0),
+            last_at: Vec::new(),
+            cell_size: size,
             clip: None,
             edges: HashMap::new(),
             crossing: TinCrossingElevation::UseNone,
@@ -203,8 +225,28 @@ impl Mesh {
         mesh
     }
 
+    /// Lists the vertices and fixed edges again in plan cells of `size`.
+    fn set_cell_size(&mut self, size: f64) {
+        self.cell_size = size;
+        self.vertex_cells = Cells::new(size);
+        for (i, v) in self.vertices.iter().enumerate().skip(4) {
+            self.vertex_cells.add(i, *v, *v, 0.0, false);
+        }
+        let edges: Vec<(usize, usize)> = self.fixed.iter().copied().collect();
+        self.fixed = Fixed::new(size);
+        for e in edges {
+            self.fixed.insert(e, &self.vertices);
+        }
+    }
+
     fn link(&mut self, t: usize) {
         let tri = self.triangles[t];
+        for v in tri {
+            if self.last_at.len() <= v {
+                self.last_at.resize(v + 1, usize::MAX);
+            }
+            self.last_at[v] = t;
+        }
         for k in 0..3 {
             self.edges.insert((tri[k], tri[(k + 1) % 3]), t);
         }
@@ -291,17 +333,24 @@ impl Mesh {
         let mut t = self.hint.get().min(n - 1);
         let most = 2 * (n as f64).sqrt() as usize + 1000;
         let mut reached = None;
-        for step in 0..most {
+        let mut came = usize::MAX;
+        let mut seed = 0x9E37_79B9_u32;
+        for _ in 0..most {
             let tri = self.triangles[t];
             let v = &self.vertices;
-            let out = (0..3).map(|k| (step + k) % 3).find(|&e| orient(v[tri[e]], v[tri[(e + 1) % 3]], p) < -EPS);
-            match out {
-                None => {
-                    reached = Some(t);
-                    break;
-                }
-                Some(e) => t = *self.edges.get(&(tri[(e + 1) % 3], tri[e]))?,
-            }
+            // A walk can circle in a constrained triangulation: try the edges
+            // from a varying one, and not straight back where it came from.
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            let first = seed as usize % 3;
+            let outside: Vec<usize> = (0..3).map(|k| (first + k) % 3).filter(|&e| orient(v[tri[e]], v[tri[(e + 1) % 3]], p) < -EPS).collect();
+            let Some(&e) = outside.iter().find(|&&e| self.edges.get(&(tri[(e + 1) % 3], tri[e])) != Some(&came)).or(outside.first()) else {
+                reached = Some(t);
+                break;
+            };
+            came = t;
+            t = *self.edges.get(&(tri[(e + 1) % 3], tri[e]))?;
         }
         let t = reached?;
         let mut first = t;
@@ -313,6 +362,13 @@ impl Mesh {
             }
         }
         Some(first)
+    }
+
+    /// A triangle with vertex `v`: the last one made with it when that is
+    /// still there, else the one [`Self::locate`] finds.
+    fn triangle_at(&self, v: usize) -> Option<usize> {
+        let t = self.last_at.get(v).copied().filter(|t| self.triangles.get(*t).is_some_and(|tri| tri.contains(&v)));
+        t.or_else(|| self.locate(self.vertices[v]).filter(|t| self.triangles[*t].contains(&v)))
     }
 
     /// The triangles around vertex `v`, from triangle `t` holding it.
@@ -388,10 +444,13 @@ impl Mesh {
     }
 
     /// The crossed edges met following `a b` through the triangles; `None`
-    /// when the triangles followed do not reach `b`.
+    /// when the triangles followed do not reach `b`. The search goes on
+    /// across every edge the segment touches or nearly touches (so through
+    /// a vertex on it and along an edge lying on it), which reaches every
+    /// triangle the segment meets, and keeps the edges it crosses.
     fn follow(&self, a: usize, b: usize) -> Option<Vec<(usize, usize)>> {
         let (pa, pb) = (self.vertices[a], self.vertices[b]);
-        let start = self.locate(pa).filter(|t| self.triangles[*t].contains(&a))?;
+        let start = self.triangle_at(a)?;
         let mut queue = self.around(a, start);
         let mut seen: HashSet<usize> = queue.iter().copied().collect();
         let mut found = Vec::new();
@@ -403,11 +462,12 @@ impl Mesh {
             reached |= tri.contains(&b);
             for e in 0..3 {
                 let (x, y) = (tri[e], tri[(e + 1) % 3]);
-                if !crosses(pa, pb, self.vertices[x], self.vertices[y]) {
+                let (px, py) = (self.vertices[x], self.vertices[y]);
+                if !touches(pa, pb, px, py) {
                     continue;
                 }
                 let (u, v) = key(x, y);
-                if self.edges.contains_key(&(u, v)) {
+                if self.edges.contains_key(&(u, v)) && crosses(pa, pb, px, py) {
                     found.push((u, v));
                 }
                 if let Some(&n) = self.edges.get(&(y, x)) {
@@ -992,6 +1052,7 @@ impl Mesh {
         rebuilt.fixed = fixed;
         rebuilt.crossing = self.crossing;
         rebuilt.clip = self.clip.take();
+        rebuilt.set_cell_size(self.cell_size);
         *self = rebuilt;
         Some(())
     }
@@ -1020,6 +1081,7 @@ impl Mesh {
         }
         mesh.crossing = self.crossing;
         mesh.clip = self.clip.take();
+        mesh.set_cell_size(self.cell_size);
         *self = mesh;
         Some(())
     }
@@ -1178,6 +1240,39 @@ pub fn build_with(definitions: &[TinDefinition], crossing: TinCrossingElevation)
     build_pasting(definitions, crossing, &[], 1.0)
 }
 
+/// A plan cell size for the searches by position: the median plan
+/// distance between consecutive stations of the lines, else the spacing of
+/// the points spread over their extent, kept between 1/100000 and 1/128 of
+/// the extent. Only speed depends on it.
+fn cell_size(definitions: &[TinDefinition], [low, high]: &[Vector3; 2]) -> f64 {
+    let extent = (high.x - low.x).max(high.y - low.y);
+    let mut gaps: Vec<f64> = Vec::new();
+    let mut points = 0usize;
+    for d in definitions {
+        match &d.operation {
+            TinOperation::Breaklines(_, l) | TinOperation::Contours(l) | TinOperation::Boundary { lines: l, .. } => {
+                for line in &l.polylines {
+                    gaps.extend(line.windows(2).map(|w| (w[1].x - w[0].x).hypot(w[1].y - w[0].y)).filter(|g| *g > 0.0 && g.is_finite()));
+                }
+            }
+            TinOperation::AddPoints(p) | TinOperation::DrawingObjects { points: p, .. } => points += p.len(),
+            _ => {}
+        }
+    }
+    let size = if gaps.is_empty() {
+        let area = (high.x - low.x).max(f64::MIN_POSITIVE) * (high.y - low.y).max(f64::MIN_POSITIVE);
+        (area / points.max(1) as f64).sqrt()
+    } else {
+        let mid = gaps.len() / 2;
+        *gaps.select_nth_unstable_by(mid, |a, b| a.total_cmp(b)).1
+    };
+    if extent.is_finite() && extent > 0.0 {
+        size.clamp(extent / 100_000.0, extent / 128.0)
+    } else {
+        1.0
+    }
+}
+
 /// [`build_with`] with each paste definition's surface: `pasted` holds,
 /// per definition, the drawn triangles of the surfaces it pastes in order
 /// (one surface, or a composite's members; none for the other definitions,
@@ -1243,6 +1338,7 @@ pub fn build_pasting(definitions: &[TinDefinition], crossing: TinCrossingElevati
     }
     let mut mesh = Mesh::new(vertices, start.triangles);
     mesh.crossing = crossing;
+    mesh.set_cell_size(cell_size(definitions, &[low, high]));
     let mut i = usize::from(!seed.is_empty());
     while i < definitions.len() {
         let mut run: Vec<&[[Vector3; 3]]> = Vec::new();

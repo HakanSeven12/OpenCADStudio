@@ -5,6 +5,7 @@ mod prepared_loader;
 mod shared_projection;
 pub mod source;
 
+pub mod layers;
 use std::collections::BTreeMap;
 
 pub const CUT_LAYER: &str = "IFC-CUT";

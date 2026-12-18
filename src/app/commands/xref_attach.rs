@@ -631,6 +631,7 @@ impl OpenCADStudio {
         self.refresh_xref_report(i);
     }
 
+    #[cfg(test)]
     pub(super) fn place_ifc_slice(
         &mut self,
         i: usize,
@@ -638,7 +639,21 @@ impl OpenCADStudio {
         view: &crate::io::xref::ifc_slice::View,
         read: crate::io::xref::XrefRead,
     ) {
-        let mut insert = document::entities::Insert::new("", document::types::Vector3::ZERO);
+        self.place_ifc_at(i, path, view, read, [0., 0.]);
+    }
+
+    pub(super) fn place_ifc_at(
+        &mut self,
+        i: usize,
+        path: &std::path::Path,
+        view: &crate::io::xref::ifc_slice::View,
+        read: crate::io::xref::XrefRead,
+        point: [f64; 2],
+    ) {
+        let mut insert = document::entities::Insert::new(
+            "",
+            document::types::Vector3::new(point[0], point[1], 0.),
+        );
         view.set_on_insert(&mut insert);
         let request = XrefAttachRequest {
             path: path.to_string_lossy().into_owned(),

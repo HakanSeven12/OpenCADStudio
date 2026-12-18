@@ -255,6 +255,7 @@ impl OpenCADStudio {
             Some(K::GeographicLocation) => {
                 crate::tr!("geographic-location-dialog", "title")
             }
+            Some(K::ReviewNote) => crate::tr!("review-note-dialog", "title"),
             Some(K::SelectSimilarSettings) => crate::tr!("select-similar", "title"),
             Some(K::BlockVisibility) => crate::t!("Visibility States").into_owned(),
             Some(K::BlockLookup) => crate::t!("Property Lookup Table").into_owned(),
@@ -530,6 +531,7 @@ impl OpenCADStudio {
                         &self.prefs.qnew_template,
                         self.prefs.double_click_block_refedit,
                         self.prefs.double_click_block_attedit,
+                        &self.prefs.review_note_name,
                         self.prefs.cursor_type,
                         self.prefs.crosshair_color,
                         &self.options_dialog.crosshair_color_input,
@@ -758,6 +760,12 @@ impl OpenCADStudio {
                 let state = self.dialogs.geographic_location.as_ref()?;
                 sized_flow(ex, 600, 250, |flow| {
                     crate::ui::window::geographic_location::view(state, flow)
+                })
+            }
+            super::super::ModalKind::ReviewNote => {
+                let state = self.dialogs.review_note.as_ref()?;
+                sized_flow(ex, 520, 460, |flow| {
+                    crate::ui::window::review_note::view(state, flow)
                 })
             }
             super::super::ModalKind::Purge => {

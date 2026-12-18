@@ -29,6 +29,7 @@ mod solid_history;
 mod viewports;
 mod display;
 mod reveal;
+pub mod review_notes;
 mod scale_list;
 mod layout_state;
 mod selection;

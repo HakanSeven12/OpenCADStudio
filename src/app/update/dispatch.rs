@@ -928,6 +928,7 @@ impl OpenCADStudio {
             Message::Purge(msg) => self.on_purge_dialog(msg),
             Message::DwgProps(msg) => self.on_drawing_properties(msg),
             Message::GeographicLocation(msg) => self.on_geographic_location(msg),
+            Message::ReviewNote(msg) => self.on_review_note(msg),
             Message::SelectSimilarSettings(msg) => self.update_select_similar_settings(msg),
             Message::SaveWarning(msg) => self.update_save_warning(msg),
             Message::AutoSave => self.on_autosave(),

@@ -97,6 +97,7 @@ pub mod quick_calc;
 pub mod recovery;
 pub mod refedit_dialog;
 pub mod rename;
+pub mod review_note;
 pub mod cui_look;
 pub mod ribbon_customize;
 pub mod select_similar;

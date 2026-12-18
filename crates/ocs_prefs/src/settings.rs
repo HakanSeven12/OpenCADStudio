@@ -362,6 +362,9 @@ pub struct UserSettings {
     pub double_click_block_refedit: bool,
     /// When true, double-clicking a block with attributes opens ATTEDIT.
     pub double_click_block_attedit: bool,
+    /// The author name on review note entries; empty means the computer's
+    /// user name.
+    pub review_note_name: String,
     /// What a right-click in the drawing area does (SHORTCUTMENU).
     pub right_click_mode: RightClickMode,
     /// Hold duration that turns a time-sensitive right-click into the menu,
@@ -1089,6 +1092,7 @@ impl Default for UserSettings {
             select_similar_mode: crate::scene::SELECT_SIMILAR_DEFAULT,
             double_click_block_refedit: false,
             double_click_block_attedit: true,
+            review_note_name: String::new(),
             right_click_mode: RightClickMode::ShortcutMenu,
             right_click_hold_ms: 250,
             context_submenus_beside: false,
@@ -1655,6 +1659,7 @@ impl UserSettings {
             M::PickBoxChanged(value) => self.pick_box = value.clamp(0, 50),
             M::DoubleClickBlockRefeditChanged(on) => self.double_click_block_refedit = on,
             M::DoubleClickBlockAtteditChanged(on) => self.double_click_block_attedit = on,
+            M::ReviewNoteNameChanged(name) => self.review_note_name = name,
             M::CursorTypeChanged(value) => self.cursor_type = value,
             M::QnewTemplateChanged(path) => self.qnew_template = path,
             M::TransmittalLayoutChanged(layout) => self.transmittal_layout = layout,

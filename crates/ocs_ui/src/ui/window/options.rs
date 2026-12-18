@@ -364,6 +364,7 @@ pub fn view_window<'a>(
     qnew_template: &'a str,
     double_click_block_refedit: bool,
     double_click_block_attedit: bool,
+    review_note_name: &'a str,
     cursor_type: CursorType,
     crosshair_color: Option<[u8; 3]>,
     crosshair_color_input: &'a str,
@@ -1918,6 +1919,18 @@ pub fn view_window<'a>(
                 ],
             ),
             Section::new(
+                crate::tr!("review-note-dialog", "options-section"),
+                vec![Setting::new(
+                    crate::tr!("review-note-dialog", "options-name"),
+                    text_input(crate::tr!("review-note-dialog", "options-name-hint").as_str(), review_note_name)
+                        .style(crate::ui::style::panel_look::input_style)
+                        .size(13)
+                        .padding([6, 10])
+                        .on_input(|v0| Message::Options(OptionsMsg::ReviewNoteNameChanged(v0)))
+                        .width(CONTROL_WIDTH),
+                )],
+            ),
+            Section::new(
                 crate::t!("Drawing Units"),
                 vec![Setting::new(
                     crate::t!("Length, angle and insertion units"),
@@ -2659,6 +2672,7 @@ pub enum OptionsMsg {
     DoubleClickBlockRefeditChanged(bool),
     /// Choose whether double-clicking a block with attributes starts ATTEDIT.
     DoubleClickBlockAtteditChanged(bool),
+    ReviewNoteNameChanged(String),
     /// AUTOCOMPLETEMODE: whether typing lists the matching commands.
     AutocompleteChanged(bool),
     CommandDescriptionsChanged(bool),

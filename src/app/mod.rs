@@ -199,6 +199,7 @@ mod recent;
 /// `pub(crate)` so the host's kind registry (`plugin::kinds`, stage S03a)
 /// can build a kind's generic record catalog from this module's field walk.
 pub(crate) mod record_api;
+mod review_notes;
 /// `pub(crate)` so the host's bounded reads (`plugin::reads`, stage S03b)
 /// can serve a kind's decoded `/civil` values. The reads have no web build,
 /// so the re-export is gated out there with them.
@@ -1170,6 +1171,7 @@ pub(crate) struct DialogStates {
     design_center: Option<crate::ui::window::design_center::State>,
     drawing_properties: Option<crate::ui::window::drawing_properties::State>,
     geographic_location: Option<crate::ui::window::geographic_location::State>,
+    review_note: Option<crate::ui::window::review_note::State>,
     purge_dialog: Option<crate::ui::window::purge::State>,
     /// The Purge dialog's choice, for the PURGE it runs.
     purge_only: Option<purge_dialog::PurgeOnly>,
@@ -3062,6 +3064,7 @@ impl OpenCADStudio {
                 design_center: None,
                 drawing_properties: None,
                 geographic_location: None,
+                review_note: None,
                 purge_dialog: None,
                 purge_only: None,
                 select_similar_settings: None,

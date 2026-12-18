@@ -45,6 +45,8 @@ mod gpu_tests;
 pub mod gpu_upload;
 pub mod hatch_gpu;
 #[cfg(test)]
+mod hatch_dot_tests;
+#[cfg(test)]
 mod hatch_lod_reuse_tests;
 #[cfg(test)]
 mod hatch_tone_tests;
@@ -2387,10 +2389,8 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             return;
         }
         let perf_started = crate::perf::enabled().then(iced::time::Instant::now);
-        let visible = |aabb: [f64; 4]| {
-            !aabb_below_pixel(aabb, view_rot, eye, clip_w, clip_h, 2.0)
-                && !aabb_offscreen(aabb, view_rot, eye, clip_w, clip_h)
-        };
+        let visible =
+            |aabb: [f64; 4]| hatch_fill_state(aabb, view_rot, eye, clip_w, clip_h) != 0;
         let instance_count = self.hatch_gpu.update_visibility(queue, visible)
             + self.hatch_translucent_gpu.update_visibility(queue, visible);
         self.hatch_lod_view = Some(view);
@@ -5642,6 +5642,21 @@ fn parallel_view_ignores_depth(view_rot: glam::Mat4) -> bool {
         )
         .max(f32::MIN_POSITIVE);
     along <= across * 1e-6
+}
+
+/// What the hatch pass does with a fill whose world-XY box is `aabb` in this
+/// view: 0 leaves it out (under 2 px, or off the screen), 1 draws it.
+pub(super) fn hatch_fill_state(
+    aabb: [f64; 4],
+    view_rot: glam::Mat4,
+    eye: glam::DVec3,
+    clip_w: u32,
+    clip_h: u32,
+) -> u32 {
+    u32::from(
+        !aabb_below_pixel(aabb, view_rot, eye, clip_w, clip_h, 2.0)
+            && !aabb_offscreen(aabb, view_rot, eye, clip_w, clip_h),
+    )
 }
 
 /// Return `true` when the world-XY AABB's screen-space size is below the

@@ -94,3 +94,18 @@ fn a_fill_culled_before_a_pan_within_the_margin_stays_off_screen() {
     let [min_x, _, _, _] = pixels(parallel(), eye1, fill);
     assert!(min_x > W as f32, "the fill reaches x = {min_x} px of {W}");
 }
+
+#[test]
+fn a_fill_under_two_pixels_in_view_is_drawn_as_a_dot() {
+    // 10 px a unit: a box `px / 10` units wide is `px` pixels wide.
+    let eye = DVec3::new(0.0, 0.0, 10.0);
+    let state = |px: f64, x: f64| {
+        let half = px / 20.0;
+        hatch_fill_state([x - half, -half, x + half, half], parallel(), eye, W, H)
+    };
+    for px in [0.3, 0.8, 1.9] {
+        assert_eq!(state(px, 0.0), 2, "a fill {px} px wide is drawn as a dot");
+    }
+    assert_eq!(state(5.0, 0.0), 1, "a fill 5 px wide draws its triangles");
+    assert_eq!(state(0.8, 200.0), 0, "a fill off the screen is left out");
+}

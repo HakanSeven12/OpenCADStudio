@@ -101,6 +101,12 @@ pub fn value_markers(doc: &Document, p: &Parameter, value: Value) -> Vec<DVec3> 
         DynamicBlockData::LinearParameter(native) => {
             points.extend(distance_points(&native.value_set))
         }
+        DynamicBlockData::LinearConstraintParameter(native)
+        | DynamicBlockData::HorizontalConstraintParameter(native)
+        | DynamicBlockData::VerticalConstraintParameter(native)
+        | DynamicBlockData::AlignedConstraintParameter(native) => {
+            points.extend(distance_points(&native.value_set))
+        }
         DynamicBlockData::PolarParameter(native) => {
             points.extend(distance_points(&native.distance_value_set));
             points.extend(angle_points(&native.angle_value_set));

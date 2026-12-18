@@ -2379,7 +2379,7 @@ fn constrained_line_axes(constraints: &[&ParametricConstraint]) -> HashMap<Param
 // would churn every call site for no readability gain (clippy's threshold
 // was already exceeded before this signature grew).
 #[allow(clippy::too_many_arguments)]
-fn solve_scope(
+pub(super) fn solve_scope(
     document: &document::Document,
     drawing_params: &ParameterTable,
     local_parameters: &ParameterTable,

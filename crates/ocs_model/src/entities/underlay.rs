@@ -2,7 +2,8 @@
 //
 // Render: the visible outline (clip polygon, or the page frame) with a pick
 //         surface over it; a cross at the insertion when the page is unknown.
-// Grips:  insertion point + clip boundary vertices.
+// Grips:  insertion point + clip boundary vertices; an unclipped underlay's
+//         page corners scale it (`corner_grips`, which needs the page).
 // Props:  General → Underlay Adjust → Geometry → Misc, as the reference lists
 //         a PDF underlay. Rows that need the definition (name, page, path,
 //         width, height) are filled in by the Properties panel.
@@ -132,6 +133,67 @@ pub fn page_quad(u: &Underlay, document: &document::Document) -> Option<[[f64; 3
         local_to_world(u, [x1, y1]),
         local_to_world(u, [x0, y1]),
     ])
+}
+
+/// First id of the page-corner grips: corner `k` of [`page_quad`] is
+/// `CORNER_GRIP_BASE + k`, clear of the clip-vertex ids after the insertion.
+pub const CORNER_GRIP_BASE: usize = 1 << 22;
+
+/// The page corners of an unclipped underlay as grips, each scaling it about
+/// the opposite corner with its aspect kept, as an image's corners do. A
+/// corner on the insertion point is left to the insertion grip. Empty when
+/// the page is unknown or a clip boundary shows (its vertices are the grips).
+pub fn corner_grips(u: &Underlay, document: &document::Document) -> Vec<GripDef> {
+    if is_clipped(u) {
+        return Vec::new();
+    }
+    let Some(quad) = page_quad(u, document) else {
+        return Vec::new();
+    };
+    let origin = DVec3::from(v3(&u.insertion_point));
+    quad.iter()
+        .enumerate()
+        .map(|(k, p)| (k, DVec3::from(*p)))
+        .filter(|(_, p)| p.distance(origin) > 1e-9 * (1.0 + origin.length()))
+        .map(|(k, p)| center_grip(CORNER_GRIP_BASE + k, p))
+        .collect()
+}
+
+/// Apply corner grip `grip_id` of [`corner_grips`] to `u`, whose page frame
+/// is `quad`: the scale is the dragged point's projection on the diagonal
+/// from the opposite corner. `false` when `grip_id` is not a corner grip.
+pub fn apply_corner_grip(
+    u: &mut Underlay,
+    quad: [[f64; 3]; 4],
+    grip_id: usize,
+    apply: GripApply,
+) -> bool {
+    let Some(k) = grip_id.checked_sub(CORNER_GRIP_BASE).filter(|k| *k < 4) else {
+        return false;
+    };
+    let current = DVec3::from(quad[k]);
+    let anchor = DVec3::from(quad[(k + 2) % 4]);
+    let target = match apply {
+        GripApply::Translate(delta) => current + delta,
+        GripApply::Absolute(point) => point,
+    };
+    let diagonal = current - anchor;
+    let length2 = diagonal.length_squared();
+    if length2 <= f64::EPSILON {
+        return true;
+    }
+    let scale = (target - anchor).dot(diagonal) / length2;
+    if !scale.is_finite() || scale <= 1e-9 {
+        return true;
+    }
+    let moved = anchor + (DVec3::from(v3(&u.insertion_point)) - anchor) * scale;
+    u.insertion_point.x = moved.x;
+    u.insertion_point.y = moved.y;
+    u.insertion_point.z = moved.z;
+    u.x_scale *= scale;
+    u.y_scale *= scale;
+    u.z_scale *= scale;
+    true
 }
 
 /// Local-space extent of what is shown: the clip polygon's box when clipped

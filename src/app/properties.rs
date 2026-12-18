@@ -4431,6 +4431,13 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
                 annotation_scale_handle,
             );
         }
+        // An underlay's page corners need its definition's page.
+        if let document::EntityType::Underlay(underlay) = contextual.as_ref() {
+            entity_grips.extend(crate::entities::underlay::corner_grips(
+                underlay,
+                &self.tabs[i].scene.session.document,
+            ));
+        }
         if let document::EntityType::MText(mtext) = contextual.as_ref() {
             if let Some(grips) = crate::entities::mtext::grips_on_drawn_box(
                 mtext,

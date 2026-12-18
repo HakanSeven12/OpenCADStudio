@@ -2416,7 +2416,20 @@ impl Scene {
             Some(EntityType::Table(table)) => Some(table.clone()),
             _ => None,
         };
-        if let Some(entity) = self.session.document.get_entity_mut(handle) {
+        // An underlay's page-corner grip scales it by its page frame.
+        let underlay_page = (grip_id >= crate::entities::underlay::CORNER_GRIP_BASE)
+            .then(|| match self.session.document.get_entity(handle) {
+                Some(EntityType::Underlay(underlay)) => {
+                    crate::entities::underlay::page_quad(underlay, &self.session.document)
+                }
+                _ => None,
+            })
+            .flatten();
+        if let (Some(quad), Some(EntityType::Underlay(underlay))) =
+            (underlay_page, self.session.document.get_entity_mut(handle))
+        {
+            crate::entities::underlay::apply_corner_grip(underlay, quad, grip_id, apply);
+        } else if let Some(entity) = self.session.document.get_entity_mut(handle) {
             crate::entities::dispatch::apply_grip(entity, grip_id, apply);
             if let (Some(old_text), EntityType::Dimension(dim)) = (dim_line_follow, entity) {
                 let new_text = dim.base().text_middle_point;

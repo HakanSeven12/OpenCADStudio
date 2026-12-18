@@ -1548,6 +1548,12 @@ pub const NETWORK_PART_NAME: &str = "ext_civil_part_name";
 /// its plan length, in percent (the codec's `PipeSlope::Fall`).
 pub const PIPE_SLOPE: &str = "ext_civil_pipe_slope";
 
+/// The Properties fields of a structure's insertion point, which edit (its
+/// elevation is the rim's); moving it takes the connected pipes' ends along.
+pub const STRUCTURE_EASTING: &str = "ext_civil_structure_easting";
+pub const STRUCTURE_NORTHING: &str = "ext_civil_structure_northing";
+pub const STRUCTURE_ELEVATION: &str = "ext_civil_structure_elevation";
+
 /// The Properties fields of a parcel's address and tax id (measured: the
 /// Properties palette's Data rows, both editable).
 pub const PARCEL_ADDRESS: &str = "ext_civil_parcel_address";
@@ -1818,7 +1824,14 @@ fn other_properties(data: &ArchEntityData, _handle: u64, document: &document::Do
         },
         "AECC_STRUCTURE" => data
             .structure_position()
-            .map(|p| vec![row("Insertion Point", "ext_civil_structure_at", format!("{:.3}, {:.3}, {:.3}", p.x, p.y, p.z))])
+            .map(|p| {
+                let edit = |label: &str, field: &'static str, v: f64| crate::entities::object::Property {
+                    label: crate::t!(label).into_owned(),
+                    field,
+                    value: crate::entities::object::PropValue::PlainText(format!("{v:.3}")),
+                };
+                vec![edit("Easting", STRUCTURE_EASTING, p.x), edit("Northing", STRUCTURE_NORTHING, p.y), edit("Elevation", STRUCTURE_ELEVATION, p.z)]
+            })
             .unwrap_or_default(),
         "AECC_SVNETWORK" => data.survey_network_name().map(|n| vec![row("Name", "ext_civil_name", n)]).unwrap_or_default(),
         "AECC_SUPERELEVATION_DIAGRAM_VIEW" => match data.superelevation_view() {

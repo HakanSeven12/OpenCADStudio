@@ -1896,6 +1896,9 @@ impl OpenCADStudio {
         if field == crate::entities::civil::NETWORK_PART_NAME {
             return self.commit_network_part_name();
         }
+        if [crate::entities::civil::STRUCTURE_EASTING, crate::entities::civil::STRUCTURE_NORTHING, crate::entities::civil::STRUCTURE_ELEVATION].contains(&field) {
+            return self.commit_structure_position(field);
+        }
         if field == crate::entities::civil::PIPE_SLOPE {
             return self.commit_pipe_slope();
         }

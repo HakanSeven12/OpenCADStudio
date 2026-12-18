@@ -1,11 +1,13 @@
 //! Review notes: placing a note, its dialog and its commit.
 
 use super::{Message, ModalKind, OpenCADStudio};
-use crate::ui::window::review_note::{ReviewNoteMsg, ReviewNoteTarget, State};
+use crate::ui::window::review_note::{EntryView, ReviewNoteMsg, ReviewNoteTarget, State};
+use document::entities::Insert;
 use document::types::Vector3;
-use document::EntityType;
+use document::{EntityType, Handle};
+use iced::widget::text_editor;
 use iced::Task;
-use ocs_session::review_notes as notes;
+use ocs_session::review_notes::{self as notes, NoteStatus};
 
 /// The size of a new note's marker on screen, in pixels.
 const MARKER_PIXELS: f64 = 24.0;
@@ -34,10 +36,60 @@ pub(crate) fn review_note_author(setting: &str) -> Option<String> {
     }
 }
 
+/// The entries of `comment` as the dialog and the card show them.
+pub(in crate::app) fn entry_views(comment: &str) -> Vec<EntryView> {
+    notes::thread::parse(comment)
+        .into_iter()
+        .map(|entry| EntryView {
+            header: match (entry.author, entry.date) {
+                (Some(author), Some(date)) => format!("{author} · {date}"),
+                _ => crate::tr!("review-note-dialog", "no-author"),
+            },
+            body: entry.body,
+        })
+        .collect()
+}
+
+/// The text of a text editor without the line end it keeps after the last line.
+fn editor_text(content: &text_editor::Content) -> String {
+    content.text().trim_end_matches(['\n', '\r']).to_string()
+}
+
+/// What a commit changes on a note in the drawing: the whole text (an
+/// edit), an entry to append (a reply) and the status.
+struct NoteChange<'a> {
+    text: Option<&'a str>,
+    entry: Option<(&'a str, &'a str, &'a str)>,
+    status: Option<NoteStatus>,
+}
+
 impl OpenCADStudio {
+    /// The note `handle` names in tab `i`, when it is one.
+    pub(in crate::app) fn review_note_insert(&self, i: usize, handle: Handle) -> Option<&Insert> {
+        let doc = &self.tabs[i].scene.session.document;
+        match doc.get_entity(handle) {
+            Some(EntityType::Insert(insert)) if notes::is_note(doc, insert) => Some(insert),
+            _ => None,
+        }
+    }
+
     pub(in crate::app) fn open_review_note(&mut self, target: ReviewNoteTarget) {
+        let (comment, resolved) = match target {
+            ReviewNoteTarget::New(_) => (String::new(), false),
+            ReviewNoteTarget::Existing(handle) => {
+                let Some(note) = self.review_note_insert(self.active_tab, handle) else {
+                    return;
+                };
+                (
+                    notes::note_comment(note),
+                    notes::note_status(note) == NoteStatus::Resolved,
+                )
+            }
+        };
         let name_needed = review_note_author(&self.prefs.review_note_name).is_none();
-        self.dialogs.review_note = Some(State::new(target, Vec::new(), false, name_needed));
+        let entries = entry_views(&comment);
+        self.dialogs.review_note =
+            Some(State::new(target, comment, entries, resolved, name_needed));
         self.active_modal = Some(ModalKind::ReviewNote);
         self.reset_modal_geometry();
     }
@@ -60,8 +112,25 @@ impl OpenCADStudio {
                 state.name = Some(name);
                 state.error = None;
             }
-            ReviewNoteMsg::ToggleStatus => state.status_resolved = !state.status_resolved,
-            ReviewNoteMsg::EditText(_) => {}
+            // Resolve and Reopen act at once, with any reply typed so far.
+            ReviewNoteMsg::ToggleStatus => {
+                state.status_resolved = !state.status_resolved;
+                self.commit_review_note();
+                // Still open: the commit was refused (no name); the status
+                // goes back to what the drawing has.
+                if let Some(state) = self.dialogs.review_note.as_mut() {
+                    state.status_resolved = state.saved_resolved;
+                }
+            }
+            ReviewNoteMsg::EditText(true) => {
+                state.raw = Some(text_editor::Content::with_text(&state.comment));
+            }
+            ReviewNoteMsg::EditText(false) => {
+                if let Some(raw) = state.raw.take() {
+                    state.comment = editor_text(&raw);
+                    state.entries = entry_views(&state.comment);
+                }
+            }
             ReviewNoteMsg::Commit => self.commit_review_note(),
         }
         Task::none()
@@ -86,29 +155,86 @@ impl OpenCADStudio {
         let Some(state) = self.dialogs.review_note.as_ref() else {
             return;
         };
-        let Some(author) = self.review_note_entry_author(state) else {
+        let reply = state.reply.text();
+        let replied = !reply.trim().is_empty();
+        if !replied && matches!(state.target, ReviewNoteTarget::New(_)) {
+            self.review_note_error(crate::tr!("review-note-dialog", "empty"));
+            return;
+        }
+        // A name is needed only for an entry to append.
+        let author = self.review_note_entry_author(state);
+        if replied && author.is_none() {
             self.review_note_error(crate::tr!("review-note-dialog", "name-needed"));
             return;
+        }
+        // The whole text as edited (Edit text, now or before), and the entry
+        // to add. A reply is appended to the stored text, so the codes of
+        // the earlier entries stay; only an edit rewrites the whole text.
+        let edited = state
+            .raw
+            .as_ref()
+            .map_or_else(|| state.comment.clone(), editor_text);
+        let today = today();
+        let entry = author
+            .as_deref()
+            .filter(|_| replied)
+            .map(|author| (author, today.as_str(), reply.as_str()));
+        let status = if state.status_resolved {
+            NoteStatus::Resolved
+        } else {
+            NoteStatus::Open
         };
-        let reply = state.reply.text();
-        let asked_name = state.name.is_some();
+        let text_changed = edited != state.saved_comment;
+        let status_changed = state.status_resolved != state.saved_resolved;
+        let asked_name = state.name.is_some() && replied;
         match state.target {
             ReviewNoteTarget::New(at) => {
-                if reply.trim().is_empty() {
-                    self.review_note_error(crate::tr!("review-note-dialog", "empty"));
-                    return;
-                }
-                let today = today();
-                let comment = notes::thread::append("", &author, &today, &reply);
+                let comment = entry.map_or_else(String::new, |(author, date, body)| {
+                    notes::thread::append("", author, date, body)
+                });
                 self.place_review_note(at, &comment);
             }
+            ReviewNoteTarget::Existing(handle)
+                if text_changed || entry.is_some() || status_changed =>
+            {
+                let change = NoteChange {
+                    text: text_changed.then_some(edited.as_str()),
+                    entry,
+                    status: status_changed.then_some(status),
+                };
+                self.change_review_note(handle, change);
+            }
+            // Nothing to change: no undo step, the drawing stays unmodified.
             ReviewNoteTarget::Existing(_) => {}
         }
-        if asked_name {
+        if let (true, Some(author)) = (asked_name, author) {
             self.prefs.review_note_name = author;
             self.persist_settings_if_changed();
         }
         self.close_active_modal();
+    }
+
+    /// Writes a note's changes: one undo step.
+    fn change_review_note(&mut self, handle: Handle, change: NoteChange<'_>) {
+        let i = self.active_tab;
+        self.push_undo_snapshot(i, "REVIEWNOTE");
+        if let Some(EntityType::Insert(note)) =
+            self.tabs[i].scene.session.document.get_entity_mut(handle)
+        {
+            if let Some(text) = change.text {
+                notes::set_note_comment(note, text);
+            }
+            if let Some((author, date, body)) = change.entry {
+                notes::append_note_entry(note, author, date, body);
+            }
+            if let Some(status) = change.status {
+                notes::set_note_status(note, status);
+            }
+        }
+        self.tabs[i]
+            .scene
+            .bump_entities(&[(handle, crate::scene::ChangeKind::Modified)]);
+        self.tabs[i].dirty = true;
     }
 
     /// Adds a note at `at` with `comment`, with the note layer and block when

@@ -35,6 +35,9 @@ pub enum ReviewNoteMsg {
 pub struct State {
     pub target: ReviewNoteTarget,
     pub entries: Vec<EntryView>,
+    /// The conversation as edited in the dialog, and as the drawing has it.
+    pub comment: String,
+    pub saved_comment: String,
     pub status_resolved: bool,
     /// The status as the drawing has it, so a toggle back is no change.
     pub saved_resolved: bool,
@@ -50,6 +53,7 @@ pub struct State {
 impl State {
     pub fn new(
         target: ReviewNoteTarget,
+        comment: String,
         entries: Vec<EntryView>,
         resolved: bool,
         name_needed: bool,
@@ -57,6 +61,8 @@ impl State {
         Self {
             target,
             entries,
+            comment: comment.clone(),
+            saved_comment: comment,
             status_resolved: resolved,
             saved_resolved: resolved,
             reply: text_editor::Content::new(),
@@ -160,7 +166,11 @@ pub fn view(state: &State, sizing: crate::ui::modal::ModalSizing) -> Element<'_,
     buttons = buttons
         .push(Space::new().width(Fill))
         .push(dialog_button(
-            crate::tr!("review-note-dialog", "ok"),
+            match (existing, state.raw.is_some()) {
+                (false, _) => crate::tr!("review-note-dialog", "ok"),
+                (true, false) => crate::tr!("review-note-dialog", "reply"),
+                (true, true) => crate::tr!("review-note-dialog", "save"),
+            },
             msg(ReviewNoteMsg::Commit),
             true,
         ))

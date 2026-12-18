@@ -232,6 +232,29 @@ fn set_coded_comment(insert: &mut Insert, coded: &str) {
     }
 }
 
+/// Adds an entry at the end of the stored text. The earlier entries stay
+/// as stored, with any codes another program put in them.
+pub fn append_note_entry(insert: &mut Insert, author: &str, date: &str, body: &str) {
+    let Some(comment) = attribute(insert, TAG_COMMENT) else {
+        return;
+    };
+    let stored = comment
+        .embedded_mtext
+        .as_ref()
+        .map_or(comment.value.as_str(), |mtext| mtext.value.as_str());
+    let mut earlier = stored.trim_end();
+    while let Some(rest) = earlier.strip_suffix("\\P") {
+        earlier = rest.trim_end();
+    }
+    let entry = thread::mtext_from_plain(&thread::append("", author, date, body));
+    let coded = if earlier.is_empty() {
+        entry
+    } else {
+        format!("{earlier}\\P\\P{entry}")
+    };
+    set_coded_comment(insert, &coded);
+}
+
 pub fn note_status(insert: &Insert) -> NoteStatus {
     attribute(insert, TAG_STATUS).map_or(NoteStatus::Open, |a| NoteStatus::from_attribute(&a.value))
 }

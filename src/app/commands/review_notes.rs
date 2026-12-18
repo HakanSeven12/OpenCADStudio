@@ -10,6 +10,19 @@ fn start_reviewnote(
     command_text: &str,
     i: usize,
 ) -> Option<Task<Message>> {
+    // One selected note: its conversation.
+    let selected: Vec<document::Handle> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .map(|(h, _)| h)
+        .collect();
+    if let [handle] = selected[..] {
+        if app.review_note_insert(i, handle).is_some() {
+            app.open_review_note(ReviewNoteTarget::Existing(handle));
+            return Some(app.finish_dispatch(command_text));
+        }
+    }
     let command = ReviewNotePointCommand;
     app.command_line
         .push_info(&crate::command::CadCommand::prompt(&command));

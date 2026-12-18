@@ -8,6 +8,8 @@ ribbon: Annotate tab › Markup panel
 1. At `REVIEWNOTE  Specify note location:`, pick the point the comment is about.
 2. In the **Review Note** dialog, type the comment and click **OK**.
 
+Select one note to see its conversation in a card beside the marker; **Edit** on the card opens the dialog. The card only shows the note: selecting it changes nothing in the drawing. A click anywhere outside the card folds it away and leaves the note selected; click the marker, or select the note again, to open it.
+
 To reply to a note, double-click its marker, or select only the note and run `REVIEWNOTE`. The **Review Note** dialog shows the conversation:
 
 - Type a reply and click **Reply** to add it as a new entry. The earlier entries stay as they are.

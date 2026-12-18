@@ -165,9 +165,18 @@ fn rendered_wire_bounds_memo(
         }
         // Snap points are not drawn geometry: an arc's centre or a text's
         // alignment point can sit far outside what the entity draws (#3205).
-        // They only stand in for a wire that has no drawn points at all.
+        // They only stand in for a wire that has no drawn points at all, and
+        // then without the centres: a solid's nearly flat elliptical edge has
+        // its centre thousands of units away (#5192).
         if !has_precise_position {
-            for (point, _) in wire.iter_snap_points() {
+            for (point, hint) in wire.iter_snap_points() {
+                if matches!(
+                    hint,
+                    crate::display::wire_model::SnapHint::Center
+                        | crate::display::wire_model::SnapHint::ArcCenter
+                ) {
+                    continue;
+                }
                 include_bound!(point);
                 has_precise_position = true;
             }

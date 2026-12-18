@@ -46,6 +46,8 @@ pub enum Message {
     CompositeSurface(crate::ui::window::composite_surface::CompositeSurfaceMsg),
     /// The SURFACEELEVATIONS panel.
     SurfaceElevations(crate::ui::window::surface_elevations::SurfaceElevationsMsg),
+    /// The SURFACEOFFSET panel.
+    SurfaceOffset(crate::ui::window::surface_offset::SurfaceOffsetMsg),
     /// The CONFORMSTRING dialog.
     ConformString(crate::ui::window::conform_string::ConformStringMsg),
     /// The CONFORMDRAINAGE dialog.

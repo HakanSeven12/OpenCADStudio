@@ -318,7 +318,7 @@ pub fn create_with_label(
         })),
         Kind::Alignment => DynamicBlockData::AlignmentParameter(Box::new(BlockAlignmentParameter {
             parameter: native,
-            align_perpendicular: false,
+            align_perpendicular: true,
         })),
         Kind::Flip => DynamicBlockData::FlipParameter(Box::new(BlockFlipParameter {
             parameter: native,

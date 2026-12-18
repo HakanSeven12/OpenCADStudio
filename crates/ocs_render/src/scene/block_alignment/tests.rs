@@ -113,9 +113,9 @@ fn block_alignment_reference_pose_preserves_native_frames_and_attributes() {
                 assert!(after.anchor.distance(cursor) < 1e-8);
                 let tangent = (b - a).normalize();
                 if perpendicular {
-                    assert!(after.direction.dot(tangent).abs() < 1e-9);
-                } else {
                     assert!(after.direction.cross(tangent).length() < 1e-9);
+                } else {
+                    assert!(after.direction.dot(tangent).abs() < 1e-9);
                 }
                 assert_eq!(scene.session.document.objects, before.objects);
                 for entity in before

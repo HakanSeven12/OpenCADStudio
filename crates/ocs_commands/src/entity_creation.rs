@@ -510,7 +510,7 @@ fn build_schema(name: &str) -> Result<Value, String> {
             }
             if *canonical == "MText" {
                 properties["value"] = json!({"type":"string","minLength":1,"description":"Text content; newline characters (\\n) are automatically converted to CAD paragraph breaks (\\P)."});
-                properties["width"] = json!({"type":"number","description":"Positive values set rectangle width; otherwise default."});
+                properties["width"] = json!({"type":"number","description":"Positive values set the column width; otherwise 0 (no wrapping)."});
                 properties["attachment"] = json!({"type":"string","description":"Attachment point: TopLeft (default), TopCenter, TopRight, MiddleLeft, MiddleCenter, MiddleRight, BottomLeft, BottomCenter, BottomRight, or short codes TL..BR / L, C, M, R."});
                 properties["justify"] = json!({"type":"string","description":"Alias for attachment (TopLeft..BottomRight or TL..BR / L, C, M, R)."});
             }
@@ -1355,9 +1355,7 @@ pub fn build_entity(
             let value = raw_value.replace("\r\n", "\\P").replace('\n', "\\P");
             let mut mtext = MText::with_value(value, point_field(spec, "position")?)
                 .with_height(spec["height"].as_f64().unwrap_or(2.5).abs().max(1e-6));
-            if let Some(width) = spec["width"].as_f64().filter(|w| *w > 0.0) {
-                mtext.rectangle_width = width;
-            }
+            mtext.rectangle_width = spec["width"].as_f64().filter(|w| *w > 0.0).unwrap_or(0.0);
             if let Some(att_str) = spec["attachment"]
                 .as_str()
                 .or_else(|| spec["justify"].as_str())

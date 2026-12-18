@@ -89,6 +89,14 @@ impl OpenCADStudio {
                         .discard();
                         return Task::batch([resized, snap]);
                     }
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if crate::sys::winit_uses_wayland() {
+                        let probe = iced::window::toplevel_drag_supported()
+                            .map(|supported| {
+                                Message::Window(WindowMsg::WaylandToplevelDragSupported(supported))
+                            });
+                        return Task::batch([resized, probe]);
+                    }
                     return resized;
                 }
                 Task::none()
@@ -121,6 +129,39 @@ impl OpenCADStudio {
                     }
                     _ => Task::none(),
                 }
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            WindowMsg::WaylandToplevelDragSupported(supported) => {
+                self.windows.wayland_toplevel_drag = supported;
+                Task::none()
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            WindowMsg::DragEntered {
+                window,
+                mime_types,
+                position,
+            } => self.on_window_drag_entered(window, &mime_types, position),
+            #[cfg(not(target_arch = "wasm32"))]
+            WindowMsg::DragMoved { window, position } => {
+                self.on_window_drag_moved(window, position);
+                Task::none()
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            WindowMsg::DragLeft(window) => {
+                self.on_window_drag_left(window);
+                Task::none()
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            WindowMsg::DragDropped {
+                window,
+                mime,
+                data,
+                position,
+            } => self.on_window_drag_dropped(window, &mime, &data, position),
+            #[cfg(not(target_arch = "wasm32"))]
+            WindowMsg::DragFinished(outcome) => {
+                self.on_window_drag_finished(outcome);
+                Task::none()
             }
         }
     }

@@ -9786,6 +9786,7 @@ block-flip-frame-feedback =
 tool-windows =
     .detach = Open in its own window
     .command-history = Command History
+    .drop-file-hint = Sleep bestand om te openen of in te voegen
 
 ifccad-ui =
     .alpha-title = IFCCAD alpha — opslagwaarschuwing

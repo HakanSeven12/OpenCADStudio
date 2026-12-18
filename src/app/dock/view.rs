@@ -1042,10 +1042,10 @@ impl OpenCADStudio {
                 Message::Dock(DockMsg::DockTo(id, DockSide::Right)),
             ),
         ];
-        // Where no drag can take it out of the main window (native
-        // Wayland), the menu does.
+        // Where no drag can take it out of the main window (native Wayland
+        // without `xdg-toplevel-drag-v1`), the menu does.
         #[cfg(not(target_arch = "wasm32"))]
-        if !crate::app::tool_windows::can_drag_dock() {
+        if !crate::app::tool_windows::can_drag_dock() && !self.windows.wayland_toplevel_drag {
             items.push(
                 Item::new(
                     t!("Open in its own window"),

@@ -9834,6 +9834,7 @@ block-flip-frame-feedback =
 tool-windows =
     .detach = 在獨立視窗中開啟
     .command-history = 指令記錄
+    .drop-file-hint = 拖放檔案以開啟或插入
 
 ifccad-ui =
     .alpha-title = IFCCAD Alpha 測試版 — 儲存警告

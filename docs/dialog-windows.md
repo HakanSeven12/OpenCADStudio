@@ -128,11 +128,13 @@ and the one its close path closes. Tools keep that code unchanged.
   like a floating pallet. It always opens at its full size.
 - On macOS screen places are counted in points, so a drag between screens of
   different scales lands where the pointer is.
-- Native Wayland tells no window where it is on the screen: there the
-  compositor moves a pallet's window and the drag docks nothing, and a pallet
-  dragged to the main window's edge stays inside it. There a floating
-  pallet's menu has Open in its own window instead. Double-click, the menu
-  and folding work.
+- On native Wayland, compositors that support `xdg-toplevel-drag-v1` (such as
+  KWin) drag pallets out of the main window and back into it directly, and
+  `xdg_toplevel.set_parent` keeps dialogs and pallet windows above the main
+  window. On Wayland compositors without `xdg-toplevel-drag-v1`, the compositor
+  moves a pallet's window without docking it and a floating pallet's menu
+  offers Open in its own window instead; double-click, the menu and folding
+  still work.
 - Closing the window from the window manager closes the dialog or hides the
   pallet.
 - The next open of either comes back where it last was. Placements are kept

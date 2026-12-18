@@ -9700,6 +9700,7 @@ block-flip-frame-feedback =
 tool-windows =
     .detach = Kendi penceresinde aç
     .command-history = Komut Geçmişi
+    .drop-file-hint = Açmak veya eklemek için dosyayı bırakın
 
 ifccad-ui =
     .alpha-title = IFCCAD alpha — save warning

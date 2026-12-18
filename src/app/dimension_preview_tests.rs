@@ -153,6 +153,9 @@ fn continue_and_baseline_previews_follow_style_inheritance() {
         .clone();
     let mut style = document::tables::DimStyle::new("Inherit");
     style.dimlfac = 2.0;
+    // A new style takes the imperial Standard values (DIMZIN 0); the
+    // text below is read with trailing zeros suppressed.
+    style.dimzin = 8;
     app.tabs[i].scene.session.document.dim_styles.add(style).unwrap();
     app.tabs[i].scene.session.document.header.current_dimstyle_name = "Inherit".into();
     let base = place_linear(

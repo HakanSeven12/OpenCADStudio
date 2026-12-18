@@ -1968,6 +1968,67 @@ impl OpenCADStudio {
         iced::Task::none()
     }
 
+    /// The Part Size row of the selected pipes: each takes the chosen
+    /// catalog size, its inverts kept.
+    pub(in crate::app) fn write_pipe_part_size(&mut self, size: String) -> iced::Task<crate::app::Message> {
+        let i = self.active_tab;
+        let handles = self.property_target_handles(i);
+        self.push_undo_snapshot(i, "PROPERTIES");
+        for h in handles {
+            match c3d::set_pipe_part_size(&mut self.tabs[i].scene.session.document, h, &size) {
+                Err(document::error::DxfError::Parse(message)) => self.command_line.push_error(&message),
+                Err(e) => self.command_line.push_error(&e.to_string()),
+                Ok(()) => {}
+            }
+        }
+        self.tabs[i].dirty = true;
+        self.tabs[i].scene.bump_geometry();
+        self.refresh_properties();
+        iced::Task::none()
+    }
+
+    /// A size field row of the selected structures (`field` one of
+    /// `STRUCTURE_SIZE_FIELDS`): each takes its family's size with that field
+    /// at `value` (inches) and its other size fields as they are.
+    pub(in crate::app) fn write_structure_part_size(&mut self, field: &'static str, value: String) -> iced::Task<crate::app::Message> {
+        use crate::entities::civil as cv;
+        let i = self.active_tab;
+        let Some(&(code, _, _)) = cv::STRUCTURE_SIZE_FIELDS.iter().find(|f| f.1 == field) else {
+            return iced::Task::none();
+        };
+        let Some(value) = value.trim().trim_end_matches('"').trim().parse::<f64>().ok().filter(|v| v.is_finite()) else {
+            self.command_line.push_error(&crate::t!("Invalid input"));
+            self.refresh_properties();
+            return iced::Task::none();
+        };
+        let handles = self.property_target_handles(i);
+        self.push_undo_snapshot(i, "PROPERTIES");
+        for h in handles {
+            let doc = &mut self.tabs[i].scene.session.document;
+            let size = match doc.get_entity(h) {
+                Some(EntityType::Extended(x)) => match &x.data {
+                    document::entities::ExtendedEntityData::Arch(a) => cv::structure_part_size(a, doc),
+                    _ => None,
+                },
+                _ => None,
+            };
+            let Some((family, mut values)) = size else { continue };
+            match values.iter_mut().find(|v| v.0 == code) {
+                Some(slot) => slot.1 = value,
+                None => continue,
+            }
+            match c3d::set_structure_part_size(doc, h, &family, &values) {
+                Err(document::error::DxfError::Parse(message)) => self.command_line.push_error(&message),
+                Err(e) => self.command_line.push_error(&e.to_string()),
+                Ok(()) => {}
+            }
+        }
+        self.tabs[i].dirty = true;
+        self.tabs[i].scene.bump_geometry();
+        self.refresh_properties();
+        iced::Task::none()
+    }
+
     /// A parcel's Information row written to the selected parcels (Style,
     /// Parcel Area Label Style, Label Is Pinned, Name, Description). A
     /// cleared name gives the parcel back its style's name template.

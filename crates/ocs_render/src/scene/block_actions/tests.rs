@@ -5214,3 +5214,272 @@ fn dependent_scale_ignores_move_transport_already_in_its_cached_base() {
     assert_eq!(circle.center, Vector3::new(14., 3., 0.));
     assert_eq!(circle.radius, 2.);
 }
+
+#[test]
+fn appdata_cache_class_tags_written_for_new_records() {
+    let (mut doc, def, handles) = fixture();
+    let lin = linear(&mut doc, def);
+    let scale = create(&mut doc, def, Kind::Scale, lin, &[handles[1]], DVec3::ZERO).unwrap();
+    let flip = super::super::block_orientation_parameter::create(
+        &mut doc,
+        def,
+        super::super::block_orientation_parameter::Kind::Flip,
+        Vector3::ZERO,
+        Vector3::UNIT_Y * 10.,
+        Vector3::UNIT_X,
+    )
+    .unwrap();
+    create(&mut doc, def, Kind::Flip, flip, &[handles[0]], DVec3::ZERO).unwrap();
+    let insert = doc
+        .add_entity(EntityType::Insert(document::entities::Insert::new(
+            "ACTIONS",
+            Vector3::ZERO,
+        )))
+        .unwrap();
+    let evaluated = instance::evaluate_value(&doc, insert, lin, Value::Point(DVec3::new(20., 0., 0.)))
+        .unwrap()
+        .unwrap();
+    let evaluated = instance::evaluate_value(&evaluated, insert, flip, Value::Flip(true))
+        .unwrap()
+        .unwrap();
+    let params = all_parameters(&evaluated, def);
+    let lin_id = params.iter().find(|p| p.handle == lin).unwrap().id;
+    let flip_id = params.iter().find(|p| p.handle == flip).unwrap().id;
+    let scale_id = action_node_id(&evaluated, scale).unwrap();
+    let tags = |node_id: i32| {
+        let h = instance::cache(&evaluated, insert, node_id).unwrap().unwrap();
+        let ObjectType::XRecord(r) = evaluated.objects.get(&h).unwrap() else {
+            panic!()
+        };
+        (
+            r.entries[0].value.as_i32().unwrap(),
+            r.entries[1].value.as_i32().unwrap(),
+        )
+    };
+    assert_eq!(tags(lin_id), (18_597_260, 25_303_744));
+    assert_eq!(tags(flip_id), (6_887_019, 9_372_877));
+    assert_eq!(tags(scale_id), (2_551_693, 3_435_815));
+}
+
+#[test]
+fn block_reset_detaches_anonymous_representation_and_clears_caches() {
+    let (mut doc, def, handles) = fixture();
+    let lin = linear(&mut doc, def);
+    create(&mut doc, def, Kind::Move, lin, &[handles[0]], DVec3::ZERO).unwrap();
+    let insert = doc
+        .add_entity(EntityType::Insert(document::entities::Insert::new(
+            "ACTIONS",
+            Vector3::ZERO,
+        )))
+        .unwrap();
+    let evaluated =
+        instance::evaluate_value(&doc, insert, lin, Value::Point(DVec3::new(18., 0., 0.)))
+            .unwrap()
+            .unwrap();
+    let EntityType::Insert(before) = evaluated.get_entity(insert).unwrap() else {
+        panic!()
+    };
+    assert_ne!(before.block_name, "ACTIONS");
+    let reset = instance::reset(&evaluated, insert).unwrap().unwrap();
+    let EntityType::Insert(after) = reset.get_entity(insert).unwrap() else {
+        panic!()
+    };
+    assert_eq!(after.block_name, "ACTIONS");
+    assert!(after
+        .common
+        .extended_data
+        .get_record("AcDbBlockRepETag")
+        .is_none());
+    assert!(instance::reset(&reset, insert).unwrap().is_none());
+}
+
+#[test]
+fn block_constraint_parameter_evaluates_constraints_and_preserves_size_across_flip() {
+    use crate::scene::named_parameters::DrivingValue;
+    use crate::scene::parametric_constraints::{
+        ConstraintKind, ParametricRef, ParametricScope,
+    };
+    use document::objects::{
+        BlockConstraintParameter, BlockElement, BlockEvalExpression, BlockEvalValue,
+        BlockLinearConstraintParameter, BlockParameter, BlockParameterValueSet,
+        BlockTwoPointParameter, DynamicBlockData, DynamicBlockObject,
+    };
+
+    let mut scene = Scene::new();
+    let mut raw_line = document::entities::Line::new();
+    raw_line.start = Vector3::new(0., 0., 0.);
+    raw_line.end = Vector3::new(36., 0., 0.);
+    let line = EntityType::Line(raw_line);
+    scene.define_block_raw("WIN", Vector3::ZERO, vec![line]);
+    let def = scene
+        .session
+        .document
+        .block_records
+        .get("WIN")
+        .unwrap()
+        .handle;
+    let line_handle = scene
+        .session
+        .document
+        .block_records
+        .get("WIN")
+        .unwrap()
+        .entity_handles[0];
+
+    // Add 2D constraints in the block scope: Fixed start, Horizontal, Distance = "W" (default 36).
+    let set = scene.parametric_constraint_set_mut(ParametricScope::Block(def));
+    set.local_parameters.set("W", "36").unwrap();
+    set.add(
+        ConstraintKind::Fixed,
+        vec![ParametricRef::point(line_handle, 0)],
+        None,
+    );
+    set.add(
+        ConstraintKind::Horizontal,
+        vec![ParametricRef::whole(line_handle)],
+        None,
+    );
+    set.add(
+        ConstraintKind::Distance,
+        vec![
+            ParametricRef::point(line_handle, 0),
+            ParametricRef::point(line_handle, 1),
+        ],
+        Some(DrivingValue::Named("W".into())),
+    );
+    // Persist the native Assoc2dConstraintGroup + AssocVariable into the document.
+    scene.sync_native_parametric_graph();
+    let mut doc = scene.session.document.clone();
+
+    // Add Flip parameter + FlipAction on X = 0 and HorizontalConstraintParameter "W".
+    let flip = super::super::block_orientation_parameter::create(
+        &mut doc,
+        def,
+        super::super::block_orientation_parameter::Kind::Flip,
+        Vector3::new(0., 3., 0.),
+        Vector3::new(0., 6., 0.),
+        Vector3::new(0., 4., 0.),
+    )
+    .unwrap();
+    create(&mut doc, def, Kind::Flip, flip, &[line_handle], DVec3::ZERO).unwrap();
+
+    let (graph, slots) = authoring::prepare(&mut doc, def).unwrap();
+    let w_handle = doc.allocate_handle();
+    let w_param = BlockLinearConstraintParameter {
+        constraint: BlockConstraintParameter {
+            parameter: BlockTwoPointParameter {
+                parameter: BlockParameter {
+                    element: BlockElement {
+                        eval: BlockEvalExpression {
+                            major: 29,
+                            minor: 2,
+                            node_id: slots.eval,
+                            parent_id: -1,
+                            value_code: -9999,
+                            value: BlockEvalValue::None,
+                        },
+                        name: "W".into(),
+                        major: 29,
+                        minor: 2,
+                        eed_1071: 0,
+                    },
+                    show_properties: true,
+                    chain_actions: false,
+                },
+                definition_base_point: Vector3::new(0., 0., 0.),
+                definition_end_point: Vector3::new(36., 0., 0.),
+                base_point: None,
+                end_point: None,
+                updated_base_point: None,
+                updated_end_point: None,
+                properties: std::array::from_fn(|_| Default::default()),
+                property_states: [0; 4],
+                parameter_base_location: 0,
+            },
+            dependency: Handle::NULL,
+        },
+        expression_name: "W".into(),
+        expression_description: String::new(),
+        value: 36.0,
+        value_set: BlockParameterValueSet {
+            description: String::new(),
+            flags: 8,
+            minimum: 0.0,
+            maximum: 0.0,
+            increment: 0.0,
+            values: vec![24.0, 36.0, 48.0, 60.0],
+        },
+    };
+    doc.objects.insert(
+        w_handle,
+        ObjectType::DynamicBlock(DynamicBlockObject {
+            handle: w_handle,
+            owner: graph,
+            reactors: vec![],
+            xdictionary_handle: None,
+            dxf_name: "BLOCKHORIZONTALCONSTRAINTPARAMETER".into(),
+            cpp_class_name: "AcDbBlockHorizontalConstraintParameter".into(),
+            data: DynamicBlockData::HorizontalConstraintParameter(Box::new(w_param)),
+        }),
+    );
+    authoring::append_single(&mut doc, graph, slots, w_handle);
+
+    let insert = doc
+        .add_entity(EntityType::Insert(document::entities::Insert::new(
+            "WIN",
+            Vector3::ZERO,
+        )))
+        .unwrap();
+
+    // 1. Properties expose both W and Flip; has_action returns true for W.
+    assert!(has_action(&doc, def, w_handle));
+    let props = crate::scene::block_parameter_properties::properties(&doc, None, 0, insert);
+    let w_key = props
+        .iter()
+        .find_map(|p| {
+            if p.label == "W" {
+                match &p.value {
+                    crate::scene::model::object::PropValue::BlockNumber { key, .. } => Some(*key),
+                    _ => None,
+                }
+            } else {
+                None
+            }
+        })
+        .expect("W property exposed");
+
+    // 2. Edit W = 60 -> 2D constraint solver updates the line to (0,0)->(60,0).
+    let resized = crate::scene::block_parameter_properties::evaluate(
+        &doc,
+        None,
+        w_key,
+        crate::scene::block_parameter_properties::Input::Number(60.0),
+    )
+    .unwrap()
+    .unwrap();
+    let get_line = |d: &Document| {
+        let EntityType::Insert(ins) = d.get_entity(insert).unwrap() else {
+            panic!()
+        };
+        d.entities_in_block(&ins.block_name)
+            .find_map(|e| match e {
+                EntityType::Line(l) => Some((l.start, l.end)),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let (s, e) = get_line(&resized);
+    assert!(v(s).distance(DVec3::ZERO) < 1e-4, "start={s:?}");
+    assert!(v(e).distance(DVec3::new(60., 0., 0.)) < 1e-4, "end={e:?}");
+
+    // 3. Flip across X = 0 -> preserves W = 60, line becomes (0,0)->(-60,0).
+    let flipped = instance::evaluate_value(&resized, insert, flip, Value::Flip(true))
+        .unwrap()
+        .unwrap();
+    let (s, e) = get_line(&flipped);
+    assert!(v(s).distance(DVec3::ZERO) < 1e-4, "flipped start={s:?}");
+    assert!(
+        v(e).distance(DVec3::new(-60., 0., 0.)) < 1e-4,
+        "flipped end={e:?}"
+    );
+}

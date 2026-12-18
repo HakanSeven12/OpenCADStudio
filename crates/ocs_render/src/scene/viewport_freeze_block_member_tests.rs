@@ -1,5 +1,7 @@
 //! A layer frozen in one layout viewport hides the lines a block draws on it
-//! inside that viewport, the way it hides lines drawn straight on the layer.
+//! inside that viewport, the way it hides lines drawn straight on the layer,
+//! and everything a block reference or a dimension on that layer draws inside
+//! a block, whatever layer its own lines are on.
 
 use std::sync::Arc;
 
@@ -202,5 +204,83 @@ fn freezing_a_layer_no_block_line_is_on_takes_no_hold_on_the_set() {
         Arc::strong_count(&wires),
         2,
         "this handle and the scene's own"
+    );
+}
+
+/// What sits on HIDE inside the block of the reference placed on REF.
+#[derive(Clone, Copy)]
+enum OnHide {
+    /// A reference to a block that draws a line on PLAIN.
+    Reference,
+    /// A dimension whose picture block draws a line on PLAIN.
+    Dimension,
+}
+
+/// A layout over a model that holds one block reference on REF. Its block
+/// holds, on HIDE, `on_hide`, which draws a line on PLAIN. Returns HIDE.
+fn sheet_over_a_block_holding_on_hide(on_hide: OnHide) -> (Scene, Handle) {
+    use document::entities::{Dimension, DimensionLinear};
+
+    let mut scene = Scene::new();
+    for name in ["REF", "HIDE", "PLAIN"] {
+        let mut layer = Layer::new(name);
+        layer.handle = scene.session.document.allocate_handle();
+        scene.session.document.layers.add(layer).unwrap();
+    }
+    let hide = scene.session.document.layers.get("HIDE").unwrap().handle;
+    scene
+        .define_block_from_owned_entities(vec![line_on("PLAIN", 0.0)], "INNER", glam::DVec3::ZERO)
+        .expect("the inner definition is created");
+    let member = match on_hide {
+        OnHide::Reference => {
+            let mut nested = Insert::new("INNER", Vector3::ZERO);
+            nested.common.layer = "HIDE".into();
+            EntityType::Insert(nested)
+        }
+        OnHide::Dimension => {
+            let mut dimension =
+                DimensionLinear::new(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0));
+            dimension.base.block_name = "INNER".to_string();
+            dimension.base.common.layer = "HIDE".into();
+            EntityType::Dimension(Box::new(Dimension::Linear(dimension)))
+        }
+    };
+    scene
+        .define_block_from_owned_entities(vec![member], "OUTER", glam::DVec3::ZERO)
+        .expect("the outer definition is created");
+    let mut placed = Insert::new("OUTER", Vector3::ZERO);
+    placed.common.layer = "REF".into();
+    scene.add_entity(EntityType::Insert(placed));
+
+    scene.session.document.add_layout("Sheet").expect("unique layout");
+    scene.set_current_layout("Sheet".to_string());
+    (scene, hide)
+}
+
+#[test]
+fn a_viewport_freezing_a_layer_hides_a_block_reference_nested_on_it() {
+    let (mut scene, hide) = sheet_over_a_block_holding_on_hide(OnHide::Reference);
+    let plain = viewport_at(&mut scene, -30.0, 4.0, Vec::new());
+    let freezing = viewport_at(&mut scene, 30.0, 4.0, vec![hide]);
+
+    assert_eq!(layers_seen(&scene, plain), ["PLAIN"]);
+    assert_eq!(
+        layers_seen(&scene, freezing),
+        Vec::<String>::new(),
+        "the viewport froze HIDE, the layer of the reference that draws the line on PLAIN"
+    );
+}
+
+#[test]
+fn a_viewport_freezing_a_layer_hides_a_dimension_nested_on_it() {
+    let (mut scene, hide) = sheet_over_a_block_holding_on_hide(OnHide::Dimension);
+    let plain = viewport_at(&mut scene, -30.0, 4.0, Vec::new());
+    let freezing = viewport_at(&mut scene, 30.0, 4.0, vec![hide]);
+
+    assert_eq!(layers_seen(&scene, plain), ["PLAIN"]);
+    assert_eq!(
+        layers_seen(&scene, freezing),
+        Vec::<String>::new(),
+        "the viewport froze HIDE, the layer of the dimension whose picture draws on PLAIN"
     );
 }

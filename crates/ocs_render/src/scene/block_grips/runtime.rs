@@ -163,6 +163,13 @@ impl Limits {
                     limits.midpoint = p.parameter.parameter_base_location == 1;
                     limits.distance = Some(p.value_set.clone());
                 }
+                DynamicBlockData::LinearConstraintParameter(p)
+                | DynamicBlockData::HorizontalConstraintParameter(p)
+                | DynamicBlockData::VerticalConstraintParameter(p)
+                | DynamicBlockData::AlignedConstraintParameter(p) => {
+                    limits.midpoint = p.constraint.parameter.parameter_base_location == 1;
+                    limits.distance = Some(p.value_set.clone());
+                }
                 DynamicBlockData::PolarParameter(p) => {
                     limits.distance = Some(p.distance_value_set.clone());
                     limits.angle = Some(p.angle_value_set.clone());

@@ -11716,6 +11716,7 @@ civil-cmd =
     .one-point-group-rule = Use one of: selected points, a name pattern, a description pattern or an elevation range.
     .pressure-network-points = A pressure network needs at least two points.
     .pipe-network-created = Pipe network __ocs_fmt_0__ created with __ocs_fmt_1__ structure(s).
+    .network-part-size = Μέγεθος τμήματος
     .pressure-network-created = Pressure network __ocs_fmt_0__ created with __ocs_fmt_1__ pipe(s).
     .point-group-created = Point group __ocs_fmt_0__ created.
     .accept-corridor = Press Enter to create the corridor or [Surfaces/Lock]:

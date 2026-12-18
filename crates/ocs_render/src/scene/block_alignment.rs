@@ -443,10 +443,14 @@ impl Targets {
             let angle = if flipped { std::f64::consts::PI } else { 0. };
             return Ok((self.plane.to_world(DVec3::new(local.x, local.y, 0.)), angle));
         };
+        // In Perpendicular mode (DXF 280 = 1), the authored `base -> end` vector is
+        // the alignment line along the mating face, so it aligns parallel to the target
+        // curve while its normal faces perpendicular to the target. Tangent mode
+        // (DXF 280 = 0) rotates the axis 90 degrees relative to the curve tangent.
         let target = if alignment.perpendicular {
-            [-tangent[1], tangent[0]]
-        } else {
             tangent
+        } else {
+            [-tangent[1], tangent[0]]
         };
         let axis = self.plane.vector_to_local(alignment.direction);
         let raw = (axis.x * target[1] - axis.y * target[0])

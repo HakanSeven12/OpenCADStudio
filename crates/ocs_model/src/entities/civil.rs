@@ -1548,6 +1548,65 @@ pub const NETWORK_PART_NAME: &str = "ext_civil_part_name";
 /// its plan length, in percent (the codec's `PipeSlope::Fall`).
 pub const PIPE_SLOPE: &str = "ext_civil_pipe_slope";
 
+/// The Properties field of a pipe's part size, a choice among its family's
+/// catalog sizes.
+pub const PIPE_PART_SIZE: &str = "ext_civil_pipe_part_size";
+
+/// A structure's catalog size fields as Properties rows: the field code, the
+/// row's field id and its label (the catalog's sizes are in inches).
+pub const STRUCTURE_SIZE_FIELDS: [(&str, &str, &str); 18] = [
+    ("SID", "ext_civil_structure_size_sid", "Inner Structure Diameter (in)"),
+    ("SIW", "ext_civil_structure_size_siw", "Inner Structure Width (in)"),
+    ("SIL", "ext_civil_structure_size_sil", "Inner Structure Length (in)"),
+    ("SRS", "ext_civil_structure_size_srs", "Rim to Sump Height (in)"),
+    ("SBH", "ext_civil_structure_size_sbh", "Barrel Height (in)"),
+    ("SCH", "ext_civil_structure_size_sch", "Cone Height (in)"),
+    ("WTh", "ext_civil_structure_size_wth", "Wall Thickness (in)"),
+    ("FTh", "ext_civil_structure_size_fth", "Floor Thickness (in)"),
+    ("SSTh", "ext_civil_structure_size_ssth", "Slab Thickness (in)"),
+    ("SFD", "ext_civil_structure_size_sfd", "Frame Diameter (in)"),
+    ("SFH", "ext_civil_structure_size_sfh", "Frame Height (in)"),
+    ("SFL", "ext_civil_structure_size_sfl", "Frame Length (in)"),
+    ("SFW", "ext_civil_structure_size_sfw", "Frame Width (in)"),
+    ("SBSH", "ext_civil_structure_size_sbsh", "Bounding Shape Height (in)"),
+    ("SBSL", "ext_civil_structure_size_sbsl", "Bounding Shape Length (in)"),
+    ("SBSW", "ext_civil_structure_size_sbsw", "Bounding Shape Width (in)"),
+    ("SHBTh", "ext_civil_structure_size_shbth", "Headwall Base Thickness (in)"),
+    ("SHBW", "ext_civil_structure_size_shbw", "Headwall Base Width (in)"),
+];
+
+/// A structure's catalog family (its record's family text) and the current
+/// values of the family's size fields, by code, from its part definition.
+pub fn structure_part_size(data: &ArchEntityData, document: &document::Document) -> Option<(String, Vec<(&'static str, f64)>)> {
+    if data.dxf_name != "AECC_STRUCTURE" {
+        return None;
+    }
+    let family = data.decode().strings.get(2)?.clone();
+    let choices = c3d::network_structure_size_fields(&family);
+    if choices.is_empty() {
+        return None;
+    }
+    let fields = object_arch(document, data.pipe_part_definition()?)?.network_part_fields();
+    let values = choices
+        .iter()
+        .filter_map(|(code, _)| Some((*code, fields.iter().find(|f| f.code == *code && f.unit != "mm")?.value)))
+        .collect();
+    Some((family, values))
+}
+
+/// The catalog family and size name of a pipe network part: its part
+/// definition's `PrtSN` text, and the pipe family whose sizes list it.
+pub fn pipe_part_size(data: &ArchEntityData, document: &document::Document) -> Option<(&'static str, String)> {
+    let strings = object_arch(document, data.pipe_part_definition()?)?.decode().strings;
+    let size = (0..strings.len().saturating_sub(6))
+        .find(|&i| strings[i] == "AeccNetworkPartDataField" && strings[i + 2] == "PrtSN")
+        .map(|i| strings[i + 6].clone())?;
+    let family = c3d::network_part_families()
+        .into_iter()
+        .find(|family| c3d::network_pipe_sizes(family).contains(&size.as_str()))?;
+    Some((family, size))
+}
+
 /// The Properties fields of a structure's insertion point, which edit (its
 /// elevation is the rim's); moving it takes the connected pipes' ends along.
 pub const STRUCTURE_EASTING: &str = "ext_civil_structure_easting";
@@ -1811,6 +1870,22 @@ fn other_properties(data: &ArchEntityData, _handle: u64, document: &document::Do
                     row("End Point", "ext_civil_pipe_end", format!("{:.3}, {:.3}, {:.3}", b.x, b.y, b.z)),
                     row("Length", "ext_civil_pipe_length", format!("{plan:.3}")),
                 ];
+                if let Some((family, size)) = pipe_part_size(data, document) {
+                    rows.push(crate::entities::object::Property {
+                        label: crate::t!("Part Size").into_owned(),
+                        field: PIPE_PART_SIZE,
+                        value: crate::entities::object::PropValue::Choice {
+                            selected: size,
+                            options: {
+                                // By size, as the catalog lists them.
+                                let mut sizes: Vec<String> = c3d::network_pipe_sizes(family).into_iter().map(String::from).collect();
+                                let number = |s: &String| s.split(|c: char| !c.is_ascii_digit() && c != '.').find(|t| !t.is_empty()).and_then(|t| t.parse::<f64>().ok()).unwrap_or(0.0);
+                                sizes.sort_by(|a, b| number(a).total_cmp(&number(b)).then_with(|| a.cmp(b)));
+                                sizes
+                            },
+                        },
+                    });
+                }
                 if plan > 0.0 {
                     rows.push(crate::entities::object::Property {
                         label: crate::t!("Slope").into_owned(),
@@ -1830,7 +1905,29 @@ fn other_properties(data: &ArchEntityData, _handle: u64, document: &document::Do
                     field,
                     value: crate::entities::object::PropValue::PlainText(format!("{v:.3}")),
                 };
-                vec![edit("Easting", STRUCTURE_EASTING, p.x), edit("Northing", STRUCTURE_NORTHING, p.y), edit("Elevation", STRUCTURE_ELEVATION, p.z)]
+                let mut rows = vec![edit("Easting", STRUCTURE_EASTING, p.x), edit("Northing", STRUCTURE_NORTHING, p.y), edit("Elevation", STRUCTURE_ELEVATION, p.z)];
+                // The size fields of its catalog family: a listed field is a
+                // choice of the catalog's values, a ranged one is typed.
+                if let Some((family, values)) = structure_part_size(data, document) {
+                    for (code, choice) in c3d::network_structure_size_fields(&family) {
+                        let (Some(&(_, field, label)), Some(&(_, value))) =
+                            (STRUCTURE_SIZE_FIELDS.iter().find(|f| f.0 == code), values.iter().find(|v| v.0 == code))
+                        else {
+                            continue;
+                        };
+                        let value = match choice {
+                            c3d::StructureSizeChoice::List(list) => crate::entities::object::PropValue::Choice {
+                                selected: format!("{value}"),
+                                options: list.iter().map(|v| format!("{v}")).collect(),
+                            },
+                            // A ranged height follows the structure's rim and
+                            // sump, not its catalog size.
+                            c3d::StructureSizeChoice::Range(..) => crate::entities::object::PropValue::ReadOnly(format!("{value}")),
+                        };
+                        rows.push(crate::entities::object::Property { label: label.to_string(), field, value });
+                    }
+                }
+                rows
             })
             .unwrap_or_default(),
         "AECC_SVNETWORK" => data.survey_network_name().map(|n| vec![row("Name", "ext_civil_name", n)]).unwrap_or_default(),

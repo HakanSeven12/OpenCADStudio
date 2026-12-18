@@ -11716,6 +11716,7 @@ civil-cmd =
     .one-point-group-rule = Utilisez l'un des éléments suivants : des points sélectionnés, un modèle de nom, un modèle de description ou une plage d'altitudes.
     .pressure-network-points = Un réseau de pression nécessite au moins deux points.
     .pipe-network-created = Réseau de canalisations __ocs_fmt_0__ créé avec une ou plusieurs structures __ocs_fmt_1__.
+    .network-part-size = Taille de pièce
     .pressure-network-created = Réseau sous pression __ocs_fmt_0__ créé avec une ou plusieurs canalisations __ocs_fmt_1__.
     .point-group-created = Groupe de points __ocs_fmt_0__ créé.
     .accept-corridor = Appuyez sur Entrée pour créer le corridor ou [Surfaces/Lock] :

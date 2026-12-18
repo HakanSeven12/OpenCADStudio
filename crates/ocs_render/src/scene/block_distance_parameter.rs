@@ -179,6 +179,15 @@ pub fn parameters(document: &Document, definition: Handle) -> Vec<Parameter<'_>>
                     vec![p.distance_name.clone()],
                     [p.distance, 0.0],
                 ),
+                DynamicBlockData::LinearConstraintParameter(p)
+                | DynamicBlockData::HorizontalConstraintParameter(p)
+                | DynamicBlockData::VerticalConstraintParameter(p)
+                | DynamicBlockData::AlignedConstraintParameter(p) => (
+                    Kind::Linear,
+                    &p.constraint.parameter,
+                    vec![p.expression_name.clone()],
+                    [0.0, 0.0],
+                ),
                 DynamicBlockData::PolarParameter(p) => (
                     Kind::Polar,
                     &p.parameter,

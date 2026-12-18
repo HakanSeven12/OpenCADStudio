@@ -1275,9 +1275,11 @@ impl Scene {
     ///
     /// A block reference is drawn from definitions shared by every viewport,
     /// so the lines its members draw on a frozen layer come along with it.
-    /// Each such line knows the layer it shows on (`effective_layer`); a copy
-    /// of a block drawn as a stub is expanded only when its definition holds
-    /// one.
+    /// Each such line knows the layer it shows on (`effective_layer`) and the
+    /// layers of the references and dimensions inside the block it is drawn
+    /// through (`container_layers`): a layer frozen here hides it if it is
+    /// any of them. A copy of a block drawn as a stub is expanded only when
+    /// its definition holds one.
     fn without_viewport_frozen_members(
         &self,
         viewport: Handle,

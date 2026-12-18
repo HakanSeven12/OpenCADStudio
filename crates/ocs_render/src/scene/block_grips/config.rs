@@ -28,6 +28,10 @@ struct Config {
 fn two(data: &DynamicBlockData) -> Option<&BlockTwoPointParameter> {
     Some(match data {
         DynamicBlockData::LinearParameter(p) => &p.parameter,
+        DynamicBlockData::LinearConstraintParameter(p)
+        | DynamicBlockData::HorizontalConstraintParameter(p)
+        | DynamicBlockData::VerticalConstraintParameter(p)
+        | DynamicBlockData::AlignedConstraintParameter(p) => &p.constraint.parameter,
         DynamicBlockData::PolarParameter(p) => &p.parameter,
         DynamicBlockData::XYParameter(p) => &p.parameter,
         DynamicBlockData::RotationParameter(p) => &p.parameter,
@@ -39,6 +43,10 @@ fn two(data: &DynamicBlockData) -> Option<&BlockTwoPointParameter> {
 fn two_mut(data: &mut DynamicBlockData) -> Option<&mut BlockTwoPointParameter> {
     Some(match data {
         DynamicBlockData::LinearParameter(p) => &mut p.parameter,
+        DynamicBlockData::LinearConstraintParameter(p)
+        | DynamicBlockData::HorizontalConstraintParameter(p)
+        | DynamicBlockData::VerticalConstraintParameter(p)
+        | DynamicBlockData::AlignedConstraintParameter(p) => &mut p.constraint.parameter,
         DynamicBlockData::PolarParameter(p) => &mut p.parameter,
         DynamicBlockData::XYParameter(p) => &mut p.parameter,
         DynamicBlockData::RotationParameter(p) => &mut p.parameter,
@@ -80,7 +88,11 @@ impl Config {
         }
         let kind = match &object.data {
             DynamicBlockData::PointParameter(_) => Kind::Point,
-            DynamicBlockData::LinearParameter(_) => Kind::Linear,
+            DynamicBlockData::LinearParameter(_)
+            | DynamicBlockData::LinearConstraintParameter(_)
+            | DynamicBlockData::HorizontalConstraintParameter(_)
+            | DynamicBlockData::VerticalConstraintParameter(_)
+            | DynamicBlockData::AlignedConstraintParameter(_) => Kind::Linear,
             DynamicBlockData::PolarParameter(_) => Kind::Polar,
             DynamicBlockData::XYParameter(_) => Kind::XY,
             DynamicBlockData::RotationParameter(_) => Kind::Rotation,

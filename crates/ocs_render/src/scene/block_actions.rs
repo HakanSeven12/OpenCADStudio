@@ -180,8 +180,86 @@ pub fn all_listed_parameters(doc: &Document, definition: Handle) -> Vec<Paramete
     result
 }
 
+fn constraint_parameter_expression(doc: &Document, handle: Handle) -> Option<&str> {
+    let ObjectType::DynamicBlock(object) = doc.objects.get(&handle)? else {
+        return None;
+    };
+    match &object.data {
+        DynamicBlockData::LinearConstraintParameter(p)
+        | DynamicBlockData::HorizontalConstraintParameter(p)
+        | DynamicBlockData::VerticalConstraintParameter(p)
+        | DynamicBlockData::AlignedConstraintParameter(p) => Some(&p.expression_name),
+        _ => None,
+    }
+}
+
+fn solve_block_constraint_parameters(
+    baseline: &Document,
+    definition: Handle,
+    staged: &Document,
+    bases: Option<&std::collections::BTreeMap<Handle, DVec3>>,
+) -> Result<std::collections::HashMap<Handle, EntityType>, &'static str> {
+    let params = all_parameters(baseline, definition);
+    let mut updates = Vec::new();
+    for q in &params {
+        let Some(name) = constraint_parameter_expression(baseline, q.handle) else {
+            continue;
+        };
+        if name.trim().is_empty() {
+            continue;
+        }
+        let base = bases
+            .and_then(|map| map.get(&q.handle))
+            .copied()
+            .unwrap_or(q.base);
+        let end = current(staged, q);
+        let length = end.distance(base);
+        if length.is_finite() && length > 1e-9 {
+            updates.push((name.to_owned(), length));
+        }
+    }
+    if updates.is_empty() {
+        return Ok(std::collections::HashMap::new());
+    }
+    let mut drawing_params = super::named_parameters::ParameterTable::default();
+    let Some(mut set) = super::dwg_native_constraints::native_constraint_set(
+        baseline,
+        definition,
+        &mut drawing_params,
+    ) else {
+        return Ok(std::collections::HashMap::new());
+    };
+    if set.constraints.is_empty() {
+        return Ok(std::collections::HashMap::new());
+    }
+    for (name, value) in &updates {
+        let _ = set.local_parameters.set(name, &format!("{value:.12}"));
+    }
+    let view: Vec<_> = set.constraints.iter().collect();
+    let empty = std::collections::HashMap::new();
+    let Some((solved, _, _, _)) = super::parametric_solve::solve_scope(
+        baseline,
+        &drawing_params,
+        &set.local_parameters,
+        &view,
+        &[],
+        false,
+        false,
+        &empty,
+        &[],
+        &empty,
+        false,
+    ) else {
+        return Ok(std::collections::HashMap::new());
+    };
+    Ok(solved.into_iter().collect())
+}
+
 /// Resolve native action association for runtime grip interaction.
 pub fn has_action(doc: &Document, definition: Handle, parameter: Handle) -> bool {
+    if constraint_parameter_expression(doc, parameter).is_some() {
+        return true;
+    }
     let Some(p) = all_parameters(doc, definition)
         .into_iter()
         .find(|p| p.handle == parameter)
@@ -288,6 +366,12 @@ pub fn set_value(
     let eval = match &mut object.data {
         DynamicBlockData::PointParameter(p) => &mut p.parameter.parameter.element.eval,
         DynamicBlockData::LinearParameter(p) => &mut p.parameter.parameter.element.eval,
+        DynamicBlockData::LinearConstraintParameter(p)
+        | DynamicBlockData::HorizontalConstraintParameter(p)
+        | DynamicBlockData::VerticalConstraintParameter(p)
+        | DynamicBlockData::AlignedConstraintParameter(p) => {
+            &mut p.constraint.parameter.parameter.element.eval
+        }
         DynamicBlockData::PolarParameter(p) => &mut p.parameter.parameter.element.eval,
         DynamicBlockData::XYParameter(p) => &mut p.parameter.parameter.element.eval,
         DynamicBlockData::RotationParameter(p) => &mut p.parameter.parameter.element.eval,
@@ -1407,6 +1491,12 @@ pub fn current(doc: &Document, p: &Parameter) -> DVec3 {
     let eval = match &object.data {
         DynamicBlockData::PointParameter(p) => &p.parameter.parameter.element.eval,
         DynamicBlockData::LinearParameter(p) => &p.parameter.parameter.element.eval,
+        DynamicBlockData::LinearConstraintParameter(p)
+        | DynamicBlockData::HorizontalConstraintParameter(p)
+        | DynamicBlockData::VerticalConstraintParameter(p)
+        | DynamicBlockData::AlignedConstraintParameter(p) => {
+            &p.constraint.parameter.parameter.element.eval
+        }
         DynamicBlockData::PolarParameter(p) => &p.parameter.parameter.element.eval,
         DynamicBlockData::XYParameter(p) => &p.parameter.parameter.element.eval,
         DynamicBlockData::RotationParameter(p) => &p.parameter.parameter.element.eval,
@@ -2560,10 +2650,21 @@ fn evaluate_impl(
             )
         })
         .collect();
+    let solved_constraints =
+        solve_block_constraint_parameters(baseline, definition, staged, evaluation.bases)?;
+    for (h, mut solved_entity) in solved_constraints.iter().map(|(h, e)| (*h, e.clone())) {
+        if !affected.contains(&h) {
+            if let Some(existing) = staged.get_entity_mut(h) {
+                solved_entity.common_mut().invisible = existing.common().invisible;
+                *existing = solved_entity;
+            }
+        }
+    }
     for h in affected {
-        let mut entity = baseline
-            .get_entity(h)
+        let mut entity = solved_constraints
+            .get(&h)
             .cloned()
+            .or_else(|| baseline.get_entity(h).cloned())
             .ok_or("An action target is unavailable.")?;
         // State flags may have changed through the existing visibility grip.
         if let Some(e) = staged.get_entity(h) {
@@ -2701,6 +2802,10 @@ fn supported_parameter(doc: &Document, handle: Handle) -> bool {
         DynamicBlockData::FlipParameter(_) | DynamicBlockData::PointParameter(_) => true,
         DynamicBlockData::RotationParameter(p) => valid_value_set(&p.value_set),
         DynamicBlockData::LinearParameter(p) => valid_value_set(&p.value_set),
+        DynamicBlockData::LinearConstraintParameter(p)
+        | DynamicBlockData::HorizontalConstraintParameter(p)
+        | DynamicBlockData::VerticalConstraintParameter(p)
+        | DynamicBlockData::AlignedConstraintParameter(p) => valid_value_set(&p.value_set),
         DynamicBlockData::XYParameter(p) => {
             valid_value_set(&p.x_value_set) && valid_value_set(&p.y_value_set)
         }
@@ -2964,6 +3069,15 @@ pub(super) fn constrain_parameter_position(
     };
     match &object.data {
         DynamicBlockData::LinearParameter(parameter) => {
+            let axis = (p.end - p.base).normalize();
+            let length = (position - p.base).dot(axis);
+            let length = constrain_value_set(length, &parameter.value_set);
+            position = p.base + axis * length;
+        }
+        DynamicBlockData::LinearConstraintParameter(parameter)
+        | DynamicBlockData::HorizontalConstraintParameter(parameter)
+        | DynamicBlockData::VerticalConstraintParameter(parameter)
+        | DynamicBlockData::AlignedConstraintParameter(parameter) => {
             let axis = (p.end - p.base).normalize();
             let length = (position - p.base).dot(axis);
             let length = constrain_value_set(length, &parameter.value_set);

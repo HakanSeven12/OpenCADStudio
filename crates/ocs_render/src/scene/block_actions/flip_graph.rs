@@ -134,12 +134,9 @@ pub(super) fn order_linked_scales(
     }
     let parameters = all_parameters(doc, definition);
     for index in 1..order.len() {
-        let (handle, linked, kind, owner) = actions[order[index]];
-        if kind == Kind::Flip {
-            continue;
-        }
+        let (linked_handle, linked, kind, owner) = actions[order[index]];
         if kind == Kind::Scale
-            && !options::base(doc, handle).is_some_and(|base| base.dependent)
+            && !options::base(doc, linked_handle).is_some_and(|base| base.dependent)
         {
             continue;
         }
@@ -148,11 +145,16 @@ pub(super) fn order_linked_scales(
         };
         let mut position = index;
         while position > 0 {
-            let (handle, flip, _, _) = actions[order[position - 1]];
-            if !managed_flips.contains(&handle)
+            let (flip_handle, flip, _, flip_owner) = actions[order[position - 1]];
+            if !managed_flips.contains(&flip_handle)
                 || !flip.dependencies.contains(&parameter.handle)
-                || !(flip.action_ids.contains(&owner)
-                    || flip.dependencies.contains(&handle))
+                || !flip.action_ids.contains(&owner)
+                || (kind == Kind::Flip
+                    && (linked.action_ids.contains(&flip_owner)
+                        || parameters
+                            .iter()
+                            .find(|p| p.id == flip_owner)
+                            .is_some_and(|fp| linked.dependencies.contains(&fp.handle))))
                 || linked.dependencies.iter().any(|target| {
                     doc.get_entity(*target).is_some() && !flip.dependencies.contains(target)
                 })
@@ -266,6 +268,102 @@ impl Plan {
         }
     }
 
+    /// Reconstruct canonical dependent ScaleAction pivots from recovered
+    /// canonical parameter frames when evaluating a native anchored reference
+    /// whose cached action base was rebased without being reflected.
+    fn canonical_action_bases(
+        &self,
+        doc: &Document,
+        def: Handle,
+        frames: &BTreeMap<Handle, ParameterFrame>,
+    ) -> Result<BTreeMap<Handle, DVec3>, &'static str> {
+        let mut bases = BTreeMap::new();
+        for (handle, _, kind, owner) in actions(doc, def) {
+            if kind != Kind::Scale {
+                continue;
+            }
+            let Some(action_opt) = super::options::base(doc, handle) else {
+                continue;
+            };
+            if !action_opt.dependent {
+                continue;
+            }
+            let Some(p) = self.parameters.iter().find(|p| p.id == owner) else {
+                continue;
+            };
+            let pivot_def = super::options::pivot(action_opt, p.base)?;
+            let frame_base = frames.get(&p.handle).map(|f| f.base).unwrap_or(p.base);
+            bases.insert(handle, frame_base + (pivot_def - p.base));
+        }
+        Ok(bases)
+    }
+
+    fn update_visibility_point(
+        &self,
+        doc: &mut Document,
+        def: Handle,
+        insert: Handle,
+        anchor: Option<(Handle, DVec3)>,
+        states: &[bool],
+        active: &BTreeMap<Handle, ParameterFrame>,
+    ) {
+        let Some(vis) = super::super::block_visibility::parameter(doc, def).cloned() else {
+            return;
+        };
+        let all_actions = actions(doc, def);
+        let step_includes_vis: Vec<bool> = self
+            .steps
+            .iter()
+            .map(|step| {
+                all_actions.iter().any(|(h, record, _, _)| {
+                    *h == step.action && record.dependencies.contains(&vis.handle)
+                })
+            })
+            .collect();
+        if !step_includes_vis.iter().any(|&included| included) {
+            return;
+        }
+        let mut point = crate::scene::block_grips::config::locations(doc, def, vis.handle)
+            .ok()
+            .and_then(|grips| grips.into_iter().next())
+            .map(|grip| v(grip.point))
+            .unwrap_or_else(|| v(vis.def_point));
+        if let Some((_, origin)) = anchor {
+            point = self.anchored_point(point, origin, states);
+        } else {
+            for ((step, &enabled), &included) in self
+                .steps
+                .iter()
+                .zip(states)
+                .zip(&step_includes_vis)
+            {
+                if !enabled || !included {
+                    continue;
+                }
+                let Some(axis) = active.get(&step.axis).copied().or_else(|| {
+                    self.parameters
+                        .iter()
+                        .find(|p| p.handle == step.axis)
+                        .map(|p| ParameterFrame {
+                            base: p.base,
+                            end: p.end,
+                        })
+                }) else {
+                    continue;
+                };
+                if let Ok(reflected) = Self::reflected(point, axis) {
+                    point = reflected;
+                }
+            }
+        }
+        let fallback_name = vis
+            .states
+            .first()
+            .map(|state| state.name.as_str())
+            .unwrap_or("");
+        instance::save_visibility_point(doc, insert, vis.eval_node_id, native(point), fallback_name);
+    }
+
     fn keep_origin(
         evaluated: &mut Document,
         definition: Handle,
@@ -331,7 +429,6 @@ impl Plan {
             }
             let axis = parameters.iter().find(|p| p.id == *owner && p.flip)?;
             let mut targets = BTreeSet::new();
-            let mut grips = BTreeSet::new();
             for dep in &action.dependencies {
                 if let Some(e) = doc.get_entity(*dep) {
                     if e.common().owner_handle != def || !supported(e) {
@@ -359,17 +456,17 @@ impl Plan {
                 };
                 match &o.data {
                     DynamicBlockData::BasePointParameter(_)
+                    | DynamicBlockData::AlignmentParameter(_)
+                    | DynamicBlockData::AlignmentGrip(_)
                     | DynamicBlockData::LookupParameter(_)
                     | DynamicBlockData::LookupAction(_)
                     | DynamicBlockData::LookupGrip(_)
-                    | DynamicBlockData::VisibilityGrip(_) => {}
-                    DynamicBlockData::LinearGrip(_)
+                    | DynamicBlockData::VisibilityGrip(_)
+                    | DynamicBlockData::LinearGrip(_)
                     | DynamicBlockData::FlipGrip(_)
                     | DynamicBlockData::RotationGrip(_)
                     | DynamicBlockData::PolarGrip(_)
-                    | DynamicBlockData::XYGrip(_) => {
-                        grips.insert(*dep);
-                    }
+                    | DynamicBlockData::XYGrip(_) => {}
                     _ if all.iter().enumerate().any(|(other_index, (h, _, _, _))| {
                         h == dep
                             && order.iter().position(|i| *i == other_index)
@@ -377,19 +474,6 @@ impl Plan {
                     }) => {}
                     _ => return None,
                 }
-            }
-            grips.remove(&axis.grip);
-            for p in parameters.iter().filter(|p| targets.contains(&p.handle)) {
-                if grips.is_empty() {
-                    break;
-                }
-                grips.remove(&p.grip);
-                for grip in crate::scene::block_grips::config::locations(doc, def, p.handle).ok()? {
-                    grips.remove(&grip.handle);
-                }
-            }
-            if !grips.is_empty() {
-                return None;
             }
             // A parameter's geometric actions must be evaluated before it is
             // reflected, and their entire geometry selection must follow it.
@@ -412,11 +496,18 @@ impl Plan {
                     // Native reciprocal Flips may name each other's parameters.
                     // With perpendicular axes each reflection preserves the
                     // other axis as a line, so geometry order stays valid.
-                    if action.action_ids.contains(id)
+                    let reciprocal = action.action_ids.contains(id)
                         && linked.action_ids.contains(owner)
                         && linked.dependencies.contains(&axis.handle)
-                        && geometry.iter().all(|d| action.dependencies.contains(d))
-                    {
+                        && geometry.iter().all(|d| action.dependencies.contains(d));
+                    // One-way (DAG) child Flips evaluate before their parent
+                    // Flip and have their axis and geometry reflected by it.
+                    let ordered_child = (action.dependencies.contains(h)
+                        || action.action_ids.contains(id))
+                        && order.iter().position(|i| *i == other_index)?
+                            < order.iter().position(|i| *i == index)?
+                        && geometry.iter().all(|d| action.dependencies.contains(d));
+                    if reciprocal || ordered_child {
                         continue;
                     }
                     return None;
@@ -731,11 +822,16 @@ impl Plan {
         let mut active = BTreeMap::new();
         let mut canonical = frames.clone();
         let anchor = self.anchored_origin(doc, def, insert);
-        let mut action_bases = instance::load_action_bases(doc, insert, def)?;
-        if let Some((_, origin)) = anchor {
-            let states = self.states(|p| instance::value(doc, insert, p))?;
-            self.anchor_action_bases(&mut action_bases, origin, &states);
-        }
+        let mut action_bases = if anchor.is_some() && self.read(doc, insert)?.is_none() {
+            self.canonical_action_bases(doc, def, &canonical)?
+        } else {
+            let mut bases = instance::load_action_bases(doc, insert, def)?;
+            if let Some((_, origin)) = anchor {
+                let states = self.states(|p| instance::value(doc, insert, p))?;
+                self.anchor_action_bases(&mut bases, origin, &states);
+            }
+            bases
+        };
         let resolved = super::rebuild_framed_with_flips(
             evaluated,
             baseline,
@@ -764,6 +860,7 @@ impl Plan {
         let mut result = instance::materialize(doc, insert, def, evaluated)?;
         instance::save_resolved_frames(&mut result, &self.parameters, insert, &visible)?;
         instance::save_action_bases(&mut result, insert, def, &action_bases)?;
+        self.update_visibility_point(&mut result, def, insert, anchor, &states, &active);
         if self.keep_cache {
             self.write(&mut result, insert, &canonical);
         } else {
@@ -1112,8 +1209,13 @@ impl Plan {
             }
         }
         if let Some((_, origin)) = anchor {
-            let mut bases = instance::load_action_bases(doc, insert, def)?;
-            self.anchor_action_bases(&mut bases, origin, &states);
+            let bases = if self.read(doc, insert)?.is_some() {
+                let mut bases = instance::load_action_bases(doc, insert, def)?;
+                self.anchor_action_bases(&mut bases, origin, &states);
+                bases
+            } else {
+                self.canonical_action_bases(doc, def, &previous)?
+            };
             instance::save_action_bases(&mut staged, insert, def, &bases)?;
         }
         let mut action_bases = instance::update_action_bases(
@@ -1169,6 +1271,9 @@ impl Plan {
         };
         instance::save_resolved_frames(&mut result, &self.parameters, insert, &visible)?;
         instance::save_action_bases(&mut result, insert, def, &action_bases)?;
+        if !testing {
+            self.update_visibility_point(&mut result, def, insert, anchor, &states, &active);
+        }
         if selected.flip {
             instance::save(
                 &mut result,

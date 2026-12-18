@@ -2690,6 +2690,7 @@ pub fn expand_insert_with_defn(
         l0_aci: ins_layer_aci,
         l0_plottable: ins_layer_plottable,
         inherited_layer: inherited_layer.map(Arc::from),
+        container_layers: None,
         plot_visible: ins_layer_plottable,
         selected,
         pslt_factor,
@@ -2865,6 +2866,10 @@ struct ExpandCtx<'a> {
     l0_plottable: bool,
     /// Nearest nonzero INSERT layer inherited by Layer-0 descendants.
     inherited_layer: Option<Arc<str>>,
+    /// The nonzero layers of the nested references (block references and
+    /// dimension pictures) between the expanded INSERT and this level,
+    /// outermost first. See `WireStyle::container_layers`.
+    container_layers: Option<Arc<[Arc<str>]>>,
     plot_visible: bool,
     selected: bool,
     pslt_factor: f32,
@@ -2901,6 +2906,17 @@ fn push_complex_key(
             key.extend(linetype.name.chars().map(u32::from));
         }
     }
+}
+
+/// `outer` followed by `layer`: the layers a nested reference's members are
+/// drawn through.
+fn with_container_layer(outer: Option<&[Arc<str>]>, layer: &Arc<str>) -> Arc<[Arc<str>]> {
+    outer
+        .into_iter()
+        .flatten()
+        .cloned()
+        .chain(std::iter::once(Arc::clone(layer)))
+        .collect()
 }
 
 fn nested_prototype_key(
@@ -2947,6 +2963,7 @@ fn nested_prototype_key(
         linear,
         style,
         inherited_layer: ctx.inherited_layer.clone(),
+        container_layers: ctx.container_layers.clone(),
         selected: ctx.selected,
         is_xref: ctx.is_xref,
         depth_scale: depth_scale.to_bits(),
@@ -3046,6 +3063,8 @@ struct StyleKey {
     /// Keep identical geometry on different effective layers in distinct
     /// batches; a finalized WireModel has only one layer attribution.
     effective_layer: Option<Arc<str>>,
+    /// Likewise for the references a wire is drawn through.
+    container_layers: Option<Arc<[Arc<str>]>>,
     color: [u32; 4],
     contrast_bg: Option<[u32; 4]>,
     preserve_color: bool,
@@ -3097,6 +3116,7 @@ struct PointMarkerKey {
 struct BatchEntry {
     plot_member: Option<Handle>,
     effective_layer: Option<Arc<str>>,
+    container_layers: Option<Arc<[Arc<str>]>>,
     color: [f32; 4],
     contrast_bg: Option<[f32; 4]>,
     preserve_color: bool,
@@ -3158,6 +3178,7 @@ struct NestedPrototypeKey {
     linear: [u64; 9],
     style: Vec<u32>,
     inherited_layer: Option<Arc<str>>,
+    container_layers: Option<Arc<[Arc<str>]>>,
     selected: bool,
     is_xref: bool,
     depth_scale: u32,
@@ -3359,6 +3380,7 @@ impl Batches {
                     plinegen: b.plinegen,
                     style: crate::display::wire_model::WireStyle {
                         effective_layer: b.effective_layer,
+                        container_layers: b.container_layers,
                         block_member: b
                             .plot_member
                             .and_then(|h| std::num::NonZeroU64::new(h.value())),
@@ -3428,6 +3450,7 @@ fn style_key(
     StyleKey {
         plot_member: None,
         effective_layer: Some(effective_layer),
+        container_layers: None,
         color: [
             color[0].to_bits(),
             color[1].to_bits(),
@@ -3564,6 +3587,16 @@ fn expand_defn(
                         ctx.inherited_layer.clone()
                     } else {
                         Some(Arc::clone(&nref.source_layer))
+                    },
+                    // A reference on layer 0 shows on the layer it inherits,
+                    // which is already the outer reference's.
+                    container_layers: if nref.plot_l0 {
+                        ctx.container_layers.clone()
+                    } else {
+                        Some(with_container_layer(
+                            ctx.container_layers.as_deref(),
+                            &nref.source_layer,
+                        ))
                     },
                     plot_visible: ctx.plot_visible && nested_layer_plottable,
                     selected: ctx.selected,
@@ -4699,6 +4732,7 @@ fn emit_wire(
                     plinegen: lw.plinegen,
                     style: crate::display::wire_model::WireStyle {
                         effective_layer: Some(Arc::clone(&effective_layer)),
+                        container_layers: ctx.container_layers.clone(),
                         block_member: lw
                             .plot_member
                             .and_then(|h| std::num::NonZeroU64::new(h.value())),
@@ -4843,6 +4877,7 @@ fn emit_wire(
         local_depth,
     );
     key.plot_member = lw.plot_member;
+    key.container_layers = ctx.container_layers.clone();
     key.solid_normal = lw.solid_normal.map(|normal| normal.map(f32::to_bits));
     // Never fold reference-only boundaries into a visible geometry batch.
     key.snap_only = lw.snap_only;
@@ -4920,6 +4955,7 @@ fn emit_wire(
         )
     });
     entry.plot_member = lw.plot_member;
+    entry.container_layers = ctx.container_layers.clone();
     entry.local_depth = local_depth;
     entry.solid_normal = lw.solid_normal;
     entry.snap_only = lw.snap_only;

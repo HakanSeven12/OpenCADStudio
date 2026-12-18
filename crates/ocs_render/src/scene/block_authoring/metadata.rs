@@ -143,6 +143,22 @@ fn describe(object: &ObjectType) -> Result<Metadata<'_>, &'static str> {
                     value: &p.distance_description,
                 });
             }
+            Data::LinearConstraintParameter(p)
+            | Data::HorizontalConstraintParameter(p)
+            | Data::VerticalConstraintParameter(p)
+            | Data::AlignedConstraintParameter(p) => {
+                visible = Some(p.constraint.parameter.parameter.show_properties);
+                text.push(Text {
+                    field: Name,
+                    label: "Distance name",
+                    value: &p.expression_name,
+                });
+                text.push(Text {
+                    field: Description,
+                    label: "Distance description",
+                    value: &p.expression_description,
+                });
+            }
             Data::PolarParameter(p) => {
                 visible = Some(p.parameter.parameter.show_properties);
                 text.push(Text {

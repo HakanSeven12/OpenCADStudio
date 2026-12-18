@@ -83,6 +83,15 @@ fn rows<'a>(doc: &'a Document, p: &Parameter) -> Result<Vec<Descriptor<'a>>, &'s
             &p.distance_description,
             p.parameter.parameter.show_properties,
         ),
+        Data::LinearConstraintParameter(p)
+        | Data::HorizontalConstraintParameter(p)
+        | Data::VerticalConstraintParameter(p)
+        | Data::AlignedConstraintParameter(p) => add(
+            Component::Distance,
+            &p.expression_name,
+            &p.expression_description,
+            p.constraint.parameter.parameter.show_properties,
+        ),
         Data::PolarParameter(p) => {
             let show = p.parameter.parameter.show_properties;
             add(

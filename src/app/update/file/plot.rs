@@ -2403,9 +2403,18 @@ impl OpenCADStudio {
                 // their metadata is valid.
                 let bounds_w = (x1 - x0).max(1e-9);
                 let bounds_h = (y1 - y0).max(1e-9);
-                let scale = (selected_sheet.0 / bounds_w)
+                let fitted = (selected_sheet.0 / bounds_w)
                     .min(selected_sheet.1 / bounds_h)
                     .max(1e-9);
+                // On a paper other than the sheet's own, a set scale holds
+                // instead of stretching the sheet to the new paper (#5197).
+                let other_paper = (selected_sheet.0 - paper_w).abs() > 0.5
+                    || (selected_sheet.1 - paper_h).abs() > 0.5;
+                let scale = if other_paper && !self.plot_ui.plot_dialog.fit_to_paper {
+                    plot_dialog_scale_factor(&self.plot_ui.plot_dialog) * mm_per_unit
+                } else {
+                    fitted
+                };
                 let target_x = (selected_sheet.0 - bounds_w * scale) * 0.5;
                 let target_y = (selected_sheet.1 - bounds_h * scale) * 0.5;
                 (scale, target_x / scale - x0, target_y / scale - y0)

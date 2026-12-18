@@ -37,7 +37,7 @@ thread_local! {
 /// name a parameter or local `T` and set it, as in `(defun c:b0 (/ t j) ...)`.
 fn t_symbol() -> Symbol {
     T_REBOUND.with(|c| c.set(true));
-    Symbol::new("T")
+    crate::ast::SYM_T
 }
 
 struct CellDepthGuard {
@@ -268,7 +268,7 @@ pub fn eval_with_depth(
     let cons_rc = match expr {
         Value::T => {
             if T_REBOUND.with(|c| c.get()) {
-                if let Some(value) = env.borrow().get(&Symbol::new("T")) {
+                if let Some(value) = env.borrow().get(&crate::ast::SYM_T) {
                     return Ok(value);
                 }
             }
@@ -1191,7 +1191,7 @@ fn try_apply_dynamic_vla(
                 actual: evaluated.len(),
             });
         }
-        let sym = crate::ast::Symbol::new("VLAX-GET-PROPERTY");
+        let sym = crate::ast::SYM_VLAX_GET_PROP;
         let maybe_func = env.borrow().get(&sym);
         if let Some(func) = maybe_func {
             return Ok(Some(apply_with_depth(
@@ -1208,7 +1208,7 @@ fn try_apply_dynamic_vla(
                 actual: evaluated.len(),
             });
         }
-        let sym = crate::ast::Symbol::new("VLAX-PUT-PROPERTY");
+        let sym = crate::ast::SYM_VLAX_PUT_PROP;
         let maybe_func = env.borrow().get(&sym);
         if let Some(func) = maybe_func {
             return Ok(Some(apply_with_depth(
@@ -1229,7 +1229,7 @@ fn try_apply_dynamic_vla(
                 actual: 0,
             });
         }
-        let sym = crate::ast::Symbol::new("VLAX-INVOKE-METHOD");
+        let sym = crate::ast::SYM_VLAX_INVOKE;
         let maybe_func = env.borrow().get(&sym);
         if let Some(func) = maybe_func {
             let mut invoke_args = Vec::with_capacity(evaluated.len() + 1);

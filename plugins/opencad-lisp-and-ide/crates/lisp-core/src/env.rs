@@ -280,26 +280,24 @@ impl Env {
     pub fn setq(env_rc: &Rc<RefCell<Env>>, sym: Symbol, val: Value) {
         let is_callable = crate::eval::is_callable_value(&val);
         let target = Self::resolve_setq_target(env_rc, &sym);
-        let is_global = {
+        let hook = {
             let mut guard = target.borrow_mut();
             let is_global = guard.parent.is_none();
             guard.bindings.insert(sym, val);
-            is_global
+            if is_global {
+                if is_callable {
+                    guard.command_hook.clone()
+                } else {
+                    guard.unregister_command_hook.clone()
+                }
+            } else {
+                None
+            }
         };
-        if is_global {
+        if let Some(hook) = hook {
             if let Some(cmd_name) = sym.as_str().strip_prefix("C:") {
                 if !cmd_name.is_empty() {
-                    let hook = {
-                        let guard = target.borrow();
-                        if is_callable {
-                            guard.command_hook.clone()
-                        } else {
-                            guard.unregister_command_hook.clone()
-                        }
-                    };
-                    if let Some(hook) = hook {
-                        hook(cmd_name);
-                    }
+                    hook(cmd_name);
                 }
             }
         }

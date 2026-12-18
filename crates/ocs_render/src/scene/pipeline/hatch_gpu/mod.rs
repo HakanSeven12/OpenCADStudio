@@ -53,6 +53,15 @@ pub struct HatchGpu {
     backend: HatchBackend,
     /// Triangulated fills of the resident set, reused by the next upload.
     fill_meshes: storage::FillMeshCache,
+    /// Changes whenever the resident set does ([`Self::resident_generation`]).
+    resident_generation: u64,
+}
+
+/// A value no resident set has had: a new renderer, or a new upload into an
+/// old one, never matches what an earlier one was given.
+fn next_resident_generation() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 impl HatchGpu {
@@ -193,7 +202,14 @@ impl HatchGpu {
             bind_group_layout,
             backend,
             fill_meshes: storage::FillMeshCache::default(),
+            resident_generation: next_resident_generation(),
         }
+    }
+
+    /// Identifies the resident set: visibility masks worked out for one
+    /// generation say nothing about another.
+    pub fn resident_generation(&self) -> u64 {
+        self.resident_generation
     }
 
     pub fn backend_name(&self) -> &'static str {
@@ -204,6 +220,7 @@ impl HatchGpu {
     }
 
     pub(super) fn clear(&mut self) {
+        self.resident_generation = next_resident_generation();
         self.fill_meshes = storage::FillMeshCache::default();
         match &mut self.backend {
             HatchBackend::Storage { resident, preview, selection } => {
@@ -220,6 +237,7 @@ impl HatchGpu {
     }
 
     pub fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, hatches: &[HatchModel]) {
+        self.resident_generation = next_resident_generation();
         match &mut self.backend {
             HatchBackend::Storage { resident, .. } => {
                 let renderable: Vec<HatchModel> = hatches
@@ -256,6 +274,7 @@ impl HatchGpu {
         queue: &wgpu::Queue,
         owner: &HatchGpu,
     ) -> bool {
+        self.resident_generation = next_resident_generation();
         match (&mut self.backend, &owner.backend) {
             (HatchBackend::Storage { resident, .. }, HatchBackend::Storage { resident: theirs, .. }) => {
                 *resident = theirs

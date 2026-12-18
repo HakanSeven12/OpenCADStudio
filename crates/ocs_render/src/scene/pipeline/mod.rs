@@ -45,6 +45,8 @@ mod gpu_tests;
 pub mod gpu_upload;
 pub mod hatch_gpu;
 #[cfg(test)]
+mod hatch_lod_reuse_tests;
+#[cfg(test)]
 mod hatch_tone_tests;
 #[cfg(test)]
 mod hatch_visual_style_tests;
@@ -353,6 +355,9 @@ pub struct Pipeline {
     /// `gpu_preview_wires`, or the dragged text vanishes until release re-tesses
     /// it back into the base set (issue #316).
     pub(in crate::scene) text_preview_gpu: Vec<text_gpu::TextGpu>,
+    /// The view the fills' visibility masks were last worked out for
+    /// ([`Pipeline::compute_hatch_lod`]).
+    hatch_lod_view: Option<HatchLodView>,
     /// Per-frame silhouette line lists from the kernel mesh and current view.
     silhouette_chunks: Vec<SilhouetteChunk>,
     silhouette_source_key: (usize, usize, u64),
@@ -2361,6 +2366,21 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         clip_w: u32,
         clip_h: u32,
     ) {
+        let view = HatchLodView {
+            view_rot,
+            eye,
+            clip: [clip_w, clip_h],
+            fills: [
+                self.hatch_gpu.resident_generation(),
+                self.hatch_translucent_gpu.resident_generation(),
+            ],
+        };
+        // A pan in a parallel view leaves the last pass's answers standing
+        // until it moves past the offscreen margin: skip the walk over every
+        // fill and the upload of the masks.
+        if self.hatch_lod_view.is_some_and(|last| last.still_holds(&view)) {
+            return;
+        }
         let perf_started = crate::perf::enabled().then(iced::time::Instant::now);
         let visible = |aabb: [f64; 4]| {
             !aabb_below_pixel(aabb, view_rot, eye, clip_w, clip_h, 2.0)
@@ -2368,6 +2388,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         };
         let instance_count = self.hatch_gpu.update_visibility(queue, visible)
             + self.hatch_translucent_gpu.update_visibility(queue, visible);
+        self.hatch_lod_view = Some(view);
         if instance_count == 0 {
             return;
         }
@@ -5412,6 +5433,44 @@ fn aabb_offscreen(
 /// 25% pad on each side — matches `view_world_aabb` (wire path), keeps edge
 /// geometry rendered while panning before the next upload reaches the GPU.
 const OFFSCREEN_MARGIN_FRAC: f32 = 0.25;
+
+/// The view a hatch visibility pass ([`Pipeline::compute_hatch_lod`]) was
+/// worked out for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct HatchLodView {
+    pub view_rot: glam::Mat4,
+    pub eye: glam::DVec3,
+    pub clip: [u32; 2],
+    /// [`hatch_gpu::HatchGpu::resident_generation`] of the opaque and the
+    /// translucent fills.
+    pub fills: [u64; 2],
+}
+
+impl HatchLodView {
+    /// Whether the visibility worked out for `self` still holds for `now`.
+    ///
+    /// In a parallel view a pan moves every fill across the screen by the
+    /// same amount and changes no fill's size, so the sub-pixel test gives
+    /// the same answers. The offscreen test keeps a margin of
+    /// [`OFFSCREEN_MARGIN_FRAC`] of the view on each side, so nothing it
+    /// culled can reach the screen before the pan has moved past that margin.
+    /// A fill it kept may leave the screen; drawing it costs only the clipped
+    /// triangles. Anything else (a zoom, an orbit, a resize, new fills, a
+    /// perspective view) works it out again.
+    pub(crate) fn still_holds(&self, now: &HatchLodView) -> bool {
+        if self.fills != now.fills || self.clip != now.clip || self.view_rot != now.view_rot {
+            return false;
+        }
+        // Only a parallel projection keeps every size through a pan.
+        if self.view_rot.row(3) != glam::Vec4::W {
+            return false;
+        }
+        let moved = self.view_rot * (now.eye - self.eye).as_vec3().extend(0.0);
+        let [w, h] = self.clip.map(|side| side as f32);
+        (moved.x * 0.5 * w).abs() <= w * OFFSCREEN_MARGIN_FRAC
+            && (moved.y * 0.5 * h).abs() <= h * OFFSCREEN_MARGIN_FRAC
+    }
+}
 
 /// [`aabb_offscreen`] for a box that has a real depth extent. A tilted or
 /// perspective view maps the far face to a different screen rect than the near

@@ -21,7 +21,7 @@ checksum = "366ffbaa4442f4684d91e2cd7c5ea7c4ed8add41959a31447066e279e432b618"
 [[package]]
 name = "acadrust"
 version = "0.6.9"
-source = "git+https://github.com/hakanaktt/acadrust.git?rev=61fe967d3d750c4d6599ae97fb5a7885daafd33d#61fe967d3d750c4d6599ae97fb5a7885daafd33d"
+source = "git+https://github.com/hakanaktt/acadrust.git?rev=0406cd75a39848dc2103e307049cd75e29f04b55#0406cd75a39848dc2103e307049cd75e29f04b55"
 dependencies = [
  "anyhow",
  "bitflags 2.13.2",
@@ -2917,7 +2917,7 @@ dependencies = [
 [[package]]
 name = "opencaddocument"
 version = "0.1.0"
-source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=89289b3d37a5795a8d2cf75bb9bee8f1c7a21de8#89289b3d37a5795a8d2cf75bb9bee8f1c7a21de8"
+source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=98eb3673ebd83862b7109a0ac992f3279899876d#98eb3673ebd83862b7109a0ac992f3279899876d"
 dependencies = [
  "acadrust",
  "serde",

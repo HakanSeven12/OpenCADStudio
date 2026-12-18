@@ -32,7 +32,7 @@ Open CAD Studio does not ask about mapped drives (such as `Z:`), about the serve
 | `SAVEAS` | Ctrl+Shift+S | Saves under a new name, type or version. |
 | `SAVEALL` | | Saves every open drawing. |
 
-**Versions.** Both DWG and DXF can be saved as any version from R14 up to 2018. Choose an older version when the drawing goes to someone with an older program. Choose the default (2018) otherwise: it keeps everything.
+**Versions.** Both DWG and DXF can be saved as any version from R14 up to 2018. Choose an older version when the drawing goes to someone with an older program. Choose the default (2018) otherwise: it keeps everything. When an older version cannot keep something in the drawing (some drawing properties, MTEXT columns or backgrounds, the multiline text of review notes), the save lists it first and asks whether to save anyway.
 
 **Backups.** When you save over a drawing, the previous file is kept as `name.bak` (turn this off with `ISAVEBAK`). Rename a `.bak` to `.dwg`, or simply open it, to get the earlier version back.
 

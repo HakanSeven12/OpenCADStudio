@@ -28,3 +28,4 @@ The author is the name in **Options** › **Review Notes** › **Name on review 
 - When [`ATTDISP`](ATTDISP-System-Variable) is ON, all invisible attributes show, so the conversations show as text in the drawing. The note layer still hides them.
 - The marker is about 24 pixels wide at the zoom where you place it. After that it is a normal block reference: move, copy or erase it with the usual commands. A copy takes the conversation with it.
 - Placing a note is one undo step.
+- DWG before 2018 and DXF R14 have no multiline attributes. A save in one of them keeps each conversation as a single-line attribute, with its line breaks as `\P` codes: Open CAD Studio still reads it as entries, but other programs show it on one line. The save warns first.

@@ -5234,6 +5234,7 @@ insert =
     .field-prop-yscalefactor = YScaleFactor
     .field-prop-zscalefactor = ZScaleFactor
     .field-prop-linetypescale = LinetypeScale
+    .field-prop-annotationscale = AnnotationScale
 model =
     .create = 作成
     .boolean = ブール演算

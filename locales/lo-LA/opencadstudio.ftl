@@ -5250,6 +5250,7 @@ insert =
     .field-prop-yscalefactor = ຕົວຄູນມາດຕາສ່ວນ Y (YScaleFactor)
     .field-prop-zscalefactor = ຕົວຄູນມາດຕາສ່ວນ Z (ZScaleFactor)
     .field-prop-linetypescale = ມາດຕາສ່ວນປະເພດເສັ້ນ (LinetypeScale)
+    .field-prop-annotationscale = ມາດຕາສ່ວນຄຳອະທິບາຍ (AnnotationScale)
 model =
     .create = ສ້າງ
     .boolean = ບູລີນ (Boolean)

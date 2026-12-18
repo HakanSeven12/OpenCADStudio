@@ -5205,6 +5205,7 @@ insert =
     .field-prop-yscalefactor = Y ölçek çarpanı
     .field-prop-zscalefactor = Z ölçek çarpanı
     .field-prop-linetypescale = Çizgi tipi ölçeği
+    .field-prop-annotationscale = Açıklama ölçeği
 model =
     .create = Oluştur
     .boolean = Boole işlemleri

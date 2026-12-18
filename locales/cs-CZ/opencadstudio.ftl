@@ -5252,6 +5252,7 @@ insert =
     .field-prop-yscalefactor = Měřítko Y
     .field-prop-zscalefactor = Měřítko Z
     .field-prop-linetypescale = Měřítko typu čáry
+    .field-prop-annotationscale = Měřítko poznámek
 model =
     .create = Vytvořit
     .boolean = Booleovské operace

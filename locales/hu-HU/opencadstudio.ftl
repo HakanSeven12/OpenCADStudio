@@ -5239,6 +5239,7 @@ insert =
     .field-prop-yscalefactor = Y léptéktényező
     .field-prop-zscalefactor = Z léptéktényező
     .field-prop-linetypescale = Vonaltípus-lépték
+    .field-prop-annotationscale = Feliratlépték
 model =
     .create = Létrehozás
     .boolean = Testműveletek

@@ -5256,6 +5256,7 @@ insert =
     .field-prop-yscalefactor = Hệ số tỷ lệ Y
     .field-prop-zscalefactor = Hệ số tỷ lệ Z
     .field-prop-linetypescale = Tỷ lệ kiểu đường
+    .field-prop-annotationscale = Tỷ lệ chú thích
 model =
     .create = Tạo
     .boolean = Boolean

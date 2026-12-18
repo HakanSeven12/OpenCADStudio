@@ -5249,6 +5249,7 @@ insert =
     .field-prop-yscalefactor = Facteur d'échelle Y
     .field-prop-zscalefactor = Facteur d'échelle Z
     .field-prop-linetypescale = Échelle des types de lignes
+    .field-prop-annotationscale = Échelle d'annotation
 
 model =
     .create = Créer

@@ -5250,6 +5250,7 @@ insert =
     .field-prop-yscalefactor = YScaleFactor (Y masştabi)
     .field-prop-zscalefactor = ZScaleFactor (Z masştabi)
     .field-prop-linetypescale = LinetypeScale (Çiziq turi masştabi)
+    .field-prop-annotationscale = AnnotationScale (Izoh masshtabi)
 model =
     .create = Yaratiş
     .boolean = Mantiqiy amallar

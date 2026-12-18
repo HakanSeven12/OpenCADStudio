@@ -510,7 +510,14 @@ pub const POINT_PROPERTIES: &[&str] = &[
 
 /// Object properties whose value is text: they take a text case rather than
 /// a number format.
-pub const TEXT_PROPERTIES: &[&str] = &["Color", "EffectiveName", "Layer", "Linetype", "TextString"];
+pub const TEXT_PROPERTIES: &[&str] = &[
+    "AnnotationScale",
+    "Color",
+    "EffectiveName",
+    "Layer",
+    "Linetype",
+    "TextString",
+];
 
 /// The text between the brackets that follow `key` and its digits in a
 /// format picture (`%ct8[100]` → `100`).
@@ -1176,6 +1183,7 @@ pub fn object_properties(entity: &document::EntityType) -> Vec<&'static str> {
             "ZScaleFactor",
         ],
         E::Text(_) | E::MText(_) => &["InsertionPoint", "TextString"],
+        E::Viewport(_) => &["AnnotationScale"],
         _ => &[],
     };
     let general: [&'static str; 4] = ["Color", "Layer", "Linetype", "LinetypeScale"];

@@ -5265,6 +5265,7 @@ insert =
     .field-prop-yscalefactor = YScaleFactor
     .field-prop-zscalefactor = ZScaleFactor
     .field-prop-linetypescale = LinetypeScale
+    .field-prop-annotationscale = AnnotationScale
 model =
     .create = إنشاء
     .boolean = عمليات منطقية

@@ -5221,6 +5221,7 @@ insert =
     .field-prop-yscalefactor = Y 比例系数
     .field-prop-zscalefactor = Z 比例系数
     .field-prop-linetypescale = 线型比例
+    .field-prop-annotationscale = 注释比例
 model =
     .create = 创建
     .boolean = 布尔运算

@@ -2346,6 +2346,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "YScaleFactor" => Some(("insert", "field-prop-yscalefactor")),
         "ZScaleFactor" => Some(("insert", "field-prop-zscalefactor")),
         "LinetypeScale" => Some(("insert", "field-prop-linetypescale")),
+        "AnnotationScale" => Some(("insert", "field-prop-annotationscale")),
         "Stylization" => Some(("properties", "stylization")),
         "Color scheme" => Some(("properties", "color-scheme")),
         "Scan Colors" => Some(("properties", "scan-colors")),

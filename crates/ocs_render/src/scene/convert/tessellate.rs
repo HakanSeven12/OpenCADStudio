@@ -3179,6 +3179,12 @@ fn fallback_geometry(entity: &EntityType) -> Geometry {
             }
             (vec![], snap, vec![], vec![])
         }
+        // An object the drawing keeps but no drawable geometry comes from (a
+        // proxy, or an application object whose saved display shows nothing)
+        // draws nothing, as it shows nothing in the drawing. The placeholder
+        // segment below would be a stray 1-unit line at the origin, which
+        // ZOOM Extents reaches for.
+        EntityType::Extended(_) | EntityType::Unknown(_) => (vec![], vec![], vec![], vec![]),
         _ => {
             let s = 0.5_f64;
             (vec![[-s, 0.0, 0.0], [s, 0.0, 0.0]], vec![], vec![], vec![])

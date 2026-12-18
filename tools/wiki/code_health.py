@@ -293,9 +293,20 @@ def cleanup_tasks(cur, commit):
     out += test_tasks(cur, commit)
     long_fns = d.get("long_functions", [])
     if long_fns:
-        out += ["### Discuss splitting a long function", "",
-                "Larger work: propose a split in a discussion first.", ""]
-        out += [f"- `{x['name']}` in {link(x['file'], commit, x['line'])}: {x['lines']:,} lines" for x in long_fns[:5]]
+        out += ["### Discuss splitting a long function", ""]
+        if any(x.get("landings_28d") is not None for x in long_fns):
+            # Ranked by traffic, not size: a split saves the most conflicts and
+            # review time where changes land most often (discussion #2874).
+            # The list comes longest first and the sort is stable, so equal
+            # counts stay in size order.
+            long_fns = sorted(long_fns, key=lambda x: -(x.get("landings_28d") or 0))
+            out += ["The long functions that changed most often in the last 28 days: a split here saves the most "
+                    "merge conflicts and review time. Larger work: propose a split in a discussion first.", ""]
+            out += [f"- `{x['name']}` in {link(x['file'], commit, x['line'])}: {x['lines']:,} lines, "
+                    f"{x.get('landings_28d') or 0:,} changes in 28 days" for x in long_fns[:5]]
+        else:
+            out += ["Larger work: propose a split in a discussion first.", ""]
+            out += [f"- `{x['name']}` in {link(x['file'], commit, x['line'])}: {x['lines']:,} lines" for x in long_fns[:5]]
         out.append("")
     return out
 

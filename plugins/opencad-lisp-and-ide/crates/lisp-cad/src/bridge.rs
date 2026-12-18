@@ -132,6 +132,25 @@ pub struct LayerProps {
     pub lineweight: Option<i16>,
 }
 
+/// Result of `nentsel` / `nentselp` nested entity selection.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NentSelResult {
+    pub handle: u64,
+    pub pick_pt: [f64; 3],
+    /// 4×4 block-to-WCS homogeneous matrix (only `Some` for geometry inside a block definition).
+    pub matrix: Option<[[f64; 4]; 4]>,
+    /// Enclosing `INSERT` handles, innermost first (empty for top-level entities and `ATTRIB`s).
+    pub containers: Vec<u64>,
+}
+
+/// Result of an interactive `get*` prompt that can also return an `initget` keyword.
+#[derive(Debug, Clone, PartialEq)]
+pub enum GetInput<T> {
+    Value(T),
+    Keyword(String),
+    None,
+}
+
 pub trait CadBridge: Send + Sync {
     fn execute_command(&mut self, cmd: &str) -> Result<(), String>;
     fn execute_command_args(&mut self, args: &[String]) -> Result<(), String> {
@@ -345,6 +364,92 @@ pub trait CadBridge: Send + Sync {
     fn get_real(&mut self, prompt: &str) -> Result<Option<f64>, String>;
     fn get_kword(&mut self, prompt: &str) -> Result<Option<String>, String>;
     fn init_get(&mut self, bits: i32, keywords: &str);
+
+    fn get_point_ex(
+        &mut self,
+        base_pt: Option<[f64; 3]>,
+        prompt: &str,
+    ) -> Result<GetInput<[f64; 3]>, String> {
+        Ok(match self.get_point(base_pt, prompt)? {
+            Some(pt) => GetInput::Value(pt),
+            None => GetInput::None,
+        })
+    }
+
+    fn get_corner_ex(
+        &mut self,
+        base_pt: [f64; 3],
+        prompt: &str,
+    ) -> Result<GetInput<[f64; 3]>, String> {
+        self.get_point_ex(Some(base_pt), prompt)
+    }
+
+    fn get_dist_ex(
+        &mut self,
+        base_pt: Option<[f64; 3]>,
+        prompt: &str,
+    ) -> Result<GetInput<f64>, String> {
+        Ok(match self.get_dist(base_pt, prompt)? {
+            Some(d) => GetInput::Value(d),
+            None => GetInput::None,
+        })
+    }
+
+    fn get_int_ex(&mut self, prompt: &str) -> Result<GetInput<i64>, String> {
+        Ok(match self.get_int(prompt)? {
+            Some(n) => GetInput::Value(n),
+            None => GetInput::None,
+        })
+    }
+
+    fn get_real_ex(&mut self, prompt: &str) -> Result<GetInput<f64>, String> {
+        Ok(match self.get_real(prompt)? {
+            Some(r) => GetInput::Value(r),
+            None => GetInput::None,
+        })
+    }
+
+    fn get_angle_ex(
+        &mut self,
+        base_pt: Option<[f64; 3]>,
+        prompt: &str,
+        orient: bool,
+    ) -> Result<GetInput<f64>, String> {
+        let p1 = match base_pt {
+            Some(pt) => pt,
+            None => match self.get_point_ex(None, prompt)? {
+                GetInput::Value(pt) => pt,
+                GetInput::Keyword(kw) => return Ok(GetInput::Keyword(kw)),
+                GetInput::None => return Ok(GetInput::None),
+            },
+        };
+        let p2_prompt = if base_pt.is_some() { prompt } else { "Specify second point: " };
+        let p2 = match self.get_point_ex(Some(p1), p2_prompt)? {
+            GetInput::Value(pt) => pt,
+            GetInput::Keyword(kw) => return Ok(GetInput::Keyword(kw)),
+            GetInput::None => return Ok(GetInput::None),
+        };
+        let raw = (p2[1] - p1[1]).atan2(p2[0] - p1[0]);
+        if orient {
+            return Ok(GetInput::Value(raw.rem_euclid(std::f64::consts::TAU)));
+        }
+        let angbase = match self.get_var("ANGBASE") {
+            Ok(DxfValue::Real(r)) if r.is_finite() => r,
+            Ok(DxfValue::Int(n)) => n as f64,
+            _ => 0.0,
+        };
+        let angdir = match self.get_var("ANGDIR") {
+            Ok(DxfValue::Int(n)) => n,
+            Ok(DxfValue::Real(r)) => r as i64,
+            _ => 0,
+        };
+        let ang = if angdir != 0 {
+            (angbase - raw).rem_euclid(std::f64::consts::TAU)
+        } else {
+            (raw - angbase).rem_euclid(std::f64::consts::TAU)
+        };
+        Ok(GetInput::Value(ang))
+    }
     /// Control whether the next command invoked via `(command ...)` should display
     /// its GUI dialog (`true`) instead of its command-line `-` version (`false`).
     fn init_dia(&mut self, _use_dialog: bool) {}
@@ -439,6 +544,20 @@ pub trait CadBridge: Send + Sync {
         } else {
             Ok(None)
         }
+    }
+
+    fn nent_sel(
+        &mut self,
+        prompt: Option<&str>,
+        pt: Option<[f64; 3]>,
+    ) -> Result<Option<NentSelResult>, String> {
+        let _ = pt;
+        Ok(self.ent_sel(prompt)?.map(|(handle, pick_pt)| NentSelResult {
+            handle,
+            pick_pt,
+            matrix: None,
+            containers: Vec::new(),
+        }))
     }
 
     // Symbol Tables (tblsearch / tblnext)

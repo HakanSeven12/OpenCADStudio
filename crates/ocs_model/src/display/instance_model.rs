@@ -123,17 +123,26 @@ pub fn expand_stubs(wires: &[WireModel]) -> std::borrow::Cow<'_, [WireModel]> {
     std::borrow::Cow::Owned(out)
 }
 
-/// `wires` without the ones shown on a layer `hidden` names, through stubs:
-/// a stub whose prototype holds such a wire is expanded and filtered, the
-/// others are kept as they are. `None` when no wire is on such a layer.
+/// Whether `wire` shows on a layer `hidden` names, or is drawn through a
+/// block reference or dimension on one: a viewport freezing the layer of a
+/// reference inside a block hides all it draws.
+fn shown_on_a_hidden_layer(wire: &WireModel, hidden: &impl Fn(&str) -> bool) -> bool {
+    wire.effective_layer_str().is_some_and(|layer| hidden(layer))
+        || wire
+            .container_layers()
+            .iter()
+            .any(|layer| hidden(layer.as_ref()))
+}
+
+/// `wires` without the ones shown on a layer `hidden` names, or drawn through
+/// a reference on one, through stubs: a stub whose prototype holds such a wire
+/// is expanded and filtered, the others are kept as they are. `None` when no
+/// wire is on such a layer.
 pub fn without_layers(
     wires: &[WireModel],
     hidden: impl Fn(&str) -> bool,
 ) -> Option<Vec<WireModel>> {
-    let own = |wire: &WireModel| {
-        wire.effective_layer_str()
-            .is_some_and(|layer| hidden(layer))
-    };
+    let own = |wire: &WireModel| shown_on_a_hidden_layer(wire, &hidden);
     // A prototype is shared by every copy of its block: decide it once.
     let mut checked: std::collections::HashMap<*const Vec<WireModel>, bool> =
         std::collections::HashMap::new();
@@ -186,10 +195,7 @@ pub fn without_objects_and_layers(
     hidden: impl Fn(&str) -> bool,
 ) -> Option<Vec<WireModel>> {
     use ocs_base::par::prelude::*;
-    let own = |wire: &WireModel| {
-        wire.effective_layer_str()
-            .is_some_and(|layer| hidden(layer))
-    };
+    let own = |wire: &WireModel| shown_on_a_hidden_layer(wire, &hidden);
     let mut checked: std::collections::HashMap<*const Vec<WireModel>, bool> =
         std::collections::HashMap::new();
     fn holds(

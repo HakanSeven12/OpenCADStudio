@@ -1246,6 +1246,11 @@ pub struct WireStyle {
     /// keep their own nonzero layer or inherit the nearest nonzero INSERT layer;
     /// `None` retains the handle-based fallback for direct and synthetic wires.
     pub effective_layer: Option<std::sync::Arc<str>>,
+    /// The layers, other than 0, of the block references and dimensions
+    /// inside the wire's object that its line is drawn through, outermost
+    /// first. A viewport freezing one of them hides the line with the rest
+    /// of that reference, whatever layer the line itself is on.
+    pub container_layers: Option<std::sync::Arc<[std::sync::Arc<str>]>>,
     /// Source member used to resolve named plot styles on expanded INSERT wires.
     pub block_member: Option<std::num::NonZeroU64>,
     /// Set on a wire that stands for a translated copy of a nested block
@@ -1268,6 +1273,7 @@ pub struct WireStyle {
 impl WireStyle {
     pub fn is_empty(&self) -> bool {
         self.effective_layer.is_none()
+            && self.container_layers.is_none()
             && self.block_member.is_none()
             && self.stub.is_none()
             && self.pattern_length == 0.0
@@ -1378,6 +1384,15 @@ impl WireModel {
     #[inline]
     pub fn effective_layer_str(&self) -> Option<&str> {
         self.style.as_deref().and_then(|s| s.effective_layer.as_deref())
+    }
+
+    /// See [`WireStyle::container_layers`].
+    #[inline]
+    pub fn container_layers(&self) -> &[std::sync::Arc<str>] {
+        self.style
+            .as_deref()
+            .and_then(|s| s.container_layers.as_deref())
+            .unwrap_or(&[])
     }
 
     pub fn set_effective_layer(&mut self, layer: Option<std::sync::Arc<str>>) {

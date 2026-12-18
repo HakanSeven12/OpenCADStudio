@@ -8,6 +8,14 @@ ribbon: Annotate tab › Markup panel
 1. At `REVIEWNOTE  Specify note location:`, pick the point the comment is about.
 2. In the **Review Note** dialog, type the comment and click **OK**.
 
+To reply to a note, double-click its marker, or select only the note and run `REVIEWNOTE`. The **Review Note** dialog shows the conversation:
+
+- Type a reply and click **Reply** to add it as a new entry. The earlier entries stay as they are.
+- **Resolve** marks the note resolved at once, with any reply you typed; **Reopen** marks it open again.
+- **Edit text** shows the whole conversation as text, to correct an earlier entry; **Save** keeps the change. **Show entries** goes back to the list.
+
+Each of these is one undo step. **Reply** with an empty box changes nothing.
+
 The note shows as a small marker on the layer `REVIEW-NOTES`. The command makes the layer when the drawing does not have it, with plotting off. Turn the layer off or freeze it to hide all notes.
 
 ## The conversation

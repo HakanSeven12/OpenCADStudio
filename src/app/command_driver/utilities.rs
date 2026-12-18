@@ -1791,6 +1791,12 @@ impl OpenCADStudio {
             // LAYTRANS takes its standards file and FROM=TO pairs on one line.
             || tokens[0].eq_ignore_ascii_case("LAYTRANS")
             || tokens[0].eq_ignore_ascii_case("-LAYTRANS")
+            // LAYOFF MODE INSTANT/BATCH changes how the next picks work.
+            // Dispatch this form as a whole so its new pick prompt stays open.
+            || (tokens[0].eq_ignore_ascii_case("LAYOFF")
+                && tokens.get(1).is_some_and(|sub| {
+                    matches!(sub.to_ascii_uppercase().as_str(), "MODE" | "SETTINGS" | "INSTANT" | "BATCH")
+                }))
             // ATTSYNC <block> names its block on the line; a bare ATTSYNC
             // still asks its [?/Name/Select] question.
             || (tokens[0].eq_ignore_ascii_case("ATTSYNC") && tokens.len() > 1)

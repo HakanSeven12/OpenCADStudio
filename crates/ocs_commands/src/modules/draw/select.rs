@@ -185,6 +185,20 @@ impl SelectObjectsCommand {
         command
     }
 
+    /// Add a command-specific option alongside the usual selection methods.
+    pub fn with_selection_keyword(
+        pending_cmd: &str,
+        prompt_text: &'static str,
+        label: &'static str,
+        keyword: &'static str,
+        action: fn() -> CmdResult,
+    ) -> Self {
+        let mut command = Self::new(pending_cmd);
+        command.prompt_text = Some(prompt_text);
+        command.keyword = Some((label, keyword, action));
+        command
+    }
+
     /// The command's own wording with a SEttings keyword; Enter on nothing
     /// ends quietly.
     pub fn with_settings(
@@ -229,6 +243,9 @@ impl CadCommand for SelectObjectsCommand {
         // A command with its own wording keeps it whatever is selected, the
         // way the reference repeats its prompt after every selection.
         if let (Some(text), None) = (self.prompt_text, self.pick.as_ref()) {
+            if self.show_options && REMOVE_MODE.with(|mode| mode.get()) {
+                return t!("%{cmd}  Remove objects:", cmd = self.prompt_cmd).into_owned();
+            }
             return format!("{}  {}", self.prompt_cmd, t!(text));
         }
         if let Some(pick) = &self.pick {
@@ -274,13 +291,15 @@ impl CadCommand for SelectObjectsCommand {
             return vec![CmdOption::new(t!("Settings").as_ref(), "SE")];
         }
         if let (Some((label, keyword, _)), None) = (self.keyword, self.pick.as_ref()) {
-            return vec![CmdOption::new(label, keyword)];
+            if !self.show_options {
+                return vec![CmdOption::new(label, keyword)];
+            }
         }
         if self.commit_on_enter && self.show_options {
             if self.auto_constrain_settings {
                 return vec![CmdOption::new(t!("Settings").as_ref(), "S")];
             }
-            let options = vec![
+            let mut options = vec![
                 CmdOption::new(t!("Window").as_ref(), "W"),
                 CmdOption::new(t!("Crossing").as_ref(), "C"),
                 CmdOption::new(t!("Fence").as_ref(), "F"),
@@ -292,6 +311,9 @@ impl CadCommand for SelectObjectsCommand {
                 CmdOption::new(t!("Previous").as_ref(), "P"),
                 CmdOption::new(t!("Last").as_ref(), "L"),
             ];
+            if let (Some((label, keyword, _)), None) = (self.keyword, self.pick.as_ref()) {
+                options.push(CmdOption::new(label, keyword));
+            }
             options
         } else {
             Vec::new()
@@ -504,7 +526,7 @@ impl crate::command::SelectionEntities for SelectObjectsCommand {
             && !self.associative_dimensions_only
             && self.keep.is_none()
             && self.settings.is_none()
-            && self.keyword.is_none()
+            && (self.keyword.is_none() || self.show_options)
     }
 }
 

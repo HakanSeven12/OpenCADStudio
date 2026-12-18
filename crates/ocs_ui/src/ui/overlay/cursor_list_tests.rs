@@ -27,6 +27,7 @@ impl List {
                 icon: None,
                 label: name.into(),
                 pick: CommandLineMsg::SuggestionPick(name.into()),
+                summary: None,
             })
             .to_vec();
         Self {

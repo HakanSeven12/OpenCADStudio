@@ -111,6 +111,9 @@ pub struct CursorRow {
     pub icon: Option<&'static [u8]>,
     pub label: String,
     pub pick: CommandLineMsg,
+    /// What the command or system variable does, shown beside the list for
+    /// the highlighted or hovered row (with command descriptions on).
+    pub summary: Option<&'static str>,
 }
 
 /// A drawing name that contains the text typed at the command line.
@@ -1497,22 +1500,31 @@ impl CommandLine {
             .map(|row| match row {
                 // A user's command keeps its picture to the command line's
                 // list: the canvas draws only icon art.
-                PopupRow::Command { name, .. } => CursorRow {
+                PopupRow::Command { name, contextual_index } => CursorRow {
                     icon: self
                         .command_icon(&name)
                         .filter(|_| crate::ui::user_commands::face(&name).is_none()),
                     label: name.clone(),
+                    summary: (contextual_index.is_none() && self.show_descriptions)
+                        .then(|| {
+                            let target = self.command_aliases.get(name.as_str()).map(String::as_str);
+                            crate::command::command_summary(target.unwrap_or(&name))
+                                .or_else(|| self.is_lisp_command(&name).then_some(LISP_COMMAND_SUMMARY))
+                        })
+                        .flatten(),
                     pick: CommandLineMsg::SuggestionPick(name),
                 },
                 PopupRow::SystemVariable(name) => CursorRow {
                     icon: crate::modules::registry::command_icon(&name)
                         .or_else(|| crate::modules::registry::command_icon("SETVAR")),
                     label: name.clone(),
+                    summary: crate::command::command_summary(&name).filter(|_| self.show_descriptions),
                     pick: CommandLineMsg::SuggestionPick(name),
                 },
                 PopupRow::Content(item) => CursorRow {
                     icon: crate::modules::registry::command_icon(item.kind.icon_command()),
                     label: item.name.clone(),
+                    summary: None,
                     pick: CommandLineMsg::ContentSuggestionPick(item),
                 },
                 PopupRow::GroupHeader {
@@ -1524,6 +1536,7 @@ impl CommandLine {
                     CursorRow {
                         icon: crate::modules::registry::command_icon(group.icon_command()),
                         label: format!("{arrow} {} ({count})", group.label()),
+                        summary: None,
                         pick: CommandLineMsg::ToggleSuggestionGroup(group),
                     }
                 }

@@ -5975,6 +5975,43 @@ impl DynInputCanvas {
         }
     }
 
+    /// What row `row` of the list does, in a box beside the list at that
+    /// row (left of it when the right has no room), wrapped to a few words a
+    /// line.
+    fn draw_summary(&self, frame: &mut canvas::Frame, block: iced::Rectangle, row: usize, bounds: Size, theme: &Theme) {
+        const MAX_W: f32 = 280.0;
+        let Some(summary) = self.suggestions.get(row).and_then(|r| r.summary) else {
+            return;
+        };
+        let font = iced::Font::default();
+        let width_of = |s: &str| crate::ui::ribbon::text_width(s, DYN_FONT, font);
+        let mut lines: Vec<String> = Vec::new();
+        for word in summary.split_whitespace() {
+            match lines.last_mut() {
+                Some(line) if width_of(&format!("{line} {word}")) <= MAX_W => {
+                    line.push(' ');
+                    line.push_str(word);
+                }
+                _ => lines.push(word.to_owned()),
+            }
+        }
+        let width = lines.iter().map(|l| width_of(l)).fold(0.0, f32::max) + DYN_PAD * 2.0;
+        let height = DYN_FONT * 1.3 * lines.len() as f32 + DYN_PAD * 2.0;
+        let mut x = block.x + block.width + 4.0;
+        if x + width > bounds.width {
+            x = (block.x - width - 4.0).max(0.0);
+        }
+        let y = (block.y + DYN_BOX_H * (row + 1) as f32).min(bounds.height - height).max(0.0);
+        let palette = theme.palette();
+        let rect = canvas::Path::rectangle(Point { x, y }, Size { width, height });
+        frame.fill(&rect, palette.background.base.color);
+        frame.stroke(&rect, canvas::Stroke::default().with_color(palette.background.strong.color).with_width(1.0));
+        for (k, line) in lines.into_iter().enumerate() {
+            let at = Point { x: x + DYN_PAD, y: y + DYN_PAD + DYN_FONT * 1.3 * k as f32 };
+            self.draw_text(frame, line, at, crate::ui::style::readable::muted_text(theme));
+        }
+    }
+
     fn draw_tracking_hint(&self, frame: &mut canvas::Frame, pos: Point, theme: &Theme) {
         let Some(text) = self.tracking_hint.as_deref() else {
             return;
@@ -6512,6 +6549,7 @@ impl canvas::Program<Message> for DynInputCanvas {
                     hovered,
                     theme,
                 );
+                self.draw_summary(&mut frame, block, hovered.unwrap_or(self.highlighted), bounds.size(), theme);
             }
             return vec![frame.into_geometry()];
         }

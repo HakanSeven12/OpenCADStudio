@@ -61,6 +61,14 @@ pub fn command_state_changed(tab_id: u64, command: Option<String>) {
     }
 }
 
+/// A drawing opened, came to the front or is about to close, for document
+/// manager reactors (`vlr-docmanager-reactor`). The Start page is no drawing.
+pub fn document_event(tab_id: u64, event: &'static str) {
+    if tab_id != 0 && lisp_cad::reactors::in_use() {
+        rust_lisp::queue_reactor_event(tab_id, event, Vec::new());
+    }
+}
+
 pub fn selection_changed(tab_id: u64) {
     if lisp_cad::reactors::in_use() {
         rust_lisp::queue_reactor_event(tab_id, ":VLR-PICKFIRSTMODIFIED", Vec::new());

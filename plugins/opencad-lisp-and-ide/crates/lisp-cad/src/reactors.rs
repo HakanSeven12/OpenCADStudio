@@ -40,7 +40,15 @@ const KINDS: [&str; 19] = [
 ];
 
 /// The events this host sends, per reactor type (`vlr-reaction-names`).
-const EVENTS: [(&str, &[&str]); 4] = [
+const EVENTS: [(&str, &[&str]); 5] = [
+    (
+        "DOCMANAGER",
+        &[
+            ":VLR-DOCUMENTCREATED",
+            ":VLR-DOCUMENTBECAMECURRENT",
+            ":VLR-DOCUMENTTOBEDESTROYED",
+        ],
+    ),
     (
         "COMMAND",
         &[
@@ -63,14 +71,13 @@ const EVENTS: [(&str, &[&str]); 4] = [
 
 /// Common events this host does not send yet. Their names still evaluate to
 /// themselves, so routines that register them load and run.
-const QUIET_EVENTS: [&str; 16] = [
+const QUIET_EVENTS: [&str; 15] = [
     ":VLR-UNKNOWNCOMMAND",
     ":VLR-SYSVARWILLCHANGE",
     ":VLR-SYSVARCHANGED",
     ":VLR-BEGINSAVE",
     ":VLR-SAVECOMPLETE",
     ":VLR-BEGINCLOSE",
-    ":VLR-DOCUMENTBECAMECURRENT",
     ":VLR-DOCUMENTTOBEACTIVATED",
     ":VLR-OBJECTAPPENDED",
     ":VLR-OBJECTMODIFIED",

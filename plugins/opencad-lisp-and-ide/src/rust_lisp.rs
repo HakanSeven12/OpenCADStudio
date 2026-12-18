@@ -530,6 +530,11 @@ fn with_lisp_reactors(
 
 /// Runs the callbacks of the reactors waiting for `event`, with `args` as a list of strings.
 fn fire_reactor_event(env: &mut std::rc::Rc<std::cell::RefCell<Env>>, event: &str, args: &[String]) -> Vec<String> {
+    // A document manager callback gets (reactor (list document)).
+    if event.starts_with(":VLR-DOCUMENT") {
+        let doc = Value::from_slice(&[Value::VlaObject(lisp_cad::activex::VLA_DOC)]);
+        return lisp_cad::reactors::fire_editor(env, event, doc);
+    }
     let args: Vec<Value> = args.iter().map(|a| Value::Str(a.clone())).collect();
     lisp_cad::reactors::fire_editor(env, event, Value::from_slice(&args))
 }

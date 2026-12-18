@@ -39,4 +39,4 @@ Outside a source's area the others carry on; where no source is, the composite h
 ## Notes
 - **Paste in order** is stored as the drawing format's own composite: a TIN surface with one paste definition per source and automatic rebuild.
 - **Lowest** and **Highest** are stored as a plain TIN surface of their own triangles; the method and the sources are kept with it, so it stays live in Open CAD Studio. Other applications see a plain surface.
-- Two very detailed surfaces (a few hundred thousand triangles each) take up to a minute, and again each time a source changes. A surface made from strings alone fills in the gaps around them with long triangles, and those take much of that time: give the sources an outer boundary.
+- Two very detailed surfaces (a few hundred thousand triangles each) take a minute or more, with the program waiting, and again each time a source changes. A surface made from strings alone fills in the gaps around them with long triangles, and those take much of that time: give the sources an outer boundary.

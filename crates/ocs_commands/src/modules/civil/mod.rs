@@ -61,11 +61,6 @@ pub const SURFACES_PENDING: &[&str] = &[
     "CREATESURFACEFROMGISDATA",
 ];
 
-/// The Grading Creation Tools' commands that are not written yet; they
-/// answer "not yet implemented".
-// ponytail: drop each from here as its command lands.
-pub const GRADING_PENDING: &[&str] = &["EDITGRADING", "GRADINGEDITOR", "GRADINGELEVEDITOR", "GRADINGPROPERTIES"];
-
 inventory::submit!(crate::command::CommandRegistration {
     names: &["TRAVERSEEDITOR", "TRAVERSEADJUSTMENT"]
 });

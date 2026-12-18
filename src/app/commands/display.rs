@@ -4136,7 +4136,7 @@ fn start_pending_points(app: &mut OpenCADStudio, command_text: &str, _i: usize) 
 }
 
 inventory::submit!(crate::app::commands::AppCommandMatch {
-    matches: |cmd| crate::ui::points_menu::is_pending(cmd) || crate::modules::civil::SURFACES_PENDING.contains(&cmd) || crate::modules::civil::GRADING_PENDING.contains(&cmd),
+    matches: |cmd| crate::ui::points_menu::is_pending(cmd) || crate::modules::civil::SURFACES_PENDING.contains(&cmd),
     start: start_pending_points,
 });
 

@@ -792,6 +792,8 @@ impl OpenCADStudio {
                     PanelId::ParcelLayoutParameters => self.palettes.parcel_layout.parameters_open = true,
                     PanelId::GradingTools => self.dialogs.grading_dialogs.tools.open = true,
                     PanelId::GradingVolumeTools => self.dialogs.grading_dialogs.volume.open = true,
+                    PanelId::GradingEditor => self.dialogs.grading_dialogs.editor.open = true,
+                    PanelId::GradingElevationEditor => self.dialogs.grading_dialogs.elevations.open = true,
                     PanelId::CommandHistory => {
                         self.panels_shown.show_command_history = true;
                         self.sync_command_history_panel();
@@ -913,6 +915,8 @@ impl OpenCADStudio {
             PanelId::ParcelLayoutParameters => self.palettes.parcel_layout.parameters_open = false,
             PanelId::GradingTools => self.dialogs.grading_dialogs.tools.open = false,
             PanelId::GradingVolumeTools => self.dialogs.grading_dialogs.volume.open = false,
+            PanelId::GradingEditor => self.dialogs.grading_dialogs.editor.open = false,
+            PanelId::GradingElevationEditor => self.dialogs.grading_dialogs.elevations.open = false,
             PanelId::CommandHistory => {
                 self.panels_shown.show_command_history = false;
                 self.save_config();
@@ -1129,6 +1133,8 @@ impl OpenCADStudio {
             PanelId::ParcelLayoutParameters => self.palettes.parcel_layout.parameters_open,
             PanelId::GradingTools => self.dialogs.grading_dialogs.tools.open,
             PanelId::GradingVolumeTools => self.dialogs.grading_dialogs.volume.open,
+            PanelId::GradingEditor => self.dialogs.grading_dialogs.editor.open,
+            PanelId::GradingElevationEditor => self.dialogs.grading_dialogs.elevations.open,
             PanelId::CommandHistory => self.panels_shown.show_command_history,
             PanelId::GraphicAttributes => self.panels_shown.show_graphic_attributes,
             PanelId::Plugin(num) => {

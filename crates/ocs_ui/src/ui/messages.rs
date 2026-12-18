@@ -252,6 +252,8 @@ pub enum ModalKind {
     CorridorSurfaces,
     /// Create Cropped Surface.
     CropSurface,
+    /// The Grading menu's windows (the one on top of its stack).
+    Grading,
     /// Create Parcels - From objects / - Layout.
     ParcelCreate,
     /// Create Right Of Way.

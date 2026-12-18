@@ -41,7 +41,7 @@ const KIND: &str = "SURFACETIE";
 const MITRE_MIN: f64 = 0.2;
 
 /// Chainages closer than this are one place.
-const SAME: f64 = 1e-9;
+pub(crate) const SAME: f64 = 1e-9;
 
 /// The most batters in one corner's fan.
 const FAN_MAX: usize = 360;
@@ -263,7 +263,7 @@ pub struct Tie {
 
 /// A station to start batters from: one batter, or a fan round a corner.
 #[derive(Clone, Copy, Debug)]
-enum Spec {
+pub(crate) enum Spec {
     /// A batter along `direction` (unit, in plan), its grades times `scale`;
     /// `valley` on the inside of a corner, where its two faces meet.
     Ray {
@@ -283,13 +283,13 @@ enum Spec {
 }
 
 impl Spec {
-    fn chainage(&self) -> f64 {
+    pub(crate) fn chainage(&self) -> f64 {
         match self {
             Spec::Ray { chainage, .. } | Spec::Fan { chainage, .. } => *chainage,
         }
     }
 
-    fn base(&self) -> Vector3 {
+    pub(crate) fn base(&self) -> Vector3 {
         match self {
             Spec::Ray { base, .. } | Spec::Fan { base, .. } => *base,
         }
@@ -298,24 +298,24 @@ impl Spec {
 
 /// A straight piece of the base string.
 #[derive(Clone, Copy, Debug)]
-struct Segment {
-    a: Vector3,
-    b: Vector3,
+pub(crate) struct Segment {
+    pub(crate) a: Vector3,
+    pub(crate) b: Vector3,
     /// The chainage at `a`, and the plan length.
-    from: f64,
-    length: f64,
+    pub(crate) from: f64,
+    pub(crate) length: f64,
     /// Unit tangent in plan.
-    tangent: Vector2,
+    pub(crate) tangent: Vector2,
 }
 
 impl Segment {
-    fn at(&self, chainage: f64) -> Vector3 {
+    pub(crate) fn at(&self, chainage: f64) -> Vector3 {
         let t = ((chainage - self.from) / self.length).clamp(0.0, 1.0);
         lerp(self.a, self.b, t)
     }
 }
 
-fn lerp(a: Vector3, b: Vector3, t: f64) -> Vector3 {
+pub(crate) fn lerp(a: Vector3, b: Vector3, t: f64) -> Vector3 {
     Vector3::new(
         a.x + t * (b.x - a.x),
         a.y + t * (b.y - a.y),
@@ -323,14 +323,14 @@ fn lerp(a: Vector3, b: Vector3, t: f64) -> Vector3 {
     )
 }
 
-fn rotate(v: Vector2, angle: f64) -> Vector2 {
+pub(crate) fn rotate(v: Vector2, angle: f64) -> Vector2 {
     let (s, c) = angle.sin_cos();
     Vector2::new(c * v.x - s * v.y, s * v.x + c * v.y)
 }
 
 /// The base string's straight pieces (repeated points dropped), and whether
 /// it closes (its last point on its first).
-fn segments(points: &[Vector3]) -> (Vec<Segment>, bool) {
+pub(crate) fn segments(points: &[Vector3]) -> (Vec<Segment>, bool) {
     let mut kept: Vec<Vector3> = Vec::with_capacity(points.len());
     for p in points {
         if kept
@@ -362,7 +362,7 @@ fn segments(points: &[Vector3]) -> (Vec<Segment>, bool) {
 }
 
 /// The plan normal on `side` (Left or Right) of a tangent.
-fn normal(tangent: Vector2, side: TieSide) -> Vector2 {
+pub(crate) fn normal(tangent: Vector2, side: TieSide) -> Vector2 {
     match side {
         TieSide::Left => Vector2::new(-tangent.y, tangent.x),
         _ => Vector2::new(tangent.y, -tangent.x),
@@ -372,7 +372,7 @@ fn normal(tangent: Vector2, side: TieSide) -> Vector2 {
 /// The stations on one side, in order along the string. `keep` says
 /// whether a chainage is in range; `ends` are the range's own ends on the
 /// base string (stations are added there).
-fn stations(
+pub(crate) fn stations(
     segments: &[Segment],
     closed: bool,
     side: TieSide,
@@ -458,15 +458,15 @@ fn stations(
 
 /// One batter tried.
 #[derive(Clone, Copy, Debug)]
-struct Tried {
-    chainage: f64,
-    base: Vector3,
-    outcome: ocs_tin::BatterOutcome,
+pub(crate) struct Tried {
+    pub(crate) chainage: f64,
+    pub(crate) base: Vector3,
+    pub(crate) outcome: ocs_tin::BatterOutcome,
     /// The direction of a batter along an inside corner's valley.
-    valley: Option<Vector2>,
+    pub(crate) valley: Option<Vector2>,
 }
 
-fn batter(
+pub(crate) fn batter(
     target: &ocs_tin::TriangleCut,
     base: Vector3,
     direction: Vector2,
@@ -537,7 +537,7 @@ fn try_side(
     Ok(out)
 }
 
-fn refused(error: document::error::DxfError) -> String {
+pub(crate) fn refused(error: document::error::DxfError) -> String {
     match error {
         document::error::DxfError::Parse(message) => message,
         error => error.to_string(),
@@ -546,7 +546,7 @@ fn refused(error: document::error::DxfError) -> String {
 
 /// The plan crossing of segments `p q` and `r s`, as the fractions along
 /// each, when they cross.
-fn crossing(p: Vector3, q: Vector3, r: Vector3, s: Vector3) -> Option<(f64, f64)> {
+pub(crate) fn crossing(p: Vector3, q: Vector3, r: Vector3, s: Vector3) -> Option<(f64, f64)> {
     let (dx, dy, ex, ey) = (q.x - p.x, q.y - p.y, s.x - r.x, s.y - r.y);
     let den = dx * ey - dy * ex;
     if den.abs() < 1e-18 {
@@ -562,7 +562,7 @@ fn crossing(p: Vector3, q: Vector3, r: Vector3, s: Vector3) -> Option<(f64, f64)
 /// one, the points between go and the crossing takes their place. Each
 /// point carries the batter it is the daylight of (`None` at a crossing).
 /// Returns how many batters went.
-fn untangle(points: &mut Vec<(Option<usize>, Vector3)>, window: usize) -> usize {
+pub(crate) fn untangle(points: &mut Vec<(Option<usize>, Vector3)>, window: usize) -> usize {
     // Pieces that only touch (one's end on the other) are not a loop.
     let inside = |t: f64| t > 1e-9 && t < 1.0 - 1e-9;
     let mut gone = 0;
@@ -592,7 +592,7 @@ fn untangle(points: &mut Vec<(Option<usize>, Vector3)>, window: usize) -> usize 
 /// Which batters cross the valley of an inside corner near them (the line
 /// along which its two faces meet, from the vertex to its daylight point):
 /// past it they would run into the other face.
-fn crosses_a_valley(
+pub(crate) fn crosses_a_valley(
     tried: &[Tried],
     settings: &TieSettings,
     total: f64,
@@ -640,7 +640,7 @@ fn crosses_a_valley(
 }
 
 /// The base string from chainage `from` to `to` (each in it).
-fn base_between(segments: &[Segment], from: f64, to: f64) -> Vec<Vector3> {
+pub(crate) fn base_between(segments: &[Segment], from: f64, to: f64) -> Vec<Vector3> {
     let mut out = Vec::new();
     for s in segments {
         let (a, b) = (s.from, s.from + s.length);
@@ -793,7 +793,7 @@ pub fn work_out(
 }
 
 /// The plan area of a ring (signed: positive anticlockwise).
-fn area(ring: &[Vector3]) -> f64 {
+pub(crate) fn area(ring: &[Vector3]) -> f64 {
     let n = ring.len();
     (0..n)
         .map(|i| ring[i].x * ring[(i + 1) % n].y - ring[(i + 1) % n].x * ring[i].y)
@@ -878,7 +878,7 @@ pub fn surface_definitions(tie: &Tie) -> Vec<c3d::TinDefinition> {
     out
 }
 
-fn arch(entity: &EntityType) -> Option<&document::classes::arch::ArchEntityData> {
+pub(crate) fn arch(entity: &EntityType) -> Option<&document::classes::arch::ArchEntityData> {
     match entity {
         EntityType::Extended(x) => match &x.data {
             ExtendedEntityData::Arch(a) => Some(a),
@@ -1048,7 +1048,7 @@ impl TieReport {
 
 /// The daylight strings (and the batter lines, when asked for) as 3D
 /// polylines in block `record`, on `layer`.
-fn fill(
+pub(crate) fn fill(
     document: &mut Document,
     record: Handle,
     layer: &str,
@@ -1186,7 +1186,7 @@ pub fn create(
 }
 
 /// The block record a reference draws.
-fn record_of(document: &Document, insert: Handle) -> Option<Handle> {
+pub(crate) fn record_of(document: &Document, insert: Handle) -> Option<Handle> {
     let Some(EntityType::Insert(insert)) = document.get_entity(insert) else {
         return None;
     };

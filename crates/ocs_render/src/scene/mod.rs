@@ -53,6 +53,7 @@ pub mod clip_boundary;
 pub mod section_cull;
 pub mod sub_select;
 pub mod surface_intersect;
+pub mod grading;
 pub mod surface_tie;
 pub mod text;
 pub mod view;

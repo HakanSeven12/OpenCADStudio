@@ -315,6 +315,8 @@ impl OpenCADStudio {
         use super::ModalKind::*;
         let mut back_to_surface = false;
         let mut back_to_traverse = false;
+        let mut back_to_grading = false;
+        let mut grading_surface_closed = false;
         #[cfg(not(target_arch = "wasm32"))]
         if self.active_modal == Some(DocxDrop) {
             self.dialogs.import_dialogs.docx_drop = None;
@@ -563,6 +565,8 @@ impl OpenCADStudio {
             Some(TraverseNotice) => {
                 self.palettes.traverse_notice = None;
                 back_to_traverse = self.palettes.traverse_adjust.is_some();
+                // A grading message closes onto the window it leads to.
+                back_to_grading = !self.dialogs.grading_dialogs.windows.is_empty();
             }
             Some(TraverseAdjust) => {
                 self.palettes.traverse_adjust = None;
@@ -577,7 +581,12 @@ impl OpenCADStudio {
             }
             Some(PointSettings) => self.point_ui.point_tools.settings = None,
             Some(CorridorPoints) => self.point_ui.point_tools.corridor = None,
-            Some(CreateSurface) => self.dialogs.surface_dialogs.create = None,
+            Some(CreateSurface) => {
+                // A grading group's surface, made or not: the group goes on.
+                grading_surface_closed = self.dialogs.surface_dialogs.create.take().is_some_and(|w| matches!(w.purpose, crate::ui::window::surface_dialogs::Purpose::Grading(..)));
+            }
+            // The window on top closes back to the one under it.
+            Some(Grading) => back_to_grading = self.grading_window_closed(),
             Some(GradingGroupSelect) => self.dialogs.surface_dialogs.grading = None,
             Some(CorridorSurfaces) => self.dialogs.surface_dialogs.corridor = None,
             Some(CropSurface) => self.dialogs.surface_dialogs.crop = None,
@@ -697,6 +706,12 @@ impl OpenCADStudio {
         }
         if back_to_traverse {
             self.active_modal = Some(TraverseAdjust);
+        }
+        if back_to_grading {
+            self.active_modal = Some(Grading);
+        }
+        if grading_surface_closed {
+            self.grading_resume();
         }
         // A 3D Studio import that just ran (or is stopped from its
         // material window) reports each texture map it did not find.

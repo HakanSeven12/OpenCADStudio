@@ -129,6 +129,7 @@ impl OpenCADStudio {
             Message::PointTool(message) => self.on_point_tool(message),
             Message::SurfaceDialog(message) => self.on_surface_dialog(message),
             Message::FeatureLineDialog(message) => self.on_feature_line_dialog(message),
+            Message::GradingDialog(message) => self.on_grading_dialog(message),
             Message::ParcelDialog(message) => {
                 let task = self.on_parcel_dialog(message);
                 Task::batch([task, self.fit_parcel_window()])

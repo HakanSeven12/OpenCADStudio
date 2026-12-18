@@ -92,6 +92,7 @@ fn dropdown_breaks(id: &str) -> &'static [&'static str] {
         "SURFACES_DROPDOWN" => &["CREATESURFACEGRIDFROMDEM", "CREATEDETACHEDGRADINGSURF"],
         "PARCEL_DROPDOWN" => &["CREATEPARCELFROMOBJECTS"],
         "FEATURE_LINE_DROPDOWN" => &["CREATEFEATURELINES"],
+        "GRADING_DROPDOWN" => &["CREATEGRADINGGROUP"],
         _ => &[],
     }
 }

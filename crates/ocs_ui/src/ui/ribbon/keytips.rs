@@ -756,6 +756,7 @@ const CODES: &[(&str, &str, &str)] = &[
     // The reference Civil Home tab's Create Design panel.
     ("civil", "PARCEL_DROPDOWN", "PX"),
     ("civil", "FEATURE_LINE_DROPDOWN", "FL"),
+    ("civil", "GRADING_DROPDOWN", "GA"),
 ];
 
 fn code(scope: &str, target: &str) -> Option<&'static str> {

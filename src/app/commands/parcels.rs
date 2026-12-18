@@ -2540,13 +2540,13 @@ fn now_secs() -> f64 {
 }
 
 /// The user a style's Information names (measured: the login name).
-fn user_name() -> String {
+pub(in crate::app) fn user_name() -> String {
     std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_default()
 }
 
 /// A time (seconds since 1970, UTC) as the style Information shows it:
 /// local, `d.m.yyyy hh:mm:ss`.
-fn local_stamp(secs: Option<f64>) -> String {
+pub(in crate::app) fn local_stamp(secs: Option<f64>) -> String {
     let Some(secs) = secs else { return String::new() };
     let t = (secs + crate::entities::field::utc_offset_days_at(secs.floor() as i64) * 86_400.0).floor() as i64;
     let (days, rest) = (t.div_euclid(86_400), t.rem_euclid(86_400));

@@ -1182,6 +1182,7 @@ pub(crate) struct DialogStates {
     surface_dialogs: commands::surfaces::SurfaceDialogs,
     pub(crate) parcel_dialogs: commands::parcels::ParcelDialogs,
     pub(crate) feature_line_dialogs: commands::feature_lines::FeatureLineDialogs,
+    pub(crate) grading_dialogs: commands::grading::GradingDialogs,
     underlay_layers: Option<crate::ui::window::pdf_dialogs::UnderlayLayersState>,
     /// IMPORT and DGNIMPORT windows.
     import_dialogs: crate::ui::window::import_dialogs::ImportDialogs,
@@ -3065,6 +3066,7 @@ impl OpenCADStudio {
                 surface_dialogs: Default::default(),
                 parcel_dialogs: Default::default(),
                 feature_line_dialogs: Default::default(),
+                grading_dialogs: Default::default(),
                 underlay_layers: None,
                 import_dialogs: Default::default(),
                 wblock: None,

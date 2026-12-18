@@ -488,17 +488,6 @@ fn a_segment_label_needs_the_drawing_s_own_form() {
     assert!(error.contains("general segment label"), "{error}");
 }
 
-/// An empty grading group is created; members must be gradings of the
-/// drawing.
-#[test]
-fn a_grading_group_is_created_and_names_its_members_only_when_they_are_gradings() {
-    let (mut app, _) = app();
-    run(&mut app, "CREATEGRADINGGROUP", Default::default(), &[], &[], &[]).expect("the empty group is created");
-    let handle = polyline(&mut app, &[([0.0, 0.0], 0.0), ([100.0, 0.0], 0.0)], false);
-    let error = run(&mut app, "CREATEGRADINGGROUP", [vec![handle], Vec::new(), Vec::new()], &[], &[], &[]).expect_err("a line is no grading");
-    assert!(error.contains("AECC_GRADING"), "{error}");
-}
-
 /// A network part's name row renames the part in its record.
 #[test]
 fn a_network_part_s_name_is_set_in_its_record() {

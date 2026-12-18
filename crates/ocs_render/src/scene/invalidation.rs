@@ -1369,6 +1369,9 @@ impl Scene {
             let refreshed = self.refresh_surface_ties(&changes);
             Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
             bump_mark("surface-ties");
+            let refreshed = self.refresh_gradings(&changes);
+            Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
+            bump_mark("gradings");
             let refreshed = self.refresh_associative_path_arrays(&changes);
             Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
             bump_mark("path-arrays");
@@ -1418,6 +1421,8 @@ impl Scene {
                     let followed = self.refresh_surface_intersections(&solved);
                     Self::absorb_refreshed(&mut solved, &mut members, followed);
                     let followed = self.refresh_surface_ties(&solved);
+                    Self::absorb_refreshed(&mut solved, &mut members, followed);
+                    let followed = self.refresh_gradings(&solved);
                     Self::absorb_refreshed(&mut solved, &mut members, followed);
                     let followed = self.refresh_associative_path_arrays(&solved);
                     Self::absorb_refreshed(&mut solved, &mut members, followed);

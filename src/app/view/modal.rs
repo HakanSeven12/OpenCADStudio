@@ -55,6 +55,7 @@ impl OpenCADStudio {
             Some(K::ConformSurface) => crate::t!("Surface Conformance").into_owned(),
             Some(K::CompositeSurface) => crate::t!("Create Composite Surface").into_owned(),
             Some(K::SurfaceElevations) => crate::t!("Elevation Colors").into_owned(),
+            Some(K::ShrinkWrap) => crate::t!("Shrink Wrap").into_owned(),
             Some(K::ConformString) => crate::t!("String Conformance").into_owned(),
             Some(K::ConformDrainage) => crate::t!("Drainage Conformance").into_owned(),
             Some(K::McExport) => crate::t!("Machine Control Export").into_owned(),
@@ -606,6 +607,10 @@ impl OpenCADStudio {
             super::super::ModalKind::SurfaceElevations => {
                 let state = self.dialogs.surface_elevations_dialog.as_ref()?;
                 automatic_flow(ex, |flow| crate::ui::window::surface_elevations::view_window(state, flow))
+            }
+            super::super::ModalKind::ShrinkWrap => {
+                let state = self.dialogs.shrink_wrap_dialog.as_ref()?;
+                automatic_flow(ex, |flow| crate::ui::window::shrink_wrap::view_window(state, flow))
             }
             super::super::ModalKind::CompositeSurface => {
                 let state = self.dialogs.composite_surface_dialog.as_ref()?;

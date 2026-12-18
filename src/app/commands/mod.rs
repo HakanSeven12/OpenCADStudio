@@ -117,6 +117,7 @@ pub(crate) use log_file::{
     set_log_file_folder, set_log_file_mode,
 };
 mod anno_scale_prompt;
+mod shrink_wrap;
 mod surface_list;
 pub(in crate::app) mod composite_surface;
 mod conform_surface;

@@ -30,6 +30,10 @@ const ICON_BOUNDARY: IconKind = IconKind::Svg(include_bytes!(
     "../../../../../../assets/icons/hatch/hatch_boundary.svg"
 ));
 
+const ICON_SHRINK_WRAP: IconKind = IconKind::Svg(include_bytes!(
+    "../../../../../../assets/icons/shrink_wrap.svg"
+));
+
 // ── Dropdown metadata ──────────────────────────────────────────────────────
 
 pub const DROPDOWN_ID: &str = "HATCH";
@@ -39,6 +43,7 @@ pub const DROPDOWN_ITEMS: &[(&str, &str, IconKind)] = &[
     ("HATCH", "Hatch", ICON_HATCH),
     ("GRADIENT", "Gradient", ICON_GRADIENT),
     ("BOUNDARY", "Boundary", ICON_BOUNDARY),
+    ("SHRINKWRAP", "Shrink Wrap", ICON_SHRINK_WRAP),
 ];
 
 // ── Shared ─────────────────────────────────────────────────────────────────

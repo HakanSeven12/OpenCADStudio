@@ -3303,6 +3303,37 @@ inquiry =
     .massprop-total-area-3d = Toplam (__ocs_fmt_0__)  Alan=__ocs_fmt_1__  Çevre=__ocs_fmt_2__  Ağırlık merkezi=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
 
 draw =
+    .shrink-shrink-wrap = Shrink Wrap
+    .shrink-objects-have-no-lines-points = the objects have no lines or points.
+    .shrink-too-many-points-select-fewer = too many points: select fewer objects.
+    .shrink-coordinate-cannot-be-read = a coordinate cannot be read.
+    .shrink-select-objects-wrap-press-enter = Select the objects to wrap, then press Enter:
+    .shrink-click-inside-spaces-fill-press = Click inside the spaces to fill, then press Enter (nothing clicked: all of them):
+    .shrink-clicked-click-inside-more-spaces = __ocs_fmt_0__ clicked. Click inside more spaces or press Enter:
+    .shrink-pick-on-screen = Pick on screen
+    .shrink-around-outside = Around the outside
+    .shrink-in-spaces-between = In the spaces between
+    .shrink-spaces = Spaces
+    .shrink-smallest-area = Smallest area
+    .shrink-largest-gap = Largest gap
+    .shrink-openings-up-wide-are-crossed = Openings up to this wide are crossed straight. Small wraps tight, large like a rubber band. Around points: a little more than their spacing.
+    .shrink-3d-line-objects-elevations = 3D line, at the objects' elevations
+    .shrink-outline = Outline
+    .shrink-hole = Hole
+    .shrink-objects-enclose-nothing-gap-make = the objects enclose nothing at this gap: make it larger.
+    .shrink-space-s-found-all-below = __ocs_fmt_0__ space(s) found, all below the smallest area.
+    .shrink-no-closed-space-found-gap = no closed space found at this gap: make it larger.
+    .shrink-line-s-area = __ocs_fmt_0__ line(s), area __ocs_fmt_1__.
+    .shrink-line-s-point-s-stay = __ocs_fmt_0__ line(s) or point(s) stay outside: the gap does not reach them.
+    .shrink-space-s-below-smallest-area = __ocs_fmt_0__ space(s) below the smallest area left.
+    .shrink-object-s-have-no-lines = __ocs_fmt_0__ object(s) have no lines.
+    .shrink-include-texts = Include texts
+    .shrink-texts-left-out = __ocs_fmt_0__ text(s) left out.
+    .shrink-drawn-as = Drawn as __ocs_fmt_0__.
+    .shrink-no-object-with-handle = no object with the handle __ocs_fmt_0__.
+    .shrink-select-objects-first-name-them = select the objects first, or name them with OBJECT.
+    .shrink-none-selected = None selected
+    .shrink-all-them = All of them
     .insert-x-no-attributes = Eklenen blok __ocs_fmt_0__: öznitelik yok.
     .tag-val = [__ocs_fmt_0__] = __ocs_fmt_1__
     .no-closed-boundary-found = ⚠ Kapalı sınır bulunamadı.

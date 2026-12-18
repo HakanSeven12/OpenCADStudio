@@ -1239,6 +1239,8 @@ pub(crate) struct DialogStates {
     overkill_dialog: Option<crate::ui::window::overkill::State>,
     array_classic: Option<crate::ui::window::array_classic::State>,
     conform_surface_dialog: Option<crate::ui::window::conform_surface::State>,
+    /// The SHRINKWRAP panel.
+    pub(crate) shrink_wrap_dialog: Option<crate::ui::window::shrink_wrap::State>,
     /// The CREATECOMPOSITESURFACE palette.
     pub(crate) composite_surface_dialog: Option<crate::ui::window::composite_surface::State>,
     /// The SURFACEELEVATIONS panel.
@@ -3150,6 +3152,7 @@ impl OpenCADStudio {
                 conform_surface_dialog: None,
                 composite_surface_dialog: None,
                 surface_elevations_dialog: None,
+                shrink_wrap_dialog: None,
                 conform_string_dialog: None,
                 conform_drainage_dialog: None,
                 mc_export_dialog: None,

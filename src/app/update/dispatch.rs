@@ -631,6 +631,7 @@ impl OpenCADStudio {
             Message::ConformSurface(msg) => self.update_conform_surface(msg),
             Message::CompositeSurface(msg) => self.update_composite_surface(msg),
             Message::SurfaceElevations(msg) => self.update_surface_elevations(msg),
+            Message::ShrinkWrap(msg) => self.update_shrink_wrap(msg),
             Message::ConformString(msg) => self.update_conform_string(msg),
             Message::ConformDrainage(msg) => self.update_conform_drainage(msg),
             Message::McExport(msg) => self.update_mc_export(msg),

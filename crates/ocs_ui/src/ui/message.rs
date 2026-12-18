@@ -40,6 +40,8 @@ pub enum Message {
     ArrayClassic(crate::ui::window::array_classic::ArrayClassicMsg),
     /// The CONFORMSURFACE dialog.
     ConformSurface(crate::ui::window::conform_surface::ConformSurfaceMsg),
+    /// The SHRINKWRAP panel.
+    ShrinkWrap(crate::ui::window::shrink_wrap::ShrinkWrapMsg),
     /// The CREATECOMPOSITESURFACE palette.
     CompositeSurface(crate::ui::window::composite_surface::CompositeSurfaceMsg),
     /// The SURFACEELEVATIONS panel.

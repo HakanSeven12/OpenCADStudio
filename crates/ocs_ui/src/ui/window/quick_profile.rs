@@ -25,6 +25,8 @@ pub struct QuickProfilePalette {
     pub show: bool,
     pub tab: u64,
     pub section: Option<Section>,
+    /// The surface list is open (its bar opens and closes it).
+    pub list_open: bool,
     /// Surfaces ticked off, by handle.
     pub hidden: BTreeSet<u64>,
     /// Vertical exaggeration as typed; [`Self::exaggeration`] reads it.
@@ -45,6 +47,7 @@ impl Default for QuickProfilePalette {
             show: false,
             tab: 0,
             section: None,
+            list_open: false,
             hidden: BTreeSet::new(),
             exaggeration: "5".into(),
             grade_style: GradeStyle::Percent,
@@ -67,8 +70,10 @@ impl QuickProfilePalette {
         self.min_length.trim().parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(0.0)
     }
 
-    /// A new section: every surface shows, the first two are A and B.
-    pub fn open(&mut self, tab: u64, section: Section) {
+    /// A new section: every surface shows, the ones the line crosses first,
+    /// and the first two are A and B.
+    pub fn open(&mut self, tab: u64, mut section: Section) {
+        section.surfaces.sort_by_key(|s| s.runs.is_empty());
         self.hidden.clear();
         self.a = section.surfaces.first().map(|s| s.handle.value());
         self.b = section.surfaces.get(1).map(|s| s.handle.value());
@@ -85,6 +90,7 @@ impl QuickProfilePalette {
                     self.hidden.insert(h);
                 }
             }
+            QuickProfileMsg::List => self.list_open = !self.list_open,
             QuickProfileMsg::Exaggeration(v) => self.exaggeration = v,
             QuickProfileMsg::MinLength(v) => self.min_length = v,
             QuickProfileMsg::GradeStyle(s) => self.grade_style = s,
@@ -100,6 +106,8 @@ impl QuickProfilePalette {
 pub enum QuickProfileMsg {
     /// Tick a surface on or off.
     Toggle(u64),
+    /// Open or close the surface list.
+    List,
     Exaggeration(String),
     MinLength(String),
     GradeStyle(GradeStyle),
@@ -179,9 +187,23 @@ pub fn view<'a>(palette: &'a QuickProfilePalette, tab: u64, width: f32, chrome: 
 
     let chart = canvas::Canvas::new(Chart { palette, section }).width(Fill).height(Fill);
     let readout = text(readout(palette, section)).size(12);
-    let body = column![kit::band(tools), container(column![settings, list].spacing(6)).padding([4, 8]), container(chart).height(Fill), container(readout).padding([2, 8])];
+    // With many surfaces the list and the readout scroll: the chart takes
+    // the height they leave.
+    let crossed = section.surfaces.iter().filter(|s| !s.runs.is_empty()).count();
+    let bar = kit::category_bar(format!("{}  {crossed} / {}", crate::t!("Surfaces"), section.surfaces.len()), !palette.list_open, msg(QuickProfileMsg::List));
+    let mut surfaces = column![bar].spacing(4);
+    if palette.list_open {
+        surfaces = surfaces.push(container(kit::scroll_area(list)).height(iced::Length::Fit.max(LIST_HEIGHT)));
+    }
+    let readout = container(kit::scroll_area(readout)).height(iced::Length::Fit.max(READOUT_HEIGHT));
+    let body = column![kit::band(tools), container(column![settings, surfaces].spacing(6)).padding([4, 8]), container(chart).height(Fill), container(readout).padding([2, 8])];
     kit::palette(title_bar, body, width)
 }
+
+/// The most height the open surface list takes: about seven surfaces.
+const LIST_HEIGHT: f32 = 170.0;
+/// The most height the readout takes: about four lines.
+const READOUT_HEIGHT: f32 = 64.0;
 
 /// The line under the chart: the chainage under the cursor, each shown
 /// surface's elevation there and A − B.
@@ -396,6 +418,42 @@ mod tests {
             ],
             crossings: Vec::new(),
         }
+    }
+
+    /// With far more surfaces than fit, the chart still has its place and the
+    /// surfaces the line crosses head the list.
+    #[test]
+    fn many_surfaces_leave_the_chart_its_height() {
+        use iced_test::simulator::Simulator;
+        let mut s = section();
+        for k in 0..130 {
+            s.surfaces.insert(0, SurfaceCut { handle: Handle::new(0x100 + k), name: format!("Far {k}"), runs: Vec::new() });
+        }
+        let mut palette = QuickProfilePalette::default();
+        palette.open(1, s);
+        assert_eq!((palette.a, palette.b), (Some(0x10), Some(0x11)));
+        let chrome = crate::ui::dock::Chrome { auto_collapse: false, floating: false, title_hovered: false };
+        let height = |p: &QuickProfilePalette| {
+            let mut ui = Simulator::with_size(iced::Settings::default(), (420.0, 800.0), view(p, 1, 420.0, chrome));
+            let length = format!("{} 80.000", crate::tr!("quick-profile", "length"));
+            let list_end = ui.find(crate::tr!("quick-profile", "min-length").as_str()).unwrap().bounds();
+            let readout = ui.find(length.as_str()).unwrap().bounds();
+            (readout.y - list_end.y, readout.y + readout.height)
+        };
+        let (closed, bottom) = height(&palette);
+        assert!(bottom <= 800.0, "the readout stays in the pallet: {bottom}");
+        // The list starts closed; its bar opens it.
+        {
+            let mut ui = Simulator::with_size(iced::Settings::default(), (420.0, 800.0), view(&palette, 1, 420.0, chrome));
+            assert!(ui.find("Design").is_err());
+            ui.click(format!("{}  2 / 132", crate::t!("Surfaces")).as_str()).unwrap();
+            assert!(ui.into_messages().any(|m| matches!(m, Message::QuickProfile(QuickProfileMsg::List))));
+        }
+        palette.update(QuickProfileMsg::List);
+        let (open, bottom) = height(&palette);
+        assert!(bottom <= 800.0, "the readout stays in the pallet: {bottom}");
+        assert!(open > LIST_HEIGHT + 300.0, "room for the chart: {open}");
+        assert!(open <= closed + 1.0);
     }
 
     #[test]

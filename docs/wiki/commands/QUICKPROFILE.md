@@ -12,7 +12,7 @@ The Quick Profile pallet opens (it can float or dock) with the section, chainage
 ## The pallet
 | Part | What it does |
 |---|---|
-| Surface list | Every TIN and grid surface of the drawing; the tick shows or hides one. A surface the line misses is marked *(not crossed)*. |
+| **Surfaces** | Closed at first; click the bar to open the list. The numbers are the surfaces the line crosses and all of them. Every TIN and grid surface of the drawing; the tick shows or hides one. A surface the line misses is marked *(not crossed)* and comes after the others. A long list scrolls. |
 | **A** / **B** | Pick the two surfaces whose height difference (A − B) is read under the cursor. A also gets the grades. |
 | **%** / **1 in x** | How grades are written. |
 | Vertical exaggeration | How much the heights are stretched (1 to 100). |

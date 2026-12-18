@@ -248,6 +248,13 @@ fn msg(m: CompositeSurfaceMsg) -> Message {
 
 pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Element<'_, Message> {
     use CompositeSurfaceMsg as M;
+    // While the window is measured a field has a width of its own: one that
+    // fills would take the whole screen.
+    let measured = |width: f32| match sizing.width {
+        Fill => Fill,
+        _ => iced::Length::Fixed(width),
+    };
+    let wide = measured(320.0);
     let label = |s: &'static str| text(t!(s)).size(12).width(110);
     let editing = state.editing.is_some();
     let field = |placeholder: &'static str,
@@ -257,7 +264,7 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
         let input = text_input(placeholder, value)
             .padding([5, 8])
             .size(13)
-            .width(Fill);
+            .width(wide);
         if enabled {
             input.on_input(move |v| msg(on(v)))
         } else {
@@ -284,7 +291,7 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
             .on_press(msg(M::Select(k)))
             .style(button_style(chosen == Some(k)))
             .padding([4, 8])
-            .width(Fill),
+            .width(measured(438.0)),
         );
     }
     let order_note = if state.method == "PASTE" {
@@ -302,7 +309,7 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
             )
             .on_select(|s| msg(M::Composite(s)))
             .text_size(12)
-            .width(Fill),
+            .width(wide),
         ]
         .spacing(8)
         .align_y(iced::Center),
@@ -327,7 +334,7 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
             )
             .on_select(|s| msg(M::Layer(s)))
             .text_size(12)
-            .width(Fill),
+            .width(wide),
         ]
         .spacing(8)
         .align_y(iced::Center),
@@ -343,7 +350,7 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
                 .clone())
             .on_select(|s| msg(M::Method(s)))
             .text_size(12)
-            .width(Fill),
+            .width(wide),
         ]
         .spacing(8)
         .align_y(iced::Center),
@@ -354,7 +361,7 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
             .on_select(|s| msg(M::Pick(s)))
             .placeholder(t!("Select a surface").into_owned())
             .text_size(12)
-            .width(Fill),
+            .width(wide),
             small(
                 t!("Add"),
                 state
@@ -385,7 +392,7 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
         .spacing(6),
         text(order_note).size(11).style(muted_style),
         row![
-            Space::new().width(Fill),
+            Space::new().width(measured(0.0)),
             dialog_button(t!("Close"), Message::CloseModal, false),
             dialog_button_styled_opt(
                 t!("Apply"),
@@ -415,6 +422,25 @@ mod tests {
             "New Composite Surface".into(),
             "0".into(),
         )
+    }
+
+    /// On a wide screen the window asks for the width of its fields, not for
+    /// the whole screen.
+    #[test]
+    fn the_window_is_not_as_wide_as_the_screen() {
+        use crate::ui::modal::ModalSizing;
+        use iced_test::simulator::Simulator;
+        let mut s = palette();
+        s.sources = vec!["Ground".into(), "Design".into()];
+        let mut ui = Simulator::with_size(
+            iced::Settings::default(),
+            (1900.0, 900.0),
+            view_window(&s, ModalSizing::INTRINSIC),
+        );
+        for caption in ["Apply", "Add"] {
+            let found = ui.find(t!(caption).as_ref()).unwrap().bounds();
+            assert!(found.x + found.width < 640.0, "{caption}: {found:?}");
+        }
     }
 
     #[test]

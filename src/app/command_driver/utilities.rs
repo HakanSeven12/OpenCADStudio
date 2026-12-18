@@ -1797,6 +1797,9 @@ impl OpenCADStudio {
             // COUNT C counts the preselection; probing the verb alone would
             // install the area-asking command and swallow the answer.
             || tokens[0].eq_ignore_ascii_case("COUNT")
+            // CREATECOMPOSITESURFACE takes its options and quoted names on one
+            // line; a bare one opens the palette.
+            || tokens[0].eq_ignore_ascii_case("CREATECOMPOSITESURFACE")
             // `SLICE [X|Y|Z] <value> [TOP|BOTTOM]` cuts at a world plane in
             // one line; probing the verb alone would start the interactive
             // SLICE and take X as an unknown option.

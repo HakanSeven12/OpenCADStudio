@@ -3299,6 +3299,8 @@ pub struct Scene {
     pub layout_setup: LayoutSetup,
     /// What this session's annotation edits carry between commands (`AnnotationEdits`).
     pub annotation_edits: AnnotationEdits,
+    /// What this session knows of its composite surfaces' rebuilds.
+    pub composite_rebuilds: composite_surface::CompositeRebuilds,
     /// The block editor, BEDIT (`BlockEdit`).
     pub block_edit: BlockEdit,
     /// The tables being edited (`TableEdit`).
@@ -4978,6 +4980,7 @@ impl Scene {
             session: Box::new(Session::new()),
             layout_setup: LayoutSetup::new(),
             annotation_edits: AnnotationEdits::new(),
+            composite_rebuilds: Default::default(),
             block_edit: BlockEdit::new(),
             table_edit: TableEdit::new(),
             raster_refresh: RasterRefresh::new(),

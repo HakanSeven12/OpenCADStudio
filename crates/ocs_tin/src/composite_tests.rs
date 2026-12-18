@@ -362,3 +362,116 @@ fn one_source_is_copied_and_none_is_refused() {
     assert!(extreme_surface(&[], Extreme::Lowest, 1.0).is_err());
     assert!(extreme_surface(&[a, Vec::new()], Extreme::Highest, 1.0).is_err());
 }
+
+/// A surface along a straight 100 m string at `angle`: one triangle on its
+/// right, a fan to its points on its left, and between them the triangles a
+/// triangulation leaves where the points are off the straight line by less
+/// than the overlay's grid (0.06 micrometres).
+fn along_a_straight_string(angle: f64, level: f64) -> Vec<[Vector3; 3]> {
+    let (dy, dx) = angle.sin_cos();
+    let at = |s: f64, left: f64, z: f64| {
+        Vector3::new(E + s * dx - left * dy, N + s * dy + left * dx, level + z)
+    };
+    let string = |k: usize| {
+        let u = k as f64 / 40.0;
+        at(100.0 * u, 1.6e-7 * u * (1.0 - u), 0.0)
+    };
+    let mut tris = vec![[string(0), at(50.0, -20.0, 1.0), string(40)]];
+    tris.extend((1..40).map(|k| [string(0), string(k + 1), string(k)]));
+    tris.extend((0..40).map(|k| [string(k), string(k + 1), at(50.0, 20.0, 1.0)]));
+    tris
+}
+
+/// A surface record takes the triangles: none is thinner than 1e-12 of its
+/// length, and no two use one edge in the same direction.
+fn assert_storable(tin: &Tin) {
+    let mut edges = std::collections::HashSet::new();
+    for t in &tin.triangles {
+        let [a, b, c] = t.map(|v| tin.vertices[v]);
+        let longest = [(a, b), (b, c), (c, a)]
+            .iter()
+            .map(|(p, q)| (q.x - p.x).powi(2) + (q.y - p.y).powi(2))
+            .fold(0.0, f64::max);
+        let area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+        assert!(area > 1e-12 * longest, "{area:e} over {longest}");
+        for k in 0..3 {
+            assert!(edges.insert((t[k], t[(k + 1) % 3])), "an edge used twice");
+        }
+    }
+}
+
+/// A point a hair inside a 2 km straight edge leaves no triangle a surface
+/// record refuses, neither drawn nor in the fill outside the edge.
+#[test]
+fn points_nearly_in_line_leave_no_thin_triangles() {
+    for step in 0..2000 {
+        let (dy, dx) = (0.1 + step as f64 * 0.003).sin_cos();
+        let at = |s: f64, left: f64, z: f64| {
+            Vector3::new(E + s * dx - left * dy, N + s * dy + left * dx, z)
+        };
+        let pair = |z: f64| -> Tris {
+            let [a, b, c] = [0.0, 1000.0, 2000.0].map(|s| at(s, 0.0, z));
+            let top = at(900.0, 500.0, z + 2.0);
+            vec![[a, b, top], [b, c, top]]
+        };
+        let tin = extreme_surface(&[pair(20.0), pair(21.0)], Extreme::Lowest, 1.0).unwrap();
+        assert_storable(&tin);
+    }
+}
+
+/// Triangles that rounding to the overlay's grid turns over (the long
+/// straight strings of a design leave them) do not read as overlapping.
+#[test]
+fn triangles_thinner_than_the_grid_make_a_composite() {
+    for step in 0..40 {
+        let angle = 0.1 + step as f64 * 0.15;
+        let (dy, dx) = angle.sin_cos();
+        let sources = [
+            along_a_straight_string(angle, 20.0),
+            along_a_straight_string(angle + 0.01, 20.2),
+        ];
+        for which in [Extreme::Lowest, Extreme::Highest] {
+            let tin = extreme_surface(&sources, which, 1.0).unwrap();
+            assert_storable(&tin);
+            let result = drawn(&tin);
+            for (s, left) in [
+                (20.3, 2.0),
+                (50.1, -10.0),
+                (50.1, 10.0),
+                (80.7, -3.0),
+                (33.3, 0.01),
+            ] {
+                let (x, y) = (E + s * dx - left * dy, N + s * dy + left * dx);
+                let expected = lookup(&sources, which, x, y).expect("a source is there");
+                let e = elevation(&result, x, y).expect("covered");
+                assert!(
+                    (e - expected).abs() < 1e-6,
+                    "{e}, not {expected}, at angle {angle}"
+                );
+            }
+        }
+    }
+}
+
+/// A finely triangulated surface that is nowhere the lowest leaves no cut
+/// lines in the one that is.
+#[test]
+fn the_losing_surface_does_not_cut_the_winner() {
+    let flat = |z: f64, n: usize| {
+        let at = |i: usize, j: usize| {
+            let step = 100.0 / n as f64;
+            Vector3::new(E + i as f64 * step, N + j as f64 * step, z)
+        };
+        (0..n * n)
+            .flat_map(|k| {
+                let (i, j) = (k / n, k % n);
+                let (a, b, c, d) = (at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1));
+                [[a, b, c], [a, c, d]]
+            })
+            .collect::<Vec<_>>()
+    };
+    let lowest = extreme_surface(&[flat(50.0, 1), flat(60.0, 40)], Extreme::Lowest, 1.0).unwrap();
+    let shown = drawn(&lowest);
+    assert!(shown.len() < 20, "{} triangles for a square", shown.len());
+    assert!((elevation(&shown, E + 33.0, N + 71.0).unwrap() - 50.0).abs() < 1e-9);
+}

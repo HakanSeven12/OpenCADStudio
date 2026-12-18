@@ -550,3 +550,109 @@ fn loops_and_bad_sources_are_refused() {
     assert_eq!(Method::from_keyword("Paste"), Some(Method::PasteInOrder));
     assert_eq!(Method::from_keyword("middle"), None);
 }
+
+/// Puts a surface with no triangles in place of `h`'s.
+fn empty(scene: &mut crate::scene::Scene, h: Handle) {
+    let doc = &mut scene.session.document;
+    let props = properties_of(doc, h).unwrap();
+    let none = c3d::add_tin_surface_with_properties(doc, &props, &[], true).unwrap();
+    replace(doc, none, h);
+}
+
+/// Without a description the surface is written once; it reads back the
+/// same, and a rebuild keeps its name and empty description.
+#[test]
+fn a_lowest_without_a_description_reads_back() {
+    let mut doc = drawing();
+    let ground = surface(&mut doc, "Ground", (0.0, 0.0), (20.0, 20.0), level(10.0), no_hole);
+    let dig = surface(&mut doc, "Dig", (4.0, 4.0), (12.0, 12.0), level(9.0), no_hole);
+    let plain = CompositeProperties {
+        description: String::new(),
+        ..props("Bottom")
+    };
+    let low = create(&mut doc, &plain, Method::Lowest, &[ground, dig]).unwrap();
+    for _ in 0..2 {
+        let read = round_trip(&doc);
+        assert!(near(at(&read, low, 8.0, 8.0), 9.0) && near(at(&read, low, 1.0, 1.0), 10.0));
+        assert_eq!(drawn(&read, low), drawn(&doc, low));
+        let kept = properties_of(&read, low).unwrap();
+        assert_eq!((kept.name.as_str(), kept.description.as_str()), ("Bottom", ""));
+        assert_eq!(composite_of(&read, low).unwrap().sources, vec![ground, dig]);
+        update(&mut doc, low, Method::Lowest, &[ground, dig]).unwrap();
+    }
+}
+
+/// The failures told of the composite "Bottom"; one of any other at most.
+fn told(scene: &mut crate::scene::Scene) -> Vec<FailedRebuild> {
+    let (bottom, others): (Vec<_>, Vec<_>) =
+        std::mem::take(&mut scene.composite_rebuilds.notices)
+            .into_iter()
+            .partition(|n| n.name == "Bottom");
+    assert!(others.len() <= 1, "{others:?}");
+    bottom
+}
+
+/// Every method: a source left without triangles, or all of them deleted,
+/// gives one message with the composite's name and leaves it as it was.
+#[test]
+fn a_failed_rebuild_is_told_of_once_and_changes_nothing() {
+    use crate::scene::ChangeKind::{Modified, Removed};
+    for method in Method::ALL {
+        let mut scene = crate::scene::Scene::new();
+        ocs_model::entities::civil::use_surface_engine();
+        let doc = &mut scene.session.document;
+        let ground = surface(doc, "Ground", (0.0, 0.0), (20.0, 20.0), level(10.0), no_hole);
+        let dig = surface(doc, "Dig", (4.0, 4.0), (12.0, 12.0), level(9.0), no_hole);
+        let made = create(doc, &props("Bottom"), method, &[ground, dig]).unwrap();
+        let outer = create(doc, &props("Outer"), Method::PasteInOrder, &[made]).unwrap();
+        let before = drawn(doc, made);
+        let good = doc.get_entity(dig).unwrap().clone();
+        assert_eq!(scene.composite_standing(made), Some(Standing::NotChecked));
+        scene.bump_entities(&[(dig, Modified)]);
+        assert_eq!(scene.composite_standing(made), Some(Standing::UpToDate));
+
+        empty(&mut scene, dig);
+        for _ in 0..2 {
+            scene.bump_entities(&[(dig, Modified)]);
+        }
+        let notices = told(&mut scene);
+        assert_eq!(notices.len(), 1, "{method:?}: {notices:?}");
+        assert_eq!(notices[0].name, "Bottom");
+        assert!(!notices[0].reason.is_empty());
+        assert_eq!(drawn(&scene.session.document, made), before);
+        assert_eq!(
+            scene.composite_standing(made),
+            Some(Standing::Failed(notices[0].reason.clone()))
+        );
+        // A paste composite is pasted from the sources' own sources, so the
+        // outer one fails too when the inner is one.
+        assert!(matches!(
+            scene.composite_standing(outer),
+            Some(Standing::Failed(_) | Standing::SourceOutOfDate(_))
+        ));
+        assert_eq!(scene.composite_standing(ground), None);
+
+        // The dig put right again: up to date, and the next failure is new.
+        *scene.session.document.get_entity_mut(dig).unwrap() = good;
+        scene.bump_entities(&[(dig, Modified)]);
+        assert!(scene.composite_rebuilds.notices.is_empty());
+        assert_eq!(scene.composite_standing(made), Some(Standing::UpToDate));
+        assert_eq!(scene.composite_standing(outer), Some(Standing::UpToDate));
+
+        // Every source deleted.
+        scene.session.document.remove_entity(ground);
+        scene.session.document.remove_entity(dig);
+        scene.bump_entities(&[(ground, Removed), (dig, Removed)]);
+        let notices = told(&mut scene);
+        assert_eq!(notices.len(), 1, "{method:?}: {notices:?}");
+        assert_eq!(notices[0].reason, "every source surface was deleted");
+        assert_eq!(drawn(&scene.session.document, made), before);
+        // Saved and opened again, the drawing itself still shows it.
+        let mut opened = crate::scene::Scene::new();
+        opened.session.document = round_trip(&scene.session.document);
+        assert_eq!(
+            opened.composite_standing(made),
+            Some(Standing::SourceDeleted)
+        );
+    }
+}

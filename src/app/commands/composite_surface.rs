@@ -6,6 +6,8 @@
 //! Bare, the command opens its palette; with options
 //! (`crate::modules::civil::composite`) it runs as typed, for scripts. EDIT
 //! makes an existing composite again from the sources and method given.
+//! With one composite selected the palette opens on it; the right-click
+//! menu's Edit Composite Surface is that.
 
 use document::types::Color;
 use document::Handle;
@@ -13,7 +15,9 @@ use iced::Task;
 
 use crate::app::{Message, OpenCADStudio};
 use crate::modules::civil::composite::{parse, Request, NAME};
-use crate::scene::composite_surface::{self as composite, Composite, CompositeProperties, Method};
+use crate::scene::composite_surface::{
+    self as composite, Composite, CompositeProperties, Method, Standing,
+};
 use crate::scene::ChangeKind;
 use crate::ui::messages::ArrowKey;
 use crate::ui::window::composite_surface::{Existing, State};
@@ -77,6 +81,53 @@ fn description_of(doc: &document::Document, h: Handle) -> String {
     }
 }
 
+/// The composite surface selected, when it is the only thing selected.
+pub(in crate::app) fn selected_composite(scene: &crate::scene::Scene) -> Option<Handle> {
+    let selected = &scene.session.selection_set.selected;
+    let handle = selected.iter().next().filter(|_| selected.len() == 1)?;
+    composite::composite_of(&scene.session.document, *handle).map(|_| *handle)
+}
+
+/// The Properties section of the composite surface `handle`: its method,
+/// its sources in order and whether it is up to date. `None` for anything
+/// else.
+pub(in crate::app) fn properties(
+    scene: &crate::scene::Scene,
+    handle: Handle,
+) -> Option<crate::scene::model::object::PropSection> {
+    use crate::entities::common::ro_prop;
+    let doc = &scene.session.document;
+    let c = composite::composite_of(doc, handle)?;
+    let method = crate::ui::window::composite_surface::method_label(c.method.keyword());
+    let mut props = vec![ro_prop(&crate::t!("Method"), "composite_method", method)];
+    props.extend(c.sources.iter().enumerate().map(|(k, s)| {
+        let name = if doc.get_entity(*s).is_some() {
+            composite::surface_name(doc, *s)
+        } else {
+            crate::t!("(deleted)").into_owned()
+        };
+        ro_prop(&crate::tf!("Source {}", k + 1), "composite_source", name)
+    }));
+    let standing = match scene.composite_standing(handle)? {
+        Standing::UpToDate => crate::t!("Up to date").into_owned(),
+        Standing::NotChecked => crate::t!("Not checked in this session").into_owned(),
+        Standing::SourceDeleted => {
+            crate::t!("Out of date: a source surface was deleted").into_owned()
+        }
+        Standing::SourceOutOfDate(name) => {
+            crate::tf!("Out of date: its source \"{}\" is out of date", name).into_owned()
+        }
+        Standing::Failed(reason) => {
+            crate::tf!("Out of date, the last update failed: {}", reason).into_owned()
+        }
+    };
+    props.push(ro_prop(&crate::t!("Status"), "composite_status", standing));
+    Some(crate::scene::model::object::PropSection {
+        title: crate::t!("Composite Surface").into_owned(),
+        props,
+    })
+}
+
 fn layers(doc: &document::Document) -> Vec<String> {
     let mut names: Vec<String> = doc.layers.iter().map(|l| l.name.clone()).collect();
     names.sort_by_key(|n| n.to_lowercase());
@@ -113,13 +164,14 @@ fn start_createcompositesurface(
     }
     let name = free_name(&surfaces);
     let layer = app.tabs[i].active_layer.clone();
-    app.dialogs.composite_surface_dialog = Some(State::new(
-        surfaces,
-        layers(doc),
-        existing(doc),
-        name,
-        layer,
-    ));
+    let mut state = State::new(surfaces, layers(doc), existing(doc), name, layer);
+    if let Some(selected) = selected_composite(&app.tabs[i].scene) {
+        let name = composite::surface_name(doc, selected);
+        if let Some(c) = state.composites.iter().find(|c| c.name == name).cloned() {
+            state.edit(&c);
+        }
+    }
+    app.dialogs.composite_surface_dialog = Some(state);
     app.active_modal = Some(crate::app::ModalKind::CompositeSurface);
     Some(Task::none())
 }
@@ -264,6 +316,10 @@ impl OpenCADStudio {
     fn finish_composite(&mut self, i: usize, changes: &[(Handle, ChangeKind)]) {
         self.tabs[i].dirty = true;
         self.tabs[i].scene.bump_entities(changes);
+        for (handle, _) in changes {
+            self.tabs[i].scene.note_composite_made(*handle);
+        }
+        self.refresh_properties();
     }
 
     /// Up and Down in the palette's source list, once a source is picked;

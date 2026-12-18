@@ -963,6 +963,13 @@ impl OpenCADStudio {
             for notice in notices {
                 self.command_line.push_output(&notice);
             }
+            for failed in std::mem::take(&mut tab.scene.composite_rebuilds.notices) {
+                self.command_line.push_error(&crate::tf!(
+                    "Composite surface \"{}\" was not updated and keeps its old shape: {}.",
+                    failed.name,
+                    failed.reason
+                ));
+            }
         }
         // A window opened from Options (shortcuts, aliases, a colour, units,
         // plot, plugins) is its child: closing it comes back to Options.

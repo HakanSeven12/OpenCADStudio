@@ -15,6 +15,8 @@ related: CREATESURFACE, SURFACEINTERSECT, SURFACETIE, CREATECROPSURFACE
 | **Surface** | A surface of the drawing; **Add** puts it at the end of the list. |
 | **Source surfaces** | The sources in order. **Remove**, **Replace** (with the surface picked above), **Move Up** and **Move Down** work on the selected row; **Ctrl+Up** / **Ctrl+Down** move it too. |
 
+With one composite surface selected the palette opens on it. Right-click it and pick **Edit Composite Surface...** for the same.
+
 **Apply** makes the composite (or makes it again) and the palette stays on it, so you can change the list and apply again. **Close** leaves.
 
 For scripts, the same as one line:
@@ -29,9 +31,12 @@ Outside a source's area the others carry on; where no source is, the composite h
 
 ## Live
 - When a source changes, the composite is made again, and so is every composite made from it (a composite can be a source of another). A deleted source is dropped from the list.
+- When a composite cannot be made again (all its sources deleted, or a source with no triangles left), it keeps its old shape and the command line says so, with its name and the reason. Do not set out from it until that is put right.
+- **Properties** shows a composite's method, its sources in order and its **Status**: *Up to date*, *Out of date* with the reason, or *Not checked in this session*. The drawing does not store the status, so a composite in a drawing just opened shows *Not checked in this session*, also when its last update failed before the save; **Apply** in the palette makes it again and settles it.
 - A composite cannot be made from itself, directly or through another composite.
 - One UNDO removes the composite (or the change).
 
 ## Notes
 - **Paste in order** is stored as the drawing format's own composite: a TIN surface with one paste definition per source and automatic rebuild.
 - **Lowest** and **Highest** are stored as a plain TIN surface of their own triangles; the method and the sources are kept with it, so it stays live in Open CAD Studio. Other applications see a plain surface.
+- Two very detailed surfaces (a few hundred thousand triangles each) take a minute or more, with the program waiting, and again each time a source changes. A surface made from strings alone fills in the gaps around them with long triangles, and those take much of that time: give the sources an outer boundary.

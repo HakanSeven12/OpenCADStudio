@@ -1,7 +1,8 @@
 use super::*;
 use crate::ifc_plan;
-use crate::ui::messages::TabMsg;
+mod placement;
 use crate::ui::window::ifc_plan::{IfcPlanDialog, IfcPlanMsg, IfcXrefTarget};
+use crate::ui::window::ifc_plan::{Location, Output};
 use crate::ui::window::import_dialogs::ImportDialogMsg;
 
 fn message(event: IfcPlanMsg) -> Message {
@@ -15,7 +16,13 @@ impl OpenCADStudio {
             return Task::none();
         }
         if let Some(previous) = &self.dialogs.import_dialogs.previous_ifc_plan {
-            self.dialogs.import_dialogs.ifc_plan = Some(IfcPlanDialog::from_previous(previous));
+            let mut state = IfcPlanDialog::from_previous(previous);
+            if state.options.output == Output::Xref {
+                state.options.output = Output::Lines;
+            }
+            let path = state.target.as_ref().unwrap().path.clone();
+            self.bind_ifc_dialog(&mut state, path);
+            self.dialogs.import_dialogs.ifc_plan = Some(state);
             self.active_modal = Some(IfcPlan);
             return Task::none();
         }
@@ -38,7 +45,7 @@ impl OpenCADStudio {
             .import_dialogs
             .ifc_plan
             .as_ref()
-            .is_some_and(|state| state.xref.is_some())
+            .is_some_and(|state| state.options.output == Output::Xref)
         {
             return Task::perform(
                 async move {
@@ -120,15 +127,28 @@ impl OpenCADStudio {
             .unwrap_or(path);
         self.close_active_modal();
         let mut state = IfcPlanDialog::new(filename.to_owned());
+        #[cfg(target_arch = "wasm32")]
         let is_xref = xref.is_some();
-        state.xref = xref;
+        self.bind_ifc_dialog(&mut state, path.into());
+        if let Some(target) = xref {
+            state.target = Some(target);
+            state.options.output = Output::Xref;
+        }
         self.dialogs.import_dialogs.ifc_plan = Some(state);
         self.active_modal = Some(crate::app::ModalKind::IfcPlan);
         let ticket = self.start_window_read(crate::app::ModalKind::IfcPlan);
         let path = path.to_owned();
         crate::app::update::background_task(
-            if is_xref {
-                crate::tr!("ifc-xref", "reading").trim_end_matches('…').to_owned()
+            if self
+                .dialogs
+                .import_dialogs
+                .ifc_plan
+                .as_ref()
+                .is_some_and(|s| s.options.output == Output::Xref)
+            {
+                crate::tr!("ifc-xref", "reading")
+                    .trim_end_matches('…')
+                    .to_owned()
             } else {
                 "IFC2PLAN".to_owned()
             },
@@ -143,12 +163,8 @@ impl OpenCADStudio {
                 let bytes = crate::scene::model::pdf_raster::source_bytes(&path);
                 let bytes = bytes.ok_or_else(|| format!("Could not read IFC file: {path}"))?;
                 let source = ifc_plan::source_basename(&path);
-                if is_xref {
-                    ifc_plan::load_model_for_xref(&bytes, source)
-                } else {
-                    ifc_plan::load_model_for_source(&bytes, source)
-                }
-                .map(std::sync::Arc::new)
+                // Either import route can be selected once the model is loaded.
+                ifc_plan::load_model_for_xref(&bytes, source).map(std::sync::Arc::new)
             },
             move |result| {
                 Message::ToolWindowTask(
@@ -160,6 +176,12 @@ impl OpenCADStudio {
     }
 
     pub(super) fn update_ifc_plan(&mut self, event: IfcPlanMsg) -> Task<Message> {
+        let task = self.handle_ifc_plan(event);
+        self.report_ifc_pick_error();
+        task
+    }
+
+    fn handle_ifc_plan(&mut self, event: IfcPlanMsg) -> Task<Message> {
         use crate::app::ModalKind::IfcPlan;
         match event {
             IfcPlanMsg::Picked(ticket, Some(path)) if self.window_read_current(ticket, IfcPlan) => {
@@ -168,7 +190,8 @@ impl OpenCADStudio {
                     .import_dialogs
                     .ifc_plan
                     .as_ref()
-                    .and_then(|state| state.xref.as_ref())
+                    .filter(|s| s.options.output == Output::Xref)
+                    .and_then(|state| state.target.as_ref())
                     .map(|target| (target.tab_id, target.document_generation))
                 {
                     return self.read_ifc_slice_into(
@@ -177,7 +200,25 @@ impl OpenCADStudio {
                         generation,
                     );
                 }
-                return self.read_ifc_plan(&path);
+                // Start interactive imports like PDF placement. Explicit command
+                // paths and XATTACH keep their existing origin defaults.
+                let settings = self.dialogs.import_dialogs.ifc_plan.as_ref().map(|s| {
+                    (s.options.clone(), s.height.clone(), s.depth.clone())
+                });
+                let task = self.read_ifc_plan(&path);
+                if let Some(state) = self.dialogs.import_dialogs.ifc_plan.as_mut() {
+                    if let Some((options, height, depth)) = settings {
+                        let host = state.options.host_units;
+                        state.options = options;
+                        state.height = height;
+                        state.depth = depth;
+                        state.options.host_units = host;
+                    } else {
+                        state.options.location = Location::Pick;
+                        state.options.layers = ifc_plan::layers::LayerMode::Object;
+                    }
+                }
+                return task;
             }
             IfcPlanMsg::Picked(_, _) => return Task::none(),
             IfcPlanMsg::Loaded(ticket, _) | IfcPlanMsg::Generated(ticket, _)
@@ -195,7 +236,8 @@ impl OpenCADStudio {
             .import_dialogs
             .ifc_plan
             .as_mut()
-            .filter(|_| self.active_modal == Some(IfcPlan))
+            .filter(|s| self.active_modal == Some(IfcPlan)
+                || (s.picked.is_some() && matches!(&event, IfcPlanMsg::Import | IfcPlanMsg::Generated(..) | IfcPlanMsg::XrefGenerated(..))))
         else {
             return Task::none();
         };
@@ -218,6 +260,13 @@ impl OpenCADStudio {
                     Err(error) => state.error = Some(error),
                 }
             }
+            IfcPlanMsg::Setting(action) => {
+                if !state.pending {
+                    state.change(action);
+                    state.error = None;
+                    state.picked = None;
+                }
+            }
             IfcPlanMsg::Storey(choice) if !state.pending => state.selected = Some(choice),
             IfcPlanMsg::Height(text) if !state.pending => state.height = text,
             IfcPlanMsg::Depth(text) if !state.pending => state.depth = text,
@@ -231,27 +280,47 @@ impl OpenCADStudio {
                     return Task::none();
                 };
                 let model = model.clone();
-                if let Some(path) = state.xref.as_ref().map(|target| target.path.clone()) {
+                let Some(target) = state.target.as_ref() else {
+                    return Task::none();
+                };
+                let tab = &self.tabs[self.active_tab];
+                if target.tab_id != tab.id
+                    || target.document_generation != tab.document_generation
+                    || tab.scene.session.document.header.insertion_units != state.options.host_units
+                {
+                    state.error = Some(crate::tr!("ifc-xref", "job-stale"));
+                    return Task::none();
+                }
+                if state.options.output == Output::Xref && tab.ifccad_session.is_some() {
+                    state.error = Some("Attach an IFC slice to a DWG or DXF drawing.".into());
+                    return Task::none();
+                }
+                if state.options.rotation_degrees().is_none() {
+                    return Task::none();
+                }
+                if state.options.location == Location::Pick && state.picked.is_none() {
+                    return self.pick_ifc_insertion();
+                }
+                if state.position().is_none() {
+                    return Task::none();
+                }
+                if state.options.output == Output::Xref {
+                    let path = target.path.clone();
                     use crate::io::xref::ifc_slice;
                     let (Some(choice), Some(cut)) = (state.selected.as_ref(), state.cut_offset())
                     else {
                         return Task::none();
                     };
-                    let view = match ifc_slice::tracked_view(&model, choice.index, cut, depth) {
+                    let mut view = match ifc_slice::tracked_view(&model, choice.index, cut, depth) {
                         Ok(view) => view,
                         Err(error) => {
                             state.error = Some(error);
                             return Task::none();
                         }
                     };
+                    view.layers = state.options.layers;
                     #[cfg(not(target_arch = "wasm32"))]
                     {
-                        let tab = &self.tabs[self.active_tab];
-                        let target = state.xref.as_ref().unwrap();
-                        if target.tab_id != tab.id || target.document_generation != tab.document_generation {
-                            state.error = Some(crate::tr!("ifc-xref", "job-stale"));
-                            return Task::none();
-                        }
                         if self.ifc_work.is_some() {
                             state.error = Some(crate::tr!("ifc-xref", "busy"));
                             return Task::none();
@@ -301,32 +370,35 @@ impl OpenCADStudio {
                                 .as_ref()
                                 .is_some_and(|m| !m.preparation_warnings.is_empty()))
                         .then(|| crate::tr!("ifc2plan", "geometry-warning"));
-                        self.dialogs.import_dialogs.previous_ifc_plan = state.previous();
-                        self.close_active_modal();
-                        let task = self.update(Message::Tab(TabMsg::New));
-                        let i = self.active_tab;
-                        self.push_undo_snapshot(i, "IFC2PLAN");
-                        let scene = &mut self.tabs[i].scene;
-                        scene.session.document.header.insertion_units = 4; // millimetres
-                        let mut app_id =
-                            document::tables::AppId::new(ifc_plan::source::APPLICATION);
-                        app_id.handle = scene.session.document.allocate_handle();
-                        let _ = scene.session.document.app_ids.add(app_id);
-                        for (name, weight) in ifc_plan::LAYERS {
-                            let mut layer = document::tables::Layer::new(name);
-                            layer.handle = scene.session.document.allocate_handle();
-                            layer.line_weight = document::types::LineWeight::from_value(weight);
-                            let _ = scene.session.document.layers.add(layer);
+                        let Some(target) = &state.target else {
+                            return Task::none();
+                        };
+                        let tab = &self.tabs[self.active_tab];
+                        if target.tab_id != tab.id
+                            || target.document_generation != tab.document_generation
+                            || tab.scene.session.document.header.insertion_units
+                                != state.options.host_units
+                        {
+                            state.error = Some(crate::tr!("ifc-xref", "job-stale"));
+                            return Task::none();
                         }
-                        let count = plan.entities.len();
-                        scene.add_entities(plan.entities);
-                        scene.fit_all();
-                        self.tabs[i].dirty = true;
-                        self.refresh_layer_panel();
-                        self.refresh_properties();
-                        self.command_line
-                            .push_output(&format!("IFC2PLAN: {count} lines."));
-                        return task;
+                        let Some(point) = state.position() else {
+                            return Task::none();
+                        };
+                        let (options, file, current, previous) = (
+                            state.options.clone(),
+                            state.filename.clone(),
+                            state.current_layer.clone(),
+                            state.previous(),
+                        );
+                        if let Err(e) =
+                            self.insert_ifc_geometry(plan, options, point, &file, &current)
+                        {
+                            self.dialogs.import_dialogs.ifc_plan.as_mut().unwrap().error = Some(e);
+                            return Task::none();
+                        }
+                        self.dialogs.import_dialogs.previous_ifc_plan = previous;
+                        self.finish_ifc_dialog();
                     }
                     Err(error) => state.error = Some(error),
                 }
@@ -335,27 +407,33 @@ impl OpenCADStudio {
                 state.pending = false;
                 match result {
                     Ok(ready) => {
+                        let Some(point) = state.position() else {
+                            return Task::none();
+                        };
+                        let Some(degrees) = state.options.rotation_degrees() else {
+                            return Task::none();
+                        };
                         let Some((tab_id, generation)) = state
-                            .xref
+                            .target
                             .as_ref()
                             .map(|target| (target.tab_id, target.document_generation))
                         else {
                             return Task::none();
                         };
                         let Some(i) = self.import_target(tab_id, generation) else {
-                            self.close_active_modal();
+                            self.finish_ifc_dialog();
                             return Task::none();
                         };
                         if i != self.active_tab {
-                            self.close_active_modal();
+                            self.finish_ifc_dialog();
                             self.command_line.push_error(
                                 "Attach cancelled: a different drawing became current while the reference was read.",
                             );
                             return Task::none();
                         }
                         let ready = std::sync::Arc::unwrap_or_clone(ready);
-                        self.close_active_modal();
-                        self.place_ifc_slice(i, &ready.path, &ready.view, ready.read);
+                        self.finish_ifc_dialog();
+                        self.place_ifc_at(i, &ready.path, &ready.view, ready.read, point, degrees.to_radians());
                     }
                     Err(error) => state.error = Some(error),
                 }
@@ -1117,6 +1195,15 @@ mod upgrade_tests {
                 _ => None,
             })
             .unwrap();
+        let EntityType::Insert(reference) = doc.get_entity(insert).unwrap() else {
+            panic!()
+        };
+        let (s, c) = reference.rotation.sin_cos();
+        let world = |p: Vector3| {
+            reference.insert_point + Vector3::new(c * p.x - s * p.y, s * p.x + c * p.y, 0.)
+        };
+        let first = world(first);
+        let second = if two_anchors { world(second) } else { second };
         let dimension = doc
             .add_entity(EntityType::Dimension(Box::new(
                 document::entities::Dimension::Linear(
@@ -1255,6 +1342,36 @@ mod upgrade_tests {
                 "{name}: undo restored the two links"
             );
         }
+    }
+
+    #[test]
+    fn actual_ifc_rotated_insert_follows_model_displacement_in_drawing_coordinates() {
+        let _lock = crate::headless_ui_lock();
+        let (mut app, dir, block) = setup();
+        offer(&mut app, dir.path(), block);
+        apply_method(&mut app, crate::ui::window::ifc_xref_details::DrawingMethod::Current);
+        let doc = &mut app.tabs[app.active_tab].scene.session.document;
+        let h = doc.entities().find_map(|e| match e {
+            EntityType::Insert(i) if i.block_name == "IFC" => Some(i.common.handle),
+            _ => None,
+        }).unwrap();
+        let EntityType::Insert(insert) = doc.get_entity_mut(h).unwrap() else { panic!() };
+        let radians = 43_f64.to_radians();
+        insert.rotation = radians;
+        insert.insert_point = Vector3::new(12000., -2000., 0.);
+        let (dim, _, first, second) = add_follow_dimension(&mut app, block, true, true);
+        let source = std::str::from_utf8(ifc_plan::TWO_WALLS_FIXTURE)
+            .unwrap().replace("(6.,0.,0.)", "(7.,0.,0.)");
+        std::fs::write(dir.path().join("building.ifc"), source).unwrap();
+        let task = app.dispatch_command("XRELOAD");
+        app.drive_headless_task(task).unwrap();
+        let (after, fixed) = dimension_points(&app, dim);
+        assert!((after.x - first.x - 1000. * radians.cos()).abs() < 0.01);
+        assert!((after.y - first.y - 1000. * radians.sin()).abs() < 0.01);
+        assert!((fixed.x - second.x).abs() < 0.01 && (fixed.y - second.y).abs() < 0.01);
+        assert_eq!(ifc_slice::unresolved(
+            &app.tabs[app.active_tab].scene.session.document, Some(dim), Some(block)
+        ), 0);
     }
 
     #[test]

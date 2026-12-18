@@ -112,6 +112,10 @@ pub const COMMANDS: &[&str] = &[
     "CREATEASSEMBLY",
     "CREATEPIPENETWORK",
     "CREATEPRESSURENETWORK",
+    "ADDPRESSUREPART",
+    "ADDNETWORKPARTPLANLABEL",
+    "ADDSPANNINGPIPEPLANLABEL",
+    "ADDNETWORKPARTPROFLABEL",
     "CREATESITE",
     "CREATESURVEYFIGURE",
     "CREATEMASSHAULLINE",
@@ -319,6 +323,15 @@ const PRESSURE_NETWORK_OPTIONS: &[Opt] = &[
     Opt { label: "Pipe size", keyword: "P", key: "pipe", prompt: "Pressure pipe (? to list)", kind: OptKind::Choice(pressure_pipe_sizes) },
 ];
 
+fn pressure_fittings() -> Vec<&'static str> {
+    document::classes::civil::pressure_part_descriptions().into_iter().filter(|d| !d.starts_with("pipe-")).collect()
+}
+
+const PRESSURE_PART_OPTIONS: &[Opt] = &[
+    Opt { label: "Part", keyword: "P", key: "part", prompt: "Fitting or appurtenance (? to list)", kind: OptKind::Choice(pressure_fittings) },
+    Opt { label: "Rotation", keyword: "R", key: "rotation", prompt: "Rotation of the part about Z in degrees", kind: OptKind::Number },
+];
+
 const SITE_OPTIONS: &[Opt] = &[
     Opt { label: "Description", keyword: "D", key: "description", prompt: "Description of the site", kind: OptKind::Text },
 ];
@@ -481,6 +494,20 @@ pub fn steps(name: &str) -> Option<Vec<Step>> {
         "CREATEPRESSURENETWORK" => vec![
             Step::Points { prompt: "Specify pipe vertex or press Enter to end:" },
             Step::Accept { prompt: "Press Enter to create the pressure network or [Pipe size]:", options: PRESSURE_NETWORK_OPTIONS },
+        ],
+        "ADDPRESSUREPART" => vec![
+            Step::Objects { prompt: "Select a part of the pressure network:", filter: PressureParts, slot: 0 },
+            Step::Point { prompt: "Specify the location of the fitting or appurtenance:" },
+            Step::Accept { prompt: "Press Enter to add the part or [Part/Rotation]:", options: PRESSURE_PART_OPTIONS },
+        ],
+        "ADDNETWORKPARTPLANLABEL" => vec![Step::Objects { prompt: "Select pipes and structures to label:", filter: NetworkParts, slot: 0 }],
+        "ADDSPANNINGPIPEPLANLABEL" => vec![
+            Step::Objects { prompt: "Select the pipe the label starts on:", filter: NetworkPipes, slot: 0 },
+            Step::Objects { prompt: "Select the further pipes and structures it spans:", filter: NetworkParts, slot: 1 },
+        ],
+        "ADDNETWORKPARTPROFLABEL" => vec![
+            Step::Objects { prompt: "Select pipes and structures in a profile view to label:", filter: ProfileNetworkParts, slot: 0 },
+            Step::Objects { prompt: "Select the profile view they are drawn in:", filter: ProfileViews, slot: 1 },
         ],
         "CREATEFEATURELINES" | "CREATEFEATURELINE" => vec![Step::Objects { prompt: "Select lines, arcs, polylines or 3d polylines to convert to feature lines or [Xref]:", filter: LotLineSources, slot: 0 }],
         "CREATESITE" => vec![Step::Accept { prompt: "Press Enter to create the site or [Description]:", options: SITE_OPTIONS }],
@@ -660,6 +687,10 @@ impl CadModule for CivilModule {
                     tools: vec![
                         tool("CREATEPIPENETWORK", "Create Pipe Network", icon!("pipenetwork")),
                         tool("CREATEPRESSURENETWORK", "Create Pressure Network", icon!("pressurenetwork")),
+                        tool("ADDPRESSUREPART", "Add Fitting or Appurtenance", icon!("pressurenetwork")),
+                        tool("ADDNETWORKPARTPLANLABEL", "Add Network Part Label", icon!("segmentlabel")),
+                        tool("ADDSPANNINGPIPEPLANLABEL", "Add Spanning Pipe Label", icon!("segmentlabel")),
+                        tool("ADDNETWORKPARTPROFLABEL", "Add Network Part Profile Label", icon!("profilelabelgroup")),
                     ],
                 },
                 RibbonGroup {

@@ -188,7 +188,7 @@ pub fn initial(
     }
     let mut staged = reconcile::stage_initial(&slice, slice.source_revision(), token, &BTreeSet::new())?;
     record_diagnostics(model, &staged.cad, &mut staged.packet, None);
-    let outcome = source_document(staged.cad, &staged.packet, &model.preparation_warnings)?;
+    let outcome = source_document(view.layers, staged.cad, &staged.packet, &model.preparation_warnings)?;
     Ok((
         outcome,
         PendingReload {
@@ -233,7 +233,7 @@ pub(in super::super) fn restore_saved(
         view.cut, &packet.view,
     )?;
     let plan = reconcile::bind_lines(plan, &packet, &BTreeSet::new()).ok()?;
-    let source = source_document(plan, &packet, &diagnostics.messages).ok()?;
+    let source = source_document(view.layers, plan, &packet, &diagnostics.messages).ok()?;
     Some((source, PendingReload {
         baseline: Some(packet.clone()),
         packet,
@@ -291,7 +291,7 @@ pub fn prepare(
         if let Some(refusal) = next.reuse_refusal {
             warnings.push(format!("IFC line bindings were not reused: {refusal}"));
         }
-        let out = source_document(next.cad, &next.packet, &warnings)?;
+        let out = source_document(view.layers, next.cad, &next.packet, &warnings)?;
         Ok((
             out,
             PendingReload {
@@ -329,6 +329,7 @@ pub fn prepare(
         );
         let target = view.tracked(ProjectionProfile::Current, &token)?;
         let out = source_document(
+            view.layers,
             upgrade.next.cad,
             &upgrade.next.packet,
             &model.preparation_warnings,
@@ -347,20 +348,43 @@ pub fn prepare(
     }
 }
 
+// The stored comparison recipe still records IFC-TERRAIN for site-only
+// spans. Resolve the visible layer without changing that evidence or its keys.
+fn display_role(
+    layers: ocs_ifc::layers::LayerMode,
+    line: &bim_drawing::compare::ComparisonLine,
+) -> Option<&str> {
+    use bim_drawing::output::ProjectionRole;
+    let style = line.presentation.style.as_deref()?;
+    if layers == ocs_ifc::layers::LayerMode::Standard && style == ocs_ifc::TERRAIN_LAYER {
+        Some(match line.role {
+            ProjectionRole::Cut => ocs_ifc::CUT_LAYER,
+            ProjectionRole::Projected => ocs_ifc::PROJECTION_LAYER,
+        })
+    } else {
+        Some(style)
+    }
+}
+
 fn source_document(
-    cad: CadPlan,
+    layers: ocs_ifc::layers::LayerMode,
+    mut cad: CadPlan,
     packet: &SavedIfcXrefSnapshotV1,
     warnings: &[String],
 ) -> Result<document::ReadOutcome, String> {
     let mut doc = Document::new();
     doc.header.insertion_units = 4;
     super::super::register_app(&mut doc, ocs_ifc::source::APPLICATION);
-    for (name, weight) in ocs_ifc::LAYERS {
-        let mut layer = document::tables::Layer::new(name);
-        layer.handle = doc.allocate_handle();
-        layer.line_weight = document::types::LineWeight::from_value(weight);
-        doc.layers.add(layer).map_err(|e| e.to_string())?;
+    if layers == ocs_ifc::layers::LayerMode::Standard {
+        for (entity, line) in cad.entities.iter_mut().zip(&packet.view.lines) {
+            if entity.common().layer == ocs_ifc::TERRAIN_LAYER {
+                entity.common_mut().layer = display_role(layers, line)
+                    .ok_or("Missing IFC comparison style")?.to_owned();
+            }
+        }
     }
+    // Layer zero in a referenced block inherits the host INSERT's layer.
+    layers.apply(&mut doc, &mut cad.entities, "0")?;
     for warning in warnings.iter().chain(&cad.warnings) {
         doc.notifications.notify(
             document::notification::NotificationType::Warning,
@@ -370,7 +394,7 @@ fn source_document(
     for entity in cad.entities {
         doc.add_entity(entity).map_err(|e| e.to_string())?;
     }
-    validate_source(&doc, packet)?;
+    validate_source(&doc, packet, layers)?;
     let stats = document::ReadStats {
         stream_completed: true,
         output_entities: packet.view.lines.len(),
@@ -378,7 +402,7 @@ fn source_document(
     };
     Ok(document::ReadOutcome::new(doc, stats))
 }
-fn validate_source(doc: &Document, p: &SavedIfcXrefSnapshotV1) -> Result<(), String> {
+fn validate_source(doc: &Document, p: &SavedIfcXrefSnapshotV1, layers: ocs_ifc::layers::LayerMode) -> Result<(), String> {
     wire::validate(p)?;
     if doc.entities().count() != p.view.lines.len() {
         return Err("Staged IFC source/snapshot count mismatch".into());
@@ -406,7 +430,9 @@ fn validate_source(doc: &Document, p: &SavedIfcXrefSnapshotV1) -> Result<(), Str
         if ends != p.view.lines[i].ends_metres
             || line.start.z != 0.
             || line.end.z != 0.
-            || p.view.lines[i].presentation.style.as_deref() != Some(line.common.layer.as_str())
+            || display_role(layers, &p.view.lines[i])
+                .map(|role| layers.name(&line.common, role, "0")).as_deref()
+                != Some(line.common.layer.as_str())
             || keys.len() != 1
             || u64::from_str_radix(keys[0], 16).ok() != Some(h.value())
         {
@@ -672,6 +698,7 @@ fn qualify_bootstrap(
 }
 
 fn retire_keys(
+    layers: ocs_ifc::layers::LayerMode,
     source: &mut Document,
     p: &mut SavedIfcXrefSnapshotV1,
     keys: &BTreeSet<u64>,
@@ -717,7 +744,7 @@ fn retire_keys(
         source.add_entity(entity).map_err(|e| e.to_string())?;
         *handle = fresh;
     }
-    validate_source(source, p)
+    validate_source(source, p, layers)
 }
 
 pub fn apply(
@@ -829,9 +856,9 @@ pub fn apply(
         validate_loaded_copies(doc, block, previous)?;
     }
     let mut source = out.document.clone();
-    validate_source(&source, &packet)?;
+    validate_source(&source, &packet, pending.view.layers)?;
     if pending.baseline.is_none() {
-        retire_keys(&mut source, &mut packet, &historical)?;
+        retire_keys(pending.view.layers, &mut source, &mut packet, &historical)?;
     }
     if pending.bootstrap {
         let mut probe = doc.clone();
@@ -858,7 +885,7 @@ pub fn apply(
                 .filter(|h| historical.contains(&h.value()) && !baseline.source_handles.contains(h))
                 .map(|h| h.value()),
         );
-        retire_keys(&mut source, &mut packet, &rejected)?;
+        retire_keys(pending.view.layers, &mut source, &mut packet, &rejected)?;
     }
     let (candidate, summary) =
         transaction::stage_materialization(doc, block, &guard, &packet, pending.restore_only, |candidate| {

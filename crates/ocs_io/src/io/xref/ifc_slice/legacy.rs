@@ -171,7 +171,7 @@ pub fn generate(
         );
     }
     register_app(&mut doc, ifc_plan::source::APPLICATION);
-    for (name, weight) in ifc_plan::LAYERS {
+    for (name, weight) in ifc_plan::LEGACY_LAYERS {
         let mut layer = Layer::new(name);
         layer.handle = doc.allocate_handle();
         layer.line_weight = LineWeight::from_value(weight);

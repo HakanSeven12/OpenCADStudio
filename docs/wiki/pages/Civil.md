@@ -125,6 +125,10 @@ Lots, feature lines and pipe networks fit in wherever the project needs them. Af
 |---|---|
 | [`CREATEPIPENETWORK`](CREATEPIPENETWORK-Command) | Creates a gravity pipe network with structures and pipes. |
 | [`CREATEPRESSURENETWORK`](CREATEPRESSURENETWORK-Command) | Creates a pressure network of pipes. |
+| [`ADDPRESSUREPART`](ADDPRESSUREPART-Command) | Adds a fitting or an appurtenance to a pressure network. |
+| [`ADDNETWORKPARTPLANLABEL`](ADDNETWORKPARTPLANLABEL-Command) | Labels pipes and structures in plan. |
+| [`ADDSPANNINGPIPEPLANLABEL`](ADDSPANNINGPIPEPLANLABEL-Command) | Adds a label spanning several pipes. |
+| [`ADDNETWORKPARTPROFLABEL`](ADDNETWORKPARTPROFLABEL-Command) | Labels pipes and structures in a profile view. |
 
 ## Conformance
 

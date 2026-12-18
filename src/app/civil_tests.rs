@@ -688,3 +688,24 @@ fn createsurface_with_no_points_and_no_breaklines_is_refused() {
     assert!(civil_of(&app, "AECC_TIN_SURFACE").is_empty());
     assert!(app.tabs[i].history.pending.is_none(), "a refused command opens no undo step");
 }
+
+/// A fitting goes into the network of the pressure part picked, at the
+/// point given; a plan label without a saved label of its class to take
+/// the form from is refused by name, with nothing written (#2752).
+#[test]
+fn a_fitting_joins_the_picked_part_network_and_a_label_needs_a_saved_form() {
+    let (mut app, _) = app();
+    run(&mut app, "CREATEPRESSURENETWORK", Default::default(), &[[0.0, 0.0, 0.0], [50.0, 0.0, 0.0]], &[], &[]).expect("the network is created");
+    let pipe = civil_of(&app, "AECC_PRESSUREPIPE")[0];
+    let valve = c3d::pressure_part_descriptions().into_iter().find(|d| d.contains("valve")).expect("a valve size");
+    run(&mut app, "ADDPRESSUREPART", [vec![pipe], Vec::new(), Vec::new()], &[[50.0, 0.0, 0.0]], &[("rotation", 90.0)], &[("part", valve)]).expect("the valve is added");
+    let added = civil_of(&app, "AECC_APPURTENANCE");
+    assert_eq!(added.len(), 1);
+    assert_eq!(arch_data(&app, added[0]).typed_handles()[0].0, arch_data(&app, pipe).typed_handles()[0].0);
+
+    run(&mut app, "CREATEPIPENETWORK", Default::default(), &[[0.0, 10.0, 0.0], [100.0, 10.0, 0.0]], &[], &[]).expect("the network is created");
+    let pipes = civil_of(&app, "AECC_PIPE");
+    let error = run(&mut app, "ADDNETWORKPARTPLANLABEL", [pipes, Vec::new(), Vec::new()], &[], &[], &[]).expect_err("no saved form");
+    assert!(error.contains("AECC_PIPE_LABEL"), "{error}");
+    assert!(civil_of(&app, "AECC_PIPE_LABEL").is_empty());
+}

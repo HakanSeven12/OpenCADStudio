@@ -68,6 +68,14 @@ pub enum Filter {
     MeshSources,
     /// What converts to a surface: meshes, solids and regions.
     SurfaceSources,
+    /// Civil 3D gravity network pipes and structures.
+    NetworkParts,
+    /// Civil 3D gravity network pipes.
+    NetworkPipes,
+    /// Civil 3D pressure network pipes, fittings and appurtenances.
+    PressureParts,
+    /// Network parts drawn in a profile view.
+    ProfileNetworkParts,
 }
 
 impl Filter {
@@ -105,6 +113,10 @@ impl Filter {
             Filter::Gradings => |e| civil_class(e) == Some("AECC_GRADING"),
             Filter::ParcelSegments => |e| civil_class(e) == Some("AECC_PARCEL_SEGMENT"),
             Filter::Parcels => |e| civil_class(e) == Some("AECC_PARCEL"),
+            Filter::NetworkParts => |e| matches!(civil_class(e), Some("AECC_PIPE" | "AECC_STRUCTURE")),
+            Filter::NetworkPipes => |e| civil_class(e) == Some("AECC_PIPE"),
+            Filter::PressureParts => |e| matches!(civil_class(e), Some("AECC_PRESSUREPIPE" | "AECC_FITTING" | "AECC_APPURTENANCE")),
+            Filter::ProfileNetworkParts => |e| civil_class(e) == Some("AECC_GRAPH_PROFILE_NETWORK_PART"),
             Filter::LotLineSources => |e| {
                 matches!(e, EntityType::Line(_) | EntityType::Arc(_) | EntityType::LwPolyline(_) | EntityType::Polyline2D(_) | EntityType::Polyline3D(_))
             },

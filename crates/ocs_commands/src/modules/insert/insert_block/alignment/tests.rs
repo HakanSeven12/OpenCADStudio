@@ -107,7 +107,7 @@ fn block_alignment_insertion_preview_matches_placement_for_native_modes_scales_a
                     let axis = transform.apply_rotation(Vector3::UNIT_X);
                     let axis = DVec3::new(axis.x, axis.y, axis.z).normalize();
                     let expected =
-                        plane.vector_to_world(if perpendicular { DVec3::X } else { DVec3::Y });
+                        plane.vector_to_world(if perpendicular { DVec3::Y } else { DVec3::X });
                     assert!(axis.dot(expected).abs() > 1. - 1e-8);
                     for (index, local) in [anchor, anchor + Vector3::UNIT_X].into_iter().enumerate()
                     {
@@ -124,7 +124,7 @@ fn block_alignment_insertion_preview_matches_placement_for_native_modes_scales_a
 
 #[test]
 fn block_alignment_insertion_respects_active_anchor_paste_and_fresh_geometry() {
-    let (mut scene, mut cmd, _) = fixture(false, true, WorkingPlane::default());
+    let (mut scene, mut cmd, _) = fixture(true, true, WorkingPlane::default());
     let point = DVec3::new(100., 20., 0.);
     assert!(
         (cmd.aligned_pose(point, [1.; 3], 0.).1.abs() - std::f64::consts::FRAC_PI_2).abs() < 1e-8

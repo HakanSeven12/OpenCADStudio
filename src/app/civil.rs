@@ -52,6 +52,29 @@ fn arch(document: &document::Document, handle: Handle) -> Option<&document::clas
     }
 }
 
+/// The drawing's own network label of class `dxf`: its typed form and its
+/// label style (the record's fourth reference). A new label is written in
+/// that form: the record's class run and settings come from a label the
+/// application saved, not from values made up here.
+fn network_label_form(document: &document::Document, dxf: &str) -> Option<(c3d::NetworkPartLabel, Handle)> {
+    document.entities().find_map(|e| match e {
+        EntityType::Extended(x) => match &x.data {
+            document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == dxf => {
+                let label = a.network_part_label()?;
+                let style = a.typed_handles().get(3).map(|r| r.0).filter(|h| *h != 0)?;
+                Some((label, Handle::new(style)))
+            }
+            _ => None,
+        },
+        _ => None,
+    })
+}
+
+/// The refusal for a network label of class `dxf` the drawing has no form of.
+fn no_label_form(dxf: &str) -> String {
+    crate::tf!("The drawing has no {} to carry the new label's form and style.", dxf).into_owned()
+}
+
 /// The newest profile of `alignment`.
 fn newest_profile(document: &document::Document, alignment: Handle) -> Option<Handle> {
     arch(document, alignment)?
@@ -1507,6 +1530,104 @@ impl OpenCADStudio {
                     previous = Some(pipe);
                 }
                 crate::tf!("Pressure network {} created with {} pipe(s).", network, req.points.len() - 1).into_owned()
+            }
+            "ADDPRESSUREPART" => {
+                let part = *req.objects[0].first().ok_or("no pressure part")?;
+                let at = *req.points.first().ok_or("no point")?;
+                let doc = &self.tabs[i].scene.session.document;
+                // A pressure part's first reference is its network.
+                let network = arch(doc, part)
+                    .and_then(|a| a.typed_handles().first().map(|r| r.0))
+                    .filter(|h| *h != 0)
+                    .map(Handle::new)
+                    .ok_or_else(|| crate::t!("The part names no pressure network.").into_owned())?;
+                let description = match req.text("part") {
+                    Some(d) => d.to_owned(),
+                    None => c3d::pressure_part_descriptions()
+                        .into_iter()
+                        .find(|d| !d.starts_with("pipe-"))
+                        .ok_or("no fitting")?
+                        .to_owned(),
+                };
+                let rotation = req.value("rotation", 0.0).to_radians();
+                self.push_undo_snapshot(i, name);
+                let doc = &mut self.tabs[i].scene.session.document;
+                let h = c3d::add_pressure_part(doc, network, &description, Vector3::new(at.x, at.y, at.z), rotation).map_err(refused)?;
+                changes.push((network, ChangeKind::Modified));
+                changes.push((h, ChangeKind::Added));
+                crate::tf!("{} added.", description).into_owned()
+            }
+            "ADDNETWORKPARTPLANLABEL" => {
+                let parts = req.objects[0].clone();
+                if parts.is_empty() {
+                    return Ok(String::new());
+                }
+                let doc = &self.tabs[i].scene.session.document;
+                let mut plan = Vec::new();
+                for part in parts {
+                    let dxf = if civil_class(doc.get_entity(part).ok_or("no part")?) == Some("AECC_PIPE") { "AECC_PIPE_LABEL" } else { "AECC_STRUCTURE_LABEL" };
+                    let (form, style) = network_label_form(doc, dxf).ok_or_else(|| no_label_form(dxf))?;
+                    plan.push((part, dxf, form, style));
+                }
+                self.push_undo_snapshot(i, name);
+                let doc = &mut self.tabs[i].scene.session.document;
+                for (part, dxf, form, style) in &plan {
+                    let h = if *dxf == "AECC_PIPE_LABEL" {
+                        c3d::add_pipe_label(doc, *part, *style, layer, form)
+                    } else {
+                        c3d::add_structure_label(doc, *part, *style, layer, form)
+                    }
+                    .map_err(refused)?;
+                    changes.push((h, ChangeKind::Added));
+                }
+                crate::tf!("{} network label(s) added.", plan.len()).into_owned()
+            }
+            "ADDSPANNINGPIPEPLANLABEL" => {
+                let pipe = *req.objects[0].first().ok_or("no pipe")?;
+                let members: Vec<Handle> = req.objects[1].iter().copied().filter(|h| *h != pipe).collect();
+                if members.is_empty() {
+                    return Err(crate::t!("A spanning label needs at least one further pipe or structure.").into_owned());
+                }
+                let dxf = "AECC_SPANNING_PIPE_LABEL";
+                let (form, style) = network_label_form(&self.tabs[i].scene.session.document, dxf).ok_or_else(|| no_label_form(dxf))?;
+                self.push_undo_snapshot(i, name);
+                let doc = &mut self.tabs[i].scene.session.document;
+                let h = c3d::add_spanning_pipe_label(doc, pipe, &members, style, layer, &form).map_err(refused)?;
+                changes.push((h, ChangeKind::Added));
+                crate::t!("Spanning pipe label added.").into_owned()
+            }
+            "ADDNETWORKPARTPROFLABEL" => {
+                let parts = req.objects[0].clone();
+                let view = *req.objects[1].first().ok_or("no profile view")?;
+                let doc = &self.tabs[i].scene.session.document;
+                let mut plan = Vec::new();
+                for drawn in parts {
+                    // The pipe or structure the drawn part shows: the reference that names one.
+                    let shown = arch(doc, drawn)
+                        .map(|a| a.typed_handles())
+                        .unwrap_or_default()
+                        .into_iter()
+                        .find_map(|r| doc.get_entity(Handle::new(r.0)).and_then(civil_class).filter(|c| matches!(*c, "AECC_PIPE" | "AECC_STRUCTURE")))
+                        .ok_or_else(|| crate::t!("A selected part in the profile view shows no pipe or structure.").into_owned())?;
+                    let dxf = if shown == "AECC_PIPE" { "AECC_PIPE_PROFILE_LABEL" } else { "AECC_STRUCTURE_PROFILE_LABEL" };
+                    let (form, style) = network_label_form(doc, dxf).ok_or_else(|| no_label_form(dxf))?;
+                    plan.push((drawn, dxf, form, style));
+                }
+                if plan.is_empty() {
+                    return Ok(String::new());
+                }
+                self.push_undo_snapshot(i, name);
+                let doc = &mut self.tabs[i].scene.session.document;
+                for (drawn, dxf, form, style) in &plan {
+                    let h = if *dxf == "AECC_PIPE_PROFILE_LABEL" {
+                        c3d::add_pipe_profile_label(doc, *drawn, view, *style, layer, form)
+                    } else {
+                        c3d::add_structure_profile_label(doc, *drawn, view, *style, layer, form)
+                    }
+                    .map_err(refused)?;
+                    changes.push((h, ChangeKind::Added));
+                }
+                crate::tf!("{} network label(s) added.", plan.len()).into_owned()
             }
             "CREATESITE" => {
                 let description = req.text("description").unwrap_or("").to_owned();

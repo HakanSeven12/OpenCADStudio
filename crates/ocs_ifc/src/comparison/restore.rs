@@ -89,7 +89,7 @@ pub fn restore_cad_plan(
         .map(bim_drawing_ifc::ifc_source_revision)
         .unwrap_or_else(|| source.revision.clone());
     let entities =
-        crate::materialize_lines(lines, file, &revision, Some(project), &sources).ok()?;
+        crate::materialize_lines(lines, file, &revision, Some(project), &sources, true).ok()?;
     Some(CadPlan {
         entities,
         warnings: vec![],

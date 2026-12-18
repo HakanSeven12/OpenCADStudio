@@ -4938,6 +4938,82 @@ impl OpenCadRustBridge {
         }
     }
 
+    fn get_or_start_interactive(
+        &self,
+        prompt: &str,
+        mode: InteractionMode,
+    ) -> Result<Arc<LispInteractiveBridge>, String> {
+        if let Some(b) = active_interactive() {
+            return Ok(b);
+        }
+        let Some(tx) = crate::context::get_worker_tx() else {
+            return Err("Interactive input is unavailable in headless/background context".to_string());
+        };
+        let base_h = with_host(|h| h.document().next_handle()).unwrap_or(100);
+        let doc = with_host(|h| Some(h.document().clone())).unwrap_or(None);
+        let (b, cmd_box) = LispInteractiveBridge::new(prompt.to_string(), mode, base_h, doc);
+        tx.send(WorkerMsg::InteractiveStarted(cmd_box))
+            .map_err(|_| "Interactive host channel closed".to_string())?;
+        set_active_interactive(Some(b.clone()));
+        Ok(b)
+    }
+
+    fn prompt_point_with_initget(
+        &mut self,
+        prompt: &str,
+        rb: Option<RubberBandSpec>,
+    ) -> Result<lisp_cad::bridge::GetInput<[f64; 3]>, String> {
+        use crate::interactive::PointOrTextResult;
+        use lisp_cad::bridge::GetInput;
+
+        self.flush_host_dirty_now();
+        let (bits, keywords) = self.init_get_state.take().unwrap_or((0, String::new()));
+        let kws = parse_initget_keywords(&keywords);
+        flush_lisp_output();
+        let bridge = self.get_or_start_interactive(prompt, InteractionMode::PointWithText)?;
+        let p = if prompt.is_empty() { None } else { Some(prompt) };
+        loop {
+            match bridge.get_point_or_text_with_rubber_band(p, rb.clone()) {
+                PointOrTextResult::Point(pt) => {
+                    self.sysvars.insert("LASTPOINT".into(), DxfValue::Point(pt));
+                    return Ok(GetInput::Value(pt));
+                }
+                PointOrTextResult::Enter => {
+                    if bits & 1 != 0 {
+                        emit_interactive_output("Point or option keyword required.");
+                        continue;
+                    }
+                    return Ok(GetInput::None);
+                }
+                PointOrTextResult::Text(s) => {
+                    let trimmed = s.trim();
+                    if trimmed.is_empty() {
+                        if bits & 1 != 0 {
+                            emit_interactive_output("Point or option keyword required.");
+                            continue;
+                        }
+                        return Ok(GetInput::None);
+                    }
+                    if let Some(kw) = match_initget_keyword(&kws, trimmed) {
+                        return Ok(GetInput::Keyword(kw));
+                    }
+                    if let Some(pt) = parse_coord_text(trimmed) {
+                        self.sysvars.insert("LASTPOINT".into(), DxfValue::Point(pt));
+                        return Ok(GetInput::Value(pt));
+                    }
+                    if bits & 128 != 0 {
+                        return Ok(GetInput::Keyword(s));
+                    }
+                    emit_interactive_output("Invalid point or option keyword.");
+                }
+                PointOrTextResult::Cancelled => {
+                    bridge.check_cancelled()?;
+                    return Ok(GetInput::None);
+                }
+            }
+        }
+    }
+
     /// Put a made entity into the drawing (or the interactive command's pending list).
     fn commit_entity(
         &mut self,
@@ -7155,6 +7231,439 @@ impl CadBridge for OpenCadRustBridge {
 
     fn ss_memb(&self, ename: u64, ss_handle: u64) -> bool {
         self.selection_sets.get(&ss_handle).map(|s| s.contains(&ename)).unwrap_or(false)
+    }
+
+    fn get_point_ex(
+        &mut self,
+        base_pt: Option<[f64; 3]>,
+        prompt: &str,
+    ) -> Result<lisp_cad::bridge::GetInput<[f64; 3]>, String> {
+        let rb = base_pt.map(|from| RubberBandSpec::Line { from, color: None });
+        self.prompt_point_with_initget(prompt, rb)
+    }
+
+    fn get_corner_ex(
+        &mut self,
+        base_pt: [f64; 3],
+        prompt: &str,
+    ) -> Result<lisp_cad::bridge::GetInput<[f64; 3]>, String> {
+        let rb = Some(RubberBandSpec::Rectangle {
+            corner: base_pt,
+            color: None,
+        });
+        self.prompt_point_with_initget(prompt, rb)
+    }
+
+    fn get_dist_ex(
+        &mut self,
+        base_pt: Option<[f64; 3]>,
+        prompt: &str,
+    ) -> Result<lisp_cad::bridge::GetInput<f64>, String> {
+        use crate::interactive::PointOrTextResult;
+        use lisp_cad::bridge::GetInput;
+
+        self.flush_host_dirty_now();
+        let (bits, keywords) = self.init_get_state.take().unwrap_or((0, String::new()));
+        let kws = parse_initget_keywords(&keywords);
+        flush_lisp_output();
+        let p_init = if prompt.is_empty() {
+            if base_pt.is_some() {
+                "Specify second point: "
+            } else {
+                "Specify first point: "
+            }
+        } else {
+            prompt
+        };
+        let bridge = self.get_or_start_interactive(p_init, InteractionMode::PointWithText)?;
+
+        let p1 = if let Some(pt) = base_pt {
+            pt
+        } else {
+            let p1_prompt = if prompt.is_empty() {
+                "Specify first point: "
+            } else {
+                prompt
+            };
+            loop {
+                match bridge.get_point_or_text_with_rubber_band(Some(p1_prompt), None) {
+                    PointOrTextResult::Point(pt) => {
+                        self.sysvars.insert("LASTPOINT".into(), DxfValue::Point(pt));
+                        break pt;
+                    }
+                    PointOrTextResult::Enter => {
+                        if bits & 1 != 0 {
+                            emit_interactive_output("Requires numeric distance, two points, or option keyword.");
+                            continue;
+                        }
+                        return Ok(GetInput::None);
+                    }
+                    PointOrTextResult::Text(s) => {
+                        let trimmed = s.trim();
+                        if trimmed.is_empty() {
+                            if bits & 1 != 0 {
+                                emit_interactive_output("Requires numeric distance, two points, or option keyword.");
+                                continue;
+                            }
+                            return Ok(GetInput::None);
+                        }
+                        if let Some(kw) = match_initget_keyword(&kws, trimmed) {
+                            return Ok(GetInput::Keyword(kw));
+                        }
+                        if let Some(pt) = parse_coord_text(trimmed) {
+                            self.sysvars.insert("LASTPOINT".into(), DxfValue::Point(pt));
+                            break pt;
+                        }
+                        if let Some(d) = parse_lisp_real(trimmed) {
+                            match validate_initget_f64(bits, d) {
+                                Ok(v) => return Ok(GetInput::Value(v)),
+                                Err(msg) => {
+                                    emit_interactive_output(msg);
+                                    continue;
+                                }
+                            }
+                        }
+                        if bits & 128 != 0 {
+                            return Ok(GetInput::Keyword(s));
+                        }
+                        emit_interactive_output("Requires numeric distance, two points, or option keyword.");
+                    }
+                    PointOrTextResult::Cancelled => {
+                        bridge.check_cancelled()?;
+                        return Ok(GetInput::None);
+                    }
+                }
+            }
+        };
+
+        let p2_prompt = if !prompt.is_empty() && base_pt.is_some() {
+            prompt
+        } else {
+            "Specify second point: "
+        };
+        let rb = RubberBandSpec::Line { from: p1, color: None };
+        loop {
+            match bridge.get_point_or_text_with_rubber_band(Some(p2_prompt), Some(rb.clone())) {
+                PointOrTextResult::Point(pt2) => {
+                    self.sysvars.insert("LASTPOINT".into(), DxfValue::Point(pt2));
+                    let dx = pt2[0] - p1[0];
+                    let dy = pt2[1] - p1[1];
+                    let dz = if bits & 64 != 0 { 0.0 } else { pt2[2] - p1[2] };
+                    let d = (dx * dx + dy * dy + dz * dz).sqrt();
+                    match validate_initget_f64(bits, d) {
+                        Ok(v) => return Ok(GetInput::Value(v)),
+                        Err(msg) => {
+                            emit_interactive_output(msg);
+                            continue;
+                        }
+                    }
+                }
+                PointOrTextResult::Enter => {
+                    if bits & 1 != 0 {
+                        emit_interactive_output("Requires numeric distance, second point, or option keyword.");
+                        continue;
+                    }
+                    return Ok(GetInput::None);
+                }
+                PointOrTextResult::Text(s) => {
+                    let trimmed = s.trim();
+                    if trimmed.is_empty() {
+                        if bits & 1 != 0 {
+                            emit_interactive_output("Requires numeric distance, second point, or option keyword.");
+                            continue;
+                        }
+                        return Ok(GetInput::None);
+                    }
+                    if let Some(kw) = match_initget_keyword(&kws, trimmed) {
+                        return Ok(GetInput::Keyword(kw));
+                    }
+                    if let Some(pt2) = parse_coord_text(trimmed) {
+                        self.sysvars.insert("LASTPOINT".into(), DxfValue::Point(pt2));
+                        let dx = pt2[0] - p1[0];
+                        let dy = pt2[1] - p1[1];
+                        let dz = if bits & 64 != 0 { 0.0 } else { pt2[2] - p1[2] };
+                        let d = (dx * dx + dy * dy + dz * dz).sqrt();
+                        match validate_initget_f64(bits, d) {
+                            Ok(v) => return Ok(GetInput::Value(v)),
+                            Err(msg) => {
+                                emit_interactive_output(msg);
+                                continue;
+                            }
+                        }
+                    }
+                    if let Some(d) = parse_lisp_real(trimmed) {
+                        match validate_initget_f64(bits, d) {
+                            Ok(v) => return Ok(GetInput::Value(v)),
+                            Err(msg) => {
+                                emit_interactive_output(msg);
+                                continue;
+                            }
+                        }
+                    }
+                    if bits & 128 != 0 {
+                        return Ok(GetInput::Keyword(s));
+                    }
+                    emit_interactive_output("Requires numeric distance, second point, or option keyword.");
+                }
+                PointOrTextResult::Cancelled => {
+                    bridge.check_cancelled()?;
+                    return Ok(GetInput::None);
+                }
+            }
+        }
+    }
+
+    fn get_angle_ex(
+        &mut self,
+        base_pt: Option<[f64; 3]>,
+        prompt: &str,
+        orient: bool,
+    ) -> Result<lisp_cad::bridge::GetInput<f64>, String> {
+        use crate::interactive::PointOrTextResult;
+        use lisp_cad::bridge::GetInput;
+
+        self.flush_host_dirty_now();
+        let (bits, keywords) = self.init_get_state.take().unwrap_or((0, String::new()));
+        let kws = parse_initget_keywords(&keywords);
+        flush_lisp_output();
+
+        let aunits = match self.get_var("AUNITS") {
+            Ok(DxfValue::Int(n)) => n,
+            Ok(DxfValue::Real(r)) => r as i64,
+            _ => 0,
+        };
+        let angbase = match self.get_var("ANGBASE") {
+            Ok(DxfValue::Real(r)) if r.is_finite() => r,
+            Ok(DxfValue::Int(n)) => n as f64,
+            _ => 0.0,
+        };
+        let angdir = match self.get_var("ANGDIR") {
+            Ok(DxfValue::Int(n)) => n,
+            Ok(DxfValue::Real(r)) => r as i64,
+            _ => 0,
+        };
+        let adjust_point_angle = |raw: f64| -> f64 {
+            if orient {
+                raw.rem_euclid(std::f64::consts::TAU)
+            } else if angdir != 0 {
+                (angbase - raw).rem_euclid(std::f64::consts::TAU)
+            } else {
+                (raw - angbase).rem_euclid(std::f64::consts::TAU)
+            }
+        };
+        let adjust_typed_angle = |rad: f64| -> f64 {
+            if orient {
+                let world = if angdir != 0 { angbase - rad } else { angbase + rad };
+                world.rem_euclid(std::f64::consts::TAU)
+            } else {
+                rad
+            }
+        };
+
+        let p_init = if prompt.is_empty() {
+            if base_pt.is_some() {
+                "Specify second point: "
+            } else {
+                "Specify angle or first point: "
+            }
+        } else {
+            prompt
+        };
+        let bridge = self.get_or_start_interactive(p_init, InteractionMode::PointWithText)?;
+
+        let p1 = if let Some(pt) = base_pt {
+            pt
+        } else {
+            loop {
+                match bridge.get_point_or_text_with_rubber_band(Some(p_init), None) {
+                    PointOrTextResult::Point(pt) => {
+                        self.sysvars.insert("LASTPOINT".into(), DxfValue::Point(pt));
+                        break pt;
+                    }
+                    PointOrTextResult::Enter => {
+                        if bits & 1 != 0 {
+                            emit_interactive_output("Requires valid numeric angle, two points, or option keyword.");
+                            continue;
+                        }
+                        return Ok(GetInput::None);
+                    }
+                    PointOrTextResult::Text(s) => {
+                        let trimmed = s.trim();
+                        if trimmed.is_empty() {
+                            if bits & 1 != 0 {
+                                emit_interactive_output("Requires valid numeric angle, two points, or option keyword.");
+                                continue;
+                            }
+                            return Ok(GetInput::None);
+                        }
+                        if let Some(kw) = match_initget_keyword(&kws, trimmed) {
+                            return Ok(GetInput::Keyword(kw));
+                        }
+                        if let Some(pt) = parse_coord_text(trimmed) {
+                            self.sysvars.insert("LASTPOINT".into(), DxfValue::Point(pt));
+                            break pt;
+                        }
+                        if let Some(rad) = parse_angle_input(trimmed, aunits) {
+                            let ang = adjust_typed_angle(rad);
+                            match validate_initget_f64(bits, ang) {
+                                Ok(v) => return Ok(GetInput::Value(v)),
+                                Err(msg) => {
+                                    emit_interactive_output(msg);
+                                    continue;
+                                }
+                            }
+                        }
+                        if bits & 128 != 0 {
+                            return Ok(GetInput::Keyword(s));
+                        }
+                        emit_interactive_output("Requires valid numeric angle, two points, or option keyword.");
+                    }
+                    PointOrTextResult::Cancelled => {
+                        bridge.check_cancelled()?;
+                        return Ok(GetInput::None);
+                    }
+                }
+            }
+        };
+
+        let p2_prompt = if !prompt.is_empty() && base_pt.is_some() {
+            prompt
+        } else {
+            "Specify second point: "
+        };
+        let rb = RubberBandSpec::Line { from: p1, color: None };
+        loop {
+            match bridge.get_point_or_text_with_rubber_band(Some(p2_prompt), Some(rb.clone())) {
+                PointOrTextResult::Point(pt2) => {
+                    self.sysvars.insert("LASTPOINT".into(), DxfValue::Point(pt2));
+                    let raw = (pt2[1] - p1[1]).atan2(pt2[0] - p1[0]);
+                    let ang = adjust_point_angle(raw);
+                    match validate_initget_f64(bits, ang) {
+                        Ok(v) => return Ok(GetInput::Value(v)),
+                        Err(msg) => {
+                            emit_interactive_output(msg);
+                            continue;
+                        }
+                    }
+                }
+                PointOrTextResult::Enter => {
+                    if bits & 1 != 0 {
+                        emit_interactive_output("Requires valid numeric angle, second point, or option keyword.");
+                        continue;
+                    }
+                    return Ok(GetInput::None);
+                }
+                PointOrTextResult::Text(s) => {
+                    let trimmed = s.trim();
+                    if trimmed.is_empty() {
+                        if bits & 1 != 0 {
+                            emit_interactive_output("Requires valid numeric angle, second point, or option keyword.");
+                            continue;
+                        }
+                        return Ok(GetInput::None);
+                    }
+                    if let Some(kw) = match_initget_keyword(&kws, trimmed) {
+                        return Ok(GetInput::Keyword(kw));
+                    }
+                    if let Some(pt2) = parse_coord_text(trimmed) {
+                        self.sysvars.insert("LASTPOINT".into(), DxfValue::Point(pt2));
+                        let raw = (pt2[1] - p1[1]).atan2(pt2[0] - p1[0]);
+                        let ang = adjust_point_angle(raw);
+                        match validate_initget_f64(bits, ang) {
+                            Ok(v) => return Ok(GetInput::Value(v)),
+                            Err(msg) => {
+                                emit_interactive_output(msg);
+                                continue;
+                            }
+                        }
+                    }
+                    if let Some(rad) = parse_angle_input(trimmed, aunits) {
+                        let ang = adjust_typed_angle(rad);
+                        match validate_initget_f64(bits, ang) {
+                            Ok(v) => return Ok(GetInput::Value(v)),
+                            Err(msg) => {
+                                emit_interactive_output(msg);
+                                continue;
+                            }
+                        }
+                    }
+                    if bits & 128 != 0 {
+                        return Ok(GetInput::Keyword(s));
+                    }
+                    emit_interactive_output("Requires valid numeric angle, second point, or option keyword.");
+                }
+                PointOrTextResult::Cancelled => {
+                    bridge.check_cancelled()?;
+                    return Ok(GetInput::None);
+                }
+            }
+        }
+    }
+
+    fn get_int_ex(&mut self, prompt: &str) -> Result<lisp_cad::bridge::GetInput<i64>, String> {
+        use lisp_cad::bridge::GetInput;
+        self.flush_host_dirty_now();
+        let (bits, keywords) = self.init_get_state.take().unwrap_or((0, String::new()));
+        let kws = parse_initget_keywords(&keywords);
+        let mode = if !kws.is_empty() || (bits & 128 != 0) {
+            crate::interactive::InteractionMode::Text { free_text: false }
+        } else {
+            crate::interactive::InteractionMode::Number(ocs_plugin_api::host::NumberKind::Integer)
+        };
+        loop {
+            let Some(text) = prompt_command_line_text(prompt, "Enter integer:", mode)? else {
+                return Ok(GetInput::None);
+            };
+            let trimmed = text.trim();
+            if !trimmed.is_empty() {
+                if let Some(kw) = match_initget_keyword(&kws, trimmed) {
+                    return Ok(GetInput::Keyword(kw));
+                }
+            }
+            match check_initget_int(bits, &text) {
+                Ok(Some(v)) => return Ok(GetInput::Value(v)),
+                Ok(None) => return Ok(GetInput::None),
+                Err(msg) => {
+                    if !trimmed.is_empty() && (bits & 128 != 0) {
+                        return Ok(GetInput::Keyword(text));
+                    }
+                    emit_interactive_output(msg);
+                }
+            }
+        }
+    }
+
+    fn get_real_ex(&mut self, prompt: &str) -> Result<lisp_cad::bridge::GetInput<f64>, String> {
+        use lisp_cad::bridge::GetInput;
+        self.flush_host_dirty_now();
+        let (bits, keywords) = self.init_get_state.take().unwrap_or((0, String::new()));
+        let kws = parse_initget_keywords(&keywords);
+        let mode = if !kws.is_empty() || (bits & 128 != 0) {
+            crate::interactive::InteractionMode::Text { free_text: false }
+        } else {
+            crate::interactive::InteractionMode::Number(ocs_plugin_api::host::NumberKind::Real)
+        };
+        loop {
+            let Some(text) = prompt_command_line_text(prompt, "Enter number:", mode)? else {
+                return Ok(GetInput::None);
+            };
+            let trimmed = text.trim();
+            if !trimmed.is_empty() {
+                if let Some(kw) = match_initget_keyword(&kws, trimmed) {
+                    return Ok(GetInput::Keyword(kw));
+                }
+            }
+            match check_initget_real(bits, &text) {
+                Ok(Some(v)) => return Ok(GetInput::Value(v)),
+                Ok(None) => return Ok(GetInput::None),
+                Err(msg) => {
+                    if !trimmed.is_empty() && (bits & 128 != 0) {
+                        return Ok(GetInput::Keyword(text));
+                    }
+                    emit_interactive_output(msg);
+                }
+            }
+        }
     }
 
     fn get_point(&mut self, base_pt: Option<[f64; 3]>, prompt: &str) -> Result<Option<[f64; 3]>, String> {
@@ -10649,6 +11158,75 @@ fn check_initget_number<T: Copy>(
         return Err("Value must be nonnegative.");
     }
     Ok(Some(v))
+}
+
+/// Validate a parsed `f64` against `initget` bits 2 (NoZero) and 4 (NoNegative).
+pub(crate) fn validate_initget_f64(bits: i32, v: f64) -> Result<f64, &'static str> {
+    let zero = v == 0.0;
+    let neg = v < 0.0;
+    if (bits & 2 != 0) && (bits & 4 != 0) && (zero || neg) {
+        return Err("Value must be positive and nonzero.");
+    }
+    if (bits & 2 != 0) && zero {
+        return Err("Value must be nonzero.");
+    }
+    if (bits & 4 != 0) && neg {
+        return Err("Value must be nonnegative.");
+    }
+    Ok(v)
+}
+
+/// Parse a coordinate tuple like `10,20` or `10,20,5` from typed text.
+pub(crate) fn parse_coord_text(text: &str) -> Option<[f64; 3]> {
+    let parts: Vec<&str> = text.trim().split(',').collect();
+    if parts.len() != 2 && parts.len() != 3 {
+        return None;
+    }
+    let x = parse_lisp_real(parts[0])?;
+    let y = parse_lisp_real(parts[1])?;
+    let z = if parts.len() == 3 {
+        parse_lisp_real(parts[2])?
+    } else {
+        0.0
+    };
+    Some([x, y, z])
+}
+
+/// Parse a typed angle string into radians according to `AUNITS`
+/// (0 = decimal degrees, 1 = DMS, 2 = grads, 3 = radians, 4 = surveyor).
+pub(crate) fn parse_angle_input(text: &str, aunits: i64) -> Option<f64> {
+    let t = text.trim();
+    if t.is_empty() {
+        return None;
+    }
+    // Explicit unit suffixes override AUNITS (e.g. `1.5r`, `100g`, `45d30'15"`)
+    if let Some(num) = t.strip_suffix(['r', 'R']) {
+        return parse_lisp_real(num);
+    }
+    if let Some(num) = t.strip_suffix(['g', 'G']) {
+        return parse_lisp_real(num).map(|g| g * std::f64::consts::PI / 200.0);
+    }
+    if t.contains(['d', 'D']) {
+        let lower = t.to_ascii_lowercase();
+        let (deg_s, rest) = lower.split_once('d')?;
+        let deg = parse_lisp_real(deg_s)?;
+        let sign = if deg < 0.0 { -1.0 } else { 1.0 };
+        let (min, sec) = if let Some((m_s, s_rest)) = rest.split_once('\'') {
+            let m = if m_s.is_empty() { 0.0 } else { parse_lisp_real(m_s)? };
+            let s_clean = s_rest.trim_end_matches('"');
+            let s = if s_clean.is_empty() { 0.0 } else { parse_lisp_real(s_clean)? };
+            (m, s)
+        } else {
+            (0.0, 0.0)
+        };
+        return Some((deg.abs() + min / 60.0 + sec / 3600.0) * sign * std::f64::consts::PI / 180.0);
+    }
+    let v = parse_lisp_real(t)?;
+    match aunits {
+        2 => Some(v * std::f64::consts::PI / 200.0), // grads
+        3 => Some(v),                                 // radians
+        _ => Some(v.to_radians()),                    // degrees (default)
+    }
 }
 
 /// Validate `getint` text against `initget` bits (1 = NoNull, 2 = NoZero, 4 = NoNegative).

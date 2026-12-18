@@ -1220,6 +1220,7 @@ impl OpenCADStudio {
                 }
                 let i = self.active_tab;
                 self.tabs[i].scene.reset_to_new_drawing();
+                self.tabs[i].reset_automated_drawing_references();
                 self.tabs[i].scene.models.material_base_dir = None;
                 self.tabs[i].current_path = None;
                 // The headless session starts on the welcome (Start) tab, which
@@ -1252,10 +1253,7 @@ impl OpenCADStudio {
                         let i = self.active_tab;
                         self.tabs[i].scene.clear();
                         self.tabs[i].scene.session.document = doc;
-                        self.tabs[i].xref_unloaded =
-                            crate::io::xref_model::UnloadSet::from_document(
-                                &self.tabs[i].scene.session.document,
-                            );
+                        self.tabs[i].reset_automated_drawing_references();
                         self.tabs[i].scene.sync_annotation_scale_from_header();
                         self.tabs[i].scene.bump_layout_epoch();
                         self.tabs[i].scene.bump_scale_epoch();
@@ -3253,6 +3251,33 @@ mod tests {
         let scene = &app.tabs[app.active_tab].scene;
         assert_eq!(scene.session.document.header.current_annotation_scale, "1:100");
         assert!((scene.display_settings.annotation_scale - 100.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn ifc_xref_timestamps_belong_to_one_automation_drawing() {
+        let mut app = super::OpenCADStudio::new_for_test();
+        let path = std::env::temp_dir().join(format!(
+            "ocs_xref_drawing_swap_{}.dxf",
+            std::process::id()
+        ));
+        let bytes = crate::io::save_to_bytes(
+            &document::Document::new(),
+            "dxf",
+            document::DxfVersion::AC1027,
+        )
+        .expect("save");
+        std::fs::write(&path, bytes).expect("write");
+        for request in [
+            serde_json::json!({"op": "new"}),
+            serde_json::json!({"op": "open", "path": path}),
+        ] {
+            let i = app.active_tab;
+            app.tabs[i].xref_stat_cache.insert(0x176f, std::time::SystemTime::now());
+            let result = app.automation_op(&request.to_string());
+            assert_eq!(result["ok"], true, "{result}");
+            assert!(app.tabs[i].xref_stat_cache.0.is_empty());
+        }
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]

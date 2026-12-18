@@ -267,7 +267,7 @@ impl Scene {
                         frozen.as_ref(),
                         annotation_scale,
                         all_visible,
-                    )
+                    ) && !self.on_layer_turned_off(entity)
                 })
             })
             .collect();

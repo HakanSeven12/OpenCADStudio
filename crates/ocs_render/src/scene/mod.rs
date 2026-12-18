@@ -10075,6 +10075,17 @@ impl Scene {
     }
 
     /// True when `layer` is turned off or frozen — entities on it never render.
+    /// Whether `entity`'s own layer is turned off. A block reference there
+    /// still draws its members on layers that are on, but it is not selected,
+    /// nor kept selected, as nothing on an off layer is.
+    pub(crate) fn on_layer_turned_off(&self, entity: &EntityType) -> bool {
+        self.session
+            .document
+            .layers
+            .get(&entity.common().layer)
+            .is_some_and(|layer| layer.flags.off)
+    }
+
     /// Also true when the current space's LAYWALK set omits it: every hatch /
     /// fill / mesh consumer funnels through here, so the walk hides them too.
     fn layer_hidden(&self, layer: &str) -> bool {
@@ -11954,7 +11965,13 @@ impl Scene {
                     || self.entity_temporarily_hidden(handle)
                     || !self.session.document.get_entity(handle).is_some_and(|entity| {
                         self.session.document.layers.get(&entity.common().layer)
-                            .is_none_or(|layer| !layer.flags.off && !layer.flags.frozen)
+                            .is_none_or(|layer| {
+                                !crate::scene::render_graph::layer_hides_entity(
+                                    &self.session.document,
+                                    entity,
+                                    layer,
+                                )
+                            })
                     })
                 {
                     prev_valid = false;
@@ -14076,7 +14093,7 @@ impl Scene {
             return false;
         }
         if (layer
-            .map(|l| l.flags.off || l.flags.frozen)
+            .map(|l| crate::scene::render_graph::layer_hides_entity(&self.session.document, e, l))
             .unwrap_or(false)
             // Session LAYWALK: in a walked space, layers outside the visible
             // set hide exactly like frozen ones — in memory, for this space only.
@@ -14209,7 +14226,9 @@ impl Scene {
             }
             let layer = layer_for(e);
             if (layer
-                .map(|l| l.flags.off || l.flags.frozen)
+                .map(|l| {
+                    crate::scene::render_graph::layer_hides_entity(&self.session.document, e, l)
+                })
                 .unwrap_or(false)
                 || walk_hides(layer))
                 && !self.session.is_revealed(c.handle)
@@ -15949,7 +15968,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                         frozen.as_ref(),
                         annotation_scale_handle,
                         all_visible,
-                    )
+                    ) && !self.on_layer_turned_off(entity)
                 })
             })
             .collect();

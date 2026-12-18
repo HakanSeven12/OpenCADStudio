@@ -179,6 +179,7 @@ fn expand_all(doc: &document::Document, cache: &BlockCache, inserts: &[(Handle, 
         pat_len: 0.0,
         pat: [0.0; 8],
         lw_px: 1.0,
+        off: false,
     };
     inserts
         .par_iter()

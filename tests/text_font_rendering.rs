@@ -77,6 +77,7 @@ fn expand_block_mtext(
             pat_len: 0.0,
             pat: [0.0; 8],
             lw_px: 1.0,
+            off: false,
         },
         0,
         false,

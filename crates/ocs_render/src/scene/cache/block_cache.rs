@@ -1764,7 +1764,7 @@ fn append_defn_entity(
     // here (`None`), so one walked space cannot bake its hides into the
     // block definitions every other space draws. Graph walks apply the
     // walk per instance instead.
-    if crate::scene::render_graph::block_member_layer_hidden(doc, &entity.common().layer, None) {
+    if crate::scene::render_graph::block_member_layer_hidden(doc, entity, None) {
         return;
     }
     // Annotative scale representation: bake only the current scale's copy
@@ -2784,7 +2784,8 @@ fn proto_numeric_key(
         | ((insert_layer_locked as u8) << 1)
         | ((selected as u8) << 2)
         | ((is_xref as u8) << 3)
-        | ((suppress_root_points as u8) << 4);
+        | ((suppress_root_points as u8) << 4)
+        | ((ins_layer.off as u8) << 5);
     ProtoNumericKey {
         linear: [
             matrix[0][0].to_bits(),
@@ -2932,6 +2933,7 @@ fn nested_prototype_key(
     style.extend(ctx.l0.pat.map(f32::to_bits));
     style.push(ctx.l0.lw_px.to_bits());
     style.push(ctx.l0_plottable as u32);
+    style.push(ctx.l0.off as u32);
     style.push(ctx.plot_visible as u32);
     style.push(ctx.insert_layer_locked as u32);
     style.push(ctx.pslt_factor.to_bits());
@@ -4499,6 +4501,11 @@ fn emit_wire(
     {
         return;
     }
+    // A member on layer 0 shows on the layer of the reference that places it;
+    // that layer being off hides it, and only it.
+    if lw.plot_l0 && ctx.l0.off {
+        return;
+    }
 
     if !matches!(lw.complex_walk, ComplexWalk::None) {
         let complex = if lw.lt_is_byblock {
@@ -5556,6 +5563,7 @@ mod compact_nested_tests {
                 pat_len: 0.0,
                 pat: [0.0; 8],
                 lw_px: 1.0,
+                off: false,
             },
             0,
             true,
@@ -5619,7 +5627,7 @@ mod compact_nested_tests {
                 0.0,
                 [0.0; 8],
                 1.0,
-                InheritStyle { color: [1.0; 4], pat_len: 0.0, pat: [0.0; 8], lw_px: 1.0 },
+                InheritStyle { color: [1.0; 4], pat_len: 0.0, pat: [0.0; 8], lw_px: 1.0, off: false },
                 0,
                 true,
                 false,
@@ -5698,6 +5706,7 @@ mod compact_nested_tests {
                 pat_len: 0.0,
                 pat: [0.0; 8],
                 lw_px: 1.0,
+                off: false,
             },
             0,
             true,
@@ -5984,6 +5993,7 @@ mod metrics_depth_tests {
             pat_len: 1.0,
             pat: [0.0; 8],
             lw_px: 1.0,
+            off: false,
         };
 
         let result = expand_insert(
@@ -6198,6 +6208,7 @@ mod stroke_run_tests {
                 pat_len: 0.0,
                 pat: [0.0; 8],
                 lw_px: 1.0,
+                off: false,
             },
             0,
             true,

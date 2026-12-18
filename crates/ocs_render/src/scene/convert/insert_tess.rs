@@ -53,6 +53,10 @@ pub fn append_insert_attribute_wires(
                 attr_entity.apply_transform(&Transform::from_translation(delta));
             }
             let attr = attr_entity.common();
+            // On layer 0 it shows on the insert's layer, off or not.
+            if render::is_effective_layer_zero(&attr.layer) && ins_layer.off {
+                continue;
+            }
             let (sub_color, sub_plen, sub_pat, sub_lw_px, own_aci) =
                 render::render_style_for_block_sub(
                     document,

@@ -250,6 +250,7 @@ fn a_nested_insert_places_its_annotative_attribute_for_the_current_scale() {
             pat_len: 0.0,
             pat: [0.0; 8],
             lw_px: 1.0,
+            off: false,
         };
         let wires = block_cache::expand_insert(
             &document,
@@ -348,6 +349,7 @@ fn attmode_keeps_entity_and_attribute_visibility_independent() {
                 pat_len: 0.0,
                 pat: [0.0; 8],
                 lw_px: 1.0,
+                off: false,
             },
             true,
             [0.0, 0.0, 0.0, 1.0],

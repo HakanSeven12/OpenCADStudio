@@ -220,7 +220,7 @@ pub fn infill_of(entity: &EntityType) -> Option<Infill> {
 
 /// The footprint's straight pieces, read from the drawing.
 fn footprint_segments(document: &Document, footprint: Handle) -> Option<(Vec<tie::Segment>, bool)> {
-    let points = tie::base_points(document, document.get_entity(footprint)?)?;
+    let points = footprint_points(document, document.get_entity(footprint)?)?;
     let (segments, closed) = tie::segments(&points);
     (!segments.is_empty()).then_some((segments, closed))
 }
@@ -272,10 +272,27 @@ pub fn footprint_at(document: &Document, point: [f64; 2], tolerance: f64) -> Opt
         .map(|(h, _)| h)
 }
 
-/// Whether `entity` can be graded from (a feature line; lot lines are not
-/// read as footprints yet).
+/// Whether `entity` can be graded from: a feature line or a lot line.
 pub fn is_footprint(entity: &EntityType) -> bool {
-    tie::arch(entity).is_some_and(|a| a.dxf_name == "AECC_FEATURE_LINE")
+    tie::arch(entity).is_some_and(|a| matches!(a.dxf_name.as_str(), "AECC_FEATURE_LINE" | "AECC_PARCEL_SEGMENT"))
+}
+
+/// A footprint's points with their elevations: a feature line's, or a lot
+/// line's run in its site's topology (the edge carrying its edge id).
+fn footprint_points(document: &Document, entity: &EntityType) -> Option<Vec<Vector3>> {
+    let Some(edge) = tie::arch(entity).and_then(|a| a.parcel_segment_edge()) else {
+        return tie::base_points(document, entity);
+    };
+    let handle = entity.common().handle.value();
+    let points = document.objects.values().find_map(|o| match o {
+        document::objects::ObjectType::Arch(a) if a.site_members().contains(&handle) => {
+            let topology = a.topology()?;
+            let index = topology.edge_ids.iter().position(|e| *e == edge)?;
+            Some(topology.edge_points(index))
+        }
+        _ => None,
+    })?;
+    (points.len() >= 2).then_some(points)
 }
 
 /// What the projections run to, ready for many projections.
@@ -508,7 +525,7 @@ fn check(spec: &Spec) -> Result<(), String> {
 fn work_out(document: &Document, link: &Link) -> Result<Graded, String> {
     check(&link.spec)?;
     let footprint = document.get_entity(link.footprint).ok_or("the footprint is gone")?;
-    let points = tie::base_points(document, footprint).ok_or("the footprint cannot be read")?;
+    let points = footprint_points(document, footprint).ok_or("the footprint cannot be read")?;
     let (segments, closed) = tie::segments(&points);
     let total = segments.last().map(|s| s.from + s.length).ok_or("the footprint has no length")?;
     let s = &link.spec;
@@ -766,7 +783,7 @@ fn group_lines(document: &Document, group: Handle) -> Vec<Vec<Vector3>> {
     for member in members_of(document, group) {
         let Some(entity) = document.get_entity(member) else { continue };
         if let Some(link) = link_of(entity) {
-            if let Some(points) = document.get_entity(link.footprint).and_then(|f| tie::base_points(document, f)) {
+            if let Some(points) = document.get_entity(link.footprint).and_then(|f| footprint_points(document, f)) {
                 out.push(points);
             }
             let Ok(graded) = work_out(document, &link) else { continue };
@@ -1151,7 +1168,17 @@ pub fn volumes(document: &Document, group: Handle, base: Handle) -> Result<(f64,
     let surface = group_surfaces(document, group).0.and_then(|s| engine_tin(document, s));
     let faces: Vec<[ocs_tin::Vector3; 3]> = match surface {
         Some(tin) => tin.drawn_triangles(),
-        None => faces_of(document, group).into_iter().map(|t| t.map(engine_point)).collect(),
+        // The overlay reads a triangle as on the left of its edges: the
+        // faces, triangulated either way round, are turned anticlockwise.
+        None => faces_of(document, group)
+            .into_iter()
+            .filter_map(|[a, b, c]| match cross(a, b, c) {
+                x if x > 0.0 => Some([a, b, c]),
+                x if x < 0.0 => Some([a, c, b]),
+                _ => None,
+            })
+            .map(|t| t.map(engine_point))
+            .collect(),
     };
     if faces.is_empty() {
         return Err("the grading group has no graded faces".into());

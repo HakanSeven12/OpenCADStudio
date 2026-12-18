@@ -11,6 +11,9 @@ fn drawing(dimtad: i16) -> Document {
     style.dimgap = 0.625;
     style.dimexo = 0.625;
     style.dimtad = dimtad;
+    // A new style has DIMZIN 0; the text is read as "10", trailing zeros
+    // suppressed.
+    style.dimzin = 8;
     doc.dim_styles.add(style).unwrap();
     doc
 }

@@ -676,3 +676,215 @@ fn double_click_on_another_attributed_block_still_opens_the_attribute_editor() {
     assert!(double_click_note(&mut app, note).is_some());
     assert_ne!(app.active_modal, Some(crate::app::ModalKind::ReviewNote));
 }
+
+// ── The selection card ──────────────────────────────────────────────────
+
+#[test]
+fn card_shows_for_one_selected_note() {
+    let mut app = app();
+    let note = place(&mut app, 0.0, "First.");
+    let i = app.active_tab;
+    assert!(app.review_note_card(i).is_none());
+    select_only(&mut app, note);
+    let (handle, entries, resolved) = app.review_note_card_content(i).unwrap();
+    assert_eq!(handle, note);
+    assert_eq!(entries.len(), 1);
+    assert!(!resolved);
+    assert!(app.review_note_card(i).is_some());
+}
+
+#[test]
+fn no_card_for_two_selected_objects() {
+    let mut app = app();
+    let first = place(&mut app, 0.0, "First.");
+    let second = place(&mut app, 5.0, "Second.");
+    let i = app.active_tab;
+    select_only(&mut app, first);
+    // Added to the selection, not in place of it.
+    app.tabs[i].scene.select_entity(second, false);
+    assert_eq!(app.tabs[i].scene.session.selection_set.selected.len(), 2);
+    assert!(app.review_note_card(i).is_none());
+}
+
+#[test]
+fn no_card_while_a_command_runs_or_the_dialog_is_open() {
+    let mut app = app();
+    let note = place(&mut app, 0.0, "First.");
+    let i = app.active_tab;
+    select_only(&mut app, note);
+    let _ = app.dispatch_command("LINE");
+    assert!(app.tabs[i].active_cmd.is_some());
+    assert!(app.review_note_card(i).is_none());
+    app.tabs[i].active_cmd = None;
+    open(&mut app, note);
+    assert!(app.review_note_card(i).is_none());
+}
+
+#[test]
+fn no_card_for_a_selection_that_is_not_a_note() {
+    let mut app = app();
+    let i = app.active_tab;
+    let line = document::entities::Line::from_coords(0.0, 0.0, 0.0, 10.0, 0.0, 0.0);
+    let handle = app.tabs[i].scene.add_entity(EntityType::Line(line));
+    select_only(&mut app, handle);
+    assert!(app.review_note_card(i).is_none());
+}
+
+#[test]
+fn selecting_a_note_does_not_dirty_the_tab_or_add_undo() {
+    let mut app = app();
+    let note = place(&mut app, 0.0, "First.");
+    let i = app.active_tab;
+    app.tabs[i].dirty = false;
+    let before = undo_count(&app);
+    select_only(&mut app, note);
+    let _ = app.review_note_card(i);
+    app.finish_all_pending_history();
+    assert_eq!(undo_count(&app), before);
+    assert!(!app.tabs[i].dirty);
+}
+
+#[test]
+fn the_card_edit_button_opens_the_dialog() {
+    let mut app = app();
+    let note = place(&mut app, 0.0, "First.");
+    let _ = app.on_review_note(ReviewNoteMsg::Open(note));
+    assert_eq!(app.active_modal, Some(crate::app::ModalKind::ReviewNote));
+}
+
+// ── The card folds away on a click outside it ──────────────────────────
+
+/// A press on the canvas at the screen point of `world`.
+fn press_at(app: &mut OpenCADStudio, world: glam::DVec3) {
+    let i = app.active_tab;
+    let (width, height) = app.tabs[i].scene.selection.borrow().view.vp_size;
+    let bounds = iced::Rectangle {
+        x: 0.0,
+        y: 0.0,
+        width,
+        height,
+    };
+    let at = app.tabs[i]
+        .scene
+        .view_state
+        .camera
+        .borrow()
+        .project(world, bounds)
+        .unwrap();
+    app.tabs[i].scene.selection.borrow_mut().input.last_move_pos =
+        Some(iced::Point::new(at.x, at.y));
+    let _ = app.on_viewport_left_press();
+}
+
+/// The middle of the marker of `handle`.
+fn marker_middle(app: &OpenCADStudio, handle: document::Handle) -> glam::DVec3 {
+    let note = note_at(app, handle);
+    glam::DVec3::new(
+        note.insert_point.x + 0.5 * note.x_scale(),
+        note.insert_point.y + 0.5 * note.y_scale(),
+        0.0,
+    )
+}
+
+#[test]
+fn a_click_outside_folds_the_card_and_keeps_the_selection() {
+    let mut app = app();
+    let note = place(&mut app, 0.0, "First.");
+    let i = app.active_tab;
+    select_only(&mut app, note);
+    assert!(app.review_note_card(i).is_some());
+    let far =
+        marker_middle(&app, note) + glam::DVec3::new(note_at(&app, note).x_scale() * 4.0, 0.0, 0.0);
+    press_at(&mut app, far);
+    assert!(app.review_note_card(i).is_none());
+    assert!(app.tabs[i]
+        .scene
+        .session
+        .selection_set
+        .selected
+        .contains(&note));
+    // The click only folds the card: no selection starts, and its release
+    // finishes nothing.
+    assert!(app.tabs[i]
+        .scene
+        .selection
+        .borrow()
+        .input
+        .left_press_pos
+        .is_none());
+    let _ = app.on_viewport_left_release();
+    assert!(
+        !app.tabs[i]
+            .scene
+            .selection
+            .borrow()
+            .input
+            .click_window_first_press
+    );
+    assert!(app.tabs[i]
+        .scene
+        .session
+        .selection_set
+        .selected
+        .contains(&note));
+}
+
+#[test]
+fn the_next_click_outside_works_as_usual() {
+    let mut app = app();
+    let note = place(&mut app, 0.0, "First.");
+    let i = app.active_tab;
+    select_only(&mut app, note);
+    let far =
+        marker_middle(&app, note) + glam::DVec3::new(note_at(&app, note).x_scale() * 4.0, 0.0, 0.0);
+    press_at(&mut app, far);
+    press_at(&mut app, far);
+    assert!(app.tabs[i]
+        .scene
+        .selection
+        .borrow()
+        .input
+        .left_press_pos
+        .is_some());
+}
+
+#[test]
+fn a_click_on_the_marker_opens_the_card_again() {
+    let mut app = app();
+    let note = place(&mut app, 0.0, "First.");
+    let i = app.active_tab;
+    select_only(&mut app, note);
+    let far =
+        marker_middle(&app, note) + glam::DVec3::new(note_at(&app, note).x_scale() * 4.0, 0.0, 0.0);
+    press_at(&mut app, far);
+    assert!(app.review_note_card(i).is_none());
+    let middle = marker_middle(&app, note);
+    press_at(&mut app, middle);
+    assert!(app.review_note_card(i).is_some());
+}
+
+#[test]
+fn a_click_on_the_marker_keeps_the_card_open() {
+    let mut app = app();
+    let note = place(&mut app, 0.0, "First.");
+    let i = app.active_tab;
+    select_only(&mut app, note);
+    let middle = marker_middle(&app, note);
+    press_at(&mut app, middle);
+    assert!(app.review_note_card(i).is_some());
+}
+
+#[test]
+fn selecting_the_note_again_opens_the_card() {
+    let mut app = app();
+    let note = place(&mut app, 0.0, "First.");
+    let i = app.active_tab;
+    select_only(&mut app, note);
+    let far =
+        marker_middle(&app, note) + glam::DVec3::new(note_at(&app, note).x_scale() * 4.0, 0.0, 0.0);
+    press_at(&mut app, far);
+    assert!(app.review_note_card(i).is_none());
+    app.tabs[i].scene.session.deselect_all();
+    select_only(&mut app, note);
+    assert!(app.review_note_card(i).is_some());
+}

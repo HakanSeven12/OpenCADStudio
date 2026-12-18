@@ -355,6 +355,9 @@ pub struct Pipeline {
     /// `gpu_preview_wires`, or the dragged text vanishes until release re-tesses
     /// it back into the base set (issue #316).
     pub(in crate::scene) text_preview_gpu: Vec<text_gpu::TextGpu>,
+    /// The view the fills' visibility masks were last worked out for
+    /// ([`Pipeline::compute_hatch_lod`]).
+    hatch_lod_view: Option<HatchLodView>,
     /// Per-frame silhouette line lists from the kernel mesh and current view.
     silhouette_chunks: Vec<SilhouetteChunk>,
     silhouette_source_key: (usize, usize, u64),
@@ -2363,6 +2366,21 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         clip_w: u32,
         clip_h: u32,
     ) {
+        let view = HatchLodView {
+            view_rot,
+            eye,
+            clip: [clip_w, clip_h],
+            fills: [
+                self.hatch_gpu.resident_generation(),
+                self.hatch_translucent_gpu.resident_generation(),
+            ],
+        };
+        // A pan in a parallel view leaves the last pass's answers standing
+        // until it moves past the offscreen margin: skip the walk over every
+        // fill and the upload of the masks.
+        if self.hatch_lod_view.is_some_and(|last| last.still_holds(&view)) {
+            return;
+        }
         let perf_started = crate::perf::enabled().then(iced::time::Instant::now);
         let visible = |aabb: [f64; 4]| {
             !aabb_below_pixel(aabb, view_rot, eye, clip_w, clip_h, 2.0)
@@ -2370,6 +2388,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         };
         let instance_count = self.hatch_gpu.update_visibility(queue, visible)
             + self.hatch_translucent_gpu.update_visibility(queue, visible);
+        self.hatch_lod_view = Some(view);
         if instance_count == 0 {
             return;
         }
@@ -5429,8 +5448,27 @@ pub(crate) struct HatchLodView {
 
 impl HatchLodView {
     /// Whether the visibility worked out for `self` still holds for `now`.
-    pub(crate) fn still_holds(&self, _now: &HatchLodView) -> bool {
-        false
+    ///
+    /// In a parallel view a pan moves every fill across the screen by the
+    /// same amount and changes no fill's size, so the sub-pixel test gives
+    /// the same answers. The offscreen test keeps a margin of
+    /// [`OFFSCREEN_MARGIN_FRAC`] of the view on each side, so nothing it
+    /// culled can reach the screen before the pan has moved past that margin.
+    /// A fill it kept may leave the screen; drawing it costs only the clipped
+    /// triangles. Anything else (a zoom, an orbit, a resize, new fills, a
+    /// perspective view) works it out again.
+    pub(crate) fn still_holds(&self, now: &HatchLodView) -> bool {
+        if self.fills != now.fills || self.clip != now.clip || self.view_rot != now.view_rot {
+            return false;
+        }
+        // Only a parallel projection keeps every size through a pan.
+        if self.view_rot.row(3) != glam::Vec4::W {
+            return false;
+        }
+        let moved = self.view_rot * (now.eye - self.eye).as_vec3().extend(0.0);
+        let [w, h] = self.clip.map(|side| side as f32);
+        (moved.x * 0.5 * w).abs() <= w * OFFSCREEN_MARGIN_FRAC
+            && (moved.y * 0.5 * h).abs() <= h * OFFSCREEN_MARGIN_FRAC
     }
 }
 

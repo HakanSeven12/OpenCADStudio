@@ -2249,6 +2249,7 @@ impl Pipeline {
             block_text_highlight_gpu: Vec::new(),
             text_highlight_gpu: Vec::new(),
             text_preview_gpu: Vec::new(),
+            hatch_lod_view: None,
             silhouette_chunks: Vec::new(),
             silhouette_source_key: (usize::MAX, usize::MAX, u64::MAX),
             silhouette_source_groups: Vec::new(),

@@ -2638,6 +2638,8 @@ impl OpenCADStudio {
                     handles: candidates,
                     modifiers: None,
                     entity_pick: None,
+                    before: None,
+                    live: None,
                 });
                 return Some(Task::none());
             }

@@ -247,6 +247,8 @@ pub(in crate::app) use plugin_grips::SETTLE_WATCHDOG;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod document_delta_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
+mod selection_cycle_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod image_attach_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod plugin_grips_tests;
@@ -1474,6 +1476,11 @@ impl OpenCADStudio {
                     return task;
                 }
             }
+        }
+        // Enter (or Space) closes the overlapping-objects list keeping its
+        // pick instead of reaching the command line.
+        if self.selection_ui.cycle_candidates.is_some() && matches!(msg, Message::CommandLine(CommandLineMsg::Finalize)) {
+            return self.update_selection_cycle(crate::ui::popup::cycle_popup::SelectionCycleMsg::Accept);
         }
         // The open right-click context menu owns the keyboard the same way:
         // arrows / Enter / mnemonic letters drive it, any other key closes it

@@ -1,7 +1,9 @@
 //! Selection-cycling list box — shown at the cursor when a click lands on
 //! two or more overlapping objects. Each row shows the object's drawn color
-//! swatch, its type, and (right-aligned) its layer; clicking a row adds that
-//! object to the current selection. Clicking outside dismisses it.
+//! swatch, its type, and (right-aligned) its layer. For a selection click
+//! the first object is picked at once and the row under the cursor takes
+//! its place; clicking a row, clicking outside or Enter closes the box
+//! keeping the pick.
 
 use iced::alignment::Horizontal;
 use iced::widget::{button, column, container, mouse_area, opaque, row, rule, space, text};
@@ -128,6 +130,10 @@ pub enum SelectionCycleMsg {
     /// Cursor left a cycling-list row; clear the preview only if it still
     /// points at this row (guards against enter/exit event reordering).
     HoverExit(document::Handle),
-    /// Dismiss the selection-cycling list box without picking.
+    /// Dismiss the selection-cycling list box (a selection click keeps the
+    /// object it has picked live).
     Cancel,
+    /// Enter: keep the live pick, or take the row under the cursor (else
+    /// the first one).
+    Accept,
 }

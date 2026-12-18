@@ -1694,6 +1694,8 @@ impl OpenCADStudio {
                             handles: cands,
                             modifiers: None,
                             entity_pick: Some(pick_wcs),
+                            before: None,
+                            live: None,
                         });
                         return Task::none();
                     }
@@ -2580,13 +2582,21 @@ properties={:.1}ms picked={}",
                                 cands.into_iter().filter(|h| seen.insert(*h)).collect();
                             if cands.len() >= 2 {
                                 // Overlap: open the list box at the cursor.
+                                let first = cands[0];
                                 self.selection_ui.cycle_candidates = Some(crate::app::SelectionCycle {
                                     tab_id: self.tabs[i].id,
                                     point: p_full,
                                     handles: cands,
                                     modifiers: Some((self.keys.shift_down, self.selection_ui.select_remove_mode)),
                                     entity_pick: None,
+                                    before: Some({
+                                        let set = &self.tabs[i].scene.session.selection_set;
+                                        (set.selected.iter().copied().collect(), set.selected_order.clone())
+                                    }),
+                                    live: None,
                                 });
+                                // The first candidate is picked at once.
+                                self.preview_cycle_pick(first);
                                 handled_by_cycling = true;
                             }
                         }

@@ -413,6 +413,12 @@ struct SelectionCycle {
     /// A command's object pick (TRIM, EXTEND, ...): the picked point, fed
     /// with the chosen object.
     entity_pick: Option<glam::DVec3>,
+    /// A selection click's list (`modifiers` set): the selection before it
+    /// opened. The list box picks live, as the first candidate on opening
+    /// and each row the cursor rests on, on top of this.
+    before: Option<(Vec<document::Handle>, Vec<document::Handle>)>,
+    /// The candidate the live pick has applied.
+    live: Option<document::Handle>,
 }
 
 /// The settled hover pick skips its wire sweep when the pick aperture holds

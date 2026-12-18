@@ -220,8 +220,17 @@ pub enum MenuRow {
     },
 }
 
+/// The ribbon icon of the command a menu line starts (`DRAWORDER F` has
+/// DRAWORDER's).
 fn command_icon(command: &str) -> Option<MenuIcon> {
-    crate::modules::registry::command_icon(command).map(MenuIcon::Tool)
+    crate::modules::registry::command_icon(command.split_whitespace().next()?).map(MenuIcon::Tool)
+}
+
+/// A context-menu row's own icon, for a row no ribbon command stands for.
+macro_rules! menu_art {
+    ($file:literal) => {
+        MenuIcon::Tool(include_bytes!(concat!("../../../../../assets/icons/", $file)))
+    };
 }
 
 /// A keyboard-navigable row in display order: either an item or a submenu
@@ -651,7 +660,7 @@ fn command_rows(
         rows.push(MenuRow::Submenu {
             id: SubmenuId::SnapOverrides,
             label: t!("Snap Overrides").into_owned(),
-            icon: None,
+            icon: command_icon("OSNAP"),
             items: snap_override_items(),
             open: open_submenu == Some(SubmenuId::SnapOverrides),
         });
@@ -671,7 +680,7 @@ fn recent_input_submenu(mut items: Vec<MenuItem>, open_submenu: Option<SubmenuId
     MenuRow::Submenu {
         id: SubmenuId::RecentInput,
         label: t!("Recent Input").into_owned(),
-        icon: None,
+        icon: Some(menu_art!("recent_input.svg")),
         items,
         open: open_submenu == Some(SubmenuId::RecentInput),
     }
@@ -783,7 +792,7 @@ fn idle_rows(
     rows.push(MenuRow::Submenu {
         id: SubmenuId::Clipboard,
         label: t!("Clipboard").into_owned(),
-        icon: None,
+        icon: command_icon("PASTECLIP"),
         items: vec![
             cmd(t!("Cut").into_owned(), "CUTCLIP").enabled(has_selection),
             cmd(t!("Copy").into_owned(), "COPYCLIP").enabled(has_selection),
@@ -905,15 +914,18 @@ fn idle_rows(
             icon: command_icon("DRAWORDER_FRONT"),
             items: vec![
                 cmd(t!("Bring to Front").into_owned(), "DRAWORDER F"),
-                cmd(t!("Send to Back").into_owned(), "DRAWORDER B"),
+                cmd(t!("Send to Back").into_owned(), "DRAWORDER B")
+                    .icon(menu_art!("modify_draworder_back.svg")),
                 MenuItem::new(
                     t!("Bring Above Object").into_owned(),
                     MenuAction::DrawOrderPickRef(true),
-                ),
+                )
+                .icon(menu_art!("modify_draworder_above.svg")),
                 MenuItem::new(
                     t!("Send Under Object").into_owned(),
                     MenuAction::DrawOrderPickRef(false),
-                ),
+                )
+                .icon(menu_art!("modify_draworder_under.svg")),
             ],
             open: open_submenu == Some(SubmenuId::DrawOrder),
         });
@@ -957,18 +969,18 @@ fn idle_rows(
 
     // ── Selection tools ────────────────────────────────────────────────
     if has_selection {
-        rows.push(MenuRow::Item(MenuItem::new(
-            t!("Select Similar").into_owned(),
-            MenuAction::SelectSimilar,
-        )));
-        rows.push(MenuRow::Item(MenuItem::new(
-            t!("Invert Selection").into_owned(),
-            MenuAction::InvertSelection,
-        )));
-        rows.push(MenuRow::Item(MenuItem::new(
-            t!("Deselect All").into_owned(),
-            MenuAction::DeselectAll,
-        )));
+        rows.push(MenuRow::Item(
+            MenuItem::new(t!("Select Similar").into_owned(), MenuAction::SelectSimilar)
+                .icon(menu_art!("select_similar.svg")),
+        ));
+        rows.push(MenuRow::Item(
+            MenuItem::new(t!("Invert Selection").into_owned(), MenuAction::InvertSelection)
+                .icon(menu_art!("select_invert.svg")),
+        ));
+        rows.push(MenuRow::Item(
+            MenuItem::new(t!("Deselect All").into_owned(), MenuAction::DeselectAll)
+                .icon(menu_art!("select_none.svg")),
+        ));
     }
     if !has_selection {
         rows.push(MenuRow::Item(cmd(
@@ -976,10 +988,10 @@ fn idle_rows(
             "SELECTALL",
         )));
     }
-    rows.push(MenuRow::Item(MenuItem::new(
-        t!("Quick Select...").into_owned(),
-        MenuAction::QuickSelect,
-    )));
+    rows.push(MenuRow::Item(
+        MenuItem::new(t!("Quick Select...").into_owned(), MenuAction::QuickSelect)
+            .command_icon("QSELECT"),
+    ));
     rows.push(MenuRow::Item(cmd(t!("Filter...").into_owned(), "FILTER")));
     // The drawing's saved filters open below the row, in the menu (#2611):
     // one click applies one, no dialog.
@@ -987,7 +999,7 @@ fn idle_rows(
         rows.push(MenuRow::Submenu {
             id: SubmenuId::SavedFilters,
             label: t!("Apply saved filter").into_owned(),
-            icon: None,
+            icon: command_icon("FILTER"),
             items: saved_filters
                 .iter()
                 .map(|name| cmd(name.clone(), &format!("FILTER {name}")))

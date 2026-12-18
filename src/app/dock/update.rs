@@ -1153,7 +1153,7 @@ impl OpenCADStudio {
         } else {
             0.0
         };
-        let tab = &self.tabs[self.active_tab];
+        let tab = &self.tabs[self.main_window_tab_index()];
         let bottom = tab.dock_inset.map_or(0.0, |d| d.2);
         (self.win_size.0, tab.scene.selection.borrow().view.vp_size.1 + tabs + bottom)
     }

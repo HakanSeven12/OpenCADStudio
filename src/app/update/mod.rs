@@ -76,6 +76,15 @@ pub(crate) fn is_modal_blocked_key_msg(msg: &Message) -> bool {
     )
 }
 
+#[inline]
+pub(in crate::app) fn unwrap_doc_window(msg: &Message) -> &Message {
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Message::DocWindow(_, inner) = msg {
+        return inner.as_ref();
+    }
+    msg
+}
+
 /// An arrow key for a dialog list: its direction, and whether Shift is held.
 /// A key comes as a frame's `ArrowKeyPressed` or as a shortcut name.
 fn list_arrow(msg: &Message) -> Option<(ArrowKey, bool)> {
@@ -104,7 +113,7 @@ fn list_arrow(msg: &Message) -> Option<(ArrowKey, bool)> {
 }
 
 fn perf_message_label(msg: &Message) -> &'static str {
-    match msg {
+    match unwrap_doc_window(msg) {
         Message::Viewport(ViewportMsg::LeftPressAt(_))
         | Message::Viewport(ViewportMsg::LeftPress)
         | Message::Pane(PaneMsg::Press(_))
@@ -909,8 +918,9 @@ impl OpenCADStudio {
         // A cursor position does not change drawing-wide ribbon variables.
         // Keep FRAME/UOSNAP/ATTMODE sync for edits, input and tab changes,
         // not for every mouse packet in a dense scene.
+        let inner_msg = unwrap_doc_window(&msg);
         let pointer_motion = matches!(
-            &msg,
+            inner_msg,
             Message::Viewport(ViewportMsg::Move(_))
                 | Message::Pane(PaneMsg::Move(_, _))
                 | Message::ViewCube(ViewCubeMsg::CursorMoved(..))
@@ -918,7 +928,7 @@ impl OpenCADStudio {
         // A click in the drawing or typing a command hands the keys back
         // from the Layer manager's table and the panel lists.
         if matches!(
-            &msg,
+            inner_msg,
             Message::Viewport(ViewportMsg::LeftPressAt(_))
                 | Message::Viewport(ViewportMsg::LeftPress)
                 | Message::Pane(PaneMsg::Press(_))

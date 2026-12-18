@@ -9799,6 +9799,9 @@ tool-windows =
     .detach = Open in its own window
     .command-history = Command History
     .drop-file-hint = ວາງໄຟລ໌ເພື່ອເປີດ ຫຼື ແຊກ
+    .move-to-new-window = ຍ້າຍໄປໜ້າຕ່າງໃໝ່
+    .dock-to-main-window = ຕິດໃສ່ໜ້າຕ່າງຫຼັກ
+    .click-to-activate = ຄລິກເພື່ອເປີດໃຊ້
 
 ifccad-ui =
     .alpha-title = IFCCAD alpha — save warning

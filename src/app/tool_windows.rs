@@ -90,6 +90,8 @@ pub(crate) struct ToolDrag {
 pub(crate) enum Detached {
     Tool(ModalKind),
     Panel(crate::ui::dock::PanelId),
+    /// A drawing tab detached into its own top-level peer window (stable `DocumentTab.id`).
+    Document(u64),
 }
 
 /// A window of its own (desktop).
@@ -111,6 +113,10 @@ pub(crate) struct OsWindow {
     /// Counts the pointer entering and leaving this window, so only the
     /// latest one's timer folds or unfolds it.
     pub fold_gen: u64,
+    /// Detached document window: whether the OS window is currently maximized.
+    pub maximized: bool,
+    /// Detached document window: whether its custom title bar is pressed.
+    pub title_bar_pressed: bool,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -130,6 +136,8 @@ impl OsWindow {
             opener,
             folded: false,
             fold_gen: 0,
+            maximized: false,
+            title_bar_pressed: false,
         }
     }
 }
@@ -156,6 +164,9 @@ const CASCADE: f32 = 28.0;
 #[cfg(not(target_arch = "wasm32"))]
 static MAIN_WINDOW: std::sync::Mutex<Option<iced::window::Id>> = std::sync::Mutex::new(None);
 
+#[cfg(not(target_arch = "wasm32"))]
+static DOC_WINDOWS: std::sync::Mutex<Vec<iced::window::Id>> = std::sync::Mutex::new(Vec::new());
+
 /// Desktop: remember the main window so the event subscription can tell its
 /// keys from those typed into a window of its own.
 #[cfg(not(target_arch = "wasm32"))]
@@ -176,16 +187,39 @@ pub(crate) fn is_main_window(id: iced::window::Id) -> bool {
         .unwrap_or(true)
 }
 
-/// The redraws of the main window, for the subscriptions that tick until the
-/// drawing has drawn something. `window::frames` follows every window: with
-/// a dialog in a window of its own, each of its frames ticks them, each tick
-/// redraws every window, the dialog's window is painted first again and the
-/// main window — the one they wait for — never paints, so they never stop
-/// and no new dialog is ever measured for its window.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn register_document_window(id: iced::window::Id) {
+    if let Ok(mut docs) = DOC_WINDOWS.lock() {
+        if !docs.contains(&id) {
+            docs.push(id);
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn unregister_document_window(id: iced::window::Id) {
+    if let Ok(mut docs) = DOC_WINDOWS.lock() {
+        docs.retain(|&w| w != id);
+    }
+}
+
+/// Whether `id` is a detached peer drawing window.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn is_document_window(id: iced::window::Id) -> bool {
+    DOC_WINDOWS
+        .lock()
+        .map(|docs| docs.contains(&id))
+        .unwrap_or(false)
+}
+
+/// The redraws of the main window or any detached document window, for the
+/// subscriptions that tick until the drawing has drawn something.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn main_window_frames() -> iced::Subscription<iced::time::Instant> {
     iced::event::listen_raw(|event, _status, id| match event {
-        iced::Event::Window(iced::window::Event::RedrawRequested(at)) if is_main_window(id) => {
+        iced::Event::Window(iced::window::Event::RedrawRequested(at))
+            if is_main_window(id) || is_document_window(id) =>
+        {
             Some(at)
         }
         _ => None,
@@ -547,7 +581,7 @@ impl OpenCADStudio {
     /// command line gives the keyboard back to the drawing.
     fn route_tool_keyboard(&mut self, msg: Message) -> Message {
         if matches!(
-            msg,
+            super::update::unwrap_doc_window(&msg),
             Message::Viewport(ViewportMsg::LeftPress)
                 | Message::Viewport(ViewportMsg::LeftPressAt(_))
                 | Message::Viewport(ViewportMsg::RightPress)
@@ -928,6 +962,9 @@ impl OpenCADStudio {
             return Task::none();
         };
         let Detached::Panel(panel) = window.content else {
+            if let Detached::Document(tab_id) = window.content {
+                return self.reattach_tab(tab_id, None);
+            }
             return Task::none();
         };
         self.dock_ui.dock.detached.remove(&panel);
@@ -971,6 +1008,12 @@ impl OpenCADStudio {
                 }
             }
             Detached::Panel(panel) => self.dock_set_open(panel, false),
+            Detached::Document(tab_id) => {
+                // Closing a detached document window runs the normal tab-close
+                // flow (which prompts to save if dirty). `reconcile_os_windows`
+                // closes the OS window once the tab is actually removed.
+                return self.update(Message::Tab(crate::ui::messages::TabMsg::Close(tab_id)));
+            }
         };
         let back = self.focus_opener(&window);
         self.windows.os_windows.retain(|window| window.id != id);
@@ -1064,7 +1107,20 @@ impl OpenCADStudio {
 
     /// A window of its own went away (closed by us or by the system).
     pub(crate) fn os_window_closed(&mut self, id: iced::window::Id) {
+        unregister_document_window(id);
+        let closed_doc = self
+            .windows
+            .os_windows
+            .iter()
+            .find(|window| window.id == id)
+            .and_then(|window| match window.content {
+                Detached::Document(tab_id) => Some(tab_id),
+                _ => None,
+            });
         self.windows.os_windows.retain(|window| window.id != id);
+        if let Some(tab_id) = closed_doc {
+            self.windows.detached_tabs.remove(&tab_id);
+        }
         for tool in &mut self.tool_ui.tool_windows {
             if tool.window == Some(id) {
                 tool.window = None;
@@ -1171,6 +1227,11 @@ impl OpenCADStudio {
                 // up as a window.
                 self.dock_ui.dock.tool_windows.insert(pallet_key(panel), placement);
             }
+            Some(Detached::Document(tab_id)) => {
+                if let Some(slot) = self.windows.detached_tabs.get_mut(&tab_id) {
+                    *slot = placement;
+                }
+            }
             None => {}
         }
     }
@@ -1180,6 +1241,10 @@ impl OpenCADStudio {
     /// whose tool closed or whose pallet hid or came back into the dock.
     pub(crate) fn reconcile_os_windows(&mut self) -> Task<Message> {
         let mut tasks = Vec::new();
+        // Clean up detached entries for tabs that were closed.
+        self.windows
+            .detached_tabs
+            .retain(|&tab_id, _| self.tabs.iter().any(|tab| tab.id == tab_id && !tab.is_start));
         // Close what lost its reason to be open.
         let stale: Vec<iced::window::Id> = self
             .windows.os_windows
@@ -1192,6 +1257,10 @@ impl OpenCADStudio {
                 Detached::Panel(panel) => {
                     !self.dock_ui.dock.detached.contains_key(&panel) || !self.dock_panel_wanted(panel)
                 }
+                Detached::Document(tab_id) => {
+                    !self.windows.detached_tabs.contains_key(&tab_id)
+                        || !self.tabs.iter().any(|tab| tab.id == tab_id)
+                }
             })
             .map(|window| window.id)
             .collect();
@@ -1202,6 +1271,7 @@ impl OpenCADStudio {
             .copied()
             .collect();
         for id in stale {
+            unregister_document_window(id);
             self.windows.os_windows.retain(|window| window.id != id);
             for tool in &mut self.tool_ui.tool_windows {
                 if tool.window == Some(id) {
@@ -1374,6 +1444,46 @@ impl OpenCADStudio {
                     .chain(hide_titlebar_buttons(id)),
             );
         }
+        // Detached drawing tabs: opened as independent top-level peer windows
+        // (Level::Normal, unparented, reusing the single custom title bar).
+        let docs: Vec<(u64, WindowPlacement, String)> = self
+            .windows
+            .detached_tabs
+            .iter()
+            .filter_map(|(&tab_id, &placement)| {
+                let already_open = self
+                    .windows
+                    .os_windows
+                    .iter()
+                    .any(|w| w.content == Detached::Document(tab_id));
+                if already_open {
+                    return None;
+                }
+                let tab = self.tabs.iter().find(|t| t.id == tab_id && !t.is_start)?;
+                let title = if tab.dirty {
+                    format!("● {} — OpenCADStudio", tab.tab_display_name())
+                } else {
+                    format!("{} — OpenCADStudio", tab.tab_display_name())
+                };
+                Some((tab_id, placement, title))
+            })
+            .collect();
+        for (tab_id, mut placement, title) in docs {
+            if !placement.is_usable() {
+                placement = WindowPlacement {
+                    x: f32::NAN,
+                    y: f32::NAN,
+                    w: 1080.0,
+                    h: 720.0,
+                };
+            }
+            let (id, open) = open_document_window(placement, title);
+            register_document_window(id);
+            self.windows
+                .os_windows
+                .push(OsWindow::new(id, Detached::Document(tab_id), placement, None));
+            tasks.push(open);
+        }
         Task::batch(tasks)
     }
 
@@ -1383,6 +1493,18 @@ impl OpenCADStudio {
         Some(match window.content {
             Detached::Tool(kind) => self.modal_title_for(kind),
             Detached::Panel(panel) => crate::t!(panel.title()).into_owned(),
+            Detached::Document(tab_id) => self
+                .tabs
+                .iter()
+                .find(|tab| tab.id == tab_id)
+                .map(|tab| {
+                    if tab.dirty {
+                        format!("● {} — OpenCADStudio", tab.tab_display_name())
+                    } else {
+                        format!("{} — OpenCADStudio", tab.tab_display_name())
+                    }
+                })
+                .unwrap_or_else(|| "OpenCADStudio".to_string()),
         })
     }
 
@@ -1484,6 +1606,9 @@ impl OpenCADStudio {
                     .width(Fill)
                     .height(Fill)
                     .into()
+            }
+            Detached::Document(tab_id) => {
+                return self.view_detached_document(window, tab_id);
             }
         };
         // A pallet's window on the pallet surface, as a pallet floating in
@@ -1656,6 +1781,8 @@ pub(crate) fn float_os_windows(
     // manager's colour picker, #4248) must not raise the pallet over it.
     let mut order: Vec<_> = windows
         .iter()
+        // Detached drawing windows are normal peer windows, never forced AlwaysOnTop.
+        .filter(|window| !matches!(window.content, Detached::Document(_)))
         .map(|window| {
             let dialog = matches!(window.content, Detached::Tool(_));
             ((dialog, Some(window.id) == focused), window.id)
@@ -1943,6 +2070,320 @@ fn open_window(
         open.map(|_| Message::Noop)
     };
     (id, open)
+}
+
+/// Open an independent peer window for a detached drawing tab.
+#[cfg(not(target_arch = "wasm32"))]
+fn open_document_window(
+    placement: WindowPlacement,
+    _title: String,
+) -> (iced::window::Id, Task<Message>) {
+    let position = if placement.x.is_finite() && placement.y.is_finite() {
+        let scale = crate::ui::icons::scale_factor();
+        iced::window::Position::Specific(Point::new(placement.x / scale, placement.y / scale))
+    } else {
+        iced::window::Position::Default
+    };
+    let (id, open) = iced::window::open(iced::window::Settings {
+        size: Size::new(placement.w.max(480.0), placement.h.max(320.0)),
+        position,
+        min_size: Some(Size::new(480.0, 320.0)),
+        resizable: true,
+        decorations: !crate::ui::title_bar::frameless(),
+        exit_on_close_request: false,
+        level: iced::window::Level::Normal,
+        icon: super::helpers::build_window_icon()
+            .and_then(|rgba| iced::window::icon::from_rgba(rgba, 32, 32).ok()),
+        #[cfg(target_os = "linux")]
+        platform_specific: iced::window::settings::PlatformSpecific {
+            application_id: crate::io::file_association::APP_ID.to_string(),
+            ..Default::default()
+        },
+        #[cfg(target_os = "macos")]
+        platform_specific: iced::window::settings::PlatformSpecific {
+            title_hidden: crate::ui::title_bar::drawn(),
+            titlebar_transparent: crate::ui::title_bar::drawn(),
+            fullsize_content_view: crate::ui::title_bar::drawn(),
+        },
+        ..iced::window::Settings::default()
+    });
+    let open = open.then(iced::window::gain_focus);
+    (id, open)
+}
+
+// ── Detached drawing tab management ────────────────────────────────────────
+
+/// MIME type used for Wayland drag-and-drop of detached drawing tabs.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) const TAB_DRAG_MIME: &str = "application/x-opencadstudio-tab";
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn encode_tab_drag(tab_id: u64) -> Vec<u8> {
+    tab_id.to_le_bytes().to_vec()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn decode_tab_drag(data: &[u8]) -> Option<u64> {
+    data.try_into().ok().map(u64::from_le_bytes)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl OpenCADStudio {
+    pub(crate) fn is_tab_detached(&self, tab_id: u64) -> bool {
+        self.windows.detached_tabs.contains_key(&tab_id)
+    }
+
+    pub(crate) fn is_tab_detached_idx(&self, idx: usize) -> bool {
+        self.tabs
+            .get(idx)
+            .is_some_and(|tab| self.is_tab_detached(tab.id))
+    }
+
+    pub(crate) fn doc_window_id(&self, tab_id: u64) -> Option<iced::window::Id> {
+        self.windows
+            .os_windows
+            .iter()
+            .find(|w| w.content == Detached::Document(tab_id))
+            .map(|w| w.id)
+    }
+
+    pub(crate) fn doc_window_tab_id(&self, id: iced::window::Id) -> Option<u64> {
+        self.windows.os_windows.iter().find_map(|w| match w.content {
+            Detached::Document(tab_id) if w.id == id => Some(tab_id),
+            _ => None,
+        })
+    }
+
+    /// Index of the tab rendered inside the main window's canvas.
+    pub(crate) fn main_window_tab_index(&self) -> usize {
+        if !self.is_tab_detached_idx(self.active_tab) {
+            return self.active_tab;
+        }
+        if let Some(id) = self.windows.main_window_tab_id {
+            if let Some(idx) = self
+                .tabs
+                .iter()
+                .position(|tab| tab.id == id && !self.is_tab_detached(tab.id))
+            {
+                return idx;
+            }
+        }
+        if let Some(idx) = self
+            .tabs
+            .iter()
+            .position(|tab| !tab.is_start && !self.is_tab_detached(tab.id))
+        {
+            return idx;
+        }
+        if let Some(idx) = self.tabs.iter().position(|tab| tab.is_start) {
+            return idx;
+        }
+        self.active_tab.min(self.tabs.len().saturating_sub(1))
+    }
+
+    /// Detaches drawing tab `tab_id` into its own top-level peer OS window.
+    pub(crate) fn detach_tab(&mut self, tab_id: u64, at: Option<Point>) -> Task<Message> {
+        let Some(idx) = self.tabs.iter().position(|tab| tab.id == tab_id) else {
+            return Task::none();
+        };
+        if self.tabs[idx].is_start {
+            return Task::none();
+        }
+        if self.is_tab_detached(tab_id) {
+            return self
+                .doc_window_id(tab_id)
+                .map(iced::window::gain_focus)
+                .unwrap_or_else(Task::none);
+        }
+        let scale = crate::ui::icons::scale_factor();
+        let (x, y) = match at {
+            Some(p) if p.x.is_finite() && p.y.is_finite() => (p.x * scale, p.y * scale),
+            _ => (f32::NAN, f32::NAN),
+        };
+        let (mw, mh) = self.win_size;
+        let w = if mw > 600.0 {
+            (mw * 0.72).clamp(640.0, 1400.0)
+        } else {
+            1080.0
+        };
+        let h = if mh > 480.0 {
+            (mh * 0.78).clamp(480.0, 960.0)
+        } else {
+            720.0
+        };
+        self.windows
+            .detached_tabs
+            .insert(tab_id, WindowPlacement { x, y, w, h });
+
+        if self.windows.main_window_tab_id == Some(tab_id)
+            || (self.active_tab == idx && self.windows.main_window_tab_id.is_none())
+        {
+            let fallback = self
+                .tabs
+                .iter()
+                .enumerate()
+                .filter(|(_, t)| !t.is_start && !self.is_tab_detached(t.id))
+                .min_by_key(|(i, _)| i.abs_diff(idx))
+                .map(|(_, t)| t.id)
+                .or_else(|| self.tabs.iter().find(|t| t.is_start).map(|t| t.id));
+            self.windows.main_window_tab_id = fallback;
+        }
+        self.doc_tabs_ui.hovered_doc_tab = None;
+        self.doc_tabs_ui.doc_tab_layouts = None;
+        let focus_task = self.activate_tab_focus(idx);
+        let open_task = self.reconcile_os_windows();
+        Task::batch([focus_task, open_task])
+    }
+
+    /// Wayland (`xdg-toplevel-drag-v1`): detach drawing tab `tab_id` into its
+    /// own peer window and immediately attach that window to a platform drag.
+    pub(crate) fn start_wayland_tab_tear_out(
+        &mut self,
+        tab_id: u64,
+        grab_offset: Point,
+    ) -> Task<Message> {
+        let Some(main_window) = self.windows.main_window else {
+            return self.detach_tab(tab_id, None);
+        };
+        let open_task = self.detach_tab(tab_id, None);
+        let Some(doc_win) = self.doc_window_id(tab_id) else {
+            return open_task;
+        };
+        self.windows.wayland_active_drag_tab = Some(tab_id);
+        let offset = Vector::new(grab_offset.x.max(24.0), grab_offset.y.clamp(8.0, 24.0));
+        open_task.chain(
+            iced::window::start_drag(
+                main_window,
+                iced::window::Drag {
+                    mime: TAB_DRAG_MIME.to_string(),
+                    data: encode_tab_drag(tab_id),
+                    icon: None,
+                    toplevel: Some((doc_win, offset)),
+                },
+            )
+            .map(|outcome| Message::Window(crate::ui::messages::WindowMsg::DragFinished(outcome))),
+        )
+    }
+
+    /// Wayland (`xdg-toplevel-drag-v1`): drag an already-detached drawing
+    /// window so moving/snapping AND dropping back onto the main tab bar work
+    /// in one gesture.
+    pub(crate) fn start_wayland_doc_window_drag(&mut self, tab_id: u64) -> Task<Message> {
+        let Some(doc_win) = self.doc_window_id(tab_id) else {
+            return Task::none();
+        };
+        self.windows.wayland_active_drag_tab = Some(tab_id);
+        iced::window::start_drag(
+            doc_win,
+            iced::window::Drag {
+                mime: TAB_DRAG_MIME.to_string(),
+                data: encode_tab_drag(tab_id),
+                icon: None,
+                toplevel: Some((doc_win, Vector::new(140.0, 14.0))),
+            },
+        )
+        .map(|outcome| Message::Window(crate::ui::messages::WindowMsg::DragFinished(outcome)))
+    }
+
+    /// Hit-tests `pos` (main-window logical coordinates) against the main
+    /// window's drawing tab bar. Returns `Some(insert_before)` when inside the
+    /// drop zone, or `None` outside.
+    pub(crate) fn tab_bar_drop_slot_at(&self, pos: Point) -> Option<Option<usize>> {
+        let mut bar_top = f32::INFINITY;
+        let mut bar_bottom = f32::NEG_INFINITY;
+        let mut tabs_with_bounds: Vec<(usize, iced::Rectangle)> = Vec::new();
+        for (idx, tab) in self.tabs.iter().enumerate() {
+            if tab.is_start || self.is_tab_detached(tab.id) {
+                continue;
+            }
+            if let Some(b) = crate::ui::wrap_bar::dropdown_bounds(&format!("DOC_TAB:{idx}")) {
+                bar_top = bar_top.min(b.y);
+                bar_bottom = bar_bottom.max(b.y + b.height);
+                tabs_with_bounds.push((idx, b));
+            }
+        }
+        if let Some(menu_b) = crate::ui::wrap_bar::dropdown_bounds("DOC_TAB_MENU") {
+            bar_top = bar_top.min(menu_b.y);
+            bar_bottom = bar_bottom.max(menu_b.y + menu_b.height);
+        }
+        let in_band = if bar_top.is_finite() && bar_bottom.is_finite() {
+            pos.y >= (bar_top - 24.0).max(0.0) && pos.y <= bar_bottom + 42.0
+        } else {
+            pos.y <= 180.0
+        };
+        if !in_band {
+            return None;
+        }
+        tabs_with_bounds.sort_by(|a, b| a.1.x.total_cmp(&b.1.x));
+        for (idx, b) in &tabs_with_bounds {
+            if pos.x < b.x + b.width * 0.5 {
+                return Some(Some(*idx));
+            }
+        }
+        Some(None)
+    }
+
+    /// Re-attaches detached drawing tab `tab_id` back into the main window's tab bar.
+    pub(crate) fn reattach_tab(
+        &mut self,
+        tab_id: u64,
+        insert_before: Option<usize>,
+    ) -> Task<Message> {
+        let Some(from_idx) = self.tabs.iter().position(|tab| tab.id == tab_id) else {
+            self.windows.detached_tabs.remove(&tab_id);
+            return self.reconcile_os_windows();
+        };
+        self.windows.detached_tabs.remove(&tab_id);
+        self.windows.tab_bar_drop_hover = None;
+        self.windows.wayland_active_drag_tab = None;
+        if let Some(target_idx) = insert_before {
+            if target_idx < self.tabs.len()
+                && target_idx != from_idx
+                && !self.tabs[target_idx].is_start
+            {
+                let moved = self.tabs.remove(from_idx);
+                let insertion = if from_idx < target_idx {
+                    target_idx - 1
+                } else {
+                    target_idx
+                };
+                self.tabs.insert(insertion.min(self.tabs.len()), moved);
+            }
+        }
+        let new_idx = self
+            .tabs
+            .iter()
+            .position(|tab| tab.id == tab_id)
+            .unwrap_or(0);
+        self.windows.main_window_tab_id = Some(tab_id);
+        let switch = self.update(Message::Tab(crate::ui::messages::TabMsg::Switch(new_idx)));
+        let reconcile = self.reconcile_os_windows();
+        Task::batch([switch, reconcile, self.focus_main_window()])
+    }
+
+    /// Switches `active_tab` to `idx` (syncing Ribbon, Properties, Layers, sysvars)
+    /// without altering which tab the main window displays when `idx` is detached.
+    pub(crate) fn activate_tab_focus(&mut self, idx: usize) -> Task<Message> {
+        if idx >= self.tabs.len() {
+            return Task::none();
+        }
+        if !self.is_tab_detached_idx(self.active_tab) && self.is_tab_detached_idx(idx) {
+            self.windows.main_window_tab_id = Some(self.tabs[self.active_tab].id);
+        } else if !self.is_tab_detached_idx(idx) {
+            self.windows.main_window_tab_id = Some(self.tabs[idx].id);
+        }
+        if idx == self.active_tab {
+            return Task::none();
+        }
+        self.update(Message::Tab(crate::ui::messages::TabMsg::Switch(idx)))
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+impl OpenCADStudio {
+    pub(crate) fn main_window_tab_index(&self) -> usize {
+        self.active_tab
+    }
 }
 
 #[cfg(test)]
@@ -3059,5 +3500,230 @@ pub(in crate::app) mod tests {
         app.active_tab = 0;
         let _ = app.update_root(Message::Noop);
         assert!(!app.tool_open(ModalKind::DraftingSettings));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn drawing_tab_detaches_into_peer_window_and_reattaches() {
+        use crate::ui::messages::{DocumentFileMsg, ViewportMsg};
+        let mut app = OpenCADStudio::new_for_test();
+        let main_id = iced::window::Id::unique();
+        app.windows.main_window = Some(main_id);
+
+        let _ = app.update_root(Message::Tab(TabMsg::New));
+        let _ = app.update_root(Message::Tab(TabMsg::New));
+        let drawing_indices: Vec<usize> = app
+            .tabs
+            .iter()
+            .enumerate()
+            .filter_map(|(i, t)| (!t.is_start).then_some(i))
+            .collect();
+        assert_eq!(drawing_indices.len(), 2);
+        let first_idx = drawing_indices[0];
+        let second_idx = drawing_indices[1];
+        let first_id = app.tabs[first_idx].id;
+        let second_id = app.tabs[second_idx].id;
+
+        if let Some(start_tab) = app.tabs.iter().find(|t| t.is_start) {
+            let start_id = start_tab.id;
+            let _ = app.update_root(Message::Tab(TabMsg::Detach(start_id)));
+            assert!(!app.is_tab_detached(start_id));
+            assert!(app.windows.os_windows.is_empty());
+        }
+
+        let _ = app.update_root(Message::Tab(TabMsg::Detach(second_id)));
+        assert!(app.is_tab_detached(second_id));
+        assert_eq!(app.tabs[app.active_tab].id, second_id);
+        assert_eq!(app.tabs[app.main_window_tab_index()].id, first_id);
+        let doc_win = app
+            .windows
+            .os_windows
+            .iter()
+            .find(|w| w.content == Detached::Document(second_id))
+            .copied()
+            .expect("detached document OS window");
+        assert!(is_document_window(doc_win.id));
+
+        let _ = app.update_root(Message::DocWindow(
+            first_id,
+            Box::new(Message::Viewport(ViewportMsg::Move(Point::new(50.0, 50.0)))),
+        ));
+        assert_eq!(app.tabs[app.active_tab].id, second_id);
+
+        let _ = app.update_root(Message::SpaceMouse(SpaceMouseMsg::Focus(doc_win.id, true)));
+        assert_eq!(app.tabs[app.active_tab].id, second_id);
+        assert_eq!(app.tabs[app.main_window_tab_index()].id, first_id);
+
+        let _ = app.update_root(Message::DocumentFile(DocumentFileMsg::FileHovered(doc_win.id)));
+        assert!(app.file_drop_overlay_for(doc_win.id).is_some());
+        assert!(app.file_drop_overlay_for(main_id).is_none());
+        let _ = app.update_root(Message::DocumentFile(DocumentFileMsg::FilesHoveredLeft(doc_win.id)));
+        assert!(app.file_drop_overlay_for(doc_win.id).is_none());
+
+        let _ = app.update_root(Message::Tab(TabMsg::Reattach {
+            tab_id: second_id,
+            insert_before: Some(first_idx),
+        }));
+        assert!(!app.is_tab_detached(second_id));
+        assert!(!is_document_window(doc_win.id));
+        assert!(app.windows.os_windows.is_empty());
+        assert_eq!(app.tabs[app.active_tab].id, second_id);
+        assert_eq!(app.tabs[app.main_window_tab_index()].id, second_id);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn closing_detached_document_window_closes_clean_tab() {
+        use crate::ui::messages::WindowMsg;
+        let mut app = OpenCADStudio::new_for_test();
+        let main_id = iced::window::Id::unique();
+        app.windows.main_window = Some(main_id);
+
+        let _ = app.update_root(Message::Tab(TabMsg::New));
+        let _ = app.update_root(Message::Tab(TabMsg::New));
+        let tab_id = app.tabs[app.active_tab].id;
+
+        let _ = app.update_root(Message::Tab(TabMsg::Detach(tab_id)));
+        let doc_win = app
+            .doc_window_id(tab_id)
+            .expect("detached document window opened");
+
+        let _ = app.update_root(Message::Window(WindowMsg::CloseRequested(doc_win)));
+        assert!(!app.tabs.iter().any(|t| t.id == tab_id));
+        assert!(!app.is_tab_detached(tab_id));
+        assert!(app.doc_window_id(tab_id).is_none());
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn wayland_drag_reattaches_detached_document_tab_on_tab_bar_drop() {
+        use crate::ui::messages::WindowMsg;
+        let mut app = OpenCADStudio::new_for_test();
+        let main_id = iced::window::Id::unique();
+        app.windows.main_window = Some(main_id);
+        app.windows.wayland_toplevel_drag = true;
+
+        let _ = app.update_root(Message::Tab(TabMsg::New));
+        let _ = app.update_root(Message::Tab(TabMsg::New));
+        let tab_id = app.tabs[app.active_tab].id;
+
+        let _ = app.update_root(Message::Tab(TabMsg::Detach(tab_id)));
+        assert!(app.is_tab_detached(tab_id));
+        app.windows.wayland_active_drag_tab = Some(tab_id);
+
+        let _ = app.update_root(Message::Window(WindowMsg::DragEntered {
+            window: main_id,
+            mime_types: vec![TAB_DRAG_MIME.to_string()],
+            position: Point::new(120.0, 90.0),
+        }));
+        assert!(app.windows.tab_bar_drop_hover.is_some());
+
+        let _ = app.update_root(Message::Window(WindowMsg::DragDropped {
+            window: main_id,
+            mime: TAB_DRAG_MIME.to_string(),
+            data: encode_tab_drag(tab_id),
+            position: Point::new(120.0, 90.0),
+        }));
+        assert!(!app.is_tab_detached(tab_id));
+        assert!(app.windows.tab_bar_drop_hover.is_none());
+        assert!(app.doc_window_id(tab_id).is_none());
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn switching_between_detached_and_main_window_cancels_active_command() {
+        use crate::ui::messages::ViewportMsg;
+        let mut app = OpenCADStudio::new_for_test();
+        let main_id = iced::window::Id::unique();
+        app.windows.main_window = Some(main_id);
+
+        let _ = app.update_root(Message::Tab(TabMsg::New));
+        let _ = app.update_root(Message::Tab(TabMsg::New));
+        let drawing_indices: Vec<usize> = app
+            .tabs
+            .iter()
+            .enumerate()
+            .filter_map(|(i, t)| (!t.is_start).then_some(i))
+            .collect();
+        let first_idx = drawing_indices[0];
+        let second_idx = drawing_indices[1];
+        let first_id = app.tabs[first_idx].id;
+        let second_id = app.tabs[second_idx].id;
+
+        // Detach the second drawing into its own window.
+        let _ = app.update_root(Message::Tab(TabMsg::Detach(second_id)));
+        assert_eq!(app.tabs[app.active_tab].id, second_id);
+
+        // Start CIRCLE in the detached drawing window.
+        let _ = app.update_root(Message::Command("CIRCLE".to_string()));
+        assert_eq!(
+            app.tabs[second_idx].active_cmd.as_ref().map(|c| c.name()),
+            Some("CIRCLE")
+        );
+
+        // Click into the main window's drawing and start DIMLINEAR.
+        let _ = app.update_root(Message::DocWindow(
+            first_id,
+            Box::new(Message::Viewport(ViewportMsg::LeftPress)),
+        ));
+        assert_eq!(app.tabs[app.active_tab].id, first_id);
+        // CIRCLE on the detached drawing must have been cancelled cleanly.
+        assert!(app.tabs[second_idx].active_cmd.is_none());
+        assert!(app.tabs[second_idx].dyn_fields.is_empty());
+
+        let _ = app.update_root(Message::Command("DIMLINEAR".to_string()));
+        assert_eq!(
+            app.tabs[first_idx].active_cmd.as_ref().map(|c| c.name()),
+            Some("DIMLINEAR")
+        );
+
+        // Focusing back to the detached window cancels DIMLINEAR on the main drawing.
+        let doc_win = app.doc_window_id(second_id).expect("doc window");
+        let _ = app.update_root(Message::SpaceMouse(SpaceMouseMsg::Focus(doc_win, true)));
+        assert_eq!(app.tabs[app.active_tab].id, second_id);
+        assert!(app.tabs[first_idx].active_cmd.is_none());
+        assert!(app.tabs[first_idx].dyn_fields.is_empty());
+        unregister_document_window(doc_win);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn detached_window_viewport_moves_are_coalesced_not_flushed() {
+        use crate::ui::messages::ViewportMsg;
+        let mut app = OpenCADStudio::new_for_test();
+        let main_id = iced::window::Id::unique();
+        app.windows.main_window = Some(main_id);
+
+        let _ = app.update_root(Message::Tab(TabMsg::New));
+        let tab_id = app.tabs[app.active_tab].id;
+        let _ = app.update_root(Message::Tab(TabMsg::Detach(tab_id)));
+
+        // Simulate an active coalescing gate (as on a dense drawing).
+        app.pointer_pulses.move_pass_due =
+            Some(iced::time::Instant::now() + std::time::Duration::from_secs(10));
+        let _ = app.update_root(Message::DocWindow(
+            tab_id,
+            Box::new(Message::Viewport(ViewportMsg::Move(Point::new(10.0, 10.0)))),
+        ));
+        assert_eq!(
+            app.pointer_pulses.move_owed,
+            Some((Point::new(10.0, 10.0), app.active_tab))
+        );
+        assert_eq!(app.pointer_pulses.move_withheld, 1);
+
+        // A second wrapped ViewportMove must supersede move_owed rather than
+        // flushing the first move synchronously.
+        let _ = app.update_root(Message::DocWindow(
+            tab_id,
+            Box::new(Message::Viewport(ViewportMsg::Move(Point::new(20.0, 25.0)))),
+        ));
+        assert_eq!(
+            app.pointer_pulses.move_owed,
+            Some((Point::new(20.0, 25.0), app.active_tab))
+        );
+        assert_eq!(app.pointer_pulses.move_withheld, 2);
+        if let Some(doc_win) = app.doc_window_id(tab_id) {
+            unregister_document_window(doc_win);
+        }
     }
 }

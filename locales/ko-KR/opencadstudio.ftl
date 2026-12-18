@@ -9797,6 +9797,9 @@ tool-windows =
     .detach = Open in its own window
     .command-history = Command History
     .drop-file-hint = 열거나 삽입할 파일을 놓으세요
+    .move-to-new-window = 새 창으로 이동
+    .dock-to-main-window = 기본 창에 도킹
+    .click-to-activate = 클릭하여 활성화
 
 ifccad-ui =
     .alpha-title = IFCCAD alpha — save warning

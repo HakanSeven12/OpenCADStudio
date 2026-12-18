@@ -191,19 +191,186 @@ pub fn view<'a>(
         .into()
 }
 
+/// Compact stroked icon ("dock back into main tab bar") on the 24-unit grid.
+#[cfg(not(target_arch = "wasm32"))]
+const DOCK_BACK_ICON: &str = "M4 5h16v14H4z M4 9h16 M12 16v-5 M9.5 13.5L12 11l2.5 2.5";
+
+/// Single-row custom title bar for a detached drawing window: app logo on the
+/// left, `[●] filename` centred, and a **Dock to Main Window** button beside
+/// the platform-native window buttons on the right. Dragging the bar moves the
+/// window (and drives `xdg-toplevel-drag-v1` on native Wayland so dropping onto
+/// the main tab bar re-docks it seamlessly).
+#[cfg(not(target_arch = "wasm32"))]
+#[allow(clippy::too_many_arguments)]
+pub fn view_document<'a>(
+    name: &str,
+    dirty: bool,
+    active: bool,
+    maximized: bool,
+    pressed: bool,
+    tab_id: u64,
+) -> Element<'a, Message> {
+    let buttons = layout();
+    let mut title = row![].spacing(6).align_y(iced::Center);
+    if dirty {
+        title = title.push(
+            text("●")
+                .size(ui_text::UI_SMALL)
+                .style(|theme: &Theme| text::Style {
+                    color: Some(chrome::strong(theme)),
+                }),
+        );
+    }
+    title = title.push(
+        text(name.to_owned())
+            .size(ui_text::UI_LARGE)
+            .wrapping(text::Wrapping::None)
+            .ellipsis(text::Ellipsis::End)
+            .style(move |theme: &Theme| text::Style {
+                color: Some(if active {
+                    chrome::strong(theme)
+                } else {
+                    chrome::tab_text(theme)
+                }),
+            }),
+    );
+
+    let logo = container(crate::ui::icons::logo(true, 22.0, 16.0))
+        .padding(Padding {
+            left: leading_inset(),
+            right: metrics::TITLE_BAR_PAD,
+            ..Padding::ZERO
+        })
+        .center_y(Fill);
+
+    let dock_back = {
+        let (w, h, icon_size, radius) = match buttons.style {
+            ButtonStyle::Windows => (metrics::CAPTION_W, bar_height(), metrics::CAPTION_ICON, 0.0),
+            ButtonStyle::Adwaita => (
+                metrics::ADWAITA_BUTTON,
+                metrics::ADWAITA_BUTTON,
+                metrics::ADWAITA_ICON,
+                metrics::ADWAITA_BUTTON / 2.0,
+            ),
+            ButtonStyle::Breeze | ButtonStyle::System => (
+                metrics::BREEZE_BUTTON,
+                metrics::BREEZE_BUTTON,
+                metrics::BREEZE_ICON,
+                metrics::BREEZE_BUTTON / 2.0,
+            ),
+        };
+        let btn = button(
+            container(crate::ui::icons::line_icon(DOCK_BACK_ICON, icon_size)).center(Fill),
+        )
+        .on_press(Message::Tab(crate::ui::messages::TabMsg::Reattach {
+            tab_id,
+            insert_before: None,
+        }))
+        .width(Length::Fixed(w))
+        .height(Length::Fixed(h))
+        .padding(0)
+        .style(move |theme: &Theme, status| {
+            let lit = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            let background = match buttons.style {
+                ButtonStyle::Adwaita if lit => Some(chrome::border(theme)),
+                ButtonStyle::Adwaita => Some(chrome::hover(theme)),
+                _ if lit => Some(chrome::hover(theme)),
+                _ => None,
+            };
+            button::Style {
+                background: background.map(Background::Color),
+                text_color: chrome::text(theme),
+                border: iced::Border {
+                    radius: radius.into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            }
+        });
+        tooltip(
+            btn,
+            crate::t!("Dock to Main Window").into_owned(),
+            TipPosition::Bottom,
+        )
+    };
+
+    let side_pad = (platform::group_width(buttons.style, buttons.right.len()) + 56.0)
+        .max(platform::group_width(buttons.style, buttons.left.len()) + leading_inset() + 36.0);
+    let name_layer =
+        container(container(title).center_x(Fill).center_y(Fill).clip(true)).padding(Padding {
+            left: side_pad,
+            right: side_pad,
+            ..Padding::ZERO
+        });
+
+    let grab_area = grab_by(Space::new().width(Fill).height(Fill), pressed, move |m| {
+        Message::DocWindowTitleBar(tab_id, m)
+    });
+
+    let left_caps = captions_by(buttons, &buttons.left, maximized, Side::Left, move |m| {
+        Message::DocWindowTitleBar(tab_id, m)
+    });
+    let right_caps = captions_by(buttons, &buttons.right, maximized, Side::Right, move |m| {
+        Message::DocWindowTitleBar(tab_id, m)
+    });
+
+    let bar = row![
+        left_caps,
+        logo,
+        container(grab_area).width(Fill).height(Fill),
+        container(dock_back).padding(Padding {
+            right: 4.0,
+            ..Padding::ZERO
+        }),
+        right_caps,
+    ]
+    .align_y(iced::Center)
+    .height(Length::Fixed(bar_height()));
+
+    let accent_line = container(Space::new().width(Fill).height(if active { 2.0 } else { 1.0 }))
+        .style(move |theme: &Theme| container::Style {
+            background: Some(Background::Color(if active {
+                theme.palette().primary.strong.color
+            } else {
+                chrome::border(theme)
+            })),
+            ..Default::default()
+        });
+
+    column![
+        container(stack![name_layer, bar].height(Length::Fixed(bar_height())))
+            .width(Fill)
+            .style(|theme: &Theme| container::Style {
+                background: Some(Background::Color(chrome::bar(theme))),
+                ..Default::default()
+            }),
+        accent_line,
+    ]
+    .width(Fill)
+    .into()
+}
+
 /// The empty space, title included, that moves the window. The move starts
 /// once the pointer moves while `pressed`, so a double click stays one; only
 /// then does it listen to moves, so hovering costs nothing.
 fn grab<'a>(content: impl Into<Element<'a, Message>>, pressed: bool) -> Element<'a, Message> {
+    grab_by(content, pressed, Message::TitleBar)
+}
+
+fn grab_by<'a>(
+    content: impl Into<Element<'a, Message>>,
+    pressed: bool,
+    map: impl Fn(TitleBarMsg) -> Message + Copy + 'a,
+) -> Element<'a, Message> {
     let mut grab = mouse_area(content)
-        .on_press(Message::TitleBar(TitleBarMsg::Press))
-        .on_release(Message::TitleBar(TitleBarMsg::Release))
-        .on_double_click(Message::TitleBar(TitleBarMsg::DoubleClick));
+        .on_press(map(TitleBarMsg::Press))
+        .on_release(map(TitleBarMsg::Release))
+        .on_double_click(map(TitleBarMsg::DoubleClick));
     if pressed {
         grab = grab
-            .on_move(|_| Message::TitleBar(TitleBarMsg::Move))
+            .on_move(move |_| map(TitleBarMsg::Move))
             // A release outside the bar never reaches it: leaving ends the press.
-            .on_exit(Message::TitleBar(TitleBarMsg::Release));
+            .on_exit(map(TitleBarMsg::Release));
     }
     grab.into()
 }
@@ -312,13 +479,23 @@ fn captions<'a>(
     maximized: bool,
     side: Side,
 ) -> Element<'a, Message> {
+    captions_by(layout, buttons, maximized, side, Message::TitleBar)
+}
+
+fn captions_by<'a>(
+    layout: &ButtonLayout,
+    buttons: &[Button],
+    maximized: bool,
+    side: Side,
+    map: impl Fn(TitleBarMsg) -> Message + Copy + 'a,
+) -> Element<'a, Message> {
     if buttons.is_empty() {
         return Space::new().width(0).height(0).into();
     }
     let (_, gap, margin) = button_metrics(layout.style);
     let group = buttons.iter().fold(
         row![].spacing(gap).align_y(iced::Center),
-        |group, &which| group.push(caption(layout.style, which, maximized)),
+        |group, &which| group.push(caption_by(layout.style, which, maximized, map)),
     );
     let padding = match side {
         Side::Left => Padding {
@@ -367,7 +544,12 @@ fn system_hover(button: Button) -> bool {
 const CLOSE_RED: Color = Color::from_rgb(0.769, 0.169, 0.110);
 
 /// One window button in the desktop's `style`.
-fn caption<'a>(style: ButtonStyle, which: Button, maximized: bool) -> Element<'a, Message> {
+fn caption_by<'a>(
+    style: ButtonStyle,
+    which: Button,
+    maximized: bool,
+    map: impl Fn(TitleBarMsg) -> Message + Copy + 'a,
+) -> Element<'a, Message> {
     let (msg, tip) = match which {
         Button::Minimize => (TitleBarMsg::Minimize, crate::t!("Minimize")),
         Button::Maximize if maximized => (TitleBarMsg::ToggleMaximize, crate::t!("Restore Down")),
@@ -397,7 +579,7 @@ fn caption<'a>(style: ButtonStyle, which: Button, maximized: bool) -> Element<'a
         ))
         .center(Fill),
     )
-    .on_press(Message::TitleBar(msg))
+    .on_press(map(msg))
     .width(Length::Fixed(w))
     .height(Length::Fixed(h))
     .padding(0)

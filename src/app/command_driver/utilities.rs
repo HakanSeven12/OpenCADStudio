@@ -494,6 +494,61 @@ impl OpenCADStudio {
         }
     }
 
+    /// Cancel any in-flight interactive command, grip drag, or inline editor on
+    /// `self.active_tab` before switching active focus to another visible
+    /// drawing window, so no command or dynamic input stays stuck on the
+    /// outgoing window.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::app) fn cancel_active_command_for_window_switch(&mut self) -> Task<Message> {
+        let i = self.active_tab;
+        let mut tasks = Vec::new();
+        let had_interaction = self.tabs[i].active_cmd.is_some()
+            || self.tabs[i].active_grip.is_some()
+            || self.tabs[i].suspended_cmd.is_some()
+            || self.text_inline.is_some()
+            || self.mtext_editor.is_some();
+
+        if let Some(result) = self.tabs[i]
+            .active_cmd
+            .as_mut()
+            .map(|command| command.on_space_change())
+        {
+            tasks.push(self.apply_cmd_result(result));
+            if self.tabs[i].active_cmd.is_some() {
+                tasks.push(self.apply_cmd_result(CmdResult::Cancel));
+            }
+        }
+
+        let _ = self.cancel_active_grip_edit();
+        let _ = self.tabs[i].suspended_cmd.take();
+        if self.text_inline.is_some() {
+            self.text_inline_cancel();
+        }
+        if self.mtext_editor.is_some() {
+            self.mtext_cancel();
+        }
+
+        self.tabs[i].multiple_cmd = None;
+        self.tabs[i].measurement.clear();
+        self.tabs[i].dyn_fields.clear();
+        self.tabs[i].dyn_anchor = None;
+        self.tabs[i].scene.set_hover_highlight(None);
+
+        if had_interaction {
+            self.ribbon.deactivate_tool();
+            self.command_line.input.clear();
+            self.command_line.reset_autocomplete();
+            self.command_line.close_history();
+        }
+        self.reset_space_interaction_state();
+
+        if tasks.is_empty() {
+            Task::none()
+        } else {
+            Task::batch(tasks)
+        }
+    }
+
     /// Apply LIMCHECK/PLIMCHECK to a point before an interactive command
     /// consumes it. LIMITS itself must be able to redefine a rectangle beyond
     /// the old boundary, so it is the sole bypass.

@@ -494,6 +494,35 @@ pub enum TableOperation {
         first_arc: Option<[f64; 2]>,
         curves: Vec<CivilAlignmentCurve>,
     },
+    /// Create a layout profile on the civil alignment `alignment`, as
+    /// LANDXMLIMPORT creates one. `pvis` are (station, elevation), the
+    /// stations counted as the alignment counts them from its start station.
+    /// `curves` says what happens at each inner PVI, so it has two entries
+    /// fewer than `pvis`. Refused for a handle that is not an alignment, a
+    /// layer that does not exist and anything the drawing's codec refuses,
+    /// with its message. One undo step; returns the profile's handle
+    /// (API v74).
+    CivilProfileCreate {
+        alignment: Handle,
+        name: String,
+        layer: String,
+        pvis: Vec<[f64; 2]>,
+        curves: Vec<CivilProfileCurve>,
+    },
+}
+
+/// The vertical curve at an inner PVI, in
+/// [`TableOperation::CivilProfileCreate`].
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum CivilProfileCurve {
+    /// The grades meet at the PVI.
+    None,
+    /// A symmetric parabola of this length.
+    Parabola { length: f64 },
+    /// A parabola of these lengths before and after the PVI.
+    Asymmetric { before: f64, after: f64 },
+    /// A circular curve of this radius.
+    Circular { radius: f64 },
 }
 
 /// What an alignment does at an inner vertex, in

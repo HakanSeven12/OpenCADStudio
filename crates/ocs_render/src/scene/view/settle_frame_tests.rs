@@ -355,3 +355,103 @@ fn a_kept_frame_takes_the_outline_of_the_step_the_view_rests_at() {
         "the kept frame shows the outline of the step before"
     );
 }
+
+// ── The fraction of a pixel a frame is drawn at ──
+
+#[test]
+fn a_frame_slid_by_a_fraction_of_a_pixel_is_kept_only_while_the_view_moves() {
+    use super::holds_frame;
+    let (sig, origin) = (7, [0, 0]);
+    let slid = [0.25f32.to_bits(), 0];
+    assert!(holds_frame(sig, origin, sig, origin, false));
+    assert!(holds_frame(sig, origin, sig, slid, true));
+    assert!(!holds_frame(sig, origin, sig, slid, false));
+    assert!(!holds_frame(sig, origin, 8, origin, true));
+    assert!(!holds_frame(u64::MAX, origin, u64::MAX, origin, false));
+}
+
+/// The design of the whole-pixel sheet pan holds: a pan of the sheet that
+/// slides its viewports by a fraction of a pixel keeps their frames while
+/// the scene navigates, and draws them on their exact spot once it rests.
+#[test]
+fn a_sheet_slid_by_a_fraction_of_a_pixel_draws_its_viewports_again_at_rest() {
+    // 8 px a unit, exactly: 1024 px over 128 units of paper.
+    const SHEET: iced::Rectangle = iced::Rectangle {
+        x: 0.0,
+        y: 0.0,
+        width: 1024.0,
+        height: 512.0,
+    };
+    let mut scene = sheet_with_two_viewports();
+    let fit = |scene: &Scene, x: f32| {
+        scene.view_state.camera.borrow_mut().fit_to_bounds(
+            glam::Vec3::new(-64.0 + x, -32.0, 0.0),
+            glam::Vec3::new(64.0 + x, 32.0, 0.0),
+            2.0,
+        );
+    };
+    // A quarter of a pixel off the pixel grid, so that a slide by another
+    // quarter keeps every edge between the same two pixels.
+    fit(&scene, -1.0 / 32.0);
+    rest(&scene);
+    let frame_at = |scene: &Scene| {
+        let primitive = scene.build_viewports(
+            SHEET,
+            ViewportRenderMode::Wireframe2D,
+            None,
+            false,
+            false,
+            [1.0; 4],
+        );
+        (
+            primitive.frame_signatures(SHEET),
+            primitive.frame_origins(SHEET),
+        )
+    };
+    let _ = frame_at(&scene);
+    let (mut drawn_sigs, mut drawn_origins) = frame_at(&scene);
+    assert!(drawn_sigs.len() >= 3, "the sheet and its two viewports");
+    // Each step: whether every viewport (not the sheet, index 0) keeps its
+    // frame; a frame not kept is drawn and becomes the drawn one.
+    let mut step = |scene: &Scene, navigating: bool| -> Vec<bool> {
+        let (sigs, origins) = frame_at(scene);
+        let kept: Vec<bool> = (1..sigs.len())
+            .map(|v| {
+                super::holds_frame(
+                    drawn_sigs[v],
+                    drawn_origins[v],
+                    sigs[v],
+                    origins[v],
+                    navigating,
+                )
+            })
+            .collect();
+        for v in 1..sigs.len() {
+            if !kept[v - 1] {
+                drawn_sigs[v] = sigs[v];
+                drawn_origins[v] = origins[v];
+            }
+        }
+        kept
+    };
+    moving(&mut scene);
+    assert!(
+        step(&scene, true).iter().all(|&kept| kept),
+        "navigation starting draws the viewports again"
+    );
+    // The sheet pans by a quarter of a pixel.
+    fit(&scene, -2.0 / 32.0);
+    assert!(
+        step(&scene, true).iter().all(|&kept| kept),
+        "a slide by a fraction of a pixel draws the viewports while moving"
+    );
+    rest(&scene);
+    assert!(
+        step(&scene, false).iter().all(|&kept| !kept),
+        "at rest the viewports are drawn on their exact spot"
+    );
+    assert!(
+        step(&scene, false).iter().all(|&kept| kept),
+        "and kept after that"
+    );
+}

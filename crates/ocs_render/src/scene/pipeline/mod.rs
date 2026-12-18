@@ -643,6 +643,11 @@ pub struct Pipeline {
     /// re-rasterization into a single fullscreen blit. `u64::MAX` = nothing
     /// rendered yet (forces the first frame to render fully).
     pub render_sig: u64,
+    /// The fraction of a pixel (`raster.x/y` bits) the resolve texture was
+    /// drawn at. Once the view rests, a frame is kept only if it was drawn at
+    /// the same fraction as well (`holds_frame`): a pan of the sheet slides a
+    /// viewport's frame by whole pixels while the scene navigates.
+    pub render_origin: [u32; 2],
     /// Set by `prepare` each frame: `true` when this frame's signature matched
     /// `render_sig`, so `render` may skip the geometry passes. Read (never
     /// written) by `render`, which always runs after `prepare` for the frame.

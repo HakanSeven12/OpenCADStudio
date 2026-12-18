@@ -2419,6 +2419,7 @@ impl Pipeline {
             cached_solid_visibility: (u64::MAX, [u32::MAX; 3], u64::MAX),
             wire_handle_index: std::sync::Arc::new(rustc_hash::FxHashMap::default()),
             render_sig: u64::MAX,
+            render_origin: [u32::MAX; 2],
             skip_geometry: false,
             skip_hatch_frame: false,
             skip_background: false,

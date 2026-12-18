@@ -286,7 +286,8 @@ pub struct ViewportData {
     pub(in crate::scene) skip_hatch: bool,
     /// The view is moving (or just stopped). A viewport whose own camera
     /// did not change then keeps its last frame, moved by whole pixels, and
-    /// is drawn again at its exact sub-pixel place on the settle frame.
+    /// is drawn again at its exact sub-pixel place on the settle frame if a
+    /// pan of the sheet slid it by a fraction of a pixel ([`holds_frame`]).
     pub(in crate::scene) navigating: bool,
     /// True when this viewport must not paint a canvas of its own. A floating
     /// viewport on a paper layout sits ON the sheet: anything it painted first
@@ -1141,8 +1142,18 @@ impl Primitive {
             if vp.force_rasterize {
                 inner.render_sig = u64::MAX;
             }
-            let skip = inner.render_sig != u64::MAX && sig == inner.render_sig;
+            let origin = placement.origin_bits();
+            let skip = holds_frame(
+                inner.render_sig,
+                inner.render_origin,
+                sig,
+                origin,
+                vp.navigating || !crate::scene::nav_keeps_frame(),
+            );
             inner.render_sig = sig;
+            if !skip {
+                inner.render_origin = origin;
+            }
             inner.skip_geometry = skip;
             if !skip && !vp.preview_wires.is_empty() && crate::perf::enabled() {
                 crate::perf_record!(
@@ -1171,8 +1182,14 @@ impl Primitive {
                     inner.cached_highlight_key = hl_key;
                     inner.cached_mesh_hover_generation = Some(vp.hover_generation);
                 }
+                // The outlines of the selected and hovered objects are built
+                // again for the zoom step the view rests at (they keep their
+                // step while it moves): a kept frame takes them as well.
+                let (selected_outline, hovered_outline) = annotation_sources_changed(inner, vp);
                 if !hover_changes_base
-                    && inner.cached_hover_generation != Some(vp.hover_generation)
+                    && (inner.cached_hover_generation != Some(vp.hover_generation)
+                        || selected_outline
+                        || hovered_outline)
                 {
                     let wires = match &base_wires {
                         Some((_, base)) => Some(Arc::clone(base)),
@@ -2438,9 +2455,16 @@ retained_contributors={}",
         }
         if !headless {
             let prepare_ms = nav_prepare_started.elapsed().as_secs_f64() * 1000.0;
+            // The views this frame draws again; the others keep their frame.
+            let drawn = || {
+                slots
+                    .iter()
+                    .filter(|&&slot| !pipeline.inners[slot].skip_geometry)
+                    .count()
+            };
             if let Some(sample) = self.nav_perf {
                 crate::perf::record(format_args!(
-                    "[perf] nav-prepare op={} cause={} space={} mode={} input={:.2}ms build={:.2}ms prepare={:.2}ms elapsed={:.2}ms viewports={}",
+                    "[perf] nav-prepare op={} cause={} space={} mode={} input={:.2}ms build={:.2}ms prepare={:.2}ms elapsed={:.2}ms viewports={} drawn={}",
                     sample.op.label(),
                     sample.cause,
                     sample.space,
@@ -2450,12 +2474,14 @@ retained_contributors={}",
                     prepare_ms,
                     sample.started.elapsed().as_secs_f64() * 1000.0,
                     self.viewports.len(),
+                    drawn(),
                 ));
             } else if crate::perf::enabled() {
                 crate::perf_record!(
-                    "[perf] frame-prepare {:>7.2}ms viewports={}",
+                    "[perf] frame-prepare {:>7.2}ms viewports={} drawn={}",
                     prepare_ms,
                     self.viewports.len(),
+                    drawn(),
                 );
             }
             // Memory pressure shortens cold-slot retention without evicting siblings.
@@ -2612,20 +2638,8 @@ impl Primitive {
         let hover_changed = inner.cached_hover_generation != Some(vp.hover_generation);
         let highlighted_geometry_changed =
             inner.cached_selection.0 != vp.wire_content_id && !highlighted_geometry_unchanged;
-        let annotation_context_changed = inner
-            .cached_annotation_highlight_source
-            .as_ref()
-            .map_or(!vp.annotation_context_wires.is_empty(), |previous| {
-                !(previous.is_empty() && vp.annotation_context_wires.is_empty())
-                    && !Arc::ptr_eq(previous, &vp.annotation_context_wires)
-            });
-        let selected_annotation_changed = inner
-            .cached_selected_annotation_source
-            .as_ref()
-            .map_or(!vp.selected_annotation_context_wires.is_empty(), |previous| {
-                !(previous.is_empty() && vp.selected_annotation_context_wires.is_empty())
-                    && !Arc::ptr_eq(previous, &vp.selected_annotation_context_wires)
-            });
+        let (selected_annotation_changed, annotation_context_changed) =
+            annotation_sources_changed(inner, vp);
         let refresh_selected =
             selection_changed || highlighted_geometry_changed || selected_annotation_changed;
         let refresh_hover = hover_changed
@@ -2750,10 +2764,50 @@ impl Primitive {
     }
 }
 
+/// Whether a slot still holds the frame of a view: the frame was drawn with
+/// the same signature, and, once the view rests, at the same fraction of a
+/// pixel. While the scene navigates, a frame a pan of the sheet slides by a
+/// fraction of a pixel is moved by whole pixels instead of being drawn again;
+/// the frame the view rests on draws it on its exact spot.
+fn holds_frame(
+    drawn_sig: u64,
+    drawn_origin: [u32; 2],
+    sig: u64,
+    origin: [u32; 2],
+    navigating: bool,
+) -> bool {
+    drawn_sig != u64::MAX && sig == drawn_sig && (navigating || origin == drawn_origin)
+}
+
+/// Whether the outlines drawn around the selected and the hovered objects
+/// were built again since the slot uploaded them: `(selected, hovered)`.
+fn annotation_sources_changed(
+    inner: &crate::scene::pipeline::Pipeline,
+    vp: &ViewportData,
+) -> (bool, bool) {
+    let changed = |uploaded: &Option<Arc<Vec<WireModel>>>, now: &Arc<Vec<WireModel>>| {
+        uploaded.as_ref().map_or(!now.is_empty(), |uploaded| {
+            !(uploaded.is_empty() && now.is_empty()) && !Arc::ptr_eq(uploaded, now)
+        })
+    };
+    (
+        changed(
+            &inner.cached_selected_annotation_source,
+            &vp.selected_annotation_context_wires,
+        ),
+        changed(
+            &inner.cached_annotation_highlight_source,
+            &vp.annotation_context_wires,
+        ),
+    )
+}
+
 /// Hash of everything that determines one viewport's rendered scene image.
 /// Two consecutive frames with the same signature are pixel-identical, so the
 /// second may skip the geometry passes and re-blit the resolve texture (see the
-/// scene-render cache in `Primitive::prepare` / `Pipeline::render`).
+/// scene-render cache in `Primitive::prepare` / `Pipeline::render`); at rest
+/// the frame must also have been drawn at the same fraction of a pixel
+/// ([`holds_frame`]). Navigating alone changes nothing in it.
 ///
 /// Deliberately EXCLUDES `hover_region` — the ViewCube highlight renders in its
 /// own always-on pass, so cube hover must not force a full scene re-render. Most
@@ -2802,9 +2856,14 @@ fn render_signature(
     for image in vp.images.iter() {
         (std::sync::Arc::as_ptr(&image.pixels) as usize).hash(&mut h);
     }
-    vp.point_cloud_light.map(f32::to_bits).hash(&mut h);
-    for plane in &vp.point_cloud_clip {
-        plane.map(f64::to_bits).hash(&mut h);
+    // The lights and the drawn share of the points (fewer while the scene
+    // navigates) reach the point cloud pass alone: a view without point
+    // clouds keeps its frame when navigation starts or stops.
+    if !vp.point_clouds.clouds.is_empty() || !crate::scene::nav_keeps_frame() {
+        vp.point_cloud_light.map(f32::to_bits).hash(&mut h);
+        for plane in &vp.point_cloud_clip {
+            plane.map(f64::to_bits).hash(&mut h);
+        }
     }
     vp.geometry_epoch.hash(&mut h);
     vp.selection_generation.hash(&mut h);
@@ -2835,12 +2894,13 @@ fn render_signature(
     vp.skip_background.hash(&mut h);
     placement.size.width.hash(&mut h);
     placement.size.height.hash(&mut h);
-    // Panning a sheet moves each viewport's frame by a fraction of a pixel
-    // as well: while the view moves, that fraction alone does not draw all
-    // the viewports again (the settle frame does).
-    if !vp.navigating {
-        placement.raster.x.to_bits().hash(&mut h);
-        placement.raster.y.to_bits().hash(&mut h);
+    // The fraction of a pixel the frame is placed at is not part of it:
+    // `holds_frame` compares it once the view rests. Panning a sheet moves
+    // each viewport's frame by a fraction of a pixel as well; while the view
+    // moves, that fraction alone does not draw the viewports again, and the
+    // frame the view rests on draws them on their exact spot.
+    if !crate::scene::nav_keeps_frame() {
+        vp.navigating.hash(&mut h);
     }
     placement.raster.width.to_bits().hash(&mut h);
     placement.raster.height.to_bits().hash(&mut h);
@@ -3088,6 +3148,11 @@ pub(in crate::scene) struct PhysicalViewport {
 }
 
 impl PhysicalViewport {
+    /// The fraction of a pixel the frame is drawn at, as bits.
+    fn origin_bits(&self) -> [u32; 2] {
+        [self.raster.x.to_bits(), self.raster.y.to_bits()]
+    }
+
     /// The visible surface rectangle maps 1:1 onto the offscreen raster: the
     /// viewport lies fully inside the window and on whole pixels.
     fn surface_matches_raster(&self) -> bool {
@@ -3150,6 +3215,28 @@ impl Primitive {
                     window,
                 );
                 render_signature(vp, &placement, false, !vp.separate_wire_highlights)
+            })
+            .collect()
+    }
+
+    /// The fraction of a pixel each viewport's frame is drawn at, for the
+    /// same canvas as [`Self::frame_signatures`].
+    #[cfg(test)]
+    pub(in crate::scene) fn frame_origins(&self, bounds: Rectangle) -> Vec<[u32; 2]> {
+        let window = Size::new(bounds.width.ceil() as u32, bounds.height.ceil() as u32);
+        self.viewports
+            .iter()
+            .map(|vp| {
+                physical_viewport(
+                    Rectangle {
+                        x: bounds.x + vp.screen_rect.x * bounds.width,
+                        y: bounds.y + vp.screen_rect.y * bounds.height,
+                        width: vp.screen_rect.width * bounds.width,
+                        height: vp.screen_rect.height * bounds.height,
+                    },
+                    window,
+                )
+                .origin_bits()
             })
             .collect()
     }

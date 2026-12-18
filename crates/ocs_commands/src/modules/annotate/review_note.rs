@@ -74,4 +74,15 @@ mod tests {
             _ => panic!("the point is not dispatched"),
         }
     }
+
+    #[test]
+    fn the_resolved_keyword_goes_to_the_host() {
+        for typed in ["R", "resolved"] {
+            match ReviewNotePointCommand.on_text_input(typed) {
+                Some(CmdResult::Dispatch(line)) => assert_eq!(line, "REVIEWNOTE_RESOLVED"),
+                _ => panic!("{typed} is not dispatched"),
+            }
+        }
+        assert!(ReviewNotePointCommand.on_text_input("x").is_none());
+    }
 }

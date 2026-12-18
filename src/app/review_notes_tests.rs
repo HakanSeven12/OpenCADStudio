@@ -888,3 +888,208 @@ fn selecting_the_note_again_opens_the_card() {
     select_only(&mut app, note);
     assert!(app.review_note_card(i).is_some());
 }
+
+// ── Resolved notes: dimmed, and hidden on request ──────────────────────
+
+/// The colour the marker of `handle` draws in.
+fn marker_color(app: &OpenCADStudio, handle: document::Handle) -> [f32; 4] {
+    let scene = &app.tabs[app.active_tab].scene;
+    scene
+        .entity_wires()
+        .iter()
+        .find(|w| crate::scene::Scene::handle_from_wire_name(&w.name) == Some(handle))
+        .map(|w| w.color)
+        .expect("the marker draws")
+}
+
+fn resolve(app: &mut OpenCADStudio, handle: document::Handle) {
+    open(app, handle);
+    let _ = app.on_review_note(ReviewNoteMsg::ToggleStatus);
+    commit(app);
+}
+
+#[test]
+fn resolved_note_is_dimmed() {
+    let mut app = app();
+    let open_note = place(&mut app, 0.0, "Open.");
+    let resolved = place(&mut app, 5.0, "Resolved.");
+    let bright = marker_color(&app, open_note);
+    assert_eq!(marker_color(&app, resolved), bright);
+    resolve(&mut app, resolved);
+    assert_ne!(marker_color(&app, resolved), bright);
+    assert_eq!(marker_color(&app, open_note), bright);
+}
+
+#[test]
+fn undo_resolve_restores_the_marker() {
+    let mut app = app();
+    let note = place(&mut app, 0.0, "Note.");
+    let bright = marker_color(&app, note);
+    resolve(&mut app, note);
+    assert_ne!(marker_color(&app, note), bright);
+    app.undo_active_tab();
+    assert_eq!(marker_color(&app, note), bright);
+}
+
+#[test]
+fn status_changed_by_any_edit_updates_the_dim() {
+    let mut app = app();
+    let note = place(&mut app, 0.0, "Note.");
+    let bright = marker_color(&app, note);
+    let i = app.active_tab;
+    // As the attribute editor or a script changes it: an undo step of its own.
+    app.push_undo_snapshot(i, "ATTEDIT");
+    if let Some(EntityType::Insert(insert)) =
+        app.tabs[i].scene.session.document.get_entity_mut(note)
+    {
+        notes::set_note_status(insert, notes::NoteStatus::Resolved);
+    }
+    app.tabs[i]
+        .scene
+        .bump_entities(&[(note, crate::scene::ChangeKind::Modified)]);
+    app.finish_all_pending_history();
+    assert_ne!(marker_color(&app, note), bright);
+}
+
+#[test]
+fn hide_toggle_hides_resolved_notes_from_draw_and_pick() {
+    let mut app = app();
+    let open_note = place(&mut app, 0.0, "Open.");
+    let resolved = place(&mut app, 5.0, "Resolved.");
+    resolve(&mut app, resolved);
+    let i = app.active_tab;
+    app.set_hide_resolved_review_notes(true);
+    assert!(app.prefs.hide_resolved_review_notes);
+    assert!(app.tabs[i].scene.entity_temporarily_hidden(resolved));
+    assert!(!app.tabs[i].scene.entity_temporarily_hidden(open_note));
+    let _ = double_click_note(&mut app, resolved);
+    // The click may land on the open note beside it, never on the hidden one.
+    let opened = app.dialogs.review_note.as_ref().map(|state| state.target);
+    assert_ne!(
+        opened,
+        Some(crate::ui::window::review_note::ReviewNoteTarget::Existing(
+            resolved
+        ))
+    );
+    app.close_active_modal();
+    app.set_hide_resolved_review_notes(false);
+    assert!(!app.tabs[i].scene.entity_temporarily_hidden(resolved));
+}
+
+#[test]
+fn a_note_resolved_while_hidden_disappears_and_reopened_comes_back() {
+    let mut app = app();
+    let note = place(&mut app, 0.0, "Note.");
+    let i = app.active_tab;
+    app.set_hide_resolved_review_notes(true);
+    assert!(!app.tabs[i].scene.entity_temporarily_hidden(note));
+    resolve(&mut app, note);
+    assert!(app.tabs[i].scene.entity_temporarily_hidden(note));
+    app.undo_active_tab();
+    assert!(!app.tabs[i].scene.entity_temporarily_hidden(note));
+}
+
+#[test]
+fn hide_toggle_does_not_touch_the_file() {
+    let mut app = app();
+    let note = place(&mut app, 0.0, "Note.");
+    resolve(&mut app, note);
+    let i = app.active_tab;
+    app.tabs[i].dirty = false;
+    let before = undo_count(&app);
+    app.set_hide_resolved_review_notes(true);
+    app.finish_all_pending_history();
+    assert_eq!(undo_count(&app), before);
+    assert!(!app.tabs[i].dirty);
+}
+
+#[test]
+fn the_resolved_keyword_toggles_hiding() {
+    let mut app = app();
+    assert!(!app.prefs.hide_resolved_review_notes);
+    let _ = app.dispatch_command("REVIEWNOTE_RESOLVED");
+    assert!(app.prefs.hide_resolved_review_notes);
+    let _ = app.dispatch_command("REVIEWNOTE_RESOLVED");
+    assert!(!app.prefs.hide_resolved_review_notes);
+}
+
+#[test]
+fn a_drawing_without_notes_has_no_resolved_set() {
+    let mut app = app();
+    let i = app.active_tab;
+    app.tabs[i].scene.refresh_review_notes(true);
+    assert!(app.tabs[i]
+        .scene
+        .session
+        .visibility
+        .resolved_notes
+        .is_empty());
+}
+
+/// The sample drawing opened through the real open path (read and prepared
+/// off the UI thread), with the hide option as given.
+fn open_sample(hide: bool) -> (OpenCADStudio, Vec<document::Handle>) {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("sample.dwg");
+    std::fs::copy(sample_path(), &path).unwrap();
+    let mut app = app();
+    app.prefs.hide_resolved_review_notes = hide;
+    let task = app.update(crate::app::Message::FileOpen(
+        crate::ui::messages::FileOpenMsg::OpenRecent(path.clone()),
+    ));
+    app.drive_headless_task(task).unwrap();
+    assert_eq!(
+        app.tabs[app.active_tab].current_path.as_deref(),
+        Some(path.as_path())
+    );
+    let doc = &app.tabs[app.active_tab].scene.session.document;
+    let mut found: Vec<(f64, document::Handle)> = doc
+        .entities()
+        .filter_map(|e| match e {
+            EntityType::Insert(insert) if notes::is_note(doc, insert) => {
+                Some((insert.insert_point.x, insert.common.handle))
+            }
+            _ => None,
+        })
+        .collect();
+    found.sort_by(|a, b| a.0.total_cmp(&b.0));
+    (app, found.into_iter().map(|(_, h)| h).collect())
+}
+
+#[test]
+fn an_opened_drawing_shows_its_resolved_notes_dimmed() {
+    let (app, found) = open_sample(false);
+    // The third note of the sample is resolved.
+    assert_ne!(marker_color(&app, found[2]), marker_color(&app, found[0]));
+}
+
+#[test]
+fn an_opened_drawing_hides_its_resolved_notes_when_asked() {
+    let (app, found) = open_sample(true);
+    let scene = &app.tabs[app.active_tab].scene;
+    assert!(scene.entity_temporarily_hidden(found[2]));
+    let drawn = scene
+        .entity_wires()
+        .iter()
+        .filter(|w| crate::scene::Scene::handle_from_wire_name(&w.name) == Some(found[2]))
+        .count();
+    assert_eq!(drawn, 0);
+}
+
+#[test]
+fn a_note_hidden_by_its_resolve_is_deselected() {
+    let mut app = app();
+    let note = place(&mut app, 0.0, "Note.");
+    app.set_hide_resolved_review_notes(true);
+    select_only(&mut app, note);
+    resolve(&mut app, note);
+    let i = app.active_tab;
+    assert!(app.tabs[i].scene.entity_temporarily_hidden(note));
+    assert!(!app.tabs[i]
+        .scene
+        .session
+        .selection_set
+        .selected
+        .contains(&note));
+    assert!(app.review_note_card(i).is_none());
+}

@@ -80,11 +80,24 @@ struct LineFamily {
 @group(1) @binding(0) var<storage, read> instances:  array<HatchInstance>;
 @group(1) @binding(1) var<storage, read> families:   array<LineFamily>;
 @group(1) @binding(2) var<storage, read> dashes:     array<f32>;
-// Per-instance visibility (Phase 4-B sub-pixel + frustum skip).
-// CPU writes `1` to draw / `0` to skip every frame; vertex shader
-// emits an out-of-NDC clip position for 0-instances so the GPU
-// rasterizer culls the primitive before any fragment runs.
+// Per-instance visibility (Phase 4-B frustum skip and dots).
+// CPU writes `1` to draw the fill's triangles, `2` to draw it as a dot
+// (under 2 px on screen) and `0` to skip it; vertex shader emits an
+// out-of-NDC clip position for 0-instances so the GPU rasterizer culls
+// the primitive before any fragment runs.
 @group(1) @binding(3) var<storage, read> visibility: array<u32>;
+
+// The top two bits of a vertex's instance index tag the corners of its
+// fill's lead triangle (`hatch_gpu::dot_ready_mesh`): 1 and 2 for the ends
+// of the triangle's outline edge, 0 for every other vertex.
+const DOT_INDEX_MASK: u32 = 0x3fffffffu;
+const DOT_CORNER_SHIFT: u32 = 30u;
+// How far the dot's triangle reaches around the fill's centre, in logical
+// pixels: the one or two pixels the dot lights lie well inside it.
+const DOT_REACH: f32 = 2.0;
+// A pattern hatch's dot shows the share of the area its lines cover, and
+// never less than this: a sparse pattern does not vanish.
+const DOT_MIN_TONE: f32 = 0.5;
 
 // ── Vertex shader ────────────────────────────────────────────────────────
 
@@ -108,25 +121,37 @@ struct VOut {
     @location(1) @interpolate(flat) instance_index: u32,
     // Clip z and w before the draw order moved them (draw_order.wgsl).
     @location(2) raw_depth: vec2<f32>,
+    // A dot: the offset from the fill's centre, in NDC, and the fill's box
+    // on screen, in NDC per axis (negative when the fill draws its
+    // triangles).
+    @location(3) dot_ndc: vec2<f32>,
+    @location(4) @interpolate(flat) dot_box: vec2<f32>,
 }
 
 @vertex fn vs_main(v: VIn) -> VOut {
     var o: VOut;
-    let inst = instances[v.instance_index];
+    let index = v.instance_index & DOT_INDEX_MASK;
+    let inst = instances[index];
+    o.dot_ndc = vec2<f32>(0.0, 0.0);
+    o.dot_box = vec2<f32>(-1.0, -1.0);
 
-    // Per-frame visibility (CPU-driven sub-pixel + frustum skip).
+    // Per-frame visibility (CPU-driven frustum skip and dots): a fill's
+    // or a copy's own state, the other one being 1.
     // 0 → emit a clip position whose x/y exceed |w| so the GPU
     // frustum-culls the primitive and no fragment runs. (WGSL
     // forbids literal NaN so this out-of-NDC trick replaces the
     // usual NaN-degenerate-triangle.)
-    if visibility[v.instance_index] == 0u || v.visible == 0u {
+    let state = visibility[index] * v.visible;
+    if state == 0u {
         o.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
         o.xz = vec2<f32>(0.0, 0.0);
-        o.instance_index = v.instance_index;
+        o.instance_index = index;
         return o;
     }
 
-    let local = v.local_xy;
+    // A dot is drawn around the centre of the fill's box.
+    let dot = state >= 2u;
+    let local = select(v.local_xy, 0.5 * (inst.aabb.xy + inst.aabb.zw), dot);
     // Double-single relative-to-eye: the anchor high half cancels exactly
     // against eye_high (Sterbenz); local + anchor low + (−eye_low) carry the
     // residual. `local` is small (boundary-relative), so adding it in the low
@@ -142,10 +167,30 @@ struct VOut {
                        local.y + inst.world_origin_low.y + v.translation_low.y - u.eye_low.y,
                        v.z - u.eye_low.z);
     o.clip = u.view_rot * vec4<f32>(hi + lo, 1.0);
+    if dot {
+        // Only the lead triangle keeps an area: the ends of its outline
+        // edge move apart, every other vertex of the fill stays on the
+        // first corner. The triangle covers DOT_REACH px around the centre.
+        let corner = v.instance_index >> DOT_CORNER_SHIFT;
+        var k = vec2<f32>(-1.0, -1.0);
+        if corner == 1u {
+            k = vec2<f32>(3.0, -1.0);
+        } else if corner == 2u {
+            k = vec2<f32>(-1.0, 3.0);
+        }
+        let offset = k * DOT_REACH * 2.0 / max(u.viewport_size, vec2<f32>(1.0, 1.0));
+        let size = inst.aabb.zw - inst.aabb.xy;
+        o.dot_ndc = offset;
+        o.dot_box = vec2<f32>(
+            abs(u.view_rot[0].x) * size.x + abs(u.view_rot[1].x) * size.y,
+            abs(u.view_rot[0].y) * size.x + abs(u.view_rot[1].y) * size.y,
+        ) / o.clip.w;
+        o.clip = vec4<f32>(o.clip.xy + offset * o.clip.w, o.clip.zw);
+    }
     o.raw_depth = o.clip.zw;
     o.clip = apply_draw_order(o.clip, inst.draw_depth + v.draw_depth);
-    o.xz = v.pattern_xy;
-    o.instance_index = v.instance_index;
+    o.xz = select(v.pattern_xy, local, dot);
+    o.instance_index = index;
     return o;
 }
 
@@ -307,6 +352,22 @@ fn shown(color: vec4<f32>) -> vec4<f32> {
     // Taken here, in uniform control flow — see check_family.
     let ddx_xz = dpdx(v.xz);
     let ddy_xz = dpdy(v.xz);
+    // NDC per framebuffer pixel across a dot's triangle.
+    let dot_px = vec2<f32>(dpdx(v.dot_ndc.x), dpdy(v.dot_ndc.y));
+    let dot = v.dot_box.x >= 0.0;
+    if dot {
+        // Light exactly n pixel centres per axis around the fill's centre:
+        // one for a box under 1.5 px, two above. The half-open interval holds
+        // n of them wherever the centre lies, so the dot keeps its size while
+        // the view pans; every sample of a lit pixel lies in the triangle, so
+        // it shows the fill's full colour.
+        let step = max(abs(dot_px), vec2<f32>(1e-12, 1e-12));
+        let off = v.dot_ndc / select(dot_px, step, dot_px == vec2<f32>(0.0, 0.0));
+        let n = clamp(round(v.dot_box / step), vec2<f32>(1.0, 1.0), vec2<f32>(2.0, 2.0));
+        if any(off <= -0.5 * n) || any(off > 0.5 * n) {
+            discard;
+        }
+    }
     if behind_meshes(v.clip, v.raw_depth) {
         discard;
     }
@@ -349,6 +410,18 @@ fn shown(color: vec4<f32>) -> vec4<f32> {
         // Radial stops run OUTSIDE-IN: colour 1 at the rim, colour 2 at the
         // centre; the INV bit above swaps them back.
         return shown(mix(inst.color2, inst.color, t));
+    }
+
+    // A pattern hatch's dot: the tone its lines give the area, at least
+    // DOT_MIN_TONE.
+    if dot {
+        var uncovered = 1.0;
+        for (var i = 0u; i < inst.family_count; i++) {
+            uncovered = uncovered
+                * (1.0 - family_coverage(families[inst.family_offset + i], inst.scale));
+        }
+        let color = shown(inst.color);
+        return vec4<f32>(color.rgb, color.a * max(1.0 - uncovered, DOT_MIN_TONE));
     }
 
     // Pattern LOD. Keep every family visible until all family spacings

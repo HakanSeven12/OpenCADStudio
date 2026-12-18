@@ -1,6 +1,6 @@
 //! A pan in a parallel view moves every fill across the screen by the same
 //! amount and changes no fill's size. The visibility of the fills worked out
-//! for one frame (sub-pixel skip and offscreen cull, which keeps a margin of
+//! for one frame (dot under 2 px and offscreen cull, which keeps a margin of
 //! [`OFFSCREEN_MARGIN_FRAC`] of the view on each side) therefore still holds
 //! while the pan stays within that margin, and the pass over every fill need
 //! not run again on each frame of it.

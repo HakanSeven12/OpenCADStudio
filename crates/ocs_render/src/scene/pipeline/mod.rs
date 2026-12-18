@@ -2359,12 +2359,12 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.clip_boundary = Some((vbuf, (verts.len() / 2) as u32));
     }
 
-    /// Per-frame visibility refresh for the batched hatch path.
-    /// Combines Phase 3.3 sub-pixel LOD skip with Phase 2.3 frustum
-    /// cull and pushes the resulting 0/1 mask through to the GPU
-    /// `visibility_buffer`. Vertex shader maps 0 → out-of-NDC clip,
-    /// so the rasterizer culls the primitive before any fragment
-    /// runs.
+    /// Per-frame visibility refresh for the batched hatch path: the
+    /// Phase 2.3 frustum cull and the dot of a fill under 2 px
+    /// ([`hatch_fill_state`]), pushed through to the GPU
+    /// `visibility_buffer`. The vertex shader maps 0 → out-of-NDC clip,
+    /// so the rasterizer culls the primitive before any fragment runs,
+    /// and 2 → the fill's dot.
     pub fn compute_hatch_lod(
         &mut self,
         queue: &wgpu::Queue,
@@ -2389,8 +2389,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             return;
         }
         let perf_started = crate::perf::enabled().then(iced::time::Instant::now);
-        let visible =
-            |aabb: [f64; 4]| hatch_fill_state(aabb, view_rot, eye, clip_w, clip_h) != 0;
+        let visible = |aabb: [f64; 4]| hatch_fill_state(aabb, view_rot, eye, clip_w, clip_h);
         let instance_count = self.hatch_gpu.update_visibility(queue, visible)
             + self.hatch_translucent_gpu.update_visibility(queue, visible);
         self.hatch_lod_view = Some(view);
@@ -5645,7 +5644,9 @@ fn parallel_view_ignores_depth(view_rot: glam::Mat4) -> bool {
 }
 
 /// What the hatch pass does with a fill whose world-XY box is `aabb` in this
-/// view: 0 leaves it out (under 2 px, or off the screen), 1 draws it.
+/// view: 0 leaves it out (off the screen), 1 draws its triangles, 2 draws it
+/// as a dot of the pixels its box covers (under 2 px on screen, where its
+/// triangles may miss every sample of a pixel and the fill would be lost).
 pub(super) fn hatch_fill_state(
     aabb: [f64; 4],
     view_rot: glam::Mat4,
@@ -5653,10 +5654,13 @@ pub(super) fn hatch_fill_state(
     clip_w: u32,
     clip_h: u32,
 ) -> u32 {
-    u32::from(
-        !aabb_below_pixel(aabb, view_rot, eye, clip_w, clip_h, 2.0)
-            && !aabb_offscreen(aabb, view_rot, eye, clip_w, clip_h),
-    )
+    if aabb_offscreen(aabb, view_rot, eye, clip_w, clip_h) {
+        0
+    } else if aabb_below_pixel(aabb, view_rot, eye, clip_w, clip_h, 2.0) {
+        2
+    } else {
+        1
+    }
 }
 
 /// Return `true` when the world-XY AABB's screen-space size is below the

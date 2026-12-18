@@ -275,8 +275,7 @@ pub(crate) static KINDS: &[CivilKind] = &[
                 kind: "String",
                 sequence: false,
                 writable: true,
-                meaning: "The point's name, when it has one; change-only: the \
-                          create op takes none.",
+                meaning: "The point's name, when it has one; unique in the drawing.",
             },
             CivilParam {
                 path: "/civil/description",
@@ -597,7 +596,7 @@ fn write_notes(kind: &CivilKind) -> serde_json::Value {
         "cogo_point" => (
             "This kind is created with its number (the drawing's next free one when \
              none is given), its position — carrying the elevation — and its \
-             description; the name is change-only.",
+             description, its name and its layer (/common/layer).",
             "entity.update@1 changes this kind's number, position, description and \
              name; a number or name another point already has is refused, and the \
              comparison ignores case like the host's own change function.",
@@ -1030,7 +1029,7 @@ mod tests {
             .find(|param| param.path == "/civil/name")
             .unwrap();
         assert!(name.writable, "the point's name is changeable");
-        assert!(name.meaning.contains("change-only"));
+        assert!(name.meaning.contains("unique"));
     }
 
     #[test]

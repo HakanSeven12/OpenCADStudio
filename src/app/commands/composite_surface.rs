@@ -66,7 +66,7 @@ fn existing(doc: &document::Document) -> Vec<Existing> {
         .collect()
 }
 
-fn description_of(doc: &document::Document, h: Handle) -> String {
+pub(super) fn description_of(doc: &document::Document, h: Handle) -> String {
     let Some(document::EntityType::Extended(x)) = doc.get_entity(h) else {
         return String::new();
     };

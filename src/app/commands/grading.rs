@@ -213,7 +213,7 @@ fn tin_surfaces(doc: &document::Document) -> Vec<(String, u64, String)> {
     doc.entities()
         .filter_map(|e| {
             let a = arch_entity(e).filter(|a| a.dxf_name == "AECC_TIN_SURFACE")?;
-            Some((surface_name(a), e.common().handle.value(), String::new()))
+            Some((surface_name(a), e.common().handle.value(), super::composite_surface::description_of(doc, e.common().handle)))
         })
         .collect()
 }
@@ -1400,6 +1400,26 @@ impl OpenCADStudio {
             }
             "CRITERIAPICK" => self.grading_pick_start("criteria"),
             // `CRITERIA=<name>`: the criteria list's choice.
+            // The Grading Elevation Editor's controls by name (automation).
+            _ if id.starts_with("ELEV=") => {
+                let (name, arg) = id["ELEV=".len()..].split_once(' ').unwrap_or((&id["ELEV=".len()..], ""));
+                let k = arg.parse::<usize>().unwrap_or(0);
+                let m = match name {
+                    "ROW" => ElevationMsg::Row(k),
+                    "VALUE" => ElevationMsg::Value(k, arg.split_once(' ').map_or("", |x| x.1).into()),
+                    "UP" => ElevationMsg::Step(true),
+                    "DOWN" => ElevationMsg::Step(false),
+                    "INCREMENT" => ElevationMsg::Increment(arg.into()),
+                    "FLATTEN" => ElevationMsg::Flatten,
+                    "DELETE" => ElevationMsg::Delete,
+                    "SURFACE" => ElevationMsg::FromSurface,
+                    "REVERSE" => ElevationMsg::Reverse,
+                    "BREAKS" => ElevationMsg::Breaks(arg == "on"),
+                    "ZOOM" => ElevationMsg::Zoom,
+                    _ => ElevationMsg::Unselect,
+                };
+                self.on_elevation_editor(m);
+            }
             _ if id.starts_with("CRITERIA=") => return self.on_grading_dialog(G::PickCriteria(id["CRITERIA=".len()..].into())),
             "CREATE" => self.start_create_grading(),
             "COPYCREATE" => self.start_grading_at(AtFor::Copy),
@@ -2402,6 +2422,15 @@ impl OpenCADStudio {
             (GradingWindow::Criteria(_), "name") => m(G::CriteriaName(value.into())),
             (GradingWindow::Criteria(_), "description") => m(G::CriteriaDescription(value.into())),
             (GradingWindow::AutoBalance(_), "required") => m(G::Required(value.into())),
+            (GradingWindow::GradingProps(_), "group") => m(G::Group(value.into())),
+            (GradingWindow::GradingProps(_), "cut_style") => m(G::CutStyle(value.into())),
+            (GradingWindow::GradingProps(_), "fill_style") => m(G::FillStyle(value.into())),
+            (GradingWindow::GroupProps(_), "auto_surface") => m(G::AutoSurface(on)),
+            (GradingWindow::GroupProps(_), "spacing") => m(G::Spacing(value.into())),
+            (GradingWindow::GroupProps(_), "angle") => m(G::Angle(value.into())),
+            (GradingWindow::GroupProps(_), "base_surface") => m(G::BaseOn(on)),
+            (GradingWindow::GroupProps(_), "base") => m(G::Base(value.into())),
+            (GradingWindow::GroupProps(_), "apply") => m(G::Apply),
             _ => None,
         }
     }

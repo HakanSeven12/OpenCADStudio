@@ -108,17 +108,6 @@ impl Scene {
                 .all(|delta| !delta.full && delta.visibility_only && delta.changes.is_empty())
     }
 
-    pub(super) fn direct_visibility_hides_only_since(&self, last_epoch: u64) -> bool {
-        last_epoch >= self.tessellation.geometry_journal_floor.get()
-            && self.tessellation.geometry_deltas
-                .borrow()
-                .iter()
-                .filter(|delta| delta.epoch > last_epoch)
-                .all(|delta| {
-                    delta.hide_pick_replacements.as_ref().is_some_and(Vec::is_empty)
-                })
-    }
-
     fn replay_changes_since(
         &self,
         last_epoch: u64,

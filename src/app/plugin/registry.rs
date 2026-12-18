@@ -158,7 +158,30 @@ pub(crate) fn try_dispatch(app: &mut OpenCADStudio, tab: usize, cmd: &str) -> bo
     #[cfg(not(target_arch = "wasm32"))]
     {
         let disabled = app.disabled_plugin_ids();
-        let (handled, result) = dispatch_with_boot_retry(app, tab, cmd, &disabled);
+        let (mut handled, mut result) = dispatch_with_boot_retry(app, tab, cmd, &disabled);
+        // A plugin whose process died is started again and asked once more,
+        // so its commands do not stay unknown until the program restarts
+        // (#5219). Not from inside another plugin call, which holds the
+        // plugin manager.
+        if !handled && !result.dead_plugins.is_empty() && crate::plugin::external::manager_free() {
+            let mut restarted = false;
+            for id in std::mem::take(&mut result.dead_plugins) {
+                match crate::plugin::external::reload_plugin(&id, app) {
+                    Ok(_) => {
+                        restarted = true;
+                        app.command_line.push_info(&format!(
+                            "Plugin '{id}' process died; it was started again."
+                        ));
+                    }
+                    Err(err) => app.push_plugin_error(&format!(
+                        "Plugin '{id}' process died and could not be started again: {err}"
+                    )),
+                }
+            }
+            if restarted {
+                (handled, result) = dispatch_with_boot_retry(app, tab, cmd, &disabled);
+            }
+        }
         for id in result.dead_plugins {
             app.push_plugin_error(&format!("Plugin '{id}' process died; skipping dispatch"));
         }

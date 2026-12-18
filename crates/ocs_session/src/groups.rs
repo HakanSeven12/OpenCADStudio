@@ -24,10 +24,17 @@ impl Session {
         let handle = group.handle;
         let mut updated = group.clone();
         updated.name = new_name.to_string();
+        let dict_handle = self.document.header.acad_group_dict_handle;
+        // The rename is part of whatever undo step is being recorded.
+        if self.is_recording_undo() {
+            let group_before = self.document.objects.get(&handle).cloned();
+            self.record_undo_object_before(handle, group_before);
+            let dict_before = self.document.objects.get(&dict_handle).cloned();
+            self.record_undo_object_before(dict_handle, dict_before);
+        }
         self.document
             .objects
             .insert(handle, ObjectType::Group(updated));
-        let dict_handle = self.document.header.acad_group_dict_handle;
         if let Some(ObjectType::Dictionary(dict)) = self.document.objects.get_mut(&dict_handle) {
             if dict.remove(old_name).is_some() {
                 dict.insert(new_name, handle);

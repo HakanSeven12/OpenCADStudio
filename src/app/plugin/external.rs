@@ -934,7 +934,7 @@ pub(crate) use loader::{remove_plugin_for_tests, spawn_into_manager_for_tests};
 pub use crate::plugin_catalog::{ExternalPlugin, PendingPluginApproval, RegistryEntry, ReleaseInfo};
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use loader::reload_plugin;
+pub(crate) use loader::{manager_free, reload_plugin};
 
 #[cfg(not(target_arch = "wasm32"))]
 #[cfg_attr(test, allow(dead_code))]
@@ -1183,6 +1183,12 @@ mod loader {
         crate::plugin::region_decoders::sync(&manager);
         MANAGER.with(|m| *m.borrow_mut() = Some(manager));
         res
+    }
+
+    /// Whether no plugin call holds the plugin manager now, so it can be
+    /// taken for a reload.
+    pub(crate) fn manager_free() -> bool {
+        MANAGER.with(|m| m.try_borrow_mut().is_ok())
     }
 
     /// Run `f` with a reference to the loaded plugin manager. REENTRANT

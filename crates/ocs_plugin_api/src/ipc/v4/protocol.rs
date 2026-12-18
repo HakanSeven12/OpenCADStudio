@@ -384,6 +384,10 @@ mod tests {
                 pvis: vec![[0.0, 10.0], [100.0, 12.0], [200.0, 10.0]],
                 curves: vec![crate::host::CivilProfileCurve::Parabola { length: 60.0 }],
             },
+            TableOperation::GroupRename {
+                name: "*A1".into(),
+                new_name: "Row-1".into(),
+            },
         ] {
             let bytes = bincode::serialize(&PluginRequest::TableOperation {
                 operation: operation.clone(),

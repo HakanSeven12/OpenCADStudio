@@ -12773,3 +12773,92 @@ fn plugin_stage_teardown_on_the_deadline_and_at_plugin_death() {
         "teardown changes nothing persisted"
     );
 }
+
+/// LISP `(command ...)` lines as the plugin sends them: a quoted word is one
+/// answer, spaces and all, and -HATCH and -GROUP take their answers in the
+/// order routines write them (#5220, #5221, #5222).
+#[test]
+fn command_lines_keep_quoted_words_and_drive_dash_hatch_and_dash_group() {
+    use document::objects::ObjectType;
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let mut host = HostSession::new(&mut app, 0);
+    assert!(host.execute_command("PLINE 0,0 10,0 10,10 0,10 C\n"));
+    let square = host
+        .document()
+        .entities()
+        .last()
+        .map(|entity| entity.common().handle.value())
+        .expect("the square");
+
+    assert!(host.execute_command(&format!(
+        "-HATCH _P ANSI38 1 0 _S 0x{square:X} ENTER ENTER"
+    )));
+    let hatches = host
+        .document()
+        .entities()
+        .filter(|entity| matches!(entity, document::EntityType::Hatch(_)))
+        .count();
+    assert_eq!(hatches, 1, "-HATCH made no hatch: {:?}", host.app.command_line.last_error);
+    assert!(host.app.tabs[0].active_cmd.is_none());
+
+    // The whole line at once, and the answers after the command started.
+    assert!(host.execute_command(&format!(
+        "-GROUP _C \"Beam 1\" \"Top bars\" 0x{square:X} ENTER"
+    )));
+    assert!(host.execute_command("-GROUP"));
+    assert!(host.execute_command(&format!("_C * \"\" 0x{square:X} ENTER")));
+    let groups: Vec<(String, String, bool, usize)> = host
+        .document()
+        .objects
+        .values()
+        .filter_map(|object| match object {
+            ObjectType::Group(group) => Some((
+                group.name.clone(),
+                group.description.clone(),
+                group.unnamed,
+                group.entities.len(),
+            )),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        groups.contains(&("Beam 1".to_string(), "Top bars".to_string(), false, 1)),
+        "{groups:?}"
+    );
+    assert!(
+        groups.iter().any(|(name, _, unnamed, count)| name.starts_with("*A") && *unnamed && *count == 1),
+        "{groups:?}"
+    );
+
+    assert!(host.execute_command("-GROUP _REN \"Beam 1\" \"Beam A\"\n"));
+    assert!(host.document().objects.values().any(
+        |object| matches!(object, ObjectType::Group(group) if group.name == "Beam A")
+    ));
+}
+
+/// The drawing's file variables, a drawing never saved being in the
+/// Documents folder (#5223).
+#[test]
+fn drawing_file_variables_of_an_unsaved_drawing() {
+    use ocs_plugin_api::host::HostSettingValue;
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let host = HostSession::new(&mut app, 0);
+    assert!(matches!(
+        host.system_variable("DWGPREFIX"),
+        Some(HostSettingValue::Text(prefix)) if prefix.ends_with(std::path::MAIN_SEPARATOR)
+    ));
+    assert!(matches!(
+        host.system_variable("DWGNAME"),
+        Some(HostSettingValue::Text(name)) if name == "Drawing1.dwg"
+    ));
+    assert!(matches!(
+        host.system_variable("DWGTITLED"),
+        Some(HostSettingValue::Number(n)) if n == 0.0
+    ));
+    assert!(matches!(
+        host.system_variable("PRODUCT"),
+        Some(HostSettingValue::Text(name)) if name == "OpenCAD Studio"
+    ));
+}

@@ -3012,7 +3012,7 @@ fn upper_verb(line: &str) -> Option<String> {
 /// name with spaces) staying one word with its quotes, so the line can be
 /// rejoined for the next command unchanged. Only a quote that starts a word
 /// opens a run, so inch marks (`@5'6",0`) stay plain words.
-fn quoted_words(line: &str) -> Vec<&str> {
+pub(in crate::app) fn quoted_words(line: &str) -> Vec<&str> {
     let mut words = Vec::new();
     let mut start = None;
     let mut quoted = false;
@@ -3033,7 +3033,7 @@ fn quoted_words(line: &str) -> Vec<&str> {
 }
 
 /// A word as a prompt takes it: without the quotes that kept it whole.
-fn unquote(word: &str) -> &str {
+pub(in crate::app) fn unquote(word: &str) -> &str {
     word.strip_prefix('"')
         .and_then(|rest| rest.strip_suffix('"'))
         .unwrap_or(word)

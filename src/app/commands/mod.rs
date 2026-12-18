@@ -60,6 +60,7 @@ mod count;
 #[cfg(test)]
 mod cutbase_tests;
 mod dash;
+mod dash_group;
 mod dgn_import;
 mod geometry_cleanup;
 mod quick_profile;

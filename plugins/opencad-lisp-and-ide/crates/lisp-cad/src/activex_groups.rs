@@ -89,7 +89,17 @@ pub(crate) fn collection_method(
                     })
                 }
             };
+            let before = br.group_names();
             br.add_group(&name).map_err(LispError::Cad)?;
+            // `*` makes an unnamed group; the drawing names it (`*A1`, ...).
+            let name = if name == "*" {
+                br.group_names()
+                    .into_iter()
+                    .find(|made| !before.contains(made))
+                    .unwrap_or(name)
+            } else {
+                name
+            };
             Ok(group_object(&name))
         }
         _ => Err(LispError::Cad(format!(

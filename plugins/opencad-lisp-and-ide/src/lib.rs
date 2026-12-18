@@ -453,7 +453,15 @@ mod tests {
                     if taken || name.is_empty() {
                         return Err(format!("group name \"{name}\" refused"));
                     }
+                    let unnamed = name == "*";
+                    let name = if unnamed {
+                        let count = self.doc.objects.values().filter(|o| matches!(o, ObjectType::Group(_))).count();
+                        format!("*A{}", count + 1)
+                    } else {
+                        name
+                    };
                     let mut group = Group::new(&name);
+                    group.unnamed = unnamed;
                     group.handle = self.doc.allocate_handle();
                     group.add_entities(members);
                     let handle = group.handle;
@@ -496,6 +504,21 @@ mod tests {
                         return Err("not in the group".into());
                     }
                     group.entities.retain(|h| !members.contains(h));
+                    Ok(group.handle)
+                }
+                ocs_plugin_api::host::TableOperation::GroupRename { name, new_name } => {
+                    use ocs_plugin_api::host::document::objects::ObjectType;
+                    let group = self
+                        .doc
+                        .objects
+                        .values_mut()
+                        .find_map(|o| match o {
+                            ObjectType::Group(g) if g.name.eq_ignore_ascii_case(&name) => Some(g),
+                            _ => None,
+                        })
+                        .ok_or("no such group")?;
+                    group.name = new_name;
+                    group.unnamed = false;
                     Ok(group.handle)
                 }
                 ocs_plugin_api::host::TableOperation::GroupDelete { name } => {
@@ -777,6 +800,50 @@ mod tests {
         assert_eq!(host.outputs.last().map(|s| s.as_str()), Some("1.5708"));
         assert!((host.document().header.angle_base - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
         assert!(host.commands.iter().any(|c| c.trim() == "SETVAR ANGBASE 90"), "{:?}", host.commands);
+    }
+
+    /// What porting routines ran into (#5219, #5220, #5221, #5223).
+    #[test]
+    fn entnext_ends_spaced_words_stay_whole_handles_and_groups() {
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+        let mut run = |expr: &str| {
+            host.outputs.clear();
+            assert!(plugin.dispatch(&mut host, expr), "{expr}");
+            host.outputs.last().cloned().unwrap_or_default()
+        };
+        run("(entmake '((0 . \"LINE\") (8 . \"0\") (10 0.0 0.0 0.0) (11 10.0 0.0 0.0)))");
+        run("(entmake '((0 . \"CIRCLE\") (8 . \"0\") (10 50.0 0.0 0.0) (40 . 10.0)))");
+        // entnext reaches nil after the last entity.
+        assert_eq!(
+            run("(progn (setq e (entnext) n 0) (while (and e (< n 100)) (setq e (entnext e) n (1+ n))) n)"),
+            "2"
+        );
+        // HandleToObject finds an object by its handle.
+        assert_eq!(
+            run("(vla-get-ObjectName (vla-HandleToObject (vla-get-ActiveDocument (vlax-get-acad-object)) (cdr (assoc 5 (entget (entlast))))))"),
+            "\"AcDbCircle\""
+        );
+        // `*` makes an unnamed group.
+        let name = run("(vla-get-Name (vla-add (vla-get-Groups (vla-get-ActiveDocument (vlax-get-acad-object))) \"*\"))");
+        assert!(name.starts_with("\"*A"), "{name}");
+        // A group entmakex made takes its name from dictadd.
+        assert_eq!(
+            run(concat!(
+                "(progn (setq g (entmakex (list '(0 . \"GROUP\") '(100 . \"AcDbGroup\") '(300 . \"\") '(70 . 1) '(71 . 1) (cons 340 (entlast)))))",
+                " (dictadd (cdr (assoc -1 (dictsearch (namedobjdict) \"ACAD_GROUP\"))) \"BEAM\" g)",
+                " (vla-get-Count (vla-item (vla-get-Groups (vla-get-ActiveDocument (vlax-get-acad-object))) \"BEAM\")))"
+            )),
+            "1"
+        );
+        // A word with spaces stays one answer.
+        host.commands.clear();
+        assert!(plugin.dispatch(&mut host, "(command \"_.-DIMSTYLE\" \"_R\" \"RBCT DIM 20\")"));
+        assert!(
+            host.commands.iter().any(|c| c.contains("\"RBCT DIM 20\"")),
+            "{:?}",
+            host.commands
+        );
     }
 
     #[test]

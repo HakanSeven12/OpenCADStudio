@@ -5378,6 +5378,10 @@ pub struct InheritStyle {
     pub pat_len: f32,
     pub pat: [f32; 8],
     pub lw_px: f32,
+    /// The layer is turned off. A block member on layer 0 shows on the
+    /// layer of the reference that places it, so it is hidden with it; the
+    /// members on other layers are not.
+    pub off: bool,
 }
 
 /// An INSERT's dash pattern as its ByBlock children inherit it: the linetype is
@@ -5500,6 +5504,7 @@ pub fn layer_render_style_viewport(
         pat_len,
         pat,
         lw_px: lineweight_to_px(lw),
+        off: layer.is_some_and(|layer| layer.flags.off),
     }
 }
 

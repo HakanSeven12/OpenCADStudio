@@ -278,7 +278,9 @@ impl Scene {
             return false;
         }
         let layer = self.session.document.layers.get(&common.layer);
-        if layer.is_some_and(|l| l.flags.off || l.flags.frozen) {
+        if layer.is_some_and(|l| {
+            crate::scene::render_graph::layer_hides_entity(&self.session.document, entity, l)
+        }) {
             return false;
         }
         if require_plottable && layer.is_some_and(|l| !l.is_plottable) {

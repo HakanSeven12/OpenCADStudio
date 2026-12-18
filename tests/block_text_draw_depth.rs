@@ -111,6 +111,7 @@ fn block_text_depth_composes_through_the_instance_path() {
             pat_len: 0.0,
             pat: [0.0; 8],
             lw_px: 1.0,
+            off: false,
         },
         0,
         false,

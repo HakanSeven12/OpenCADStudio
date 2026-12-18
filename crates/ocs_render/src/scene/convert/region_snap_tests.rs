@@ -66,6 +66,7 @@ fn region_snap_insert_keeps_boundary_wires_hidden() {
                     pat_len: 0.0,
                     pat: [0.0; 8],
                     lw_px: 1.0,
+                    off: false,
                 },
                 0,
                 true,

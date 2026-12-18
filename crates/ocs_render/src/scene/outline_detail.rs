@@ -173,7 +173,7 @@ pub(super) fn simplified(segments: &[[f64; 3]], tolerance: f64) -> Vec<[f64; 3]>
 
 /// The points of `line` to keep so that none of the others is farther than
 /// `tolerance` from the kept line, appended to `kept`.
-fn thin(points: &[[f64; 3]], line: &[u32], tolerance: f64, kept: &mut Vec<u32>) {
+pub(super) fn thin(points: &[[f64; 3]], line: &[u32], tolerance: f64, kept: &mut Vec<u32>) {
     let Some((&first, rest)) = line.split_first() else {
         return;
     };

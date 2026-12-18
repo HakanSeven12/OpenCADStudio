@@ -72,6 +72,9 @@ pub mod wipeout_gpu;
 /// WebGL2.
 pub mod wire_arena;
 pub mod wire_gpu;
+pub(crate) mod wire_lod;
+#[cfg(test)]
+mod wire_lod_tests;
 
 use iced::wgpu;
 use iced::{Rectangle, Size};

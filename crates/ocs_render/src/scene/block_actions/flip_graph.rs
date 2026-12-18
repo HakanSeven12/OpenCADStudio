@@ -266,6 +266,36 @@ impl Plan {
         }
     }
 
+    /// Reconstruct canonical dependent ScaleAction pivots from recovered
+    /// canonical parameter frames when evaluating a native anchored reference
+    /// whose cached action base was rebased without being reflected.
+    fn canonical_action_bases(
+        &self,
+        doc: &Document,
+        def: Handle,
+        frames: &BTreeMap<Handle, ParameterFrame>,
+    ) -> Result<BTreeMap<Handle, DVec3>, &'static str> {
+        let mut bases = BTreeMap::new();
+        for (handle, _, kind, owner) in actions(doc, def) {
+            if kind != Kind::Scale {
+                continue;
+            }
+            let Some(action_opt) = super::options::base(doc, handle) else {
+                continue;
+            };
+            if !action_opt.dependent {
+                continue;
+            }
+            let Some(p) = self.parameters.iter().find(|p| p.id == owner) else {
+                continue;
+            };
+            let pivot_def = super::options::pivot(action_opt, p.base)?;
+            let frame_base = frames.get(&p.handle).map(|f| f.base).unwrap_or(p.base);
+            bases.insert(handle, frame_base + (pivot_def - p.base));
+        }
+        Ok(bases)
+    }
+
     fn keep_origin(
         evaluated: &mut Document,
         definition: Handle,
@@ -359,6 +389,8 @@ impl Plan {
                 };
                 match &o.data {
                     DynamicBlockData::BasePointParameter(_)
+                    | DynamicBlockData::AlignmentParameter(_)
+                    | DynamicBlockData::AlignmentGrip(_)
                     | DynamicBlockData::LookupParameter(_)
                     | DynamicBlockData::LookupAction(_)
                     | DynamicBlockData::LookupGrip(_)
@@ -731,11 +763,16 @@ impl Plan {
         let mut active = BTreeMap::new();
         let mut canonical = frames.clone();
         let anchor = self.anchored_origin(doc, def, insert);
-        let mut action_bases = instance::load_action_bases(doc, insert, def)?;
-        if let Some((_, origin)) = anchor {
-            let states = self.states(|p| instance::value(doc, insert, p))?;
-            self.anchor_action_bases(&mut action_bases, origin, &states);
-        }
+        let mut action_bases = if anchor.is_some() && self.read(doc, insert)?.is_none() {
+            self.canonical_action_bases(doc, def, &canonical)?
+        } else {
+            let mut bases = instance::load_action_bases(doc, insert, def)?;
+            if let Some((_, origin)) = anchor {
+                let states = self.states(|p| instance::value(doc, insert, p))?;
+                self.anchor_action_bases(&mut bases, origin, &states);
+            }
+            bases
+        };
         let resolved = super::rebuild_framed_with_flips(
             evaluated,
             baseline,
@@ -1112,8 +1149,13 @@ impl Plan {
             }
         }
         if let Some((_, origin)) = anchor {
-            let mut bases = instance::load_action_bases(doc, insert, def)?;
-            self.anchor_action_bases(&mut bases, origin, &states);
+            let bases = if self.read(doc, insert)?.is_some() {
+                let mut bases = instance::load_action_bases(doc, insert, def)?;
+                self.anchor_action_bases(&mut bases, origin, &states);
+                bases
+            } else {
+                self.canonical_action_bases(doc, def, &previous)?
+            };
             instance::save_action_bases(&mut staged, insert, def, &bases)?;
         }
         let mut action_bases = instance::update_action_bases(

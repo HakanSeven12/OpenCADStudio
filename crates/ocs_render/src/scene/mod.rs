@@ -52,6 +52,7 @@ pub mod render_graph;
 pub mod clip_boundary;
 pub mod section_cull;
 pub mod sub_select;
+pub mod composite_surface;
 pub mod surface_intersect;
 pub mod grading;
 pub mod surface_tie;
@@ -3299,6 +3300,8 @@ pub struct Scene {
     pub layout_setup: LayoutSetup,
     /// What this session's annotation edits carry between commands (`AnnotationEdits`).
     pub annotation_edits: AnnotationEdits,
+    /// What this session knows of its composite surfaces' rebuilds.
+    pub composite_rebuilds: composite_surface::CompositeRebuilds,
     /// The block editor, BEDIT (`BlockEdit`).
     pub block_edit: BlockEdit,
     /// The tables being edited (`TableEdit`).
@@ -4978,6 +4981,7 @@ impl Scene {
             session: Box::new(Session::new()),
             layout_setup: LayoutSetup::new(),
             annotation_edits: AnnotationEdits::new(),
+            composite_rebuilds: Default::default(),
             block_edit: BlockEdit::new(),
             table_edit: TableEdit::new(),
             raster_refresh: RasterRefresh::new(),
@@ -13876,7 +13880,7 @@ impl Scene {
         // parallel below. A box across a drawing of 60 000 references
         // leaves thousands of solids on its edge, each tested triangle by
         // triangle (#1872).
-        let work: Vec<(Handle, _)> = lookup
+        let work: Vec<(Handle, &Vec<u32>)> = lookup
             .iter()
             .filter(|(handle, _)| !decided.is_some_and(|decided| decided.contains(handle)))
             .filter(|(handle, _)| {
@@ -13887,55 +13891,62 @@ impl Scene {
             })
             .map(|(&handle, indices)| (handle, indices))
             .collect();
-        use crate::par::prelude::*;
-        work.par_iter()
-            .filter_map(|&(handle, indices)| {
-                let test = |set: &MeshLodSet| {
-                    set.geometry_lods().first().is_some_and(|mesh| {
-                        // A solid clear inside or clear outside the box is told
-                        // from the box around its vertices.
-                        let told = boxes
-                            .get(&(std::ptr::from_ref(mesh) as usize))
-                            .and_then(|local| {
-                                pick::hit_test::box_hit_from_bounds(
-                                    a,
-                                    b,
-                                    local,
-                                    set.instance_transform,
-                                    view_rot,
-                                    eye,
-                                    bounds,
-                                )
-                            });
-                        told.unwrap_or_else(|| {
-                            !pick::hit_test::mesh_box_hit(
+        let hit = |&(handle, indices): &(Handle, &Vec<u32>)| {
+            let test = |set: &MeshLodSet| {
+                set.geometry_lods().first().is_some_and(|mesh| {
+                    // A solid clear inside or clear outside the box is told
+                    // from the box around its vertices.
+                    let told = boxes
+                        .get(&(std::ptr::from_ref(mesh) as usize))
+                        .and_then(|local| {
+                            pick::hit_test::box_hit_from_bounds(
                                 a,
                                 b,
-                                crossing,
-                                std::iter::once((handle, mesh, set.instance_transform)),
+                                local,
+                                set.instance_transform,
                                 view_rot,
                                 eye,
                                 bounds,
                             )
-                            .is_empty()
-                        })
+                        });
+                    told.unwrap_or_else(|| {
+                        !pick::hit_test::mesh_box_hit(
+                            a,
+                            b,
+                            crossing,
+                            std::iter::once((handle, mesh, set.instance_transform)),
+                            view_rot,
+                            eye,
+                            bounds,
+                        )
+                        .is_empty()
                     })
-                };
-                let mut sets = indices
-                    .iter()
-                    .filter_map(|&index| meshes.get(index as usize));
-                let hit = if crossing {
-                    sets.any(test)
-                } else {
-                    let mut count = 0;
-                    sets.all(|set| {
-                        count += 1;
-                        test(set)
-                    }) && count > 0
-                };
-                hit.then_some(handle)
-            })
-            .collect()
+                })
+            };
+            let mut sets = indices
+                .iter()
+                .filter_map(|&index| meshes.get(index as usize));
+            let hit = if crossing {
+                sets.any(test)
+            } else {
+                let mut count = 0;
+                sets.all(|set| {
+                    count += 1;
+                    test(set)
+                }) && count > 0
+            };
+            hit.then_some(handle)
+        };
+        // The test hooks that count the vertices a selection projects are
+        // per thread, so with them the solids are tested on this one.
+        #[cfg(any(test, feature = "test-hooks"))]
+        let found: Vec<Handle> = work.iter().filter_map(hit).collect();
+        #[cfg(not(any(test, feature = "test-hooks")))]
+        let found: Vec<Handle> = {
+            use crate::par::prelude::*;
+            work.par_iter().filter_map(hit).collect()
+        };
+        found
     }
 
     /// Parent INSERT handles whose block-internal solid meshes fall in a lasso.

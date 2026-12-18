@@ -1082,7 +1082,7 @@ common =
     .layer-state-name-cannot-be-empty = Le nom d'état du calque ne peut pas être vide.
     .layers = Calques
     .layout = Mise en page
-    .layout-copied = Layout "__ocs_fmt_0__" copied as "__ocs_fmt_1__"
+    .layout-copied = La mise en page "__ocs_fmt_0__" a été copiée en "__ocs_fmt_1__"
     .layout-template-none = Aucune présentation dans __ocs_fmt_0__ ne correspond à "__ocs_fmt_1__"
     .layouts-inserted = Présentations insérées : __ocs_fmt_0__
     .layout-new-name-created-use-mview-to-add-a-vie = Présentation « __ocs_fmt_0__ » créée — utilisez MVIEW pour ajouter une fenêtre
@@ -8491,8 +8491,8 @@ data-panel =
     .update-fields = Mettre à jour les champs
     .ole-object = Objet OLE
     .data-link =
-        Data
-        Link
+        Données
+        Liaison
     .download = Télécharger depuis la source
     .upload = Téléverser vers la source
     .extract = Extraire les données
@@ -8606,9 +8606,9 @@ hyperlink-cmd =
     .deleted-one = 1 lien hypertexte supprimé.
     .deleted-many = liens hypertextes supprimés.
     .selection-error = Erreur de sélection.
-    .invalid-keyword = Invalid option keyword.
-    .options-yes = Display hyperlink cursor, tooltip, and shortcut menu? [Yes/No] <Yes>:
-    .options-no = Display hyperlink cursor, tooltip, and shortcut menu? [Yes/No] <No>:
+    .invalid-keyword = Mot-clé d’option non valide.
+    .options-yes = Afficher le curseur de lien hypertexte, l’info-bulle et le menu contextuel ?  [Yes/No] <Yes> :
+    .options-no = Afficher le curseur de lien hypertexte, l’info-bulle et le menu contextuel ?  [Yes/No] <Yes> :
     .base-prompt = Entrez une nouvelle valeur pour HYPERLINKBASE, ou . pour aucune
 text-edit =
     .invalid-keyword = Mot-clé d'option non valide.
@@ -9767,11 +9767,11 @@ quad-menu =
     .label = QUAD
     .menu = Menu du curseur Quad
     .pill-tip =
-        Quad cursor menu
-        Click to toggle on/off
+        Menu du curseur du Quad
+        Cliquez pour alterner on/off
     .options-tip =
-        Quad display options
-        Click to choose
+        Options d'affichage du curseur Quad
+        Cliquez pour choisir
     .show = Afficher le menu du curseur Quad (Maj+F12, QUAD)
     .on-hover = Survol d’un objet : proposer ses commandes
     .on-select = Une sélection propose ses commandes communes
@@ -9788,12 +9788,13 @@ block-flip-frame-feedback =
 tool-windows =
     .detach = Ouvrir dans sa propre fenêtre
     .command-history = Historique des commandes
+    .drop-file-hint = Déposez un fichier pour l'ouvrir ou l'insérer
 
 ifccad-ui =
     .alpha-title = IFCCAD alpha — avertissement d'enregistrement
     .alpha-note = Alpha — format de fichier en cours de développement.
     .alpha-body =
-        IFCCAD is an alpha file format in active development. A file saved today may not open in a later OCS version. Backward compatibility and migration are not guaranteed.
+        IFCCAD est un format de fichier alpha en cours de développement. Un fichier enregistré aujourd’hui risque de ne pas s’ouvrir dans une version ultérieure d’OCS. La rétrocompatibilité et la migration ne sont pas garanties.
 
         Use IFCCAD for testing and evaluation. Keep the original drawing and a separate DWG/DXF copy; do not use it as your only copy or for long-term archiving.
     .conversion-title = Messages de conversion pour cette sauvegarde
@@ -10613,14 +10614,14 @@ text-style =
     .styles-title = Styles des textes
     .used-count = Utilisé : { $count }
     .invalid-width =
-        Invalid Width Factor, please enter a new value.
+        Facteur de largeur non valide. Veuillez saisir une nouvelle valeur.
 
-        (Range: 0.01 to 100.0)
+        (Plage: 0.01 à 100.0)
     .invalid-oblique = Angle oblique non valide. Veuillez saisir un nouvel angle.
     .invalid-height =
-        Invalid Height, please enter a new value.
+        Hauteur non valide. Veuillez saisir une nouvelle valeur.
 
-        (0.0 or minimum of 1.0E-50)
+        (0.0 ou au moins 1.0E-50)
     .orientation = Adapter l'orientation du texte à la mise en page
     .new-title = Nouveau style de texte
     .style-name = Nom du style
@@ -10686,10 +10687,10 @@ text-editor =
     .lowercase = minuscules
     .numbered = Numéroté
     .lettered-lowercase = Lettres minuscules
-    .lettered-uppercase = Lettered Uppercase
-    .bulleted = Bulleted
-    .allow-auto-bullets-and-numbering = Allow Auto Bullets and Numbering
-    .allow-bullets-and-lists = Allow Bullets and Lists
+    .lettered-uppercase = Lettres majuscules
+    .bulleted = Puces
+    .allow-auto-bullets-and-numbering = Autoriser les puces et la numérotation automatiques
+    .allow-bullets-and-lists = Autoriser les puces et les listes
     .spacing-1-0x = 1.0x
     .spacing-1-5x = 1.5x
     .spacing-2-0x = 2.0x
@@ -10708,20 +10709,20 @@ text-editor =
     .insert-column-break-alt-enter = Insérer un saut de colonne : Alt+Entrée
     .column-settings = Paramètres des colonnes...
     .spell-check =
-        Spell
-        Check
+        Vérification
+        Orthographique
     .edit-dictionaries =
-        Edit
-        Dictionaries
+        Modifier
+        Les dictionnaires
     .find-replace =
-        Find &
-        Replace
+        Rechercher &
+        Remplacer
     .import-text = Importer du texte
     .all-caps = MAJUSCULES
     .ruler = Règle
     .close-text-editor =
-        Close
-        Text Editor
+        Fermer
+        l'éditeur de texte
     .degrees-d = Degrés   %%d
     .plus-minus-p = Plus/Moins   %%p
     .diameter-c = Diamètre   %%c
@@ -10730,10 +10731,10 @@ text-editor =
     .boundary-line-ue100 = Ligne de délimitation   \U+E100
     .center-line-u2104 = Ligne médiane   \U+2104
     .delta-u0394 = Delta   \U+0394
-    .electrical-phase-u0278 = Electrical Phase   \U+0278
-    .flow-line-ue101 = Flow Line   \U+E101
-    .identity-u2261 = Identity   \U+2261
-    .initial-length-ue200 = Initial Length   \U+E200
+    .electrical-phase-u0278 = Phase électrique   \U+0278
+    .flow-line-ue101 = Ligne de courant   \U+E101
+    .identity-u2261 = Identité   \U+2261
+    .initial-length-ue200 = Longueur initiale   \U+E200
     .monument-line-ue102 = Ligne de bornage   \U+E102
     .not-equal-u2260 = Différent de   \U+2260
     .ohm-u2126 = Ohm   \U+2126
@@ -10950,10 +10951,10 @@ eattedit =
     .error-selecting-entity = Erreur lors de la sélection de l'entité.
     .no-object-found = Aucun objet trouvé.
     .not-a-block = L'entité sélectionnée n'est pas un bloc.
-    .locked-layer = The object is on a locked layer.
-    .no-editable-attributes = The selected block has no editable attributes.
-    .that-block-no-editable = That block has no editable attributes.
-    .no-attributed-blocks = This drawing contains no attributed blocks.
+    .locked-layer = L'objet se trouve sur une couche verrouillée.
+    .no-editable-attributes = Le bloc sélectionné ne comporte aucun attribut modifiable.
+    .that-block-no-editable = Ce bloc ne comporte aucun attribut modifiable.
+    .no-attributed-blocks = Ce dessin ne contient aucun bloc attribué.
     .expects-point-or-last = Un point ou Last est attendu
     .not-numeric = Ce n'est pas une valeur numérique
     .not-angle = Ce n'est pas une valeur d'angle valide
@@ -11093,8 +11094,8 @@ surface-cmd =
     .select-point-on-a-nurbs-surface = Sélectionner un point sur une surface NURBS :
     .press-enter-to-accept-or-direction = Appuyer sur Entrée pour accepter ou [Direction] :
     .select-a-nurbs-surface-to-rebuild = Sélectionner une surface NURBS à reconstruire :
-    .number-of-control-vertices-in-u = Number of control vertices in U
-    .number-of-control-vertices-in-v = Number of control vertices in V
+    .number-of-control-vertices-in-u = Nombre de sommets de contrôle en U
+    .number-of-control-vertices-in-v = Nombre de sommets de contrôle en V
     .degree-in-u = Degré en U
     .degree-in-v = Degré en V
     .specify-new-location = Spécifier un nouvel emplacement :
@@ -11118,13 +11119,13 @@ surface-cmd =
     .analysis-options = Options d'analyse
     .no-objects-selected = Aucun objet sélectionné.
     .nothing-picked = Rien sélectionné.
-    .an-object-is-not-a-curve-these-surfaces-are-made = An object is not a curve these surfaces are made through.
+    .an-object-is-not-a-curve-these-surfaces-are-made = Un objet n'est pas une courbe à partir de laquelle ces surfaces sont constituées.
     .no-closed-planar-objects-to-make-planar-surfaces = Aucun objet plan fermé permettant de créer des surfaces planes.
     .the-area-picked-is-not-on-a-surface-being-trimme = La zone sélectionnée ne se trouve pas sur une surface en cours de découpe.
-    .the-surfaces-do-not-enclose-a-volume = The surfaces do not enclose a volume.
-    .nothing-projects-onto-the-target = Nothing projects onto the target.
-    .analysis-on = Analysis on.
-    .analysis-off = Analysis off.
+    .the-surfaces-do-not-enclose-a-volume = Les surfaces ne délimitent pas de volume.
+    .nothing-projects-onto-the-target = Rien ne se projette sur la cible.
+    .analysis-on = Analyse on.
+    .analysis-off = Analyse off.
     .unknown-surface-command = Commande de surface inconnue.
 
 ribbon-label =
@@ -11362,10 +11363,10 @@ civil-cmd =
     .conform-no-string = aucune ligne d'élément ou polyligne 3D « __ocs_fmt_0__ ».
     .conform-no-length = « __ocs_fmt_0__ » n'a pas de longueur à vérifier.
     .conform-string-summary = __ocs_fmt_0__ : __ocs_fmt_1__ prise(s) : __ocs_fmt_2__ OK, __ocs_fmt_3__ non conforme, __ocs_fmt_4__ dépasse les extrémités de la chaîne ; __ocs_fmt_5__ omis.
-    .mc-the-drawing-has-no-surface-feature-line-or-3d-p = __ocs_fmt_0__: the drawing has no surface, feature line or 3D polyline to export.
+    .mc-the-drawing-has-no-surface-feature-line-or-3d-p = __ocs_fmt_0__ : le dessin ne contient ni surface, ni ligne de caractéristique, ni polyligne 3D à exporter.
     .mc-machine-control-takes-metres-or-feet-set-the-dr = la commande de la machine utilise les mètres ou les pieds : définissez les unités du dessin (UNITS).
     .mc-the-drawing-has-several-surfaces-name-them-surf = le dessin comporte plusieurs surfaces : nommez-les (SURFACE "<name>", or SURFACE NONE)..
-    .mc-nothing-to-export-no-surface-and-no-feature-lin = nothing to export: no surface and no feature line or 3D polyline on the layers chosen.
+    .mc-nothing-to-export-no-surface-and-no-feature-lin = rien à exporter : aucune surface, aucune ligne de caractéristique ni aucune polyligne 3D sur les calques sélectionnés.
     .mc-with-string-names-needs-the-name-tag-your-field = "with string names"  nécessite l'étiquette de nom sous laquelle vos contrôleurs de champ lisent les noms (TAG "<name tag>").
     .mc-save-the-drawing-first-or-give-the-landxml-file = Enregistrez d'abord le dessin ou fournissez le fichier LandXML (FILE "<design.xml>").
     .mc-unable-to-save = Impossible d'enregistrer __ocs_fmt_0__ : __ocs_fmt_1__
@@ -11636,11 +11637,11 @@ civil-cmd =
     .surface-created-with-breaklines = Surface __ocs_fmt_0__ created from __ocs_fmt_1__ point(s) and __ocs_fmt_2__ breakline(s).
     .profile-needs-pvis = Un profil nécessite au moins deux PVI.
     .profile-created = Profil __ocs_fmt_0__ créé.
-    .unknown-civil-command = Unknown civil command.
-    .specify-assembly-location = Specify assembly baseline location:
-    .accept-assembly = Press Enter to create the assembly or [Lane width/Lane slope/Shoulder width/Shoulder slope/Pavement depth/Side slope width/Side slope]:
-    .lane-width = Lane width
-    .lane-slope = Lane slope
+    .unknown-civil-command = Commande de génie civil inconnue.
+    .specify-assembly-location = Spécifiez l'emplacement de la ligne de base de l'assemblage :
+    .accept-assembly = Appuyez sur Entrée pour créer l'assemblage ou [Lane width/Lane slope/Shoulder width/Shoulder slope/Pavement depth/Side slope width/Side slope] :
+    .lane-width = Largeur de voie
+    .lane-slope = Pente de voie
     .lane-slope-prompt = Pente transversale de la voie (hauteur sur longueur, -0,02 correspond à une pente de 2 %)
     .shoulder-width = Largeur de l'accotement
     .shoulder-slope = Pente de l'accotement
@@ -11732,11 +11733,11 @@ civil-cmd =
     .select-outer-boundary = Sélectionnez une polyligne fermée comme limite extérieure ou appuyez sur Entrée pour n'en sélectionner aucune :
     .accept-profile = Appuyez sur Entrée pour créer le profil ou [Curve type/Layout] :
     .select-surface-profile-alignment = Sélectionnez un tracé pour le profil de surface :
-    .select-sampled-surface = Select the TIN surface to sample:
-    .specify-alignment-offset = Specify offset from the alignment (negative to the left)
-    .create-offset-alignment = Create Offset Alignment
-    .create-surface-profile = Create Surface Profile
-    .offset-alignment-created = Offset alignment __ocs_fmt_0__ created.
+    .select-sampled-surface = Sélectionnez la surface TIN à échantillonner :
+    .specify-alignment-offset = Spécifiez le décalage par rapport à l’alignement (valeur négative vers la gauche)
+    .create-offset-alignment = Créer un alignement décalé
+    .create-surface-profile = Créer un profil de surface
+    .offset-alignment-created = Alignement décalé __ocs_fmt_0__ créé.
     .select-tin-surface = Sélectionnez une surface TIN.
     .surface-profile-created = Profil de surface __ocs_fmt_0__ créé.
     .select-first-surface = Sélectionnez la première surface :
@@ -11762,6 +11763,36 @@ civil-cmd =
     .slope-arrows-tool = Flèches de pente
     .drape-tool = Draper des objets
     .surface-intersection-created = Intersection de surfaces : __ocs_fmt_0__ chaîne(s), __ocs_fmt_1__ fermé(e), __ocs_fmt_2__ long(ue).
+    .create-composite-surface = Créer une surface composite
+    .composite-new = (nouvelle surface composite)
+    .composite-pick = Composite
+    .composite-colour = Couleur
+    .composite-lowest = La plus basse
+    .composite-highest = La plus haute
+    .composite-paste-in-order = Coller dans l'ordre
+    .composite-sources = Surfaces sources
+    .composite-paste-note = Une surface plus bas dans la liste est collée plus tard et l'emporte là où elle a des triangles.
+    .composite-extreme-note = En chaque point, la surface la plus basse (la plus haute) l'emporte, quel que soit l'ordre.
+    .composite-no-surface = __ocs_fmt_0__ : le dessin n'a aucune surface pour créer une surface composite.
+    .composite-no-such-layer = aucun calque nommé "__ocs_fmt_0__".
+    .composite-made-pasted = collées dans l'ordre
+    .composite-made-lowest = la plus basse
+    .composite-made-highest = la plus haute
+    .composite-not-composite = "__ocs_fmt_0__" n'est pas une surface composite.
+    .composite-name-taken = une surface nommée "__ocs_fmt_0__" existe déjà.
+    .composite-created = Surface composite "__ocs_fmt_0__" créée : __ocs_fmt_1__ source(s), __ocs_fmt_2__.
+    .composite-changed = Surface composite "__ocs_fmt_0__" modifiée : __ocs_fmt_1__ source(s), __ocs_fmt_2__.
+    .composite-rebuilt = Surface composite "__ocs_fmt_0__" recréée : __ocs_fmt_1__ source(s), __ocs_fmt_2__.
+    .composite-source-deleted = (supprimée)
+    .composite-source-number = Source __ocs_fmt_0__
+    .composite-section = Surface composite
+    .edit-composite-surface = Modifier la surface composite...
+    .composite-up-to-date = À jour
+    .composite-not-checked = Non vérifiée dans cette session
+    .composite-lost-source = Périmée : une surface source a été supprimée
+    .composite-source-outdated = Périmée : sa source "__ocs_fmt_0__" est périmée
+    .composite-outdated = Périmée, la dernière mise à jour a échoué : __ocs_fmt_0__
+    .composite-not-updated = Surface composite "__ocs_fmt_0__" non mise à jour, son ancienne forme est conservée : __ocs_fmt_1__.
     .surfaces-coincide = Les surfaces coïncident sur __ocs_fmt_0__, délimitées par __ocs_fmt_1__ cordes grises.
     .negative-minimum-length = La longueur minimale ne peut pas être négative.
     .vertical-exaggeration = Exagération verticale
@@ -11913,9 +11944,9 @@ civil-cmd =
     .points-menu-polyline-vertices-automatic = Sommets de polyligne - Automatique
     .points-menu-direction-direction = Direction/Direction
     .points-inter-bearing-range = Erreur de validation « Propriété de relèvement des commandes transparentes » : la valeur « __ocs_fmt_0__ » est hors plage.
-    .points-inter-bearing-limits = Please enter a value greater than or equal to __ocs_fmt_0__ and less than or equal to __ocs_fmt_1__
-    .points-inter-radius-positive = 'Distance' validation error.  Please enter a positive value.
-    .points-inter-invalid-selection = ERROR: Invalid selection set!
+    .points-inter-bearing-limits = Veuillez saisir une valeur supérieure ou égale à __ocs_fmt_0__ et inférieure ou égale à __ocs_fmt_1__
+    .points-inter-radius-positive = Erreur de validation « Distance ».  Veuillez saisir une valeur positive.
+    .points-inter-invalid-selection = ERREUR : ensemble de sélection non valide !
     .points-inter-radius = Entrez un rayon <__ocs_fmt_0__> :
     .points-inter-invalid-characters = Caractères non valides détectés dans la chaîne de caractères « __ocs_fmt_0__ ».
     .points-inter-perpendicular = Veuillez spécifier un emplacement pour le point perpendiculaire :
@@ -11929,10 +11960,10 @@ civil-cmd =
     .points-inter-second-point = Spécifiez le deuxième point <__ocs_fmt_0__> :
     .points-menu-distance-distance = Distance/Distance
     .points-menu-direction-distance = Direction/Distance
-    .points-menu-direction-perpendicular = Direction/Perpendicular
-    .points-menu-distance-perpendicular = Distance/Perpendicular
-    .points-menu-direction-object = Direction/Object
-    .points-menu-distance-object = Distance/Object
+    .points-menu-direction-perpendicular = Direction/Perpendiculaire
+    .points-menu-distance-perpendicular = Distance/Perpendiculaire
+    .points-menu-direction-object = Direction/Objet
+    .points-menu-distance-object = Distance/Objet
     .points-menu-object-object = Objet/Objet
     .points-menu-direction-alignment = Direction/Alignement
     .points-menu-distance-alignment = Distance/Alignement
@@ -12141,130 +12172,130 @@ civil-cmd =
 mesh-cmd =
     .requires-an-integer-between-2-and-32766 = Nécessite un nombre entier compris entre 2 et 32766.
     .no-objects-could-be-converted-to-a-mesh = Aucun objet n’a pu être converti en maillage.
-    .the-meshes-are-already-at-the-highest-smoothness = The meshes are already at the highest smoothness level.
+    .the-meshes-are-already-at-the-highest-smoothness = Les maillages ont déjà atteint le niveau de lissage maximal.
     .the-meshes-are-not-smoothed = Les maillages ne sont pas lissés.
     .only-a-mesh-smoothed-to-level-1-or-higher-can-be = Seul un maillage lissé au niveau 1 ou supérieur peut être affiné.
-    .no-mesh-edges-changed = No mesh edges changed.
-    .select-faces-of-a-mesh = Select faces of a mesh.
-    .select-faces-or-edges-of-one-mesh = Select faces or edges of one mesh.
-    .specify-two-split-points = Specify two split points.
-    .the-edges-bound-no-hole-in-the-mesh = The edges bound no hole in the mesh.
-    .select-two-adjacent-triangular-faces = Select two adjacent triangular faces.
-    .the-mesh-is-not-closed-close-its-holes-meshcap-t = The mesh is not closed: close its holes (MESHCAP) to make a solid.
-    .no-objects-could-be-converted = No objects could be converted.
-    .the-object-is-not-a-curve-that-can-define-a-mesh = The object is not a curve that can define a mesh.
-    .the-axis-must-be-a-line-or-an-open-polyline = The axis must be a line or an open polyline.
-    .the-included-angle-must-not-be-zero = The included angle must not be zero.
-    .both-curves-must-be-open-or-both-closed = Both curves must be open or both closed.
-    .the-direction-vector-must-be-a-line-or-an-open-p = The direction vector must be a line or an open polyline.
-    .each-edge-must-be-an-open-curve = Each edge must be an open curve.
-    .the-edges-must-touch-end-to-end-forming-a-closed = The edges must touch end to end, forming a closed loop.
-    .the-mesh-would-be-too-large = The mesh would be too large.
-    .count-object-s-converted-to-mesh = __ocs_fmt_0__ object(s) converted to mesh.
-    .count-object-s-converted-to-solids = __ocs_fmt_0__ object(s) converted to solids.
-    .count-object-s-converted-to-surfaces = __ocs_fmt_0__ object(s) converted to surfaces.
-    .open-open-mesh-es-were-left-as-they-are = __ocs_fmt_0__ open mesh(es) were left as they are.
-    .requires-a-value-between-min-and-max = Requires a value between __ocs_fmt_0__ and __ocs_fmt_1__.
-    .mesh-type-0-optimized-1-mostly-quads-2-triangles = Mesh type (0 optimized, 1 mostly quads, 2 triangles)
-    .maximum-distance-between-the-mesh-and-the-origin = Maximum distance between the mesh and the original surface
-    .maximum-angle-between-new-faces-degrees = Maximum angle between new faces, degrees
-    .smoothness-level-after-conversion-0-to-4 = Smoothness level after conversion (0 to 4)
-    .select-objects-to-convert = Select objects to convert:
-    .select-mesh-objects-to-increase-the-smoothness-l = Select mesh objects to increase the smoothness level:
-    .select-mesh-objects-to-decrease-the-smoothness-l = Select mesh objects to decrease the smoothness level:
-    .select-mesh-objects-to-refine = Select mesh objects to refine:
-    .select-mesh-edges-or-faces-to-crease = Select mesh edges or faces to crease:
-    .specify-crease-value-always = Specify crease value [Always]
-    .select-crease-to-remove = Select crease to remove:
-    .select-mesh-faces-to-extrude = Select mesh faces to extrude:
-    .specify-height-of-extrusion = Specify height of extrusion
-    .select-a-mesh-face-to-split = Select a mesh face to split:
-    .specify-first-split-point-on-face-edge = Specify first split point on face edge:
-    .specify-second-split-point-on-face-edge = Specify second split point on face edge:
-    .select-adjacent-mesh-faces-to-merge = Select adjacent mesh faces to merge:
-    .select-connecting-mesh-edges-to-create-a-new-mes = Select connecting mesh edges to create a new mesh face:
-    .select-mesh-face-or-edge-to-collapse = Select mesh face or edge to collapse:
-    .select-first-triangular-mesh-face-to-spin = Select first triangular mesh face to spin:
-    .select-second-adjacent-triangular-mesh-face-to-s = Select second adjacent triangular mesh face to spin:
-    .select-mesh-objects-to-convert = Select mesh objects to convert:
-    .select-object-to-revolve = Select object to revolve:
-    .select-object-that-defines-the-axis-of-revolutio = Select object that defines the axis of revolution:
-    .specify-start-angle = Specify start angle
-    .specify-included-angle-ccw-cw = Specify included angle (+=ccw, -=cw)
-    .select-first-defining-curve = Select first defining curve:
-    .select-second-defining-curve = Select second defining curve:
-    .select-object-for-path-curve = Select object for path curve:
-    .select-object-for-direction-vector = Select object for direction vector:
-    .select-object-1-for-surface-edge = Select object 1 for surface edge:
-    .select-object-2-for-surface-edge = Select object 2 for surface edge:
-    .select-object-3-for-surface-edge = Select object 3 for surface edge:
-    .select-object-4-for-surface-edge = Select object 4 for surface edge:
-    .press-enter-to-apply-or-mesh-type-max-distance-m = Press Enter to apply or [Mesh type/Max distance/Max angle/Smoothness]:
-    .specify-level-of-smoothness = Specify level of smoothness
-    .select-primitive-box-cone-cylinder-pyramid-spher = Select primitive [Box/Cone/CYlinder/Pyramid/Sphere/Wedge/Torus/SEttings]
-    .select-primitive-to-set-its-divisions-box-cone-c = Select primitive to set its divisions [Box/Cone/CYlinder/Pyramid/Sphere/Wedge/Torus]
-    .mesh-type = Mesh type
-    .max-distance = Max distance
-    .max-angle = Max angle
-    .smoothness = Smoothness
+    .no-mesh-edges-changed = Aucune arête de maillage n'a été modifiée.
+    .select-faces-of-a-mesh = Sélectionner les faces d'un maillage.
+    .select-faces-or-edges-of-one-mesh = Sélectionner des faces ou des arêtes d’un maillage.
+    .specify-two-split-points = Spécifier deux points de division.
+    .the-edges-bound-no-hole-in-the-mesh = Les arêtes ne délimitent aucun trou dans le maillage.
+    .select-two-adjacent-triangular-faces = Sélectionner deux faces triangulaires adjacentes.
+    .the-mesh-is-not-closed-close-its-holes-meshcap-t = Le maillage n'est pas fermé : fermez ses trous (MESHCAP) pour obtenir un solide.
+    .no-objects-could-be-converted = Aucun objet n’a pu être converti.
+    .the-object-is-not-a-curve-that-can-define-a-mesh = L’objet n’est pas une courbe pouvant définir un maillage.
+    .the-axis-must-be-a-line-or-an-open-polyline = L’axe doit être une droite ou une polyligne ouverte.
+    .the-included-angle-must-not-be-zero = L'angle inclus ne doit pas être nul.
+    .both-curves-must-be-open-or-both-closed = Les deux courbes doivent être ouvertes ou toutes deux fermées.
+    .the-direction-vector-must-be-a-line-or-an-open-p = Le vecteur de direction doit être une droite ou une polyligne ouverte.
+    .each-edge-must-be-an-open-curve = Chaque arête doit être une courbe ouverte.
+    .the-edges-must-touch-end-to-end-forming-a-closed = Les arêtes doivent se joindre bout à bout pour former une boucle fermée.
+    .the-mesh-would-be-too-large = Le maillage serait trop grand.
+    .count-object-s-converted-to-mesh = __ocs_fmt_0__ objet(s) converti(s) en maillage.
+    .count-object-s-converted-to-solids = __ocs_fmt_0__ objet(s) converti(s) en solides.
+    .count-object-s-converted-to-surfaces = __ocs_fmt_0__ objet(s) converti(s) en surfaces.
+    .open-open-mesh-es-were-left-as-they-are = __ocs_fmt_0__ maillage(s) ouvert(s) a (ont) été laissé(s) tel(s) quel(s).
+    .requires-a-value-between-min-and-max = Nécessite une valeur comprise entre __ocs_fmt_0__ et __ocs_fmt_1__.
+    .mesh-type-0-optimized-1-mostly-quads-2-triangles = Type de maillage (0 : optimisé, 1 : principalement des quadrilatères, 2 : triangles)
+    .maximum-distance-between-the-mesh-and-the-origin = Distance maximale entre le maillage et la surface d’origine
+    .maximum-angle-between-new-faces-degrees = Angle maximal entre les nouvelles faces, en degrés
+    .smoothness-level-after-conversion-0-to-4 = Niveau de lissage après conversion (0 à 4)
+    .select-objects-to-convert = Sélectionner les objets à convertir :
+    .select-mesh-objects-to-increase-the-smoothness-l = Sélectionner les objets de maillage pour augmenter le niveau de lissage :
+    .select-mesh-objects-to-decrease-the-smoothness-l = Sélectionner les objets de maillage pour diminuer le niveau de lissage :
+    .select-mesh-objects-to-refine = Sélectionner les objets de maillage à affiner :
+    .select-mesh-edges-or-faces-to-crease = Sélectionner les arêtes ou les faces du maillage à plisser :
+    .specify-crease-value-always = Spécifier la valeur de plissage [Always]
+    .select-crease-to-remove = Sélectionner le plissage à supprimer :
+    .select-mesh-faces-to-extrude = Sélectionner les faces du maillage à extruder :
+    .specify-height-of-extrusion = Spécifier la hauteur de l'extrusion
+    .select-a-mesh-face-to-split = Sélectionner une face du maillage à diviser :
+    .specify-first-split-point-on-face-edge = Spécifier le premier point de division sur l'arête de la face :
+    .specify-second-split-point-on-face-edge = Spécifier le deuxième point de division sur l'arête de la face :
+    .select-adjacent-mesh-faces-to-merge = Sélectionner les faces de maillage adjacentes à fusionner :
+    .select-connecting-mesh-edges-to-create-a-new-mes = Sélectionner les arêtes de maillage connectées pour créer une nouvelle face de maillage :
+    .select-mesh-face-or-edge-to-collapse = Sélectionnez une face ou une arête du maillage à replier :
+    .select-first-triangular-mesh-face-to-spin = Sélectionnez la première face triangulaire du maillage à faire pivoter :
+    .select-second-adjacent-triangular-mesh-face-to-s = Sélectionnez la deuxième face triangulaire adjacente du maillage à faire pivoter :
+    .select-mesh-objects-to-convert = Sélectionner les objets de maillage à convertir :
+    .select-object-to-revolve = Sélectionner l'objet à faire tourner :
+    .select-object-that-defines-the-axis-of-revolutio = Sélectionner l'objet définissant l'axe de rotation :
+    .specify-start-angle = Spécifier l'angle de départ
+    .specify-included-angle-ccw-cw = Spécifier l'angle inclus (+ = sens antihoraire, - = sens horaire)
+    .select-first-defining-curve = Sélectionner la première courbe de définition :
+    .select-second-defining-curve = Sélectionner la deuxième courbe de définition :
+    .select-object-for-path-curve = Sélectionner l'objet pour la courbe de trajectoire :
+    .select-object-for-direction-vector = Sélectionner l'objet pour le vecteur de direction :
+    .select-object-1-for-surface-edge = Sélectionner l'objet 1 pour le bord de la surface :
+    .select-object-2-for-surface-edge = Sélectionner l'objet 2 pour le bord de la surface :
+    .select-object-3-for-surface-edge = Sélectionner l'objet 3 pour le bord de la surface :
+    .select-object-4-for-surface-edge = Sélectionner l'objet 4 pour le bord de la surface :
+    .press-enter-to-apply-or-mesh-type-max-distance-m = Appuyez sur Entrée pour valider ou [Mesh type/Max distance/Max angle/Smoothness] :
+    .specify-level-of-smoothness = Spécifiez le niveau de lissage
+    .select-primitive-box-cone-cylinder-pyramid-spher = Sélectionner une primitive [Box/Cone/CYlinder/Pyramid/Sphere/Wedge/Torus/SEttings]
+    .select-primitive-to-set-its-divisions-box-cone-c = Sélectionnez une primitive pour définir ses divisions [Box/Cone/CYlinder/Pyramid/Sphere/Wedge/Torus]
+    .mesh-type = Type de maillage
+    .max-distance = Distance maximale
+    .max-angle = Angle maximal
+    .smoothness = Lissage
     .primitives = Primitives
-    .mesh-edit = Mesh Edit
-    .convert-mesh = Convert Mesh
-    .revolved-surface = Revolved Surface
-    .ruled-surface = Ruled Surface
-    .edge-surface = Edge Surface
-    .tabulated-surface = Tabulated Surface
-    .mesh-primitive-options = Mesh Primitive Options
-    .smooth-object = Smooth Object
-    .smooth-more = Smooth More
-    .smooth-less = Smooth Less
-    .refine-mesh = Refine Mesh
-    .add-crease = Add Crease
-    .remove-crease = Remove Crease
-    .tessellation-options = Tessellation Options
-    .extrude-face = Extrude Face
-    .split-face = Split Face
-    .merge-face = Merge Face
-    .close-hole = Close Hole
-    .collapse-face-or-edge = Collapse Face or Edge
-    .spin-triangle-face = Spin Triangle Face
-    .convert-to-solid = Convert to Solid
-    .convert-to-surface = Convert to Surface
-    .mesh-box = Mesh Box
-    .mesh-cylinder = Mesh Cylinder
-    .mesh-cone = Mesh Cone
-    .mesh-sphere = Mesh Sphere
-    .mesh-pyramid = Mesh Pyramid
-    .mesh-wedge = Mesh Wedge
-    .mesh-torus = Mesh Torus
-    .smooth-optimized = Smooth, optimized
-    .smooth-not-optimized = Smooth, not optimized
-    .faceted-optimized = Faceted, optimized
-    .faceted-not-optimized = Faceted, not optimized
-    .cylinder = CYlinder
-    .the-split-points-must-lie-on-different-not-adjac = The split points must lie on different, not adjacent, sides of the face.
-    .select-at-least-two-adjacent-faces = Select at least two adjacent faces.
-    .corner-type-0-sharp-1-rounded = Corner type (0 sharp, 1 rounded)
-    .select-face = Select face:
-    .specify-through-point = Specify through point:
-    .press-enter-to-create-the-offset-or-corner = Press Enter to create the offset or [Corner]:
-    .select-surfaces-or-solids = Select surfaces or solids:
-    .corner = Corner
-    .extract-isolines = Extract Isolines
-    .extract-intersections = Extract Intersections
-    .offset-edge = Offset Edge
-    .nurbs-creation = NURBS Creation
-    .auto-trim = Auto Trim
-    .project-to-ucs = Project to UCS
-    .project-to-view = Project to View
-    .project-to-2-points = Project to 2 Points
-    .always = Always
-    .the-two-points-must-differ = The two points must differ.
-    .the-surface-was-trimmed-by-the-projected-curves = The surface was trimmed by the projected curves.
-    .specify-start-point-of-direction = Specify start point of direction:
-    .specify-end-point-of-direction = Specify end point of direction:
-    .select-at-least-two-surfaces-or-solids = Select at least two surfaces or solids.
-    .the-objects-do-not-intersect = The objects do not intersect.
+    .mesh-edit = Édition du maillage
+    .convert-mesh = Conversion du maillage
+    .revolved-surface = Surface de révolution
+    .ruled-surface = Surface régulée
+    .edge-surface = Surface à arêtes
+    .tabulated-surface = Surface tabulée
+    .mesh-primitive-options = Options des primitives de maillage
+    .smooth-object = Lisser l'objet
+    .smooth-more = Lisser davantage
+    .smooth-less = Lisser moins
+    .refine-mesh = Affiner le maillage
+    .add-crease = Ajouter un pli
+    .remove-crease = Supprimer un pli
+    .tessellation-options = Options de tessellation
+    .extrude-face = Extruder une face
+    .split-face = Diviser une face
+    .merge-face = Fusionner des faces
+    .close-hole = Fermer un trou
+    .collapse-face-or-edge = Réduire une face ou une arête
+    .spin-triangle-face = Faire pivoter une face triangulaire
+    .convert-to-solid = Convertir en solide
+    .convert-to-surface = Convertir en surface
+    .mesh-box = Maillage en boîte
+    .mesh-cylinder = Maillage cylindrique
+    .mesh-cone = Maillage conique
+    .mesh-sphere = Maillage sphérique
+    .mesh-pyramid = Maillage pyramidal
+    .mesh-wedge = Maillage en coin
+    .mesh-torus = Maillage torique
+    .smooth-optimized = Lisse, optimisé
+    .smooth-not-optimized = Lisse, non optimisé
+    .faceted-optimized = À facettes, optimisé
+    .faceted-not-optimized = À facettes, non optimisé
+    .cylinder = Cylindre
+    .the-split-points-must-lie-on-different-not-adjac = Les points de division doivent se trouver sur des côtés différents et non adjacents de la face.
+    .select-at-least-two-adjacent-faces = Sélectionnez au moins deux faces adjacentes.
+    .corner-type-0-sharp-1-rounded = Type d'angle (0 vif, 1 arrondi)
+    .select-face = Sélectionnez une face :
+    .specify-through-point = Spécifiez un point de passage :
+    .press-enter-to-create-the-offset-or-corner = Appuyez sur Entrée pour créer le décalage ou [Corner] :
+    .select-surfaces-or-solids = Sélectionnez des surfaces ou des solides :
+    .corner = Angle
+    .extract-isolines = Extraire les isolignes
+    .extract-intersections = Extraire les intersections
+    .offset-edge = Décalage d'arête
+    .nurbs-creation = Création de NURBS
+    .auto-trim = Découpe automatique
+    .project-to-ucs = Projeter sur le système de coordonnées de l'utilisateur (UCS)
+    .project-to-view = Projeter sur la vue
+    .project-to-2-points = Projeter sur 2 points
+    .always = Toujours
+    .the-two-points-must-differ = Les deux points doivent être différents.
+    .the-surface-was-trimmed-by-the-projected-curves = La surface a été découpée par les courbes projetées.
+    .specify-start-point-of-direction = Spécifiez le point de départ de la direction :
+    .specify-end-point-of-direction = Spécifiez le point d'arrivée de la direction :
+    .select-at-least-two-surfaces-or-solids = Sélectionnez au moins deux surfaces ou solides.
+    .the-objects-do-not-intersect = Les objets ne se coupent pas.
     .select-a-planar-face = Sélectionnez une face plane.
     .the-face-cannot-be-offset-that-far = La face ne peut pas être décalée autant.
     .count-intersection-curve-s-extracted = __ocs_fmt_0__ courbe(s) d'intersection extraite(s).
@@ -12372,7 +12403,7 @@ traverse =
     .on-opening-another-traverse = Lors de l'ouverture d'une autre polygonale
     .on-loading-a-traverse-from-an-entity = Lors du chargement d'un parcours à partir d'une entité
     .on-closing-the-traverse-editor = Lors de la fermeture de l'éditeur de parcours
-    .you-have-unsaved-changes-in-this-traverse-what-d = You have unsaved changes in this traverse. What do you want to do?
+    .you-have-unsaved-changes-in-this-traverse-what-d = == Vous avez des modifications non enregistrées dans ce parcours. Que souhaitez-vous faire ?
     .keep-changes-in-traverse-editor = Conserver les modifications dans l'éditeur de traversée
     .save-changes = Enregistrer les modifications
     .discard-changes-and-load-new-file = Ignorer les modifications et charger un nouveau fichier
@@ -12487,7 +12518,7 @@ traverse =
     .start-point-is-invalid-point-number = Le numéro du point de départ n'est pas valide
     .end-point-is-invalid-point-number = Le numéro du point d'arrivée n'est pas valide
     .point-of-closure-is-invalid = Le point de fermeture n'est pas valide
-    .start-point-is-not-in-the-traverse = Start point is not in the traverse
+    .start-point-is-not-in-the-traverse = =Le point de départ n'est pas sur le trajet
     .end-point-is-not-in-the-traverse = Le point d'arrivée n'est pas sur le trajet
     .adjustment-requires-at-least-3-sides = L'ajustement nécessite au moins 3 côtés
     .select-traverse = Sélectionner un parcours
@@ -12549,24 +12580,24 @@ cui-transfer =
     .close = Fermer
     .no-file-name = Fichier sélectionné
     .count-panels = { $count ->
-        [one] { $count } panel
-       *[other] { $count } panels
+        [one] { $count } panneau
+       *[other] { $count } panneaux
     }
     .count-commands = { $count ->
-        [one] { $count } command
-       *[other] { $count } commands
+        [one] { $count } commande
+       *[other] { $count } commandes
     }
     .count-shortcuts = { $count ->
-        [one] { $count } shortcut
-       *[other] { $count } shortcuts
+        [one] { $count } raccourci
+       *[other] { $count } raccourcis
     }
     .count-aliases = { $count ->
         [one] { $count } alias
        *[other] { $count } aliases
     }
     .count-pictures = { $count ->
-        [one] { $count } picture
-       *[other] { $count } pictures
+        [one] { $count } image
+       *[other] { $count } images
     }
     .nothing = Rien de sélectionné
     .nothing-to-import = Rien à importer
@@ -12575,9 +12606,9 @@ cui-transfer =
     .copies-count = copie { $count }
     .keeps-count = conserve { $count } des vôtres
     .panel-changed = { $count ->
-        [one] { $count } command
-       *[other] { $count } commands
-    }, yours has { $mine }
+        [one] { $count } commande
+       *[other] { $count } commandes
+    }, le vôtre en compte { $mine }
     .panel-reordered = le même nombre de commandes que les vôtres, mais pas les mêmes
     .yours-is = { $theirs }, le vôtre est { $mine }
     .command-other = une autre étiquette, info-bulle ou image que la vôtre
@@ -12663,7 +12694,7 @@ parcel-cmd =
     .parcel-specify-second-point-or-degree-of-curvature = Spécifier le deuxième point ou [Degree of curvature] <__ocs_fmt_0__> :
     .parcel-specify-degree-of-curvature = Spécifier le degré de courbure ou [Radius] <__ocs_fmt_0__ (d)> :
     .parcel-specify-curve-direction-clockwise-counterclockwi = Spécifier le sens de la courbe [Clockwise/cOunterclockwise] <Clockwise> :
-    .parcel-the-three-points-are-in-line = The three points are in line.
+    .parcel-the-three-points-are-in-line = Les trois points sont alignés.
     .parcel-the-radius-is-too-small-for-the-points = Le rayon est trop petit pour les points.
     .parcel-the-selected-lines-arcs-and-polylines-become-lot-2 = Les lignes, arcs et polylignes sélectionnés deviennent les limites de parcelle du site ; chaque zone qu’ils délimitent devient une parcelle avec le style, la couche et le style d’étiquette de surface choisis.
     .parcel-the-layout-tools-draw-lot-lines-on-the-site-with = Les outils de mise en page tracent les limites des parcelles sur le site avec ces paramètres ; chaque zone délimitée devient une parcelle.
@@ -12903,13 +12934,13 @@ ifc-xref =
     .legacy-choice = Conserver l'ancienne méthode de dessin
     .current-choice = Utiliser la nouvelle méthode de dessin
     .new-method = Une nouvelle version de la méthode de dessin est disponible.
-    .checking = Checking the IFC source…
+    .checking = Vérification de la source IFC …
     .inspection-failed = The IFC source could not be checked. The existing drawing is unchanged.
-    .partial-projection = Some lines may be missing. Dimension bindings that cannot be verified will need reassociation.
-    .geometry-warning = Openings or boundaries may be inaccurate.
+    .partial-projection = Certaines lignes peuvent manquer. Les liaisons de cotes qui ne peuvent pas être vérifiées devront être réassociées.
+    .geometry-warning = Les ouvertures ou les limites peuvent être imprécises.
     .object-warning = { $count ->
-        [one] 1 IFC object may be drawn incorrectly.
-       *[other] { $count } IFC objects may be drawn incorrectly.
+        [one] 1 objet IFC risque de ne pas s'afficher correctement.
+       *[other] { $count } objets IFC risquent de ne pas s'afficher correctement.
     }
     .check-boundaries = Vérifier les ouvertures et les limites.
     .source-warnings = La source IFC contient des avertissements.
@@ -12918,13 +12949,13 @@ ifc-xref =
     .remember-choice = Le choix appliqué est mémorisé pour cette référence et enregistré avec le dessin.
     .drawing-can-change = Le dessin est susceptible de changer. Les liaisons de cotes non validées doivent être réassociées.
     .will-need-repair = { $count ->
-        [one] 1 dimension will need reassociation.
-       *[other] { $count } dimensions will need reassociation.
+        [one] 1 cote devra être réassociée.
+       *[other] { $count } cotes devront être réassociées.
     }
     .last-values = Leurs dernières valeurs affichées sont conservées jusqu'à ce que vous les reconnectiez.
     .need-repair = { $count ->
-        [one] 1 dimension needs reassociation.
-       *[other] { $count } dimensions need reassociation.
+        [one] 1 dimension doit être réassociée.
+       *[other] { $count } dimensions doivent être réassociées.
     }
     .show-dimensions = Afficher les cotes concernées
     .reassociate = Réassocier les cotes
@@ -12948,25 +12979,25 @@ ifc-xref =
 bscale =
     .mode = Spécifier le type de mise à l'échelle[Absolute (final)/Relative (multiply)] <Absolute> :
     .uniform = { $mode ->
-        [relative] Relative
-       *[absolute] Absolute
-    } X scale or [XYZ] <1>:
+        [relative] Relatif
+       *[absolute] Absolu
+    } Échelle X ou [XYZ] <1> :
     .x = { $mode ->
         [relative] Relative
-       *[absolute] Absolute
-    } X scale <1>:
+       *[absolute] Absolue
+    } Échelle X <1> :
     .y = { $mode ->
         [relative] Relative
-       *[absolute] Absolute
-    } Y scale <use X scale>:
+       *[absolute] Absolue
+    } Échelle Y <use X scale> :
     .z = { $mode ->
         [relative] Relative
-       *[absolute] Absolute
-    } Z scale <use X scale>:
-    .invalid-keyword = Invalid option keyword.
-    .nonzero = Value must be nonzero.
-    .number = Requires a number or option keyword.
-    .changed = { $count } block references changed
+       *[absolute] Absolue
+    } Échelle Z <use X scale> :
+    .invalid-keyword = Mot-clé d'option non valide.
+    .nonzero = La valeur doit être non nulle.
+    .number = Nécessite un nombre ou un mot-clé d'option.
+    .changed = { $count } références de bloc modifiées
 
 surface-tools =
     .pick = Sélectionnez un point sur la surface :
@@ -13062,9 +13093,9 @@ featureline-cmd =
     .fl-layout-profile = Profil de tracé
     .fl-surface-profile = Profil de surface
     .fl-n-profiles-on-n = __ocs_fmt_0__ profils sur __ocs_fmt_1__
-    .fl-conversion-options-apply-only-when-converting-existi = Conversion options apply only when converting existing objects.
-    .fl-no-new-feature-line-selected-n-feature-line-s-select = No new feature line selected, __ocs_fmt_0__ feature line(s) selected in total.
-    .fl-no-new-region-selected-n-region-s-selected-in-total = No new region selected, __ocs_fmt_0__ region(s) selected in total.
+    .fl-conversion-options-apply-only-when-converting-existi = Les options de conversion s’appliquent uniquement lors de la conversion d’objets existants.
+    .fl-no-new-feature-line-selected-n-feature-line-s-select = =Aucune nouvelle ligne d’élément sélectionnée, __ocs_fmt_0__ ligne(s) d’élément sélectionnée(s) au total.
+    .fl-no-new-region-selected-n-region-s-selected-in-total = =Aucune nouvelle région sélectionnée, __ocs_fmt_0__ région(s) sélectionnée(s) au total.
     .fl-offset-layer-current = Couche de décalage = Actuelle
     .fl-offset-layer-source = Couche de décalage = Source
     .fl-relative-elevation-to-surface = Altitude relative par rapport à la surface
@@ -13094,24 +13125,24 @@ featureline-cmd =
     .fl-specify-the-offset-layer = Spécifier le calque de décalage
     .fl-specify-through-point-or = Spécifier le point de passage ou
     .fl-spiral-tessellation-factor = Facteur de tessellation en spirale
-    .fl-the-drawing-has-no-feature-line-style = The drawing has no feature line style.
-    .fl-the-elevations-the-new-feature-lines-take = The elevations the new feature lines take.
-    .fl-the-line-is-drawn-point-by-point-after-ok = The line is drawn point by point after OK.
-    .fl-the-name-the-feature-lines-take = The name the feature lines take.
-    .fl-the-selected-lines-arcs-and-polylines-become-feature = The selected lines, arcs and polylines become feature lines.
-    .fl-unable-to-offset-the-object = Unable to offset the object.
-    .fl-use-current-layer = Use current layer
-    .fl-use-selected-entity-layer = Use selected entity layer
+    .fl-the-drawing-has-no-feature-line-style = Le dessin n'a pas de style de ligne de caractéristique.
+    .fl-the-elevations-the-new-feature-lines-take = Les altitudes prises par les nouvelles lignes de caractéristique.
+    .fl-the-line-is-drawn-point-by-point-after-ok = La ligne est tracée point par point après avoir cliqué sur OK.
+    .fl-the-name-the-feature-lines-take = Le nom attribué aux lignes de caractéristique.
+    .fl-the-selected-lines-arcs-and-polylines-become-feature = Les lignes, arcs et polylignes sélectionnés deviennent des lignes de caractéristique.
+    .fl-unable-to-offset-the-object = Impossible de décaler l'objet.
+    .fl-use-current-layer = Utiliser le calque actuel
+    .fl-use-selected-entity-layer = Utiliser le calque de l'entité sélectionnée
     .fl-weed-vertices = Sommets de suppression
     .fl-weed-points = Points de suppression
     .fl-weeding-factors = Facteurs de suppression
     .fl-what-the-extracted-feature-lines-keep = Ce que conservent les lignes de caractéristiques extraites.
-    .fl-n-feature-lines-added-to-site-n = __ocs_fmt_0__ feature lines added to site:  __ocs_fmt_1__
-    .fl-n-of-n-feature-lines-selected = __ocs_fmt_0__ of __ocs_fmt_1__ feature lines selected
-    .fl-n-of-n-vertices-will-be-weeded = __ocs_fmt_0__ of __ocs_fmt_1__ vertices will be weeded
-    .fl-the-feature-lines-take-the-site-name-style-and-layer = The feature lines take the site, name, style and layer set here; from objects, the objects can be erased, given elevations and weeded.
-    .fl-the-name-the-feature-lines-take-text-and-property-fi = The name the feature lines take: text and property fields, the counter's format, start and increment.
-    .fl-the-elevations-the-new-feature-lines-take-one-elevat = The elevations the new feature lines take: one elevation, or the surface's under each point.
+    .fl-n-feature-lines-added-to-site-n = __ocs_fmt_0__ lignes de caractéristiques ajoutées au site :  __ocs_fmt_1__
+    .fl-n-of-n-feature-lines-selected = __ocs_fmt_0__ sur __ocs_fmt_1__ lignes de caractéristiques sélectionnées
+    .fl-n-of-n-vertices-will-be-weeded = __ocs_fmt_0__ sur __ocs_fmt_1__ sommets seront éliminés
+    .fl-the-feature-lines-take-the-site-name-style-and-layer = Les lignes de caractéristiques reprennent le site, le nom, le style et le calque définis ici ; à partir des objets, ceux-ci peuvent être effacés, se voir attribuer des altitudes et être éliminés.
+    .fl-the-name-the-feature-lines-take-text-and-property-fi = Le nom que prennent les lignes d'élément : champs de texte et de propriété, format du compteur, début et incrément.
+    .fl-the-elevations-the-new-feature-lines-take-one-elevat = =Les altitudes que prennent les nouvelles lignes de caractéristiques : une altitude, ou la surface située sous chaque point.
     .fl-vertices-the-factors-find-go-those-where-the-line-be = Sommets que les facteurs identifient : ceux où la ligne s'incurve moins que l'angle et laisse un segment dont la longueur ne dépasse pas la longueur, et ceux situés à une distance inférieure à la distance 3D.
     .fl-pick-one-from-the-list-or-from-the-drawing = Choisissez-en un dans la liste ou dans le dessin.
     .fl-the-corridor-s-feature-lines-selected-become-feature = Les lignes caractéristiques du corridor sélectionnées deviennent des lignes caractéristiques avec le site, le style et le calque de leur ligne.

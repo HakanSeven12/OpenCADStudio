@@ -117,6 +117,7 @@ pub(crate) use log_file::{
 };
 mod anno_scale_prompt;
 mod surface_list;
+pub(in crate::app) mod composite_surface;
 mod conform_surface;
 mod conform_drainage;
 mod conform_string;

@@ -741,6 +741,10 @@ enum CreateArgs {
         number: Option<u32>,
         position: [f64; 3],
         description: Option<String>,
+        /// The point's name, free in the drawing and in the request.
+        name: Option<String>,
+        /// An existing layer; `None` is layer "0".
+        layer: Option<String>,
     },
     /// A point group: its name (unique in the drawing, the codec refuses a
     /// duplicate), its description and the member point numbers, which must
@@ -795,18 +799,23 @@ impl CreateArgs {
                 number,
                 position,
                 description,
+                name,
+                layer,
             } => {
                 let handle = document::classes::civil::add_cogo_point(
                     document,
                     number,
                     Vector3::new(position[0], position[1], position[2]),
                     description.as_deref(),
-                    // The drawing's default style, layer "0" — the smallest
-                    // set the first version takes.
+                    // The drawing's default style.
                     None,
-                    None,
+                    layer.as_deref(),
                 )
                 .map_err(|e| e.to_string())?;
+                if let Some(name) = &name {
+                    document::classes::civil::set_cogo_point_name(document, handle, Some(name))
+                        .map_err(|e| e.to_string())?;
+                }
                 changes.push((handle, crate::scene::ChangeKind::Added));
                 Ok(handle)
             }
@@ -1128,6 +1137,11 @@ fn validate_params(
     let mut errors: Vec<OpFieldError> = Vec::new();
     let mut served: Vec<(&str, &Value)> = Vec::new();
     for (key, value) in params {
+        // The one record field a create takes: the layer the point is on.
+        if kind.id == "cogo_point" && key == "/common/layer" {
+            served.push(("/common/layer", value));
+            continue;
+        }
         if let Some(param) = kind.civil.iter().find(|param| param.path == key) {
             if param.writable {
                 served.push((param.path, value));
@@ -1201,8 +1215,19 @@ fn cogo_point_args(
     let mut number = None;
     let mut position = None;
     let mut description = None;
+    let mut name = None;
+    let mut layer = None;
     for (path, value) in served {
         match *path {
+            "/common/layer" => match value.as_str() {
+                Some(text) if document.layers.contains(text) => layer = Some(text.to_owned()),
+                Some(text) => errors.push(field_error(
+                    path,
+                    "UnknownLayer",
+                    &format!("layer {text:?} does not exist"),
+                )),
+                None => errors.push(field_error(path, "InvalidValue", "layer must be text")),
+            },
             "/civil/number" => match value.as_u64().and_then(|n| u32::try_from(n).ok()) {
                 Some(n @ 1..=MOST_NUMBERS) => number = Some(n),
                 _ => errors.push(field_error(
@@ -1215,15 +1240,33 @@ fn cogo_point_args(
                 Ok(point) => position = Some(point),
                 Err(message) => errors.push(field_error(path, "InvalidValue", &message)),
             },
-            // The name is changeable but is no create argument: the
-            // creation function takes none, so a create item naming it is
-            // refused with the op that serves it named.
-            "/civil/name" => errors.push(field_error(
-                path,
-                "NotServedByCreate",
-                "create names no point; the change op sets a point's name after \
-                 it exists",
-            )),
+            // The same rules as the change op: not blank, and not a name
+            // another point has.
+            "/civil/name" => match value.as_str() {
+                Some(text) if text.trim().is_empty() => errors.push(field_error(
+                    path,
+                    "InvalidValue",
+                    "a point name needs text that is not blank",
+                )),
+                Some(text) => {
+                    let taken = document::classes::civil::cogo_points(document).iter().any(|point| {
+                        point
+                            .name
+                            .as_deref()
+                            .is_some_and(|taken| taken.eq_ignore_ascii_case(text))
+                    });
+                    if taken {
+                        errors.push(field_error(
+                            path,
+                            "NameInUse",
+                            &format!("a point named {text:?} already exists"),
+                        ));
+                    } else {
+                        name = Some(text.to_owned());
+                    }
+                }
+                None => errors.push(field_error(path, "InvalidValue", "name must be text")),
+            },
             "/civil/description" => match value.as_str() {
                 Some(text) => description = Some(text.to_owned()),
                 None => errors.push(field_error(
@@ -1257,12 +1300,16 @@ fn cogo_point_args(
             number,
             position: [0.0; 3],
             description,
+            name,
+            layer,
         };
     };
     CreateArgs::CogoPoint {
         number,
         position,
         description,
+        name,
+        layer,
     }
 }
 
@@ -1480,6 +1527,7 @@ fn cross_item_rules(judged: &mut [(u32, Result<CreateArgs, OpItemOutcome>)]) {
     let mut surface_names: Vec<String> = Vec::new();
     let mut group_names: Vec<String> = Vec::new();
     let mut numbers: Vec<u32> = Vec::new();
+    let mut point_names: Vec<String> = Vec::new();
     for (_, outcome) in judged.iter_mut() {
         let taken = std::mem::replace(
             outcome,
@@ -1512,11 +1560,16 @@ fn cross_item_rules(judged: &mut [(u32, Result<CreateArgs, OpItemOutcome>)]) {
                     format!("a point group named {name:?} is already an item of this request"),
                 )
             })
-        } else if let Some(number) = number {
-            numbers.contains(&number).then(|| {
+        } else if let Some(number) = number.filter(|n| numbers.contains(n)) {
+            Some((
+                "/civil/number",
+                format!("point number {number} is already an item of this request"),
+            ))
+        } else if let CreateArgs::CogoPoint { name: Some(name), .. } = &args {
+            group_clash(&point_names, name).then(|| {
                 (
-                    "/civil/number",
-                    format!("point number {number} is already an item of this request"),
+                    "/civil/name",
+                    format!("a point named {name:?} is already an item of this request"),
                 )
             })
         } else {
@@ -1542,6 +1595,9 @@ fn cross_item_rules(judged: &mut [(u32, Result<CreateArgs, OpItemOutcome>)]) {
             }
             if let Some(number) = number {
                 numbers.push(number);
+            }
+            if let CreateArgs::CogoPoint { name: Some(name), .. } = args {
+                point_names.push(name.clone());
             }
         }
     }
@@ -1836,10 +1892,10 @@ mod tests {
                         r#"{"kind":"cogo_point","params":{"/civil/position":[0,0,null],"#,
                         r#""/civil/glyph":"x"}}"#,
                     ),
-                    // A record-part field, writable in the catalog.
-                    r#"{"kind":"cogo_point","params":{"/common/layer":"Walls"}}"#,
-                    // The point's name: change-only, no create argument.
-                    r#"{"kind":"cogo_point","params":{"/civil/name":"P1"}}"#,
+                    // A layer the drawing does not have.
+                    r#"{"kind":"cogo_point","params":{"/civil/position":[0,0,null],"/common/layer":"Walls"}}"#,
+                    // A name with nothing in it.
+                    r#"{"kind":"cogo_point","params":{"/civil/position":[0,0,null],"/civil/name":"   "}}"#,
                     // A host-assigned handle path.
                     r#"{"kind":"cogo_point","params":{"/common/handle":"1F"}}"#,
                 ]),
@@ -1861,10 +1917,10 @@ mod tests {
             assert_eq!(errors[0].code, "UnknownField");
             assert_eq!(errors[0].path, "/civil/glyph");
             let (_, _, errors) = rejection_of(&response, 2);
-            assert_eq!(errors[0].code, "NotServedByCreate");
+            assert_eq!(errors[0].code, "UnknownLayer");
             assert_eq!(errors[0].path, "/common/layer");
             let (_, _, errors) = rejection_of(&response, 3);
-            assert_eq!(errors[0].code, "NotServedByCreate");
+            assert_eq!(errors[0].code, "InvalidValue");
             assert_eq!(errors[0].path, "/civil/name");
             // The host-assigned handle carries the boundary's own code.
             let (_, _, errors) = rejection_of(&response, 4);
@@ -2233,6 +2289,57 @@ mod tests {
     }
 
     // ---------------------------------------------------------- the creates
+
+    #[test]
+    fn a_point_is_created_on_a_layer_and_with_a_name() {
+        with_capable_caller(|host| {
+            host.add_layer(ocs_plugin_api::host::LayerConfig {
+                name: "SURVEY".to_owned(),
+                ..Default::default()
+            })
+            .expect("the layer");
+            let response = run(
+                host,
+                &create_request(&[concat!(
+                    r#"{"kind":"cogo_point","params":{"/civil/position":[10,20,30],"#,
+                    r#""/common/layer":"SURVEY","/civil/name":"CP1"}}"#,
+                )]),
+            );
+            let summary = summary_of(&response, 0);
+            let handle = document::Handle::new(
+                u64::from_str_radix(summary["ref"].as_str().unwrap(), 16).unwrap(),
+            );
+            let entity = host.document().get_entity(handle).expect("the point");
+            assert_eq!(entity.common().layer, "SURVEY");
+            let points = document::classes::civil::cogo_points(host.document());
+            assert!(points.iter().any(|p| p.name.as_deref() == Some("CP1")));
+            // The name is taken now, whatever its case.
+            let again = run(
+                host,
+                &create_request(&[
+                    r#"{"kind":"cogo_point","params":{"/civil/position":[1,2,null],"/civil/name":"cp1"}}"#,
+                ]),
+            );
+            let (_, _, errors) = rejection_of(&again, 0);
+            assert_eq!(errors[0].code, "NameInUse");
+        });
+    }
+
+    #[test]
+    fn two_points_of_one_request_cannot_share_a_name() {
+        with_capable_caller(|host| {
+            let response = run(
+                host,
+                &create_request(&[
+                    r#"{"kind":"cogo_point","params":{"/civil/position":[1,2,null],"/civil/name":"CP2"}}"#,
+                    r#"{"kind":"cogo_point","params":{"/civil/position":[3,4,null],"/civil/name":"cp2"}}"#,
+                ]),
+            );
+            let (_, _, errors) = rejection_of(&response, 1);
+            assert_eq!(errors[0].code, "DuplicateInRequest");
+            assert_eq!(errors[0].path, "/civil/name");
+        });
+    }
 
     #[test]
     fn a_point_a_group_and_a_surface_are_created_and_answered() {

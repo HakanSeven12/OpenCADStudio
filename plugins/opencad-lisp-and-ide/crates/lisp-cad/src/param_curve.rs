@@ -12,6 +12,16 @@ pub enum ParamKind {
     Ellipse { center: [f64; 3], major: [f64; 3], minor: [f64; 3] },
     /// A NURBS curve (weights all 1 when it is not rational).
     Spline { degree: usize, knots: Vec<f64>, ctrl: Vec<[f64; 3]>, weights: Vec<f64> },
+    /// A 3D cylindrical/conical helix parameterized by angle `t` in `[0, turns * TAU]`.
+    Helix {
+        base: [f64; 3],
+        u: [f64; 3],
+        v: [f64; 3],
+        axis: [f64; 3],
+        base_radius: f64,
+        top_radius: f64,
+        height: f64,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -37,6 +47,27 @@ fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 
 fn norm(a: [f64; 3]) -> f64 {
     (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt()
+}
+
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+fn normalize(a: [f64; 3]) -> Option<[f64; 3]> {
+    let l = norm(a);
+    if l > 1e-12 && l.is_finite() {
+        Some(scale(a, 1.0 / l))
+    } else {
+        None
+    }
 }
 
 fn real(v: &DxfValue) -> Option<f64> {
@@ -123,6 +154,59 @@ impl ParamCurve {
                 }
                 Self::spline(degree, knots, ctrl, weights, flags)
             }
+            "HELIX" => {
+                // DXF HELIX: 10=axis base, 11=start point, 12=axis vector,
+                // 40=radius, 41=turns, 42=turn height, 290=handedness (1=CCW, 0=CW)
+                let base = point(10).unwrap_or([0.0, 0.0, 0.0]);
+                let axis = normalize(point(12).unwrap_or([0.0, 0.0, 1.0]))
+                    .unwrap_or([0.0, 0.0, 1.0]);
+                let start_pt = point(11);
+                let mut u_raw = start_pt
+                    .map(|s| {
+                        let d = sub(s, base);
+                        sub(d, scale(axis, dot(d, axis)))
+                    })
+                    .unwrap_or([1.0, 0.0, 0.0]);
+                let r_from_start = norm(u_raw);
+                let u = normalize(u_raw).unwrap_or_else(|| {
+                    u_raw = if axis[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
+                    normalize(cross(axis, u_raw)).unwrap_or([1.0, 0.0, 0.0])
+                });
+                let handed = records
+                    .iter()
+                    .find(|(c, _)| *c == 290)
+                    .and_then(|(_, v)| real(v))
+                    .map(|n| n != 0.0)
+                    .unwrap_or(true);
+                let v_raw = cross(axis, u);
+                let v = if handed { v_raw } else { scale(v_raw, -1.0) };
+                let base_radius = number(40).filter(|r| *r > 0.0).unwrap_or_else(|| {
+                    if r_from_start > 1e-12 { r_from_start } else { 1.0 }
+                });
+                let top_radius = number(43).filter(|r| *r > 0.0).unwrap_or(base_radius);
+                let turns = number(41).filter(|t| *t > 0.0).unwrap_or(1.0);
+                let turn_height = number(42).unwrap_or(0.0);
+                let height = turns * turn_height;
+                let t1 = turns * TAU;
+                if !t1.is_finite() || t1 <= 1e-12 {
+                    return None;
+                }
+                Some(Self {
+                    kind: ParamKind::Helix {
+                        base,
+                        u,
+                        v,
+                        axis,
+                        base_radius,
+                        top_radius,
+                        height,
+                    },
+                    t0: 0.0,
+                    t1,
+                    closed: false,
+                    periodic: false,
+                })
+            }
             _ => None,
         }
     }
@@ -194,12 +278,27 @@ impl ParamCurve {
                 let w = if d[p][3].abs() < 1e-300 { 1.0 } else { d[p][3] };
                 [d[p][0] / w, d[p][1] / w, d[p][2] / w]
             }
+            ParamKind::Helix { base, u, v, axis, base_radius, top_radius, height } => {
+                let frac = if self.t1 > 1e-12 { (t / self.t1).clamp(0.0, 1.0) } else { 0.0 };
+                let r = base_radius + (top_radius - base_radius) * frac;
+                let radial = add(scale(*u, r * t.cos()), scale(*v, r * t.sin()));
+                add(add(*base, radial), scale(*axis, height * frac))
+            }
         }
     }
 
     pub fn first_deriv(&self, t: f64) -> [f64; 3] {
         match &self.kind {
             ParamKind::Ellipse { major, minor, .. } => add(scale(*major, -t.sin()), scale(*minor, t.cos())),
+            ParamKind::Helix { u, v, axis, base_radius, top_radius, height, .. } => {
+                let inv_t1 = if self.t1 > 1e-12 { 1.0 / self.t1 } else { 0.0 };
+                let frac = (t * inv_t1).clamp(0.0, 1.0);
+                let r = base_radius + (top_radius - base_radius) * frac;
+                let dr = (top_radius - base_radius) * inv_t1;
+                let du = dr * t.cos() - r * t.sin();
+                let dv = dr * t.sin() + r * t.cos();
+                add(add(scale(*u, du), scale(*v, dv)), scale(*axis, height * inv_t1))
+            }
             ParamKind::Spline { .. } => {
                 let h = (self.t1 - self.t0) * 1e-6;
                 let f = |s: f64| self.point(s);
@@ -219,6 +318,15 @@ impl ParamCurve {
     pub fn second_deriv(&self, t: f64) -> [f64; 3] {
         match &self.kind {
             ParamKind::Ellipse { major, minor, .. } => add(scale(*major, -t.cos()), scale(*minor, -t.sin())),
+            ParamKind::Helix { u, v, base_radius, top_radius, .. } => {
+                let inv_t1 = if self.t1 > 1e-12 { 1.0 / self.t1 } else { 0.0 };
+                let frac = (t * inv_t1).clamp(0.0, 1.0);
+                let r = base_radius + (top_radius - base_radius) * frac;
+                let dr = (top_radius - base_radius) * inv_t1;
+                let ddu = -2.0 * dr * t.sin() - r * t.cos();
+                let ddv = 2.0 * dr * t.cos() - r * t.sin();
+                add(scale(*u, ddu), scale(*v, ddv))
+            }
             ParamKind::Spline { .. } => {
                 let h = (self.t1 - self.t0) * 1e-4;
                 let f = |s: f64| self.point(s);
@@ -241,7 +349,7 @@ impl ParamCurve {
     fn pieces(&self, a: f64, b: f64) -> Vec<f64> {
         let mut cuts = vec![a];
         match &self.kind {
-            ParamKind::Ellipse { .. } => {
+            ParamKind::Ellipse { .. } | ParamKind::Helix { .. } => {
                 let span = (b - a).abs();
                 let n = if span.is_finite() {
                     (span / TAU * 128.0).ceil().clamp(8.0, 65536.0) as usize
@@ -334,14 +442,78 @@ impl ParamCurve {
         (self.point(t), t)
     }
 
-    /// The area between the curve and the chord that closes it.
+    /// Orthonormal plane frame `(origin, u, v, normal)` for planar parametric curves.
+    pub fn plane_basis(&self) -> Option<([f64; 3], [f64; 3], [f64; 3], [f64; 3])> {
+        match &self.kind {
+            ParamKind::Ellipse { center, major, minor } => {
+                let u = normalize(*major)?;
+                let n = normalize(cross(*major, *minor))?;
+                let v = cross(n, u);
+                Some((*center, u, v, n))
+            }
+            ParamKind::Spline { ctrl, .. } => {
+                if ctrl.len() < 3 {
+                    return None;
+                }
+                let p0 = ctrl[0];
+                let mut u_opt = None;
+                for p in &ctrl[1..] {
+                    if let Some(u) = normalize(sub(*p, p0)) {
+                        u_opt = Some(u);
+                        break;
+                    }
+                }
+                let u = u_opt?;
+                let mut n_opt = None;
+                for p in &ctrl[1..] {
+                    if let Some(n) = normalize(cross(u, sub(*p, p0))) {
+                        n_opt = Some(n);
+                        break;
+                    }
+                }
+                let n = n_opt?;
+                let v = cross(n, u);
+                Some((p0, u, v, n))
+            }
+            ParamKind::Helix { .. } => None,
+        }
+    }
+
+    /// True if all geometry of the curve lies in a single 3D plane within tolerance.
+    pub fn is_planar(&self) -> bool {
+        match &self.kind {
+            ParamKind::Ellipse { .. } => true,
+            ParamKind::Helix { height, .. } => height.abs() <= 1e-6,
+            ParamKind::Spline { ctrl, .. } => {
+                if ctrl.len() <= 3 {
+                    return true;
+                }
+                let Some((origin, _, _, n)) = self.plane_basis() else {
+                    return true; // collinear points are planar
+                };
+                ctrl.iter().all(|p| dot(sub(*p, origin), n).abs() <= 1e-6)
+            }
+        }
+    }
+
+    /// The area between the curve and the chord that closes it, computed in the
+    /// curve's own plane when planar (falling back to XY projection otherwise).
     pub fn area(&self) -> f64 {
+        let (origin, u, v) = match self.plane_basis() {
+            Some((o, u, v, _)) => (o, u, v),
+            None => ([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+        };
+        let proj = |p: [f64; 3]| -> [f64; 2] {
+            let d = sub(p, origin);
+            [dot(d, u), dot(d, v)]
+        };
+        let proj_vec = |d: [f64; 3]| -> [f64; 2] { [dot(d, u), dot(d, v)] };
         let swept = self.integrate(self.t0, self.t1, |t| {
-            let p = self.point(t);
-            let d = self.first_deriv(t);
+            let p = proj(self.point(t));
+            let d = proj_vec(self.first_deriv(t));
             p[0] * d[1] - p[1] * d[0]
         });
-        let (s, e) = (self.point(self.t0), self.point(self.t1));
+        let (s, e) = (proj(self.point(self.t0)), proj(self.point(self.t1)));
         (0.5 * (swept + (e[0] * s[1] - s[0] * e[1]))).abs()
     }
 

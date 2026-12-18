@@ -25,6 +25,11 @@ pub struct InstanceStub {
     pub prototype: Arc<Vec<WireModel>>,
     pub delta: [f64; 3],
     pub depth_delta: f32,
+    /// A turn, scale or mirror applied before `delta`, as matrix rows: the
+    /// copy is `linear * point + delta`. Only a prototype of plain lines in
+    /// its own block coordinates takes one (a highlighted solid's outline,
+    /// #1872); `None` is a plain move.
+    pub linear: Option<[[f64; 3]; 3]>,
 }
 
 /// Whether a prototype wire may be represented by a stub: one the block
@@ -78,6 +83,7 @@ pub fn stub_wire(
                 prototype,
                 delta,
                 depth_delta,
+                linear: None,
             })),
             ..Default::default()
         }
@@ -320,6 +326,49 @@ fn expand_stub_near_recursive(
     ];
     let depth_offset = depth_offset + stub.depth_delta;
     let parent_visible = parent_visible && wire.display_visible;
+    if let Some(linear) = stub.linear {
+        // Plain lines only (see `InstanceStub::linear`): each point is
+        // turned, then moved; no box test, the prototype's box is local.
+        for child in stub.prototype.iter() {
+            let mut copy = child.clone_with_name(&owner.name);
+            let geom = copy.geom_mut();
+            let lows = geom.points_low.dense_mut();
+            let mut aabb = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+            for (index, point) in geom.points.iter_mut().enumerate() {
+                let low = lows.get(index).copied().unwrap_or_default();
+                let local: [f64; 3] =
+                    std::array::from_fn(|axis| f64::from(point[axis]) + f64::from(low[axis]));
+                let placed: [f64; 3] = std::array::from_fn(|row| {
+                    let turned: f64 =
+                        (0..3).map(|column| linear[row][column] * local[column]).sum();
+                    turned + offset[row]
+                });
+                *point = placed.map(|value| value as f32);
+                if let Some(low) = lows.get_mut(index) {
+                    *low = std::array::from_fn(|axis| {
+                        (placed[axis] - f64::from(point[axis])) as f32
+                    });
+                }
+                aabb = [
+                    aabb[0].min(placed[0]),
+                    aabb[1].min(placed[1]),
+                    aabb[2].max(placed[0]),
+                    aabb[3].max(placed[1]),
+                ];
+            }
+            copy.aabb = if aabb[0] <= aabb[2] {
+                translated_aabb(aabb.map(|value| value as f32), [0.0; 3])
+            } else {
+                WireModel::UNBOUNDED_AABB
+            };
+            shift_depth(&mut copy, depth_offset);
+            copy.selected = owner.selected;
+            copy.display_visible &= parent_visible;
+            copy.reference_only |= owner.reference_only;
+            out.push(copy);
+        }
+        return;
+    }
     for child in stub.prototype.iter() {
         if let Some(query) = near {
             let [x0, y0, x1, y1] = child.aabb.map(f64::from);
@@ -361,6 +410,7 @@ pub fn shift_depth(wire: &mut WireModel, delta: f32) {
             prototype: Arc::clone(&stub.prototype),
             delta: stub.delta,
             depth_delta: stub.depth_delta + delta,
+            linear: stub.linear,
         });
     }
 }
@@ -383,6 +433,7 @@ pub fn translated_prototype_wire(
                 stub.delta[2] + delta[2],
             ],
             depth_delta: stub.depth_delta,
+            linear: stub.linear,
         })));
     }
     if let Some(instance) = wire.render_instance.as_deref_mut() {

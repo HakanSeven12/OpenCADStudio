@@ -18,9 +18,20 @@ pub enum InteractiveResponse {
     Cancelled,
 }
 
+#[derive(Debug, Clone)]
+pub enum PointOrTextResult {
+    Point([f64; 3]),
+    Text(String),
+    Enter,
+    Cancelled,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InteractionMode {
     Point,
+    /// Point picking that also forwards non-coordinate typed text and Enter
+    /// (used for `getpoint`, `getcorner`, `getdist`, `getangle`, `getorient` with `initget`).
+    PointWithText,
     /// `grread`: a point, or Enter as a key.
     GrRead,
     EntityPick,
@@ -222,7 +233,7 @@ pub fn entity_preview_wires(
     }
 }
 
-fn distance_to_entity(entity: &EntityType, pt: [f64; 3]) -> f64 {
+pub(crate) fn distance_to_entity(entity: &EntityType, pt: [f64; 3]) -> f64 {
     let px = pt[0];
     let py = pt[1];
     match entity {
@@ -960,7 +971,13 @@ impl InteractiveCoordinator {
             }
         };
 
-        if matches!(mode, InteractionMode::Point | InteractionMode::GrRead | InteractionMode::PointOrNumber) {
+        if matches!(
+            mode,
+            InteractionMode::Point
+                | InteractionMode::PointWithText
+                | InteractionMode::GrRead
+                | InteractionMode::PointOrNumber
+        ) {
             if let Some(step) = self.drain_stale_status() {
                 return step;
             }
@@ -1099,7 +1116,10 @@ impl InteractiveCoordinator {
                 }
                 CommandStep::NeedPoint
             }
-            InteractionMode::Point | InteractionMode::GrRead | InteractionMode::PointOrNumber => {
+            InteractionMode::Point
+            | InteractionMode::PointWithText
+            | InteractionMode::GrRead
+            | InteractionMode::PointOrNumber => {
                 if let Some(step) = self.drain_stale_status() {
                     return step;
                 }
@@ -1184,7 +1204,8 @@ impl InteractiveCoordinator {
             InteractionMode::Text { .. }
             | InteractionMode::Number(_)
             | InteractionMode::GrRead
-            | InteractionMode::PointOrNumber => {
+            | InteractionMode::PointOrNumber
+            | InteractionMode::PointWithText => {
                 dbg_trace("handle_enter: sending Enter to worker");
                 let _ = self.send_response(InteractiveResponse::Enter);
             }
@@ -1225,7 +1246,12 @@ impl InteractiveCoordinator {
         }
         let is_text = matches!(
             self.mode.lock().ok().map(|m| *m),
-            Some(InteractionMode::Text { .. } | InteractionMode::Number(_) | InteractionMode::PointOrNumber)
+            Some(
+                InteractionMode::Text { .. }
+                    | InteractionMode::Number(_)
+                    | InteractionMode::PointOrNumber
+                    | InteractionMode::PointWithText
+            )
         );
         if !is_text {
             return CommandStep::NeedPoint;
@@ -1600,6 +1626,35 @@ impl LispInteractiveBridge {
             Ok(InteractiveResponse::Text(text)) => Some(PointOrText::Text(text)),
             Ok(InteractiveResponse::Enter) => Some(PointOrText::Text(String::new())),
             _ => None,
+        };
+        drop(rx);
+        self.coordinator.set_rubber_band(RubberBandSpec::None);
+        self.restore_focus_to_ide_after_input(debug_active);
+        res
+    }
+
+    pub fn get_point_or_text_with_rubber_band(
+        &self,
+        prompt: Option<&str>,
+        rubber_band: Option<RubberBandSpec>,
+    ) -> PointOrTextResult {
+        if let Some(p) = prompt {
+            self.coordinator.set_prompt(p.to_string());
+        }
+        self.coordinator.set_mode(InteractionMode::PointWithText);
+        if let Some(rb) = rubber_band {
+            self.coordinator.set_rubber_band(rb);
+        }
+        self.check_advance_step();
+
+        dbg_trace(&format!("get_point_or_text_with_rubber_band: prompt={:?}, waiting...", prompt));
+        let debug_active = self.switch_focus_to_cad_for_input();
+        let rx = self.rx.lock().unwrap_or_else(|e| e.into_inner());
+        let res = match self.receive(&rx) {
+            Ok(InteractiveResponse::Point(pt)) => PointOrTextResult::Point(pt),
+            Ok(InteractiveResponse::Text(s)) => PointOrTextResult::Text(s),
+            Ok(InteractiveResponse::Enter) => PointOrTextResult::Enter,
+            _ => PointOrTextResult::Cancelled,
         };
         drop(rx);
         self.coordinator.set_rubber_band(RubberBandSpec::None);

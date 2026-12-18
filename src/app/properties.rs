@@ -173,7 +173,8 @@ impl OpenCADStudio {
         let civil = crate::entities::civil::properties(entity, &self.tabs[i].scene.session.document);
         let raw = crate::t!("Record Fields");
         let at = sections.iter().position(|s| s.title == raw.as_ref()).unwrap_or(sections.len());
-        sections.splice(at..at, civil);
+        let composite = crate::app::commands::composite_surface::properties(&self.tabs[i].scene, handle);
+        sections.splice(at..at, civil.into_iter().chain(composite));
 
         // Turn the Material row into an editable picker: the source
         // options (ByLayer / ByBlock) plus every named material the

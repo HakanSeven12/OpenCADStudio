@@ -916,7 +916,7 @@ mod tests {
                 "(mapcar '(lambda (c) (cdr (assoc c (tblsearch \"DIMSTYLE\" \"Site\")))) '(2 3 140 78 287))",
                 "(\"Site\" \"<> m\" 4.572 0 4)",
             ),
-            ("(cdr (assoc 78 (tblnext \"DIMSTYLE\" T)))", "8"),
+            ("(cdr (assoc 78 (tblnext \"DIMSTYLE\" T)))", "0"),
         ];
         for (expr, want) in cases {
             host.outputs.clear();

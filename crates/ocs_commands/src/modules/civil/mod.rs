@@ -27,6 +27,7 @@ pub mod linework;
 pub mod quick_profile;
 pub mod water_drop;
 pub mod surface_tools;
+pub mod composite;
 pub mod conform;
 pub mod conform_drainage;
 pub mod conform_string;
@@ -546,6 +547,7 @@ impl CadModule for CivilModule {
                             items: vec![
                                 ("CREATESURFACE", "Create Surface", icon!("surfaces/create")),
                                 ("-CREATESURFACE", "Create Surface from Points and Breaklines", icon!("surfaces/tin")),
+                                ("CREATECOMPOSITESURFACE", "Create Composite Surface", icon!("surfaces/composite")),
                                 ("CREATESURFACEGRIDFROMDEM", "Create Surface from DEM", icon!("surfaces/dem")),
                                 ("SURFACEFROMPOINTCLOUD", "Create Surface from Point Cloud", icon!("surfaces/pointcloud")),
                                 ("CREATESURFACEFROMTIN", "Create Surface from TIN", icon!("surfaces/tin")),

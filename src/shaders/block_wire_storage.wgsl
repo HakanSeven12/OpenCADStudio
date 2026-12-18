@@ -149,6 +149,15 @@ struct VertexIn {
     @location(6) translation: vec3<f32>,
     @location(7) translation_low: vec3<f32>,
     @location(8) depth: vec2<f32>,
+    // Rows of the turn applied to the block's points before `translation`
+    // (the identity for a plain move, which leaves every point exact).
+    @location(10) linear_x: vec3<f32>,
+    @location(11) linear_y: vec3<f32>,
+    @location(12) linear_z: vec3<f32>,
+}
+
+fn turned(in: VertexIn, point: vec3<f32>) -> vec3<f32> {
+    return vec3<f32>(dot(in.linear_x, point), dot(in.linear_y, point), dot(in.linear_z, point));
 }
 
 const MODEL_LINEWEIGHT_BOOST: f32 = 2.0;
@@ -313,8 +322,8 @@ fn vs_main(@builtin(vertex_index) vertex_index: u32, in: VertexIn) -> VertexOut 
     let which_end = which_end_arr[corner];
     let side = side_arr[corner];
 
-    let rel_a = marker_relative(seg_pos_a, seg_pos_a_low, in.translation, in.translation_low);
-    let rel_b = marker_relative(seg_pos_b, seg_pos_b_low, in.translation, in.translation_low);
+    let rel_a = marker_relative(turned(in, seg_pos_a), turned(in, seg_pos_a_low), in.translation, in.translation_low);
+    let rel_b = marker_relative(turned(in, seg_pos_b), turned(in, seg_pos_b_low), in.translation, in.translation_low);
     let is_tapered = wire_const.is_tapered > 0.5;
     let is_world = wire_const.world_half_width > 0.0;
 

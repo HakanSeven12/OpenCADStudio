@@ -1363,6 +1363,9 @@ impl Scene {
             let refreshed = self.refresh_associative_surfaces(&changes);
             Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
             bump_mark("surfaces");
+            let refreshed = self.refresh_composite_surfaces(&changes);
+            Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
+            bump_mark("composite-surfaces");
             let refreshed = self.refresh_surface_intersections(&changes);
             Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
             bump_mark("surface-intersections");
@@ -1417,6 +1420,8 @@ impl Scene {
                     let followed = self.refresh_associative_sweeps(&solved);
                     Self::absorb_refreshed(&mut solved, &mut members, followed);
                     let followed = self.refresh_associative_surfaces(&solved);
+                    Self::absorb_refreshed(&mut solved, &mut members, followed);
+                    let followed = self.refresh_composite_surfaces(&solved);
                     Self::absorb_refreshed(&mut solved, &mut members, followed);
                     let followed = self.refresh_surface_intersections(&solved);
                     Self::absorb_refreshed(&mut solved, &mut members, followed);
@@ -1889,6 +1894,7 @@ impl Scene {
     /// only the geometry epoch and the journal: the caller has already
     /// rebuilt whatever derived caches it owns.
     pub fn bump_history_epoch(&mut self) {
+        self.composite_rebuilds.forget_told();
         let epoch = GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
         self.epochs.geometry_epoch = epoch;
         self.push_geometry_delta(epoch, Vec::new(), true);

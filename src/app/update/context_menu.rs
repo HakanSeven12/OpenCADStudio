@@ -115,6 +115,8 @@ impl OpenCADStudio {
                             if crate::io::ole_embed::has_extractable_ole_file(ole)
                     )
                 }),
+            single_composite: crate::app::commands::composite_surface::selected_composite(&tab.scene)
+                .is_some(),
             selected_constraint: tab.scene.session.selection_set.selected_constraint,
             isolation_active: tab.scene.has_hidden_objects(),
             recent_cmds: self

@@ -21,7 +21,7 @@ checksum = "366ffbaa4442f4684d91e2cd7c5ea7c4ed8add41959a31447066e279e432b618"
 [[package]]
 name = "acadrust"
 version = "0.6.9"
-source = "git+https://github.com/hakanaktt/acadrust.git?rev=e59df86c5c8fce273220c0da0d0f6bc084d9c8e6#e59df86c5c8fce273220c0da0d0f6bc084d9c8e6"
+source = "git+https://github.com/hakanaktt/acadrust.git?rev=61fe967d3d750c4d6599ae97fb5a7885daafd33d#61fe967d3d750c4d6599ae97fb5a7885daafd33d"
 dependencies = [
  "anyhow",
  "bitflags 2.13.2",
@@ -2183,6 +2183,7 @@ dependencies = [
 name = "lisp-core"
 version = "0.2.0"
 dependencies = [
+ "encoding_rs",
  "thiserror 2.0.21",
 ]
 
@@ -2916,7 +2917,7 @@ dependencies = [
 [[package]]
 name = "opencaddocument"
 version = "0.1.0"
-source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=82cf17501aa1692073576e0a1caf776145b48db9#82cf17501aa1692073576e0a1caf776145b48db9"
+source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=89289b3d37a5795a8d2cf75bb9bee8f1c7a21de8#89289b3d37a5795a8d2cf75bb9bee8f1c7a21de8"
 dependencies = [
  "acadrust",
  "serde",

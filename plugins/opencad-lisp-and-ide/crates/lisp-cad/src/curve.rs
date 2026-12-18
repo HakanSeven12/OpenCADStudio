@@ -275,7 +275,96 @@ pub enum CurveGeometry {
 pub struct CurveInfo {
     pub entity_type: String,
     pub is_closed: bool,
+    pub normal: [f64; 3],
     pub geometry: CurveGeometry,
+}
+
+fn dot3(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn cross3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+fn normalize3(a: [f64; 3]) -> Option<[f64; 3]> {
+    let l = dot3(a, a).sqrt();
+    if l > 1e-12 && l.is_finite() {
+        Some([a[0] / l, a[1] / l, a[2] / l])
+    } else {
+        None
+    }
+}
+
+fn is_default_z(n: [f64; 3]) -> bool {
+    n[0].abs() <= 1e-9 && n[1].abs() <= 1e-9 && (n[2] - 1.0).abs() <= 1e-9
+}
+
+/// DXF Arbitrary Axis Algorithm: returns orthonormal `(ax, ay, az)` in WCS for a given OCS normal.
+pub fn ocs_basis(normal: [f64; 3]) -> ([f64; 3], [f64; 3], [f64; 3]) {
+    let az = normalize3(normal).unwrap_or([0.0, 0.0, 1.0]);
+    if is_default_z(az) {
+        return ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
+    }
+    const THRESHOLD: f64 = 1.0 / 64.0;
+    let ref_axis = if az[0].abs() < THRESHOLD && az[1].abs() < THRESHOLD {
+        [0.0, 1.0, 0.0]
+    } else {
+        [0.0, 0.0, 1.0]
+    };
+    let ax = normalize3(cross3(ref_axis, az)).unwrap_or([1.0, 0.0, 0.0]);
+    let ay = normalize3(cross3(az, ax)).unwrap_or([0.0, 1.0, 0.0]);
+    (ax, ay, az)
+}
+
+fn ocs_to_wcs(pt: [f64; 3], normal: [f64; 3]) -> [f64; 3] {
+    if is_default_z(normal) {
+        return pt;
+    }
+    let (ax, ay, az) = ocs_basis(normal);
+    [
+        pt[0] * ax[0] + pt[1] * ay[0] + pt[2] * az[0],
+        pt[0] * ax[1] + pt[1] * ay[1] + pt[2] * az[1],
+        pt[0] * ax[2] + pt[1] * ay[2] + pt[2] * az[2],
+    ]
+}
+
+fn wcs_to_ocs(pt: [f64; 3], normal: [f64; 3]) -> [f64; 3] {
+    if is_default_z(normal) {
+        return pt;
+    }
+    let (ax, ay, az) = ocs_basis(normal);
+    [dot3(pt, ax), dot3(pt, ay), dot3(pt, az)]
+}
+
+fn circle_point_in_wcs(center: [f64; 3], radius: f64, angle: f64, normal: [f64; 3]) -> [f64; 3] {
+    let c = angle.cos();
+    let s = angle.sin();
+    if is_default_z(normal) {
+        return [center[0] + radius * c, center[1] + radius * s, center[2]];
+    }
+    let (ax, ay, _) = ocs_basis(normal);
+    [
+        center[0] + radius * (c * ax[0] + s * ay[0]),
+        center[1] + radius * (c * ax[1] + s * ay[1]),
+        center[2] + radius * (c * ax[2] + s * ay[2]),
+    ]
+}
+
+fn circle_vec_in_wcs(x: f64, y: f64, normal: [f64; 3]) -> [f64; 3] {
+    if is_default_z(normal) {
+        return [x, y, 0.0];
+    }
+    let (ax, ay, _) = ocs_basis(normal);
+    [
+        x * ax[0] + y * ay[0],
+        x * ax[1] + y * ay[1],
+        x * ax[2] + y * ay[2],
+    ]
 }
 
 fn dist_sq(a: [f64; 3], b: [f64; 3]) -> f64 {
@@ -306,6 +395,7 @@ pub fn extract_curve_info(records: &[(i16, DxfValue)]) -> CurveInfo {
     let mut end_angle = 0.0f64;
     let mut group_10_pt: Option<[f64; 3]> = None;
     let mut group_11_pt: Option<[f64; 3]> = None;
+    let mut normal = [0.0f64, 0.0, 1.0];
     let mut vertices: Vec<([f64; 3], f64)> = Vec::new();
 
     for (code, val) in records {
@@ -362,15 +452,23 @@ pub fn extract_curve_info(records: &[(i16, DxfValue)]) -> CurveInfo {
                     }
                 }
             }
+            210 => {
+                if let DxfValue::Point(pt) = val {
+                    if let Some(n) = normalize3(*pt) {
+                        normal = n;
+                    }
+                }
+            }
             _ => {}
         }
     }
 
-    if entity_type == "ELLIPSE" || entity_type == "SPLINE" {
+    if matches!(entity_type.as_str(), "ELLIPSE" | "SPLINE" | "HELIX") {
         if let Some(curve) = crate::param_curve::ParamCurve::from_records(&entity_type, records) {
             return CurveInfo {
                 entity_type,
                 is_closed: curve.closed,
+                normal,
                 geometry: CurveGeometry::Parametric(curve),
             };
         }
@@ -383,12 +481,14 @@ pub fn extract_curve_info(records: &[(i16, DxfValue)]) -> CurveInfo {
                 CurveInfo {
                     entity_type,
                     is_closed: false,
+                    normal,
                     geometry: CurveGeometry::Line { start, end, length },
                 }
             } else {
                 CurveInfo {
                     entity_type,
                     is_closed: false,
+                    normal,
                     geometry: CurveGeometry::Empty,
                 }
             }
@@ -402,6 +502,7 @@ pub fn extract_curve_info(records: &[(i16, DxfValue)]) -> CurveInfo {
             CurveInfo {
                 entity_type,
                 is_closed: false,
+                normal,
                 geometry: CurveGeometry::Arc {
                     center,
                     radius: radius.abs(),
@@ -415,6 +516,7 @@ pub fn extract_curve_info(records: &[(i16, DxfValue)]) -> CurveInfo {
             CurveInfo {
                 entity_type,
                 is_closed: true,
+                normal,
                 geometry: CurveGeometry::Circle {
                     center,
                     radius: radius.abs(),
@@ -438,6 +540,7 @@ pub fn extract_curve_info(records: &[(i16, DxfValue)]) -> CurveInfo {
             CurveInfo {
                 entity_type,
                 is_closed: false,
+                normal,
                 geometry,
             }
         }
@@ -470,6 +573,7 @@ pub fn extract_curve_info(records: &[(i16, DxfValue)]) -> CurveInfo {
             CurveInfo {
                 entity_type,
                 is_closed,
+                normal,
                 geometry: CurveGeometry::Polyline {
                     segments,
                     is_closed,
@@ -536,19 +640,11 @@ pub fn curve_point_at_param(info: &CurveInfo, param: f64) -> [f64; 3] {
             sweep,
         } => {
             let t = param.clamp(*start_angle, start_angle + sweep);
-            [
-                center[0] + radius * t.cos(),
-                center[1] + radius * t.sin(),
-                center[2],
-            ]
+            circle_point_in_wcs(*center, *radius, t, info.normal)
         }
         CurveGeometry::Circle { center, radius } => {
             let t = param.rem_euclid(TAU);
-            [
-                center[0] + radius * t.cos(),
-                center[1] + radius * t.sin(),
-                center[2],
-            ]
+            circle_point_in_wcs(*center, *radius, t, info.normal)
         }
         CurveGeometry::Ray { base, dir } => {
             let t = param.max(0.0);
@@ -562,24 +658,36 @@ pub fn curve_point_at_param(info: &CurveInfo, param: f64) -> [f64; 3] {
             is_closed,
             fallback_point,
         } => {
-            if segments.is_empty() {
-                return fallback_point.unwrap_or([0.0, 0.0, 0.0]);
-            }
-            let max_p = segments.len() as f64;
-            let p = if *is_closed {
-                if (param - max_p).abs() <= 1e-12 {
-                    return segments[0].point_at_u(0.0);
-                }
-                param.rem_euclid(max_p)
+            let raw = if segments.is_empty() {
+                fallback_point.unwrap_or([0.0, 0.0, 0.0])
             } else {
-                param.clamp(0.0, max_p)
+                let max_p = segments.len() as f64;
+                let p = if *is_closed {
+                    if (param - max_p).abs() <= 1e-12 {
+                        segments[0].point_at_u(0.0)
+                    } else {
+                        let p = param.rem_euclid(max_p);
+                        let idx = (p.floor() as usize).min(segments.len() - 1);
+                        let u = (p - idx as f64).clamp(0.0, 1.0);
+                        segments[idx].point_at_u(u)
+                    }
+                } else {
+                    let p = param.clamp(0.0, max_p);
+                    if p >= max_p {
+                        segments[segments.len() - 1].point_at_u(1.0)
+                    } else {
+                        let idx = (p.floor() as usize).min(segments.len() - 1);
+                        let u = (p - idx as f64).clamp(0.0, 1.0);
+                        segments[idx].point_at_u(u)
+                    }
+                };
+                p
             };
-            if !*is_closed && p >= max_p {
-                return segments[segments.len() - 1].point_at_u(1.0);
+            if info.entity_type == "LWPOLYLINE" {
+                ocs_to_wcs(raw, info.normal)
+            } else {
+                raw
             }
-            let idx = (p.floor() as usize).min(segments.len() - 1);
-            let u = (p - idx as f64).clamp(0.0, 1.0);
-            segments[idx].point_at_u(u)
         }
     }
 }
@@ -598,32 +706,39 @@ pub fn curve_first_deriv(info: &CurveInfo, param: f64) -> [f64; 3] {
             ..
         } => {
             let t = param.clamp(*start_angle, start_angle + sweep);
-            [-radius * t.sin(), radius * t.cos(), 0.0]
+            circle_vec_in_wcs(-radius * t.sin(), radius * t.cos(), info.normal)
         }
         CurveGeometry::Circle { radius, .. } => {
             let t = param.rem_euclid(TAU);
-            [-radius * t.sin(), radius * t.cos(), 0.0]
+            circle_vec_in_wcs(-radius * t.sin(), radius * t.cos(), info.normal)
         }
         CurveGeometry::Polyline {
             segments,
             is_closed,
             ..
         } => {
-            if segments.is_empty() {
-                return [1.0, 0.0, 0.0];
-            }
-            let max_p = segments.len() as f64;
-            let p = if *is_closed {
-                param.rem_euclid(max_p)
+            let raw = if segments.is_empty() {
+                [1.0, 0.0, 0.0]
             } else {
-                param.clamp(0.0, max_p)
+                let max_p = segments.len() as f64;
+                let p = if *is_closed {
+                    param.rem_euclid(max_p)
+                } else {
+                    param.clamp(0.0, max_p)
+                };
+                if !*is_closed && p >= max_p {
+                    segments[segments.len() - 1].first_deriv_at_u(1.0)
+                } else {
+                    let idx = (p.floor() as usize).min(segments.len() - 1);
+                    let u = (p - idx as f64).clamp(0.0, 1.0);
+                    segments[idx].first_deriv_at_u(u)
+                }
             };
-            if !*is_closed && p >= max_p {
-                return segments[segments.len() - 1].first_deriv_at_u(1.0);
+            if info.entity_type == "LWPOLYLINE" {
+                ocs_to_wcs(raw, info.normal)
+            } else {
+                raw
             }
-            let idx = (p.floor() as usize).min(segments.len() - 1);
-            let u = (p - idx as f64).clamp(0.0, 1.0);
-            segments[idx].first_deriv_at_u(u)
         }
     }
 }
@@ -642,32 +757,39 @@ pub fn curve_second_deriv(info: &CurveInfo, param: f64) -> [f64; 3] {
             ..
         } => {
             let t = param.clamp(*start_angle, start_angle + sweep);
-            [-radius * t.cos(), -radius * t.sin(), 0.0]
+            circle_vec_in_wcs(-radius * t.cos(), -radius * t.sin(), info.normal)
         }
         CurveGeometry::Circle { radius, .. } => {
             let t = param.rem_euclid(TAU);
-            [-radius * t.cos(), -radius * t.sin(), 0.0]
+            circle_vec_in_wcs(-radius * t.cos(), -radius * t.sin(), info.normal)
         }
         CurveGeometry::Polyline {
             segments,
             is_closed,
             ..
         } => {
-            if segments.is_empty() {
-                return [0.0, 0.0, 0.0];
-            }
-            let max_p = segments.len() as f64;
-            let p = if *is_closed {
-                param.rem_euclid(max_p)
+            let raw = if segments.is_empty() {
+                [0.0, 0.0, 0.0]
             } else {
-                param.clamp(0.0, max_p)
+                let max_p = segments.len() as f64;
+                let p = if *is_closed {
+                    param.rem_euclid(max_p)
+                } else {
+                    param.clamp(0.0, max_p)
+                };
+                if !*is_closed && p >= max_p {
+                    segments[segments.len() - 1].second_deriv_at_u(1.0)
+                } else {
+                    let idx = (p.floor() as usize).min(segments.len() - 1);
+                    let u = (p - idx as f64).clamp(0.0, 1.0);
+                    segments[idx].second_deriv_at_u(u)
+                }
             };
-            if !*is_closed && p >= max_p {
-                return segments[segments.len() - 1].second_deriv_at_u(1.0);
+            if info.entity_type == "LWPOLYLINE" {
+                ocs_to_wcs(raw, info.normal)
+            } else {
+                raw
             }
-            let idx = (p.floor() as usize).min(segments.len() - 1);
-            let u = (p - idx as f64).clamp(0.0, 1.0);
-            segments[idx].second_deriv_at_u(u)
         }
     }
 }
@@ -804,17 +926,9 @@ pub fn curve_closest_point_and_param(info: &CurveInfo, pt: [f64; 3]) -> ([f64; 3
             start_angle,
             sweep,
         } => {
-            let p_start = [
-                center[0] + radius * start_angle.cos(),
-                center[1] + radius * start_angle.sin(),
-                center[2],
-            ];
+            let p_start = circle_point_in_wcs(*center, *radius, *start_angle, info.normal);
             let end_ang = start_angle + sweep;
-            let p_end = [
-                center[0] + radius * end_ang.cos(),
-                center[1] + radius * end_ang.sin(),
-                center[2],
-            ];
+            let p_end = circle_point_in_wcs(*center, *radius, end_ang, info.normal);
 
             let mut best_pt = p_start;
             let mut best_param = *start_angle;
@@ -827,19 +941,17 @@ pub fn curve_closest_point_and_param(info: &CurveInfo, pt: [f64; 3]) -> ([f64; 3
                 best_d2 = d2_end;
             }
 
-            let dx = pt[0] - center[0];
-            let dy = pt[1] - center[1];
+            let (ax, ay, _) = ocs_basis(info.normal);
+            let rel_v = [pt[0] - center[0], pt[1] - center[1], pt[2] - center[2]];
+            let dx = dot3(rel_v, ax);
+            let dy = dot3(rel_v, ay);
             if dx * dx + dy * dy > 1e-18 {
                 let ang = dy.atan2(dx);
                 let rel = (ang - start_angle).rem_euclid(TAU);
                 if rel <= *sweep + 1e-9 {
                     let clamped_rel = rel.clamp(0.0, *sweep);
                     let t = start_angle + clamped_rel;
-                    let cand = [
-                        center[0] + radius * t.cos(),
-                        center[1] + radius * t.sin(),
-                        center[2],
-                    ];
+                    let cand = circle_point_in_wcs(*center, *radius, t, info.normal);
                     let d2 = dist_sq(pt, cand);
                     if d2 < best_d2 {
                         best_pt = cand;
@@ -851,18 +963,16 @@ pub fn curve_closest_point_and_param(info: &CurveInfo, pt: [f64; 3]) -> ([f64; 3
             (best_pt, best_param)
         }
         CurveGeometry::Circle { center, radius } => {
-            let dx = pt[0] - center[0];
-            let dy = pt[1] - center[1];
+            let (ax, ay, _) = ocs_basis(info.normal);
+            let rel_v = [pt[0] - center[0], pt[1] - center[1], pt[2] - center[2]];
+            let dx = dot3(rel_v, ax);
+            let dy = dot3(rel_v, ay);
             let t = if dx * dx + dy * dy > 1e-18 {
                 dy.atan2(dx).rem_euclid(TAU)
             } else {
                 0.0
             };
-            let cand = [
-                center[0] + radius * t.cos(),
-                center[1] + radius * t.sin(),
-                center[2],
-            ];
+            let cand = circle_point_in_wcs(*center, *radius, t, info.normal);
             (cand, t)
         }
         CurveGeometry::Ray { base, dir } => {
@@ -883,21 +993,24 @@ pub fn curve_closest_point_and_param(info: &CurveInfo, pt: [f64; 3]) -> ([f64; 3
             fallback_point,
             ..
         } => {
+            let is_lw = info.entity_type == "LWPOLYLINE";
+            let q = if is_lw { wcs_to_ocs(pt, info.normal) } else { pt };
             if segments.is_empty() {
-                return (fallback_point.unwrap_or(pt), 0.0);
+                let fp = fallback_point.unwrap_or(q);
+                return (if is_lw { ocs_to_wcs(fp, info.normal) } else { fp }, 0.0);
             }
             let mut best_pt = segments[0].point_at_u(0.0);
             let mut best_param = 0.0;
             let mut best_d2 = f64::MAX;
             for (i, seg) in segments.iter().enumerate() {
-                let (cand, u, d2) = seg.closest_point(pt);
+                let (cand, u, d2) = seg.closest_point(q);
                 if d2 < best_d2 {
                     best_d2 = d2;
                     best_pt = cand;
                     best_param = i as f64 + u;
                 }
             }
-            (best_pt, best_param)
+            (if is_lw { ocs_to_wcs(best_pt, info.normal) } else { best_pt }, best_param)
         }
     }
 }
@@ -969,18 +1082,16 @@ pub fn curve_closest_point_to_ext(info: &CurveInfo, pt: [f64; 3], extend: bool) 
             [base[0] + t * dir[0], base[1] + t * dir[1], base[2] + t * dir[2]]
         }
         CurveGeometry::Arc { center, radius, .. } => {
-            let dx = pt[0] - center[0];
-            let dy = pt[1] - center[1];
+            let (ax, ay, _) = ocs_basis(info.normal);
+            let rel_v = [pt[0] - center[0], pt[1] - center[1], pt[2] - center[2]];
+            let dx = dot3(rel_v, ax);
+            let dy = dot3(rel_v, ay);
             let ang = if dx * dx + dy * dy > 1e-18 {
                 dy.atan2(dx)
             } else {
                 0.0
             };
-            [
-                center[0] + radius * ang.cos(),
-                center[1] + radius * ang.sin(),
-                center[2],
-            ]
+            circle_point_in_wcs(*center, *radius, ang, info.normal)
         }
         CurveGeometry::Polyline {
             segments,
@@ -1112,21 +1223,78 @@ pub fn is_curve_type(entity_type: &str) -> bool {
     )
 }
 
-/// The normal of a planar curve's plane and a point on it (an entity in plan has
-/// normal Z at its elevation).
+/// Fit a plane `(normal, origin)` from 3D points; returns `None` if fewer than 3 non-collinear points.
+fn fit_plane(pts: &[[f64; 3]]) -> Option<([f64; 3], [f64; 3])> {
+    if pts.len() < 3 {
+        return None;
+    }
+    let p0 = pts[0];
+    let mut u_opt = None;
+    for p in &pts[1..] {
+        if let Some(u) = normalize3([p[0] - p0[0], p[1] - p0[1], p[2] - p0[2]]) {
+            u_opt = Some(u);
+            break;
+        }
+    }
+    let u = u_opt?;
+    for p in &pts[1..] {
+        let d = [p[0] - p0[0], p[1] - p0[1], p[2] - p0[2]];
+        if let Some(n) = normalize3(cross3(u, d)) {
+            return Some((n, p0));
+        }
+    }
+    None
+}
+
+fn polyline_sample_points(segments: &[PolySegment], is_lw: bool, normal: [f64; 3]) -> Vec<[f64; 3]> {
+    let mut pts = Vec::with_capacity(segments.len() + 1);
+    for (i, seg) in segments.iter().enumerate() {
+        let p1 = seg.point_at_u(0.0);
+        if i == 0 {
+            pts.push(if is_lw { ocs_to_wcs(p1, normal) } else { p1 });
+        }
+        if matches!(seg, PolySegment::Arc { .. }) {
+            let pm = seg.point_at_u(0.5);
+            pts.push(if is_lw { ocs_to_wcs(pm, normal) } else { pm });
+        }
+        let p2 = seg.point_at_u(1.0);
+        pts.push(if is_lw { ocs_to_wcs(p2, normal) } else { p2 });
+    }
+    pts
+}
+
+/// The normal of a planar curve's plane and a point on it.
 fn curve_plane(info: &CurveInfo) -> ([f64; 3], [f64; 3]) {
-    let origin = match &info.geometry {
-        CurveGeometry::Line { start, .. } => *start,
-        CurveGeometry::Ray { base, .. } | CurveGeometry::XLine { base, .. } => *base,
-        CurveGeometry::Arc { center, .. } | CurveGeometry::Circle { center, .. } => *center,
-        CurveGeometry::Polyline { segments, fallback_point, .. } => match segments.first() {
-            Some(PolySegment::Line { p1, .. }) | Some(PolySegment::Arc { p1, .. }) => *p1,
-            None => fallback_point.unwrap_or([0.0; 3]),
-        },
-        CurveGeometry::Parametric(c) => c.start_point(),
-        CurveGeometry::Empty => [0.0; 3],
-    };
-    ([0.0, 0.0, 1.0], origin)
+    match &info.geometry {
+        CurveGeometry::Line { start, .. } => (info.normal, *start),
+        CurveGeometry::Ray { base, .. } | CurveGeometry::XLine { base, .. } => (info.normal, *base),
+        CurveGeometry::Arc { center, .. } | CurveGeometry::Circle { center, .. } => (info.normal, *center),
+        CurveGeometry::Polyline { segments, fallback_point, .. } => {
+            let is_lw = info.entity_type == "LWPOLYLINE";
+            if is_lw {
+                let raw = match segments.first() {
+                    Some(PolySegment::Line { p1, .. }) | Some(PolySegment::Arc { p1, .. }) => *p1,
+                    None => fallback_point.unwrap_or([0.0; 3]),
+                };
+                (info.normal, ocs_to_wcs(raw, info.normal))
+            } else {
+                let pts = polyline_sample_points(segments, false, info.normal);
+                if let Some((n, o)) = fit_plane(&pts) {
+                    (n, o)
+                } else {
+                    (info.normal, pts.first().copied().or(*fallback_point).unwrap_or([0.0; 3]))
+                }
+            }
+        }
+        CurveGeometry::Parametric(c) => {
+            if let Some((o, _, _, n)) = c.plane_basis() {
+                (n, o)
+            } else {
+                (info.normal, c.start_point())
+            }
+        }
+        CurveGeometry::Empty => ([0.0, 0.0, 1.0], [0.0; 3]),
+    }
 }
 
 /// `vlax-curve-getClosestPointToProjection`: the point is moved along `dir` onto
@@ -1158,5 +1326,23 @@ pub fn curve_closest_point_to_projection(info: &CurveInfo, pt: [f64; 3], dir: [f
 }
 
 pub fn curve_is_planar(info: &CurveInfo) -> bool {
-    !matches!(info.geometry, CurveGeometry::Empty)
+    match &info.geometry {
+        CurveGeometry::Empty => false,
+        CurveGeometry::Parametric(c) => c.is_planar(),
+        CurveGeometry::Polyline { segments, .. } => {
+            if info.entity_type == "LWPOLYLINE" {
+                return true;
+            }
+            let pts = polyline_sample_points(segments, false, info.normal);
+            if pts.len() <= 3 {
+                return true;
+            }
+            let Some((n, origin)) = fit_plane(&pts) else {
+                return true;
+            };
+            pts.iter()
+                .all(|p| dot3([p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]], n).abs() <= 1e-6)
+        }
+        _ => true,
+    }
 }

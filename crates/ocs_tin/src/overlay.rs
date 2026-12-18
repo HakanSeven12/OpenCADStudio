@@ -579,7 +579,10 @@ impl Source {
         for t in tris {
             let local = t.map(|p| Vector3::new(p.x - ox, p.y - oy, p.z));
             let g = local.map(|p| ((p.x / GRID).round() as i64, (p.y / GRID).round() as i64));
-            if orient(g[0], g[1], g[2]) > 0 {
+            // One no wider than rounding can make it is left out, and its
+            // edges are welded onto one another (see `weld`).
+            let longest = (0..3).map(|k| ((g[k].0 - g[(k + 1) % 3].0) as f64).hypot((g[k].1 - g[(k + 1) % 3].1) as f64)).fold(0.0, f64::max);
+            if orient(g[0], g[1], g[2]) as f64 > FLAT as f64 * longest {
                 s.triangles.push(g);
                 s.planes.push(Plane::through(local[0], local[1], local[2]));
             }
@@ -627,10 +630,13 @@ fn source_segments(sources: &[Source]) -> Vec<Seg> {
 
 /// Each source edge split at the points of other sources lying on it
 /// (within [`ON`]), so it passes through them: both pieces keep the edge's
-/// triangles on either side. A point is left out where moving the edge onto
+/// triangles on either side. It is split at its own source's points within
+/// [`FLAT`] too: a triangle thinner than the grid (points along a straight
+/// string make many) may be flat or turned over on it, and its long edge
+/// must then follow its other two, or the triangles on both sides overlap. A point is left out where moving the edge onto
 /// it would turn one of those triangles over (one thinner than [`ON`]).
 fn weld(segs: Vec<Seg>, sources: &[Source]) -> Vec<Seg> {
-    let size = 1i64 << 22;
+    let size = cell_size(segs.iter().map(|s| (s.p, s.q)));
     let cell = |p: P| (p.0.div_euclid(size), p.1.div_euclid(size));
     let mut bins: HashMap<(i64, i64), Vec<(P, u32)>> = HashMap::default();
     let mut seen = HashSet::default();
@@ -643,22 +649,21 @@ fn weld(segs: Vec<Seg>, sources: &[Source]) -> Vec<Seg> {
     }
     let mut out = Vec::with_capacity(segs.len());
     for s in segs {
-        let (c0, c1) = (cell((s.p.0.min(s.q.0) - ON, s.p.1.min(s.q.1) - ON)), cell((s.p.0.max(s.q.0) + ON, s.p.1.max(s.q.1) + ON)));
         let mut on: Vec<(i128, P)> = Vec::new();
-        for x in c0.0..=c1.0 {
-            for y in c0.1..=c1.1 {
-                for (v, src) in bins.get(&(x, y)).into_iter().flatten() {
-                    // A point within reach of the edge's end is at that
-                    // end already: splitting the edge there would split
-                    // every edge out of the end, with wedges thinner than
-                    // the grid between them, which snap rounding may swap.
-                    let near = |e: P| (v.0 - e.0).abs() <= ON && (v.1 - e.1).abs() <= ON;
-                    if *src != s.source && !near(s.p) && !near(s.q) && touches((s.p, s.q), *v, 2 * ON) {
-                        on.push(((v.0 - s.p.0) as i128 * (s.q.0 - s.p.0) as i128 + (v.1 - s.p.1) as i128 * (s.q.1 - s.p.1) as i128, *v));
-                    }
+        cells_along((s.p, s.q), ON, size, |c| {
+            for (v, src) in bins.get(&c).into_iter().flatten() {
+                // A point within reach of the edge's end is at that
+                // end already: splitting the edge there would split
+                // every edge out of the end, with wedges thinner than
+                // the grid between them, which snap rounding may swap.
+                let near = |e: P| (v.0 - e.0).abs() <= ON && (v.1 - e.1).abs() <= ON;
+                let own = *src == s.source;
+                let on_it = if own { *v != s.p && *v != s.q && touches((s.p, s.q), *v, 2 * FLAT) } else { !near(s.p) && !near(s.q) && touches((s.p, s.q), *v, 2 * ON) };
+                if on_it {
+                    on.push(((v.0 - s.p.0) as i128 * (s.q.0 - s.p.0) as i128 + (v.1 - s.p.1) as i128 * (s.q.1 - s.p.1) as i128, *v));
                 }
             }
-        }
+        });
         if on.is_empty() {
             out.push(s);
             continue;
@@ -733,13 +738,18 @@ fn walls(edges: &[Seg]) -> Vec<Seg> {
     out.into_iter().map(|(p, q)| Seg { p, q, source: NONE, left: NONE, right: NONE }).collect()
 }
 
-/// The lowest (highest) of the sources, as grid points, their elevations
-/// and counter-clockwise triangles, each hidden where no source is (the
-/// gaps and holes inside the merged surface's outline, so its hidden fill
-/// is only needed around it). Cut first along all source edges, to
-/// find where planes overlap; then again with the lines where overlapping
-/// planes cross added, so each triangle of the result lies on one plane.
-fn merge(sources: &[Source], keep: MergeKeep) -> Result<(Vec<P>, Vec<f64>, Vec<[usize; 3]>, Vec<bool>), Error> {
+/// A merge as grid points, their elevations, counter-clockwise triangles and
+/// which of them are hidden (no source there).
+type Merged = (Vec<P>, Vec<f64>, Vec<[usize; 3]>, Vec<bool>);
+
+/// The lowest (highest, or latest) of the sources, as grid points, their
+/// elevations and counter-clockwise triangles, each hidden where no source
+/// is (the gaps and holes inside the merged surface's outline, so its
+/// hidden fill is only needed around it). Cut first along all source edges,
+/// to find where planes overlap and cross; then again only along the lines
+/// where the kept surface changes plane ([`kept_lines`]), so the edges of a
+/// surface that loses there do not cut the one that wins into slivers.
+fn merge(sources: &[Source], keep: MergeKeep) -> Result<Merged, Error> {
     let edges = source_segments(sources);
     let walls = walls(&edges);
     let mut segs = weld(edges, sources);
@@ -747,35 +757,53 @@ fn merge(sources: &[Source], keep: MergeKeep) -> Result<(Vec<P>, Vec<f64>, Vec<[
     let first = Arrangement::new(&segs, sources.len())?;
     // Keeping the later surface needs no crossing lines: each triangle is
     // on its latest source's plane.
+    let crossings = if keep == MergeKeep::Last { Vec::new() } else { first.crossings(sources, keep) };
+    let z = elevations(&first, sources, keep);
+    if let Ok(merged) = merge_kept(&first, &z, &crossings, sources, keep) {
+        return Ok(merged);
+    }
+    // Straightened lines met where they should not: cut along everything.
     let last = if keep == MergeKeep::Last {
         first
     } else {
-        segs.extend(first.crossings(sources, keep));
+        segs.extend(crossings.into_iter().map(|(s, _)| s));
         Arrangement::new(&segs, sources.len())?
     };
     let n = sources.len();
-    let cdt = &last.cdt;
+    let z = elevations(&last, sources, keep);
+    let hidden = last.state.chunks(n).map(|c| c.iter().all(|c| *c == NONE)).collect();
+    Ok(finish(last.cdt, z, hidden))
+}
+
+/// The elevation of `p` on the kept one of the planes `covering` gives
+/// (each source's triangle there), if any.
+fn kept_at(covering: &[u32], sources: &[Source], keep: MergeKeep, p: (f64, f64)) -> Option<f64> {
+    let on = covering.iter().enumerate().filter(|(_, c)| **c != NONE).map(|(s, c)| sources[s].planes[*c as usize].at(p));
+    on.reduce(|a, b| match keep {
+        MergeKeep::Minimum => a.min(b),
+        MergeKeep::Maximum => a.max(b),
+        MergeKeep::Last => b,
+    })
+}
+
+/// Each point's elevation: the lowest (highest, latest) plane of the
+/// triangles around it. On a crossing line both planes agree, and along a
+/// surface's edge the lowest (highest, latest) wins. `NAN` where only hidden
+/// triangles are.
+fn elevations(cut: &Arrangement, sources: &[Source], keep: MergeKeep) -> Vec<f64> {
+    let n = sources.len();
+    let cdt = &cut.cdt;
     let mut z = vec![f64::NAN; cdt.pts.len()];
     // The latest source a point's elevation comes from (keep new).
     let mut from = vec![0usize; cdt.pts.len()];
-    let (mut triangles, mut hidden) = (Vec::new(), Vec::new());
     for (t, tri) in cdt.tri.iter().enumerate() {
-        let covering = &last.state[t * n..(t + 1) * n];
         if tri.iter().any(|v| *v < 4) {
             continue;
         }
-        triangles.push(tri.map(|v| v as usize));
-        hidden.push(covering.iter().all(|c| *c == NONE));
-        if *hidden.last().unwrap() {
-            continue;
-        }
-        // A point is at the lowest (highest, latest) plane of the
-        // triangles around it: on a crossing line both planes agree, and
-        // along a surface's edge the lowest (highest, latest) wins.
         for v in tri {
             let v = *v as usize;
             let p = metres(cdt.pts[v]);
-            for (s, c) in covering.iter().enumerate() {
+            for (s, c) in cut.state[t * n..(t + 1) * n].iter().enumerate() {
                 if *c != NONE {
                     let e = sources[s].planes[*c as usize].at(p);
                     let old = z[v];
@@ -789,6 +817,74 @@ fn merge(sources: &[Source], keep: MergeKeep) -> Result<(Vec<P>, Vec<f64>, Vec<[
                     from[v] = from[v].max(s);
                 }
             }
+        }
+    }
+    z
+}
+
+/// The longest edge of triangle `t` when it is too thin to keep: its
+/// height under 4e-12 of its length (a surface record refuses 1e-12).
+fn thin(cdt: &Cdt, t: usize) -> Option<usize> {
+    let tri = cdt.tri[t];
+    if tri.iter().any(|v| *v < 4) {
+        return None;
+    }
+    let (k, square) = longest(cdt, t);
+    let [a, b, c] = tri.map(|v| cdt.pts[v as usize]);
+    (orient(a, b, c) as f64 <= 4e-12 * square).then_some(k)
+}
+
+/// The longest edge of triangle `t` and its squared length on the grid.
+fn longest(cdt: &Cdt, t: usize) -> (usize, f64) {
+    let square = |k: usize| {
+        let (p, q) = (cdt.at(t as u32, k), cdt.at(t as u32, (k + 1) % 3));
+        ((q.0 - p.0) as f64).powi(2) + ((q.1 - p.1) as f64).powi(2)
+    };
+    (0..3).map(|k| (k, square(k))).max_by(|a, b| a.1.total_cmp(&b.1)).unwrap()
+}
+
+/// Turns the longest edge of each too thin triangle, so its middle point
+/// joins the triangle across: the edge moves by less than the grid, and
+/// both halves are as hidden as the triangle across was.
+fn turn_thin(cdt: &mut Cdt, hidden: &mut [bool]) {
+    for first in 0..cdt.tri.len() {
+        let mut todo = vec![first];
+        // Points a grid step apart may turn in circles.
+        let mut left = 256;
+        while let Some(t) = todo.pop() {
+            let Some(mut k) = thin(cdt, t) else { continue };
+            if left == 0 {
+                break;
+            }
+            left -= 1;
+            let mut turn = t;
+            if !cdt.convex(t as u32, k) {
+                // The triangle across is nearly in line too, beyond one end:
+                // its own longest edge first.
+                if cdt.nbr[t][k] == NONE {
+                    continue;
+                }
+                turn = cdt.nbr[t][k] as usize;
+                k = longest(cdt, turn).0;
+                if !cdt.convex(turn as u32, k) {
+                    continue;
+                }
+            }
+            let u = cdt.flip(turn as u32, k) as usize;
+            hidden[turn] = hidden[u];
+            todo.extend([t, turn, u]);
+        }
+    }
+}
+
+/// The merge on the triangulation `cdt`, with its points' elevations `z`.
+fn finish(mut cdt: Cdt, mut z: Vec<f64>, mut is_hidden: Vec<bool>) -> Merged {
+    turn_thin(&mut cdt, &mut is_hidden);
+    let (mut triangles, mut hidden) = (Vec::new(), Vec::new());
+    for (t, tri) in cdt.tri.iter().enumerate() {
+        if tri.iter().all(|v| *v >= 4) {
+            triangles.push(tri.map(|v| v as usize));
+            hidden.push(is_hidden[t]);
         }
     }
     // A point only hidden triangles use takes the elevation of a
@@ -808,7 +904,242 @@ fn merge(sources: &[Source], keep: MergeKeep) -> Result<(Vec<P>, Vec<f64>, Vec<[
         }
     }
     let z = z.into_iter().map(|e| if e.is_nan() { 0.0 } else { e }).collect();
-    Ok((cdt.pts.clone(), z, triangles, hidden))
+    (cdt.pts, z, triangles, hidden)
+}
+
+/// How far, in metres, a point may be off a plane and still be on it when
+/// [`kept_lines`] looks for an edge the kept surface does not need.
+const SAME: f64 = 1e-9;
+
+/// The lines where the kept surface changes plane or ends: the pieces of
+/// the `first` cut with different kept planes on their two sides (or with a
+/// wall beside them), and the `crossings`; each run straightened between
+/// the points where lines meet. A line the surface ends along has the
+/// surface on its left or right (source 0), the others have no source.
+fn kept_lines(first: &Arrangement, z: &[f64], crossings: &[(Seg, u32)], sources: &[Source], keep: MergeKeep) -> Vec<Seg> {
+    let n = sources.len();
+    let cdt = &first.cdt;
+    let covering = |t: usize| &first.state[t * n..(t + 1) * n];
+    let covered = |t: usize| cdt.tri[t].iter().all(|v| *v >= 4) && covering(t).iter().any(|c| *c != NONE);
+    // Whether the points of `t` are on its kept planes: not in a wall.
+    let flat = |t: usize| {
+        cdt.tri[t].iter().all(|v| {
+            let v = *v as usize;
+            kept_at(covering(t), sources, keep, metres(cdt.pts[v])).is_some_and(|e| (e - z[v]).abs() <= SAME)
+        })
+    };
+    let flat: Vec<bool> = (0..cdt.tri.len()).map(|t| covered(t) && flat(t)).collect();
+    // Whether one plane is kept on both sides of the piece `u`-`w`.
+    let same = |t: usize, o: usize, u: u32, w: u32| {
+        let ends = [u, w].map(|v| metres(cdt.pts[v as usize]));
+        if keep == MergeKeep::Last {
+            let last = |t: usize| covering(t).iter().enumerate().rfind(|(_, c)| **c != NONE).map(|(s, c)| (s, *c));
+            return last(t) == last(o);
+        }
+        let best = |t: usize| ends.map(|p| kept_at(covering(t), sources, keep, p).unwrap_or(f64::NAN));
+        let (here, there) = (best(t), best(o));
+        (0..n).any(|s| {
+            let c = covering(t)[s];
+            c != NONE && c == covering(o)[s] && (0..2).all(|k| {
+                let e = sources[s].planes[c as usize].at(ends[k]);
+                (e - here[k]).abs() <= SAME && (e - there[k]).abs() <= SAME
+            })
+        })
+    };
+    // The points: the cut's own, then the crossing lines' ends on its edges.
+    let mut ids: HashMap<P, u32> = cdt.pts.iter().enumerate().skip(4).map(|(i, p)| (*p, i as u32)).collect();
+    let mut place: Vec<P> = cdt.pts.clone();
+    let mut height: Vec<f64> = z.to_vec();
+    // Each piece's ends and which side the surface is on where it ends.
+    let mut pieces: Vec<(u32, u32, Option<bool>)> = Vec::new();
+    for t in 0..cdt.tri.len() {
+        for k in 0..3 {
+            let o = cdt.nbr[t][k];
+            let (u, w) = (cdt.tri[t][k], cdt.tri[t][(k + 1) % 3]);
+            if o == NONE || (o as usize) < t || u < 4 || w < 4 {
+                continue;
+            }
+            let o = o as usize;
+            match (covered(t), covered(o)) {
+                (false, false) => {}
+                // `t` is on the left of u -> w.
+                (true, false) => pieces.push((u, w, Some(true))),
+                (false, true) => pieces.push((u, w, Some(false))),
+                (true, true) if flat[t] && flat[o] && same(t, o, u, w) => {}
+                (true, true) => pieces.push((u, w, None)),
+            }
+        }
+    }
+    for (s, t) in crossings {
+        let ends = [s.p, s.q].map(|p| {
+            *ids.entry(p).or_insert_with(|| {
+                place.push(p);
+                height.push(height_at(first, z, sources, keep, p, *t).0);
+                place.len() as u32 - 1
+            })
+        });
+        pieces.push((ends[0], ends[1], None));
+    }
+    let mut known: HashSet<(u32, u32)> = HashSet::default();
+    pieces.retain(|(u, w, _)| u != w && known.insert((*u.min(w), *u.max(w))));
+    // Runs through the points where two pieces alike meet.
+    let mut at: Vec<[u32; 2]> = vec![[NONE; 2]; place.len()];
+    let mut count = vec![0u32; place.len()];
+    for (i, (u, w, _)) in pieces.iter().enumerate() {
+        for v in [*u, *w] {
+            if let Some(slot) = at[v as usize].get_mut(count[v as usize] as usize) {
+                *slot = i as u32;
+            }
+            count[v as usize] += 1;
+        }
+    }
+    let through = |v: u32| {
+        let [a, b] = at[v as usize];
+        count[v as usize] == 2 && {
+            let ((au, _, a), (bu, _, b)) = (pieces[a as usize], pieces[b as usize]);
+            match (a, b) {
+                (None, None) => true,
+                // The surface stays on one side: one piece runs into the
+                // point and the other out of it, or their sides differ.
+                (Some(a), Some(b)) => ((au == v) != (bu == v)) == (a == b),
+                _ => false,
+            }
+        }
+    };
+    let mut used = vec![false; pieces.len()];
+    let mut out = Vec::new();
+    let mut run = |start: u32, first: usize, used: &mut Vec<bool>| {
+        let (mut line, mut here, mut e) = (vec![start], start, first);
+        let side = pieces[first].2.map(|left| left == (pieces[first].0 == start));
+        loop {
+            used[e] = true;
+            here = if pieces[e].0 == here { pieces[e].1 } else { pieces[e].0 };
+            line.push(here);
+            let next = at[here as usize].into_iter().find(|i| *i != e as u32);
+            match next {
+                Some(i) if here != start && through(here) && !used[i as usize] => e = i as usize,
+                _ => break,
+            }
+        }
+        // A ring is straightened as two halves, so it keeps its shape.
+        let halves = if here == start { vec![&line[..=line.len() / 2], &line[line.len() / 2..]] } else { vec![&line[..]] };
+        let (left, right) = match side {
+            Some(true) => (0, NONE),
+            Some(false) => (NONE, 0),
+            None => (NONE, NONE),
+        };
+        for half in halves {
+            for w in straight(half, &place, &height).windows(2) {
+                out.push(Seg { p: place[w[0] as usize], q: place[w[1] as usize], source: if side.is_some() { 0 } else { NONE }, left, right });
+            }
+        }
+    };
+    for e in 0..pieces.len() {
+        for v in [pieces[e].0, pieces[e].1] {
+            if !used[e] && !through(v) {
+                run(v, e, &mut used);
+            }
+        }
+    }
+    for e in 0..pieces.len() {
+        if !used[e] {
+            run(pieces[e].0, e, &mut used);
+        }
+    }
+    out
+}
+
+/// The points of a run that its straight stretches need, so no point left
+/// out is more than [`STRAIGHT`] off them.
+fn straight(run: &[u32], place: &[P], height: &[f64]) -> Vec<u32> {
+    let local = |v: u32| {
+        let (p, o) = (place[v as usize], place[run[0] as usize]);
+        [(p.0 - o.0) as f64 * GRID, (p.1 - o.1) as f64 * GRID, height[v as usize]]
+    };
+    let mut keep = vec![false; run.len()];
+    keep[0] = true;
+    keep[run.len() - 1] = true;
+    let mut todo = vec![(0, run.len() - 1)];
+    while let Some((i, j)) = todo.pop() {
+        let (a, b) = (local(run[i]), local(run[j]));
+        let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        let length2 = d[0] * d[0] + d[1] * d[1];
+        let mut worst = (0.0, i);
+        for k in i + 1..j {
+            let p = local(run[k]);
+            let f = if length2 == 0.0 { 0.0 } else { (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / length2).clamp(0.0, 1.0) };
+            let off = (a[0] + d[0] * f - p[0]).hypot(a[1] + d[1] * f - p[1]).max((a[2] + d[2] * f - p[2]).abs());
+            // A height that is not a number is off too.
+            if off > worst.0 || off.is_nan() {
+                worst = (if off.is_nan() { f64::INFINITY } else { off }, k);
+            }
+        }
+        if worst.0 > STRAIGHT {
+            keep[worst.1] = true;
+            todo.extend([(i, worst.1), (worst.1, j)]);
+        }
+    }
+    run.iter().zip(keep).filter(|(_, k)| *k).map(|(v, _)| *v).collect()
+}
+
+/// The kept elevation at grid point `p` of the `first` cut, whose points'
+/// are `z`, and the triangle it is in, looked for from `start`. Beside an
+/// edge or a point (as rounding may have put it) it is as on it, so a point
+/// on a surface's edge is never taken to be down the wall outside it.
+fn height_at(first: &Arrangement, z: &[f64], sources: &[Source], keep: MergeKeep, p: P, start: u32) -> (f64, u32) {
+    let n = sources.len();
+    let cdt = &first.cdt;
+    let (t, _) = cdt.locate(p, start);
+    if let Some(v) = cdt.tri[t as usize].iter().find(|v| (cdt.pts[**v as usize].0 - p.0).abs() <= FLAT && (cdt.pts[**v as usize].1 - p.1).abs() <= FLAT) {
+        return (z[*v as usize], t);
+    }
+    let mut covering = first.state[t as usize * n..(t as usize + 1) * n].to_vec();
+    let mut best = kept_at(&covering, sources, keep, metres(p));
+    for k in 0..3 {
+        let o = cdt.nbr[t as usize][k];
+        if o == NONE || !touches((cdt.at(t, k), cdt.at(t, k + 1)), p, 2 * FLAT) {
+            continue;
+        }
+        let other = &first.state[o as usize * n..(o as usize + 1) * n];
+        best = match (best, kept_at(other, sources, keep, metres(p))) {
+            (Some(a), Some(b)) => Some(match keep {
+                MergeKeep::Minimum => a.min(b),
+                MergeKeep::Maximum => a.max(b),
+                // The latest source on either side.
+                MergeKeep::Last => {
+                    for (c, d) in covering.iter_mut().zip(other) {
+                        if *c == NONE {
+                            *c = *d;
+                        }
+                    }
+                    kept_at(&covering, sources, keep, metres(p)).unwrap_or(a)
+                }
+            }),
+            (a, b) => a.or(b),
+        };
+    }
+    (best.unwrap_or(f64::NAN), t)
+}
+
+/// The merge cut only along its [`kept_lines`]. Refused when straightening
+/// them left lines that do not bound the surface.
+fn merge_kept(first: &Arrangement, z: &[f64], crossings: &[(Seg, u32)], sources: &[Source], keep: MergeKeep) -> Result<Merged, Error> {
+    let last = Arrangement::new(&kept_lines(first, z, crossings, sources, keep), 1)?;
+    let known: HashMap<P, f64> = first.cdt.pts.iter().zip(z).skip(4).map(|(p, z)| (*p, *z)).collect();
+    let mut near = first.cdt.vt.get(4).copied().unwrap_or(0);
+    let mut heights = vec![f64::NAN; last.cdt.pts.len()];
+    for (p, height) in last.cdt.pts.iter().zip(&mut heights).skip(4) {
+        *height = match known.get(p) {
+            Some(z) => *z,
+            None => {
+                let (e, t) = height_at(first, z, sources, keep, *p, near);
+                near = t;
+                e
+            }
+        };
+    }
+    let hidden = last.state.iter().map(|c| *c == NONE).collect();
+    Ok(finish(last.cdt, heights, hidden))
 }
 
 /// How far `mine` is below (above) `other`: zero or more where it is kept.
@@ -916,11 +1247,12 @@ impl Arrangement {
     /// The lines where two planes overlapping in a triangle cross, cut to
     /// the triangle, where one of the two is the lowest (highest) there. The
     /// end on an edge is found from that edge's points in a fixed order, so
-    /// the triangles on both sides of it end their lines at one point.
-    fn crossings(&self, sources: &[Source], keep: MergeKeep) -> Vec<Seg> {
+    /// the triangles on both sides of it end their lines at one point. Each
+    /// comes with its triangle.
+    fn crossings(&self, sources: &[Source], keep: MergeKeep) -> Vec<(Seg, u32)> {
         let n = sources.len();
         let cdt = &self.cdt;
-        let mut out: HashSet<(P, P)> = HashSet::default();
+        let mut out: HashMap<(P, P), u32> = HashMap::default();
         for (t, tri) in cdt.tri.iter().enumerate() {
             let planes: Vec<Plane> = self.state[t * n..(t + 1) * n].iter().enumerate().filter(|(_, c)| **c != NONE).map(|(s, c)| sources[s].planes[*c as usize]).collect();
             if planes.len() < 2 || tri.iter().any(|v| *v < 4) {
@@ -968,14 +1300,14 @@ impl Arrangement {
                         }
                     }
                     if hi > lo {
-                        out.insert((ends[0], ends[1]));
+                        out.entry((ends[0], ends[1])).or_insert(t as u32);
                     }
                 }
             }
         }
-        let mut out: Vec<(P, P)> = out.into_iter().collect();
+        let mut out: Vec<((P, P), u32)> = out.into_iter().collect();
         out.sort_unstable();
-        out.into_iter().map(|(p, q)| Seg { p, q, source: NONE, left: NONE, right: NONE }).collect()
+        out.into_iter().map(|((p, q), t)| (Seg { p, q, source: NONE, left: NONE, right: NONE }, t)).collect()
     }
 }
 
@@ -989,8 +1321,11 @@ fn div_round(n: i128, d: i128) -> i64 {
 /// point inside both.
 fn crossing((p, q): (P, P), (r, s): (P, P)) -> Option<P> {
     let (d1, d2) = (orient(r, s, p), orient(r, s, q));
+    if !((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) {
+        return None;
+    }
     let (d3, d4) = (orient(p, q, r), orient(p, q, s));
-    if !((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) || !((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0)) {
+    if !((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0)) {
         return None;
     }
     let den = d1 - d2;
@@ -1003,6 +1338,11 @@ fn crossing((p, q): (P, P), (r, s): (P, P)) -> Option<P> {
 /// are written to) then is on it, and the step between the two surfaces is
 /// not left in a sliver beside it.
 const ON: i64 = 16;
+
+/// How close, in grid points, a surface's own point must be to one of its
+/// edges for rounding to the grid to have put it on the edge or past it:
+/// each of the three points moves by at most 0.71.
+const FLAT: i64 = 2;
 
 /// Whether the segment passes grid point `h`: touches the square of half
 /// size `reach` (in half grid points) around it, and, for a reach wider
@@ -1023,6 +1363,45 @@ fn touches((p, q): (P, P), h: P, reach: i64) -> bool {
     !(s.iter().all(|v| *v > 0) || s.iter().all(|v| *v < 0))
 }
 
+/// The side of the square plan cells the segments are looked up in: about
+/// a usual segment's length, but no less than an eighth of the mean, so a few
+/// long ones (the slivers along the outside of a surface made from strings)
+/// neither fill the cells nor are listed in too many.
+fn cell_size(segs: impl Iterator<Item = (P, P)>) -> i64 {
+    let mut lengths: Vec<f64> = segs.map(|(p, q)| ((q.0 - p.0) as f64).hypot((q.1 - p.1) as f64)).collect();
+    if lengths.is_empty() {
+        return 16;
+    }
+    let mean = lengths.iter().sum::<f64>() / lengths.len() as f64;
+    let middle = lengths.len() / 2;
+    let median = *lengths.select_nth_unstable_by(middle, f64::total_cmp).1;
+    (median.max(mean / 8.0) as i64).max(16)
+}
+
+/// Calls `visit` once for each cell of side `size` that the segment passes
+/// within `pad` of: the cells along it, not those of the whole rectangle
+/// around it, which for a long diagonal one are very many.
+fn cells_along((p, q): (P, P), pad: i64, size: i64, mut visit: impl FnMut((i64, i64))) {
+    let (p, q) = if p.0 <= q.0 { (p, q) } else { (q, p) };
+    let (dx, dy) = ((q.0 - p.0) as i128, (q.1 - p.1) as i128);
+    let (low, high) = (p.1.min(q.1), p.1.max(q.1));
+    for x in (p.0 - pad).div_euclid(size)..=(q.0 + pad).div_euclid(size) {
+        // The segment's heights over this column, padded, rounded outward.
+        let (mut lo, mut hi) = (low, high);
+        if dx > 0 {
+            let left = (x * size - pad).clamp(p.0, q.0);
+            let right = ((x + 1) * size + pad).clamp(p.0, q.0);
+            let at = |x: i64| p.1 + ((x - p.0) as i128 * dy).div_euclid(dx) as i64;
+            let (a, b) = (at(left), at(right));
+            lo = lo.max(a.min(b));
+            hi = hi.min(a.max(b) + 1);
+        }
+        for y in (lo - pad).div_euclid(size)..=(hi + pad).div_euclid(size) {
+            visit((x, y));
+        }
+    }
+}
+
 /// Snap rounding: each segment as the chain of the grid points (in order
 /// along it) whose grid cells it touches, among the end points and the
 /// segments' crossing points. The chains meet only at their points.
@@ -1030,36 +1409,28 @@ fn snap_round(segs: &[(P, P)]) -> Vec<Vec<P>> {
     if segs.is_empty() {
         return Vec::new();
     }
-    let total: f64 = segs.iter().map(|(p, q)| ((q.0 - p.0) as f64).hypot((q.1 - p.1) as f64)).sum();
-    let size = ((total / segs.len() as f64) as i64).max(16);
+    let size = cell_size(segs.iter().copied());
     let cell = |p: P| (p.0.div_euclid(size), p.1.div_euclid(size));
-    let bbox = |(p, q): (P, P), m: i64| (cell((p.0.min(q.0) - m, p.1.min(q.1) - m)), cell((p.0.max(q.0) + m, p.1.max(q.1) + m)));
     let mut bins: HashMap<(i64, i64), Vec<u32>> = HashMap::default();
     for (i, s) in segs.iter().enumerate() {
-        let (c0, c1) = bbox(*s, 0);
-        for x in c0.0..=c1.0 {
-            for y in c0.1..=c1.1 {
-                bins.entry((x, y)).or_default().push(i as u32);
-            }
-        }
+        cells_along(*s, 0, size, |c| bins.entry(c).or_default().push(i as u32));
     }
     let mut hot: HashSet<P> = segs.iter().flat_map(|(p, q)| [*p, *q]).collect();
+    let apart = |(a, b): (P, P), (c, d): (P, P)| a.0.max(b.0) < c.0.min(d.0) || c.0.max(d.0) < a.0.min(b.0) || a.1.max(b.1) < c.1.min(d.1) || c.1.max(d.1) < a.1.min(b.1);
+    // Two segments that cross are both listed in the cell they cross in.
     #[expect(clippy::iter_over_hash_type, reason = "fills a set")]
-    for (c, list) in &bins {
+    for list in bins.values() {
         for (ii, i) in list.iter().enumerate() {
-            let (ai, bi) = bbox(segs[*i as usize], 0);
+            let s = segs[*i as usize];
             for j in &list[ii + 1..] {
-                let (aj, bj) = bbox(segs[*j as usize], 0);
-                // Each pair once: in the first cell both are in.
-                if (ai.0.max(aj.0), ai.1.max(aj.1)) != *c || bi.0 < aj.0 || bj.0 < ai.0 || bi.1 < aj.1 || bj.1 < ai.1 {
-                    continue;
-                }
-                if let Some(x) = crossing(segs[*i as usize], segs[*j as usize]) {
-                    hot.insert(x);
+                let o = segs[*j as usize];
+                if !apart(s, o) {
+                    hot.extend(crossing(s, o));
                 }
             }
         }
     }
+    drop(bins);
     let mut hot_bins: HashMap<(i64, i64), Vec<P>> = HashMap::default();
     #[expect(clippy::iter_over_hash_type, reason = "the points of a segment are sorted below")]
     for h in hot {
@@ -1071,17 +1442,14 @@ fn snap_round(segs: &[(P, P)]) -> Vec<Vec<P>> {
             if p == q {
                 return vec![p];
             }
-            let (c0, c1) = bbox(*s, 1);
             let mut on: Vec<(i128, P)> = Vec::new();
-            for x in c0.0..=c1.0 {
-                for y in c0.1..=c1.1 {
-                    for h in hot_bins.get(&(x, y)).into_iter().flatten() {
-                        if touches(*s, *h, 1) {
-                            on.push(((h.0 - p.0) as i128 * (q.0 - p.0) as i128 + (h.1 - p.1) as i128 * (q.1 - p.1) as i128, *h));
-                        }
+            cells_along(*s, 1, size, |c| {
+                for h in hot_bins.get(&c).into_iter().flatten() {
+                    if touches(*s, *h, 1) {
+                        on.push(((h.0 - p.0) as i128 * (q.0 - p.0) as i128 + (h.1 - p.1) as i128 * (q.1 - p.1) as i128, *h));
                     }
                 }
-            }
+            });
             on.sort_unstable();
             let mut chain: Vec<P> = on.into_iter().map(|(_, h)| h).collect();
             chain.dedup();
@@ -1713,6 +2081,50 @@ mod tests {
         assert_eq!(welded.iter().filter(|s| s.source == 0).count(), 3);
         merge(&sources, MergeKeep::Minimum).unwrap();
         merge(&sources, MergeKeep::Last).unwrap();
+    }
+
+    /// Points off a 600 m line by a grid step or two: the triangles along
+    /// it are turned away, the area stays covered once and the halves take
+    /// the hidden flag of the triangle across.
+    #[test]
+    fn thin_triangles_are_turned_away() {
+        let l = 10_000_000_001;
+        let nodes = [(0, 0), (l, 2), (5_000_000_000, 1), (7_000_000_000, 2), (l / 2, 4_000_000_000), (l / 2, -4_000_000_000)];
+        let mut cdt = Cdt::new(&nodes);
+        cdt.constrain(4, 5).unwrap();
+        let real = |cdt: &Cdt| (0..cdt.tri.len()).filter(|t| cdt.tri[*t].iter().all(|v| *v >= 4)).collect::<Vec<_>>();
+        let area = |cdt: &Cdt, t: usize| orient(cdt.at(t as u32, 0), cdt.at(t as u32, 1), cdt.at(t as u32, 2));
+        let before: i128 = real(&cdt).iter().map(|t| area(&cdt, *t)).sum();
+        assert!(real(&cdt).iter().any(|t| thin(&cdt, *t).is_some()));
+        let mut hidden: Vec<bool> = (0..cdt.tri.len()).map(|t| cdt.tri[t].contains(&9)).collect();
+        turn_thin(&mut cdt, &mut hidden);
+        let after = real(&cdt);
+        assert!(after.iter().all(|t| thin(&cdt, *t).is_none() && area(&cdt, *t) > 0));
+        assert_eq!(after.iter().map(|t| area(&cdt, *t)).sum::<i128>(), before);
+        assert!(after.iter().all(|t| hidden[*t] == cdt.tri[*t].contains(&9)));
+    }
+
+    /// The cells along a segment hold every grid point within the padding
+    /// of it, each cell once, and far fewer than its rectangle's.
+    #[test]
+    fn cells_follow_the_segment() {
+        let (size, pad) = (7, 3);
+        for (p, q) in [((0, 0), (100, 63)), ((-50, 40), (33, -90)), ((5, 5), (5, 80)), ((90, -4), (-20, -4)), ((3, 3), (3, 3)), ((0, 0), (2, 100))] {
+            let mut cells = Vec::new();
+            cells_along((p, q), pad, size, |c| cells.push(c));
+            let set: HashSet<(i64, i64)> = cells.iter().copied().collect();
+            assert_eq!(set.len(), cells.len(), "each cell once");
+            for x in -70i64..=120 {
+                for y in -100i64..=110 {
+                    if touches((p, q), (x, y), 2 * pad) {
+                        assert!(set.contains(&(x.div_euclid(size), y.div_euclid(size))), "{p:?} {q:?} passes ({x}, {y})");
+                    }
+                }
+            }
+        }
+        let mut count = 0;
+        cells_along(((0, 0), (1_000_000, 1_000_000)), 1, 1_000, |_| count += 1);
+        assert!(count < 5_000, "{count} cells");
     }
 
     /// Fewer than two surfaces, a surface given twice, or a handle that is

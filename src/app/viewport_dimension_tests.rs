@@ -538,6 +538,9 @@ fn viewport_dimension_preview_uses_candidate_scale_only_before_second_pick() {
         let i = app.active_tab;
         let mut style = document::tables::DimStyle::new("PreviewUnits");
         style.dimlfac = 25.4;
+        // A new style takes the imperial Standard values (DIMZIN 0); the
+        // text below is read with trailing zeros suppressed.
+        style.dimzin = 8;
         app.tabs[i].scene.session.document.dim_styles.add(style).unwrap();
         app.tabs[i].scene.session.document.header.current_dimstyle_name = "PreviewUnits".into();
         let _ = app.dispatch_command(command);

@@ -450,7 +450,13 @@ pub struct BlockWireInstance {
     /// The placement's draw depth as base and slot width: a line of rank `r`
     /// in its block draws at `depth[0] + r * depth[1]` (see [`BlockRef::depth_parts`]).
     pub depth: [f32; 2],
+    /// Rows of the turn (scale, mirror) applied to the block's points before
+    /// `translation`; the identity for a plain move.
+    pub linear: [[f32; 3]; 3],
 }
+
+/// `BlockWireInstance::linear` of a plain move.
+pub const IDENTITY_ROWS: [[f32; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
 impl BlockWireInstance {
     pub fn layout<'a>() -> wgpu::VertexBufferLayout<'a> {
@@ -469,6 +475,21 @@ impl BlockWireInstance {
                 offset: std::mem::offset_of!(BlockWireInstance, depth) as u64,
                 shader_location: 8,
                 format: wgpu::VertexFormat::Float32x2,
+            },
+            wgpu::VertexAttribute {
+                offset: std::mem::offset_of!(BlockWireInstance, linear) as u64,
+                shader_location: 10,
+                format: wgpu::VertexFormat::Float32x3,
+            },
+            wgpu::VertexAttribute {
+                offset: std::mem::offset_of!(BlockWireInstance, linear) as u64 + 12,
+                shader_location: 11,
+                format: wgpu::VertexFormat::Float32x3,
+            },
+            wgpu::VertexAttribute {
+                offset: std::mem::offset_of!(BlockWireInstance, linear) as u64 + 24,
+                shader_location: 12,
+                format: wgpu::VertexFormat::Float32x3,
             },
         ];
         wgpu::VertexBufferLayout {
@@ -1207,6 +1228,10 @@ pub struct BlockRef<'a> {
     pub delta: [f64; 3],
     pub depth_delta: f32,
     pub owner: Option<&'a WireModel>,
+    /// The turn applied before `delta` (rows), from a stub that turns its
+    /// prototype; `None` is a plain move. Borrowed: such a prototype holds
+    /// plain lines only (`InstanceStub::linear`), so no turn is composed.
+    pub linear: Option<&'a [[f64; 3]; 3]>,
 }
 
 impl<'a> From<&'a WireModel> for BlockRef<'a> {
@@ -1216,6 +1241,7 @@ impl<'a> From<&'a WireModel> for BlockRef<'a> {
             delta: [0.0; 3],
             depth_delta: 0.0,
             owner: None,
+            linear: None,
         }
     }
 }
@@ -1273,7 +1299,11 @@ pub(super) fn visit_block_leaves<'a>(wire: &'a WireModel, mut visit: impl FnMut(
         visit: &mut impl FnMut(BlockRef<'a>),
     ) {
         if let Some(stub) = leaf.wire.stub() {
+            // A turned stub's prototype holds plain lines, so a turn is
+            // never inside another; an outer one would turn this move too.
+            debug_assert!(leaf.linear.is_none(), "a stub inside a turned stub");
             let delta = std::array::from_fn(|i| leaf.delta[i] + stub.delta[i]);
+            let linear = stub.linear.as_ref().or(leaf.linear);
             for inner in stub.prototype.iter() {
                 walk(
                     BlockRef {
@@ -1281,6 +1311,7 @@ pub(super) fn visit_block_leaves<'a>(wire: &'a WireModel, mut visit: impl FnMut(
                         delta,
                         depth_delta: leaf.depth_delta + stub.depth_delta,
                         owner: Some(owner),
+                        linear,
                     },
                     owner,
                     visit,
@@ -1303,7 +1334,8 @@ pub(super) fn push_stub_analytical_instances(
         return;
     }
     visit_block_leaves(wire, |leaf| {
-        if !leaf.wire.display_visible {
+        // A turned prototype holds plain lines only (`InstanceStub::linear`).
+        if !leaf.wire.display_visible || leaf.linear.is_some() {
             return;
         }
         let [depth, _] = leaf.depth_parts(depth_map, 0.0);
@@ -2284,6 +2316,9 @@ fn block_instances(
                 } else {
                     block.depth_parts(depth_map, rank)
                 },
+                linear: block
+                    .linear
+                    .map_or(IDENTITY_ROWS, |rows| rows.map(|row| row.map(|value| value as f32))),
             })
         })
         .collect()
@@ -2757,6 +2792,7 @@ mod block_draw_tests {
             translation: [x, 0.0, 0.0],
             translation_low: [0.0; 3],
             depth: [depth, 0.0],
+            linear: super::IDENTITY_ROWS,
         }
     }
 

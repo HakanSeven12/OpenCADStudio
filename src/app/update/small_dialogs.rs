@@ -266,6 +266,26 @@ impl OpenCADStudio {
     }
 }
 
+// ── composite_surface ──
+// How the application handles `CompositeSurfaceMsg`, the messages of `crate::ui::window::composite_surface`.
+
+impl OpenCADStudio {
+    pub(super) fn update_composite_surface(&mut self, msg: crate::ui::window::composite_surface::CompositeSurfaceMsg) -> Task<Message> {
+        use crate::ui::window::composite_surface::CompositeSurfaceMsg;
+        if !matches!(msg, CompositeSurfaceMsg::Apply) {
+            if let Some(state) = &mut self.dialogs.composite_surface_dialog {
+                state.update(msg);
+            }
+            return Task::none();
+        }
+        // Apply: the palette stays open on the composite made.
+        let Some(line) = self.dialogs.composite_surface_dialog.as_ref().and_then(|s| s.command()) else {
+            return Task::none();
+        };
+        self.dispatch_command(&line)
+    }
+}
+
 // ── conform_drainage ──
 // How the application handles `ConformDrainageMsg`, the messages of `crate::ui::window::conform_drainage`.
 

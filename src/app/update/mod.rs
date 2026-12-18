@@ -978,6 +978,13 @@ impl OpenCADStudio {
             for notice in notices {
                 self.command_line.push_output(&notice);
             }
+            for failed in std::mem::take(&mut tab.scene.composite_rebuilds.notices) {
+                self.command_line.push_error(&crate::tf!(
+                    "Composite surface \"{}\" was not updated and keeps its old shape: {}.",
+                    failed.name,
+                    failed.reason
+                ));
+            }
         }
         // A window opened from Options (shortcuts, aliases, a colour, units,
         // plot, plugins) is its child: closing it comes back to Options.
@@ -1156,6 +1163,9 @@ impl OpenCADStudio {
     /// has no list keys, or the key is not one of its keys: the key then goes
     /// on to the modal key filter.
     fn modal_list_arrow(&mut self, msg: &Message) -> Option<Task<Message>> {
+        if self.active_modal == Some(super::ModalKind::CompositeSurface) {
+            return self.composite_surface_arrow(msg);
+        }
         let (direction, shift) = list_arrow(msg)?;
         match (self.active_modal?, direction, shift) {
             (kind, ArrowKey::Up | ArrowKey::Down, false) if self.has_style_list_keys(kind) => {

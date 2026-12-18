@@ -1544,6 +1544,16 @@ pub const COGO_POINT_NAME: &str = "ext_civil_point_name";
 /// The Properties field of a pipe network part's name, which the part's record pins to a slot.
 pub const NETWORK_PART_NAME: &str = "ext_civil_part_name";
 
+/// The Properties field of a pipe's slope: its fall from start to end over
+/// its plan length, in percent (the codec's `PipeSlope::Fall`).
+pub const PIPE_SLOPE: &str = "ext_civil_pipe_slope";
+
+/// The Properties fields of a structure's insertion point, which edit (its
+/// elevation is the rim's); moving it takes the connected pipes' ends along.
+pub const STRUCTURE_EASTING: &str = "ext_civil_structure_easting";
+pub const STRUCTURE_NORTHING: &str = "ext_civil_structure_northing";
+pub const STRUCTURE_ELEVATION: &str = "ext_civil_structure_elevation";
+
 /// The Properties fields of a parcel's address and tax id (measured: the
 /// Properties palette's Data rows, both editable).
 pub const PARCEL_ADDRESS: &str = "ext_civil_parcel_address";
@@ -1790,6 +1800,39 @@ fn other_properties(data: &ArchEntityData, _handle: u64, document: &document::Do
             }
             rows
         }
+        // A pipe's ends and plan length, and its slope, which edits: the
+        // fall from start to end over the plan length, as the palette reads
+        // it (a pipe 2 % down toward its end shows 2.00%).
+        "AECC_PIPE" => match data.pipe_ends() {
+            Some((a, b)) => {
+                let plan = (b.x - a.x).hypot(b.y - a.y);
+                let mut rows = vec![
+                    row("Start Point", "ext_civil_pipe_start", format!("{:.3}, {:.3}, {:.3}", a.x, a.y, a.z)),
+                    row("End Point", "ext_civil_pipe_end", format!("{:.3}, {:.3}, {:.3}", b.x, b.y, b.z)),
+                    row("Length", "ext_civil_pipe_length", format!("{plan:.3}")),
+                ];
+                if plan > 0.0 {
+                    rows.push(crate::entities::object::Property {
+                        label: crate::t!("Slope").into_owned(),
+                        field: PIPE_SLOPE,
+                        value: crate::entities::object::PropValue::PlainText(format!("{:.2}%", (a.z - b.z) / plan * 100.0)),
+                    });
+                }
+                rows
+            }
+            None => Vec::new(),
+        },
+        "AECC_STRUCTURE" => data
+            .structure_position()
+            .map(|p| {
+                let edit = |label: &str, field: &'static str, v: f64| crate::entities::object::Property {
+                    label: crate::t!(label).into_owned(),
+                    field,
+                    value: crate::entities::object::PropValue::PlainText(format!("{v:.3}")),
+                };
+                vec![edit("Easting", STRUCTURE_EASTING, p.x), edit("Northing", STRUCTURE_NORTHING, p.y), edit("Elevation", STRUCTURE_ELEVATION, p.z)]
+            })
+            .unwrap_or_default(),
         "AECC_SVNETWORK" => data.survey_network_name().map(|n| vec![row("Name", "ext_civil_name", n)]).unwrap_or_default(),
         "AECC_SUPERELEVATION_DIAGRAM_VIEW" => match data.superelevation_view() {
             Some(v) => vec![row("Name", "ext_civil_name", v.name), row("Alignment", "ext_civil_alignment", name_of(v.alignment))],

@@ -187,6 +187,7 @@ pub fn block_instance_at(position: [f64; 3], base: [f64; 3], depth: [f32; 2]) ->
             (delta[2] - high[2] as f64) as f32,
         ],
         depth,
+        linear: super::wire_gpu::IDENTITY_ROWS,
     }
 }
 
@@ -195,6 +196,7 @@ fn hidden_block() -> BlockWireInstance {
         translation: [0.0; 3],
         translation_low: [0.0; 3],
         depth: [HIDDEN_DEPTH, 0.0],
+        linear: super::wire_gpu::IDENTITY_ROWS,
     }
 }
 

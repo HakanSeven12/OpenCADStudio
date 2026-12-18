@@ -26,7 +26,7 @@ impl Scene {
         let mut seen = HashSet::default();
         let shared: usize = primary.iter().map(|(_, _, _, index)| index)
             .chain(base.iter().map(|(_, _, index)| index))
-            .chain(overlay.iter().map(|(_, _, _, _, index)| index))
+            .chain(overlay.iter().map(|cache| &cache.index))
             .filter(|index| seen.insert(Arc::as_ptr(index)))
             .map(|index| index.estimated_bytes())
             .sum();
@@ -1541,19 +1541,6 @@ impl Scene {
                 cache
             })
         };
-        // Solids and surfaces can include block references in their visible
-        // construction history. Keep their normal tessellation context too.
-        let uses_blocks = |entity: &EntityType| {
-            matches!(
-                entity,
-                EntityType::Insert(_)
-                    | EntityType::Dimension(_)
-                    | EntityType::MultiLeader(_)
-                    | EntityType::Table(_)
-                    | EntityType::Solid3D(_)
-                    | EntityType::Surface(_)
-            )
-        };
         let empty_sel: HashSet<Handle> = HashSet::default();
         let mut new_runs: HashMap<Handle, Vec<WireModel>> = HashMap::default();
         let mut memo_updates: Vec<(Handle, MemoRun)> = Vec::new();
@@ -1660,7 +1647,7 @@ impl Scene {
                         }
                         self.tessellation.resident_patch_tessellated
                             .set(self.tessellation.resident_patch_tessellated.get() + 1);
-                        let cache = uses_blocks(entity).then(|| get_block_cache().as_ref());
+                        let cache = entity_uses_block_cache(entity).then(|| get_block_cache().as_ref());
                         if !tessellate(entity, cache).is_empty() {
                             return declined("new-run-not-at-the-tail");
                         }
@@ -1770,7 +1757,7 @@ impl Scene {
             let cache = groups
                 .iter()
                 .flatten()
-                .any(|&(_, entity)| uses_blocks(entity))
+                .any(|&(_, entity)| entity_uses_block_cache(entity))
                 .then(|| get_block_cache().as_ref());
             let tessellate = &tessellate;
             groups

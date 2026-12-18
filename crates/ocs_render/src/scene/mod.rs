@@ -225,6 +225,19 @@ pub use convert::tess::{
     entity_world_aabb_f64, is_unindexable_entity, tessellate_entity_dim_text,
 };
 
+/// Solids and surfaces may also contain block references in visible history.
+fn entity_uses_block_cache(entity: &EntityType) -> bool {
+    matches!(
+        entity,
+        EntityType::Insert(_)
+            | EntityType::Dimension(_)
+            | EntityType::MultiLeader(_)
+            | EntityType::Table(_)
+            | EntityType::Solid3D(_)
+            | EntityType::Surface(_)
+    )
+}
+
 /// Keep construction-history curves in the same per-entity tessellation memo
 /// as their parent, so navigation never rebuilds them on every frame.
 ///
@@ -1624,6 +1637,18 @@ type OverlayBase = (
     Arc<crate::scene::pick::interaction_index::InteractionIndex>,
     Arc<Vec<(Handle, ChangeKind)>>,
 );
+
+/// Geometry and lookup tables for the live journal overlay. The ranges retain
+/// each source entity's tessellation across subsequent geometry epochs.
+struct InteractionOverlayIndex {
+    epoch: u64,
+    base_epoch: u64,
+    space: u64,
+    wires: Arc<Vec<WireModel>>,
+    index: Arc<crate::scene::pick::interaction_index::InteractionIndex>,
+    ranges: HashMap<Handle, std::ops::Range<usize>>,
+    slots: HashMap<(u64, u32), u32>,
+}
 
 /// A zero-copy overlay gather: shared wire runs plus the base and changed
 /// slot maps remapping `(handle, ordinal)` keys onto run slots.
@@ -4462,15 +4487,7 @@ pub struct RenderCaches {
     /// Index of only the live handles changed since the immutable interaction
     /// base. Reused across pointer events so a large unchanged block is never
     /// re-indexed merely because one top-level entity was added or removed.
-    interaction_overlay_index_cache: RefCell<
-        Option<(
-            u64,
-            u64,
-            u64,
-            Arc<Vec<WireModel>>,
-            Arc<crate::scene::pick::interaction_index::InteractionIndex>,
-        )>,
-    >,
+    interaction_overlay_index_cache: RefCell<Option<Arc<InteractionOverlayIndex>>>,
     /// Auxiliary broad phase for hatch-only objects, by interaction space
     /// (`interaction_fill_space_key`), newest last: an entered viewport keeps
     /// its own beside the model's.
@@ -7665,7 +7682,7 @@ type TessellationContext = (
     [f32; 4],
     f32,
     Option<Handle>,
-    Arc<cache::block_cache::BlockCache>,
+    std::cell::OnceCell<Arc<cache::block_cache::BlockCache>>,
     bool,
 );
 
@@ -11731,6 +11748,7 @@ impl Scene {
         {
             *self.caches.interaction_base_index_cache.borrow_mut() =
                 Some((epoch, self.interaction_space_key(), index));
+            self.caches.interaction_overlay_index_cache.borrow_mut().take();
         }
     }
 
@@ -11744,7 +11762,14 @@ impl Scene {
         let key = (self.epochs.geometry_epoch, Arc::as_ptr(wires) as usize);
         if !self.interaction_source_is_resident(wires, screen_height_px.max(1.0))
             || !self.interaction_index_worthwhile(wires)
-            || (!self.is_bounded_model_source(wires) && self.interaction_overlay_base().is_some())
+            || (!self.is_bounded_model_source(wires)
+                && self.interaction_overlay_base().is_some_and(|(base_epoch, _, changes)| {
+                    changes.len() < Self::INTERACTION_OVERLAY_REFRESH_HANDLES
+                        && self.tessellation.geometry_deltas.borrow().iter().rev()
+                            .take_while(|delta| delta.epoch > base_epoch)
+                            .take(Self::INTERACTION_OVERLAY_REFRESH_HANDLES).count()
+                            < Self::INTERACTION_OVERLAY_REFRESH_HANDLES
+                }))
         {
             return None;
         }
@@ -11779,8 +11804,8 @@ impl Scene {
         self.install_prepared_interaction_index_for_space(epoch, source, wires, index, None)
     }
 
-    /// Preserve an older index only when consecutive layer hides can use it
-    /// as the immutable base for the same model interaction space.
+    /// A background snapshot may still become the base for the same model
+    /// space when every intervening edit can be replayed by the overlay.
     pub fn install_prepared_interaction_index_for_space(
         &self,
         epoch: u64,
@@ -11793,17 +11818,18 @@ impl Scene {
             self.tessellation.interaction_index_pending_key.set(None);
         }
         if epoch < self.epochs.geometry_epoch {
-            // A quick first LAYOFF click may land while the snapshot is
-            // being indexed. If only direct layers were hidden, this index's
-            // handle/ordinal keys still describe every visible entity.
+            // Interactive edits can continue while the index is built. The
+            // journal tombstones and replaces any keys touched since this snapshot.
             if let Some(space) = model_space {
                 let mut base = self.caches.interaction_base_index_cache.borrow_mut();
                 if self.session.current_layout == "Model"
                     && space == self.interaction_space_key()
                     && base.as_ref().is_none_or(|(existing, _, _)| *existing < epoch)
-                    && self.direct_visibility_hides_only_since(epoch)
+                    && self.replay_interaction_changes_since(epoch)
+                        .is_some_and(|changes| changes.len() <= Self::INTERACTION_OVERLAY_MAX_HANDLES)
                 {
                     *base = Some((epoch, space, index));
+                    self.caches.interaction_overlay_index_cache.borrow_mut().take();
                     return true;
                 }
             }
@@ -11824,6 +11850,9 @@ impl Scene {
         true
     }
 
+    // Refresh in the background before a long edit session accumulates a large
+    // delta or a long polyline command exhausts the geometry journal.
+    const INTERACTION_OVERLAY_REFRESH_HANDLES: usize = 128;
     const INTERACTION_OVERLAY_MAX_HANDLES: usize = 2_048;
 
     fn full_space_interaction_overlay(&self, wires: &Arc<Vec<WireModel>>) -> Option<OverlayBase> {
@@ -11866,58 +11895,110 @@ impl Scene {
         &self,
         base_epoch: u64,
         changes: &[(Handle, ChangeKind)],
-    ) -> (
-        Arc<Vec<WireModel>>,
-        Arc<crate::scene::pick::interaction_index::InteractionIndex>,
-    ) {
-        let space_key = self.interaction_space_key();
-        {
-            let cache = self.caches.interaction_overlay_index_cache.borrow();
-            if let Some((epoch, cached_base, cached_space, wires, index)) = cache.as_ref() {
-                if *epoch == self.epochs.geometry_epoch
-                    && *cached_base == base_epoch
-                    && *cached_space == space_key
-                {
-                    return (Arc::clone(wires), Arc::clone(index));
-                }
+        resident: Option<&Arc<Vec<WireModel>>>,
+    ) -> Arc<InteractionOverlayIndex> {
+        let space = self.interaction_space_key();
+        let epoch = self.epochs.geometry_epoch;
+        let previous = self.caches.interaction_overlay_index_cache.borrow().clone();
+        if let Some(cache) = &previous {
+            if cache.epoch == epoch && cache.base_epoch == base_epoch && cache.space == space {
+                return Arc::clone(cache);
             }
         }
+        let started = crate::perf::enabled().then(iced::time::Instant::now);
+        let reusable = previous.as_ref()
+            .filter(|cache| cache.base_epoch == base_epoch && cache.space == space)
+            .and_then(|cache| {
+                let dirty: HashSet<Handle> = self.replay_since(cache.epoch)?
+                    .into_iter().map(|(handle, _)| handle).collect();
+                Some((cache, dirty))
+            });
         let block = self.interaction_block_handle();
         let frozen: Option<HashSet<Handle>> = self
             .interaction_viewport_frozen_layers()
             .map(|layers| layers.iter().copied().collect());
         let annotation_scale_handle = self.displayed_annotation_scale_handle();
         let all_visible = self.annotation_all_visible();
-
-        let changed_live: Vec<Handle> = changes
-            .iter()
-            .filter_map(|(handle, kind)| {
-                if matches!(kind, ChangeKind::Removed) {
+        let context = std::cell::OnceCell::new();
+        let mut wires = Vec::new();
+        let mut ranges = HashMap::default();
+        let mut rebuilt = 0;
+        let mut resident_reused = 0;
+        for &(handle, kind) in changes {
+            if matches!(kind, ChangeKind::Removed) {
+                continue;
+            }
+            let Some(entity) = self.session.document.get_entity(handle) else {
+                continue;
+            };
+            if !self.resident_entity_visible(
+                entity, block, frozen.as_ref(), annotation_scale_handle, all_visible,
+            ) {
+                continue;
+            }
+            let start = wires.len();
+            let old = reusable.as_ref().and_then(|(cache, dirty)| {
+                if dirty.contains(&handle) {
                     return None;
                 }
-
-                let entity = self.session.document.get_entity(*handle)?;
-                self.resident_entity_visible(
-                    entity,
-                    block,
-                    frozen.as_ref(),
-                    annotation_scale_handle,
-                    all_visible,
-                )
-                .then_some(*handle)
-            })
-            .collect();
-        let wires = Arc::new(self.wire_models_for(&changed_live));
-        let index =
-            Arc::new(crate::scene::pick::interaction_index::InteractionIndex::build(&wires));
-        *self.caches.interaction_overlay_index_cache.borrow_mut() = Some((
-            self.epochs.geometry_epoch,
-            base_epoch,
-            space_key,
-            Arc::clone(&wires),
-            Arc::clone(&index),
-        ));
-        (wires, index)
+                cache.ranges.get(&handle).map(|range| &cache.wires[range.clone()])
+            });
+            if let Some(old) = old {
+                wires.extend_from_slice(old);
+            } else {
+                // The draw path generally already patched this entity into
+                // the current resident set. Its exact geometry is snap-ready,
+                // except for hatches whose live boundaries are a separate path.
+                let reused = resident.filter(|_| !matches!(entity, EntityType::Hatch(_)))
+                    .is_some_and(|source| {
+                        let sets = self.tessellation.resident_wire_sets.borrow();
+                        let range = sets.values().find(|set| {
+                            set.epoch == epoch && Arc::ptr_eq(&set.wires, source)
+                        }).and_then(|set| set.layout.as_ref())
+                            .and_then(|layout| layout.ranges.get(&handle));
+                        if let Some(&(start, len)) = range {
+                            if let Some(run) = MemoRun::slots(start, len, source) {
+                                wires.extend_from_slice(run);
+                                return true;
+                            }
+                        }
+                        false
+                    });
+                if reused {
+                    resident_reused += 1;
+                } else {
+                    // Keep block instances compact. Pointer queries materialize
+                    // only the stubs intersecting their local aperture.
+                    rebuilt += 1;
+                    wires.extend(self.preview_wires_for_entity(&context, handle));
+                }
+            }
+            ranges.insert(handle, start..wires.len());
+        }
+        let wires = Arc::new(wires);
+        let tessellation_ms = crate::perf::elapsed_ms(started);
+        let index = Arc::new(InteractionIndex::build(&wires));
+        let mut slots = HashMap::default();
+        let mut next_ordinal: HashMap<u64, u32> = HashMap::default();
+        for (position, wire) in wires.iter().enumerate() {
+            if let Some(handle) = pipeline::wire_gpu::fast_parse_u64(&wire.name) {
+                let ordinal = next_ordinal.entry(handle).or_default();
+                slots.insert((handle, *ordinal), position as u32);
+                *ordinal += 1;
+            }
+        }
+        let total_ms = crate::perf::elapsed_ms(started);
+        if total_ms >= 10.0 {
+            crate::perf_record!(
+                "[perf] interaction-overlay-build total={total_ms:.1}ms tessellation={tessellation_ms:.1}ms rebuilt={rebuilt} resident_reused={resident_reused} live={} wires={}",
+                ranges.len(), wires.len(),
+            );
+        }
+        let cache = Arc::new(InteractionOverlayIndex {
+            epoch, base_epoch, space, wires, index, ranges, slots,
+        });
+        *self.caches.interaction_overlay_index_cache.borrow_mut() = Some(Arc::clone(&cache));
+        cache
     }
 
     fn interaction_overlay_wires(
@@ -11925,7 +12006,7 @@ impl Scene {
         base_keys: impl IntoIterator<Item = (u64, u32)>,
         changed_keys: impl IntoIterator<Item = (u64, u32)>,
         changes: &[(Handle, ChangeKind)],
-        changed_wires: &Arc<Vec<WireModel>>,
+        overlay: &InteractionOverlayIndex,
     ) -> OverlayGather {
         enum MemoSliceRef<'a> {
             Owned(&'a Arc<Vec<WireModel>>),
@@ -12009,7 +12090,9 @@ impl Scene {
         // handle, then retain only the exact wire ordinals the base index
         // reported.
         for (handle, ordinals) in misses {
-            let entity_wires = Arc::new(self.wire_models_for(&[handle]));
+            let entity_wires = Arc::new(
+                self.preview_wires_for_entity(&std::cell::OnceCell::new(), handle),
+            );
             for ordinal in ordinals {
                 if entity_wires.get(ordinal as usize).is_some() {
                     base_slots.insert((handle.value(), ordinal), wires.len() as u32);
@@ -12017,18 +12100,13 @@ impl Scene {
                 }
             }
         }
-        let changed_keys: HashSet<(u64, u32)> = changed_keys.into_iter().collect();
         let mut changed_slots = HashMap::default();
-        let mut next_ordinal: HashMap<u64, u32> = HashMap::default();
-        for (position, wire) in changed_wires.iter().enumerate() {
-            if let Some(handle) = pipeline::wire_gpu::fast_parse_u64(&wire.name) {
-                let ordinal = next_ordinal.entry(handle).or_default();
-                let key = (handle, *ordinal);
-                if changed_keys.contains(&key) {
-                    changed_slots.insert(key, wires.len() as u32);
-                    wires.push(changed_wires, position as u32);
+        for key in changed_keys {
+            if let Some(&position) = overlay.slots.get(&key) {
+                if let std::collections::hash_map::Entry::Vacant(entry) = changed_slots.entry(key) {
+                    entry.insert(wires.len() as u32);
+                    wires.push(&overlay.wires, position);
                 }
-                *ordinal += 1;
             }
         }
         (Arc::new(wires), base_slots, changed_slots)
@@ -12085,8 +12163,8 @@ impl Scene {
             };
             let key_ms = t0.elapsed().as_secs_f64() * 1000.0;
             let t_changed = iced::time::Instant::now();
-            let (changed_wires, changed_index) =
-                self.interaction_overlay_changed_index(base_epoch, &changes);
+            let overlay = self.interaction_overlay_changed_index(base_epoch, &changes, Some(&wires));
+            let changed_index = &overlay.index;
             let changed_ms = t_changed.elapsed().as_secs_f64() * 1000.0;
             let changed_parts =
                 snap.map(|category| changed_index.snap_candidate_parts_xy(aabb, category));
@@ -12100,7 +12178,7 @@ impl Scene {
                 keys.iter().copied(),
                 changed_keys,
                 &changes,
-                &changed_wires,
+                &overlay,
             );
             let local_ms = t_local.elapsed().as_secs_f64() * 1000.0;
             let t_remap = iced::time::Instant::now();
@@ -12267,8 +12345,8 @@ impl Scene {
             };
             let key_ms = t0.elapsed().as_secs_f64() * 1000.0;
             let t_changed = iced::time::Instant::now();
-            let (changed_wires, changed_index) =
-                self.interaction_overlay_changed_index(base_epoch, &changes);
+            let overlay = self.interaction_overlay_changed_index(base_epoch, &changes, Some(&wires));
+            let changed_index = &overlay.index;
             let changed_ms = t_changed.elapsed().as_secs_f64() * 1000.0;
             let changed_parts = snap.map(|category| {
                 changed_index.snap_candidate_parts_screen(
@@ -12288,7 +12366,7 @@ impl Scene {
                 keys.iter().copied(),
                 changed_keys,
                 &changes,
-                &changed_wires,
+                &overlay,
             );
             let local_ms = t_local.elapsed().as_secs_f64() * 1000.0;
             let t_remap = iced::time::Instant::now();
@@ -12378,9 +12456,9 @@ impl Scene {
         include_line_weight: bool,
     ) -> f32 {
         if let Some((base_epoch, base, changes)) = self.full_space_interaction_overlay(wires) {
-            let (_, changed) = self.interaction_overlay_changed_index(base_epoch, &changes);
+            let overlay = self.interaction_overlay_changed_index(base_epoch, &changes, Some(wires));
             base.pick_radius_px(
-                changed.pick_radius_px(base_radius_px, viewport_height_px, include_line_weight),
+                overlay.index.pick_radius_px(base_radius_px, viewport_height_px, include_line_weight),
                 viewport_height_px,
                 include_line_weight,
             )
@@ -16427,12 +16505,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         #[cfg(any(test, feature = "test-hooks"))]
         TESSELLATION_CONTEXTS.with(|count| count.set(count.get() + 1));
         let (bg, anno, annotation_scale_handle, paper) = self.tessellation_style();
-        let blk_cache = self.block_cache_arc_for(
-            annotation_scale_handle,
-            self.annotation_all_visible(),
-            self.session.active_viewport,
-        );
-        (bg, anno, annotation_scale_handle, blk_cache, paper)
+        (bg, anno, annotation_scale_handle, std::cell::OnceCell::new(), paper)
     }
 
     fn tessellation_style(&self) -> ([f32; 4], f32, Option<Handle>, bool) {
@@ -16479,6 +16552,15 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             context.get_or_init(|| self.tessellation_context());
         let (bg, anno, annotation_scale_handle, paper) =
             (*bg, *anno, *annotation_scale_handle, *paper);
+        let blk_cache = entity_uses_block_cache(e).then(|| {
+            blk_cache.get_or_init(|| {
+                self.block_cache_arc_for(
+                    annotation_scale_handle,
+                    self.annotation_all_visible(),
+                    self.session.active_viewport,
+                )
+            }).as_ref()
+        });
         // tessellate_one is used for one-off lookups (hit test, properties).
         // Skip culling here so the caller always gets the full geometry.
         let mut wires = tessellate_entity(
@@ -16489,7 +16571,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             anno,
             annotation_scale_handle,
             e,
-            Some(blk_cache),
+            blk_cache,
             None,
             None,
             paper.then_some(1.0),

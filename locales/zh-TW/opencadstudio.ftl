@@ -3619,7 +3619,7 @@ draw =
     .suppress-1st-line-dimse1 = 抑制第一條延伸線（DIMSE1）
     .suppress-2nd-line-dimsd2 = 抑制第二條標註線（DIMSD2）
     .suppress-2nd-line-dimse2 = 抑制第二條延伸線（DIMSE2）
-    .trace-specify-next-point-undo = TRACE  指定下一點  [復原]：
+    .trace-specify-next-point-undo = TRACE  指定下一點  [復原(Undo)]：
     .trace-specify-start-point = TRACE  指定起點：
     .trace-specify-trace-width-w = TRACE  指定帶寬 <__ocs_arg_w__>：
     .tan-tan-radius = 相切、相切、半徑
@@ -3776,7 +3776,7 @@ modify =
     .remove-vertex = 移除頂點
     .weld-all = 全部接合
     .count-objects = （__ocs_arg_count__ 個物件）
-    .edge-extend-indented-title-case = [邊：延伸]
+    .edge-extend-indented-title-case = [邊：延伸(Edge: Extend)]
     .align-scale-objects-based-on-alignment-points = ALIGN  是否基於對齊點縮放物件？[是(Y)/否(N)]：
     .align-select-objects = ALIGN  選取物件：
     .join-unsupported-source = JOIN  預期為直線、開放聚合線、圓弧、橢圓弧或開放雲形線。請選取支援的物件：
@@ -4248,7 +4248,7 @@ annotate =
     .dimoverride-invalid-override = DIMOVERRIDE：無效的取代 「__ocs_fmt_0__」。
     .dimoverride-no-dimensions = DIMOVERRIDE：未選取可編輯的標註。
     .dimoverride-updated = DIMOVERRIDE：已更新 __ocs_fmt_0__ 個標註。
-    .dimoverride-var-prompt = DIMOVERRIDE  輸入要取代的標註變數名稱或 [清除取代]：
+    .dimoverride-var-prompt = DIMOVERRIDE  輸入要取代的標註變數名稱或 [清除取代(lear overrides)]：
     .dimoverride-value-prompt = DIMOVERRIDE  輸入 __ocs_fmt_0__ 的新值：
     .dimoverride-clear-overrides = 清除取代
     .dimoverride-unknown-var = DIMOVERRIDE：未知的標註變數 「__ocs_fmt_0__」。
@@ -4260,15 +4260,15 @@ annotate =
     .dimjogged-enter-dimension-text-blank-measured = DIMJOGGED  輸入標註文字（留空 = 測量值）：
     .dimjogged-select-arc-circle-or-polyline-arc = DIMJOGGED  選取圓弧、圓或聚合線圓弧：
     .dimjogged-specify-center-location-override = DIMJOGGED  指定替代圓心位置：
-    .dimjogged-specify-dimension-line-location-text = DIMJOGGED  指定標註線位置 [多行文字/文字/角度]：
+    .dimjogged-specify-dimension-line-location-text = DIMJOGGED  指定標註線位置 [多行文字(Mtext)/文字(Text)/角度(Angle)]：
     .dimjogged-specify-jog-location = DIMJOGGED  指定折彎位置：
     .dimjogged-specify-text-angle-degrees = DIMJOGGED  指定文字角度：
     .table-cell-enter-text-row-column-current = TABLE CELL  輸入儲存格 [__ocs_arg_row__,__ocs_arg_column__] 的文字 <__ocs_arg_current__>：
     .table-enter-column-width-width = TABLE  輸入欄寬 [__ocs_arg_width__]：
     .table-enter-number-of-data-rows-rows-cols = TABLE  輸入資料列數 [__ocs_arg_rows__]（__ocs_arg_cols__ 欄）：
     .table-enter-row-height-height = TABLE  輸入列高 [__ocs_arg_height__]：
-    .table-insertion-behavior-point-window-mode = TABLE  插入方式 [點/視窗] <__ocs_arg_mode__>：
-    .prefix-textedit-enter-text-edit-mode-single-mu = __ocs_arg_prefix__TEXTEDIT 輸入文字編輯模式 [單個/多個] <__ocs_arg_mode__>：
+    .table-insertion-behavior-point-window-mode = TABLE  插入方式 [點(Point)/視窗(Window)] <__ocs_arg_mode__>：
+    .prefix-textedit-enter-text-edit-mode-single-mu = __ocs_arg_prefix__TEXTEDIT 輸入文字編輯模式 [單個(Single)/多個(Multiple)] <__ocs_arg_mode__>：
     .prefix-texteditmode-enter-new-value-for-texted = __ocs_arg_prefix__TEXTEDITMODE 輸入 TEXTEDITMODE 的新值 <__ocs_arg_v__>：
     .arctext-text-to-place-along-the-arc = ARCTEXT  將文字沿弧排列：
     .arctext-no-printable-text = ARCTEXT：沒有可列印的文字。
@@ -4284,7 +4284,7 @@ annotate =
     .dimaligned-enter-dimension-text-blank-measured = DIMALIGNED  輸入標註文字（空白 = 測量值）：
     .dimaligned-enter-formatted-dimension-text-blank-measured = DIMALIGNED  輸入帶格式的標註文字（空白 = 測量值）：
     .dimaligned-select-object-to-dimension = DIMALIGNED  選取要標註的物件：
-    .dimaligned-specify-dimension-line-location-tex = DIMALIGNED  指定標註線位置 [多行文字/文字/角度]：
+    .dimaligned-specify-dimension-line-location-tex = DIMALIGNED  指定標註線位置 [多行文字(Mtext)/文字(Text)/角度(Angle)]：
     .dimaligned-specify-first-extension-line-origin = DIMALIGNED  指定第一條延伸線原點或 <select object>：
     .dimaligned-specify-second-extension-line-origi = DIMALIGNED  指定第二條延伸線原點：
     .dimaligned-specify-text-angle-degrees = DIMALIGNED  指定文字角度：
@@ -4293,7 +4293,7 @@ annotate =
     .dimangular-select-arc-circle-line-or-specify-angle-vertex = DIMANGULAR  選取圓弧、圓或直線，或指定角度頂點：
     .dimangular-select-second-line = DIMANGULAR  選取第二條直線：
     .dimangular-specify-angle-vertex = DIMANGULAR  指定角度頂點：
-    .dimangular-specify-dimension-arc-location-options = DIMANGULAR  指定標註圓弧位置 [多行文字/文字/角度/象限]：
+    .dimangular-specify-dimension-arc-location-options = DIMANGULAR  指定標註圓弧位置 [多行文字(Mtext)/文字(Text)/角度(Angle)/象限(Quadrant)]：
     .dimangular-specify-dimension-arc-location = DIMANGULAR  指定標註圓弧位置：
     .dimangular-specify-first-extension-line-point = DIMANGULAR  指定第一條延伸線點：
     .dimangular-specify-quadrant = DIMANGULAR  指定象限：
@@ -4308,7 +4308,7 @@ annotate =
     .dimcontinue-specify-a-second-extension-line-or = DIMCONTINUE  指定第二條延伸線原點（按 Enter 結束）：
     .dimdiameter-enter-dimension-text-blank-measure = DIMDIAMETER  輸入標註文字（空白 = 測量值）：
     .dimdiameter-select-arc-circle-or-polyline-arc = DIMDIAMETER  選取圓弧、圓或聚合線圓弧：
-    .dimdiameter-specify-dimension-line-location-text = DIMDIAMETER  指定標註線位置 [多行文字/文字/角度]：
+    .dimdiameter-specify-dimension-line-location-text = DIMDIAMETER  指定標註線位置 [多行文字(Mtext)/文字(Text)/角度(Angle)]：
     .dimdiameter-specify-point-on-circle = DIMDIAMETER  指定圓上的點：
     .dimdiameter-specify-text-angle-degrees = DIMDIAMETER  指定文字角度：
     .dimedit-enter-text-override-blank-reset-to-mea = DIMEDIT  輸入文字替代（空白 = 重設為測量值）：
@@ -4319,17 +4319,17 @@ annotate =
     .dimjogline-select-linear-or-aligned-dimension = DIMJOGLINE  選取線性或對齊標註：
     .dimjogline-specify-jog-location = DIMJOGLINE  指定折彎位置：
     .dimlinear-enter-dimension-text-blank-measured = DIMLINEAR  輸入標註文字（空白 = 測量值）：
-    .dimlinear-specify-dimension-line-location-text = DIMLINEAR  指定標註線位置 [文字/角度]：
+    .dimlinear-specify-dimension-line-location-text = DIMLINEAR  指定標註線位置 [文字(Text)/角度(Angle)]：
     .dimlinear-specify-first-extension-line-origin = DIMLINEAR  指定第一條延伸線原點：
-    .dimlinear-specify-second-extension-line-origin = DIMLINEAR  指定第二條延伸線原點 [文字/角度]：
+    .dimlinear-specify-second-extension-line-origin = DIMLINEAR  指定第二條延伸線原點 [文字(Text)/角度(Angle)]：
     .dimlinear-specify-text-angle-degrees = DIMLINEAR  指定文字角度：
     .dimordinate-specify-feature-location = DIMORDINATE  指定特徵位置：
     .dimordinate-enter-dimension-text-blank-measured = DIMORDINATE  輸入標註文字（空白 = 測量值）：
-    .dimordinate-specify-leader-endpoint = DIMORDINATE  指定引線端點 [X座標/Y座標/多行文字/文字/角度]：
+    .dimordinate-specify-leader-endpoint = DIMORDINATE  指定引線端點 [X座標(Xdatum)/Y座標(Ydatum)/多行文字(Mtext)/文字(Text)/角度(Angle)]：
     .dimordinate-specify-text-angle-degrees = DIMORDINATE  指定文字角度：
     .dimradius-enter-dimension-text-blank-measured = DIMRADIUS  輸入標註文字（空白 = 測量值）：
     .dimradius-select-arc-circle-or-polyline-arc = DIMRADIUS  選取圓弧、圓或聚合線圓弧：
-    .dimradius-specify-dimension-line-location-text = DIMRADIUS  指定標註線位置 [多行文字/文字/角度]：
+    .dimradius-specify-dimension-line-location-text = DIMRADIUS  指定標註線位置 [多行文字(Mtext)/文字(Text)/角度(Angle)]：
     .dimradius-specify-radius-point = DIMRADIUS  指定半徑點：
     .dimradius-specify-text-angle-degrees = DIMRADIUS  指定文字角度：
     .dimspace-enter-value-0-auto = DIMSPACE  輸入值（0 = 自動）：
@@ -4349,7 +4349,7 @@ annotate =
         資料
     .find = 尋找
     .in = 單位
-    .justifytext-left-center-right-middle-aligned-f = JUSTIFYTEXT [左 / 置中 / 右 / 中間 / 對齊 / 調整]：
+    .justifytext-left-center-right-middle-aligned-f = JUSTIFYTEXT [左(Left)/置中(Center)/右(Right)/中間(Middle)/對齊(Aligned)/調整(Fit)]：
     .justifytext-select-text-objects-first = JUSTIFYTEXT：請先選取文字物件。
     .justifytext-unknown-justification-option = JUSTIFYTEXT：未知的對齊選項。
     .justifytext-updated-n-text-object-s = JUSTIFYTEXT：已更新 __ocs_fmt_0__ 個文字物件。
@@ -4402,7 +4402,7 @@ annotate =
     .table-enter-number-of-columns-cols = TABLE  輸入欄數 [__ocs_arg_cols__]：
     .table-enter-number-of-rows-incl-header-rows-co = TABLE  輸入列數（含表頭）[__ocs_arg_rows__]  （__ocs_arg_cols__ 欄）：
     .table-specify-insertion-point-cols-rows = TABLE  指定插入點  [__ocs_arg_cols__×__ocs_arg_rows__]：
-    .tcase-upper-lower-sentence-title = TCASE  [大寫/小寫/句首大寫/標題大寫]：
+    .tcase-upper-lower-sentence-title = TCASE  [大寫(Upper)/小寫(Lower)/句首大寫(Sentence)/標題大寫(Title)]：
     .tcase-select-text-objects-first = TCASE：請先選取文字物件。
     .tcase-updated-n-text-object-s = TCASE：已更新 __ocs_fmt_0__ 個文字物件。
     .tcircle-prompt = TCIRCLE  [Circles / Slots / Rectangles] [offset factor] [Constant / Variable] <Circles 0.35 Variable>:
@@ -5870,7 +5870,7 @@ view =
     .usage-useri-1-5-int-userr-1-5-real = 用法： USERI <1-5> <int> | USERR <1-5> <real>
     .usage-useri-1-5-integer = 用法： USERI <1-5> <int>
     .usage-userr-1-5-real = 用法： USERR <1-5> <real>
-    .usage-xdata-list-set-app-value-clear-app = 用法： XDATA LIST | SET <app> <value> | CLEAR [應用程式]
+    .usage-xdata-list-set-app-value-clear-app = 用法： XDATA LIST | SET <app> <value> | CLEAR [應用程式(app)]
     .vplayer-enter-a-viewport-first-double-click-or = VPLAYER：請先啟用視埠（按兩下或使用 MS）。
     .vplayer-frozen-layers = VPLAYER：已凍結圖層：__ocs_fmt_0__
     .vplayer-no-frozen-layers-in-active-viewport = VPLAYER：作用中視埠中沒有凍結的圖層。
@@ -5896,7 +5896,7 @@ view =
     .visual-style =
         視覺
         型式
-    .xdata-list-clear-set-app-value-by-typing = XDATA [清單/清除]（輸入 SET <app> <value> 進行設定）：
+    .xdata-list-clear-set-app-value-by-typing = XDATA [清單(List)/清除(Clear)]（輸入 SET <app> <value> 進行設定）：
     .xdata-cleared = XDATA：已清除。
     .xdata-select-entities-first = XDATA：請先選取物件。
     .xdata-set-app-val-on-entity-entities = XDATA：已在 __ocs_fmt_2__ 個物件上設定 [__ocs_fmt_0__] = 「__ocs_fmt_1__」。
@@ -6656,7 +6656,7 @@ styles =
     .dim-line-color-aci-dimclrd = 標註線顏色 ACI (DIMCLRD)
     .dim-line-linetype-dimltype = 標註線線型（DIMLTYPE）
     .dim-line-weight-dimlwd = 標註線線寬（DIMLWD）
-    .dimstyle-updated = DimStyle ‘__ocs_fmt_0__’ 已更新。
+    .dimstyle-updated = 標註型式 ‘__ocs_fmt_0__’ 已更新。
     .dimension-line = 標註線
     .dimension-style-manager = 標註型式管理員
     .double-click-a-scale-to-rename-it-edit-its-pap = 按兩下比例可重新命名；在此編輯其圖紙:圖面比例。新建/複製可新增比例。只有在關閉前按一下「應用」才會保留更改。
@@ -6798,7 +6798,7 @@ styles =
     .optimized = 已最佳化
     .over-first-ext = 在第一條延伸線上
     .over-second-ext = 在第二條延伸線上
-    .pdmode-new-value-0-dot-1-none-2-3-x-4-tick-32 = PDMODE 新值 [0=點 1=無 2=+ 3=× 4=短劃；+32 圓圈 +64 方框]：
+    .pdmode-new-value-0-dot-1-none-2-3-x-4-tick-32 = PDMODE 新值 [0=點(dot) 1=無(none) 2=+ 3=× 4=短劃(tick)；+32 圓圈(circle) +64 方框(square)]：
     .pdmode-v = PDMODE = __ocs_fmt_0__
     .pdmode-set-to-v = PDMODE 已設為 __ocs_fmt_0__
     .pdsize-new-point-size-0-5-of-viewport-0-absolu = PDSIZE 指定新點大小（0 = 視埠的 5%，>0 = 絕對值，<0 = 視埠百分比）：
@@ -8887,7 +8887,7 @@ block-array =
 
 layer-walk =
     .panel-title = 圖層瀏覽
-    .title = LayerWalk - 圖層數：{ $count }
+    .title = 圖層巡覽 - 圖層數：{ $count }
     .select-objects-tip = 選取物件及其圖層
     .saved-filters = 已儲存的篩選器
     .pattern-placeholder = *pattern*
@@ -9980,7 +9980,7 @@ layer-groups =
     .delete = 刪除群組
     .default-name = 群組 { $n }
     .none = 沒有圖層群組。
-    .usage = 用法：LAYERGROUP NEW <name> [圖層] | ADD <name> <layer> | REMOVE <name> <layer> | RENAME <old> <new> | DELETE <name> | LIST
+    .usage = 用法：LAYERGROUP NEW <name> [圖層(layers)] | ADD <name> <layer> | REMOVE <name> <layer> | RENAME <old> <new> | DELETE <name> | LIST
     .exists = LAYERGROUP：「{ $name }」已存在。
     .created = LAYERGROUP：已建立「{ $name }」。
     .updated = LAYERGROUP：已更新「{ $name }」。
@@ -12489,7 +12489,7 @@ traverse =
     .current-traverse-has-less-than-3-sides = 目前導線少於 3 邊，無需進行平差。
     .traverse-editor-type-a-row-per-side-point-rows-s = 導線編輯器：每邊輸入一列；點列從座標或 COGO 點開始導線，線與弧從後視順時針轉角，方位角（如 N45E）直接指定方向。
     .traverse-files = 導線檔案
-    .traverse2-files = Traverse2 檔案
+    .traverse2-files = 導線2檔案
     .erased = 已清除
     .initial-backsight = 初始後視
     .the-loaded-traverse-file-s-header-is-invalid = 載入的導線檔案標頭無效。

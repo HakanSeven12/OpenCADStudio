@@ -9,6 +9,7 @@ mod vector;
 
 pub mod analysis;
 pub mod build;
+mod cells;
 mod contour;
 pub mod cut;
 pub mod daylight;

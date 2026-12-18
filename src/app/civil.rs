@@ -801,25 +801,32 @@ impl OpenCADStudio {
             "-CREATESURFACE" => {
                 let doc = &self.tabs[i].scene.session.document;
                 let cogo = c3d::cogo_points(doc);
+                // The first COGO point of each number, as a search from the start finds it.
+                let mut by_number = std::collections::HashMap::new();
+                for c in &cogo {
+                    by_number.entry(c.number).or_insert(c.position);
+                }
                 let mut points: Vec<Vector3> = Vec::new();
+                let mut taken = std::collections::HashSet::new();
                 for h in &req.objects[0] {
                     let p = match doc.get_entity(*h) {
                         Some(EntityType::Point(p)) => Some(p.location),
                         Some(EntityType::Extended(x)) => match &x.data {
                             document::entities::ExtendedEntityData::Arch(a) => a
                                 .cogo_point_number()
-                                .and_then(|n| cogo.iter().find(|c| c.number == n))
-                                .map(|c| c.position),
+                                .and_then(|n| by_number.get(&n).copied()),
                             _ => None,
                         },
                         _ => None,
                     };
                     // A surface takes one point per plan position.
-                    if let Some(p) = p.filter(|p| !points.iter().any(|q| q.x == p.x && q.y == p.y)) {
+                    // As `==` has it: -0.0 is 0.0 (+ 0.0 makes it so), and NaN matches nothing.
+                    if let Some(p) = p.filter(|p| p.x.is_nan() || p.y.is_nan() || taken.insert(((p.x + 0.0).to_bits(), (p.y + 0.0).to_bits()))) {
                         points.push(p);
                     }
                 }
-                if points.len() < 3 {
+                // Standard breaklines add their own vertices, so strings alone make a surface.
+                if points.len() < 3 && req.objects[1].is_empty() {
                     return Err(crate::t!("A surface needs three or more points apart in plan.").into_owned());
                 }
                 let count = points.len();
@@ -841,7 +848,10 @@ impl OpenCADStudio {
                     weeding_distance: 0.0,
                     weeding_angle: 0.0,
                 };
-                let mut definitions = vec![definition(c3d::TinOperation::AddPoints(points), &[], &[])];
+                let mut definitions = Vec::new();
+                if !points.is_empty() {
+                    definitions.push(definition(c3d::TinOperation::AddPoints(points), &[], &[]));
+                }
                 if let breaklines @ [_, ..] = req.objects[1].as_slice() {
                     let operation = c3d::TinOperation::Breaklines(c3d::TinBreaklineType::Standard, lines(breaklines));
                     definitions.push(definition(operation, &["Breaklines"], breaklines));
@@ -854,7 +864,10 @@ impl OpenCADStudio {
                 self.push_undo_snapshot(i, name);
                 let h = c3d::add_tin_surface_with(&mut self.tabs[i].scene.session.document, &surface, &definitions, false, layer).map_err(refused)?;
                 changes.push((h, ChangeKind::Added));
-                crate::tf!("Surface {} created from {} point(s).", surface, count).into_owned()
+                match req.objects[1].len() {
+                    0 => crate::tf!("Surface {} created from {} point(s).", surface, count).into_owned(),
+                    lines => crate::tf!("Surface {} created from {} point(s) and {} breakline(s).", surface, count, lines).into_owned(),
+                }
             }
             "CREATEPROFILE" => {
                 let alignment = *req.objects[0].first().ok_or("no alignment")?;

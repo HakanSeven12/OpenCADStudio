@@ -11120,6 +11120,7 @@ civil-cmd =
     .select-alignment-path = Válassza ki a vonalat vagy vonalláncot, amelyből a nyomvonal készül:
     .accept-alignment = Nyomja meg az Entert a nyomvonal létrehozásához, vagy [Radius/Spiral length/Type/Gauge]:
     .select-surface-points = Válassza ki a COGO pontokat vagy pontokat, amelyekből a felület készül:
+    .select-surface-points-or-none = Select COGO points or points to make the surface of or press Enter for none:
     .select-profile-alignment = Válassza ki a hossz-szelvény nyomvonalát:
     .specify-pvi = Adja meg a PVI-t (szelvényszám,magasság), vagy nyomja meg az Entert a befejezéshez:
     .specify-curve-length = Adja meg a függőleges ív hosszát, K értékét vagy sugarát a belső PVI-knél (0 = nincs)
@@ -11582,6 +11583,7 @@ civil-cmd =
     .alignment-created = A(z) __ocs_fmt_0__ nyomvonal létrehozva.
     .surface-needs-points = A felülethez legalább három, alaprajzban különálló pont szükséges.
     .surface-created = A(z) __ocs_fmt_0__ felület létrehozva __ocs_fmt_1__ pontból.
+    .surface-created-with-breaklines = Surface __ocs_fmt_0__ created from __ocs_fmt_1__ point(s) and __ocs_fmt_2__ breakline(s).
     .profile-needs-pvis = A hossz-szelvényhez legalább két PVI szükséges.
     .profile-created = A(z) __ocs_fmt_0__ hossz-szelvény létrehozva.
     .unknown-civil-command = Ismeretlen mélyépítési parancs.

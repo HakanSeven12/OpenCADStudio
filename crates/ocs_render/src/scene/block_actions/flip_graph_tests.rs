@@ -1155,3 +1155,96 @@ fn coupled_flip_updates_cached_visibility_grip_point() {
         "got {p_xy:?}"
     );
 }
+
+#[test]
+fn one_way_parallel_flips_and_orphan_grip_dependencies_evaluate_in_order() {
+    let (mut doc, def, geometry) = super::tests::fixture();
+    let parent = orientation::create(
+        &mut doc,
+        def,
+        orientation::Kind::Flip,
+        Vector3::ZERO,
+        Vector3::new(0., -10., 0.),
+        Vector3::new(0., -5., 0.),
+    )
+    .unwrap();
+    let child = orientation::create(
+        &mut doc,
+        def,
+        orientation::Kind::Flip,
+        Vector3::new(10., 0., 0.),
+        Vector3::new(10., -10., 0.),
+        Vector3::new(10., -5., 0.),
+    )
+    .unwrap();
+    let linear = distance::create(
+        &mut doc,
+        def,
+        distance::Kind::Linear,
+        Vector3::new(2., 0., 0.),
+        Vector3::new(6., 0., 0.),
+        Vector3::new(4., 1., 0.),
+    )
+    .unwrap();
+    let linear_grip = crate::scene::block_grips::config::locations(&doc, def, linear)
+        .unwrap()[0]
+        .handle;
+    let params = all_parameters(&doc, def);
+    let child_id = params.iter().find(|p| p.handle == child).unwrap().id;
+    let parent_action = create(&mut doc, def, Kind::Flip, parent, &geometry, DVec3::ZERO).unwrap();
+    let child_action = create(&mut doc, def, Kind::Flip, child, &geometry, DVec3::ZERO).unwrap();
+    // Parent flips child (one-way, parallel axes); child includes an orphan grip dependency.
+    {
+        let ObjectType::DynamicBlock(object) = doc.objects.get_mut(&parent_action).unwrap() else {
+            panic!()
+        };
+        let DynamicBlockData::FlipAction(action) = &mut object.data else {
+            panic!()
+        };
+        action.action.dependencies.push(child);
+        action.action.action_ids.push(child_id);
+    }
+    {
+        let ObjectType::DynamicBlock(object) = doc.objects.get_mut(&child_action).unwrap() else {
+            panic!()
+        };
+        let DynamicBlockData::FlipAction(action) = &mut object.data else {
+            panic!()
+        };
+        action.action.dependencies.push(linear_grip);
+    }
+    assert!(
+        super::flip_graph::Plan::new(&doc, def).is_some(),
+        "one-way parallel flips with orphan grip deps must build a FlipGraph plan"
+    );
+    let insert = doc
+        .add_entity(EntityType::Insert(document::entities::Insert::new(
+            "ACTIONS",
+            Vector3::ZERO,
+        )))
+        .unwrap();
+    // Fixture circle starts at (4, 3, 0).
+    // Child flip across X = 10 -> (16, 3, 0). Parent flip across X = 0 -> (-16, 3, 0).
+    let d1 = instance::evaluate_value(&doc, insert, child, Value::Flip(true))
+        .unwrap()
+        .unwrap();
+    let d2 = instance::evaluate_value(&d1, insert, parent, Value::Flip(true))
+        .unwrap()
+        .unwrap();
+    let EntityType::Insert(reference) = d2.get_entity(insert).unwrap() else {
+        panic!()
+    };
+    let circle_handle = d2
+        .block_records
+        .get(&reference.block_name)
+        .unwrap()
+        .entity_handles[1];
+    let EntityType::Circle(circle) = d2.get_entity(circle_handle).unwrap() else {
+        panic!()
+    };
+    assert!(
+        v(circle.center_wcs()).distance(DVec3::new(-16., 3., 0.)) < 1e-6,
+        "unexpected circle center: {:?}",
+        circle.center_wcs()
+    );
+}

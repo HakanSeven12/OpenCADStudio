@@ -134,12 +134,9 @@ pub(super) fn order_linked_scales(
     }
     let parameters = all_parameters(doc, definition);
     for index in 1..order.len() {
-        let (handle, linked, kind, owner) = actions[order[index]];
-        if kind == Kind::Flip {
-            continue;
-        }
+        let (linked_handle, linked, kind, owner) = actions[order[index]];
         if kind == Kind::Scale
-            && !options::base(doc, handle).is_some_and(|base| base.dependent)
+            && !options::base(doc, linked_handle).is_some_and(|base| base.dependent)
         {
             continue;
         }
@@ -148,11 +145,16 @@ pub(super) fn order_linked_scales(
         };
         let mut position = index;
         while position > 0 {
-            let (handle, flip, _, _) = actions[order[position - 1]];
-            if !managed_flips.contains(&handle)
+            let (flip_handle, flip, _, flip_owner) = actions[order[position - 1]];
+            if !managed_flips.contains(&flip_handle)
                 || !flip.dependencies.contains(&parameter.handle)
-                || !(flip.action_ids.contains(&owner)
-                    || flip.dependencies.contains(&handle))
+                || !flip.action_ids.contains(&owner)
+                || (kind == Kind::Flip
+                    && (linked.action_ids.contains(&flip_owner)
+                        || parameters
+                            .iter()
+                            .find(|p| p.id == flip_owner)
+                            .is_some_and(|fp| linked.dependencies.contains(&fp.handle))))
                 || linked.dependencies.iter().any(|target| {
                     doc.get_entity(*target).is_some() && !flip.dependencies.contains(target)
                 })
@@ -427,7 +429,6 @@ impl Plan {
             }
             let axis = parameters.iter().find(|p| p.id == *owner && p.flip)?;
             let mut targets = BTreeSet::new();
-            let mut grips = BTreeSet::new();
             for dep in &action.dependencies {
                 if let Some(e) = doc.get_entity(*dep) {
                     if e.common().owner_handle != def || !supported(e) {
@@ -460,14 +461,12 @@ impl Plan {
                     | DynamicBlockData::LookupParameter(_)
                     | DynamicBlockData::LookupAction(_)
                     | DynamicBlockData::LookupGrip(_)
-                    | DynamicBlockData::VisibilityGrip(_) => {}
-                    DynamicBlockData::LinearGrip(_)
+                    | DynamicBlockData::VisibilityGrip(_)
+                    | DynamicBlockData::LinearGrip(_)
                     | DynamicBlockData::FlipGrip(_)
                     | DynamicBlockData::RotationGrip(_)
                     | DynamicBlockData::PolarGrip(_)
-                    | DynamicBlockData::XYGrip(_) => {
-                        grips.insert(*dep);
-                    }
+                    | DynamicBlockData::XYGrip(_) => {}
                     _ if all.iter().enumerate().any(|(other_index, (h, _, _, _))| {
                         h == dep
                             && order.iter().position(|i| *i == other_index)
@@ -475,19 +474,6 @@ impl Plan {
                     }) => {}
                     _ => return None,
                 }
-            }
-            grips.remove(&axis.grip);
-            for p in parameters.iter().filter(|p| targets.contains(&p.handle)) {
-                if grips.is_empty() {
-                    break;
-                }
-                grips.remove(&p.grip);
-                for grip in crate::scene::block_grips::config::locations(doc, def, p.handle).ok()? {
-                    grips.remove(&grip.handle);
-                }
-            }
-            if !grips.is_empty() {
-                return None;
             }
             // A parameter's geometric actions must be evaluated before it is
             // reflected, and their entire geometry selection must follow it.
@@ -510,11 +496,18 @@ impl Plan {
                     // Native reciprocal Flips may name each other's parameters.
                     // With perpendicular axes each reflection preserves the
                     // other axis as a line, so geometry order stays valid.
-                    if action.action_ids.contains(id)
+                    let reciprocal = action.action_ids.contains(id)
                         && linked.action_ids.contains(owner)
                         && linked.dependencies.contains(&axis.handle)
-                        && geometry.iter().all(|d| action.dependencies.contains(d))
-                    {
+                        && geometry.iter().all(|d| action.dependencies.contains(d));
+                    // One-way (DAG) child Flips evaluate before their parent
+                    // Flip and have their axis and geometry reflected by it.
+                    let ordered_child = (action.dependencies.contains(h)
+                        || action.action_ids.contains(id))
+                        && order.iter().position(|i| *i == other_index)?
+                            < order.iter().position(|i| *i == index)?
+                        && geometry.iter().all(|d| action.dependencies.contains(d));
+                    if reciprocal || ordered_child {
                         continue;
                     }
                     return None;

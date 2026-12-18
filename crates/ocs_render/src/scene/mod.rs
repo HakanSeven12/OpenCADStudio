@@ -174,7 +174,11 @@ mod base_walk_tests;
 #[cfg(test)]
 mod shared_overlay_tests;
 #[cfg(test)]
+mod frozen_view_text_tests;
+#[cfg(test)]
 mod frozen_fill_tests;
+#[cfg(test)]
+mod frozen_view_placements_tests;
 #[cfg(test)]
 mod layout_switch_reuse_tests;
 #[cfg(test)]
@@ -185,6 +189,8 @@ mod layout_frame_wires_tests;
 mod layout_saved_without_sheet_tests;
 #[cfg(test)]
 mod paper_sheet_depth_tests;
+#[cfg(test)]
+mod hatch_elevation_depth_tests;
 #[cfg(test)]
 mod viewport_depth_tests;
 pub mod viewport_dimension_pick;
@@ -2995,6 +3001,22 @@ pub struct ModelTile {
     pub snap_on: bool,
     /// Snap and grid spacing for this viewport alone, in the same VPort entry.
     pub spacing: ViewSpacing,
+    /// The 2D lock of this viewport alone. The file does not store it.
+    pub plan_lock: PlanLock,
+}
+
+/// The 2D lock (PLANLOCK) of one Model pane. The app applies it.
+#[derive(Clone, Default)]
+pub struct PlanLock {
+    /// `None` until the app gives the pane its start state.
+    pub on: Option<bool>,
+    /// The last view seen on the drafting plane: put back when a command
+    /// tilts it.
+    pub plan_view: Option<Camera>,
+    /// "Allow once": the view may leave the plane until it is back on it.
+    pub allowed: bool,
+    /// The camera generation the lock last checked.
+    pub seen: u64,
 }
 
 #[derive(Clone)]
@@ -3749,6 +3771,9 @@ pub struct Tessellation {
     viewport_complex_lt_baked: RefCell<HashMap<Handle, f32>>,
     /// Annotation, background and viewport signature.
     resident_tess_guard: std::cell::Cell<u64>,
+    /// The draw-depth generation both memos were filled under: see
+    /// [`Scene::drop_memos_for_moved_depths`].
+    memo_depth_generation: std::cell::Cell<u64>,
     /// The same, by part ([`tess_memo_guard_parts`]): a change of only the
     /// annotation scale or the background drops just the runs depending on
     /// it, so switching between Model and a layout keeps the rest.
@@ -3844,6 +3869,7 @@ impl Tessellation {
             base_fade_handles: RefCell::new(Default::default()),
             viewport_complex_lt_baked: RefCell::new(HashMap::default()),
             resident_tess_guard: std::cell::Cell::new(0),
+            memo_depth_generation: std::cell::Cell::new(0),
             resident_tess_guard_parts: std::cell::Cell::new(None),
             resident_tess_atlas: std::cell::Cell::new(0),
             tess_memo_atlas: std::cell::Cell::new(0),
@@ -4287,6 +4313,7 @@ impl ViewState {
                 grid_on: false,
                 snap_on: false,
                 spacing: ViewSpacing::default(),
+                plan_lock: PlanLock::default(),
             }]),
             active_model_tile: std::cell::Cell::new(0),
             // One pane mapped to tile 0 — matches the single default tile above.
@@ -5425,6 +5452,11 @@ impl Scene {
         // Loading a linetype does not move the block epoch, and a cache built
         // before the drawing had a complex one kept no path for its children.
         key = key.rotate_left(13) ^ crate::catalog::linetypes::defines_complex_lt(&self.session.document) as u64;
+        // Members bake their block-local rank from the depth map, so a full
+        // rebuild that moves depths without a block edit (a pasted block's
+        // members after BCLOSE, #5167) must not hand back the old ranks.
+        self.draw_depth_map();
+        key = key.rotate_left(13) ^ self.draw_depth_generation();
         let family = key;
         let scale_mix = |handle: Option<Handle>| {
             handle.map_or(0, |handle| (handle.value() | 1 << 56).wrapping_mul(0x9E37_79B9_7F4A_7C15))
@@ -5751,6 +5783,10 @@ impl Scene {
         // The loader tessellated before the constraints were read, so its
         // wires still hold the dynamic dimensions that must stay hidden.
         if !self.parametrics.hidden_dynamic_dimensions.is_empty() {
+            return;
+        }
+        // Nor had it the resolved review notes, which draw faded or hidden.
+        if !self.session.visibility.resolved_notes.is_empty() {
             return;
         }
         if prepared.wires.is_empty() && prepared.resident_layout.is_none() {
@@ -6225,6 +6261,29 @@ impl Scene {
         {
             *wires = crate::scene::model::instance_model::expand_stubs(wires).into_owned();
         }
+        // Only the copies that are resolved review notes are expanded to be
+        // faded: the rest of the drawing keeps its instancing.
+        let resolved = &self.session.visibility.resolved_notes;
+        let resolved_stub = |wire: &WireModel| {
+            wire.stub().is_some()
+                && Self::handle_from_wire_name(&wire.name).is_some_and(|h| resolved.contains(&h))
+        };
+        if !resolved.is_empty() && wires.iter().any(resolved_stub) {
+            let mut expanded = Vec::with_capacity(wires.len());
+            for wire in wires.drain(..) {
+                if resolved_stub(&wire) {
+                    expanded.extend(
+                        crate::scene::model::instance_model::expand_stubs(std::slice::from_ref(
+                            &wire,
+                        ))
+                        .into_owned(),
+                    );
+                } else {
+                    expanded.push(wire);
+                }
+            }
+            *wires = expanded;
+        }
         if let Some(count) = &self.highlights.count_display {
             for w in wires.iter_mut() {
                 let (color, class) = match Self::handle_from_wire_name(&w.name) {
@@ -6256,6 +6315,20 @@ impl Scene {
                             vertex.color =
                                 crate::scene::cache::block_cache::fade_toward_bg(vertex.color, bg);
                         }
+                    }
+                }
+            }
+        }
+        // A resolved review note draws faded, like a revealed object.
+        if !self.session.visibility.resolved_notes.is_empty() {
+            for wire in wires.iter_mut() {
+                if Self::handle_from_wire_name(&wire.name)
+                    .is_some_and(|handle| self.session.visibility.resolved_notes.contains(&handle))
+                {
+                    wire.color = crate::scene::cache::block_cache::fade_toward_bg(wire.color, bg);
+                    for vertex in &mut wire.text_verts {
+                        vertex.color =
+                            crate::scene::cache::block_cache::fade_toward_bg(vertex.color, bg);
                     }
                 }
             }
@@ -6396,6 +6469,7 @@ mod layout_paper;
 impl Scene {
 }
 
+mod review_notes;
 mod scale_list;
 mod view_spacing;
 
@@ -6409,6 +6483,7 @@ impl Scene {
             || self.session.visibility.mtext_editor_hidden == Some(handle)
             || self.session.visibility.refedit_hidden == Some(handle)
             || self.parametrics.hidden_dynamic_dimensions.contains(&handle)
+            || self.review_note_hidden(handle)
     }
 
     /// Replace the command-owned source hide set and refresh only handles whose
@@ -12431,6 +12506,21 @@ impl Scene {
 
     /// The resident memo lost runs the geometry journal does not name: a
     /// parked memo can no longer be brought up to date.
+    /// A reference's runs bake its members' ranks from the depth map, so a
+    /// rebuild of the map that moved depths without an edit of the reference
+    /// (a pasted block's members after BCLOSE, #5167) drops both memos, as a
+    /// geometry bump does. Rare: incremental adds keep every depth.
+    pub(crate) fn drop_memos_for_moved_depths(&self) {
+        self.draw_depth_map();
+        let generation = self.draw_depth_generation();
+        if self.tessellation.memo_depth_generation.replace(generation) != generation {
+            self.tessellation.tess_memo.borrow_mut().clear();
+            self.tessellation.resident_tess_memo.borrow_mut().clear();
+            *self.tessellation.resident_memo_backing.borrow_mut() = MemoBacking::default();
+            self.note_resident_memo_drop();
+        }
+    }
+
     pub(crate) fn note_resident_memo_drop(&self) {
         let drops = &self.tessellation.resident_memo_drops;
         drops.set(drops.get() + 1);
@@ -12857,6 +12947,74 @@ impl Scene {
         self.interaction_candidates_in_aabb(wires, aabb, screen_rect, view_rot, eye, bounds)
     }
 
+    /// `interaction_box_candidates` for a crossing box. In a tilted or
+    /// perspective view the block copies that project wholly inside the box
+    /// come back as caught handles instead of expanded candidates: the box
+    /// catches them whatever their wires are, and expanding 50 000 of them
+    /// was most of a whole-drawing crossing window (#1872).
+    pub fn interaction_crossing_box_candidates(
+        &self,
+        wires: Arc<Vec<WireModel>>,
+        aabb: [f64; 4],
+        screen_rect: [f32; 4],
+        view_rot: glam::Mat4,
+        eye: glam::DVec3,
+        bounds: iced::Rectangle,
+    ) -> (
+        crate::scene::pick::interaction_index::InteractionCandidates,
+        Vec<Handle>,
+    ) {
+        let flat_ortho = view_rot.z_axis.x.abs() < 1e-9
+            && view_rot.z_axis.y.abs() < 1e-9
+            && (view_rot.w_axis.w - 1.0).abs() < 1e-6;
+        if flat_ortho
+            || !self.interaction_source_is_resident(&wires, bounds.height)
+            || !self.interaction_index_worthwhile(&wires)
+        {
+            let candidates =
+                self.interaction_box_candidates(wires, aabb, screen_rect, view_rot, eye, bounds);
+            return (candidates, Vec::new());
+        }
+        let pad_px = self.indexed_interaction_pick_radius(&wires, 0.0, bounds.height, true);
+        let mut candidates = self.indexed_interaction_candidates_screen_stubbed(
+            wires,
+            [
+                screen_rect[0] - pad_px,
+                screen_rect[1] - pad_px,
+                screen_rect[2] + pad_px,
+                screen_rect[3] + pad_px,
+            ],
+            view_rot,
+            eye,
+            bounds,
+            false,
+            None,
+        );
+        // The pane clips the box, so a copy counts as inside only within
+        // both.
+        let inner = [
+            screen_rect[0].max(0.0),
+            screen_rect[1].max(0.0),
+            screen_rect[2].min(bounds.width),
+            screen_rect[3].min(bounds.height),
+        ];
+        let mut caught = Vec::new();
+        if inner[0] <= inner[2] && inner[1] <= inner[3] {
+            let frustum = crate::scene::pick::interaction_index::ScreenRectFrustum::new(
+                inner, view_rot, eye, bounds,
+            );
+            let mut seen = HashSet::default();
+            for name in candidates.take_contained_stubs(&frustum) {
+                if let Some(handle) = Self::handle_from_wire_name(&name) {
+                    if seen.insert(handle) {
+                        caught.push(handle);
+                    }
+                }
+            }
+        }
+        (self.materialize_stubs_cached(candidates), caught)
+    }
+
     /// An already prepared resident index is required by incremental box
     /// previews. Its identity also invalidates a preview when an index is
     /// replaced asynchronously during the gesture.
@@ -13031,7 +13189,8 @@ impl Scene {
         handles
     }
 
-    /// Top-level solid handles caught by a rectangular selection box.
+    /// Top-level solid handles caught by a rectangular selection box,
+    /// past those in `decided` (already caught some other way).
     pub fn mesh_box_hit(
         &self,
         a: iced::Point,
@@ -13040,7 +13199,7 @@ impl Scene {
         view_rot: glam::Mat4,
         eye: glam::DVec3,
         bounds: iced::Rectangle,
-        _candidate_handles: Option<&HashSet<Handle>>,
+        decided: Option<&HashSet<Handle>>,
     ) -> Vec<Handle> {
         let meshes = self.interaction_meshes_arc();
         let lookup = self.mesh_pick_lookup(&meshes);
@@ -13048,6 +13207,9 @@ impl Scene {
         let handles: Vec<Handle> = lookup.keys().copied().collect();
         let mut out = Vec::new();
         for handle in handles {
+            if decided.is_some_and(|decided| decided.contains(&handle)) {
+                continue;
+            }
             if matches!(
                 self.session.document.get_entity(handle),
                 Some(EntityType::Insert(_))
@@ -13693,7 +13855,7 @@ impl Scene {
     /// Parent INSERT handles whose block-internal solid meshes fall in a
     /// rectangular selection box. A block whose visible body is a solid has
     /// no wires to catch, so box/lasso selection must test its instanced
-    /// meshes too.
+    /// meshes too. Handles in `decided` are already caught and skipped.
     pub fn block_mesh_box_hit(
         &self,
         a: iced::Point,
@@ -13702,7 +13864,7 @@ impl Scene {
         view_rot: glam::Mat4,
         eye: glam::DVec3,
         bounds: iced::Rectangle,
-        _candidate_handles: Option<&HashSet<Handle>>,
+        decided: Option<&HashSet<Handle>>,
     ) -> Vec<Handle> {
         if self.models.block_meshes.is_empty() {
             return Vec::new();
@@ -13710,66 +13872,70 @@ impl Scene {
         let meshes = self.interaction_meshes_arc();
         let lookup = self.mesh_pick_lookup(&meshes);
         let boxes = self.mesh_pick_boxes(&meshes);
-        let handles: Vec<Handle> = lookup.keys().copied().collect();
-        let mut out = Vec::new();
-        for handle in handles {
-            if !matches!(
-                self.session.document.get_entity(handle),
-                Some(EntityType::Insert(_))
-            ) {
-                continue;
-            }
-            let Some(indices) = lookup.get(&handle) else {
-                continue;
-            };
-            let test = |set: &MeshLodSet| {
-                set.geometry_lods().first().is_some_and(|mesh| {
-                    // A solid clear inside or clear outside the box is told
-                    // from the box around its vertices.
-                    let told = boxes
-                        .get(&(std::ptr::from_ref(mesh) as usize))
-                        .and_then(|local| {
-                            pick::hit_test::box_hit_from_bounds(
+        // The document is read here, in order; the solids are tested in
+        // parallel below. A box across a drawing of 60 000 references
+        // leaves thousands of solids on its edge, each tested triangle by
+        // triangle (#1872).
+        let work: Vec<(Handle, _)> = lookup
+            .iter()
+            .filter(|(handle, _)| !decided.is_some_and(|decided| decided.contains(handle)))
+            .filter(|(handle, _)| {
+                matches!(
+                    self.session.document.get_entity(**handle),
+                    Some(EntityType::Insert(_))
+                )
+            })
+            .map(|(&handle, indices)| (handle, indices))
+            .collect();
+        use crate::par::prelude::*;
+        work.par_iter()
+            .filter_map(|&(handle, indices)| {
+                let test = |set: &MeshLodSet| {
+                    set.geometry_lods().first().is_some_and(|mesh| {
+                        // A solid clear inside or clear outside the box is told
+                        // from the box around its vertices.
+                        let told = boxes
+                            .get(&(std::ptr::from_ref(mesh) as usize))
+                            .and_then(|local| {
+                                pick::hit_test::box_hit_from_bounds(
+                                    a,
+                                    b,
+                                    local,
+                                    set.instance_transform,
+                                    view_rot,
+                                    eye,
+                                    bounds,
+                                )
+                            });
+                        told.unwrap_or_else(|| {
+                            !pick::hit_test::mesh_box_hit(
                                 a,
                                 b,
-                                local,
-                                set.instance_transform,
+                                crossing,
+                                std::iter::once((handle, mesh, set.instance_transform)),
                                 view_rot,
                                 eye,
                                 bounds,
                             )
-                        });
-                    told.unwrap_or_else(|| {
-                        !pick::hit_test::mesh_box_hit(
-                            a,
-                            b,
-                            crossing,
-                            std::iter::once((handle, mesh, set.instance_transform)),
-                            view_rot,
-                            eye,
-                            bounds,
-                        )
-                        .is_empty()
+                            .is_empty()
+                        })
                     })
-                })
-            };
-            let mut sets = indices
-                .iter()
-                .filter_map(|&index| meshes.get(index as usize));
-            let hit = if crossing {
-                sets.any(test)
-            } else {
-                let mut count = 0;
-                sets.all(|set| {
-                    count += 1;
-                    test(set)
-                }) && count > 0
-            };
-            if hit {
-                out.push(handle);
-            }
-        }
-        out
+                };
+                let mut sets = indices
+                    .iter()
+                    .filter_map(|&index| meshes.get(index as usize));
+                let hit = if crossing {
+                    sets.any(test)
+                } else {
+                    let mut count = 0;
+                    sets.all(|set| {
+                        count += 1;
+                        test(set)
+                    }) && count > 0
+                };
+                hit.then_some(handle)
+            })
+            .collect()
     }
 
     /// Parent INSERT handles whose block-internal solid meshes fall in a lasso.
@@ -14007,7 +14173,9 @@ impl Scene {
             || !self.previews.command_preview_hidden.is_empty()
             || !self.parametrics.hidden_dynamic_dimensions.is_empty()
             || self.session.visibility.mtext_editor_hidden.is_some()
-            || self.session.visibility.refedit_hidden.is_some();
+            || self.session.visibility.refedit_hidden.is_some()
+            || (self.session.visibility.hide_resolved_notes
+                && !self.session.visibility.resolved_notes.is_empty());
         let layer_walk = self.render_space_layer_walk(block_handle, style_viewport);
         let walk_hides = |layer: LayerRef<'doc>| {
             layer_walk.is_some_and(|walk| layer.is_some_and(|layer| !walk.contains(&layer.handle)))
@@ -14316,6 +14484,9 @@ impl Scene {
         let base_ok = is_model_block && frozen_empty;
         let resident = base_ok && view_aabb.is_none() && resident_memo_enabled();
         let memo_active = base_ok && (view_aabb.is_some() || resident);
+        if memo_active {
+            self.drop_memos_for_moved_depths();
+        }
         // Reported in one line below. `tess_ms` / `memo_misses` are assigned by
         // both branches; the rest exist only on the memo path and stay zero.
         let mut classify_ms = 0.0f64;

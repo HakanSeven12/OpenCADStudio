@@ -22,14 +22,16 @@ use crate::command::{CadCommand, CmdResult};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 
 /// Right-edge side-toolbar buttons shown while a BEDIT block-editor space is
-/// active: save the block edits and leave, or discard them.
+/// active: save the block edits and leave in one click (BSAVE, which keeps
+/// the editor open, stays on the ribbon and the command line), save as, or
+/// close with the save prompt.
 pub fn block_edit_tools() -> Vec<ToolDef> {
     vec![
         ToolDef {
-            id: "BSAVE",
-            label: "Save Block",
+            id: "BEDIT_SAVE",
+            label: "Save and Close Block Editor",
             icon: IconKind::Svg(include_bytes!("../../../../../../assets/icons/mt_ok.svg")),
-            event: ModuleEvent::Command("BSAVE".to_string()),
+            event: ModuleEvent::Command("BEDIT_SAVE".to_string()),
         },
         ToolDef {
             id: "BSAVEAS",

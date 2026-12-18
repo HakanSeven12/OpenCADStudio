@@ -282,8 +282,8 @@ pub struct UserSettings {
     pub polar: bool,
     pub polar_increment_deg: f32,
     pub zoom_wheel_reversed: bool,
-    /// PLANLOCK: the model view stays on the drafting plane. A command that
-    /// tilts it asks first; orbit gestures pan instead.
+    /// Drawings open with the 2D lock (PLANLOCK) on: the model view stays on
+    /// the drafting plane. Each drawing then has its own state.
     pub plan_lock: bool,
     /// MBUTTONPAN: the middle button pans (on) or a middle click opens the
     /// snap override menu at the cursor (off).
@@ -362,6 +362,11 @@ pub struct UserSettings {
     pub double_click_block_refedit: bool,
     /// When true, double-clicking a block with attributes opens ATTEDIT.
     pub double_click_block_attedit: bool,
+    /// The author name on review note entries; empty means the computer's
+    /// user name.
+    pub review_note_name: String,
+    /// Resolved review notes neither draw nor pick.
+    pub hide_resolved_review_notes: bool,
     /// What a right-click in the drawing area does (SHORTCUTMENU).
     pub right_click_mode: RightClickMode,
     /// Hold duration that turns a time-sensitive right-click into the menu,
@@ -648,6 +653,13 @@ pub struct UserSettings {
     /// when a drawing opens (see `crate::io::font_repo`).
     #[serde(default = "default_check_missing_fonts")]
     pub check_missing_fonts: bool,
+    /// Servers that drawings may use without a question: `\\\\name` for a file
+    /// server, the host name for a web server (see `crate::servers`).
+    #[serde(default)]
+    pub trusted_servers: Vec<String>,
+    /// Drawings may use every server without a question.
+    #[serde(default)]
+    pub allow_all_servers: bool,
     /// Look for a newer release each time the program starts (#4739); off,
     /// Help › Check for Updates still asks on demand.
     #[serde(default = "default_true")]
@@ -1082,6 +1094,8 @@ impl Default for UserSettings {
             select_similar_mode: crate::scene::SELECT_SIMILAR_DEFAULT,
             double_click_block_refedit: false,
             double_click_block_attedit: true,
+            review_note_name: String::new(),
+            hide_resolved_review_notes: false,
             right_click_mode: RightClickMode::ShortcutMenu,
             right_click_hold_ms: 250,
             context_submenus_beside: false,
@@ -1190,6 +1204,8 @@ impl Default for UserSettings {
             otrack: false,
             default_assoc_prompted: false,
             check_missing_fonts: true,
+            trusted_servers: Vec::new(),
+            allow_all_servers: false,
             check_updates_at_startup: true,
             app_menu_recent: true,
             start_recent: true,
@@ -1284,6 +1300,17 @@ impl Default for UserSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The name on review notes starts empty, so it follows the computer's
+    /// user name until the user types one in Options.
+    #[test]
+    fn review_note_name_starts_empty_and_options_sets_it() {
+        let mut settings = UserSettings::default();
+        assert_eq!(settings.review_note_name, "");
+        let msg = ocs_ui::ui::window::options::OptionsMsg::ReviewNoteNameChanged("Pat".into());
+        assert!(settings.apply_option(msg).is_none());
+        assert_eq!(settings.review_note_name, "Pat");
+    }
 
     /// The Options read-out has to say what a notch really does, or it is
     /// worse than no read-out. These are the percentages of the law in
@@ -1646,6 +1673,7 @@ impl UserSettings {
             M::PickBoxChanged(value) => self.pick_box = value.clamp(0, 50),
             M::DoubleClickBlockRefeditChanged(on) => self.double_click_block_refedit = on,
             M::DoubleClickBlockAtteditChanged(on) => self.double_click_block_attedit = on,
+            M::ReviewNoteNameChanged(name) => self.review_note_name = name,
             M::CursorTypeChanged(value) => self.cursor_type = value,
             M::QnewTemplateChanged(path) => self.qnew_template = path,
             M::TransmittalLayoutChanged(layout) => self.transmittal_layout = layout,

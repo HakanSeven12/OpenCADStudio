@@ -1,4 +1,4 @@
-//! Tab and Shift+Tab step through the fields of the panel pressed last. With
+//! Tab and Shift+Tab step through the controls of the panel pressed last. With
 //! no such panel, Tab stays the Dynamic Input key. (Properties applies its
 //! fields with a Tab of its own, see `prop_tab`.)
 
@@ -37,7 +37,7 @@ impl OpenCADStudio {
 
     /// Steps in `panel`, or gives the key to the drawing: the command line
     /// took the focus since the press, or a running command waits for input
-    /// and no field of the panel has the cursor.
+    /// and no control of the panel has the focus.
     pub(in crate::app) fn on_panel_tab(
         &mut self,
         panel: PanelId,
@@ -58,7 +58,7 @@ impl OpenCADStudio {
         self.update(Message::Shortcut(ShortcutMsg::Pressed(key.into())))
     }
 
-    /// Moves the focus to the next (or previous) field of `panel`. The field
+    /// Moves the focus to the next (or previous) control of `panel`. The field
     /// it leaves applies what was typed, as after a click elsewhere.
     pub(in crate::app) fn panel_focus_step(&self, panel: PanelId, forward: bool) -> Task<Message> {
         crate::ui::modal::focus_step(panel_focus_id(panel), forward)

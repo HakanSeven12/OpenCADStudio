@@ -463,6 +463,84 @@ pub enum TableOperation {
     /// writer cannot rewrite exactly (a hand-set range, a style whose title
     /// or axis titles differ). One undo step; returns `view` (API v68).
     CivilProfileViewStyleSet { view: Handle, style: Handle },
+    /// Create a TIN surface from triangles the plugin already has, as
+    /// LANDXMLIMPORT creates one: the triangles are kept as given. Each
+    /// triangle is three indices into `vertices`, counter-clockwise in plan.
+    /// `hidden` is empty (every triangle shows) or one flag per triangle. A
+    /// name a surface already has is refused, as is a layer that does not
+    /// exist and anything the drawing's codec refuses, with its message. One
+    /// undo step; returns the surface's handle (API v72).
+    CivilTinSurfaceCreate {
+        name: String,
+        layer: String,
+        vertices: Vec<[f64; 3]>,
+        triangles: Vec<[u32; 3]>,
+        hidden: Vec<bool>,
+    },
+    /// Create a civil alignment through `vertices` (easting, northing), as
+    /// LANDXMLIMPORT creates one. `curves` says what happens at each inner
+    /// vertex, so it has two entries fewer than `vertices`. An alignment
+    /// that starts on an arc gives the middle of the arc from the first
+    /// vertex to the second as `first_arc`. `start_station` is the station
+    /// of the first vertex. A name an alignment already has is numbered, as
+    /// on import. Refused for a layer that does not exist and for anything
+    /// the drawing's codec refuses, with its message. One undo step; returns
+    /// the alignment's handle (API v73).
+    CivilAlignmentCreate {
+        name: String,
+        layer: String,
+        start_station: f64,
+        vertices: Vec<[f64; 2]>,
+        first_arc: Option<[f64; 2]>,
+        curves: Vec<CivilAlignmentCurve>,
+    },
+    /// Create a layout profile on the civil alignment `alignment`, as
+    /// LANDXMLIMPORT creates one. `pvis` are (station, elevation), the
+    /// stations counted as the alignment counts them from its start station.
+    /// `curves` says what happens at each inner PVI, so it has two entries
+    /// fewer than `pvis`. Refused for a handle that is not an alignment, a
+    /// layer that does not exist and anything the drawing's codec refuses,
+    /// with its message. One undo step; returns the profile's handle
+    /// (API v74).
+    CivilProfileCreate {
+        alignment: Handle,
+        name: String,
+        layer: String,
+        pvis: Vec<[f64; 2]>,
+        curves: Vec<CivilProfileCurve>,
+    },
+}
+
+/// The vertical curve at an inner PVI, in
+/// [`TableOperation::CivilProfileCreate`].
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum CivilProfileCurve {
+    /// The grades meet at the PVI.
+    None,
+    /// A symmetric parabola of this length.
+    Parabola { length: f64 },
+    /// A parabola of these lengths before and after the PVI.
+    Asymmetric { before: f64, after: f64 },
+    /// A circular curve of this radius.
+    Circular { radius: f64 },
+}
+
+/// What an alignment does at an inner vertex, in
+/// [`TableOperation::CivilAlignmentCreate`].
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum CivilAlignmentCurve {
+    /// The straights meet at the vertex.
+    None,
+    /// An arc of this radius, tangent to the straights either side.
+    Arc { radius: f64 },
+    /// Clothoids of these lengths either side of an arc of this radius.
+    SpiralCurveSpiral {
+        spiral_in: f64,
+        radius: f64,
+        spiral_out: f64,
+    },
+    /// The segment from this vertex to the next is an arc through `mid`.
+    FixedArc { mid: [f64; 2] },
 }
 
 /// Write a layout's PLOTSETTINGS groups, as `TableOperation::LayoutSetPlotSettings`

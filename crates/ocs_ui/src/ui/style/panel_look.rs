@@ -594,6 +594,7 @@ pub fn button_style(
         border: border(edge, 6.0),
         shadow: Shadow::default(),
         snap: true,
+        focus_ring: None,
     }
 }
 
@@ -660,6 +661,7 @@ pub fn icon_button<'a, M: Clone + 'a>(
         },
         shadow: Shadow::default(),
         snap: true,
+        focus_ring: None,
     });
     tooltip(b, tip_box(tip), tooltip::Position::Top)
         .gap(4)
@@ -683,6 +685,7 @@ pub fn row_style(selected: bool, st: button::Status) -> button::Style {
         },
         shadow: Shadow::default(),
         snap: true,
+        focus_ring: None,
     }
 }
 
@@ -962,6 +965,7 @@ fn preview_arrow<'a, M: Clone + 'a>(icon: &'static [u8], m: Option<M>) -> Elemen
         border: border(BORDER(), 5.0),
         shadow: Shadow::default(),
         snap: true,
+        focus_ring: None,
     })
     .into()
 }
@@ -1009,6 +1013,7 @@ pub fn tool_button<'a, M: Clone + 'a>(
             border: border(if hot && danger { DANGER() } else { BORDER() }, 6.0),
             shadow: Shadow::default(),
             snap: true,
+            focus_ring: None,
         }
     })
     .into()
@@ -1040,6 +1045,7 @@ pub fn toggle_style(_: &Theme, st: toggler::Status) -> toggler::Style {
         text_color: None,
         border_radius: None,
         padding_ratio: 0.18,
+        focus_ring: None,
     }
 }
 
@@ -1419,6 +1425,7 @@ pub fn checkbox_style(_: &Theme, st: iced::widget::checkbox::Status) -> iced::wi
         icon_color: ON_ACCENT(),
         border: Border { color: edge, width: 1.0, radius: 4.0.into() },
         text_color: Some(if disabled { DISABLED() } else { TEXT() }),
+        focus_ring: None,
     }
 }
 
@@ -1435,6 +1442,7 @@ pub fn radio_style(_: &Theme, st: iced::widget::radio::Status) -> iced::widget::
         border_width: 1.0,
         border_color: if selected { ACCENT() } else if hovered { MUTED() } else { BORDER() },
         text_color: Some(TEXT()),
+        focus_ring: None,
     }
 }
 

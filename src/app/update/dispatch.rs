@@ -35,6 +35,7 @@ impl OpenCADStudio {
             Message::Image(msg) => self.update_image(msg),
             Message::FileImport(msg) => self.update_file_import(msg),
             Message::MissingFonts(msg) => self.update_missing_fonts(msg),
+            Message::Server(answer) => self.update_server_prompt(answer),
             Message::Pdf(msg) => self.update_pdf(msg),
             Message::AttachFile(AttachFileMsg::XAttachPick) => {
                 // Web: the browser hands back bytes, not a path — read them,
@@ -822,6 +823,12 @@ impl OpenCADStudio {
                 if self.active_modal == Some(super::super::ModalKind::MissingFonts) {
                     return self.update(Message::MissingFonts(MissingFontsMsg::Dismiss));
                 }
+                // Closing the question without an answer does not allow the server.
+                if self.active_modal == Some(super::super::ModalKind::ServerPrompt) {
+                    return self.update(Message::Server(
+                        crate::ui::window::server_prompt::ServerMsg::Refuse,
+                    ));
+                }
                 // The Options window's × and Esc behave like its Close button.
                 if self.active_modal == Some(super::super::ModalKind::Options) {
                     return self.update(Message::Options(OptionsMsg::Close));
@@ -922,6 +929,7 @@ impl OpenCADStudio {
             Message::Purge(msg) => self.on_purge_dialog(msg),
             Message::DwgProps(msg) => self.on_drawing_properties(msg),
             Message::GeographicLocation(msg) => self.on_geographic_location(msg),
+            Message::ReviewNote(msg) => self.on_review_note(msg),
             Message::SelectSimilarSettings(msg) => self.update_select_similar_settings(msg),
             Message::SaveWarning(msg) => self.update_save_warning(msg),
             Message::AutoSave => self.on_autosave(),

@@ -901,6 +901,7 @@ impl OpenCADStudio {
     /// which no image change reaches, are left as they are. On a large
     /// drawing their rebuild is most of the wait.
     pub(crate) fn post_image_ref_op(&mut self, i: usize) {
+        self.check_servers(i);
         self.resolve_image_paths(i);
         let tab = &mut self.tabs[i];
         let unloaded = &tab.xref_unloaded;
@@ -974,6 +975,7 @@ impl OpenCADStudio {
     }
 
     pub(crate) fn post_ref_op(&mut self, i: usize) {
+        self.check_servers(i);
         self.resolve_image_paths(i);
         if let Some(session) = &self.tabs[i].ifccad_session {
             session.invalidate_source_generation();
@@ -1023,18 +1025,7 @@ impl OpenCADStudio {
         // Full selection (nested rows included) with per-entry metadata, so
         // nested rows report per-entry errors instead of being silently
         // dropped by `actionable_selection` (mirrors the CLI arms).
-        let picked: Vec<(u64, String, crate::io::xref_model::RefKind, bool)> = {
-            let mut idx: Vec<usize> = self.xref_ui.xref_manager.selected.iter().copied().collect();
-            idx.sort_unstable();
-            idx.iter()
-                .filter_map(|idx| {
-                    self.xref_ui.xref_manager
-                        .entries
-                        .get(*idx)
-                        .map(|e| (e.key, e.name.clone(), e.kind, e.parent_key.is_some()))
-                })
-                .collect()
-        };
+        let picked = self.xref_reload_selection();
         if picked.is_empty() {
             self.command_line
                 .push_info(crate::t!("Select a reference first.").as_ref());
@@ -1111,6 +1102,7 @@ impl OpenCADStudio {
                 self.tabs[i].scene.bump_geometry();
             }
             XrefPaletteOp::Reload => {
+                self.check_servers_again(i);
                 let base_dir: std::path::PathBuf = host
                     .as_ref()
                     .and_then(|p| p.parent().map(|p| p.to_path_buf()))
@@ -1129,51 +1121,7 @@ impl OpenCADStudio {
                     })
                     .map(|(key, name, _, _)| (*key, name.clone()))
                     .collect();
-                for (_, name, kind, is_nested) in &picked {
-                    if *is_nested {
-                        self.command_line.push_error(crate::tf!(
-                            "XREF: cannot reload nested reference '{}'. Reload it in its host drawing.",
-                            name
-                        ).as_ref());
-                    } else if *kind == crate::io::xref_model::RefKind::Underlay {
-                        // An underlay reloads by clearing its definition's unloaded state.
-                        for (key, row_name, row_kind, _) in &picked {
-                            if row_kind != kind || row_name != name {
-                                continue;
-                            }
-                            let handle = document::types::Handle::new(*key);
-                            if let Some(document::objects::ObjectType::UnderlayDefinition(def)) =
-                                self.tabs[i].scene.session.document.objects.get_mut(&handle)
-                            {
-                                def.unloaded = false;
-                                done += 1;
-                            }
-                            self.tabs[i].xref_unloaded.remove(key);
-                        }
-                        self.tabs[i].scene.reseed_underlays();
-                    } else if *kind == crate::io::xref_model::RefKind::PointCloud {
-                        // A point cloud reloads by setting its definition loaded.
-                        for (key, row_name, row_kind, _) in &picked {
-                            if row_kind == kind && row_name == name {
-                                crate::io::xref::set_point_cloud_loaded(
-                                    &mut self.tabs[i].scene.session.document,
-                                    document::types::Handle::new(*key),
-                                    true,
-                                );
-                                done += 1;
-                            }
-                        }
-                        self.tabs[i].scene.bump_geometry();
-                    } else if *kind == crate::io::xref_model::RefKind::Image {
-                        let keys: Vec<u64> = picked
-                            .iter()
-                            .filter(|(_, n, k, _)| k == kind && n == name)
-                            .map(|(key, ..)| *key)
-                            .collect();
-                        self.reload_image_refs(i, &keys);
-                        done += 1;
-                    }
-                }
+                done += self.reload_other_rows(i, &picked);
                 let handles: rustc_hash::FxHashSet<document::types::Handle> = self.tabs[i]
                     .scene
                     .session.document
@@ -1353,6 +1301,73 @@ impl OpenCADStudio {
         }
         self.refresh_xref_manager();
     }
+
+    pub(crate) fn xref_reload_selection(&self) -> Vec<(u64, String, crate::io::xref_model::RefKind, bool)> {
+        let picked: Vec<(u64, String, crate::io::xref_model::RefKind, bool)> = {
+            let mut idx: Vec<usize> = self.xref_ui.xref_manager.selected.iter().copied().collect();
+            idx.sort_unstable();
+            idx.iter()
+                .filter_map(|idx| {
+                    self.xref_ui.xref_manager
+                        .entries
+                        .get(*idx)
+                        .map(|e| (e.key, e.name.clone(), e.kind, e.parent_key.is_some()))
+                })
+                .collect()
+        };
+        picked
+    }
+
+    pub(crate) fn reload_other_rows(&mut self, i: usize, picked: &[(u64, String, crate::io::xref_model::RefKind, bool)]) -> usize {
+        let mut done = 0;
+        for (_, name, kind, is_nested) in picked {
+            if *is_nested {
+                self.command_line.push_error(crate::tf!(
+                    "XREF: cannot reload nested reference '{}'. Reload it in its host drawing.",
+                    name
+                ).as_ref());
+            } else if *kind == crate::io::xref_model::RefKind::Underlay {
+                // An underlay reloads by clearing its definition's unloaded state.
+                for (key, row_name, row_kind, _) in picked {
+                    if row_kind != kind || row_name != name {
+                        continue;
+                    }
+                    let handle = document::types::Handle::new(*key);
+                    if let Some(document::objects::ObjectType::UnderlayDefinition(def)) =
+                        self.tabs[i].scene.session.document.objects.get_mut(&handle)
+                    {
+                        def.unloaded = false;
+                        done += 1;
+                    }
+                    self.tabs[i].xref_unloaded.remove(key);
+                }
+                self.tabs[i].scene.reseed_underlays();
+            } else if *kind == crate::io::xref_model::RefKind::PointCloud {
+                // A point cloud reloads by setting its definition loaded.
+                for (key, row_name, row_kind, _) in picked {
+                    if row_kind == kind && row_name == name {
+                        crate::io::xref::set_point_cloud_loaded(
+                            &mut self.tabs[i].scene.session.document,
+                            document::types::Handle::new(*key),
+                            true,
+                        );
+                        done += 1;
+                    }
+                }
+                self.tabs[i].scene.bump_geometry();
+            } else if *kind == crate::io::xref_model::RefKind::Image {
+                let keys: Vec<u64> = picked
+                    .iter()
+                    .filter(|(_, n, k, _)| k == kind && n == name)
+                    .map(|(key, ..)| *key)
+                    .collect();
+                self.reload_image_refs(i, &keys);
+                done += 1;
+            }
+        }
+        done
+    }
+
 
     /// Reload every direct drawing reference (toolbar Reload All). Same
     /// engine path as `XRELOAD`: undo snapshot, session flags cleared,

@@ -12,6 +12,18 @@ DWG, DXF, backup (`.bak`) and autosave (`.sv$`) files can all be opened.
 
 **Missing fonts and references.** When a drawing uses fonts or external references that cannot be found, it still opens: substitute fonts are used and missing references are listed in the External References palette.
 
+**Files on a server.** A drawing can name files on a file server (`\\server\share`) or a web server (`https://...`). The drawing opens without them, and Open CAD Studio asks if you allow the server. Allow only servers that you know: a server can see that you opened the drawing, and a file server also gets your sign-in.
+
+- **Allow** loads the files. All drawings can use this server until you close the program.
+- **Always allow this server** also keeps the answer for the next time.
+- **Don't allow** leaves the files out. The drawing asks again the next time you open it, or when you reload its references.
+
+A sheet set, a sheet list for `PUBLISH` (`.dsd`) and a node graph can name files on a server too, and they ask in the same way. After **Don't allow**, a sheet set does not open (one that is open keeps its sheets as they were), a sheet list publishes its other sheets, and a node gives nothing. A sheet list that writes its PDF files to that server publishes nothing.
+
+The servers that you always allow are in **Options › Open and Save › Files on a Server**. There you can add and remove a server. **Allow all servers without a question** is for an office that keeps all its files on servers: then any drawing can contact any server. A change counts for the files that load after it.
+
+Open CAD Studio does not ask about mapped drives (such as `Z:`), about the server that you open a drawing from, or about a server that you pick a file from. A run without a window, such as a batch conversion, does not ask: it leaves the files out and prints a message.
+
 ## Saving
 
 | Command | Key | What it does |
@@ -20,7 +32,7 @@ DWG, DXF, backup (`.bak`) and autosave (`.sv$`) files can all be opened.
 | `SAVEAS` | Ctrl+Shift+S | Saves under a new name, type or version. |
 | `SAVEALL` | | Saves every open drawing. |
 
-**Versions.** Both DWG and DXF can be saved as any version from R14 up to 2018. Choose an older version when the drawing goes to someone with an older program. Choose the default (2018) otherwise: it keeps everything.
+**Versions.** Both DWG and DXF can be saved as any version from R14 up to 2018. Choose an older version when the drawing goes to someone with an older program. Choose the default (2018) otherwise: it keeps everything. When an older version cannot keep something in the drawing (some drawing properties, MTEXT columns or backgrounds, the multiline text of review notes), the save lists it first and asks whether to save anyway.
 
 **Backups.** When you save over a drawing, the previous file is kept as `name.bak` (turn this off with `ISAVEBAK`). Rename a `.bak` to `.dwg`, or simply open it, to get the earlier version back.
 

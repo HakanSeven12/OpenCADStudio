@@ -1240,7 +1240,10 @@ impl OpenCADStudio {
 impl OpenCADStudio {
     pub(super) fn update_background(&mut self, msg: BackgroundMsg) -> Task<Message> {
         match msg {
-            BackgroundMsg::GraphFileRead(read) => self.finish_graph_file_read(*read),
+            BackgroundMsg::GraphFileRead(read) => {
+                self.finish_graph_file_read(*read);
+                Task::none()
+            }
             BackgroundMsg::GraphLoadRead(tab_id, generation, read) => {
                 self.finish_control_graph_load(tab_id, generation, read)
             }
@@ -1424,6 +1427,20 @@ impl OpenCADStudio {
             }
             SpaceMouseMsg::Mode(mode) => {
                 self.prefs.spacemouse.mode = mode;
+                // The user asks for rotation, which the 2D lock would stop.
+                let i = self.active_tab;
+                if mode == crate::input::spacemouse::NavigationMode::ThreeD
+                    && self.plan_lock_on(i)
+                    && self.tabs[i].scene.session.current_layout == "Model"
+                {
+                    self.set_plan_lock(false);
+                    self.command_line
+                        .push_info(&crate::t!("2D lock turned off."));
+                }
+                Task::none()
+            }
+            SpaceMouseMsg::Zoom(zoom) => {
+                self.prefs.spacemouse.zoom = zoom;
                 Task::none()
             }
             SpaceMouseMsg::PanSpeed(speed) => {

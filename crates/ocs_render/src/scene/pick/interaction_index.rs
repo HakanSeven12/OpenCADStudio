@@ -2334,6 +2334,56 @@ impl InteractionCandidates {
         }
     }
 
+    /// Take the block-copy stubs whose whole box projects inside `frustum`
+    /// out of an indexed query, before `materialize_stubs` expands them, and
+    /// return their owners' names. A crossing box catches such a copy
+    /// without testing its wires, so expanding it is wasted work: a window
+    /// over 50 000 block references spent ~230 ms there (#1872).
+    pub fn take_contained_stubs(&mut self, frustum: &ScreenRectFrustum) -> Vec<String> {
+        let Some(indices) = self.wire_indices.as_mut() else {
+            return Vec::new();
+        };
+        let wires = &self.wires;
+        let mut prototypes: rustc_hash::FxHashMap<*const Vec<WireModel>, Option<(f64, f64)>> =
+            rustc_hash::FxHashMap::default();
+        let mut owners = Vec::new();
+        indices.retain(|&index| {
+            let Some(wire) = wires.slot(index) else {
+                return true;
+            };
+            let Some(stub) = wire.stub() else {
+                return true;
+            };
+            if wire.snap_only || wire.reference_only {
+                return true;
+            }
+            let [x0, y0, x1, y1] = wire.aabb.map(f64::from);
+            if ![x0, y0, x1, y1].iter().all(|v| v.is_finite()) {
+                return true;
+            }
+            let Some((z0, z1)) = *prototypes
+                .entry(Arc::as_ptr(&stub.prototype))
+                .or_insert_with(|| prototype_pickable_z(&stub.prototype))
+            else {
+                return true;
+            };
+            // The stored box is f32: grow it by its rounding, so the test
+            // stays on the safe side.
+            let pad = [x0, y0, x1, y1].iter().fold(0.0f64, |m, v| m.max(v.abs()))
+                * f64::from(f32::EPSILON)
+                * 2.0;
+            let contained = frustum.aabb_contained(
+                [x0 - pad, y0 - pad, z0 + stub.delta[2]],
+                [x1 + pad, y1 + pad, z1 + stub.delta[2]],
+            );
+            if contained {
+                owners.push(wire.name.to_string());
+            }
+            !contained
+        });
+        owners
+    }
+
     /// The candidates with every block-copy stub among them expanded into
     /// the wires it stands for, so snapping and picking see each copy. With
     /// an XY query, only the wires near it are kept, the copies' and the
@@ -2957,6 +3007,63 @@ impl ScreenRectFrustum {
         }
         true
     }
+
+    /// Whether the whole box projects inside the rectangle, in front of
+    /// the eye: every corner on the inner side of all four planes.
+    #[inline]
+    pub fn aabb_contained(&self, mins: [f64; 3], maxs: [f64; 3]) -> bool {
+        if !self.valid {
+            return false;
+        }
+        let lo = glam::Vec3::new(
+            (mins[0] - self.eye.x) as f32,
+            (mins[1] - self.eye.y) as f32,
+            (mins[2] - self.eye.z) as f32,
+        );
+        let hi = glam::Vec3::new(
+            (maxs[0] - self.eye.x) as f32,
+            (maxs[1] - self.eye.y) as f32,
+            (maxs[2] - self.eye.z) as f32,
+        );
+        let min_w = self.w_pos.dot(lo) + self.w_neg.dot(hi) + self.w_d;
+        if !min_w.is_finite() || min_w <= 1e-6 {
+            return false;
+        }
+        self.planes.iter().all(|&(p_pos, p_neg, d)| {
+            let min_val = p_pos.dot(lo) + p_neg.dot(hi) + d;
+            min_val.is_finite() && min_val >= 1e-5 * (d.abs() + 1.0)
+        })
+    }
+}
+
+/// The height range of a block copy's prototype, when one of its wires
+/// would be caught by a crossing box that holds it: `None` when nothing in
+/// it is pickable, or when a part of it has no box to measure.
+fn prototype_pickable_z(prototype: &[WireModel]) -> Option<(f64, f64)> {
+    fn pickable(wire: &WireModel) -> bool {
+        if wire.snap_only || wire.reference_only {
+            return false;
+        }
+        match wire.stub() {
+            Some(stub) => stub.prototype.iter().any(pickable),
+            None => wire.points.iter().any(|p| p.iter().all(|v| v.is_finite())),
+        }
+    }
+    if !prototype.iter().any(pickable) {
+        return None;
+    }
+    let mut z = (f64::INFINITY, f64::NEG_INFINITY);
+    for inner in prototype {
+        match finite_wire_aabb3(inner) {
+            Some(b) => {
+                z.0 = z.0.min(b[2]);
+                z.1 = z.1.max(b[5]);
+            }
+            None if holds_nothing(inner) => {}
+            None => return None,
+        }
+    }
+    (z.0 <= z.1).then_some(z)
 }
 
 fn aabb_overlaps(a: [f64; 4], b: [f64; 4]) -> bool {

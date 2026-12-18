@@ -1093,6 +1093,41 @@ mod data_node_tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// A graph can come from another person: no node uses a server that is
+    /// not allowed.
+    #[test]
+    fn nodes_use_a_server_only_after_it_is_allowed() {
+        let folder = tempfile::tempdir().unwrap();
+        let Some(share) = crate::servers::for_tests::Share::of(folder.path()) else {
+            return;
+        };
+        let pdf = folder.path().join("plan.pdf");
+        lopdf::Document::with_version("1.5").save(&pdf).unwrap();
+        let mut app = crate::app::OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let underlays = |app: &crate::app::OpenCADStudio| {
+            let document = &app.tabs[app.active_tab].scene.session.document;
+            let underlay =
+                |e: &&document::EntityType| matches!(e, document::EntityType::Underlay(_));
+            document.entities().filter(underlay).count()
+        };
+        let csv = json!({"rows": [["a"]], "path": share.path("out.csv")});
+        let plan = json!({"file": share.path("plan.pdf"), "point": {"x": 0.0, "y": 0.0}});
+
+        let writer = add(&mut app, "Write CSV", csv.clone());
+        assert_eq!(output(&app, writer, "written"), json!(false));
+        assert!(!folder.path().join("out.csv").exists());
+        add(&mut app, "PDF Underlay", plan.clone());
+        assert_eq!(underlays(&app), 0);
+
+        share.allow();
+        let writer = add(&mut app, "Write CSV", csv);
+        assert_eq!(output(&app, writer, "written"), json!(true));
+        assert!(folder.path().join("out.csv").exists());
+        add(&mut app, "PDF Underlay", plan);
+        assert!(underlays(&app) > 0);
+    }
+
     /// A list on a scalar input runs the node once per item.
     #[test]
     fn data_nodes_lace_over_lists() {

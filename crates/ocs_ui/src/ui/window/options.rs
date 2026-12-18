@@ -1,5 +1,6 @@
 #[cfg(not(target_arch = "wasm32"))]
 pub mod graphics;
+pub mod servers;
 pub mod spacemouse;
 use crate::entities::entry::{EntryConventions, InchMarks, TrigUnit, UnitlessReading};
 use crate::ui::message::Message;
@@ -113,8 +114,14 @@ pub struct AppPrefs {
     pub insunits_def_target: i16,
     /// ZOOMWHEEL: reverse the mouse-wheel zoom direction.
     pub zoom_wheel_reversed: bool,
-    /// PLANLOCK: the model view stays on the drafting plane.
+    /// Drawings open with the 2D lock (PLANLOCK) on.
     pub plan_lock: bool,
+    /// Drawings may use every server without a question.
+    pub allow_all_servers: bool,
+    /// The servers that drawings may use without a question.
+    pub trusted_servers: Vec<String>,
+    /// The server that is being typed to add.
+    pub server_input: String,
     /// Which mouse gestures pan and orbit the model view.
     pub navigation_style: crate::ui::prefs::NavigationStyle,
     /// Scroll pans and Ctrl+scroll zooms (touchpads).
@@ -357,6 +364,7 @@ pub fn view_window<'a>(
     qnew_template: &'a str,
     double_click_block_refedit: bool,
     double_click_block_attedit: bool,
+    review_note_name: &'a str,
     cursor_type: CursorType,
     crosshair_color: Option<[u8; 3]>,
     crosshair_color_input: &'a str,
@@ -665,6 +673,7 @@ pub fn view_window<'a>(
                     .desc(crate::tr!("options", "transmittal-layout-help")),
                 ],
             ),
+            servers::section(&prefs),
         ]
     } else {
         Vec::new()
@@ -1592,12 +1601,11 @@ pub fn view_window<'a>(
                     .width(CONTROL_WIDTH),
                 ),
                 Setting::new(
-                    crate::t!("Lock the model view to the drafting plane"),
+                    crate::t!("Open drawings with the 2D lock on"),
                     switch(prefs.plan_lock)
                         .on_toggle(|v0| Message::Options(OptionsMsg::PlanLockChanged(v0))),
                 )
-                .desc(crate::t!("Orbit gestures pan instead, and a command that tilts the view asks first.").into_owned())
-                .var("PLANLOCK")],
+                .desc(crate::t!("The lock keeps the model view on the drafting plane. Each drawing has its own lock, on the ViewCube.").into_owned())],
             ),
             Section::new(
                 crate::t!("Zoom"),
@@ -1909,6 +1917,18 @@ pub fn view_window<'a>(
                     )
                     .var("ATTEDIT"),
                 ],
+            ),
+            Section::new(
+                crate::tr!("review-note-dialog", "options-section"),
+                vec![Setting::new(
+                    crate::tr!("review-note-dialog", "options-name"),
+                    text_input(crate::tr!("review-note-dialog", "options-name-hint").as_str(), review_note_name)
+                        .style(crate::ui::style::panel_look::input_style)
+                        .size(13)
+                        .padding([6, 10])
+                        .on_input(|v0| Message::Options(OptionsMsg::ReviewNoteNameChanged(v0)))
+                        .width(CONTROL_WIDTH),
+                )],
             ),
             Section::new(
                 crate::t!("Drawing Units"),
@@ -2652,6 +2672,7 @@ pub enum OptionsMsg {
     DoubleClickBlockRefeditChanged(bool),
     /// Choose whether double-clicking a block with attributes starts ATTEDIT.
     DoubleClickBlockAtteditChanged(bool),
+    ReviewNoteNameChanged(String),
     /// AUTOCOMPLETEMODE: whether typing lists the matching commands.
     AutocompleteChanged(bool),
     CommandDescriptionsChanged(bool),
@@ -2697,6 +2718,13 @@ pub enum OptionsMsg {
     /// Toggle keeping a `.bak` copy when overwriting a drawing (ISAVEBAK).
     BackupOnSaveChanged(bool),
     CheckMissingFontsChanged(bool),
+    /// Drawings may use every server without a question.
+    AllowAllServersChanged(bool),
+    /// The text of the server to add.
+    ServerInputChanged(String),
+    /// Adds the typed server to the allowed ones.
+    AddServer,
+    RemoveServer(String),
     /// Look for a newer release each time the program starts.
     CheckUpdatesAtStartupChanged(bool),
     AppMenuRecentChanged(bool),
@@ -2712,7 +2740,7 @@ pub enum OptionsMsg {
     ClipromptLinesChanged(i32),
     /// Toggle reversing the mouse-wheel zoom direction (ZOOMWHEEL).
     ZoomWheelReversedChanged(bool),
-    /// Toggle the lock of the model view to the drafting plane (PLANLOCK).
+    /// Whether drawings open with the 2D lock (PLANLOCK) on.
     PlanLockChanged(bool),
     NavigationStyleChanged(crate::ui::prefs::NavigationStyle),
     TouchpadPanChanged(bool),

@@ -4180,6 +4180,9 @@ pub fn command_start(name: &str) -> Option<&'static CommandStart> {
 pub fn command_summary(name: &str) -> Option<&'static str> {
     static SUMMARIES: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/command_summaries.rs"));
     let name = name.trim_start_matches(['\'', '_']).to_ascii_uppercase();
+    if let Some(summary) = ocs_base::i18n::command_summary(&name) {
+        return Some(summary);
+    }
     SUMMARIES
         .binary_search_by(|(key, _)| (*key).cmp(name.as_str()))
         .ok()
@@ -4252,6 +4255,23 @@ mod constraint_registry_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each translated summary names a command or variable that has an
+    /// English one, so a renamed page cannot leave a stale line (#3191).
+    #[test]
+    fn translated_summaries_name_known_commands() {
+        static SUMMARIES: &[(&str, &str)] =
+            include!(concat!(env!("OUT_DIR"), "/command_summaries.rs"));
+        let german = include_str!("../../../../locales/de-DE/command-summaries.txt");
+        let mut count = 0;
+        for line in german.lines().filter(|line| !line.starts_with('#')) {
+            let (name, summary) = line.split_once(" = ").expect(line);
+            assert!(!summary.trim().is_empty(), "{line}");
+            assert!(SUMMARIES.iter().any(|(key, _)| *key == name), "{name}");
+            count += 1;
+        }
+        assert!(count > 1000, "{count}");
+    }
 
     #[test]
     fn mid2point_command() {

@@ -715,10 +715,17 @@ fn grid_row<'a>(state: &'a TraverseEditor, k: usize) -> Element<'a, Message> {
             .on_input(move |v| msg(TraverseMsg::Edit(k, c, v)))
             .on_submit(msg(TraverseMsg::Commit));
         let input: Element<'a, Message> = if c == Cell::Occupied {
-            row![input, kit::tool_button(crate::ui::icons::tinted(ICON_PICK, 12.0, chrome::text), t!("Select a point").into_owned(), Some(msg(TraverseMsg::PickPoint(k))), false)]
-                .spacing(1)
-                .align_y(iced::Center)
-                .into()
+            row![
+                input,
+                kit::row_tool_button(
+                    crate::ui::icons::tinted(ICON_PICK, 12.0, chrome::text),
+                    t!("Select a point").into_owned(),
+                    Some(msg(TraverseMsg::PickPoint(k)))
+                )
+            ]
+            .spacing(1)
+            .align_y(iced::Center)
+            .into()
         } else {
             input.into()
         };

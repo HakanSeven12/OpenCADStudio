@@ -67,13 +67,34 @@ pub fn tool_button<'a>(
     message: Option<Message>,
     active: bool,
 ) -> Element<'a, Message> {
-    let b = button(container(icon).center(Length::Fill))
+    tooltip(tool_square(icon, message, active), tip, TipPosition::Bottom)
+}
+
+/// [`tool_button`] beside a field in a table row. Tab passes over it, so it
+/// goes from field to field.
+pub fn row_tool_button<'a>(
+    icon: impl Into<Element<'a, Message>>,
+    tip: impl Into<String>,
+    message: Option<Message>,
+) -> Element<'a, Message> {
+    tooltip(
+        tool_square(icon, message, false).focusable(false),
+        tip,
+        TipPosition::Bottom,
+    )
+}
+
+fn tool_square<'a>(
+    icon: impl Into<Element<'a, Message>>,
+    message: Option<Message>,
+    active: bool,
+) -> button::Button<'a, Message> {
+    button(container(icon).center(Length::Fill))
         .on_press_maybe(message)
         .width(Length::Fixed(km::TOOL_H))
         .height(Length::Fixed(km::TOOL_H))
         .padding(0)
-        .style(flat_button_style(active));
-    tooltip(b, tip, TipPosition::Bottom)
+        .style(flat_button_style(active))
 }
 
 /// A toolbar icon: `art` at the row icon size in the text colour (the

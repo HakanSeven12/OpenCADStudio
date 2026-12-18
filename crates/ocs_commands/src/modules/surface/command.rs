@@ -526,7 +526,7 @@ impl CadCommand for SurfaceCommand {
             // Enter with nothing selected ends the command.
             Some(Step::Objects { slot, filter, .. })
                 if self.request.objects[slot].is_empty()
-                    && !matches!(filter, Filter::TinSurfaces | Filter::CogoPoints | Filter::OptionalPaths | Filter::Gradings | Filter::OptionalAlignments) =>
+                    && !matches!(filter, Filter::TinSurfaces | Filter::CogoPoints | Filter::SurfacePoints | Filter::OptionalPaths | Filter::Gradings | Filter::OptionalAlignments) =>
             {
                 CmdResult::Done
             }

@@ -397,7 +397,7 @@ pub fn steps(name: &str) -> Option<Vec<Step>> {
             Step::Accept { prompt: "Press Enter to create the label style or [Name/Text height/Color/Orientation]:", options: LABEL_STYLE_OPTIONS },
         ],
         "-CREATESURFACE" => vec![
-            Step::Objects { prompt: "Select COGO points or points to make the surface of:", filter: SurfacePoints, slot: 0 },
+            Step::Objects { prompt: "Select COGO points or points to make the surface of or press Enter for none:", filter: SurfacePoints, slot: 0 },
             Step::Objects { prompt: "Select lines or polylines to use as breaklines or press Enter for none:", filter: OptionalPaths, slot: 1 },
             Step::Objects { prompt: "Select a closed polyline as the outer boundary or press Enter for none:", filter: OptionalPaths, slot: 2 },
         ],

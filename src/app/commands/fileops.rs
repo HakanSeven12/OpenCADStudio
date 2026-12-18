@@ -2295,9 +2295,16 @@ ZOOM EXTENTS
         let _ = app.dispatch_command("ETRANSMIT");
         type_line(&mut app, "");
         assert!(!app.tabs[i].dirty, "Yes saved the drawing");
-        let packaged = read(&output, "root.dxf");
-        assert_ne!(packaged, saved);
-        assert_eq!(packaged, std::fs::read(&source).unwrap());
+        // The package may rewrite a reference (a font found on this machine)
+        // and so re-encode the drawing: compare what it holds, not its bytes.
+        let lines = |bytes: &[u8]| {
+            let text = String::from_utf8_lossy(bytes);
+            let rows: Vec<&str> = text.lines().map(str::trim).collect();
+            rows.windows(2).filter(|w| w[0] == "0" && w[1] == "LINE").count()
+        };
+        assert_eq!(lines(&saved), 0);
+        assert_eq!(lines(&read(&output, "root.dxf")), 1, "the saved line is in the package");
+        assert_eq!(lines(&std::fs::read(&source).unwrap()), 1);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

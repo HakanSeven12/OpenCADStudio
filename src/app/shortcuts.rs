@@ -532,18 +532,15 @@ impl OpenCADStudio {
             "SPACEMOUSETOP" => Message::ViewCube(ViewCubeMsg::Home),
             "SPACEMOUSE" => Message::SpaceMouse(SpaceMouseMsg::Preferences),
             "SPACEMOUSEPAUSE" => Message::SpaceMouse(SpaceMouseMsg::Pause),
-            "SPACEMOUSEPAN" => {
-                Message::SpaceMouse(SpaceMouseMsg::Mode(crate::input::spacemouse::NavigationMode::PanOnly))
+            "SPACEMOUSEPAN" | "SPACEMOUSEPANZOOM" => {
+                self.prefs.spacemouse.zoom = action == "SPACEMOUSEPANZOOM";
+                Message::SpaceMouse(SpaceMouseMsg::Mode(
+                    crate::input::spacemouse::NavigationMode::TwoD,
+                ))
             }
-            "SPACEMOUSEPANZOOM" => {
-                Message::SpaceMouse(SpaceMouseMsg::Mode(crate::input::spacemouse::NavigationMode::PanZoom))
-            }
-            "SPACEMOUSEAUTO" => {
-                Message::SpaceMouse(SpaceMouseMsg::Mode(crate::input::spacemouse::NavigationMode::Auto))
-            }
-            "SPACEMOUSE3D" => {
-                Message::SpaceMouse(SpaceMouseMsg::Mode(crate::input::spacemouse::NavigationMode::Full3D))
-            }
+            "SPACEMOUSEAUTO" | "SPACEMOUSE3D" => Message::SpaceMouse(SpaceMouseMsg::Mode(
+                crate::input::spacemouse::NavigationMode::ThreeD,
+            )),
             "FINALIZE" => Message::CommandLine(CommandLineMsg::Finalize),
             "COMMANDSPACE" => Message::CommandLine(CommandLineMsg::Space),
             "CANCEL" => Message::CommandLine(CommandLineMsg::Escape),

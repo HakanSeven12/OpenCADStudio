@@ -17,7 +17,7 @@ pub use ocs_ifc as ifc_plan;
 // names them by.
 #[cfg(not(target_arch = "wasm32"))]
 pub use ocs_base::network;
-pub use ocs_base::{config, i18n, par, paths, perf, sys, wildcard, xml_depth};
+pub use ocs_base::{config, i18n, par, paths, perf, servers, sys, wildcard, xml_depth};
 pub use ocs_base::{perf_record, t, tf, tr};
 #[cfg(not(target_arch = "wasm32"))]
 pub use ocs_model::parametric;

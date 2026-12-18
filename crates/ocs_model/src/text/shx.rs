@@ -191,7 +191,7 @@ pub fn file_on_disk(path: &str) -> bool {
     }
     #[cfg(test)]
     DISK_CHECKS.with(|count| count.set(count.get() + 1));
-    let found = std::path::Path::new(path).is_file();
+    let found = crate::servers::allowed(path) && std::path::Path::new(path).is_file();
     #[cfg(not(target_arch = "wasm32"))]
     if !found {
         if let Ok(mut missing) = missing_files().lock() {
@@ -233,6 +233,10 @@ thread_local! {
 }
 
 pub fn load_file(path: &str) -> Option<Arc<ShxFile>> {
+    // Before the cache: the answer changes when the user allows the server.
+    if !crate::servers::allowed(path) {
+        return None;
+    }
     if let Ok(c) = file_cache().lock() {
         if let Some(hit) = bounded_get(&c, path) {
             return hit.clone();

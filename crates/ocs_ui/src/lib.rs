@@ -15,7 +15,7 @@ pub mod ui;
 
 // The layers below, under the paths the UI names them by.
 pub use ocs_base::{
-    config, i18n, icon_assets, sys, sysinfo, text_match, xml_depth, APP_VERSION,
+    config, i18n, icon_assets, servers, sys, sysinfo, text_match, xml_depth, APP_VERSION,
 };
 pub use ocs_base::{t, tf, tr};
 pub use ocs_commands::{command, entity_creation, loader, modules, output, plugin_catalog};

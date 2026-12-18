@@ -207,7 +207,9 @@ pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Ele
     // IFC warning status area: reserve room during loading; keep the footer reachable.
     let status: Option<Element<'_, Message>> = if state.pending {
         Some(
-            text(if state.model.is_some() {
+            text(if state.model.is_some() && state.xref.is_some() {
+                crate::tr!("ifc-xref", "attaching")
+            } else if state.model.is_some() {
                 crate::tr!("ifc2plan", "generating")
             } else {
                 crate::tr!("ifc2plan", "reading")

@@ -6,7 +6,7 @@ use document::EntityType;
 use ocs_survey::alignment_in::{Alignment, Corner, Crest};
 
 #[derive(Default)]
-pub(super) struct Made {
+pub(crate) struct Made {
     /// The alignments and profiles added.
     pub handles: Vec<document::Handle>,
     pub alignments: usize,
@@ -16,7 +16,7 @@ pub(super) struct Made {
 /// Adds `alignments`, each on the layer `layer` gives it (which must exist).
 /// A name the drawing already has is numbered. A part that could not be made
 /// is described in `errors`.
-pub(super) fn add_all(doc: &mut document::CadDocument, alignments: &[Alignment], layer: impl Fn(&Alignment) -> String, errors: &mut Vec<String>) -> Made {
+pub(crate) fn add_all(doc: &mut document::CadDocument, alignments: &[Alignment], layer: impl Fn(&Alignment) -> String, errors: &mut Vec<String>) -> Made {
     let mut named: Vec<String> = doc
         .entities()
         .filter_map(|e| match e {

@@ -74,6 +74,13 @@ impl SourceRegistry {
         self.map.get(path).cloned()
     }
 
+    fn remove(&mut self, path: &str) {
+        if let Some(old) = self.map.remove(path) {
+            self.total = self.total.saturating_sub(old.len());
+            self.order.retain(|key| key != path);
+        }
+    }
+
     pub(crate) fn contains(&self, path: &str) -> bool {
         self.map.contains_key(path)
     }
@@ -129,6 +136,20 @@ pub fn insert_source(path: &str, bytes: Arc<Vec<u8>>) {
 /// while native builds also benefit by avoiding a second disk read.
 pub fn register_source(path: &str, bytes: Arc<Vec<u8>>) {
     insert_source(path, bytes);
+    forget_pages(path);
+}
+
+/// Forgets the bytes registered for `path` and the pages made from them: the
+/// file itself is read next.
+pub fn forget_source(path: &str) {
+    pdf_registry()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .remove(path);
+    forget_pages(path);
+}
+
+fn forget_pages(path: &str) {
     page_cache()
         .lock()
         .unwrap_or_else(|error| error.into_inner())
@@ -189,7 +210,10 @@ pub fn source_bytes(path: &str) -> Option<Arc<Vec<u8>>> {
 
     #[cfg(not(target_arch = "wasm32"))]
     {
-        std::fs::read(path).ok().map(Arc::new)
+        crate::servers::allowed(path)
+            .then(|| std::fs::read(path).ok())
+            .flatten()
+            .map(Arc::new)
     }
     #[cfg(target_arch = "wasm32")]
     {

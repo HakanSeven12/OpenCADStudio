@@ -36,7 +36,16 @@ text-panel = Text
 2. Edit `locales/<language>/opencadstudio.ftl`, for example `locales/fr-FR/opencadstudio.ftl`. Search for the English text in `locales/en-US/opencadstudio.ftl` to find its key, then the same key in your language's file.
 3. Open a pull request. Small pull requests (one area of the interface at a time) are reviewed fastest.
 
-To see your change, build and run the app as described in the repository's README and choose the language under **Options › General**.
+To see your change without building the app, put the edited file in a `locales/<tag>/` folder in one of these places, and choose the language under **Options › General** (choose another language and back again to reload it after each edit):
+
+- the settings folder: `%APPDATA%\OpenCADStudio\locales\` on Windows, `~/Library/Application Support/OpenCADStudio/locales/` on macOS, `~/.config/OpenCADStudio/locales/` on Linux;
+- a `locales` folder next to the program (`OpenCADStudio.exe`).
+
+For example `~/.config/OpenCADStudio/locales/fr-FR/opencadstudio.ftl`. A file there is used instead of the built-in one; a file that is not there falls back to the built-in copy. `command-summaries.txt` works the same way (it is read once per language, so restart the app after editing it). To build and run the app instead, follow the repository's README.
+
+## Command summaries
+
+The one-line help in ribbon tooltips and in the command line's suggestions comes from the `summary:` line of each command's and system variable's help page, in English. A language can translate them in `locales/<tag>/command-summaries.txt`, one `NAME = summary` per line (German has one: [`locales/de-DE/command-summaries.txt`](https://github.com/HakanSeven12/OpenCADStudio/blob/main/locales/de-DE/command-summaries.txt)). A name missing from the file shows the English summary, so the file can grow a few lines at a time. Keep `NAME` as it is, and command names and options inside the text in English.
 
 ## Adding a new language
 

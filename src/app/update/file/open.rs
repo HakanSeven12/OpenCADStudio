@@ -603,6 +603,12 @@ impl OpenCADStudio {
         i: usize,
         mut caches: crate::scene::DerivedCaches,
     ) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let tab = &mut self.tabs[i];
+            tab.ifc_reload_cache = Default::default();
+            tab.ifc_reload_cache.remember(&tab.scene.session.document, &caches.xrefs);
+        }
         self.tabs[i].scene.display_settings.local_extent_max = caches.local_extent_max;
         self.tabs[i].scene.display_settings.local_center = caches.local_center;
         self.tabs[i].scene.models.hatches = caches.hatches;
@@ -614,6 +620,7 @@ impl OpenCADStudio {
         self.tabs[i].scene.set_edge_smooth(self.theme.model_space.edge_smooth);
         self.tabs[i].scene.caches.object_data_cache = caches.object_data;
         let prepared_geometry = caches.prepared_geometry.take();
+        self.refresh_review_notes(i);
         // Invalidate the wire cache so the new document is tessellated.
         self.tabs[i].scene.bump_geometry();
         if let Some(mut prepared) = prepared_geometry {
@@ -1039,6 +1046,7 @@ impl OpenCADStudio {
         // boundary announces `DocumentOpened` to native plugins exactly once
         // for this load (API v9).
         self.tabs[i].note_document_loaded(ifccad_session);
+        self.check_servers_of_opened(i);
         // Create Cropped Surface waiting for this drawing.
         self.crop_into_opened(i);
         // The tab list just changed (and the active tab with it): remember
@@ -1058,39 +1066,13 @@ impl OpenCADStudio {
             self.active_modal = Some(crate::app::ModalKind::Recovery);
             Task::none()
         } else {
+            // The servers come first: a font can be on one of them.
+            let ask_task = self.ask_about_servers();
             #[cfg(not(target_arch = "wasm32"))]
-            {
-                // A drawing referencing fonts this machine lacks offers to
-                // fetch them from the community repository before the user
-                // studies garbled substitute text (unless recovery already
-                // owns the modal slot).
-                let mut missing =
-                    crate::io::font_repo::missing_shx_fonts(&self.tabs[i].scene.session.document);
-                missing.retain(|name| {
-                    !self
-                        .missing_fonts_ui.suppressed_missing_fonts
-                        .contains(&crate::io::font_repo::font_key(name))
-                });
-                // Read-only/MCP evaluation sessions must remain non-blocking:
-                // report missing fonts through control state, but never offer
-                // a network/download mutation from a read-only launch.
-                // A running script, or a user who turned the window off, gets
-                // them on the command line instead of a dialog.
-                let automated = self.control.enabled && self.control.automation_seen;
-                if !missing.is_empty()
-                    && (self.script_answers() || !self.prefs.check_missing_fonts || automated)
-                {
-                    let list = format!("{}: {}", crate::t!("Missing fonts"), missing.join(", "));
-                    self.command_line.push_warning(&list);
-                } else if !missing.is_empty() && self.prefs.check_missing_fonts && !self.lifecycle.read_only {
-                    self.missing_fonts_ui.font_source_input = self.prefs.font_source_url.clone();
-                    self.missing_fonts_ui.missing_fonts = Some(missing);
-                    self.missing_fonts_ui.missing_fonts_path = self.tabs[i].current_path.clone();
-                    self.missing_fonts_ui.missing_fonts_downloading = false;
-                    self.active_modal = Some(crate::app::ModalKind::MissingFonts);
-                }
+            if self.active_modal.is_none() {
+                self.offer_missing_fonts(i);
             }
-            self.drain_pending_open()
+            Task::batch([ask_task, self.drain_pending_open()])
         };
         let startup_script_task = if !self.pending.pending_startup_script_lines.is_empty() {
             let lines = std::mem::take(&mut self.pending.pending_startup_script_lines);
@@ -1107,5 +1089,39 @@ impl OpenCADStudio {
             sheet_set_task,
             enter_viewport_task,
         ])
+    }
+
+    /// A drawing referencing fonts this machine lacks offers to fetch them
+    /// from the community repository before the user studies garbled
+    /// substitute text.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::app) fn offer_missing_fonts(&mut self, i: usize) {
+        let mut missing =
+            crate::io::font_repo::missing_shx_fonts(&self.tabs[i].scene.session.document);
+        missing.retain(|name| {
+            !self
+                .missing_fonts_ui
+                .suppressed_missing_fonts
+                .contains(&crate::io::font_repo::font_key(name))
+        });
+        // Read-only/MCP evaluation sessions must remain non-blocking:
+        // report missing fonts through control state, but never offer
+        // a network/download mutation from a read-only launch.
+        // A running script, or a user who turned the window off, gets
+        // them on the command line instead of a dialog.
+        let automated = self.control.enabled && self.control.automation_seen;
+        if !missing.is_empty()
+            && (self.script_answers() || !self.prefs.check_missing_fonts || automated)
+        {
+            let list = format!("{}: {}", crate::t!("Missing fonts"), missing.join(", "));
+            self.command_line.push_warning(&list);
+        } else if !missing.is_empty() && self.prefs.check_missing_fonts && !self.lifecycle.read_only
+        {
+            self.missing_fonts_ui.font_source_input = self.prefs.font_source_url.clone();
+            self.missing_fonts_ui.missing_fonts = Some(missing);
+            self.missing_fonts_ui.missing_fonts_path = self.tabs[i].current_path.clone();
+            self.missing_fonts_ui.missing_fonts_downloading = false;
+            self.active_modal = Some(crate::app::ModalKind::MissingFonts);
+        }
     }
 }

@@ -785,12 +785,14 @@ fn place(finding: &Finding) -> String {
     }
 }
 
-/// A small button at the end of a row, with its tooltip.
+/// A small button at the end of a row, with its tooltip. Every error has some,
+/// so Tab passes over them.
 fn row_button<'a>(label: String, tip: String, press: Message) -> Element<'a, Message> {
     let button = button(text(label).size(crate::ui::style::text::UI_SMALL))
         .padding(Padding::from([0, 4]))
         .height(km::ROW_H - 2.0)
         .style(kit::text_button_style(false))
+        .focusable(false)
         .on_press(press);
     kit::tooltip(button, tip, kit::TipPosition::Bottom)
 }

@@ -14,7 +14,7 @@ pub mod tiling;
 
 // The foundations and the drawing model, under the paths the scene names
 // them by.
-pub use ocs_base::{config, i18n, par, perf, sys, xml_depth};
+pub use ocs_base::{config, i18n, par, perf, servers, sys, xml_depth};
 pub use ocs_base::{perf_record, perf_record_diagnostic, t, tf, tr};
 // The scene's tests save and reopen drawings through the file code, a
 // dev-dependency (TEST_MAY_USE in scripts/arch_check.py); the scene itself

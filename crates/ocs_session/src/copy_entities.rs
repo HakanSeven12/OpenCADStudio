@@ -783,7 +783,10 @@ impl Session {
             doc.register_fields(fields);
         }
         doc.block_representations.extend(representations);
-        Some(remap[&src_root])
+        // Two copied objects naming the same extension dictionary (a damaged
+        // drawing) leave the root to the sibling that claimed it: this copy
+        // gets none rather than a shared one (#5136).
+        remap.get(&src_root).copied()
     }
 
     /// Duplicate the anonymous block `src_name`, transforming every sub-entity

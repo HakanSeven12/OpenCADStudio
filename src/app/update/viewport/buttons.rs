@@ -100,6 +100,11 @@ impl OpenCADStudio {
             (p, sel.view.vp_size)
         };
         let (vw, vh) = vp_size;
+        // A click outside a review note's card folds it away, and does
+        // nothing else.
+        if self.review_note_card_press(i, p) {
+            return Task::none();
+        }
 
         if self.tabs[i].active_cmd.is_none() {
             if let Some((kind, references)) = self.constraint_glyph_under(i, p) {
@@ -453,6 +458,12 @@ impl OpenCADStudio {
                     }
                     if grip_id == crate::app::visibility::TABLE_GRIP_ID {
                         self.open_table_popup();
+                        self.grip_edit.grip_hover = None;
+                        self.grip_edit.grip_popup = None;
+                        return Task::none();
+                    }
+                    if grip_id == crate::app::visibility::LOOKUP_GRIP_ID {
+                        self.open_lookup_popup();
                         self.grip_edit.grip_hover = None;
                         self.grip_edit.grip_popup = None;
                         return Task::none();
@@ -1655,6 +1666,45 @@ impl OpenCADStudio {
                             Some(document::EntityType::Viewport(_))
                         )
                 });
+                // Selection cycling: where two or more objects overlap under
+                // the pick box, the list box picks which one the command gets.
+                // Commands that read more than the object and the point (a
+                // solid's face, a dimension's measured edge, an injected
+                // body) keep the nearest hit.
+                let plain_pick = self.tabs[i].active_cmd.as_ref().is_some_and(|c| {
+                    !c.entity_pick_options().is_some_and(|c| c.entity_pick_uses_surface_point())
+                        && !c.dimension_input().is_some_and(|c| c.measures_through_viewports())
+                        && !c.pick_injection().is_some_and(|c| c.inject_before_entity_pick())
+                });
+                if hit.is_some() && plain_pick && self.selection_ui.selection_cycling == 2 {
+                    let mut seen = std::collections::HashSet::new();
+                    let cands: Vec<Handle> = scene::pick::hit_test::click_hits_all(
+                        p,
+                        &click_candidates,
+                        view_rot2,
+                        eye2,
+                        bounds,
+                        self.tabs[i].scene.lineweights_shown(),
+                        pick_aperture,
+                    )
+                    .into_iter()
+                    .filter_map(Scene::handle_from_wire_name)
+                    .filter(|&h| !self.tabs[i].scene.session.is_reference_only(h))
+                    .filter(|h| seen.insert(*h))
+                    .collect();
+                    if cands.len() >= 2 {
+                        self.selection_ui.cycle_candidates = Some(crate::app::SelectionCycle {
+                            tab_id: self.tabs[i].id,
+                            point: p_full,
+                            handles: cands,
+                            modifiers: None,
+                            entity_pick: Some(pick_wcs),
+                            before: None,
+                            live: None,
+                        });
+                        return Task::none();
+                    }
+                }
                 if let Some(handle) = hit {
                     let uses_surface_point = self.tabs[i]
                         .active_cmd
@@ -2537,12 +2587,21 @@ properties={:.1}ms picked={}",
                                 cands.into_iter().filter(|h| seen.insert(*h)).collect();
                             if cands.len() >= 2 {
                                 // Overlap: open the list box at the cursor.
+                                let first = cands[0];
                                 self.selection_ui.cycle_candidates = Some(crate::app::SelectionCycle {
                                     tab_id: self.tabs[i].id,
                                     point: p_full,
                                     handles: cands,
                                     modifiers: Some((self.keys.shift_down, self.selection_ui.select_remove_mode)),
+                                    entity_pick: None,
+                                    before: Some({
+                                        let set = &self.tabs[i].scene.session.selection_set;
+                                        (set.selected.iter().copied().collect(), set.selected_order.clone())
+                                    }),
+                                    live: None,
                                 });
+                                // The first candidate is picked at once.
+                                self.preview_cycle_pick(first);
                                 handled_by_cycling = true;
                             }
                         }

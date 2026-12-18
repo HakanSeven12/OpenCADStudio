@@ -17,6 +17,8 @@ The **Model** tab and one tab per layout sit under the drawing area. Click a tab
 
 <img src="images/icons/viewport.svg" width="24" alt=""> `MVIEW` (`MV`) creates viewports on a layout: by two corners, **Fit** to the printable area, as a **Polygonal** outline, from an existing closed **Object**, or with **Insert view** from a named model view.
 
+You can also start in model space: run `MVIEW`, pick two corners around an area, and place it on a layout at a scale. See [`MVIEW`](MVIEW-Command#from-model-space).
+
 To set what a viewport shows:
 
 1. Double-click inside the viewport to work in model space through it (`MSPACE`). Its border becomes thick.

@@ -41,6 +41,16 @@ impl OpenCADStudio {
                 None => crate::tr!("block-grip", "table-label"),
             });
         }
+        if id == super::visibility::LOOKUP_GRIP_ID {
+            // The property's own name, and the value it holds now.
+            let tab = self.active_tab;
+            self.tabs[tab].lookup_grip.as_ref().filter(|grip| grip.insert_handle == handle)?;
+            let (label, options, current) = self.lookup_choice(tab, handle)?;
+            return Some(match current.and_then(|row| options.get(row)) {
+                Some(value) => format!("{label}: {value}"),
+                None => label,
+            });
+        }
         if let Some(alignment) = self.tabs[self.active_tab]
             .scene
             .alignment_grips(handle)

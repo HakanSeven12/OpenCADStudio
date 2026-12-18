@@ -28,6 +28,9 @@ pub(super) struct BlockEditHistory {
     pub id: u64,
     checkpoint: BlockEditCheckpoint,
     return_isolation: crate::scene::ObjectIsolationState,
+    /// The parent block's session history while a nested block is edited,
+    /// put back when the nested editor closes.
+    outer: Option<Box<BlockEditHistory>>,
 }
 
 #[derive(Clone, Debug)]
@@ -135,11 +138,13 @@ impl OpenCADStudio {
         let checkpoint = self.block_edit_checkpoint(i);
         let main = std::mem::take(&mut self.tabs[i].history);
         let return_isolation = self.tabs[i].scene.session.visibility.object_isolation.clone();
+        let outer = self.tabs[i].block_edit_history.take().map(Box::new);
         self.tabs[i].block_edit_history = Some(BlockEditHistory {
             main,
             id: NEXT_SESSION.fetch_add(1, Ordering::Relaxed),
             checkpoint,
             return_isolation,
+            outer,
         });
     }
 
@@ -890,13 +895,16 @@ impl OpenCADStudio {
             }
             self.tabs[i].history = history.main;
             self.tabs[i].scene.session.visibility.object_isolation = history.return_isolation;
+            self.tabs[i].block_edit_history = history.outer.map(|outer| *outer);
         }
         self.tabs[i].active_block_edit = None;
         // An open Parameters Manager cell belongs to the session that ended.
         self.tabs[i].parameters_panel = Default::default();
+        // A nested block returns to its parent's editor, the outermost one
+        // to the space it was opened from.
         self.restore_after_block_edit_close(
             i,
-            None,
+            session.return_block.as_deref(),
             &session.return_layout,
             &session.return_camera,
             !discard,

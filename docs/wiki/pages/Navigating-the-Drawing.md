@@ -82,11 +82,22 @@ Viewports on sheets are a different thing; see [Layouts and Viewports](Layouts-a
 
 ## 3D mouse
 
-A 3D mouse (6-axis navigation device) works through its vendor driver: 3DxWare on Windows and macOS, spacenavd on Linux. On macOS it moves 3D views only; 2D views and the pan-only and pan-and-zoom modes do not move with it yet. Choose its behaviour under **Options › User Preferences** or with `SPACEMOUSE`: follow the context, pan only, pan and zoom, or full 3D navigation.
+A 3D mouse (6-axis navigation device) works through its vendor driver: 3DxWare on Windows and macOS, spacenavd on Linux. Pick its mode in the SpaceMouse menu in the status bar, or under **Options › User Preferences** (`SPACEMOUSE`):
+
+- **3D:** the cap pans, zooms and orbits model views.
+- **2D:** push or tilt the cap to pan, and lift or press it to zoom. Twist does nothing. Turn **Zoom with lift and press in 2D** off if you only want to pan.
+
+On a paper sheet, and in model space while the 2D lock is on, the cap works in 2D, whatever mode you picked.
+
+The SpaceMouse menu in the status bar shows what the cap does now. If you picked 3D and the view cannot turn, it gives the reason: **2D (paper)** or **2D (locked)**.
+
+On Windows and macOS, assign the buttons in the 3Dconnexion settings, which that menu opens. The axis settings there apply to 3D views and, on macOS, to panning and zooming too. On macOS, add the app itself (`OpenCADStudio.app`) to these settings, not a file inside it.
 
 ## 2D lock
 
-If you draw only in 2D, lock the model view to the drafting plane: click the lock in the lower-right corner of the ViewCube, or set [`PLANLOCK`](PLANLOCK-System-Variable) to 1. The view stays a plan view. An orbit gesture of the mouse pans instead, and a 3D mouse only pans and zooms. A command or a ViewCube click that would tilt the view asks first: allow it once, or unlock.
+If you draw only in 2D, lock the model view to the drafting plane: click the lock in the lower-right corner of the ViewCube, or set [`PLANLOCK`](PLANLOCK-System-Variable) to 1. The view stays a plan view. An orbit gesture of the mouse pans instead, and a 3D mouse only pans and zooms. Picking **3D** for the 3D mouse turns the lock off. A command or a ViewCube click that would tilt the view asks first: allow it once, or unlock.
+
+The lock is limited to model space, and each drawing has its own. In a split model view, each view has its own lock, so you can keep one view flat and turn another. The lock does nothing on a paper sheet or inside a viewport.
 
 ## Several drawings
 

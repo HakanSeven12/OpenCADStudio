@@ -322,6 +322,8 @@ pub enum ModalKind {
     Purge,
     DrawingProperties,
     GeographicLocation,
+    /// REVIEWNOTE: a review note's conversation.
+    ReviewNote,
     SelectSimilarSettings,
     BlockSaveAs,
     BlockVisibility,
@@ -331,6 +333,8 @@ pub enum ModalKind {
     Recovery,
     /// Fonts referenced by the drawing are missing on this machine.
     MissingFonts,
+    /// References of the drawing are on a server that is not allowed yet.
+    ServerPrompt,
     RecoveryPrompt,
     /// The recovery copies (`.sv$`) of drawings a session that ended left
     /// unsaved: open or delete each (DRAWINGRECOVERY, #5064).
@@ -890,7 +894,8 @@ impl ModalKind {
             | K::SheetSet
             | K::PluginDialog
             | K::ExtractionOutdated
-            | K::DataExtractionUnsaved => ToolScope::App,
+            | K::DataExtractionUnsaved
+            | K::ServerPrompt => ToolScope::App,
             #[cfg(not(target_arch = "wasm32"))]
             K::FileInUse | K::ExternalChange => ToolScope::App,
             #[cfg(target_arch = "wasm32")]
@@ -927,7 +932,8 @@ impl ModalKind {
             | K::TraverseNotice
             | K::TraverseUnsaved
             | K::TraverseAdjust
-            | K::DataExtractionUnsaved => true,
+            | K::DataExtractionUnsaved
+            | K::ServerPrompt => true,
             #[cfg(not(target_arch = "wasm32"))]
             K::FileInUse | K::ExternalChange => true,
             _ => false,
@@ -1187,6 +1193,7 @@ pub enum SpaceMouseMsg {
     Focus(iced::window::Id, bool),
     Enabled(bool),
     Mode(crate::input::spacemouse::NavigationMode),
+    Zoom(bool),
     PanSpeed(u16),
     PanReversed(bool),
     Pause,
@@ -1362,6 +1369,8 @@ pub enum ViewCubeMsg {
     SnapWorld(crate::scene::CubeRegion),
     /// ViewCube home button → jump to the default isometric view.
     Home,
+    /// ViewCube lock button → turn the 2D lock of this drawing on or off.
+    PlanLock(bool),
     /// ViewCube roll arrow → roll the view 90° (true = clockwise).
     Roll(bool),
     /// ViewCube nudge triangle → tip / spin the view 90°.
@@ -2620,10 +2629,7 @@ pub enum SelectionEditMsg {
 pub enum DocumentFileMsg {
     /// A file was dragged from the desktop and dropped on the window (#344).
     FileDropped(std::path::PathBuf),
-    FileOpened(
-        u64,
-        Result<crate::loader::OpenedDrawing, crate::io::OpenLoadError>,
-    ),
+    FileOpened(u64, crate::loader::OpenDrawingResult),
     /// NEW: the picked template a new drawing starts from (`None` = cancelled).
     NewFromTemplate(Option<std::path::PathBuf>),
     /// Drop every entity from the active drawing.

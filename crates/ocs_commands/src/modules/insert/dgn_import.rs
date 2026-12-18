@@ -241,7 +241,7 @@ fn prepare_reference(
     // of that name in the host's folder.
     let named = std::path::Path::new(&reference.file.replace('\\', "/")).to_path_buf();
     let joined = host_dir.join(&named);
-    let file = if joined.is_file() {
+    let file = if crate::servers::allowed(&reference.file) && joined.is_file() {
         joined
     } else {
         host_dir.join(named.file_name().unwrap_or_default())

@@ -21,6 +21,51 @@ mod locale_catalog;
 #[folder = "../../locales/"]
 struct Localizations;
 
+/// Folders whose `<tag>/<file>` is read instead of the embedded copy, so a
+/// translation can be tried or fixed without a new build (#5171): the
+/// `locales` folder in the user's config folder, then the one next to the
+/// executable.
+#[cfg(not(target_arch = "wasm32"))]
+fn override_dirs() -> &'static [std::path::PathBuf] {
+    static DIRS: OnceLock<Vec<std::path::PathBuf>> = OnceLock::new();
+    DIRS.get_or_init(|| {
+        let exe_dir = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf));
+        crate::config::config_dir()
+            .into_iter()
+            .chain(exe_dir)
+            .map(|dir| dir.join("locales"))
+            .collect()
+    })
+}
+
+/// A locale file (`de-DE/opencadstudio.ftl`): the first override folder that
+/// has it, else the embedded one.
+fn locale_file(path: &str) -> Option<Cow<'static, [u8]>> {
+    #[cfg(not(target_arch = "wasm32"))]
+    for dir in override_dirs() {
+        if let Ok(data) = std::fs::read(dir.join(path)) {
+            return Some(Cow::Owned(data));
+        }
+    }
+    Localizations::get(path).map(|file| file.data)
+}
+
+/// The catalogs as the loader sees them: [`locale_file`] for each file, the
+/// embedded set for which languages exist.
+struct Locales;
+
+impl i18n_embed::I18nAssets for Locales {
+    fn get_files(&self, file_path: &str) -> Vec<Cow<'_, [u8]>> {
+        locale_file(file_path).into_iter().collect()
+    }
+
+    fn filenames_iter(&self) -> Box<dyn Iterator<Item = String> + '_> {
+        Box::new(Localizations::iter().map(|name| name.to_string()))
+    }
+}
+
 /// User-selectable UI language. `System` keeps following the platform's
 /// preferred locale while explicit choices remain stable across restarts.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq, Serialize, Deserialize)]
@@ -224,7 +269,7 @@ fn load_language(
         requested.push(loader.fallback_language().clone());
     }
     #[allow(unused_variables)]
-    let selected = i18n_embed::select(loader, &Localizations, &requested)?;
+    let selected = i18n_embed::select(loader, &Locales, &requested)?;
     #[cfg(not(target_arch = "wasm32"))]
     if let Some(language) = selected.first() {
         ocs_plugin_api::process::set_host_language(&language.to_string());
@@ -265,7 +310,7 @@ pub fn loader() -> &'static FluentLanguageLoader {
         if let Err(error) = load_language(&loader, Language::System) {
             eprintln!("Unable to load system UI language: {error}");
             loader
-                .load_languages(&Localizations, &[loader.fallback_language().clone()])
+                .load_languages(&Locales, &[loader.fallback_language().clone()])
                 .expect("fallback UI language must be embedded");
         }
         loader
@@ -314,7 +359,7 @@ fn switch_language(
     result
 }
 
-#[cfg(target_arch = "wasm32")]
+/// The tag of the language the catalog shows, as `de-DE`.
 pub fn active_language_tag() -> String {
     loader()
         .current_languages()
@@ -716,6 +761,36 @@ macro_rules! tf {
     }};
 }
 
+/// A command's or system variable's one-line summary in the interface
+/// language, from `locales/<tag>/command-summaries.txt` (`NAME = summary`
+/// lines). `None` where the language has no such file or line, so the
+/// English summary of the help page stays (#3191).
+pub fn command_summary(name: &str) -> Option<&'static str> {
+    type Table = rustc_hash::FxHashMap<Box<str>, &'static str>;
+    static TABLES: OnceLock<Mutex<rustc_hash::FxHashMap<String, &'static Table>>> =
+        OnceLock::new();
+    let tag = active_language_tag();
+    let table = *TABLES
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .entry(tag.clone())
+        .or_insert_with(|| {
+            let mut table = Table::default();
+            if let Some(file) = locale_file(&format!("{tag}/command-summaries.txt")) {
+                let text: &'static str =
+                    Box::leak(String::from_utf8_lossy(&file).into_owned().into_boxed_str());
+                for line in text.lines().filter(|line| !line.starts_with('#')) {
+                    if let Some((key, summary)) = line.split_once(" = ") {
+                        table.insert(key.trim().into(), summary.trim());
+                    }
+                }
+            }
+            Box::leak(Box::new(table))
+        });
+    table.get(name).copied()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -951,6 +1026,42 @@ mod tests {
                 for keyword in keywords {
                     assert!(translated.contains(keyword), "{language:?}/{attribute}");
                 }
+            }
+        }
+    }
+
+    /// The texts of the two SpaceMouse modes are translated in every catalog,
+    /// and keep the mode names that the menu shows.
+    #[test]
+    fn the_spacemouse_mode_texts_are_translated_in_every_locale() {
+        let texts = [
+            ("2D (paper)", "2D"),
+            ("2D (locked)", "2D"),
+            ("Zoom with lift and press in 2D", "2D"),
+            ("Paper sheets keep rotation locked.", ""),
+            ("The 2D lock is on. Pick 3D to turn it off.", "3D"),
+            ("2D lock turned off.", "2D"),
+            (
+                "Push or tilt to pan. Twist is ignored and rotation stays fixed.",
+                "",
+            ),
+            (
+                "Pan, zoom, and orbit model views. Paper sheets keep rotation locked.",
+                "",
+            ),
+            ("Open drawings with the 2D lock on", "2D"),
+        ];
+        for language in Language::ALL
+            .into_iter()
+            .filter(|language| !matches!(language, Language::System | Language::EnUs))
+        {
+            let loader = FluentLanguageLoader::new("opencadstudio", "en-US".parse().unwrap());
+            load_language(&loader, language).expect("Fluent resources must parse");
+            for (source, name) in texts {
+                let (message, attribute) = catalog_ids(source).expect(source);
+                let text = loader.get_attr(message, attribute);
+                assert_ne!(text, source, "{language:?}");
+                assert!(text.contains(name), "{language:?}: {text}");
             }
         }
     }

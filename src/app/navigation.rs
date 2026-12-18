@@ -61,6 +61,17 @@ impl OpenCADStudio {
         let scene = &self.tabs[self.active_tab].scene;
         scene.session.current_layout != "Model" && scene.session.active_viewport.is_none()
     }
+    /// What the device does now: the picked mode, but 2D while the view cannot
+    /// turn.
+    pub(super) fn spacemouse_mode(&self) -> NavigationMode {
+        if self.spacemouse_sheet() || self.plan_locked(self.active_tab) {
+            NavigationMode::TwoD
+        } else {
+            self.prefs.spacemouse.mode
+        }
+    }
+    /// The status bar text. It gives the reason when the device is in 2D and the
+    /// user picked 3D.
     pub(super) fn spacemouse_label(&self) -> String {
         if !self.prefs.spacemouse.enabled {
             return crate::t!("Disabled").into_owned();
@@ -74,15 +85,14 @@ impl OpenCADStudio {
         if self.space_mouse.spacemouse.status() != crate::input::spacemouse::Status::Ready {
             return crate::t!(self.space_mouse.spacemouse.status().label()).into_owned();
         }
-        let mode = self.prefs.spacemouse.mode;
-        let effective = if self.spacemouse_sheet() && mode.allows_zoom() {
-            NavigationMode::PanZoom
-        } else if mode == NavigationMode::Auto {
-            NavigationMode::Full3D
+        let mode = self.spacemouse_mode();
+        if mode == self.prefs.spacemouse.mode {
+            crate::t!(mode.label()).into_owned()
+        } else if self.spacemouse_sheet() {
+            crate::t!("2D (paper)").into_owned()
         } else {
-            mode
-        };
-        crate::t!(effective.label()).into_owned()
+            crate::t!("2D (locked)").into_owned()
+        }
     }
     pub(super) fn sync_spacemouse(&self) {
         let tab = &self.tabs[self.active_tab];
@@ -118,6 +128,7 @@ impl OpenCADStudio {
                     .map(|(min, max)| (min.as_dvec3(), max.as_dvec3()))
             })
             .unwrap_or((center - span, center + span));
+        let mode = self.spacemouse_mode();
         let target = self.navigation_target();
         let selected = self.space_mouse.spacemouse_selection.bounds(scene, &target);
         let pivot = selected
@@ -145,11 +156,8 @@ impl OpenCADStudio {
                 pointer: tab.last_cursor_world,
                 pivot,
                 pivot_visible: self.space_mouse.spacemouse_pivot.is_some(),
-                rotate: self
-                    .prefs.spacemouse
-                    .mode
-                    .allows_rotation(self.spacemouse_sheet() || self.plan_locked(self.active_tab)),
-                zoom: self.prefs.spacemouse.mode.allows_zoom(),
+                rotate: mode == NavigationMode::ThreeD,
+                zoom: mode == NavigationMode::ThreeD || self.prefs.spacemouse.zoom,
                 motion_enabled: !self.space_mouse.spacemouse_paused && !scene.session.navigation_locked(),
                 units_to_meters: super::properties::insunits_to_mm(
                     scene.session.document.header.insertion_units,
@@ -338,10 +346,10 @@ pub(super) fn actions() -> Vec<Action> {
             let label = match name {
                 "SPACEMOUSE" => "SpaceMouse preferences",
                 "SPACEMOUSEPAUSE" => "Pause / resume SpaceMouse",
-                "SPACEMOUSEPAN" => "SpaceMouse: pan only",
-                "SPACEMOUSEPANZOOM" => "SpaceMouse: pan and zoom",
-                "SPACEMOUSEAUTO" => "SpaceMouse: follow context",
-                "SPACEMOUSE3D" => "SpaceMouse: 3D navigation",
+                "SPACEMOUSEPAN" => "SpaceMouse: 2D, pan only",
+                "SPACEMOUSEPANZOOM" => "SpaceMouse: 2D, pan and zoom",
+                "SPACEMOUSEAUTO" => "SpaceMouse: 3D (as SPACEMOUSE3D)",
+                "SPACEMOUSE3D" => "SpaceMouse: 3D",
                 "SPACEMOUSEFIT" => "Fit view",
                 "SPACEMOUSETOP" => "Top view",
                 _ => name,
@@ -481,7 +489,7 @@ mod tests {
     fn spacemouse_settings_dialog_retains_view_metadata_without_accepting_motion() {
         for modal in [false, true] {
             let mut app = app();
-            app.prefs.spacemouse.mode = NavigationMode::Full3D;
+            app.prefs.spacemouse.mode = NavigationMode::ThreeD;
             app.sync_spacemouse();
             let before = app.tabs[app.active_tab].scene.navigation_camera();
             if modal {
@@ -537,7 +545,7 @@ mod tests {
 
     #[test]
     fn spacemouse_push_and_tilt_move_the_drawing_in_screen_space_continuously() {
-        for mode in [NavigationMode::PanOnly, NavigationMode::PanZoom] {
+        for zoom in [false, true] {
             for projection in [Projection::Orthographic, Projection::Perspective] {
                 for reversed in [false, true] {
                     for (axes, direction) in [
@@ -551,7 +559,8 @@ mod tests {
                         ([0, 0, 0, 350, 0, 0], glam::Vec2::Y),
                     ] {
                         let mut app = app();
-                        app.prefs.spacemouse.mode = mode;
+                        app.prefs.spacemouse.mode = NavigationMode::TwoD;
+                        app.prefs.spacemouse.zoom = zoom;
                         app.prefs.spacemouse.pan_reversed = reversed;
                         let i = app.active_tab;
                         {
@@ -576,7 +585,7 @@ mod tests {
                             let moved = camera.project(point, bounds).unwrap();
                             let moved = glam::Vec2::new(moved.x, moved.y);
                             let displacement = moved - last;
-                            assert!(displacement.dot(direction) > 0., "{mode:?}: {axes:?}");
+                            assert!(displacement.dot(direction) > 0., "zoom {zoom}: {axes:?}");
                             assert!(displacement.perp_dot(direction).abs() < 0.001);
                             assert_eq!(camera.rotation, before.rotation);
                             assert_eq!(camera.distance, before.distance);
@@ -596,10 +605,11 @@ mod tests {
     #[test]
     fn spacemouse_panzoom_lift_and_pressure_zoom_about_the_center_and_release_stops() {
         for projection in [Projection::Orthographic, Projection::Perspective] {
-            for mode in [NavigationMode::PanOnly, NavigationMode::PanZoom] {
+            for zoom in [false, true] {
                 for pressure in [-350, 350] {
                     let mut app = app();
-                    app.prefs.spacemouse.mode = mode;
+                    app.prefs.spacemouse.mode = NavigationMode::TwoD;
+                    app.prefs.spacemouse.zoom = zoom;
                     let i = app.active_tab;
                     {
                         let mut camera = app.tabs[i].scene.view_state.camera.borrow_mut();
@@ -618,7 +628,7 @@ mod tests {
                         let camera = app.tabs[i].scene.navigation_camera();
                         assert!(camera.target.distance(before.target) < 1e-4);
                         assert_eq!(camera.rotation, before.rotation);
-                        if mode == NavigationMode::PanOnly {
+                        if !zoom {
                             assert_eq!(camera.distance, distance);
                         } else {
                             assert!((camera.distance - distance) * pressure as f32 > 0.);
@@ -643,15 +653,17 @@ mod tests {
             crate::input::spacemouse::Preferences::default()
         );
         let mut app = app();
-        app.prefs.spacemouse.mode = NavigationMode::PanOnly;
+        app.prefs.spacemouse.mode = NavigationMode::TwoD;
+        app.prefs.spacemouse.zoom = false;
         app.prefs.spacemouse.pan_speed = 170;
         app.prefs.spacemouse.pan_reversed = true;
         let encoded = serde_json::to_string(&app.current_settings()).unwrap();
         let restored: super::super::settings::UserSettings =
             serde_json::from_str(&encoded).unwrap();
-        app.prefs.spacemouse.mode = NavigationMode::Auto;
+        app.prefs.spacemouse = Default::default();
         app.apply_settings(&restored);
-        assert_eq!(app.prefs.spacemouse.mode, NavigationMode::PanOnly);
+        assert_eq!(app.prefs.spacemouse.mode, NavigationMode::TwoD);
+        assert!(!app.prefs.spacemouse.zoom);
         assert_eq!(app.prefs.spacemouse.pan_speed, 170);
         assert!(app.prefs.spacemouse.pan_reversed);
     }
@@ -671,6 +683,10 @@ mod tests {
             assert!(actions.iter().any(|a| a.id == id && !a.label.is_empty()));
         }
         assert!(actions.iter().any(|a| a.id == "LINE" && a.icon.is_some()));
+        // The driver's button list shows these labels, not the command names.
+        for action in actions.iter().filter(|a| a.id.starts_with("SPACEMOUSE")) {
+            assert_ne!(action.label, action.id);
+        }
         assert!(crate::app::commands::is_transparent("SPACEMOUSEPAN"));
         assert!(crate::app::commands::start_allowed("SPACEMOUSE"));
     }

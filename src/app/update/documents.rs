@@ -416,6 +416,7 @@ impl OpenCADStudio {
     pub(super) fn update_document_file(&mut self, msg: DocumentFileMsg) -> Task<Message> {
         match msg {
             DocumentFileMsg::FileDropped(path) => {
+                crate::servers::allow_chosen(&path);
                 // Desktop drag & drop (#344): accept the formats the Open
                 // dialog accepts — a drop has no picker filter, so anything
                 // else reports instead of failing silently in the parser.
@@ -490,10 +491,11 @@ impl OpenCADStudio {
                     self.update(Message::FileOpen(FileOpenMsg::OpenRecent(path)))
                 }
             }
-            DocumentFileMsg::FileOpened(open_id, Ok((name, path, doc, caches, ifccad_session))) => {
+            DocumentFileMsg::FileOpened(open_id, Ok(drawing)) => {
                 if self.file_jobs.opening.as_ref().map(|opening| opening.id) != Some(open_id) {
                     return Task::none();
                 }
+                let (name, path, doc, caches, ifccad_session) = *drawing;
                 #[cfg(target_arch = "wasm32")]
                 let loaded_name = name.clone();
                 let task = self.on_file_opened(name, path, doc, caches, ifccad_session);
@@ -1451,6 +1453,7 @@ impl OpenCADStudio {
         path: std::path::PathBuf,
         reader: fn(std::path::PathBuf) -> Result<(std::path::PathBuf, u32, u32), String>,
     ) -> Task<Message> {
+        crate::servers::allow_chosen(&path);
         let tab = &self.tabs[self.active_tab];
         let (tab_id, generation) = (tab.id, tab.document_generation);
         self.file_jobs.pending_image_reads += 1;
@@ -1753,6 +1756,8 @@ impl OpenCADStudio {
                 row,
                 *result,
             ),
+            #[cfg(not(target_arch = "wasm32"))]
+            XrefMsg::IfcWorkReady(id) => self.finish_ifc_work(id),
             XrefMsg::IfcApplyMethod(row) => self.apply_ifc_reference_method(row),
             XrefMsg::IfcShowAffected(row, repair) => self.show_ifc_affected_dimensions(row, repair),
             XrefMsg::HelpOpen => {
@@ -1822,11 +1827,20 @@ impl OpenCADStudio {
                 return self.dispatch_command("XRELOAD");
                 #[cfg(not(target_arch = "wasm32"))]
                 {
+                    if let Some(task) = self.start_ifc_reload(None, Vec::new()) {
+                        return task;
+                    }
                     self.xref_manager_reload_all();
                     Task::none()
                 }
             }
             XrefMsg::ManagerOp(op) => {
+                #[cfg(not(target_arch = "wasm32"))]
+                if op == crate::ui::window::xref_manager::XrefPaletteOp::Reload {
+                    if let Some(task) = self.start_ifc_menu_reload() {
+                        return task;
+                    }
+                }
                 self.xref_manager_op(op);
                 Task::none()
             }
@@ -1840,6 +1854,21 @@ impl OpenCADStudio {
                             if let Some(found) = entry.found_at.clone() {
                                 let is_dwg = found.to_ascii_lowercase().ends_with(".dwg")
                                     || found.to_ascii_lowercase().ends_with(".dxf");
+                                #[cfg(not(target_arch = "wasm32"))]
+                                if !is_dwg
+                                    && !crate::modules::insert::xattach::is_reference_document(
+                                        std::path::Path::new(&found),
+                                    )
+                                {
+                                    self.command_line.push_error(
+                                        crate::tf!(
+                                            "XOPEN: \"{}\" is not opened: it is not an image, PDF or other reference file, and it can be a program.",
+                                            found
+                                        )
+                                        .as_ref(),
+                                    );
+                                    return Task::none();
+                                }
                                 self.command_line.push_output(
                                     crate::tf!("XOPEN: opening \"{}\".", found).as_ref(),
                                 );
@@ -1849,7 +1878,10 @@ impl OpenCADStudio {
                                     ));
                                 } else {
                                     #[cfg(not(target_arch = "wasm32"))]
-                                    let _ = open::that_detached(&found);
+                                    return crate::sys::open_local_path(
+                                        std::path::Path::new(&found),
+                                        self.windows.main_window,
+                                    );
                                 }
                             } else {
                                 self.command_line.push_error(
@@ -1870,6 +1902,12 @@ impl OpenCADStudio {
                 // Row-scoped op: select the row first, then run the op.
                 self.xref_ui.xref_manager.right_click_select(&id);
                 self.xref_ui.xref_manager.row_change_path_open = false;
+                #[cfg(not(target_arch = "wasm32"))]
+                if op == crate::ui::window::xref_manager::XrefPaletteOp::Reload {
+                    if let Some(task) = self.start_ifc_menu_reload() {
+                        return task;
+                    }
+                }
                 self.xref_manager_op(op);
                 Task::none()
             }

@@ -701,7 +701,7 @@ impl OpenCADStudio {
                         }))
                     }
                     BgKind::Image => {
-                        if !std::path::Path::new(state.image.trim()).is_file() {
+                        if !crate::ui::window::pdf_dialogs::bg_image_exists(&state.image) {
                             self.command_line
                                 .push_error("Invalid Background Image File!");
                             return Task::none();

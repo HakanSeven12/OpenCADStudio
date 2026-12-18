@@ -42,7 +42,8 @@ pub fn resolve_source(document: &Document, data: &PointCloudExData) -> Option<Pa
         return None;
     }
     let path = PathBuf::from(stored.replace('\\', "/"));
-    if path.is_absolute() && path.is_file() {
+    let allowed = crate::servers::allowed(stored);
+    if allowed && path.is_absolute() && path.is_file() {
         return Some(path);
     }
     if let Some(found) = sources()
@@ -54,7 +55,7 @@ pub fn resolve_source(document: &Document, data: &PointCloudExData) -> Option<Pa
             return Some(found);
         }
     }
-    path.is_file().then_some(path)
+    (allowed && path.is_file()).then_some(path)
 }
 
 /// Where a stored (relative or moved) scan path was found for an opened

@@ -551,11 +551,14 @@ fn load_map_image(map: &MaterialMap, base_dir: Option<&Path>) -> Option<Arc<Mate
     let normalized = map.file_name.trim().replace('\\', "/");
     let source = PathBuf::from(&normalized);
     let mut candidates = Vec::with_capacity(4);
-    if source.is_absolute() {
+    let allowed = crate::servers::allowed(&normalized);
+    if source.is_absolute() && allowed {
         candidates.push(source.clone());
     }
     if let Some(base) = base_dir {
-        candidates.push(base.join(&source));
+        if allowed {
+            candidates.push(base.join(&source));
+        }
         if let Some(name) = source.file_name() {
             candidates.push(base.join(name));
             for folder in ["Textures", "textures", "Materials", "materials"] {
@@ -713,6 +716,26 @@ mod tests {
 
     fn load_texture(map: &MaterialMap) -> Option<Arc<MaterialImage>> {
         load_map_image(map, None)
+    }
+
+    #[test]
+    fn a_texture_on_a_server_loads_only_when_the_server_is_allowed() {
+        let folder = tempfile::tempdir().unwrap();
+        let picture = image::RgbaImage::from_pixel(2, 2, image::Rgba([1, 2, 3, 255]));
+        picture.save(folder.path().join("a.png")).unwrap();
+        let Some(share) = crate::servers::for_tests::Share::of(folder.path()) else {
+            return;
+        };
+        let map = MaterialMap {
+            source: 1,
+            file_name: share.path("a.png"),
+            ..MaterialMap::default()
+        };
+        assert!(load_texture(&map).is_none());
+        // The name beside the drawing needs no server.
+        assert!(load_map_image(&map, Some(folder.path())).is_some());
+        share.allow();
+        assert!(load_texture(&map).is_some());
     }
 
     #[test]

@@ -645,3 +645,46 @@ fn surfaceintersect_explodes_to_plain_3d_polylines() {
     assert!(ring.vertices.iter().all(|v| (v.position.z - 105.0).abs() < 1e-9));
     assert!(crate::scene::surface_intersect::link_of(&pieces[0]).is_none(), "the pieces are plain");
 }
+
+/// Two 3D strings, the way a design's kerb or edge lines come in.
+fn strings(app: &mut OpenCADStudio) -> [Handle; 2] {
+    use document::types::Vector3;
+    let i = app.active_tab;
+    let mut add = |x: f64, z: f64| {
+        let line = document::entities::Polyline3D::from_points(vec![Vector3::new(x, 0.0, z), Vector3::new(x, 20.0, z + 0.2), Vector3::new(x, 40.0, z + 0.4)]);
+        app.tabs[i].scene.add_entity(EntityType::Polyline3D(line))
+    };
+    [add(0.0, 100.0), add(8.0, 100.16)]
+}
+
+#[test]
+fn createsurface_from_breaklines_alone_takes_their_vertices() {
+    let (mut app, i) = app();
+    let lines = strings(&mut app);
+    let message = run(&mut app, "-CREATESURFACE", [Vec::new(), lines.to_vec(), Vec::new()], &[], &[], &[]).expect("strings alone make a surface");
+    assert!(message.contains("0 point(s) and 2 breakline(s)"), "{message}");
+    let surfaces = civil_of(&app, "AECC_TIN_SURFACE");
+    assert_eq!(surfaces.len(), 1);
+    let doc = &app.tabs[i].scene.session.document;
+    let data = match doc.get_entity(surfaces[0]) {
+        Some(EntityType::Extended(x)) => match &x.data {
+            document::entities::ExtendedEntityData::Arch(a) => a.clone(),
+            _ => unreachable!(),
+        },
+        _ => unreachable!(),
+    };
+    let surface = data.tin_surface().or_else(|| data.tin_snapshot()).expect("the surface decodes");
+    let (low, high, _, _, drawn) = crate::app::civil_query::surface_stats(&surface).expect("the surface has triangles");
+    assert_eq!(drawn, 4, "the six string vertices make four triangles");
+    assert!((low - 100.0).abs() < 1e-9 && (high - 100.56).abs() < 1e-9, "{low} {high}");
+}
+
+#[test]
+fn createsurface_with_no_points_and_no_breaklines_is_refused() {
+    let (mut app, i) = app();
+    app.finish_pending_history(i);
+    let error = run(&mut app, "-CREATESURFACE", [Vec::new(), Vec::new(), Vec::new()], &[], &[], &[]).expect_err("nothing to build from");
+    assert!(error.contains("three or more points"), "{error}");
+    assert!(civil_of(&app, "AECC_TIN_SURFACE").is_empty());
+    assert!(app.tabs[i].history.pending.is_none(), "a refused command opens no undo step");
+}

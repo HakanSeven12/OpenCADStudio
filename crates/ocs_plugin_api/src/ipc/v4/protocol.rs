@@ -362,6 +362,28 @@ mod tests {
                 view: document::Handle::new(0x2F),
                 style: document::Handle::new(0x30),
             },
+            TableOperation::CivilTinSurfaceCreate {
+                name: "Ground".into(),
+                layer: "C-TOPO".into(),
+                vertices: vec![[0.0, 0.0, 1.0], [10.0, 0.0, 2.0], [0.0, 10.0, 3.0]],
+                triangles: vec![[0, 1, 2]],
+                hidden: vec![false],
+            },
+            TableOperation::CivilAlignmentCreate {
+                name: "MC01".into(),
+                layer: "C-ROAD".into(),
+                start_station: 1000.0,
+                vertices: vec![[0.0, 0.0], [0.0, 200.0], [200.0, 200.0]],
+                first_arc: None,
+                curves: vec![crate::host::CivilAlignmentCurve::Arc { radius: 50.0 }],
+            },
+            TableOperation::CivilProfileCreate {
+                alignment: document::Handle::new(0x31),
+                name: "FSL".into(),
+                layer: "C-ROAD".into(),
+                pvis: vec![[0.0, 10.0], [100.0, 12.0], [200.0, 10.0]],
+                curves: vec![crate::host::CivilProfileCurve::Parabola { length: 60.0 }],
+            },
         ] {
             let bytes = bincode::serialize(&PluginRequest::TableOperation {
                 operation: operation.clone(),

@@ -12,7 +12,7 @@ use iced::{Element, Rectangle};
 /// Where the keyboard focus is when Tab is pressed for a panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PanelFocus {
-    /// In a field of the panel.
+    /// In a control of the panel.
     Inside,
     /// In another widget, such as the command line.
     Elsewhere,

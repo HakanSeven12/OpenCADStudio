@@ -604,10 +604,10 @@ Generated from the command registry of OpenCADStudio `main` (commit f664c42, 202
 | Command | Aliases | Description |
 |---|---|---|
 | `SPACEMOUSE` | — | Opens the 3Dconnexion SpaceMouse settings. † |
-| `SPACEMOUSE3D` | — | SpaceMouse: 3D navigation mode. † |
-| `SPACEMOUSEAUTO` | — | SpaceMouse: automatic mode. † |
-| `SPACEMOUSEPAN` | — | SpaceMouse: pan only. † |
-| `SPACEMOUSEPANZOOM` | — | SpaceMouse: pan and zoom. † |
+| `SPACEMOUSE3D` | — | SpaceMouse: 3D. † |
+| `SPACEMOUSEAUTO` | — | SpaceMouse: 3D, as `SPACEMOUSE3D`. † |
+| `SPACEMOUSEPAN` | — | SpaceMouse: 2D, pan only. † |
+| `SPACEMOUSEPANZOOM` | — | SpaceMouse: 2D, pan and zoom. † |
 | `SPACEMOUSEPAUSE` | — | SpaceMouse: pauses input. † |
 
 ### System & Utilities (65)

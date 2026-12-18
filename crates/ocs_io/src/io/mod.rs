@@ -13,6 +13,7 @@ pub mod edit_lock;
 // inside is wasm-only.
 pub mod brep_build;
 pub use crate::catalog::crs;
+pub mod drawing_servers;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod dsd;
 pub mod fbx;
@@ -99,6 +100,9 @@ pub const OPEN_PHASE_XREF: u8 = 2;
 pub const OPEN_PHASE_CACHING: u8 = 3;
 pub const OPEN_PHASE_FINALIZING: u8 = 4;
 
+/// Normalized line endpoints for the open overlay's IFC preview.
+pub type SavedIfcPreview = Box<[[[f32; 2]; 2]]>;
+
 /// Thread-safe state shared by the native loader and the open overlay.
 ///
 /// `basis_points` is monotonic in 0..=10000. `completed/total` describe the
@@ -110,6 +114,7 @@ pub struct OpenProgressState {
     pub basis_points: AtomicU16,
     pub completed: AtomicU32,
     pub total: AtomicU32,
+    pub saved_ifc_preview: std::sync::OnceLock<SavedIfcPreview>,
 }
 
 impl OpenProgressState {
@@ -119,6 +124,7 @@ impl OpenProgressState {
             basis_points: AtomicU16::new(0),
             completed: AtomicU32::new(0),
             total: AtomicU32::new(1),
+            saved_ifc_preview: std::sync::OnceLock::new(),
         }
     }
 
@@ -1228,7 +1234,9 @@ fn resolve_raster_image_paths(doc: &mut Document, base_dir: Option<&Path>) {
     // next to its PDF finds it even when the stored relative path is stale.
     for o in doc.objects.values_mut() {
         if let ObjectType::UnderlayDefinition(def) = o {
-            if def.file_path.trim().is_empty() {
+            // A path on a server that is not allowed stays as it is: a file of
+            // the same name beside the drawing must not replace it.
+            if def.file_path.trim().is_empty() || !crate::servers::allowed(&def.file_path) {
                 continue;
             }
             if let Some(resolved) = resolve_image_file(&def.file_path, base_dir) {
@@ -1579,6 +1587,33 @@ impl MTextTargetLoss {
     }
 }
 
+/// The warning for review notes when `ext` at `version` has no multiline
+/// attribute: the writer then keeps each conversation as a single-line
+/// attribute, its line breaks as paragraph codes, which other programs show
+/// on one line. DWG has multiline attributes from 2018, DXF from 2000 (it
+/// writes them as one attribute per line). Pinned by
+/// `review_note_save_loss_tests`.
+pub fn review_note_losses_on_save(
+    doc: &document::Document,
+    ext: &str,
+    version: document::DxfVersion,
+) -> Option<String> {
+    let multiline = match ext {
+        "dwg" | "dwt" => version >= document::DxfVersion::AC1032,
+        "dxf" => version >= document::DxfVersion::AC1015,
+        _ => return None,
+    };
+    if multiline {
+        return None;
+    }
+    let (_, block) = ocs_session::review_notes::note_block(doc)?;
+    let count = doc
+        .entities()
+        .filter(|e| matches!(e, document::EntityType::Insert(i) if i.block_name.eq_ignore_ascii_case(&block)))
+        .count();
+    (count > 0).then(|| crate::tr!("review-note-dialog", "save-loss", count = count.to_string()))
+}
+
 /// How many MTEXT objects, in any space or block definition, would lose each
 /// [`MTextTargetLoss`] when written as a `target_version` DWG or DXF.
 pub fn mtext_losses_on_save(
@@ -1641,6 +1676,8 @@ impl From<String> for OpenAttemptFailure {
 
 #[cfg(test)]
 mod mtext_save_loss_tests;
+#[cfg(test)]
+mod review_note_save_loss_tests;
 
 mod backup;
 pub use backup::{backup_folder, set_backup_folder, write_backup};

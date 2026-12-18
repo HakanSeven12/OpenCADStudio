@@ -1,7 +1,11 @@
 //! Bounded OCS line-anchor policy; entity correspondence alone is insufficient.
 // SPDX-License-Identifier: GPL-3.0-or-later
+use bim_drawing::compare::{LineEnd, PointSnap};
 use document::{objects::AssocDimensionReference, Handle};
 use std::collections::{HashMap, HashSet};
+
+// OCS's named osnap modes and first-edge marker for a straight line.
+const NEAR: u8 = 10;
 
 /// Matches the inspected OCS ObjectARX osnap encoding. This deliberately does
 /// not import the renderer or claim support for its other feature resolvers.
@@ -27,7 +31,72 @@ pub fn supported(reference: &AssocDimensionReference) -> bool {
         }
         // Native line midpoint; no polyline segment inference.
         (2, 1, 0) => reference.osnap_distance == 0.5,
+        (NEAR, 2, 1) => (0. ..=1.).contains(&reference.osnap_distance),
         _ => false,
+    }
+}
+
+pub fn point_query(
+    reference: &AssocDimensionReference,
+    [a, b]: [[f64; 2]; 2],
+) -> Option<(PointSnap, [f64; 2])> {
+    if !supported(reference) {
+        return None;
+    }
+    let (snap, t) = match reference.osnap_type {
+        2 => (PointSnap::Midpoint, 0.5),
+        NEAR => (PointSnap::OnLine, reference.osnap_distance),
+        _ if reference.main_subent_type == 2 && reference.osnap_distance > 0.5
+            || reference.main_subent_type == 1 && reference.main_gs_marker == 1 =>
+        {
+            (PointSnap::Endpoint(LineEnd::End), 1.)
+        }
+        _ => (PointSnap::Endpoint(LineEnd::Start), 0.),
+    };
+    Some((snap, interpolate([a, b], t)))
+}
+
+fn interpolate([a, b]: [[f64; 2]; 2], t: f64) -> [f64; 2] {
+    std::array::from_fn(|i| (b[i] - a[i]).mul_add(t, a[i]))
+}
+
+/// Store the snap on the new CAD stroke. The core can prove a section point
+/// inside a consolidated stroke, which OCS encodes as a line parameter.
+pub fn encode_point(
+    reference: &mut AssocDimensionReference,
+    snap: PointSnap,
+    ends: [[f64; 2]; 2],
+    point: [f64; 2],
+    tolerance: f64,
+) -> Option<[f64; 2]> {
+    let near = |p: [f64; 2]| (p[0] - point[0]).hypot(p[1] - point[1]) <= tolerance;
+    if snap == PointSnap::Midpoint {
+        let middle = interpolate(ends, 0.5);
+        return near(middle).then_some(middle);
+    }
+    match (near(ends[0]), near(ends[1])) {
+        (true, false) | (false, true) => {
+            let end = usize::from(near(ends[1]));
+            reference.osnap_type = 1;
+            reference.main_subent_type = 1;
+            reference.main_gs_marker = end as i32;
+            reference.osnap_distance = 0.;
+            Some(ends[end])
+        }
+        (false, false) => {
+            let d = [ends[1][0] - ends[0][0], ends[1][1] - ends[0][1]];
+            let t = ((point[0] - ends[0][0]) * d[0] + (point[1] - ends[0][1]) * d[1])
+                / (d[0] * d[0] + d[1] * d[1]);
+            if !(0. ..=1.).contains(&t) || !near(interpolate(ends, t)) {
+                return None;
+            }
+            reference.osnap_type = NEAR;
+            reference.main_subent_type = 2;
+            reference.main_gs_marker = 1;
+            reference.osnap_distance = t;
+            Some(interpolate(ends, t))
+        }
+        (true, true) => None,
     }
 }
 

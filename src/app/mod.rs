@@ -34,6 +34,9 @@ mod block_actions;
 mod plan_lock;
 #[cfg(test)]
 mod plan_lock_tests;
+mod server_prompt;
+#[cfg(test)]
+mod server_prompt_tests;
 #[doc(hidden)]
 pub use block_actions::{BlockBenchClipboard, BlockBenchHarness};
 mod block_alignment;
@@ -196,6 +199,9 @@ mod recent;
 /// `pub(crate)` so the host's kind registry (`plugin::kinds`, stage S03a)
 /// can build a kind's generic record catalog from this module's field walk.
 pub(crate) mod record_api;
+mod review_notes;
+#[cfg(test)]
+mod review_notes_tests;
 /// `pub(crate)` so the host's bounded reads (`plugin::reads`, stage S03b)
 /// can serve a kind's decoded `/civil` values. The reads have no web build,
 /// so the re-export is gated out there with them.
@@ -407,6 +413,15 @@ struct SelectionCycle {
     point: Point,
     handles: Vec<document::Handle>,
     modifiers: Option<(bool, bool)>,
+    /// A command's object pick (TRIM, EXTEND, ...): the picked point, fed
+    /// with the chosen object.
+    entity_pick: Option<glam::DVec3>,
+    /// A selection click's list (`modifiers` set): the selection before it
+    /// opened. The list box picks live, as the first candidate on opening
+    /// and each row the cursor rests on, on top of this.
+    before: Option<(Vec<document::Handle>, Vec<document::Handle>)>,
+    /// The candidate the live pick has applied.
+    live: Option<document::Handle>,
 }
 
 /// The settled hover pick skips its wire sweep when the pick aperture holds
@@ -637,6 +652,8 @@ pub(super) struct OpenCADStudio {
     pub(crate) scripts: ScriptRunner,
     /// Fonts a drawing needs that are not installed, and fetching them (`MissingFontsUi`).
     pub(crate) missing_fonts_ui: MissingFontsUi,
+    /// The question about the servers of a drawing's references.
+    pub(crate) server_prompt: server_prompt::ServerPrompt,
     /// The plot style table editor (`PlotStylePanel`).
     pub(crate) plot_style_panel: PlotStylePanel,
     /// What was copied (`ClipboardState`).
@@ -686,6 +703,8 @@ pub(super) struct OpenCADStudio {
     pub(crate) hatch_ui: HatchUi,
     /// The External References palette and attach (`XrefUi`).
     pub(crate) xref_ui: Box<XrefUi>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) ifc_work: Option<commands::ifc_work::Work>,
     pub(crate) ifc_review_scope: Option<(u64,u64,u64)>,
     ifc_inspections:ifc_inspection::InspectionQueue<(u64,u64,u64,crate::ui::window::xref_manager::XrefRowId)>,
     /// What Clean Screen hid, to show it again (`CleanScreenSaved`).
@@ -1163,6 +1182,10 @@ pub(crate) struct DialogStates {
     design_center: Option<crate::ui::window::design_center::State>,
     drawing_properties: Option<crate::ui::window::drawing_properties::State>,
     geographic_location: Option<crate::ui::window::geographic_location::State>,
+    review_note: Option<crate::ui::window::review_note::State>,
+    /// The review-note card a click outside folded: the tab, the note and
+    /// the selection it was folded for.
+    review_note_card_folded: Option<(usize, document::Handle, u64)>,
     purge_dialog: Option<crate::ui::window::purge::State>,
     /// The Purge dialog's choice, for the PURGE it runs.
     purge_only: Option<purge_dialog::PurgeOnly>,
@@ -2289,6 +2312,8 @@ pub(crate) struct OptionsDialog {
     zoom_factor_input: String,
     /// Editable Options buffer for the crosshair colour.
     crosshair_color_input: String,
+    /// The server that is being typed on the Open and Save page.
+    server_input: String,
     /// The search box above the Options pages.
     search: String,
 }
@@ -3054,6 +3079,8 @@ impl OpenCADStudio {
                 design_center: None,
                 drawing_properties: None,
                 geographic_location: None,
+                review_note: None,
+                review_note_card_folded: None,
                 purge_dialog: None,
                 purge_only: None,
                 select_similar_settings: None,
@@ -3179,6 +3206,7 @@ impl OpenCADStudio {
                 user_runs: Vec::new(),
                 escape_keeps_rows: false,
             },
+            server_prompt: Default::default(),
             missing_fonts_ui: MissingFontsUi {
                 font_source_input: String::new(),
                 missing_fonts: None,
@@ -3447,6 +3475,8 @@ impl OpenCADStudio {
                 hatch_panel_shown: false,
                 hatch_boundary_warning: None,
             },
+            #[cfg(not(target_arch = "wasm32"))]
+            ifc_work: None,
             ifc_review_scope: None,
             ifc_inspections:Default::default(),
             xref_ui: Box::new(XrefUi {
@@ -3572,6 +3602,7 @@ impl OpenCADStudio {
                 options_saved: None,
                 options_restore_confirm: false,
                 zoom_factor_input: 60.to_string(),
+                server_input: String::new(),
                 crosshair_color_input: String::new(),
                 search: String::new(),
             }),

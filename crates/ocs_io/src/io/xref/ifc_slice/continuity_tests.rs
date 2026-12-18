@@ -6,16 +6,338 @@ use document::{
     Format,
 };
 
+#[test]
+#[ignore = "requires local SampleHouse and Beatrix IFC revision fixtures"]
+fn ifc_desktop_samplehouse_beatrix() {
+    use bim_drawing::output::{Identity, ProjectionRole};
+    use serde_json::Value;
+
+    let manifest = std::env::var_os("OCS_IFC_DESKTOP_INPUTS").expect("desktop input manifest");
+    let output = std::path::PathBuf::from(
+        std::env::var_os("OCS_IFC_DESKTOP_FIXTURES").expect("desktop fixture destination"),
+    );
+    let inputs: Vec<Value> = serde_json::from_slice(&std::fs::read(manifest).unwrap()).unwrap();
+    let coordinates = |v: &Value| {
+        Vector3::new(
+            v[0].as_f64().unwrap() * 1000.,
+            v[1].as_f64().unwrap() * 1000.,
+            0.,
+        )
+    };
+    for case in inputs {
+        let name = case["name"].as_str().unwrap();
+        let initial = std::fs::read(case["original"].as_str().unwrap()).unwrap();
+        let working = tempfile::tempdir().unwrap();
+        let path = working.path().join("building.ifc");
+        std::fs::write(&path, &initial).unwrap();
+        let model = ifc_plan::load_model_for_xref(&initial, "building.ifc").unwrap();
+        let storey = model
+            .storeys
+            .iter()
+            .position(|s| {
+                if let Some(name) = case["storey"].as_str() {
+                    name == s.name
+                } else {
+                    (s.elevation - case["floor"].as_f64().unwrap()).abs() < 0.0001
+                }
+            })
+            .unwrap_or_else(|| panic!("{name}: {:?}", model.storeys));
+        let (mut doc, block, insert) = attached_model(&path, &model, storey, true, 0);
+        let baseline = storage::read_snapshot(&doc, block).unwrap().unwrap();
+        let copies: std::collections::HashMap<_, _> = source_keys(&doc, block)
+            .unwrap()
+            .into_iter()
+            .map(|(copy, source)| (source, copy))
+            .collect();
+        let choose = |p: &Value| {
+            let at = coordinates(&p["before"]);
+            let toward = coordinates(&p["other"]) - at;
+            let owner = p["object"].as_str().unwrap();
+            let role = if p["role"] == "cut" {
+                ProjectionRole::Cut
+            } else {
+                ProjectionRole::Projected
+            };
+            baseline.view.lines.iter().enumerate().find_map(|(i, line)| {
+                if line.role != role || line.eligibility != bim_drawing::compare::LineEligibility::Eligible
+                    || !line.contributors.iter().all(|c| {
+                        matches!(&c.object.identity, Identity::Persistent(p) if p.value == owner)
+                    })
+                {
+                    return None;
+                }
+                (0..2).find(|&j| {
+                    let [x, y] = line.ends_metres[j];
+                    let [ex, ey] = line.ends_metres[1 - j];
+                    let (dx, dy) = (ex - x, ey - y);
+                    (x * 1000. - at.x).hypot(y * 1000. - at.y) < 0.005
+                        && dx*toward.x + dy*toward.y > 0.
+                        && (dx*toward.y - dy*toward.x).abs() <= 1e-4 * dx.hypot(dy) * toward.x.hypot(toward.y)
+                }).map(|j| {
+                    let [x, y] = line.ends_metres[j];
+                    (copies[&baseline.source_handles[i]], j as i32, Vector3::new(x*1000., y*1000., 0.))
+                })
+            })
+        };
+        let (dimension, first, second) = case["dimensions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find_map(|d| Some((d, choose(&d["points"][0])?, choose(&d["points"][1])?)))
+            .unwrap_or_else(|| panic!("{name}: no core-verified pair in the CAD projection"));
+        let assoc = association(&mut doc, insert, first.0, first.2);
+        let ObjectType::Associative(o) = doc.objects.get_mut(&assoc).unwrap() else {
+            panic!()
+        };
+        let AssociativeData::DimensionAssociation(a) = &mut o.data else {
+            panic!()
+        };
+        let dimension_handle = a.dimension;
+        a.references[0][0].main_gs_marker = first.1;
+        a.references[1] = vec![AssocDimensionReference {
+            xrefs: vec![insert, second.0],
+            main_gs_marker: second.1,
+            osnap_point: second.2,
+            ..a.references[0][0].clone()
+        }];
+        a.associativity = 3;
+        let EntityType::Dimension(dim) = doc.get_entity_mut(dimension_handle).unwrap() else {
+            panic!()
+        };
+        let document::entities::Dimension::Linear(dim) = dim.as_mut() else {
+            panic!()
+        };
+        dim.second_point = second.2;
+        dim.definition_point = Vector3::new(first.2.x, first.2.y.max(second.2.y) + 400., 0.);
+        if let Some(style) = doc.dim_styles.get_mut("Standard") {
+            style.dimtxt = 160.;
+            style.dimasz = 100.;
+            style.dimexe = 60.;
+            style.dimexo = 55.;
+            style.dimgap = 45.;
+            style.dimscale = 1.;
+        }
+        host::strip_resolved_xref_content(&mut doc);
+        doc.block_records.get_mut("IFC").unwrap().xref_path = "building.ifc".into();
+        let (before, _) = document::Dwg.write(&doc).unwrap();
+        let (mut doc, _) = document::Dwg.read(&before).unwrap();
+        let infos = host::resolve_xrefs(&mut doc, working.path());
+        assert_eq!(infos[0].status, XrefStatus::Loaded, "{name}: {infos:?}");
+        let block = doc.block_records.get("IFC").unwrap().handle;
+        assert!(
+            super::unresolved_dimensions(&doc, Some(block)).is_empty(),
+            "{name}: reopen"
+        );
+        std::fs::copy(case["revision"].as_str().unwrap(), &path).unwrap();
+        let (infos, upgrades) = reload(&mut doc, &path, block);
+        assert!(upgrades.is_empty());
+        assert_eq!(infos[0].status, XrefStatus::Loaded, "{name}: {infos:?}");
+        let ObjectType::Associative(o) = doc.objects.get(&assoc).unwrap() else {
+            panic!()
+        };
+        let AssociativeData::DimensionAssociation(a) = &o.data else {
+            panic!()
+        };
+        for j in 0..2 {
+            let r = &a.references[j][0];
+            assert!(
+                r.xref_paths.is_empty(),
+                "{name}: anchor {j} stayed unresolved"
+            );
+            let EntityType::Line(line) = doc.get_entity(*r.xrefs.last().unwrap()).unwrap() else {
+                panic!()
+            };
+            let ends = [line.start, line.end].map(|p| [p.x / 1000., p.y / 1000.]);
+            let (_, actual) = continuity::anchors::point_query(r, ends).unwrap();
+            let expected = coordinates(&dimension["points"][j]["after"]);
+            assert!(
+                (actual[0] * 1000. - expected.x).hypot(actual[1] * 1000. - expected.y) < 0.01,
+                "{name} {}: {actual:?} vs {expected:?}",
+                dimension["id"]
+            );
+        }
+        let folder = output.join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("Start.dwg"), before).unwrap();
+        std::fs::write(folder.join("building.ifc"), initial).unwrap();
+        std::fs::copy(
+            case["revision"].as_str().unwrap(),
+            folder.join("revision.ifc"),
+        )
+        .unwrap();
+        std::fs::write(
+            folder.join("anchors.json"),
+            serde_json::to_vec_pretty(dimension).unwrap(),
+        )
+        .unwrap();
+        println!("{name}: verified {} in DWG and XRELOAD", dimension["id"]);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn ifc_unchanged_reload_requires_the_accepted_recipe_source_snapshot_and_copies() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("building.ifc");
+    std::fs::write(&path, ifc_plan::TWO_WALLS_FIXTURE).unwrap();
+    let (mut doc, block, insert) = attached(&path, true);
+    let mut cache = continuity::reuse::ReloadCache::default();
+    let (infos, _) = reload(&mut doc, &path, block);
+    assert_eq!(infos[0].status, XrefStatus::Loaded);
+    assert!(infos[0].ifc_receipt.is_some());
+    cache.remember(&doc, &infos);
+    assert!(cache.unchanged(&doc, dir.path()).contains(&block));
+
+    let mut changed_request = doc.clone();
+    let mut view = view_requests(&doc).remove(&block).unwrap().unwrap();
+    view.cut += 0.1;
+    let EntityType::Insert(entity) = changed_request.get_entity_mut(insert).unwrap() else {
+        panic!()
+    };
+    view.set_on_insert(entity);
+    assert!(cache.unchanged(&changed_request, dir.path()).is_empty());
+
+    let mut edited = doc.clone();
+    let copy = *source_keys(&doc, block).unwrap().keys().next().unwrap();
+    let EntityType::Line(line) = edited.get_entity_mut(copy).unwrap() else {
+        panic!()
+    };
+    line.end.x += 1.;
+    assert!(cache.unchanged(&edited, dir.path()).is_empty());
+
+    let mut missing_copy = doc.clone();
+    missing_copy.remove_entity(copy);
+    assert!(cache.unchanged(&missing_copy, dir.path()).is_empty());
+
+    let mut unloaded = doc.clone();
+    unloaded
+        .block_records
+        .get_mut("IFC")
+        .unwrap()
+        .flags
+        .is_xref_unloaded = true;
+    assert!(cache.unchanged(&unloaded, dir.path()).is_empty());
+
+    let mut no_snapshot = doc.clone();
+    storage::remove_snapshot(&mut no_snapshot, block).unwrap();
+    assert!(cache.unchanged(&no_snapshot, dir.path()).is_empty());
+
+    std::fs::write(&path, b"changed").unwrap();
+    assert!(cache.unchanged(&doc, dir.path()).is_empty());
+    std::fs::remove_file(&path).unwrap();
+    assert!(cache.unchanged(&doc, dir.path()).is_empty());
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn ifc_restore_only_reuses_the_exact_saved_generation_and_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("building.ifc");
+    std::fs::write(&path, ifc_plan::TWO_WALLS_FIXTURE).unwrap();
+    let (mut doc, block, _) = attached(&path, true);
+    let saved = storage::read_snapshot(&doc, block).unwrap().unwrap();
+    let lines = |d: &Document| {
+        let mut lines: Vec<_> = d
+            .entities()
+            .filter_map(|entity| {
+                let EntityType::Line(line) = entity else {
+                    return None;
+                };
+                (line.common.owner_handle == block).then(|| {
+                    format!(
+                        "{:?} {:?} {:?} {:?}",
+                        line.start, line.end, line.common.layer, line.common.extended_data
+                    )
+                })
+            })
+            .collect();
+        lines.sort();
+        lines
+    };
+    let expected = lines(&doc);
+    assert!(!expected.is_empty());
+    host::strip_resolved_xref_content(&mut doc);
+    let (bytes, _) = document::Dwg.write(&doc).unwrap();
+    let (mut reopened, _) = document::Dwg.read(&bytes).unwrap();
+    let mut view = view_requests(&reopened).remove(&block).unwrap().unwrap();
+    let batch = ReadBatch::default();
+    assert!(batch.preview(&reopened).is_some());
+    let read = batch.read_for_host("building.ifc", dir.path(), &view, &reopened, block, false);
+    assert!(read.ifc_reload.as_ref().is_some_and(|p| p.restore_only));
+    let restore = continuity::runtime::restore_saved;
+    assert!(restore(b"changed", &path, &view, &reopened, block, None).is_none());
+    view.cut += 0.1;
+    assert!(restore(
+        ifc_plan::TWO_WALLS_FIXTURE,
+        &path,
+        &view,
+        &reopened,
+        block,
+        None
+    )
+    .is_none());
+    host::resolve_xrefs(&mut reopened, dir.path());
+    assert_eq!(lines(&reopened), expected);
+    let after = storage::read_snapshot(&reopened, block).unwrap().unwrap();
+    assert_eq!(after.view.result_id, saved.view.result_id);
+    assert_eq!(after.source_handles, saved.source_handles);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn ifc_saved_open_preview_uses_the_dwg_snapshot_without_the_ifc_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("unavailable.ifc");
+    let (mut doc, block, _) = attached(&path, true);
+    let saved = storage::read_snapshot(&doc, block).unwrap().unwrap();
+    host::strip_resolved_xref_content(&mut doc);
+    let (bytes, _) = document::Dwg.write(&doc).unwrap();
+    let (mut reopened, _) = document::Dwg.read(&bytes).unwrap();
+    let preview = saved_open_preview(&reopened).unwrap();
+    assert_eq!(preview.len(), saved.view.lines.len());
+    assert!(preview
+        .iter()
+        .flatten()
+        .flatten()
+        .all(|coordinate| (0. ..=1.).contains(coordinate)));
+    reopened
+        .block_records
+        .get_mut("IFC")
+        .unwrap()
+        .flags
+        .is_xref_unloaded = true;
+    assert!(saved_open_preview(&reopened).is_none());
+}
+
 fn attached(path: &Path, tracked: bool) -> (Document, Handle, Handle) {
     attached_with_floor(path, tracked, 0)
 }
 fn attached_with_floor(path: &Path, tracked: bool, floor: u64) -> (Document, Handle, Handle) {
     let model = ifc_plan::load_model(ifc_plan::TWO_WALLS_FIXTURE).unwrap();
+    attached_model(path, &model, 0, tracked, floor)
+}
+
+fn attached_model(
+    path: &Path,
+    model: &ifc_plan::PlanModel,
+    storey: usize,
+    tracked: bool,
+    floor: u64,
+) -> (Document, Handle, Handle) {
     let view = if tracked {
-        tracked_view(&model, 0, 1.2, 1.5).unwrap()
+        tracked_view(model, storey, 1.2, 1.5).unwrap()
     } else {
-        View::new(&model, 0, 1.2, 1.5).unwrap()
+        View::new(model, storey, 1.2, 1.5).unwrap()
     };
+    attached_read(path, &view, from_model(model, path, &view).unwrap(), floor)
+}
+
+fn attached_read(
+    path: &Path,
+    view: &View,
+    read: XrefRead,
+    floor: u64,
+) -> (Document, Handle, Handle) {
     let mut doc = Document::new();
     if floor != 0 {
         // Keep this test's deliberate global-map collision between its TWO
@@ -41,7 +363,6 @@ fn attached_with_floor(path: &Path, tracked: bool, floor: u64) -> (Document, Han
     let mut insert = document::entities::Insert::new("IFC", Vector3::ZERO);
     view.set_on_insert(&mut insert);
     let insert = doc.add_entity(EntityType::Insert(insert)).unwrap();
-    let read = from_model(&model, path, &view).unwrap();
     let mut infos = vec![];
     host::merge_xref_reads(
         &mut doc,
@@ -659,7 +980,7 @@ fn legacy_ifc_reload_preserves_another_documents_dwg_copy_map() {
 fn warning_model_keeps_current_generation_and_roundtrips_with_its_actual_quality() {
     let path = std::env::var("BIM_DRAWING_SAMPLE_HOUSE_PATH").expect("explicit IFC path");
     let bytes = std::fs::read(path).unwrap();
-    let model = ifc_plan::load_model(&bytes).unwrap();
+    let model = ifc_plan::load_model_for_xref(&bytes, "building.ifc").unwrap();
     assert!(
         !model.preparation_warnings.is_empty(),
         "input must actually exercise source warnings"
@@ -681,30 +1002,7 @@ fn warning_model_keeps_current_generation_and_roundtrips_with_its_actual_quality
         }
     );
     let quality = pending.packet.view.preparation.clone();
-    let (mut original, block, insert) = attached(&local, false);
-    ensure_app(&mut original);
-    let EntityType::Insert(i) = original.get_entity_mut(insert).unwrap() else {
-        panic!()
-    };
-    ready.view.set_on_insert(i);
-    let mut infos = vec![];
-    host::merge_xref_reads(
-        &mut original,
-        vec![(
-            "IFC".into(),
-            local.to_string_lossy().into(),
-            block,
-            ready.read,
-        )],
-        &mut infos,
-        None,
-    );
-    assert_eq!(
-        infos[0].status,
-        XrefStatus::Loaded,
-        "{:?}",
-        infos[0].diagnostics
-    );
+    let (mut original, block, _) = attached_read(&local, &ready.view, ready.read, 0);
     host::strip_resolved_xref_content(&mut original);
     for format in [&document::Dwg as &dyn Format, &document::Dxf as &dyn Format] {
         let (saved, loss) = format.write(&original).unwrap();
@@ -755,7 +1053,7 @@ fn ifc_continuity_snapshot_measurements() {
         ("SampleHouse-warning", original),
         ("SampleHouse-private-repair", repaired),
     ] {
-        let model = ifc_plan::load_model(&bytes).unwrap();
+        let model = ifc_plan::load_model_for_xref(&bytes, "measurement.ifc").unwrap();
         let view = tracked_view(&model, 0, 1.2, 1.5).unwrap();
         let ready = prepare_attachment(&model, Path::new("measurement.ifc"), &view).unwrap();
         let lines = ready
@@ -786,15 +1084,27 @@ fn ifc_continuity_snapshot_measurements() {
         )
         .unwrap();
         let current = ocs_ifc::comparison::capture_view(&next).unwrap();
-        let mut policy = ComparisonPolicy::unchanged_visible_v1();
-        let sem = previous.view.context.generation.semantics.clone();
-        policy.allowed_generation_pairs.push(GenerationPair {
-            previous: sem.clone(),
-            current: sem,
-        });
+        // A partial projection must still fail strict whole-view comparison.
+        // Measure the actual XREF staging path, including its localized checks.
+        if current.completion == bim_drawing::output::Completion::Partial {
+            let mut policy = ComparisonPolicy::unchanged_visible_v1();
+            policy.allowed_generation_pairs.push(GenerationPair {
+                previous: previous.view.context.generation.semantics.clone(),
+                current: current.context.generation.semantics.clone(),
+            });
+            let error = compare_views(&previous.view, &current, &policy).unwrap_err();
+            assert_eq!(error.code, ComparisonErrorCode::IncompleteView);
+        }
         let start = std::time::Instant::now();
-        let report =
-            bim_drawing::compare::compare_views(&previous.view, &current, &policy).unwrap();
+        let staged = continuity::reconcile::stage_reload(
+            previous,
+            &next,
+            &previous.source_digest,
+            &Default::default(),
+        )
+        .unwrap();
+        let report = &staged.report;
+        assert_eq!(report.matches.len() + report.current_unmatched.len(), lines);
         let ms = start.elapsed().as_secs_f64() * 1000.;
         let mut unmatched_reasons = std::collections::BTreeMap::<String, usize>::new();
         for line in &report.current_unmatched {
@@ -802,16 +1112,9 @@ fn ifc_continuity_snapshot_measurements() {
                 .entry(format!("{:?}", line.reason))
                 .or_default() += 1;
         }
-        let staged = continuity::reconcile::stage_lines(
-            previous,
-            current,
-            &previous.source_digest,
-            &Default::default(),
-        )
-        .unwrap();
         println!(
             "{}",
-            serde_json::json!({"case":name,"mode":"tracked-v3","lines":lines,"persisted_snapshot_bytes":continuity::wire::encode_packet(previous).unwrap().len(),"next_snapshot_bytes":continuity::wire::encode_packet(&staged.packet).unwrap().len(),"issued_handles":staged.packet.issued_handles.len(),"candidate_pairs":report.candidate_pairs,"retained":report.matches.len(),"unmatched_reasons":unmatched_reasons,"comparison_ms_indicative":ms})
+            serde_json::json!({"case":name,"mode":"tracked-v4","reuse_refusal":staged.reuse_refusal,"lines":lines,"persisted_snapshot_bytes":continuity::wire::encode_packet(previous).unwrap().len(),"next_snapshot_bytes":continuity::wire::encode_packet(&staged.packet).unwrap().len(),"issued_handles":staged.packet.issued_handles.len(),"candidate_pairs":report.candidate_pairs,"retained":report.matches.len(),"unmatched_reasons":unmatched_reasons,"staging_ms_indicative":ms})
         );
     }
 }
@@ -1032,75 +1335,134 @@ fn explicit_v1_current_method_is_a_fresh_regeneration_with_unproven_bindings_ret
 
 #[test]
 fn review_apply_refuses_a_new_exact_source_replacing_the_inspected_basename_fallback() {
-    let dir=tempfile::tempdir().unwrap();let path=dir.path().join("model.ifc");
-    std::fs::write(&path,ifc_plan::TWO_WALLS_FIXTURE).unwrap();
-    let (mut doc,block,_)=attached(&path,false);
-    doc.block_records.get_mut("IFC").unwrap().xref_path="sub/model.ifc".into();
-    let review=super::method_review::prepare(&doc,block,dir.path()).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("model.ifc");
+    std::fs::write(&path, ifc_plan::TWO_WALLS_FIXTURE).unwrap();
+    let (mut doc, block, _) = attached(&path, false);
+    doc.block_records.get_mut("IFC").unwrap().xref_path = "sub/model.ifc".into();
+    let review = super::method_review::prepare(&doc, block, dir.path()).unwrap();
     std::fs::create_dir(dir.path().join("sub")).unwrap();
-    std::fs::write(dir.path().join("sub/model.ifc"),std::str::from_utf8(ifc_plan::TWO_WALLS_FIXTURE).unwrap().replace("(6.,0.,0.)","(7.,0.,0.)")).unwrap();
-    let before=doc.clone();
-    assert!(review.apply(&mut doc, dir.path(), super::reload_policy::Choice::Current).is_err());
-    assert_eq!(doc,before);
+    std::fs::write(
+        dir.path().join("sub/model.ifc"),
+        std::str::from_utf8(ifc_plan::TWO_WALLS_FIXTURE)
+            .unwrap()
+            .replace("(6.,0.,0.)", "(7.,0.,0.)"),
+    )
+    .unwrap();
+    let before = doc.clone();
+    assert!(review
+        .apply(&mut doc, dir.path(), super::reload_policy::Choice::Current)
+        .is_err());
+    assert_eq!(doc, before);
 }
 #[test]
 fn review_empty_current_candidate_cannot_clear_the_accepted_ifc() {
-    let dir=tempfile::tempdir().unwrap();let path=dir.path().join("building.ifc");
-    std::fs::write(&path,ifc_plan::TWO_WALLS_FIXTURE).unwrap();
-    let (mut doc,block,_)=attached(&path,true);let before=doc.clone();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("building.ifc");
+    std::fs::write(&path, ifc_plan::TWO_WALLS_FIXTURE).unwrap();
+    let (mut doc, block, _) = attached(&path, true);
+    let before = doc.clone();
     let text=std::str::from_utf8(ifc_plan::TWO_WALLS_FIXTURE).unwrap()
         .replace("'Ground floor',$,$,#5","'Ground floor',$,$,#82")
         .replace("#42=","#80=IFCCARTESIANPOINT((0.,0.,10.));\n#81=IFCAXIS2PLACEMENT3D(#80,#2,#3);\n#82=IFCLOCALPLACEMENT($,#81);\n#42=");
-    std::fs::write(&path,text).unwrap();
-    let (infos,upgrades)=reload(&mut doc,&path,block);
+    std::fs::write(&path, text).unwrap();
+    let (infos, upgrades) = reload(&mut doc, &path, block);
     assert!(upgrades.is_empty());
-    assert_eq!(infos[0].status,XrefStatus::Failed,"{:?}",infos[0].diagnostics);
-    assert_eq!(doc,before);
+    assert_eq!(
+        infos[0].status,
+        XrefStatus::Failed,
+        "{:?}",
+        infos[0].diagnostics
+    );
+    assert_eq!(doc, before);
 }
 #[test]
 fn review_v2_bootstrap_never_reactivates_an_unresolved_historical_tracked_range_key() {
-    let dir=tempfile::tempdir().unwrap();let path=dir.path().join("building.ifc");
-    std::fs::write(&path,ifc_plan::TWO_WALLS_FIXTURE).unwrap();
-    let (mut doc,block,insert)=attached(&path,false);
-    let copy=*source_keys(&doc,block).unwrap().keys().next().unwrap();
-    let EntityType::Line(line)=doc.get_entity(copy).unwrap() else {panic!()};let point=line.start;
-    let assoc=association(&mut doc,insert,copy,point);
-    let ObjectType::Associative(a)=doc.objects.get_mut(&assoc).unwrap() else {panic!()};
-    let AssociativeData::DimensionAssociation(a)=&mut a.data else {panic!()};
-    a.references[0][0].xrefs=vec![insert];
-    a.references[0][0].xref_paths=vec!["8000000000000".into()];
-    std::fs::write(&path,std::str::from_utf8(ifc_plan::TWO_WALLS_FIXTURE).unwrap().replace("0000000000000000000007","0000000000000000000006")).unwrap();
-    let review=super::method_review::prepare(&doc,block,dir.path()).unwrap();
-    review.apply(&mut doc, dir.path(), super::reload_policy::Choice::Current).unwrap();
-    assert_eq!(reference(&doc,assoc).xref_paths,vec!["8000000000000"],"never attach an unproven old path to a fresh line");
-    let packet=storage::read_snapshot(&doc,block).unwrap().unwrap();
-    assert!(packet.issued_handles.contains(&(1<<51)));
-    assert!(!packet.source_handles.contains(&Handle::new(1<<51)));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("building.ifc");
+    std::fs::write(&path, ifc_plan::TWO_WALLS_FIXTURE).unwrap();
+    let (mut doc, block, insert) = attached(&path, false);
+    let copy = *source_keys(&doc, block).unwrap().keys().next().unwrap();
+    let EntityType::Line(line) = doc.get_entity(copy).unwrap() else {
+        panic!()
+    };
+    let point = line.start;
+    let assoc = association(&mut doc, insert, copy, point);
+    let ObjectType::Associative(a) = doc.objects.get_mut(&assoc).unwrap() else {
+        panic!()
+    };
+    let AssociativeData::DimensionAssociation(a) = &mut a.data else {
+        panic!()
+    };
+    a.references[0][0].xrefs = vec![insert];
+    a.references[0][0].xref_paths = vec!["8000000000000".into()];
+    std::fs::write(
+        &path,
+        std::str::from_utf8(ifc_plan::TWO_WALLS_FIXTURE)
+            .unwrap()
+            .replace("0000000000000000000007", "0000000000000000000006"),
+    )
+    .unwrap();
+    let review = super::method_review::prepare(&doc, block, dir.path()).unwrap();
+    review
+        .apply(&mut doc, dir.path(), super::reload_policy::Choice::Current)
+        .unwrap();
+    assert_eq!(
+        reference(&doc, assoc).xref_paths,
+        vec!["8000000000000"],
+        "never attach an unproven old path to a fresh line"
+    );
+    let packet = storage::read_snapshot(&doc, block).unwrap().unwrap();
+    assert!(packet.issued_handles.contains(&(1 << 51)));
+    assert!(!packet.source_handles.contains(&Handle::new(1 << 51)));
 }
 #[test]
 fn review_accepted_source_warning_survives_offline_dwg_dxf_reopen() {
-    let dir=tempfile::tempdir().unwrap();let path=dir.path().join("building.ifc");
-    std::fs::write(&path,ifc_plan::TWO_WALLS_FIXTURE).unwrap();
-    let (mut doc,block,insert)=attached(&path,false);
-    let mut model=ifc_plan::load_model(ifc_plan::TWO_WALLS_FIXTURE).unwrap();
-    model.preparation_warnings.push("ifc.review_warning: accepted source diagnostic".into());
-    let view=tracked_view(&model,0,1.2,1.5).unwrap();
-    let ready=prepare_attachment(&model,&path,&view).unwrap();
-    let EntityType::Insert(i)=doc.get_entity_mut(insert).unwrap() else {panic!()};ready.view.set_on_insert(i);
-    let mut infos=vec![];
-    host::merge_xref_reads(&mut doc,vec![("IFC".into(),path.to_string_lossy().into(),block,ready.read)],&mut infos,None);
-    assert_eq!(infos[0].status,XrefStatus::Loaded);
-    host::strip_resolved_xref_content(&mut doc);std::fs::remove_file(&path).unwrap();
-    for format in [&document::Dwg as &dyn Format,&document::Dxf as &dyn Format] {
-        let (bytes,loss)=format.write(&doc).unwrap();assert!(loss.is_empty(),"{loss:?}");
-        let (fresh,loss)=format.read(&bytes).unwrap();assert!(loss.is_empty(),"{loss:?}");
-        let packet=storage::read_snapshot(&fresh,block).unwrap().unwrap();
-        let bytes=continuity::wire::encode_packet(&packet).unwrap();
-        let payload:serde_json::Value=serde_json::from_slice(&bytes).unwrap();
-        assert!(payload.get("diagnostics").is_some_and(|d|d.to_string().contains("ifc.review_warning")),"accepted warning must be available without rereading the IFC");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("building.ifc");
+    std::fs::write(&path, ifc_plan::TWO_WALLS_FIXTURE).unwrap();
+    let (mut doc, block, insert) = attached(&path, false);
+    let mut model = ifc_plan::load_model(ifc_plan::TWO_WALLS_FIXTURE).unwrap();
+    model
+        .preparation_warnings
+        .push("ifc.review_warning: accepted source diagnostic".into());
+    let view = tracked_view(&model, 0, 1.2, 1.5).unwrap();
+    let ready = prepare_attachment(&model, &path, &view).unwrap();
+    let EntityType::Insert(i) = doc.get_entity_mut(insert).unwrap() else {
+        panic!()
+    };
+    ready.view.set_on_insert(i);
+    let mut infos = vec![];
+    host::merge_xref_reads(
+        &mut doc,
+        vec![(
+            "IFC".into(),
+            path.to_string_lossy().into(),
+            block,
+            ready.read,
+        )],
+        &mut infos,
+        None,
+    );
+    assert_eq!(infos[0].status, XrefStatus::Loaded);
+    host::strip_resolved_xref_content(&mut doc);
+    std::fs::remove_file(&path).unwrap();
+    for format in [&document::Dwg as &dyn Format, &document::Dxf as &dyn Format] {
+        let (bytes, loss) = format.write(&doc).unwrap();
+        assert!(loss.is_empty(), "{loss:?}");
+        let (fresh, loss) = format.read(&bytes).unwrap();
+        assert!(loss.is_empty(), "{loss:?}");
+        let packet = storage::read_snapshot(&fresh, block).unwrap().unwrap();
+        let bytes = continuity::wire::encode_packet(&packet).unwrap();
+        let payload: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert!(
+            payload
+                .get("diagnostics")
+                .is_some_and(|d| d.to_string().contains("ifc.review_warning")),
+            "accepted warning must be available without rereading the IFC"
+        );
     }
 }
-
 
 #[test]
 fn v4_real_saved_v3_xref_reloads_without_choice_and_preserves_dimensions() {
@@ -1310,6 +1672,61 @@ fn ifc_xref_native_save_reopen_and_reload_keep_generation_and_dimensions() {
 }
 
 #[test]
+fn explicit_ifc_reload_with_partial_topology_preserves_independent_measurement() {
+    use bim_drawing::output::Completion;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("building.ifc");
+    let original = std::str::from_utf8(ifc_plan::TWO_WALLS_FIXTURE).unwrap();
+    let source = original
+        .replace("(#40,#41),#12", "(#40,#41,#85),#12")
+        .replace(
+            "#42=IFCRELCONTAINEDINSPATIALSTRUCTURE",
+            "#80=IFCCARTESIANPOINTLIST3D(((14.,0.,0.3),(16.,0.,0.3),(14.,1.,0.3),(14.,-1.,0.3),(14.,0.5,0.8)));\n\
+             #81=IFCTRIANGULATEDFACESET(#80,$,.F.,((1,2,3),(2,1,4),(1,2,5)),$);\n\
+             #82=IFCSHAPEREPRESENTATION(#7,'Body','Tessellation',(#81));\n\
+             #83=IFCPRODUCTDEFINITIONSHAPE($,$,(#82));\n\
+             #85=IFCBUILDINGELEMENTPROXY('0000000000000000000015',$,'Ambiguous independent object',$,$,#5,#83,$,.NOTDEFINED.);\n\
+             #42=IFCRELCONTAINEDINSPATIALSTRUCTURE",
+        );
+    std::fs::write(&path, &source).unwrap();
+    let model = ifc_plan::load_model(source.as_bytes()).unwrap();
+    let (mut doc, block, insert) = attached_model(&path, &model, 0, true, 0);
+    let old = storage::read_snapshot(&doc, block).unwrap().unwrap();
+    assert_eq!(old.view.completion, Completion::Partial);
+    let (copy, key, start) = source_keys(&doc, block)
+        .unwrap()
+        .into_iter()
+        .find_map(|(copy, key)| match doc.get_entity(copy) {
+            Some(EntityType::Line(line)) if line.start.x > 5000. && line.start.x < 9000. => {
+                Some((copy, key, line.start))
+            }
+            _ => None,
+        })
+        .unwrap();
+    let anchor = association(&mut doc, insert, copy, start);
+    std::fs::write(&path, source.replace("(6.,0.,0.)", "(7.,0.,0.)")).unwrap();
+
+    let (infos, _) = reload(&mut doc, &path, block);
+    assert_eq!(
+        infos[0].status,
+        XrefStatus::Loaded,
+        "{:?}",
+        infos[0].diagnostics
+    );
+    let new = storage::read_snapshot(&doc, block).unwrap().unwrap();
+    assert_eq!(new.view.completion, Completion::Partial);
+    assert_ne!(old.source_digest, new.source_digest);
+    assert!(reference(&doc, anchor).xref_paths.is_empty());
+    let copy = *reference(&doc, anchor).xrefs.last().unwrap();
+    assert_eq!(source_keys(&doc, block).unwrap()[&copy], key);
+    let EntityType::Line(line) = doc.get_entity(copy).unwrap() else {
+        panic!()
+    };
+    assert!((line.start.x - start.x - 1000.).abs() < 0.01);
+}
+
+#[test]
 fn v4_partial_topology_reload_keeps_accepted_document_and_attachments() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("building.ifc");
@@ -1332,8 +1749,7 @@ fn v4_partial_topology_reload_keeps_accepted_document_and_attachments() {
         )),
     )
     .unwrap();
-    let (infos, upgrades) = reload(&mut doc, &path, block);
-    assert!(upgrades.is_empty());
+    let infos = host::resolve_xrefs(&mut doc, path.parent().unwrap());
     assert_eq!(
         infos[0].status,
         XrefStatus::Failed,
@@ -1500,6 +1916,263 @@ fn v4_first_attach_can_keep_honest_partial_quality_without_replacing_old_state()
         bim_drawing::output::Completion::Partial
     );
     assert!(packet.diagnostics.unwrap().geometry_warning);
+}
+
+#[test]
+#[ignore = "requires a local copy of Ifc4_SampleHouse.ifc"]
+fn ifc_samplehouse_real_revision_reload() {
+    use bim_drawing::{
+        compare::LineEligibility,
+        output::{Completion, Identity},
+    };
+    use serde_json::json;
+
+    const DESK: &str = "3cUkl32yn9qRSPvBJVyZVU";
+    const COFFEE: &str = "3cUkl32yn9qRSPvBJVyYoX";
+    const REPLACEMENT_DESK: &str = "0eI71hnSv7J8FRN00DnB23";
+    const MULLION: &str = "09J5N7xMHBfQZeQGAEMomK";
+    let original =
+        std::fs::read_to_string(std::env::var_os("OCS_SAMPLEHOUSE_IFC").unwrap()).unwrap();
+    let model = ifc_plan::load_model_for_xref(original.as_bytes(), "Ifc4_SampleHouse.ifc").unwrap();
+    let ground = model
+        .storeys
+        .iter()
+        .position(|s| s.name == "Ground Floor" && s.elevation.abs() < 1e-8)
+        .unwrap();
+    let scenarios = [
+        (
+            "desk-200-mm",
+            "#37549=IFCCARTESIANPOINT((6080.15150652817,4347.63233348278,0.));",
+            "#37549=IFCCARTESIANPOINT((6280.15150652817,4347.63233348278,0.));",
+            DESK,
+            COFFEE,
+            200.,
+            Some(200.),
+        ),
+        (
+            "coffee-table-250-mm",
+            "#77392=IFCCARTESIANPOINT((-3934.84849347184,2433.58233348282,0.));",
+            "#77392=IFCCARTESIANPOINT((-3684.84849347184,2433.58233348282,0.));",
+            COFFEE,
+            DESK,
+            250.,
+            Some(250.),
+        ),
+        (
+            "desk-replaced-same-location",
+            "IFCFURNITURE('3cUkl32yn9qRSPvBJVyZVU'",
+            "IFCFURNITURE('0eI71hnSv7J8FRN00DnB23'",
+            DESK,
+            COFFEE,
+            0.,
+            None,
+        ),
+        (
+            "mullion-125-mm",
+            "#4407=IFCCARTESIANPOINT((-6101.51516013852,-1246.41766651719,0.));",
+            "#4407=IFCCARTESIANPOINT((-5976.51516013852,-1246.41766651719,0.));",
+            MULLION,
+            COFFEE,
+            125.,
+            Some(125.),
+        ),
+    ];
+    let mut failures = vec![];
+    for (name, old, new, changed_object, stationary_object, shift, anchor_shift) in scenarios {
+        assert_eq!(original.matches(old).count(), 1, "{name}");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Ifc4_SampleHouse.ifc");
+        std::fs::write(&path, &original).unwrap();
+        let (mut doc, block, insert) = attached_model(&path, &model, ground, true, 0);
+        let before = storage::read_snapshot(&doc, block).unwrap().unwrap();
+        assert_eq!(before.view.completion, Completion::Partial);
+        let copies: std::collections::HashMap<_, _> = source_keys(&doc, block)
+            .unwrap()
+            .into_iter()
+            .map(|(copy, source)| (source, copy))
+            .collect();
+        let dimensions: Vec<_> = [stationary_object, changed_object]
+            .into_iter()
+            .map(|id| {
+                let (index, _) = before
+                    .view
+                    .lines
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, l)| {
+                        l.eligibility == LineEligibility::Eligible
+                            && l.contributors.iter().all(|c| {
+                                matches!(&c.object.identity, Identity::Persistent(p) if p.value == id)
+                            })
+                    })
+                    .max_by(|(_, a), (_, b)| {
+                        let length = |l: &bim_drawing::compare::ComparisonLine| {
+                            (l.ends_metres[1][0] - l.ends_metres[0][0])
+                                .hypot(l.ends_metres[1][1] - l.ends_metres[0][1])
+                        };
+                        length(a).total_cmp(&length(b))
+                    })
+                    .unwrap_or_else(|| panic!("{name}: no eligible line for {id}"));
+                let key = before.source_handles[index];
+                let copy = copies[&key];
+                let EntityType::Line(line) = doc.get_entity(copy).unwrap() else { panic!() };
+                let point = line.start;
+                (association(&mut doc, insert, copy, point), key, point)
+            })
+            .collect();
+        let accepted = doc.clone();
+        let revised = original.replacen(old, new, 1);
+        if let Some(output) = std::env::var_os("OCS_SAMPLEHOUSE_REPORT_DIR") {
+            let folder = Path::new(&output).join(name);
+            std::fs::create_dir_all(&folder).unwrap();
+            let mut portable = accepted.clone();
+            host::strip_resolved_xref_content(&mut portable);
+            let block = portable.block_records.get_mut("IFC").unwrap();
+            block.xref_path = "Ifc4_SampleHouse.ifc".into();
+            let (bytes, _) = document::Dxf.write(&portable).unwrap();
+            std::fs::write(folder.join("before.dxf"), bytes).unwrap();
+            std::fs::write(folder.join("Ifc4_SampleHouse.ifc"), &original).unwrap();
+            std::fs::write(folder.join("revision.ifc"), &revised).unwrap();
+        }
+        std::fs::write(&path, revised).unwrap();
+        let mut passive = doc.clone();
+        let passive_infos = host::resolve_xrefs(&mut passive, dir.path());
+        assert_eq!(
+            passive_infos[0].status,
+            XrefStatus::Failed,
+            "{name}: passive refresh"
+        );
+        assert_eq!(
+            passive, accepted,
+            "{name}: passive refresh changed the drawing"
+        );
+        let (infos, upgrades) = reload(&mut doc, &path, block);
+        assert!(upgrades.is_empty(), "{name}");
+        let after = storage::read_snapshot(&doc, block).unwrap().unwrap();
+        assert_eq!(after.view.completion, Completion::Partial);
+        let copies = source_keys(&doc, block).unwrap();
+        let mut anchors = vec![];
+        for ((assoc, key, point), (label, expected_shift)) in dimensions
+            .into_iter()
+            .zip([("stationary", Some(0.)), ("changed", anchor_shift)])
+        {
+            let r = reference(&doc, assoc);
+            let resolved =
+                r.xref_paths.is_empty() && r.xrefs.last().and_then(|h| copies.get(h)).is_some();
+            let actual = if resolved {
+                let EntityType::Line(line) = doc.get_entity(*r.xrefs.last().unwrap()).unwrap()
+                else {
+                    panic!()
+                };
+                let metres = [line.start, line.end].map(|p| [p.x / 1000., p.y / 1000.]);
+                let (_, p) = continuity::anchors::point_query(r, metres).unwrap();
+                Some(Vector3::new(p[0] * 1000., p[1] * 1000., 0.))
+            } else {
+                None
+            };
+            let same_location = match (actual, expected_shift) {
+                (Some(p), Some(dx)) => (p.x - point.x - dx).hypot(p.y - point.y) < 0.01,
+                (None, None) => true,
+                _ => false,
+            };
+            if !same_location {
+                failures.push(format!("{name}: {label} anchor {key:?} {actual:?}, expected {expected_shift:?} relative to {point:?}"));
+            }
+            anchors.push(json!({
+                "anchor": label,
+                "before_mm": [point.x, point.y],
+                "after_mm": actual.map(|p| [p.x, p.y]),
+                "before_associated": true,
+                "after_associated": resolved,
+            }));
+        }
+        let status = &infos[0].status;
+        if *status != XrefStatus::Loaded || before.source_digest == after.source_digest {
+            failures.push(format!(
+                "{name}: explicit reload did not accept the revised source"
+            ));
+        }
+        if *status == XrefStatus::Loaded {
+            assert!(infos[0]
+                .diagnostics
+                .iter()
+                .any(|d| d.contains("silhouette_incomplete")));
+            if anchor_shift.is_none() {
+                assert!(infos[0]
+                    .diagnostics
+                    .iter()
+                    .any(|d| d.contains("DIMREASSOCIATE")));
+            }
+            // Verify that the underlying projection actually changed. Project
+            // line counts alone cannot distinguish a movement or replacement.
+            let min_x = |packet: &super::continuity::wire::SavedIfcXrefSnapshotV1, id: &str| {
+                packet
+                    .view
+                    .lines
+                    .iter()
+                    .filter(|line| {
+                        line.contributors.iter().all(|c| {
+                        matches!(&c.object.identity, Identity::Persistent(p) if p.value == id)
+                    })
+                    })
+                    .flat_map(|line| line.ends_metres.map(|p| p[0]))
+                    .reduce(f64::min)
+            };
+            let revised_object = if shift == 0. {
+                REPLACEMENT_DESK
+            } else {
+                changed_object
+            };
+            if shift == 0. {
+                assert!(min_x(&after, changed_object).is_none());
+            }
+            let old_x = min_x(&before, changed_object).unwrap();
+            let new_x = min_x(&after, revised_object).unwrap();
+            assert!(((new_x - old_x) * 1000. - shift).abs() < 0.01, "{name}");
+            let saved = doc.clone();
+            std::fs::write(&path, b"not an IFC file").unwrap();
+            let (rejected, _) = reload(&mut doc, &path, block);
+            assert_eq!(rejected[0].status, XrefStatus::Failed);
+            assert_eq!(
+                doc, saved,
+                "{name}: failed projection changed the accepted drawing"
+            );
+        }
+        if let Some(output) = std::env::var_os("OCS_SAMPLEHOUSE_REPORT_DIR") {
+            let drawing = |packet: &super::continuity::wire::SavedIfcXrefSnapshotV1| -> Vec<_> {
+                packet
+                    .view
+                    .lines
+                    .iter()
+                    .map(|line| line.ends_metres)
+                    .collect()
+            };
+            let output = Path::new(&output).join(format!("{name}.json"));
+            std::fs::write(
+                output,
+                json!({
+                    "before_lines": drawing(&before),
+                    "after_lines": drawing(&after),
+                    "anchors": &anchors,
+                })
+                .to_string(),
+            )
+            .unwrap();
+        }
+        println!(
+            "SAMPLEHOUSE_RELOAD {}",
+            json!({
+                "scenario": name,
+                "status": format!("{status:?}"),
+                "before_lines": before.source_handles.len(),
+                "after_lines": after.source_handles.len(),
+                "retained_keys": after.source_handles.iter().filter(|k| before.source_handles.contains(k)).count(),
+                "anchors": anchors,
+                "diagnostics": infos[0].diagnostics,
+            })
+        );
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
 }
 
 #[test]

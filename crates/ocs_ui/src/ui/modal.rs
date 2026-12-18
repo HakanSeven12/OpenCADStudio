@@ -233,16 +233,17 @@ impl ModalOptions {
 }
 
 /// The widget id of dialog `kind`'s content, where Tab steps through the
-/// text fields (see [`dialog_focus_step`]). Each dialog has its own id, so
+/// controls (see [`dialog_focus_step`]). Each dialog has its own id, so
 /// Tab in one dialog never reaches another open dialog or its window.
 pub fn dialog_focus_id(kind: crate::ui::messages::ModalKind) -> iced::widget::Id {
     iced::widget::Id::from(format!("dialog-focus-{kind:?}"))
 }
 
-/// Move the keyboard focus to the next (or previous) text field of dialog
-/// `kind`, in the order of its layout. The step wraps at the ends. A disabled
-/// field (no `on_input`) is no stop: the iced fork reports it as focusable only
-/// while a click has given it the focus.
+/// Move the keyboard focus to the next (or previous) control of dialog
+/// `kind`, in the order of its layout: a text field, check box, radio button,
+/// toggler, button or drop-down that can be used. The step wraps at the ends.
+/// A disabled control is no stop: it reports itself as focusable only while
+/// it still has the focus (a click can give it to a disabled text field).
 pub fn dialog_focus_step<T: Send + 'static>(
     kind: crate::ui::messages::ModalKind,
     forward: bool,
@@ -765,3 +766,7 @@ fn neutral_close_style(theme: &Theme, status: button::Status) -> button::Style {
 #[cfg(test)]
 #[path = "modal_tab_tests.rs"]
 mod modal_tab_tests;
+
+#[cfg(test)]
+#[path = "modal_tab_controls_tests.rs"]
+mod modal_tab_controls_tests;

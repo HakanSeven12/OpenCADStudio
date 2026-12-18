@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import time
 from unittest import mock
 import unittest
 from unittest import mock
@@ -192,6 +193,29 @@ class Diff(unittest.TestCase):
         _, out = run_in(tree(head), ["diff", str(tree(base)), "--markdown"])
         self.assertIn("Functions now over 150 lines (1)", out)
         self.assertIn("`other`", out)
+
+    def test_growth_of_a_long_function_is_listed_but_not_counted(self):
+        base = {"io/a.rs": body(200), "io/c.rs": body(300).replace("fn long", "fn shrinks"),
+                "io/d.rs": body(170).replace("fn long", "fn same")}
+        head = {"io/a.rs": body(260), "io/c.rs": body(250).replace("fn long", "fn shrinks"),
+                "io/d.rs": "fn x() {}\n" + body(171).replace("fn long", "fn same")}
+        _, out = run_in(tree(head), ["diff", str(tree(base)), "--markdown"])
+        self.assertIn("No change to the source measures.", out)
+        self.assertIn("Long functions that grew (2), not counted against this pull request", out)
+        self.assertIn("- grows `long` (`src/io/a.rs:1`) by 60 lines, to 260", out)
+        self.assertIn("- grows `same` (`src/io/d.rs:2`) by 1 line, to 171", out)
+        self.assertLess(out.index("`long`"), out.index("`same`"))     # the most growth first
+        self.assertNotIn("shrinks", out)
+        self.assertNotIn("Made worse", out)
+
+    def test_growth_is_left_out_when_a_name_is_long_a_different_number_of_times(self):
+        twice = body(200) + body(160)
+        _, out = run_in(tree({"io/a.rs": twice}), ["diff", str(tree({"io/a.rs": body(150) + body(160)})), "--markdown"])
+        self.assertIn("Functions now over 150 lines (1)", out)
+        self.assertNotIn("Long functions that grew", out)
+        _, out = run_in(tree({"io/a.rs": body(200) + body(170)}), ["diff", str(tree({"io/a.rs": twice})), "--markdown"])
+        self.assertIn("- grows `long` (`src/io/a.rs:201`) by 10 lines, to 170", out)
+        self.assertNotIn("`src/io/a.rs:1`", out)
 
     def test_annotations_in_github_actions(self):
         head = dict(self.base, **{"io/b.rs": "fn g() { c.expect(\"x\"); }\n"})
@@ -607,6 +631,62 @@ class DirectFileReads(unittest.TestCase):
         self.assertIn("::warning file=src/app/a.rs,line=2,title=Direct file read::", out)
 
 
+class FileLookups(unittest.TestCase):
+    def test_counts_each_lookup_of_a_path_in_production_code(self):
+        v, d = health.measure_source(tree({"app/a.rs": textwrap.dedent("""\
+            fn f(p: &Path) {
+                let a = p.is_file();
+                let b = Path::new(&data.file_name).exists();
+                let c = p.canonicalize().ok();
+                let d = std::fs::metadata(p);
+                let e = fs :: read_dir (p);
+                let f = p.is_dir() || p.try_exists();
+                let g = image::image_dimensions(p);
+                let h = std::fs::copy(p, q);
+                let i = fs::read(p);
+                let j = exists(p);
+                let k = map.exists(p);
+                let l = entry.file_type().is_dir();
+            }
+            """)}))
+        self.assertEqual([x["line"] for x in d["file_lookups"]], [2, 3, 4, 5, 6, 7, 7, 8, 9])
+        self.assertEqual(v["file_lookups"], 9)
+
+    def test_a_function_that_asks_about_the_server_is_left_out(self):
+        _, d = health.measure_source(tree({"app/a.rs": textwrap.dedent("""\
+            fn asks(p: &str) -> bool {
+                crate::servers::allowed(p) && Path::new(p).is_file()
+            }
+            fn chosen(p: &Path) -> bool {
+                ocs_base::servers::allow_chosen(p);
+                p.exists()
+            }
+            fn does_not(p: &str) -> bool {
+                // servers::allowed(p)
+                Path::new(p).is_file()
+            }
+            """)}))
+        self.assertEqual([x["line"] for x in d["file_lookups"]], [10])
+
+    def test_skips_test_code(self):
+        self.assertEqual(values({"app/tests.rs": "fn t() { p.is_file(); }\n"})["file_lookups"], 0)
+
+    def test_a_new_lookup_is_listed_with_its_line(self):
+        base = tree({"app/a.rs": "fn f() {\n    p.is_file();\n}\n"})
+        head = tree({"app/a.rs": "fn f() {\n    p.is_file();\n}\nfn g() {\n    q.exists();\n}\n"})
+        _, out = run_in(head, ["diff", str(base), "--markdown"])
+        self.assertIn("file lookups with no server check (is_file, exists, ...): 1 → 2", out)
+        self.assertIn("New file lookups with no server check (1)", out)
+        self.assertIn("- `src/app/a.rs:5`", out)
+        self.assertNotIn("`src/app/a.rs:2`", out)
+
+    def test_annotation_in_github_actions(self):
+        base = tree({"app/a.rs": "fn f() {}\n"})
+        head = tree({"app/a.rs": "fn f() {}\nfn g() { p.is_file(); }\n"})
+        _, out = run_in(head, ["diff", str(base)], github_actions=True)
+        self.assertIn("::warning file=src/app/a.rs,line=2,title=File lookup with no server check::", out)
+
+
 class Coverage(unittest.TestCase):
     cfg = {"layers": {0, 1, 2, 3, 4}, "exclude": ["src/perf.rs"]}
 
@@ -674,6 +754,73 @@ class Churn(unittest.TestCase):
                          {"src/entities/a.rs": 2, "src/scene/a.rs": 2, "src/io/a.rs": 2})
 
 
+class FunctionLandings(unittest.TestCase):
+    def test_follows_a_long_function_back_through_each_landing(self):
+        temp = tempfile.TemporaryDirectory()
+        _TEMP.append(temp)
+        root = Path(temp.name)
+        src = root / "src"
+        a = ["fn other() {", "    let a = 1;", "}", "// long"] + body(200).splitlines() + ["", "fn after() {", "    let b = 1;", "}"]
+        b = ["fn pre() {"] + ["    let p = 1;"] * 6 + ["}"]
+
+        def git(*args, days_ago=0):
+            when = f"@{int(time.time()) - days_ago * 86400} +0000"
+            env = {**os.environ, "GIT_AUTHOR_NAME": "A", "GIT_AUTHOR_EMAIL": "a@example.com", "GIT_AUTHOR_DATE": when,
+                   "GIT_COMMITTER_NAME": "A", "GIT_COMMITTER_EMAIL": "a@example.com", "GIT_COMMITTER_DATE": when}
+            subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, env=env)
+
+        def land(message, days_ago=0):
+            (src / "a.rs").write_text("\n".join(a) + "\n")
+            (src / "b.rs").write_text("\n".join(b) + "\n")
+            git("add", "-A")
+            git("commit", "-q", "-m", message, days_ago=days_ago)
+
+        src.mkdir()
+        (src / "quiet.rs").write_text(body(160).replace("fn long", "fn quiet"))
+        git("init", "-q", "-b", "main")
+        land("Base, before the 28 days", days_ago=60)
+        a[1] = "    let a = 2;"
+        b[2:6] = ["    let q = 1;"] * 4
+        land("Change the function above; change lines in pre")
+        a[2:2] = ["    let c = 1;"] * 5
+        land("Add lines above")
+        del a[8]
+        land("Remove the line directly above")
+        a[208] = "// gap"
+        land("Change the line below the function")
+        git("checkout", "-q", "-b", "pr")
+        a[60] = "    let x = 2;"
+        land("Change a line inside")
+        a[61] = "    let x = 3;"
+        land("Change another line inside")
+        git("checkout", "-q", "main")
+        git("merge", "-q", "--no-ff", "pr", "-m", "Merge #1: Change lines inside")
+        a[8] = "fn long(a: u8) {"
+        a[207] = "} // end"
+        b[4:4] = body(160).replace("fn long", "fn fresh").splitlines()
+        land("Change the first and the last line; add a function inside pre")
+        del a[208]
+        land("Remove the line below the function")
+        a[8] = "fn long_renamed(a: u8) {"
+        land("Rename it")
+        a[-2] = "    let b = 2;"
+        land("Change the function below")
+        del a[100]
+        land("Remove a line inside")
+        long_fns = health.measure_source(root)[1]["long_functions"]
+        self.assertEqual(sorted((f["file"], f["name"], f["line"]) for f in long_fns),
+                         [("src/a.rs", "long_renamed", 9), ("src/b.rs", "fresh", 5), ("src/b.rs", "pre", 1),
+                          ("src/quiet.rs", "quiet", 1)])
+        # long_renamed: the merge (once), the first and last line, the rename
+        # and the removed line; the base is older than 28 days, and the changes above
+        # and below it do not count. fresh: only the landing that added it.
+        self.assertEqual(health.function_landings(root, long_fns),
+                         {("src/a.rs", 9): 4, ("src/b.rs", 5): 1, ("src/b.rs", 1): 2, ("src/quiet.rs", 1): 0})
+        found = health.measure(root, landings=True)["details"]["long_functions"]
+        self.assertEqual({f["name"]: f["landings_28d"] for f in found},
+                         {"long_renamed": 4, "fresh": 1, "pre": 2, "quiet": 0})
+
+
 class UntestedNote(unittest.TestCase):
     def test_only_edited_untested_files_are_noted(self):
         base = tree({"io/a.rs": "fn f() {}\n", "io/b.rs": "fn g() {}\n"})
@@ -729,6 +876,29 @@ class Page(unittest.TestCase):
         self.assertIn("better (-2)", page)
         self.assertIn("| Measure | v2 | v1 |", page)
         self.assertIn("| unwrap/expect/panic! in production code | 1 | 3 |", page)
+
+    def test_long_functions_ranked_by_landings_when_measured(self):
+        root = tree({"io/a.rs": body(400).replace("fn long", "fn big") + body(160).replace("fn long", "fn busy")
+                     + body(170).replace("fn long", "fn mid")})
+        cur = {"commit": "a" * 40, **dict(zip(("values", "details"), health.measure_source(root)))}
+        goals = json.loads(code_health.GOALS.read_text())
+
+        def task(page):
+            return page[page.index("### Discuss splitting a long function"):]
+
+        by_size = task(code_health.render(cur, goals, [], [], "v1"))
+        self.assertNotIn("changes in 28 days", by_size)
+        self.assertLess(by_size.index("`big`"), by_size.index("`mid`"))
+        self.assertLess(by_size.index("`mid`"), by_size.index("`busy`"))
+        for f, n in zip(cur["details"]["long_functions"], (1, None, 9)):    # big, mid, busy
+            f["landings_28d"] = n
+        by_traffic = task(code_health.render(cur, goals, [], [], "v1"))
+        self.assertIn("changed most often in the last 28 days", by_traffic)
+        self.assertIn("`busy` in [`src/io/a.rs:401`]", by_traffic)
+        self.assertIn(": 160 lines, 9 changes in 28 days", by_traffic)
+        self.assertIn(": 170 lines, 0 changes in 28 days", by_traffic)
+        order = [by_traffic.index(f"`{n}`") for n in ("busy", "big", "mid")]
+        self.assertEqual(order, sorted(order))
 
     def test_crate_readiness_section(self):
         root = tree({"io/a.rs": "fn f() {}\nuse crate::scene::S;\n",

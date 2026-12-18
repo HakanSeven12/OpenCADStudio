@@ -398,6 +398,8 @@ pub fn view<'a>(
         let small = |label: &'static str, message: Option<Message>| {
             button(container(text(label).size(crate::ui::style::text::UI)).center(Fill))
                 .on_press_maybe(message)
+                // Tab stops on the tool itself, not on the buttons beside it.
+                .focusable(false)
                 .width(km::BAR_BUTTON)
                 .height(km::BAR_BUTTON)
                 .padding(0)

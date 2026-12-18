@@ -256,6 +256,7 @@ impl OpenCADStudio {
             Some(K::GeographicLocation) => {
                 crate::tr!("geographic-location-dialog", "title")
             }
+            Some(K::ReviewNote) => crate::tr!("review-note-dialog", "title"),
             Some(K::SelectSimilarSettings) => crate::tr!("select-similar", "title"),
             Some(K::BlockVisibility) => crate::t!("Visibility States").into_owned(),
             Some(K::BlockLookup) => crate::t!("Property Lookup Table").into_owned(),
@@ -266,6 +267,7 @@ impl OpenCADStudio {
             Some(K::SaveDialog) => crate::tr!("modal", "save-drawing-as"),
             Some(K::Recovery) => crate::tr!("modal", "recovery-report"),
             Some(K::MissingFonts) => crate::t!("Missing fonts").into_owned(),
+            Some(K::ServerPrompt) => crate::t!("Files on a Server").into_owned(),
             Some(K::RecoveryPrompt) => crate::tr!("modal", "recovery-prompt"),
             Some(K::DrawingRecovery) => crate::tr!("modal", "recovery-prompt"),
             #[cfg(target_arch = "wasm32")]
@@ -427,6 +429,9 @@ impl OpenCADStudio {
                             insunits_def_target: self.prefs.insunits_def_target,
                             zoom_wheel_reversed: self.prefs.zoom_wheel_reversed,
                             plan_lock: self.prefs.plan_lock,
+                            allow_all_servers: self.prefs.allow_all_servers,
+                            trusted_servers: self.prefs.trusted_servers.clone(),
+                            server_input: self.options_dialog.server_input.clone(),
                             navigation_style: self.prefs.navigation_style,
                             touchpad_pan: self.prefs.touchpad_pan,
                             keypad_decimal_point: self.prefs.keypad_decimal_point,
@@ -462,6 +467,7 @@ impl OpenCADStudio {
                             self.space_mouse.spacemouse.status(),
                             self.space_mouse.spacemouse_paused,
                             self.space_mouse.spacemouse_details,
+                            self.plan_locked(self.active_tab),
                         ),
                         {
                             #[cfg(not(target_arch = "wasm32"))]
@@ -526,6 +532,7 @@ impl OpenCADStudio {
                         &self.prefs.qnew_template,
                         self.prefs.double_click_block_refedit,
                         self.prefs.double_click_block_attedit,
+                        &self.prefs.review_note_name,
                         self.prefs.cursor_type,
                         self.prefs.crosshair_color,
                         &self.options_dialog.crosshair_color_input,
@@ -754,6 +761,12 @@ impl OpenCADStudio {
                 let state = self.dialogs.geographic_location.as_ref()?;
                 sized_flow(ex, 600, 250, |flow| {
                     crate::ui::window::geographic_location::view(state, flow)
+                })
+            }
+            super::super::ModalKind::ReviewNote => {
+                let state = self.dialogs.review_note.as_ref()?;
+                sized_flow(ex, 520, 460, |flow| {
+                    crate::ui::window::review_note::view(state, flow)
                 })
             }
             super::super::ModalKind::Purge => {
@@ -1355,9 +1368,9 @@ impl OpenCADStudio {
                     crate::ui::window::plot::view_preview(page, flow)
                 })
             }
-            super::super::ModalKind::PrintAll => sized_flow(ex, 520, 420, |flow| {
+            super::super::ModalKind::PrintAll => sized_flow(ex, 760, 480, |flow| {
                 crate::ui::window::print_all::view_window(
-                    &self.print_all.print_all_layouts,
+                    &self.print_all,
                     self.plot_ui.plot_dialog.printer.as_deref(),
                     flow,
                 )
@@ -2266,6 +2279,13 @@ impl OpenCADStudio {
             super::super::ModalKind::SaveDialog => automatic_flow(ex, |flow| {
                 save_as_dialog_window(&self.save_dialog.save_dialog_filename, &self.save_dialog.save_dialog_format, flow)
             }),
+            super::super::ModalKind::ServerPrompt => {
+                let (subject, servers) = self.server_prompt.asked()?;
+                let name = self.server_subject_name(subject)?;
+                automatic_flow(ex, |_| {
+                    crate::ui::window::server_prompt::view_window(&name, servers)
+                })
+            }
             super::super::ModalKind::MissingFonts => {
                 let fonts = self.missing_fonts_ui.missing_fonts.as_ref()?;
                 let font_source = &self.missing_fonts_ui.font_source_input;

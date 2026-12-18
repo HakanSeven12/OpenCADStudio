@@ -1634,18 +1634,28 @@ fn locked_purge_keeps_a_referenced_anonymous_block() {
     assert_eq!(insert_count(&app, &name), 1);
 }
 
-/// A dynamic block and the `*U` record its variants dictionary sources are
-/// both unreferenced, yet both stay: without the dictionary walk the
-/// anonymous `*U` record would qualify on its own.
+/// A dynamic block and the `*U` record its variants dictionary sources go
+/// together: both purged when nothing references either (#5143), both kept
+/// when the block is in use.
 #[test]
-fn locked_purge_keeps_a_dynamic_block_and_its_u_variant() {
-    let mut app = app();
-    let name = fixture_dynamic_block(&mut app);
-    let _ = app.dispatch_command("PURGE BLOCKS");
-    assert!(record_exists(&app, &name), "purged a dynamic block");
+fn locked_purge_treats_a_dynamic_block_and_its_u_variant_as_one() {
+    let mut unused = app();
+    let name = fixture_dynamic_block(&mut unused);
+    let _ = unused.dispatch_command("PURGE BLOCKS");
+    assert!(!record_exists(&unused, &name), "kept an unused dynamic block");
     assert!(
-        record_exists(&app, "*U_BO_VARIANT"),
-        "purged the *U record the dynamic block sources"
+        !record_exists(&unused, "*U_BO_VARIANT"),
+        "kept the *U record of a purged dynamic block"
+    );
+
+    let mut used = app();
+    let name = fixture_dynamic_block(&mut used);
+    add_insert(&mut used, &name);
+    let _ = used.dispatch_command("PURGE BLOCKS");
+    assert!(record_exists(&used, &name), "purged a dynamic block in use");
+    assert!(
+        record_exists(&used, "*U_BO_VARIANT"),
+        "purged the *U record of a dynamic block in use"
     );
 }
 

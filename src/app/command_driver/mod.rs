@@ -891,7 +891,14 @@ impl OpenCADStudio {
                 viewport,
                 preserve_view,
             }) => {
-                self.handle_mview_create(viewport, preserve_view);
+                self.handle_mview_create(viewport, preserve_view, None, false);
+            }
+            CmdResult::Edit(DocumentEdit::MviewPlace {
+                viewport,
+                scale,
+                lock,
+            }) => {
+                self.handle_mview_create(viewport, true, scale, lock);
             }
             CmdResult::Edit(DocumentEdit::MviewCreateClipped {
                 boundary,
@@ -917,6 +924,17 @@ impl OpenCADStudio {
             CmdResult::Request(HostRequest::MviewSwitchLayout(layout)) => return self.handle_mview_switch_layout(layout),
             CmdResult::Request(HostRequest::MviewCancelToLayout(layout)) => {
                 return self.handle_mview_cancel_to_layout(layout)
+            }
+            CmdResult::Request(HostRequest::MviewPlaceOnLayout { layout, view }) => {
+                return self.handle_mview_place_on_layout(layout, *view)
+            }
+            CmdResult::Request(HostRequest::MviewBackToModel { first_open }) => {
+                if first_open {
+                    let scene = &mut self.tabs[i].scene;
+                    let layout = scene.session.current_layout.clone();
+                    scene.add_layout_default_viewport(&layout);
+                }
+                return self.handle_mview_cancel_to_layout("Model".to_string());
             }
             CmdResult::Edit(DocumentEdit::TransformSelected(handles, transform)) => {
                 if let Some(task) = self.handle_transform_selected(handles, transform, false) {
@@ -2619,6 +2637,9 @@ impl OpenCADStudio {
                     point: self.quick_properties_anchor,
                     handles: candidates,
                     modifiers: None,
+                    entity_pick: None,
+                    before: None,
+                    live: None,
                 });
                 return Some(Task::none());
             }

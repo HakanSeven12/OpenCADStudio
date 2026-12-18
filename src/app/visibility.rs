@@ -25,6 +25,9 @@ use super::OpenCADStudio;
 /// entity's own grip ids so the click handler routes it to the dropdown.
 pub(super) const VIS_GRIP_ID: usize = usize::MAX;
 pub(super) const TABLE_GRIP_ID: usize = usize::MAX - 1;
+/// The Lookup parameter's grip on a reference: it opens the list of the
+/// parameter's values.
+pub(super) const LOOKUP_GRIP_ID: usize = usize::MAX - 2;
 
 /// The visibility and lookup grips open a list, so their triangle points down
 /// as a list arrow does; it does not turn with the block.
@@ -61,6 +64,9 @@ pub struct TablePopup {
     pub header: String,
     pub rows: Vec<String>,
     pub current: Option<usize>,
+    /// The list of a Lookup grip's values rather than of a Block Properties
+    /// Table's rows.
+    pub lookup: bool,
 }
 
 /// One floating list in the Test Block window: the control's label, the
@@ -201,7 +207,145 @@ impl OpenCADStudio {
                 header,
                 rows,
                 current: grip.current,
+                lookup: false,
             });
+        }
+    }
+
+    /// The reference's Lookup choice: the property's name, its values and the
+    /// one it holds now. Read from the temporary reference in a block test.
+    pub(super) fn lookup_choice(
+        &self,
+        tab: usize,
+        insert: Handle,
+    ) -> Option<(String, Vec<String>, Option<usize>)> {
+        let tab = &self.tabs[tab];
+        let baseline = tab
+            .block_test
+            .as_ref()
+            .filter(|test| test.insert == insert)
+            .map(|test| test.baseline.as_ref());
+        let doc = &tab.scene.session.document;
+        crate::scene::block_lookup::reference_properties(doc, baseline, 0, insert)
+            .into_iter()
+            .find_map(|property| match property.value {
+                PropValue::BlockChoice { selected, options, .. } => {
+                    Some((property.label, options, (selected < usize::MAX).then_some(selected)))
+                }
+                _ => None,
+            })
+    }
+
+    pub(super) fn open_lookup_popup(&mut self) {
+        let i = self.active_tab;
+        let Some(insert) = self.tabs[i].lookup_grip.as_ref().map(|g| g.insert_handle) else {
+            return;
+        };
+        if let Some((header, rows, current)) = self.lookup_choice(i, insert) {
+            self.table_edit_ui.table_popup = Some(TablePopup {
+                insert_handle: insert,
+                header,
+                rows,
+                current,
+                lookup: true,
+            });
+        }
+    }
+
+    pub(super) fn apply_lookup_choice(&mut self, insert: Handle, index: usize) {
+        let i = self.active_tab;
+        if self.reject_locked_edit(i, insert) {
+            return;
+        }
+        let Some(value) = self
+            .lookup_choice(i, insert)
+            .and_then(|(_, options, _)| options.get(index).cloned())
+        else {
+            return;
+        };
+        let doc = &self.tabs[i].scene.session.document;
+        let test = self.tabs[i].block_test.as_ref().filter(|test| test.insert == insert);
+        let result = match test {
+            Some(test) => {
+                crate::scene::block_lookup::evaluate_test_choice(doc, &test.baseline, insert, &value)
+            }
+            None => crate::scene::block_lookup::evaluate_reference_choice(doc, insert, &value),
+        };
+        match result {
+            Ok(Some(staged)) => {
+                self.push_undo_snapshot(i, "Lookup value");
+                self.apply_action_document_and_bump(i, staged);
+                self.tabs[i].dirty = true;
+                self.finish_pending_history(i);
+                self.refresh_properties();
+            }
+            Ok(None) => {}
+            Err(error) => self.command_line.push_error(crate::t!(error).as_ref()),
+        }
+    }
+
+    /// Show the Lookup grip on the one selected reference whose block has a
+    /// Lookup parameter with a grip and a value list to choose from.
+    // ponytail: one Lookup grip per reference (the first grip, the first
+    // choosable list); pair each grip with its own parameter if blocks with
+    // several Lookup parameters need a list each.
+    pub(super) fn refresh_lookup_grip(&mut self, wo: [f64; 3]) {
+        let i = self.active_tab;
+        self.tabs[i].lookup_grip = None;
+        let Some(handle) = self.tabs[i].selected_handle else {
+            return;
+        };
+        if self.tabs[i].active_block_edit_session().is_some()
+            || self.tabs[i].scene.session.selection_set.selected.len() != 1
+        {
+            return;
+        }
+        let Some((_, _, current)) = self.lookup_choice(i, handle) else {
+            return;
+        };
+        let doc = &self.tabs[i].scene.session.document;
+        let Some(def) = doc.dynamic_definition_for_insert(handle) else {
+            return;
+        };
+        let Some(EntityType::Insert(ins)) = doc.get_entity(handle) else {
+            return;
+        };
+        let Some(graph) = crate::scene::block_properties_table::graph_handle(doc, def) else {
+            return;
+        };
+        let Some(point) = doc.objects.values().find_map(|value| match value {
+            document::objects::ObjectType::DynamicBlock(obj) if obj.owner == graph => {
+                match &obj.data {
+                    document::objects::DynamicBlockData::LookupGrip(g) => Some(g.location),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }) else {
+            return;
+        };
+        let wp = crate::scene::render_graph::insert_transform(doc, ins).apply(point);
+        self.tabs[i].selected_grips.push(GripDef {
+            id: LOOKUP_GRIP_ID,
+            world: glam::DVec3::new(wp.x - wo[0], wp.y - wo[1], wp.z - wo[2]),
+            is_midpoint: false,
+            shape: GripShape::Triangle,
+            dir: Some(LIST_GRIP_DIR),
+            axis: None,
+        });
+        self.tabs[i].selected_grip_handles.push(handle);
+        self.tabs[i].lookup_grip = Some(TableGrip {
+            insert_handle: handle,
+            world: glam::DVec3::new(wp.x, wp.y, wp.z),
+            current,
+        });
+        if self
+            .table_edit_ui
+            .table_popup
+            .as_ref()
+            .is_some_and(|popup| popup.lookup && popup.insert_handle == handle)
+        {
+            self.open_lookup_popup();
         }
     }
 
@@ -215,7 +359,12 @@ impl OpenCADStudio {
         tab: usize,
         bounds: iced::Rectangle,
     ) -> Option<iced::Point> {
-        let grip = self.tabs[tab].table_grip.as_ref()?;
+        let lookup = self.table_edit_ui.table_popup.as_ref().is_some_and(|popup| popup.lookup);
+        let grip = if lookup {
+            self.tabs[tab].lookup_grip.as_ref()?
+        } else {
+            self.tabs[tab].table_grip.as_ref()?
+        };
         let scene = &self.tabs[tab].scene;
         let edit_frame = if scene.session.current_layout == "Model" {
             None
@@ -405,7 +554,7 @@ impl OpenCADStudio {
         if self
             .table_edit_ui.table_popup
             .as_ref()
-            .is_some_and(|popup| popup.insert_handle == handle)
+            .is_some_and(|popup| !popup.lookup && popup.insert_handle == handle)
         {
             self.open_table_popup();
         }

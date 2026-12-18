@@ -66,6 +66,7 @@ impl OpenCADStudio {
         self.active_modal = Some(super::ModalKind::Options);
         self.options_dialog.options_saved = Some(self.options_snapshot());
         self.options_dialog.options_restore_confirm = false;
+        self.options_dialog.server_input.clear();
     }
 
     /// Whether anything changed since the window opened or Apply was pressed.

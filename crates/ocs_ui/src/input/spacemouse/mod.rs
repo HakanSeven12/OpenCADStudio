@@ -29,56 +29,43 @@ mod spnav;
 mod worker;
 
 /// Linux reads the device axes for every view and orbits itself; on Windows
-/// NavLib owns orbit and the raw axes drive only planar views.
+/// and macOS NavLib owns orbit and the device axes drive only planar views.
 const DEVICE_ORBIT: bool = cfg!(target_os = "linux");
 /// Orbit rate at full deflection, in radians per second.
 const ORBIT_SPEED: f64 = 2.;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
+/// The mode the user picks. 3D acts as 2D while the view cannot turn: on a
+/// paper sheet, or with the 2D lock on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum NavigationMode {
+    TwoD,
     #[default]
-    Auto,
-    PanOnly,
-    PanZoom,
-    Full3D,
+    ThreeD,
 }
 
 impl NavigationMode {
-    pub const ALL: [Self; 4] = [Self::Auto, Self::PanOnly, Self::PanZoom, Self::Full3D];
+    pub const ALL: [Self; 2] = [Self::TwoD, Self::ThreeD];
     pub fn label(self) -> &'static str {
         match self {
-            Self::Auto => "Follow context",
-            Self::PanOnly => "Pan only",
-            Self::PanZoom => "Pan and zoom",
-            Self::Full3D => "3D navigation",
+            Self::TwoD => "2D",
+            Self::ThreeD => "3D",
         }
     }
     pub fn description(self) -> &'static str {
         match self {
-            Self::Auto => "Pan and zoom on paper sheets; full navigation in model views.",
-            Self::PanOnly => {
-                "Push or tilt to pan. Twist and vertical pressure are ignored; zoom and rotation stay fixed."
-            }
-            Self::PanZoom => {
-                "Push or tilt to pan; lift or press to zoom. Twist is ignored and rotation stays fixed."
-            }
-            Self::Full3D => "Pan, zoom, and orbit model views. Paper sheets keep rotation locked.",
+            Self::TwoD => "Push or tilt to pan. Twist is ignored and rotation stays fixed.",
+            Self::ThreeD => "Pan, zoom, and orbit model views. Paper sheets keep rotation locked.",
         }
-    }
-    pub fn allows_rotation(self, sheet: bool) -> bool {
-        !sheet && matches!(self, Self::Auto | Self::Full3D)
-    }
-    pub fn allows_zoom(self) -> bool {
-        self != Self::PanOnly
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(from = "SavedPreferences", into = "SavedPreferences")]
 pub struct Preferences {
     pub enabled: bool,
     pub mode: NavigationMode,
+    /// Lift and press zoom while the device is in 2D.
+    pub zoom: bool,
     pub pan_speed: u16,
     pub pan_reversed: bool,
 }
@@ -86,9 +73,68 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             enabled: true,
-            mode: NavigationMode::Auto,
+            mode: NavigationMode::ThreeD,
+            zoom: true,
             pan_speed: 100,
             pan_reversed: false,
+        }
+    }
+}
+
+/// The mode names in settings.json. They stay as they were with four modes, so
+/// that each version reads the file of the other.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum SavedMode {
+    Auto,
+    PanOnly,
+    PanZoom,
+    Full3D,
+}
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(default)]
+struct SavedPreferences {
+    enabled: bool,
+    mode: SavedMode,
+    zoom: bool,
+    pan_speed: u16,
+    pan_reversed: bool,
+}
+impl Default for SavedPreferences {
+    fn default() -> Self {
+        Preferences::default().into()
+    }
+}
+impl From<SavedPreferences> for Preferences {
+    fn from(saved: SavedPreferences) -> Self {
+        Self {
+            enabled: saved.enabled,
+            mode: match saved.mode {
+                SavedMode::Auto | SavedMode::Full3D => NavigationMode::ThreeD,
+                SavedMode::PanOnly | SavedMode::PanZoom => NavigationMode::TwoD,
+            },
+            zoom: match saved.mode {
+                SavedMode::PanOnly => false,
+                SavedMode::PanZoom => true,
+                SavedMode::Auto | SavedMode::Full3D => saved.zoom,
+            },
+            pan_speed: saved.pan_speed,
+            pan_reversed: saved.pan_reversed,
+        }
+    }
+}
+impl From<Preferences> for SavedPreferences {
+    fn from(preferences: Preferences) -> Self {
+        Self {
+            enabled: preferences.enabled,
+            mode: match (preferences.mode, preferences.zoom) {
+                (NavigationMode::ThreeD, _) => SavedMode::Auto,
+                (NavigationMode::TwoD, true) => SavedMode::PanZoom,
+                (NavigationMode::TwoD, false) => SavedMode::PanOnly,
+            },
+            zoom: preferences.zoom,
+            pan_speed: preferences.pan_speed,
+            pan_reversed: preferences.pan_reversed,
         }
     }
 }
@@ -304,6 +350,23 @@ impl Bridge {
     fn wake(&mut self) {
         if let Some(wake) = &mut self.wake {
             let _ = wake.try_send(());
+        }
+    }
+    /// Gives raw device axes to the planar pan while a focused planar view
+    /// takes them. `apply` says whether the input held axes.
+    #[cfg(any(windows, target_os = "macos"))]
+    fn planar_input(&mut self, apply: impl FnOnce(&mut pan::Pan) -> bool) {
+        let Some(zoom) = self
+            .view
+            .as_ref()
+            .filter(|v| self.focus && v.planar() && v.motion_enabled)
+            .map(|v| v.zoom)
+        else {
+            return;
+        };
+        let was_moving = self.pan.moving(zoom, false);
+        if apply(&mut self.pan) && (was_moving || self.pan.moving(zoom, false)) {
+            self.wake();
         }
     }
 }
@@ -578,12 +641,39 @@ mod tests {
         assert!(service.drain().0.is_none());
     }
     #[test]
-    fn paper_cannot_rotate_in_any_mode() {
-        for mode in NavigationMode::ALL {
-            assert!(!mode.allows_rotation(true));
+    fn settings_of_the_four_older_modes_keep_their_behaviour() {
+        use NavigationMode::{ThreeD, TwoD};
+        for (saved, mode, zoom) in [
+            (r#"{"mode":"auto"}"#, ThreeD, true),
+            (r#"{"mode":"full3-d"}"#, ThreeD, true),
+            (r#"{"mode":"pan-zoom"}"#, TwoD, true),
+            (r#"{"mode":"pan-only"}"#, TwoD, false),
+            ("{}", ThreeD, true),
+        ] {
+            let read: Preferences = serde_json::from_str(saved).unwrap();
+            assert_eq!((read.mode, read.zoom), (mode, zoom), "{saved}");
         }
-        assert!(NavigationMode::Auto.allows_rotation(false));
-        assert!(!NavigationMode::PanOnly.allows_rotation(false));
+    }
+    #[test]
+    fn settings_round_trip_with_mode_names_that_older_versions_read() {
+        for (mode, zoom, name) in [
+            (NavigationMode::ThreeD, true, "auto"),
+            (NavigationMode::ThreeD, false, "auto"),
+            (NavigationMode::TwoD, true, "pan-zoom"),
+            (NavigationMode::TwoD, false, "pan-only"),
+        ] {
+            let preferences = Preferences {
+                mode,
+                zoom,
+                ..Default::default()
+            };
+            let text = serde_json::to_value(preferences).unwrap();
+            assert_eq!(text["mode"], name);
+            assert_eq!(
+                serde_json::from_value::<Preferences>(text).unwrap(),
+                preferences
+            );
+        }
     }
     #[test]
     fn navigation_frames_are_drained_atomically() {

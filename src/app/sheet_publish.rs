@@ -9,6 +9,7 @@
 //! unsaved once its sheets are plotted. The PDF is written as the drawings
 //! go, so memory holds one drawing at a time.
 
+use crate::app::server_prompt::Subject;
 use crate::app::{Message, OpenCADStudio};
 use crate::io::dsd::{Sheet, SheetList, Target};
 use iced::Task;
@@ -47,9 +48,39 @@ fn sheet_destination(index: usize) -> String {
     format!("OcsSheet{:06}", index + 1)
 }
 
-/// `path` as the file system resolves it, so that two spellings of a drawing
-/// compare equal; as it is when it does not exist.
+/// The PDF or the folder that a sheet list writes.
+fn output(list: &SheetList) -> &Path {
+    match &list.target {
+        Target::MultiSheetPdf(path) | Target::SingleSheetPdfs(path) => path,
+    }
+}
+
+/// The servers that a sheet list needs and that are not allowed: those of its
+/// drawings and of its output.
+pub(in crate::app) fn servers_of_list_file(path: &Path) -> Vec<String> {
+    let Ok(list) = crate::io::dsd::read(path) else {
+        return Vec::new();
+    };
+    let mut servers: Vec<String> = list
+        .sheets
+        .iter()
+        .map(|sheet| sheet.drawing.as_path())
+        .chain([output(&list)])
+        .map(|file| file.to_string_lossy())
+        .filter(|file| !crate::servers::allowed(file))
+        .filter_map(|file| crate::servers::server_of(&file))
+        .collect();
+    servers.sort();
+    servers.dedup();
+    servers
+}
+
+/// The real path, to compare drawings with. A server that is not allowed is
+/// not contacted for it.
 fn canonical(path: &Path) -> PathBuf {
+    if !crate::servers::allowed(&path.to_string_lossy()) {
+        return path.to_path_buf();
+    }
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
@@ -73,7 +104,20 @@ impl SheetPublish {
 
 impl OpenCADStudio {
     /// `PUBLISH <list.style_dialogs.dsd>`: publish the sheet list at `path`.
+    /// Asks first when a drawing of the list is on a server that is not
+    /// allowed.
     pub(in crate::app) fn start_sheet_publish(&mut self, path: &Path) -> Task<Message> {
+        crate::servers::allow_chosen(path);
+        if servers_of_list_file(path).is_empty() || self.nobody_answers() {
+            return self.publish_sheet_list(path);
+        }
+        self.check_servers_of(Subject::Publish(path.to_path_buf()));
+        Task::none()
+    }
+
+    /// Publishes the list. A sheet on a server that is not allowed fails, and
+    /// nothing is published when the output is on one.
+    pub(in crate::app) fn publish_sheet_list(&mut self, path: &Path) -> Task<Message> {
         // A job a cancelled script left behind ends here, and takes its
         // unfinished file with it.
         self.sheet_sets.sheet_publish = None;
@@ -85,6 +129,15 @@ impl OpenCADStudio {
                 return Task::none();
             }
         };
+        let written = output(&list).to_string_lossy();
+        if let Some(names) =
+            crate::servers::server_of(&written).filter(|_| !crate::servers::allowed(&written))
+        {
+            self.command_line.push_error(
+                crate::tf!("Files on {names} were not loaded: the server is not allowed.").as_ref(),
+            );
+            return Task::none();
+        }
         let pdf = match &list.target {
             Target::MultiSheetPdf(out) => match crate::io::pdf_publish::PublishPdf::create(out) {
                 Ok(pdf) => Some(pdf),
@@ -202,6 +255,14 @@ impl OpenCADStudio {
                 .find(|&k| job.list.sheets[k].drawing != drawing)
                 .unwrap_or(count);
             job.next = end;
+            let name = drawing.to_string_lossy();
+            if !crate::servers::allowed(&name) {
+                let names = crate::servers::server_of(&name).unwrap_or_default();
+                let reason =
+                    crate::tf!("Files on {names} were not loaded: the server is not allowed.");
+                self.fail_sheets(&mut job, start..end, &reason);
+                continue;
+            }
             if !drawing.is_file() {
                 let reason = crate::tf!("drawing {} not found.", drawing.display());
                 self.fail_sheets(&mut job, start..end, &reason);
@@ -348,8 +409,11 @@ impl OpenCADStudio {
                     None => (setup, None),
                 };
                 if let Some(source) = source.filter(|source| !source.is_empty()) {
-                    let same = std::fs::canonicalize(source).ok()
-                        == std::fs::canonicalize(&sheet.drawing).ok();
+                    // A path on a refused server is not looked up, so it
+                    // can't be shown to be the drawing itself (and on Unix
+                    // `//share/x` and `/share/x` compare equal as paths).
+                    let same = crate::servers::allowed(source)
+                        && canonical(Path::new(source)) == canonical(&sheet.drawing);
                     if !same {
                         return Err(crate::tf!(
                             "page setup '{name}' comes from another drawing ({source}); \
@@ -568,6 +632,145 @@ mod tests {
             .collect();
         assert!(left.is_empty(), "{left:?}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The list asks before it uses a server. After Don't allow, the other
+    /// sheets are still published.
+    #[test]
+    fn a_sheet_list_asks_before_it_uses_a_server() {
+        use crate::app::{Message, ModalKind};
+        use crate::ui::window::server_prompt::ServerMsg;
+        let folder = tempfile::tempdir().unwrap();
+        let own = tempfile::tempdir().unwrap();
+        let Some(share) = crate::servers::for_tests::Share::of(folder.path()) else {
+            return;
+        };
+        drawing(&folder.path().join("remote.dxf"));
+        let local = own.path().join("local.dxf");
+        drawing(&local);
+        let (list, out) = (own.path().join("set.dsd"), own.path().join("set.pdf"));
+        let text = [
+            "[DWF6Version]\nVer=1\n".to_string(),
+            sheet("Local", &local, "Model"),
+            sheet("Remote", Path::new(&share.path("remote.dxf")), "Model"),
+            format!("[Target]\nType=6\nDWF={}\n", out.display()),
+            "[PdfOptions]\nCreateBookmarks=TRUE\n".to_string(),
+        ]
+        .concat();
+        std::fs::write(&list, text).unwrap();
+        let publish = |answer: ServerMsg| {
+            let _ = std::fs::remove_file(&out);
+            let mut app = OpenCADStudio::new_for_test();
+            app.automation_op(r#"{"op":"new"}"#);
+            let task = app.dispatch_command(&format!("-PUBLISH \"{}\"", list.display()));
+            app.drive_headless_task(task).unwrap();
+            let _ = app.update(Message::Noop);
+            assert_eq!(app.active_modal, Some(ModalKind::ServerPrompt));
+            assert!(!out.exists(), "nothing is published before the answer");
+            let task = app.update(Message::Server(answer));
+            app.drive_headless_task(task).unwrap();
+            bookmarks(&out)
+                .into_iter()
+                .map(|(title, _)| title)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(publish(ServerMsg::Refuse), ["Local"]);
+        assert_eq!(publish(ServerMsg::Allow), ["Local", "Remote"]);
+    }
+
+    /// The output can name a server too: after Don't allow, nothing is
+    /// written there.
+    #[test]
+    fn a_sheet_list_writes_nothing_to_a_refused_server() {
+        use crate::app::Message;
+        use crate::ui::window::server_prompt::ServerMsg;
+        let (own, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let Some(share) = crate::servers::for_tests::Share::of(out.path()) else {
+            return;
+        };
+        let local = own.path().join("local.dxf");
+        drawing(&local);
+        let list = own.path().join("set.dsd");
+        for target in [
+            format!("Type=6\nDWF={}", share.path("set.pdf")),
+            format!("Type=5\nOUT={}", share.path("")),
+        ] {
+            let text = format!(
+                "[DWF6Version]\nVer=1\n{}[Target]\n{target}\n",
+                sheet("Local", &local, "Model")
+            );
+            std::fs::write(&list, text).unwrap();
+            let mut app = OpenCADStudio::new_for_test();
+            app.automation_op(r#"{"op":"new"}"#);
+            let task = app.dispatch_command(&format!("-PUBLISH \"{}\"", list.display()));
+            app.drive_headless_task(task).unwrap();
+            let _ = app.update(Message::Noop);
+            assert!(app.server_prompt.asked().is_some(), "{target}");
+            let task = app.update(Message::Server(ServerMsg::Refuse));
+            app.drive_headless_task(task).unwrap();
+            let written = std::fs::read_dir(out.path()).unwrap().count();
+            assert_eq!(written, 0, "{target}");
+        }
+    }
+
+    /// With nobody to answer, the list is published in the same step, without
+    /// the sheets on the server.
+    #[test]
+    fn a_sheet_list_does_not_wait_when_nobody_can_answer() {
+        let (own, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let Some(share) = crate::servers::for_tests::Share::of(other.path()) else {
+            return;
+        };
+        drawing(&other.path().join("remote.dxf"));
+        let local = own.path().join("local.dxf");
+        drawing(&local);
+        let (list, out) = (own.path().join("set.dsd"), own.path().join("set.pdf"));
+        let text = format!(
+            "[DWF6Version]\nVer=1\n{}{}[Target]\nType=6\nDWF={}\n[PdfOptions]\nCreateBookmarks=TRUE\n",
+            sheet("Local", &local, "Model"),
+            sheet("Remote", Path::new(&share.path("remote.dxf")), "Model"),
+            out.display()
+        );
+        std::fs::write(&list, text).unwrap();
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        app.lifecycle.headless = true;
+        let task = app.start_sheet_publish(&list);
+        app.drive_headless_task(task).unwrap();
+        assert!(app.server_prompt.asked().is_none());
+        let titles: Vec<String> = bookmarks(&out)
+            .into_iter()
+            .map(|(title, _)| title)
+            .collect();
+        assert_eq!(titles, ["Local"]);
+    }
+
+    /// A page setup can name the drawing that it comes from. A server in it
+    /// is not contacted to compare the two.
+    #[test]
+    fn a_page_setup_on_a_refused_server_is_not_looked_up() {
+        let folder = tempfile::tempdir().unwrap();
+        let Some(share) = crate::servers::for_tests::Share::of(folder.path()) else {
+            return;
+        };
+        let local = folder.path().join("local.dxf");
+        drawing(&local);
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let sheet = crate::io::dsd::Sheet {
+            name: "A".into(),
+            drawing: local,
+            layout: "Model".into(),
+            setup: Some(format!("Plan|{}", share.path("local.dxf"))),
+        };
+        // The two are one file: the app knows only when it looks.
+        let error = app.sheet_page(&sheet).err().expect("no such page setup");
+        assert!(error.contains("comes from another drawing"), "{error}");
+        share.allow();
+        if cfg!(unix) {
+            let error = app.sheet_page(&sheet).err().expect("no such page setup");
+            assert!(error.contains("has no page setup"), "{error}");
+        }
     }
 
     /// Typed at the command line: a drawing that is already open is

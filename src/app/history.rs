@@ -401,6 +401,9 @@ impl OpenCADStudio {
         let Some(mut pending) = self.tabs[i].history.pending.take() else {
             return;
         };
+        // The step's edits may have resolved, reopened, added or removed a
+        // review note.
+        self.refresh_review_notes(i);
         self.tabs[i].scene.session.document.end_entity_change_recording();
         self.reconcile_block_edit_membership(i);
         let structure_after = self.tabs[i].scene.session.document.snapshot_structure();
@@ -2042,6 +2045,7 @@ impl OpenCADStudio {
         // every other group-derived cache must drop their stale epoch.
         self.tabs[i].scene.bump_groups_epoch();
         self.tabs[i].scene.bump_named_selections_epoch();
+        self.refresh_review_notes(i);
         self.traverse_after_history();
         if report {
             self.command_line
@@ -2152,6 +2156,7 @@ impl OpenCADStudio {
         );
         self.restore_history_view(i, step_view);
         self.tabs[i].scene.bump_groups_epoch();
+        self.refresh_review_notes(i);
         self.traverse_after_history();
         self.tabs[i].scene.bump_named_selections_epoch();
         self.command_line

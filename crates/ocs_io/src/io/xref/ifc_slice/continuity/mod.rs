@@ -5,6 +5,8 @@ use super::legacy;
 pub mod anchors;
 pub mod bootstrap;
 pub mod reconcile;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod reuse;
 pub mod runtime;
 pub mod storage;
 pub mod transaction;

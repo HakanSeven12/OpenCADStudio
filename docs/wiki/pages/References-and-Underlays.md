@@ -33,9 +33,11 @@ In the External References palette, right-click a reference to:
 | **Unload** | Hides the reference but keeps it in the list, so it can be loaded again. |
 | **Detach** | Removes the reference from the drawing. |
 | **Bind** | Makes a drawing reference a permanent part of the drawing, as a block. |
-| **Open** | Opens the referenced drawing (`XOPEN`). |
+| **Open** | Opens the referenced drawing (`XOPEN`). An image, PDF or other document opens in the program that your computer has for it. A file of another type is not opened, because it can be a program. |
 
 Missing files are flagged; choose a new path to find them again. `XRELOAD` reloads from the command line.
+
+A reference on a server that you have not allowed counts as missing. See [Files and Formats](Files-and-Formats) for the question about servers.
 
 ## Clipping and adjusting
 

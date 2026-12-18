@@ -330,6 +330,7 @@ impl OpenCADStudio {
         // open / tab switch), not app-global, so they are not applied here.
         self.snapper.otrack_enabled = s.otrack;
         self.missing_fonts_ui.font_source_input = s.font_source_url.clone();
+        crate::servers::set_saved(s.trusted_servers.iter().cloned(), s.allow_all_servers);
         self.plugin_ui.disabled_plugins = s.disabled_plugins.iter().cloned().collect();
         self.command_line.history_height = if s.command_history_height.is_finite() {
             s.command_history_height.clamp(

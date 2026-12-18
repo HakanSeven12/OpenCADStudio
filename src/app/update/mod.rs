@@ -247,6 +247,8 @@ pub(in crate::app) use plugin_grips::SETTLE_WATCHDOG;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod document_delta_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
+mod selection_cycle_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod image_attach_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod plugin_grips_tests;
@@ -447,6 +449,7 @@ impl OpenCADStudio {
                 self.plot_ui.plot_setup_template = previous;
             }
             self.print_all.print_all_options = false;
+            self.refresh_print_all_setups();
             self.active_modal = Some(PrintAll);
             self.reset_modal_geometry();
             return;
@@ -513,6 +516,7 @@ impl OpenCADStudio {
             Some(Purge) => self.dialogs.purge_dialog = None,
             Some(DrawingProperties) => self.dialogs.drawing_properties = None,
             Some(GeographicLocation) => self.dialogs.geographic_location = None,
+            Some(ReviewNote) => self.dialogs.review_note = None,
             Some(SelectSimilarSettings) => self.dialogs.select_similar_settings = None,
             Some(BlockSaveAs) => self.block_dialogs.block_save_as = None,
             Some(BlockVisibility) => self.block_dialogs.block_visibility = None,
@@ -953,6 +957,7 @@ impl OpenCADStudio {
         self.settle_panel_list_keys(list_before);
         // The 2D lock (PLANLOCK) checks the view once the message is handled.
         self.enforce_plan_lock();
+        task = Task::batch([task, self.ask_about_servers()]);
         // A selection or a refresh in the Xref Manager asked for a preview:
         // it decodes on a worker.
         if let Some(request) = self.xref_ui.xref_manager.take_preview_request() {
@@ -1488,6 +1493,11 @@ impl OpenCADStudio {
                 }
             }
         }
+        // Enter (or Space) closes the overlapping-objects list keeping its
+        // pick instead of reaching the command line.
+        if self.selection_ui.cycle_candidates.is_some() && matches!(msg, Message::CommandLine(CommandLineMsg::Finalize)) {
+            return self.update_selection_cycle(crate::ui::popup::cycle_popup::SelectionCycleMsg::Accept);
+        }
         // The open right-click context menu owns the keyboard the same way:
         // arrows / Enter / mnemonic letters drive it, any other key closes it
         // and falls through to the command line (the behaviour of commercial solutions).
@@ -1544,6 +1554,7 @@ impl OpenCADStudio {
         let undo_guard = undo_record_guard::begin_message(self, &msg);
         let owed = self.flush_owed_pointer_move(&msg);
         let task = Task::batch([owed, self.update_inner(msg)]);
+        let task = Task::batch([task, self.run_waiting_graph()]);
         let perf_dispatch_ms = crate::perf::elapsed_ms(perf_started);
         #[cfg(not(target_arch = "wasm32"))]
         self.publish_command_state();
@@ -2303,3 +2314,5 @@ mod files_palette_keys_tests;
 mod panel_tab_tests;
 #[cfg(test)]
 mod xref_manager_keys_tests;
+#[cfg(test)]
+mod xref_manager_open_tests;

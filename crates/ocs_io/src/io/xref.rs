@@ -1029,6 +1029,17 @@ pub fn resolve_xrefs_with_progress(
     resolve_xrefs_with_filter(doc, base_dir, progress, None, true, None)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub fn resolve_xrefs_with_preview(
+    doc: &mut Document,
+    base_dir: &Path,
+    progress: Option<Arc<dyn Fn(usize, usize) + Send + Sync>>,
+    session: Option<&ocs_save::IfccadSession>,
+    batch: ifc_slice::ReadBatch,
+) -> Vec<XrefInfo> {
+    resolve_xrefs_with_ifc_batch(doc, base_dir, progress, None, true, session, batch, None)
+}
+
 pub fn resolve_xrefs_with_progress_in_session(
     doc: &mut Document,
     base_dir: &Path,
@@ -1103,6 +1114,8 @@ fn resolve_xrefs_with_ifc_batch(
                 diagnostics: Vec::new(),
                 read_stats: None,
                 source_sha256: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                ifc_receipt: None,
                 other_drawing: false,
             });
             continue;
@@ -1522,12 +1535,14 @@ fn merge_xref_reads_with_ifc_upgrades(
                 ],
                 read_stats: None,
                 source_sha256: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                ifc_receipt: None,
                 other_drawing: false,
             });
             continue;
         }
         if read.ifc_reload.is_some() {
-            use ifc_slice::continuity::runtime::{self, Applied};
+            use ifc_slice::continuity::runtime::{self, Applied, ApplyMode};
             let mut diagnostics: Vec<String> = read
                 .outcome
                 .as_ref()
@@ -1540,9 +1555,24 @@ fn merge_xref_reads_with_ifc_upgrades(
                         .collect()
                 })
                 .unwrap_or_default();
-            let status = match runtime::apply(doc, &block_name, br_handle, &read, false) {
+            let mode = if upgrades.is_some() {
+                ApplyMode::Reload
+            } else {
+                ApplyMode::Materialize
+            };
+            let status = match runtime::apply(doc, &block_name, br_handle, &read, mode) {
                 Ok(Applied::Committed(s)) => {
-                    diagnostics.push(format!("IFC XREF: {} unchanged lines, {} fresh lines, {} unresolved dimension references.",s.retained_lines,s.fresh_lines,s.unresolved_references));
+                    if mode == ApplyMode::Reload
+                        && read.ifc_reload.as_ref().is_some_and(|pending| {
+                            pending.packet.view.completion == bim_drawing::output::Completion::Partial
+                        })
+                    {
+                        diagnostics.push("The IFC projection has warnings. Some lines may be missing.".into());
+                    }
+                    diagnostics.push(format!(
+                        "IFC XREF: {} retained line bindings, {} fresh lines, {} unresolved dimension references.",
+                        s.retained_lines, s.fresh_lines, s.unresolved_references
+                    ));
                     XrefStatus::Loaded
                 }
                 Ok(Applied::Preview(p)) => {
@@ -1557,6 +1587,10 @@ fn merge_xref_reads_with_ifc_upgrades(
                     XrefStatus::Failed
                 }
             };
+            #[cfg(not(target_arch = "wasm32"))]
+            let ifc_receipt = read.ifc_reload.as_deref()
+                .filter(|_| status == XrefStatus::Loaded)
+                .and_then(|pending| ifc_slice::continuity::reuse::receipt(doc, br_handle, pending));
             result.push(XrefInfo {
                 name: block_name,
                 path: read
@@ -1572,6 +1606,8 @@ fn merge_xref_reads_with_ifc_upgrades(
                     .and_then(|r| r.as_ref().ok())
                     .map(|o| o.stats.clone()),
                 source_sha256: read.source_sha256.clone(),
+                #[cfg(not(target_arch = "wasm32"))]
+                ifc_receipt,
                 other_drawing: false,
             });
             if let Some(progress) = progress {
@@ -1744,6 +1780,8 @@ fn merge_xref_reads_with_ifc_upgrades(
             diagnostics,
             read_stats,
             source_sha256,
+            #[cfg(not(target_arch = "wasm32"))]
+            ifc_receipt: None,
             other_drawing,
         });
         if let Some(progress) = &progress {
@@ -1767,7 +1805,11 @@ pub fn register_underlay_sources(doc: &Document, base_dir: &Path) {
             continue;
         };
         let stored = def.file_path.as_str();
-        if stored.is_empty() || Path::new(stored).is_absolute() && Path::new(stored).exists() {
+        if stored.is_empty()
+            || Path::new(stored).is_absolute()
+                && crate::servers::allowed(stored)
+                && Path::new(stored).exists()
+        {
             continue;
         }
         if let Some(bytes) = resolve_path(stored, base_dir).and_then(|p| std::fs::read(p).ok()) {
@@ -1892,16 +1934,23 @@ pub fn resolve_path(raw: &str, base_dir: &Path) -> Option<PathBuf> {
 #[cfg(not(target_arch = "wasm32"))]
 fn resolve_path_in(raw: &str, base_dir: &Path, search_dirs: &[PathBuf]) -> Option<PathBuf> {
     let p = PathBuf::from(raw.replace('\\', "/"));
-    let direct = if p.is_absolute() {
-        p.clone()
-    } else {
-        base_dir.join(&p)
-    };
-    if direct.is_file() {
-        return Some(direct);
-    }
-    if let Some(found) = host_path_variants(&direct).into_iter().find_map(|c| find_ignoring_case(&c)) {
-        return Some(found);
+    // A path on a server that the user has not allowed is not opened: only
+    // its file name is looked for.
+    if crate::servers::allowed(raw) {
+        let direct = if p.is_absolute() {
+            p.clone()
+        } else {
+            base_dir.join(&p)
+        };
+        if direct.is_file() {
+            return Some(direct);
+        }
+        if let Some(found) = host_path_variants(&direct)
+            .into_iter()
+            .find_map(|c| find_ignoring_case(&c))
+        {
+            return Some(found);
+        }
     }
     let name = p.file_name()?;
     std::iter::once(base_dir.to_path_buf())
@@ -6746,6 +6795,8 @@ mod web_registry_tests {
                 diagnostics: Vec::new(),
                 read_stats: None,
                 source_sha256: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                ifc_receipt: None,
                 other_drawing: false,
             },
             XrefInfo {
@@ -6755,6 +6806,8 @@ mod web_registry_tests {
                 diagnostics: Vec::new(),
                 read_stats: None,
                 source_sha256: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                ifc_receipt: None,
                 other_drawing: false,
             },
             XrefInfo {
@@ -6764,6 +6817,8 @@ mod web_registry_tests {
                 diagnostics: Vec::new(),
                 read_stats: None,
                 source_sha256: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                ifc_receipt: None,
                 other_drawing: false,
             },
             XrefInfo {
@@ -6773,6 +6828,8 @@ mod web_registry_tests {
                 diagnostics: Vec::new(),
                 read_stats: None,
                 source_sha256: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                ifc_receipt: None,
                 other_drawing: false,
             },
         ];

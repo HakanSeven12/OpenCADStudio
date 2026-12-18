@@ -28,6 +28,8 @@ mod linetype_cmd_tests;
 #[cfg(test)]
 mod linetype_imperial_tests;
 #[cfg(test)]
+mod mview_model_tests;
+#[cfg(test)]
 mod setvar_readout_units_tests;
 #[cfg(test)]
 mod sysvar_handler_units_tests;
@@ -67,6 +69,8 @@ mod quick_profile_tests;
 mod geometry_cleanup_tests;
 mod ifc_plan;
 mod ifc_xref_actions;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod ifc_work;
 #[cfg(test)]
 mod layer_variable_tests;
 #[cfg(test)]
@@ -117,13 +121,14 @@ mod conform_surface;
 mod conform_drainage;
 mod conform_string;
 mod mc_export;
+mod review_notes;
 mod conform_point;
 /// Millimetres in a drawing unit; a unitless drawing is taken as metres.
 pub(in crate::app) fn units_mm(insertion_units: i16) -> f64 {
     conform_surface::units(insertion_units).0
 }
 
-mod alignment_import;
+pub(crate) mod alignment_import;
 mod import_points;
 pub(in crate::app) mod string_name;
 mod process_linework;
@@ -1815,6 +1820,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "BMPOUT",
         "TIFOUT",
         "SVGOUT",
+        "WMFOUT",
         "EXTERNALREFERENCES",
         "EXTERNALREFERENCESCLOSE",
         "ERSTATE",

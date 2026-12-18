@@ -2959,8 +2959,18 @@ pub struct BgPreview {
     pub handles: [image::Handle; 4],
 }
 
+/// Whether the background image is a file that the app may open. The path can
+/// come from the drawing.
+pub fn bg_image_exists(path: &str) -> bool {
+    let path = path.trim();
+    ocs_base::servers::allowed(path) && std::path::Path::new(path).is_file()
+}
+
 /// Loads a background image for the preview, at most 512 pixels a side.
 pub fn bg_preview(path: &str) -> Option<BgPreview> {
+    if !bg_image_exists(path) {
+        return None;
+    }
     let decoded = ::image::open(path.trim()).ok()?;
     let size = [decoded.width(), decoded.height()];
     let small = if size[0].max(size[1]) > 512 {
@@ -3086,7 +3096,7 @@ pub fn view_background<'a>(
                 .into()
         }
         BgKind::Image => {
-            if std::path::Path::new(state.image.trim()).is_file() {
+            if bg_image_exists(&state.image) {
                 let canvas = Background::Color(rgb(state.canvas));
                 if state.position == BgPosition::Stretch {
                     // Filling the view; keeping the aspect ratio it covers

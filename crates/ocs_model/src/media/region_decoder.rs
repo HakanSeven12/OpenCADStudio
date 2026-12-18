@@ -131,10 +131,13 @@ pub fn forget_all() {
 
 /// The decoder that reads parts of `path`, with what it knows of it. `None`
 /// for a reference no decoder reads (the image is then only drawn whole), a
-/// network reference, or an empty one.
+/// web address, an empty one, or one on a server that the user has not allowed.
 pub fn region_decoder(path: &str) -> Found {
     let path = path.trim();
-    if path.is_empty() || super::image_source::is_http_reference(path) {
+    if path.is_empty()
+        || super::image_source::is_http_reference(path)
+        || !crate::servers::allowed(path)
+    {
         return None;
     }
     if let Some(found) = found()

@@ -104,6 +104,7 @@ pub fn button_style(accent: bool) -> impl Fn(&Theme, button::Status) -> button::
             },
             shadow: iced::Shadow::default(),
             snap: false,
+            focus_ring: None,
         }
     }
 }

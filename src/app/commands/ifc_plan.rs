@@ -120,7 +120,6 @@ impl OpenCADStudio {
             .unwrap_or(path);
         self.close_active_modal();
         let mut state = IfcPlanDialog::new(filename.to_owned());
-        #[cfg(target_arch = "wasm32")]
         let is_xref = xref.is_some();
         state.xref = xref;
         self.dialogs.import_dialogs.ifc_plan = Some(state);
@@ -128,7 +127,11 @@ impl OpenCADStudio {
         let ticket = self.start_window_read(crate::app::ModalKind::IfcPlan);
         let path = path.to_owned();
         crate::app::update::background_task(
-            "IFC2PLAN",
+            if is_xref {
+                crate::tr!("ifc-xref", "reading").trim_end_matches('…').to_owned()
+            } else {
+                "IFC2PLAN".to_owned()
+            },
             move || {
                 #[cfg(target_arch = "wasm32")]
                 let bytes = if is_xref {
@@ -139,8 +142,13 @@ impl OpenCADStudio {
                 #[cfg(not(target_arch = "wasm32"))]
                 let bytes = crate::scene::model::pdf_raster::source_bytes(&path);
                 let bytes = bytes.ok_or_else(|| format!("Could not read IFC file: {path}"))?;
-                ifc_plan::load_model_for_source(&bytes, ifc_plan::source_basename(&path))
-                    .map(std::sync::Arc::new)
+                let source = ifc_plan::source_basename(&path);
+                if is_xref {
+                    ifc_plan::load_model_for_xref(&bytes, source)
+                } else {
+                    ifc_plan::load_model_for_source(&bytes, source)
+                }
+                .map(std::sync::Arc::new)
             },
             move |result| {
                 Message::ToolWindowTask(
@@ -236,9 +244,25 @@ impl OpenCADStudio {
                             return Task::none();
                         }
                     };
+                    #[cfg(not(target_arch = "wasm32"))]
+                    {
+                        let tab = &self.tabs[self.active_tab];
+                        let target = state.xref.as_ref().unwrap();
+                        if target.tab_id != tab.id || target.document_generation != tab.document_generation {
+                            state.error = Some(crate::tr!("ifc-xref", "job-stale"));
+                            return Task::none();
+                        }
+                        if self.ifc_work.is_some() {
+                            state.error = Some(crate::tr!("ifc-xref", "busy"));
+                            return Task::none();
+                        }
+                    }
                     state.pending = true;
                     state.error = None;
                     let ticket = self.start_window_read(IfcPlan);
+                    #[cfg(not(target_arch = "wasm32"))]
+                    return self.start_ifc_attachment(ticket, model, path, view);
+                    #[cfg(target_arch = "wasm32")]
                     return crate::app::update::background_task(
                         "IFC XREF",
                         move || {
@@ -512,7 +536,8 @@ mod upgrade_tests {
                 row.clone(),
                 method,
             ));
-        let _ = app.apply_ifc_reference_method(row);
+        let task = app.apply_ifc_reference_method(row);
+        app.drive_headless_task(task).unwrap();
     }
     fn tag(doc: &Document) -> Vec<document::xdata::XDataValue> {
         doc.entities()
@@ -713,11 +738,150 @@ mod upgrade_tests {
             "choosing alone must not migrate"
         );
         let task = app.update(Message::Xref(XrefMsg::IfcApplyMethod(row)));
+        assert!(app.xref_ui.xref_manager.ifc_details.as_ref().unwrap().applying);
         app.drive_headless_task(task).unwrap();
+        assert!(app.ifc_work.is_none());
         assert_eq!(
             choice(&app.tabs[i].scene.session.document, block).unwrap(),
             Some(Choice::Current)
         );
+    }
+
+    #[test]
+    fn ifc_reload_keeps_model_view_changed_while_worker_runs() {
+        use crate::ui::window::xref_manager::{XrefMsg, XrefPaletteOp};
+        let _lock = crate::headless_ui_lock();
+        let (mut app, dir, h) = setup();
+        let i = app.active_tab;
+        offer(&mut app, dir.path(), h);
+        apply_method(&mut app, crate::ui::window::ifc_xref_details::DrawingMethod::Legacy);
+        app.tabs[i].scene.sync_camera_to_document();
+        app.refresh_xref_manager();
+        let row = review_row(&mut app);
+        let depth = app.tabs[i].history.undo_stack.len();
+        let task = app.update(Message::Xref(XrefMsg::RowOp(row, XrefPaletteOp::Reload)));
+        assert!(app.ifc_work.is_some());
+        let before = app.tabs[i].scene.session.document.vports.clone();
+        app.tabs[i].scene.view_state.camera.borrow_mut().zoom(1.25);
+        app.tabs[i].scene.sync_camera_to_document();
+        let zoomed = app.tabs[i].scene.session.document.vports.clone();
+        assert_ne!(before, zoomed);
+        app.drive_headless_task(task).unwrap();
+        assert_eq!(app.tabs[i].scene.session.document.vports, zoomed);
+        assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
+    }
+
+    #[test]
+    fn ifc_reload_uses_tab_bound_bytes_and_rejects_rebinding_during_work() {
+        use document::{ifccad::IfccadExternalSourceLocation, Format};
+        use std::sync::Arc;
+        let _lock = crate::headless_ui_lock();
+        let (mut app, dir, _) = setup();
+        let i = app.active_tab;
+        let (original, _) = document::Dxf
+            .read(include_bytes!(
+                "../../../tests/fixtures/ifc-xref/saved-v3-xref.dxf"
+            ))
+            .unwrap();
+        let mut native = document::Ifccad.export_ifccad(&original).unwrap().drawing;
+        let name = "bound-only.ifc";
+        for source in &mut native.external_sources {
+            source.location = IfccadExternalSourceLocation::SearchFileName {
+                file_name: name.into(),
+            };
+            source.cad_path_spelling = None;
+        }
+        let bytes = document::ifccad::encode_ifccad_document(&native).unwrap();
+        let (opened, session) = ocs_save::read_ifccad_for_edit(bytes.bytes()).unwrap();
+        let session = session.unwrap();
+        let mut doc = opened.document;
+        let block = doc
+            .block_records
+            .iter()
+            .find(|r| r.xref_path == name)
+            .unwrap()
+            .handle;
+        session.prepare_cad_external_sources(&mut doc).unwrap();
+        let bind = |bytes: &[u8]| {
+            session
+                .bind_external_source_bytes(block, name, name.into(), Arc::new(bytes.to_vec()))
+                .unwrap();
+        };
+        bind(include_bytes!(
+            "../../../tests/fixtures/ifc-xref/saved-v3-source.ifc"
+        ));
+        app.tabs[i].scene.session.document = doc;
+        app.tabs[i].current_path = Some(dir.path().join("host.ifccad"));
+        app.tabs[i].ifccad_session = Some(session.clone());
+        assert!(!dir.path().join(name).exists());
+        let reload = |app: &mut OpenCADStudio| {
+            app.start_ifc_reload(Some(vec![block.value()]), Vec::new())
+                .unwrap()
+        };
+        let initial_depth = app.tabs[i].history.undo_stack.len();
+        let task = reload(&mut app);
+        app.drive_headless_task(task).unwrap();
+        assert_eq!(app.tabs[i].history.undo_stack.len(), initial_depth + 1);
+        let accepted = app.tabs[i].scene.session.document.clone();
+        assert!(!ifc_slice::source_keys(&accepted, block).unwrap().is_empty());
+        let undo = app.tabs[i].history.undo_stack.len();
+        let task = reload(&mut app);
+        bind(include_bytes!(
+            "../../../tests/fixtures/ifc-xref/wall-moved.ifc"
+        ));
+        app.drive_headless_task(task).unwrap();
+        assert_eq!(app.tabs[i].history.undo_stack.len(), undo);
+        assert_eq!(app.tabs[i].scene.session.document, accepted);
+    }
+
+    #[test]
+    fn ifc_menu_reload_routes_share_one_job_and_discard_late_results() {
+        use crate::ui::window::xref_manager::{XrefMsg, XrefPaletteOp};
+        let _lock = crate::headless_ui_lock();
+        let (mut app, dir, h) = setup();
+        let i = app.active_tab;
+        offer(&mut app, dir.path(), h);
+        apply_method(&mut app, crate::ui::window::ifc_xref_details::DrawingMethod::Legacy);
+        app.refresh_xref_manager();
+        let row = review_row(&mut app);
+        for event in [
+            XrefMsg::ManagerReloadAll,
+            XrefMsg::ManagerOp(XrefPaletteOp::Reload),
+            XrefMsg::RowOp(row, XrefPaletteOp::Reload),
+        ] {
+            let depth = app.tabs[i].history.undo_stack.len();
+            let task = app.update(Message::Xref(event));
+            assert!(app.ifc_work.is_some());
+            let duplicate = app.dispatch_command("XRELOAD");
+            app.drive_headless_task(duplicate).unwrap();
+            assert!(app.ifc_work.is_some());
+            app.tabs[i].scene.session.document.header.insertion_units += 1;
+            let edited = app.tabs[i].scene.session.document.clone();
+            app.drive_headless_task(task).unwrap();
+            assert!(app.ifc_work.is_none());
+            assert_eq!(app.tabs[i].scene.session.document, edited);
+            assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
+        }
+    }
+
+    #[test]
+    fn ifc_attach_rejects_source_changed_since_storey_selection() {
+        let _lock = crate::headless_ui_lock();
+        let (mut app, dir, _) = setup();
+        let path = dir.path().join("building.ifc");
+        let task = app.read_ifc_slice(&path);
+        app.drive_headless_task(task).unwrap();
+        let i = app.active_tab;
+        let before = app.tabs[i].scene.session.document.clone();
+        let depth = app.tabs[i].history.undo_stack.len();
+        std::fs::write(&path, b"changed").unwrap();
+        let task = app.update_ifc_plan(IfcPlanMsg::Import);
+        assert!(app.ifc_work.is_some());
+        app.drive_headless_task(task).unwrap();
+        let state = app.dialogs.import_dialogs.ifc_plan.as_ref().unwrap();
+        assert!(!state.pending && state.error.is_some());
+        assert_eq!(app.tabs[i].scene.session.document, before);
+        assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
     }
 
     #[test]
@@ -727,7 +891,8 @@ mod upgrade_tests {
         let i = app.active_tab;
         let before = app.tabs[i].scene.session.document.clone();
         let undo = app.tabs[i].history.undo_stack.len();
-        let _ = app.dispatch_command("XRELOAD");
+        let task = app.dispatch_command("XRELOAD");
+        app.drive_headless_task(task).unwrap();
         assert_ne!(app.active_modal, Some(crate::app::ModalKind::IfcPlan));
         assert_eq!(app.tabs[i].scene.session.document, before);
         assert_eq!(app.tabs[i].history.undo_stack.len(), undo);
@@ -737,7 +902,8 @@ mod upgrade_tests {
             &mut app,
             crate::ui::window::ifc_xref_details::DrawingMethod::Legacy,
         );
-        let _ = app.dispatch_command("XRELOAD");
+        let task = app.dispatch_command("XRELOAD");
+        app.drive_headless_task(task).unwrap();
         assert!(ifc_slice::continuity::storage::read_snapshot(
             &app.tabs[i].scene.session.document,
             h
@@ -770,7 +936,8 @@ mod upgrade_tests {
             let flags = app.tabs[i].xref_unloaded.clone();
             let stamps = app.tabs[i].xref_stat_cache.clone();
             let depth = app.tabs[i].history.undo_stack.len();
-            let _ = app.dispatch_command(command);
+            let task = app.dispatch_command(command);
+            app.drive_headless_task(task).unwrap();
             assert_eq!(app.active_modal, None, "{command}");
             // Closing the overview without Apply makes no change.
             app.finish_pending_history(i);
@@ -809,7 +976,11 @@ mod upgrade_tests {
         app.xref_ui.xref_manager.selected = selected;
         app.finish_pending_history(i);
         let depth = app.tabs[i].history.undo_stack.len();
-        app.xref_manager_op(crate::ui::window::xref_manager::XrefPaletteOp::Reload);
+        use crate::ui::window::xref_manager::{XrefMsg, XrefPaletteOp};
+        let task = app.update(Message::Xref(XrefMsg::ManagerOp(XrefPaletteOp::Reload)));
+        assert!(app.ifc_work.is_some());
+        app.drive_headless_task(task).unwrap();
+        assert!(app.ifc_work.is_none());
         assert_ne!(app.active_modal, Some(crate::app::ModalKind::IfcPlan));
         // Closing the overview without Apply makes no change.
         app.finish_pending_history(i);
@@ -893,7 +1064,8 @@ mod upgrade_tests {
                 } else {
                     std::fs::write(dir.path().join("building.ifc"), "invalid IFC").unwrap();
                 }
-                let _ = app.dispatch_command(command);
+                let task = app.dispatch_command(command);
+                app.drive_headless_task(task).unwrap();
                 app.finish_pending_history(i);
                 assert_eq!(
                     app.tabs[i].xref_unloaded.as_set(),
@@ -999,6 +1171,92 @@ mod upgrade_tests {
         };
         (d.first_point, d.second_point)
     }
+
+    #[test]
+    #[ignore = "requires the local SampleHouse reload fixtures produced by ocs_io"]
+    fn actual_ifc_samplehouse_reload_moves_only_verified_dimensions() {
+        use document::Format;
+
+        let _lock = crate::headless_ui_lock();
+        let root = std::path::PathBuf::from(
+            std::env::var_os("OCS_SAMPLEHOUSE_REPORT_DIR").expect("SampleHouse fixture directory"),
+        );
+        for name in [
+            "desk-200-mm",
+            "coffee-table-250-mm",
+            "desk-replaced-same-location",
+            "mullion-125-mm",
+        ] {
+            let source = root.join(name);
+            let dir = tempfile::tempdir().unwrap();
+            let ifc = dir.path().join("Ifc4_SampleHouse.ifc");
+            std::fs::copy(source.join("Ifc4_SampleHouse.ifc"), &ifc).unwrap();
+            let (mut doc, _) = document::Dxf
+                .read(&std::fs::read(source.join("before.dxf")).unwrap())
+                .unwrap();
+            let infos = xref::resolve_xrefs(&mut doc, dir.path());
+            assert_eq!(
+                infos[0].status,
+                xref::XrefStatus::Loaded,
+                "{name}: {infos:?}"
+            );
+            let block = doc.block_records.get("IFC").unwrap().handle;
+            let mut dimensions = doc
+                .entities()
+                .filter_map(|e| matches!(e, EntityType::Dimension(_)).then_some(e.common().handle))
+                .collect::<Vec<_>>();
+            dimensions.sort();
+            assert_eq!(dimensions.len(), 2);
+            let mut app = OpenCADStudio::new_for_test();
+            let _ = app.automation_op(r#"{"op":"new"}"#);
+            let i = app.active_tab;
+            app.tabs[i].current_path = Some(dir.path().join("before.dxf"));
+            app.tabs[i].scene.session.document = doc;
+            app.post_ref_op(i);
+            let read_points = |app: &OpenCADStudio| {
+                dimensions
+                    .iter()
+                    .map(|h| dimension_points(app, *h))
+                    .collect::<Vec<_>>()
+            };
+            let old = read_points(&app);
+            assert!(ifc_slice::unresolved_dimensions(
+                &app.tabs[i].scene.session.document,
+                Some(block),
+            )
+            .is_empty());
+            std::fs::copy(source.join("revision.ifc"), &ifc).unwrap();
+            let task = app.dispatch_command("XRELOAD");
+            app.drive_headless_task(task).unwrap();
+            app.finish_pending_history(i);
+            let new = read_points(&app);
+            assert_eq!(new[0], old[0], "{name}: stationary dimension");
+            let unresolved =
+                ifc_slice::unresolved_dimensions(&app.tabs[i].scene.session.document, Some(block));
+            let shift = match name {
+                "desk-200-mm" => Some(200.),
+                "coffee-table-250-mm" => Some(250.),
+                "mullion-125-mm" => Some(125.),
+                _ => None,
+            };
+            if let Some(shift) = shift {
+                assert!(unresolved.is_empty());
+                assert!((new[1].0.x - old[1].0.x - shift).abs() < 0.01);
+                assert!((new[1].0.y - old[1].0.y).abs() < 0.01);
+            } else {
+                assert_eq!(unresolved, vec![dimensions[1]], "{name}");
+                assert_eq!(new[1], old[1], "{name}: last displayed measure remains");
+            }
+            app.undo_steps(1);
+            assert_eq!(read_points(&app), old, "{name}: undo");
+            assert!(
+                ifc_slice::unresolved_dimensions(&app.tabs[i].scene.session.document, Some(block),)
+                    .is_empty(),
+                "{name}: undo restored the two links"
+            );
+        }
+    }
+
     #[test]
     fn actual_ifc_reload_updates_end_mid_dimension_geometry_after_translation_and_extension() {
         let _lock = crate::headless_ui_lock();
@@ -1019,7 +1277,8 @@ mod upgrade_tests {
                     .unwrap()
                     .replace(needle, replacement);
                 std::fs::write(dir.path().join("building.ifc"), source).unwrap();
-                let _ = app.dispatch_command("XRELOAD");
+                let task = app.dispatch_command("XRELOAD");
+                app.drive_headless_task(task).unwrap();
                 let (new_first, new_second) = dimension_points(&app, dimension);
                 assert!(
                     (new_first.x - first.x - dx).abs() < 0.01,
@@ -1110,7 +1369,8 @@ mod upgrade_tests {
                             .unwrap()
                             .replace("(6.,0.,0.)", "(7.,0.,0.)");
                         std::fs::write(dir.path().join("building.ifc"), source).unwrap();
-                        let _ = app.dispatch_command("XRELOAD");
+                        let task = app.dispatch_command("XRELOAD");
+                        app.drive_headless_task(task).unwrap();
                         Vector3::new(500., 0., 0.)
                     }
                     "source-extension" => {
@@ -1118,7 +1378,8 @@ mod upgrade_tests {
                             .unwrap()
                             .replace("#21,0.2,4.)", "#21,0.2,4.5)");
                         std::fs::write(dir.path().join("building.ifc"), source).unwrap();
-                        let _ = app.dispatch_command("XRELOAD");
+                        let task = app.dispatch_command("XRELOAD");
+                        app.drive_headless_task(task).unwrap();
                         Vector3::new(0., 250., 0.)
                     }
                     _ => {
@@ -1265,7 +1526,8 @@ mod upgrade_tests {
             files.push((format!("01-start/maatkoppelingen-start.{extension}"), bytes));
         }
         std::fs::write(dir.path().join("building.ifc"), &changed).unwrap();
-        let _ = app.dispatch_command("XRELOAD");
+        let task = app.dispatch_command("XRELOAD");
+        app.drive_headless_task(task).unwrap();
         let (new_first, new_second) = dimension_points(&app, safe);
         assert!((new_first.x - safe_first.x - 1000.).abs() < 0.01);
         assert_eq!(new_second, safe_second);
@@ -1470,7 +1732,8 @@ mod upgrade_tests {
             app.tabs[i].scene.session.dimension_association(uncertain),
             repaired_association.as_ref()
         );
-        let _ = app.dispatch_command("XRELOAD");
+        let task = app.dispatch_command("XRELOAD");
+        app.drive_headless_task(task).unwrap();
         assert!(
             ifc_slice::unresolved_dimensions(&app.tabs[i].scene.session.document, Some(block))
                 .is_empty(),
@@ -1545,7 +1808,7 @@ mod upgrade_tests {
                     crate::app::OPEN_PHASE_READING,
                 ));
                 let (_, _, loaded, caches, _) =
-                    iced::futures::executor::block_on(crate::loader::open_path_with_phase(
+                    *iced::futures::executor::block_on(crate::loader::open_path_with_phase(
                         path.clone(),
                         progress,
                         Some(([0., 0., 0., 1.], [1., 1., 1., 1.])),
@@ -1609,7 +1872,8 @@ mod upgrade_tests {
             .replace("(6.,0.,0.)", "(7.,0.,0.)")
             .replace("#30,#25,", "#30,$,");
         std::fs::write(dir.path().join("building.ifc"), source).unwrap();
-        let _ = app.dispatch_command("XRELOAD");
+        let task = app.dispatch_command("XRELOAD");
+        app.drive_headless_task(task).unwrap();
         assert_eq!(
             dimension_points(&app, dimension),
             (first, second),
@@ -1742,7 +2006,8 @@ mod upgrade_tests {
             &mut app,
             crate::ui::window::ifc_xref_details::DrawingMethod::Current,
         );
-        let _ = app.dispatch_command("XRELOAD");
+        let task = app.dispatch_command("XRELOAD");
+        app.drive_headless_task(task).unwrap();
         let EntityType::Hatch(hatch) = app.tabs[i]
             .scene
             .session

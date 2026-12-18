@@ -531,6 +531,8 @@ fn read_data_link_file(path: &str) -> Result<DataLinkCsv, String> {
     let link_path = std::fs::canonicalize(path)
         .map(|value| value.to_string_lossy().into_owned())
         .unwrap_or_else(|_| path.to_string());
+    // On Windows this names the server behind a mapped drive.
+    crate::servers::allow_chosen(std::path::Path::new(&link_path));
     Ok(DataLinkCsv { text, link_path })
 }
 
@@ -1356,7 +1358,7 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_plot
 ));
 
-/// PNGOUT / JPGOUT / BMPOUT / TIFOUT / SVGOUT — the selected objects as
+/// PNGOUT / JPGOUT / BMPOUT / TIFOUT / SVGOUT / WMFOUT — the selected objects as
 /// an image file.
 fn start_pngout(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
@@ -1378,7 +1380,7 @@ fn start_pngout(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
-    &["PNGOUT", "JPGOUT", "BMPOUT", "TIFOUT", "SVGOUT"],
+    &["PNGOUT", "JPGOUT", "BMPOUT", "TIFOUT", "SVGOUT", "WMFOUT"],
     start_pngout
 ));
 

@@ -1513,7 +1513,11 @@ impl OpenCADStudio {
             }
             TableMsg::RowPick(idx) => {
                 if let Some(popup) = self.table_edit_ui.table_popup.take() {
-                    self.apply_table_row(popup.insert_handle, idx);
+                    if popup.lookup {
+                        self.apply_lookup_choice(popup.insert_handle, idx);
+                    } else {
+                        self.apply_table_row(popup.insert_handle, idx);
+                    }
                 }
                 Task::none()
             }

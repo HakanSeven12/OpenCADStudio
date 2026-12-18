@@ -3199,12 +3199,12 @@ bg={bg_ms:.1}ms n={view_count}"
                 // Cube hit area + nav controls (home / roll / nudge) as one layer.
                 if whole_canvas {
                     viewport_stack = viewport_stack.push(viewcube::top_right_layer(
-                        viewcube_nav_controls(None, Some(self.prefs.plan_lock)),
+                        viewcube_nav_controls(None, Some(self.plan_lock_on(i))),
                         controls_pad,
                     ));
                 } else {
                     let controls =
-                        iced::widget::pin(viewcube_nav_controls(None, Some(self.prefs.plan_lock)))
+                        iced::widget::pin(viewcube_nav_controls(None, Some(self.plan_lock_on(i))))
                             .position(iced::Point::new(cube_x, cube_y));
                     viewport_stack = viewport_stack.push(controls);
                 }
@@ -3579,6 +3579,15 @@ bg={bg_ms:.1}ms n={view_count}"
                     command_line_inset,
                     iced::Vector::new(reach, reach),
                     menu,
+                ));
+            }
+            // The conversation of the one selected review note, beside it.
+            if let Some((at, card)) = self.review_note_card(self.active_tab) {
+                viewport_stack = viewport_stack.push(overlay::position_canvas_overlay_clamped(
+                    at,
+                    command_line_inset,
+                    iced::Vector::new(6.0, 0.0),
+                    card,
                 ));
             }
             if let Some((cursor, tip)) = self.hovered_dynamic_grip_tip() {
@@ -4419,16 +4428,18 @@ bg={bg_ms:.1}ms n={view_count}"
                         &self.gpu.gpu_status,
                         (self.space_mouse.spacemouse.visible()
                             || self.prefs.spacemouse.mode
-                                != crate::input::spacemouse::NavigationMode::Auto)
-                            .then(|| {
-                                crate::ui::statusbar::spacemouse::view(
-                                    self.prefs.spacemouse,
-                                    self.space_mouse.spacemouse.status(),
-                                    self.space_mouse.spacemouse_paused,
-                                    self.spacemouse_label(),
-                                    self.spacemouse_sheet(),
-                                )
-                            }),
+                                != crate::input::spacemouse::NavigationMode::default())
+                        .then(|| {
+                            crate::ui::statusbar::spacemouse::view(
+                                self.prefs.spacemouse,
+                                self.space_mouse.spacemouse.status(),
+                                self.space_mouse.spacemouse_paused,
+                                self.spacemouse_label(),
+                                self.spacemouse_mode(),
+                                self.spacemouse_sheet(),
+                                self.plan_locked(self.active_tab),
+                            )
+                        }),
                     )
                 })
             };
@@ -5623,6 +5634,8 @@ pub(super) fn doc_tab_bar<'a>(
             mouse_area(tab_element)
                 .on_enter(Message::DocTab(DocTabMsg::Hover(Some(idx))))
                 .on_exit(Message::DocTab(DocTabMsg::Hover(None)))
+                // A middle click closes the tab, as in a browser.
+                .on_middle_press(Message::Tab(TabMsg::Close(tab.id)))
                 .into(),
         );
     }
@@ -7187,6 +7200,7 @@ mod tests {
             header: "Distance1".into(),
             rows: vec!["5.0000".into(), "25.0000".into()],
             current: Some(1),
+            lookup: false,
         };
         let tall = crate::app::visibility::TablePopup {
             insert_handle: document::Handle::new(1),
@@ -7195,6 +7209,7 @@ mod tests {
                 .map(|row| format!("{row}: 5.0000, 25.0000"))
                 .collect(),
             current: Some(7),
+            lookup: false,
         };
         for (popup, anchor, on_the_right) in [
             (&short, iced::Point::new(60.0, 300.0), true),

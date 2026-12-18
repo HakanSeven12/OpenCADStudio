@@ -48,6 +48,27 @@ pub fn ensure_pasted_image_reactors(
 /// what changed, and re-creates the groups and constraints that travelled with
 /// them. Shared so that a wiring step added for one caller cannot be missing
 /// from another.
+/// `add_entity` seeds fill and raster models; the document-level add does
+/// not, so a pasted hatch without an association to rebuild it was never
+/// drawn (#1807), nor one inside a pasted block definition, which the Block
+/// Editor then showed without its hatches (#5167).
+pub fn reseed_pasted_fills(scene: &mut crate::scene::Scene, handles: &[Handle]) {
+    for &handle in handles {
+        if matches!(
+            scene.session.document.get_entity(handle),
+            Some(
+                document::EntityType::Hatch(_)
+                    | document::EntityType::Solid(_)
+                    | document::EntityType::RasterImage(_)
+                    | document::EntityType::Ole2Frame(_)
+                    | document::EntityType::Underlay(_)
+            )
+        ) {
+            scene.reseed_derived_caches(handle);
+        }
+    }
+}
+
 pub fn finish_paste_in_scene(
     scene: &mut crate::scene::Scene,
     deps: &super::ClipboardDeps,
@@ -81,21 +102,6 @@ pub fn finish_paste_in_scene(
         if handle.is_null() {
             continue;
         }
-        // `add_entity` seeds fill and raster models; the document-level
-        // add does not, so a pasted hatch without an association
-        // to rebuild it was never drawn. (#1807)
-        if matches!(
-            scene.session.document.get_entity(handle),
-            Some(
-                document::EntityType::Hatch(_)
-                    | document::EntityType::Solid(_)
-                    | document::EntityType::RasterImage(_)
-                    | document::EntityType::Ole2Frame(_)
-                    | document::EntityType::Underlay(_)
-            )
-        ) {
-            scene.reseed_derived_caches(handle);
-        }
         if let Some(entity) = scene.session.document.get_entity(handle) {
             if matches!(
                 entity,
@@ -114,6 +120,8 @@ pub fn finish_paste_in_scene(
         }
         changes.push((handle, crate::scene::ChangeKind::Added));
     }
+    let pasted: Vec<Handle> = changes.iter().map(|&(handle, _)| handle).collect();
+    reseed_pasted_fills(scene, &pasted);
     if has_block_sentinel || !extra_block_handles.is_empty() {
         scene.bump_entities_restyled_with_block_deps(&changes, &extra_block_handles, &[]);
     } else if !changes.is_empty() {

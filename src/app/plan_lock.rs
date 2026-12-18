@@ -4,51 +4,94 @@
 //!
 //! One check covers every command: after each message, a tilted model view
 //! goes back to the last view on the plane, and a prompt offers to allow the
-//! tilt once or to unlock. Floating viewports are left alone: their views
-//! belong to the sheet, and changing them would edit the drawing.
+//! tilt once or to unlock.
+//!
+//! Each view of a split model view has its own lock, kept in its `ModelTile`.
+//! Floating viewports are left alone: their views belong to the sheet, and
+//! changing them would edit the drawing.
 
 use super::*;
 use crate::scene::view::camera::Camera;
+use crate::scene::PlanLock;
 
-/// The lock's state for one document.
+/// The lock's prompt in one document.
 #[derive(Default)]
 pub(crate) struct TabPlanLock {
-    /// The last view seen on the plane: put back when a command tilts it.
-    plan_view: Option<Camera>,
-    /// The tilted view a command asked for, while the prompt is open.
-    asked: Option<Camera>,
-    /// "Allow once": the view may leave the plane until it is back on it.
-    allowed: bool,
-    /// 3DORBIT waits for the answer to the prompt.
-    orbit_asked: bool,
-    /// The camera generation the lock last checked.
-    seen: u64,
+    asked: Option<Asked>,
+}
+
+/// What the open prompt asks for.
+struct Asked {
+    /// The view that asked. The cursor can make another one active before the
+    /// answer.
+    tile: usize,
+    /// The tilted view a command asked for.
+    view: Option<Camera>,
+    /// 3DORBIT waits for the answer.
+    orbit: bool,
 }
 
 /// The prompt's command name. The keywords come back as `_PLANLOCK ONCE` and
 /// `_PLANLOCK UNLOCK`.
 const PROMPT: &str = "_PLANLOCK";
 
-impl OpenCADStudio {
-    /// True when the lock keeps document `i` on the drafting plane now.
-    pub(in crate::app) fn plan_locked(&self, i: usize) -> bool {
-        self.prefs.plan_lock && self.tabs.get(i).is_some_and(|tab| !tab.plan_lock.allowed)
+impl DocumentTab {
+    /// Changes the lock of one model view.
+    fn edit_plan_lock(&self, tile: usize, edit: impl FnOnce(&mut PlanLock)) {
+        if let Some(tile) = self.scene.view_state.model_tiles.borrow_mut().get_mut(tile) {
+            edit(&mut tile.plan_lock);
+        }
     }
 
-    /// Turns the lock on or off. Turning it on puts each tilted model view
-    /// on its drafting plane.
+    fn active_plan_lock(&self) -> PlanLock {
+        let tile = self.scene.view_state.active_model_tile.get();
+        let tiles = self.scene.view_state.model_tiles.borrow();
+        tiles
+            .get(tile)
+            .map(|tile| tile.plan_lock.clone())
+            .unwrap_or_default()
+    }
+}
+
+impl OpenCADStudio {
+    /// Whether the lock of the active model view of document `i` is on. It acts
+    /// in model space only.
+    pub(in crate::app) fn plan_lock_on(&self, i: usize) -> bool {
+        self.tabs
+            .get(i)
+            .filter(|tab| !tab.is_start)
+            .is_some_and(|tab| tab.active_plan_lock().on.unwrap_or(self.prefs.plan_lock))
+    }
+
+    /// True when the lock keeps the active model view of document `i` on the
+    /// drafting plane now.
+    pub(in crate::app) fn plan_locked(&self, i: usize) -> bool {
+        self.plan_lock_on(i)
+            && self.tabs.get(i).is_some_and(|tab| {
+                !tab.active_plan_lock().allowed && tab.scene.session.current_layout == "Model"
+            })
+    }
+
+    /// Turns the lock of the active model view on or off. Turning it on puts a
+    /// tilted view on its drafting plane. From a sheet, that waits for the
+    /// return to model space, where the prompt asks first.
     pub(in crate::app) fn set_plan_lock(&mut self, on: bool) {
-        self.prefs.plan_lock = on;
-        for i in 0..self.tabs.len() {
-            self.tabs[i].plan_lock = TabPlanLock::default();
-            if !on || self.tabs[i].is_start {
-                continue;
+        let i = self.active_tab;
+        let tab = &mut self.tabs[i];
+        tab.plan_lock = TabPlanLock::default();
+        tab.edit_plan_lock(tab.scene.view_state.active_model_tile.get(), |lock| {
+            *lock = PlanLock {
+                on: Some(on),
+                ..Default::default()
             }
-            self.tabs[i].orbit_mode = false;
-            if !self.model_view_on_plane(i) {
-                let r = self.tabs[i].scene.viewcube_ucs_mat();
-                self.plan_snap_model(i, r);
-            }
+        });
+        if !on || tab.is_start || tab.scene.session.current_layout != "Model" {
+            return;
+        }
+        tab.orbit_mode = false;
+        if !self.model_view_on_plane(i) {
+            let r = self.tabs[i].scene.viewcube_ucs_mat();
+            self.plan_snap_model(i, r);
         }
     }
 
@@ -88,48 +131,55 @@ impl OpenCADStudio {
     /// Runs after each message: a model view that a command tilted while the
     /// lock is on goes back on the plane, and the prompt asks what to do.
     pub(in crate::app) fn enforce_plan_lock(&mut self) {
-        let i = self.active_tab;
-        if !self.prefs.plan_lock {
-            return;
+        let start = self.prefs.plan_lock;
+        for tab in self.tabs.iter_mut().filter(|tab| !tab.is_start) {
+            for tile in tab.scene.view_state.model_tiles.borrow_mut().iter_mut() {
+                tile.plan_lock.on.get_or_insert(start);
+            }
         }
-        let Some(tab) = self.tabs.get(i) else {
+        let i = self.active_tab;
+        let Some(tab) = self.tabs.get_mut(i) else {
             return;
         };
-        if tab.is_start
-            || tab.scene.session.current_layout != "Model"
+        // A running command finishes first (its prompts may still move the
+        // view); the check runs when it ends. This also skips the lock's own
+        // prompt.
+        if tab.active_cmd.is_some() {
+            return;
+        }
+        if tab.plan_lock.asked.take().is_some() {
+            // The prompt was cancelled: the view stays on the plane.
+            return;
+        }
+        if !self.plan_lock_on(i) {
+            return;
+        }
+        let tab = &mut self.tabs[i];
+        if tab.scene.session.current_layout != "Model"
             || tab.scene.session.active_viewport.is_some()
-            // A running command finishes first (its prompts may still move
-            // the view); the check runs when it ends. This also skips the
-            // lock's own prompt.
-            || tab.active_cmd.is_some()
         {
             return;
         }
-        if tab.plan_lock.asked.is_some() || tab.plan_lock.orbit_asked {
-            // The prompt was cancelled: the view stays on the plane.
-            let tab = &mut self.tabs[i];
-            tab.plan_lock.asked = None;
-            tab.plan_lock.orbit_asked = false;
-            return;
-        }
         let generation = tab.scene.epochs.camera_generation;
-        if generation == tab.plan_lock.seen && tab.plan_lock.plan_view.is_some() {
+        let lock = tab.active_plan_lock();
+        if generation == lock.seen && lock.plan_view.is_some() {
             return;
         }
+        let tile = tab.scene.view_state.active_model_tile.get();
+        let camera = tab.scene.view_state.camera.borrow().clone();
         let on_plane = self.model_view_on_plane(i);
         let tab = &mut self.tabs[i];
-        tab.plan_lock.seen = generation;
-        let camera = tab.scene.view_state.camera.borrow().clone();
-        if on_plane {
-            tab.plan_lock.allowed = false;
-            tab.plan_lock.plan_view = Some(camera);
+        if on_plane || lock.allowed {
+            tab.edit_plan_lock(tile, |lock| {
+                lock.seen = generation;
+                if on_plane {
+                    lock.allowed = false;
+                    lock.plan_view = Some(camera);
+                }
+            });
             return;
         }
-        if tab.plan_lock.allowed {
-            return;
-        }
-        tab.plan_lock.asked = Some(camera);
-        match tab.plan_lock.plan_view.clone() {
+        match lock.plan_view {
             Some(plan) => {
                 *tab.scene.view_state.camera.borrow_mut() = plan;
                 tab.scene.epochs.camera_generation += 1;
@@ -139,22 +189,25 @@ impl OpenCADStudio {
                 self.plan_snap_model(i, r);
             }
         }
-        self.tabs[i].plan_lock.seen = self.tabs[i].scene.epochs.camera_generation;
-        self.ask_plan_lock(i);
+        let tab = &self.tabs[i];
+        let seen = tab.scene.epochs.camera_generation;
+        tab.edit_plan_lock(tile, |lock| lock.seen = seen);
+        self.ask_plan_lock(i, Some(camera));
     }
 
     /// 3DORBIT while the lock is on: ask before the orbit starts. True when
     /// the prompt is open and the orbit waits for it.
     pub(in crate::app) fn plan_lock_holds_orbit(&mut self, i: usize) -> bool {
-        if !self.plan_locked(i) || self.tabs[i].scene.session.current_layout != "Model" {
+        if !self.plan_locked(i) {
             return false;
         }
-        self.tabs[i].plan_lock.orbit_asked = true;
-        self.ask_plan_lock(i);
+        self.ask_plan_lock(i, None);
         true
     }
 
-    fn ask_plan_lock(&mut self, i: usize) {
+    /// Opens the prompt for the active model view: for the tilted `view` of a
+    /// command, or for 3DORBIT.
+    fn ask_plan_lock(&mut self, i: usize, view: Option<Camera>) {
         use crate::command::{CadCommand, KeywordCommand};
         let c = KeywordCommand::new(
             PROMPT,
@@ -163,24 +216,48 @@ impl OpenCADStudio {
         )
         .with_default("ONCE");
         self.command_line.push_info(&c.prompt());
-        self.tabs[i].active_cmd = Some(Box::new(c));
+        let tab = &mut self.tabs[i];
+        tab.plan_lock.asked = Some(Asked {
+            tile: tab.scene.view_state.active_model_tile.get(),
+            orbit: view.is_none(),
+            view,
+        });
+        tab.active_cmd = Some(Box::new(c));
     }
 
     /// The answer to the prompt: `ONCE` or `UNLOCK`.
     fn answer_plan_lock(&mut self, i: usize, answer: &str) {
-        let asked = self.tabs[i].plan_lock.asked.take();
-        let orbit = std::mem::take(&mut self.tabs[i].plan_lock.orbit_asked);
-        match answer {
-            "UNLOCK" => self.set_plan_lock(false),
-            _ => self.tabs[i].plan_lock.allowed = true,
-        }
         let tab = &mut self.tabs[i];
-        if let Some(asked) = asked {
-            *tab.scene.view_state.camera.borrow_mut() = asked;
+        let Some(asked) = tab.plan_lock.asked.take() else {
+            return;
+        };
+        if let Some(view) = asked.view {
+            if asked.tile == tab.scene.view_state.active_model_tile.get() {
+                *tab.scene.view_state.camera.borrow_mut() = view;
+            } else if let Some(tile) = tab
+                .scene
+                .view_state
+                .model_tiles
+                .borrow_mut()
+                .get_mut(asked.tile)
+            {
+                tile.camera = view;
+            }
             tab.scene.epochs.camera_generation += 1;
         }
-        tab.plan_lock.seen = tab.scene.epochs.camera_generation;
-        if orbit {
+        let seen = tab.scene.epochs.camera_generation;
+        tab.edit_plan_lock(asked.tile, |lock| {
+            if answer == "UNLOCK" {
+                *lock = PlanLock {
+                    on: Some(false),
+                    ..Default::default()
+                };
+            } else {
+                lock.allowed = true;
+            }
+            lock.seen = seen;
+        });
+        if asked.orbit {
             tab.orbit_mode = true;
             self.clear_navigation_hover(i);
         }

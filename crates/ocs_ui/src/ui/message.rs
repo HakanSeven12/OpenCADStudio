@@ -135,6 +135,7 @@ pub enum Message {
     Purge(crate::ui::window::purge::PurgeMsg),
     DwgProps(crate::ui::window::drawing_properties::DwgPropsMsg),
     GeographicLocation(crate::ui::window::geographic_location::GeographicLocationMsg),
+    ReviewNote(crate::ui::window::review_note::ReviewNoteMsg),
     /// The Select Similar settings (SELECTSIMILARMODE).
     SelectSimilarSettings(crate::ui::messages::SelectSimilarSettingsMsg),
     /// The warnings a save can stop at: objects the target format drops, conversion losses.
@@ -341,6 +342,8 @@ pub enum Message {
     ColorPicker(crate::ui::color_select::ColorPickerMsg),
     /// Picking a raster image to attach or embed.
     Image(crate::ui::messages::ImageMsg),
+    /// The question about the servers of a drawing's references.
+    Server(crate::ui::window::server_prompt::ServerMsg),
     /// The missing fonts dialog.
     MissingFonts(crate::ui::window::missing_fonts::MissingFontsMsg),
     /// Picking a PDF to attach or import.

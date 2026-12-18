@@ -123,7 +123,7 @@ pub struct NameStep {
 }
 
 /// What OK makes of the Create Surface window.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Purpose {
     /// A new surface.
     Create,
@@ -131,6 +131,9 @@ pub enum Purpose {
     Detach(u64),
     /// A TIN surface from the points of the drawing's point clouds.
     PointCloud,
+    /// A grading group's automatic surface (the group's record, its
+    /// volume base surface and its tessellation spacing and angle in radians).
+    Grading(u64, Option<u64>, f64, f64),
 }
 
 /// How Create Surface from Point Cloud weeds out the points off the ground.
@@ -814,7 +817,7 @@ pub fn view_create<'a>(state: &'a CreateSurfaceWindow, sizing: crate::ui::modal:
     .into()
 }
 
-fn view_object_layer<'a>(step: &'a ObjectLayerStep, sizing: crate::ui::modal::ModalSizing) -> Element<'a, Message> {
+pub fn view_object_layer<'a>(step: &'a ObjectLayerStep, sizing: crate::ui::modal::ModalSizing) -> Element<'a, Message> {
     let base = row![
         container(small(step.base.clone())).padding([4, 8]).width(Fill).style(crate::ui::window::pdf_dialogs::well_style),
         button(crate::ui::icons::themed(LAYER_ICON, 13.0)).on_press(msg(SurfaceDialogMsg::OpenLayerList)).style(button_style(false)).padding([3, 7]),
@@ -847,7 +850,7 @@ fn view_object_layer<'a>(step: &'a ObjectLayerStep, sizing: crate::ui::modal::Mo
     .into()
 }
 
-fn view_layer_list<'a>(list: &'a LayerList, sizing: crate::ui::modal::ModalSizing) -> Element<'a, Message> {
+pub fn view_layer_list<'a>(list: &'a LayerList, sizing: crate::ui::modal::ModalSizing) -> Element<'a, Message> {
     layer_list_view(list, None, sizing)
 }
 
@@ -903,7 +906,7 @@ fn layer_list_view<'a>(list: &'a LayerList, source: Option<Element<'a, Message>>
     .into()
 }
 
-fn view_name<'a>(step: &'a NameStep, sizing: crate::ui::modal::ModalSizing) -> Element<'a, Message> {
+pub fn view_name<'a>(step: &'a NameStep, sizing: crate::ui::modal::ModalSizing) -> Element<'a, Message> {
     let fields = row![
         container(small(t!("Next Counter").into_owned())).padding([4, 8]).width(Fill).style(crate::ui::window::pdf_dialogs::well_style),
         button(small(t!("Insert").into_owned())).on_press(msg(SurfaceDialogMsg::InsertCounter)).style(button_style(false)).padding([4, 10]),

@@ -3902,6 +3902,21 @@ impl OpenCADStudio {
                 if let Some(path) = string(req, "value")?.strip_prefix("dem=") {
                     return Ok(self.on_surface_dialog(D::DemFile(path.into())));
                 }
+                // The Grading menu's windows: Create Grading Group ("name=",
+                // "name_open", "number_style=", "start=", "increment=",
+                // "description=", "auto_surface=on|off", "use_group_name=",
+                // "style=", "spacing=", "angle=", "base_surface=on|off",
+                // "base=<surface>"), Select Grading Group ("site=",
+                // "group=", "create_group"), Select Surface ("surface="),
+                // Grading layer ("layer=", "layer_open"), Select a Criteria
+                // Set ("set="), Grading Criteria ("name=", "description="),
+                // Auto-Balance Volumes ("required="); "ok", "cancel".
+                if self.active_modal == Some(K::Grading) || self.focus_dialog(K::Grading) {
+                    let spec = string(req, "value")?;
+                    let (key, value) = spec.split_once('=').unwrap_or((spec, ""));
+                    let message = self.grading_automation(key, value).ok_or_else(|| failure("invalid_value", spec))?;
+                    return Ok(self.update(message));
+                }
                 let kind = [K::CreateSurface, K::GradingGroupSelect, K::CorridorSurfaces, K::CropSurface]
                     .into_iter()
                     .find(|k| self.active_modal == Some(*k) || self.focus_dialog(*k))

@@ -21,6 +21,7 @@ pub mod cloud_pick;
 pub mod traverse;
 pub mod traverse_pick;
 pub mod parcel_layout;
+pub mod grading_tools;
 pub mod parcel_solve;
 pub mod linework;
 pub mod quick_profile;
@@ -59,6 +60,11 @@ pub const SURFACES_PENDING: &[&str] = &[
     "CREATESURFACEFROMTIN",
     "CREATESURFACEFROMGISDATA",
 ];
+
+/// The Grading Creation Tools' commands that are not written yet; they
+/// answer "not yet implemented".
+// ponytail: drop each from here as its command lands.
+pub const GRADING_PENDING: &[&str] = &["EDITGRADING", "GRADINGEDITOR", "GRADINGELEVEDITOR", "GRADINGPROPERTIES"];
 
 inventory::submit!(crate::command::CommandRegistration {
     names: &["TRAVERSEEDITOR", "TRAVERSEADJUSTMENT"]
@@ -118,7 +124,6 @@ pub const COMMANDS: &[&str] = &[
     "ADDSECTIONBAND",
     "ADDSEGMENTLABEL",
     "ADDPARCELSEGMENTLABEL",
-    "CREATEGRADINGGROUP",
 ];
 
 const VIEW_OPTIONS: &[Opt] = &[
@@ -534,10 +539,6 @@ pub fn steps(name: &str) -> Option<Vec<Step>> {
             Step::Point { prompt: "Specify the label position:" },
             Step::Accept { prompt: "Press Enter to add the label or [Segment/Fraction]:", options: PARCEL_SEGMENT_LABEL_OPTIONS },
         ],
-        "CREATEGRADINGGROUP" => vec![
-            Step::Objects { prompt: "Select gradings to group or press Enter for an empty group:", filter: Gradings, slot: 0 },
-            Step::Accept { prompt: "Press Enter to create the grading group:", options: &[] },
-        ],
         _ => return None,
     })
 }
@@ -646,6 +647,17 @@ impl CadModule for CivilModule {
                             ],
                             default: "",
                         },
+                        RibbonItem::LabeledDropdown {
+                            id: "GRADING_DROPDOWN",
+                            label: "Grading",
+                            icon: icon!("grading"),
+                            items: vec![
+                                ("GRADINGTOOLS", "Grading Creation Tools", icon!("grading")),
+                                ("CREATEGRADINGINFILL", "Create Grading Infill", icon!("gradinginfill")),
+                                ("CREATEGRADINGGROUP", "Create Grading Group", icon!("gradinggroup")),
+                            ],
+                            default: "",
+                        },
                         tool("CREATEALIGNMENT", "Create Alignment", icon!("alignment")),
                         tool("CREATEOFFSETALIGNMENT", "Create Offset Alignment", icon!("offsetalignment")),
                         tool("ADDDESIGNSPEEDS", "Add Design Speeds", icon!("designspeeds")),
@@ -668,7 +680,6 @@ impl CadModule for CivilModule {
                         tool("ADDSECTIONBAND", "Add Section Data Band", icon!("sectionband")),
                         tool("ADDSEGMENTLABEL", "Add Segment Label", icon!("segmentlabel")),
                         tool("ADDPARCELSEGMENTLABEL", "Add Parcel Segment Label", icon!("parcelsegmentlabel")),
-                        tool("CREATEGRADINGGROUP", "Create Grading Group", icon!("gradinggroup")),
                     ],
                 },
                 RibbonGroup {

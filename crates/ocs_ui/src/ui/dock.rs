@@ -222,6 +222,10 @@ pub enum PanelId {
     ParcelLayoutTools,
     /// The layout tools' Sub-entity Editor (Parcel Layout Parameters).
     ParcelLayoutParameters,
+    /// The Grading Creation Tools.
+    GradingTools,
+    /// The grading group's Grading Volume Tools.
+    GradingVolumeTools,
     /// Another drawing's named content, to add to this one (ADCENTER).
     DesignCenter,
     /// Dynamic plugin dockable side panel / palette (identified by unique numeric ID).
@@ -230,7 +234,7 @@ pub enum PanelId {
 
 impl PanelId {
     /// Every panel, in the order the pallet menu lists them.
-    pub const ALL: [PanelId; 27] = [
+    pub const ALL: [PanelId; 29] = [
         PanelId::Properties,
         PanelId::GraphicAttributes,
         PanelId::BlockPalette,
@@ -258,6 +262,8 @@ impl PanelId {
         PanelId::TraverseEditor,
         PanelId::ParcelLayoutTools,
         PanelId::ParcelLayoutParameters,
+        PanelId::GradingTools,
+        PanelId::GradingVolumeTools,
     ];
 
     /// Localized-friendly display name used by the collapsed/edge chrome.
@@ -289,6 +295,8 @@ impl PanelId {
             PanelId::TraverseEditor => "Traverse Editor",
             PanelId::ParcelLayoutTools => "Parcel Layout Tools",
             PanelId::ParcelLayoutParameters => "Parcel Layout Parameters",
+            PanelId::GradingTools => "Grading Creation Tools",
+            PanelId::GradingVolumeTools => "Grading Volume Tools",
             PanelId::DesignCenter => "Design Center",
             PanelId::Plugin(_) => "Plugin",
         }
@@ -327,6 +335,8 @@ impl PanelId {
             PanelId::TraverseEditor => include_bytes!("../../../../assets/icons/civil/traverse/editor.svg"),
             PanelId::ParcelLayoutTools => include_bytes!("../../../../assets/icons/civil/parcel.svg"),
             PanelId::ParcelLayoutParameters => include_bytes!("../../../../assets/icons/civil/parcel/subeditor.svg"),
+            PanelId::GradingTools => include_bytes!("../../../../assets/icons/civil/grading.svg"),
+            PanelId::GradingVolumeTools => include_bytes!("../../../../assets/icons/civil/surfaces/boundedvolume.svg"),
             PanelId::DesignCenter => include_bytes!("../../../../assets/icons/design_center.svg"),
             PanelId::Plugin(_) => crate::ui::icons::PLUGIN_PANEL,
         }
@@ -361,6 +371,8 @@ impl PanelId {
             PanelId::TraverseEditor => 1240.0,
             PanelId::ParcelLayoutTools => 640.0,
             PanelId::ParcelLayoutParameters => 300.0,
+            PanelId::GradingTools => 760.0,
+            PanelId::GradingVolumeTools => 520.0,
             PanelId::DesignCenter => 300.0,
             PanelId::Plugin(_) => 280.0,
         }
@@ -371,7 +383,7 @@ impl PanelId {
     fn max_width(self) -> f32 {
         match self {
             PanelId::ExternalReferences | PanelId::Layers => DOCK_MAX_W * 2.0,
-            PanelId::TraverseEditor | PanelId::ParcelLayoutTools => DOCK_MAX_W * 4.0,
+            PanelId::TraverseEditor | PanelId::ParcelLayoutTools | PanelId::GradingTools | PanelId::GradingVolumeTools => DOCK_MAX_W * 4.0,
             _ => DOCK_MAX_W,
         }
     }

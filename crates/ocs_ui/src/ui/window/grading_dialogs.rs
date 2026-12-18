@@ -1,0 +1,981 @@
+//! The Grading menu's windows and pallets: Create Grading Group, Select
+//! Grading Group, Select Surface, Grading layer, Select a Criteria Set,
+//! Grading Criteria and Auto-Balance Volumes, the Grading Creation Tools
+//! pallet and the Grading Volume Tools pallet.
+
+use iced::widget::{Space, button, column, container, pick_list, row, scrollable, text, text_input, tooltip};
+use iced::{Background, Border, Element, Fill, Length, Theme};
+
+use crate::modules::civil::grading_tools::{Criteria, CriteriaTarget, Slope, OVERLAPS};
+use crate::t;
+use crate::ui::message::Message;
+use crate::ui::style::common::muted_style;
+use crate::ui::style::form::{button_style, dialog_button, field_style};
+use crate::ui::window::parcel_dialogs::Multiline;
+use crate::ui::window::pdf_dialogs::card;
+use crate::ui::window::surface_dialogs::{NameStep, ObjectLayerStep};
+
+macro_rules! icon {
+    ($path:literal) => {
+        include_bytes!(concat!("../../../../../assets/icons/", $path, ".svg"))
+    };
+}
+
+static GROUP_ICON: &[u8] = icon!("civil/gradinggroup");
+static GRADING_ICON: &[u8] = icon!("civil/grading");
+static INFILL_ICON: &[u8] = icon!("civil/gradinginfill");
+static SURFACE_ICON: &[u8] = icon!("civil/surface");
+static LAYER_ICON: &[u8] = icon!("layers/panel");
+static SET_ICON: &[u8] = icon!("ui/list");
+static EDIT_ICON: &[u8] = icon!("ui/pencil");
+static DELETE_ICON: &[u8] = icon!("ui/trash");
+static VOLUME_ICON: &[u8] = icon!("civil/surfaces/boundedvolume");
+static DETACH_ICON: &[u8] = icon!("civil/surfaces/grading");
+static EDITOR_ICON: &[u8] = icon!("table");
+static ELEVATION_ICON: &[u8] = icon!("civil/editfeatureline");
+static GROUP_PROPS_ICON: &[u8] = icon!("ui/gear");
+static PROPS_ICON: &[u8] = icon!("properties");
+static EXPAND_ICON: &[u8] = icon!("civil/parcel/expand");
+static COLLAPSE_ICON: &[u8] = icon!("civil/parcel/collapse");
+static PICK_ICON: &[u8] = icon!("blocks/select_objects");
+static RAISE_ICON: &[u8] = icon!("ui/up");
+static LOWER_ICON: &[u8] = icon!("ui/down");
+static BALANCE_ICON: &[u8] = icon!("ui/swap");
+static NEW_ICON: &[u8] = icon!("ui/plus");
+
+/// Which slope a criteria row is of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Which {
+    One,
+    Cut,
+    Fill,
+}
+
+/// A criteria row that takes a value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParamKey {
+    Value,
+    Format(Which),
+    Slope(Which),
+    Search,
+    Overlap,
+}
+
+/// The split buttons of the pallet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GradingMenu {
+    Criteria,
+    Create,
+    Edit,
+    More,
+}
+
+/// The items of a split button's list: (button id, label).
+pub fn menu_items(menu: GradingMenu) -> &'static [(&'static str, &'static str)] {
+    match menu {
+        GradingMenu::Criteria => &[
+            ("CRITERIANEW", "Create New"),
+            ("CRITERIACOPY", "Copy Current Selection"),
+            ("CRITERIAEDIT", "Edit Current Selection"),
+            ("CRITERIAPICK", "Pick from Drawing"),
+        ],
+        GradingMenu::Create => &[
+            ("CREATE", "Create Grading"),
+            ("COPYCREATE", "Copy Create Grading"),
+            ("TRANSITION", "Create Transition"),
+            ("INFILL", "Create Infill"),
+        ],
+        GradingMenu::Edit => &[("EDIT", "Edit Grading"), ("DELETE", "Delete Grading"), ("CHANGEGROUP", "Change Grading Group")],
+        GradingMenu::More => &[("VOLUME", "Grading Volume Tools"), ("DETACHED", "Create Detached Surface")],
+    }
+}
+
+/// The label of a pallet button id.
+pub fn button_label(id: &str) -> String {
+    let label = match id {
+        "GROUP" => "Set the Grading Group",
+        "SURFACE" => "Set the Target Surface",
+        "LAYER" => "Set the Grading Layers",
+        "SET" => "Select a Criteria Set",
+        "EDITOR" => "Grading Editor",
+        "ELEVEDITOR" => "Grading Elevation Editor",
+        "GROUPPROPS" => "Grading Group Properties",
+        "PROPS" => "Grading Properties",
+        "EXPAND" => "Expand the toolbar",
+        "SELECTION" => "Select gradings",
+        _ => {
+            return [GradingMenu::Criteria, GradingMenu::Create, GradingMenu::Edit, GradingMenu::More]
+                .iter()
+                .flat_map(|m| menu_items(*m).iter())
+                .find(|(b, _)| *b == id)
+                .map(|(_, l)| t!(*l).into_owned())
+                .unwrap_or_else(|| id.to_string());
+        }
+    };
+    t!(label).into_owned()
+}
+
+/// The Grading Creation Tools pallet: open, the open list and the item
+/// each split button's face runs.
+#[derive(Debug, Clone, Default)]
+pub struct GradingTools {
+    pub open: bool,
+    pub menu: Option<GradingMenu>,
+    pub create: usize,
+    pub edit: usize,
+    pub more: usize,
+}
+
+/// The pallet's state of one drawing.
+#[derive(Debug, Clone)]
+pub struct GradingDoc {
+    /// The current grading group and target surface (records).
+    pub group: Option<u64>,
+    pub surface: Option<u64>,
+    pub layer: String,
+    /// The criteria sets (name, criteria) and the current set and criteria.
+    pub sets: Vec<(String, Vec<Criteria>)>,
+    pub set: usize,
+    pub criteria: usize,
+    pub expanded: bool,
+    /// Values typed in the grid that do not read yet.
+    pub edits: Vec<(ParamKey, String)>,
+    /// The drawing's linear precision and unit mark.
+    pub precision: usize,
+    pub unit: &'static str,
+}
+
+impl GradingDoc {
+    pub fn current(&self) -> Option<&Criteria> {
+        self.sets.get(self.set).and_then(|s| s.1.get(self.criteria))
+    }
+
+    pub fn current_mut(&mut self) -> Option<&mut Criteria> {
+        self.sets.get_mut(self.set).and_then(|s| s.1.get_mut(self.criteria))
+    }
+}
+
+/// The names the pallets show: the group, the target surface and the
+/// grading styles of the drawing (one style; cut and fill).
+#[derive(Debug, Clone, Default)]
+pub struct ToolNames {
+    pub group: String,
+    pub surface: String,
+    pub style: String,
+    pub cut_style: String,
+    pub fill_style: String,
+}
+
+/// The Grading Volume Tools pallet.
+#[derive(Debug, Clone)]
+pub struct VolumeTools {
+    pub open: bool,
+    pub expanded: bool,
+    /// Selection instead of Entire Group.
+    pub selection: bool,
+    pub step: String,
+    /// Cut, Fill, Net, Description; newest first.
+    pub history: Vec<[String; 4]>,
+}
+
+impl Default for VolumeTools {
+    fn default() -> Self {
+        VolumeTools { open: false, expanded: false, selection: false, step: String::new(), history: Vec::new() }
+    }
+}
+
+/// Create Grading Group.
+#[derive(Debug, Clone)]
+pub struct CreateGroupWindow {
+    pub name: String,
+    pub number_style: usize,
+    pub start: u64,
+    pub increment: u64,
+    pub name_step: Option<NameStep>,
+    pub description: Multiline,
+    pub auto_surface: bool,
+    pub use_group_name: bool,
+    /// The drawing's surface styles by name.
+    pub styles: Vec<(String, u64)>,
+    pub style: usize,
+    pub spacing: String,
+    pub angle: String,
+    pub base_on: bool,
+    /// The drawing's TIN surfaces by name.
+    pub surfaces: Vec<(String, u64)>,
+    pub base: usize,
+    pub error: Option<String>,
+}
+
+/// Select Grading Group of the pallet: sites with their groups (name,
+/// record, description).
+#[derive(Debug, Clone)]
+pub struct SelectGroupWindow {
+    pub sites: Vec<(String, Vec<(String, u64, String)>)>,
+    pub site: usize,
+    pub group: usize,
+}
+
+/// Select Surface: the drawing's TIN surfaces (name, record, description).
+#[derive(Debug, Clone)]
+pub struct SelectSurfaceWindow {
+    pub surfaces: Vec<(String, u64, String)>,
+    pub surface: usize,
+}
+
+/// The grading layer and its Object Layer step.
+#[derive(Debug, Clone)]
+pub struct LayerWindow {
+    pub layer: String,
+    pub step: Option<ObjectLayerStep>,
+}
+
+/// Select a Criteria Set.
+#[derive(Debug, Clone)]
+pub struct CriteriaSetWindow {
+    pub sets: Vec<String>,
+    pub set: usize,
+}
+
+/// Grading Criteria - <name>: a working copy of the criteria.
+#[derive(Debug, Clone)]
+pub struct CriteriaWindow {
+    pub criteria: Criteria,
+    /// Made by Create New or Copy Current Selection: OK adds it to the set.
+    pub new: bool,
+    pub edits: Vec<(ParamKey, String)>,
+    pub precision: usize,
+    pub unit: &'static str,
+    pub error: Option<String>,
+}
+
+/// Auto-Balance Volumes.
+#[derive(Debug, Clone)]
+pub struct AutoBalanceWindow {
+    pub required: String,
+    pub error: Option<String>,
+}
+
+/// The window shown (the one over another closes back to it).
+#[derive(Debug, Clone)]
+pub enum GradingWindow {
+    CreateGroup(CreateGroupWindow),
+    SelectGroup(SelectGroupWindow),
+    SelectSurface(SelectSurfaceWindow),
+    Layer(LayerWindow),
+    CriteriaSet(CriteriaSetWindow),
+    Criteria(CriteriaWindow),
+    AutoBalance(AutoBalanceWindow),
+}
+
+impl GradingWindow {
+    pub fn title(&self) -> String {
+        match self {
+            GradingWindow::CreateGroup(w) if w.name_step.is_some() => t!("Name Template").into_owned(),
+            GradingWindow::CreateGroup(_) => t!("Create Grading Group").into_owned(),
+            GradingWindow::SelectGroup(_) => t!("Select Grading Group").into_owned(),
+            GradingWindow::SelectSurface(_) => t!("Select Surface").into_owned(),
+            GradingWindow::Layer(w) if w.step.as_ref().is_some_and(|s| s.list.is_some()) => t!("Layer Selection").into_owned(),
+            GradingWindow::Layer(w) if w.step.is_some() => t!("Object Layer").into_owned(),
+            GradingWindow::Layer(_) => t!("Grading layer").into_owned(),
+            GradingWindow::CriteriaSet(_) => t!("Select a Criteria Set").into_owned(),
+            GradingWindow::Criteria(w) => crate::tf!("Grading Criteria - {}", w.criteria.name).into_owned(),
+            GradingWindow::AutoBalance(_) => t!("Auto-Balance Volumes").into_owned(),
+        }
+    }
+
+    /// The window's size (width, height).
+    pub fn size(&self) -> (u16, u16) {
+        match self {
+            GradingWindow::CreateGroup(w) if w.name_step.is_some() => (460, 440),
+            GradingWindow::CreateGroup(_) => (480, 600),
+            GradingWindow::Layer(w) if w.step.as_ref().is_some_and(|s| s.list.is_some()) => (640, 480),
+            GradingWindow::Layer(w) if w.step.is_some() => (440, 420),
+            GradingWindow::Layer(_) => (400, 230),
+            GradingWindow::SelectGroup(_) => (420, 400),
+            GradingWindow::SelectSurface(_) => (400, 330),
+            GradingWindow::CriteriaSet(_) => (380, 260),
+            GradingWindow::Criteria(_) => (560, 640),
+            GradingWindow::AutoBalance(_) => (380, 230),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum GradingDialogMsg {
+    /// A pallet button (`GROUP`, `SURFACE`, …, a list item's id).
+    Button(&'static str),
+    Menu(GradingMenu),
+    MenuPick(GradingMenu, usize),
+    /// The criteria list's pick (by name).
+    PickCriteria(String),
+    /// The pallet's grid: a value typed or chosen, a lock.
+    Param(ParamKey, String),
+    Lock(ParamKey, bool),
+    // Create Grading Group
+    Name(String),
+    OpenName,
+    Description(iced::widget::text_editor::Action),
+    DescriptionText(String),
+    AutoSurface(bool),
+    UseGroupName(bool),
+    Style(String),
+    Spacing(String),
+    Angle(String),
+    BaseOn(bool),
+    Base(String),
+    // Select Grading Group / Select Surface
+    Site(String),
+    Group(String),
+    PickSite,
+    PickGroup,
+    CreateGroup,
+    Surface(String),
+    PickSurface,
+    // Grading layer
+    Layer(String),
+    OpenLayer,
+    // Select a Criteria Set
+    Set(String),
+    // Grading Criteria
+    CriteriaName(String),
+    CriteriaDescription(String),
+    CriteriaParam(ParamKey, String),
+    CriteriaLock(ParamKey, bool),
+    // Auto-Balance Volumes
+    Required(String),
+    // Grading Volume Tools
+    Selection(bool),
+    Step(String),
+    Ok,
+    DismissError,
+    Help(&'static str),
+}
+
+fn msg(m: GradingDialogMsg) -> Message {
+    Message::GradingDialog(m)
+}
+
+fn small<'a>(s: impl Into<String>) -> iced::widget::Text<'a> {
+    text(s.into()).size(11)
+}
+
+fn labelled<'a>(label: String, content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    row![small(label).style(muted_style).width(Length::Fixed(130.0)), content.into()].spacing(8).align_y(iced::Center).into()
+}
+
+fn field<'a>(value: &str, on: Option<fn(String) -> GradingDialogMsg>) -> Element<'a, Message> {
+    let mut input = text_input("", value).size(11).padding([4, 8]).width(Fill).style(field_style);
+    if let Some(on) = on {
+        input = input.on_input(move |s| msg(on(s)));
+    }
+    input.into()
+}
+
+fn choice<'a>(current: String, options: Vec<String>, on: Option<fn(String) -> GradingDialogMsg>) -> Element<'a, Message> {
+    let list = pick_list(Some(current), options, |s: &String| s.clone()).text_size(11).padding([4, 8]).width(Fill);
+    match on {
+        Some(on) => list.on_select(move |s| msg(on(s))).into(),
+        None => list.into(),
+    }
+}
+
+fn icon_button<'a>(icon: &'static [u8], m: Option<GradingDialogMsg>) -> Element<'a, Message> {
+    button(crate::ui::icons::themed(icon, 13.0)).on_press_maybe(m.map(msg)).style(button_style(false)).padding([3, 7]).into()
+}
+
+fn read_only<'a>(value: String) -> Element<'a, Message> {
+    container(small(value)).padding([4, 8]).width(Fill).style(crate::ui::window::pdf_dialogs::well_style).into()
+}
+
+fn error_band<'a>(error: &Option<String>) -> Option<Element<'a, Message>> {
+    let error = error.clone()?;
+    Some(
+        container(
+            row![
+                small(error),
+                Space::new().width(Fill),
+                button(crate::ui::icons::themed(crate::ui::icons::CLOSE, 10.0)).on_press(msg(GradingDialogMsg::DismissError)).style(button_style(false)).padding([1, 6]),
+            ]
+            .spacing(8)
+            .align_y(iced::Center),
+        )
+        .padding([6, 10])
+        .width(Fill)
+        .style(|theme: &Theme| container::Style {
+            background: Some(Background::Color(theme.palette().danger.base.color.scale_alpha(0.18))),
+            border: Border { radius: 4.0.into(), ..Default::default() },
+            ..Default::default()
+        })
+        .into(),
+    )
+}
+
+fn footer<'a>(help: &'static str, ok: Option<Message>) -> Element<'a, Message> {
+    row![
+        button(text("?").size(12)).on_press(msg(GradingDialogMsg::Help(help))).style(button_style(false)).padding([5, 11]),
+        Space::new().width(Fill),
+        dialog_button(t!("Cancel"), Message::CloseModal, false),
+        crate::ui::style::form::dialog_button_styled_opt(t!("OK"), ok, button::primary),
+    ]
+    .spacing(6)
+    .align_y(iced::Center)
+    .into()
+}
+
+/// A heading with a round badge.
+fn heading<'a>(icon: &'static [u8], title: String, line: String) -> Element<'a, Message> {
+    let badge = container(crate::ui::icons::themed(icon, 18.0))
+        .width(34)
+        .height(34)
+        .center_x(34)
+        .center_y(34)
+        .style(|theme: &Theme| container::Style {
+            background: Some(Background::Color(theme.palette().primary.base.color.scale_alpha(0.13))),
+            border: Border { radius: 17.0.into(), ..Default::default() },
+            ..Default::default()
+        });
+    row![
+        badge,
+        column![
+            text(title).size(13).font(iced::Font { weight: iced::font::Weight::Bold, ..iced::Font::DEFAULT }),
+            small(line).style(muted_style),
+        ]
+        .spacing(3),
+    ]
+    .spacing(10)
+    .align_y(iced::Center)
+    .into()
+}
+
+/// The window on top.
+pub fn view_window<'a>(w: &'a GradingWindow, sizing: crate::ui::modal::ModalSizing) -> Element<'a, Message> {
+    let body: Element<'a, Message> = match w {
+        GradingWindow::CreateGroup(w) => {
+            if let Some(step) = &w.name_step {
+                return crate::ui::window::surface_dialogs::view_name(step, sizing);
+            }
+            view_create_group(w)
+        }
+        GradingWindow::SelectGroup(w) => view_select_group(w),
+        GradingWindow::SelectSurface(w) => view_select_surface(w),
+        GradingWindow::Layer(w) => {
+            if let Some(step) = &w.step {
+                return match &step.list {
+                    Some(list) => crate::ui::window::surface_dialogs::view_layer_list(list, sizing),
+                    None => crate::ui::window::surface_dialogs::view_object_layer(step, sizing),
+                };
+            }
+            view_layer(w)
+        }
+        GradingWindow::CriteriaSet(w) => view_set(w),
+        GradingWindow::Criteria(w) => view_criteria(w),
+        GradingWindow::AutoBalance(w) => view_balance(w),
+    };
+    column![body].padding([10, 12]).width(sizing.width).height(Fill).into()
+}
+
+fn view_create_group(w: &CreateGroupWindow) -> Element<'_, Message> {
+    let auto = w.auto_surface;
+    let style = w.styles.get(w.style).map(|s| s.0.clone()).unwrap_or_default();
+    let base = w.surfaces.get(w.base).map(|s| s.0.clone()).unwrap_or_default();
+    let number = |value: &str, on: fn(String) -> GradingDialogMsg, kind: crate::entities::entry::EntryKind| -> Element<'_, Message> {
+        let input = text_input("", value).size(11).padding([4, 8]).width(Fill);
+        match auto {
+            // The angle is shown with its degree mark, "3.0000 (d)".
+            true => crate::ui::style::panel_look::number_checked(input.on_input(move |s| msg(on(s))), value.trim().trim_end_matches("(d)"), kind, field_style),
+            false => input.style(field_style).into(),
+        }
+    };
+    let surface = column![
+        crate::ui::kit::form::check(t!("Automatic surface creation").into_owned(), auto, Some(msg(GradingDialogMsg::AutoSurface(!auto)))),
+        crate::ui::kit::form::check(t!("Use the group name").into_owned(), w.use_group_name, auto.then(|| msg(GradingDialogMsg::UseGroupName(!w.use_group_name)))),
+        labelled(t!("Surface style").into_owned(), choice(style, w.styles.iter().map(|s| s.0.clone()).collect(), auto.then_some(GradingDialogMsg::Style as fn(String) -> GradingDialogMsg))),
+        labelled(t!("Tessellation spacing").into_owned(), number(&w.spacing, GradingDialogMsg::Spacing, crate::entities::entry::LENGTH)),
+        labelled(t!("Tessellation angle").into_owned(), number(&w.angle, GradingDialogMsg::Angle, crate::entities::entry::EntryKind::Angle)),
+    ]
+    .spacing(6);
+    let volume = column![
+        crate::ui::kit::form::check(t!("Volume base surface").into_owned(), w.base_on, auto.then(|| msg(GradingDialogMsg::BaseOn(!w.base_on)))),
+        labelled(t!("Base surface").into_owned(), choice(base, w.surfaces.iter().map(|s| s.0.clone()).collect(), (auto && w.base_on).then_some(GradingDialogMsg::Base as fn(String) -> GradingDialogMsg))),
+    ]
+    .spacing(6);
+    let information = column![
+        labelled(
+            t!("Name").into_owned(),
+            row![field(&w.name, Some(GradingDialogMsg::Name)), button(text("…").size(11)).on_press(msg(GradingDialogMsg::OpenName)).style(button_style(false)).padding([3, 9])]
+                .spacing(6)
+                .align_y(iced::Center),
+        ),
+        labelled(
+            t!("Description").into_owned(),
+            iced::widget::text_editor(&w.description.0).size(11).padding([4, 8]).height(Length::Fixed(70.0)).on_action(|a| msg(GradingDialogMsg::Description(a))),
+        ),
+    ]
+    .spacing(6);
+    let mut body = column![
+        heading(GROUP_ICON, t!("Create Grading Group").into_owned(), t!("The group's gradings can build a surface of their own.").into_owned()),
+        card(t!("Information").into_owned(), information),
+        card(t!("Group surface").into_owned(), surface),
+        card(t!("Volumes").into_owned(), volume),
+    ]
+    .spacing(10);
+    if let Some(band) = error_band(&w.error) {
+        body = body.push(band);
+    }
+    column![scrollable(body).height(Fill), footer("group", Some(msg(GradingDialogMsg::Ok)))].spacing(10).into()
+}
+
+fn view_select_group(w: &SelectGroupWindow) -> Element<'_, Message> {
+    let site = w.sites.get(w.site);
+    let group = site.and_then(|s| s.1.get(w.group));
+    let sites: Vec<String> = w.sites.iter().map(|s| s.0.clone()).collect();
+    let groups: Vec<String> = site.map(|s| s.1.iter().map(|g| g.0.clone()).collect()).unwrap_or_default();
+    let body = column![
+        heading(GROUP_ICON, t!("Select Grading Group").into_owned(), t!("New gradings join the group picked.").into_owned()),
+        card(
+            t!("Grading group").into_owned(),
+            column![
+                labelled(
+                    t!("Site name").into_owned(),
+                    row![choice(site.map(|s| s.0.clone()).unwrap_or_default(), sites, Some(GradingDialogMsg::Site)), icon_button(PICK_ICON, Some(GradingDialogMsg::PickSite))]
+                        .spacing(6)
+                        .align_y(iced::Center),
+                ),
+                labelled(
+                    t!("Group name").into_owned(),
+                    row![
+                        choice(group.map(|g| g.0.clone()).unwrap_or_default(), groups, Some(GradingDialogMsg::Group)),
+                        icon_button(PICK_ICON, Some(GradingDialogMsg::PickGroup)),
+                        crate::ui::kit::tooltip(icon_button(NEW_ICON, Some(GradingDialogMsg::CreateGroup)), t!("Create a grading group").into_owned(), crate::ui::kit::TipPosition::Bottom),
+                    ]
+                    .spacing(6)
+                    .align_y(iced::Center),
+                ),
+            ]
+            .spacing(6),
+        ),
+        card(t!("Description").into_owned(), read_only(group.map(|g| g.2.clone()).unwrap_or_default())),
+    ]
+    .spacing(10);
+    column![body, Space::new().height(Fill), footer("select_group", group.map(|_| msg(GradingDialogMsg::Ok)))].spacing(10).into()
+}
+
+fn view_select_surface(w: &SelectSurfaceWindow) -> Element<'_, Message> {
+    let picked = w.surfaces.get(w.surface);
+    let body = column![
+        heading(SURFACE_ICON, t!("Select Surface").into_owned(), t!("Gradings to a surface run to this one.").into_owned()),
+        card(
+            t!("Surface").into_owned(),
+            row![choice(picked.map(|s| s.0.clone()).unwrap_or_default(), w.surfaces.iter().map(|s| s.0.clone()).collect(), Some(GradingDialogMsg::Surface)), icon_button(PICK_ICON, Some(GradingDialogMsg::PickSurface))]
+                .spacing(6)
+                .align_y(iced::Center),
+        ),
+        card(t!("Description").into_owned(), read_only(picked.map(|s| s.2.clone()).unwrap_or_default())),
+    ]
+    .spacing(10);
+    column![body, Space::new().height(Fill), footer("surface", picked.map(|_| msg(GradingDialogMsg::Ok)))].spacing(10).into()
+}
+
+fn view_layer(w: &LayerWindow) -> Element<'_, Message> {
+    let body = column![
+        heading(LAYER_ICON, t!("Grading layer").into_owned(), t!("New gradings and infills are drawn on this layer.").into_owned()),
+        card(t!("Grading layer").into_owned(), row![field(&w.layer, Some(GradingDialogMsg::Layer)), icon_button(LAYER_ICON, Some(GradingDialogMsg::OpenLayer))].spacing(6).align_y(iced::Center)),
+    ]
+    .spacing(10);
+    column![body, Space::new().height(Fill), footer("layer", Some(msg(GradingDialogMsg::Ok)))].spacing(10).into()
+}
+
+fn view_set(w: &CriteriaSetWindow) -> Element<'_, Message> {
+    let body = column![
+        heading(SET_ICON, t!("Select a Criteria Set").into_owned(), t!("The pallet's criteria list shows the set's criteria.").into_owned()),
+        card(t!("Criteria set").into_owned(), choice(w.sets.get(w.set).cloned().unwrap_or_default(), w.sets.clone(), Some(GradingDialogMsg::Set))),
+    ]
+    .spacing(10);
+    column![body, Space::new().height(Fill), footer("set", Some(msg(GradingDialogMsg::Ok)))].spacing(10).into()
+}
+
+fn view_balance(w: &AutoBalanceWindow) -> Element<'_, Message> {
+    let mut body = column![
+        heading(BALANCE_ICON, t!("Auto-Balance Volumes").into_owned(), t!("The group is raised or lowered until fill less cut is the volume required.").into_owned()),
+        card(t!("Required volume").into_owned(), field(&w.required, Some(GradingDialogMsg::Required))),
+    ]
+    .spacing(10);
+    if let Some(band) = error_band(&w.error) {
+        body = body.push(band);
+    }
+    column![body, Space::new().height(Fill), footer("balance", Some(msg(GradingDialogMsg::Ok)))].spacing(10).into()
+}
+
+/// One row of a criteria grid.
+enum GridRow {
+    Group(&'static str),
+    Item { label: &'static str, key: Option<ParamKey>, value: String, choices: Vec<&'static str>, locked: Option<bool> },
+}
+
+/// The criteria's rows, grouped (the target and projection rows have no
+/// lock).
+fn grid_rows(c: &Criteria, precision: usize, unit: &str) -> Vec<GridRow> {
+    let length = |v: f64| format!("{v:.precision$}{unit}");
+    let item = |label, key, value, choices: Vec<&'static str>, locked| GridRow::Item { label, key, value, choices, locked };
+    let formats = vec!["Grade", "Slope"];
+    let slope_rows = |out: &mut Vec<GridRow>, group, which: Which, s: Slope| {
+        out.push(GridRow::Group(group));
+        out.push(item("Format", Some(ParamKey::Format(which)), s.format().to_string(), formats.clone(), Some(s.format_locked)));
+        out.push(item(if s.grade { "Grade" } else { "Slope" }, Some(ParamKey::Slope(which)), s.text(), Vec::new(), Some(s.value_locked)));
+    };
+    let mut out = vec![GridRow::Group("Grading Method"), item("Target", None, c.target.label().to_string(), Vec::new(), None)];
+    match c.target {
+        CriteriaTarget::Distance => out.push(item("Distance", Some(ParamKey::Value), length(c.value), Vec::new(), Some(c.value_locked))),
+        CriteriaTarget::Elevation => out.push(item("Elevation", Some(ParamKey::Value), length(c.value), Vec::new(), Some(c.value_locked))),
+        CriteriaTarget::RelativeElevation => out.push(item("Relative Elevation", Some(ParamKey::Value), length(c.value), Vec::new(), Some(c.value_locked))),
+        CriteriaTarget::Surface => {}
+    }
+    out.push(item("Projection", None, if c.target.cut_fill() { "Cut/Fill Slope" } else { "Slope" }.to_string(), Vec::new(), None));
+    if c.target == CriteriaTarget::Surface {
+        out.push(item("Search Order", Some(ParamKey::Search), if c.cut_first { "Cut first" } else { "Fill first" }.to_string(), vec!["Cut first", "Fill first"], Some(c.search_locked)));
+    }
+    match c.target.cut_fill() {
+        true => {
+            slope_rows(&mut out, "Cut Slope Projection (up)", Which::Cut, c.cut);
+            slope_rows(&mut out, "Fill Slope Projection (down)", Which::Fill, c.fill);
+        }
+        false => slope_rows(&mut out, "Slope Projection", Which::One, c.slope),
+    }
+    out.push(GridRow::Group("Conflict Resolution"));
+    out.push(item("Interior Corner Overlap", Some(ParamKey::Overlap), OVERLAPS.get(c.overlap).copied().unwrap_or(OVERLAPS[0]).to_string(), OVERLAPS.to_vec(), Some(c.overlap_locked)));
+    out
+}
+
+/// Sets the value of `key` from `text` (typed, or a choice's label as
+/// shown or in English); `false` while the text does not read.
+pub fn set_param(c: &mut Criteria, key: ParamKey, text: &str) -> bool {
+    let is = |label: &str| text == label || text == t!(label).as_ref();
+    match key {
+        ParamKey::Value => match crate::entities::common::parse_typed_length(text).filter(|v| v.is_finite() && (c.target != CriteriaTarget::Distance || *v > 0.0)) {
+            Some(v) => {
+                c.value = v;
+                true
+            }
+            None => false,
+        },
+        ParamKey::Format(which) => {
+            let s = match which {
+                Which::One => &mut c.slope,
+                Which::Cut => &mut c.cut,
+                Which::Fill => &mut c.fill,
+            };
+            match (is("Grade"), is("Slope")) {
+                (true, _) => s.grade = true,
+                (_, true) => s.grade = false,
+                _ => return false,
+            }
+            true
+        }
+        ParamKey::Slope(which) => {
+            let s = match which {
+                Which::One => &mut c.slope,
+                Which::Cut => &mut c.cut,
+                Which::Fill => &mut c.fill,
+            };
+            match Slope::read(text, s.grade) {
+                Some(r) => {
+                    s.ratio = r;
+                    true
+                }
+                None => false,
+            }
+        }
+        ParamKey::Search => match (is("Cut first"), is("Fill first")) {
+            (true, _) => {
+                c.cut_first = true;
+                true
+            }
+            (_, true) => {
+                c.cut_first = false;
+                true
+            }
+            _ => false,
+        },
+        ParamKey::Overlap => match OVERLAPS.iter().position(|o| is(o)) {
+            Some(k) => {
+                c.overlap = k;
+                true
+            }
+            None => false,
+        },
+    }
+}
+
+/// Locks or frees the value of `key`.
+pub fn set_lock(c: &mut Criteria, key: ParamKey, on: bool) {
+    match key {
+        ParamKey::Value => c.value_locked = on,
+        ParamKey::Format(Which::One) => c.slope.format_locked = on,
+        ParamKey::Format(Which::Cut) => c.cut.format_locked = on,
+        ParamKey::Format(Which::Fill) => c.fill.format_locked = on,
+        ParamKey::Slope(Which::One) => c.slope.value_locked = on,
+        ParamKey::Slope(Which::Cut) => c.cut.value_locked = on,
+        ParamKey::Slope(Which::Fill) => c.fill.value_locked = on,
+        ParamKey::Search => c.search_locked = on,
+        ParamKey::Overlap => c.overlap_locked = on,
+    }
+}
+
+/// The Parameter | Value | Lock grid; `value` and `lock` make the edit
+/// messages (the pallet's or the criteria window's).
+fn criteria_grid<'a>(
+    c: &Criteria,
+    edits: &[(ParamKey, String)],
+    precision: usize,
+    unit: &str,
+    value: fn(ParamKey, String) -> GradingDialogMsg,
+    lock: fn(ParamKey, bool) -> GradingDialogMsg,
+) -> Element<'a, Message> {
+    let bold = iced::Font { weight: iced::font::Weight::Bold, ..iced::Font::DEFAULT };
+    let mut grid = column![row![
+        small(t!("Parameter").into_owned()).style(muted_style).width(Fill),
+        small(t!("Value").into_owned()).style(muted_style).width(Length::Fixed(170.0)),
+        small(t!("Lock").into_owned()).style(muted_style).width(Length::Fixed(36.0)),
+    ]
+    .spacing(8)]
+    .spacing(3);
+    for r in grid_rows(c, precision, unit) {
+        match r {
+            GridRow::Group(g) => grid = grid.push(text(t!(g).into_owned()).size(11).font(bold)),
+            GridRow::Item { label, key, value: shown, choices, locked } => {
+                let cell: Element<'a, Message> = match key {
+                    None => small(t!(shown.as_str()).into_owned()).width(Length::Fixed(170.0)).into(),
+                    Some(k) if !choices.is_empty() => pick_list(Some(t!(shown.as_str()).into_owned()), choices.iter().map(|o| t!(*o).into_owned()).collect::<Vec<_>>(), |s: &String| s.clone())
+                        .on_select(move |s| msg(value(k, s)))
+                        .text_size(11)
+                        .padding([2, 6])
+                        .width(Length::Fixed(170.0))
+                        .into(),
+                    Some(k) => {
+                        let typed = edits.iter().find(|(e, _)| *e == k).map_or(shown, |(_, t)| t.clone());
+                        text_input("", &typed).on_input(move |s| msg(value(k, s))).size(11).padding([2, 6]).width(Length::Fixed(170.0)).style(field_style).into()
+                    }
+                };
+                let lock_cell: Element<'a, Message> = match (key, locked) {
+                    (Some(k), Some(on)) => container(crate::ui::kit::form::tri_check(Some(on), msg(lock(k, !on)))).width(Length::Fixed(36.0)).center_x(Length::Fixed(36.0)).into(),
+                    _ => Space::new().width(Length::Fixed(36.0)).into(),
+                };
+                grid = grid.push(
+                    row![small(t!(label).into_owned()).width(Fill), cell, lock_cell]
+                        .spacing(8)
+                        .align_y(iced::Center)
+                        .padding(iced::Padding { left: 12.0, ..iced::Padding::ZERO }),
+                );
+            }
+        }
+    }
+    grid.into()
+}
+
+fn view_criteria(w: &CriteriaWindow) -> Element<'_, Message> {
+    let c = &w.criteria;
+    let session = c.record.is_none();
+    let info = column![
+        labelled(t!("Name").into_owned(), field(&c.name, session.then_some(GradingDialogMsg::CriteriaName as fn(String) -> GradingDialogMsg))),
+        labelled(t!("Description").into_owned(), field(&c.description, Some(GradingDialogMsg::CriteriaDescription))),
+        labelled(t!("Created by").into_owned(), read_only(c.created_by.clone())),
+        labelled(t!("Date created").into_owned(), read_only(c.created.clone())),
+        labelled(t!("Last modified by").into_owned(), read_only(c.modified_by.clone())),
+        labelled(t!("Date modified").into_owned(), read_only(c.modified.clone())),
+    ]
+    .spacing(6);
+    let mut body = column![
+        heading(GRADING_ICON, crate::tf!("Grading Criteria - {}", c.name).into_owned(), t!("What the grading projects to and how; a locked value is not asked while grading.").into_owned()),
+        card(t!("Information").into_owned(), info),
+        card(t!("Criteria").into_owned(), criteria_grid(c, &w.edits, w.precision, w.unit, GradingDialogMsg::CriteriaParam, GradingDialogMsg::CriteriaLock)),
+    ]
+    .spacing(10);
+    if let Some(band) = error_band(&w.error) {
+        body = body.push(band);
+    }
+    column![scrollable(body).height(Fill), footer("criteria", Some(msg(GradingDialogMsg::Ok)))].spacing(10).into()
+}
+
+/// One toolbar button: its icon, tooltip and message.
+fn tool_button<'a>(icon: &'static [u8], tip: String, m: Option<GradingDialogMsg>, on: bool) -> Element<'a, Message> {
+    tooltip(
+        button(crate::ui::icons::themed(icon, 16.0)).on_press_maybe(m.map(msg)).style(button_style(on)).padding([4, 6]),
+        container(small(tip)).padding(4).style(container::rounded_box),
+        tooltip::Position::Bottom,
+    )
+    .into()
+}
+
+/// A split button: the face runs its current item, the arrow opens the list.
+fn split<'a>(open: Option<GradingMenu>, menu: GradingMenu, current: usize, icon: &'static [u8]) -> Element<'a, Message> {
+    let (id, tip) = menu_items(menu)[current.min(menu_items(menu).len() - 1)];
+    row![
+        tool_button(icon, t!(tip).into_owned(), Some(GradingDialogMsg::Button(id)), false),
+        button(text("▾").size(10)).on_press(msg(GradingDialogMsg::Menu(menu))).style(button_style(open == Some(menu))).padding([4, 3]),
+    ]
+    .spacing(0)
+    .into()
+}
+
+fn bar<'a>() -> Element<'a, Message> {
+    container(Space::new().width(1).height(20))
+        .style(|th: &Theme| container::Style {
+            background: Some(Background::Color(th.palette().background.strong.color)),
+            ..Default::default()
+        })
+        .into()
+}
+
+/// The open list under the toolbar.
+fn menu_list<'a>(menu: GradingMenu, picked: Option<usize>) -> Element<'a, Message> {
+    let items: Vec<Element<'a, Message>> = menu_items(menu)
+        .iter()
+        .enumerate()
+        .map(|(k, (_, label))| {
+            let mark = if Some(k) == picked { "✓ " } else { "   " };
+            button(small(format!("{mark}{}", t!(*label)))).on_press(msg(GradingDialogMsg::MenuPick(menu, k))).style(button_style(false)).width(Fill).padding([3, 8]).into()
+        })
+        .collect();
+    container(iced::widget::Column::with_children(items).spacing(1)).padding(3).width(Length::Fixed(260.0)).style(crate::ui::window::pdf_dialogs::well_style).into()
+}
+
+/// The pallet: the tools, the open list, the status line and (expanded)
+/// the criteria grid with its styles.
+pub fn view_tools<'a>(state: &'a GradingTools, doc: &GradingDoc, names: &ToolNames) -> Element<'a, Message> {
+    let create_icon = if state.create == 3 { INFILL_ICON } else { GRADING_ICON };
+    let edit_icon = match state.edit {
+        1 => DELETE_ICON,
+        2 => GROUP_ICON,
+        _ => EDIT_ICON,
+    };
+    let more_icon = if state.more == 1 { DETACH_ICON } else { VOLUME_ICON };
+    let criteria: Vec<String> = doc.sets.get(doc.set).map(|s| s.1.iter().map(|c| c.name.clone()).collect()).unwrap_or_default();
+    let current = doc.current().map(|c| c.name.clone()).unwrap_or_default();
+    let tip = |id: &str| button_label(id);
+    let tools = row![
+        tool_button(GROUP_ICON, tip("GROUP"), Some(GradingDialogMsg::Button("GROUP")), false),
+        tool_button(SURFACE_ICON, tip("SURFACE"), Some(GradingDialogMsg::Button("SURFACE")), false),
+        tool_button(LAYER_ICON, tip("LAYER"), Some(GradingDialogMsg::Button("LAYER")), false),
+        bar(),
+        tool_button(SET_ICON, tip("SET"), Some(GradingDialogMsg::Button("SET")), false),
+        container(pick_list(Some(current), criteria, |s: &String| s.clone()).on_select(|s| msg(GradingDialogMsg::PickCriteria(s))).text_size(11).padding([3, 6]).width(Fill)).width(Length::Fixed(190.0)),
+        split(state.menu, GradingMenu::Criteria, 2, EDIT_ICON),
+        bar(),
+        split(state.menu, GradingMenu::Create, state.create, create_icon),
+        split(state.menu, GradingMenu::Edit, state.edit, edit_icon),
+        split(state.menu, GradingMenu::More, state.more, more_icon),
+        bar(),
+        tool_button(EDITOR_ICON, tip("EDITOR"), Some(GradingDialogMsg::Button("EDITOR")), false),
+        tool_button(ELEVATION_ICON, tip("ELEVEDITOR"), Some(GradingDialogMsg::Button("ELEVEDITOR")), false),
+        tool_button(GROUP_PROPS_ICON, tip("GROUPPROPS"), Some(GradingDialogMsg::Button("GROUPPROPS")), false),
+        tool_button(PROPS_ICON, tip("PROPS"), Some(GradingDialogMsg::Button("PROPS")), false),
+        bar(),
+        tool_button(
+            if doc.expanded { COLLAPSE_ICON } else { EXPAND_ICON },
+            if doc.expanded { t!("Collapse the toolbar").into_owned() } else { t!("Expand the toolbar").into_owned() },
+            Some(GradingDialogMsg::Button("EXPAND")),
+            false,
+        ),
+    ]
+    .spacing(3)
+    .align_y(iced::Center);
+    let mut col: iced::widget::Column<'a, Message> = column![tools].spacing(6);
+    if let Some(menu) = state.menu {
+        let picked = match menu {
+            GradingMenu::Criteria => None,
+            GradingMenu::Create => Some(state.create),
+            GradingMenu::Edit => Some(state.edit),
+            GradingMenu::More => Some(state.more),
+        };
+        col = col.push(menu_list(menu, picked));
+    }
+    let status = row![
+        small(crate::tf!("Group: {}", names.group).into_owned()).style(muted_style).width(Fill),
+        small(crate::tf!("Surface: {}", names.surface).into_owned()).style(muted_style).width(Fill),
+    ]
+    .spacing(12);
+    if doc.expanded {
+        if let Some(c) = doc.current() {
+            let styles = match c.target {
+                CriteriaTarget::Surface | CriteriaTarget::Elevation => column![
+                    labelled(t!("Cut style").into_owned(), read_only(names.cut_style.clone())),
+                    labelled(t!("Fill style").into_owned(), read_only(names.fill_style.clone())),
+                ],
+                _ => column![labelled(t!("Style").into_owned(), read_only(names.style.clone()))],
+            }
+            .spacing(4);
+            let grid = criteria_grid(c, &doc.edits, doc.precision, doc.unit, GradingDialogMsg::Param, GradingDialogMsg::Lock);
+            col = col.push(container(column![grid, styles].spacing(8)).padding(6).width(Fill).style(crate::ui::window::pdf_dialogs::well_style));
+        }
+    }
+    col = col.push(container(status).padding([2, 4]).width(Fill));
+    container(col).padding(6).width(Fill).into()
+}
+
+/// The Grading Creation Tools pallet with its title bar.
+pub fn view_tools_panel<'a>(state: &'a GradingTools, doc: &GradingDoc, names: &ToolNames, width: f32, chrome: crate::ui::dock::Chrome) -> Element<'a, Message> {
+    let title_bar = crate::ui::dock::title_bar(crate::ui::dock::PanelId::GradingTools, t!("Grading Creation Tools").into_owned(), chrome);
+    crate::ui::kit::palette(title_bar, scrollable(view_tools(state, doc, names)).height(Fill), width)
+}
+
+/// The Grading Volume Tools pallet with its title bar.
+pub fn view_volume_panel<'a>(state: &'a VolumeTools, group: String, width: f32, chrome: crate::ui::dock::Chrome) -> Element<'a, Message> {
+    let title_bar = crate::ui::dock::title_bar(crate::ui::dock::PanelId::GradingVolumeTools, t!("Grading Volume Tools").into_owned(), chrome);
+    let scope = row![
+        button(small(t!("Entire Group").into_owned())).on_press(msg(GradingDialogMsg::Selection(false))).style(button_style(!state.selection)).padding([4, 8]),
+        button(small(t!("Selection").into_owned())).on_press(msg(GradingDialogMsg::Selection(true))).style(button_style(state.selection)).padding([4, 8]),
+        tool_button(PICK_ICON, button_label("SELECTION"), state.selection.then_some(GradingDialogMsg::Button("SELECTION")), false),
+    ]
+    .spacing(2)
+    .align_y(iced::Center);
+    let tools = row![
+        tool_button(GROUP_ICON, button_label("GROUP"), Some(GradingDialogMsg::Button("VGROUP")), false),
+        tool_button(GROUP_PROPS_ICON, button_label("GROUPPROPS"), Some(GradingDialogMsg::Button("GROUPPROPS")), false),
+        bar(),
+        scope,
+        bar(),
+        tool_button(RAISE_ICON, t!("Raise the grading group").into_owned(), Some(GradingDialogMsg::Button("RAISE")), false),
+        tool_button(LOWER_ICON, t!("Lower the grading group").into_owned(), Some(GradingDialogMsg::Button("LOWER")), false),
+        text_input("", &state.step).on_input(|s| msg(GradingDialogMsg::Step(s))).size(11).padding([3, 6]).width(Length::Fixed(80.0)).style(field_style),
+        tool_button(BALANCE_ICON, t!("Auto-Balance").into_owned(), Some(GradingDialogMsg::Button("BALANCE")), false),
+        bar(),
+        tool_button(
+            if state.expanded { COLLAPSE_ICON } else { EXPAND_ICON },
+            if state.expanded { t!("Collapse the toolbar").into_owned() } else { t!("Expand the toolbar").into_owned() },
+            Some(GradingDialogMsg::Button("VEXPAND")),
+            false,
+        ),
+    ]
+    .spacing(3)
+    .align_y(iced::Center);
+    let mut col: iced::widget::Column<'a, Message> = column![tools].spacing(6);
+    // The group's volumes now (the newest history row), shown collapsed too.
+    let now: [String; 4] = state.history.first().cloned().unwrap_or_default();
+    let [cut_now, fill_now, net_now, _] = now;
+    let value = |label: String, v: String| column![small(label).style(muted_style), small(v)].spacing(2).width(Fill);
+    col = col.push(
+        container(row![value(crate::tr!("grading-cmd", "gr-volume-cut"), cut_now), value(t!("Fill").into_owned(), fill_now), value(t!("Net").into_owned(), net_now)].spacing(8))
+            .padding(6)
+            .width(Fill)
+            .style(crate::ui::window::pdf_dialogs::well_style),
+    );
+    if state.expanded {
+        // The row number first: 1 is the newest, on top.
+        let cols = |number: String, cells: [String; 4], muted: bool| {
+            let cell = |s: String, w: Length| {
+                let t = small(s);
+                container(if muted { t.style(muted_style) } else { t }).width(w)
+            };
+            let [a, b, c, d] = cells;
+            row![cell(number, Length::Fixed(22.0)), cell(a, Length::FillPortion(2)), cell(b, Length::FillPortion(2)), cell(c, Length::FillPortion(3)), cell(d, Length::FillPortion(3))].spacing(8)
+        };
+        let mut table = column![cols(String::new(), [crate::tr!("grading-cmd", "gr-volume-cut"), t!("Fill").into_owned(), t!("Net").into_owned(), t!("Description").into_owned()], true)].spacing(3);
+        for (n, h) in state.history.iter().enumerate() {
+            table = table.push(cols((n + 1).to_string(), h.clone(), false));
+        }
+        col = col.push(card(t!("History").into_owned(), scrollable(table).height(Length::Fixed(160.0))));
+    }
+    col = col.push(container(small(crate::tf!("Group: {}", group).into_owned()).style(muted_style)).padding([2, 4]).width(Fill));
+    crate::ui::kit::palette(title_bar, scrollable(container(col).padding(6).width(Fill)).height(Fill), width)
+}

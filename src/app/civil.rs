@@ -1856,23 +1856,6 @@ impl OpenCADStudio {
                 changes.push((h, ChangeKind::Added));
                 crate::t!("Parcel segment label added.").into_owned()
             }
-            "CREATEGRADINGGROUP" => {
-                let doc = &self.tabs[i].scene.session.document;
-                let members = req.objects[0].clone();
-                let group = next_name(doc, "AECC_GRADING_GROUP", "Grading Group");
-                self.push_undo_snapshot(i, name);
-                let doc = &mut self.tabs[i].scene.session.document;
-                // With gradings the group lists them (all grading from one site); without,
-                // the application's own fresh empty group.
-                let h = if members.is_empty() {
-                    c3d::create::add_grading_group_named(doc, &group)
-                } else {
-                    c3d::create::add_grading_group_with_members(doc, &group, &members)
-                }
-                .map_err(refused)?;
-                changes.push((h, ChangeKind::Added));
-                crate::tf!("Grading group {} created with {} member(s).", group, members.len()).into_owned()
-            }
             _ => return Err(crate::t!("Unknown civil command.").into_owned()),
         };
         self.tabs[i].dirty = true;

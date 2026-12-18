@@ -388,6 +388,8 @@ pub enum Message {
     ParcelDialog(crate::ui::window::parcel_dialogs::ParcelDialogMsg),
     /// An edit in a window of the Feature Line menu.
     FeatureLineDialog(crate::ui::window::feature_line_dialogs::FeatureLineDialogMsg),
+    /// An edit in a window of the Grading menu or a press in its pallets.
+    GradingDialog(crate::ui::window::grading_dialogs::GradingDialogMsg),
     MTextDialog(crate::ui::window::mtext_dialogs::MTextDialogMsg),
     HyperlinkDialog(crate::ui::window::hyperlink_dialog::HyperlinkMsg),
     /// Check Spelling window.

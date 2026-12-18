@@ -139,6 +139,7 @@ mod parcel_table;
 pub(crate) mod surfaces;
 pub(crate) mod parcels;
 pub(crate) mod feature_lines;
+pub(crate) mod grading;
 mod dem_files;
 mod hyperlink;
 mod inquiry;

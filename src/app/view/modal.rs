@@ -105,6 +105,7 @@ impl OpenCADStudio {
             Some(K::GradingGroupSelect) => crate::t!("Select Grading Group").into_owned(),
             Some(K::CorridorSurfaces) => crate::t!("Create Corridor Surfaces").into_owned(),
             Some(K::CropSurface) => crate::t!("Create Cropped Surface").into_owned(),
+            Some(K::Grading) => self.dialogs.grading_dialogs.windows.last().map_or_else(String::new, |w| w.title()),
             // The window's title follows the page it shows over Create
             // Parcels (measured: each is its own window there).
             Some(K::ParcelCreate) if self.dialogs.parcel_dialogs.create.as_ref().is_some_and(|w| w.site_props.is_some()) => {
@@ -967,6 +968,11 @@ impl OpenCADStudio {
                     let state = d.renumber.as_ref()?;
                     sized_flow(ex, 420, if state.site_only { 260 } else { 380 }, |flow| crate::ui::window::parcel_dialogs::view_renumber(state, flow))
                 }
+            }
+            super::super::ModalKind::Grading => {
+                let state = self.dialogs.grading_dialogs.windows.last()?;
+                let (w, h) = state.size();
+                sized_flow(ex, w, h, |flow| crate::ui::window::grading_dialogs::view_window(state, flow))
             }
             super::super::ModalKind::CropSurface => {
                 let state = self.dialogs.surface_dialogs.crop.as_ref()?;

@@ -72,7 +72,9 @@ pub mod wipeout_gpu;
 /// WebGL2.
 pub mod wire_arena;
 pub mod wire_gpu;
-pub(crate) mod wire_lod;
+pub mod wire_lod;
+#[cfg(test)]
+mod wire_lod_gpu_tests;
 #[cfg(test)]
 mod wire_lod_tests;
 
@@ -425,6 +427,8 @@ pub struct Pipeline {
     pub gpu_circles: std::sync::Arc<Vec<CircleGpu>>,
     pub gpu_ellipses: std::sync::Arc<Vec<EllipseGpu>>,
     pub gpu_block_wires: std::sync::Arc<Vec<BlockWireGpu>>,
+    /// The levels of detail this view draws its block batches at.
+    pub block_lod: wire_lod::BlockLodChoice,
     /// Persistent per-entity wire instance arena (capability-selected format).
     /// When active, `gpu_wires` is a thin wrapper over this arena's buffers and an
     /// edit patches one entity's slab in place instead of rebuilding every wire.
@@ -2368,6 +2372,15 @@ analytic={:.1} regular={:.1} blocks={:.1}",
     /// `visibility_buffer`. The vertex shader maps 0 → out-of-NDC clip,
     /// so the rasterizer culls the primitive before any fragment runs,
     /// and 2 → the fill's dot.
+    /// The layout a block level's bind group is made with: the arena's
+    /// constants and the level's segments. `None` in packed mode, which has
+    /// no levels.
+    pub(in crate::scene) fn block_lod_layout(&self) -> Option<&wgpu::BindGroupLayout> {
+        self.block_wire_mode
+            .uses_storage()
+            .then_some(&self.block_wire_const_bgl)
+    }
+
     pub fn compute_hatch_lod(
         &mut self,
         queue: &wgpu::Queue,
@@ -4529,7 +4542,10 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                         });
                         block_black_active = use_black;
                     }
-                    bind_and_draw_block_wire(&mut pass, wire);
+                    match self.block_lod.level_of(wire) {
+                        Some((level, range)) => draw_block_wire_level(&mut pass, wire, level, range),
+                        None => bind_and_draw_block_wire(&mut pass, wire),
+                    }
                 }
                 // Analytical GPU circles (instanced screen-space quads)
                 if self.gpu_circles.iter().chain(&self.gpu_overlay_circles).any(|cg| cg.instance_count > 0) {
@@ -5017,6 +5033,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
 
     /// Reset every cache key that describes this slot's uploaded content.
     pub fn forget_cached_keys(&mut self) {
+        self.block_lod = Default::default();
         self.wire_highlight_target = None;
         self.wire_highlight_dirty = false;
         self.selected_highlight_gpu_cache = None;
@@ -5733,6 +5750,8 @@ pub struct GpuLiveBytes {
     pub text_atlas: u64,
     pub wire_arena: u64,
     pub block_geometry: u64,
+    /// Levels of detail of the wire pass: thinned copies drawn far out.
+    pub wire_lod: u64,
     pub wires: u64,
     pub meshes: u64,
     pub images: u64,
@@ -5751,6 +5770,7 @@ impl GpuLiveBytes {
             + self.text_atlas
             + self.wire_arena
             + self.block_geometry
+            + self.wire_lod
             + self.wires
             + self.meshes
             + self.images
@@ -5768,6 +5788,7 @@ impl GpuLiveBytes {
         self.text_atlas += other.text_atlas;
         self.wire_arena += other.wire_arena;
         self.block_geometry += other.block_geometry;
+        self.wire_lod += other.wire_lod;
         self.wires += other.wires;
         self.meshes += other.meshes;
         self.images += other.images;
@@ -5810,6 +5831,7 @@ impl Pipeline {
             .flatten()
         {
             bytes.wire_arena += arena.gpu_bytes(counter);
+            bytes.wire_lod += arena.level_gpu_bytes(counter);
         }
         bytes.wires += counter.wires(&self.gpu_wires)
             + counter.wires(&self.wire_arena_fallback)
@@ -5821,6 +5843,7 @@ impl Pipeline {
             bytes.wires += counter.buffer(&ellipse.instance_buffer);
         }
         bytes.block_geometry += counter.blocks(&self.gpu_block_wires);
+        bytes.wire_lod += counter.block_lods(&self.gpu_block_wires);
         bytes.text += counter.text(&self.text_gpu) + counter.block_text(&self.block_text_gpu);
         for chunks in [
             self.gpu_mesh_batch.as_slice(),
@@ -6322,6 +6345,22 @@ impl MultiPipeline {
 /// Many definitions share one arena, so the batch addresses its own slice of
 /// it: a dynamic offset for its constants, `first_vertex` for its segments and
 /// `first_instance` for its placements.
+/// `wire` drawn with the thinned segments of `level` (storage mode): the
+/// arena's constants and placements, the level's vertex `range`.
+fn draw_block_wire_level(
+    pass: &mut wgpu::RenderPass<'_>,
+    wire: &wire_gpu::BlockWireGpu,
+    level: &wire_lod::BlockLevel,
+    (first, count): (u32, u32),
+) {
+    pass.set_bind_group(1, level.bind_group.as_ref(), &[wire.const_offset]);
+    pass.set_vertex_buffer(0, wire.arena.instance_buffer.slice(..));
+    pass.draw(
+        first..first + count,
+        wire.first_instance..wire.first_instance + wire.instance_count,
+    );
+}
+
 fn bind_and_draw_block_wire(pass: &mut wgpu::RenderPass<'_>, wire: &wire_gpu::BlockWireGpu) {
     let arena = wire.arena.as_ref();
     pass.set_bind_group(1, arena.bind_group.as_ref(), &[wire.const_offset]);
@@ -6569,6 +6608,8 @@ pub struct MultiPipeline {
     >,
     /// Arenas built ahead on a worker (see [`ArenaPool`]).
     pub arena_pool: ArenaPool,
+    /// Builds the views' levels of detail off the render path.
+    pub wire_lod: wire_lod::LevelPool,
 }
 
 /// Wire content a viewport will draw before long (a sheet prepared after the
@@ -6845,6 +6886,8 @@ fn duplicate_analytic(
                     instance_buffer: copy(&gpu.arena.instance_buffer)?,
                     bind_group: std::sync::Arc::clone(&gpu.arena.bind_group),
                     bytes: gpu.arena.bytes,
+                    // Same records, own placements: the same levels.
+                    lod: gpu.arena.lod.clone(),
                 });
                 arenas.insert(key, std::sync::Arc::clone(&arena));
                 arena
@@ -7283,6 +7326,7 @@ impl MultiPipeline {
             text_atlas: None,
             analytic_base: None,
             arena_pool: ArenaPool::default(),
+            wire_lod: wire_lod::LevelPool::default(),
         }
     }
 }
@@ -7314,6 +7358,7 @@ impl iced::widget::shader::Pipeline for MultiPipeline {
             text_atlas: None,
             analytic_base: None,
             arena_pool: ArenaPool::default(),
+            wire_lod: wire_lod::LevelPool::default(),
         }
     }
 }

@@ -360,3 +360,103 @@ fn a_view_draws_the_coarsest_level_within_half_a_pixel() {
     );
     assert_eq!(pick(&[], 0), None);
 }
+
+#[test]
+fn a_block_level_thins_each_definition_apart_and_keeps_the_rest() {
+    use super::wire_gpu::BlockGeometryRecords;
+    use super::wire_lod::{stage_block_level, BlockLodBatch};
+    use std::sync::Arc;
+    let records = |center: [f64; 3], rank: f32| {
+        let points = circle(center, 10.0, 400);
+        let records: Vec<BlockWireVertex> = points
+            .windows(2)
+            .map(|pair| {
+                let (pos_a, pos_a_low) = split(pair[0]);
+                let (pos_b, pos_b_low) = split(pair[1]);
+                BlockWireVertex {
+                    pos_a,
+                    pos_a_low,
+                    pos_b,
+                    pos_b_low,
+                    distances: [0.0; 2],
+                    taper_ratio: [0; 2],
+                    rank,
+                }
+            })
+            .collect();
+        Arc::new(BlockGeometryRecords {
+            constant: bytemuck::Zeroable::zeroed(),
+            records,
+        })
+    };
+    // Batch 0 joins two definitions drawn at the same placements; batch 1 is
+    // left as it is (say, a band); batch 2 draws half of a definition the
+    // arena could not hold whole.
+    let first = records([0.0, 0.0, 0.0], 0.0);
+    let second = records([0.0, 0.0, 0.0], 3.0);
+    let band = records([50.0, 0.0, 0.0], 0.0);
+    let split_one = records([100.0, 0.0, 0.0], 0.0);
+    let batches = vec![
+        BlockLodBatch {
+            parts: vec![(Arc::clone(&first), 0..400), (Arc::clone(&second), 0..400)],
+            thin: Some(Thin::Solid),
+        },
+        BlockLodBatch {
+            parts: vec![(Arc::clone(&band), 0..400)],
+            thin: None,
+        },
+        BlockLodBatch {
+            parts: vec![(Arc::clone(&split_one), 200..400)],
+            thin: Some(Thin::Solid),
+        },
+    ];
+    let segments = 400 + 400 + 400 + 200;
+    // Step -2: a tolerance of 2 units.
+    let (level, ranges) = stage_block_level(&batches, segments, -2).expect("a level");
+    let (start, count) = ranges[0].expect("batch 0 is thinned");
+    assert_eq!(start, 0);
+    let joined = (count / 6) as usize;
+    assert!(joined < 100, "{joined} records for 800");
+    // The two definitions keep apart: each record is one of them, by rank,
+    // and the ones of the first come first.
+    let ranks: Vec<f32> = level[..joined].iter().map(|r| r.rank).collect();
+    let switch = ranks
+        .iter()
+        .position(|&rank| rank == 3.0)
+        .expect("the second");
+    assert!(ranks[..switch].iter().all(|&rank| rank == 0.0));
+    assert!(ranks[switch..].iter().all(|&rank| rank == 3.0));
+    assert_eq!(
+        ranges[1], None,
+        "a batch left as it is draws the arena's records"
+    );
+    let (start, count) = ranges[2].expect("the half definition is thinned");
+    assert_eq!(start as usize, joined * 6, "right after batch 0");
+    for record in &level[joined..joined + (count / 6) as usize] {
+        assert!(
+            record.a()[1] <= 1e-9 + 10.0 && record.a()[0] >= 89.0,
+            "its own half"
+        );
+    }
+    // A level that would keep most segments is not built.
+    let lines = Arc::new(BlockGeometryRecords {
+        constant: bytemuck::Zeroable::zeroed(),
+        records: polyline(&[[0.0, 0.0, 0.0], [5.0, 0.0, 0.0], [5.0, 5.0, 0.0]], 0)
+            .iter()
+            .map(|s| BlockWireVertex {
+                pos_a: s.pos_a,
+                pos_a_low: s.pos_a_low,
+                pos_b: s.pos_b,
+                pos_b_low: s.pos_b_low,
+                distances: [0.0; 2],
+                taper_ratio: [0; 2],
+                rank: 0.0,
+            })
+            .collect(),
+    });
+    let corner = vec![BlockLodBatch {
+        parts: vec![(lines, 0..2)],
+        thin: Some(Thin::Solid),
+    }];
+    assert!(stage_block_level(&corner, 2, -2).is_none());
+}

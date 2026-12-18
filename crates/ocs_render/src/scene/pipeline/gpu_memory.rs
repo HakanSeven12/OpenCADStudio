@@ -12,6 +12,7 @@ pub(super) struct ResourceCounter<'a> {
     buffers: FxHashSet<&'a wgpu::Buffer>,
     textures: FxHashSet<&'a wgpu::Texture>,
     block_arenas: FxHashSet<usize>,
+    block_lods: FxHashSet<u64>,
     wire_batches: FxHashSet<(usize, usize)>,
 }
 
@@ -39,6 +40,20 @@ impl<'a> ResourceCounter<'a> {
 
     pub(super) fn blocks(&mut self, blocks: &'a [super::wire_gpu::BlockWireGpu]) -> u64 {
         super::wire_gpu::block_arena_bytes(blocks, &mut self.block_arenas)
+    }
+
+    /// The levels of detail of the block arenas `blocks` draw, each arena's
+    /// once: the slots drawing an arena share its levels.
+    pub(super) fn block_lods(&mut self, blocks: &'a [super::wire_gpu::BlockWireGpu]) -> u64 {
+        let mut bytes = 0;
+        for batch in blocks {
+            if let Some(lod) = &batch.arena.lod {
+                if self.block_lods.insert(lod.id) {
+                    bytes += lod.level_bytes();
+                }
+            }
+        }
+        bytes
     }
 
     pub(super) fn wires(&mut self, wires: &'a [super::WireGpu]) -> u64 {

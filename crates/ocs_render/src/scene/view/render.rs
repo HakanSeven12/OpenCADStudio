@@ -634,6 +634,7 @@ impl Primitive {
             pipeline.analytic_base = None;
             pipeline.mesh_batch_cache.clear();
             pipeline.block_geometry.clear();
+            pipeline.wire_lod.clear();
             pipeline.gpu_error_epoch = errors_at_entry;
         }
         if !headless {
@@ -643,6 +644,19 @@ impl Primitive {
         if !headless {
             let const_bgl = pipeline.inners.first().and_then(|inner| inner.wire_const_bgl.clone());
             pipeline.arena_pool.start(device, queue, const_bgl.as_ref());
+            // Base arena levels built since: each goes to the arena it was
+            // built for, wherever that is now; the rest are let go.
+            for (arena, level) in pipeline.wire_lod.take_built() {
+                let mut level = Some(level);
+                for inner in &mut pipeline.inners {
+                    let (Some(owned), Some(built)) = (inner.wire_arena.as_mut(), level.take()) else {
+                        continue;
+                    };
+                    if let Err(back) = owned.install_level(arena, built) {
+                        level = Some(back);
+                    }
+                }
+            }
         }
         let instance_ids: Vec<u64> = self.viewports.iter().map(|vp| vp.instance_id).collect();
         let slots_started = crate::perf::enabled().then(iced::time::Instant::now);
@@ -1129,12 +1143,45 @@ impl Primitive {
             }
             // Solids highlight in the halo mask too: a hover leaves the frame.
             let hover_changes_base = !vp.separate_wire_highlights;
-            let sig = render_signature(
+            // The step the view draws its wires at and the levels of detail
+            // ready for it: one that lands makes another frame. A view at
+            // rest asks for the levels it lacks.
+            let lod_step = lod_step(vp, clip_size, headless);
+            let base_lod_mark = |inner: &crate::scene::pipeline::Pipeline,
+                                 owner: Option<&crate::scene::pipeline::Pipeline>| {
+                let source = if inner.wire_borrowed { owner } else { Some(inner) };
+                source
+                    .filter(|source| source.wire_arena_id == arena_content)
+                    .and_then(|source| source.wire_arena.as_ref())
+                    .map_or(0, |arena| arena.lod_mark(lod_step))
+            };
+            let lod_mark = inner.block_lod.choose(&inner.gpu_block_wires, lod_step)
+                ^ base_lod_mark(inner, arena_owner);
+            if let (Some(step), false) = (lod_step, vp.navigating) {
+                if let Some(layout) = inner.block_lod_layout() {
+                    inner.block_lod.request(&pipeline.wire_lod, step, device, queue, layout);
+                }
+                let source = if inner.wire_borrowed { arena_owner } else { Some(&*inner) };
+                let arena = source
+                    .filter(|source| source.wire_arena_id == arena_content)
+                    .and_then(|source| source.wire_arena.as_ref());
+                if let Some(arena) = arena {
+                    let wires = match &base_wires {
+                        Some((_, base)) => Some(Arc::clone(base)),
+                        None => vp.wires.upgrade(),
+                    };
+                    if let Some(wires) = wires {
+                        arena.request_levels(step, &wires, &pipeline.wire_lod, device, queue);
+                    }
+                }
+            }
+            let base_sig = render_signature(
                 vp,
                 &placement,
                 inner.preview_overlay_direct,
                 hover_changes_base,
             );
+            let sig = base_sig ^ lod_mark;
             // REDRAW bypass: pin render_sig to force a full pass this frame
             // even if the signature is otherwise unchanged. The request is
             // one-shot per viewport (consumed by the builder that produced
@@ -2375,7 +2422,7 @@ retained_contributors={}",
             let hidden = base_wires.as_ref().and_then(|(base, _)| base.hidden.as_deref());
             let hidden_sig = base_wires.as_ref().map_or(0, |(base, _)| base.hidden_sig);
             let cull_key = (
-                arena_content ^ hidden_sig,
+                arena_content ^ hidden_sig ^ base_lod_mark(inner, arena_owner),
                 camera_view_key(vp),
                 clip_size.width,
                 clip_size.height,
@@ -2391,7 +2438,8 @@ retained_contributors={}",
                         .wire_arena
                         .as_ref()
                         .map(|arena| {
-                            arena.wire_gpus_visible(
+                            arena.wire_gpus_visible_lod(
+                                lod_step,
                                 view_rot,
                                 eye,
                                 clip_size.width,
@@ -2428,6 +2476,18 @@ retained_contributors={}",
                     clip_size.width,
                     clip_size.height,
                 ));
+            }
+            // Blocks uploaded again this frame have no level yet: the frame
+            // is drawn as chosen now, and so is its signature.
+            let lod_mark_after = inner.block_lod.choose(&inner.gpu_block_wires, lod_step)
+                ^ base_lod_mark(inner, arena_owner);
+            if lod_mark_after != lod_mark {
+                inner.render_sig = base_sig ^ lod_mark_after;
+                if let (Some(step), false) = (lod_step, vp.navigating) {
+                    if let Some(layout) = inner.block_lod_layout() {
+                        inner.block_lod.request(&pipeline.wire_lod, step, device, queue, layout);
+                    }
+                }
             }
             if vp.show_viewcube {
                 inner.viewcube.upload(
@@ -2762,6 +2822,19 @@ impl Primitive {
         inner.cached_hover_generation = Some(vp.hover_generation);
         (selected_annotation_changed, annotation_context_changed)
     }
+}
+
+/// The zoom step a view draws its wires at, `None` for the full detail: a
+/// perspective view, a capture (headless), and a view whose wires are tested
+/// against shaded or hidden faces, where a thinned chord could sink under the
+/// surface it lies on.
+fn lod_step(vp: &ViewportData, clip: Size<u32>, headless: bool) -> Option<i32> {
+    let faces = (vp.mesh_fill || vp.hidden_line)
+        && (!vp.meshes.is_empty() || !vp.face3d_wires.is_empty());
+    if headless || faces || !crate::scene::pipeline::wire_lod::enabled() {
+        return None;
+    }
+    crate::scene::pipeline::wire_lod::view_step(vp.uniforms.view_rot, [clip.width, clip.height])
 }
 
 /// Whether a slot still holds the frame of a view: the frame was drawn with
@@ -3823,7 +3896,7 @@ fn report_gpu_live(pipeline: &crate::scene::pipeline::MultiPipeline) {
         let mib = |bytes: u64| bytes as f64 / MIB;
         crate::perf_record!(
             "[perf] gpu-live slots={} total={:.1}MiB shadow={:.1} targets={:.1} \
-text_atlas={:.1} wire_arena={:.1} block_geometry={:.1}",
+text_atlas={:.1} wire_arena={:.1} block_geometry={:.1} wire_lod={:.1}",
             now.slots,
             mib(now.total()),
             mib(now.shadow),
@@ -3831,6 +3904,7 @@ text_atlas={:.1} wire_arena={:.1} block_geometry={:.1}",
             mib(now.text_atlas),
             mib(now.wire_arena),
             mib(now.block_geometry),
+            mib(now.wire_lod),
         );
         // Exact byte counts for automated comparisons. The human-readable
         // diagnostic above remains compatible with existing traces.

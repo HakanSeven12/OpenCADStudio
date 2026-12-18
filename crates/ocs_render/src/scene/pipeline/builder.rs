@@ -2328,6 +2328,7 @@ impl Pipeline {
             gpu_circles: std::sync::Arc::new(vec![]),
             gpu_ellipses: std::sync::Arc::new(vec![]),
             gpu_block_wires: std::sync::Arc::new(vec![]),
+            block_lod: Default::default(),
             wire_arena: None,
             wire_arena_mesh: None,
             wire_arena_fallback: std::sync::Arc::new(Vec::new()),

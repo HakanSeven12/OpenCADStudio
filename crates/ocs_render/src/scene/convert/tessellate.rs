@@ -510,7 +510,22 @@ fn split_mixed_polyline(
 ) -> Vec<WireModel> {
     let mut out = Vec::new();
 
-    // Emit each arc segment as an analytical wire (CircleGpu target)
+    // Batch constant-width arcs by `(is_analytic, width_bits)` so a polyline
+    // with hundreds of bulged segments stays 1-2 WireModels instead of one per
+    // segment, while tapered arcs keep individual per-vertex `taper_widths`
+    // and non-analytical arcs (huge radius / ultra-flat sweep) fall back to
+    // `wire.wgsl` without dragging normal arcs off `circle_gpu`.
+    struct ArcBatch {
+        is_analytic: bool,
+        width_bits: u32,
+        world_width: f32,
+        points: Vec<[f32; 3]>,
+        points_low: Vec<[f32; 3]>,
+        tangent_geoms: Vec<TangentGeom>,
+    }
+    let mut arc_batches: Vec<ArcBatch> = Vec::new();
+
+    // Emit arc segments (batched when uniform-width, individual when tapered)
     for (i, tg) in tangent_geoms.iter().enumerate() {
         if let TangentGeom::Arc {
             center,
@@ -587,12 +602,41 @@ fn split_mixed_polyline(
                 arc_widths.push(w_at_sa + (w_at_ea - w_at_sa) * frac as f32);
             }
 
-            let taper_widths = if (w_at_sa - w_at_ea).abs() > 1e-6 {
-                arc_widths
-            } else {
-                Vec::new()
-            };
+            let is_tapered = (w_at_sa - w_at_ea).abs() > 1e-6;
             let world_width = sw.max(ew);
+
+            if !is_tapered {
+                let is_analytic = crate::scene::pipeline::circle_gpu::is_analytic_arc(
+                    radius,
+                    start_angle,
+                    end_angle,
+                );
+                let width_bits = if world_width == 0.0 {
+                    0.0f32.to_bits()
+                } else {
+                    world_width.to_bits()
+                };
+                if let Some(batch) = arc_batches
+                    .iter_mut()
+                    .find(|b| b.is_analytic == is_analytic && b.width_bits == width_bits)
+                {
+                    batch.points.push([f32::NAN; 3]);
+                    batch.points_low.push([0.0; 3]);
+                    batch.points.extend(points);
+                    batch.points_low.extend(points_low);
+                    batch.tangent_geoms.push(tg.clone());
+                } else {
+                    arc_batches.push(ArcBatch {
+                        is_analytic,
+                        width_bits,
+                        world_width,
+                        points,
+                        points_low,
+                        tangent_geoms: vec![tg.clone()],
+                    });
+                }
+                continue;
+            }
 
             let (arc_pt, arc_ptl) = if out.is_empty() && !pick_tris.is_empty() {
                 (
@@ -620,7 +664,7 @@ fn split_mixed_polyline(
                     points_low: points_low.into(),
                     extras: crate::display::wire_model::WireExtras {
                         tangent_geoms: vec![tg.clone()],
-                        taper_widths,
+                        taper_widths: arc_widths,
                         pick_tris: arc_pt,
                         pick_tris_low: arc_ptl,
                         ..Default::default()
@@ -631,6 +675,43 @@ fn split_mixed_polyline(
                 ..Default::default()
             });
         }
+    }
+
+    for batch in arc_batches {
+        let (arc_pt, arc_ptl) = if out.is_empty() && !pick_tris.is_empty() {
+            (
+                std::mem::take(&mut pick_tris),
+                std::mem::take(&mut pick_tris_low),
+            )
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        out.push(WireModel {
+            world_width: batch.world_width,
+            name: name.into(),
+            color,
+            selected,
+            line_weight_px,
+            style: crate::display::wire_model::WireStyle {
+                pattern_length,
+                pattern,
+                ..Default::default()
+            }
+            .into_optional(),
+            geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
+                points: batch.points.into(),
+                points_low: batch.points_low.into(),
+                extras: crate::display::wire_model::WireExtras {
+                    tangent_geoms: batch.tangent_geoms,
+                    pick_tris: arc_pt,
+                    pick_tris_low: arc_ptl,
+                    ..Default::default()
+                }
+                .into_optional(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
     }
 
     // Collect straight lines into a line wire
@@ -3514,22 +3595,22 @@ mod tests {
             Vec::new(),
         );
 
-        // 2 arc wires + 1 line wire = 3 wires
-        assert_eq!(wires.len(), 3);
-        let arc1 = &wires[0];
-        let arc2 = &wires[1];
-        let line = &wires[2];
+        // 1 batched arc wire (2 arcs) + 1 line wire = 2 wires
+        assert_eq!(wires.len(), 2);
+        let arcs = &wires[0];
+        let line = &wires[1];
 
         // Arcs must have world_width = 0.0 and empty taper_widths
-        assert_eq!(arc1.world_width, 0.0);
-        assert!(arc1.taper_widths.is_empty());
-        assert_eq!(arc2.world_width, 0.0);
-        assert!(arc2.taper_widths.is_empty());
+        assert_eq!(arcs.world_width, 0.0);
+        assert!(arcs.taper_widths.is_empty());
 
-        let inst1 = crate::scene::pipeline::circle_gpu::extract_circle_instance(arc1, 0.0)
-            .expect("arc1 instance");
-        assert_eq!(inst1.start_width, 0.0);
-        assert_eq!(inst1.params[3], 0.0);
+        let insts = crate::scene::pipeline::circle_gpu::extract_circle_instances(arcs, 0.0)
+            .expect("batched arc instances");
+        assert_eq!(insts.len(), 2);
+        for inst in &insts {
+            assert_eq!(inst.start_width, 0.0);
+            assert_eq!(inst.params[3], 0.0);
+        }
 
         // Straight line must have world_width = 2.0 and taper_widths = [2.0, 0.0]
         assert_eq!(line.world_width, 2.0);
@@ -3583,6 +3664,61 @@ mod tests {
         assert_eq!(inst.start_width, 25.0);
         // params.w (end_width) is at end_angle (physical start, 5.0)
         assert_eq!(inst.params[3], 5.0);
+    }
+
+    #[test]
+    fn split_mixed_polyline_batches_uniform_arcs_and_separates_ultra_flat() {
+        let mut tgs = Vec::new();
+        for i in 0..50 {
+            tgs.push(TangentGeom::Arc {
+                center: [i as f64 * 10.0, 0.0, 0.0],
+                axis_x: [1.0, 0.0, 0.0],
+                axis_y: [0.0, 1.0, 0.0],
+                radius: 5.0,
+                start_angle: 0.0,
+                end_angle: 0.5,
+            });
+        }
+        // Two ultra-flat arcs (sweep < ANALYTIC_MIN_ARC_SWEEP) should batch
+        // into their own fallback WireModel rather than disabling circle_gpu
+        // for the 50 normal arcs.
+        for _ in 0..2 {
+            tgs.push(TangentGeom::Arc {
+                center: [0.0, 0.0, 0.0],
+                axis_x: [1.0, 0.0, 0.0],
+                axis_y: [0.0, 1.0, 0.0],
+                radius: 500_000.0,
+                start_angle: 3.141591,
+                end_angle: -3.141591,
+            });
+        }
+
+        let wires = split_mixed_polyline(
+            &tgs,
+            &[],
+            "many_arcs",
+            [1.0; 4],
+            false,
+            0.0,
+            [0.0; 8],
+            1.0,
+            Vec::new(),
+            None,
+            true,
+            &[],
+            0.0,
+            Vec::new(),
+            Vec::new(),
+        );
+
+        assert_eq!(wires.len(), 2, "expected 1 analytical + 1 fallback arc batch");
+        assert!(crate::scene::pipeline::circle_gpu::can_extract_circle_instances(&wires[0]));
+        let insts = crate::scene::pipeline::circle_gpu::extract_circle_instances(&wires[0], 0.0)
+            .expect("analytical batch extracts");
+        assert_eq!(insts.len(), 50);
+
+        assert!(!crate::scene::pipeline::circle_gpu::can_extract_circle_instances(&wires[1]));
+        assert_eq!(wires[1].tangent_geoms.len(), 2);
     }
 
     #[test]

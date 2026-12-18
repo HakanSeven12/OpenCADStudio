@@ -8,6 +8,52 @@
 use iced::wgpu;
 pub use crate::entities::circle::ANALYTIC_MAX_RADIUS;
 
+/// Minimum arc sweep (radians) sent to the analytical `circle.wgsl` shader.
+/// Ultra-flat arcs have tiny angular sweeps where `f32` center-relative math
+/// loses precision and can wrap across the `±π` branch cut; falling back to
+/// the double-single wire pipeline keeps them exact and cheap.
+pub const ANALYTIC_MIN_ARC_SWEEP: f64 = 1e-4;
+
+/// Normalize an arc's CCW `(start_angle, end_angle)` in `f64` so the GPU
+/// receives `start_angle` in `[0, TAU)` and `end_angle = start_angle + sweep`
+/// with `sweep >= ANALYTIC_MIN_ARC_SWEEP`. Returns `None` for degenerate or
+/// ultra-flat sweeps that should fall back to `wire.wgsl`.
+pub(crate) fn normalize_arc_angles(start_angle: f64, end_angle: f64) -> Option<(f32, f32)> {
+    if !start_angle.is_finite() || !end_angle.is_finite() {
+        return None;
+    }
+    let tau = std::f64::consts::TAU;
+    let diff = end_angle - start_angle;
+    if diff.abs() <= 1e-12 {
+        return None;
+    }
+    let m = diff.rem_euclid(tau);
+    let sweep = if m <= 1e-12 { tau } else { m };
+    if sweep < ANALYTIC_MIN_ARC_SWEEP {
+        return None;
+    }
+    if sweep >= tau - 1e-7 {
+        return Some((0.0, std::f32::consts::TAU));
+    }
+    let sa = start_angle.rem_euclid(tau);
+    let ea = sa + sweep;
+    let sa_f = sa as f32;
+    let ea_f = ea as f32;
+    if !sa_f.is_finite() || !ea_f.is_finite() {
+        return None;
+    }
+    Some((sa_f, ea_f))
+}
+
+/// Whether a single `TangentGeom::Arc` is eligible for the analytical GPU
+/// circle pipeline.
+pub(crate) fn is_analytic_arc(radius: f64, start_angle: f64, end_angle: f64) -> bool {
+    radius > 0.0
+        && radius.is_finite()
+        && radius <= ANALYTIC_MAX_RADIUS
+        && normalize_arc_angles(start_angle, end_angle).is_some()
+}
+
 #[repr(C)]
 #[derive(Copy, Clone, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct CircleInstance {
@@ -302,14 +348,10 @@ pub fn extract_circle_instance_from_geom_indexed(
             radius,
             start_angle,
             end_angle,
-        } => (
-            center,
-            axis_x,
-            axis_y,
-            radius,
-            start_angle as f32,
-            end_angle as f32,
-        ),
+        } => {
+            let (sa, ea) = normalize_arc_angles(start_angle, end_angle)?;
+            (center, axis_x, axis_y, radius, sa, ea)
+        }
         _ => return None,
     };
     if radius <= 0.0
@@ -414,13 +456,7 @@ pub fn can_extract_circle_instances(wire: &crate::scene::WireModel) -> bool {
             start_angle,
             end_angle,
             ..
-        } => {
-            radius > 0.0
-                && radius.is_finite()
-                && (start_angle as f32).is_finite()
-                && (end_angle as f32).is_finite()
-                && radius <= ANALYTIC_MAX_RADIUS
-        }
+        } => is_analytic_arc(radius, start_angle, end_angle),
         _ => false,
     })
 }
@@ -622,4 +658,42 @@ mod tests {
         assert_eq!(insts[0].params[3], 6.0);
     }
 
+    #[test]
+    fn normalize_arc_angles_handles_branch_cut_and_rejects_ultra_flat() {
+        // Crossing ±π with a normal sweep normalizes to positive ea > sa.
+        let (sa, ea) = normalize_arc_angles(3.0, -3.0).expect("branch-cut arc");
+        let sweep = ea - sa;
+        assert!(sa >= 0.0 && sa < std::f32::consts::TAU);
+        assert!(
+            (sweep as f64 - (std::f64::consts::TAU - 6.0)).abs() < 1e-5,
+            "unexpected sweep: {sweep}"
+        );
+
+        // Tiny sweep across ±π must NOT promote to a full circle; it falls back to wire.wgsl.
+        assert!(normalize_arc_angles(3.141591, -3.141591).is_none());
+        assert!(normalize_arc_angles(0.5, 0.5 + 1e-6).is_none());
+        assert!(normalize_arc_angles(0.5, 0.5).is_none());
+
+        // Full circle still produces (0, TAU).
+        let (sa_full, ea_full) =
+            normalize_arc_angles(0.0, std::f64::consts::TAU).expect("full circle");
+        assert_eq!(sa_full, 0.0);
+        assert_eq!(ea_full, std::f32::consts::TAU);
+    }
+
+    #[test]
+    fn extract_circle_instance_rejects_ultra_flat_arc() {
+        let mut wire = crate::scene::WireModel::default();
+        wire.tangent_geoms
+            .push(crate::scene::model::wire_model::TangentGeom::Arc {
+                center: [0.0, 0.0, 0.0],
+                axis_x: [1.0, 0.0, 0.0],
+                axis_y: [0.0, 1.0, 0.0],
+                radius: 500_000.0,
+                start_angle: 3.141591,
+                end_angle: -3.141591,
+            });
+        assert!(!can_extract_circle_instances(&wire));
+        assert!(extract_circle_instances(&wire, 0.0).is_none());
+    }
 }

@@ -167,11 +167,18 @@ fn resolve_hw_base(px_hw: f32) -> f32 {
     let draw_depth = in.params.z;
 
     let margin_world = (hw_px + 2.0) * max(u.world_per_pixel, 1e-6);
-    let ext_u = a + margin_world;
-    let ext_v = b + margin_world;
 
     let center_rel = (center_high - u.eye_high) + (center_low - u.eye_low);
-    let world_pos_rel = center_rel + (u_val * ext_u) * u_axis + (v_val * ext_v) * v_axis;
+    let local_xy = ellipse_arc_quad_corner(
+        u_val,
+        v_val,
+        a,
+        b,
+        margin_world,
+        in.major_axis.w,
+        in.normal.w,
+    );
+    let world_pos_rel = center_rel + local_xy.x * u_axis + local_xy.y * v_axis;
 
     var clip_pos = u.view_rot * vec4<f32>(world_pos_rel, 1.0);
     raw_depth = clip_pos.zw;
@@ -182,7 +189,7 @@ fn resolve_hw_base(px_hw: f32) -> f32 {
     out.raw_depth = raw_depth;
     // Divided per fragment: WebGL2 has no noperspective interpolation (#3543).
     out.clip_xyw = vec3<f32>(clip_pos.xy, clip_pos.w);
-    out.local_pos = vec2<f32>(u_val * ext_u, v_val * ext_v);
+    out.local_pos = local_xy;
     out.semi_axes = vec2<f32>(a, b);
     out.hw_px = hw_px;
     out.color = color;
@@ -203,6 +210,42 @@ fn resolve_hw_base(px_hw: f32) -> f32 {
     out.min_elem = select(0.0, min_elem, min_elem < 1e8);
 
     return out;
+}
+
+// Tight bounding quad corner (u, v in -1..1) in the ellipse's (u_axis, v_axis)
+// plane: endpoints plus any cardinal parameter extrema covered by the arc,
+// grown directly by `margin`.
+fn ellipse_arc_quad_corner(
+    u_val: f32,
+    v_val: f32,
+    a: f32,
+    b: f32,
+    margin: f32,
+    sa: f32,
+    ea: f32,
+) -> vec2<f32> {
+    var sweep = mod_tau(ea - sa);
+    if sweep <= 1e-5 && (ea - sa) > 1e-5 {
+        sweep = TAU;
+    }
+    if sweep >= TAU - 1e-5 {
+        return vec2<f32>(u_val * (a + margin), v_val * (b + margin));
+    }
+    let ps = vec2<f32>(a * cos(sa), b * sin(sa));
+    let pe = vec2<f32>(a * cos(sa + sweep), b * sin(sa + sweep));
+    var lo = min(ps, pe);
+    var hi = max(ps, pe);
+    for (var k = 0u; k < 4u; k++) {
+        let t = f32(k) * 0.25 * TAU;
+        if mod_tau(t - sa) <= sweep {
+            let p = vec2<f32>(a * cos(t), b * sin(t));
+            lo = min(lo, p);
+            hi = max(hi, p);
+        }
+    }
+    lo -= vec2<f32>(margin);
+    hi += vec2<f32>(margin);
+    return mix(lo, hi, vec2<f32>(u_val, v_val) * 0.5 + 0.5);
 }
 
 fn mod_tau(val: f32) -> f32 {
@@ -339,7 +382,7 @@ fn physical_per_logical(ndc: vec2<f32>) -> f32 {
     let sa = in.start_param;
     let ea = in.end_param;
     var sweep = mod_tau(ea - sa);
-    if sweep <= 1e-5 && abs(ea - sa) > 1e-5 {
+    if sweep <= 1e-5 && (ea - sa) > 1e-5 {
         sweep = TAU;
     }
 

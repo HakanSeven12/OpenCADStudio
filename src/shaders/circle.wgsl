@@ -169,21 +169,19 @@ fn resolve_px_hw_base(px_hw: f32) -> f32 {
 
     var hw_a: f32;
     var hw_b: f32;
-    var ext: f32;
+    var margin_world: f32;
 
     if is_world > 0.5 {
         hw_a = world_w_a * 0.5;
         hw_b = world_w_b * 0.5;
         let max_hw = max(hw_a, hw_b);
         // Expand bounding quad so anti-aliasing margin and physical width never clip under 3D tilt
-        let margin_world = max_hw + 16.0 * max(u.world_per_pixel, 1e-6);
-        ext = radius + margin_world;
+        margin_world = max_hw + 16.0 * max(u.world_per_pixel, 1e-6);
     } else {
         let px_hw = resolve_px_hw(in.params.x);
         hw_a = px_hw;
         hw_b = px_hw;
-        let margin_world = (px_hw + 2.0) * max(u.world_per_pixel, 1e-6);
-        ext = radius + margin_world;
+        margin_world = (px_hw + 2.0) * max(u.world_per_pixel, 1e-6);
     }
 
     let pattern_length = in.params.y;
@@ -193,7 +191,7 @@ fn resolve_px_hw_base(px_hw: f32) -> f32 {
     // An arc's quad covers the arc alone, not its whole circle: a flat
     // polyline bulge has a huge radius, and a circle-sized quad per segment
     // shaded the screen many times over (#5205).
-    let local_xy = arc_quad_corner(u_val, v_val, radius, ext, in.axis_x.w, in.axis_y.w);
+    let local_xy = arc_quad_corner(u_val, v_val, radius, margin_world, in.axis_x.w, in.axis_y.w);
     let world_pos_rel = center_rel + local_xy.x * axis_x + local_xy.y * axis_y;
 
     var clip_pos = u.view_rot * vec4<f32>(world_pos_rel, 1.0);
@@ -231,16 +229,29 @@ fn resolve_px_hw_base(px_hw: f32) -> f32 {
     return out;
 }
 
-// The quad corner (u, v in -1..1) in the circle's plane: the bounding box of
-// the arc from `sa` to `ea`, or of the whole circle, grown by the margin
-// `ext - radius`.
-fn arc_quad_corner(u_val: f32, v_val: f32, radius: f32, ext: f32, sa: f32, ea: f32) -> vec2<f32> {
+// The quad corner (u, v in -1..1) in the circle's plane: a tight oriented
+// box for arcs <= 180 deg, an axis-aligned arc box for major arcs, or the
+// whole circle's square, grown directly by `margin` (avoiding `ext - radius`
+// f32 cancellation on large-radius shallow arcs).
+fn arc_quad_corner(u_val: f32, v_val: f32, radius: f32, margin: f32, sa: f32, ea: f32) -> vec2<f32> {
     var sweep = mod_tau(ea - sa);
-    if sweep <= 1e-5 && abs(ea - sa) > 1e-5 {
+    if sweep <= 1e-5 && (ea - sa) > 1e-5 {
         sweep = TAU;
     }
     if sweep >= TAU - 1e-5 {
-        return vec2<f32>(u_val, v_val) * ext;
+        return vec2<f32>(u_val, v_val) * (radius + margin);
+    }
+    if sweep <= 0.5 * TAU {
+        let half = sweep * 0.5;
+        let mid = sa + half;
+        let dir = vec2<f32>(cos(mid), sin(mid));
+        let tan_dir = vec2<f32>(-dir.y, dir.x);
+        let s_q = sin(half * 0.5);
+        let sagitta = 2.0 * radius * s_q * s_q;
+        let r_mid = radius - 0.5 * sagitta;
+        let r_half = 0.5 * sagitta + margin;
+        let t_half = radius * sin(half) + margin;
+        return dir * (r_mid + u_val * r_half) + tan_dir * (v_val * t_half);
     }
     let ps = vec2<f32>(cos(sa), sin(sa)) * radius;
     let pe = vec2<f32>(cos(sa + sweep), sin(sa + sweep)) * radius;
@@ -254,7 +265,6 @@ fn arc_quad_corner(u_val: f32, v_val: f32, radius: f32, ext: f32, sa: f32, ea: f
             hi = max(hi, p);
         }
     }
-    let margin = ext - radius;
     lo -= vec2<f32>(margin);
     hi += vec2<f32>(margin);
     return mix(lo, hi, vec2<f32>(u_val, v_val) * 0.5 + 0.5);
@@ -348,7 +358,7 @@ fn physical_per_logical(ndc: vec2<f32>) -> f32 {
     let sa = in.start_angle;
     let ea = in.end_angle;
     var sweep = mod_tau(ea - sa);
-    if sweep <= 1e-5 && abs(ea - sa) > 1e-5 {
+    if sweep <= 1e-5 && (ea - sa) > 1e-5 {
         sweep = TAU;
     }
 

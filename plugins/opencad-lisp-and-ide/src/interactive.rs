@@ -1709,6 +1709,11 @@ impl LispInteractiveBridge {
         res
     }
 
+    /// A dialog event's handler runs now: the host waits for its answer.
+    pub fn in_dialog_event(&self) -> bool {
+        self.dialog_reply().is_some()
+    }
+
     fn dialog_reply(&self) -> std::sync::MutexGuard<'_, Option<Sender<ocs_plugin_api::dialog::DialogActionResponse>>> {
         self.dialog_reply.lock().unwrap_or_else(|e| e.into_inner())
     }

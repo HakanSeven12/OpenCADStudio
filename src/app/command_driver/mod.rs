@@ -251,6 +251,13 @@ impl OpenCADStudio {
         #[cfg(not(target_arch = "wasm32"))]
         if matches!(result, CmdResult::PluginStep) {
             result = self.run_plugin_step(i);
+            // A dialog the step opened (a routine's `start_dialog` after its
+            // `getpoint`) shows now, not after the next input (#5214).
+            if self.result_depth == 0 && self.open_dialog_after_prompt(&result) {
+                if let CmdResult::NeedPoint = result {
+                    result = CmdResult::NeedPointQuiet;
+                }
+            }
         }
         // Text a plugin command printed while the host served its step comes
         // before whatever the step's result adds to the command line.
@@ -478,7 +485,7 @@ impl OpenCADStudio {
             self.restore_add_selected_defaults();
             self.tabs[i].pending_pause_tokens = None;
         }
-        if pause_was_waiting
+        let task = if pause_was_waiting
             && self.tabs[i].active_cmd.is_some()
             && self.tabs[i].pending_pause_tokens.is_some()
         {
@@ -486,7 +493,20 @@ impl OpenCADStudio {
             Task::batch([task, drain_task])
         } else {
             task
+        };
+        // A routine waiting on a pause goes on once the user answered it (no
+        // pause left waiting) or the command ended (#5218).
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.tabs[i].after_pause.is_some()
+            && self.tabs[i].pending_pause_tokens.is_none()
+            && (pause_was_waiting || self.tabs[i].active_cmd.is_none())
+            && crate::plugin::external::manager_free()
+        {
+            if let Some(line) = self.tabs[i].after_pause.take() {
+                crate::plugin::try_dispatch(self, i, &line);
+            }
         }
+        task
     }
 
     /// Resolve the cell under `click` on table `handle` (or any table in the drawing
@@ -2405,6 +2425,10 @@ impl OpenCADStudio {
         };
         if lines.next().is_some() {
             return false;
+        }
+        // A LISP routine driven on after a command it ran (#5215).
+        if let Some(ticket) = line.strip_prefix("LSPRESUME ") {
+            return ticket.trim().parse::<u64>().is_ok();
         }
         let Some(rest) = line.strip_prefix("PY_RESUME ") else {
             return false;

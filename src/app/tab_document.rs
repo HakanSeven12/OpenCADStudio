@@ -232,6 +232,9 @@ pub(super) struct DocumentTab {
     pub(super) measurement: super::measurement::MeasurementDisplay,
     /// Remaining command tokens queued behind a PAUSE (or `\`) awaiting user interaction.
     pub(super) pending_pause_tokens: Option<Vec<String>>,
+    /// The line a plugin routine resumes with once the pause it is waiting on
+    /// is answered, or the command ends (`_AFTERPAUSE`, #5218).
+    pub(super) after_pause: Option<String>,
     /// The last LAYISO state for this drawing. It is intentionally kept on the
     /// tab rather than globally, so LAYUNISO never crosses drawing tabs.
     pub(super) layiso_state: Option<LayisoState>,
@@ -462,11 +465,14 @@ pub(super) struct DocumentTab {
 
 impl DocumentTab {
     /// Remember `cmd` as the command Enter repeats. The commands a plugin
-    /// sends on its own behalf (LISP's `LSPFLUSH`, Python's `PY_RESUME`) are
+    /// sends on its own behalf (LISP's `LSPFLUSH` and `LSPRESUME`, Python's `PY_RESUME`) are
     /// not the user's, so the command that sent them stays the one (#4320).
     pub(super) fn remember_command(&mut self, cmd: &str) {
         let verb = cmd.split_whitespace().next().unwrap_or(cmd);
-        if !verb.eq_ignore_ascii_case("LSPFLUSH") && !verb.eq_ignore_ascii_case("PY_RESUME") {
+        if !verb.eq_ignore_ascii_case("LSPFLUSH")
+            && !verb.eq_ignore_ascii_case("LSPRESUME")
+            && !verb.eq_ignore_ascii_case("PY_RESUME")
+        {
             self.last_cmd = Some(cmd.to_string());
         }
     }
@@ -980,6 +986,7 @@ impl DocumentTab {
             pending_set_snapshot: None,
             measurement: super::measurement::MeasurementDisplay::default(),
             pending_pause_tokens: None,
+            after_pause: None,
             layiso_state: None,
             layiso_mode: LayisoMode::Off,
             last_cmd: None,

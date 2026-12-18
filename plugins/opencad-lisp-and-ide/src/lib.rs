@@ -26,7 +26,7 @@ pub static MANIFEST: PluginManifest = PluginManifest {
     api_version: ApiVersion::CURRENT,
     ribbon_order: 150,
     xdata_apps: &[],
-    command_prefixes: &["OCIDE", "LSP", "LISP", "LSPRUN", "LSPLIST", "LSPRELOAD", "LSPDIR", "LSPERR", "LISPERR", "APPLOAD", "LSPFLUSH"],
+    command_prefixes: &["OCIDE", "LSP", "LISP", "LSPRUN", "LSPLIST", "LSPRELOAD", "LSPDIR", "LSPERR", "LISPERR", "APPLOAD", "LSPFLUSH", "LSPRESUME"],
 };
 
 pub struct OpenCadLispPlugin;
@@ -355,6 +355,10 @@ mod tests {
             }))
         }
         fn execute_command(&mut self, cmd: &str) -> bool {
+            // No pause waits here: a routine goes on at once.
+            if cmd.starts_with("_AFTERPAUSE ") {
+                return false;
+            }
             self.batch_calls.push(format!("execute_command:{}", cmd.trim()));
             self.commands.push(cmd.to_string());
             self.shared_commands.lock().unwrap().push(cmd.to_string());

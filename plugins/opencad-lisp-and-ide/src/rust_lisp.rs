@@ -2803,12 +2803,7 @@ impl DeferredEdits {
 static DEFERRED_EDITS: Mutex<Vec<DeferredEdits>> = Mutex::new(Vec::new());
 
 fn has_deferred_edits(bridge: &Arc<Mutex<OpenCadRustBridge>>) -> bool {
-    let br = bridge.lock().unwrap_or_else(|e| e.into_inner());
-    !(br.deferred_setvars.is_empty()
-        && br.deferred_entmods.is_empty()
-        && br.deferred_entdels.is_empty()
-        && !br.deferred_end_undo_group
-        && br.deferred_selection.is_none())
+    bridge.lock().unwrap_or_else(|e| e.into_inner()).has_edits()
 }
 
 /// Set the bridge's deferred edits, and the entities `made`, aside for `apply_deferred_edits`.
@@ -2816,10 +2811,58 @@ fn park_deferred_edits(
     bridge: &Arc<Mutex<OpenCadRustBridge>>,
     made: Vec<EntityType>,
 ) -> Option<u64> {
-    if made.is_empty() && !has_deferred_edits(bridge) {
+    park_edits_of(&mut bridge.lock().unwrap_or_else(|e| e.into_inner()), made)
+}
+
+impl OpenCadRustBridge {
+    fn has_edits(&self) -> bool {
+        !(self.deferred_setvars.is_empty()
+            && self.deferred_entmods.is_empty()
+            && self.deferred_entdels.is_empty()
+            && !self.deferred_end_undo_group
+            && self.deferred_selection.is_none())
+    }
+
+    /// Give the drawing back to the host in the middle of a routine that is
+    /// at an input of its own: what it made and edited goes in, the input
+    /// ends, and the routine waits until `LSPRESUME` drives it on with the
+    /// host, where commands run at once and see what it made (#5215).
+    /// False when it cannot: a dialog is open or handling an event, or no
+    /// dispatch drove the routine.
+    fn leave_input(&mut self) -> bool {
+        let Some(active) = active_interactive() else {
+            return false;
+        };
+        if active.coordinator.has_modal_dialog() || active.in_dialog_event() {
+            return false;
+        }
+        let Some(driver) = INPUT_DRIVER.lock().unwrap_or_else(|e| e.into_inner()).take() else {
+            return false;
+        };
+        let made = active.coordinator.take_entities_for_dispatch(true);
+        let edits = park_edits_of(self, made);
+        let ticket = NEXT_OUTPUT_TICKET.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        active.queue_command(format!("{RESUME_COMMAND} {ticket}"));
+        let (wake, woken) = std::sync::mpsc::channel();
+        WAITING_ROUTINES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push((ticket, driver, wake));
+        active.finish();
+        set_active_interactive(None);
+        if let Some(edits) = edits {
+            apply_deferred_edits_later(edits, true);
+        }
+        let _ = woken.recv();
+        self.invalidate_ent_next_cache();
+        true
+    }
+}
+
+fn park_edits_of(br: &mut OpenCadRustBridge, made: Vec<EntityType>) -> Option<u64> {
+    if made.is_empty() && !br.has_edits() {
         return None;
     }
-    let mut br = bridge.lock().unwrap_or_else(|e| e.into_inner());
     let edits = DeferredEdits {
         ticket: NEXT_OUTPUT_TICKET.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         tab_id: crate::context::get_active_tab_id(),
@@ -5740,10 +5783,16 @@ impl CadBridge for OpenCadRustBridge {
             if self.process_stream_tokens(&token_strs) {
                 return Ok(());
             }
-            dispatch_command_tokens_to_host(&norm_args, |cmd| bridge.queue_command(cmd.to_string()));
-            return Ok(());
+            // The command runs now, on the drawing as the routine left it,
+            // and the routine goes on after it (#5215). Inside a dialog it
+            // still waits for the routine to end.
+            if !self.leave_input() {
+                dispatch_command_tokens_to_host(&norm_args, |cmd| bridge.queue_command(cmd.to_string()));
+                return Ok(());
+            }
         }
 
+        let pauses = norm_args.iter().any(|t| is_pause_token(t));
         let res = with_host(|host| {
             if norm_args.len() > 1 {
                 let first_norm = norm_args[0]
@@ -5762,6 +5811,19 @@ impl CadBridge for OpenCadRustBridge {
             });
             Ok(())
         });
+        // A pause waits for the user: the routine goes on once it is
+        // answered, as `LSPRESUME` (#5218).
+        if pauses && crate::context::get_worker_tx().is_some() {
+            let ticket = NEXT_OUTPUT_TICKET.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let waits = with_host(|host| {
+                host.execute_command(&format!("_AFTERPAUSE {RESUME_COMMAND} {ticket}"))
+            })
+            .unwrap_or(false);
+            if waits {
+                wait_for_resume(ticket);
+                self.invalidate_ent_next_cache();
+            }
+        }
 
         match res {
             Ok(r) => r,
@@ -8739,6 +8801,9 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn append_to_group(&mut self, name: &str, handles: &[u64]) -> Result<(), String> {
+        // Objects made at an input are not in the drawing until the routine
+        // gives it back (#5215).
+        self.leave_input();
         self.flush_host_writes_now();
         let members = handles.iter().map(|h| ocs_plugin_api::host::Handle::new(*h)).collect();
         table_op(ocs_plugin_api::host::TableOperation::GroupAppend { name: name.to_owned(), members })
@@ -10906,7 +10971,89 @@ pub fn eval_lisp_expr(expr: &str, host: &mut dyn HostApi) -> bool {
         }),
     };
     let _ = get_task_tx().send(task);
+    drive_eval(worker_rx, rx, host)
+}
 
+/// The channels a dispatch drives a routine through: `Command` for a `c:`
+/// command, `Eval` for an expression with its result.
+enum RoutineDriver {
+    Command(std::sync::mpsc::Receiver<WorkerMsg>),
+    Eval(
+        std::sync::mpsc::Receiver<WorkerMsg>,
+        std::sync::mpsc::Receiver<Result<Option<String>, String>>,
+    ),
+}
+
+/// The driver of the routine that went on to an input of its own: kept so the
+/// routine can come back to a dispatch when it runs a command (#5215).
+static INPUT_DRIVER: Mutex<Option<RoutineDriver>> = Mutex::new(None);
+
+/// Routines waiting for `LSPRESUME <ticket>`: the driver to go on with, and
+/// what wakes the routine.
+static WAITING_ROUTINES: Mutex<Vec<(u64, RoutineDriver, std::sync::mpsc::Sender<()>)>> =
+    Mutex::new(Vec::new());
+
+/// Internal command a routine waiting on the host is driven on with.
+pub const RESUME_COMMAND: &str = "LSPRESUME";
+
+/// Drive a routine through `driver` until it ends, starts an input, or waits.
+fn drive_routine(driver: RoutineDriver, host: &mut dyn HostApi) -> bool {
+    match driver {
+        RoutineDriver::Command(worker_rx) => drive_command(worker_rx, host),
+        RoutineDriver::Eval(worker_rx, rx) => drive_eval(worker_rx, rx, host),
+    }
+}
+
+/// A routine waits for `ticket`: keep `driver` for it.
+fn park_driver(ticket: u64, driver: RoutineDriver) {
+    let mut waiting = WAITING_ROUTINES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(slot) = waiting.iter_mut().find(|(t, _, _)| *t == ticket) {
+        slot.1 = driver;
+    }
+}
+
+/// `LSPRESUME <ticket>`: wake the routine and drive it on with `host`.
+pub fn resume_routine(ticket: u64, host: &mut dyn HostApi) -> bool {
+    let entry = {
+        let mut waiting = WAITING_ROUTINES.lock().unwrap_or_else(|e| e.into_inner());
+        waiting
+            .iter()
+            .position(|(t, _, _)| *t == ticket)
+            .map(|i| waiting.remove(i))
+    };
+    let Some((_, driver, wake)) = entry else {
+        return true;
+    };
+    if let Some(sender) = host.plugin_request_sender().map(Arc::from) {
+        crate::context::set_global_sender(Some(sender));
+    }
+    let _ = wake.send(());
+    drive_routine(driver, host)
+}
+
+/// On the worker: wait until `LSPRESUME <ticket>` wakes the routine. The
+/// dispatch loop files the driver it goes on with when it reads
+/// `WorkerMsg::Suspended`.
+fn wait_for_resume(ticket: u64) {
+    let (wake, woken) = std::sync::mpsc::channel();
+    // A placeholder until the dispatch loop files its own channels.
+    let driver = RoutineDriver::Command(std::sync::mpsc::channel().1);
+    WAITING_ROUTINES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push((ticket, driver, wake));
+    if let Some(tx) = crate::context::get_worker_tx() {
+        let _ = tx.send(WorkerMsg::Suspended(ticket));
+    }
+    // ponytail: waits as long as the user does; a drawing closed meanwhile leaves the worker here.
+    let _ = woken.recv();
+}
+
+fn drive_eval(
+    worker_rx: std::sync::mpsc::Receiver<WorkerMsg>,
+    rx: std::sync::mpsc::Receiver<Result<Option<String>, String>>,
+    host: &mut dyn HostApi,
+) -> bool {
     let mut keepalive = KeepaliveThrottle::new();
     loop {
         // Block on the worker channel (wakes at once on a host call) instead of polling with sleeps:
@@ -10919,6 +11066,12 @@ pub fn eval_lisp_expr(expr: &str, host: &mut dyn HostApi) -> bool {
             }
             Ok(WorkerMsg::InteractiveStarted(cmd)) => {
                 host.start_interactive(cmd);
+                *INPUT_DRIVER.lock().unwrap_or_else(|e| e.into_inner()) =
+                    Some(RoutineDriver::Eval(worker_rx, rx));
+                return true;
+            }
+            Ok(WorkerMsg::Suspended(ticket)) => {
+                park_driver(ticket, RoutineDriver::Eval(worker_rx, rx));
                 return true;
             }
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
@@ -12036,7 +12189,11 @@ pub fn execute_lisp_command(cmd_name: &str, _args: &[String], host: &mut dyn Hos
         }),
     };
     let _ = get_task_tx().send(task);
+    drop(done_rx);
+    drive_command(worker_rx, host)
+}
 
+fn drive_command(worker_rx: std::sync::mpsc::Receiver<WorkerMsg>, host: &mut dyn HostApi) -> bool {
     while let Ok(msg) = worker_rx.recv() {
         match msg {
             WorkerMsg::HostCall(mut task) => {
@@ -12045,6 +12202,12 @@ pub fn execute_lisp_command(cmd_name: &str, _args: &[String], host: &mut dyn Hos
             }
             WorkerMsg::InteractiveStarted(cmd) => {
                 host.start_interactive(cmd);
+                *INPUT_DRIVER.lock().unwrap_or_else(|e| e.into_inner()) =
+                    Some(RoutineDriver::Command(worker_rx));
+                return true;
+            }
+            WorkerMsg::Suspended(ticket) => {
+                park_driver(ticket, RoutineDriver::Command(worker_rx));
                 return true;
             }
             WorkerMsg::Finished(res) => {
@@ -12055,8 +12218,6 @@ pub fn execute_lisp_command(cmd_name: &str, _args: &[String], host: &mut dyn Hos
             }
         }
     }
-
-    let _ = done_rx.recv();
     true
 }
 
@@ -12601,6 +12762,7 @@ mod tests {
                 WorkerMsg::HostCall(mut task) => {
                     task(&mut host);
                 }
+                WorkerMsg::Suspended(_) => break,
                 WorkerMsg::Finished(_) => break,
                 WorkerMsg::InteractiveStarted(_) => break,
             }
@@ -12656,6 +12818,7 @@ mod tests {
                 WorkerMsg::HostCall(mut task) => {
                     task(&mut mock_host);
                 }
+                WorkerMsg::Suspended(t) => panic!("unexpected suspend {t}"),
                 WorkerMsg::InteractiveStarted(c) => break c,
                 WorkerMsg::Finished(res) => panic!("Expected InteractiveStarted, got Finished({:?})", res),
             }
@@ -12882,6 +13045,7 @@ mod tests {
                 WorkerMsg::HostCall(mut task) => {
                     task(&mut mock_host);
                 }
+                WorkerMsg::Suspended(t) => panic!("unexpected suspend {t}"),
                 WorkerMsg::InteractiveStarted(c) => break c,
                 WorkerMsg::Finished(res) => panic!("Expected InteractiveStarted, got Finished({:?})", res),
             }
@@ -12997,6 +13161,7 @@ mod tests {
                 WorkerMsg::HostCall(mut task) => {
                     task(&mut mock_host);
                 }
+                WorkerMsg::Suspended(t) => panic!("unexpected suspend {t}"),
                 WorkerMsg::InteractiveStarted(c) => break c,
                 WorkerMsg::Finished(res) => panic!("Expected InteractiveStarted, got Finished({:?})", res),
             }
@@ -13233,6 +13398,7 @@ mod tests {
         loop {
             match worker_rx.recv().unwrap() {
                 WorkerMsg::HostCall(mut task) => task(host),
+                WorkerMsg::Suspended(t) => panic!("unexpected suspend {t}"),
                 WorkerMsg::InteractiveStarted(c) => return (c, done_rx),
                 WorkerMsg::Finished(r) => panic!("no prompt: {r:?}"),
             }
@@ -14654,6 +14820,7 @@ mod tests {
         let mut cmd = loop {
             match worker_rx.recv().unwrap() {
                 WorkerMsg::HostCall(mut task) => task(&mut mock_host),
+                WorkerMsg::Suspended(t) => panic!("unexpected suspend {t}"),
                 WorkerMsg::InteractiveStarted(c) => break c,
                 WorkerMsg::Finished(r) => panic!("Expected InteractiveStarted, got Finished({:?})", r),
             }
@@ -14713,6 +14880,7 @@ mod tests {
         let mut cmd_del = loop {
             match worker_rx_del.recv().unwrap() {
                 WorkerMsg::HostCall(mut task) => task(&mut mock_host),
+                WorkerMsg::Suspended(t) => panic!("unexpected suspend {t}"),
                 WorkerMsg::InteractiveStarted(c) => break c,
                 WorkerMsg::Finished(r) => panic!("Expected InteractiveStarted, got Finished({:?})", r),
             }
@@ -14749,6 +14917,7 @@ mod tests {
         let mut cmd2 = loop {
             match worker_rx2.recv().unwrap() {
                 WorkerMsg::HostCall(mut task) => task(&mut mock_host),
+                WorkerMsg::Suspended(t) => panic!("unexpected suspend {t}"),
                 WorkerMsg::InteractiveStarted(c) => break c,
                 WorkerMsg::Finished(r) => panic!("Expected InteractiveStarted, got Finished({:?})", r),
             }
@@ -14910,6 +15079,7 @@ mod tests {
         let mut cmd = loop {
             match worker_rx.recv().unwrap() {
                 WorkerMsg::HostCall(mut task) => task(&mut mock_host),
+                WorkerMsg::Suspended(t) => panic!("unexpected suspend {t}"),
                 WorkerMsg::InteractiveStarted(c) => break c,
                 WorkerMsg::Finished(r) => panic!("Unexpected early finish: {:?}", r),
             }
@@ -15025,6 +15195,7 @@ mod tests {
         let mut cmd2 = loop {
             match worker_rx2.recv().unwrap() {
                 WorkerMsg::HostCall(mut task) => task(&mut mock_host2),
+                WorkerMsg::Suspended(t) => panic!("unexpected suspend {t}"),
                 WorkerMsg::InteractiveStarted(c) => break c,
                 WorkerMsg::Finished(r) => panic!("Unexpected early finish: {:?}", r),
             }
@@ -15088,6 +15259,7 @@ TSP=" (rtos r 2 2) "|" (if ss "ss" "nil") "|" (if b "pt" "nil")))
         let mut cmd = loop {
             match worker_rx.recv().unwrap() {
                 WorkerMsg::HostCall(mut task) => task(&mut mock_host),
+                WorkerMsg::Suspended(t) => panic!("unexpected suspend {t}"),
                 WorkerMsg::InteractiveStarted(c) => break c,
                 WorkerMsg::Finished(r) => panic!("Unexpected early finish: {:?}", r),
             }
@@ -15176,6 +15348,7 @@ NEGF=empty"))
         let mut cmd = loop {
             match worker_rx.recv().unwrap() {
                 WorkerMsg::HostCall(mut task) => task(&mut mock_host),
+                WorkerMsg::Suspended(t) => panic!("unexpected suspend {t}"),
                 WorkerMsg::InteractiveStarted(c) => break c,
                 WorkerMsg::Finished(r) => panic!("Unexpected early finish: {:?}", r),
             }

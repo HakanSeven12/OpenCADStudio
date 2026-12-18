@@ -49,6 +49,14 @@ pub fn dispatch_command(host: &mut dyn HostApi, cmd: &str) -> bool {
     if trimmed.eq_ignore_ascii_case(crate::rust_lisp::FLUSH_OUTPUT_COMMAND) {
         return true;
     }
+    // A routine that handed the drawing back to run a command goes on.
+    if let Some(ticket) = trimmed
+        .split_once(' ')
+        .filter(|(name, _)| name.eq_ignore_ascii_case(crate::rust_lisp::RESUME_COMMAND))
+        .and_then(|(_, ticket)| ticket.trim().parse::<u64>().ok())
+    {
+        return crate::rust_lisp::resume_routine(ticket, host);
+    }
     if let Some((name, ticket)) = trimmed.split_once(' ') {
         if name.eq_ignore_ascii_case(crate::rust_lisp::FLUSH_OUTPUT_COMMAND) {
             crate::rust_lisp::flush_pending_command_output(host, ticket);

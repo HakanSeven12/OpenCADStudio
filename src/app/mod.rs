@@ -4216,10 +4216,23 @@ impl OpenCADStudio {
             .and_then(|t| t.active_cmd.as_mut())
         {
             let res = cmd.dialog_command_mut().map_or(crate::command::CmdResult::Cancel, |c| c.on_dialog_response(response));
+            // The command hears the answer in its step: only after that step
+            // does it say whether a dialog is still open (#5214).
+            #[cfg(not(target_arch = "wasm32"))]
+            let res = if matches!(res, crate::command::CmdResult::PluginStep) {
+                self.run_plugin_step(tab_idx)
+            } else {
+                res
+            };
+            let Some(cmd) = self.tabs.get_mut(tab_idx).and_then(|t| t.active_cmd.as_mut()) else {
+                return self.apply_cmd_result(res);
+            };
             let next = if matches!(
                 res,
                 crate::command::CmdResult::Edit(DocumentEdit::CommitAndExit(_))
                     | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(_))
+                    | crate::command::CmdResult::Done
+                    | crate::command::CmdResult::Script(_)
                     | crate::command::CmdResult::Cancel
             ) {
                 None
@@ -4259,10 +4272,21 @@ impl OpenCADStudio {
             .and_then(|t| t.active_cmd.as_mut())
         {
             let res = cmd.dialog_command_mut().map_or(crate::command::CmdResult::Cancel, |c| c.on_dialog_response(ocs_plugin_api::dialog::DialogResponse::Cancelled));
+            #[cfg(not(target_arch = "wasm32"))]
+            let res = if matches!(res, crate::command::CmdResult::PluginStep) {
+                self.run_plugin_step(tab_idx)
+            } else {
+                res
+            };
+            let Some(cmd) = self.tabs.get_mut(tab_idx).and_then(|t| t.active_cmd.as_mut()) else {
+                return self.apply_cmd_result(res);
+            };
             let next = if matches!(
                 res,
                 crate::command::CmdResult::Edit(DocumentEdit::CommitAndExit(_))
                     | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(_))
+                    | crate::command::CmdResult::Done
+                    | crate::command::CmdResult::Script(_)
                     | crate::command::CmdResult::Cancel
             ) {
                 None

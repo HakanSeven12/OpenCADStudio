@@ -10,5 +10,5 @@ repository = "HakanSeven12/OpenCADStudio"
 [opencad]
 api_version = 76
 ribbon_order = 150
-command_prefixes = ["OCIDE", "LSP", "LISP", "LSPRUN", "LSPLIST", "LSPRELOAD", "LSPDIR", "LSPERR", "LISPERR", "APPLOAD", "LSPFLUSH"]
+command_prefixes = ["OCIDE", "LSP", "LISP", "LSPRUN", "LSPLIST", "LSPRELOAD", "LSPDIR", "LSPERR", "LISPERR", "APPLOAD", "LSPFLUSH", "LSPRESUME"]
 xdata_apps = []

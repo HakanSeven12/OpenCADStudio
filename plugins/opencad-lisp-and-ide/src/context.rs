@@ -9,6 +9,9 @@ pub enum WorkerMsg {
     HostCall(HostTask),
     InteractiveStarted(Box<dyn InteractiveCommand>),
     Finished(Result<(), String>),
+    /// The routine waits for the user to answer a pause; `LSPRESUME <ticket>`
+    /// drives it on (#5218).
+    Suspended(u64),
 }
 
 thread_local! {
@@ -496,7 +499,8 @@ impl HostApi for DebugHost {
                 _ => {}
             }
         }
-        true
+        // No host: no pause waits for an answer.
+        !cmd.starts_with("_AFTERPAUSE ")
     }
     fn add_layer(&mut self, config: ocs_plugin_api::host::LayerConfig) -> Option<ocs_plugin_api::host::Handle> {
         if let Some(s) = &self.sender {

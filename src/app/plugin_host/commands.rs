@@ -245,6 +245,18 @@ impl<'a> HostSession<'a> {
         let has_newline = cmd.ends_with('\n') || cmd.ends_with('\r');
         let trimmed = cmd.trim();
 
+        // `_AFTERPAUSE <line>`: a routine that ran a command up to a pause
+        // waits for the user's answer, then `line` resumes it (#5218). False
+        // when no pause waits: the routine goes on at once.
+        if let Some(line) = trimmed.strip_prefix("_AFTERPAUSE ") {
+            let tab = &mut self.app.tabs[self.tab];
+            if tab.pending_pause_tokens.is_none() || tab.active_cmd.is_none() {
+                return false;
+            }
+            tab.after_pause = Some(line.trim().to_string());
+            return true;
+        }
+
         // The same two guards `run_command` applies: this is the other route a
         // script reaches the command line by, so it cannot be the unguarded one.
         // Cancelling stays allowed, as it does there. A running command takes

@@ -1160,6 +1160,81 @@ mod tests {
         assert_eq!(register_font_file("", &bytes), None);
     }
 
+    /// `bytes` (a font) as a condensed face: its width class set to condensed
+    /// and its name table replaced by one that names the family `legacy`
+    /// (name 1) and the wider typographic family `typographic` (name 16), as
+    /// Arial Narrow does ("Arial Narrow" and "Arial").
+    fn condensed_face(bytes: &[u8], legacy: &str, typographic: &str) -> Vec<u8> {
+        let u16_at = |at: usize| u16::from_be_bytes([bytes[at], bytes[at + 1]]) as usize;
+        let u32_at = |at: usize| {
+            u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]) as usize
+        };
+        let record = |tag: &[u8; 4]| {
+            (0..u16_at(4))
+                .map(|table| 12 + 16 * table)
+                .find(|&at| &bytes[at..at + 4] == tag)
+                .expect("the table is in the font")
+        };
+        let mut out = bytes.to_vec();
+        let os2 = u32_at(record(b"OS/2") + 8);
+        out[os2 + 6..os2 + 8].copy_from_slice(&3u16.to_be_bytes());
+
+        let postscript: String = legacy.chars().filter(|c| !c.is_whitespace()).collect();
+        let names = [
+            (1u16, legacy),
+            (2, "Regular"),
+            (4, legacy),
+            (6, postscript.as_str()),
+            (16, typographic),
+            (17, "Narrow"),
+        ];
+        let mut table = Vec::new();
+        let mut strings = Vec::new();
+        for value in [0u16, names.len() as u16, (6 + 12 * names.len()) as u16] {
+            table.extend_from_slice(&value.to_be_bytes());
+        }
+        for (id, text) in names {
+            let encoded: Vec<u8> = text.encode_utf16().flat_map(u16::to_be_bytes).collect();
+            for value in [3u16, 1, 0x0409, id, encoded.len() as u16, strings.len() as u16] {
+                table.extend_from_slice(&value.to_be_bytes());
+            }
+            strings.extend(encoded);
+        }
+        table.extend(strings);
+        while out.len() % 4 != 0 {
+            out.push(0);
+        }
+        let name = record(b"name");
+        let at = out.len() as u32;
+        out[name + 8..name + 12].copy_from_slice(&at.to_be_bytes());
+        out[name + 12..name + 16].copy_from_slice(&(table.len() as u32).to_be_bytes());
+        out.extend(table);
+        out
+    }
+
+    /// A face its typographic family (name 16) folds into a wider family, as
+    /// Arial Narrow is condensed "Arial" there, keeps the family name a
+    /// drawing knows it by (name 1): a style naming its file, or that name,
+    /// draws in that face, not in the wider family's regular one.
+    #[test]
+    fn a_condensed_face_resolves_by_its_own_family_name() {
+        let _one = one_at_a_time();
+        let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../web/fonts/latin.ttf"))
+            .expect("bundled web font");
+        let narrow = condensed_face(&bytes, "Ocsfoldtest Narrow", "Ocsfoldtest");
+        register_font_file("OCSFOLDN-Test.ttf", &narrow).expect("a face");
+
+        assert_eq!(
+            family_for_reference("ocsfoldn-test.TTF").as_deref(),
+            Some("Ocsfoldtest Narrow"),
+            "the style's file names the condensed face"
+        );
+        assert_eq!(
+            family_for_reference("Ocsfoldtest Narrow").as_deref(),
+            Some("Ocsfoldtest Narrow")
+        );
+    }
+
     /// A DWG stores a style's TrueType font as a file name, so every installed
     /// face has to be reachable by the name of its file — case-insensitively,
     /// and whether it comes as a bare name or as a path.

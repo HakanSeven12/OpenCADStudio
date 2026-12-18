@@ -171,25 +171,36 @@ fn a_moved_outline_lands_on_its_reference() {
     }
 }
 
-/// A reference that turns its block keeps an outline of its own placed
-/// points, as before.
+/// A reference that turns its block moves the same shape as the others,
+/// turned by its stub, and the turned copy lands on that reference's edges.
 #[test]
-fn a_turned_reference_keeps_its_own_outline() {
+fn a_turned_outline_lands_on_its_reference() {
     let (scene, references) = selected_references(3);
     let turned_handles = &references[references.len() - 3..];
-    let turned: Vec<WireModel> = outlines(&scene)
-        .into_iter()
+    let outlines = outlines(&scene);
+    let shapes: std::collections::HashSet<usize> = outlines
+        .iter()
+        .map(|wire| {
+            let stub = wire.stub().expect("an outline that places a shape");
+            std::sync::Arc::as_ptr(&stub.prototype) as usize
+        })
+        .collect();
+    assert_eq!(shapes.len(), 1, "turned and moved references share the shape");
+    let turned: Vec<&WireModel> = outlines
+        .iter()
         .filter(|wire| turned_handles.contains(&handle_of(wire)))
         .collect();
     assert_eq!(turned.len(), 3);
-    for wire in &turned {
-        assert!(
-            wire.stub().is_none(),
-            "a turned reference is not a moved copy"
-        );
+    for wire in turned {
+        let stub = wire.stub().expect("an outline that places a shape");
+        assert!(stub.linear.is_some(), "the stub carries the turn");
+        assert!(wire.points.is_empty(), "no edge points of its own");
+        let mut copies = Vec::new();
+        crate::scene::model::instance_model::expand_stub_into(wire, &mut copies);
+        assert_eq!(copies.len(), 1);
         let handle = handle_of(wire);
         assert_same_points(
-            &wire_points(wire, [0.0; 3]),
+            &wire_points(&copies[0], [0.0; 3]),
             &placed_edges(&scene, handle),
             handle,
         );

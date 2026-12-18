@@ -3073,6 +3073,7 @@ fn hash_preview_wires(wires: &[WireModel], h: &mut impl std::hash::Hasher) {
             Arc::as_ptr(&stub.prototype).hash(h);
             stub.delta.map(f64::to_bits).hash(h);
             stub.depth_delta.to_bits().hash(h);
+            stub.linear.map(|rows| rows.map(|row| row.map(f64::to_bits))).hash(h);
         }
     }
 }
@@ -8212,8 +8213,9 @@ fn edge_outline(name: String, points: Vec<[f64; 3]>, tint: [f32; 4], selected: b
 /// own outline, built once for every reference that shares its geometry, and
 /// a stub that moves it. The GPU draws such stubs as instances of the one
 /// outline, as it draws the references themselves, instead of each reference
-/// carrying a copy of every edge point (#1872). `None` when the solid is not
-/// a block's, or the reference turns, scales or mirrors it.
+/// carrying a copy of every edge point (#1872). A reference that turns,
+/// scales or mirrors the solid gives the stub that turn as well. `None` when
+/// the solid is not a block's, or its transform is not a placement.
 fn moved_edge_outline(
     set: &crate::scene::model::mesh_model::MeshLodSet,
     prototypes: &mut rustc_hash::FxHashMap<(usize, bool, Option<i32>), Arc<Vec<WireModel>>>,
@@ -8224,7 +8226,7 @@ fn moved_edge_outline(
     selected: bool,
 ) -> Option<WireModel> {
     let source = set.instance_source.as_ref()?;
-    let delta = translation_only(set.instance_transform.as_ref()?)?;
+    let (delta, linear) = placement(set.instance_transform.as_ref()?)?;
     if source.edge_verts.len() < 2 {
         return None;
     }
@@ -8249,22 +8251,37 @@ fn moved_edge_outline(
             prototype: Arc::clone(prototype),
             delta,
             depth_delta: 0.0,
+            linear,
         },
     )));
     Some(stub)
 }
 
-/// The move of a transform that only moves.
-fn translation_only(transform: &document::types::Transform) -> Option<[f64; 3]> {
+/// The move of a placement transform and its turn (scale, mirror) as rows,
+/// `None` for a plain move. `None` altogether for a projection or a transform
+/// that flattens.
+fn placement(transform: &document::types::Transform) -> Option<([f64; 3], Option<[[f64; 3]; 3]>)> {
     let m = &transform.matrix.m;
+    if m[3] != [0.0, 0.0, 0.0, 1.0] {
+        return None;
+    }
+    let delta = [m[0][3], m[1][3], m[2][3]];
+    let rows: [[f64; 3]; 3] =
+        std::array::from_fn(|row| std::array::from_fn(|column| m[row][column]));
+    if !delta.iter().chain(rows.iter().flatten()).all(|value| value.is_finite()) {
+        return None;
+    }
     let identity = (0..3).all(|row| {
         (0..3).all(|column| {
             let expected = if row == column { 1.0 } else { 0.0 };
-            (m[row][column] - expected).abs() <= 1e-12
+            (rows[row][column] - expected).abs() <= 1e-12
         })
-    }) && m[3] == [0.0, 0.0, 0.0, 1.0];
-    let delta = [m[0][3], m[1][3], m[2][3]];
-    (identity && delta.iter().all(|value| value.is_finite())).then_some(delta)
+    });
+    if identity {
+        return Some((delta, None));
+    }
+    let determinant = glam::DMat3::from_cols_array_2d(&rows).determinant();
+    (determinant.abs() > 1e-18).then_some((delta, Some(rows)))
 }
 
 /// `inners[slot]` to update, and the slot whose wire arena it draws when that

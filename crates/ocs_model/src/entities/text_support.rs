@@ -710,30 +710,16 @@ pub fn adapt_mtext_paragraphs(
 
     let entity_height = entity_height.max(1e-6);
     let doc = parse_mtext(s, true);
-    // Paragraph indents and tab stops: a text whose `\px…;` code sets them
-    // measures them in text heights, the later bare `\p…;` codes of the same
-    // text included (one `\px` code opens the text, the paragraphs after it
-    // write `\p`). A text with bare codes only (older editors and
-    // text-to-MTEXT converters, which centre each line with it) measures
-    // them in drawing units (#1918). A block sets them when one of its
-    // comma-separated codes starts with i, l, r or t; alignment (`ql`, `qc`,
-    // …) and spacing codes don't.
-    let sets_indent = |props: &str| {
-        props
-            .split(';')
-            .next()
-            .unwrap_or("")
-            .split(',')
-            .any(|code| code.starts_with(['i', 'l', 'r', 't']))
-    };
-    let has_px_indent = s
-        .match_indices("\\px")
-        .any(|(i, _)| sets_indent(&s[i + 3..]));
-    let para_unit = if !has_px_indent {
-        1.0
-    } else {
-        entity_height
-    };
+    // Paragraph indents and tab stops: from a text's first `\px…;` code on,
+    // every paragraph code measures them in text heights, the bare `\p…;`
+    // codes after it included (one `\px` code opens the text, the paragraphs
+    // after it write `\p`), whatever that first code sets: an alignment
+    // (`\pxqc;`) or a line spacing (`\pxsm1.5;`) switches the units as an
+    // indent does. Codes before it measure in drawing units, as a text with
+    // bare codes only does (older editors and text-to-MTEXT converters,
+    // which centre each line with it; #1918). The explode of a text reads
+    // its codes the same way.
+    let mut in_text_heights = false;
 
     fn map_align(a: MTextParagraphAlignment) -> Option<ParagraphAlign> {
         match a {
@@ -785,6 +771,8 @@ pub fn adapt_mtext_paragraphs(
     let mut carried_ls: Option<ParaLineSpacing> = None;
     for para in &doc.paragraphs {
         let props = &para.properties;
+        in_text_heights |= props.in_text_heights;
+        let para_unit = if in_text_heights { entity_height } else { 1.0 };
         // `b#` and `a#` are multiples of the text height, like the `\px`
         // indents: `\pxb2;` leaves two heights of space before the paragraph.
         if let Some(v) = props.spacing_before {
@@ -4557,8 +4545,8 @@ mod v_anchor_tests {
         );
     }
 
-    /// Paragraph indents with bare `\p` and paragraph alignment `\pxqc` or `\pqc`
-    /// must measure in drawing units without being scaled by text height. (#1918)
+    /// Paragraph indents with bare `\p` and paragraph alignment `\pqc` must
+    /// measure in drawing units without being scaled by text height. (#1918)
     #[test]
     fn bare_p_with_alignment_measures_in_drawing_units() {
         use crate::entities::text_support::adapt_mtext_paragraphs;
@@ -4579,8 +4567,9 @@ mod v_anchor_tests {
         assert!((doc1[0].tab_stops[0].position - 500.0).abs() < 1e-3);
         assert!((doc1[0].tab_stops[1].position - 1000.0).abs() < 1e-3);
 
-        // Case 2: \pxqc paragraph alignment combined with bare \pi indents
-        let doc2 = adapt_mtext_paragraphs("\\pxqc;\\pi-250,l500;SB5", 250.0, true);
+        // Case 2: an alignment written `\pxqc;` opens the text, so the bare
+        // indents after it are in text heights.
+        let doc2 = adapt_mtext_paragraphs("\\pxqc;\\pi-1,l2;SB5", 250.0, true);
         assert_eq!(doc2.len(), 1);
         assert!(
             (doc2[0].indent_first - 250.0).abs() < 1e-3,
@@ -4621,6 +4610,104 @@ mod v_anchor_tests {
             (doc5[1].indent_left - 1000.0).abs() < 1e-3,
             "got {}",
             doc5[1].indent_left
+        );
+    }
+
+    /// The first `\px…;` code of a text puts every paragraph code from there
+    /// on in text heights, whatever that code sets: a numbered list after a
+    /// line-spacing code (`\pxsm1.5;`) or an alignment code (`\pxqc;`) hangs
+    /// three heights in. The MTEXT editor writes its codes this way (the first
+    /// `\px…;`, the later ones bare), its list indents in text heights.
+    #[test]
+    fn paragraph_codes_after_any_px_code_measure_in_text_heights() {
+        use crate::entities::text_support::adapt_mtext_paragraphs;
+        for raw in [
+            "\\pxsm1.5;\\pi-3,l3,t3;1.\tALPHA",
+            "\\pxqc;\\pi-3,l3,t3;1.\tALPHA",
+            "\\pxsm1.5;HEAD\\P\\pi-3,l3,s*,t3;1.\tALPHA",
+        ] {
+            let lines = adapt_mtext_paragraphs(raw, 2.0, true);
+            let item = lines.last().expect("the list item");
+            assert!(
+                (item.indent_left - 6.0).abs() < 1e-3,
+                "{raw}: left indent {}",
+                item.indent_left
+            );
+            assert!(
+                item.indent_first.abs() < 1e-3,
+                "{raw}: first line at {}",
+                item.indent_first
+            );
+            assert!(
+                (item.tab_stops[0].position - 6.0).abs() < 1e-3,
+                "{raw}: tab stop at {}",
+                item.tab_stops[0].position
+            );
+        }
+    }
+
+    /// A code before the text's first `\px…;` code stays in drawing units,
+    /// and so do its values carried into the paragraphs after it.
+    #[test]
+    fn paragraph_codes_before_the_first_px_code_measure_in_drawing_units() {
+        use crate::entities::text_support::adapt_mtext_paragraphs;
+        let lines =
+            adapt_mtext_paragraphs("\\pi-3,l3,t3;1.\tALPHA\\P\\pxql;2.\tBRAVO", 2.0, true);
+        assert_eq!(lines.len(), 2);
+        for line in &lines {
+            assert!(
+                (line.indent_left - 3.0).abs() < 1e-3,
+                "left indent {}",
+                line.indent_left
+            );
+        }
+    }
+
+    /// The wrapped lines of a numbered list after a `\px…;` code line up
+    /// with the text after `1.<tab>`, three heights in.
+    #[test]
+    fn a_list_after_a_line_spacing_code_hangs_in_text_heights() {
+        use crate::entities::text_support::{
+            layout_mtext, MTextRenderOpts, MTextVAnchor, ResolvedTextStyle,
+        };
+        let style = ResolvedTextStyle {
+            font_name: "Standard".to_string(),
+            width_factor: 1.0,
+            oblique_angle: 0.0,
+            is_backward: false,
+            is_upside_down: false,
+            is_vertical: false,
+        };
+        let layout = layout_mtext(&MTextRenderOpts {
+            layer_color: None,
+            columns: Default::default(),
+            value: "\\pxsm1.5;\\pi-3,l3,t3;1.\tAAA BBB CCC DDD EEE FFF GGG HHH III JJJ",
+            insertion: [0.0, 0.0, 0.0],
+            height: 12.0,
+            rect_w: 200.0,
+            rotation: 0.0,
+            style: &style,
+            attach_h_anchor: 0.0,
+            v_anchor: MTextVAnchor::Top,
+            line_spacing_factor: 1.0,
+            exact_line_spacing: false,
+            rectangle_height: 0.0,
+            vertical_text: false,
+            want_glyph_boxes: false,
+            break_long_words: false,
+        });
+        let first = &layout.strokes[1];
+        let wrapped = layout
+            .strokes
+            .iter()
+            .find(|s| s.origin[1] < first.origin[1] - 1.0)
+            .expect("the list item must wrap");
+        assert!(layout.strokes[0].origin[0].abs() < 1e-3);
+        assert!((first.origin[0] - 36.0).abs() < 1e-3, "{:?}", first.origin);
+        assert!(
+            (wrapped.origin[0] - 36.0).abs() < 1e-3,
+            "{:?}",
+            wrapped.origin
         );
     }
 

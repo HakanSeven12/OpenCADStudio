@@ -56,3 +56,26 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "REVIEWNOTE_POINT_PICKED ",
     start: start_reviewnote_point_picked,
 });
+
+/// `REVIEWNOTE_RESOLVED`: the Resolved keyword, which shows or hides the
+/// resolved notes.
+fn start_reviewnote_resolved(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
+    app.tabs[i].active_cmd = None;
+    let hide = !app.prefs.hide_resolved_review_notes;
+    app.set_hide_resolved_review_notes(hide);
+    app.command_line.push_info(&if hide {
+        crate::tr!("review-note-dialog", "resolved-hidden")
+    } else {
+        crate::tr!("review-note-dialog", "resolved-shown")
+    });
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["REVIEWNOTE_RESOLVED"],
+    start_reviewnote_resolved
+));

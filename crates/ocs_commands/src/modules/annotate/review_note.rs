@@ -11,6 +11,8 @@ pub const ICON: IconKind =
 
 /// What the host runs with the picked world point.
 pub const POINT_PICKED: &str = "REVIEWNOTE_POINT_PICKED";
+/// What the host runs for the Resolved keyword.
+pub const RESOLVED: &str = "REVIEWNOTE_RESOLVED";
 
 pub fn tool() -> ToolDef {
     ToolDef {
@@ -39,6 +41,20 @@ impl CadCommand for ReviewNotePointCommand {
 
     fn on_enter(&mut self) -> CmdResult {
         CmdResult::Cancel
+    }
+
+    fn options(&self) -> Vec<crate::command::CmdOption> {
+        vec![crate::command::CmdOption::new(
+            &crate::tr!("review-note-dialog", "resolved-option"),
+            "RESOLVED",
+        )]
+    }
+
+    /// The Resolved keyword shows or hides the resolved notes.
+    fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
+        let word = text.trim().to_ascii_uppercase();
+        (!word.is_empty() && "RESOLVED".starts_with(&word))
+            .then(|| CmdResult::Dispatch(RESOLVED.to_string()))
     }
 }
 

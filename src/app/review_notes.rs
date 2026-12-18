@@ -64,6 +64,22 @@ struct NoteChange<'a> {
 }
 
 impl OpenCADStudio {
+    /// Sets the "Hide resolved notes" option, saves it and applies it to
+    /// every open drawing. Nothing in a drawing changes.
+    pub(in crate::app) fn set_hide_resolved_review_notes(&mut self, hide: bool) {
+        self.prefs.hide_resolved_review_notes = hide;
+        self.persist_settings_if_changed();
+        for i in 0..self.tabs.len() {
+            self.refresh_review_notes(i);
+        }
+    }
+
+    /// The resolved notes of tab `i` and the hide option, up to date.
+    pub(in crate::app) fn refresh_review_notes(&mut self, i: usize) {
+        let hide = self.prefs.hide_resolved_review_notes;
+        self.tabs[i].scene.refresh_review_notes(hide);
+    }
+
     /// The note `handle` names in tab `i`, when it is one.
     pub(in crate::app) fn review_note_insert(&self, i: usize, handle: Handle) -> Option<&Insert> {
         let doc = &self.tabs[i].scene.session.document;
@@ -115,6 +131,9 @@ impl OpenCADStudio {
             return None;
         }
         let handle = *selected.iter().next()?;
+        if tab.scene.entity_temporarily_hidden(handle) {
+            return None;
+        }
         let note = self.review_note_insert(i, handle)?;
         // Folded by a click outside it, for as long as the selection stays.
         let generation = tab.scene.session.selection_set.membership_generation;

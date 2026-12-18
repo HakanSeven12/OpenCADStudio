@@ -365,6 +365,8 @@ pub struct UserSettings {
     /// The author name on review note entries; empty means the computer's
     /// user name.
     pub review_note_name: String,
+    /// Resolved review notes neither draw nor pick.
+    pub hide_resolved_review_notes: bool,
     /// What a right-click in the drawing area does (SHORTCUTMENU).
     pub right_click_mode: RightClickMode,
     /// Hold duration that turns a time-sensitive right-click into the menu,
@@ -1093,6 +1095,7 @@ impl Default for UserSettings {
             double_click_block_refedit: false,
             double_click_block_attedit: true,
             review_note_name: String::new(),
+            hide_resolved_review_notes: false,
             right_click_mode: RightClickMode::ShortcutMenu,
             right_click_hold_ms: 250,
             context_submenus_beside: false,

@@ -1177,6 +1177,29 @@ pub(crate) struct PlacedView {
     pub spec: ViewSpec,
 }
 
+/// How the points a dimension measures relate to the drawing views on the sheet.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum ViewMeasure {
+    /// No measured point lies on a drawing view: the dimension measures the sheet.
+    Sheet,
+    /// The measured points lie on drawing views of this scale (paper units per model unit).
+    Scale(f64),
+    /// A measured point lies on an isometric view, where lengths are not true lengths.
+    Isometric,
+    /// The measured points lie on drawing views of different scales.
+    Mixed,
+}
+
+/// Whether a view shows the model's lengths true to its scale: an orthographic view along
+/// one of the model's axes, or a section (its cut faces lie in the drawing plane).
+pub(crate) fn shows_true_lengths(spec: &ViewSpec) -> bool {
+    if spec.kind == ViewKind::Section {
+        return true;
+    }
+    let d = spec.frame.d.abs();
+    [d.x, d.y, d.z].iter().filter(|c| **c > 1.0 - 1e-9).count() == 1
+}
+
 /// What the interactive commands need to know of the drawing when they start.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ModelInfo {
@@ -1330,6 +1353,54 @@ impl OpenCADStudio {
                 })
             })
             .collect()
+    }
+
+    /// The drawing view a block reference (or a block reference on the way to it) is; a
+    /// section's cutting line is not a view.
+    fn drawing_view_of(
+        &self,
+        i: usize,
+        handles: impl IntoIterator<Item = Handle>,
+    ) -> Option<ViewSpec> {
+        let doc = &self.tabs[i].scene.session.document;
+        handles.into_iter().find_map(|handle| {
+            let EntityType::Insert(insert) = doc.get_entity(handle)? else {
+                return None;
+            };
+            let spec = ViewSpec::from_xdata(insert.common.extended_data.get_record(APP)?)?;
+            (spec.kind != ViewKind::Cut).then_some(spec)
+        })
+    }
+
+    /// How the points a dimension has acquired so far lie on the drawing views. A point is
+    /// on a view when it snapped to the view's geometry; free points and other sheet
+    /// geometry go with any view, as sheet points go with a viewport.
+    pub(crate) fn drawing_view_measure(&self, i: usize) -> ViewMeasure {
+        let mut scale: Option<f64> = None;
+        for snap in self
+            .accepted_snaps()
+            .iter()
+            .filter(|snap| snap.viewport.is_none())
+        {
+            let mut source = snap.source.as_ref();
+            while let Some(found) = source {
+                let path =
+                    std::iter::once(found.source.handle).chain(found.block_path.iter().copied());
+                if let Some(spec) = self.drawing_view_of(i, path) {
+                    if !shows_true_lengths(&spec) {
+                        return ViewMeasure::Isometric;
+                    }
+                    match scale {
+                        Some(previous) if ((previous - spec.scale) / previous).abs() > 1e-9 => {
+                            return ViewMeasure::Mixed;
+                        }
+                        _ => scale = Some(spec.scale),
+                    }
+                }
+                source = found.intersection.as_deref();
+            }
+        }
+        scale.map_or(ViewMeasure::Sheet, ViewMeasure::Scale)
     }
 
     fn model_info(&self, i: usize) -> Option<ModelInfo> {

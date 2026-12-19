@@ -23,3 +23,10 @@ ribbon: Model tab › Drawing Views panel
 - Move a view with MOVE; projected and section views placed later line up with it.
 - The view keeps its definition (direction, scale, the model point at its insertion point), so VIEWUPDATE can draw it again after the model changes.
 - One undo step per view.
+
+## Dimensioning the views
+A dimension whose points snap to (DIMLINEAR, DIMALIGNED and the commands that measure between snapped points) the geometry of a drawing view shows the model's size, not the length on the sheet: on a 1:5 view a 136.69 mm edge reads 136.69, not 27.34. The view's scale goes into the dimension's linear scale factor (DIMLFAC) the same way as for a dimension measured through a viewport, so a factor set in the dimension style still applies on top.
+
+- Free points and other sheet geometry can be combined with points on a view.
+- Points on views of different scales, or on an isometric view (where lengths and angles are not true), are refused with a message. Section views and views along the model's axes measure true.
+- Angular dimensions are not scaled.

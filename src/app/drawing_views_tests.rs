@@ -855,3 +855,225 @@ fn opening_a_layout_skips_the_comparison_while_model_space_is_unchanged() {
     app.finish_pending_history(i);
     assert!(app.model_changed_since(i, seen.2));
 }
+
+// ---------------------------------------------------------------------------------------------
+// Dimensions on drawing views
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn only_axis_views_and_sections_show_true_lengths() {
+    let spec =
+        |kind, orientation: Orientation| ViewSpec::new(kind, orientation.frame(), DVec3::ZERO, 0.1);
+    for o in [
+        Orientation::Front,
+        Orientation::Top,
+        Orientation::Left,
+        Orientation::Back,
+    ] {
+        assert!(shows_true_lengths(&spec(ViewKind::Base, o)), "{o:?}");
+    }
+    assert!(!shows_true_lengths(&spec(
+        ViewKind::Projected,
+        Orientation::SouthEast
+    )));
+    // A section's cut faces lie in its plane, whichever way the cut runs.
+    let skew = Frame::looking(DVec3::new(1.0, 1.0, 0.0).normalize(), DVec3::Z).unwrap();
+    assert!(shows_true_lengths(&ViewSpec::new(
+        ViewKind::Section,
+        skew,
+        DVec3::ZERO,
+        0.1
+    )));
+}
+
+/// A front view at 1:10, the top view under it, an isometric view in the corner and a
+/// second front view at 1:5.
+fn sheet_with_views() -> (
+    OpenCADStudio,
+    PlacedView,
+    PlacedView,
+    PlacedView,
+    PlacedView,
+) {
+    let (mut app, _) = app_with_block();
+    let _ = app.on_layout_switch("Layout1".into());
+    let _ = app.dispatch_command("VIEWBASE");
+    let _ = app.feed_command(StepInput::Text("S".into()));
+    let _ = app.feed_command(StepInput::Text("1:10".into()));
+    let _ = app.feed_command(StepInput::Point(DVec3::new(80.0, 140.0, 0.0)));
+    let _ = app.feed_command(StepInput::Point(DVec3::new(82.0, 60.0, 0.0)));
+    let _ = app.feed_command(StepInput::Point(DVec3::new(180.0, 60.0, 0.0)));
+    let _ = app.feed_command(StepInput::Text("X".into()));
+    let _ = app.dispatch_command("VIEWBASE");
+    let _ = app.feed_command(StepInput::Text("S".into()));
+    let _ = app.feed_command(StepInput::Text("1:5".into()));
+    let _ = app.feed_command(StepInput::Point(DVec3::new(300.0, 140.0, 0.0)));
+    let _ = app.feed_command(StepInput::Text("X".into()));
+    let placed = views(&app);
+    assert_eq!(placed.len(), 4);
+    let front = placed
+        .iter()
+        .find(|v| v.spec.kind == ViewKind::Base && v.spec.scale == 0.1)
+        .unwrap()
+        .clone();
+    let top = placed
+        .iter()
+        .find(|v| v.at.y < 100.0 && v.at.x < 150.0)
+        .unwrap()
+        .clone();
+    let iso = placed
+        .iter()
+        .find(|v| !shows_true_lengths(&v.spec))
+        .unwrap()
+        .clone();
+    let big = placed.iter().find(|v| v.spec.scale == 0.2).unwrap().clone();
+    (app, front, top, iso, big)
+}
+
+/// Snaps to the corner of `view` that shows the model point `model`, as an endpoint pick
+/// on the view's geometry does.
+fn snap_on(app: &mut OpenCADStudio, view: &PlacedView, model: DVec3) {
+    let i = app.active_tab;
+    let on_sheet = view.at
+        + view
+            .spec
+            .frame
+            .paper(model, view.spec.anchor, view.spec.scale);
+    let paper = DVec3::new(on_sheet.x, on_sheet.y, 0.0);
+    let hit = crate::snap::SnapResult {
+        world: paper,
+        model_point: Some(paper),
+        screen: iced::Point::ORIGIN,
+        snap_type: crate::snap::SnapType::Endpoint,
+        tangent_obj: None,
+        deferred: None,
+        extension_base: None,
+        extension_base2: None,
+        extension_origin: None,
+        extension_dir: None,
+        viewport: None,
+        source: Some(crate::command::DimensionAssociationSource::inferred(
+            view.handle,
+        )),
+        secondary_source: None,
+    };
+    assert!(app.record_accepted_snap(i, Some(hit), None, paper));
+    let result = app.tabs[i].active_cmd.as_mut().unwrap().on_point(paper);
+    app.sync_dimension_snaps(i);
+    let _ = app.apply_cmd_result(result);
+}
+
+fn dimensions(app: &OpenCADStudio) -> Vec<document::entities::Dimension> {
+    app.tabs[app.active_tab]
+        .scene
+        .session
+        .document
+        .entities()
+        .filter_map(|e| match e {
+            EntityType::Dimension(d) => Some((**d).clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The length a dimension shows: its measurement times its linear scale factor.
+fn shown(app: &OpenCADStudio, dimension: &document::entities::Dimension) -> f64 {
+    use crate::entities::dim_override;
+    let doc = &app.tabs[app.active_tab].scene.session.document;
+    let factor = dim_override::real(
+        &dimension.base().common.extended_data,
+        dim_override::DIMLFAC,
+    )
+    .or_else(|| {
+        doc.dim_styles
+            .get(&dimension.base().style_name)
+            .map(|s| s.dimlfac)
+    })
+    .unwrap_or(1.0);
+    dimension.measurement()
+        * crate::scene::viewport_ref::MeasurementScale::user_lfac_for_space(factor, true)
+}
+
+#[test]
+fn a_dimension_on_a_drawing_view_shows_the_model_length() {
+    let (mut app, front, top, _, big) = sheet_with_views();
+    // The block's 600 mm length, on the 1:10 front view: 60 mm on the sheet.
+    let _ = app.dispatch_command("DIMLINEAR");
+    snap_on(&mut app, &front, DVec3::ZERO);
+    snap_on(&mut app, &front, DVec3::new(600.0, 0.0, 0.0));
+    let _ = app.feed_command(StepInput::Point(DVec3::new(80.0, 110.0, 0.0)));
+    let placed = dimensions(&app);
+    assert_eq!(placed.len(), 1);
+    assert!(
+        (placed[0].measurement() - 60.0).abs() < 1e-6,
+        "{}",
+        placed[0].measurement()
+    );
+    assert!(
+        (shown(&app, &placed[0]) - 600.0).abs() < 1e-6,
+        "{}",
+        shown(&app, &placed[0])
+    );
+    // Its 400 mm depth on the top view, also 1:10.
+    let _ = app.dispatch_command("DIMLINEAR");
+    snap_on(&mut app, &top, DVec3::ZERO);
+    snap_on(&mut app, &top, DVec3::new(0.0, 400.0, 0.0));
+    let _ = app.feed_command(StepInput::Point(DVec3::new(40.0, 60.0, 0.0)));
+    let placed = dimensions(&app);
+    assert_eq!(placed.len(), 2);
+    assert!(
+        (shown(&app, &placed[1]) - 400.0).abs() < 1e-6,
+        "{}",
+        shown(&app, &placed[1])
+    );
+    // And its 300 mm height on the 1:5 view.
+    let _ = app.dispatch_command("DIMLINEAR");
+    snap_on(&mut app, &big, DVec3::ZERO);
+    snap_on(&mut app, &big, DVec3::new(0.0, 0.0, 300.0));
+    let _ = app.feed_command(StepInput::Point(DVec3::new(270.0, 140.0, 0.0)));
+    let placed = dimensions(&app);
+    assert_eq!(placed.len(), 3);
+    assert!(
+        (shown(&app, &placed[2]) - 300.0).abs() < 1e-6,
+        "{}",
+        shown(&app, &placed[2])
+    );
+}
+
+#[test]
+fn a_dimension_on_the_sheet_alone_still_measures_the_sheet() {
+    let (mut app, ..) = sheet_with_views();
+    let _ = app.dispatch_command("DIMLINEAR");
+    let _ = app.feed_command(StepInput::Point(DVec3::new(10.0, 10.0, 0.0)));
+    let _ = app.feed_command(StepInput::Point(DVec3::new(50.0, 10.0, 0.0)));
+    let _ = app.feed_command(StepInput::Point(DVec3::new(30.0, 5.0, 0.0)));
+    let placed = dimensions(&app);
+    assert_eq!(placed.len(), 1);
+    assert!(
+        (shown(&app, &placed[0]) - 40.0).abs() < 1e-6,
+        "{}",
+        shown(&app, &placed[0])
+    );
+}
+
+#[test]
+fn isometric_views_and_mixed_scales_are_refused() {
+    let (mut app, front, _, iso, big) = sheet_with_views();
+    let i = app.active_tab;
+    // Lengths on an isometric view are not true lengths.
+    let _ = app.dispatch_command("DIMLINEAR");
+    snap_on(&mut app, &iso, DVec3::ZERO);
+    assert_eq!(app.drawing_view_measure(i), ViewMeasure::Isometric);
+    snap_on(&mut app, &iso, DVec3::new(600.0, 0.0, 0.0));
+    let _ = app.feed_command(StepInput::Point(DVec3::new(180.0, 30.0, 0.0)));
+    assert!(dimensions(&app).is_empty());
+    app.tabs[i].active_cmd = None;
+    app.point_input.accepted_snaps.clear();
+    // A dimension from a 1:10 view to a 1:5 view has no one scale.
+    let _ = app.dispatch_command("DIMLINEAR");
+    snap_on(&mut app, &front, DVec3::ZERO);
+    snap_on(&mut app, &big, DVec3::new(600.0, 0.0, 0.0));
+    assert_eq!(app.drawing_view_measure(i), ViewMeasure::Mixed);
+    let _ = app.feed_command(StepInput::Point(DVec3::new(200.0, 110.0, 0.0)));
+    assert!(dimensions(&app).is_empty());
+}

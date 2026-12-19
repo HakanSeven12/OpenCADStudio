@@ -864,6 +864,20 @@ impl CadCommand for GradingPickCommand {
         !matches!(self.what, "group" | "cutstyle" | "fillstyle")
     }
 
+    fn options(&self) -> Vec<CmdOption> {
+        match self.what {
+            "cutstyle" | "fillstyle" => vec![CmdOption::new("Site", "S")],
+            _ => Vec::new(),
+        }
+    }
+
+    fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
+        match (self.what, text.trim().to_ascii_uppercase().as_str()) {
+            ("cutstyle" | "fillstyle", "S" | "SITE") => Some(CmdResult::Dispatch(format!("{GRADING_PICK} {} SITE", self.what))),
+            _ => None,
+        }
+    }
+
     fn on_entity_pick(&mut self, handle: document::Handle, pt: DVec3) -> CmdResult {
         // The elevation editor's line is the one nearest the pick (a
         // grading drawn over it is picked first).

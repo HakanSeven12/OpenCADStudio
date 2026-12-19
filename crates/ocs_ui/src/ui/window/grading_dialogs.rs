@@ -581,10 +581,10 @@ pub fn view_window<'a>(w: &'a GradingWindow, sizing: crate::ui::modal::ModalSizi
             if let Some(step) = &w.name_step {
                 return crate::ui::window::surface_dialogs::view_name(step, sizing);
             }
-            view_create_group(w)
+            view_create_group(w, sizing.height)
         }
-        GradingWindow::SelectGroup(w) => view_select_group(w),
-        GradingWindow::SelectSurface(w) => view_select_surface(w),
+        GradingWindow::SelectGroup(w) => view_select_group(w, sizing.height),
+        GradingWindow::SelectSurface(w) => view_select_surface(w, sizing.height),
         GradingWindow::Layer(w) => {
             if let Some(step) = &w.step {
                 return match &step.list {
@@ -592,18 +592,18 @@ pub fn view_window<'a>(w: &'a GradingWindow, sizing: crate::ui::modal::ModalSizi
                     None => crate::ui::window::surface_dialogs::view_object_layer(step, sizing),
                 };
             }
-            view_layer(w)
+            view_layer(w, sizing.height)
         }
-        GradingWindow::CriteriaSet(w) => view_set(w),
-        GradingWindow::Criteria(w) => view_criteria(w),
-        GradingWindow::AutoBalance(w) => view_balance(w),
-        GradingWindow::GradingProps(w) => view_grading_props(w),
-        GradingWindow::GroupProps(w) => view_group_props(w),
+        GradingWindow::CriteriaSet(w) => view_set(w, sizing.height),
+        GradingWindow::Criteria(w) => view_criteria(w, sizing.height),
+        GradingWindow::AutoBalance(w) => view_balance(w, sizing.height),
+        GradingWindow::GradingProps(w) => view_grading_props(w, sizing.height),
+        GradingWindow::GroupProps(w) => view_group_props(w, sizing.height),
     };
-    column![body].padding([10, 12]).width(sizing.width).height(Fill).into()
+    column![body].padding([10, 12]).width(sizing.width).height(sizing.height).into()
 }
 
-fn view_create_group(w: &CreateGroupWindow) -> Element<'_, Message> {
+fn view_create_group(w: &CreateGroupWindow, h: Length) -> Element<'_, Message> {
     let auto = w.auto_surface;
     let style = w.styles.get(w.style).map(|s| s.0.clone()).unwrap_or_default();
     let base = w.surfaces.get(w.base).map(|s| s.0.clone()).unwrap_or_default();
@@ -651,10 +651,10 @@ fn view_create_group(w: &CreateGroupWindow) -> Element<'_, Message> {
     if let Some(band) = error_band(&w.error) {
         body = body.push(band);
     }
-    column![scrollable(body).height(Fill), footer("group", Some(msg(GradingDialogMsg::Ok)))].spacing(10).into()
+    column![scrollable(body).height(h), footer("group", Some(msg(GradingDialogMsg::Ok)))].spacing(10).into()
 }
 
-fn view_select_group(w: &SelectGroupWindow) -> Element<'_, Message> {
+fn view_select_group(w: &SelectGroupWindow, h: Length) -> Element<'_, Message> {
     let site = w.sites.get(w.site);
     let group = site.and_then(|s| s.1.get(w.group));
     let sites: Vec<String> = w.sites.iter().map(|s| s.0.clone()).collect();
@@ -686,10 +686,10 @@ fn view_select_group(w: &SelectGroupWindow) -> Element<'_, Message> {
         card(t!("Description").into_owned(), read_only(group.map(|g| g.2.clone()).unwrap_or_default())),
     ]
     .spacing(10);
-    column![body, Space::new().height(Fill), footer("select_group", group.map(|_| msg(GradingDialogMsg::Ok)))].spacing(10).into()
+    column![body, Space::new().height(h), footer("select_group", group.map(|_| msg(GradingDialogMsg::Ok)))].spacing(10).into()
 }
 
-fn view_select_surface(w: &SelectSurfaceWindow) -> Element<'_, Message> {
+fn view_select_surface(w: &SelectSurfaceWindow, h: Length) -> Element<'_, Message> {
     let picked = w.surfaces.get(w.surface);
     let body = column![
         heading(SURFACE_ICON, t!("Select Surface").into_owned(), t!("Gradings to a surface run to this one.").into_owned()),
@@ -702,28 +702,28 @@ fn view_select_surface(w: &SelectSurfaceWindow) -> Element<'_, Message> {
         card(t!("Description").into_owned(), read_only(picked.map(|s| s.2.clone()).unwrap_or_default())),
     ]
     .spacing(10);
-    column![body, Space::new().height(Fill), footer("surface", picked.map(|_| msg(GradingDialogMsg::Ok)))].spacing(10).into()
+    column![body, Space::new().height(h), footer("surface", picked.map(|_| msg(GradingDialogMsg::Ok)))].spacing(10).into()
 }
 
-fn view_layer(w: &LayerWindow) -> Element<'_, Message> {
+fn view_layer(w: &LayerWindow, h: Length) -> Element<'_, Message> {
     let body = column![
         heading(LAYER_ICON, t!("Grading layer").into_owned(), t!("New gradings and infills are drawn on this layer.").into_owned()),
         card(t!("Grading layer").into_owned(), row![field(&w.layer, Some(GradingDialogMsg::Layer)), icon_button(LAYER_ICON, Some(GradingDialogMsg::OpenLayer))].spacing(6).align_y(iced::Center)),
     ]
     .spacing(10);
-    column![body, Space::new().height(Fill), footer("layer", Some(msg(GradingDialogMsg::Ok)))].spacing(10).into()
+    column![body, Space::new().height(h), footer("layer", Some(msg(GradingDialogMsg::Ok)))].spacing(10).into()
 }
 
-fn view_set(w: &CriteriaSetWindow) -> Element<'_, Message> {
+fn view_set(w: &CriteriaSetWindow, h: Length) -> Element<'_, Message> {
     let body = column![
         heading(SET_ICON, t!("Select a Criteria Set").into_owned(), t!("The pallet's criteria list shows the set's criteria.").into_owned()),
         card(t!("Criteria set").into_owned(), choice(w.sets.get(w.set).cloned().unwrap_or_default(), w.sets.clone(), Some(GradingDialogMsg::Set))),
     ]
     .spacing(10);
-    column![body, Space::new().height(Fill), footer("set", Some(msg(GradingDialogMsg::Ok)))].spacing(10).into()
+    column![body, Space::new().height(h), footer("set", Some(msg(GradingDialogMsg::Ok)))].spacing(10).into()
 }
 
-fn view_balance(w: &AutoBalanceWindow) -> Element<'_, Message> {
+fn view_balance(w: &AutoBalanceWindow, h: Length) -> Element<'_, Message> {
     let mut body = column![
         heading(BALANCE_ICON, t!("Auto-Balance Volumes").into_owned(), t!("The group is raised or lowered until fill less cut is the volume required.").into_owned()),
         card(t!("Required volume").into_owned(), field(&w.required, Some(GradingDialogMsg::Required))),
@@ -732,7 +732,7 @@ fn view_balance(w: &AutoBalanceWindow) -> Element<'_, Message> {
     if let Some(band) = error_band(&w.error) {
         body = body.push(band);
     }
-    column![body, Space::new().height(Fill), footer("balance", Some(msg(GradingDialogMsg::Ok)))].spacing(10).into()
+    column![body, Space::new().height(h), footer("balance", Some(msg(GradingDialogMsg::Ok)))].spacing(10).into()
 }
 
 /// One row of a criteria grid.
@@ -903,7 +903,7 @@ fn criteria_grid<'a>(
     grid.into()
 }
 
-fn view_criteria(w: &CriteriaWindow) -> Element<'_, Message> {
+fn view_criteria(w: &CriteriaWindow, h: Length) -> Element<'_, Message> {
     let c = &w.criteria;
     let session = c.record.is_none();
     let info = column![
@@ -924,7 +924,7 @@ fn view_criteria(w: &CriteriaWindow) -> Element<'_, Message> {
     if let Some(band) = error_band(&w.error) {
         body = body.push(band);
     }
-    column![scrollable(body).height(Fill), footer("criteria", Some(msg(GradingDialogMsg::Ok)))].spacing(10).into()
+    column![scrollable(body).height(h), footer("criteria", Some(msg(GradingDialogMsg::Ok)))].spacing(10).into()
 }
 
 /// One toolbar button: its icon, tooltip and message.
@@ -1113,7 +1113,7 @@ pub fn view_volume_panel<'a>(state: &'a VolumeTools, group: String, width: f32, 
     crate::ui::kit::palette(title_bar, scrollable(container(col).padding(6).width(Fill)).height(Fill), width)
 }
 
-fn view_grading_props(w: &GradingPropsWindow) -> Element<'_, Message> {
+fn view_grading_props(w: &GradingPropsWindow, h: Length) -> Element<'_, Message> {
     let group = w.groups.get(w.group);
     let styles = w.styles.clone();
     let info = column![
@@ -1162,10 +1162,10 @@ fn view_grading_props(w: &GradingPropsWindow) -> Element<'_, Message> {
         body = body.push(band);
     }
     let pick = button(small(t!("Select a Grading").into_owned())).on_press(msg(GradingDialogMsg::SelectGrading)).style(button_style(false)).padding([4, 10]);
-    column![scrollable(body).height(Fill), row![pick], footer("grading_props", Some(msg(GradingDialogMsg::Ok)))].spacing(10).into()
+    column![scrollable(body).height(h), row![pick], footer("grading_props", Some(msg(GradingDialogMsg::Ok)))].spacing(10).into()
 }
 
-fn view_group_props(w: &GroupPropsWindow) -> Element<'_, Message> {
+fn view_group_props(w: &GroupPropsWindow, h: Length) -> Element<'_, Message> {
     let has_surface = w.surface.is_some();
     let count = |rows: &[(String, usize)]| -> Element<'_, Message> {
         let mut c = column![].spacing(3);
@@ -1230,7 +1230,7 @@ fn view_group_props(w: &GroupPropsWindow) -> Element<'_, Message> {
     ]
     .spacing(6)
     .align_y(iced::Center);
-    column![scrollable(body).height(Fill), footer].spacing(10).into()
+    column![scrollable(body).height(h), footer].spacing(10).into()
 }
 
 /// The Grading Editor pallet: the grading's values, typed in place.

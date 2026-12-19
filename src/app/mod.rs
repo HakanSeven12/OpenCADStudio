@@ -1397,6 +1397,8 @@ pub(crate) struct DocTabsUi {
     /// The drawing tabs run across the window above the palettes instead
     /// of between them.
     file_tabs_above_docks: bool,
+    /// The drawing tabs run across the window above the ribbon.
+    file_tabs_above_ribbon: bool,
 }
 
 
@@ -3218,6 +3220,7 @@ impl OpenCADStudio {
                 doc_tab_layouts: None,
                 doc_tab_hover_gen: 0,
                 file_tabs_above_docks: false,
+                file_tabs_above_ribbon: false,
             },
             file_jobs: Box::new(FileJobs {
                 opening: None,

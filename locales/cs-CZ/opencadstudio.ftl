@@ -288,6 +288,7 @@ interface-settings =
     .below-title-bar = Pod záhlavím okna
     .menus-own-row = Příliš úzké: nabídky jsou na vlastním řádku.
     .file-tabs = Karty souborů
+    .above-ribbon = Nad pásem karet
     .above-palettes = Nad paletami
     .below-palettes = Pod paletami
     .command-line = Příkazový řádek

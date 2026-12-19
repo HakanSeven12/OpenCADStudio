@@ -286,6 +286,7 @@ interface-settings =
     .below-title-bar = Başlık çubuğunun altında
     .menus-own-row = Çok dar: menüler kendi satırında gösterilir.
     .file-tabs = Dosya sekmeleri
+    .above-ribbon = Şeridin üstünde
     .above-palettes = Paletlerin üstünde
     .below-palettes = Paletlerin altında
     .command-line = Komut satırı

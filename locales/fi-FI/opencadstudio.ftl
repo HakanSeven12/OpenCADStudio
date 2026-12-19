@@ -286,6 +286,7 @@ interface-settings =
     .below-title-bar = Otsikkorivin alla
     .menus-own-row = Liian kapea: valikot ovat omalla rivillään.
     .file-tabs = Tiedostovälilehdet
+    .above-ribbon = Above ribbon
     .above-palettes = Palettien yläpuolella
     .below-palettes = Palettien alapuolella
     .command-line = Komentorivi

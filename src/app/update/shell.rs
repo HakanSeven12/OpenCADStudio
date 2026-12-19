@@ -224,6 +224,7 @@ impl OpenCADStudio {
             ChromeMsg::DocTabsAboveDocks(on) => {
                 self.doc_tabs_ui.doc_tab_menu = false;
                 self.doc_tabs_ui.file_tabs_above_docks = on;
+                self.doc_tabs_ui.file_tabs_above_ribbon = false;
                 self.save_config();
                 Task::none()
             }

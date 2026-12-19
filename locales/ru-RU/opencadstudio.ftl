@@ -286,6 +286,7 @@ interface-settings =
     .below-title-bar = Под заголовком окна
     .menus-own-row = Слишком узко: меню показаны в отдельной строке.
     .file-tabs = Вкладки файлов
+    .above-ribbon = Над лентой
     .above-palettes = Над палитрами
     .below-palettes = Под палитрами
     .command-line = Командная строка

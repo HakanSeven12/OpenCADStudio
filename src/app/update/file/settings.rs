@@ -853,6 +853,7 @@ impl OpenCADStudio {
             show_external_references: self.panels_shown.show_external_references,
             show_file_tabs: self.panels_shown.show_file_tabs,
             file_tabs_above_docks: self.doc_tabs_ui.file_tabs_above_docks,
+            file_tabs_above_ribbon: self.doc_tabs_ui.file_tabs_above_ribbon,
             show_layout_tabs: self.panels_shown.show_layout_tabs,
             show_table_cell_panel: self.panels_shown.show_table_cell_panel,
             graphic_fills_on_current_layer: self.palettes.graphic_attributes.fill_on_current_layer,
@@ -953,6 +954,7 @@ impl OpenCADStudio {
         self.panels_shown.show_file_tabs = cfg.show_file_tabs;
         self.control.start_enabled = cfg.mcp_enabled;
         self.doc_tabs_ui.file_tabs_above_docks = cfg.file_tabs_above_docks;
+        self.doc_tabs_ui.file_tabs_above_ribbon = cfg.file_tabs_above_ribbon;
         self.ribbon.set_file_tabs(self.panels_shown.show_file_tabs);
         self.panels_shown.show_layout_tabs = cfg.show_layout_tabs;
         self.ribbon.set_layout_tabs(self.panels_shown.show_layout_tabs);

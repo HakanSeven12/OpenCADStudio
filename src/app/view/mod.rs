@@ -4488,6 +4488,21 @@ bg={bg_ms:.1}ms n={view_count}"
                     self.windows.title_bar_pressed,
                 ));
             }
+            let tabs_above_ribbon =
+                self.panels_shown.show_file_tabs && self.doc_tabs_ui.file_tabs_above_ribbon;
+            if tabs_above_ribbon {
+                col = col.push(doc_tab_bar(
+                    &self.tabs,
+                    main_idx,
+                    self.doc_tabs_ui.hovered_doc_tab,
+                    self.doc_tabs_ui.doc_tab_menu,
+                    true,
+                    #[cfg(not(target_arch = "wasm32"))]
+                    &self.windows.detached_tabs,
+                    #[cfg(not(target_arch = "wasm32"))]
+                    self.windows.tab_bar_drop_hover,
+                ));
+            }
             if self.clean_screen_saved.clean_screen {
                 // Clean screen keeps the menu row, led by the compact logo;
                 // under the app's title bar, which holds both, it is alone.
@@ -4525,7 +4540,10 @@ bg={bg_ms:.1}ms n={view_count}"
             // PERF; zero cost otherwise).
             mark("ribbon");
             // The ribbon's own 1 px bottom line runs across the docks too.
-            if self.panels_shown.show_file_tabs && self.doc_tabs_ui.file_tabs_above_docks {
+            if self.panels_shown.show_file_tabs
+                && self.doc_tabs_ui.file_tabs_above_docks
+                && !tabs_above_ribbon
+            {
                 col = col.push(doc_tab_bar(
                     &self.tabs,
                     main_idx,

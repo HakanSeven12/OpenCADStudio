@@ -286,6 +286,7 @@ interface-settings =
     .below-title-bar = ຢູ່ລຸ່ມແຖບຫົວເລື່ອງ
     .menus-own-row = ແຄບເກີນໄປ: ເມນູຈະສະແດງໃນແຖວຂອງມັນເອງ.
     .file-tabs = ແຖບໄຟລ໌
+    .above-ribbon = Above ribbon
     .above-palettes = ຢູ່ເທິງຈານສີ
     .below-palettes = ຢູ່ລຸ່ມຈານສີ
     .command-line = ແຖວຄຳສັ່ງ

@@ -286,6 +286,7 @@ interface-settings =
     .below-title-bar = Onder de titelbalk
     .menus-own-row = Te smal: de menu's staan in een eigen rij.
     .file-tabs = Bestandstabbladen
+    .above-ribbon = Boven het lint
     .above-palettes = Boven de paletten
     .below-palettes = Onder de paletten
     .command-line = Opdrachtregel

@@ -286,6 +286,7 @@ interface-settings =
     .below-title-bar = शीर्षक पट्टी के नीचे
     .menus-own-row = बहुत संकरा: मेनू अपनी अलग पंक्ति में दिखते हैं।
     .file-tabs = फ़ाइल टैब
+    .above-ribbon = Above ribbon
     .above-palettes = पैलेट के ऊपर
     .below-palettes = पैलेट के नीचे
     .command-line = कमांड लाइन

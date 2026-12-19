@@ -286,6 +286,7 @@ interface-settings =
     .below-title-bar = タイトル バーの下
     .menus-own-row = 幅が足りないため、メニューは専用の行に表示されます。
     .file-tabs = ファイル タブ
+    .above-ribbon = リボンの上
     .above-palettes = パレットの上
     .below-palettes = パレットの下
     .command-line = コマンド ライン

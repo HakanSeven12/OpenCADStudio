@@ -286,6 +286,7 @@ interface-settings =
     .below-title-bar = Sarlavha satri ostida
     .menus-own-row = Juda tor: menyular alohida qatorda körsatiladi.
     .file-tabs = Fayl varaqalari
+    .above-ribbon = Above ribbon
     .above-palettes = Palitralar ustida
     .below-palettes = Palitralar ostida
     .command-line = Buyruqlar satri

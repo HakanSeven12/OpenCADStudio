@@ -286,6 +286,7 @@ interface-settings =
     .below-title-bar = 제목 표시줄 아래에
     .menus-own-row = 너무 좁음: 메뉴가 별도의 줄에 표시됩니다.
     .file-tabs = 파일 탭
+    .above-ribbon = 리본 위
     .above-palettes = 팔레트 위에
     .below-palettes = 팔레트 아래에
     .command-line = 명령행

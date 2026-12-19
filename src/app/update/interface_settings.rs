@@ -72,6 +72,11 @@ impl OpenCADStudio {
             }
             InterfaceMsg::FileTabsAbove(above) => {
                 self.doc_tabs_ui.file_tabs_above_docks = above;
+                self.doc_tabs_ui.file_tabs_above_ribbon = false;
+                self.save_config();
+            }
+            InterfaceMsg::FileTabsAboveRibbon => {
+                self.doc_tabs_ui.file_tabs_above_ribbon = true;
                 self.save_config();
             }
             InterfaceMsg::CommandLineShown(shown) => {
@@ -189,6 +194,7 @@ impl OpenCADStudio {
             menus_fall_back,
             file_tabs_shown: self.panels_shown.show_file_tabs,
             file_tabs_above: self.doc_tabs_ui.file_tabs_above_docks,
+            file_tabs_above_ribbon: self.doc_tabs_ui.file_tabs_above_ribbon,
             command_line_shown: !self.prefs.command_line_hidden,
             status_bar_shown: !self.prefs.status_bar_hidden,
             minimize_pref: layout.minimize_pref,

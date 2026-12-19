@@ -286,6 +286,7 @@ interface-settings =
     .below-title-bar = Debajo de la barra de título
     .menus-own-row = Demasiado estrecha: los menús se muestran en su propia fila.
     .file-tabs = Fichas de archivo
+    .above-ribbon = Encima de la cinta
     .above-palettes = Encima de las paletas
     .below-palettes = Debajo de las paletas
     .command-line = Línea de comandos

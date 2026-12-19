@@ -286,6 +286,7 @@ interface-settings =
     .below-title-bar = Sotto la barra del titolo
     .menus-own-row = Troppo stretta: i menu sono su una riga propria.
     .file-tabs = Schede dei file
+    .above-ribbon = Sopra la barra multifunzione
     .above-palettes = Sopra le tavolozze
     .below-palettes = Sotto le tavolozze
     .command-line = Riga di comando

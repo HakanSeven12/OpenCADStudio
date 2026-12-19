@@ -286,6 +286,7 @@ interface-settings =
     .below-title-bar = أسفل شريط العنوان
     .menus-own-row = ضيق جدًا: تظهر القوائم في صف خاص بها.
     .file-tabs = علامات تبويب الملفات
+    .above-ribbon = Above ribbon
     .above-palettes = فوق اللوحات
     .below-palettes = أسفل اللوحات
     .command-line = سطر الأوامر

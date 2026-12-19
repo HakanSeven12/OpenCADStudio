@@ -286,6 +286,7 @@ interface-settings =
     .below-title-bar = 在標題列下方
     .menus-own-row = 寬度不足：功能表會顯示在獨立的一列。
     .file-tabs = 檔案頁籤
+    .above-ribbon = 功能區上方
     .above-palettes = 在選項板上方
     .below-palettes = 在選項板下方
     .command-line = 指令列

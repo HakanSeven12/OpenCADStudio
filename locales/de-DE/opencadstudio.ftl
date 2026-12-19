@@ -286,6 +286,7 @@ interface-settings =
     .below-title-bar = Unter der Titelleiste
     .menus-own-row = Zu schmal: Die Menüs stehen in einer eigenen Zeile.
     .file-tabs = Dateiregisterkarten
+    .above-ribbon = Über dem Menüband
     .above-palettes = Über den Paletten
     .below-palettes = Unter den Paletten
     .command-line = Befehlszeile

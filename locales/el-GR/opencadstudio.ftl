@@ -286,6 +286,7 @@ interface-settings =
     .below-title-bar = Κάτω από τη γραμμή τίτλου
     .menus-own-row = Πολύ στενό: τα μενού εμφανίζονται σε δική τους σειρά.
     .file-tabs = Καρτέλες αρχείων
+    .above-ribbon = Above ribbon
     .above-palettes = Πάνω από τις παλέτες
     .below-palettes = Κάτω από τις παλέτες
     .command-line = Γραμμή εντολών

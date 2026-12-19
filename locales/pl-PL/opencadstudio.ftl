@@ -286,6 +286,7 @@ interface-settings =
     .below-title-bar = Pod paskiem tytułu
     .menus-own-row = Za wąsko: menu są w osobnym wierszu.
     .file-tabs = Karty plików
+    .above-ribbon = Nad wstążką
     .above-palettes = Nad paletami
     .below-palettes = Pod paletami
     .command-line = Wiersz poleceń

@@ -286,6 +286,7 @@ interface-settings =
     .below-title-bar = Below title bar
     .menus-own-row = Too narrow: the menus show in a row of their own.
     .file-tabs = File tabs
+    .above-ribbon = Above ribbon
     .above-palettes = Above palettes
     .below-palettes = Below palettes
     .command-line = Command line

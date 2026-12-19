@@ -280,6 +280,7 @@ interface-settings =
     .below-title-bar = 在标题栏下方
     .menus-own-row = 宽度不足：菜单显示在单独的一行。
     .file-tabs = 文件选项卡
+    .above-ribbon = 功能区上方
     .above-palettes = 在选项板上方
     .below-palettes = 在选项板下方
     .command-line = 命令行

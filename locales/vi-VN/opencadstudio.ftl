@@ -286,6 +286,7 @@ interface-settings =
     .below-title-bar = Bên dưới thanh tiêu đề
     .menus-own-row = Quá hẹp: các menu hiện trên một hàng riêng.
     .file-tabs = Thẻ tệp
+    .above-ribbon = Above ribbon
     .above-palettes = Phía trên các bảng màu
     .below-palettes = Phía dưới các bảng màu
     .command-line = Dòng lệnh

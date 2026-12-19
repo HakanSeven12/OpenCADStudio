@@ -286,6 +286,7 @@ interface-settings =
     .below-title-bar = Под заглавната лента
     .menus-own-row = Твърде тясно: менютата са на отделен ред.
     .file-tabs = Раздели на файловете
+    .above-ribbon = Above ribbon
     .above-palettes = Над палитрите
     .below-palettes = Под палитрите
     .command-line = Команден ред

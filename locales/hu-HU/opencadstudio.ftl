@@ -280,6 +280,7 @@ interface-settings =
     .below-title-bar = A címsor alatt
     .menus-own-row = Túl keskeny: a menük külön sorban jelennek meg.
     .file-tabs = Fájllapok
+    .above-ribbon = Above ribbon
     .above-palettes = A paletták fölött
     .below-palettes = A paletták alatt
     .command-line = Parancssor

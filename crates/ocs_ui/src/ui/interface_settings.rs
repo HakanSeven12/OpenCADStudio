@@ -57,6 +57,8 @@ pub enum InterfaceMsg {
     FileTabsShown(bool),
     /// The file tabs above the palettes (`true`) or below.
     FileTabsAbove(bool),
+    /// The file tabs above the ribbon.
+    FileTabsAboveRibbon,
     CommandLineShown(bool),
     StatusBarShown(bool),
     MinimizeTo(MinimizePref),
@@ -102,6 +104,7 @@ pub struct Snapshot {
     pub menus_fall_back: bool,
     pub file_tabs_shown: bool,
     pub file_tabs_above: bool,
+    pub file_tabs_above_ribbon: bool,
     pub command_line_shown: bool,
     pub status_bar_shown: bool,
     pub minimize_pref: MinimizePref,
@@ -147,8 +150,10 @@ pub fn menu_bar_position_label(position: MenuBarPosition) -> String {
     }
 }
 
-fn file_tabs_label(above: bool) -> String {
-    if above {
+fn file_tabs_label(above_ribbon: bool, above: bool) -> String {
+    if above_ribbon {
+        crate::tr!("interface-settings", "above-ribbon")
+    } else if above {
         crate::tr!("interface-settings", "above-palettes")
     } else {
         crate::tr!("interface-settings", "below-palettes")
@@ -322,11 +327,12 @@ pub fn view<'a>(state: &State, snap: &Snapshot) -> Element<'a, Message> {
     let tabs_choice = choice(
         state,
         List::FileTabs,
-        [true, false]
-            .into_iter()
-            .map(|above| (file_tabs_label(above), InterfaceMsg::FileTabsAbove(above)))
+        std::iter::once((file_tabs_label(true, false), InterfaceMsg::FileTabsAboveRibbon))
+            .chain([true, false].into_iter().map(|above| {
+                (file_tabs_label(false, above), InterfaceMsg::FileTabsAbove(above))
+            }))
             .collect(),
-        &file_tabs_label(snap.file_tabs_above),
+        &file_tabs_label(snap.file_tabs_above_ribbon, snap.file_tabs_above),
         snap.file_tabs_shown,
     );
     bands = bands.push(form::check_row(

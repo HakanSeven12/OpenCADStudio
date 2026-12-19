@@ -1649,6 +1649,7 @@ impl OpenCADStudio {
         self.push_undo_snapshot(i, label);
         match c3d::add_tin_surface_edit(&mut self.tabs[i].scene.session.document, Handle::new(handle), operation) {
             Ok(()) => {
+                crate::entities::civil::refresh_elevation_ranges(&mut self.tabs[i].scene.session.document, Handle::new(handle));
                 self.tabs[i].scene.bump_entities(&[(Handle::new(handle), ChangeKind::Modified)]);
                 self.tabs[i].dirty = true;
             }

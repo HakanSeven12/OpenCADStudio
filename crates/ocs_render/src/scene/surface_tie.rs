@@ -1230,6 +1230,7 @@ pub fn update(document: &mut Document, insert: Handle) -> Result<TieReport, Stri
     if let Some(h) = surface {
         c3d::set_tin_surface_definitions(document, h, &surface_definitions(&tie), false)
             .map_err(refused)?;
+        ocs_model::entities::civil::refresh_elevation_ranges(document, h);
     }
     Ok(TieReport::of(&tie, surface))
 }

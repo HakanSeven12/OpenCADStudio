@@ -2535,7 +2535,7 @@ pub(in crate::app) fn site_error(p: &SitePropsWindow, taken: bool) -> Option<Str
 }
 
 /// Seconds since 1970 now.
-fn now_secs() -> f64 {
+pub(super) fn now_secs() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
 }
 

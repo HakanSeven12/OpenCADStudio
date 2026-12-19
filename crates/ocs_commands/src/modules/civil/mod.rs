@@ -28,6 +28,7 @@ pub mod quick_profile;
 pub mod water_drop;
 pub mod surface_tools;
 pub mod composite;
+pub mod surface_elevations;
 pub mod conform;
 pub mod conform_drainage;
 pub mod conform_string;
@@ -583,6 +584,7 @@ impl CadModule for CivilModule {
                                 ("SURFACEWATERSHEDS", "Watersheds", icon!("surfaces/watersheds")),
                                 ("SURFACECATCHMENT", "Catchment", icon!("surfaces/catchment")),
                                 ("SURFACESLOPEBANDS", "Slope Bands", icon!("surfaces/slopebands")),
+                                ("SURFACEELEVATIONS", "Elevation Colors", icon!("surfaces/elevations")),
                                 ("SURFACEELEVATIONBANDS", "Elevation Bands", icon!("surfaces/elevationbands")),
                                 ("SURFACEASPECTS", "Aspects", icon!("surfaces/aspects")),
                                 ("SURFACESLOPEARROWS", "Slope Arrows", icon!("surfaces/slopearrows")),

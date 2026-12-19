@@ -40,6 +40,9 @@ enum Then {
     ChangeGroup,
     /// Grading Group Properties of the group chosen.
     GroupProps,
+    /// A style list's Pick from Drawing asks again (its Site's window;
+    /// `true`: the fill style).
+    StylePick(bool),
 }
 
 /// The windows and pallets of the menu and each drawing's pallet state.
@@ -375,10 +378,18 @@ impl OpenCADStudio {
 
     /// Grading Group Properties' surface shown again (made or cleared).
     fn grading_group_props_refresh(&mut self) {
+        let unit = self.grading_doc().unit;
         let doc = &self.tabs[self.active_tab].scene.session.document;
         if let Some(GradingWindow::GroupProps(w)) = self.dialogs.grading_dialogs.windows.last_mut() {
-            let surface = grading::group_surfaces(doc, Handle::new(w.group)).0;
+            let g = Handle::new(w.group);
+            let surface = grading::group_surfaces(doc, g).0;
             w.surface = surface.map(|s| surface_text(doc, Some(s.value())));
+            // Measured: the tessellation shows the group's values once it
+            // has a surface (10.000m, 3.0000 (d) for a new one), zero again
+            // without.
+            let (spacing, angle) = if surface.is_some() { grading::tessellation_of(doc, g) } else { (0.0, 0.0) };
+            w.spacing = format!("{spacing:.3}{unit}");
+            w.angle = format!("{:.4} (d)", angle.to_degrees());
         }
     }
 
@@ -414,6 +425,12 @@ impl OpenCADStudio {
             _ => {}
         }
         d.windows.pop();
+        // Measured: Site's window gives the style pick's prompt back.
+        if let Some(Then::StylePick(fill)) = d.then {
+            d.then = None;
+            self.grading_pick_start(if fill { "fillstyle" } else { "cutstyle" });
+            return false;
+        }
         if d.windows.is_empty() {
             d.picked.clear();
             // Measured: Site's window and Grading Properties give the
@@ -431,6 +448,10 @@ impl OpenCADStudio {
     fn grading_pop(&mut self) {
         self.dialogs.grading_dialogs.windows.pop();
         self.reset_modal_geometry();
+        if let Some(Then::StylePick(fill)) = self.dialogs.grading_dialogs.then {
+            self.dialogs.grading_dialogs.then = None;
+            return self.grading_pick_start(if fill { "fillstyle" } else { "cutstyle" });
+        }
         if !self.dialogs.grading_dialogs.windows.is_empty() {
             self.active_modal = Some(ModalKind::Grading);
             return;
@@ -448,7 +469,7 @@ impl OpenCADStudio {
             Some(Then::CopyGrading) => self.start_grading_at(AtFor::Copy),
             Some(Then::Transition) => self.start_grading_transition(),
             Some(Then::Resume(what)) => self.start_grading_at(what),
-            Some(Then::ChangeGroup) | Some(Then::GroupProps) | None => {}
+            Some(Then::ChangeGroup) | Some(Then::GroupProps) | Some(Then::StylePick(_)) | None => {}
         }
     }
 
@@ -1281,6 +1302,10 @@ impl OpenCADStudio {
             }
             h => h.and_then(|h| u64::from_str_radix(h, 16).ok()),
         };
+        if (what == "cutstyle" || what == "fillstyle") && args.split_whitespace().nth(1) == Some("SITE") {
+            self.dialogs.grading_dialogs.then = Some(Then::StylePick(what == "fillstyle"));
+            return self.open_select_grading_group();
+        }
         if what == "elevations" {
             if let Some(h) = picked {
                 self.open_elevation_editor(Handle::new(h));
@@ -1482,6 +1507,7 @@ impl OpenCADStudio {
                 self.run_grading_command(i, Box::new(GradingPickCommand::new("features")));
             }
             "VOLUME" => self.open_grading_volume_tools(),
+            "VSELECTION" => self.dialogs.grading_dialogs.volume.selection = true,
             "DETACHED" => self.start_detached_grading_surface(),
             "EXPAND" => {
                 let d = self.grading_doc();
@@ -1605,7 +1631,12 @@ impl OpenCADStudio {
                     let doc = &self.tabs[i].scene.session.document;
                     let tessellation = grading::tessellation_of(doc, Handle::new(group));
                     if on {
+                        let name = group_name(doc, Some(group));
                         self.open_create_surface(Purpose::Grading(group, base, tessellation.0, tessellation.1));
+                        // Measured: the surface is named after the group.
+                        if let Some(s) = self.dialogs.surface_dialogs.create.as_mut() {
+                            s.name = name;
+                        }
                     } else {
                         self.push_undo_snapshot(i, "GRADINGGROUPPROPERTIES");
                         let doc = &mut self.tabs[i].scene.session.document;
@@ -2105,7 +2136,8 @@ impl OpenCADStudio {
             surface: surface.map(|s| surface_text(doc, Some(s.value()))),
             // Measured: without a surface the values show zero.
             spacing: if surface.is_some() { format!("{spacing:.3}{unit}") } else { format!("{:.3}{unit}", 0.0) },
-            angle: if surface.is_some() { format!("{angle:.4} (d)") } else { format!("{:.4} (d)", 0.0) },
+            // The group keeps the angle in radians; the window shows degrees.
+            angle: if surface.is_some() { format!("{:.4} (d)", angle.to_degrees()) } else { format!("{:.4} (d)", 0.0) },
             base_on: base.is_some(),
             base: base.and_then(|b| surfaces.iter().position(|s| s.1 == b.value())).unwrap_or(0),
             surfaces,
@@ -2147,6 +2179,7 @@ impl OpenCADStudio {
         if !(spacing > 0.0) || !(0.0..90.0).contains(&angle) {
             return self.group_props_failed(crate::t!("The tessellation values must be numbers.").into_owned());
         }
+        let angle = angle.to_radians();
         if new_base == base && grading::tessellation_of(doc, g) == (spacing, angle) {
             return true;
         }

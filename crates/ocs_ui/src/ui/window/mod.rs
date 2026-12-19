@@ -73,6 +73,7 @@ pub mod options;
 pub mod overkill;
 pub mod array_classic;
 pub mod composite_surface;
+pub mod surface_elevations;
 pub mod conform_surface;
 pub mod conform_string;
 pub mod conform_drainage;

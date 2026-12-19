@@ -37,7 +37,8 @@ pub fn clip_by_elevation(t: &[Vector3; 3], lo: f64, hi: f64) -> Vec<Vector3> {
             if inside(a.z) {
                 out.push(a);
             }
-            if inside(a.z) != inside(b.z) {
+            // A corner on the level is its own cut point.
+            if inside(a.z) != inside(b.z) && a.z != level && b.z != level {
                 let s = (level - a.z) / (b.z - a.z);
                 out.push(a + (b - a) * s);
             }

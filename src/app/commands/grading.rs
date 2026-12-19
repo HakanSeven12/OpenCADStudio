@@ -2226,7 +2226,8 @@ impl OpenCADStudio {
         };
         (0..v.len())
             .map(|k| ElevationRow {
-                station: crate::modules::civil::grading_tools::station_text(v[k].0, unit),
+                // Measured: the editor's stations carry no unit.
+                station: crate::modules::civil::grading_tools::station_text(v[k].0, unit).trim_end_matches(unit).to_string(),
                 elevation: format!("{:.p$}{unit}", v[k].1.point.z),
                 // Measured: the length of the segment ahead, on its first
                 // row; the grade back is looking back (falling ahead reads

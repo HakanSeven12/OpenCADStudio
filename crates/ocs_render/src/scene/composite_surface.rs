@@ -412,7 +412,7 @@ pub fn apply_create(
 }
 
 /// Puts the prepared composite in place of the composite `handle`; its
-/// name, description and style stay.
+/// name, description, style and elevation colors stay.
 pub fn apply_update(
     document: &mut Document,
     handle: Handle,
@@ -422,6 +422,7 @@ pub fn apply_update(
         None => {
             c3d::set_tin_surface_definitions(document, handle, &prepared.definitions, true)
                 .map_err(refused)?;
+            ocs_model::entities::civil::refresh_elevation_ranges(document, handle);
             ocs_model::entities::dispatch::set_entity_xdata(
                 document,
                 handle,
@@ -430,7 +431,12 @@ pub fn apply_update(
             );
         }
         Some(tin) => {
+            let ranges = ocs_model::entities::civil::elevation_ranges(document, handle);
             replace_static(document, handle, tin)?;
+            if !ranges.is_empty() {
+                ocs_model::entities::civil::set_elevation_ranges(document, handle, &ranges)
+                    .map_err(refused)?;
+            }
             ocs_model::entities::dispatch::set_entity_xdata(
                 document,
                 handle,

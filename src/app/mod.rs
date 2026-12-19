@@ -1241,6 +1241,8 @@ pub(crate) struct DialogStates {
     conform_surface_dialog: Option<crate::ui::window::conform_surface::State>,
     /// The CREATECOMPOSITESURFACE palette.
     pub(crate) composite_surface_dialog: Option<crate::ui::window::composite_surface::State>,
+    /// The SURFACEELEVATIONS panel.
+    pub(crate) surface_elevations_dialog: Option<crate::ui::window::surface_elevations::State>,
     conform_string_dialog: Option<crate::ui::window::conform_string::State>,
     conform_drainage_dialog: Option<crate::ui::window::conform_drainage::State>,
     mc_export_dialog: Option<crate::ui::window::mc_export::State>,
@@ -3147,6 +3149,7 @@ impl OpenCADStudio {
                 array_classic: None,
                 conform_surface_dialog: None,
                 composite_surface_dialog: None,
+                surface_elevations_dialog: None,
                 conform_string_dialog: None,
                 conform_drainage_dialog: None,
                 mc_export_dialog: None,

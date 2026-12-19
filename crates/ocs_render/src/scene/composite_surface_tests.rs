@@ -656,3 +656,22 @@ fn a_failed_rebuild_is_told_of_once_and_changes_nothing() {
         );
     }
 }
+
+/// A composite that is worked out again keeps its elevation colors,
+/// measured on its new triangles.
+#[test]
+fn elevation_colors_follow_an_updated_composite() {
+    use ocs_model::entities::civil::{elevation_ranges, set_elevation_ranges};
+    for method in Method::ALL {
+        let mut doc = drawing();
+        let a = surface(&mut doc, "A", (0.0, 0.0), (20.0, 10.0), level(2.5), no_hole);
+        let b = surface(&mut doc, "B", (40.0, 0.0), (50.0, 10.0), level(2.5), no_hole);
+        let h = create(&mut doc, &props("C"), method, &[a]).unwrap();
+        let ranges = [(Color::Index(1), 2.0, 3.0), (Color::Index(5), 3.0, 4.0)];
+        set_elevation_ranges(&mut doc, h, &ranges).unwrap();
+        update(&mut doc, h, method, &[a, b]).unwrap();
+        assert_eq!(elevation_ranges(&doc, h), ranges, "{method:?}");
+        let got = tin_record(&doc, h).unwrap().tin_elevation_ranges().unwrap();
+        assert!((got[0].area_2d - 300.0).abs() < 1e-6 && got[1].area_2d == 0.0, "{method:?}: {got:?}");
+    }
+}

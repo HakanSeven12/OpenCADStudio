@@ -84,7 +84,9 @@ fn outline(doc: &document::Document, h: Handle) -> Result<Vec<ocs_tin::Vector3>,
         }
         entity => super::quick_profile::object_path(doc, entity).ok_or_else(none)?,
     };
-    let (first, last) = (path[0], path[path.len() - 1]);
+    let (Some(first), Some(last)) = (path.first(), path.last()) else {
+        return Err(none());
+    };
     if path.len() < 4 || (first[0] - last[0]).hypot(first[1] - last[1]) > 1e-6 {
         return Err(none());
     }

@@ -867,7 +867,7 @@ impl CadCommand for GradingPickCommand {
 
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
         match self.what {
-            "group" => CmdResult::Dispatch(format!("{GRADING_PICK} group @ {} {}", pt.x, pt.y)),
+            "group" | "elevations" => CmdResult::Dispatch(format!("{GRADING_PICK} {} @ {} {}", self.what, pt.x, pt.y)),
             _ => CmdResult::NeedPoint,
         }
     }

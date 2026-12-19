@@ -1295,10 +1295,9 @@ pub fn volumes(document: &Document, group: Handle, base: Handle) -> Result<(f64,
 }
 
 /// Raises (negative: lowers) the footprints of the group's gradings by
-/// `dz`, lifts its infills with them and works the gradings out again;
-/// with `only`, just those of its footprints (and no infill). Returns how
-/// many footprints moved.
-pub fn raise(document: &mut Document, group: Handle, dz: f64, only: Option<&[Handle]>) -> Result<usize, String> {
+/// `dz`, lifts its infills with them and works the gradings out again.
+/// Returns how many footprints moved.
+pub fn raise(document: &mut Document, group: Handle, dz: f64) -> Result<usize, String> {
     if !dz.is_finite() {
         return Err("the height is not a number".into());
     }
@@ -1306,14 +1305,11 @@ pub fn raise(document: &mut Document, group: Handle, dz: f64, only: Option<&[Han
     for member in members_of(document, group) {
         let Some(entity) = document.get_entity(member) else { continue };
         if let Some(link) = link_of(entity) {
-            if only.is_some_and(|o| !o.contains(&link.footprint)) {
-                continue;
-            }
             gradings.push(member);
             if !footprints.contains(&link.footprint) {
                 footprints.push(link.footprint);
             }
-        } else if infill_of(entity).is_some() && only.is_none() {
+        } else if infill_of(entity).is_some() {
             infills.push(member);
         }
     }

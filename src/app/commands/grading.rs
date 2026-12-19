@@ -687,17 +687,10 @@ impl OpenCADStudio {
         }
     }
 
-    /// Selection's footprints (`None`: the entire group).
-    fn grading_selection(&self) -> Option<Vec<Handle>> {
-        let v = &self.dialogs.grading_dialogs.volume;
-        v.selection.then(|| v.selected.iter().map(|h| Handle::new(*h)).collect())
-    }
-
-    /// Raise (`up`) or Lower by the step: the entire group, or Selection's
-    /// footprints.
+    /// Raise (`up`) or Lower the entire group by the step (Selection
+    /// leaves it disabled, measured).
     fn grading_raise(&mut self, up: bool) {
-        let only = self.grading_selection();
-        if only.as_ref().is_some_and(Vec::is_empty) {
+        if self.dialogs.grading_dialogs.volume.selection {
             return;
         }
         let Some(group) = self.grading_group() else { return };
@@ -708,7 +701,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         self.push_undo_snapshot(i, "GRADINGVOLUMETOOLS");
         let doc = &mut self.tabs[i].scene.session.document;
-        match grading::raise(doc, Handle::new(group), if up { step } else { -step }, only.as_deref()) {
+        match grading::raise(doc, Handle::new(group), if up { step } else { -step }) {
             Ok(_) => {
                 self.tabs[i].dirty = true;
                 self.tabs[i].scene.bump_geometry();
@@ -741,7 +734,6 @@ impl OpenCADStudio {
         let Some(required) = volume_of(&self.tabs[i].scene.session.document, &w.required) else { return fail(self, crate::t!("Invalid input").into_owned()) };
         let Some(group) = self.grading_group() else { return };
         let group = Handle::new(group);
-        let only = self.grading_selection();
         let doc = &self.tabs[i].scene.session.document;
         let Some(base) = grading::group_surfaces(doc, group).1 else {
             return fail(self, crate::t!("Surfaces must be set in the Grading Group Properties to compute volumes").into_owned());
@@ -755,7 +747,7 @@ impl OpenCADStudio {
         let solved = (|| -> Result<bool, String> {
             let (mut x0, mut f0) = (0.0, gap(doc)?);
             let mut x1 = if f0 > 0.0 { -1.0 } else { 1.0 };
-            grading::raise(doc, group, x1 - at, only.as_deref())?;
+            grading::raise(doc, group, x1 - at)?;
             at = x1;
             let mut f1 = gap(doc)?;
             for _ in 0..30 {
@@ -769,7 +761,7 @@ impl OpenCADStudio {
                 if !x2.is_finite() || x2.abs() > 1e4 {
                     return Ok(false);
                 }
-                grading::raise(doc, group, x2 - at, only.as_deref())?;
+                grading::raise(doc, group, x2 - at)?;
                 at = x2;
                 (x0, f0, x1) = (x1, f1, x2);
                 f1 = gap(doc)?;
@@ -791,7 +783,7 @@ impl OpenCADStudio {
             }
             Ok(false) | Err(_) => {
                 // Back as it was.
-                let _ = grading::raise(doc, group, -at, only.as_deref());
+                let _ = grading::raise(doc, group, -at);
                 self.discard_last_undo_entry(i);
                 self.tabs[i].scene.bump_geometry();
                 fail(self, crate::t!("The volumes cannot be balanced by raising or lowering the group.").into_owned());
@@ -1271,7 +1263,15 @@ impl OpenCADStudio {
                 let mut xy = parts.filter_map(|v| v.parse::<f64>().ok());
                 let reach = self.tabs[i].scene.view_state.camera.borrow().ortho_size() as f64 * 2.0 * 0.01;
                 let doc = &self.tabs[i].scene.session.document;
-                xy.next().zip(xy.next()).and_then(|(x, y)| member_at(doc, [x, y], reach)).map(|h| h.value())
+                let tolerance = self.tabs[i].scene.world_per_pixel().map_or(0.0, |w| w as f64) * 5.0;
+                xy.next()
+                    .zip(xy.next())
+                    .and_then(|(x, y)| match what.as_str() {
+                        // A point on the line picks it.
+                        "elevations" => grading::footprint_at(doc, [x, y], tolerance.max(1e-6)),
+                        _ => member_at(doc, [x, y], reach),
+                    })
+                    .map(|h| h.value())
             }
             h => h.and_then(|h| u64::from_str_radix(h, 16).ok()),
         };
@@ -2221,15 +2221,18 @@ impl OpenCADStudio {
         let p = usize::try_from(doc.header.linear_unit_precision).unwrap_or(3).min(8);
         let unit = unit_of(doc);
         let grade = |a: &(f64, c3d::FeatureLineVertex), b: &(f64, c3d::FeatureLineVertex)| {
-            let run = b.0 - a.0;
+            let run = (b.0 - a.0).abs();
             if run.abs() < 1e-12 { String::new() } else { format!("{:.2}%", (b.1.point.z - a.1.point.z) / run * 100.0) }
         };
         (0..v.len())
             .map(|k| ElevationRow {
                 station: crate::modules::civil::grading_tools::station_text(v[k].0, unit),
                 elevation: format!("{:.p$}{unit}", v[k].1.point.z),
-                length: if k == 0 { String::new() } else { format!("{:.p$}{unit}", v[k].0 - v[k - 1].0) },
-                grade_back: if k == 0 { String::new() } else { grade(&v[k - 1], &v[k]) },
+                // Measured: the length of the segment ahead, on its first
+                // row; the grade back is looking back (falling ahead reads
+                // rising back).
+                length: v.get(k + 1).map(|n| format!("{:.p$}{unit}", n.0 - v[k].0)).unwrap_or_default(),
+                grade_back: if k == 0 { String::new() } else { grade(&v[k], &v[k - 1]) },
                 grade_ahead: v.get(k + 1).map(|n| grade(&v[k], n)).unwrap_or_default(),
                 elevation_point: v[k].1.elevation_point,
             })

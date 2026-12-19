@@ -1050,6 +1050,7 @@ pub fn view_tools_panel<'a>(state: &'a GradingTools, doc: &GradingDoc, names: &T
 /// The Grading Volume Tools pallet with its title bar.
 pub fn view_volume_panel<'a>(state: &'a VolumeTools, group: String, width: f32, chrome: crate::ui::dock::Chrome) -> Element<'a, Message> {
     let title_bar = crate::ui::dock::title_bar(crate::ui::dock::PanelId::GradingVolumeTools, t!("Grading Volume Tools").into_owned(), chrome);
+    let whole = !state.selection;
     let scope = row![
         button(small(t!("Entire Group").into_owned())).on_press(msg(GradingDialogMsg::Selection(false))).style(button_style(!state.selection)).padding([4, 8]),
         button(small(t!("Selection").into_owned())).on_press(msg(GradingDialogMsg::Selection(true))).style(button_style(state.selection)).padding([4, 8]),
@@ -1063,10 +1064,12 @@ pub fn view_volume_panel<'a>(state: &'a VolumeTools, group: String, width: f32, 
         bar(),
         scope,
         bar(),
-        tool_button(RAISE_ICON, t!("Raise the grading group").into_owned(), Some(GradingDialogMsg::Button("RAISE")), false),
-        tool_button(LOWER_ICON, t!("Lower the grading group").into_owned(), Some(GradingDialogMsg::Button("LOWER")), false),
-        text_input("", &state.step).on_input(|s| msg(GradingDialogMsg::Step(s))).size(11).padding([3, 6]).width(Length::Fixed(80.0)).style(field_style),
-        tool_button(BALANCE_ICON, t!("Auto-Balance").into_owned(), Some(GradingDialogMsg::Button("BALANCE")), false),
+        // Measured: Selection leaves Raise/Lower, the step and Auto-Balance
+        // disabled (a selection made does not enable them).
+        tool_button(RAISE_ICON, t!("Raise the grading group").into_owned(), whole.then_some(GradingDialogMsg::Button("RAISE")), false),
+        tool_button(LOWER_ICON, t!("Lower the grading group").into_owned(), whole.then_some(GradingDialogMsg::Button("LOWER")), false),
+        text_input("", &state.step).on_input_maybe(whole.then_some(|s| msg(GradingDialogMsg::Step(s)))).size(11).padding([3, 6]).width(Length::Fixed(80.0)).style(field_style),
+        tool_button(BALANCE_ICON, t!("Auto-Balance").into_owned(), whole.then_some(GradingDialogMsg::Button("BALANCE")), false),
         bar(),
         tool_button(
             if state.expanded { COLLAPSE_ICON } else { EXPAND_ICON },
@@ -1259,10 +1262,10 @@ pub fn view_elevations_panel<'a>(state: &'a ElevationEditor, rows: Vec<Elevation
         bar(),
         tool_button(DELETE_ICON, t!("Delete elevation point").into_owned(), points.then(|| e(E::Delete)), false),
         tool_button(SURFACE_ICON, t!("Elevations from surface").into_owned(), (any && !relative.is_empty()).then(|| e(E::FromSurface)), false),
-        tool_button(REVERSE_ICON, t!("Reverse the direction").into_owned(), shown.then(|| e(E::Reverse)), false),
+        tool_button(REVERSE_ICON, t!("Reverse the direction").into_owned(), any.then(|| e(E::Reverse)), false),
         bar(),
-        tool_button(BREAKS_ICON, t!("Show grade breaks only").into_owned(), shown.then(|| e(E::Breaks(!state.breaks_only))), state.breaks_only),
-        tool_button(UNSELECT_ICON, t!("Unselect all rows").into_owned(), any.then(|| e(E::Unselect)), false),
+        tool_button(BREAKS_ICON, t!("Show grade breaks only").into_owned(), Some(e(E::Breaks(!state.breaks_only))), state.breaks_only),
+        tool_button(UNSELECT_ICON, t!("Unselect all rows").into_owned(), Some(e(E::Unselect)), false),
     ]
     .spacing(3)
     .align_y(iced::Center);

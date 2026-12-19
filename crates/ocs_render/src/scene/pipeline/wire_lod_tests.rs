@@ -520,18 +520,22 @@ fn a_level_in_use_is_never_let_go_for_another() {
         Ok(Some(1))
     );
     // Four views at four steps draw three levels in every frame: the fourth
-    // finds no room, neither when asked for at the end of frame 10 (in use:
-    // drawn in it) nor landing in frame 11 (in use: drawn in the frame
-    // before), instead of throwing out one in use, which would be asked for
-    // again and throw out another.
-    let busy = [(1, at(10)), (2, at(10)), (3, at(10))];
-    assert_eq!(place(&busy, 4, 10), Err(()), "asked for");
-    assert_eq!(place(&busy, 4, 11 - 1), Err(()), "landing");
-    // A zoom passed through steps 1 to 3 and rests at 4: no view drew any
-    // of them in the frame it rests in, so the least recently drawn makes
-    // room, both ways, though the zoom crossed into step 4 a frame before.
+    // finds no room, neither when asked for at the end of frame 10 nor
+    // landing in frame 11 (in use: drawn in the frame or the one before, as
+    // views of other widgets may draw theirs later in a frame), instead of
+    // throwing out one in use, which would be asked for again and throw out
+    // another.
+    // Asked for at the end of frame 10, a view of a widget prepared later
+    // has not drawn its level yet.
+    let asked = [(1, at(10)), (2, at(10)), (3, at(9))];
+    assert_eq!(place(&asked, 4, 10 - 1), Err(()), "asked for");
+    let landing = [(1, at(10)), (2, at(10)), (3, at(10))];
+    assert_eq!(place(&landing, 4, 11 - 1), Err(()), "landing");
+    // A zoom passed through steps 1 to 3 and rests at 4: a view draws one
+    // level a frame, so the least recently drawn makes room, both ways,
+    // though the zoom crossed into step 4 a frame before.
     let crossed = [(1, at(5)), (2, at(7)), (3, at(9))];
-    assert_eq!(place(&crossed, 4, 10), Ok(Some(0)), "asked for");
+    assert_eq!(place(&crossed, 4, 10 - 1), Ok(Some(0)), "asked for");
     assert_eq!(place(&crossed, 4, 11 - 1), Ok(Some(0)), "landing");
 }
 

@@ -1177,16 +1177,22 @@ impl Primitive {
             // ready for it: one that lands makes another frame. A view at
             // rest asks for the levels it lacks.
             let lod_step = lod_step(vp, clip_size, headless);
-            let base_lod_mark = |inner: &crate::scene::pipeline::Pipeline,
-                                 owner: Option<&crate::scene::pipeline::Pipeline>| {
+            let base_lod_choice = |inner: &crate::scene::pipeline::Pipeline,
+                                   owner: Option<&crate::scene::pipeline::Pipeline>| {
                 let source = if inner.wire_borrowed { owner } else { Some(inner) };
                 source
                     .filter(|source| source.wire_arena_id == arena_content)
                     .and_then(|source| source.wire_arena.as_ref())
-                    .map_or(0, |arena| arena.lod_mark(lod_step, lod_now))
+                    .map_or((0, Vec::new()), |arena| arena.lod_choice(lod_step, lod_now))
             };
+            let base_lod_mark = |inner: &crate::scene::pipeline::Pipeline,
+                                 owner: Option<&crate::scene::pipeline::Pipeline>| {
+                base_lod_choice(inner, owner).0
+            };
+            let (base_mark, base_chosen) = base_lod_choice(inner, arena_owner);
             let lod_mark = inner.block_lod.choose(&inner.gpu_block_wires, lod_step, lod_now)
-                ^ base_lod_mark(inner, arena_owner);
+                ^ base_mark;
+            inner.block_lod.set_base_chosen(base_chosen);
             let lod_wires = || match &base_wires {
                 Some((_, base)) => Some(Arc::clone(base)),
                 None => vp.wires.upgrade(),
@@ -2498,8 +2504,10 @@ retained_contributors={}",
             }
             // Blocks uploaded again this frame have no level yet: the frame
             // is drawn as chosen now, and so is its signature.
+            let (base_mark, base_chosen) = base_lod_choice(inner, arena_owner);
             let lod_mark_after = inner.block_lod.choose(&inner.gpu_block_wires, lod_step, lod_now)
-                ^ base_lod_mark(inner, arena_owner);
+                ^ base_mark;
+            inner.block_lod.set_base_chosen(base_chosen);
             if lod_mark_after != lod_mark {
                 inner.render_sig = base_sig ^ lod_mark_after;
             }

@@ -500,6 +500,9 @@ struct LevelState {
     /// placed on the render thread, which knows the frame.
     landed: Vec<BlockLevel>,
     book: Book,
+    /// A level was put out of `ready` to make room since the last `shed`:
+    /// slots that still hold it forget it.
+    evicted: bool,
 }
 
 impl LevelState {
@@ -520,7 +523,10 @@ impl LevelState {
                     level.drawn.stamp(now);
                     let level = Arc::new(level);
                     match at {
-                        Some(index) => self.ready[index] = level,
+                        Some(index) => {
+                            self.ready[index] = level;
+                            self.evicted = true;
+                        }
                         None => self.ready.push(level),
                     }
                     Outcome::Built
@@ -562,17 +568,20 @@ impl BlockArenaLod {
     }
 
     /// Place the levels that landed, and let go of those off the screen and
-    /// not drawn for `idle` milliseconds; whether any went.
-    pub(crate) fn shed(&self, now: Now, idle: u64) -> bool {
+    /// not drawn for `idle` milliseconds, but for the ones in `retained`
+    /// (shown by a slot that keeps its frame); whether any went, here or to
+    /// make room since the last call.
+    pub(crate) fn shed(&self, now: Now, idle: u64, retained: &rustc_hash::FxHashSet<u64>) -> bool {
         let Ok(mut state) = self.state.lock() else {
             return false;
         };
         state.place_landed(now);
         let before = state.ready.len();
-        state
-            .ready
-            .retain(|level| !unused(level.drawn.get(), now, idle));
-        state.ready.len() != before
+        state.ready.retain(|level| {
+            !unused(level.drawn.get(), now, idle) || retained.contains(&level.id)
+        });
+        let evicted = std::mem::take(&mut state.evicted);
+        state.ready.len() != before || evicted
     }
 
     /// Bytes of the levels kept, and of those landed and not yet placed.
@@ -665,7 +674,7 @@ pub(crate) fn stage_block_level(
 }
 
 /// [`BlockArenaLod`]s a frame draws and the level each draws at, for a
-/// view's block batches.
+/// view's block batches, and the base arena levels it drew.
 #[derive(Default)]
 pub struct BlockLodChoice {
     /// The arenas' lods, in the order the batches meet them.
@@ -674,6 +683,8 @@ pub struct BlockLodChoice {
     /// address is not given to another list while it is compared.
     source: Weak<Vec<super::wire_gpu::BlockWireGpu>>,
     pub(crate) chosen: Vec<(u64, Arc<BlockLevel>)>,
+    /// The base arena levels drawn in the slot's last frame, by id.
+    base_chosen: Vec<u64>,
 }
 
 impl BlockLodChoice {
@@ -722,10 +733,12 @@ impl BlockLodChoice {
         mark
     }
 
-    /// Ask for the levels of `desired` the arenas lack, once every view of
-    /// frame `now` has drawn: only where the level would find room, so that
-    /// views at more steps than an arena keeps do not build one only to
-    /// throw it away.
+    /// Ask for the levels of `desired` the arenas lack, once the views of
+    /// frame `now` have drawn: only where the level would find room by the
+    /// rule it lands by (in use: drawn in this frame or the one before, as
+    /// views of other widgets may draw theirs after this one), so that views
+    /// at more steps than an arena keeps do not build one only to throw it
+    /// away.
     pub(crate) fn request(
         &self,
         pool: &LevelPool,
@@ -743,7 +756,8 @@ impl BlockLodChoice {
                 .map(|mut state| {
                     let wanted = !state.ready.iter().any(|level| level.step == desired)
                         && state.book.wants(desired, now.ms)
-                        && place(&state.kept(), desired, now.frame).is_ok();
+                        && place(&state.kept(), desired, now.frame.saturating_sub(1))
+                            .is_ok();
                     if wanted {
                         state.book.start(desired);
                     }
@@ -766,6 +780,20 @@ impl BlockLodChoice {
     /// chosen again before it draws, and a level let go meanwhile is freed.
     pub(crate) fn forget_chosen(&mut self) {
         self.chosen.clear();
+        self.base_chosen.clear();
+    }
+
+    /// Note the base arena levels the slot drew in its last frame.
+    pub(crate) fn set_base_chosen(&mut self, ids: Vec<u64>) {
+        self.base_chosen = ids;
+    }
+
+    /// The levels, block and base, the slot drew in its last frame.
+    pub(crate) fn chosen_ids(&self) -> impl Iterator<Item = u64> + '_ {
+        self.chosen
+            .iter()
+            .map(|(_, level)| level.id)
+            .chain(self.base_chosen.iter().copied())
     }
 }
 
@@ -868,34 +896,53 @@ pub fn levels_pending() -> bool {
     }
 }
 
-/// Bumped by every patch of a resident set ([`let_go_wires`]): a base job
-/// asked for before the last bump gathers nothing.
-static LET_GO: AtomicU64 = AtomicU64::new(0);
-/// Whether a base job holds a resident set right now, gathering its wires.
-static GATHERING: AtomicBool = AtomicBool::new(false);
+/// How many times patches asked to let go of each resident set, by the
+/// set's address (a job's weak reference keeps the address from being
+/// given to another set): a base job asked to let go of its set since it
+/// was asked for gathers nothing.
+static LET_GO: Mutex<Option<rustc_hash::FxHashMap<usize, u64>>> = Mutex::new(None);
+/// The resident set a base job holds right now, gathering its wires (its
+/// address; 0 for none).
+static GATHERING: AtomicUsize = AtomicUsize::new(0);
 
-/// A patch of a resident set is about to take it over (it can patch in
-/// place only while nothing else holds it): a level gathering wires lets
-/// them go and is asked for again once the drawing is quiet, and a job not
-/// started gathers nothing. Waits for that at most a quarter of a second.
-pub(crate) fn let_go_wires() {
+/// How many times patches asked to let go of the set at `address`.
+fn let_go_count(address: usize) -> u64 {
+    LET_GO
+        .lock()
+        .ok()
+        .and_then(|asks| asks.as_ref()?.get(&address).copied())
+        .unwrap_or(0)
+}
+
+/// A patch of `set` is about to take it over (it can patch in place only
+/// while nothing else holds it): a level gathering its wires lets them go
+/// and is asked for again once the drawing is quiet, and a job for it not
+/// started gathers nothing. Waits for that at most a quarter of a second;
+/// the gathering checks often and holds nothing while it waits for others.
+pub(crate) fn let_go_wires(set: &Arc<Vec<crate::scene::model::wire_model::WireModel>>) {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        LET_GO.fetch_add(1, Ordering::SeqCst);
-        if GATHERING.load(Ordering::SeqCst) {
+        let address = Arc::as_ptr(set) as usize;
+        if let Ok(mut asks) = LET_GO.lock() {
+            let asks = asks.get_or_insert_with(Default::default);
+            if asks.len() > 1024 {
+                // Every job asked for before then gathers nothing: they are
+                // asked for again.
+                asks.clear();
+            }
+            *asks.entry(address).or_default() += 1;
+        }
+        if GATHERING.load(Ordering::SeqCst) == address {
             let started = std::time::Instant::now();
-            while GATHERING.load(Ordering::SeqCst)
+            while GATHERING.load(Ordering::SeqCst) == address
                 && started.elapsed() < std::time::Duration::from_millis(250)
             {
                 std::thread::yield_now();
             }
         }
     }
-}
-
-/// Whether a patch asked for the resident sets since `asked`.
-fn let_go_since(asked: u64) -> bool {
-    LET_GO.load(Ordering::SeqCst) != asked
+    #[cfg(target_arch = "wasm32")]
+    let _ = set;
 }
 
 /// [`GATHERING`] while it lives. Declared before the resident set a job
@@ -903,15 +950,15 @@ fn let_go_since(asked: u64) -> bool {
 struct Gathering;
 
 impl Gathering {
-    fn start() -> Self {
-        GATHERING.store(true, Ordering::SeqCst);
+    fn start(address: usize) -> Self {
+        GATHERING.store(address, Ordering::SeqCst);
         Self
     }
 }
 
 impl Drop for Gathering {
     fn drop(&mut self) {
-        GATHERING.store(false, Ordering::SeqCst);
+        GATHERING.store(0, Ordering::SeqCst);
     }
 }
 
@@ -937,7 +984,7 @@ pub(crate) enum Job {
         wires: Weak<Vec<crate::scene::model::wire_model::WireModel>>,
         slabs: Vec<SlabSnap>,
         live: u64,
-        /// [`LET_GO`] when the job was asked for.
+        /// [`LET_GO`] for its set when the job was asked for.
         asked: u64,
         books: Arc<Mutex<BaseBooks>>,
         device: wgpu::Device,
@@ -1115,6 +1162,7 @@ impl LevelPool {
         if let Ok(mut books) = self.base.lock() {
             books.book(arena).start(step);
         }
+        let asked = let_go_count(wires.as_ptr() as usize);
         self.push(Job::Base {
             arena,
             gen,
@@ -1122,7 +1170,7 @@ impl LevelPool {
             wires,
             slabs,
             live,
-            asked: LET_GO.load(Ordering::SeqCst),
+            asked,
             books: Arc::clone(&self.base),
             device: device.clone(),
             queue: queue.clone(),
@@ -1296,40 +1344,39 @@ fn build_base_level(
     let started = std::time::Instant::now();
     let tolerance = tolerance(step);
     // Copy out the wires of each slab, then let the resident set go: it is
-    // held only while its wires are found and copied, and let go at once
-    // when a patch asks for it (`let_go_wires`).
+    // held only while its wires are found and copied, here, on this thread
+    // (waiting for the shared pool would hold it meanwhile), and let go at
+    // once when a patch asks for it (`let_go_wires`).
+    let address = wires.as_ptr() as usize;
+    let let_go = || let_go_count(address) != asked;
     let shells: Vec<Option<Vec<crate::scene::model::wire_model::WireModel>>> = {
-        let _gathering = Gathering::start();
-        if let_go_since(asked) {
+        let _gathering = Gathering::start(address);
+        if let_go() {
             return Err(Outcome::Dropped);
         }
         let wires = wires.upgrade().ok_or(Outcome::Dropped)?;
         let (regular, _) = super::wire_arena::split_wires(&wires);
-        if let_go_since(asked) {
+        if let_go() {
             return Err(Outcome::Dropped);
         }
         let runs = super::wire_arena::runs_by_handle(&regular).ok_or(Outcome::Dropped)?;
-        if let_go_since(asked) {
-            return Err(Outcome::Dropped);
-        }
-        let shells = crate::par::background(|| {
-            slabs
-                .par_iter()
-                .map(|slab| {
-                    if let_go_since(asked) {
-                        return None;
-                    }
-                    let run = runs.get(&slab.handle)?;
-                    (run.len() == slab.const_len as usize).then(|| {
+        let mut shells = Vec::with_capacity(slabs.len());
+        for (index, slab) in slabs.iter().enumerate() {
+            if index % 256 == 0 && let_go() {
+                return Err(Outcome::Dropped);
+            }
+            shells.push(
+                runs.get(&slab.handle)
+                    .filter(|run| run.len() == slab.const_len as usize)
+                    .map(|run| {
                         regular[run.clone()]
                             .iter()
                             .map(|wire| (*wire).clone())
                             .collect()
-                    })
-                })
-                .collect()
-        });
-        if let_go_since(asked) {
+                    }),
+            );
+        }
+        if let_go() {
             return Err(Outcome::Dropped);
         }
         shells
@@ -1440,10 +1487,10 @@ pub(crate) fn build_base_level_for_test(
     build_base_level(step, gen, wires, slabs, live, asked, device, queue)
 }
 
-/// [`LET_GO`] now, for tests.
+/// [`LET_GO`] of `set` now, for tests.
 #[cfg(test)]
-pub(crate) fn let_go_count() -> u64 {
-    LET_GO.load(Ordering::SeqCst)
+pub(crate) fn let_go_count_of(set: &Arc<Vec<crate::scene::model::wire_model::WireModel>>) -> u64 {
+    let_go_count(Arc::as_ptr(set) as usize)
 }
 
 #[cfg(test)]

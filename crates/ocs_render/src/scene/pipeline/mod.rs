@@ -5227,21 +5227,26 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.targets_released = true;
     }
 
+    /// Forget the cull ranges and the levels of detail chosen for the last
+    /// frame this slot drew: a level let go since is freed, and the next
+    /// frame that draws the slot culls and chooses again. A slot that draws
+    /// a whole upload, with no arena to cull, keeps it: it holds no level.
+    pub(in crate::scene) fn forget_level_ranges(&mut self) {
+        self.block_lod.forget_chosen();
+        let culls_an_arena = self.wire_borrowed
+            || (self.wire_arena_id != u64::MAX && self.wire_arena_id == self.cached_arena_id);
+        if culls_an_arena {
+            self.gpu_wires = std::sync::Arc::new(Vec::new());
+            self.wire_cull_key = (u64::MAX, u64::MAX, 0, 0);
+            self.wire_cull_view = None;
+        }
+    }
+
     /// Forget the draw and highlight ranges this slot holds over an arena it
     /// does not own: the arena of the slot it borrows from, or the one it has
     /// just handed over. Kept, they would keep that arena alive after its
     /// owner rebuilt it. The next frame that draws this viewport culls and
     /// tints them again, as a camera change and a new selection do.
-    /// Forget the cull ranges and the levels of detail chosen for the last
-    /// frame this slot drew: a level let go since is freed, and the next
-    /// frame that draws the slot culls and chooses again.
-    pub(in crate::scene) fn forget_level_ranges(&mut self) {
-        self.block_lod.forget_chosen();
-        self.gpu_wires = std::sync::Arc::new(Vec::new());
-        self.wire_cull_key = (u64::MAX, u64::MAX, 0, 0);
-        self.wire_cull_view = None;
-    }
-
     pub(in crate::scene) fn forget_arena_ranges(&mut self) {
         self.block_lod = Default::default();
         self.gpu_wires = std::sync::Arc::new(Vec::new());
@@ -7023,21 +7028,33 @@ impl MultiPipeline {
     /// slot's base and block arenas. A slot drawn neither in this frame nor
     /// the one before (other widgets may still draw theirs in this frame)
     /// then forgets the ranges and levels it held over them, so that the
-    /// memory of a level let go is freed; it culls and chooses again before
-    /// it draws. Whether any went.
+    /// memory of a level let go (or put out to make room) is freed; it culls
+    /// and chooses again before it draws. Whether any went.
     pub(crate) fn shed_lod_levels(
         &mut self,
         now: wire_lod::Now,
         idle: u64,
         reserved: &[usize],
     ) -> bool {
+        // Idle levels a slot that keeps its frame shows stay: a window not
+        // drawn for a while (another window drew the frames) shows them on
+        // its next frame. Memory pressure (no idle time) lets them go too.
+        let retained: rustc_hash::FxHashSet<u64> = if idle == 0 {
+            Default::default()
+        } else {
+            self.inners
+                .iter()
+                .filter(|inner| !inner.targets_released)
+                .flat_map(|inner| inner.block_lod.chosen_ids())
+                .collect()
+        };
         let mut shed = false;
         for inner in &mut self.inners {
             if let Some(arena) = inner.wire_arena.as_mut() {
-                shed |= arena.shed_levels(now, idle);
+                shed |= arena.shed_levels(now, idle, &retained);
             }
             for lod in wire_lod::block_lods(&inner.gpu_block_wires) {
-                shed |= lod.shed(now, idle);
+                shed |= lod.shed(now, idle, &retained);
             }
         }
         if shed {

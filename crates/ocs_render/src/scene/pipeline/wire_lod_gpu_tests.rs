@@ -287,27 +287,104 @@ fn a_level_built_before_an_edit_blanks_what_the_edit_changed() {
 fn a_level_asked_for_before_an_edit_lets_the_wires_go() {
     let (device, queue) = device();
     let wires = std::sync::Arc::new(dense_circles(0.0));
-    let asked = super::wire_lod::let_go_count();
-    // A patch of the resident set comes before the job gathers its wires.
-    super::wire_lod::let_go_wires();
-    let level = super::wire_lod::build_base_level_for_test(
-        0,
-        0,
-        &std::sync::Arc::downgrade(&wires),
-        &[],
-        0,
-        asked,
-        &device,
-        &queue,
-    );
+    let other = std::sync::Arc::new(dense_circles(1.0));
+    let build = |asked: u64| {
+        super::wire_lod::build_base_level_for_test(
+            0,
+            0,
+            &std::sync::Arc::downgrade(&wires),
+            &[],
+            0,
+            asked,
+            &device,
+            &queue,
+        )
+    };
+    // A patch of another set leaves the job alone: it gathers (nothing to
+    // keep here, so it turns the level down).
+    let asked = super::wire_lod::let_go_count_of(&wires);
+    super::wire_lod::let_go_wires(&other);
     assert!(matches!(
-        level,
+        build(asked),
+        Err(super::wire_lod::Outcome::TooMuch)
+    ));
+    // A patch of its own set before the job gathers: it gathers nothing.
+    super::wire_lod::let_go_wires(&wires);
+    assert!(matches!(
+        build(asked),
         Err(super::wire_lod::Outcome::Dropped)
     ));
     assert_eq!(
         std::sync::Arc::strong_count(&wires),
         1,
         "the set has no other owner"
+    );
+}
+
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_level_built_before_an_object_moved_and_went_draws_none_of_it() {
+    let (device, queue) = device();
+    let layout = WireConst::bind_group_layout(&device);
+    let mut wires = std::sync::Arc::new(dense_circles(0.0));
+    let refs: Vec<&WireModel> = wires.iter().collect();
+    let depths: rustc_hash::FxHashMap<u64, [f32; 2]> = (0..300u64)
+        .map(|k| (1000 + k, [k as f32 * 1e-4, 0.0]))
+        .collect();
+    let mut arena =
+        PersistentWireArena::build(&device, &queue, &refs, &depths, Some(&layout), false).unwrap();
+    let (view_rot, _) = view();
+    let step = view_step(view_rot, [800, 600]).unwrap();
+    let pool = LevelPool::default();
+    arena.request_levels(step, &wires, &pool, &device, &queue, NOW);
+    let built = landed(&pool);
+    let handle = document::Handle::new(1005);
+    let (level_buffer, old) = {
+        let level = &built[0].1;
+        let kept = level.slabs.get(&handle).expect("in the level");
+        (level.inst_buf.clone(), (kept.inst_off, kept.inst_len))
+    };
+    // Before the level is installed, circle 5 gets more segments (it moves
+    // to the arena's tail, its old constant slots left as they were)...
+    let center = [5.0 * 25.0, 0.0];
+    let points = (0..=600)
+        .map(|i| {
+            let a = i as f64 / 600.0 * std::f64::consts::TAU;
+            [center[0] + 10.0 * a.cos(), center[1] + 10.0 * a.sin(), 0.0]
+        })
+        .collect();
+    std::sync::Arc::make_mut(&mut wires)[5] =
+        WireModel::solid_f64("1005".to_string(), points, [1.0; 4], false);
+    let runs: rustc_hash::FxHashMap<document::Handle, Vec<&WireModel>> =
+        [(handle, vec![&wires[5]])].into_iter().collect();
+    assert!(arena.patch(
+        &queue,
+        &[(handle, crate::scene::ChangeKind::Modified)],
+        &runs,
+        false,
+        false,
+        &depths,
+        &mut None,
+    ));
+    // ...and is erased.
+    let none: rustc_hash::FxHashMap<document::Handle, Vec<&WireModel>> = Default::default();
+    assert!(arena.patch(
+        &queue,
+        &[(handle, crate::scene::ChangeKind::Removed)],
+        &none,
+        false,
+        false,
+        &depths,
+        &mut None,
+    ));
+    for (id, level) in built {
+        install(&mut arena, id, level, &queue);
+    }
+    assert!(arena.level_range(handle).is_none());
+    let blank = read(&device, &queue, &level_buffer, old.0, old.1);
+    assert!(
+        blank.iter().all(|&byte| byte == 0),
+        "the erased circle's old instances are blank"
     );
 }
 
@@ -375,39 +452,88 @@ fn a_block_arena_keeps_its_levels_while_a_view_draws_them() {
         frame,
         ms: frame * 16,
     };
+    let none = rustc_hash::FxHashSet::default();
     for step in [-3, -2, -1] {
         lod.land_for_test(step, &device, &queue, layout);
     }
     // Placed by the next frame that draws the arena; three views draw a
     // level each.
+    let mut ids = Vec::new();
     for step in [-3, -2, -1] {
         let level = lod.chosen(step, at(10)).expect("placed");
         assert_eq!(level.step, step);
+        ids.push(level.id);
     }
     // A fourth step lands while the three are drawn: no room for it.
     lod.land_for_test(0, &device, &queue, layout);
     assert!(lod.chosen(0, at(11)).is_none(), "no room for a fourth");
     assert_eq!(lod.kept_steps(), vec![-3, -2, -1]);
     // The views move on to step -1: the others go once idle, never the one
-    // drawn.
+    // drawn, nor one a slot keeping its frame shows (another window, say).
     for frame in 12..15 {
         lod.chosen(-1, at(frame));
     }
-    assert!(!lod.shed(at(15), IDLE_MS), "not idle long enough");
+    assert!(!lod.shed(at(15), IDLE_MS, &none), "not idle long enough");
     let later = Now {
         frame: 16,
         ms: at(10).ms + IDLE_MS,
     };
     lod.chosen(-1, later);
-    assert!(lod.shed(later, IDLE_MS));
+    let shown_elsewhere: rustc_hash::FxHashSet<u64> = [ids[0]].into_iter().collect();
+    assert!(lod.shed(later, IDLE_MS, &shown_elsewhere));
+    assert_eq!(lod.kept_steps(), vec![-3, -1]);
+    // Under memory pressure, off the screen goes, wherever it is shown.
+    assert!(lod.shed(later, 0, &none));
     assert_eq!(lod.kept_steps(), vec![-1]);
     // A window left alone for an hour: the level it shows stays.
     let back = Now {
         frame: 17,
         ms: later.ms + 3_600_000,
     };
-    assert!(!lod.shed(back, IDLE_MS));
+    assert!(!lod.shed(back, IDLE_MS, &none));
     assert_eq!(lod.kept_steps(), vec![-1]);
+    // A level put out to make room is told, so that slots holding it let it
+    // go: two more steps fill the arena, a third replaces one off the
+    // screen.
+    for (step, frame) in [(-3, 18), (-2, 19)] {
+        lod.land_for_test(step, &device, &queue, layout);
+        assert!(lod.chosen(step, at(frame)).is_some());
+        lod.shed(at(frame), IDLE_MS, &none);
+    }
+    lod.land_for_test(0, &device, &queue, layout);
+    assert!(lod.chosen(0, at(30)).is_some(), "room made");
+    assert!(lod.shed(at(30), IDLE_MS, &none), "one was put out");
+    assert!(!lod.shed(at(30), IDLE_MS, &none), "told once");
+}
+
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_slot_drawing_a_whole_upload_keeps_it_when_levels_go() {
+    let (device, queue) = device();
+    let mut slot = super::Pipeline::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm);
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("upload"),
+        size: 64,
+        usage: wgpu::BufferUsages::VERTEX,
+        mapped_at_creation: false,
+    });
+    let upload = std::sync::Arc::new(vec![super::WireGpu {
+        instance_buffer: buffer,
+        first_instance: 0,
+        instance_count: 1,
+        is_3d_mesh_edge: false,
+        const_bind_group: None,
+        const_buffer: None,
+    }]);
+    // A whole upload of the content, with no arena to cull it again.
+    slot.gpu_wires = std::sync::Arc::clone(&upload);
+    assert_eq!(slot.wire_arena_id, u64::MAX);
+    slot.forget_level_ranges();
+    assert!(std::sync::Arc::ptr_eq(&slot.gpu_wires, &upload), "kept");
+    // A slot drawing a borrowed arena culls it again: its ranges go.
+    slot.wire_borrowed = true;
+    slot.forget_level_ranges();
+    assert!(slot.gpu_wires.is_empty());
 }
 
 /// `len` instances of `buffer` from `start`, read back.

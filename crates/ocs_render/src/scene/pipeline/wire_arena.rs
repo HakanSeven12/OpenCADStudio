@@ -132,6 +132,9 @@ pub struct WireArena {
     /// Levels of detail: the slabs' instances thinned to a zoom step, drawn
     /// with this arena's constants.
     levels: Vec<super::wire_lod::WireLevel>,
+    /// A level was put out to make room since the last `shed_levels`: slots
+    /// that still hold it forget it.
+    levels_evicted: bool,
     /// Whether this arena's wires are 3D mesh/solid edges (`is_3d_mesh_edge` on
     /// the draw batch): the draw loop hides them in clean-shaded modes and draws
     /// them black in filled-with-edges modes. The regular and mesh-edge subsets
@@ -680,6 +683,7 @@ impl WireArena {
             lod_id: super::wire_lod::next_id(),
             patch_gen: 0,
             levels: Vec::new(),
+            levels_evicted: false,
             mesh_edge: self.mesh_edge,
             order_sensitive: self.order_sensitive,
         })
@@ -1016,6 +1020,7 @@ impl WireArena {
             lod_id: super::wire_lod::next_id(),
             patch_gen: 0,
             levels: Vec::new(),
+            levels_evicted: false,
             mesh_edge,
             order_sensitive: order_sensitive(wires, depth_map),
         })
@@ -1526,7 +1531,10 @@ impl WireArena {
         // The view that asked for it draws it in this frame.
         level.stamp(now);
         match at {
-            Some(index) => self.levels[index] = level,
+            Some(index) => {
+                self.levels[index] = level;
+                self.levels_evicted = true;
+            }
             None => self.levels.push(level),
         }
         true
@@ -1537,11 +1545,7 @@ impl WireArena {
     fn blank_stale(&self, level: &mut super::wire_lod::WireLevel, queue: &wgpu::Queue) {
         let mut writes = WriteBatch::default();
         level.slabs.retain(|handle, kept| {
-            // Hidden (vacant) or removed: drawn nowhere, its constants hidden.
-            let stands = self
-                .slabs
-                .get(handle)
-                .is_none_or(|slab| Self::stands_for(kept, slab));
+            let stands = Self::level_slab_stands(&self.slabs, &self.vacant, handle, kept);
             if !stands {
                 let blanks = vec![blank_instance(); kept.inst_len as usize];
                 Self::write_insts(&mut writes, kept.inst_off, &blanks);
@@ -1552,18 +1556,45 @@ impl WireArena {
     }
 
     /// Let go of the levels off the screen in frame `now` and not drawn for
-    /// `idle` milliseconds; whether any went.
-    fn shed_levels(&mut self, now: super::wire_lod::Now, idle: u64) -> bool {
+    /// `idle` milliseconds, but for the ones in `retained` (shown by a slot
+    /// that keeps its frame); whether any went, here or to make room since
+    /// the last call.
+    fn shed_levels(
+        &mut self,
+        now: super::wire_lod::Now,
+        idle: u64,
+        retained: &rustc_hash::FxHashSet<u64>,
+    ) -> bool {
         let before = self.levels.len();
-        self.levels
-            .retain(|level| !super::wire_lod::unused(level.drawn(), now, idle));
-        self.levels.len() != before
+        self.levels.retain(|level| {
+            !super::wire_lod::unused(level.drawn(), now, idle) || retained.contains(&level.id)
+        });
+        let evicted = std::mem::take(&mut self.levels_evicted);
+        self.levels.len() != before || evicted
     }
 
     /// Whether a level's instances `kept` still stand for `slab`: built from
     /// the same instances at the same constant slots.
     fn stands_for(kept: &super::wire_lod::LevelSlab, slab: &Slab) -> bool {
         slab.geometry != 0 && kept.geometry == slab.geometry && kept.const_off == slab.const_off
+    }
+
+    /// Whether a level's instances `kept` of `handle` may stay: they stand
+    /// for its slab, or for the slab hidden in place (vacant, its constants
+    /// hidden). A slab removed, or moved before it was hidden, left constant
+    /// slots that may still draw: its instances are blanked.
+    fn level_slab_stands(
+        slabs: &FxHashMap<Handle, Slab>,
+        vacant: &FxHashMap<Handle, Slab>,
+        handle: &Handle,
+        kept: &super::wire_lod::LevelSlab,
+    ) -> bool {
+        match slabs.get(handle) {
+            Some(slab) => Self::stands_for(kept, slab),
+            None => vacant
+                .get(handle)
+                .is_some_and(|slab| Self::stands_for(kept, slab)),
+        }
     }
 
     /// `level`'s range of the slab of `handle`, when it still stands for it.
@@ -1634,12 +1665,7 @@ impl WireArena {
                 let Some(kept) = level.slabs.get(handle).copied() else {
                     continue;
                 };
-                // Hidden (vacant) or removed: drawn nowhere, its constants
-                // hidden.
-                let stands = self
-                    .slabs
-                    .get(handle)
-                    .is_none_or(|slab| Self::stands_for(&kept, slab));
+                let stands = Self::level_slab_stands(&self.slabs, &self.vacant, handle, &kept);
                 if !stands {
                     let blanks = vec![blank_instance(); kept.inst_len as usize];
                     Self::write_insts(&mut writes, kept.inst_off, &blanks);
@@ -2720,17 +2746,25 @@ impl PersistentWireArena {
     /// A mark of the levels of detail a view at `desired` draws in frame
     /// `now`, for the frame's signature: 0 for the full detail.
     pub fn lod_mark(&self, desired: Option<i32>, now: super::wire_lod::Now) -> u64 {
+        self.lod_choice(desired, now).0
+    }
+
+    /// [`Self::lod_mark`] and the levels drawn, by id.
+    pub fn lod_choice(&self, desired: Option<i32>, now: super::wire_lod::Now) -> (u64, Vec<u64>) {
         let PersistentWireArenaKind::Indexed(arenas) = &self.inner else {
-            return 0;
+            return (0, Vec::new());
         };
-        arenas
+        let mut ids = Vec::new();
+        let mark = arenas
             .iter()
             .filter_map(|arena| {
-                arena
-                    .level_for(desired, now)
-                    .map(|level| arena.lod_id ^ level.id)
+                arena.level_for(desired, now).map(|level| {
+                    ids.push(level.id);
+                    arena.lod_id ^ level.id
+                })
             })
-            .fold(0, |mark, part| mark.rotate_left(7) ^ part)
+            .fold(0u64, |mark, part| mark.rotate_left(7) ^ part);
+        (mark, ids)
     }
 
     /// [`Self::wire_gpus_visible`] drawing each part's level of detail for
@@ -2791,12 +2825,18 @@ impl PersistentWireArena {
     }
 
     /// Let go of the levels off the screen in frame `now` and not drawn for
-    /// `idle` milliseconds; whether any went.
-    pub fn shed_levels(&mut self, now: super::wire_lod::Now, idle: u64) -> bool {
+    /// `idle` milliseconds, but for those in `retained`; whether any went,
+    /// here or to make room since the last call.
+    pub fn shed_levels(
+        &mut self,
+        now: super::wire_lod::Now,
+        idle: u64,
+        retained: &rustc_hash::FxHashSet<u64>,
+    ) -> bool {
         let mut shed = false;
         if let PersistentWireArenaKind::Indexed(arenas) = &mut self.inner {
             for arena in arenas {
-                shed |= arena.shed_levels(now, idle);
+                shed |= arena.shed_levels(now, idle, retained);
             }
         }
         shed
@@ -2862,10 +2902,12 @@ impl PersistentWireArena {
                 level.step == step
                     && (level.gen == arena.patch_gen || !arena.level_cull(level).any_uncovered)
             });
-            // A level drawn in this frame is in use; one drawn only in the
-            // frame before was left by its views and makes room.
+            // Only where the level would find room by the rule it lands by:
+            // drawn in this frame or the one before is in use (views of other
+            // widgets may draw theirs after this one).
             if current
-                || super::wire_lod::place(&arena.kept_levels(), step, now.frame).is_err()
+                || super::wire_lod::place(&arena.kept_levels(), step, now.frame.saturating_sub(1))
+                    .is_err()
             {
                 continue;
             }

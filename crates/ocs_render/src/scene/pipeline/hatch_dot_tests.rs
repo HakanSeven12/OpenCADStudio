@@ -52,6 +52,7 @@ struct Frame {
     rgba: Vec<u8>,
     view_rot: glam::Mat4,
     eye: glam::DVec3,
+    size: u32,
 }
 
 impl Frame {
@@ -61,12 +62,23 @@ impl Frame {
         hatches: Vec<HatchModel>,
         style: impl FnOnce(&mut Uniforms),
     ) -> Self {
+        Self::draw_on(device, queue, hatches, 100.0, style)
+    }
+
+    /// [`Self::draw`] of a view `span` units across.
+    fn draw_on(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        hatches: Vec<HatchModel>,
+        span: f32,
+        style: impl FnOnce(&mut Uniforms),
+    ) -> Self {
         let mut pipeline = Pipeline::new(device, queue, wgpu::TextureFormat::Rgba8Unorm);
         let bounds = Rectangle::with_size(Size::new(SIZE as f32, SIZE as f32));
         let mut camera = Camera::default();
         camera.fit_to_bounds(
             glam::Vec3::new(0.0, 0.0, 0.0),
-            glam::Vec3::new(100.0, 100.0, 0.0),
+            glam::Vec3::new(span, span, 0.0),
             1.0,
         );
         let mut uniforms = Uniforms::new(&camera, bounds, false);
@@ -77,14 +89,14 @@ impl Frame {
         pipeline.upload_uniforms(device, queue, &uniforms);
         pipeline.upload_hatches(device, queue, &hatches);
         pipeline.compute_hatch_lod(queue, view_rot, eye, SIZE, SIZE);
-        let size = wgpu::Extent3d {
+        let extent = wgpu::Extent3d {
             width: SIZE,
             height: SIZE,
             depth_or_array_layers: 1,
         };
         let target = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("hatch dots"),
-            size,
+            size: extent,
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -132,7 +144,7 @@ impl Frame {
                     rows_per_image: Some(SIZE),
                 },
             },
-            size,
+            extent,
         );
         queue.submit([encoder.finish()]);
         let (tx, rx) = std::sync::mpsc::channel();
@@ -147,6 +159,7 @@ impl Frame {
             rgba,
             view_rot,
             eye,
+            size: SIZE,
         }
     }
 
@@ -159,13 +172,13 @@ impl Frame {
         )
         .expect("on screen");
         [
-            (ndc.x + 1.0) * 0.5 * SIZE as f32,
-            (1.0 - ndc.y) * 0.5 * SIZE as f32,
+            (ndc.x + 1.0) * 0.5 * self.size as f32,
+            (1.0 - ndc.y) * 0.5 * self.size as f32,
         ]
     }
 
     fn pixel(&self, x: usize, y: usize) -> [u8; 4] {
-        let i = (y * SIZE as usize + x) * 4;
+        let i = (y * self.size as usize + x) * 4;
         [
             self.rgba[i],
             self.rgba[i + 1],
@@ -179,8 +192,8 @@ impl Frame {
     fn around(&self, x: f32, y: f32, reach: f32) -> Vec<[u8; 4]> {
         let [px, py] = self.at(x, y);
         let mut out = Vec::new();
-        for j in 0..SIZE as usize {
-            for i in 0..SIZE as usize {
+        for j in 0..self.size as usize {
+            for i in 0..self.size as usize {
                 let (cx, cy) = (i as f32 + 0.5, j as f32 + 0.5);
                 if (cx - px).abs() <= reach && (cy - py).abs() <= reach {
                     out.push(self.pixel(i, j));
@@ -192,8 +205,8 @@ impl Frame {
 
     fn lit(&self) -> Vec<([f32; 2], [u8; 4])> {
         let mut out = Vec::new();
-        for j in 0..SIZE as usize {
-            for i in 0..SIZE as usize {
+        for j in 0..self.size as usize {
+            for i in 0..self.size as usize {
                 let p = self.pixel(i, j);
                 if p[0] > 8 || p[1] > 8 || p[2] > 8 {
                     out.push(([i as f32 + 0.5, j as f32 + 0.5], p));
@@ -377,28 +390,36 @@ fn fills_of_two_pixels_and_up_draw_as_before() {
 #[ignore = "requires a GPU adapter"]
 fn a_dot_on_a_pixel_edge_lights_exactly_its_pixels() {
     let (device, queue) = device();
-    // The view's centre, (50, 50), falls on the corner of four pixels of the
-    // 256 px target: a dot centred there must light one pixel (a box under
-    // 1.5 px) or two by two (up to 2 px), never none or one more.
-    for (side, n) in [(0.3f32, 1usize), (0.75, 2)] {
-        let frame = Frame::draw(
+    // The view's centre, (50, 50), falls on the corner of four pixels of a
+    // target of an even size: a dot centred there must light one pixel (a
+    // box under 1.5 px) or two by two (up to 2 px), never none or one more.
+    // With 90 units across, a pixel is no power of two of the view's units.
+    for (span, side, n) in [
+        (100.0f32, 0.3f32, 1usize),
+        (100.0, 0.75, 2),
+        (90.0, 0.3, 1),
+        (90.0, 0.6, 2),
+    ] {
+        let mid = span * 0.5;
+        let frame = Frame::draw_on(
             &device,
             &queue,
-            vec![square(50.0, 50.0, side, HatchPattern::Solid, GREEN)],
+            vec![square(mid, mid, side, HatchPattern::Solid, GREEN)],
+            span,
             |_| {},
         );
-        let [cx, cy] = frame.at(50.0, 50.0);
-        assert_eq!(
-            (cx, cy),
-            (128.0, 128.0),
-            "the centre lies on a pixel corner"
-        );
+        let [cx, cy] = frame.at(mid, mid);
+        assert_eq!((cx, cy), (128.0, 128.0), "the centre lies on a pixel corner");
         let lit = frame
-            .around(50.0, 50.0, 3.0)
+            .around(mid, mid, 3.0)
             .iter()
             .filter(|p| p[1] >= 250)
             .count();
-        assert_eq!(lit, n * n, "a box of {side} units lights {n} x {n} pixels");
+        assert_eq!(
+            lit,
+            n * n,
+            "a box of {side} units in {span} lights {n} x {n} pixels"
+        );
     }
 }
 
@@ -422,4 +443,30 @@ fn a_tiny_pattern_without_spacing_draws_no_dot() {
         |_| {},
     );
     assert!(frame.lit().is_empty(), "nothing drawn");
+}
+
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_selected_tiny_fill_rings_its_dot_without_another_pass() {
+    let (device, queue) = device();
+    let mut pipeline = Pipeline::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm);
+    let bounds = Rectangle::with_size(Size::new(SIZE as f32, SIZE as f32));
+    let mut camera = Camera::default();
+    camera.fit_to_bounds(
+        glam::Vec3::new(0.0, 0.0, 0.0),
+        glam::Vec3::new(100.0, 100.0, 0.0),
+        1.0,
+    );
+    let view_rot = camera.view_proj_rte(bounds);
+    let eye = camera.eye();
+    let tiny = square(40.3, 60.2, 0.3, HatchPattern::Solid, GREEN);
+    let large = square(40.0, 60.0, 5.0, HatchPattern::Solid, GREEN);
+    pipeline.upload_hatches(&device, &queue, &[tiny.clone(), large.clone()]);
+    pipeline.compute_hatch_lod(&queue, view_rot, eye, SIZE, SIZE);
+    // Selected with the view at rest: the halo takes the dot the view draws,
+    // with no other visibility pass.
+    pipeline.prepare_selection_hatches(&device, &queue, &std::sync::Arc::new(vec![tiny]));
+    assert_eq!(pipeline.hatch_gpu.selection_states(), vec![2]);
+    pipeline.prepare_selection_hatches(&device, &queue, &std::sync::Arc::new(vec![large]));
+    assert_eq!(pipeline.hatch_gpu.selection_states(), vec![1]);
 }

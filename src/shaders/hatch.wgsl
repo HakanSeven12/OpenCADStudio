@@ -176,7 +176,8 @@ struct VOut {
     if dot {
         // Only the lead triangle keeps an area: the ends of its outline
         // edge move apart, every other vertex of the fill stays on the
-        // first corner. The triangle covers DOT_REACH px around the centre.
+        // first corner. The triangle reaches DOT_REACH_PX pixels of the target around the
+        // centre.
         let corner = v.instance_index >> DOT_CORNER_SHIFT;
         var k = vec2<f32>(-1.0, -1.0);
         if corner == 1u {
@@ -184,7 +185,8 @@ struct VOut {
         } else if corner == 2u {
             k = vec2<f32>(-1.0, 3.0);
         }
-        // Logical pixels per pixel of the target this frame is drawn to.
+        // Pixels of the target this frame is drawn to per logical pixel
+        // (`pixel_scale.y`).
         let per_logical = select(u.pixel_scale.y, 1.0, u.pixel_scale.y <= 0.0);
         let reach = DOT_REACH_PX / max(per_logical, 1e-3);
         let offset = k * reach * 2.0 / max(u.viewport_size, vec2<f32>(1.0, 1.0));

@@ -2394,8 +2394,8 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             eye,
             clip: [clip_w, clip_h],
             fills: [
-                self.hatch_gpu.lod_generation(),
-                self.hatch_translucent_gpu.lod_generation(),
+                self.hatch_gpu.resident_generation(),
+                self.hatch_translucent_gpu.resident_generation(),
             ],
         };
         // A pan in a parallel view leaves the last pass's answers standing
@@ -3014,6 +3014,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
     ) {
         let perf_started = crate::perf::enabled().then(iced::time::Instant::now);
         self.hatch_gpu.upload_preview(device, queue, hatches);
+        self.refresh_slot_hatches(queue, false);
         let elapsed_ms = crate::perf::elapsed_ms(perf_started);
         if elapsed_ms >= 1.0 {
             crate::perf_record!(
@@ -3081,8 +3082,24 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             return false;
         }
         self.hatch_gpu.upload_selection(device, queue, hatches);
+        self.refresh_slot_hatches(queue, true);
         self.cached_selection_hatch_source = Some(std::sync::Arc::clone(hatches));
         true
+    }
+
+    /// The states of the selected (or preview) fills just uploaded, worked
+    /// out for the view the resident fills' were ([`Self::compute_hatch_lod`]):
+    /// the halo rings a fill drawn as a dot, and a tiny fill dragged in a
+    /// preview shows, without a walk over the resident fills. Before the
+    /// first visibility pass, that pass does it.
+    fn refresh_slot_hatches(&mut self, queue: &wgpu::Queue, selected: bool) {
+        let Some(view) = self.hatch_lod_view else {
+            return;
+        };
+        let [clip_w, clip_h] = view.clip;
+        self.hatch_gpu.update_slot_visibility(queue, selected, |cull, size| {
+            hatch_fill_state(cull, size, view.view_rot, view.eye, clip_w, clip_h)
+        });
     }
 
     pub fn upload_wipeouts(
@@ -5215,6 +5232,16 @@ analytic={:.1} regular={:.1} blocks={:.1}",
     /// just handed over. Kept, they would keep that arena alive after its
     /// owner rebuilt it. The next frame that draws this viewport culls and
     /// tints them again, as a camera change and a new selection do.
+    /// Forget the cull ranges and the levels of detail chosen for the last
+    /// frame this slot drew: a level let go since is freed, and the next
+    /// frame that draws the slot culls and chooses again.
+    pub(in crate::scene) fn forget_level_ranges(&mut self) {
+        self.block_lod.forget_chosen();
+        self.gpu_wires = std::sync::Arc::new(Vec::new());
+        self.wire_cull_key = (u64::MAX, u64::MAX, 0, 0);
+        self.wire_cull_view = None;
+    }
+
     pub(in crate::scene) fn forget_arena_ranges(&mut self) {
         self.block_lod = Default::default();
         self.gpu_wires = std::sync::Arc::new(Vec::new());
@@ -6174,7 +6201,7 @@ impl MultiPipeline {
         let budget = gpu_view_budget();
         // Past the budget, the idle slots that are not kept go after two idle
         // frames instead of 64.
-        let budget_pressure = !urgent
+        let over_budget = !urgent
             && tick
             && self.inners.iter().enumerate().any(|(index, inner)| {
                 !reserved.contains(&index)
@@ -6185,6 +6212,13 @@ impl MultiPipeline {
                         || inner.shadow_full.is_some())
             })
             && self.gpu_live_bytes().total() > budget;
+        // Levels of detail off the screen go before any idle view's arena:
+        // first, and the budget is weighed again without them.
+        if urgent || over_budget {
+            let lod_now = self.lod_now();
+            self.shed_lod_levels(lod_now, 0, reserved);
+        }
+        let budget_pressure = over_budget && self.gpu_live_bytes().total() > budget;
         // Read-only low-memory viewing keeps nothing it does not draw.
         let keep_off_canvas = !crate::scene::Scene::low_memory_viewing();
         let off_canvas: Vec<bool> = self
@@ -6200,14 +6234,6 @@ impl MultiPipeline {
             self.kept_idle_slots = self.idle_slots_within(budget, reserved, &off_canvas);
         }
         let urgent = urgent || budget_pressure;
-        if urgent {
-            for inner in &mut self.inners {
-                if let Some(arena) = inner.wire_arena.as_mut() {
-                    arena.shed_levels(wire_lod::IN_USE_MS);
-                }
-                inner.block_lod.shed(wire_lod::IN_USE_MS);
-            }
-        }
         let kept_arenas: Vec<(usize, bool)> = self
             .kept_idle_slots
             .iter()
@@ -6984,6 +7010,46 @@ impl MultiPipeline {
                 );
             }
         }
+    }
+
+    /// The moment levels of detail are drawn and judged at in this frame
+    /// (after [`Self::resolve_slots`] counted it).
+    pub(crate) fn lod_now(&self) -> wire_lod::Now {
+        wire_lod::Now::at_frame(self.slot_clock)
+    }
+
+    /// Let go of the levels of detail off the screen in frame `now` and not
+    /// drawn for `idle` milliseconds (0: every one off the screen), in every
+    /// slot's base and block arenas. A slot drawn neither in this frame nor
+    /// the one before (other widgets may still draw theirs in this frame)
+    /// then forgets the ranges and levels it held over them, so that the
+    /// memory of a level let go is freed; it culls and chooses again before
+    /// it draws. Whether any went.
+    pub(crate) fn shed_lod_levels(
+        &mut self,
+        now: wire_lod::Now,
+        idle: u64,
+        reserved: &[usize],
+    ) -> bool {
+        let mut shed = false;
+        for inner in &mut self.inners {
+            if let Some(arena) = inner.wire_arena.as_mut() {
+                shed |= arena.shed_levels(now, idle);
+            }
+            for lod in wire_lod::block_lods(&inner.gpu_block_wires) {
+                shed |= lod.shed(now, idle);
+            }
+        }
+        if shed {
+            let clock = self.slot_clock;
+            for (index, inner) in self.inners.iter_mut().enumerate() {
+                let idle_frames = clock.saturating_sub(self.slot_last_used[index]);
+                if !reserved.contains(&index) && idle_frames >= URGENT_IDLE_FRAMES {
+                    inner.forget_level_ranges();
+                }
+            }
+        }
+        shed
     }
 
     /// Preserve viewport slots across frames; recycle only cold slots above the limit.

@@ -28,6 +28,9 @@ impl GeometryReplay {
     }
 }
 
+/// How long the geometry rests before views ask for levels of detail.
+pub(crate) const GEOMETRY_QUIET_MS: u128 = 300;
+
 impl Scene {
     /// Push one delta onto the journal, evicting the oldest past the cap and
     /// raising the floor so a consumer that fell behind falls back to a full
@@ -2109,15 +2112,30 @@ impl Scene {
         if !crate::scene::pipeline::wire_lod::enabled() {
             return false;
         }
+        self.geometry_changed_ago()
+            .is_some_and(|ago| ago < GEOMETRY_QUIET_MS + 300)
+    }
+
+    /// Whether the drawing's geometry has not changed for
+    /// [`GEOMETRY_QUIET_MS`]: a view asks for levels of detail only then, so
+    /// that a burst of edits does not gather the drawing again after each
+    /// one ([`Self::geometry_settling`] keeps frames coming until then).
+    pub fn geometry_quiet(&self) -> bool {
+        self.geometry_changed_ago()
+            .is_none_or(|ago| ago >= GEOMETRY_QUIET_MS)
+    }
+
+    /// Milliseconds since the geometry last changed, as first seen by either
+    /// question above; `None` before any change (an opened drawing).
+    fn geometry_changed_ago(&self) -> Option<u128> {
         let epoch = self.epochs.geometry_epoch;
         let (seen, at) = self.view_state.geometry_seen.get();
         if seen != epoch {
-            self.view_state
-                .geometry_seen
-                .set((epoch, Some(iced::time::Instant::now())));
-            return seen != 0;
+            let at = (seen != 0).then(iced::time::Instant::now);
+            self.view_state.geometry_seen.set((epoch, at));
+            return at.map(|_| 0);
         }
-        at.is_some_and(|at| at.elapsed().as_millis() < 600)
+        at.map(|at| at.elapsed().as_millis())
     }
 
     /// True for a short window around navigation — used by the subscription to

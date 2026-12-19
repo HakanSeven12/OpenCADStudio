@@ -1411,6 +1411,9 @@ impl Scene {
                 drop(sets);
                 return declined("no-layout");
             }
+            // A level of detail gathering these wires lets them go, so that
+            // the patch below finds no other owner.
+            crate::scene::pipeline::wire_lod::let_go_wires();
             let shared_header_bytes = if Arc::strong_count(&entry.wires) > 1 {
                 entry.wires.len().saturating_mul(std::mem::size_of::<WireModel>())
             } else {

@@ -5,7 +5,7 @@
 
 use super::wire_arena::PersistentWireArena;
 use super::wire_gpu::WireConst;
-use super::wire_lod::{view_step, LevelPool};
+use super::wire_lod::{view_step, LevelPool, Now};
 use crate::scene::model::wire_model::WireModel;
 use iced::futures::executor::block_on;
 use iced::wgpu;
@@ -46,6 +46,9 @@ fn view() -> (glam::Mat4, glam::DVec3) {
     (cam.view_proj_rte(bounds), cam.eye())
 }
 
+/// The frame these views are drawn in.
+const NOW: Now = Now { frame: 10, ms: 0 };
+
 fn instances(gpus: &[super::WireGpu]) -> u64 {
     gpus.iter().map(|gpu| u64::from(gpu.instance_count)).sum()
 }
@@ -59,25 +62,38 @@ fn build_levels(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
 ) {
-    arena.request_levels(step, wires, pool, device, queue);
+    arena.request_levels(step, wires, pool, device, queue, NOW);
+    for (id, level) in landed(pool) {
+        install(arena, id, level, queue);
+    }
+}
+
+/// The levels `pool` builds, once they land.
+fn landed(pool: &LevelPool) -> Vec<(u64, super::wire_lod::WireLevel)> {
     let started = std::time::Instant::now();
     loop {
         let built = pool.take_built();
         if !built.is_empty() {
-            for (id, level) in built {
-                assert!(
-                    matches!(
-                        arena.install_level(id, level),
-                        super::wire_arena::Installed::Done
-                    ),
-                    "built for this arena"
-                );
-            }
-            return;
+            return built;
         }
         assert!(started.elapsed().as_secs() < 30, "the level lands");
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
+}
+
+fn install(
+    arena: &mut PersistentWireArena,
+    id: u64,
+    level: super::wire_lod::WireLevel,
+    queue: &wgpu::Queue,
+) {
+    assert!(
+        matches!(
+            arena.install_level(id, level, queue, NOW),
+            super::wire_arena::Installed::Done
+        ),
+        "built for this arena"
+    );
 }
 
 #[test]
@@ -95,14 +111,14 @@ fn a_dense_arena_draws_its_level_with_the_arenas_constants() {
     let step = view_step(view_rot, [800, 600]).expect("a parallel view");
     let full = arena.wire_gpus_visible(view_rot, eye, 800, 600, None);
     assert_eq!(
-        arena.lod_mark(Some(step)),
+        arena.lod_mark(Some(step), NOW),
         0,
         "no level yet: the full detail"
     );
     let pool = LevelPool::default();
     build_levels(&mut arena, &wires, step, &pool, &device, &queue);
-    assert_ne!(arena.lod_mark(Some(step)), 0, "the level is drawn");
-    let level = arena.wire_gpus_visible_lod(Some(step), view_rot, eye, 800, 600, None);
+    assert_ne!(arena.lod_mark(Some(step), NOW), 0, "the level is drawn");
+    let level = arena.wire_gpus_visible_lod(Some(step), NOW, view_rot, eye, 800, 600, None);
     assert!(
         instances(&level) * 10 < instances(&full),
         "{} instances of {}",
@@ -117,7 +133,7 @@ fn a_dense_arena_draws_its_level_with_the_arenas_constants() {
         );
     }
     // A finer view than the level draws the full detail.
-    assert_eq!(arena.lod_mark(Some(step + 1)), 0);
+    assert_eq!(arena.lod_mark(Some(step + 1), NOW), 0);
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     assert!(
         block_on(validation.pop()).is_none(),
@@ -149,7 +165,7 @@ fn an_edited_object_is_drawn_from_the_arena_until_its_level_is_built_again() {
             .count()
     };
     let full = arena.wire_gpus_visible(view_rot, eye, 800, 600, None);
-    let before = arena.wire_gpus_visible_lod(Some(step), view_rot, eye, 800, 600, None);
+    let before = arena.wire_gpus_visible_lod(Some(step), NOW, view_rot, eye, 800, 600, None);
     assert!(before
         .iter()
         .all(|gpu| gpu.instance_buffer != full[0].instance_buffer));
@@ -169,7 +185,7 @@ fn an_edited_object_is_drawn_from_the_arena_until_its_level_is_built_again() {
         &depths,
         &mut None,
     ));
-    let after = arena.wire_gpus_visible_lod(Some(step), view_rot, eye, 800, 600, None);
+    let after = arena.wire_gpus_visible_lod(Some(step), NOW, view_rot, eye, 800, 600, None);
     let from_arena: u64 = after
         .iter()
         .filter(|gpu| gpu.instance_buffer == full[0].instance_buffer)
@@ -191,7 +207,8 @@ fn an_edited_object_is_drawn_from_the_arena_until_its_level_is_built_again() {
     // neither, from the level or from the arena.
     let frozen: rustc_hash::FxHashSet<document::Handle> =
         [handle, document::Handle::new(1007)].into_iter().collect();
-    let hiding = arena.wire_gpus_visible_lod(Some(step), view_rot, eye, 800, 600, Some(&frozen));
+    let hiding =
+        arena.wire_gpus_visible_lod(Some(step), NOW, view_rot, eye, 800, 600, Some(&frozen));
     assert_eq!(
         instances(&hiding),
         instances(&after) - 512 - arena.level_range(document::Handle::new(1007)).unwrap().2 as u64,
@@ -200,10 +217,197 @@ fn an_edited_object_is_drawn_from_the_arena_until_its_level_is_built_again() {
     assert!(level_buffers(&after, &full) > 0, "the rest from the level");
     // At rest the level is built again and stands for every object.
     build_levels(&mut arena, &wires, step, &pool, &device, &queue);
-    let rebuilt = arena.wire_gpus_visible_lod(Some(step), view_rot, eye, 800, 600, None);
+    let rebuilt = arena.wire_gpus_visible_lod(Some(step), NOW, view_rot, eye, 800, 600, None);
     assert!(rebuilt
         .iter()
         .all(|gpu| gpu.instance_buffer != full[0].instance_buffer));
+}
+
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_level_built_before_an_edit_blanks_what_the_edit_changed() {
+    let (device, queue) = device();
+    let layout = WireConst::bind_group_layout(&device);
+    let mut wires = std::sync::Arc::new(dense_circles(0.0));
+    let refs: Vec<&WireModel> = wires.iter().collect();
+    let depths: rustc_hash::FxHashMap<u64, [f32; 2]> = (0..300u64)
+        .map(|k| (1000 + k, [k as f32 * 1e-4, 0.0]))
+        .collect();
+    let mut arena =
+        PersistentWireArena::build(&device, &queue, &refs, &depths, Some(&layout), false).unwrap();
+    let (view_rot, eye) = view();
+    let step = view_step(view_rot, [800, 600]).unwrap();
+    let pool = LevelPool::default();
+    // The level is built from the arena as it is...
+    arena.request_levels(step, &wires, &pool, &device, &queue, NOW);
+    let built = landed(&pool);
+    // ...and a circle moves before the level is installed.
+    let handle = document::Handle::new(1005);
+    let (level_buffer, old) = {
+        let level = &built[0].1;
+        let kept = level.slabs.get(&handle).expect("in the level");
+        (level.inst_buf.clone(), (kept.inst_off, kept.inst_len))
+    };
+    let moved = dense_circles(3.0).swap_remove(5);
+    std::sync::Arc::make_mut(&mut wires)[5] = moved;
+    let runs: rustc_hash::FxHashMap<document::Handle, Vec<&WireModel>> =
+        [(handle, vec![&wires[5]])].into_iter().collect();
+    assert!(arena.patch(
+        &queue,
+        &[(handle, crate::scene::ChangeKind::Modified)],
+        &runs,
+        false,
+        false,
+        &depths,
+        &mut None,
+    ));
+    for (id, level) in built {
+        install(&mut arena, id, level, &queue);
+    }
+    // The moved circle's old shape is blank in the level: a gap the cull
+    // closes across it draws nothing.
+    assert!(arena.level_range(handle).is_none());
+    let blank = read(&device, &queue, &level_buffer, old.0, old.1);
+    assert!(
+        blank.iter().all(|&byte| byte == 0),
+        "the old instances are blank"
+    );
+    let full = arena.wire_gpus_visible(view_rot, eye, 800, 600, None);
+    let drawn = arena.wire_gpus_visible_lod(Some(step), NOW, view_rot, eye, 800, 600, None);
+    let from_arena: u64 = drawn
+        .iter()
+        .filter(|gpu| gpu.instance_buffer == full[0].instance_buffer)
+        .map(|gpu| u64::from(gpu.instance_count))
+        .sum();
+    assert_eq!(from_arena, 512, "the moved circle is drawn from the arena");
+}
+
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_level_asked_for_before_an_edit_lets_the_wires_go() {
+    let (device, queue) = device();
+    let wires = std::sync::Arc::new(dense_circles(0.0));
+    let asked = super::wire_lod::let_go_count();
+    // A patch of the resident set comes before the job gathers its wires.
+    super::wire_lod::let_go_wires();
+    let level = super::wire_lod::build_base_level_for_test(
+        0,
+        0,
+        &std::sync::Arc::downgrade(&wires),
+        &[],
+        0,
+        asked,
+        &device,
+        &queue,
+    );
+    assert!(matches!(
+        level,
+        Err(super::wire_lod::Outcome::Dropped)
+    ));
+    assert_eq!(
+        std::sync::Arc::strong_count(&wires),
+        1,
+        "the set has no other owner"
+    );
+}
+
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_block_arena_keeps_its_levels_while_a_view_draws_them() {
+    use super::wire_gpu::{BlockGeometryRecords, BlockWireVertex};
+    use super::wire_lod::{BlockArenaLod, BlockLodBatch, Thin, IDLE_MS};
+    let (device, queue) = device();
+    let pipeline = super::Pipeline::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm);
+    let Some(layout) = pipeline.block_lod_layout() else {
+        // Packed block wires have no levels.
+        return;
+    };
+    // 160 circles of 512 segments in one definition: worth a level.
+    let split = |p: [f64; 3]| {
+        let high = p.map(|v| v as f32);
+        let low = [0, 1, 2].map(|i| (p[i] - f64::from(high[i])) as f32);
+        (high, low)
+    };
+    let mut records = Vec::new();
+    for k in 0..160 {
+        let center = [(k % 16) as f64 * 25.0, (k / 16) as f64 * 25.0];
+        let point = |i: usize| {
+            let a = i as f64 / 512.0 * std::f64::consts::TAU;
+            [center[0] + 10.0 * a.cos(), center[1] + 10.0 * a.sin(), 0.0]
+        };
+        for i in 0..512 {
+            let (pos_a, pos_a_low) = split(point(i));
+            let (pos_b, pos_b_low) = split(point(i + 1));
+            records.push(BlockWireVertex {
+                pos_a,
+                pos_a_low,
+                pos_b,
+                pos_b_low,
+                distances: [0.0; 2],
+                taper_ratio: [0; 2],
+                rank: k as f32,
+            });
+        }
+    }
+    let segments = records.len();
+    let consts = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("block consts"),
+        size: 4096,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::STORAGE,
+        mapped_at_creation: false,
+    });
+    let lod = BlockArenaLod::new(
+        vec![BlockLodBatch {
+            parts: vec![(
+                std::sync::Arc::new(BlockGeometryRecords {
+                    constant: bytemuck::Zeroable::zeroed(),
+                    records,
+                }),
+                0..segments,
+            )],
+            segments,
+            thin: Some(Thin::Solid),
+        }],
+        consts,
+    )
+    .expect("worth a level");
+    let at = |frame: u64| Now {
+        frame,
+        ms: frame * 16,
+    };
+    for step in [-3, -2, -1] {
+        lod.land_for_test(step, &device, &queue, layout);
+    }
+    // Placed by the next frame that draws the arena; three views draw a
+    // level each.
+    for step in [-3, -2, -1] {
+        let level = lod.chosen(step, at(10)).expect("placed");
+        assert_eq!(level.step, step);
+    }
+    // A fourth step lands while the three are drawn: no room for it.
+    lod.land_for_test(0, &device, &queue, layout);
+    assert!(lod.chosen(0, at(11)).is_none(), "no room for a fourth");
+    assert_eq!(lod.kept_steps(), vec![-3, -2, -1]);
+    // The views move on to step -1: the others go once idle, never the one
+    // drawn.
+    for frame in 12..15 {
+        lod.chosen(-1, at(frame));
+    }
+    assert!(!lod.shed(at(15), IDLE_MS), "not idle long enough");
+    let later = Now {
+        frame: 16,
+        ms: at(10).ms + IDLE_MS,
+    };
+    lod.chosen(-1, later);
+    assert!(lod.shed(later, IDLE_MS));
+    assert_eq!(lod.kept_steps(), vec![-1]);
+    // A window left alone for an hour: the level it shows stays.
+    let back = Now {
+        frame: 17,
+        ms: later.ms + 3_600_000,
+    };
+    assert!(!lod.shed(back, IDLE_MS));
+    assert_eq!(lod.kept_steps(), vec![-1]);
 }
 
 /// `len` instances of `buffer` from `start`, read back.

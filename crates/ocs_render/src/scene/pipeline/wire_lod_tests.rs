@@ -507,24 +507,58 @@ fn a_block_level_thins_each_definition_apart_and_keeps_the_rest() {
 
 #[test]
 fn a_level_in_use_is_never_let_go_for_another() {
-    use super::wire_lod::{place, IN_USE_MS, MAX_LEVELS};
+    use super::wire_lod::{place, Now, MAX_LEVELS};
     assert_eq!(MAX_LEVELS, 3);
-    let now = 100_000;
+    let at = |frame: u64| Now {
+        frame,
+        ms: frame * 16,
+    };
     // Room left: the new level is added; one of its step is replaced.
-    assert_eq!(place(&[(1, now)], 2, now), Ok(None));
-    assert_eq!(place(&[(1, now), (2, now), (3, now)], 2, now), Ok(Some(1)));
-    // Four views at four steps, three levels drawn in the last moment: the
-    // fourth finds no room instead of throwing out one in use (which would
-    // be asked for again, and throw out another, without end).
-    let busy = [(1, now - 10), (2, now - 20), (3, now - 30)];
-    assert_eq!(place(&busy, 4, now), Err(()));
-    // A level no view drew for a while makes room, the least recent first.
-    let one_idle = [
-        (1, now - 10),
-        (2, now - IN_USE_MS - 5),
-        (3, now - IN_USE_MS - 50),
-    ];
-    assert_eq!(place(&one_idle, 4, now), Ok(Some(2)));
+    assert_eq!(place(&[(1, at(9))], 2, 9), Ok(None));
+    assert_eq!(
+        place(&[(1, at(9)), (2, at(9)), (3, at(9))], 2, 9),
+        Ok(Some(1))
+    );
+    // Four views at four steps draw three levels in every frame: the fourth
+    // finds no room, neither when asked for at the end of frame 10 (in use:
+    // drawn in it) nor landing in frame 11 (in use: drawn in the frame
+    // before), instead of throwing out one in use, which would be asked for
+    // again and throw out another.
+    let busy = [(1, at(10)), (2, at(10)), (3, at(10))];
+    assert_eq!(place(&busy, 4, 10), Err(()), "asked for");
+    assert_eq!(place(&busy, 4, 11 - 1), Err(()), "landing");
+    // A zoom passed through steps 1 to 3 and rests at 4: no view drew any
+    // of them in the frame it rests in, so the least recently drawn makes
+    // room, both ways, though the zoom crossed into step 4 a frame before.
+    let crossed = [(1, at(5)), (2, at(7)), (3, at(9))];
+    assert_eq!(place(&crossed, 4, 10), Ok(Some(0)), "asked for");
+    assert_eq!(place(&crossed, 4, 11 - 1), Ok(Some(0)), "landing");
+}
+
+#[test]
+fn a_window_left_alone_ages_no_level_it_shows() {
+    use super::wire_lod::{unused, Now, IDLE_MS};
+    let drawn = Now {
+        frame: 40,
+        ms: 1_000,
+    };
+    // Half an hour without a frame: the next frame finds the level it
+    // showed still on screen, and keeps it.
+    let back = Now {
+        frame: 41,
+        ms: 1_000 + 1_800_000,
+    };
+    assert!(!unused(drawn, back, IDLE_MS));
+    // Off the screen for the idle time it goes; under memory pressure (no
+    // idle time) as soon as it is off the screen.
+    let off = |ms: u64| Now { frame: 42, ms };
+    assert!(unused(drawn, off(1_000 + IDLE_MS), IDLE_MS));
+    assert!(!unused(drawn, off(1_000 + IDLE_MS - 1), IDLE_MS));
+    assert!(unused(drawn, off(1_001), 0));
+    assert!(
+        !unused(drawn, Now { frame: 41, ms: 1_001 }, 0),
+        "on screen: never"
+    );
 }
 
 #[test]

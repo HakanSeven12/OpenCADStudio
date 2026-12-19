@@ -647,8 +647,17 @@ impl Primitive {
         if !headless {
             let const_bgl = pipeline.inners.first().and_then(|inner| inner.wire_const_bgl.clone());
             pipeline.arena_pool.start(device, queue, const_bgl.as_ref());
-            // Base arena levels built since: each goes to the arena it was
-            // built for, wherever that is now; the rest are let go.
+        }
+        let instance_ids: Vec<u64> = self.viewports.iter().map(|vp| vp.instance_id).collect();
+        let slots_started = crate::perf::enabled().then(iced::time::Instant::now);
+        let slots = pipeline.resolve_slots(device, queue, &instance_ids);
+        // The frame levels of detail are drawn and judged at.
+        let lod_now = pipeline.lod_now();
+        #[cfg(not(target_arch = "wasm32"))]
+        if !headless {
+            // Base arena levels built since, before the views draw: each
+            // goes to the arena it was built for, wherever that is now; the
+            // rest are let go.
             let mut no_room = Vec::new();
             for (arena, level) in pipeline.wire_lod.take_built() {
                 let step = level.step;
@@ -660,7 +669,7 @@ impl Primitive {
                     let Some(built) = level.take() else {
                         break;
                     };
-                    match owned.install_level(arena, built) {
+                    match owned.install_level(arena, built, queue, lod_now) {
                         crate::scene::pipeline::wire_arena::Installed::Done => break,
                         crate::scene::pipeline::wire_arena::Installed::NoRoom => {
                             no_room.push((arena, step));
@@ -675,15 +684,11 @@ impl Primitive {
             for (arena, step) in no_room {
                 pipeline.wire_lod.base_no_room(arena, step);
             }
-            for inner in &mut pipeline.inners {
-                if let Some(arena) = inner.wire_arena.as_mut() {
-                    arena.shed_levels(crate::scene::pipeline::wire_lod::IDLE_MS);
-                }
-            }
         }
-        let instance_ids: Vec<u64> = self.viewports.iter().map(|vp| vp.instance_id).collect();
-        let slots_started = crate::perf::enabled().then(iced::time::Instant::now);
-        let slots = pipeline.resolve_slots(device, queue, &instance_ids);
+        // The views at rest that ask for levels of detail, once every view of
+        // the frame has drawn: (slot, owner slot, arena content, wires, step).
+        let mut lod_requests: Vec<(usize, Option<usize>, u64, Option<Arc<Vec<WireModel>>>, i32)> =
+            Vec::new();
         if !headless {
             pipeline.note_off_canvas(&slots, &self.off_canvas, self.geometry_epoch);
         }
@@ -1178,25 +1183,16 @@ impl Primitive {
                 source
                     .filter(|source| source.wire_arena_id == arena_content)
                     .and_then(|source| source.wire_arena.as_ref())
-                    .map_or(0, |arena| arena.lod_mark(lod_step))
+                    .map_or(0, |arena| arena.lod_mark(lod_step, lod_now))
             };
-            let lod_mark = inner.block_lod.choose(&inner.gpu_block_wires, lod_step)
+            let lod_mark = inner.block_lod.choose(&inner.gpu_block_wires, lod_step, lod_now)
                 ^ base_lod_mark(inner, arena_owner);
             let lod_wires = || match &base_wires {
                 Some((_, base)) => Some(Arc::clone(base)),
                 None => vp.wires.upgrade(),
             };
             if let (Some(step), true) = (lod_step, vp.lod_resting) {
-                request_lod_levels(
-                    inner,
-                    arena_owner,
-                    arena_content,
-                    lod_wires(),
-                    step,
-                    &pipeline.wire_lod,
-                    device,
-                    queue,
-                );
+                lod_requests.push((slots[i], owner_slot, arena_content, lod_wires(), step));
             }
             let base_sig = render_signature(
                 vp,
@@ -1367,10 +1363,14 @@ impl Primitive {
                 // LOD flags were copied from the owner's view: recompute.
                 inner.hatch_lod_key = Default::default();
             }
+            // An empty preview is a new list in every frame: no change.
             let preview_hatch_changed = inner
                 .cached_preview_hatch_source
                 .as_ref()
-                .is_none_or(|source| !Arc::ptr_eq(source, &vp.preview_hatches));
+                .is_none_or(|source| {
+                    !Arc::ptr_eq(source, &vp.preview_hatches)
+                        && !(source.is_empty() && vp.preview_hatches.is_empty())
+                });
             if preview_hatch_changed || fill_changed {
                 inner.upload_preview_hatches(device, queue, &vp.preview_hatches[..]);
                 inner.cached_preview_hatch_source = Some(Arc::clone(&vp.preview_hatches));
@@ -2458,6 +2458,7 @@ retained_contributors={}",
                         .map(|arena| {
                             arena.wire_gpus_visible_lod(
                                 lod_step,
+                                lod_now,
                                 view_rot,
                                 eye,
                                 clip_size.width,
@@ -2497,24 +2498,19 @@ retained_contributors={}",
             }
             // Blocks uploaded again this frame have no level yet: the frame
             // is drawn as chosen now, and so is its signature.
-            let lod_mark_after = inner.block_lod.choose(&inner.gpu_block_wires, lod_step)
+            let lod_mark_after = inner.block_lod.choose(&inner.gpu_block_wires, lod_step, lod_now)
                 ^ base_lod_mark(inner, arena_owner);
             if lod_mark_after != lod_mark {
                 inner.render_sig = base_sig ^ lod_mark_after;
             }
             // The arena patched or built this frame, and blocks uploaded
-            // again, ask for their levels now.
+            // again, ask with what they hold now.
             if let (Some(step), true) = (lod_step, vp.lod_resting) {
-                request_lod_levels(
-                    inner,
-                    arena_owner,
-                    arena_content,
-                    lod_wires(),
-                    step,
-                    &pipeline.wire_lod,
-                    device,
-                    queue,
-                );
+                if let Some(request) = lod_requests.iter_mut().rev().find(|request| request.0 == slots[i]) {
+                    request.3 = lod_wires();
+                } else {
+                    lod_requests.push((slots[i], owner_slot, arena_content, lod_wires(), step));
+                }
             }
             if vp.show_viewcube {
                 inner.viewcube.upload(
@@ -2569,6 +2565,23 @@ retained_contributors={}",
                     prepare_ms,
                     self.viewports.len(),
                     drawn(),
+                );
+            }
+            // Levels of detail off the screen for a while go; then the views
+            // at rest ask for the ones they lack, every view of the frame
+            // having drawn (a level drawn in it is in use).
+            pipeline.shed_lod_levels(lod_now, crate::scene::pipeline::wire_lod::IDLE_MS, &slots);
+            for (slot, owner, arena_content, wires, step) in lod_requests {
+                request_lod_levels(
+                    &pipeline.inners[slot],
+                    owner.map(|owner| &pipeline.inners[owner]),
+                    arena_content,
+                    wires,
+                    step,
+                    &pipeline.wire_lod,
+                    device,
+                    queue,
+                    lod_now,
                 );
             }
             // Memory pressure shortens cold-slot retention without evicting siblings.
@@ -2864,8 +2877,9 @@ fn lod_step(vp: &ViewportData, clip: Size<u32>, headless: bool) -> Option<i32> {
     crate::scene::pipeline::wire_lod::view_step(vp.uniforms.view_rot, [clip.width, clip.height])
 }
 
-/// Ask `pool` for the levels of detail a view at rest lacks at `step`: its
-/// block arenas' and its base arena's (`owner`'s when it draws that one's).
+/// Ask `pool` for the levels of detail a view at rest lacks at `step`, once
+/// every view of frame `now` has drawn: its block arenas' and its base
+/// arena's (`owner`'s when it draws that one's).
 #[allow(clippy::too_many_arguments)]
 fn request_lod_levels(
     inner: &crate::scene::pipeline::Pipeline,
@@ -2876,16 +2890,17 @@ fn request_lod_levels(
     pool: &crate::scene::pipeline::wire_lod::LevelPool,
     device: &iced::wgpu::Device,
     queue: &iced::wgpu::Queue,
+    now: crate::scene::pipeline::wire_lod::Now,
 ) {
     if let Some(layout) = inner.block_lod_layout() {
-        inner.block_lod.request(pool, step, device, queue, layout);
+        inner.block_lod.request(pool, step, now, device, queue, layout);
     }
     let source = if inner.wire_borrowed { owner } else { Some(inner) };
     let arena = source
         .filter(|source| source.wire_arena_id == arena_content)
         .and_then(|source| source.wire_arena.as_ref());
     if let (Some(arena), Some(wires)) = (arena, wires) {
-        arena.request_levels(step, &wires, pool, device, queue);
+        arena.request_levels(step, &wires, pool, device, queue, now);
     }
 }
 
@@ -7701,7 +7716,7 @@ impl Scene {
             // Model / paper content — the paper *sheet* keeps its fills.
             skip_hatch: self.hatch_lod_enabled() && navigating,
             navigating,
-            lod_resting: !self.navigating_lod(),
+            lod_resting: !self.navigating_lod() && self.geometry_quiet(),
             // A floating viewport shows the page behind it unless it has a
             // background of its own.
             skip_background: inst.sheet_over

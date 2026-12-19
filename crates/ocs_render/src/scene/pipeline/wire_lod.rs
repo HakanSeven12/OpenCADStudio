@@ -11,7 +11,7 @@
 
 use super::wire_gpu::{BlockGeometryRecords, BlockWireVertex, WireConst, WireInstance};
 use iced::wgpu;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 /// Whether views draw levels of detail (`OCS_WIRE_LOD`). On by default; `0`
@@ -38,9 +38,7 @@ pub fn enabled() -> bool {
 const KEEP_SHARE: f64 = 0.5;
 /// Levels kept per arena.
 pub(crate) const MAX_LEVELS: usize = 3;
-/// A level drawn this recently is in use: it is not let go to make room.
-pub(crate) const IN_USE_MS: u64 = 2_000;
-/// A level no view has drawn for this long is let go.
+/// A level off the screen and not drawn for this long is let go.
 pub(crate) const IDLE_MS: u64 = 30_000;
 /// A step that found no room, or whose level the device could not hold, is
 /// asked for again after this long.
@@ -314,13 +312,60 @@ pub(crate) fn pick(ready: &[i32], desired: i32) -> Option<i32> {
 
 // ── Levels kept and asked for ──────────────────────────────────────────────
 
-/// Milliseconds since the first call: when levels were drawn and landed.
+/// Milliseconds since the first call: when levels were drawn and landed. On
+/// iced's clock, which also runs in a browser.
 pub(crate) fn frame_clock() -> u64 {
-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    static START: std::sync::OnceLock<iced::time::Instant> = std::sync::OnceLock::new();
     START
-        .get_or_init(std::time::Instant::now)
+        .get_or_init(iced::time::Instant::now)
         .elapsed()
         .as_millis() as u64
+}
+
+/// The moment levels are drawn or judged at: the frame (the pipeline's
+/// `slot_clock`, one step per frame it draws, so that a window left alone
+/// ages nothing it shows) and the time.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Now {
+    pub(crate) frame: u64,
+    pub(crate) ms: u64,
+}
+
+impl Now {
+    pub(crate) fn at_frame(frame: u64) -> Self {
+        Self {
+            frame,
+            ms: frame_clock(),
+        }
+    }
+}
+
+/// When a level was last drawn.
+#[derive(Default)]
+pub(crate) struct Drawn {
+    frame: AtomicU64,
+    ms: AtomicU64,
+}
+
+impl Drawn {
+    pub(crate) fn stamp(&self, now: Now) {
+        self.frame.store(now.frame, Ordering::Relaxed);
+        self.ms.store(now.ms, Ordering::Relaxed);
+    }
+
+    pub(crate) fn get(&self) -> Now {
+        Now {
+            frame: self.frame.load(Ordering::Relaxed),
+            ms: self.ms.load(Ordering::Relaxed),
+        }
+    }
+}
+
+/// Whether a level last drawn at `drawn` may be on screen in frame `now`:
+/// drawn in this frame or the one before (the views of a frame are prepared
+/// one after another, and other widgets may prepare after these).
+pub(crate) fn on_screen(drawn: Now, now: Now) -> bool {
+    drawn.frame.saturating_add(1) >= now.frame
 }
 
 /// How building a level ended.
@@ -333,7 +378,8 @@ pub(crate) enum Outcome {
     Failed,
     /// Every kept level of the arena is in use.
     NoRoom,
-    /// The job was let go before it ran (a device error, a dead arena).
+    /// The job was let go before it ran (a device error, a dead arena, an
+    /// edit of the wires it was to gather).
     Dropped,
 }
 
@@ -380,9 +426,16 @@ impl Book {
 
 /// Where a new level of `step` goes among the levels kept, given as (step,
 /// last drawn): `Ok(Some(i))` takes the place of level `i` (the same step,
-/// or the least recently drawn of those not in use), `Ok(None)` is added,
-/// `Err(())` finds no room: every kept level is in use.
-pub(crate) fn place(kept: &[(i32, u64)], step: i32, now: u64) -> Result<Option<usize>, ()> {
+/// or the least recently drawn of those no view drew since frame
+/// `in_use_from`), `Ok(None)` is added, `Err(())` finds no room: every kept
+/// level is in use.
+///
+/// A level that lands is placed before the views of its frame draw: one
+/// drawn in the frame before is in use (`in_use_from` = the frame before).
+/// A level is asked for once every view of the frame has drawn: one drawn
+/// only in the frame before is one the views left (a zoom passed through
+/// its step) and makes room (`in_use_from` = this frame).
+pub(crate) fn place(kept: &[(i32, Now)], step: i32, in_use_from: u64) -> Result<Option<usize>, ()> {
     if let Some(same) = kept.iter().position(|&(kept, _)| kept == step) {
         return Ok(Some(same));
     }
@@ -391,16 +444,16 @@ pub(crate) fn place(kept: &[(i32, u64)], step: i32, now: u64) -> Result<Option<u
     }
     kept.iter()
         .enumerate()
-        .filter(|(_, &(_, drawn))| now.saturating_sub(drawn) >= IN_USE_MS)
-        .min_by_key(|(_, &(_, drawn))| drawn)
+        .filter(|(_, (_, drawn))| drawn.frame < in_use_from)
+        .min_by_key(|(_, (_, drawn))| (drawn.frame, drawn.ms))
         .map(|(index, _)| Some(index))
         .ok_or(())
 }
 
-/// Whether a level last drawn at `drawn` is let go: `idle` milliseconds
-/// unused.
-pub(crate) fn unused(drawn: u64, now: u64, idle: u64) -> bool {
-    now.saturating_sub(drawn) >= idle
+/// Whether a level last drawn at `drawn` is let go in frame `now`: off the
+/// screen and not drawn for `idle` milliseconds (0 under memory pressure).
+pub(crate) fn unused(drawn: Now, now: Now, idle: u64) -> bool {
+    !on_screen(drawn, now) && now.ms.saturating_sub(drawn.ms) >= idle
 }
 
 // ── Block arenas ───────────────────────────────────────────────────────────
@@ -436,22 +489,46 @@ pub struct BlockLevel {
     pub(crate) bind_group: Arc<wgpu::BindGroup>,
     pub(crate) ranges: Vec<Option<(u32, u32)>>,
     pub(crate) bytes: u64,
-    drawn_at: AtomicU64,
+    drawn: Drawn,
     _buffer: wgpu::Buffer,
 }
 
 #[derive(Default)]
 struct LevelState {
     ready: Vec<Arc<BlockLevel>>,
+    /// Built and not yet placed: a level lands on the pool's thread and is
+    /// placed on the render thread, which knows the frame.
+    landed: Vec<BlockLevel>,
     book: Book,
 }
 
 impl LevelState {
-    fn kept(&self) -> Vec<(i32, u64)> {
+    fn kept(&self) -> Vec<(i32, Now)> {
         self.ready
             .iter()
-            .map(|level| (level.step, level.drawn_at.load(Ordering::Relaxed)))
+            .map(|level| (level.step, level.drawn.get()))
             .collect()
+    }
+
+    /// Place the levels that landed, before the views of frame `now` draw.
+    fn place_landed(&mut self, now: Now) {
+        for level in std::mem::take(&mut self.landed) {
+            let step = level.step;
+            let outcome = match place(&self.kept(), step, now.frame.saturating_sub(1)) {
+                Ok(at) => {
+                    // The view that asked for it draws it in this frame.
+                    level.drawn.stamp(now);
+                    let level = Arc::new(level);
+                    match at {
+                        Some(index) => self.ready[index] = level,
+                        None => self.ready.push(level),
+                    }
+                    Outcome::Built
+                }
+                Err(()) => Outcome::NoRoom,
+            };
+            self.book.ended(step, outcome, now.ms);
+        }
     }
 }
 
@@ -472,59 +549,53 @@ impl BlockArenaLod {
         })
     }
 
-    /// The level a view at `desired` draws, if one is ready, stamped as
-    /// drawn; levels no view has drawn for [`IDLE_MS`] go.
-    pub(crate) fn chosen(&self, desired: i32) -> Option<Arc<BlockLevel>> {
+    /// The level a view at `desired` draws in frame `now`, if one is ready,
+    /// stamped as drawn. The levels that landed are placed first.
+    pub(crate) fn chosen(&self, desired: i32, now: Now) -> Option<Arc<BlockLevel>> {
         let mut state = self.state.lock().ok()?;
-        let now = frame_clock();
-        state
-            .ready
-            .retain(|level| !unused(level.drawn_at.load(Ordering::Relaxed), now, IDLE_MS));
+        state.place_landed(now);
         let steps: Vec<i32> = state.ready.iter().map(|level| level.step).collect();
         let step = pick(&steps, desired)?;
         let level = state.ready.iter().find(|level| level.step == step)?;
-        level.drawn_at.store(now, Ordering::Relaxed);
+        level.drawn.stamp(now);
         Some(Arc::clone(level))
     }
 
-    /// Let go of the levels not drawn for `idle` milliseconds.
-    pub(crate) fn shed(&self, idle: u64) {
-        if let Ok(mut state) = self.state.lock() {
-            let now = frame_clock();
-            state
-                .ready
-                .retain(|level| !unused(level.drawn_at.load(Ordering::Relaxed), now, idle));
-        }
+    /// Place the levels that landed, and let go of those off the screen and
+    /// not drawn for `idle` milliseconds; whether any went.
+    pub(crate) fn shed(&self, now: Now, idle: u64) -> bool {
+        let Ok(mut state) = self.state.lock() else {
+            return false;
+        };
+        state.place_landed(now);
+        let before = state.ready.len();
+        state
+            .ready
+            .retain(|level| !unused(level.drawn.get(), now, idle));
+        state.ready.len() != before
     }
 
-    /// Bytes of the levels kept.
+    /// Bytes of the levels kept, and of those landed and not yet placed.
     pub(crate) fn level_bytes(&self) -> u64 {
         self.state
             .lock()
-            .map(|state| state.ready.iter().map(|level| level.bytes).sum())
+            .map(|state| {
+                state.ready.iter().map(|level| level.bytes).sum::<u64>()
+                    + state.landed.iter().map(|level| level.bytes).sum::<u64>()
+            })
             .unwrap_or(0)
     }
 
+    /// The end of a job: a level waits for the render thread to place it;
+    /// anything else ends the job's book here.
     fn landed(&self, step: i32, level: Result<BlockLevel, Outcome>) {
         let Ok(mut state) = self.state.lock() else {
             return;
         };
-        let now = frame_clock();
-        let outcome = match level {
-            Ok(level) => match place(&state.kept(), step, now) {
-                Ok(Some(index)) => {
-                    state.ready[index] = Arc::new(level);
-                    Outcome::Built
-                }
-                Ok(None) => {
-                    state.ready.push(Arc::new(level));
-                    Outcome::Built
-                }
-                Err(()) => Outcome::NoRoom,
-            },
-            Err(outcome) => outcome,
-        };
-        state.book.ended(step, outcome, now);
+        match level {
+            Ok(level) => state.landed.push(level),
+            Err(outcome) => state.book.ended(step, outcome, frame_clock()),
+        }
     }
 
     fn dropped(&self, step: i32) {
@@ -536,6 +607,18 @@ impl BlockArenaLod {
     fn stage(&self, step: i32) -> Option<(Vec<BlockWireVertex>, Vec<Option<(u32, u32)>>)> {
         stage_block_level(&self.batches, self.segments, step)
     }
+}
+
+/// The level-of-detail state of each block arena `blocks` draw, once for a
+/// run of batches of one arena.
+pub(crate) fn block_lods(
+    blocks: &[super::wire_gpu::BlockWireGpu],
+) -> impl Iterator<Item = &Arc<BlockArenaLod>> {
+    let mut last = 0u64;
+    blocks.iter().filter_map(move |batch| {
+        let lod = batch.arena.lod.as_ref()?;
+        (std::mem::replace(&mut last, lod.id) != lod.id).then_some(lod)
+    })
 }
 
 /// The thinned records of every batch of `batches` (`segments` in all) at
@@ -606,12 +689,13 @@ impl BlockLodChoice {
     }
 
     /// Choose, for the batches `blocks`, the levels a view at `desired`
-    /// draws (`None`: full detail), and return a mark of the choice for the
-    /// frame's signature.
+    /// draws in frame `now` (`None`: full detail), and return a mark of the
+    /// choice for the frame's signature.
     pub(crate) fn choose(
         &mut self,
         blocks: &Arc<Vec<super::wire_gpu::BlockWireGpu>>,
         desired: Option<i32>,
+        now: Now,
     ) -> u64 {
         if !std::ptr::eq(self.source.as_ptr(), Arc::as_ptr(blocks)) {
             self.source = Arc::downgrade(blocks);
@@ -630,7 +714,7 @@ impl BlockLodChoice {
         };
         let mut mark = 0u64;
         for (id, lod) in &self.arenas {
-            if let Some(level) = lod.upgrade().and_then(|lod| lod.chosen(desired)) {
+            if let Some(level) = lod.upgrade().and_then(|lod| lod.chosen(desired, now)) {
                 mark = mark.rotate_left(7) ^ level.id;
                 self.chosen.push((*id, level));
             }
@@ -638,16 +722,19 @@ impl BlockLodChoice {
         mark
     }
 
-    /// Ask for the levels of `desired` the arenas lack.
+    /// Ask for the levels of `desired` the arenas lack, once every view of
+    /// frame `now` has drawn: only where the level would find room, so that
+    /// views at more steps than an arena keeps do not build one only to
+    /// throw it away.
     pub(crate) fn request(
         &self,
         pool: &LevelPool,
         desired: i32,
+        now: Now,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         layout: &wgpu::BindGroupLayout,
     ) {
-        let now = frame_clock();
         for (_, lod) in &self.arenas {
             let Some(lod) = lod.upgrade() else { continue };
             let wanted = lod
@@ -655,7 +742,8 @@ impl BlockLodChoice {
                 .lock()
                 .map(|mut state| {
                     let wanted = !state.ready.iter().any(|level| level.step == desired)
-                        && state.book.wants(desired, now);
+                        && state.book.wants(desired, now.ms)
+                        && place(&state.kept(), desired, now.frame).is_ok();
                     if wanted {
                         state.book.start(desired);
                     }
@@ -674,14 +762,10 @@ impl BlockLodChoice {
         }
     }
 
-    /// Let go of the levels of these arenas no view drew for `idle`
-    /// milliseconds.
-    pub(crate) fn shed(&self, idle: u64) {
-        for (_, lod) in &self.arenas {
-            if let Some(lod) = lod.upgrade() {
-                lod.shed(idle);
-            }
-        }
+    /// Forget the levels chosen for the last frame the slot drew: they are
+    /// chosen again before it draws, and a level let go meanwhile is freed.
+    pub(crate) fn forget_chosen(&mut self) {
+        self.chosen.clear();
     }
 }
 
@@ -750,7 +834,7 @@ fn build_block_level(
         bind_group,
         ranges,
         bytes,
-        drawn_at: AtomicU64::new(frame_clock()),
+        drawn: Drawn::default(),
         _buffer: buffer,
     })
 }
@@ -784,11 +868,59 @@ pub fn levels_pending() -> bool {
     }
 }
 
+/// Bumped by every patch of a resident set ([`let_go_wires`]): a base job
+/// asked for before the last bump gathers nothing.
+static LET_GO: AtomicU64 = AtomicU64::new(0);
+/// Whether a base job holds a resident set right now, gathering its wires.
+static GATHERING: AtomicBool = AtomicBool::new(false);
+
+/// A patch of a resident set is about to take it over (it can patch in
+/// place only while nothing else holds it): a level gathering wires lets
+/// them go and is asked for again once the drawing is quiet, and a job not
+/// started gathers nothing. Waits for that at most a quarter of a second.
+pub(crate) fn let_go_wires() {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        LET_GO.fetch_add(1, Ordering::SeqCst);
+        if GATHERING.load(Ordering::SeqCst) {
+            let started = std::time::Instant::now();
+            while GATHERING.load(Ordering::SeqCst)
+                && started.elapsed() < std::time::Duration::from_millis(250)
+            {
+                std::thread::yield_now();
+            }
+        }
+    }
+}
+
+/// Whether a patch asked for the resident sets since `asked`.
+fn let_go_since(asked: u64) -> bool {
+    LET_GO.load(Ordering::SeqCst) != asked
+}
+
+/// [`GATHERING`] while it lives. Declared before the resident set a job
+/// holds, it is dropped after it: the set is let go first.
+struct Gathering;
+
+impl Gathering {
+    fn start() -> Self {
+        GATHERING.store(true, Ordering::SeqCst);
+        Self
+    }
+}
+
+impl Drop for Gathering {
+    fn drop(&mut self) {
+        GATHERING.store(false, Ordering::SeqCst);
+    }
+}
+
 /// A base arena's slab as its level is built from it: the slab's handle,
-/// constant slots and the `slab_geometry` of its instances, in the arena's
-/// order.
+/// place in the arena (the level keeps the arena's order), constant slots
+/// and the `slab_geometry` of its instances.
 pub(crate) struct SlabSnap {
     pub(crate) handle: document::Handle,
+    pub(crate) inst_off: u32,
     pub(crate) const_off: u32,
     pub(crate) const_len: u32,
     pub(crate) geometry: u64,
@@ -805,6 +937,8 @@ pub(crate) enum Job {
         wires: Weak<Vec<crate::scene::model::wire_model::WireModel>>,
         slabs: Vec<SlabSnap>,
         live: u64,
+        /// [`LET_GO`] when the job was asked for.
+        asked: u64,
         books: Arc<Mutex<BaseBooks>>,
         device: wgpu::Device,
         queue: wgpu::Queue,
@@ -844,7 +978,7 @@ impl Job {
 #[derive(Default)]
 pub struct LevelPool {
     queue: Arc<Mutex<std::collections::VecDeque<Job>>>,
-    running: Arc<std::sync::atomic::AtomicBool>,
+    running: Arc<AtomicBool>,
     base: Arc<Mutex<BaseBooks>>,
 }
 
@@ -951,12 +1085,17 @@ impl LevelPool {
         }
     }
 
-    /// Whether to build base arena `arena`'s level at `step` now.
+    /// Whether to build base arena `arena`'s level at `step` now: not while
+    /// one is being built, or built and waiting to be installed.
     pub(crate) fn base_wants(&self, arena: u64, step: i32) -> bool {
         let now = frame_clock();
-        self.base
-            .lock()
-            .is_ok_and(|mut books| books.book(arena).wants(step, now))
+        self.base.lock().is_ok_and(|mut books| {
+            !books
+                .built
+                .iter()
+                .any(|(built, level)| *built == arena && level.step == step)
+                && books.book(arena).wants(step, now)
+        })
     }
 
     /// Build base arena `arena`'s level at `step` (`gen`: the arena's
@@ -983,6 +1122,7 @@ impl LevelPool {
             wires,
             slabs,
             live,
+            asked: LET_GO.load(Ordering::SeqCst),
             books: Arc::clone(&self.base),
             device: device.clone(),
             queue: queue.clone(),
@@ -1024,8 +1164,9 @@ fn run(job: Job) {
             gen,
             step,
             wires,
-            slabs,
+            mut slabs,
             live,
+            asked,
             books,
             device,
             queue,
@@ -1036,7 +1177,10 @@ fn run(job: Job) {
                     books.ended(arena, step, Outcome::Dropped);
                 }
             }));
-            let level = build_base_level(step, gen, &wires, &slabs, live, &device, &queue);
+            // The level keeps the arena's order (the render thread only
+            // noted the slabs).
+            slabs.sort_unstable_by_key(|slab| slab.inst_off);
+            let level = build_base_level(step, gen, &wires, &slabs, live, asked, &device, &queue);
             unfinished.0 = None;
             if let Ok(mut books) = books.lock() {
                 match level {
@@ -1088,8 +1232,9 @@ pub(crate) struct LevelSlab {
 /// One level of detail of a base wire arena: its slabs' instances thinned
 /// to a zoom step, in a buffer of their own, drawn with the arena's
 /// constants (the same wire ids). A slab edited since is drawn from the
-/// arena until the level is built again; the patch blanks its old instances
-/// in the level.
+/// arena until the level is built again, and its old instances in the
+/// level are blanked (by the patch, or when a level built before it is
+/// installed).
 pub struct WireLevel {
     pub(crate) step: i32,
     pub(crate) id: u64,
@@ -1098,7 +1243,7 @@ pub struct WireLevel {
     pub(crate) inst_buf: wgpu::Buffer,
     pub(crate) slabs: rustc_hash::FxHashMap<document::Handle, LevelSlab>,
     pub(crate) cull: std::sync::OnceLock<LevelCull>,
-    pub(crate) drawn_at: AtomicU64,
+    drawn: Drawn,
 }
 
 /// One slab of the arena as a level's cull sees it.
@@ -1126,21 +1271,24 @@ impl WireLevel {
         self.cull = std::sync::OnceLock::new();
     }
 
-    pub(crate) fn stamp(&self) {
-        self.drawn_at.store(frame_clock(), Ordering::Relaxed);
+    pub(crate) fn stamp(&self, now: Now) {
+        self.drawn.stamp(now);
     }
 
-    pub(crate) fn drawn_at(&self) -> u64 {
-        self.drawn_at.load(Ordering::Relaxed)
+    /// When a view last drew the level.
+    pub(crate) fn drawn(&self) -> Now {
+        self.drawn.get()
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_base_level(
     step: i32,
     gen: u64,
     wires: &Weak<Vec<crate::scene::model::wire_model::WireModel>>,
     slabs: &[SlabSnap],
     live: u64,
+    asked: u64,
     device: &wgpu::Device,
     queue: &wgpu::Queue,
 ) -> Result<WireLevel, Outcome> {
@@ -1148,15 +1296,29 @@ fn build_base_level(
     let started = std::time::Instant::now();
     let tolerance = tolerance(step);
     // Copy out the wires of each slab, then let the resident set go: it is
-    // held only while its wires are found and copied.
+    // held only while its wires are found and copied, and let go at once
+    // when a patch asks for it (`let_go_wires`).
     let shells: Vec<Option<Vec<crate::scene::model::wire_model::WireModel>>> = {
+        let _gathering = Gathering::start();
+        if let_go_since(asked) {
+            return Err(Outcome::Dropped);
+        }
         let wires = wires.upgrade().ok_or(Outcome::Dropped)?;
         let (regular, _) = super::wire_arena::split_wires(&wires);
+        if let_go_since(asked) {
+            return Err(Outcome::Dropped);
+        }
         let runs = super::wire_arena::runs_by_handle(&regular).ok_or(Outcome::Dropped)?;
-        crate::par::background(|| {
+        if let_go_since(asked) {
+            return Err(Outcome::Dropped);
+        }
+        let shells = crate::par::background(|| {
             slabs
                 .par_iter()
                 .map(|slab| {
+                    if let_go_since(asked) {
+                        return None;
+                    }
                     let run = runs.get(&slab.handle)?;
                     (run.len() == slab.const_len as usize).then(|| {
                         regular[run.clone()]
@@ -1166,7 +1328,11 @@ fn build_base_level(
                     })
                 })
                 .collect()
-        })
+        });
+        if let_go_since(asked) {
+            return Err(Outcome::Dropped);
+        }
+        shells
     };
     let gather_ms = started.elapsed().as_secs_f64() * 1000.0;
     // Each slab apart, in parallel; in the arena's order.
@@ -1253,6 +1419,55 @@ fn build_base_level(
         inst_buf,
         slabs: kept_slabs,
         cull: std::sync::OnceLock::new(),
-        drawn_at: AtomicU64::new(frame_clock()),
+        drawn: Drawn::default(),
     })
+}
+
+/// [`build_base_level`] for tests: a level of `wires`' slabs `slabs`,
+/// asked for at `asked`.
+#[cfg(test)]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn build_base_level_for_test(
+    step: i32,
+    gen: u64,
+    wires: &Weak<Vec<crate::scene::model::wire_model::WireModel>>,
+    slabs: &[SlabSnap],
+    live: u64,
+    asked: u64,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+) -> Result<WireLevel, Outcome> {
+    build_base_level(step, gen, wires, slabs, live, asked, device, queue)
+}
+
+/// [`LET_GO`] now, for tests.
+#[cfg(test)]
+pub(crate) fn let_go_count() -> u64 {
+    LET_GO.load(Ordering::SeqCst)
+}
+
+#[cfg(test)]
+impl BlockArenaLod {
+    /// Build the level of `step` and land it, as the pool's thread does.
+    pub(crate) fn land_for_test(
+        &self,
+        step: i32,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        layout: &wgpu::BindGroupLayout,
+    ) {
+        if let Ok(mut state) = self.state.lock() {
+            state.book.start(step);
+        }
+        let level = build_block_level(self, step, device, queue, layout);
+        self.landed(step, level);
+    }
+
+    /// The steps of the levels kept.
+    pub(crate) fn kept_steps(&self) -> Vec<i32> {
+        self.state
+            .lock()
+            .map(|state| state.ready.iter().map(|level| level.step).collect())
+            .unwrap_or_default()
+    }
 }

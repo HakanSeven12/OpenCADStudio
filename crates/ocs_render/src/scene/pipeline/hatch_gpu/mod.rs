@@ -55,9 +55,6 @@ pub struct HatchGpu {
     fill_meshes: storage::FillMeshCache,
     /// Changes whenever the resident set does ([`Self::resident_generation`]).
     resident_generation: u64,
-    /// Changes whenever the preview or selected fills do: their dots follow
-    /// the view as the resident ones do ([`Self::lod_generation`]).
-    slots_generation: u64,
 }
 
 /// A value no resident set has had: a new renderer, or a new upload into an
@@ -206,7 +203,6 @@ impl HatchGpu {
             backend,
             fill_meshes: storage::FillMeshCache::default(),
             resident_generation: next_resident_generation(),
-            slots_generation: 0,
         }
     }
 
@@ -214,12 +210,6 @@ impl HatchGpu {
     /// generation say nothing about another.
     pub fn resident_generation(&self) -> u64 {
         self.resident_generation
-    }
-
-    /// Changes whenever any fill this view draws does, preview and selected
-    /// ones included: the visibility worked out for one no longer holds.
-    pub fn lod_generation(&self) -> u64 {
-        self.resident_generation ^ self.slots_generation.rotate_left(32)
     }
 
     pub fn backend_name(&self) -> &'static str {
@@ -330,7 +320,6 @@ impl HatchGpu {
         hatches: &[HatchModel],
         selected: bool,
     ) {
-        self.slots_generation = self.slots_generation.wrapping_add(1);
         let renderable: Vec<HatchModel> = hatches
             .iter()
             .filter(|hatch| hatch.boundary.len() >= 3)
@@ -376,26 +365,44 @@ impl HatchGpu {
         else {
             return 0;
         };
-        let mut updated = 0;
-        for batch in resident.iter_mut().chain(preview.iter_mut()).chain(selection.iter_mut()) {
-            for index in 0..batch.unique_source_count {
-                batch.source_visibility[index] =
-                    state(batch.source_aabbs[index], batch.source_sizes[index]);
-            }
-            for index in batch.unique_source_count..batch.source_visibility.len() {
-                batch.source_visibility[index] = 1;
-            }
-            for (index, aabb) in batch.instance_aabbs.iter().copied().enumerate() {
-                batch.placements[index].visible = if index == 0 && batch.unique_source_count > 0 {
-                    1
-                } else {
-                    state(aabb, batch.instance_sizes[index])
-                };
-            }
-            batch.upload_visibility(queue);
-            updated += batch.instance_aabbs.len() + batch.unique_source_count;
+        resident
+            .iter_mut()
+            .chain(preview.iter_mut())
+            .chain(selection.iter_mut())
+            .map(|batch| refresh_visibility(batch, queue, &mut state))
+            .sum()
+    }
+
+    /// [`Self::update_visibility`] for the selected fills (`selected`) or the
+    /// preview's only, as they are uploaded.
+    pub fn update_slot_visibility(
+        &mut self,
+        queue: &wgpu::Queue,
+        selected: bool,
+        mut state: impl FnMut([f64; 4], [f64; 4]) -> u32,
+    ) -> usize {
+        let HatchBackend::Storage {
+            preview, selection, ..
+        } = &mut self.backend
+        else {
+            return 0;
+        };
+        (if selected { selection } else { preview })
+            .iter_mut()
+            .map(|batch| refresh_visibility(batch, queue, &mut state))
+            .sum()
+    }
+
+    /// The states of the selected fills' sources, for tests.
+    #[cfg(test)]
+    pub(crate) fn selection_states(&self) -> Vec<u32> {
+        match &self.backend {
+            HatchBackend::Storage { selection, .. } => selection
+                .iter()
+                .flat_map(|batch| batch.source_visibility[..batch.unique_source_count].to_vec())
+                .collect(),
+            HatchBackend::Texture { .. } => Vec::new(),
         }
-        updated
     }
 
     pub fn draw<'pass>(
@@ -638,4 +645,29 @@ mod tests {
         assert_eq!(&inner[0..3], &[5, 0, 3], "a corner triangle leads");
         assert_eq!(dot_triangles(&inner), 1);
     }
+}
+
+/// Work out `batch`'s fill states with `state` and upload them: 0 leaves a
+/// fill out, 1 draws its triangles, 2 its dot. The first placement of a
+/// batch with sources of its own draws by its source's state.
+fn refresh_visibility(
+    batch: &mut StorageHatchBatch,
+    queue: &wgpu::Queue,
+    state: &mut impl FnMut([f64; 4], [f64; 4]) -> u32,
+) -> usize {
+    for index in 0..batch.unique_source_count {
+        batch.source_visibility[index] = state(batch.source_aabbs[index], batch.source_sizes[index]);
+    }
+    for index in batch.unique_source_count..batch.source_visibility.len() {
+        batch.source_visibility[index] = 1;
+    }
+    for (index, aabb) in batch.instance_aabbs.iter().copied().enumerate() {
+        batch.placements[index].visible = if index == 0 && batch.unique_source_count > 0 {
+            1
+        } else {
+            state(aabb, batch.instance_sizes[index])
+        };
+    }
+    batch.upload_visibility(queue);
+    batch.instance_aabbs.len() + batch.unique_source_count
 }

@@ -168,9 +168,9 @@ fn styled_shared(out: &mut Decoded, style: Option<ProxyStyle>, points: Arc<Vec<[
 
 /// Surface style components in plan view (`SurfaceDisplayStyleType`).
 const SURFACE_TRIANGLES: usize = 1;
-const SURFACE_BOUNDARY: usize = 2;
-const SURFACE_MAJOR_CONTOUR: usize = 3;
-const SURFACE_MINOR_CONTOUR: usize = 4;
+pub const SURFACE_BOUNDARY: usize = 2;
+pub const SURFACE_MAJOR_CONTOUR: usize = 3;
+pub const SURFACE_MINOR_CONTOUR: usize = 4;
 /// The surface style component that shows the elevation analysis.
 pub const SURFACE_ELEVATIONS: usize = 8;
 
@@ -313,8 +313,54 @@ fn contour_intervals(document: &document::Document, handles: &[u64]) -> Option<(
         .and_then(|style| style.surface_contour_intervals())
 }
 
-fn is_major_contour(z: f64, major: f64) -> bool {
+/// Whether the contour at `z` falls on the `major` interval.
+pub fn is_major_contour(z: f64, major: f64) -> bool {
     ((z / major).round() * major - z).abs() < 1e-6 * major.max(1.0)
+}
+
+/// The `(minor, major)` contour intervals of surface `handle`'s style.
+pub fn surface_intervals(document: &document::Document, handle: Handle) -> Option<(f64, f64)> {
+    let Some(EntityType::Extended(x)) = document.get_entity(handle) else { return None };
+    let ExtendedEntityData::Arch(data) = &x.data else { return None };
+    contour_intervals(document, &data.decode().handles)
+}
+
+/// What an object extracted from surface `handle` as its plan component
+/// `index` carries, as Civil 3D's extracted objects keep it: the surface's
+/// layer, colour, linetype and lineweight, with the style component's own
+/// where it names one (a component on layer 0 keeps the surface's layer).
+pub fn surface_component_common(document: &document::Document, handle: Handle, index: usize) -> Option<document::entities::EntityCommon> {
+    use document::types::{Color, LineWeight};
+    let entity = document.get_entity(handle)?;
+    let mut common = entity.common().clone();
+    common.handle = Handle::NULL;
+    common.owner_handle = Handle::NULL;
+    common.xdictionary_handle = None;
+    common.reactors.clear();
+    common.graphic_data = None;
+    common.extended_data = Default::default();
+    let EntityType::Extended(x) = entity else { return Some(common) };
+    let ExtendedEntityData::Arch(data) = &x.data else { return Some(common) };
+    let Some(c) = style_components(document, &data.decode().handles, "AECC_SURFACE_STYLE").and_then(|cs| cs.get(index).cloned()) else {
+        return Some(common);
+    };
+    if let Some(layer) = document.layers.iter().find(|l| l.handle.value() == c.layer && l.name != "0") {
+        common.layer = layer.name.clone();
+        common.layer_handle = None;
+    }
+    if !matches!(c.color, Color::ByBlock | Color::None) {
+        common.color = c.color;
+    }
+    if let Some(lt) = document.line_types.iter().find(|lt| lt.handle.value() == c.linetype && !lt.name.eq_ignore_ascii_case("ByBlock")) {
+        common.linetype = lt.name.clone();
+        common.linetype_handle = None;
+    }
+    match c.lineweight {
+        w if w >= 0 => common.line_weight = LineWeight::Value(w),
+        -1 => common.line_weight = LineWeight::ByLayer,
+        _ => {}
+    }
+    Some(common)
 }
 
 /// The contour runs a TIN surface draws: those of its style's major and

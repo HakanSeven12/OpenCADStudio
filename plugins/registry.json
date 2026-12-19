@@ -48,5 +48,10 @@
     "repo": "jespinolao/steerline",
     "name": "Steerline",
     "description": "Vehicle swept paths: drive a bus, truck or machine over the plan with clicks and draw the area it sweeps, from a library of vehicles with sourced dimensions (design vehicles of road standards from the Americas, Europe and Asia, and manufacturers' data), trailers, articulated and rear-steered machines, simulation at speed, speed profile and 3D. English, Spanish, French, German, Italian, simplified Chinese, Japanese and Korean."
+  },
+  {
+    "repo": "Macchecaspita/opencad-plan2dxf",
+    "name": "Plan2DXF",
+    "description": "Turns architectural drawings (vector PDFs, scans and rotated photocopies) into DXF: walls, dimensions, texts and hatches on their own layers, dimension values read by OCR and the drawing fitted to them at real size; learns layers and dimension style from a corrected drawing. Italian interface."
   }
 ]

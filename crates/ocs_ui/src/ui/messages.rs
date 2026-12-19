@@ -347,6 +347,8 @@ pub enum ModalKind {
     ArrayClassic,
     /// CONFORMSURFACE: the surface conformance report's settings.
     ConformSurface,
+    /// SHRINKWRAP: closed lines around objects or in the spaces between.
+    ShrinkWrap,
     /// CREATECOMPOSITESURFACE: a composite surface's sources and method.
     CompositeSurface,
     /// SURFACEELEVATIONS: a surface's colors by elevation.

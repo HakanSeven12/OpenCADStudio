@@ -1863,6 +1863,8 @@ impl OpenCADStudio {
             || tokens[0].eq_ignore_ascii_case("CREATECOMPOSITESURFACE")
             // SURFACEELEVATIONS the same.
             || tokens[0].eq_ignore_ascii_case("SURFACEELEVATIONS")
+            // SHRINKWRAP the same.
+            || tokens[0].eq_ignore_ascii_case("SHRINKWRAP")
             // `SLICE [X|Y|Z] <value> [TOP|BOTTOM]` cuts at a world plane in
             // one line; probing the verb alone would start the interactive
             // SLICE and take X as an unknown option.

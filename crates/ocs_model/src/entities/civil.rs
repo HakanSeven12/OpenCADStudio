@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use crate::display::render_entity::{RenderEntity, RenderObject};
 use crate::entities::proxy_graphics::{
-    Decoded, LT_BYBLOCK, LT_BYLAYER, ProxyColor, ProxyPolyline, ProxyStyle, ProxyText,
+    Decoded, LT_BYBLOCK, LT_BYLAYER, ProxyColor, ProxyFill, ProxyPolyline, ProxyStyle, ProxyText,
 };
 use document::types::Vector2;
 
@@ -110,7 +110,6 @@ fn style_components(document: &document::Document, handles: &[u64], class: &str)
 /// Without a style the object's own properties apply. A component on layer
 /// 0 draws on the object's layer, as Civil 3D does.
 fn component(document: &document::Document, components: Option<&[DisplayComponent]>, index: usize) -> Option<ProxyStyle> {
-    use document::types::Color;
     let Some(components) = components else {
         return Some(ProxyStyle::default());
     };
@@ -134,18 +133,22 @@ fn component(document: &document::Document, components: Option<&[DisplayComponen
             .map_or(LT_BYLAYER, |i| i as u32),
         _ => LT_BYLAYER,
     };
-    let color = match c.color {
-        Color::ByLayer => ProxyColor::ByLayer,
-        Color::ByBlock | Color::None => ProxyColor::ByBlock,
-        Color::Index(i) => ProxyColor::Aci(i),
-        Color::Rgb { r, g, b } => ProxyColor::Rgb(r, g, b),
-    };
     Some(ProxyStyle {
-        color,
+        color: proxy_color(c.color),
         layer,
         linetype,
         lineweight: c.lineweight,
     })
+}
+
+fn proxy_color(color: document::types::Color) -> ProxyColor {
+    use document::types::Color;
+    match color {
+        Color::ByLayer => ProxyColor::ByLayer,
+        Color::ByBlock | Color::None => ProxyColor::ByBlock,
+        Color::Index(i) => ProxyColor::Aci(i),
+        Color::Rgb { r, g, b } => ProxyColor::Rgb(r, g, b),
+    }
 }
 
 /// Lines drawn with a component's style; nothing when it is hidden.
@@ -168,6 +171,48 @@ const SURFACE_TRIANGLES: usize = 1;
 const SURFACE_BOUNDARY: usize = 2;
 const SURFACE_MAJOR_CONTOUR: usize = 3;
 const SURFACE_MINOR_CONTOUR: usize = 4;
+const SURFACE_ELEVATIONS: usize = 8;
+
+/// Each elevation analysis range's part of the surface as triangles, with
+/// the range's colour.
+fn elevation_bands(surface: &TinSurface, ranges: &[c3d::TinElevationRange]) -> Vec<(document::types::Color, Vec<[f64; 3]>)> {
+    ranges
+        .iter()
+        .filter_map(|range| {
+            let color = range.color()?;
+            let mut tris = Vec::new();
+            for t in surface.visible_triangles() {
+                band_part(t.map(|p| [p.x, p.y, p.z]), range.min_elevation, range.max_elevation, &mut tris);
+            }
+            Some((color, tris))
+        })
+        .collect()
+}
+
+/// The part of triangle `t` between elevations `lo` and `hi`, appended to
+/// `out` as triangles.
+fn band_part(t: [[f64; 3]; 3], lo: f64, hi: f64, out: &mut Vec<[f64; 3]>) {
+    // Keeps the side of the plane where `inside(z)` is not negative.
+    let clip = |poly: Vec<[f64; 3]>, inside: &dyn Fn(f64) -> f64| {
+        let mut kept = Vec::with_capacity(poly.len() + 2);
+        for (i, &a) in poly.iter().enumerate() {
+            let b = poly[(i + 1) % poly.len()];
+            let (da, db) = (inside(a[2]), inside(b[2]));
+            if da >= 0.0 {
+                kept.push(a);
+            }
+            if (da >= 0.0) != (db >= 0.0) {
+                let s = da / (da - db);
+                kept.push([a[0] + s * (b[0] - a[0]), a[1] + s * (b[1] - a[1]), a[2] + s * (b[2] - a[2])]);
+            }
+        }
+        kept
+    };
+    let poly = clip(clip(t.to_vec(), &|z| z - lo), &|z| hi - z);
+    for i in 1..poly.len().saturating_sub(1) {
+        out.extend([poly[0], poly[i], poly[i + 1]]);
+    }
+}
 
 /// `(minor, major)` contour intervals of the surface style among `handles`.
 fn contour_intervals(document: &document::Document, handles: &[u64]) -> Option<(f64, f64)> {
@@ -553,6 +598,23 @@ fn tin_surface(data: &ArchEntityData, document: &document::Document, out: &mut D
         let tag = |kind: u64, interval: f64| kind ^ interval.to_bits().rotate_left(8);
         draw(out, SURFACE_MAJOR_CONTOUR, tag(3, major) ^ minor.to_bits(), &|s| Arc::new(contours(s, true)));
         draw(out, SURFACE_MINOR_CONTOUR, tag(4, minor) ^ major.to_bits(), &|s| Arc::new(contours(s, false)));
+    }
+    // Elevations: each analysis range filled in its colour. A surface whose
+    // analysis never ran keeps no ranges and draws none, as in Civil 3D.
+    if let Some(style) = component(document, components, SURFACE_ELEVATIONS) {
+        let bands: Arc<Vec<(document::types::Color, Vec<[f64; 3]>)>> = cached(data, 5, |d| {
+            let ranges = d.tin_elevation_ranges()?;
+            Some(Arc::new(elevation_bands(&surface_tin(d)?, &ranges)))
+        });
+        for (color, tris) in bands.iter().filter(|(_, tris)| !tris.is_empty()) {
+            out.fills.push(ProxyFill {
+                tris: tris.clone(),
+                style: ProxyStyle {
+                    color: proxy_color(*color),
+                    ..style
+                },
+            });
+        }
     }
 }
 

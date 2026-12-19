@@ -1336,6 +1336,8 @@ inventory::submit!(crate::command::CommandRegistration {
         // Dispatched commands that the alias file names (#2452).
         "CTABLESTYLE",
         "HPNAME",
+        "HPSCALE",
+        "HPANG",
         "MODEMACRO",
         "SELHANDLES",
         "SELH",

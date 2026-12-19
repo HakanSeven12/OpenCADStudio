@@ -3,7 +3,7 @@ summary: Sets the pattern a new hatch starts with.
 type: String
 saved: Not saved
 default: _SOLID (solid fill)
-related: HATCH, HPGAPTOL, HPASSOC
+related: HATCH, HPSCALE, HPANG, HPGAPTOL, HPASSOC
 ---
 
 ## Values

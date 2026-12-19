@@ -237,7 +237,8 @@ registration, Reset, aliases and two-document tab isolation.
 - V4 introduces the **codec gate**: plugins targeting API v4 or later must resolve the same codec (`acadrust`) source as the host (see [`src/version_info.rs`](src/version_info.rs)).
 - V5 introduces `BuiltinPlugin::on_load` and tab-keyed document paths.
 - V6 appends typed system-variable access to `HostApi`; the host currently
-  supports `CLAYER` and `SNAPANG` (plus a read-only `CTAB`).
+  supports `CLAYER`, `SNAPANG`, `HPNAME`, `HPSCALE` and `HPANG` (plus a
+  read-only `CTAB`).
 
 The runtime enforces three gates:
 

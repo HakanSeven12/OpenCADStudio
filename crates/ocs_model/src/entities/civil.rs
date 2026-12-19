@@ -1823,6 +1823,53 @@ fn parcel_measures(data: &ArchEntityData, document: &document::Document) -> Opti
     Some((area, perimeter))
 }
 
+/// The Properties fields of the style a surface has: the parts it shows in
+/// plan and its contour intervals.
+pub const SURFACE_STYLE_TRIANGLES: &str = "ext_civil_surface_style_triangles";
+pub const SURFACE_STYLE_BORDER: &str = "ext_civil_surface_style_border";
+pub const SURFACE_STYLE_CONTOURS: &str = "ext_civil_surface_style_contours";
+pub const SURFACE_MINOR_INTERVAL: &str = "ext_civil_surface_minor_interval";
+pub const SURFACE_MAJOR_INTERVAL: &str = "ext_civil_surface_major_interval";
+
+/// The plan components of a surface style a Properties field shows or hides.
+pub fn surface_style_parts(field: &str) -> &'static [usize] {
+    match field {
+        SURFACE_STYLE_TRIANGLES => &[SURFACE_TRIANGLES],
+        SURFACE_STYLE_BORDER => &[SURFACE_BOUNDARY],
+        SURFACE_STYLE_CONTOURS => &[SURFACE_MAJOR_CONTOUR, SURFACE_MINOR_CONTOUR],
+        _ => &[],
+    }
+}
+
+/// `(minor, major)` contour intervals of the surface style `style`.
+pub fn surface_style_intervals(doc: &document::Document, style: Handle) -> Option<(f64, f64)> {
+    object_arch(doc, style.value())?.surface_contour_intervals()
+}
+
+/// The entry of the Style row that gives a surface a copy of its style.
+pub fn new_surface_style_entry() -> String {
+    crate::t!("<Copy of this style for this surface>").into_owned()
+}
+
+/// The rows of a surface's style under its Style row: the style's parts in
+/// plan and contour intervals (every surface with the style follows a change).
+fn surface_style_rows(document: &document::Document, surface: u64) -> Vec<crate::entities::object::Property> {
+    use crate::entities::object::{PropValue, Property};
+    let Some(style) = document::classes::civil::surface_style(document, Handle::new(surface)) else { return Vec::new() };
+    let row = |label: &str, field: &'static str, value: PropValue| Property { label: crate::t!(label).into_owned(), field, value };
+    let mut rows = Vec::new();
+    let parts = object_arch(document, style.value()).map(|o| o.display_components(|h| document.layers.iter().any(|l| l.handle.value() == h))).unwrap_or_default();
+    for (label, field) in [("Triangles", SURFACE_STYLE_TRIANGLES), ("Border", SURFACE_STYLE_BORDER), ("Contours", SURFACE_STYLE_CONTOURS)] {
+        let shown = surface_style_parts(field).iter().any(|i| parts.get(*i).is_some_and(|c| c.visible));
+        rows.push(row(label, field, PropValue::Choice { selected: crate::t!(if shown { "Yes" } else { "No" }).into_owned(), options: vec![crate::t!("Yes").into_owned(), crate::t!("No").into_owned()] }));
+    }
+    if let Some((minor, major)) = surface_style_intervals(document, style) {
+        rows.push(crate::entities::common::edit_prop(crate::t!("Minor contour interval").as_ref(), SURFACE_MINOR_INTERVAL, minor));
+        rows.push(crate::entities::common::edit_prop(crate::t!("Major contour interval").as_ref(), SURFACE_MAJOR_INTERVAL, major));
+    }
+    rows
+}
+
 /// Number, name, description and position of a selected COGO point.
 pub fn properties(entity: &EntityType, document: &document::Document) -> Vec<crate::entities::object::PropSection> {
     use crate::entities::common::ro_prop;
@@ -1910,15 +1957,17 @@ fn other_properties(data: &ArchEntityData, handle: u64, document: &document::Doc
             let mut rows = vec![row("Name", "ext_civil_name", name), row("Description", "ext_civil_description", description)];
             if let Some(current) = c3d::surface_style(document, Handle::new(handle)) {
                 let list = surface_style_choices(document);
+                let copy = (new_surface_style_entry(), current);
                 rows.push(crate::entities::object::Property {
                     label: crate::t!("Style").into_owned(),
                     field: SURFACE_STYLE,
                     value: crate::entities::object::PropValue::Choice {
                         selected: list.iter().find(|s| s.1 == current).map(|s| s.0.clone()).unwrap_or_default(),
-                        options: list.into_iter().map(|s| s.0).collect(),
+                        options: list.into_iter().chain([copy]).map(|s| s.0).collect(),
                     },
                 });
             }
+            rows.extend(surface_style_rows(document, handle));
             if let Some(g) = grid_surface(data) {
                 rows.push(row("Grid X-spacing", "ext_civil_grid_x", format!("{:.3}", g.spacing.x)));
                 rows.push(row("Grid Y-spacing", "ext_civil_grid_y", format!("{:.3}", g.spacing.y)));

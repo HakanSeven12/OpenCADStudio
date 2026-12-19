@@ -2,6 +2,7 @@
 //! into an alignment of fixed lines and fixed arcs.
 
 use crate::app::OpenCADStudio;
+use crate::entities::civil as cv;
 use crate::modules::surface::command::SurfaceRequest;
 use document::entities::{LwPolyline, LwVertex};
 use document::types::Vector2;
@@ -708,4 +709,115 @@ fn a_fitting_joins_the_picked_part_network_and_a_label_needs_a_saved_form() {
     let error = run(&mut app, "ADDNETWORKPARTPLANLABEL", [pipes, Vec::new(), Vec::new()], &[], &[], &[]).expect_err("no saved form");
     assert!(error.contains("AECC_PIPE_LABEL"), "{error}");
     assert!(civil_of(&app, "AECC_PIPE_LABEL").is_empty());
+}
+
+/// Two surfaces on the same 10 m slope, the first selected.
+fn styled_surfaces(app: &mut OpenCADStudio) -> (Handle, Handle) {
+    let a = grid_surface(app, "Ground", 4, |x, _| x / 10.0);
+    let b = grid_surface(app, "Design", 4, |x, _| x / 10.0 + 1.0);
+    let i = app.active_tab;
+    app.tabs[i].scene.session.selection_set.selected = [a].into_iter().collect();
+    app.refresh_properties();
+    (a, b)
+}
+
+fn intervals_of(app: &OpenCADStudio, surface: Handle) -> (f64, f64) {
+    let doc = &app.tabs[app.active_tab].scene.session.document;
+    crate::entities::civil::surface_style_intervals(doc, c3d::surface_style(doc, surface).unwrap()).unwrap()
+}
+
+fn contours_of(app: &OpenCADStudio, surface: Handle) -> usize {
+    let doc = &app.tabs[app.active_tab].scene.session.document;
+    let EntityType::Extended(x) = doc.get_entity(surface).unwrap() else { panic!() };
+    let document::entities::ExtendedEntityData::Arch(data) = &x.data else { panic!() };
+    crate::entities::civil::surface_contours(data, doc).len()
+}
+
+fn type_interval(app: &mut OpenCADStudio, field: &'static str, text: &str) {
+    let i = app.active_tab;
+    app.tabs[i].properties.edit_buf.insert(crate::ui::properties::FieldKey::Geom(field), text.into());
+    let _ = app.on_prop_geom_commit(field);
+}
+
+fn undo(app: &mut OpenCADStudio) {
+    let _ = app.update(crate::app::Message::History(crate::ui::messages::HistoryMsg::Undo));
+}
+
+#[test]
+fn a_surface_s_properties_show_its_style() {
+    let (mut app, i) = app();
+    let (a, _) = styled_surfaces(&mut app);
+    let doc = &app.tabs[i].scene.session.document;
+    let rows: Vec<_> = crate::entities::civil::properties(doc.get_entity(a).unwrap(), doc).into_iter().flat_map(|s| s.props).collect();
+    for field in [cv::SURFACE_STYLE, cv::SURFACE_STYLE_TRIANGLES, cv::SURFACE_STYLE_BORDER, cv::SURFACE_STYLE_CONTOURS, cv::SURFACE_MINOR_INTERVAL, cv::SURFACE_MAJOR_INTERVAL] {
+        assert_eq!(rows.iter().filter(|r| r.field == field).count(), 1, "{field}");
+    }
+    let styles = cv::surface_style_choices(doc);
+    assert_eq!(styles.iter().map(|s| s.1).collect::<Vec<_>>(), [c3d::surface_style(doc, a).unwrap()], "the collection of the styles is not listed");
+}
+
+#[test]
+fn contour_intervals_typed_in_properties_change_the_style() {
+    let (mut app, i) = app();
+    let (a, b) = styled_surfaces(&mut app);
+    let _ = app.on_prop_geom_choice_changed(cv::SURFACE_STYLE_CONTOURS, "Yes".into());
+    let before = (intervals_of(&app, a), contours_of(&app, a));
+    type_interval(&mut app, cv::SURFACE_MINOR_INTERVAL, "0.5");
+    assert_eq!(intervals_of(&app, a).0, 0.5);
+    assert!(contours_of(&app, a) > before.1, "closer contours are drawn");
+    assert_eq!(intervals_of(&app, b), intervals_of(&app, a), "the style is shared");
+    undo(&mut app);
+    assert_eq!((intervals_of(&app, a), contours_of(&app, a)), before, "one UNDO takes it back");
+
+    // A minor interval the major one is no multiple of takes a new major.
+    type_interval(&mut app, cv::SURFACE_MINOR_INTERVAL, "0.3");
+    assert_eq!(intervals_of(&app, a), (0.3, 1.5));
+    type_interval(&mut app, cv::SURFACE_MAJOR_INTERVAL, "3");
+    assert_eq!(intervals_of(&app, a), (0.3, 3.0));
+
+    // Refused, with no undo step: not a multiple, no number, far too close.
+    app.finish_pending_history(i);
+    let depth = app.tabs[i].history.undo_stack.len();
+    for (field, text) in [(cv::SURFACE_MAJOR_INTERVAL, "1"), (cv::SURFACE_MINOR_INTERVAL, "-1"), (cv::SURFACE_MINOR_INTERVAL, "0"), (cv::SURFACE_MINOR_INTERVAL, "0.0001")] {
+        type_interval(&mut app, field, text);
+        assert_eq!(intervals_of(&app, a), (0.3, 3.0), "{text}");
+    }
+    app.finish_pending_history(i);
+    assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
+}
+
+#[test]
+fn a_surface_takes_its_own_copy_of_a_style_and_goes_back() {
+    let (mut app, i) = app();
+    let (a, b) = styled_surfaces(&mut app);
+    let style = |app: &OpenCADStudio, h: Handle| c3d::surface_style(&app.tabs[i].scene.session.document, h).unwrap();
+    let shared = style(&app, a);
+    let _ = app.on_prop_geom_choice_changed(cv::SURFACE_STYLE, cv::new_surface_style_entry());
+    let own = style(&app, a);
+    assert_ne!(own, shared);
+    assert_eq!(style(&app, b), shared);
+    let old = intervals_of(&app, b);
+    type_interval(&mut app, cv::SURFACE_MINOR_INTERVAL, "0.25");
+    assert_eq!((intervals_of(&app, a).0, intervals_of(&app, b)), (0.25, old), "only this surface changes");
+
+    let name = cv::surface_style_choices(&app.tabs[i].scene.session.document).into_iter().find(|s| s.1 == shared).unwrap().0;
+    let _ = app.on_prop_geom_choice_changed(cv::SURFACE_STYLE, name);
+    assert_eq!(style(&app, a), shared);
+    undo(&mut app);
+    assert_eq!(style(&app, a), own);
+}
+
+#[test]
+fn triangles_border_and_contours_are_shown_and_hidden() {
+    let (mut app, i) = app();
+    let (a, _) = styled_surfaces(&mut app);
+    for field in [cv::SURFACE_STYLE_TRIANGLES, cv::SURFACE_STYLE_BORDER, cv::SURFACE_STYLE_CONTOURS] {
+        for on in ["No", "Yes", "No"] {
+            let _ = app.on_prop_geom_choice_changed(field, on.into());
+            let doc = &app.tabs[i].scene.session.document;
+            let row = cv::properties(doc.get_entity(a).unwrap(), doc).into_iter().flat_map(|s| s.props).find(|r| r.field == field).unwrap();
+            assert!(matches!(row.value, crate::scene::model::object::PropValue::Choice { ref selected, .. } if selected == on), "{field} {on}");
+        }
+    }
+    assert_eq!(contours_of(&app, a), 0);
 }

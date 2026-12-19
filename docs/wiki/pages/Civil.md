@@ -80,6 +80,14 @@ Lots, feature lines and pipe networks fit in wherever the project needs them. Af
 | [`CREATESITE`](CREATESITE-Command) | Creates an empty site. |
 | [`CREATESURVEYFIGURE`](CREATESURVEYFIGURE-Command) | Creates survey figures from closed polylines. |
 
+### How a surface looks
+
+Select a surface and open [`PROPERTIES`](PROPERTIES-Command):
+
+- **Style** lists the drawing's surface styles. **Triangles**, **Border** and **Contours** show or hide those parts of the style in plan.
+- **Minor contour interval** and **Major contour interval** set the height between contours, in the drawing's unit. The major interval is a whole number of minor ones. If a new minor interval does not divide it, the major interval becomes five minor ones.
+- Surfaces share styles, so a change shows on every surface with the same style; the command line says so. To change one surface only, first choose **<Copy of this style for this surface>** in the **Style** list.
+
 ## Design
 
 | Command | What it does |

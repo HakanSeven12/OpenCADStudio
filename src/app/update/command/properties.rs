@@ -373,6 +373,9 @@ impl OpenCADStudio {
         if crate::entities::civil::STRUCTURE_SIZE_FIELDS.iter().any(|f| f.1 == field) {
             return self.write_structure_part_size(field, value);
         }
+        if !crate::entities::civil::surface_style_parts(field).is_empty() {
+            return self.write_surface_style_part(field, value == "Yes" || value == crate::t!("Yes"));
+        }
         let value = if field == "transparency" {
             let Some(transparency) =
                 crate::scene::creation_style::parse_current_transparency(&value)
@@ -1898,6 +1901,9 @@ impl OpenCADStudio {
                 return self.on_prop_geom_choice_changed(field, value);
             }
             return Task::none();
+        }
+        if field == crate::entities::civil::SURFACE_MINOR_INTERVAL || field == crate::entities::civil::SURFACE_MAJOR_INTERVAL {
+            return self.commit_surface_interval(field);
         }
         if field == crate::entities::civil::COGO_POINT_NAME {
             return self.commit_cogo_point_name();

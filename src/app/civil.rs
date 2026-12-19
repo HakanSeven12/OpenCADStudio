@@ -2151,8 +2151,11 @@ impl OpenCADStudio {
     }
 
     /// The Style row of the selected surfaces: each TIN, grid or volume
-    /// surface gets the surface style of that name.
+    /// surface gets the surface style of that name, or a copy of its own.
     pub(in crate::app) fn write_surface_style(&mut self, value: String) -> iced::Task<crate::app::Message> {
+        if value == crate::entities::civil::new_surface_style_entry() {
+            return self.copy_surface_styles();
+        }
         let i = self.active_tab;
         let handles = self.property_target_handles(i);
         let choices = crate::entities::civil::surface_style_choices(&self.tabs[i].scene.session.document);

@@ -137,6 +137,7 @@ mod process_linework;
 pub(super) mod point_tools;
 mod point_table;
 mod parcel_table;
+mod surface_style;
 pub(crate) mod surfaces;
 pub(crate) mod parcels;
 pub(crate) mod feature_lines;

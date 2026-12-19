@@ -101,11 +101,35 @@ fn a_fill_under_two_pixels_in_view_is_drawn_as_a_dot() {
     let eye = DVec3::new(0.0, 0.0, 10.0);
     let state = |px: f64, x: f64| {
         let half = px / 20.0;
-        hatch_fill_state([x - half, -half, x + half, half], parallel(), eye, W, H)
+        let aabb = [x - half, -half, x + half, half];
+        hatch_fill_state(aabb, aabb, parallel(), eye, W, H)
     };
     for px in [0.3, 0.8, 1.9] {
         assert_eq!(state(px, 0.0), 2, "a fill {px} px wide is drawn as a dot");
     }
     assert_eq!(state(5.0, 0.0), 1, "a fill 5 px wide draws its triangles");
     assert_eq!(state(0.8, 200.0), 0, "a fill off the screen is left out");
+}
+
+#[test]
+fn a_level_fill_off_the_ground_is_measured_where_its_size_holds() {
+    // A fill that lies level at some height has no cull box on Z = 0 (NaN):
+    // a parallel view shows it at the size of its XY box at any height, a
+    // perspective view does not.
+    let eye = DVec3::new(0.0, 0.0, 10.0);
+    let off_ground = [f64::NAN; 4];
+    let tiny = [-0.04, -0.04, 0.04, 0.04];
+    assert_eq!(hatch_fill_state(off_ground, tiny, parallel(), eye, W, H), 2);
+    let large = [-5.0, -5.0, 5.0, 5.0];
+    assert_eq!(hatch_fill_state(off_ground, large, parallel(), eye, W, H), 1);
+    let f = 1.0 / 0.4_f32.tan();
+    let perspective = Mat4::from_cols(
+        Vec4::new(f * H as f32 / W as f32, 0.0, 0.0, 0.0),
+        Vec4::new(0.0, f, 0.0, 0.0),
+        Vec4::new(0.0, 0.0, -1.0, -1.0),
+        Vec4::new(0.0, 0.0, -0.2, 0.0),
+    );
+    assert_eq!(hatch_fill_state(off_ground, tiny, perspective, eye, W, H), 1);
+    // Not level: no size box, drawn as it is.
+    assert_eq!(hatch_fill_state(off_ground, off_ground, parallel(), eye, W, H), 1);
 }

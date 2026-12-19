@@ -372,3 +372,54 @@ fn fills_of_two_pixels_and_up_draw_as_before() {
         .iter()
         .all(|p| p[1] >= 250));
 }
+
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_dot_on_a_pixel_edge_lights_exactly_its_pixels() {
+    let (device, queue) = device();
+    // The view's centre, (50, 50), falls on the corner of four pixels of the
+    // 256 px target: a dot centred there must light one pixel (a box under
+    // 1.5 px) or two by two (up to 2 px), never none or one more.
+    for (side, n) in [(0.3f32, 1usize), (0.75, 2)] {
+        let frame = Frame::draw(
+            &device,
+            &queue,
+            vec![square(50.0, 50.0, side, HatchPattern::Solid, GREEN)],
+            |_| {},
+        );
+        let [cx, cy] = frame.at(50.0, 50.0);
+        assert_eq!(
+            (cx, cy),
+            (128.0, 128.0),
+            "the centre lies on a pixel corner"
+        );
+        let lit = frame
+            .around(50.0, 50.0, 3.0)
+            .iter()
+            .filter(|p| p[1] >= 250)
+            .count();
+        assert_eq!(lit, n * n, "a box of {side} units lights {n} x {n} pixels");
+    }
+}
+
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_tiny_pattern_without_spacing_draws_no_dot() {
+    let (device, queue) = device();
+    // A family with no spacing draws no line at any size: its dot neither.
+    let flat = HatchPattern::Pattern(vec![PatFamily {
+        angle_deg: 90.0,
+        x0: 0.0,
+        y0: 0.0,
+        dx: 2.0,
+        dy: 0.0,
+        dashes: Vec::new(),
+    }]);
+    let frame = Frame::draw(
+        &device,
+        &queue,
+        vec![square(40.3, 60.2, 0.35, flat, [1.0, 1.0, 1.0, 1.0])],
+        |_| {},
+    );
+    assert!(frame.lit().is_empty(), "nothing drawn");
+}

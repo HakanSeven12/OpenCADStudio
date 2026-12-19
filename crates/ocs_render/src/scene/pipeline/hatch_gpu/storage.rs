@@ -225,6 +225,11 @@ pub(super) struct StorageHatchBatch {
     /// large drawing coordinates an f32 sum collapses a small fill's box to
     /// zero size, and the fill then shows as a dot at every zoom.
     pub instance_aabbs: Vec<[f64; 4]>,
+    /// The same boxes for a fill that lies level at any height (NaN for one
+    /// that does not): what a parallel view measures a dot with
+    /// (`hatch_fill_state`).
+    pub source_sizes: Vec<[f64; 4]>,
+    pub instance_sizes: Vec<[f64; 4]>,
 }
 
 fn hatch_buffer_cost(hatch: &HatchModel) -> [u64; 7] {
@@ -531,6 +536,7 @@ impl StorageHatchBatch {
         }
 
         let on_ground: Vec<bool> = groups.iter().map(|group| group[0].lies_on_ground()).collect();
+        let level: Vec<bool> = groups.iter().map(|group| group[0].lies_level()).collect();
         // The top bits of each vertex's instance index tag its fill's dot
         // corners (`dot_corner`).
         if meshes.len() >= 1 << super::DOT_CORNER_SHIFT {
@@ -575,6 +581,7 @@ impl StorageHatchBatch {
         let mut placements = Vec::new();
         let mut draws = Vec::with_capacity(groups.len());
         let mut instance_aabbs = Vec::new();
+        let mut instance_sizes = Vec::new();
         if unique_source_count > 0 {
             placements.push(HatchPlacement {
                 translation: [0.0; 2],
@@ -601,6 +608,7 @@ impl StorageHatchBatch {
                 union[3] = union[3].max(aabb[3]);
             }
             instance_aabbs.push(union);
+            instance_sizes.push(OFF_GROUND_AABB);
         }
         for (source_index, group) in groups.iter().enumerate().skip(unique_source_count) {
             let source = group[0];
@@ -624,6 +632,11 @@ impl StorageHatchBatch {
                     draw_depth: hatch.draw_depth,
                     visible: 1,
                     translation_z: delta_z as f32,
+                });
+                instance_sizes.push(if level[source_index] {
+                    world_aabb(&instances[source_index], delta)
+                } else {
+                    OFF_GROUND_AABB
                 });
                 instance_aabbs.push(if on_ground[source_index] && delta_z == 0.0 {
                     world_aabb(&instances[source_index], delta)
@@ -743,6 +756,17 @@ impl StorageHatchBatch {
                 }
             })
             .collect();
+        let source_sizes = instances
+            .iter()
+            .zip(&level)
+            .map(|(inst, &level)| {
+                if level {
+                    world_aabb(inst, [0.0; 2])
+                } else {
+                    OFF_GROUND_AABB
+                }
+            })
+            .collect();
 
         if let Some(started) = chunk_started {
             crate::perf_record!(
@@ -769,8 +793,10 @@ impl StorageHatchBatch {
             placements,
             source_visibility: visibility,
             source_aabbs,
+            source_sizes,
             unique_source_count,
             instance_aabbs,
+            instance_sizes,
         })
     }
 
@@ -835,8 +861,10 @@ impl StorageHatchBatch {
             placements: self.placements.clone(),
             source_visibility: self.source_visibility.clone(),
             source_aabbs: self.source_aabbs.clone(),
+            source_sizes: self.source_sizes.clone(),
             unique_source_count: self.unique_source_count,
             instance_aabbs: self.instance_aabbs.clone(),
+            instance_sizes: self.instance_sizes.clone(),
         }
     }
 

@@ -34,6 +34,11 @@ struct Uniforms {
     _viewport_background: vec4<f32>,
     // w = 1 draws lines with sharp pixels (LINESMOOTHING off).
     view_tone:           vec4<f32>,
+    // The shared Uniforms from `background_top` to `light_web_rotation`
+    // (33 vec4s), then the pixel scales: y = pixels of this frame's target
+    // per pixel of `viewport_size`.
+    _shared_tail:        array<vec4<f32>, 33>,
+    pixel_scale:         vec4<f32>,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 
@@ -92,9 +97,10 @@ struct LineFamily {
 // of the triangle's outline edge, 0 for every other vertex.
 const DOT_INDEX_MASK: u32 = 0x3fffffffu;
 const DOT_CORNER_SHIFT: u32 = 30u;
-// How far the dot's triangle reaches around the fill's centre, in logical
-// pixels: the one or two pixels the dot lights lie well inside it.
-const DOT_REACH: f32 = 2.0;
+// How far the dot's triangle reaches around the fill's centre, in pixels of
+// the target: every sample of the one or two pixels the dot lights (at most
+// 1 + 0.375 px from the centre) lies inside it.
+const DOT_REACH_PX: f32 = 1.75;
 // A pattern hatch's dot shows the share of the area its lines cover, and
 // never less than this: a sparse pattern does not vanish.
 const DOT_MIN_TONE: f32 = 0.5;
@@ -178,7 +184,10 @@ struct VOut {
         } else if corner == 2u {
             k = vec2<f32>(-1.0, 3.0);
         }
-        let offset = k * DOT_REACH * 2.0 / max(u.viewport_size, vec2<f32>(1.0, 1.0));
+        // Logical pixels per pixel of the target this frame is drawn to.
+        let per_logical = select(u.pixel_scale.y, 1.0, u.pixel_scale.y <= 0.0);
+        let reach = DOT_REACH_PX / max(per_logical, 1e-3);
+        let offset = k * reach * 2.0 / max(u.viewport_size, vec2<f32>(1.0, 1.0));
         let size = inst.aabb.zw - inst.aabb.xy;
         o.dot_ndc = offset;
         o.dot_box = vec2<f32>(
@@ -356,15 +365,19 @@ fn shown(color: vec4<f32>) -> vec4<f32> {
     let dot_px = vec2<f32>(dpdx(v.dot_ndc.x), dpdy(v.dot_ndc.y));
     let dot = v.dot_box.x >= 0.0;
     if dot {
-        // Light exactly n pixel centres per axis around the fill's centre:
-        // one for a box under 1.5 px, two above. The half-open interval holds
-        // n of them wherever the centre lies, so the dot keeps its size while
-        // the view pans; every sample of a lit pixel lies in the triangle, so
-        // it shows the fill's full colour.
+        // Light exactly n pixels per axis around the fill's centre: one for a
+        // box under 1.5 px, two above, in full colour (every sample of a lit
+        // pixel lies in the triangle). The centre, found back from this
+        // fragment, lies on the rasterizer's 1/256 px grid: snapped there,
+        // every fragment of the dot finds the same one, and whole pixels are
+        // compared, so no centre on a pixel's edge lights none or one more.
         let step = max(abs(dot_px), vec2<f32>(1e-12, 1e-12));
         let off = v.dot_ndc / select(dot_px, step, dot_px == vec2<f32>(0.0, 0.0));
         let n = clamp(round(v.dot_box / step), vec2<f32>(1.0, 1.0), vec2<f32>(2.0, 2.0));
-        if any(off <= -0.5 * n) || any(off > 0.5 * n) {
+        let centre = round((v.clip.xy - off) * 256.0) / 256.0;
+        let first = floor(centre - 0.5 * (n - vec2<f32>(1.0, 1.0)));
+        let at = floor(v.clip.xy);
+        if any(at < first) || any(at >= first + n) {
             discard;
         }
     }
@@ -413,12 +426,21 @@ fn shown(color: vec4<f32>) -> vec4<f32> {
     }
 
     // A pattern hatch's dot: the tone its lines give the area, at least
-    // DOT_MIN_TONE.
+    // DOT_MIN_TONE. A family without spacing draws no line (check_family),
+    // and a hatch made only of such families draws no dot.
     if dot {
         var uncovered = 1.0;
+        var drawn = false;
         for (var i = 0u; i < inst.family_count; i++) {
-            uncovered = uncovered
-                * (1.0 - family_coverage(families[inst.family_offset + i], inst.scale));
+            let fam = families[inst.family_offset + i];
+            if abs(fam.perp_step * inst.scale) <= 1e-12 {
+                continue;
+            }
+            drawn = true;
+            uncovered = uncovered * (1.0 - family_coverage(fam, inst.scale));
+        }
+        if !drawn {
+            discard;
         }
         let color = shown(inst.color);
         return vec4<f32>(color.rgb, color.a * max(1.0 - uncovered, DOT_MIN_TONE));

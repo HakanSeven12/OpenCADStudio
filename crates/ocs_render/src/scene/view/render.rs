@@ -1106,6 +1106,8 @@ impl Primitive {
             for value in &mut uniforms.background_image_transform {
                 *value /= scale.max(1e-3);
             }
+            // The pixels of this frame's target per logical pixel.
+            uniforms.pixel_scale[1] = scale.max(1e-3);
             inner.upload_uniforms(device, queue, &uniforms);
             inner.set_draw_order_share(queue, vp.draw_order_share);
 

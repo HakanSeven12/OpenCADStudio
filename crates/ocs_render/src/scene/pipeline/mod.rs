@@ -2394,8 +2394,8 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             eye,
             clip: [clip_w, clip_h],
             fills: [
-                self.hatch_gpu.resident_generation(),
-                self.hatch_translucent_gpu.resident_generation(),
+                self.hatch_gpu.lod_generation(),
+                self.hatch_translucent_gpu.lod_generation(),
             ],
         };
         // A pan in a parallel view leaves the last pass's answers standing
@@ -2405,7 +2405,9 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             return;
         }
         let perf_started = crate::perf::enabled().then(iced::time::Instant::now);
-        let visible = |aabb: [f64; 4]| hatch_fill_state(aabb, view_rot, eye, clip_w, clip_h);
+        let visible = |cull: [f64; 4], size: [f64; 4]| {
+            hatch_fill_state(cull, size, view_rot, eye, clip_w, clip_h)
+        };
         let instance_count = self.hatch_gpu.update_visibility(queue, visible)
             + self.hatch_translucent_gpu.update_visibility(queue, visible);
         self.hatch_lod_view = Some(view);
@@ -5665,20 +5667,30 @@ fn parallel_view_ignores_depth(view_rot: glam::Mat4) -> bool {
     along <= across * 1e-6
 }
 
-/// What the hatch pass does with a fill whose world-XY box is `aabb` in this
-/// view: 0 leaves it out (off the screen), 1 draws its triangles, 2 draws it
-/// as a dot of the pixels its box covers (under 2 px on screen, where its
-/// triangles may miss every sample of a pixel and the fill would be lost).
+/// What the hatch pass does with a fill in this view: 0 leaves it out (off
+/// the screen), 1 draws its triangles, 2 draws it as a dot of the pixels its
+/// box covers (under 2 px on screen, where its triangles may miss every
+/// sample of a pixel and the fill would be lost). `cull` is its world-XY box
+/// on Z = 0 (NaN off it: never culled); `size` its XY box when it lies
+/// level, at any height (NaN otherwise): a parallel view shows it at the
+/// same size at any height, a perspective view only measures it on Z = 0.
 pub(super) fn hatch_fill_state(
-    aabb: [f64; 4],
+    cull: [f64; 4],
+    size: [f64; 4],
     view_rot: glam::Mat4,
     eye: glam::DVec3,
     clip_w: u32,
     clip_h: u32,
 ) -> u32 {
-    if aabb_offscreen(aabb, view_rot, eye, clip_w, clip_h) {
-        0
-    } else if aabb_below_pixel(aabb, view_rot, eye, clip_w, clip_h, 2.0) {
+    if aabb_offscreen(cull, view_rot, eye, clip_w, clip_h) {
+        return 0;
+    }
+    let measured = if cull[0].is_finite() || view_rot.row(3) != glam::Vec4::W {
+        cull
+    } else {
+        size
+    };
+    if aabb_below_pixel(measured, view_rot, eye, clip_w, clip_h, 2.0) {
         2
     } else {
         1

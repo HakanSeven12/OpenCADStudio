@@ -55,6 +55,9 @@ pub struct HatchGpu {
     fill_meshes: storage::FillMeshCache,
     /// Changes whenever the resident set does ([`Self::resident_generation`]).
     resident_generation: u64,
+    /// Changes whenever the preview or selected fills do: their dots follow
+    /// the view as the resident ones do ([`Self::lod_generation`]).
+    slots_generation: u64,
 }
 
 /// A value no resident set has had: a new renderer, or a new upload into an
@@ -203,6 +206,7 @@ impl HatchGpu {
             backend,
             fill_meshes: storage::FillMeshCache::default(),
             resident_generation: next_resident_generation(),
+            slots_generation: 0,
         }
     }
 
@@ -210,6 +214,12 @@ impl HatchGpu {
     /// generation say nothing about another.
     pub fn resident_generation(&self) -> u64 {
         self.resident_generation
+    }
+
+    /// Changes whenever any fill this view draws does, preview and selected
+    /// ones included: the visibility worked out for one no longer holds.
+    pub fn lod_generation(&self) -> u64 {
+        self.resident_generation ^ self.slots_generation.rotate_left(32)
     }
 
     pub fn backend_name(&self) -> &'static str {
@@ -320,6 +330,7 @@ impl HatchGpu {
         hatches: &[HatchModel],
         selected: bool,
     ) {
+        self.slots_generation = self.slots_generation.wrapping_add(1);
         let renderable: Vec<HatchModel> = hatches
             .iter()
             .filter(|hatch| hatch.boundary.len() >= 3)
@@ -346,22 +357,30 @@ impl HatchGpu {
         }
     }
 
-    /// Refresh resident hatch visibility: for each fill, 0 leaves it out, 1
-    /// draws its triangles and 2 its dot (see `hatch_fill_state`). Texture
-    /// hatches retain their existing per-draw behavior and return zero
-    /// because they have no visibility buffer.
+    /// Refresh hatch visibility: for each fill, 0 leaves it out, 1 draws its
+    /// triangles and 2 its dot (see `hatch_fill_state`, given its cull box
+    /// and its size box). The preview and selected fills too: a dot drawn in
+    /// the view is drawn in the selection halo. Texture hatches retain their
+    /// existing per-draw behavior and return zero because they have no
+    /// visibility buffer.
     pub fn update_visibility(
         &mut self,
         queue: &wgpu::Queue,
-        mut state: impl FnMut([f64; 4]) -> u32,
+        mut state: impl FnMut([f64; 4], [f64; 4]) -> u32,
     ) -> usize {
-        let HatchBackend::Storage { resident, .. } = &mut self.backend else {
+        let HatchBackend::Storage {
+            resident,
+            preview,
+            selection,
+        } = &mut self.backend
+        else {
             return 0;
         };
         let mut updated = 0;
-        for batch in resident {
+        for batch in resident.iter_mut().chain(preview.iter_mut()).chain(selection.iter_mut()) {
             for index in 0..batch.unique_source_count {
-                batch.source_visibility[index] = state(batch.source_aabbs[index]);
+                batch.source_visibility[index] =
+                    state(batch.source_aabbs[index], batch.source_sizes[index]);
             }
             for index in batch.unique_source_count..batch.source_visibility.len() {
                 batch.source_visibility[index] = 1;
@@ -370,7 +389,7 @@ impl HatchGpu {
                 batch.placements[index].visible = if index == 0 && batch.unique_source_count > 0 {
                     1
                 } else {
-                    state(aabb)
+                    state(aabb, batch.instance_sizes[index])
                 };
             }
             batch.upload_visibility(queue);

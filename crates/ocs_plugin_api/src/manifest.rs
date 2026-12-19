@@ -470,7 +470,13 @@
 /// v80 appends `TableOperation::CivilStyleDuplicate` (a copy of a civil
 /// style under a new name, #4133). A v79 host cannot decode it, so a plugin
 /// that sends it declares v80.
-pub const API_VERSION: u32 = 80;
+///
+/// v81 appends `PluginRequest::SetDrawOrder` (request tag 80) with the
+/// `HostApi` default `set_draw_order`, the enum `DrawOrderPlacement` and
+/// `PluginResponse::SetDrawOrderResult`: a plugin puts its entities in front
+/// of, behind, above or under others, as the draw order command does. A v80
+/// host cannot decode it, so a plugin that sends it declares v81.
+pub const API_VERSION: u32 = 81;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

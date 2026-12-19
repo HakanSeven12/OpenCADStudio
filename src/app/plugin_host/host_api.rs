@@ -307,6 +307,13 @@ impl HostApi for HostSession<'_> {
     ) -> Result<(), String> {
         self.set_plugin_grips_based(plugin_id, grips)
     }
+    fn set_draw_order(
+        &mut self,
+        handles: &[Handle],
+        placement: ocs_plugin_api::host::DrawOrderPlacement,
+    ) -> Result<(), String> {
+        self.set_draw_order(handles, placement)
+    }
     fn entities_batch(
         &self,
         handles: &[Handle],

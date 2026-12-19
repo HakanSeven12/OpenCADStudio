@@ -1212,18 +1212,13 @@ impl Primitive {
             if vp.force_rasterize {
                 inner.render_sig = u64::MAX;
             }
-            let origin = placement.origin_bits();
-            let skip = holds_frame(
-                inner.render_sig,
-                inner.render_origin,
+            let skip = settle_slot(
+                &mut inner.render_sig,
+                &mut inner.render_origin,
                 sig,
-                origin,
-                vp.navigating || !crate::scene::nav_keeps_frame(),
+                placement.origin_bits(),
+                vp.navigating,
             );
-            inner.render_sig = sig;
-            if !skip {
-                inner.render_origin = origin;
-            }
             inner.skip_geometry = skip;
             if !skip && !vp.preview_wires.is_empty() && crate::perf::enabled() {
                 crate::perf_record!(
@@ -2909,27 +2904,55 @@ fn holds_frame(
     drawn_sig != u64::MAX && sig == drawn_sig && (navigating || origin == drawn_origin)
 }
 
+/// One slot's record of the frame it drew: whether that frame holds for a
+/// frame with `sig` at `origin` (see [`holds_frame`]). The signature is
+/// always recorded; the origin only of a frame drawn in full, so that a
+/// frame kept while the view slides is drawn on its exact spot at rest.
+fn settle_slot(
+    render_sig: &mut u64,
+    render_origin: &mut [u32; 2],
+    sig: u64,
+    origin: [u32; 2],
+    navigating: bool,
+) -> bool {
+    let skip = holds_frame(*render_sig, *render_origin, sig, origin, navigating);
+    *render_sig = sig;
+    if !skip {
+        *render_origin = origin;
+    }
+    skip
+}
+
 /// Whether the outlines drawn around the selected and the hovered objects
 /// were built again since the slot uploaded them: `(selected, hovered)`.
 fn annotation_sources_changed(
     inner: &crate::scene::pipeline::Pipeline,
     vp: &ViewportData,
 ) -> (bool, bool) {
+    outlines_changed(
+        [
+            &inner.cached_selected_annotation_source,
+            &inner.cached_annotation_highlight_source,
+        ],
+        [
+            &vp.selected_annotation_context_wires,
+            &vp.annotation_context_wires,
+        ],
+    )
+}
+
+/// [`annotation_sources_changed`] for the outlines a slot `uploaded` and
+/// the ones a frame draws `now`: `(selected, hovered)`.
+fn outlines_changed(
+    uploaded: [&Option<Arc<Vec<WireModel>>>; 2],
+    now: [&Arc<Vec<WireModel>>; 2],
+) -> (bool, bool) {
     let changed = |uploaded: &Option<Arc<Vec<WireModel>>>, now: &Arc<Vec<WireModel>>| {
         uploaded.as_ref().map_or(!now.is_empty(), |uploaded| {
             !(uploaded.is_empty() && now.is_empty()) && !Arc::ptr_eq(uploaded, now)
         })
     };
-    (
-        changed(
-            &inner.cached_selected_annotation_source,
-            &vp.selected_annotation_context_wires,
-        ),
-        changed(
-            &inner.cached_annotation_highlight_source,
-            &vp.annotation_context_wires,
-        ),
-    )
+    (changed(uploaded[0], now[0]), changed(uploaded[1], now[1]))
 }
 
 /// Hash of everything that determines one viewport's rendered scene image.
@@ -3347,6 +3370,12 @@ impl Primitive {
                 render_signature(vp, &placement, false, !vp.separate_wire_highlights)
             })
             .collect()
+    }
+
+    /// Whether the scene navigates, as each viewport is told.
+    #[cfg(test)]
+    pub(in crate::scene) fn frame_navigating(&self) -> Vec<bool> {
+        self.viewports.iter().map(|vp| vp.navigating).collect()
     }
 
     /// The fraction of a pixel each viewport's frame is drawn at, for the

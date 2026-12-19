@@ -406,52 +406,79 @@ fn a_sheet_slid_by_a_fraction_of_a_pixel_draws_its_viewports_again_at_rest() {
         (
             primitive.frame_signatures(SHEET),
             primitive.frame_origins(SHEET),
+            primitive.frame_navigating(),
         )
     };
     let _ = frame_at(&scene);
-    let (mut drawn_sigs, mut drawn_origins) = frame_at(&scene);
-    assert!(drawn_sigs.len() >= 3, "the sheet and its two viewports");
+    let (first_sigs, first_origins, _) = frame_at(&scene);
+    assert!(first_sigs.len() >= 3, "the sheet and its two viewports");
+    // Each slot's record, kept as `prepare_inner` keeps it (`settle_slot`),
+    // with the navigation flag each viewport is told.
+    let mut slots: Vec<(u64, [u32; 2])> = first_sigs.into_iter().zip(first_origins).collect();
     // Each step: whether every viewport (not the sheet, index 0) keeps its
-    // frame; a frame not kept is drawn and becomes the drawn one.
-    let mut step = |scene: &Scene, navigating: bool| -> Vec<bool> {
-        let (sigs, origins) = frame_at(scene);
-        let kept: Vec<bool> = (1..sigs.len())
+    // frame.
+    let mut step = |scene: &Scene| -> Vec<bool> {
+        let (sigs, origins, navigating) = frame_at(scene);
+        (0..sigs.len())
             .map(|v| {
-                super::holds_frame(
-                    drawn_sigs[v],
-                    drawn_origins[v],
-                    sigs[v],
-                    origins[v],
-                    navigating,
-                )
+                let (sig, origin) = &mut slots[v];
+                super::settle_slot(sig, origin, sigs[v], origins[v], navigating[v])
             })
-            .collect();
-        for v in 1..sigs.len() {
-            if !kept[v - 1] {
-                drawn_sigs[v] = sigs[v];
-                drawn_origins[v] = origins[v];
-            }
-        }
-        kept
+            .skip(1)
+            .collect()
     };
     moving(&mut scene);
     assert!(
-        step(&scene, true).iter().all(|&kept| kept),
+        step(&scene).iter().all(|&kept| kept),
         "navigation starting draws the viewports again"
     );
     // The sheet pans by a quarter of a pixel.
     fit(&scene, -2.0 / 32.0);
     assert!(
-        step(&scene, true).iter().all(|&kept| kept),
+        step(&scene).iter().all(|&kept| kept),
         "a slide by a fraction of a pixel draws the viewports while moving"
     );
     rest(&scene);
     assert!(
-        step(&scene, false).iter().all(|&kept| !kept),
+        step(&scene).iter().all(|&kept| !kept),
         "at rest the viewports are drawn on their exact spot"
     );
     assert!(
-        step(&scene, false).iter().all(|&kept| kept),
+        step(&scene).iter().all(|&kept| kept),
         "and kept after that"
+    );
+}
+
+/// A frame kept for its signature must still take the outline around the
+/// selection built again since its slot uploaded one, and only then.
+#[test]
+fn a_kept_frame_takes_an_outline_built_again_since_its_upload() {
+    use std::sync::Arc;
+    let outline = Arc::new(vec![super::WireModel::default()]);
+    let none = Arc::new(Vec::new());
+    let uploaded = Some(Arc::clone(&outline));
+    let nothing: Option<Arc<Vec<super::WireModel>>> = None;
+    // The same outline: nothing to take.
+    assert_eq!(
+        super::outlines_changed([&uploaded, &nothing], [&outline, &none]),
+        (false, false)
+    );
+    // Built again for the step the view rests at: a new Arc.
+    let rebuilt = Arc::new(vec![super::WireModel::default()]);
+    assert_eq!(
+        super::outlines_changed([&uploaded, &nothing], [&rebuilt, &none]),
+        (true, false)
+    );
+    // A hover outline appearing where the slot had none.
+    assert_eq!(
+        super::outlines_changed([&uploaded, &nothing], [&outline, &rebuilt]),
+        (false, true)
+    );
+    // Empty both times, whatever the Arc: nothing to take.
+    let empty_again = Arc::new(Vec::new());
+    let uploaded_empty = Some(Arc::clone(&none));
+    assert_eq!(
+        super::outlines_changed([&uploaded_empty, &nothing], [&empty_again, &none]),
+        (false, false)
     );
 }

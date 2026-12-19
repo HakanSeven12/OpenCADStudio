@@ -862,7 +862,12 @@ impl CadCommand for GradingPickCommand {
         self.what != "group"
     }
 
-    fn on_entity_pick(&mut self, handle: document::Handle, _pt: DVec3) -> CmdResult {
+    fn on_entity_pick(&mut self, handle: document::Handle, pt: DVec3) -> CmdResult {
+        // The elevation editor's line is the one nearest the pick (a
+        // grading drawn over it is picked first).
+        if self.what == "elevations" {
+            return CmdResult::Dispatch(format!("{GRADING_PICK} elevations @ {} {}", pt.x, pt.y));
+        }
         CmdResult::Dispatch(format!("{GRADING_PICK} {} {:X}", self.what, handle.value()))
     }
 

@@ -349,6 +349,8 @@ pub enum ModalKind {
     ConformSurface,
     /// CREATECOMPOSITESURFACE: a composite surface's sources and method.
     CompositeSurface,
+    /// SURFACEELEVATIONS: a surface's colors by elevation.
+    SurfaceElevations,
     /// CONFORMSTRING: the string conformance report's settings.
     ConformString,
     /// CONFORMDRAINAGE: the drainage conformance report's settings.

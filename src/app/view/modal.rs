@@ -54,6 +54,7 @@ impl OpenCADStudio {
             Some(K::ArrayClassic) => crate::t!("Array").into_owned(),
             Some(K::ConformSurface) => crate::t!("Surface Conformance").into_owned(),
             Some(K::CompositeSurface) => crate::t!("Create Composite Surface").into_owned(),
+            Some(K::SurfaceElevations) => crate::t!("Elevation Colors").into_owned(),
             Some(K::ConformString) => crate::t!("String Conformance").into_owned(),
             Some(K::ConformDrainage) => crate::t!("Drainage Conformance").into_owned(),
             Some(K::McExport) => crate::t!("Machine Control Export").into_owned(),
@@ -601,6 +602,10 @@ impl OpenCADStudio {
                 automatic_flow(ex, |flow| {
                     crate::ui::window::conform_surface::view_window(state, flow)
                 })
+            }
+            super::super::ModalKind::SurfaceElevations => {
+                let state = self.dialogs.surface_elevations_dialog.as_ref()?;
+                automatic_flow(ex, |flow| crate::ui::window::surface_elevations::view_window(state, flow))
             }
             super::super::ModalKind::CompositeSurface => {
                 let state = self.dialogs.composite_surface_dialog.as_ref()?;

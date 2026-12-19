@@ -1861,6 +1861,8 @@ impl OpenCADStudio {
             // CREATECOMPOSITESURFACE takes its options and quoted names on one
             // line; a bare one opens the palette.
             || tokens[0].eq_ignore_ascii_case("CREATECOMPOSITESURFACE")
+            // SURFACEELEVATIONS the same.
+            || tokens[0].eq_ignore_ascii_case("SURFACEELEVATIONS")
             // `SLICE [X|Y|Z] <value> [TOP|BOTTOM]` cuts at a world plane in
             // one line; probing the verb alone would start the interactive
             // SLICE and take X as an unknown option.

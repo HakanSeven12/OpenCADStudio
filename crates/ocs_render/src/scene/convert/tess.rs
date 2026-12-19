@@ -952,8 +952,17 @@ fn proxy_preview_wires(
             .or_default()
             .extend_from_slice(&fill.tris);
     }
-    // The fills under the lines.
-    let mut wires: Vec<WireModel> = fills.into_iter().map(|(style, tris)| wire(&style, &[], tris)).collect();
+    // The fills under the lines, as transparent as the object is.
+    let mut wires: Vec<WireModel> = fills
+        .into_iter()
+        .map(|(style, tris)| {
+            let mut w = wire(&style, &[], tris);
+            if matches!(style.color, ProxyColor::Aci(_) | ProxyColor::Rgb(..)) {
+                w.color[3] = own.color[3];
+            }
+            w
+        })
+        .collect();
     wires.extend(lines
         .into_iter()
         .filter_map(|(style, runs)| match runs.as_slice() {

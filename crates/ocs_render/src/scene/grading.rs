@@ -1271,6 +1271,7 @@ fn rebuild(document: &mut Document, group: Handle) -> Result<Option<Handle>, Str
     };
     let definitions = group_definitions(document, group);
     c3d::set_tin_surface_definitions(document, surface, &definitions, false).map_err(tie::refused)?;
+    ocs_model::entities::civil::refresh_elevation_ranges(document, surface);
     Ok(Some(surface))
 }
 

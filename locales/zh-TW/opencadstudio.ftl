@@ -13380,3 +13380,5 @@ grading-cmd =
     .gr-points-not-yet-implemented = 點：尚未實作。
     .gr-the-grading-s-group-and-its-cut-and-fill-styles-the-c = 分級的群組及其挖方與填方樣式；建立時所使用的準則僅供顯示。
     .gr-the-group-s-automatic-surface-its-tessellation-and-it = 群組的自動曲面、三角剖分及其體積基準曲面。
+    .gr-there-must-be-at-least-two-groups-to-run-this-command = There must be at least two groups to run this command.
+    .gr-select-a-grading-or-site = Select a Grading or [Site]:

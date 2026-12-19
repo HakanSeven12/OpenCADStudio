@@ -13307,3 +13307,5 @@ grading-cmd =
     .gr-points-not-yet-implemented = Points: henüz uygulanmadı.
     .gr-the-grading-s-group-and-its-cut-and-fill-styles-the-c = Derecelendirmenin grubu ile kazı ve dolgu stilleri; yapıldığı kriter yalnız gösterilir.
     .gr-the-group-s-automatic-surface-its-tessellation-and-it = Grubun otomatik yüzeyi, mozaiği ve hacim taban yüzeyi.
+    .gr-there-must-be-at-least-two-groups-to-run-this-command = Bu komutu çalıştırmak için en az iki grup olmalıdır.
+    .gr-select-a-grading-or-site = Bir Derecelendirme seçin veya [Site]:

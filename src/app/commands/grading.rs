@@ -1078,6 +1078,12 @@ impl OpenCADStudio {
             self.dialogs.grading_dialogs.then = Some(Then::CopyGrading);
             return self.open_create_grading_group();
         }
+        // Measured: with fewer than two groups the command only says so.
+        if what == AtFor::ChangeGroup && group_sites(&self.tabs[self.active_tab].scene.session.document).iter().map(|s| s.1.len()).sum::<usize>() < 2 {
+            self.palettes.traverse_notice = Some(("Change Grading Group", crate::t!("There must be at least two groups to run this command.").into_owned(), 1));
+            self.active_modal = Some(ModalKind::TraverseNotice);
+            return;
+        }
         self.dialogs.grading_dialogs.picked.clear();
         let i = self.active_tab;
         self.run_grading_command(i, Box::new(GradingAtCommand::new(what)));
@@ -1331,6 +1337,14 @@ impl OpenCADStudio {
             Some(GradingWindow::SelectSurface(w)) => {
                 if let Some(k) = w.surfaces.iter().position(|s| Some(s.1) == surface) {
                     w.surface = k;
+                }
+            }
+            // A style list's Pick from Drawing: the picked grading's cut
+            // (or fill) style.
+            Some(GradingWindow::GradingProps(w)) if what == "cutstyle" || what == "fillstyle" => {
+                let fill = usize::from(what == "fillstyle");
+                if let Some(k) = entity.and_then(grading::link_of).and_then(|l| w.styles.iter().position(|s| *s == l.styles[fill])) {
+                    *if fill == 1 { &mut w.fill_style } else { &mut w.cut_style } = k;
                 }
             }
             Some(GradingWindow::GradingProps(w)) => {
@@ -1632,6 +1646,7 @@ impl OpenCADStudio {
                 }
             }
             // Measured: the window closes and the prompt asks again.
+            G::PickStyle(fill) => self.grading_pick_start(if fill { "fillstyle" } else { "cutstyle" }),
             G::SelectGrading => {
                 self.active_modal = None;
                 self.grading_window_closed();
@@ -2429,6 +2444,7 @@ impl OpenCADStudio {
             (GradingWindow::GradingProps(_), "group") => m(G::Group(value.into())),
             (GradingWindow::GradingProps(_), "cut_style") => m(G::CutStyle(value.into())),
             (GradingWindow::GradingProps(_), "fill_style") => m(G::FillStyle(value.into())),
+            (GradingWindow::GradingProps(_), "pick_style") => m(G::PickStyle(value == "fill")),
             (GradingWindow::GroupProps(_), "auto_surface") => m(G::AutoSurface(on)),
             (GradingWindow::GroupProps(_), "spacing") => m(G::Spacing(value.into())),
             (GradingWindow::GroupProps(_), "angle") => m(G::Angle(value.into())),

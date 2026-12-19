@@ -512,8 +512,7 @@ impl OpenCADStudio {
                                         .map(|p| p.display().to_string()),
                                     plugins: crate::plugin::external::plugins_dir()
                                         .map(|p| p.display().to_string()),
-                                    autosave: crate::config::config_dir()
-                                        .map(|_| std::env::temp_dir().display().to_string()),
+                                    autosave: Some(self.save_file_folder().display().to_string()),
                                     fonts: crate::io::font_repo::fonts_dir()
                                         .map(|p| p.display().to_string()),
                                     color_books: crate::ui::color_select::book::folder()

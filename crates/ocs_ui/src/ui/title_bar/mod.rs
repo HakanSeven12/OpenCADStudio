@@ -42,8 +42,14 @@ pub fn drawn() -> bool {
 /// runs under the taskbar (#3880, #4645, #5050). Up to v2026.47, which
 /// opened the window framed, these GPUs drew in place.
 fn windows_gl() -> bool {
-    cfg!(target_os = "windows")
-        && crate::gpu_backend::active_gpu().backend.as_deref() == Some("gl")
+    #[cfg(target_os = "windows")]
+    {
+        crate::gpu_backend::active_gpu().backend.as_deref() == Some("gl")
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        false
+    }
 }
 
 /// The bar's height: on macOS that of a window's title, so the traffic

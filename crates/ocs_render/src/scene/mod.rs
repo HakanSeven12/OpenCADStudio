@@ -64,6 +64,8 @@ pub mod view;
 #[cfg(test)]
 mod annotation_visibility_tests;
 #[cfg(test)]
+mod annotative_memo_tests;
+#[cfg(test)]
 mod dimension_text_grip_tests;
 #[cfg(test)]
 mod ucsicon_roundtrip_tests;

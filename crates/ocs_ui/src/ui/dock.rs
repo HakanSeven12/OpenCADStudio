@@ -345,7 +345,7 @@ impl PanelId {
             PanelId::ParcelLayoutParameters => include_bytes!("../../../../assets/icons/civil/parcel/subeditor.svg"),
             PanelId::GradingTools => include_bytes!("../../../../assets/icons/civil/grading.svg"),
             PanelId::GradingVolumeTools => include_bytes!("../../../../assets/icons/civil/surfaces/boundedvolume.svg"),
-            PanelId::GradingEditor => include_bytes!("../../../../assets/icons/table.svg"),
+            PanelId::GradingEditor => include_bytes!("../../../../assets/icons/civil/gradinggroup.svg"),
             PanelId::GradingElevationEditor => include_bytes!("../../../../assets/icons/civil/editfeatureline.svg"),
             PanelId::DesignCenter => include_bytes!("../../../../assets/icons/design_center.svg"),
             PanelId::Plugin(_) => crate::ui::icons::PLUGIN_PANEL,

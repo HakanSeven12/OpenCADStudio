@@ -2101,6 +2101,25 @@ impl Scene {
         *ON.get_or_init(|| std::env::var_os("OCS_HATCH_LOD").is_some())
     }
 
+    /// True for a moment after the drawing's geometry changed, with levels of
+    /// detail on: a view at rest asks for the levels its patched arena lacks
+    /// in the frames that follow, which the subscription asks for until they
+    /// land. Read when the subscription is worked out, after each message.
+    pub fn geometry_settling(&self) -> bool {
+        if !crate::scene::pipeline::wire_lod::enabled() {
+            return false;
+        }
+        let epoch = self.epochs.geometry_epoch;
+        let (seen, at) = self.view_state.geometry_seen.get();
+        if seen != epoch {
+            self.view_state
+                .geometry_seen
+                .set((epoch, Some(iced::time::Instant::now())));
+            return seen != 0;
+        }
+        at.is_some_and(|at| at.elapsed().as_millis() < 600)
+    }
+
     /// True for a short window around navigation — used by the subscription to
     /// keep requesting frames just past the settle point so the one full-quality
     /// (hatched) frame actually renders after the cursor stops, even when no

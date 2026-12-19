@@ -4336,6 +4336,9 @@ pub struct ViewState {
     /// scene-render cache). See [`Scene::navigating_lod`].
     nav_last_gen: std::cell::Cell<u64>,
     nav_changed_at: std::cell::Cell<Option<iced::time::Instant>>,
+    /// The geometry epoch last seen and when it changed: see
+    /// [`Scene::geometry_settling`].
+    geometry_seen: std::cell::Cell<(u64, Option<iced::time::Instant>)>,
     /// Latest pan / zoom / rotate event waiting for the renderer. Present only
     /// while PERF tracing is enabled; consumed by the active shader primitive.
     nav_perf_pending: std::cell::Cell<Option<NavPerfSample>>,
@@ -4383,6 +4386,7 @@ impl ViewState {
             viewcube_opacity: std::cell::Cell::new(0.5),
             nav_last_gen: std::cell::Cell::new(0),
             nav_changed_at: std::cell::Cell::new(None),
+            geometry_seen: std::cell::Cell::new((0, None)),
             nav_perf_pending: std::cell::Cell::new(None),
             fit_cover: std::cell::Cell::new(None),
         }

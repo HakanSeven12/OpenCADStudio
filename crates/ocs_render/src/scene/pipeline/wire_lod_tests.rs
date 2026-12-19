@@ -435,14 +435,17 @@ fn a_block_level_thins_each_definition_apart_and_keeps_the_rest() {
     let batches = vec![
         BlockLodBatch {
             parts: vec![(Arc::clone(&first), 0..400), (Arc::clone(&second), 0..400)],
+            segments: 800,
             thin: Some(Thin::Solid),
         },
         BlockLodBatch {
-            parts: vec![(Arc::clone(&band), 0..400)],
+            parts: Vec::new(),
+            segments: band.records.len(),
             thin: None,
         },
         BlockLodBatch {
             parts: vec![(Arc::clone(&split_one), 200..400)],
+            segments: 200,
             thin: Some(Thin::Solid),
         },
     ];
@@ -496,7 +499,54 @@ fn a_block_level_thins_each_definition_apart_and_keeps_the_rest() {
     });
     let corner = vec![BlockLodBatch {
         parts: vec![(lines, 0..2)],
+        segments: 2,
         thin: Some(Thin::Solid),
     }];
     assert!(stage_block_level(&corner, 2, -2).is_none());
+}
+
+#[test]
+fn a_level_in_use_is_never_let_go_for_another() {
+    use super::wire_lod::{place, IN_USE_MS, MAX_LEVELS};
+    assert_eq!(MAX_LEVELS, 3);
+    let now = 100_000;
+    // Room left: the new level is added; one of its step is replaced.
+    assert_eq!(place(&[(1, now)], 2, now), Ok(None));
+    assert_eq!(place(&[(1, now), (2, now), (3, now)], 2, now), Ok(Some(1)));
+    // Four views at four steps, three levels drawn in the last moment: the
+    // fourth finds no room instead of throwing out one in use (which would
+    // be asked for again, and throw out another, without end).
+    let busy = [(1, now - 10), (2, now - 20), (3, now - 30)];
+    assert_eq!(place(&busy, 4, now), Err(()));
+    // A level no view drew for a while makes room, the least recent first.
+    let one_idle = [
+        (1, now - 10),
+        (2, now - IN_USE_MS - 5),
+        (3, now - IN_USE_MS - 50),
+    ];
+    assert_eq!(place(&one_idle, 4, now), Ok(Some(2)));
+}
+
+#[test]
+fn a_step_that_kept_too_much_turns_down_every_finer_one() {
+    use super::wire_lod::{Book, Outcome};
+    let mut book = Book::default();
+    assert!(book.wants(4, 0));
+    book.start(4);
+    assert!(!book.wants(5, 0), "one level at a time");
+    book.ended(4, Outcome::TooMuch, 0);
+    for finer in [4, 5, 9] {
+        assert!(!book.wants(finer, 0), "step {finer} keeps at least as much");
+    }
+    assert!(book.wants(3, 0), "a coarser step may pay");
+    // No room, or a device error: the same step later, others now.
+    book.start(2);
+    book.ended(2, Outcome::NoRoom, 1_000);
+    assert!(!book.wants(2, 1_500));
+    assert!(book.wants(1, 1_500));
+    assert!(book.wants(2, 1_000 + 10_000));
+    // A job let go before it ran leaves nothing behind.
+    book.start(1);
+    book.ended(1, Outcome::Dropped, 2_000);
+    assert!(book.wants(1, 2_000));
 }

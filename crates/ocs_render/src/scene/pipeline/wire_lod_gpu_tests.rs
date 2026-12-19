@@ -53,7 +53,7 @@ fn instances(gpus: &[super::WireGpu]) -> u64 {
 /// Build the levels `arena` asks `pool` for and install them.
 fn build_levels(
     arena: &mut PersistentWireArena,
-    wires: &[WireModel],
+    wires: &std::sync::Arc<Vec<WireModel>>,
     step: i32,
     pool: &LevelPool,
     device: &wgpu::Device,
@@ -66,7 +66,10 @@ fn build_levels(
         if !built.is_empty() {
             for (id, level) in built {
                 assert!(
-                    arena.install_level(id, level).is_ok(),
+                    matches!(
+                        arena.install_level(id, level),
+                        super::wire_arena::Installed::Done
+                    ),
                     "built for this arena"
                 );
             }
@@ -83,7 +86,7 @@ fn a_dense_arena_draws_its_level_with_the_arenas_constants() {
     let (device, queue) = device();
     let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let layout = WireConst::bind_group_layout(&device);
-    let wires = dense_circles(0.0);
+    let wires = std::sync::Arc::new(dense_circles(0.0));
     let refs: Vec<&WireModel> = wires.iter().collect();
     let depths = rustc_hash::FxHashMap::default();
     let mut arena =
@@ -127,7 +130,7 @@ fn a_dense_arena_draws_its_level_with_the_arenas_constants() {
 fn an_edited_object_is_drawn_from_the_arena_until_its_level_is_built_again() {
     let (device, queue) = device();
     let layout = WireConst::bind_group_layout(&device);
-    let mut wires = dense_circles(0.0);
+    let mut wires = std::sync::Arc::new(dense_circles(0.0));
     let refs: Vec<&WireModel> = wires.iter().collect();
     // Each object has its place in the draw order: drawn from the level or
     // from the arena, the circles keep their order by depth.
@@ -152,8 +155,9 @@ fn an_edited_object_is_drawn_from_the_arena_until_its_level_is_built_again() {
         .all(|gpu| gpu.instance_buffer != full[0].instance_buffer));
     // Move one circle: same segment count, new geometry, patched in place.
     let moved = dense_circles(3.0).swap_remove(5);
-    wires[5] = moved;
+    std::sync::Arc::make_mut(&mut wires)[5] = moved;
     let handle = document::Handle::new(1005);
+    let (old_buffer, old_start, old_len) = arena.level_range(handle).expect("in the level");
     let runs: rustc_hash::FxHashMap<document::Handle, Vec<&WireModel>> =
         [(handle, vec![&wires[5]])].into_iter().collect();
     assert!(arena.patch(
@@ -175,6 +179,24 @@ fn an_edited_object_is_drawn_from_the_arena_until_its_level_is_built_again() {
         from_arena, 512,
         "the moved circle is drawn from the arena, in full"
     );
+    // Its old shape is blanked in the level: a gap the cull closes across
+    // it draws nothing.
+    assert!(arena.level_range(handle).is_none());
+    let blank = read(&device, &queue, &old_buffer, old_start, old_len);
+    assert!(
+        blank.iter().all(|&byte| byte == 0),
+        "the old instances are blank"
+    );
+    // A view freezing the moved circle's layer and another circle's shows
+    // neither, from the level or from the arena.
+    let frozen: rustc_hash::FxHashSet<document::Handle> =
+        [handle, document::Handle::new(1007)].into_iter().collect();
+    let hiding = arena.wire_gpus_visible_lod(Some(step), view_rot, eye, 800, 600, Some(&frozen));
+    assert_eq!(
+        instances(&hiding),
+        instances(&after) - 512 - arena.level_range(document::Handle::new(1007)).unwrap().2 as u64,
+        "the frozen circles are left out"
+    );
     assert!(level_buffers(&after, &full) > 0, "the rest from the level");
     // At rest the level is built again and stands for every object.
     build_levels(&mut arena, &wires, step, &pool, &device, &queue);
@@ -182,4 +204,33 @@ fn an_edited_object_is_drawn_from_the_arena_until_its_level_is_built_again() {
     assert!(rebuilt
         .iter()
         .all(|gpu| gpu.instance_buffer != full[0].instance_buffer));
+}
+
+/// `len` instances of `buffer` from `start`, read back.
+fn read(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    buffer: &wgpu::Buffer,
+    start: u32,
+    len: u32,
+) -> Vec<u8> {
+    let size = u64::from(len) * 64;
+    let readback = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("level readback"),
+        size,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    encoder.copy_buffer_to_buffer(buffer, u64::from(start) * 64, &readback, 0, size);
+    queue.submit([encoder.finish()]);
+    let (tx, rx) = std::sync::mpsc::channel();
+    readback.slice(..).map_async(wgpu::MapMode::Read, move |r| {
+        tx.send(r).unwrap();
+    });
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    rx.recv().unwrap().unwrap();
+    let bytes = readback.slice(..).get_mapped_range().to_vec();
+    readback.unmap();
+    bytes
 }

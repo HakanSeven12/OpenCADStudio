@@ -1578,6 +1578,9 @@ impl BlockWireGpu {
         block_mark("grouped");
 
         let mut arena = BlockArenaBuilder::new(device, mode);
+        // Only a build that keeps its records (the resident blocks) keeps
+        // them for its levels of detail as well, in storage mode.
+        arena.lod = cache.is_some() && mode.uses_storage() && super::wire_lod::enabled();
         let mut live_keys: rustc_hash::FxHashSet<BlockGeometryKey> =
             rustc_hash::FxHashSet::default();
         // Records emitted this call, so a cache that is earning its keep is
@@ -1737,9 +1740,6 @@ impl BlockWireGpu {
             }
         }
         // Release geometry that this build no longer uses.
-        // Only a build that keeps its records (the resident blocks) keeps
-        // them for its levels as well.
-        arena.lod = cache.is_some() && super::wire_lod::enabled();
         if let Some(cache) = cache {
             cache.retain(|key, _| live_keys.contains(key));
         }
@@ -1959,8 +1959,13 @@ impl BlockArenaBuilder {
                     const_offset,
                     is_3d_mesh_edge: mesh_edge,
                     geometry: std::sync::Arc::clone(geometry),
-                    parts: vec![(std::sync::Arc::clone(geometry), placed..placed + take)],
-                    plain: run.iter().all(|placement| placement.linear == IDENTITY_ROWS),
+                    parts: if self.lod {
+                        vec![(std::sync::Arc::clone(geometry), placed..placed + take)]
+                    } else {
+                        Vec::new()
+                    },
+                    plain: self.lod
+                        && run.iter().all(|placement| placement.linear == IDENTITY_ROWS),
                 });
                 placed += take;
             }
@@ -2003,8 +2008,10 @@ impl BlockArenaBuilder {
             }
         }
         last.vertex_count += geometry.records.len() as u32 * 6;
-        last.parts
-            .push((std::sync::Arc::clone(geometry), 0..geometry.records.len()));
+        if self.lod {
+            last.parts
+                .push((std::sync::Arc::clone(geometry), 0..geometry.records.len()));
+        }
         self.segments += geometry.records.len();
         Some((index, last.first_instance))
     }
@@ -2092,21 +2099,31 @@ impl BlockArenaBuilder {
             // the draw binds them as vertex buffer 0.
             // Levels of detail draw the arena's own placements and constants
             // with thinned segments of their own (storage mode only).
-            let lod = (self.lod && storage).then(|| {
-                std::sync::Arc::new(super::wire_lod::BlockArenaLod::new(
-                    chunk
-                        .batches
-                        .iter()
-                        .map(|pending| super::wire_lod::BlockLodBatch {
-                            parts: pending.parts.clone(),
-                            thin: (pending.plain && !pending.is_3d_mesh_edge)
-                                .then(|| super::wire_lod::thin_kind(&pending.geometry.constant))
-                                .flatten(),
-                        })
-                        .collect(),
-                    consts.clone(),
-                ))
-            });
+            // A batch drawn as it is keeps only its count: no records.
+            let mut chunk = chunk;
+            let lod = (self.lod && storage)
+                .then(|| {
+                    super::wire_lod::BlockArenaLod::new(
+                        chunk
+                            .batches
+                            .iter_mut()
+                            .map(|pending| {
+                                let thin = (pending.plain && !pending.is_3d_mesh_edge)
+                                    .then(|| super::wire_lod::thin_kind(&pending.geometry.constant))
+                                    .flatten();
+                                let parts = std::mem::take(&mut pending.parts);
+                                super::wire_lod::BlockLodBatch {
+                                    segments: (pending.vertex_count / 6) as usize,
+                                    parts: if thin.is_some() { parts } else { Vec::new() },
+                                    thin,
+                                }
+                            })
+                            .collect(),
+                        consts.clone(),
+                    )
+                })
+                .flatten()
+                .map(std::sync::Arc::new);
             let arena = std::sync::Arc::new(BlockArena {
                 vertex_buffer: (!storage).then(|| geometry.clone()),
                 instance_buffer,

@@ -289,6 +289,9 @@ pub struct ViewportData {
     /// is drawn again at its exact sub-pixel place on the settle frame if a
     /// pan of the sheet slid it by a fraction of a pixel ([`holds_frame`]).
     pub(in crate::scene) navigating: bool,
+    /// No view of the scene is moving: the levels of detail this view lacks
+    /// may be built. Unlike `navigating`, true or false for a sheet as well.
+    pub(in crate::scene) lod_resting: bool,
     /// True when this viewport must not paint a canvas of its own. A floating
     /// viewport on a paper layout sits ON the sheet: anything it painted first
     /// would cover the page it is supposed to be a window in.
@@ -646,15 +649,35 @@ impl Primitive {
             pipeline.arena_pool.start(device, queue, const_bgl.as_ref());
             // Base arena levels built since: each goes to the arena it was
             // built for, wherever that is now; the rest are let go.
+            let mut no_room = Vec::new();
             for (arena, level) in pipeline.wire_lod.take_built() {
+                let step = level.step;
                 let mut level = Some(level);
                 for inner in &mut pipeline.inners {
-                    let (Some(owned), Some(built)) = (inner.wire_arena.as_mut(), level.take()) else {
+                    let Some(owned) = inner.wire_arena.as_mut() else {
                         continue;
                     };
-                    if let Err(back) = owned.install_level(arena, built) {
-                        level = Some(back);
+                    let Some(built) = level.take() else {
+                        break;
+                    };
+                    match owned.install_level(arena, built) {
+                        crate::scene::pipeline::wire_arena::Installed::Done => break,
+                        crate::scene::pipeline::wire_arena::Installed::NoRoom => {
+                            no_room.push((arena, step));
+                            break;
+                        }
+                        crate::scene::pipeline::wire_arena::Installed::NotHere(back) => {
+                            level = Some(back);
+                        }
                     }
+                }
+            }
+            for (arena, step) in no_room {
+                pipeline.wire_lod.base_no_room(arena, step);
+            }
+            for inner in &mut pipeline.inners {
+                if let Some(arena) = inner.wire_arena.as_mut() {
+                    arena.shed_levels(crate::scene::pipeline::wire_lod::IDLE_MS);
                 }
             }
         }
@@ -1157,23 +1180,21 @@ impl Primitive {
             };
             let lod_mark = inner.block_lod.choose(&inner.gpu_block_wires, lod_step)
                 ^ base_lod_mark(inner, arena_owner);
-            if let (Some(step), false) = (lod_step, vp.navigating) {
-                if let Some(layout) = inner.block_lod_layout() {
-                    inner.block_lod.request(&pipeline.wire_lod, step, device, queue, layout);
-                }
-                let source = if inner.wire_borrowed { arena_owner } else { Some(&*inner) };
-                let arena = source
-                    .filter(|source| source.wire_arena_id == arena_content)
-                    .and_then(|source| source.wire_arena.as_ref());
-                if let Some(arena) = arena {
-                    let wires = match &base_wires {
-                        Some((_, base)) => Some(Arc::clone(base)),
-                        None => vp.wires.upgrade(),
-                    };
-                    if let Some(wires) = wires {
-                        arena.request_levels(step, &wires, &pipeline.wire_lod, device, queue);
-                    }
-                }
+            let lod_wires = || match &base_wires {
+                Some((_, base)) => Some(Arc::clone(base)),
+                None => vp.wires.upgrade(),
+            };
+            if let (Some(step), true) = (lod_step, vp.lod_resting) {
+                request_lod_levels(
+                    inner,
+                    arena_owner,
+                    arena_content,
+                    lod_wires(),
+                    step,
+                    &pipeline.wire_lod,
+                    device,
+                    queue,
+                );
             }
             let base_sig = render_signature(
                 vp,
@@ -2483,11 +2504,20 @@ retained_contributors={}",
                 ^ base_lod_mark(inner, arena_owner);
             if lod_mark_after != lod_mark {
                 inner.render_sig = base_sig ^ lod_mark_after;
-                if let (Some(step), false) = (lod_step, vp.navigating) {
-                    if let Some(layout) = inner.block_lod_layout() {
-                        inner.block_lod.request(&pipeline.wire_lod, step, device, queue, layout);
-                    }
-                }
+            }
+            // The arena patched or built this frame, and blocks uploaded
+            // again, ask for their levels now.
+            if let (Some(step), true) = (lod_step, vp.lod_resting) {
+                request_lod_levels(
+                    inner,
+                    arena_owner,
+                    arena_content,
+                    lod_wires(),
+                    step,
+                    &pipeline.wire_lod,
+                    device,
+                    queue,
+                );
             }
             if vp.show_viewcube {
                 inner.viewcube.upload(
@@ -2835,6 +2865,31 @@ fn lod_step(vp: &ViewportData, clip: Size<u32>, headless: bool) -> Option<i32> {
         return None;
     }
     crate::scene::pipeline::wire_lod::view_step(vp.uniforms.view_rot, [clip.width, clip.height])
+}
+
+/// Ask `pool` for the levels of detail a view at rest lacks at `step`: its
+/// block arenas' and its base arena's (`owner`'s when it draws that one's).
+#[allow(clippy::too_many_arguments)]
+fn request_lod_levels(
+    inner: &crate::scene::pipeline::Pipeline,
+    owner: Option<&crate::scene::pipeline::Pipeline>,
+    arena_content: u64,
+    wires: Option<Arc<Vec<WireModel>>>,
+    step: i32,
+    pool: &crate::scene::pipeline::wire_lod::LevelPool,
+    device: &iced::wgpu::Device,
+    queue: &iced::wgpu::Queue,
+) {
+    if let Some(layout) = inner.block_lod_layout() {
+        inner.block_lod.request(pool, step, device, queue, layout);
+    }
+    let source = if inner.wire_borrowed { owner } else { Some(inner) };
+    let arena = source
+        .filter(|source| source.wire_arena_id == arena_content)
+        .and_then(|source| source.wire_arena.as_ref());
+    if let (Some(arena), Some(wires)) = (arena, wires) {
+        arena.request_levels(step, &wires, pool, device, queue);
+    }
 }
 
 /// Whether a slot still holds the frame of a view: the frame was drawn with
@@ -7615,6 +7670,7 @@ impl Scene {
             // Model / paper content — the paper *sheet* keeps its fills.
             skip_hatch: self.hatch_lod_enabled() && navigating,
             navigating,
+            lod_resting: !self.navigating_lod(),
             // A floating viewport shows the page behind it unless it has a
             // background of its own.
             skip_background: inst.sheet_over

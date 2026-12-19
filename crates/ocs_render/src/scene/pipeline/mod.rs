@@ -2366,12 +2366,6 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.clip_boundary = Some((vbuf, (verts.len() / 2) as u32));
     }
 
-    /// Per-frame visibility refresh for the batched hatch path: the
-    /// Phase 2.3 frustum cull and the dot of a fill under 2 px
-    /// ([`hatch_fill_state`]), pushed through to the GPU
-    /// `visibility_buffer`. The vertex shader maps 0 → out-of-NDC clip,
-    /// so the rasterizer culls the primitive before any fragment runs,
-    /// and 2 → the fill's dot.
     /// The layout a block level's bind group is made with: the arena's
     /// constants and the level's segments. `None` in packed mode, which has
     /// no levels.
@@ -2381,6 +2375,12 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             .then_some(&self.block_wire_const_bgl)
     }
 
+    /// Per-frame visibility refresh for the batched hatch path: the
+    /// Phase 2.3 frustum cull and the dot of a fill under 2 px
+    /// ([`hatch_fill_state`]), pushed through to the GPU
+    /// `visibility_buffer`. The vertex shader maps 0 → out-of-NDC clip,
+    /// so the rasterizer culls the primitive before any fragment runs,
+    /// and 2 → the fill's dot.
     pub fn compute_hatch_lod(
         &mut self,
         queue: &wgpu::Queue,
@@ -5200,6 +5200,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         // The new resolve texture is empty: back at the very same placement,
         // the viewport must draw again, not blit it (its signature matches).
         self.render_sig = u64::MAX;
+        self.block_lod = Default::default();
         if self.wire_borrowed {
             self.forget_arena_ranges();
         }
@@ -5213,6 +5214,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
     /// owner rebuilt it. The next frame that draws this viewport culls and
     /// tints them again, as a camera change and a new selection do.
     pub(in crate::scene) fn forget_arena_ranges(&mut self) {
+        self.block_lod = Default::default();
         self.gpu_wires = std::sync::Arc::new(Vec::new());
         self.wire_arena_fallback = std::sync::Arc::new(Vec::new());
         self.wire_arena_fallback_kind = None;
@@ -6186,6 +6188,14 @@ impl MultiPipeline {
             self.kept_idle_slots = self.idle_slots_within(budget, reserved, &off_canvas);
         }
         let urgent = urgent || budget_pressure;
+        if urgent {
+            for inner in &mut self.inners {
+                if let Some(arena) = inner.wire_arena.as_mut() {
+                    arena.shed_levels(wire_lod::IN_USE_MS);
+                }
+                inner.block_lod.shed(wire_lod::IN_USE_MS);
+            }
+        }
         let kept_arenas: Vec<(usize, bool)> = self
             .kept_idle_slots
             .iter()
@@ -6336,15 +6346,6 @@ impl MultiPipeline {
     }
 }
 
-/// Bind one block-wire batch and draw it.
-///
-/// The two pipeline modes lay the vertex slots out differently — packed puts
-/// the six-per-segment geometry in slot 0 and the placements in slot 1, while
-/// storage has no geometry vertex buffer at all and the placements become slot
-/// 0. Both draw loops go through here so they cannot drift apart.
-/// Many definitions share one arena, so the batch addresses its own slice of
-/// it: a dynamic offset for its constants, `first_vertex` for its segments and
-/// `first_instance` for its placements.
 /// `wire` drawn with the thinned segments of `level` (storage mode): the
 /// arena's constants and placements, the level's vertex `range`.
 fn draw_block_wire_level(
@@ -6361,6 +6362,16 @@ fn draw_block_wire_level(
     );
 }
 
+/// Bind one block-wire batch and draw it.
+///
+/// The two pipeline modes lay the vertex slots out differently — packed puts
+/// the six-per-segment geometry in slot 0 and the placements in slot 1, while
+/// storage has no geometry vertex buffer at all and the placements become slot
+/// 0. Both draw loops go through here so they cannot drift apart.
+/// Many definitions share one arena, so the batch addresses its own slice of
+/// it: a dynamic offset for its constants, `first_vertex` for its segments and
+/// `first_instance` for its placements. A batch drawn at a level of detail
+/// goes through `draw_block_wire_level` instead.
 fn bind_and_draw_block_wire(pass: &mut wgpu::RenderPass<'_>, wire: &wire_gpu::BlockWireGpu) {
     let arena = wire.arena.as_ref();
     pass.set_bind_group(1, arena.bind_group.as_ref(), &[wire.const_offset]);

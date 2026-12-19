@@ -9,7 +9,10 @@ impl OpenCADStudio {
                 crate::app::block_editor::BlockEditContinuation::Layout(name),
             );
         }
-        self.on_layout_switch_inner(name, false, true)
+        let task = self.on_layout_switch_inner(name, false, true);
+        // Drawing views follow the model when their layout opens (VIEWUPDATEAUTO).
+        self.auto_update_drawing_views();
+        task
     }
 
     /// Automation activation changes only view state. Interactive first-open

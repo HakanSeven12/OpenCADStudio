@@ -13,7 +13,7 @@
 
 use crate::command::result::DocumentEdit;
 use crate::command::{CadCommand, CmdResult, CommitPreferences, InputKind};
-use document::entities::{Line, Polyline3D};
+use document::entities::{EntityCommon, Line, LwPolyline, LwVertex, Polyline3D};
 use document::types::Color;
 use document::{EntityType, Handle};
 use glam::DVec3;
@@ -95,9 +95,21 @@ impl Kind {
     }
 }
 
+/// What SURFACEEXTRACT takes from a surface's style: its `(minor, major)`
+/// contour intervals and what its border, major and minor contours carry.
+#[derive(Default)]
+struct ExtractStyle {
+    intervals: Option<(f64, f64)>,
+    border: Option<EntityCommon>,
+    major: Option<EntityCommon>,
+    minor: Option<EntityCommon>,
+}
+
 pub struct SurfaceToolCommand {
     kind: Kind,
     surfaces: Vec<(Handle, ocs_tin::Tin)>,
+    /// SURFACEEXTRACT: each surface's style, in `surfaces` order.
+    extract: Vec<ExtractStyle>,
     picked: Option<usize>,
     /// Where the surface was picked (SURFACEADDPOINT adds the point there).
     at: DVec3,
@@ -119,6 +131,32 @@ fn polyline(points: Vec<ocs_tin::Vector3>, closed: bool, color: Option<Color>) -
         p.common.color = c;
     }
     Some(EntityType::Polyline3D(p))
+}
+
+/// A contour run as a polyline at its elevation, as Civil 3D extracts
+/// contours.
+fn contour(run: Vec<ocs_tin::Vector3>) -> Option<EntityType> {
+    let mut points: Vec<_> = run.into_iter().map(crate::entities::civil::drawing_point).collect();
+    let closed = points.len() > 3 && points.first() == points.last();
+    if closed {
+        points.pop();
+    }
+    if points.len() < 2 {
+        return None;
+    }
+    let mut p = LwPolyline::new();
+    p.elevation = points[0].z;
+    p.vertices = points.iter().map(|q| LwVertex::new(document::types::Vector2::new(q.x, q.y))).collect();
+    p.is_closed = closed;
+    Some(EntityType::LwPolyline(p))
+}
+
+/// `entity` carrying `common` when there is one.
+fn carrying(mut entity: EntityType, common: Option<&EntityCommon>) -> EntityType {
+    if let Some(common) = common {
+        *entity.common_mut() = common.clone();
+    }
+    entity
 }
 
 /// The object `handle` draped on the first surface it crosses: one 3D
@@ -174,8 +212,21 @@ pub fn bounded_volume_report(document: &document::Document, at: [f64; 2], outlin
 
 impl SurfaceToolCommand {
     pub fn new(kind: Kind, document: &document::Document) -> Self {
-        let surfaces = super::quick_profile::surfaces(document).into_iter().map(|(h, _, tin)| (h, crate::entities::civil::engine_tin_of(&tin))).collect();
-        SurfaceToolCommand { kind, surfaces, picked: None, at: DVec3::ZERO }
+        use crate::entities::civil::{surface_component_common, surface_intervals, SURFACE_BOUNDARY, SURFACE_MAJOR_CONTOUR, SURFACE_MINOR_CONTOUR};
+        let surfaces: Vec<_> = super::quick_profile::surfaces(document).into_iter().map(|(h, _, tin)| (h, crate::entities::civil::engine_tin_of(&tin))).collect();
+        let extract = match kind {
+            Kind::Extract => surfaces
+                .iter()
+                .map(|(h, _)| ExtractStyle {
+                    intervals: surface_intervals(document, *h),
+                    border: surface_component_common(document, *h, SURFACE_BOUNDARY),
+                    major: surface_component_common(document, *h, SURFACE_MAJOR_CONTOUR),
+                    minor: surface_component_common(document, *h, SURFACE_MINOR_CONTOUR),
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        SurfaceToolCommand { kind, surfaces, extract, picked: None, at: DVec3::ZERO }
     }
 
     /// The edit a pick at `pt` on surface `k` answers, for the edits that
@@ -193,6 +244,12 @@ impl SurfaceToolCommand {
             }
             _ => Some(format!("{EDIT} {h:X} W {} {}", pt.x, pt.y)),
         }
+    }
+
+    /// The contour interval Enter takes: the picked surface's minor
+    /// interval, 1 without a style.
+    fn extract_default(&self) -> String {
+        self.picked.and_then(|k| self.extract.get(k)?.intervals).map_or_else(|| "1".to_string(), |(minor, _)| minor.to_string())
     }
 
     /// `false` when the drawing has no surface to work on.
@@ -241,9 +298,17 @@ impl SurfaceToolCommand {
                 banded(tin.mean_elevation_bands(&breaks))
             }
             Kind::Aspects => banded(tin.aspect_bands(value as usize)),
+            // The border and the contours on the layers and in the
+            // colours the style gives them, contours at their elevation.
             Kind::Extract => {
-                let mut out: Vec<EntityType> = tin.boundary().into_iter().filter_map(|ring| polyline(ring, true, None)).collect();
-                out.extend(tin.contours(value).into_iter().filter_map(|(_, run)| polyline(run, false, None)));
+                let style = self.extract.get(k);
+                let major = style.and_then(|s| s.intervals).map(|(_, major)| major);
+                let mut out: Vec<EntityType> = tin.boundary().into_iter().filter_map(|ring| polyline(ring, true, None)).map(|e| carrying(e, style.and_then(|s| s.border.as_ref()))).collect();
+                out.extend(tin.contours(value).into_iter().filter_map(|(z, run)| {
+                    let is_major = major.is_some_and(|major| crate::entities::civil::is_major_contour(z, major));
+                    let common = style.and_then(|s| if is_major { s.major.as_ref() } else { s.minor.as_ref() });
+                    contour(run).map(|e| carrying(e, common))
+                }));
                 out
             }
             _ => tin
@@ -289,11 +354,16 @@ impl SurfaceToolCommand {
     }
 }
 
-/// Bands keep the colour of their band; everything else takes the
+/// Bands keep the colour of their band and extracted objects the layer
+/// and colour of their style component; everything else takes the
 /// current style.
 impl CommitPreferences for SurfaceToolCommand {
     fn preserve_commit_appearance(&self) -> bool {
-        matches!(self.kind, Kind::SlopeBands | Kind::ElevationBands | Kind::Aspects)
+        matches!(self.kind, Kind::SlopeBands | Kind::ElevationBands | Kind::Aspects | Kind::Extract)
+    }
+
+    fn preserve_commit_layer(&self) -> bool {
+        self.kind == Kind::Extract
     }
 }
 
@@ -315,7 +385,7 @@ impl CadCommand for SurfaceToolCommand {
             (None, _) => crate::tr!("surface-tools", "pick"),
             (Some(_), Kind::Smooth) => crate::tr!("surface-tools", "passes"),
             (Some(_), Kind::Simplify) => crate::tr!("surface-tools", "tolerance"),
-            (Some(_), Kind::Extract) => crate::tr!("surface-tools", "interval"),
+            (Some(_), Kind::Extract) => crate::tr!("surface-tools", "interval", value = self.extract_default()),
             (Some(_), Kind::SlopeBands) => crate::tr!("surface-tools", "breaks"),
             (Some(_), Kind::ElevationBands) => crate::tr!("surface-tools", "band-count"),
             (Some(_), Kind::Aspects) => crate::tr!("surface-tools", "sector-count"),
@@ -379,6 +449,7 @@ impl CadCommand for SurfaceToolCommand {
 
     fn on_enter(&mut self) -> CmdResult {
         match self.picked {
+            Some(_) if self.kind == Kind::Extract => self.take(&self.extract_default()),
             Some(_) => self.take(self.kind.default_value()),
             None => CmdResult::Cancel,
         }
@@ -418,7 +489,7 @@ mod tests {
     }
 
     fn command(kind: Kind) -> SurfaceToolCommand {
-        SurfaceToolCommand { kind, surfaces: vec![(Handle::new(0x2A), bowls())], picked: None, at: DVec3::ZERO }
+        SurfaceToolCommand { kind, surfaces: vec![(Handle::new(0x2A), bowls())], extract: Vec::new(), picked: None, at: DVec3::ZERO }
     }
 
     fn drawn(r: CmdResult) -> Vec<EntityType> {
@@ -447,6 +518,20 @@ mod tests {
         c.on_point(DVec3::new(3.0, 3.0, 0.0));
         let e = drawn(c.on_enter());
         assert!(e.iter().filter(|e| matches!(e, EntityType::Polyline3D(p) if p.is_closed())).count() == 1 && e.len() > 5);
+        assert!(e.iter().skip(1).all(|e| matches!(e, EntityType::LwPolyline(p) if p.elevation.fract() == 0.0)));
+        // With a style: Enter takes its minor interval, majors and minors
+        // carry their component's layer.
+        let layer = |name: &str| EntityCommon { layer: name.into(), ..Default::default() };
+        let mut c = command(Kind::Extract);
+        c.extract = vec![ExtractStyle { intervals: Some((2.0, 4.0)), border: Some(layer("B")), major: Some(layer("MAJ")), minor: Some(layer("MIN")) }];
+        c.on_point(DVec3::new(3.0, 3.0, 0.0));
+        let e = drawn(c.on_enter());
+        assert_eq!(e[0].common().layer, "B");
+        for e in &e[1..] {
+            let EntityType::LwPolyline(p) = e else { panic!("a contour") };
+            assert_eq!(p.elevation % 2.0, 0.0);
+            assert_eq!(e.common().layer, if p.elevation % 4.0 == 0.0 { "MAJ" } else { "MIN" });
+        }
         let mut c = command(Kind::SlopeBands);
         c.on_point(DVec3::new(3.0, 3.0, 0.0));
         assert!(matches!(c.on_text_input("5,2"), Some(CmdResult::ReportError(_))));

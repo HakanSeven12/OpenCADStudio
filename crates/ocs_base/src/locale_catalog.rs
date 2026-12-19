@@ -10138,6 +10138,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "The group's automatic surface, its tessellation and its volume base surface." => Some(("grading-cmd", "gr-the-group-s-automatic-surface-its-tessellation-and-it")),
         "There must be at least two groups to run this command." => Some(("grading-cmd", "gr-there-must-be-at-least-two-groups-to-run-this-command")),
         "Select a Grading or [Site]:" => Some(("grading-cmd", "gr-select-a-grading-or-site")),
+        "Select the end point or [{}]:" => Some(("grading-cmd", "gr-select-the-end-point-or")),
         _ => None,
     }
 }

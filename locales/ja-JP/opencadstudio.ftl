@@ -13401,3 +13401,4 @@ grading-cmd =
     .gr-the-group-s-automatic-surface-its-tessellation-and-it = The group's automatic surface, its tessellation and its volume base surface.
     .gr-there-must-be-at-least-two-groups-to-run-this-command = There must be at least two groups to run this command.
     .gr-select-a-grading-or-site = Select a Grading or [Site]:
+    .gr-select-the-end-point-or = Select the end point or [__ocs_fmt_0__]:

@@ -237,6 +237,10 @@ pub enum Mode {
     Create,
     Copy,
     Edit(u64),
+    /// Create Transition from the side on: values at a start point, then
+    /// (`true` once the start's are given, the start not in a grading) at
+    /// an end point.
+    Points(bool),
 }
 
 /// A station as the prompts show it: "0+040.00m" (thousands with metres,
@@ -278,6 +282,10 @@ pub struct CreateGradingCommand {
     range: String,
     asks: Vec<Ask>,
     at: usize,
+    /// Create Transition's end: a grading ends before the start, one
+    /// starts after it (its Previous and Next options).
+    previous: bool,
+    following: bool,
 }
 
 impl CreateGradingCommand {
@@ -300,7 +308,7 @@ impl CreateGradingCommand {
                 asks.push(Ask::Slope(*which));
             }
         }
-        CreateGradingCommand { criteria, precision, unit, mode: Mode::Create, step: Step::Feature, footprint: 0, side: DVec3::ZERO, start: 0.0, end: 0.0, range: String::new(), asks, at: 0 }
+        CreateGradingCommand { criteria, precision, unit, mode: Mode::Create, step: Step::Feature, footprint: 0, side: DVec3::ZERO, start: 0.0, end: 0.0, range: String::new(), asks, at: 0, previous: false, following: false }
     }
 
     /// Copy Create Grading: `criteria` holds the source's values, none is asked.
@@ -341,6 +349,45 @@ impl CreateGradingCommand {
         self
     }
 
+    /// Create Transition's prompts from the side on.
+    pub fn transition(mut self) -> Self {
+        self.mode = Mode::Points(false);
+        self
+    }
+
+    /// Create Transition past its start (its end's prompts), with the
+    /// gradings before and after the start.
+    pub fn ended(mut self, start: f64, previous: bool, following: bool) -> Self {
+        self.mode = Mode::Points(true);
+        self.start = start;
+        (self.previous, self.following) = (previous, following);
+        self
+    }
+
+    /// At "Select the end point or [...]:".
+    pub fn at_end_point(mut self) -> Self {
+        self.step = Step::End;
+        self
+    }
+
+    /// Create Transition's end options: Criteria, Next and Previous when a
+    /// grading starts after the start and one ends before it, Both with
+    /// both, Length (measured).
+    fn end_options(&self) -> Vec<(&'static str, &'static str)> {
+        let mut o = vec![("Criteria", "C")];
+        if self.following {
+            o.push(("Next", "N"));
+        }
+        if self.previous {
+            o.push(("Previous", "P"));
+        }
+        if self.previous && self.following {
+            o.push(("Both", "B"));
+        }
+        o.push(("Length", "L"));
+        o
+    }
+
     /// The end point picked at `station`, after the start at `start`.
     pub fn at_end(mut self, start: f64, station: f64) -> Self {
         self.start = start;
@@ -376,6 +423,8 @@ impl CreateGradingCommand {
         self.step = Step::Values;
         self.at = 0;
         match (self.asks.is_empty(), self.mode) {
+            // Measured: Create Transition shows the criteria's line once, at the side.
+            (false, Mode::Points(_)) => CmdResult::NeedPoint,
             (true, Mode::Copy) => self.done(false),
             (true, _) => self.done(true),
             (false, _) => CmdResult::ReportMessage(crate::tf!("Grading Criteria:  {}", self.criteria.name).into_owned()),
@@ -414,6 +463,12 @@ impl CreateGradingCommand {
         CmdResult::Dispatch(format!("{GRADING_STATION} {which} {:X} {} {} {} {} {}", self.footprint, self.side.x, self.side.y, self.start, pt.x, pt.y))
     }
 
+    /// Create Transition's values after the start station (`P0
+    /// <station>`; after the end station, `S <start> <end>`).
+    fn transition_values(&mut self) -> CmdResult {
+        self.ranged(format!("P0 {}", self.start))
+    }
+
     fn invalid() -> CmdResult {
         CmdResult::ReportErrorAndMeasurement(crate::t!("*Invalid selection*").into_owned(), crate::t!("Expects a point or Last/FIlter").into_owned())
     }
@@ -422,6 +477,7 @@ impl CreateGradingCommand {
 impl CadCommand for CreateGradingCommand {
     fn name(&self) -> &'static str {
         match self.mode {
+            Mode::Points(_) => "CREATEGRADINGTRANSITION",
             Mode::Create => "CREATEGRADING",
             Mode::Copy => "COPYCREATEGRADING",
             Mode::Edit(_) => "EDITGRADING",
@@ -435,6 +491,10 @@ impl CadCommand for CreateGradingCommand {
             Step::Whole => crate::t!("Apply to entire length? [Yes/No] <Yes>:").into_owned(),
             Step::Start => crate::t!("Select the start point:").into_owned(),
             Step::StartStation => crate::tf!("Station <{}>:", station_text(self.start, self.unit)).into_owned(),
+            Step::End if matches!(self.mode, Mode::Points(_)) => {
+                let words: Vec<String> = self.end_options().iter().map(|o| crate::t!(o.0).into_owned()).collect();
+                crate::tf!("Select the end point or [{}]:", words.join("/")).into_owned()
+            }
             Step::End => crate::t!("Specify point or [Length]:").into_owned(),
             Step::EndStation => crate::tf!("Station <{}>:", station_text(self.end, self.unit)).into_owned(),
             Step::Length => crate::t!("Specify length:").into_owned(),
@@ -479,6 +539,7 @@ impl CadCommand for CreateGradingCommand {
         let o = |label: &str, key: &str| CmdOption::new(label, key);
         match self.step {
             Step::Whole => vec![o("Yes", "Y"), o("No", "N")],
+            Step::End if matches!(self.mode, Mode::Points(_)) => self.end_options().iter().map(|x| o(x.0, x.1)).collect(),
             Step::End => vec![o("Length", "L")],
             Step::Values if matches!(self.asks.get(self.at), Some(Ask::Format(_))) => vec![o("Grade", "G"), o("Slope", "S")],
             _ => Vec::new(),
@@ -523,6 +584,10 @@ impl CadCommand for CreateGradingCommand {
             },
             // A station typed in place of the one picked.
             Step::StartStation | Step::EndStation => match read_station(&typed, &self.unit.to_ascii_uppercase()) {
+                Some(s) if self.step == Step::StartStation && matches!(self.mode, Mode::Points(_)) => {
+                    self.start = s;
+                    Some(self.transition_values())
+                }
                 Some(s) if self.step == Step::StartStation => {
                     self.start = s;
                     self.step = Step::End;
@@ -537,6 +602,19 @@ impl CadCommand for CreateGradingCommand {
                     self.step = Step::Length;
                     Some(CmdResult::NeedPoint)
                 }
+                // Measured: Previous runs the piece from the grading before
+                // to the start, at once; Next and Both alike.
+                "N" | "NEXT" | "P" | "PREVIOUS" | "B" | "BOTH" if matches!(self.mode, Mode::Points(_)) => {
+                    let which = &typed[..1];
+                    let offered = self.end_options().iter().any(|o| o.1 == which);
+                    Some(match offered {
+                        true => CmdResult::Dispatch(format!("{GRADING_TRANSITION} TO {which} {:X} {} {}", self.footprint, self.side.x, self.side.y)),
+                        false => CmdResult::ReportError(crate::t!("Invalid option keyword.").into_owned()),
+                    })
+                }
+                // ponytail: Criteria (another criteria for the end) is not
+                // written; its prompts are not measured.
+                "C" | "CRITERIA" if matches!(self.mode, Mode::Points(_)) => Some(CmdResult::ReportError(crate::tf!("{}: not yet implemented.", crate::t!("Criteria")).into_owned())),
                 _ => Some(CmdResult::ReportError(crate::t!("Point or option keyword required.").into_owned())),
             },
             Step::Length => match length(&typed).filter(|v| *v > 0.0) {
@@ -596,6 +674,7 @@ impl CadCommand for CreateGradingCommand {
             Step::Feature => CmdResult::NeedPoint,
             Step::Whole => self.ranged("W".into()),
             // Enter takes the station picked.
+            Step::StartStation if matches!(self.mode, Mode::Points(_)) => self.transition_values(),
             Step::StartStation => {
                 self.step = Step::End;
                 CmdResult::NeedPoint
@@ -802,9 +881,8 @@ impl CadCommand for GradingTransitionCommand {
             (_, "") => None,
             (None, t) if is_typed_point(t) => Some(CmdResult::Dispatch(format!("{GRADING_TRANSITION} F @{t}"))),
             (None, _) => Some(CreateGradingCommand::invalid()),
-            // ponytail: Points (a transition between picked points with
-            // values of its own) is not written; its rule is not measured.
-            (Some(_), "P" | "POINTS") => Some(CmdResult::ReportError(crate::tf!("{}: not yet implemented.", crate::t!("Points")).into_owned())),
+            // Measured: the side, then a start and an end with their values.
+            (Some(f), "P" | "POINTS") => Some(CmdResult::Dispatch(format!("{GRADING_TRANSITION} P {f:X}"))),
             (Some(_), t) if is_typed_point(t) => None,
             (Some(_), _) => Some(CmdResult::ReportError(crate::t!("Point or option keyword required.").into_owned())),
         }

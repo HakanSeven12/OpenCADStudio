@@ -71,6 +71,14 @@ pub enum Target {
     /// and rise go from the first's last to the second's first along the
     /// range (measured: the target line joins the two straight).
     Transition(Handle, Handle),
+    /// From (chainage, plan run, rise) to (chainage, plan run, rise),
+    /// between by chainage: Create Transition's Points piece and the two
+    /// pieces it splits a grading into (measured: the target line joins
+    /// the values straight).
+    // ponytail: the ends are kept as worked out when made; a target that
+    // follows the footprint's elevations (elevation, surface) does not
+    // follow a later edit of them.
+    Ramp([f64; 3], [f64; 3]),
 }
 
 /// How a grading is worked out. Grades are rise over run (2.00:1 is 0.5).
@@ -175,6 +183,13 @@ pub fn link_of(entity: &EntityType) -> Option<Link> {
         1 => Target::Elevation(value),
         2 => Target::RelativeElevation(value),
         4 => Target::Transition(surface, to),
+        5 => {
+            let mut v = [0.0; 6];
+            for x in &mut v {
+                *x = r.real()?;
+            }
+            Target::Ramp([v[0], v[1], v[2]], [v[3], v[4], v[5]])
+        }
         _ => Target::Distance(value),
     };
     Some(Link {
@@ -202,6 +217,7 @@ fn xdata_of(link: &Link) -> Vec<XDataValue> {
         Target::RelativeElevation(d) => (2, Handle::NULL, d, Handle::NULL),
         Target::Distance(d) => (3, Handle::NULL, d, Handle::NULL),
         Target::Transition(a, b) => (4, a, 0.0, b),
+        Target::Ramp(..) => (5, Handle::NULL, 0.0, Handle::NULL),
     };
     let grades = link.grades.iter().enumerate().fold(0i16, |bits, (k, g)| if *g { bits | 1 << k } else { bits });
     let (lo, hi) = s.range.unwrap_or((0.0, 0.0));
@@ -225,6 +241,12 @@ fn xdata_of(link: &Link) -> Vec<XDataValue> {
         XDataValue::String(link.styles[1].clone()),
         XDataValue::Handle(to),
     ]
+    .into_iter()
+    .chain(match s.target {
+        Target::Ramp(a, b) => a.into_iter().chain(b).map(XDataValue::Real).collect(),
+        _ => Vec::new(),
+    })
+    .collect()
 }
 
 /// The infill a reference keeps (`None` when `entity` is not one).
@@ -543,7 +565,8 @@ fn check(spec: &Spec) -> Result<(), String> {
         Target::Distance(d) if !(positive(d) && spec.grade.is_finite()) => {
             Err("the distance must be more than 0 and the slope a number".into())
         }
-        Target::Transition(..) if spec.range.is_none() => Err("a transition runs between two chainages".into()),
+        Target::Transition(..) | Target::Ramp(..) if spec.range.is_none() => Err("a transition runs between two chainages".into()),
+        Target::Ramp(a, b) if !a.iter().chain(&b).all(|v| v.is_finite()) => Err("the transition's values are not numbers".into()),
         _ => match spec.range {
             Some((lo, hi)) if !(lo.is_finite() && hi.is_finite()) || hi < lo => {
                 Err("the end chainage is before the start chainage".into())
@@ -560,7 +583,13 @@ fn end_of(document: &Document, grading: Handle, last: bool) -> Result<[f64; 3], 
     if matches!(link.spec.target, Target::Transition(..)) {
         return Err("a transition runs between two gradings, not transitions".into());
     }
-    let graded = work_out(document, &link)?;
+    projection_end(document, &link, last)
+}
+
+/// (chainage, plan run, rise) of the last projection (`last`) or the
+/// first of the grading `link` describes.
+fn projection_end(document: &Document, link: &Link, last: bool) -> Result<[f64; 3], String> {
+    let graded = work_out(document, link)?;
     let ends = graded.runs.iter().flat_map(|r| r.points.iter()).filter_map(|(f, p)| f.map(|f| (f, *p)));
     let pick = |a: &(Foot, Vector3), b: &(Foot, Vector3)| a.0.chainage.total_cmp(&b.0.chainage);
     let (foot, p) = if last { ends.max_by(pick) } else { ends.min_by(pick) }.ok_or("a grading the transition runs between has no projection")?;
@@ -581,6 +610,7 @@ fn work_out(document: &Document, link: &Link) -> Result<Graded, String> {
         Target::RelativeElevation(d) => Aim::Relative(d),
         Target::Distance(d) => Aim::Distance(d),
         Target::Transition(a, b) => Aim::Between(end_of(document, a, true)?, end_of(document, b, false)?),
+        Target::Ramp(a, b) => Aim::Between(a, b),
     };
     let reach = match aim {
         Aim::Tin(_, reach) => reach,
@@ -1070,6 +1100,101 @@ pub fn move_to_group(document: &mut Document, member: Handle, group: Handle) -> 
     crate::entities::dispatch::set_entity_xdata(document, member, GRADING_APP, Some(values));
     rebuild(document, group)?;
     rebuild(document, infill.group).map(|_| ())
+}
+
+/// (chainage, plan run, rise) of the projection `link`'s values make at
+/// `chainage` (a ramp's own values at its ends).
+pub fn values_at(document: &Document, link: &Link, chainage: f64) -> Result<[f64; 3], String> {
+    if let Target::Ramp(a, b) = link.spec.target {
+        let t = if (b[0] - a[0]).abs() > SAME { ((chainage - a[0]) / (b[0] - a[0])).clamp(0.0, 1.0) } else { 0.0 };
+        return Ok([chainage, a[1] + t * (b[1] - a[1]), a[2] + t * (b[2] - a[2])]);
+    }
+    let at = Link { spec: Spec { range: Some((chainage, chainage)), ..link.spec }, ..link.clone() };
+    projection_end(document, &at, false)
+}
+
+/// The footprint's length along its chainages, and whether it closes.
+fn footprint_length(document: &Document, footprint: Handle) -> Option<(f64, bool)> {
+    let points = footprint_points(document, document.get_entity(footprint)?)?;
+    let (segments, closed) = tie::segments(&points);
+    segments.last().map(|s| (s.from + s.length, closed))
+}
+
+/// The chainages the gradings on `side` of `footprint` run between,
+/// with their gradings, in order.
+fn side_ranges(document: &Document, footprint: Handle, side: Side, total: f64) -> Vec<(Handle, f64, f64)> {
+    let mut ranges: Vec<(Handle, f64, f64)> = document
+        .entities()
+        .filter_map(|e| {
+            let l = link_of(e)?;
+            let (lo, hi) = l.spec.range.unwrap_or((0.0, total));
+            (l.footprint == footprint && l.spec.side == side).then_some((e.common().handle, lo, hi))
+        })
+        .collect();
+    ranges.sort_by(|a, b| a.1.total_cmp(&b.1));
+    ranges
+}
+
+/// Whether a side of `footprint` has a gap between two gradings
+/// (measured: Create Transition then asks for the location in the gap,
+/// else straight for the side; a closed footprint's gradings bound the
+/// gap across its start).
+pub fn has_gap(document: &Document, footprint: Handle) -> bool {
+    let Some((total, closed)) = footprint_length(document, footprint) else { return false };
+    [Side::Left, Side::Right].into_iter().any(|side| {
+        let ranges = side_ranges(document, footprint, side, total);
+        let Some(first) = ranges.first() else { return false };
+        let mut reached = first.2;
+        for r in &ranges[1..] {
+            if r.1 > reached + SAME {
+                return true;
+            }
+            reached = f64::max(reached, r.2);
+        }
+        closed && (first.1 > SAME || reached < total - SAME)
+    })
+}
+
+/// The grading on `side` of `footprint` whose range holds `chainage`.
+pub fn grading_round(document: &Document, footprint: Handle, side: Side, chainage: f64) -> Option<Handle> {
+    let (total, _) = footprint_length(document, footprint)?;
+    side_ranges(document, footprint, side, total).into_iter().find(|r| r.1 - SAME <= chainage && chainage <= r.2 + SAME).map(|r| r.0)
+}
+
+/// The gradings on `side` of `footprint` ending before `chainage` (the
+/// nearest, with its end) and starting after it (with its start).
+pub fn neighbours(document: &Document, footprint: Handle, side: Side, chainage: f64) -> (Option<(Handle, f64)>, Option<(Handle, f64)>) {
+    let Some((total, _)) = footprint_length(document, footprint) else { return (None, None) };
+    let ranges = side_ranges(document, footprint, side, total);
+    let before = ranges.iter().filter(|r| r.2 <= chainage + SAME).max_by(|a, b| a.2.total_cmp(&b.2)).map(|r| (r.0, r.2));
+    let after = ranges.iter().filter(|r| r.1 >= chainage - SAME).min_by(|a, b| a.1.total_cmp(&b.1)).map(|r| (r.0, r.1));
+    (before, after)
+}
+
+/// Create Transition's start inside a grading: the grading on `side` of
+/// `footprint` round `chainage` is split there into two ramps, from its
+/// values at its start to `values` at `chainage` and on to its values at
+/// its end (measured). Returns the pieces made; none when no grading
+/// runs there.
+pub fn split_at(document: &mut Document, footprint: Handle, side: Side, values: [f64; 3], layer: &str) -> Result<Vec<Handle>, String> {
+    let (total, _) = footprint_length(document, footprint).ok_or("the footprint cannot be read")?;
+    let Some(grading) = grading_round(document, footprint, side, values[0]) else { return Ok(Vec::new()) };
+    let link = document.get_entity(grading).and_then(link_of).ok_or("not a grading")?;
+    let (lo, hi) = link.spec.range.unwrap_or((0.0, total));
+    let (first, last) = (values_at(document, &link, lo)?, values_at(document, &link, hi)?);
+    let piece = |from: [f64; 3], to: [f64; 3]| Link { spec: Spec { target: Target::Ramp(from, to), range: Some((from[0], to[0])), ..link.spec }, ..link.clone() };
+    let pieces: Vec<Link> = [(first, values), (values, last)].into_iter().filter(|(a, b)| b[0] - a[0] > SAME).map(|(a, b)| piece(a, b)).collect();
+    // Each piece is worked out before the grading goes.
+    for p in &pieces {
+        work_out(document, p)?;
+    }
+    remove_member(document, grading);
+    let mut made = Vec::new();
+    for p in pieces {
+        made.push(create(document, p, layer)?);
+    }
+    rebuild(document, link.group)?;
+    Ok(made)
 }
 
 /// Whether a grading already runs on `side` of `footprint`.

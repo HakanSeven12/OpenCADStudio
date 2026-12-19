@@ -13338,3 +13338,4 @@ grading-cmd =
     .gr-the-group-s-automatic-surface-its-tessellation-and-it = Grubun otomatik yüzeyi, mozaiği ve hacim taban yüzeyi.
     .gr-there-must-be-at-least-two-groups-to-run-this-command = Bu komutu çalıştırmak için en az iki grup olmalıdır.
     .gr-select-a-grading-or-site = Bir Derecelendirme seçin veya [Site]:
+    .gr-select-the-end-point-or = Bitiş noktasını seçin veya [__ocs_fmt_0__]:

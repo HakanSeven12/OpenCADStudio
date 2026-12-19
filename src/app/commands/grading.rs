@@ -2460,10 +2460,12 @@ impl OpenCADStudio {
             // Measured: the box shows the first row's elevation and takes
             // the new one.
             ElevationMsg::RaiseLower => {
+                let first = targets.first().map(|k| v[*k].1.point.z);
+                let text = first.map(|z| self.length_text(z));
                 let e = &mut self.dialogs.grading_dialogs.elevations;
                 e.raise_lower = match e.raise_lower {
                     Some(_) => None,
-                    None => targets.first().map(|k| format!("{:.3}", v[*k].1.point.z)),
+                    None => text,
                 };
                 return;
             }

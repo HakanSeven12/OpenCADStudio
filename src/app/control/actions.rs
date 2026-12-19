@@ -1432,7 +1432,10 @@ impl OpenCADStudio {
     ) -> Option<&'a ocs_plugin_api::dialog::DialogControl> {
         for control in controls {
             match control {
-                ocs_plugin_api::dialog::DialogControl::Tabs { id, .. } if id == control_id => {
+                ocs_plugin_api::dialog::DialogControl::Tabs { id, .. }
+                | ocs_plugin_api::dialog::DialogControl::Popup { id, .. }
+                    if id == control_id =>
+                {
                     return Some(control);
                 }
                 ocs_plugin_api::dialog::DialogControl::Row { controls, .. }
@@ -1440,7 +1443,8 @@ impl OpenCADStudio {
                 | ocs_plugin_api::dialog::DialogControl::Fields { controls, .. }
                 | ocs_plugin_api::dialog::DialogControl::Tabs {
                     pages: controls, ..
-                } => {
+                }
+                | ocs_plugin_api::dialog::DialogControl::Popup { controls, .. } => {
                     if let Some(found) = Self::panel_control(controls, control_id) {
                         return Some(found);
                     }
@@ -1541,7 +1545,7 @@ impl OpenCADStudio {
             ) => {
                 Err(bad_kind("click"))
             }
-            (DialogControl::Checkbox { .. }, "change") => {
+            (DialogControl::Checkbox { .. } | DialogControl::Popup { .. }, "change") => {
                 // The schema contract is the RAW shape (a plain boolean);
                 // the tagged `{"Bool": …}` DialogValue JSON is tolerated.
                 let pick = req["value"].get("Bool").unwrap_or(&req["value"]);
@@ -3268,6 +3272,7 @@ impl OpenCADStudio {
                         | C::Row { controls, .. }
                         | C::Column { controls, .. }
                         | C::Tabs { pages: controls, .. }
+                        | C::Popup { controls, .. }
                             if control.id() != Some(id) =>
                         {
                             find(controls, id)
@@ -3315,7 +3320,7 @@ impl OpenCADStudio {
                                 D::ButtonClick(id, action.clone())
                             }
                             _ if button => return Err(invalid()),
-                            C::Checkbox { .. } => D::BoolToggle(
+                            C::Checkbox { .. } | C::Popup { .. } => D::BoolToggle(
                                 id,
                                 match value {
                                     "1" | "true" => true,

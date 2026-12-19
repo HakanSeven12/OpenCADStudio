@@ -4054,7 +4054,8 @@ impl OpenCADStudio {
                         | ocs_plugin_api::dialog::DialogControl::Fields { controls, .. }
                         | ocs_plugin_api::dialog::DialogControl::Tabs {
                             pages: controls, ..
-                        } => {
+                        }
+                        | ocs_plugin_api::dialog::DialogControl::Popup { controls, .. } => {
                             stack.extend(controls.iter());
                         }
                         _ => {}

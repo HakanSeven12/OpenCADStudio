@@ -19,6 +19,7 @@ use crate::ui::window::plugin_panel::PluginPanelMsg;
 mod controls;
 mod form_view;
 mod host_pickers;
+mod popup;
 mod search_choice;
 mod sketch;
 mod table_columns;
@@ -26,6 +27,8 @@ mod tabs;
 mod text_area;
 mod tooltips;
 
+pub(crate) use popup::popup;
+pub use popup::popup_ids;
 pub(crate) use tabs::tab_style;
 
 pub use controls::*;
@@ -190,7 +193,8 @@ impl PluginDialogState {
                 | DialogControl::Column { controls, .. }
                 | DialogControl::Tabs {
                     pages: controls, ..
-                } => {
+                }
+                | DialogControl::Popup { controls, .. } => {
                     for c in controls {
                         init_control(
                             c,
@@ -366,6 +370,7 @@ impl PluginDialogState {
             | DialogControl::ImageButton { .. }
             | DialogControl::HostPagedTable { .. }
             | DialogControl::Sketch { .. }
+            | DialogControl::Popup { .. }
             | DialogControl::Button { .. }
             | DialogControl::StyledButton { .. }
             | DialogControl::Row { .. }
@@ -531,7 +536,8 @@ impl PluginDialogState {
         for control in ctrls {
             match control {
                 DialogControl::Row { controls, .. }
-                | DialogControl::Column { controls, .. } => {
+                | DialogControl::Column { controls, .. }
+                | DialogControl::Popup { controls, .. } => {
                     self.collect_controls_into(controls, map);
                 }
                 DialogControl::Tabs { id, pages, .. } => {
@@ -575,7 +581,8 @@ impl PluginDialogState {
                     | DialogControl::Column { controls, .. }
                     | DialogControl::Tabs {
                         pages: controls, ..
-                    } => {
+                    }
+                    | DialogControl::Popup { controls, .. } => {
                         if let Some(n) = find_cols(controls, tid) {
                             return Some(n);
                         }
@@ -602,7 +609,8 @@ impl PluginDialogState {
                 | DialogControl::Column { controls, .. }
                 | DialogControl::Tabs {
                     pages: controls, ..
-                } => check_ctrls(controls),
+                }
+                | DialogControl::Popup { controls, .. } => check_ctrls(controls),
                 _ => false,
             })
         }
@@ -848,6 +856,16 @@ impl PluginDialogState {
                 (id, "change", Some(DialogValue::Text(val)))
             }
             PluginDialogMsg::BoolToggle(id, val) => {
+                // Opening a popup closes the dialog's other ones.
+                if val {
+                    for row in &self.def.rows {
+                        for other in popup_ids(&row.controls) {
+                            if other != id {
+                                self.bool_values.insert(other, false);
+                            }
+                        }
+                    }
+                }
                 self.bool_values.insert(id.clone(), val);
                 (id, "toggle", Some(DialogValue::Bool(val)))
             }

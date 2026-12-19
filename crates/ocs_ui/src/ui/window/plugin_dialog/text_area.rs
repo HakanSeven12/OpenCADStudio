@@ -50,7 +50,8 @@ impl TextAreas {
                 DialogControl::Row { controls: sub, .. }
                 | DialogControl::Column { controls: sub, .. }
                 | DialogControl::Fields { controls: sub, .. }
-                | DialogControl::Tabs { pages: sub, .. } => self.add(sub, text_values),
+                | DialogControl::Tabs { pages: sub, .. }
+                | DialogControl::Popup { controls: sub, .. } => self.add(sub, text_values),
                 _ => {}
             }
         }

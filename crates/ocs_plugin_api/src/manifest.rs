@@ -462,7 +462,11 @@
 /// v78 lets a `ListBox` row be disabled by its `dialog::list_row_id` in a
 /// def's `disabled` list or an `Enabled` update (#5257). A v77 host leaves
 /// such a row enabled, so a plugin that relies on it declares v78.
-pub const API_VERSION: u32 = 78;
+///
+/// v79 appends `DialogControl::Popup` (wire tag 30): a trigger control that
+/// opens a popup of controls over the panel (#5262). A v78 host cannot
+/// decode it, so a plugin that sends it declares v79.
+pub const API_VERSION: u32 = 79;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

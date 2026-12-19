@@ -514,6 +514,11 @@ impl<'a> FormControlView<'a> {
                 pages,
                 default_index,
             } => self.tabs(id, labels, pages, *default_index, is_disabled),
+            DialogControl::Popup {
+                id,
+                controls,
+                width,
+            } => self.popup(id, controls, *width, is_disabled),
             DialogControl::HostPicker {
                 id,
                 label,

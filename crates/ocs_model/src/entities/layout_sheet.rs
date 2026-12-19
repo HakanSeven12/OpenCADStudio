@@ -226,6 +226,11 @@ pub fn layout_sheet(l: &document::objects::Layout) -> Option<((f64, f64), (f64, 
         } else {
             (wx0 - l.plot_origin_x * f, wy0 - l.plot_origin_y * f)
         }
+    } else if l.plot_type != 5 && limits_span_sheet(l, pw, ph) {
+        // A display, extents, limits or view plot stores the plotted
+        // area's corner as its paper image origin, not the sheet's, so the
+        // sheet is the limits the page setup left around it (#5235).
+        l.min_limits
     } else {
         // The printable area's corner sits at minus the
         // paper image origin (paper-space units, usually
@@ -242,6 +247,15 @@ pub fn layout_sheet(l: &document::objects::Layout) -> Option<((f64, f64), (f64, 
         )
     };
     Some(((ox, oy), (ox + pw, oy + ph)))
+}
+
+/// LIMMIN..LIMMAX span a sheet of `pw` x `ph` paper-space units.
+fn limits_span_sheet(l: &document::objects::Layout, pw: f64, ph: f64) -> bool {
+    let (w, h) = (
+        l.max_limits.0 - l.min_limits.0,
+        l.max_limits.1 - l.min_limits.1,
+    );
+    (w - pw).abs() <= pw * 1e-4 && (h - ph).abs() <= ph * 1e-4
 }
 
 /// The layout's stored unprintable margins as they lie on the page,

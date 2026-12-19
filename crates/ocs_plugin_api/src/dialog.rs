@@ -406,6 +406,11 @@ pub enum DialogControl {
     /// value is [`DialogValue::Choice`]; when true its value is
     /// [`DialogValue::MultiChoice`]. Clicking reports `"change"` and
     /// double-clicking a row reports `"double_click"`. Wire tail (tag 20).
+    ///
+    /// A single row is disabled by its [`list_row_id`] (API v78), in the
+    /// def's `disabled` list or by an [`DialogValue::Enabled`] update: it
+    /// stays in place, greyed, and a click on it neither selects it nor
+    /// reports anything.
     ListBox {
         id: String,
         label: String,
@@ -884,6 +889,14 @@ pub fn check_host_paged_table(
     Ok(())
 }
 
+/// The id of row `row` of the `ListBox` `list` (API v78), for
+/// disabling that one row: in a def's `disabled` list, or as the key of a
+/// [`DialogValue::Enabled`] update. A row's id follows its index, so a
+/// [`DialogValue::ChoiceOptions`] update that moves rows needs new ones.
+pub fn list_row_id(list: &str, row: usize) -> String {
+    format!("{list}#{row}")
+}
+
 fn default_true() -> bool {
     true
 }
@@ -1032,7 +1045,8 @@ pub struct DialogDef {
     /// Ids of the controls that open disabled (API v56): shown but not
     /// editable until a [`DialogValue::Enabled`]`(true)` update turns them on.
     /// A disabled text-entry control reads as off (greyed). Empty by default,
-    /// so every control opens enabled as before.
+    /// so every control opens enabled as before. A [`list_row_id`] here opens
+    /// that one `ListBox` row disabled (API v78).
     ///
     /// A trailing field rather than a field of each control: a field added to
     /// a control variant would shift every control after it in an older
@@ -1193,7 +1207,8 @@ pub struct PanelDef {
     /// Ids of the controls that open disabled (API v56): shown but not
     /// editable until a [`DialogValue::Enabled`]`(true)` update turns them on.
     /// A disabled text-entry control reads as off (greyed). Empty by default,
-    /// so every control opens enabled as before.
+    /// so every control opens enabled as before. A [`list_row_id`] here opens
+    /// that one `ListBox` row disabled (API v78).
     ///
     /// A trailing field rather than a field of each control: a field added to
     /// a control variant would shift every control after it in an older

@@ -458,7 +458,11 @@
 /// (a civil surface's style, and a surface style's contour intervals and
 /// plan components, #4133). A v76 host cannot decode them, so a plugin that
 /// sends them declares v77.
-pub const API_VERSION: u32 = 77;
+///
+/// v78 lets a `ListBox` row be disabled by its `dialog::list_row_id` in a
+/// def's `disabled` list or an `Enabled` update (#5257). A v77 host leaves
+/// such a row enabled, so a plugin that relies on it declares v78.
+pub const API_VERSION: u32 = 78;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

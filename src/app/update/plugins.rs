@@ -550,6 +550,15 @@ impl OpenCADStudio {
         };
         match msg {
             PluginDialogMsg::ListSelect(id, idx) => {
+                let row = ocs_plugin_api::dialog::list_row_id(&id, idx);
+                if self
+                    .plugins
+                    .plugin_dialog_state
+                    .as_ref()
+                    .is_some_and(|state| state.disabled_controls.contains(&row))
+                {
+                    return Task::none();
+                }
                 let is_double_click = self.list_double_click(id.clone(), idx);
                 if let Some(state) = &mut self.plugins.plugin_dialog_state {
                     let is_multi = state.is_listbox_multi(&id);
@@ -942,6 +951,14 @@ impl OpenCADStudio {
                 self.table_row_pressed(Some(panel_id), control_id, row)
             }
             PluginPanelMsg::ListSelect(panel_id, control_id, idx) => {
+                let row = ocs_plugin_api::dialog::list_row_id(&control_id, idx);
+                if self
+                    .plugin_panels
+                    .get(&panel_id)
+                    .is_some_and(|panel| panel.disabled_controls.contains(&row))
+                {
+                    return Task::none();
+                }
                 let is_double_click = self.list_double_click(format!("{panel_id}:{control_id}"), idx);
                 let value = if let Some(panel) = self.plugin_panels.get_mut(&panel_id) {
                     if panel.is_listbox_multi(&control_id) {

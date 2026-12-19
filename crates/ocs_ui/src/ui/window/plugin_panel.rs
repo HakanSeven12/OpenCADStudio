@@ -1312,7 +1312,10 @@ impl PluginPanelState {
                     .height(Length::Fixed(km::ROW_H))
                     .padding([0.0, km::CELL_PAD_X])
                     .width(Fill);
-                    if !is_disabled {
+                    let row_disabled = self
+                        .disabled_controls
+                        .contains(&ocs_plugin_api::dialog::list_row_id(id, idx));
+                    if !is_disabled && !row_disabled {
                         item_btn = item_btn.on_press(Message::PluginPanel(
                             PluginPanelMsg::ListSelect(pid, cid, idx),
                         ));

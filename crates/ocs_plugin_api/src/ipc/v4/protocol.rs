@@ -388,6 +388,19 @@ mod tests {
                 name: "*A1".into(),
                 new_name: "Row-1".into(),
             },
+            TableOperation::CivilSurfaceStyleSet {
+                surface: document::Handle::new(0x32),
+                style: document::Handle::new(0x33),
+            },
+            TableOperation::CivilSurfaceContourIntervalsSet {
+                style: document::Handle::new(0x33),
+                minor: 0.5,
+                major: 2.5,
+            },
+            TableOperation::CivilSurfaceStyleComponentsSet {
+                style: document::Handle::new(0x33),
+                shown: vec![(1, false), (8, true)],
+            },
         ] {
             let bytes = bincode::serialize(&PluginRequest::TableOperation {
                 operation: operation.clone(),

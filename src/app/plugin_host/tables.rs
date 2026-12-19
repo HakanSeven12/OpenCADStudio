@@ -268,6 +268,31 @@ impl<'a> HostSession<'a> {
             TableOperation::CivilProfileViewStyleSet { view, style } => {
                 self.civil_profile_view_style_set(view, style)
             }
+            TableOperation::CivilSurfaceStyleSet { surface, style } => {
+                self.civil_surface_style_edit(surface, "Surface style", |doc| {
+                    document::classes::civil::set_surface_style(doc, surface, style)
+                })
+            }
+            TableOperation::CivilSurfaceContourIntervalsSet {
+                style,
+                minor,
+                major,
+            } => {
+                let (user, now) = style_modifier();
+                self.civil_surface_style_edit(style, "Surface style contours", |doc| {
+                    document::classes::civil::set_surface_contour_intervals(
+                        doc, style, minor, major, &user, now,
+                    )
+                })
+            }
+            TableOperation::CivilSurfaceStyleComponentsSet { style, shown } => {
+                let (user, now) = style_modifier();
+                let shown: Vec<(usize, bool)> =
+                    shown.into_iter().map(|(i, on)| (i as usize, on)).collect();
+                self.civil_surface_style_edit(style, "Surface style components", |doc| {
+                    document::classes::civil::set_surface_style_shown(doc, style, &shown, &user, now)
+                })
+            }
             TableOperation::CivilTinSurfaceCreate {
                 name,
                 layer,
@@ -1093,6 +1118,29 @@ impl<'a> HostSession<'a> {
         self.app.tabs[self.tab].scene.bump_geometry();
         self.publish_document_view();
         Ok(view)
+    }
+
+    /// A civil surface's style or a surface style changed by `edit`, in one
+    /// undo step; returns `object`. The codec checks the record before it
+    /// writes anything.
+    fn civil_surface_style_edit(
+        &mut self,
+        object: Handle,
+        label: &str,
+        edit: impl FnOnce(&mut document::CadDocument) -> Result<(), document::error::DxfError>,
+    ) -> Result<Handle, String> {
+        let own_scope = !self.undo_group_open();
+        self.push_undo(label);
+        if let Err(error) = edit(&mut self.app.tabs[self.tab].scene.session.document) {
+            if own_scope {
+                self.app.discard_last_undo_entry(self.tab);
+            }
+            return Err(error.to_string());
+        }
+        self.app.tabs[self.tab].dirty = true;
+        self.app.tabs[self.tab].scene.bump_geometry();
+        self.publish_document_view();
+        Ok(object)
     }
 
     /// `TableOperation::CivilTinSurfaceCreate`: the surface LANDXMLIMPORT
@@ -2207,3 +2255,11 @@ fn editable_block(doc: &Document, name: &str) -> Result<(String, Handle), String
     Ok((record.name.clone(), record.handle))
 }
 
+/// The user and time (seconds since 1970) a style edit records as its last
+/// modification.
+fn style_modifier() -> (String, f64) {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64());
+    (crate::app::commands::parcels::user_name(), now)
+}

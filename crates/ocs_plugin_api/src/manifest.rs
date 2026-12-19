@@ -453,7 +453,12 @@
 /// v76 appends `TableOperation::GroupRename` (a group made by `entmakex` gets
 /// its name from `dictadd`, #5221). A v75 host cannot decode it, so a plugin
 /// that sends it declares v76.
-pub const API_VERSION: u32 = 76;
+/// v77 appends `TableOperation::CivilSurfaceStyleSet`,
+/// `CivilSurfaceContourIntervalsSet` and `CivilSurfaceStyleComponentsSet`
+/// (a civil surface's style, and a surface style's contour intervals and
+/// plan components, #4133). A v76 host cannot decode them, so a plugin that
+/// sends them declares v77.
+pub const API_VERSION: u32 = 77;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

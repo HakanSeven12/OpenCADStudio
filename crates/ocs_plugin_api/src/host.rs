@@ -514,6 +514,29 @@ pub enum TableOperation {
     /// group, a name AutoCAD would not accept or one another group has.
     /// Returns the group's handle (API v76).
     GroupRename { name: String, new_name: String },
+    /// Give the civil surface `surface` (TIN, grid or volume) the surface
+    /// style `style` (an `AECC_SURFACE_STYLE` of the drawing). Its geometry,
+    /// definitions, analysis, name and layer stay. One undo step; returns
+    /// `surface` (API v77).
+    CivilSurfaceStyleSet { surface: Handle, style: Handle },
+    /// Set the minor and major contour intervals of the surface style
+    /// `style`; every surface with the style follows. The major interval is
+    /// a whole number of minor ones. One undo step; returns `style` (API v77).
+    CivilSurfaceContourIntervalsSet {
+        style: Handle,
+        minor: f64,
+        major: f64,
+    },
+    /// Show or hide components of the surface style `style` in plan, each
+    /// by its index in the plan list (0 points, 1 triangles, 2 border,
+    /// 3 major contours, 4 minor contours, 5 user contours, 6 gridded,
+    /// 7 directions, 8 elevations, 9 slopes, 10 slope arrows,
+    /// 11 watersheds). Their colours, layers and linetypes stay. One undo
+    /// step; returns `style` (API v77).
+    CivilSurfaceStyleComponentsSet {
+        style: Handle,
+        shown: Vec<(u16, bool)>,
+    },
 }
 
 /// The vertical curve at an inner PVI, in

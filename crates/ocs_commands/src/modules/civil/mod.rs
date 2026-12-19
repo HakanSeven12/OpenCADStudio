@@ -29,6 +29,7 @@ pub mod water_drop;
 pub mod surface_tools;
 pub mod composite;
 pub mod surface_elevations;
+pub mod surface_offset;
 pub mod conform;
 pub mod conform_drainage;
 pub mod conform_string;
@@ -594,6 +595,7 @@ impl CadModule for CivilModule {
                                 ("SURFACEDELETEPOINT", "Delete Point", icon!("surfaces/deletepoint")),
                                 ("SURFACESWAPEDGE", "Swap Edge", icon!("surfaces/swapedge")),
                                 ("SURFACERAISE", "Raise/Lower Surface", icon!("surfaces/raise")),
+                                ("SURFACEOFFSET", "Offset Surface", icon!("surfaces/offset")),
                                 ("SURFACEBOUNDEDVOLUME", "Bounded Volume", icon!("surfaces/boundedvolume")),
                                 ("SURFACESMOOTH", "Smooth Surface", icon!("surfaces/smooth")),
                                 ("SURFACESIMPLIFY", "Simplify Surface", icon!("surfaces/simplify")),

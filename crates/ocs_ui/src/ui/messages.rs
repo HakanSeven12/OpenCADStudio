@@ -353,6 +353,8 @@ pub enum ModalKind {
     CompositeSurface,
     /// SURFACEELEVATIONS: a surface's colors by elevation.
     SurfaceElevations,
+    /// SURFACEOFFSET: a surface offset inside boundaries.
+    SurfaceOffset,
     /// CONFORMSTRING: the string conformance report's settings.
     ConformString,
     /// CONFORMDRAINAGE: the drainage conformance report's settings.

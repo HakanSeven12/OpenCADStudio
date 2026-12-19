@@ -121,6 +121,7 @@ mod shrink_wrap;
 mod surface_list;
 pub(in crate::app) mod composite_surface;
 mod conform_surface;
+mod surface_offset;
 mod conform_drainage;
 mod conform_string;
 mod mc_export;

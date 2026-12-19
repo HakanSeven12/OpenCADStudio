@@ -189,6 +189,116 @@ pub fn volume_overlay(base: &[[Vector3; 3]], comparison: &[[Vector3; 3]], unit: 
     Ok((drawing_points(&cdt.pts, &z, origin, unit), triangles, hidden))
 }
 
+/// A part of a surface cut out by [`clip_surface`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Clip {
+    /// The part, its hidden triangles outside the outlines and the surface.
+    pub tin: Tin,
+    /// Its plan area, in square drawing units.
+    pub area: f64,
+    /// The plan area asked for: more than `area` where the surface does not
+    /// reach.
+    pub wanted: f64,
+}
+
+/// The part of a surface (its drawn triangles, in drawing units of `unit`
+/// metres) inside any of the closed outlines `inside` and outside all of
+/// `outside` (points without the closing point). Only the triangles the
+/// outlines cross are split, along them; every other one is kept as it is,
+/// so the part lies on the surface everywhere. Refused when an outline
+/// crosses or touches itself or has no area, or when nothing is left.
+pub fn clip_surface(surface: &[[Vector3; 3]], unit: f64, inside: &[Vec<Vector3>], outside: &[Vec<Vector3>]) -> Result<Clip, Error> {
+    let nothing = || invalid("the surface has no triangles inside the boundary");
+    let near = near_outlines(surface, inside, outside);
+    if near.is_empty() {
+        return Err(nothing());
+    }
+    let outlines: Vec<&Vec<Vector3>> = inside.iter().chain(outside).collect();
+    let extra: Vec<Vector3> = outlines.iter().flat_map(|o| o.iter().copied()).collect();
+    let (sources, origin) = on_grid(&[near], &extra, unit)?;
+    let mut segs = weld(source_segments(&sources), &sources);
+    // Outline k is source 1 + k, its inside "triangle" 0.
+    for (k, o) in outlines.iter().enumerate() {
+        let ring = outline_on_grid(o, origin, unit)?;
+        for i in 0..ring.len() {
+            let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+            // Counter-clockwise: the inside is on the left of a -> b.
+            let (p, q, left, right) = if a < b { (a, b, 0, NONE) } else { (b, a, NONE, 0) };
+            segs.push(Seg { p, q, source: 1 + k as u32, left, right });
+        }
+    }
+    let n = 1 + outlines.len();
+    let Arrangement { cdt, state } = Arrangement::new(&segs, n)?;
+    let mut z = vec![f64::NAN; cdt.pts.len()];
+    let mut hidden = vec![true; cdt.tri.len()];
+    let (mut area, mut wanted) = (0.0, 0.0);
+    let square = GRID * GRID / (unit * unit) / 2.0;
+    for (t, tri) in cdt.tri.iter().enumerate() {
+        if tri.iter().any(|v| *v < 4) {
+            continue;
+        }
+        let state = &state[n * t..n * (t + 1)];
+        let within = |s: &[u32]| s.iter().any(|s| *s != NONE);
+        let [a, b, c] = tri.map(|v| cdt.pts[v as usize]);
+        let size = orient(a, b, c) as f64 * square;
+        let asked = within(&state[1..1 + inside.len()]) && !within(&state[1 + inside.len()..]);
+        if asked {
+            wanted += size;
+        }
+        if state[0] == NONE {
+            continue;
+        }
+        if asked {
+            area += size;
+            hidden[t] = false;
+        }
+        let plane = sources[0].planes[state[0] as usize];
+        for v in tri {
+            let v = *v as usize;
+            // The part's own triangles say where its points are.
+            if z[v].is_nan() || asked {
+                z[v] = plane.at(metres(cdt.pts[v]));
+            }
+        }
+    }
+    if area <= 0.0 {
+        return Err(nothing());
+    }
+    let (points, z, triangles, hidden) = finish(cdt, z, hidden);
+    let tin = Tin { vertices: drawing_points(&points, &z, origin, unit), triangles, drawn: hidden.iter().map(|h| !h).collect() };
+    Ok(Clip { tin, area, wanted })
+}
+
+/// The triangles that may have a part inside the outlines `inside`: those
+/// within one, and those an outline may cross.
+fn near_outlines(surface: &[[Vector3; 3]], inside: &[Vec<Vector3>], outside: &[Vec<Vector3>]) -> Vec<[Vector3; 3]> {
+    let bounds = |points: &[Vector3]| {
+        points.iter().fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |b, p| [b[0].min(p.x), b[1].min(p.y), b[2].max(p.x), b[3].max(p.y)])
+    };
+    let meet = |a: &[f64; 4], b: &[f64; 4]| a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3];
+    let whole: Vec<[f64; 4]> = inside.iter().map(|o| bounds(o)).collect();
+    let sides = |o: &'_ Vec<Vector3>| (0..o.len()).map(|k| bounds(&[o[k], o[(k + 1) % o.len()]])).collect::<Vec<_>>();
+    let edges: Vec<[f64; 4]> = inside.iter().chain(outside).flat_map(sides).collect();
+    let holds = |o: &[Vector3], p: Vector3| {
+        let mut within = false;
+        for k in 0..o.len() {
+            let (a, b) = (o[k], o[(k + 1) % o.len()]);
+            if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x) {
+                within = !within;
+            }
+        }
+        within
+    };
+    surface
+        .iter()
+        .filter(|t| {
+            let b = bounds(&t[..]);
+            whole.iter().any(|w| meet(w, &b)) && (edges.iter().any(|e| meet(e, &b)) || inside.iter().any(|o| holds(o, t[0])))
+        })
+        .copied()
+        .collect()
+}
+
 /// How close in height, in metres, the two surfaces of a crossing must be
 /// at a point to meet there: one micrometre (the rounding of elevations of
 /// a few hundred metres is far below it).

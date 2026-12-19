@@ -22,11 +22,14 @@ pub mod stored;
 pub mod triangulate;
 pub mod volume;
 
+#[cfg(test)]
+mod clip_tests;
+
 pub use composite::{extreme_surface, Extreme};
 pub use cut::{cut_triangles, SectionPoint, TriangleCut};
 pub use daylight::{batter_daylight, Batter, BatterOutcome, BatterSide, Daylight};
 pub use intersect::{intersect_triangles, SurfaceCrossing, SurfaceIntersection};
-pub use overlay::{BoundaryKind, MergeKeep};
+pub use overlay::{clip_surface, BoundaryKind, Clip, MergeKeep};
 pub use triangulate::Triangulation;
 pub use vector::{Vector2, Vector3};
 

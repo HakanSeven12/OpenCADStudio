@@ -1257,12 +1257,82 @@ fn midpoint_frame(
     })
 }
 
+/// Where a reference's representation lies against its definition. A
+/// representation AutoCAD saved after a Stretch carried the base point keeps
+/// that point at its origin: the geometry and the parameter frames it stores
+/// are shifted back by the base point's move. Measured on a member no action
+/// edits (zero for a representation in the definition's own coordinates,
+/// which is how evaluation writes them).
+pub fn representation_offset(doc: &Document, insert: Handle, def: Handle) -> DVec3 {
+    let Some(EntityType::Insert(reference)) = doc.get_entity(insert) else {
+        return DVec3::ZERO;
+    };
+    let Some(representation) = doc
+        .block_records
+        .get(&reference.block_name)
+        .filter(|record| record.handle != def)
+    else {
+        return DVec3::ZERO;
+    };
+    let edited = super::actions(doc, def)
+        .iter()
+        .flat_map(|(_, action, _, _)| action.dependencies.iter().copied())
+        .collect::<std::collections::BTreeSet<_>>();
+    // Only a base point an action carries moves the representation.
+    if !crate::scene::block_basepoint::parameter(doc, def)
+        .is_some_and(|(handle, _)| edited.contains(&handle))
+    {
+        return DVec3::ZERO;
+    }
+    let copies = authoring::members(doc, representation.handle)
+        .into_iter()
+        .filter_map(|handle| Some((authoring::element_id(doc.get_entity(handle)?)?, handle)))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    for member in authoring::members(doc, def) {
+        if edited.contains(&member) {
+            continue;
+        }
+        let Some(original) = doc.get_entity(member) else {
+            continue;
+        };
+        let Some(copy) = authoring::element_id(original)
+            .and_then(|id| copies.get(&id))
+            .and_then(|handle| doc.get_entity(*handle))
+        else {
+            continue;
+        };
+        let (Ok(from), Ok(to)) = (
+            super::stretch::control_points(original),
+            super::stretch::control_points(copy),
+        ) else {
+            continue;
+        };
+        let Some(shift) = from.first().zip(to.first()).map(|(a, b)| *a - *b) else {
+            continue;
+        };
+        let tolerance = 1e-9 * (1.0 + shift.length());
+        if from.len() == to.len()
+            && from
+                .iter()
+                .zip(&to)
+                .all(|(a, b)| (*a - *b - shift).length() <= tolerance)
+        {
+            return shift;
+        }
+    }
+    DVec3::ZERO
+}
+
 pub fn load_frames(
     doc: &Document,
     evaluated: &mut Document,
     insert: Handle,
     parameters: &[Parameter],
 ) -> Result<std::collections::BTreeMap<Handle, ParameterFrame>, &'static str> {
+    let shift = parameters
+        .first()
+        .and_then(|_| definition(doc, insert))
+        .map_or(DVec3::ZERO, |def| representation_offset(doc, insert, def));
     let mut frames = std::collections::BTreeMap::new();
     for p in parameters {
         let (frame, value) = if p.flip {
@@ -1273,10 +1343,16 @@ pub fn load_frames(
             let v = value(doc, insert, p).unwrap_or(Value::Flip(false));
             (f, v)
         } else {
-            let frame = frame(doc, insert, p).unwrap_or(ParameterFrame {
-                base: p.base,
-                end: p.end,
-            });
+            let frame = match frame(doc, insert, p) {
+                Ok(frame) => ParameterFrame {
+                    base: frame.base + shift,
+                    end: frame.end + shift,
+                },
+                Err(_) => ParameterFrame {
+                    base: p.base,
+                    end: p.end,
+                },
+            };
             (frame, Value::Point(frame.end))
         };
         frames.insert(p.handle, frame);
@@ -1416,7 +1492,10 @@ fn evaluate_input(
     let shown = frames.clone();
     unwind_carried(doc, &carriers, &parameters, &mut evaluated, &mut frames)?;
     let plan = super::flip_frames::Plan::new(doc, def);
-    let unwind = |point| super::carry::unwind_point(doc, &carriers, &shown, parameter, point);
+    let shift = representation_offset(doc, insert, def);
+    let unwind = |point: DVec3| {
+        super::carry::unwind_point(doc, &carriers, &shown, parameter, point + shift)
+    };
     let mut input = match requested {
         Some(frame) => Value::Frame {
             base: unwind(frame.base)?,
@@ -2279,7 +2358,8 @@ pub fn materialize(
         let Some(EntityType::Insert(original)) = doc.get_entity(insert) else {
             unreachable!()
         };
-        let old = crate::scene::render_graph::block_base_point(doc, &original.block_name);
+        let old = crate::scene::render_graph::block_base_point(doc, &original.block_name)
+            + native(representation_offset(doc, insert, def));
         let source_name = doc
             .block_records
             .iter()
@@ -2348,6 +2428,7 @@ fn update_attribute_positions(before: &Document, after: &mut Document, insert: H
     let Some(EntityType::Insert(reference)) = after.get_entity_mut(insert) else {
         return;
     };
+    let mut moved = Vec::new();
     for attribute in &mut reference.attributes {
         let Some(from) = previous
             .iter()
@@ -2363,11 +2444,51 @@ fn update_attribute_positions(before: &Document, after: &mut Document, insert: H
         };
         let from = previous.remove(from);
         let to = current.remove(to);
+        moved.push((
+            attribute.clone(),
+            v(to.insertion_point - from.insertion_point),
+            to.rotation - from.rotation,
+        ));
         attribute.insertion_point =
             attribute.insertion_point + (to.insertion_point - from.insertion_point);
         attribute.alignment_point =
             attribute.alignment_point + (to.alignment_point - from.alignment_point);
         attribute.rotation += to.rotation - from.rotation;
+    }
+    // The drawing also keeps each ATTRIB as an entity of its own, which is
+    // what gets drawn: give it the moved placement too.
+    let attributes = reference.attributes.clone();
+    for attribute in attributes {
+        if let Some(stored @ EntityType::AttributeEntity(_)) =
+            after.get_entity_mut(attribute.common.handle)
+        {
+            *stored = EntityType::AttributeEntity(attribute);
+        }
+    }
+    // An annotative attribute is drawn at its per-scale placements: they turn
+    // about the attribute and move with it.
+    for (before, shift, turn) in moved {
+        use crate::entities::transform::EntityTransform;
+        let center = v(before.insertion_point);
+        let before = [before];
+        if turn.abs() > 1e-12 {
+            crate::scene::annotative::transform_insert_attribute_contexts(
+                after,
+                &before,
+                &EntityTransform::Rotate {
+                    center,
+                    axis: DVec3::Z,
+                    angle_rad: turn,
+                },
+            );
+        }
+        if shift.length() > 1e-12 {
+            crate::scene::annotative::transform_insert_attribute_contexts(
+                after,
+                &before,
+                &EntityTransform::Translate(shift),
+            );
+        }
     }
 }
 

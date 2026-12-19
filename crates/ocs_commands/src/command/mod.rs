@@ -3188,6 +3188,11 @@ pub trait CursorConstraint {
     fn cursor_plane(&self) -> Option<(DVec3, DVec3)> {
         None
     }
+    /// The point ORTHO and polar tracking draw from inside `cursor_plane`;
+    /// `None` leaves the plane free of them.
+    fn drafting_base(&self) -> Option<DVec3> {
+        None
+    }
 }
 
 /// Commands that place against the scene: whether they want the point-pick context and receive it.

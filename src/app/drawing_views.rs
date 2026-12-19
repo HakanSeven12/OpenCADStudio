@@ -14,7 +14,6 @@
 
 use std::fmt::Write as _;
 use std::hash::Hasher as _;
-use std::sync::Mutex;
 
 use document::types::{Color, LineWeight, Vector2, Vector3};
 use document::xdata::{ExtendedDataRecord, XDataValue};
@@ -1172,6 +1171,8 @@ pub(crate) struct PlacedView {
     pub handle: Handle,
     pub block: String,
     pub at: DVec2,
+    /// The layout block the view is drawn on (the tests check it).
+    #[cfg_attr(not(test), allow(dead_code))]
     pub owner: Handle,
     pub spec: ViewSpec,
 }
@@ -1255,13 +1256,15 @@ enum Request {
     },
 }
 
-static PENDING: Mutex<Option<Request>> = Mutex::new(None);
+thread_local! {
+    /// The request handed from a command to the application. Per thread: the commands and
+    /// their dispatch run on the one UI thread, and tests running side by side keep their own.
+    static PENDING: std::cell::RefCell<Option<Request>> = const { std::cell::RefCell::new(None) };
+}
 const RUN: &str = "_OCSDRAWVIEWRUN";
 
 fn hand_over(request: Request) -> CmdResult {
-    if let Ok(mut pending) = PENDING.lock() {
-        *pending = Some(request);
-    }
+    PENDING.with(|pending| *pending.borrow_mut() = Some(request));
     CmdResult::Dispatch(RUN.to_string())
 }
 
@@ -1524,7 +1527,7 @@ impl OpenCADStudio {
     }
 
     fn run_view_request(&mut self, i: usize) -> Task<Message> {
-        let Some(request) = PENDING.lock().ok().and_then(|mut p| p.take()) else {
+        let Some(request) = PENDING.with(|pending| pending.borrow_mut().take()) else {
             return Task::none();
         };
         match request {

@@ -674,9 +674,10 @@ impl OpenCADStudio {
                 )
             }),
             super::super::ModalKind::UpdateNotice => {
-                let latest = self.lifecycle.update_notice_version.as_deref().unwrap_or("?");
+                let latest = self.lifecycle.update_notice_version.as_deref();
                 let body = self.lifecycle.update_notice_body.as_deref().unwrap_or("");
-                sized_flow(ex, 560, 460, |flow| {
+                let (w, h) = if latest.is_some() { (560, 460) } else { (420, 220) };
+                sized_flow(ex, w, h, |flow| {
                     crate::ui::window::update_notice::view_window(
                         latest,
                         body,

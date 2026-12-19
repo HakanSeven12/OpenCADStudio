@@ -695,6 +695,12 @@ impl OpenCADStudio {
                         "no-newer-release",
                         version = env!("OCS_APP_VERSION")
                     ));
+                    // Asked for, so answered in the notice too (#5240).
+                    self.lifecycle.update_notice_version = None;
+                    self.lifecycle.update_notice_body = None;
+                    self.lifecycle.update_notice_asset = None;
+                    self.active_modal = Some(super::super::ModalKind::UpdateNotice);
+                    self.reset_modal_geometry();
                     return Task::none();
                 };
                 let body = update_notice_body(&info);

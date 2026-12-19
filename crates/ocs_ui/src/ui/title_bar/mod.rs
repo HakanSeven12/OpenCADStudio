@@ -27,13 +27,23 @@ use crate::ui::kit::{tooltip, TipPosition};
 use crate::ui::style::{chrome, ribbon_metrics as metrics, text as ui_text};
 
 /// Whether the app draws the main window's title bar: on Windows, Linux and
-/// macOS, unless a tiling window manager arranges the windows.
+/// macOS, unless a tiling window manager arranges the windows, or Windows
+/// runs the OpenGL backend.
 pub fn drawn() -> bool {
     cfg!(any(
         target_os = "windows",
         target_os = "linux",
         target_os = "macos"
-    )) && !tiling_desktop()
+    )) && !tiling_desktop() && !windows_gl()
+}
+
+/// Windows on the OpenGL backend keeps the system frame: there a frameless
+/// main window's picture is drawn lower than where the pointer is read, and
+/// runs under the taskbar (#3880, #4645, #5050). Up to v2026.47, which
+/// opened the window framed, these GPUs drew in place.
+fn windows_gl() -> bool {
+    cfg!(target_os = "windows")
+        && crate::gpu_backend::active_gpu().backend.as_deref() == Some("gl")
 }
 
 /// The bar's height: on macOS that of a window's title, so the traffic

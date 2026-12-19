@@ -1,6 +1,7 @@
 //! Paper-space dimension acquisition and measurement. Acquiring model geometry
 //! supplies a viewport scale; sheet-only dimensions retain paper units.
 
+use super::drawing_views::ViewMeasure;
 use super::OpenCADStudio;
 use crate::command::{DimensionAssociationSource, DimensionPreview};
 use crate::entities::dim_override;
@@ -137,13 +138,17 @@ impl OpenCADStudio {
         }
         let angular = is_angular_dimension(entity);
         let frame = match self.dimension_measure_space(i) {
-            DimensionMeasureSpace::Direct => return true,
+            DimensionMeasureSpace::Direct => return self.apply_drawing_view_measurement(i, entity, angular),
             DimensionMeasureSpace::ConflictingViewports => {
                 self.command_line.push_error(crate::t!("Model geometry must come from one viewport. Paper-space points can be included.").as_ref());
                 return false;
             }
             DimensionMeasureSpace::Viewport(f) => f,
         };
+        if self.drawing_view_measure(i) != ViewMeasure::Sheet {
+            self.command_line.push_error(crate::t!("Measure model geometry through one viewport or on one drawing view, not both.").as_ref());
+            return false;
+        }
         if angular {
             return true;
         }
@@ -154,6 +159,42 @@ impl OpenCADStudio {
         entity.common_mut().owner_handle = self.tabs[i].scene.current_layout_block_handle_pub();
         scale.write_to_entity(entity);
         true
+    }
+
+    /// A dimension measuring a drawing view reads model lengths: the view is drawn at its
+    /// scale, so the length on the sheet is divided by it, the way a viewport's is.
+    fn apply_drawing_view_measurement(&mut self, i: usize, entity: &mut EntityType, angular: bool) -> bool {
+        let scale = match self.drawing_view_measure(i) {
+            ViewMeasure::Sheet => return true,
+            ViewMeasure::Isometric => {
+                self.command_line.push_error(crate::t!("Lengths and angles on an isometric drawing view are not true. Dimension an orthographic or section view.").as_ref());
+                return false;
+            }
+            ViewMeasure::Mixed if angular => return true,
+            ViewMeasure::Mixed => {
+                self.command_line.push_error(crate::t!("The points lie on drawing views of different scales. Dimension one scale at a time.").as_ref());
+                return false;
+            }
+            ViewMeasure::Scale(scale) => scale,
+        };
+        if angular {
+            return true;
+        }
+        let Some(scale) = self.drawing_view_dimension_scale(i, entity, scale) else {
+            return false;
+        };
+        entity.common_mut().owner_handle = self.tabs[i].scene.current_layout_block_handle_pub();
+        scale.write_to_entity(entity);
+        true
+    }
+
+    fn drawing_view_dimension_scale(&self, i: usize, entity: &EntityType, view_scale: f64) -> Option<MeasurementScale> {
+        let dimlfac = self.pending_dimension_style_dimlfac(i, entity);
+        let scale = MeasurementScale {
+            user_lfac: MeasurementScale::user_lfac_for_space(dimlfac, true),
+            viewport_compensation: 1.0 / view_scale,
+        };
+        (scale.paper_factor().is_finite() && scale.paper_factor() > 0.0).then_some(scale)
     }
 
     fn viewport_dimension_scale(
@@ -201,6 +242,15 @@ impl OpenCADStudio {
         if matches!(measure_space, DimensionMeasureSpace::ConflictingViewports) {
             return Some(Vec::new());
         }
+        // Points on a drawing view preview the model length the commit will give.
+        let view_measure = match measure_space {
+            DimensionMeasureSpace::Direct
+                if command.dimension_input().is_some_and(|c| c.measures_through_viewports()) =>
+            {
+                self.drawing_view_measure(i)
+            }
+            _ => ViewMeasure::Sheet,
+        };
         let dynamic = !self.constraint_ui.constraint_form_annotational
             && command
                 .dimension_input()
@@ -224,6 +274,19 @@ impl OpenCADStudio {
             if let DimensionMeasureSpace::Viewport(frame) = measure_space {
                 if !is_angular_dimension(&entity) {
                     let Some(scale) = self.viewport_dimension_scale(i, &entity, frame) else {
+                        return Some(Vec::new());
+                    };
+                    scale.write_to_entity(&mut entity);
+                }
+            }
+            match view_measure {
+                ViewMeasure::Sheet => {}
+                ViewMeasure::Isometric => return Some(Vec::new()),
+                ViewMeasure::Mixed if is_angular_dimension(&entity) => {}
+                ViewMeasure::Mixed => return Some(Vec::new()),
+                ViewMeasure::Scale(_) if is_angular_dimension(&entity) => {}
+                ViewMeasure::Scale(view_scale) => {
+                    let Some(scale) = self.drawing_view_dimension_scale(i, &entity, view_scale) else {
                         return Some(Vec::new());
                     };
                     scale.write_to_entity(&mut entity);

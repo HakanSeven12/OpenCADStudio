@@ -42,7 +42,23 @@ where
 
 fn close_fd(fd: usize) {
     with_file_table(|table| {
-        table.remove(&fd);
+        if let Some(FileStream::Writer(mut w)) = table.remove(&fd) {
+            let _ = w.flush();
+        }
+    });
+}
+
+/// Flushes every currently open buffered file writer to the OS.
+/// Called when a top-level evaluation finishes and before `open` opens a file
+/// so routines that omit `(close f)` or read back an unclosed file never see
+/// truncated or empty output.
+pub fn flush_open_writers() {
+    with_file_table(|table| {
+        for stream in table.values_mut() {
+            if let FileStream::Writer(w) = stream {
+                let _ = w.flush();
+            }
+        }
     });
 }
 
@@ -261,6 +277,10 @@ pub fn register(env: &mut Env) {
             Value::Str(s) => s.to_ascii_lowercase(),
             other => return Err(LispError::TypeError { expected: "mode string (\"r\", \"w\", \"a\")", actual: other.to_string() }),
         };
+
+        // Flush any open buffered writers first so reading back an unclosed
+        // file written earlier in the same routine sees all buffered bytes.
+        flush_open_writers();
 
         let opened = match mode.as_str() {
             "r" => File::open(filename).map(|file| FileStream::Reader(BufReader::new(file))),

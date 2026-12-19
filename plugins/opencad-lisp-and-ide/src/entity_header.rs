@@ -41,37 +41,38 @@ impl Layouts {
 
     /// Resolve the `(owner_handle, layout_name)` for a single entity without building a full map.
     pub(super) fn place_for_doc(doc: &CadDocument, owner: u64) -> Option<(u64, String)> {
-        if owner == 0 {
-            let model_h = doc
-                .block_records
+        let target = if owner == 0 {
+            doc.block_records
                 .iter()
-                .find(|r| r.name.eq_ignore_ascii_case("*Model_Space"))
+                .find(|r| r.is_layout() && r.name.eq_ignore_ascii_case("*Model_Space"))
                 .map(|r| r.handle.value())
-                .unwrap_or(0);
-            return Some((model_h, "Model".to_string()));
-        }
-        // Fast check against block_records (typically only a handful of entries)
-        if let Some(rec) = doc.block_records.iter().find(|r| r.handle.value() == owner) {
-            if !rec.is_layout() {
-                return None;
-            }
-            if rec.name.eq_ignore_ascii_case("*Model_Space") {
-                return Some((owner, "Model".to_string()));
-            }
-        }
-        for object in doc.objects.values() {
-            if let ObjectType::Layout(l) = object {
-                if l.block_record.value() == owner {
-                    return Some((owner, l.name.clone()));
+                .unwrap_or(0)
+        } else {
+            owner
+        };
+        if target != 0 {
+            for object in doc.objects.values() {
+                if let ObjectType::Layout(l) = object {
+                    if !l.block_record.is_null() && l.block_record.value() == target {
+                        return Some((target, l.name.clone()));
+                    }
                 }
             }
         }
-        if doc
+        if let Some(rec) = doc
             .block_records
             .iter()
-            .any(|r| r.handle.value() == owner && r.is_layout())
+            .find(|r| r.handle.value() == target && r.is_layout())
         {
-            return Some((owner, "Layout1".to_string()));
+            let name = if rec.name.eq_ignore_ascii_case("*Model_Space") {
+                "Model"
+            } else {
+                "Layout1"
+            };
+            return Some((target, name.to_string()));
+        }
+        if owner == 0 {
+            return Some((target, "Model".to_string()));
         }
         None
     }

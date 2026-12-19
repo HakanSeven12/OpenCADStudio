@@ -233,8 +233,10 @@ fn thin_line<S: Segment>(
         thin_span(points, 0, far, tolerance, &mut scratch.line, kept);
         kept.pop();
         thin_span(points, far, last, tolerance, &mut scratch.line, kept);
-        if kept.len() == 3 {
-            // There and back along one segment.
+        if kind == Thin::Solid && kept.len() == 3 {
+            // There and back along one segment: one draws it. A dashed line
+            // keeps both, each with its own arc lengths: the dashes of the
+            // way back are not those of the way there.
             kept.pop();
         }
     } else {

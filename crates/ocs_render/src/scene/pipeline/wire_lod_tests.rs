@@ -113,24 +113,18 @@ fn a_polyline_drawn_one_run_per_vertex_thins_as_one_line() {
 
 #[test]
 fn the_end_of_an_arc_joins_the_next_run() {
-    // A polyline's arc ends on its last sample, which can differ from the
-    // next vertex in the last bits: the runs are still one line.
-    let mut points = circle([0.0, 0.0, 0.0], 10.0, 128)[..65].to_vec();
-    let end = *points.last().unwrap();
-    let mut input = polyline(&points, 0);
-    points.clear();
-    for k in 0..64 {
-        points.push([end[0] + 1e-12, end[1] - 0.1 * k as f64, 0.0]);
-    }
-    input.extend(polyline(&points, 0));
-    let output = thinned(&input, Thin::Solid, 0.05);
-    assert!(
-        output.len() < 40,
-        "{} segments of {}",
-        output.len(),
-        input.len()
+    // Two runs of one line that meet where the end of an arc's last sample
+    // and the next vertex differ in the last bits: one line, so one segment.
+    let first = polyline(&[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0]], 0);
+    let second = polyline(
+        &[[2.0 + 1e-12, 0.0, 0.0], [3.0, 0.0, 0.0], [4.0, 0.0, 0.0]],
+        0,
     );
-    assert!(stray(&input, &output) <= 0.05 + 1e-9);
+    let input: Vec<WireInstance> = first.into_iter().chain(second).collect();
+    let output = thinned(&input, Thin::Solid, 0.05);
+    assert_eq!(output.len(), 1, "the runs are one line");
+    assert_eq!(output[0].a(), [0.0, 0.0, 0.0]);
+    assert_eq!(output[0].b(), [4.0, 0.0, 0.0]);
 }
 
 #[test]
@@ -197,47 +191,101 @@ fn a_tiny_segment_of_a_long_line_stays_in_its_line() {
 
 #[test]
 fn a_dashed_run_keeps_its_arc_lengths_and_is_never_joined() {
-    // Two runs of a dashed polyline: each restarts its pattern, so each
-    // carries its own run layout and starts at arc length 0.
+    // A dashed polyline without PLINEGEN: each side is a run of its own that
+    // restarts its pattern at 0, though it starts where the last one ended
+    // and, sides being as long, carries the same run layout. Thinned, each
+    // side stays one segment over its own arc lengths.
     let mut input = Vec::new();
-    for (run, center) in [[0.0, 0.0, 0.0], [20.0, 0.0, 0.0]].into_iter().enumerate() {
-        let points = circle(center, 10.0, 256);
-        let mut length = 0.0f64;
-        for pair in points.windows(2) {
-            let mut s = segment(pair[0], pair[1], 0);
-            s.distance_a = length as f32;
-            length += distance_to_segment(pair[1], pair[0], pair[0]);
-            s.distance_b = length as f32;
-            s.taper_ratio = [run as i16 + 1, 7];
+    for (side, (from, to)) in [(0.0, 10.0), (10.0, 20.0)].into_iter().enumerate() {
+        for k in 0..100 {
+            let x0 = from + (to - from) * k as f64 / 100.0;
+            let x1 = from + (to - from) * (k + 1) as f64 / 100.0;
+            let mut s = segment([x0, 0.0, 0.0], [x1, 0.0, 0.0], 0);
+            s.distance_a = (x0 - from) as f32;
+            s.distance_b = (x1 - from) as f32;
+            s.taper_ratio = [9, 7];
             input.push(s);
         }
+        let _ = side;
     }
     let output = thinned(&input, Thin::Dashed, 0.05);
+    assert_eq!(output.len(), 2, "one segment a side, never one across both");
+    for (s, from) in output.iter().zip([0.0, 10.0]) {
+        assert_eq!(s.a()[0], from);
+        assert_eq!(s.b()[0], from + 10.0);
+        assert_eq!(
+            (s.distance_a, s.distance_b),
+            (0.0, 10.0),
+            "the side's own arc lengths"
+        );
+    }
+    // A dense dashed circle keeps the arc lengths of its kept points.
+    let points = circle([0.0, 0.0, 0.0], 10.0, 256);
+    let mut length = 0.0f64;
+    let mut ring = Vec::new();
+    for pair in points.windows(2) {
+        let mut s = segment(pair[0], pair[1], 0);
+        s.distance_a = length as f32;
+        length += distance_to_segment(pair[1], pair[0], pair[0]);
+        s.distance_b = length as f32;
+        s.taper_ratio = [1, 7];
+        ring.push(s);
+    }
+    let output = thinned(&ring, Thin::Dashed, 0.05);
     assert!(
-        output.len() < input.len() / 2,
+        output.len() < ring.len() / 2,
         "{} of {}",
         output.len(),
-        input.len()
+        ring.len()
     );
-    assert!(stray(&input, &output) <= 0.05 + 1e-9);
-    let distance_at = |p: [f64; 3], run: i16| {
-        input
-            .iter()
-            .filter(|s| s.taper_ratio[0] == run)
-            .find_map(|s| {
-                (s.a() == p)
-                    .then_some(s.distance_a)
-                    .or((s.b() == p).then_some(s.distance_b))
-            })
+    assert!(stray(&ring, &output) <= 0.05 + 1e-9);
+    let distance_at = |p: [f64; 3]| {
+        ring.iter().find_map(|s| {
+            (s.a() == p)
+                .then_some(s.distance_a)
+                .or((s.b() == p).then_some(s.distance_b))
+        })
     };
     for s in &output {
-        let run = s.taper_ratio[0];
-        assert_eq!(
-            distance_at(s.a(), run),
-            Some(s.distance_a),
-            "kept arc length"
-        );
-        assert_eq!(distance_at(s.b(), run), Some(s.distance_b));
+        assert_eq!(distance_at(s.a()), Some(s.distance_a), "kept arc length");
+    }
+}
+
+#[test]
+fn a_closed_dashed_line_thinner_than_the_tolerance_keeps_its_way_back() {
+    // A closed slot 10 x 0.1 drawn dashed as one run (PLINEGEN): there and
+    // back lie on the same pixels, but each way carries its own dashes.
+    let corners = [
+        [0.0, 0.0, 0.0],
+        [10.0, 0.0, 0.0],
+        [10.0, 0.1, 0.0],
+        [0.0, 0.1, 0.0],
+        [0.0, 0.0, 0.0],
+    ];
+    let mut input = Vec::new();
+    let mut length = 0.0f64;
+    for pair in corners.windows(2) {
+        let mut s = segment(pair[0], pair[1], 0);
+        s.distance_a = length as f32;
+        length += distance_to_segment(pair[1], pair[0], pair[0]);
+        s.distance_b = length as f32;
+        s.taper_ratio = [3, 7];
+        input.push(s);
+    }
+    let output = thinned(&input, Thin::Dashed, 0.5);
+    let mut covered: Vec<(f32, f32)> = output
+        .iter()
+        .map(|s| (s.distance_a, s.distance_b))
+        .collect();
+    covered.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert_eq!(covered.first().map(|c| c.0), Some(0.0));
+    assert_eq!(
+        covered.last().map(|c| c.1),
+        Some(length as f32),
+        "the way back is drawn"
+    );
+    for pair in covered.windows(2) {
+        assert_eq!(pair[0].1, pair[1].0, "no arc length left out");
     }
 }
 
@@ -256,32 +304,20 @@ fn block_records_thin_by_member_and_keep_their_rank() {
             rank,
         }
     };
-    // Two members of one definition: a dense circle and, from its last
-    // point on, another dense circle drawn at another rank.
-    let first = circle([0.0, 0.0, 0.0], 10.0, 400);
-    let second = circle([20.0, 0.0, 0.0], 10.0, 400);
-    let mut input: Vec<BlockWireVertex> = first
-        .windows(2)
-        .map(|pair| record(pair[0], pair[1], 0.0))
-        .collect();
-    input.extend(second.windows(2).map(|pair| record(pair[0], pair[1], 1.0)));
-    let output = thinned(&input, Thin::Solid, 0.05);
-    assert!(
-        output.len() < input.len() / 4,
-        "{} of {}",
-        output.len(),
-        input.len()
-    );
-    assert!(stray(&input[..400], &output) <= 0.05 + 1e-9);
-    for s in &output {
-        let center = if s.rank == 0.0 {
-            [0.0, 0.0]
-        } else {
-            [20.0, 0.0]
-        };
-        for p in [s.a(), s.b()] {
-            assert!(((p[0] - center[0]).hypot(p[1] - center[1]) - 10.0).abs() < 1e-6);
+    // Two members of one definition, one after the other along one line:
+    // only their ranks keep them apart.
+    let mut input = Vec::new();
+    for (rank, from) in [(0.0f32, 0.0), (1.0, 10.0)] {
+        for k in 0..100 {
+            let x0 = from + 0.1 * k as f64;
+            input.push(record([x0, 0.0, 0.0], [x0 + 0.1, 0.0, 0.0], rank));
         }
+    }
+    let output = thinned(&input, Thin::Solid, 0.05);
+    assert_eq!(output.len(), 2, "one segment a member");
+    for s in &output {
+        let from = if s.rank == 0.0 { 0.0 } else { 10.0 };
+        assert!((s.a()[0] - from).abs() < 1e-9 && (s.b()[0] - from - 10.0).abs() < 1e-9);
     }
 }
 
@@ -432,12 +468,16 @@ fn a_block_level_thins_each_definition_apart_and_keeps_the_rest() {
     );
     let (start, count) = ranges[2].expect("the half definition is thinned");
     assert_eq!(start as usize, joined * 6, "right after batch 0");
-    for record in &level[joined..joined + (count / 6) as usize] {
+    let half = &level[joined..joined + (count / 6) as usize];
+    for record in half {
         assert!(
-            record.a()[1] <= 1e-9 + 10.0 && record.a()[0] >= 89.0,
-            "its own half"
+            record.a()[1] <= 1e-9 && record.b()[1] <= 1e-9,
+            "its own half, below the axis"
         );
     }
+    assert!((half[0].a()[0] - 90.0).abs() < 1e-9);
+    assert!((half[half.len() - 1].b()[0] - 110.0).abs() < 1e-9);
+
     // A level that would keep most segments is not built.
     let lines = Arc::new(BlockGeometryRecords {
         constant: bytemuck::Zeroable::zeroed(),

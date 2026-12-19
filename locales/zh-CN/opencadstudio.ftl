@@ -13414,3 +13414,4 @@ grading-cmd =
     .gr-the-elevation-point-is-inserted-at-the-station-typed = The elevation point is inserted at the station typed, with the elevation typed.
     .gr-the-rows-take-the-surface-s-elevations-raised-by-the = The rows take the surface's elevations, raised by the height when it is relative; grade breaks are added where the line crosses the surface's triangles.
     .gr-specify-point = Specify point:
+    .gr-select-the-end-point-or = Select the end point or [__ocs_fmt_0__]:

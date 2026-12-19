@@ -13361,3 +13361,4 @@ grading-cmd =
     .gr-the-elevation-point-is-inserted-at-the-station-typed = Kot noktası yazılan kilometreye, yazılan kotla eklenir.
     .gr-the-rows-take-the-surface-s-elevations-raised-by-the = Satırlar yüzeyin kotlarını alır, bağılsa yükseklik kadar artırılır; çizginin yüzey üçgenlerini kestiği yerlere eğim kırılmaları eklenir.
     .gr-specify-point = Nokta belirtin:
+    .gr-select-the-end-point-or = Bitiş noktasını seçin veya [__ocs_fmt_0__]:

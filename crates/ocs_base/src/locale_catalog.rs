@@ -10161,6 +10161,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "The elevation point is inserted at the station typed, with the elevation typed." => Some(("grading-cmd", "gr-the-elevation-point-is-inserted-at-the-station-typed")),
         "The rows take the surface's elevations, raised by the height when it is relative; grade breaks are added where the line crosses the surface's triangles." => Some(("grading-cmd", "gr-the-rows-take-the-surface-s-elevations-raised-by-the")),
         "Specify point:" => Some(("grading-cmd", "gr-specify-point")),
+        "Select the end point or [{}]:" => Some(("grading-cmd", "gr-select-the-end-point-or")),
         _ => None,
     }
 }

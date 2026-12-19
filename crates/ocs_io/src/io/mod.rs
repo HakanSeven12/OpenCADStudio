@@ -1627,22 +1627,17 @@ impl MTextTargetLoss {
 }
 
 /// The warning for review notes when `ext` at `version` has no multiline
-/// attribute: the writer then keeps each conversation as a single-line
+/// attribute, which is only DXF R14: the writer then keeps each conversation as a single-line
 /// attribute, its line breaks as paragraph codes, which other programs show
-/// on one line. DWG has multiline attributes from 2018, DXF from 2000 (it
-/// writes them as one attribute per line). Pinned by
-/// `review_note_save_loss_tests`.
+/// on one line. DWG keeps them at every version (before 2018 as one
+/// attribute per line plus an `ACAD_MLATT` record, as other programs
+/// down-save them), DXF from 2000. Pinned by `review_note_save_loss_tests`.
 pub fn review_note_losses_on_save(
     doc: &document::Document,
     ext: &str,
     version: document::DxfVersion,
 ) -> Option<String> {
-    let multiline = match ext {
-        "dwg" | "dwt" => version >= document::DxfVersion::AC1032,
-        "dxf" => version >= document::DxfVersion::AC1015,
-        _ => return None,
-    };
-    if multiline {
+    if ext != "dxf" || version >= document::DxfVersion::AC1015 {
         return None;
     }
     let (_, block) = ocs_session::review_notes::note_block(doc)?;

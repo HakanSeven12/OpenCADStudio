@@ -364,6 +364,9 @@ impl OpenCADStudio {
         if matches!(field, crate::entities::civil::PARCEL_STYLE | crate::entities::civil::PARCEL_AREA_LABEL_STYLE | crate::entities::civil::PARCEL_PINNED | crate::entities::civil::PARCEL_SHOW_TOOLTIPS) {
             return self.write_parcel_property(field, value);
         }
+        if field == crate::entities::civil::SURFACE_STYLE {
+            return self.write_surface_style(value);
+        }
         if field == crate::entities::civil::PIPE_PART_SIZE {
             return self.write_pipe_part_size(value);
         }

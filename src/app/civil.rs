@@ -2150,6 +2150,31 @@ impl OpenCADStudio {
         iced::Task::none()
     }
 
+    /// The Style row of the selected surfaces: each TIN, grid or volume
+    /// surface gets the surface style of that name.
+    pub(in crate::app) fn write_surface_style(&mut self, value: String) -> iced::Task<crate::app::Message> {
+        let i = self.active_tab;
+        let handles = self.property_target_handles(i);
+        let choices = crate::entities::civil::surface_style_choices(&self.tabs[i].scene.session.document);
+        let Some(style) = choices.iter().find(|s| s.0 == value).map(|s| s.1) else {
+            return iced::Task::none();
+        };
+        self.push_undo_snapshot(i, "PROPERTIES");
+        for h in handles {
+            let doc = &mut self.tabs[i].scene.session.document;
+            if c3d::surface_style(doc, h).is_none_or(|s| s == style) {
+                continue;
+            }
+            if let Err(e) = c3d::set_surface_style(doc, h, style) {
+                self.command_line.push_error(&e.to_string());
+            }
+        }
+        self.tabs[i].dirty = true;
+        self.tabs[i].scene.bump_geometry();
+        self.refresh_properties();
+        iced::Task::none()
+    }
+
     /// A parcel's Information row written to the selected parcels (Style,
     /// Parcel Area Label Style, Label Is Pinned, Name, Description). A
     /// cleared name gives the parcel back its style's name template.

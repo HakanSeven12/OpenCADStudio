@@ -158,13 +158,7 @@ pub(crate) fn surfaces(doc: &document::Document) -> Vec<(String, u64)> {
 
 /// The drawing's surface styles by name, sorted.
 pub(super) fn surface_styles(doc: &document::Document) -> Vec<(String, u64)> {
-    let mut v: Vec<(String, u64)> = doc
-        .objects
-        .iter()
-        .filter_map(|(h, o)| arch(o).filter(|a| a.dxf_name == "AECC_SURFACE_STYLE").map(|a| (a.decode().strings.into_iter().next().filter(|s| !s.is_empty()).unwrap_or_else(|| "Standard".into()), h.value())))
-        .collect();
-    v.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
-    v
+    crate::entities::civil::surface_style_choices(doc).into_iter().map(|(name, h)| (name, h.value())).collect()
 }
 
 /// A name `base (n)` with the lowest `n` from 1 no surface has (measured:

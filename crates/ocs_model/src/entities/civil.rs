@@ -1691,6 +1691,29 @@ pub const PARCEL_SHOW_TOOLTIPS: &str = "ext_civil_parcel_show_tooltips";
 /// of the site has is refused).
 pub const PARCEL_NUMBER_FIELD: &str = "ext_civil_parcel_number";
 
+/// The Style row of a TIN, grid or volume surface (editable: the drawing's
+/// surface styles).
+pub const SURFACE_STYLE: &str = "ext_civil_surface_style";
+
+/// The drawing's surface styles by name, sorted: the `AECC_SURFACE_STYLE`
+/// objects listed in the styles' collection (whose class is the same, but
+/// whose owner is the style tree).
+pub fn surface_style_choices(document: &document::Document) -> Vec<(String, Handle)> {
+    let is_style = |o: &ArchObject| o.dxf_name == "AECC_SURFACE_STYLE";
+    let mut list: Vec<(String, Handle)> = document
+        .objects
+        .iter()
+        .filter_map(|(h, o)| match o {
+            ObjectType::Arch(a) if is_style(a) && object_arch(document, a.owner.value()).is_some_and(is_style) => {
+                Some((a.decode().strings.into_iter().next().filter(|s| !s.is_empty()).unwrap_or_else(|| "Standard".into()), *h))
+            }
+            _ => None,
+        })
+        .collect();
+    list.sort_by_key(|s| s.0.to_lowercase());
+    list
+}
+
 /// Whether `entity` is a parcel (a site's face, not the site itself).
 pub fn is_parcel(entity: &EntityType) -> bool {
     matches!(entity, EntityType::Extended(e) if matches!(&e.data, ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_PARCEL" && a.parcel_site().is_some()))
@@ -1842,7 +1865,7 @@ pub fn properties(entity: &EntityType, document: &document::Document) -> Vec<cra
 
 /// Read-only rows of the civil records the codec names: sample lines, view frames, match
 /// lines, survey figures and networks, superelevation views.
-fn other_properties(data: &ArchEntityData, _handle: u64, document: &document::Document) -> Vec<crate::entities::object::PropSection> {
+fn other_properties(data: &ArchEntityData, handle: u64, document: &document::Document) -> Vec<crate::entities::object::PropSection> {
     use crate::entities::common::ro_prop;
     // The name of the civil record `h` (its third text, an alignment's fourth).
     let name_of = |h: u64| match document.get_entity(Handle::new(h)) {
@@ -1885,6 +1908,17 @@ fn other_properties(data: &ArchEntityData, _handle: u64, document: &document::Do
             let name = data.surface_name().unwrap_or_default();
             let description = strings.iter().position(|s| *s == name).and_then(|k| strings.get(k + 1)).cloned().unwrap_or_default();
             let mut rows = vec![row("Name", "ext_civil_name", name), row("Description", "ext_civil_description", description)];
+            if let Some(current) = c3d::surface_style(document, Handle::new(handle)) {
+                let list = surface_style_choices(document);
+                rows.push(crate::entities::object::Property {
+                    label: crate::t!("Style").into_owned(),
+                    field: SURFACE_STYLE,
+                    value: crate::entities::object::PropValue::Choice {
+                        selected: list.iter().find(|s| s.1 == current).map(|s| s.0.clone()).unwrap_or_default(),
+                        options: list.into_iter().map(|s| s.0).collect(),
+                    },
+                });
+            }
             if let Some(g) = grid_surface(data) {
                 rows.push(row("Grid X-spacing", "ext_civil_grid_x", format!("{:.3}", g.spacing.x)));
                 rows.push(row("Grid Y-spacing", "ext_civil_grid_y", format!("{:.3}", g.spacing.y)));

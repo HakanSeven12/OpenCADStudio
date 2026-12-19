@@ -2049,7 +2049,10 @@ impl OpenCADStudio {
         let doc = &self.tabs[i].scene.session.document;
         let g = Handle::new(group);
         let (surface, base) = grading::group_surfaces(doc, g);
-        let (spacing, angle) = grading::tessellation_of(doc, g);
+        let shown = match surface {
+            Some(_) => grading::tessellation_of(doc, g),
+            None => grading::group_settings(doc, g).map_or((0.0, 0.0), |s| (s.spacing, s.angle)),
+        };
         let surfaces: Vec<(String, u64)> = tin_surfaces(doc).into_iter().map(|s| (s.0, s.1)).collect();
         // What the group's gradings use, by name with how many.
         let (mut gradings, mut criteria, mut targets, mut styles) = (0, Vec::<(String, usize)>::new(), Vec::<String>::new(), Vec::<(String, usize)>::new());
@@ -2076,10 +2079,11 @@ impl OpenCADStudio {
             name: group_name(doc, Some(group)),
             description: group_description(doc, g),
             surface: surface.map(|s| surface_text(doc, Some(s.value()))),
-            // Measured: without a surface the values show zero.
-            spacing: if surface.is_some() { format!("{spacing:.3}{unit}") } else { format!("{:.3}{unit}", 0.0) },
+            // Measured: without a surface the values the group's record
+            // keeps show (read only), zero without them.
+            spacing: format!("{:.3}{unit}", shown.0),
             // The group keeps the angle in radians; the window shows degrees.
-            angle: if surface.is_some() { format!("{:.4} (d)", angle.to_degrees()) } else { format!("{:.4} (d)", 0.0) },
+            angle: format!("{:.4} (d)", shown.1.to_degrees()),
             base_on: base.is_some(),
             base: base.and_then(|b| surfaces.iter().position(|s| s.1 == b.value())).unwrap_or(0),
             surfaces,

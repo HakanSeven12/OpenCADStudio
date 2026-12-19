@@ -8,6 +8,9 @@
 //! more than half a pixel. Nothing a wire covers is dropped: a run smaller
 //! than the tolerance keeps one segment, from its first point to its
 //! farthest, and every run keeps at least one segment.
+// The web target builds no level (no worker thread): what only the worker
+// runs is not used there.
+#![cfg_attr(target_arch = "wasm32", allow(dead_code))]
 
 use super::wire_gpu::{BlockGeometryRecords, BlockWireVertex, WireConst, WireInstance};
 use iced::wgpu;
@@ -326,7 +329,7 @@ pub(crate) fn frame_clock() -> u64 {
 /// `slot_clock`, one step per frame it draws, so that a window left alone
 /// ages nothing it shows) and the time.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Now {
+pub struct Now {
     pub(crate) frame: u64,
     pub(crate) ms: u64,
 }

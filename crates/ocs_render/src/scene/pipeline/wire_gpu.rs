@@ -1120,6 +1120,7 @@ pub fn emit_wire_native(
 
 /// A wire's instances as the arena emits them, for a level of detail, and
 /// the constants their thinning reads (colour and draw depth do not count).
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) fn append_wire_segments(
     instances: &mut Vec<WireInstance>,
     wire: &WireModel,

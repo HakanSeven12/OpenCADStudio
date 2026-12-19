@@ -1466,6 +1466,7 @@ pub enum Installed {
 
 /// The runs of `wires` by object (`handle_ranges`), for a level built from
 /// the wires an arena was built from.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(super) fn runs_by_handle(
     wires: &[&WireModel],
 ) -> Option<FxHashMap<Handle, std::ops::Range<usize>>> {

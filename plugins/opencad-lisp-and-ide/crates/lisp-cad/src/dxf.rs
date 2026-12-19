@@ -1030,25 +1030,36 @@ pub fn check_spatial_entity(mode_upper: &str, points: Option<&[[f64; 3]]>, elist
     } else {
         Test::SinglePoint(pts[0])
     };
-    // Cheap AABB pre-rejection before expensive outline tessellation.
-    if let Some(bbox) = get_entity_bbox(elist) {
-        let pad = if matches!(test, Test::SinglePoint(_)) { 0.5 + 1e-4 } else { 1e-4 };
-        let mut s_min_x = f64::INFINITY;
-        let mut s_min_y = f64::INFINITY;
-        let mut s_max_x = f64::NEG_INFINITY;
-        let mut s_max_y = f64::NEG_INFINITY;
-        for p in &pts {
-            s_min_x = s_min_x.min(p[0]);
-            s_min_y = s_min_y.min(p[1]);
-            s_max_x = s_max_x.max(p[0]);
-            s_max_y = s_max_y.max(p[1]);
-        }
-        if bbox[2] < s_min_x - pad
-            || bbox[0] > s_max_x + pad
-            || bbox[3] < s_min_y - pad
-            || bbox[1] > s_max_y + pad
-        {
-            return false;
+    // Cheap AABB pre-rejection before expensive outline tessellation
+    // (skip when a polyline has non-zero bulge 42, since vertex-only bbox omits arc sagitta).
+    let has_bulge = elist.iter().any(|(c, v)| {
+        *c == 42
+            && match v {
+                DxfValue::Real(b) => b.abs() > 1e-9,
+                DxfValue::Int(b) => *b != 0,
+                _ => false,
+            }
+    });
+    if !has_bulge {
+        if let Some(bbox) = get_entity_bbox(elist) {
+            let pad = if matches!(test, Test::SinglePoint(_)) { 0.5 + 1e-4 } else { 1e-4 };
+            let mut s_min_x = f64::INFINITY;
+            let mut s_min_y = f64::INFINITY;
+            let mut s_max_x = f64::NEG_INFINITY;
+            let mut s_max_y = f64::NEG_INFINITY;
+            for p in &pts {
+                s_min_x = s_min_x.min(p[0]);
+                s_min_y = s_min_y.min(p[1]);
+                s_max_x = s_max_x.max(p[0]);
+                s_max_y = s_max_y.max(p[1]);
+            }
+            if bbox[2] < s_min_x - pad
+                || bbox[0] > s_max_x + pad
+                || bbox[3] < s_min_y - pad
+                || bbox[1] > s_max_y + pad
+            {
+                return false;
+            }
         }
     }
     let outline = entity_outline(elist);

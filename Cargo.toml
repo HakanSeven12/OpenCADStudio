@@ -245,6 +245,11 @@ iced_wgpu = { git = "https://github.com/HakanSeven12/iced.git", rev = "752dd451f
 iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "752dd451f7e8ebbc87049ae2d926bff9728f9f5a" }
 iced_winit = { git = "https://github.com/HakanSeven12/iced.git", rev = "752dd451f7e8ebbc87049ae2d926bff9728f9f5a" }
 
+# Until hakanaktt/acadrust#1524 is pinned: a grading group's description and
+# tessellation are read and written.
+[patch."https://github.com/hakanaktt/acadrust.git"]
+acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "c3ad34658df5ab4e73b4e519560d5c823e931bd9" }
+
 # iced's winit plus two fork-only changes: on Android a mouse reports as a
 # mouse (hover, every button, the wheel) instead of as a finger (#4331); on
 # Wayland drag and drop and xdg-toplevel-drag-v1. The iced fork names the

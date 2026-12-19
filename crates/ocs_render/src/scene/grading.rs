@@ -1104,8 +1104,8 @@ pub fn delete(document: &mut Document, member: Handle) -> Result<(), String> {
 }
 
 /// The group's tessellation spacing and angle (radians), kept with its
-/// automatic surface; [`TESSELLATION`] without one.
-/// The group's surface tessellation: spacing and angle.
+/// automatic surface (or in a group record with automatic surface
+/// creation on); [`TESSELLATION`] without one.
 pub fn tessellation_of(document: &Document, group: Handle) -> (f64, f64) {
     document
         .entities()
@@ -1116,7 +1116,19 @@ pub fn tessellation_of(document: &Document, group: Handle) -> (f64, f64) {
             }
             _ => None,
         })
+        .or_else(|| group_settings(document, group).filter(|s| s.automatic_surface == Some(true)).map(|s| (s.spacing, s.angle)))
         .unwrap_or(TESSELLATION)
+}
+
+/// The settings the group's record keeps (description aside).
+pub fn group_settings(document: &Document, group: Handle) -> Option<c3d::GradingGroupSettings> {
+    match document.objects.get(&group) {
+        Some(document::objects::ObjectType::Arch(a)) => match a.grading_group()? {
+            c3d::GradingGroupRecord::Group(g) => g.settings,
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 /// The group's automatic surface and its volume base surface.

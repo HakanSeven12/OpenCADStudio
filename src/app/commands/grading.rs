@@ -194,6 +194,14 @@ fn groups(doc: &document::Document) -> Vec<(String, u64, Option<u64>)> {
     out
 }
 
+/// The description group `group`'s record keeps.
+fn group_description(doc: &document::Document, group: Handle) -> String {
+    match doc.objects.get(&group).and_then(arch).and_then(|a| a.grading_group()) {
+        Some(c3d::GradingGroupRecord::Group(g)) => g.description,
+        _ => String::new(),
+    }
+}
+
 /// The drawing's sites by name with their groups (name, record,
 /// description); a group graded from no parcel goes under the first site.
 fn group_sites(doc: &document::Document) -> Vec<(String, Vec<(String, u64, String)>)> {
@@ -570,7 +578,9 @@ impl OpenCADStudio {
                 }
             }
         }
-        let group = match c3d::create::add_grading_group_named(doc, &name) {
+        // The group's record keeps its description and tessellation (measured).
+        let description = w.description.text().trim_end().to_string();
+        let group = match c3d::create::add_grading_group_named(doc, &name).and_then(|h| c3d::create::set_grading_group_settings(doc, h, &description, tessellation.0, tessellation.1).map(|_| h)) {
             Ok(h) => h,
             Err(e) => {
                 self.discard_last_undo_entry(i);
@@ -1587,11 +1597,11 @@ impl OpenCADStudio {
                     w.description.0.perform(a);
                 }
             }
-            G::DescriptionText(s) => {
-                if let Some(GradingWindow::CreateGroup(w)) = top {
-                    w.description = Multiline::new(&s);
-                }
-            }
+            G::DescriptionText(s) => match top {
+                Some(GradingWindow::CreateGroup(w)) => w.description = Multiline::new(&s),
+                Some(GradingWindow::GroupProps(w)) => w.description = s,
+                _ => {}
+            },
             G::AutoSurface(on) => match top {
                 Some(GradingWindow::CreateGroup(w)) => w.auto_surface = on,
                 // Measured: checked, Create Surface at once (Cancel of
@@ -2064,7 +2074,7 @@ impl OpenCADStudio {
             group,
             tab: 0,
             name: group_name(doc, Some(group)),
-            description: String::new(),
+            description: group_description(doc, g),
             surface: surface.map(|s| surface_text(doc, Some(s.value()))),
             // Measured: without a surface the values show zero.
             spacing: if surface.is_some() { format!("{spacing:.3}{unit}") } else { format!("{:.3}{unit}", 0.0) },
@@ -2093,15 +2103,25 @@ impl OpenCADStudio {
         let g = Handle::new(w.group);
         let (surface, base) = grading::group_surfaces(doc, g);
         let new_base = w.base_on.then(|| w.surfaces.get(w.base).map(|s| Handle::new(s.1))).flatten();
+        let described = w.description.trim_end() != group_description(doc, g);
         let Some(surface) = surface else {
-            // No surface: only the base surface is kept with the group.
-            if new_base == base {
+            // No surface: the description and the base surface are kept
+            // with the group.
+            if new_base == base && !described {
                 return true;
             }
             self.push_undo_snapshot(i, "GRADINGGROUPPROPERTIES");
             let doc = &mut self.tabs[i].scene.session.document;
-            return match grading::set_group_surfaces(doc, g, None, new_base, grading::tessellation_of(doc, g)) {
-                Ok(()) => true,
+            let kept = grading::group_settings(doc, g).map_or(grading::TESSELLATION, |s| (s.spacing, s.angle));
+            let done = match described {
+                true => c3d::create::set_grading_group_settings(doc, g, w.description.trim_end(), kept.0, kept.1).map_err(|e| e.to_string()),
+                false => Ok(()),
+            };
+            return match done.and_then(|_| if new_base == base { Ok(()) } else { grading::set_group_surfaces(doc, g, None, new_base, grading::tessellation_of(doc, g)) }) {
+                Ok(()) => {
+                    self.tabs[i].dirty = true;
+                    true
+                }
                 Err(e) => self.group_props_failed(e),
             };
         };
@@ -2112,12 +2132,13 @@ impl OpenCADStudio {
             return self.group_props_failed(crate::t!("The tessellation values must be numbers.").into_owned());
         }
         let angle = angle.to_radians();
-        if new_base == base && grading::tessellation_of(doc, g) == (spacing, angle) {
+        if new_base == base && !described && grading::tessellation_of(doc, g) == (spacing, angle) {
             return true;
         }
         self.push_undo_snapshot(i, "GRADINGGROUPPROPERTIES");
         let doc = &mut self.tabs[i].scene.session.document;
-        match grading::set_group_surfaces(doc, g, Some(surface), new_base, (spacing, angle)) {
+        let recorded = c3d::create::set_grading_group_settings(doc, g, w.description.trim_end(), spacing, angle).map_err(|e| e.to_string());
+        match recorded.and_then(|_| grading::set_group_surfaces(doc, g, Some(surface), new_base, (spacing, angle))) {
             Ok(()) => {
                 self.tabs[i].dirty = true;
                 self.tabs[i].scene.bump_geometry();
@@ -2457,6 +2478,7 @@ impl OpenCADStudio {
             (GradingWindow::CreateGroup(_), "start") => step(M::NameStart(value.into())),
             (GradingWindow::CreateGroup(_), "increment") => step(M::NameIncrement(value.into())),
             (GradingWindow::CreateGroup(_), "description") => m(G::DescriptionText(value.into())),
+            (GradingWindow::GroupProps(_), "description") => m(G::DescriptionText(value.into())),
             (GradingWindow::CreateGroup(_), "auto_surface") => m(G::AutoSurface(on)),
             (GradingWindow::CreateGroup(_), "use_group_name") => m(G::UseGroupName(on)),
             (GradingWindow::CreateGroup(_), "style") => m(G::Style(value.into())),

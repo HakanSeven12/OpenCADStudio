@@ -252,7 +252,8 @@ pub fn station_text(s: f64, unit: &str) -> String {
 /// A typed station: "40", "0+040" or "0+040.00m".
 fn read_station(text: &str, unit: &str) -> Option<f64> {
     let t = text.trim().trim_end_matches(unit).trim();
-    let base = if unit == "m" { 1000.0 } else { 100.0 };
+    // The typed text and its unit come upper-cased.
+    let base = if unit.eq_ignore_ascii_case("m") { 1000.0 } else { 100.0 };
     let v = match t.split_once('+') {
         Some((a, b)) => factor(a.trim())? * base + factor(b.trim())?,
         None => factor(t)?,

@@ -1399,11 +1399,10 @@ impl OpenCADStudio {
                 self.grading_window(GradingWindow::Criteria(w));
             }
             "CRITERIAPICK" => self.grading_pick_start("criteria"),
-            // `CRITERIA=<name>`: the criteria list's choice.
             // The Grading Elevation Editor's controls by name (automation).
             _ if id.starts_with("ELEV=") => {
                 let (name, arg) = id["ELEV=".len()..].split_once(' ').unwrap_or((&id["ELEV=".len()..], ""));
-                let k = arg.parse::<usize>().unwrap_or(0);
+                let k = arg.split_whitespace().next().and_then(|n| n.parse::<usize>().ok()).unwrap_or(0);
                 let m = match name {
                     "ROW" => ElevationMsg::Row(k),
                     "VALUE" => ElevationMsg::Value(k, arg.split_once(' ').map_or("", |x| x.1).into()),
@@ -1420,6 +1419,7 @@ impl OpenCADStudio {
                 };
                 self.on_elevation_editor(m);
             }
+            // `CRITERIA=<name>`: the criteria list's choice.
             _ if id.starts_with("CRITERIA=") => return self.on_grading_dialog(G::PickCriteria(id["CRITERIA=".len()..].into())),
             "CREATE" => self.start_create_grading(),
             "COPYCREATE" => self.start_grading_at(AtFor::Copy),

@@ -96,7 +96,7 @@ const _: () = assert!(std::mem::size_of::<LineFamilyGpu>() == 48);
 #[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 pub(super) struct HatchVertex {
     pub local_xy: [f32; 2],  // 0  — local-space position
-    pub instance_index: u32, // 8  — index into InstanceBuffer
+    pub instance_index: u32, // 8  — index into InstanceBuffer; bits 30-31: dot corner
     pub z: f32,              // 12 — height of the fill plane over this point
     pub pattern_xy: [f32; 2], // 16 — where the point lies in the pattern's frame
 }
@@ -200,7 +200,7 @@ pub(super) struct StorageHatchBatch {
     pub family_buffer: wgpu::Buffer,
     #[allow(dead_code)]
     pub dash_buffer: wgpu::Buffer,
-    /// Per-instance visibility flag (1=draw, 0=skip). Stored in its
+    /// Per-instance visibility (1 = triangles, 2 = dot, 0 = skip). Stored in its
     /// own small storage buffer so per-frame updates don't have to
     /// touch the large `instance_buffer`. Vertex shader reads
     /// `visibility[instance_index]` — when 0 it emits an out-of-NDC
@@ -220,11 +220,16 @@ pub(super) struct StorageHatchBatch {
     pub unique_source_count: usize,
     /// CPU-side mirror of each instance's local-space AABB (world-
     /// offset-subtracted, world_origin already added back). Used by
-    /// `compute_hatch_lod` to evaluate the sub-pixel + frustum cull
-    /// without reading back from the GPU. Kept in f64: at large drawing
-    /// coordinates an f32 sum collapses a small fill's box to zero size, and
-    /// the cull then skips it as sub-pixel.
+    /// `compute_hatch_lod` to evaluate the frustum cull and the dot of a
+    /// fill under 2 px without reading back from the GPU. Kept in f64: at
+    /// large drawing coordinates an f32 sum collapses a small fill's box to
+    /// zero size, and the fill then shows as a dot at every zoom.
     pub instance_aabbs: Vec<[f64; 4]>,
+    /// The same boxes for a fill that lies level at any height (NaN for one
+    /// that does not): what a parallel view measures a dot with
+    /// (`hatch_fill_state`).
+    pub source_sizes: Vec<[f64; 4]>,
+    pub instance_sizes: Vec<[f64; 4]>,
 }
 
 fn hatch_buffer_cost(hatch: &HatchModel) -> [u64; 7] {
@@ -361,7 +366,11 @@ impl StorageHatchBatch {
             use crate::par::prelude::*;
             missing
                 .par_iter()
-                .map(|&index| (index, std::sync::Arc::new(groups[index][0].drawn_mesh())))
+                .map(|&index| {
+                    let mut mesh = groups[index][0].drawn_mesh();
+                    super::dot_ready_mesh(&mut mesh.1);
+                    (index, std::sync::Arc::new(mesh))
+                })
                 .collect()
         };
         let triangulated = computed.len();
@@ -527,6 +536,12 @@ impl StorageHatchBatch {
         }
 
         let on_ground: Vec<bool> = groups.iter().map(|group| group[0].lies_on_ground()).collect();
+        let level: Vec<bool> = groups.iter().map(|group| group[0].lies_level()).collect();
+        // The top bits of each vertex's instance index tag its fill's dot
+        // corners (`dot_corner`).
+        if meshes.len() >= 1 << super::DOT_CORNER_SHIFT {
+            return None;
+        }
         let mut verts = Vec::new();
         let mut indices = Vec::new();
         let mut mesh_ranges = Vec::with_capacity(meshes.len());
@@ -539,11 +554,12 @@ impl StorageHatchBatch {
             let Ok(start) = u32::try_from(indices.len()) else {
                 return None;
             };
-            verts.extend(points.iter().map(|&pattern_xy| {
+            verts.extend(points.iter().enumerate().map(|(local, &pattern_xy)| {
                 let (local_xy, z) = place(pattern_xy);
                 HatchVertex {
                     local_xy,
-                    instance_index: instance_index as u32,
+                    instance_index: instance_index as u32
+                        | super::dot_corner(local as u32, mesh_indices) << super::DOT_CORNER_SHIFT,
                     z,
                     pattern_xy,
                 }
@@ -565,6 +581,7 @@ impl StorageHatchBatch {
         let mut placements = Vec::new();
         let mut draws = Vec::with_capacity(groups.len());
         let mut instance_aabbs = Vec::new();
+        let mut instance_sizes = Vec::new();
         if unique_source_count > 0 {
             placements.push(HatchPlacement {
                 translation: [0.0; 2],
@@ -591,6 +608,7 @@ impl StorageHatchBatch {
                 union[3] = union[3].max(aabb[3]);
             }
             instance_aabbs.push(union);
+            instance_sizes.push(OFF_GROUND_AABB);
         }
         for (source_index, group) in groups.iter().enumerate().skip(unique_source_count) {
             let source = group[0];
@@ -614,6 +632,11 @@ impl StorageHatchBatch {
                     draw_depth: hatch.draw_depth,
                     visible: 1,
                     translation_z: delta_z as f32,
+                });
+                instance_sizes.push(if level[source_index] {
+                    world_aabb(&instances[source_index], delta)
+                } else {
+                    OFF_GROUND_AABB
                 });
                 instance_aabbs.push(if on_ground[source_index] && delta_z == 0.0 {
                     world_aabb(&instances[source_index], delta)
@@ -733,6 +756,17 @@ impl StorageHatchBatch {
                 }
             })
             .collect();
+        let source_sizes = instances
+            .iter()
+            .zip(&level)
+            .map(|(inst, &level)| {
+                if level {
+                    world_aabb(inst, [0.0; 2])
+                } else {
+                    OFF_GROUND_AABB
+                }
+            })
+            .collect();
 
         if let Some(started) = chunk_started {
             crate::perf_record!(
@@ -759,8 +793,10 @@ impl StorageHatchBatch {
             placements,
             source_visibility: visibility,
             source_aabbs,
+            source_sizes,
             unique_source_count,
             instance_aabbs,
+            instance_sizes,
         })
     }
 
@@ -825,8 +861,10 @@ impl StorageHatchBatch {
             placements: self.placements.clone(),
             source_visibility: self.source_visibility.clone(),
             source_aabbs: self.source_aabbs.clone(),
+            source_sizes: self.source_sizes.clone(),
             unique_source_count: self.unique_source_count,
             instance_aabbs: self.instance_aabbs.clone(),
+            instance_sizes: self.instance_sizes.clone(),
         }
     }
 
@@ -897,7 +935,7 @@ mod tests {
     /// A fill a few units across, far from the origin. Its cull box must keep
     /// its real size and place: an f32 sum of anchor and local box rounds it
     /// to the f32 step there (32 in X, 512 in Y), so the box collapses to zero
-    /// size and the sub-pixel cull hides the fill at every zoom.
+    /// size and the fill shows as a dot at every zoom.
     #[test]
     fn small_fill_far_from_origin_keeps_its_cull_box() {
         let origin = [334_050_775.121_066, 6_218_261_561.703_455];

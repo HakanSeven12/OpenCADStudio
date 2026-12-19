@@ -1,6 +1,6 @@
 //! A pan in a parallel view moves every fill across the screen by the same
 //! amount and changes no fill's size. The visibility of the fills worked out
-//! for one frame (sub-pixel skip and offscreen cull, which keeps a margin of
+//! for one frame (dot under 2 px and offscreen cull, which keeps a margin of
 //! [`OFFSCREEN_MARGIN_FRAC`] of the view on each side) therefore still holds
 //! while the pan stays within that margin, and the pass over every fill need
 //! not run again on each frame of it.
@@ -93,4 +93,43 @@ fn a_fill_culled_before_a_pan_within_the_margin_stays_off_screen() {
     assert!(view(parallel(), eye0).still_holds(&view(parallel(), eye1)));
     let [min_x, _, _, _] = pixels(parallel(), eye1, fill);
     assert!(min_x > W as f32, "the fill reaches x = {min_x} px of {W}");
+}
+
+#[test]
+fn a_fill_under_two_pixels_in_view_is_drawn_as_a_dot() {
+    // 10 px a unit: a box `px / 10` units wide is `px` pixels wide.
+    let eye = DVec3::new(0.0, 0.0, 10.0);
+    let state = |px: f64, x: f64| {
+        let half = px / 20.0;
+        let aabb = [x - half, -half, x + half, half];
+        hatch_fill_state(aabb, aabb, parallel(), eye, W, H)
+    };
+    for px in [0.3, 0.8, 1.9] {
+        assert_eq!(state(px, 0.0), 2, "a fill {px} px wide is drawn as a dot");
+    }
+    assert_eq!(state(5.0, 0.0), 1, "a fill 5 px wide draws its triangles");
+    assert_eq!(state(0.8, 200.0), 0, "a fill off the screen is left out");
+}
+
+#[test]
+fn a_level_fill_off_the_ground_is_measured_where_its_size_holds() {
+    // A fill that lies level at some height has no cull box on Z = 0 (NaN):
+    // a parallel view shows it at the size of its XY box at any height, a
+    // perspective view does not.
+    let eye = DVec3::new(0.0, 0.0, 10.0);
+    let off_ground = [f64::NAN; 4];
+    let tiny = [-0.04, -0.04, 0.04, 0.04];
+    assert_eq!(hatch_fill_state(off_ground, tiny, parallel(), eye, W, H), 2);
+    let large = [-5.0, -5.0, 5.0, 5.0];
+    assert_eq!(hatch_fill_state(off_ground, large, parallel(), eye, W, H), 1);
+    let f = 1.0 / 0.4_f32.tan();
+    let perspective = Mat4::from_cols(
+        Vec4::new(f * H as f32 / W as f32, 0.0, 0.0, 0.0),
+        Vec4::new(0.0, f, 0.0, 0.0),
+        Vec4::new(0.0, 0.0, -1.0, -1.0),
+        Vec4::new(0.0, 0.0, -0.2, 0.0),
+    );
+    assert_eq!(hatch_fill_state(off_ground, tiny, perspective, eye, W, H), 1);
+    // Not level: no size box, drawn as it is.
+    assert_eq!(hatch_fill_state(off_ground, off_ground, parallel(), eye, W, H), 1);
 }

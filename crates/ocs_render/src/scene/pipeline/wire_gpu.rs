@@ -518,6 +518,9 @@ pub struct BlockArena {
     pub bind_group: std::sync::Arc<wgpu::BindGroup>,
     /// Device bytes of the three buffers, for the live-memory report.
     pub bytes: u64,
+    /// The records the arena draws, kept to build its levels of detail; the
+    /// copy of a viewport that freezes layers shares them.
+    pub lod: Option<std::sync::Arc<super::wire_lod::BlockArenaLod>>,
 }
 
 #[derive(Clone)]
@@ -539,6 +542,9 @@ pub struct BlockWireGpu {
     /// rebuilt every build, so this is what tells a cache hit from a
     /// re-emission.
     pub geometry: std::sync::Arc<BlockGeometryRecords>,
+    /// This batch's index among its arena's (`BlockArenaLod`), for the range
+    /// a level of detail draws it with.
+    pub lod_batch: u32,
 }
 
 /// Binding 0 is the definition's constants, one dynamic-offset slice of the
@@ -1112,6 +1118,17 @@ pub fn emit_wire_native(
     (instances, constants)
 }
 
+/// A wire's instances as the arena emits them, for a level of detail, and
+/// the constants their thinning reads (colour and draw depth do not count).
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub(crate) fn append_wire_segments(
+    instances: &mut Vec<WireInstance>,
+    wire: &WireModel,
+    wire_id: u32,
+) -> WireConst {
+    append_wire_native(instances, wire, wire_id, wire.color, 0.0)
+}
+
 fn append_wire_native(
     instances: &mut Vec<WireInstance>,
     wire: &WireModel,
@@ -1562,6 +1579,9 @@ impl BlockWireGpu {
         block_mark("grouped");
 
         let mut arena = BlockArenaBuilder::new(device, mode);
+        // Only a build that keeps its records (the resident blocks) keeps
+        // them for its levels of detail as well, in storage mode.
+        arena.lod = cache.is_some() && mode.uses_storage() && super::wire_lod::enabled();
         let mut live_keys: rustc_hash::FxHashSet<BlockGeometryKey> =
             rustc_hash::FxHashSet::default();
         // Records emitted this call, so a cache that is earning its keep is
@@ -1824,6 +1844,8 @@ struct BlockArenaBuilder {
     max_instances: usize,
     const_stride: usize,
     chunks: Vec<BlockArenaChunk>,
+    /// Keep what each arena draws for its levels of detail.
+    lod: bool,
     /// Totals for the perf line.
     arenas: usize,
     segments: usize,
@@ -1847,6 +1869,10 @@ struct PendingBlockBatch {
     const_offset: u32,
     is_3d_mesh_edge: bool,
     geometry: std::sync::Arc<BlockGeometryRecords>,
+    /// The records this batch draws, in order: the definitions it joined.
+    parts: Vec<(std::sync::Arc<BlockGeometryRecords>, std::ops::Range<usize>)>,
+    /// Every placement only moves the definition (no turn or scale).
+    plain: bool,
 }
 
 impl BlockArenaBuilder {
@@ -1868,6 +1894,7 @@ impl BlockArenaBuilder {
             max_instances: super::gpu_budget::max_elements::<BlockWireInstance>(device),
             const_stride,
             chunks: Vec::new(),
+            lod: false,
             arenas: 0,
             segments: 0,
             bytes: 0,
@@ -1933,6 +1960,13 @@ impl BlockArenaBuilder {
                     const_offset,
                     is_3d_mesh_edge: mesh_edge,
                     geometry: std::sync::Arc::clone(geometry),
+                    parts: if self.lod {
+                        vec![(std::sync::Arc::clone(geometry), placed..placed + take)]
+                    } else {
+                        Vec::new()
+                    },
+                    plain: self.lod
+                        && run.iter().all(|placement| placement.linear == IDENTITY_ROWS),
                 });
                 placed += take;
             }
@@ -1975,6 +2009,10 @@ impl BlockArenaBuilder {
             }
         }
         last.vertex_count += geometry.records.len() as u32 * 6;
+        if self.lod {
+            last.parts
+                .push((std::sync::Arc::clone(geometry), 0..geometry.records.len()));
+        }
         self.segments += geometry.records.len();
         Some((index, last.first_instance))
     }
@@ -2060,13 +2098,41 @@ impl BlockArenaBuilder {
             self.bytes += bytes;
             // In storage mode the bind group owns the segments; in packed mode
             // the draw binds them as vertex buffer 0.
+            // Levels of detail draw the arena's own placements and constants
+            // with thinned segments of their own (storage mode only).
+            // A batch drawn as it is keeps only its count: no records.
+            let mut chunk = chunk;
+            let lod = (self.lod && storage)
+                .then(|| {
+                    super::wire_lod::BlockArenaLod::new(
+                        chunk
+                            .batches
+                            .iter_mut()
+                            .map(|pending| {
+                                let thin = (pending.plain && !pending.is_3d_mesh_edge)
+                                    .then(|| super::wire_lod::thin_kind(&pending.geometry.constant))
+                                    .flatten();
+                                let parts = std::mem::take(&mut pending.parts);
+                                super::wire_lod::BlockLodBatch {
+                                    segments: (pending.vertex_count / 6) as usize,
+                                    parts: if thin.is_some() { parts } else { Vec::new() },
+                                    thin,
+                                }
+                            })
+                            .collect(),
+                        consts.clone(),
+                    )
+                })
+                .flatten()
+                .map(std::sync::Arc::new);
             let arena = std::sync::Arc::new(BlockArena {
                 vertex_buffer: (!storage).then(|| geometry.clone()),
                 instance_buffer,
                 bind_group,
                 bytes,
+                lod,
             });
-            out.extend(chunk.batches.into_iter().map(|pending| BlockWireGpu {
+            out.extend(chunk.batches.into_iter().enumerate().map(|(index, pending)| BlockWireGpu {
                 arena: std::sync::Arc::clone(&arena),
                 first_vertex: pending.first_vertex,
                 vertex_count: pending.vertex_count,
@@ -2075,6 +2141,7 @@ impl BlockArenaBuilder {
                 const_offset: pending.const_offset,
                 is_3d_mesh_edge: pending.is_3d_mesh_edge,
                 geometry: pending.geometry,
+                lod_batch: index as u32,
             }));
         }
         out

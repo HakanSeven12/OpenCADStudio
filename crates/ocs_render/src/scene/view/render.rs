@@ -286,8 +286,12 @@ pub struct ViewportData {
     pub(in crate::scene) skip_hatch: bool,
     /// The view is moving (or just stopped). A viewport whose own camera
     /// did not change then keeps its last frame, moved by whole pixels, and
-    /// is drawn again at its exact sub-pixel place on the settle frame.
+    /// is drawn again at its exact sub-pixel place on the settle frame if a
+    /// pan of the sheet slid it by a fraction of a pixel ([`holds_frame`]).
     pub(in crate::scene) navigating: bool,
+    /// No view of the scene is moving: the levels of detail this view lacks
+    /// may be built. Unlike `navigating`, true or false for a sheet as well.
+    pub(in crate::scene) lod_resting: bool,
     /// True when this viewport must not paint a canvas of its own. A floating
     /// viewport on a paper layout sits ON the sheet: anything it painted first
     /// would cover the page it is supposed to be a window in.
@@ -633,6 +637,7 @@ impl Primitive {
             pipeline.analytic_base = None;
             pipeline.mesh_batch_cache.clear();
             pipeline.block_geometry.clear();
+            pipeline.wire_lod.clear();
             pipeline.gpu_error_epoch = errors_at_entry;
         }
         if !headless {
@@ -646,6 +651,44 @@ impl Primitive {
         let instance_ids: Vec<u64> = self.viewports.iter().map(|vp| vp.instance_id).collect();
         let slots_started = crate::perf::enabled().then(iced::time::Instant::now);
         let slots = pipeline.resolve_slots(device, queue, &instance_ids);
+        // The frame levels of detail are drawn and judged at.
+        let lod_now = pipeline.lod_now();
+        #[cfg(not(target_arch = "wasm32"))]
+        if !headless {
+            // Base arena levels built since, before the views draw: each
+            // goes to the arena it was built for, wherever that is now; the
+            // rest are let go.
+            let mut no_room = Vec::new();
+            for (arena, level) in pipeline.wire_lod.take_built() {
+                let step = level.step;
+                let mut level = Some(level);
+                for inner in &mut pipeline.inners {
+                    let Some(owned) = inner.wire_arena.as_mut() else {
+                        continue;
+                    };
+                    let Some(built) = level.take() else {
+                        break;
+                    };
+                    match owned.install_level(arena, built, queue, lod_now) {
+                        crate::scene::pipeline::wire_arena::Installed::Done => break,
+                        crate::scene::pipeline::wire_arena::Installed::NoRoom => {
+                            no_room.push((arena, step));
+                            break;
+                        }
+                        crate::scene::pipeline::wire_arena::Installed::NotHere(back) => {
+                            level = Some(back);
+                        }
+                    }
+                }
+            }
+            for (arena, step) in no_room {
+                pipeline.wire_lod.base_no_room(arena, step);
+            }
+        }
+        // The views at rest that ask for levels of detail, once every view of
+        // the frame has drawn: (slot, owner slot, arena content, wires, step).
+        let mut lod_requests: Vec<(usize, Option<usize>, u64, Option<Arc<Vec<WireModel>>>, i32)> =
+            Vec::new();
         if !headless {
             pipeline.note_off_canvas(&slots, &self.off_canvas, self.geometry_epoch);
         }
@@ -1068,6 +1111,8 @@ impl Primitive {
             for value in &mut uniforms.background_image_transform {
                 *value /= scale.max(1e-3);
             }
+            // The pixels of this frame's target per logical pixel.
+            uniforms.pixel_scale[1] = scale.max(1e-3);
             inner.upload_uniforms(device, queue, &uniforms);
             inner.set_draw_order_share(queue, vp.draw_order_share);
 
@@ -1128,12 +1173,40 @@ impl Primitive {
             }
             // Solids highlight in the halo mask too: a hover leaves the frame.
             let hover_changes_base = !vp.separate_wire_highlights;
-            let sig = render_signature(
+            // The step the view draws its wires at and the levels of detail
+            // ready for it: one that lands makes another frame. A view at
+            // rest asks for the levels it lacks.
+            let lod_step = lod_step(vp, clip_size, headless);
+            let base_lod_choice = |inner: &crate::scene::pipeline::Pipeline,
+                                   owner: Option<&crate::scene::pipeline::Pipeline>| {
+                let source = if inner.wire_borrowed { owner } else { Some(inner) };
+                source
+                    .filter(|source| source.wire_arena_id == arena_content)
+                    .and_then(|source| source.wire_arena.as_ref())
+                    .map_or((0, Vec::new()), |arena| arena.lod_choice(lod_step, lod_now))
+            };
+            let base_lod_mark = |inner: &crate::scene::pipeline::Pipeline,
+                                 owner: Option<&crate::scene::pipeline::Pipeline>| {
+                base_lod_choice(inner, owner).0
+            };
+            let (base_mark, base_chosen) = base_lod_choice(inner, arena_owner);
+            let lod_mark = inner.block_lod.choose(&inner.gpu_block_wires, lod_step, lod_now)
+                ^ base_mark;
+            inner.block_lod.set_base_chosen(base_chosen);
+            let lod_wires = || match &base_wires {
+                Some((_, base)) => Some(Arc::clone(base)),
+                None => vp.wires.upgrade(),
+            };
+            if let (Some(step), true) = (lod_step, vp.lod_resting) {
+                lod_requests.push((slots[i], owner_slot, arena_content, lod_wires(), step));
+            }
+            let base_sig = render_signature(
                 vp,
                 &placement,
                 inner.preview_overlay_direct,
                 hover_changes_base,
             );
+            let sig = base_sig ^ lod_mark;
             // REDRAW bypass: pin render_sig to force a full pass this frame
             // even if the signature is otherwise unchanged. The request is
             // one-shot per viewport (consumed by the builder that produced
@@ -1141,8 +1214,13 @@ impl Primitive {
             if vp.force_rasterize {
                 inner.render_sig = u64::MAX;
             }
-            let skip = inner.render_sig != u64::MAX && sig == inner.render_sig;
-            inner.render_sig = sig;
+            let skip = settle_slot(
+                &mut inner.render_sig,
+                &mut inner.render_origin,
+                sig,
+                placement.origin_bits(),
+                vp.navigating,
+            );
             inner.skip_geometry = skip;
             if !skip && !vp.preview_wires.is_empty() && crate::perf::enabled() {
                 crate::perf_record!(
@@ -1171,8 +1249,14 @@ impl Primitive {
                     inner.cached_highlight_key = hl_key;
                     inner.cached_mesh_hover_generation = Some(vp.hover_generation);
                 }
+                // The outlines of the selected and hovered objects are built
+                // again for the zoom step the view rests at (they keep their
+                // step while it moves): a kept frame takes them as well.
+                let (selected_outline, hovered_outline) = annotation_sources_changed(inner, vp);
                 if !hover_changes_base
-                    && inner.cached_hover_generation != Some(vp.hover_generation)
+                    && (inner.cached_hover_generation != Some(vp.hover_generation)
+                        || selected_outline
+                        || hovered_outline)
                 {
                     let wires = match &base_wires {
                         Some((_, base)) => Some(Arc::clone(base)),
@@ -1285,10 +1369,14 @@ impl Primitive {
                 // LOD flags were copied from the owner's view: recompute.
                 inner.hatch_lod_key = Default::default();
             }
+            // An empty preview is a new list in every frame: no change.
             let preview_hatch_changed = inner
                 .cached_preview_hatch_source
                 .as_ref()
-                .is_none_or(|source| !Arc::ptr_eq(source, &vp.preview_hatches));
+                .is_none_or(|source| {
+                    !Arc::ptr_eq(source, &vp.preview_hatches)
+                        && !(source.is_empty() && vp.preview_hatches.is_empty())
+                });
             if preview_hatch_changed || fill_changed {
                 inner.upload_preview_hatches(device, queue, &vp.preview_hatches[..]);
                 inner.cached_preview_hatch_source = Some(Arc::clone(&vp.preview_hatches));
@@ -2358,7 +2446,7 @@ retained_contributors={}",
             let hidden = base_wires.as_ref().and_then(|(base, _)| base.hidden.as_deref());
             let hidden_sig = base_wires.as_ref().map_or(0, |(base, _)| base.hidden_sig);
             let cull_key = (
-                arena_content ^ hidden_sig,
+                arena_content ^ hidden_sig ^ base_lod_mark(inner, arena_owner),
                 camera_view_key(vp),
                 clip_size.width,
                 clip_size.height,
@@ -2374,7 +2462,9 @@ retained_contributors={}",
                         .wire_arena
                         .as_ref()
                         .map(|arena| {
-                            arena.wire_gpus_visible(
+                            arena.wire_gpus_visible_lod(
+                                lod_step,
+                                lod_now,
                                 view_rot,
                                 eye,
                                 clip_size.width,
@@ -2412,6 +2502,24 @@ retained_contributors={}",
                     clip_size.height,
                 ));
             }
+            // Blocks uploaded again this frame have no level yet: the frame
+            // is drawn as chosen now, and so is its signature.
+            let (base_mark, base_chosen) = base_lod_choice(inner, arena_owner);
+            let lod_mark_after = inner.block_lod.choose(&inner.gpu_block_wires, lod_step, lod_now)
+                ^ base_mark;
+            inner.block_lod.set_base_chosen(base_chosen);
+            if lod_mark_after != lod_mark {
+                inner.render_sig = base_sig ^ lod_mark_after;
+            }
+            // The arena patched or built this frame, and blocks uploaded
+            // again, ask with what they hold now.
+            if let (Some(step), true) = (lod_step, vp.lod_resting) {
+                if let Some(request) = lod_requests.iter_mut().rev().find(|request| request.0 == slots[i]) {
+                    request.3 = lod_wires();
+                } else {
+                    lod_requests.push((slots[i], owner_slot, arena_content, lod_wires(), step));
+                }
+            }
             if vp.show_viewcube {
                 inner.viewcube.upload(
                     queue,
@@ -2438,9 +2546,16 @@ retained_contributors={}",
         }
         if !headless {
             let prepare_ms = nav_prepare_started.elapsed().as_secs_f64() * 1000.0;
+            // The views this frame draws again; the others keep their frame.
+            let drawn = || {
+                slots
+                    .iter()
+                    .filter(|&&slot| !pipeline.inners[slot].skip_geometry)
+                    .count()
+            };
             if let Some(sample) = self.nav_perf {
                 crate::perf::record(format_args!(
-                    "[perf] nav-prepare op={} cause={} space={} mode={} input={:.2}ms build={:.2}ms prepare={:.2}ms elapsed={:.2}ms viewports={}",
+                    "[perf] nav-prepare op={} cause={} space={} mode={} input={:.2}ms build={:.2}ms prepare={:.2}ms elapsed={:.2}ms viewports={} drawn={}",
                     sample.op.label(),
                     sample.cause,
                     sample.space,
@@ -2450,12 +2565,31 @@ retained_contributors={}",
                     prepare_ms,
                     sample.started.elapsed().as_secs_f64() * 1000.0,
                     self.viewports.len(),
+                    drawn(),
                 ));
             } else if crate::perf::enabled() {
                 crate::perf_record!(
-                    "[perf] frame-prepare {:>7.2}ms viewports={}",
+                    "[perf] frame-prepare {:>7.2}ms viewports={} drawn={}",
                     prepare_ms,
                     self.viewports.len(),
+                    drawn(),
+                );
+            }
+            // Levels of detail off the screen for a while go; then the views
+            // at rest ask for the ones they lack, every view of the frame
+            // having drawn (a level drawn in it is in use).
+            pipeline.shed_lod_levels(lod_now, crate::scene::pipeline::wire_lod::IDLE_MS, &slots);
+            for (slot, owner, arena_content, wires, step) in lod_requests {
+                request_lod_levels(
+                    &pipeline.inners[slot],
+                    owner.map(|owner| &pipeline.inners[owner]),
+                    arena_content,
+                    wires,
+                    step,
+                    &pipeline.wire_lod,
+                    device,
+                    queue,
+                    lod_now,
                 );
             }
             // Memory pressure shortens cold-slot retention without evicting siblings.
@@ -2612,20 +2746,8 @@ impl Primitive {
         let hover_changed = inner.cached_hover_generation != Some(vp.hover_generation);
         let highlighted_geometry_changed =
             inner.cached_selection.0 != vp.wire_content_id && !highlighted_geometry_unchanged;
-        let annotation_context_changed = inner
-            .cached_annotation_highlight_source
-            .as_ref()
-            .map_or(!vp.annotation_context_wires.is_empty(), |previous| {
-                !(previous.is_empty() && vp.annotation_context_wires.is_empty())
-                    && !Arc::ptr_eq(previous, &vp.annotation_context_wires)
-            });
-        let selected_annotation_changed = inner
-            .cached_selected_annotation_source
-            .as_ref()
-            .map_or(!vp.selected_annotation_context_wires.is_empty(), |previous| {
-                !(previous.is_empty() && vp.selected_annotation_context_wires.is_empty())
-                    && !Arc::ptr_eq(previous, &vp.selected_annotation_context_wires)
-            });
+        let (selected_annotation_changed, annotation_context_changed) =
+            annotation_sources_changed(inner, vp);
         let refresh_selected =
             selection_changed || highlighted_geometry_changed || selected_annotation_changed;
         let refresh_hover = hover_changed
@@ -2750,10 +2872,118 @@ impl Primitive {
     }
 }
 
+/// The zoom step a view draws its wires at, `None` for the full detail: a
+/// perspective view, a capture (headless), and a view whose wires are tested
+/// against shaded or hidden faces, where a thinned chord could sink under the
+/// surface it lies on.
+fn lod_step(vp: &ViewportData, clip: Size<u32>, headless: bool) -> Option<i32> {
+    let faces = (vp.mesh_fill || vp.hidden_line)
+        && (!vp.meshes.is_empty() || !vp.face3d_wires.is_empty());
+    if headless || faces || !crate::scene::pipeline::wire_lod::enabled() {
+        return None;
+    }
+    crate::scene::pipeline::wire_lod::view_step(vp.uniforms.view_rot, [clip.width, clip.height])
+}
+
+/// Ask `pool` for the levels of detail a view at rest lacks at `step`, once
+/// every view of frame `now` has drawn: its block arenas' and its base
+/// arena's (`owner`'s when it draws that one's).
+#[allow(clippy::too_many_arguments)]
+fn request_lod_levels(
+    inner: &crate::scene::pipeline::Pipeline,
+    owner: Option<&crate::scene::pipeline::Pipeline>,
+    arena_content: u64,
+    wires: Option<Arc<Vec<WireModel>>>,
+    step: i32,
+    pool: &crate::scene::pipeline::wire_lod::LevelPool,
+    device: &iced::wgpu::Device,
+    queue: &iced::wgpu::Queue,
+    now: crate::scene::pipeline::wire_lod::Now,
+) {
+    if let Some(layout) = inner.block_lod_layout() {
+        inner.block_lod.request(pool, step, now, device, queue, layout);
+    }
+    let source = if inner.wire_borrowed { owner } else { Some(inner) };
+    let arena = source
+        .filter(|source| source.wire_arena_id == arena_content)
+        .and_then(|source| source.wire_arena.as_ref());
+    if let (Some(arena), Some(wires)) = (arena, wires) {
+        arena.request_levels(step, &wires, pool, device, queue, now);
+    }
+}
+
+/// Whether a slot still holds the frame of a view: the frame was drawn with
+/// the same signature, and, once the view rests, at the same fraction of a
+/// pixel. While the scene navigates, a frame a pan of the sheet slides by a
+/// fraction of a pixel is moved by whole pixels instead of being drawn again;
+/// the frame the view rests on draws it on its exact spot.
+fn holds_frame(
+    drawn_sig: u64,
+    drawn_origin: [u32; 2],
+    sig: u64,
+    origin: [u32; 2],
+    navigating: bool,
+) -> bool {
+    drawn_sig != u64::MAX && sig == drawn_sig && (navigating || origin == drawn_origin)
+}
+
+/// One slot's record of the frame it drew: whether that frame holds for a
+/// frame with `sig` at `origin` (see [`holds_frame`]). The signature is
+/// always recorded; the origin only of a frame drawn in full, so that a
+/// frame kept while the view slides is drawn on its exact spot at rest.
+fn settle_slot(
+    render_sig: &mut u64,
+    render_origin: &mut [u32; 2],
+    sig: u64,
+    origin: [u32; 2],
+    navigating: bool,
+) -> bool {
+    let skip = holds_frame(*render_sig, *render_origin, sig, origin, navigating);
+    *render_sig = sig;
+    if !skip {
+        *render_origin = origin;
+    }
+    skip
+}
+
+/// Whether the outlines drawn around the selected and the hovered objects
+/// were built again since the slot uploaded them: `(selected, hovered)`.
+fn annotation_sources_changed(
+    inner: &crate::scene::pipeline::Pipeline,
+    vp: &ViewportData,
+) -> (bool, bool) {
+    outlines_changed(
+        [
+            &inner.cached_selected_annotation_source,
+            &inner.cached_annotation_highlight_source,
+        ],
+        [
+            &vp.selected_annotation_context_wires,
+            &vp.annotation_context_wires,
+        ],
+    )
+}
+
+/// [`annotation_sources_changed`] for the outlines a slot `uploaded` and
+/// the ones a frame draws `now`: `(selected, hovered)`.
+fn outlines_changed(
+    uploaded: [&Option<Arc<Vec<WireModel>>>; 2],
+    now: [&Arc<Vec<WireModel>>; 2],
+) -> (bool, bool) {
+    let changed = |uploaded: &Option<Arc<Vec<WireModel>>>, now: &Arc<Vec<WireModel>>| {
+        uploaded.as_ref().map_or(!now.is_empty(), |uploaded| {
+            !(uploaded.is_empty() && now.is_empty()) && !Arc::ptr_eq(uploaded, now)
+        })
+    };
+    (changed(uploaded[0], now[0]), changed(uploaded[1], now[1]))
+}
+
 /// Hash of everything that determines one viewport's rendered scene image.
 /// Two consecutive frames with the same signature are pixel-identical, so the
 /// second may skip the geometry passes and re-blit the resolve texture (see the
-/// scene-render cache in `Primitive::prepare` / `Pipeline::render`).
+/// scene-render cache in `Primitive::prepare` / `Pipeline::render`); at rest
+/// the frame must also have been drawn at the same fraction of a pixel
+/// ([`holds_frame`]). Navigating alone changes nothing in it.
 ///
 /// Deliberately EXCLUDES `hover_region` — the ViewCube highlight renders in its
 /// own always-on pass, so cube hover must not force a full scene re-render. Most
@@ -2802,9 +3032,14 @@ fn render_signature(
     for image in vp.images.iter() {
         (std::sync::Arc::as_ptr(&image.pixels) as usize).hash(&mut h);
     }
-    vp.point_cloud_light.map(f32::to_bits).hash(&mut h);
-    for plane in &vp.point_cloud_clip {
-        plane.map(f64::to_bits).hash(&mut h);
+    // The lights and the drawn share of the points (fewer while the scene
+    // navigates) reach the point cloud pass alone: a view without point
+    // clouds keeps its frame when navigation starts or stops.
+    if !vp.point_clouds.clouds.is_empty() || !crate::scene::nav_keeps_frame() {
+        vp.point_cloud_light.map(f32::to_bits).hash(&mut h);
+        for plane in &vp.point_cloud_clip {
+            plane.map(f64::to_bits).hash(&mut h);
+        }
     }
     vp.geometry_epoch.hash(&mut h);
     vp.selection_generation.hash(&mut h);
@@ -2835,12 +3070,13 @@ fn render_signature(
     vp.skip_background.hash(&mut h);
     placement.size.width.hash(&mut h);
     placement.size.height.hash(&mut h);
-    // Panning a sheet moves each viewport's frame by a fraction of a pixel
-    // as well: while the view moves, that fraction alone does not draw all
-    // the viewports again (the settle frame does).
-    if !vp.navigating {
-        placement.raster.x.to_bits().hash(&mut h);
-        placement.raster.y.to_bits().hash(&mut h);
+    // The fraction of a pixel the frame is placed at is not part of it:
+    // `holds_frame` compares it once the view rests. Panning a sheet moves
+    // each viewport's frame by a fraction of a pixel as well; while the view
+    // moves, that fraction alone does not draw the viewports again, and the
+    // frame the view rests on draws them on their exact spot.
+    if !crate::scene::nav_keeps_frame() {
+        vp.navigating.hash(&mut h);
     }
     placement.raster.width.to_bits().hash(&mut h);
     placement.raster.height.to_bits().hash(&mut h);
@@ -3088,6 +3324,11 @@ pub(in crate::scene) struct PhysicalViewport {
 }
 
 impl PhysicalViewport {
+    /// The fraction of a pixel the frame is drawn at, as bits.
+    fn origin_bits(&self) -> [u32; 2] {
+        [self.raster.x.to_bits(), self.raster.y.to_bits()]
+    }
+
     /// The visible surface rectangle maps 1:1 onto the offscreen raster: the
     /// viewport lies fully inside the window and on whole pixels.
     fn surface_matches_raster(&self) -> bool {
@@ -3150,6 +3391,34 @@ impl Primitive {
                     window,
                 );
                 render_signature(vp, &placement, false, !vp.separate_wire_highlights)
+            })
+            .collect()
+    }
+
+    /// Whether the scene navigates, as each viewport is told.
+    #[cfg(test)]
+    pub(in crate::scene) fn frame_navigating(&self) -> Vec<bool> {
+        self.viewports.iter().map(|vp| vp.navigating).collect()
+    }
+
+    /// The fraction of a pixel each viewport's frame is drawn at, for the
+    /// same canvas as [`Self::frame_signatures`].
+    #[cfg(test)]
+    pub(in crate::scene) fn frame_origins(&self, bounds: Rectangle) -> Vec<[u32; 2]> {
+        let window = Size::new(bounds.width.ceil() as u32, bounds.height.ceil() as u32);
+        self.viewports
+            .iter()
+            .map(|vp| {
+                physical_viewport(
+                    Rectangle {
+                        x: bounds.x + vp.screen_rect.x * bounds.width,
+                        y: bounds.y + vp.screen_rect.y * bounds.height,
+                        width: vp.screen_rect.width * bounds.width,
+                        height: vp.screen_rect.height * bounds.height,
+                    },
+                    window,
+                )
+                .origin_bits()
             })
             .collect()
     }
@@ -3736,7 +4005,7 @@ fn report_gpu_live(pipeline: &crate::scene::pipeline::MultiPipeline) {
         let mib = |bytes: u64| bytes as f64 / MIB;
         crate::perf_record!(
             "[perf] gpu-live slots={} total={:.1}MiB shadow={:.1} targets={:.1} \
-text_atlas={:.1} wire_arena={:.1} block_geometry={:.1}",
+text_atlas={:.1} wire_arena={:.1} block_geometry={:.1} wire_lod={:.1}",
             now.slots,
             mib(now.total()),
             mib(now.shadow),
@@ -3744,6 +4013,7 @@ text_atlas={:.1} wire_arena={:.1} block_geometry={:.1}",
             mib(now.text_atlas),
             mib(now.wire_arena),
             mib(now.block_geometry),
+            mib(now.wire_lod),
         );
         // Exact byte counts for automated comparisons. The human-readable
         // diagnostic above remains compatible with existing traces.
@@ -7454,6 +7724,7 @@ impl Scene {
             // Model / paper content — the paper *sheet* keeps its fills.
             skip_hatch: self.hatch_lod_enabled() && navigating,
             navigating,
+            lod_resting: !self.navigating_lod() && self.geometry_quiet(),
             // A floating viewport shows the page behind it unless it has a
             // background of its own.
             skip_background: inst.sheet_over
@@ -8575,3 +8846,7 @@ fn opaque([r, g, b, _]: [f32; 4]) -> [f32; 4] {
 #[cfg(test)]
 #[path = "off_canvas_slot_tests.rs"]
 mod off_canvas_slot_tests;
+
+#[cfg(test)]
+#[path = "settle_frame_tests.rs"]
+mod settle_frame_tests;

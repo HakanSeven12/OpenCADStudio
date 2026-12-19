@@ -2304,6 +2304,25 @@ pub fn wire_gpu_patch_enabled() -> bool {
     true
 }
 
+/// Whether a view keeps its frame when only navigation starts or stops
+/// (`OCS_NAV_KEEP_FRAME`). On by default; `0` (or off / false / no) draws the
+/// views again on both, as before, for comparisons.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn nav_keeps_frame() -> bool {
+    use std::sync::OnceLock;
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        !matches!(
+            std::env::var("OCS_NAV_KEEP_FRAME").ok().as_deref(),
+            Some("0") | Some("off") | Some("false") | Some("no")
+        )
+    })
+}
+#[cfg(target_arch = "wasm32")]
+pub fn nav_keeps_frame() -> bool {
+    true
+}
+
 /// Pre-built entity caches returned by [`build_derived_caches`].
 /// Produced in the file-load background task so the UI thread only assigns.
 #[derive(Debug, Clone)]
@@ -4317,6 +4336,9 @@ pub struct ViewState {
     /// scene-render cache). See [`Scene::navigating_lod`].
     nav_last_gen: std::cell::Cell<u64>,
     nav_changed_at: std::cell::Cell<Option<iced::time::Instant>>,
+    /// The geometry epoch last seen and when it changed: see
+    /// [`Scene::geometry_settling`].
+    geometry_seen: std::cell::Cell<(u64, Option<iced::time::Instant>)>,
     /// Latest pan / zoom / rotate event waiting for the renderer. Present only
     /// while PERF tracing is enabled; consumed by the active shader primitive.
     nav_perf_pending: std::cell::Cell<Option<NavPerfSample>>,
@@ -4364,6 +4386,7 @@ impl ViewState {
             viewcube_opacity: std::cell::Cell::new(0.5),
             nav_last_gen: std::cell::Cell::new(0),
             nav_changed_at: std::cell::Cell::new(None),
+            geometry_seen: std::cell::Cell::new((0, None)),
             nav_perf_pending: std::cell::Cell::new(None),
             fit_cover: std::cell::Cell::new(None),
         }

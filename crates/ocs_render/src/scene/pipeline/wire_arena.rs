@@ -70,12 +70,17 @@ struct Slab {
     /// with unchanged geometry only clears its `hidden` flag. Unused (0) by
     /// the packed arena.
     content: u64,
+    /// `slab_geometry` of its instances: a level of detail built from them
+    /// still stands for the slab while this is unchanged. Unused (0) by the
+    /// packed arena.
+    geometry: u64,
 }
 
 struct PreparedPatchRun {
     insts: Vec<WireInstance>,
     csts: Vec<WireConst>,
     content: u64,
+    geometry: u64,
     base_depth: f32,
     bounds: RunBounds,
     order_sensitive: bool,
@@ -118,6 +123,18 @@ pub struct WireArena {
     /// Tombstoned instances (blanked, not reclaimed) — past half the tail a patch
     /// bails so the caller compacts with a full rebuild.
     tombstoned: u32,
+    /// Identity of this arena's layout for its levels of detail: a level
+    /// built from it is installed here only.
+    lod_id: u64,
+    /// Patches applied since the arena was built: a level built before the
+    /// last one may no longer stand for every slab.
+    patch_gen: u64,
+    /// Levels of detail: the slabs' instances thinned to a zoom step, drawn
+    /// with this arena's constants.
+    levels: Vec<super::wire_lod::WireLevel>,
+    /// A level was put out to make room since the last `shed_levels`: slots
+    /// that still hold it forget it.
+    levels_evicted: bool,
     /// Whether this arena's wires are 3D mesh/solid edges (`is_3d_mesh_edge` on
     /// the draw batch): the draw loop hides them in clean-shaded modes and draws
     /// them black in filled-with-edges modes. The regular and mesh-edge subsets
@@ -662,6 +679,11 @@ impl WireArena {
             cull_index: std::sync::OnceLock::new(),
             vacant: self.vacant.clone(),
             tombstoned: self.tombstoned,
+            // A copy draws its own levels once they are built for it.
+            lod_id: super::wire_lod::next_id(),
+            patch_gen: 0,
+            levels: Vec::new(),
+            levels_evicted: false,
             mesh_edge: self.mesh_edge,
             order_sensitive: self.order_sensitive,
         })
@@ -722,6 +744,19 @@ fn slab_content(insts: &[WireInstance], const_off: u32, csts: &[WireConst]) -> u
         let mut shown = *cst;
         shown.hidden = 0.0;
         hasher.write(bytemuck::bytes_of(&shown));
+    }
+    hasher.finish()
+}
+
+/// Position-independent id of a slab's instances alone (slab-local wire
+/// ids): what a level of detail is built from.
+pub(super) fn slab_geometry(insts: &[WireInstance], const_off: u32) -> u64 {
+    use std::hash::Hasher;
+    let mut hasher = rustc_hash::FxHasher::default();
+    for inst in insts {
+        let mut local = *inst;
+        local.wire_id -= const_off;
+        hasher.write(bytemuck::bytes_of(&local));
     }
     hasher.finish()
 }
@@ -794,6 +829,7 @@ impl WireArena {
             base_depth: f32,
             bounds: RunBounds,
             content: u64,
+            geometry: u64,
             instances: Vec<WireInstance>,
             consts: Vec<WireConst>,
         }
@@ -851,6 +887,11 @@ impl WireArena {
                     base_depth: plan.base_depth,
                     bounds: run_bounds(run),
                     content: slab_content(&instances, plan.const_off, &consts),
+                    geometry: if super::wire_lod::enabled() {
+                        slab_geometry(&instances, plan.const_off)
+                    } else {
+                        0
+                    },
                     instances,
                     consts,
                 }
@@ -939,6 +980,7 @@ impl WireArena {
                     bounds: packed_slab.bounds,
                     base_depth: packed_slab.base_depth,
                     content: packed_slab.content,
+                    geometry: packed_slab.geometry,
                 },
             );
             inst_off += inst_len;
@@ -975,6 +1017,10 @@ impl WireArena {
             cull_index: std::sync::OnceLock::new(),
             vacant: FxHashMap::default(),
             tombstoned: 0,
+            lod_id: super::wire_lod::next_id(),
+            patch_gen: 0,
+            levels: Vec::new(),
+            levels_evicted: false,
             mesh_edge,
             order_sensitive: order_sensitive(wires, depth_map),
         })
@@ -1000,8 +1046,12 @@ impl WireArena {
         depth_map: &FxHashMap<u64, [f32; 2]>,
         reuse_cull: &mut Option<WireCullView>,
     ) -> bool {
-        // Any slab may move, appear or go: the cull regroups them next time.
+        // Any slab may move, appear or go: the cull regroups them next time,
+        // and each level finds again which slabs it still stands for.
         self.cull_index = std::sync::OnceLock::new();
+        for level in &mut self.levels {
+            level.forget_cull();
+        }
         // Prepare and validate every visible run before mutating either GPU
         // buffer. Growing/shrinking a Modified slab used to tombstone the old
         // range and append a new one. Repeated live-polyline updates could then
@@ -1031,12 +1081,18 @@ impl WireArena {
                 csts.push(c);
             }
             let content = slab_content(&insts, 0, &csts);
+            let geometry = if self.levels.is_empty() && !super::wire_lod::enabled() {
+                0
+            } else {
+                slab_geometry(&insts, 0)
+            };
             prepared.insert(
                 h,
                 PreparedPatchRun {
                     insts,
                     csts,
                     content,
+                    geometry,
                     base_depth: if self.mesh_edge {
                         0.0
                     } else {
@@ -1131,6 +1187,7 @@ impl WireArena {
                 mut insts,
                 csts,
                 content,
+                geometry,
                 base_depth,
                 bounds,
                 order_sensitive: run_order_sensitive,
@@ -1180,6 +1237,10 @@ impl WireArena {
                 slab.base_depth = base_depth;
                 slab.bounds = bounds;
                 slab.content = content;
+                slab.geometry = geometry;
+                // A run made see-through in place resolves overlaps by
+                // submission order from now on.
+                self.order_sensitive |= run_order_sensitive;
                 continue;
             }
 
@@ -1220,6 +1281,7 @@ impl WireArena {
                 slab.base_depth = base_depth;
                 slab.bounds = bounds;
                 slab.content = content;
+                slab.geometry = geometry;
                 self.order_sensitive |= run_order_sensitive;
                 continue;
             }
@@ -1271,6 +1333,7 @@ impl WireArena {
                     bounds,
                     base_depth,
                     content,
+                    geometry,
                 },
             );
             self.order_sensitive |= run_order_sensitive;
@@ -1292,6 +1355,8 @@ impl WireArena {
         if !preserve_hidden && self.tombstoned > self.inst_tail / 2 {
             return false;
         }
+        self.blank_stale_levels(queue, changes);
+        self.patch_gen += 1;
         true
     }
 
@@ -1384,6 +1449,322 @@ impl WireArena {
                 const_bind_group: Some(self.const_bind_group.clone()),
                 const_buffer: Some(self.const_buf.clone()),
             })
+            .collect()
+    }
+}
+
+// ── Levels of detail ───────────────────────────────────────────────────────
+
+/// What became of a level handed to an arena.
+pub enum Installed {
+    Done,
+    /// Every level the arena keeps is in use: asked for again later.
+    NoRoom,
+    /// Not this arena's.
+    NotHere(super::wire_lod::WireLevel),
+}
+
+/// The runs of `wires` by object (`handle_ranges`), for a level built from
+/// the wires an arena was built from.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub(super) fn runs_by_handle(
+    wires: &[&WireModel],
+) -> Option<FxHashMap<Handle, std::ops::Range<usize>>> {
+    Some(
+        handle_ranges(wires)?
+            .into_iter()
+            .map(|(handle, start, end)| (handle, start..end))
+            .collect(),
+    )
+}
+
+impl WireArena {
+    /// Instances of the slabs drawn now: the tail less the blanked ones.
+    fn live_instances(&self) -> u64 {
+        u64::from(self.inst_tail.saturating_sub(self.tombstoned))
+    }
+
+    /// The level a view at `desired` draws in frame `now`: the coarsest
+    /// ready within half a pixel (`wire_lod::pick`), stamped as drawn.
+    fn level_for(
+        &self,
+        desired: Option<i32>,
+        now: super::wire_lod::Now,
+    ) -> Option<&super::wire_lod::WireLevel> {
+        let steps: Vec<i32> = self.levels.iter().map(|level| level.step).collect();
+        let step = super::wire_lod::pick(&steps, desired?)?;
+        let level = self.levels.iter().find(|level| level.step == step)?;
+        level.stamp(now);
+        Some(level)
+    }
+
+    /// The levels kept, as `wire_lod::place` weighs them.
+    fn kept_levels(&self) -> Vec<(i32, super::wire_lod::Now)> {
+        self.levels
+            .iter()
+            .map(|level| (level.step, level.drawn()))
+            .collect()
+    }
+
+    /// Keep `level`, placed before the views of frame `now` draw, in place of
+    /// the one of its step or of the least recently drawn of those no view
+    /// drew in this frame or the one before; with every one in use, `false`.
+    /// A level built before a patch of the arena blanks the slabs it no
+    /// longer stands for, as the patch did in the levels it found
+    /// ([`Self::blank_stale_levels`]).
+    fn install_level(
+        &mut self,
+        mut level: super::wire_lod::WireLevel,
+        queue: &wgpu::Queue,
+        now: super::wire_lod::Now,
+    ) -> bool {
+        let at = match super::wire_lod::place(
+            &self.kept_levels(),
+            level.step,
+            now.frame.saturating_sub(1),
+        ) {
+            Ok(at) => at,
+            Err(()) => return false,
+        };
+        if level.gen != self.patch_gen {
+            self.blank_stale(&mut level, queue);
+        }
+        // The view that asked for it draws it in this frame.
+        level.stamp(now);
+        match at {
+            Some(index) => {
+                self.levels[index] = level;
+                self.levels_evicted = true;
+            }
+            None => self.levels.push(level),
+        }
+        true
+    }
+
+    /// Blank in `level` the instances of the slabs it no longer stands for,
+    /// and forget them: a gap the cull closes over them draws nothing.
+    fn blank_stale(&self, level: &mut super::wire_lod::WireLevel, queue: &wgpu::Queue) {
+        let mut writes = WriteBatch::default();
+        level.slabs.retain(|handle, kept| {
+            let stands = Self::level_slab_stands(&self.slabs, &self.vacant, handle, kept);
+            if !stands {
+                let blanks = vec![blank_instance(); kept.inst_len as usize];
+                Self::write_insts(&mut writes, kept.inst_off, &blanks);
+            }
+            stands
+        });
+        write_all(queue, &level.inst_buf, &writes.writes());
+    }
+
+    /// Let go of the levels off the screen in frame `now` and not drawn for
+    /// `idle` milliseconds, but for the ones in `retained` (shown by a slot
+    /// that keeps its frame); whether any went, here or to make room since
+    /// the last call.
+    fn shed_levels(
+        &mut self,
+        now: super::wire_lod::Now,
+        idle: u64,
+        retained: &rustc_hash::FxHashSet<u64>,
+    ) -> bool {
+        let before = self.levels.len();
+        self.levels.retain(|level| {
+            !super::wire_lod::unused(level.drawn(), now, idle) || retained.contains(&level.id)
+        });
+        let evicted = std::mem::take(&mut self.levels_evicted);
+        self.levels.len() != before || evicted
+    }
+
+    /// Whether a level's instances `kept` still stand for `slab`: built from
+    /// the same instances at the same constant slots.
+    fn stands_for(kept: &super::wire_lod::LevelSlab, slab: &Slab) -> bool {
+        slab.geometry != 0 && kept.geometry == slab.geometry && kept.const_off == slab.const_off
+    }
+
+    /// Whether a level's instances `kept` of `handle` may stay: they stand
+    /// for its slab, or for the slab hidden in place (vacant, its constants
+    /// hidden). A slab removed, or moved before it was hidden, left constant
+    /// slots that may still draw: its instances are blanked.
+    fn level_slab_stands(
+        slabs: &FxHashMap<Handle, Slab>,
+        vacant: &FxHashMap<Handle, Slab>,
+        handle: &Handle,
+        kept: &super::wire_lod::LevelSlab,
+    ) -> bool {
+        match slabs.get(handle) {
+            Some(slab) => Self::stands_for(kept, slab),
+            None => vacant
+                .get(handle)
+                .is_some_and(|slab| Self::stands_for(kept, slab)),
+        }
+    }
+
+    /// `level`'s range of the slab of `handle`, when it still stands for it.
+    fn covers(level: &super::wire_lod::WireLevel, handle: &Handle, slab: &Slab) -> Option<WireCullSlab> {
+        let kept = level.slabs.get(handle)?;
+        Self::stands_for(kept, slab).then_some(WireCullSlab {
+            inst_off: kept.inst_off,
+            inst_len: kept.inst_len,
+            aabb: slab.bounds.aabb,
+            z: slab.bounds.z,
+        })
+    }
+
+    fn level_cull<'a>(&self, level: &'a super::wire_lod::WireLevel) -> &'a super::wire_lod::LevelCull {
+        level.cull.get_or_init(|| {
+            let mut entries: Vec<super::wire_lod::CullEntry> = self
+                .slabs
+                .iter()
+                .filter(|(_, slab)| slab.inst_len > 0)
+                .map(|(handle, slab)| {
+                    let in_level = Self::covers(level, handle, slab);
+                    super::wire_lod::CullEntry {
+                        handle: *handle,
+                        arena: cull_slab(slab),
+                        level: level
+                            .slabs
+                            .get(handle)
+                            .map(|kept| (kept.inst_off, kept.inst_off + kept.inst_len)),
+                        covered: in_level.is_some(),
+                    }
+                })
+                .collect();
+            entries.sort_unstable_by_key(|entry| entry.arena.inst_off);
+            let level_slab = |entry: &super::wire_lod::CullEntry| WireCullSlab {
+                inst_off: entry.level.map_or(0, |range| range.0),
+                inst_len: entry.level.map_or(0, |range| range.1 - range.0),
+                ..entry.arena
+            };
+            let covered = WireCullIndex::new(
+                entries
+                    .iter()
+                    .filter(|entry| entry.covered)
+                    .map(level_slab),
+            );
+            let uncovered = WireCullIndex::new(
+                entries
+                    .iter()
+                    .filter(|entry| !entry.covered)
+                    .map(|entry| entry.arena),
+            );
+            super::wire_lod::LevelCull {
+                any_uncovered: entries.iter().any(|entry| !entry.covered),
+                covered,
+                uncovered,
+                entries,
+            }
+        })
+    }
+
+    /// After a patch, blank in every level the instances of the changed
+    /// slabs the level no longer stands for: a gap the cull closes between
+    /// two ranges of a level then draws nothing, never an object's old shape.
+    /// A slab hidden or removed keeps its instances: its constants hide them.
+    fn blank_stale_levels(&mut self, queue: &wgpu::Queue, changes: &[(Handle, ChangeKind)]) {
+        for level in &mut self.levels {
+            let mut writes = WriteBatch::default();
+            for (handle, _) in changes {
+                let Some(kept) = level.slabs.get(handle).copied() else {
+                    continue;
+                };
+                let stands = Self::level_slab_stands(&self.slabs, &self.vacant, handle, &kept);
+                if !stands {
+                    let blanks = vec![blank_instance(); kept.inst_len as usize];
+                    Self::write_insts(&mut writes, kept.inst_off, &blanks);
+                    level.slabs.remove(handle);
+                }
+            }
+            write_all(queue, &level.inst_buf, &writes.writes());
+        }
+    }
+
+    /// [`Self::wire_gpus_visible`] drawing `level` where it stands for a
+    /// slab and the arena where it does not (an object edited since). An
+    /// arena that resolves overlaps by submission order draws a level only
+    /// while it stands for every slab.
+    fn wire_gpus_visible_at(
+        &self,
+        level: Option<&super::wire_lod::WireLevel>,
+        view_rot: glam::Mat4,
+        eye: glam::DVec3,
+        clip_w: u32,
+        clip_h: u32,
+        hidden: Option<&rustc_hash::FxHashSet<Handle>>,
+    ) -> Vec<WireGpu> {
+        let Some(level) = level else {
+            return self.wire_gpus_visible(view_rot, eye, clip_w, clip_h, hidden);
+        };
+        let cull = self.level_cull(level);
+        if cull.any_uncovered && (self.order_sensitive || self.mesh_edge) {
+            return self.wire_gpus_visible(view_rot, eye, clip_w, clip_h, hidden);
+        }
+        let (in_level, in_arena) = match hidden {
+            Some(hidden) => {
+                // One pass over the slabs: a hidden one is a barrier in both
+                // buffers, so that no gap closed across it draws it.
+                let mut level_barriers = Vec::new();
+                let mut arena_barriers = Vec::new();
+                let mut level_slabs = Vec::new();
+                let mut arena_slabs = Vec::new();
+                for entry in &cull.entries {
+                    if hidden.contains(&entry.handle) {
+                        arena_barriers.push((
+                            entry.arena.inst_off,
+                            entry.arena.inst_off + entry.arena.inst_len,
+                        ));
+                        level_barriers.extend(entry.level);
+                    } else if entry.covered {
+                        let (start, end) = entry.level.unwrap_or_default();
+                        level_slabs.push(WireCullSlab {
+                            inst_off: start,
+                            inst_len: end - start,
+                            ..entry.arena
+                        });
+                    } else {
+                        arena_slabs.push(entry.arena);
+                    }
+                }
+                level_barriers.sort_unstable();
+                arena_barriers.sort_unstable();
+                (
+                    visible_wire_ranges_around(
+                        level_slabs.into_iter(),
+                        &level_barriers,
+                        view_rot,
+                        eye,
+                        clip_w,
+                        clip_h,
+                    ),
+                    visible_wire_ranges_around(
+                        arena_slabs.into_iter(),
+                        &arena_barriers,
+                        view_rot,
+                        eye,
+                        clip_w,
+                        clip_h,
+                    ),
+                )
+            }
+            None => (
+                cull.covered.visible(view_rot, eye, clip_w, clip_h),
+                if cull.any_uncovered {
+                    cull.uncovered.visible(view_rot, eye, clip_w, clip_h)
+                } else {
+                    Vec::new()
+                },
+            ),
+        };
+        let draw = |buffer: &wgpu::Buffer, (start, end): (u32, u32)| WireGpu {
+            instance_buffer: buffer.clone(),
+            first_instance: start,
+            instance_count: end - start,
+            is_3d_mesh_edge: self.mesh_edge,
+            const_bind_group: Some(self.const_bind_group.clone()),
+            const_buffer: Some(self.const_buf.clone()),
+        };
+        in_level
+            .into_iter()
+            .map(|range| draw(&level.inst_buf, range))
+            .chain(in_arena.into_iter().map(|range| draw(&self.inst_buf, range)))
             .collect()
     }
 }
@@ -1753,6 +2134,7 @@ impl PackedWireArena {
                     bounds: packed_slab.bounds,
                     base_depth: packed_slab.base_depth,
                     content: 0,
+                    geometry: 0,
                 },
             );
         }
@@ -1947,6 +2329,7 @@ impl PackedWireArena {
                     bounds,
                     base_depth,
                     content: 0,
+                    geometry: 0,
                 },
             );
             self.order_sensitive |= run_order_sensitive;
@@ -2361,6 +2744,209 @@ impl PersistentWireArena {
         }
     }
 
+    /// A mark of the levels of detail a view at `desired` draws in frame
+    /// `now`, for the frame's signature: 0 for the full detail.
+    pub fn lod_mark(&self, desired: Option<i32>, now: super::wire_lod::Now) -> u64 {
+        self.lod_choice(desired, now).0
+    }
+
+    /// [`Self::lod_mark`] and the levels drawn, by id.
+    pub fn lod_choice(&self, desired: Option<i32>, now: super::wire_lod::Now) -> (u64, Vec<u64>) {
+        let PersistentWireArenaKind::Indexed(arenas) = &self.inner else {
+            return (0, Vec::new());
+        };
+        let mut ids = Vec::new();
+        let mark = arenas
+            .iter()
+            .filter_map(|arena| {
+                arena.level_for(desired, now).map(|level| {
+                    ids.push(level.id);
+                    arena.lod_id ^ level.id
+                })
+            })
+            .fold(0u64, |mark, part| mark.rotate_left(7) ^ part);
+        (mark, ids)
+    }
+
+    /// [`Self::wire_gpus_visible`] drawing each part's level of detail for
+    /// `desired`, where one is ready, in frame `now`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn wire_gpus_visible_lod(
+        &self,
+        desired: Option<i32>,
+        now: super::wire_lod::Now,
+        view_rot: glam::Mat4,
+        eye: glam::DVec3,
+        clip_w: u32,
+        clip_h: u32,
+        hidden: Option<&rustc_hash::FxHashSet<Handle>>,
+    ) -> Vec<WireGpu> {
+        match &self.inner {
+            PersistentWireArenaKind::Indexed(arenas) => arenas
+                .iter()
+                .flat_map(|arena| {
+                    arena.wire_gpus_visible_at(
+                        arena.level_for(desired, now),
+                        view_rot,
+                        eye,
+                        clip_w,
+                        clip_h,
+                        hidden,
+                    )
+                })
+                .collect(),
+            PersistentWireArenaKind::Packed(arena) => {
+                arena.wire_gpus_visible(view_rot, eye, clip_w, clip_h)
+            }
+        }
+    }
+
+    /// Hand `level` to the part it was built for, before the views of frame
+    /// `now` draw.
+    pub fn install_level(
+        &mut self,
+        arena: u64,
+        level: super::wire_lod::WireLevel,
+        queue: &wgpu::Queue,
+        now: super::wire_lod::Now,
+    ) -> Installed {
+        let PersistentWireArenaKind::Indexed(arenas) = &mut self.inner else {
+            return Installed::NotHere(level);
+        };
+        match arenas.iter_mut().find(|part| part.lod_id == arena) {
+            Some(part) => {
+                if part.install_level(level, queue, now) {
+                    Installed::Done
+                } else {
+                    Installed::NoRoom
+                }
+            }
+            None => Installed::NotHere(level),
+        }
+    }
+
+    /// Let go of the levels off the screen in frame `now` and not drawn for
+    /// `idle` milliseconds, but for those in `retained`; whether any went,
+    /// here or to make room since the last call.
+    pub fn shed_levels(
+        &mut self,
+        now: super::wire_lod::Now,
+        idle: u64,
+        retained: &rustc_hash::FxHashSet<u64>,
+    ) -> bool {
+        let mut shed = false;
+        if let PersistentWireArenaKind::Indexed(arenas) = &mut self.inner {
+            for arena in arenas {
+                shed |= arena.shed_levels(now, idle, retained);
+            }
+        }
+        shed
+    }
+
+    /// The buffer and range of `handle`'s slab in the first part's first
+    /// level, for tests.
+    #[cfg(test)]
+    pub(super) fn level_range(&self, handle: Handle) -> Option<(wgpu::Buffer, u32, u32)> {
+        let PersistentWireArenaKind::Indexed(arenas) = &self.inner else {
+            return None;
+        };
+        let level = arenas.first()?.levels.first()?;
+        let slab = level.slabs.get(&handle)?;
+        Some((level.inst_buf.clone(), slab.inst_off, slab.inst_len))
+    }
+
+    /// Bytes of the levels of detail kept, each buffer once.
+    pub(super) fn level_gpu_bytes<'a>(
+        &'a self,
+        counter: &mut super::gpu_memory::ResourceCounter<'a>,
+    ) -> u64 {
+        let PersistentWireArenaKind::Indexed(arenas) = &self.inner else {
+            return 0;
+        };
+        arenas
+            .iter()
+            .flat_map(|arena| &arena.levels)
+            .map(|level| counter.buffer(&level.inst_buf))
+            .sum()
+    }
+
+    /// Ask `pool` for the levels at `step` the parts lack, built from
+    /// `wires`, the set this arena was built from, once every view of frame
+    /// `now` has drawn. Only parts large enough to pay for a level, not while
+    /// one of a part's levels is being built or the step was turned down, and
+    /// only where the level would find room; the wires are found and thinned
+    /// on the pool's thread.
+    #[allow(clippy::too_many_arguments)]
+    pub fn request_levels(
+        &self,
+        step: i32,
+        wires: &std::sync::Arc<Vec<WireModel>>,
+        pool: &super::wire_lod::LevelPool,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        now: super::wire_lod::Now,
+    ) {
+        let PersistentWireArenaKind::Indexed(arenas) = &self.inner else {
+            return;
+        };
+        for arena in arenas {
+            if arena.mesh_edge
+                || arena.live_instances() < super::wire_lod::MIN_BASE_INSTANCES
+                || !pool.base_wants(arena.lod_id, step)
+            {
+                continue;
+            }
+            // A level of the step stays while it was built from the arena as
+            // it is, or still stands for every slab (a patch that only hid
+            // or recoloured objects); an edit since gets it built again.
+            let current = arena.levels.iter().any(|level| {
+                level.step == step
+                    && (level.gen == arena.patch_gen || !arena.level_cull(level).any_uncovered)
+            });
+            // Only where the level would find room by the rule it lands by:
+            // drawn in this frame or the one before is in use (views of other
+            // widgets may draw theirs after this one).
+            if current
+                || super::wire_lod::place(&arena.kept_levels(), step, now.frame.saturating_sub(1))
+                    .is_err()
+            {
+                continue;
+            }
+            let started = crate::perf::enabled().then(iced::time::Instant::now);
+            // Noted in any order: the pool's thread sorts them.
+            let slabs: Vec<super::wire_lod::SlabSnap> = arena
+                .slabs
+                .iter()
+                .filter(|(_, slab)| slab.geometry != 0)
+                .map(|(handle, slab)| super::wire_lod::SlabSnap {
+                    handle: *handle,
+                    inst_off: slab.inst_off,
+                    const_off: slab.const_off,
+                    const_len: slab.const_len,
+                    geometry: slab.geometry,
+                })
+                .collect();
+            if let Some(started) = started {
+                crate::perf_record!(
+                    "[perf] wire-lod request base step={} slabs={} snapshot={:.1}ms",
+                    step,
+                    slabs.len(),
+                    started.elapsed().as_secs_f64() * 1000.0,
+                );
+            }
+            pool.push_base(
+                arena.lod_id,
+                arena.patch_gen,
+                step,
+                std::sync::Arc::downgrade(wires),
+                slabs,
+                arena.live_instances(),
+                device,
+                queue,
+            );
+        }
+    }
+
     /// The instance ranges that can reach the view; `hidden` objects' slabs
     /// are left out (a viewport's frozen layers over a shared base arena).
     pub fn wire_gpus_visible(
@@ -2527,6 +3113,7 @@ mod tests {
             },
             base_depth: 0.0,
             content: 0,
+            geometry: 0,
         }
     }
 

@@ -5234,6 +5234,13 @@ impl OpenCADStudio {
                 .map(|_| Message::Tick(iced::time::Instant::now()))
         } else if self.tabs[self.active_tab].scene.is_settling() {
             crate::app::tool_windows::main_window_frames().map(Message::Tick)
+        } else if crate::scene::pipeline::wire_lod::levels_pending()
+            || self.tabs[self.active_tab].scene.geometry_settling()
+        {
+            // A level of detail built off the render path lands while the
+            // view is still: a frame draws it.
+            every(std::time::Duration::from_millis(50))
+                .map(|_| Message::Tick(iced::time::Instant::now()))
         } else {
             Subscription::none()
         };

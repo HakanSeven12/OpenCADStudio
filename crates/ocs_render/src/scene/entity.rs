@@ -2024,8 +2024,8 @@ impl Scene {
         // synced_hatch_models is cached on geometry_epoch and the GPU
         // upload is keyed on geometry_epoch only (see render.rs — hatch
         // buffers are "static"). Don't view-cull here; the per-frame
-        // skip flag in compute_hatch_lod handles frustum + sub-pixel
-        // culling at draw time, which keeps the GPU upload set stable
+        // state in compute_hatch_lod handles the frustum cull and the dot of
+        // a fill under 2 px at draw time, which keeps the GPU upload set stable
         // across pan/zoom.
         //
         // Every content viewport supplies the block it renders. Do not depend

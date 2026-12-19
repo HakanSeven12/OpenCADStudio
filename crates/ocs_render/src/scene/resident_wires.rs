@@ -1482,6 +1482,21 @@ impl Scene {
         }
         let visibility_only = self.visibility_changes_only_since(cached_epoch);
         let preserve_hidden = visibility_only && !Self::low_memory_viewing();
+        // A level of detail gathering these wires lets them go first: held
+        // by it alone, the set is not shared.
+        let shared_header_bytes = if shared_header_bytes != 0 {
+            let sets = self.tessellation.resident_wire_sets.borrow();
+            sets.get(&key).map_or(shared_header_bytes, |entry| {
+                crate::scene::pipeline::wire_lod::let_go_wires(&entry.wires);
+                if Arc::strong_count(&entry.wires) > 1 {
+                    entry.wires.len().saturating_mul(std::mem::size_of::<WireModel>())
+                } else {
+                    0
+                }
+            })
+        } else {
+            0
+        };
         // A background index can briefly own the old list. For a small edit
         // and a bounded list, copy the wire headers and keep their geometry
         // shared so this edit can still patch the existing GPU buffers.
@@ -1501,8 +1516,12 @@ impl Scene {
                 removed.gen,
                 removed.estimated_bytes,
                 // A set seeded from another scale's is shared: copy its
-                // wire headers on all cores (geometry stays shared).
-                match Arc::try_unwrap(removed.wires) {
+                // wire headers on all cores (geometry stays shared). A level
+                // of detail that started gathering it since lets it go.
+                match {
+                    crate::scene::pipeline::wire_lod::let_go_wires(&removed.wires);
+                    Arc::try_unwrap(removed.wires)
+                } {
                     Ok(wires) => wires,
                     Err(shared) => {
                         use crate::par::prelude::*;

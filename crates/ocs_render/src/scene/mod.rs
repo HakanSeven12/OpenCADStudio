@@ -200,6 +200,7 @@ mod viewport_freeze_block_member_tests;
 #[cfg(test)]
 mod off_layer_reference_tests;
 pub mod viewport_ref;
+pub mod viewport_walk;
 #[cfg(test)]
 mod viewport_underlay_tests;
 pub use selection::pe_url_of;
@@ -257,6 +258,41 @@ pub fn tessellate_entity(
     view_aabb: Option<[f32; 4]>,
     world_per_pixel: Option<f32>,
     viewport_lt: Option<f32>,
+    reference_only: &HashSet<Handle>,
+    display_options: cache::block_cache::DisplayOptions,
+) -> Vec<WireModel> {
+    tessellate_entity_in(
+        document,
+        selected,
+        active_viewport,
+        bg_color,
+        anno_scale,
+        annotation_scale_handle,
+        entity,
+        block_cache,
+        view_aabb,
+        world_per_pixel,
+        viewport_lt.map(viewport_walk::ViewportLt::plain).as_ref(),
+        reference_only,
+        display_options,
+    )
+}
+
+/// [`tessellate_entity`] for content shown in a paper viewport, with how its
+/// complex linetypes are walked there.
+#[allow(clippy::too_many_arguments)]
+pub fn tessellate_entity_in(
+    document: &Document,
+    selected: &HashSet<Handle>,
+    active_viewport: Option<Handle>,
+    bg_color: [f32; 4],
+    anno_scale: f32,
+    annotation_scale_handle: Option<Handle>,
+    entity: &EntityType,
+    block_cache: Option<&cache::block_cache::BlockCache>,
+    view_aabb: Option<[f32; 4]>,
+    world_per_pixel: Option<f32>,
+    viewport_lt: Option<&viewport_walk::ViewportLt>,
     reference_only: &HashSet<Handle>,
     display_options: cache::block_cache::DisplayOptions,
 ) -> Vec<WireModel> {
@@ -3797,9 +3833,9 @@ pub struct Tessellation {
     /// Set while `resident_wires_for` assembles a set that will become the
     /// memo's backing; new runs then go straight into it (`Pending`).
     building_resident_set: std::cell::Cell<bool>,
-    /// The factor on complex linetypes in the viewport whose resident set is
+    /// How complex linetypes are walked in the viewport whose resident set is
     /// being read or built. `None` outside one, or where nothing depends on it.
-    viewport_complex_lt: std::cell::Cell<Option<f32>>,
+    viewport_complex_lt: std::cell::Cell<Option<viewport_walk::ViewportLt>>,
     /// Set while the scale-free base set is read or built
     /// ([`Scene::model_base_wires`]): the objects the annotation scale
     /// reaches, left out of it (each view draws them from its own overlay).
@@ -3815,9 +3851,12 @@ pub struct Tessellation {
     /// The faded objects of the previous and the current base, which a base
     /// derived across a lock change re-gates.
     base_fade_handles: RefCell<(Arc<HashSet<Handle>>, Arc<HashSet<Handle>>)>,
-    /// The factor each viewport's complex linetypes are baked at. It stays put
+    /// What each viewport's complex linetypes are baked at. It stays put
     /// while the view moves, so a wheel tick doesn't rebuild the resident set.
-    viewport_complex_lt_baked: RefCell<HashMap<Handle, f32>>,
+    viewport_complex_lt_baked: RefCell<HashMap<Handle, viewport_walk::ViewportLtBake>>,
+    /// Set while a plot reads a viewport's set: its complex linetypes are
+    /// walked at the current scale, with no pixel to leave a pattern under.
+    complex_lt_plot: std::cell::Cell<bool>,
     /// Annotation, background and viewport signature.
     resident_tess_guard: std::cell::Cell<u64>,
     /// The draw-depth generation both memos were filled under: see
@@ -3917,6 +3956,7 @@ impl Tessellation {
             base_family_sig: std::cell::Cell::new(0),
             base_fade_handles: RefCell::new(Default::default()),
             viewport_complex_lt_baked: RefCell::new(HashMap::default()),
+            complex_lt_plot: std::cell::Cell::new(false),
             resident_tess_guard: std::cell::Cell::new(0),
             memo_depth_generation: std::cell::Cell::new(0),
             resident_tess_guard_parts: std::cell::Cell::new(None),
@@ -14592,6 +14632,7 @@ impl Scene {
         // or the PSLTSCALE factor; only there do complex linetypes ignore the
         // annotation scale.
         let paper = self.viewport_lt_for(anno_scale_override);
+        let paper = paper.as_ref();
         let t_blk = perf.then(iced::time::Instant::now);
         let blk_cache =
             self.block_cache_arc_for(annotation_scale_handle, all_visible, style_viewport);
@@ -14773,7 +14814,7 @@ impl Scene {
                         let mut solid_ranges = Vec::new();
                         for &e in chunk {
                             let h = e.common().handle;
-                            let w = tessellate_entity(
+                            let w = tessellate_entity_in(
                                 doc,
                                 sel,
                                 avp,
@@ -14837,7 +14878,7 @@ impl Scene {
                 let miss_pairs: Vec<(Handle, bool, Vec<WireModel>)> = misses
                     .par_iter()
                     .map(|&e| {
-                        let w = tessellate_entity(
+                        let w = tessellate_entity_in(
                             doc,
                             sel,
                             avp,
@@ -14881,7 +14922,7 @@ impl Scene {
             let out: Vec<WireModel> = visible
                 .into_par_iter()
                 .flat_map(|e| {
-                    tessellate_entity(
+                    tessellate_entity_in(
                         doc,
                         sel,
                         avp,
@@ -14922,7 +14963,7 @@ impl Scene {
                     continue;
                 }
                 let replacement = match self.sectioned_wire_entity(handle, &section) {
-                    Ok(Some(entity)) => Some(tessellate_entity(
+                    Ok(Some(entity)) => Some(tessellate_entity_in(
                         doc,
                         sel,
                         avp,

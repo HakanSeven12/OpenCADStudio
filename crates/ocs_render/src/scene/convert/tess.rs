@@ -1055,7 +1055,7 @@ pub fn tessellate_entity(
     block_cache: Option<&cache::block_cache::BlockCache>,
     view_aabb: Option<[f32; 4]>,
     world_per_pixel: Option<f32>,
-    viewport_lt: Option<f32>,
+    viewport_lt: Option<&crate::scene::viewport_walk::ViewportLt>,
     reference_only: &HashSet<Handle>,
     display_options: crate::scene::cache::block_cache::DisplayOptions,
 ) -> Vec<WireModel> {
@@ -1121,10 +1121,10 @@ fn tessellate_entity_inner(
     // World units per screen pixel for LOD culling. `None` = no LOD.
     world_per_pixel: Option<f32>,
     // `Some` only when tessellating content shown inside a paper-space viewport:
-    // the factor on a complex linetype's pattern there. PSLTSCALE reaches plain
-    // dashes through the viewport's GPU uniform, but a complex linetype's dashes
-    // and glyphs are baked, so they take it here.
-    viewport_lt: Option<f32>,
+    // the factor on a complex linetype's pattern there, and whether it is
+    // walked. PSLTSCALE reaches plain dashes through the viewport's GPU uniform,
+    // but a complex linetype's dashes and glyphs are baked, so they take it here.
+    viewport_lt: Option<&crate::scene::viewport_walk::ViewportLt>,
     // The scene's reference-only designation set (API v9): drives the
     // `WireModel::reference_only` stamp for dimensions' synthesis paths that
     // bypass the wrapper's post-stamp.
@@ -1470,7 +1470,7 @@ fn tessellate_entity_inner(
                     complex_lt_anno: Some(complex_linetype_anno(
                         document,
                         linetype_anno,
-                        viewport_lt,
+                        viewport_lt.map(|lt| lt.factor),
                     )),
                     ..BlockObjectOptions::default()
                 },
@@ -1540,7 +1540,7 @@ fn tessellate_entity_inner(
             view_aabb,
             world_per_pixel,
             bg_color,
-            complex_linetype_anno(document, linetype_anno, viewport_lt),
+            complex_linetype_anno(document, linetype_anno, viewport_lt.map(|lt| lt.factor)),
             display_options,
         );
         for w in &mut wires {
@@ -1590,7 +1590,7 @@ fn tessellate_entity_inner(
                     complex_lt_anno: Some(complex_linetype_anno(
                         document,
                         linetype_anno,
-                        viewport_lt,
+                        viewport_lt.map(|lt| lt.factor),
                     )),
                     ..BlockObjectOptions::default()
                 },
@@ -1644,7 +1644,7 @@ fn tessellate_entity_inner(
                         complex_lt_anno: Some(complex_linetype_anno(
                             document,
                             linetype_anno,
-                            viewport_lt,
+                            viewport_lt.map(|lt| lt.factor),
                         )),
                         ..BlockObjectOptions::default()
                     },
@@ -1699,7 +1699,11 @@ fn tessellate_entity_inner(
             pslt_factor,
             BlockObjectOptions {
                 apply_xclip: true,
-                complex_lt_anno: Some(complex_linetype_anno(document, linetype_anno, viewport_lt)),
+                complex_lt_anno: Some(complex_linetype_anno(
+                    document,
+                    linetype_anno,
+                    viewport_lt.map(|lt| lt.factor),
+                )),
                 ..BlockObjectOptions::default()
             },
             display_options,
@@ -1851,7 +1855,7 @@ fn tessellate_entity_inner(
         if bases.iter().any(|wire| wire.element_linetype.is_some()) && !sel {
             let scale = (lt_scale
                 * pslt_factor
-                * complex_linetype_anno(document, linetype_anno, viewport_lt))
+                * complex_linetype_anno(document, linetype_anno, viewport_lt.map(|lt| lt.factor)))
             .max(1e-4);
             let mut walked = Vec::with_capacity(bases.len());
             for wire in bases {
@@ -1881,7 +1885,8 @@ fn tessellate_entity_inner(
         .then(|| crate::catalog::linetypes::resolve_complex_lt(document, lt_name))
         .flatten();
     if let Some(clt) = own_complex {
-        let complex_lt_anno = complex_linetype_anno(document, linetype_anno, viewport_lt);
+        let complex_lt_anno =
+            complex_linetype_anno(document, linetype_anno, viewport_lt.map(|lt| lt.factor));
         if let Some(base) = bases.first() {
             // `base.points` is the double-single HIGH half; at UTM coordinates
             // (−1.2M) that alone quantises to ~0.1, which jitters the complex
@@ -1906,18 +1911,38 @@ fn tessellate_entity_inner(
                     .collect();
                 (path, base.dash_closure, None)
             });
+            let scale = (lt_scale * pslt_factor * complex_lt_anno).max(1e-4);
+            // A pattern under the view's pixel is not walked: the base wires
+            // draw the path, which looks the same there.
+            let period: f64 = clt
+                .segments
+                .iter()
+                .map(|s| {
+                    use crate::catalog::linetypes::LtSegment;
+                    match s {
+                        LtSegment::Dash(l) | LtSegment::Space(l) => f64::from((l * scale).abs()),
+                        _ => 0.0,
+                    }
+                })
+                .sum();
+            let seen = viewport_lt.is_none_or(|lt| period >= lt.min_period);
             // Nothing to walk (pattern blow-up guard): draw the base wires.
-            if let Some(mut wires) = walk_complex_linetype(
-                &base.name,
-                &path,
-                &clt,
-                (lt_scale * pslt_factor * complex_lt_anno).max(1e-4),
-                closure,
-                entity_color,
-                sel,
-                base.line_weight_px,
-                band.as_deref(),
-            ) {
+            let walked = seen
+                .then(|| {
+                    walk_complex_linetype(
+                        &base.name,
+                        &path,
+                        &clt,
+                        scale,
+                        closure,
+                        entity_color,
+                        sel,
+                        base.line_weight_px,
+                        band.as_deref(),
+                    )
+                })
+                .flatten();
+            if let Some(mut wires) = walked {
                 for wire in &mut wires {
                     // Each hairline batch has its own extent. The box index
                     // groups these under the entity for whole-object selection.

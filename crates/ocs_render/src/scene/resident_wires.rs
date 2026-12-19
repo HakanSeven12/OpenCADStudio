@@ -854,7 +854,7 @@ impl Scene {
         let ratio = crate::scene::convert::tess::complex_linetype_anno(
             &self.session.document,
             anno,
-            self.viewport_lt_for(anno_scale_override),
+            self.viewport_lt_for(anno_scale_override).map(|lt| lt.factor),
         );
         (ratio.to_bits() as u64 | 1 << 40).wrapping_mul(0xD6E8_FEB8_6659_FD93)
     }
@@ -998,7 +998,7 @@ impl Scene {
             mix(self
                 .tessellation.viewport_complex_lt
                 .get()
-                .map_or(u64::MAX, |factor| factor.to_bits() as u64));
+                .map_or(u64::MAX, |lt| lt.key()));
         }
         // quantized_wpp removed: GPU analytical rendering for circles/arcs/
         // ellipses makes tessellation zoom-independent, so the resident set is
@@ -1581,7 +1581,7 @@ impl Scene {
             let reference_only = self.session.visibility.reference_only.handles();
             let fades = self.display_settings.display_options;
             move |e: &EntityType, block_cache: Option<&cache::block_cache::BlockCache>| {
-                tessellate_entity(
+                crate::scene::tessellate_entity_in(
                     document,
                     selection,
                     avp,
@@ -1592,7 +1592,7 @@ impl Scene {
                     block_cache,
                     None,
                     None,
-                    viewport_lt,
+                    viewport_lt.as_ref(),
                     reference_only,
                     fades,
                 )

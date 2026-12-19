@@ -190,6 +190,10 @@ pub(super) struct DocumentTab {
     /// thread) checks it before touching the drawing: the tab keeps its id,
     /// the document does not.
     pub(super) document_generation: u64,
+    /// The document generation, edit revision and geometry epoch at which the drawing
+    /// views were last compared with the model, so opening a layout repeats no work while
+    /// nothing in model space has changed.
+    pub(super) drawing_views_seen: Option<(u64, u64, u64)>,
     /// A whole document replaced this tab's content (file open, template new,
     /// system open) and native plugins have not been told yet: the
     /// message boundary (`OpenCADStudio::notify_plugins_document_opened`,
@@ -972,6 +976,7 @@ impl DocumentTab {
             ifccad_session: None,
             edit_revision: 0,
             document_generation: 0,
+            drawing_views_seen: None,
             document_opened_pending: true,
             prev_selection: Vec::new(),
             tab_title: format!("Drawing{}", n),

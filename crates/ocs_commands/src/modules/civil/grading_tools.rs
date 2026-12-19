@@ -853,13 +853,15 @@ impl CadCommand for GradingPickCommand {
             "elevations" => crate::t!("Select object:"),
             // Measured: a point in one of the group's gradings.
             "group" => crate::t!("Select a point in the group:"),
+            // Measured: a style list's Pick from Drawing (Grading Properties).
+            "cutstyle" | "fillstyle" => crate::t!("Select a Grading or [Site]:"),
             _ => crate::t!("Select a grading:"),
         }
         .into_owned()
     }
 
     fn needs_entity_pick(&self) -> bool {
-        self.what != "group"
+        !matches!(self.what, "group" | "cutstyle" | "fillstyle")
     }
 
     fn on_entity_pick(&mut self, handle: document::Handle, pt: DVec3) -> CmdResult {
@@ -873,7 +875,7 @@ impl CadCommand for GradingPickCommand {
 
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
         match self.what {
-            "group" | "elevations" => CmdResult::Dispatch(format!("{GRADING_PICK} {} @ {} {}", self.what, pt.x, pt.y)),
+            "group" | "elevations" | "cutstyle" | "fillstyle" => CmdResult::Dispatch(format!("{GRADING_PICK} {} @ {} {}", self.what, pt.x, pt.y)),
             _ => CmdResult::NeedPoint,
         }
     }

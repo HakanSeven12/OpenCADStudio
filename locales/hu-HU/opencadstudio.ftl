@@ -13373,3 +13373,5 @@ grading-cmd =
     .gr-points-not-yet-implemented = Points: not yet implemented.
     .gr-the-grading-s-group-and-its-cut-and-fill-styles-the-c = The grading's group and its cut and fill styles; the criteria it is made with is shown only.
     .gr-the-group-s-automatic-surface-its-tessellation-and-it = The group's automatic surface, its tessellation and its volume base surface.
+    .gr-there-must-be-at-least-two-groups-to-run-this-command = There must be at least two groups to run this command.
+    .gr-select-a-grading-or-site = Select a Grading or [Site]:

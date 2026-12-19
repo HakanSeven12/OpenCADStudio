@@ -447,6 +447,8 @@ pub enum GradingDialogMsg {
     FillStyle(String),
     /// Grading Properties' Select a Grading.
     SelectGrading,
+    /// A style list's Pick from Drawing (`true`: the fill style).
+    PickStyle(bool),
     Apply,
     EditorParam(ParamKey, String),
     EditorSurface(String),
@@ -1138,8 +1140,18 @@ fn view_grading_props(w: &GradingPropsWindow) -> Element<'_, Message> {
         card(
             t!("Styles").into_owned(),
             column![
-                labelled(t!("Cut style").into_owned(), choice(w.styles.get(w.cut_style).cloned().unwrap_or_default(), styles.clone(), Some(GradingDialogMsg::CutStyle))),
-                labelled(t!("Fill style").into_owned(), choice(w.styles.get(w.fill_style).cloned().unwrap_or_default(), styles, Some(GradingDialogMsg::FillStyle))),
+                labelled(
+                    t!("Cut style").into_owned(),
+                    row![choice(w.styles.get(w.cut_style).cloned().unwrap_or_default(), styles.clone(), Some(GradingDialogMsg::CutStyle)), icon_button(PICK_ICON, Some(GradingDialogMsg::PickStyle(false)))]
+                        .spacing(6)
+                        .align_y(iced::Center),
+                ),
+                labelled(
+                    t!("Fill style").into_owned(),
+                    row![choice(w.styles.get(w.fill_style).cloned().unwrap_or_default(), styles, Some(GradingDialogMsg::FillStyle)), icon_button(PICK_ICON, Some(GradingDialogMsg::PickStyle(true)))]
+                        .spacing(6)
+                        .align_y(iced::Center),
+                ),
             ]
             .spacing(6),
         ),

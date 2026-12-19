@@ -10107,6 +10107,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Points: not yet implemented." => Some(("grading-cmd", "gr-points-not-yet-implemented")),
         "The grading's group and its cut and fill styles; the criteria it is made with is shown only." => Some(("grading-cmd", "gr-the-grading-s-group-and-its-cut-and-fill-styles-the-c")),
         "The group's automatic surface, its tessellation and its volume base surface." => Some(("grading-cmd", "gr-the-group-s-automatic-surface-its-tessellation-and-it")),
+        "There must be at least two groups to run this command." => Some(("grading-cmd", "gr-there-must-be-at-least-two-groups-to-run-this-command")),
+        "Select a Grading or [Site]:" => Some(("grading-cmd", "gr-select-a-grading-or-site")),
         _ => None,
     }
 }

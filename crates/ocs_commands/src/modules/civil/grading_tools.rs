@@ -250,7 +250,7 @@ pub fn station_text(s: f64, unit: &str) -> String {
 }
 
 /// A typed station: "40", "0+040" or "0+040.00m".
-fn read_station(text: &str, unit: &str) -> Option<f64> {
+pub fn read_station(text: &str, unit: &str) -> Option<f64> {
     let t = text.trim().trim_end_matches(unit).trim();
     // The typed text and its unit come upper-cased.
     let base = if unit.eq_ignore_ascii_case("m") { 1000.0 } else { 100.0 };
@@ -855,13 +855,17 @@ impl CadCommand for GradingPickCommand {
             "group" => crate::t!("Select a point in the group:"),
             // Measured: a style list's Pick from Drawing (Grading Properties).
             "cutstyle" | "fillstyle" => crate::t!("Select a Grading or [Site]:"),
+            // Measured: the Grading Elevation Editor's Insert Elevation
+            // Point and Relative to surface pick.
+            "elevpoint" => crate::t!("Specify point:"),
+            "relsurface" => crate::t!("Select Surface:"),
             _ => crate::t!("Select a grading:"),
         }
         .into_owned()
     }
 
     fn needs_entity_pick(&self) -> bool {
-        !matches!(self.what, "group" | "cutstyle" | "fillstyle")
+        !matches!(self.what, "group" | "cutstyle" | "fillstyle" | "elevpoint")
     }
 
     fn options(&self) -> Vec<CmdOption> {
@@ -889,7 +893,7 @@ impl CadCommand for GradingPickCommand {
 
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
         match self.what {
-            "group" | "elevations" | "cutstyle" | "fillstyle" => CmdResult::Dispatch(format!("{GRADING_PICK} {} @ {} {}", self.what, pt.x, pt.y)),
+            "group" | "elevations" | "cutstyle" | "fillstyle" | "elevpoint" => CmdResult::Dispatch(format!("{GRADING_PICK} {} @ {} {}", self.what, pt.x, pt.y)),
             _ => CmdResult::NeedPoint,
         }
     }

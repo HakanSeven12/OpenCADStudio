@@ -13,13 +13,14 @@ use super::surfaces::{arch, arch_entity, layer_colours, new_layer, site_of, surf
 use crate::app::{Message, ModalKind, OpenCADStudio};
 use crate::command::CadCommand;
 use crate::modules::civil::grading_tools::{
-    CreateGradingCommand, Criteria, CriteriaTarget, GradingDeleteCommand, GradingInfillCommand, GradingPickCommand, Slope, GRADING_BUTTON, GRADING_CREATE, GRADING_DELETE, GRADING_FEATURE, GRADING_INFILL, GRADING_PICK,
+    AtFor, CreateGradingCommand, Criteria, CriteriaTarget, GradingAtCommand, GradingInfillCommand, GradingPickCommand, GradingTransitionCommand, Slope, GRADING_AT, GRADING_BUTTON, GRADING_CREATE, GRADING_EDIT,
+    GRADING_FEATURE, GRADING_INFILL, GRADING_PICK, GRADING_SIDE, GRADING_STATION, GRADING_TRANSITION,
 };
 use crate::scene::grading;
 use crate::ui::dock::PanelId;
 use crate::ui::window::grading_dialogs::{
-    button_label, menu_items, set_lock, set_param, AutoBalanceWindow, CreateGroupWindow, CriteriaSetWindow, CriteriaWindow, GradingDialogMsg as G, GradingDoc, GradingMenu, GradingTools, GradingWindow, LayerWindow, SelectGroupWindow,
-    SelectSurfaceWindow, ToolNames, VolumeTools,
+    button_label, menu_items, set_lock, set_param, AutoBalanceWindow, CreateGroupWindow, CriteriaSetWindow, CriteriaWindow, ElevationEditor, ElevationMsg, ElevationRow, GradingDialogMsg as G, GradingDoc, GradingEditor, GradingMenu,
+    GradingPropsWindow, GradingTools, GradingWindow, GroupPropsWindow, LayerWindow, ParamKey, SelectGroupWindow, SelectSurfaceWindow, ToolNames, VolumeTools,
 };
 use crate::ui::window::parcel_dialogs::Multiline;
 use crate::ui::window::surface_dialogs::{template_name, LayerList, NameStep, ObjectLayerStep, Purpose, SurfaceDialogMsg as M, NEXT_COUNTER};
@@ -30,6 +31,15 @@ enum Then {
     CreateGrading,
     Infill,
     Volume,
+    CopyGrading,
+    Transition,
+    /// The prompt for a point in a grading asks again (Site's window,
+    /// Grading Properties).
+    Resume(AtFor),
+    /// The gradings picked move to the group chosen.
+    ChangeGroup,
+    /// Grading Group Properties of the group chosen.
+    GroupProps,
 }
 
 /// The windows and pallets of the menu and each drawing's pallet state.
@@ -39,8 +49,14 @@ pub struct GradingDialogs {
     pub windows: Vec<GradingWindow>,
     pub tools: GradingTools,
     pub volume: VolumeTools,
+    pub editor: GradingEditor,
+    pub elevations: ElevationEditor,
     docs: HashMap<u64, GradingDoc>,
     then: Option<Then>,
+    /// Copy Create Grading's source values.
+    copying: Option<Criteria>,
+    /// Change Grading Group's gradings.
+    picked: Vec<Handle>,
 }
 
 /// The grading layer the pallet starts with (measured).
@@ -197,7 +213,7 @@ fn tin_surfaces(doc: &document::Document) -> Vec<(String, u64, String)> {
     doc.entities()
         .filter_map(|e| {
             let a = arch_entity(e).filter(|a| a.dxf_name == "AECC_TIN_SURFACE")?;
-            Some((surface_name(a), e.common().handle.value(), String::new()))
+            Some((surface_name(a), e.common().handle.value(), super::composite_surface::description_of(doc, e.common().handle)))
         })
         .collect()
 }
@@ -211,15 +227,19 @@ fn surface_text(doc: &document::Document, surface: Option<u64>) -> String {
     surface.and_then(|s| doc.get_entity(Handle::new(s))).and_then(arch_entity).map(surface_name).unwrap_or_default()
 }
 
-/// The drawing's grading style named `name`, else its first one.
-fn grading_style(doc: &document::Document, name: &str) -> String {
-    let styles: Vec<String> = doc
-        .objects
+/// The drawing's grading styles by name.
+fn grading_style_names(doc: &document::Document) -> Vec<String> {
+    doc.objects
         .values()
         .filter_map(arch)
         .filter(|a| a.dxf_name == "AECC_GRADING_STYLE")
         .filter_map(|a| a.decode().strings.into_iter().next().filter(|s| !s.is_empty()))
-        .collect();
+        .collect()
+}
+
+/// The drawing's grading style named `name`, else its first one.
+fn grading_style(doc: &document::Document, name: &str) -> String {
+    let styles = grading_style_names(doc);
     styles.iter().find(|s| *s == name).or(styles.first()).cloned().unwrap_or_default()
 }
 
@@ -353,6 +373,15 @@ impl OpenCADStudio {
         self.active_modal = Some(ModalKind::Grading);
     }
 
+    /// Grading Group Properties' surface shown again (made or cleared).
+    fn grading_group_props_refresh(&mut self) {
+        let doc = &self.tabs[self.active_tab].scene.session.document;
+        if let Some(GradingWindow::GroupProps(w)) = self.dialogs.grading_dialogs.windows.last_mut() {
+            let surface = grading::group_surfaces(doc, Handle::new(w.group)).0;
+            w.surface = surface.map(|s| surface_text(doc, Some(s.value())));
+        }
+    }
+
     /// Cancel or ✕ of the window on top: its step closes, else the window
     /// (back to the one under it; `true` while one is left).
     pub(in crate::app) fn grading_window_closed(&mut self) -> bool {
@@ -370,13 +399,31 @@ impl OpenCADStudio {
                 }
                 return true;
             }
+            // Cancel takes back what the window made (measured: the
+            // surface made from it too).
+            Some(GradingWindow::GroupProps(w)) => {
+                let depth = w.undo_depth;
+                d.windows.pop();
+                #[cfg(not(target_arch = "wasm32"))]
+                self.roll_back_to_undo_depth(depth);
+                #[cfg(target_arch = "wasm32")]
+                let _ = depth;
+                self.reset_modal_geometry();
+                return !self.dialogs.grading_dialogs.windows.is_empty();
+            }
             _ => {}
         }
         d.windows.pop();
         if d.windows.is_empty() {
-            d.then = None;
+            d.picked.clear();
+            // Measured: Site's window and Grading Properties give the
+            // prompt back on Cancel too.
+            if let Some(Then::Resume(what)) = d.then.take() {
+                let i = self.active_tab;
+                self.run_grading_command(i, Box::new(GradingAtCommand::new(what)));
+            }
         }
-        !d.windows.is_empty()
+        !self.dialogs.grading_dialogs.windows.is_empty()
     }
 
     /// OK of the window on top: it closes; the one under it shows, or what
@@ -398,13 +445,17 @@ impl OpenCADStudio {
             Some(Then::CreateGrading) => self.start_create_grading(),
             Some(Then::Infill) => self.start_grading_infill(),
             Some(Then::Volume) => self.open_grading_volume_tools(),
-            None => {}
+            Some(Then::CopyGrading) => self.start_grading_at(AtFor::Copy),
+            Some(Then::Transition) => self.start_grading_transition(),
+            Some(Then::Resume(what)) => self.start_grading_at(what),
+            Some(Then::ChangeGroup) | Some(Then::GroupProps) | None => {}
         }
     }
 
     /// A group's Create Surface closed (made or not): the windows under it
     /// show again, or what waited for the group runs.
     pub(in crate::app) fn grading_resume(&mut self) {
+        self.grading_group_props_refresh();
         let group = self.grading_doc().group;
         if let Some(GradingWindow::SelectGroup(w)) = self.dialogs.grading_dialogs.windows.last_mut() {
             let doc = &self.tabs[self.active_tab].scene.session.document;
@@ -573,11 +624,18 @@ impl OpenCADStudio {
     }
 
     /// Grading Volume Tools: the group's volumes; without a current group
-    /// Select Grading Group first.
+    /// Select Grading Group first, without the group's surface and volume
+    /// base surface a message (measured) and no pallet.
     pub(in crate::app) fn open_grading_volume_tools(&mut self) {
-        if self.grading_group().is_none() {
+        let Some(group) = self.grading_group() else {
             self.dialogs.grading_dialogs.then = Some(Then::Volume);
             return self.open_select_grading_group();
+        };
+        let doc = &self.tabs[self.active_tab].scene.session.document;
+        if let (None, _) | (_, None) = grading::group_surfaces(doc, Handle::new(group)) {
+            self.palettes.traverse_notice = Some(("Grading Volume Tools", crate::t!("Surfaces must be set in the Grading Group Properties to compute volumes").into_owned(), 1));
+            self.active_modal = Some(ModalKind::TraverseNotice);
+            return;
         }
         let step = self.length_text(1.0);
         let v = &mut self.dialogs.grading_dialogs.volume;
@@ -598,15 +656,13 @@ impl OpenCADStudio {
         self.grading_history(String::new());
     }
 
-    /// The group's cut, fill and net against its volume base surface (else
-    /// the target surface), as a new history row on top.
+    /// The group's cut, fill and net against its volume base surface, as a
+    /// new history row on top.
     fn grading_history(&mut self, description: String) {
         let Some(group) = self.grading_group() else { return };
-        let surface = self.grading_surface();
         let doc = &self.tabs[self.active_tab].scene.session.document;
-        let base = grading::group_surfaces(doc, Handle::new(group)).1.or(surface.map(Handle::new));
-        let Some(base) = base else {
-            self.command_line.push_error(&crate::t!("The grading group has no volume base surface; set the target surface."));
+        let Some(base) = grading::group_surfaces(doc, Handle::new(group)).1 else {
+            self.command_line.push_error(&crate::t!("Surfaces must be set in the Grading Group Properties to compute volumes"));
             return;
         };
         match grading::volumes(doc, Handle::new(group), base) {
@@ -631,10 +687,11 @@ impl OpenCADStudio {
         }
     }
 
-    /// Raise (`up`) or Lower by the step.
+    /// Raise (`up`) or Lower the entire group by the step (Selection
+    /// leaves it disabled, measured).
     fn grading_raise(&mut self, up: bool) {
         if self.dialogs.grading_dialogs.volume.selection {
-            return self.command_line.push_error(&crate::tf!("{}: not yet implemented.", crate::t!("Selection")));
+            return;
         }
         let Some(group) = self.grading_group() else { return };
         let step = crate::entities::common::parse_typed_length(&self.dialogs.grading_dialogs.volume.step).filter(|v| v.is_finite() && *v > 0.0);
@@ -675,11 +732,11 @@ impl OpenCADStudio {
             }
         };
         let Some(required) = volume_of(&self.tabs[i].scene.session.document, &w.required) else { return fail(self, crate::t!("Invalid input").into_owned()) };
-        let (Some(group), surface) = (self.grading_group(), self.grading_surface()) else { return };
+        let Some(group) = self.grading_group() else { return };
         let group = Handle::new(group);
         let doc = &self.tabs[i].scene.session.document;
-        let Some(base) = grading::group_surfaces(doc, group).1.or(surface.map(Handle::new)) else {
-            return fail(self, crate::t!("The grading group has no volume base surface; set the target surface.").into_owned());
+        let Some(base) = grading::group_surfaces(doc, group).1 else {
+            return fail(self, crate::t!("Surfaces must be set in the Grading Group Properties to compute volumes").into_owned());
         };
         self.push_undo_snapshot(i, "GRADINGVOLUMETOOLS");
         let doc = &mut self.tabs[i].scene.session.document;
@@ -738,7 +795,7 @@ impl OpenCADStudio {
     /// criteria to a surface, the target surface (a message, then Select
     /// Surface); then the command's prompts.
     pub(in crate::app) fn start_create_grading(&mut self) {
-        let i = self.active_tab;
+        self.dialogs.grading_dialogs.copying = None;
         if self.grading_group().is_none() {
             self.dialogs.grading_dialogs.then = Some(Then::CreateGrading);
             return self.open_create_grading_group();
@@ -751,9 +808,7 @@ impl OpenCADStudio {
             self.active_modal = Some(ModalKind::TraverseNotice);
             return;
         }
-        let d = self.grading_doc();
-        let c = CreateGradingCommand::new(criteria, d.precision, d.unit);
-        self.run_grading_command(i, Box::new(c));
+        self.grading_prompts(|c| c);
     }
 
     fn run_grading_command(&mut self, i: usize, c: Box<dyn CadCommand>) {
@@ -762,73 +817,125 @@ impl OpenCADStudio {
         self.tabs[i].active_cmd = Some(c);
     }
 
-    /// The feature picked: a feature line goes on to the side.
-    fn grading_feature(&mut self, args: &str) {
+    /// The criteria the prompts start from: Copy Create Grading's source,
+    /// else the pallet's.
+    fn grading_criteria(&mut self) -> Option<Criteria> {
+        match self.dialogs.grading_dialogs.copying.clone() {
+            Some(c) => Some(c),
+            None => self.grading_doc().current().cloned(),
+        }
+    }
+
+    /// Create Grading (or Copy Create Grading) at its first prompt, or at
+    /// the step `at` sets.
+    fn grading_prompts(&mut self, at: impl FnOnce(CreateGradingCommand) -> CreateGradingCommand) {
         let i = self.active_tab;
-        let Some(criteria) = self.grading_doc().current().cloned() else { return };
+        let Some(criteria) = self.grading_criteria() else { return };
+        let copying = self.dialogs.grading_dialogs.copying.is_some();
         let d = self.grading_doc();
         let c = CreateGradingCommand::new(criteria, d.precision, d.unit);
+        let c = if copying { c.copying() } else { c };
+        self.run_grading_command(i, Box::new(at(c)));
+    }
+
+    /// The footprint a pick names: `<handle hex>` or `@<typed point>` (the
+    /// feature line within a pick box of it).
+    fn picked_footprint(&self, args: &str) -> Option<Handle> {
+        let i = self.active_tab;
         let doc = &self.tabs[i].scene.session.document;
         let picked = match args.trim().strip_prefix('@') {
-            // A typed point: the feature line within a pick box of it.
             Some(typed) => crate::entities::coord_parse::parse_coord(typed).and_then(|(p, _)| {
                 let tolerance = self.tabs[i].scene.world_per_pixel().map_or(0.0, |w| w as f64) * 5.0;
                 grading::footprint_at(doc, [p.x, p.y], tolerance.max(1e-6))
             }),
             None => u64::from_str_radix(args.trim(), 16).ok().map(Handle::new),
         };
-        match picked.filter(|h| doc.get_entity(*h).is_some_and(grading::is_footprint)) {
-            Some(h) => self.run_grading_command(i, Box::new(c.with_footprint(h.value()))),
+        picked.filter(|h| doc.get_entity(*h).is_some_and(grading::is_footprint))
+    }
+
+    /// The feature picked: a feature line goes on to the side.
+    fn grading_feature(&mut self, args: &str) {
+        match self.picked_footprint(args) {
+            Some(h) => self.grading_prompts(|c| c.with_footprint(h.value())),
             None => {
                 self.command_line.push_error(&crate::t!("*Invalid selection*"));
                 self.command_line.push_output(&crate::t!("Expects a point or Last/FIlter"));
-                self.run_grading_command(i, Box::new(c));
+                self.grading_prompts(|c| c);
             }
+        }
+    }
+
+    /// The side picked: the range is asked at once when the side is graded
+    /// already (measured), else "Apply to entire length?".
+    fn grading_side(&mut self, args: &str) {
+        let parts: Vec<&str> = args.split_whitespace().collect();
+        let num = |k: usize| parts.get(k).and_then(|v| v.parse::<f64>().ok());
+        let (Some(footprint), Some(x), Some(y)) = (parts.first().and_then(|h| u64::from_str_radix(h, 16).ok()), num(1), num(2)) else { return };
+        let doc = &self.tabs[self.active_tab].scene.session.document;
+        let Some(side) = grading::side_of(doc, Handle::new(footprint), [x, y]) else {
+            self.command_line.push_error(&crate::t!("The grading side cannot be found."));
+            return self.grading_prompts(|c| c);
+        };
+        let graded = grading::side_graded(doc, Handle::new(footprint), side);
+        self.grading_prompts(|c| c.with_footprint(footprint).at_side(glam::DVec3::new(x, y, 0.0), graded));
+    }
+
+    /// A start or end point picked: its station is asked (measured).
+    fn grading_station(&mut self, args: &str) {
+        let parts: Vec<&str> = args.split_whitespace().collect();
+        let num = |k: usize| parts.get(k).and_then(|v| v.parse::<f64>().ok());
+        let (Some(which), Some(footprint), Some(sx), Some(sy), Some(start), Some(x), Some(y)) =
+            (parts.first().copied(), parts.get(1).and_then(|h| u64::from_str_radix(h, 16).ok()), num(2), num(3), num(4), num(5), num(6))
+        else {
+            return;
+        };
+        let doc = &self.tabs[self.active_tab].scene.session.document;
+        let Some(station) = grading::chainage_of(doc, Handle::new(footprint), [x, y]) else {
+            self.command_line.push_error(&crate::t!("The points are not on the feature."));
+            return self.grading_prompts(|c| c);
+        };
+        let side = glam::DVec3::new(sx, sy, 0.0);
+        self.grading_prompts(|c| {
+            let c = c.with_footprint(footprint).at_side(side, true);
+            if which == "S" { c.at_start(station) } else { c.at_end(start, station) }
+        });
+    }
+
+    /// The styles a new grading of `target` gets: cut and fill, or the
+    /// one style twice.
+    fn grading_styles(&self, cut_fill: bool) -> [String; 2] {
+        let doc = &self.tabs[self.active_tab].scene.session.document;
+        match cut_fill {
+            true => [grading_style(doc, "Cut Slope Display"), grading_style(doc, "Fill Slope Display")],
+            false => [grading_style(doc, "Residential Grading Display"), grading_style(doc, "Residential Grading Display")],
         }
     }
 
     /// Every answer given: the grading, then "Select the feature:" again.
     fn grading_create(&mut self, args: &str) {
         let i = self.active_tab;
-        let Some(criteria) = self.grading_doc().current().cloned() else { return };
+        let Some(criteria) = self.grading_criteria() else { return };
         let (Some(group), surface) = (self.grading_group(), self.grading_surface()) else { return };
         let layer = self.grading_doc().layer.clone();
         let parts: Vec<&str> = args.split_whitespace().collect();
         let num = |k: usize| parts.get(k).and_then(|v| v.parse::<f64>().ok());
-        let (Some(footprint), Some(sx), Some(sy), Some(value), Some(cut), Some(fill), Some(slope)) =
-            (parts.first().and_then(|h| u64::from_str_radix(h, 16).ok()).map(Handle::new), num(1), num(2), num(3), num(4), num(5), num(6))
+        let (Some(footprint), Some(sx), Some(sy), Some(value), Some(cut), Some(fill), Some(slope), Some(grades)) =
+            (parts.first().and_then(|h| u64::from_str_radix(h, 16).ok()).map(Handle::new), num(1), num(2), num(3), num(4), num(5), num(6), parts.get(7))
         else {
             return;
         };
-        if parts.get(7) == Some(&"M") {
+        if parts.get(8) == Some(&"M") {
             self.command_line.push_output(&crate::tf!("Grading Criteria:  {}", criteria.name));
         }
         let doc = &self.tabs[i].scene.session.document;
-        let range = match parts.get(8).copied() {
-            Some("P") => match (num(9), num(10), num(11), num(12)) {
-                (Some(x0), Some(y0), Some(x1), Some(y1)) => grading::chainage_of(doc, footprint, [x0, y0]).zip(grading::chainage_of(doc, footprint, [x1, y1])).map(|(a, b)| (a.min(b), a.max(b))),
-                _ => None,
-            },
-            Some("L") => match (num(9), num(10), num(11)) {
-                (Some(x0), Some(y0), Some(l)) => grading::chainage_of(doc, footprint, [x0, y0]).map(|a| (a, a + l)),
-                _ => None,
-            },
+        let range = match (parts.get(9).copied(), num(10), num(11)) {
+            (Some("S"), Some(a), Some(b)) => Some((a.min(b), a.max(b))),
             _ => None,
         };
-        let restart = |s: &mut Self, c: Criteria| {
-            let d = s.grading_doc();
-            let command = CreateGradingCommand::new(c, d.precision, d.unit);
-            s.run_grading_command(i, Box::new(command));
-        };
-        let whole = parts.get(8) == Some(&"W");
         let Some(side) = grading::side_of(doc, footprint, [sx, sy]) else {
             self.command_line.push_error(&crate::t!("The grading side cannot be found."));
-            return restart(self, criteria);
+            return self.grading_prompts(|c| c);
         };
-        if !whole && range.is_none() {
-            self.command_line.push_error(&crate::t!("The points are not on the feature."));
-            return restart(self, criteria);
-        }
         let target = match criteria.target {
             CriteriaTarget::Surface => grading::Target::Surface(Handle::new(surface.unwrap_or(0))),
             CriteriaTarget::Elevation => grading::Target::Elevation(value),
@@ -836,12 +943,21 @@ impl OpenCADStudio {
             CriteriaTarget::Distance => grading::Target::Distance(value),
         };
         let spec = grading::Spec { target, cut_grade: 1.0 / cut, fill_grade: 1.0 / fill, grade: 1.0 / slope, side, range };
-        let link = grading::Link { footprint, group: Handle::new(group), criteria: criteria.name.clone(), spec };
+        let flags: Vec<bool> = grades.chars().map(|c| c == '1').collect();
+        let styles = self.grading_styles(criteria.target.cut_fill());
+        let link = grading::Link {
+            footprint,
+            group: Handle::new(group),
+            criteria: criteria.name.clone(),
+            spec,
+            grades: [0, 1, 2].map(|k| flags.get(k).copied().unwrap_or(false)),
+            styles,
+        };
         self.push_undo_snapshot(i, "CREATEGRADING");
         if !self.ensure_layer(i, &layer) {
             self.discard_last_undo_entry(i);
             self.command_line.push_error(&crate::t!("The layer cannot be made."));
-            return restart(self, criteria);
+            return self.grading_prompts(|c| c);
         }
         let doc = &mut self.tabs[i].scene.session.document;
         match grading::create(doc, link, &layer) {
@@ -856,8 +972,64 @@ impl OpenCADStudio {
             }
         }
         // The entered values stay with this grading; the criteria keeps its own.
-        let Some(criteria) = self.grading_doc().current().cloned() else { return };
-        restart(self, criteria);
+        self.grading_prompts(|c| c);
+    }
+
+    /// The values grading `link` keeps, as a criteria (the pallet's of its
+    /// name for what the grading does not keep).
+    fn criteria_of_link(&mut self, link: &grading::Link) -> Option<Criteria> {
+        let (target, value) = match link.spec.target {
+            grading::Target::Surface(_) => (CriteriaTarget::Surface, 0.0),
+            grading::Target::Elevation(e) => (CriteriaTarget::Elevation, e),
+            grading::Target::RelativeElevation(d) => (CriteriaTarget::RelativeElevation, d),
+            grading::Target::Distance(d) => (CriteriaTarget::Distance, d),
+            grading::Target::Transition(..) => return None,
+        };
+        let d = self.grading_doc();
+        let mut c = d.sets.iter().flat_map(|s| s.1.iter()).find(|c| c.name == link.criteria && c.target == target).cloned().unwrap_or_else(|| Criteria::basic(&link.criteria, target, value));
+        c.value = value;
+        let ratio = |g: f64| if g.is_finite() && g > 0.0 { 1.0 / g } else { 2.0 };
+        (c.cut.ratio, c.fill.ratio, c.slope.ratio) = (ratio(link.spec.cut_grade), ratio(link.spec.fill_grade), ratio(link.spec.grade));
+        (c.cut.grade, c.fill.grade, c.slope.grade) = (link.grades[0], link.grades[1], link.grades[2]);
+        Some(c)
+    }
+
+    /// Edit Grading's values: the grading worked out with them, then the
+    /// prompt for a grading again.
+    fn grading_edit(&mut self, args: &str) {
+        let i = self.active_tab;
+        let parts: Vec<&str> = args.split_whitespace().collect();
+        let num = |k: usize| parts.get(k).and_then(|v| v.parse::<f64>().ok());
+        let (Some(grading), Some(value), Some(cut), Some(fill), Some(slope), Some(grades)) =
+            (parts.first().and_then(|h| u64::from_str_radix(h, 16).ok()).map(Handle::new), num(1), num(2), num(3), num(4), parts.get(5))
+        else {
+            return;
+        };
+        let doc = &self.tabs[i].scene.session.document;
+        if let Some(mut link) = doc.get_entity(grading).and_then(grading::link_of) {
+            link.spec.target = match link.spec.target {
+                grading::Target::Elevation(_) => grading::Target::Elevation(value),
+                grading::Target::RelativeElevation(_) => grading::Target::RelativeElevation(value),
+                grading::Target::Distance(_) => grading::Target::Distance(value),
+                t => t,
+            };
+            (link.spec.cut_grade, link.spec.fill_grade, link.spec.grade) = (1.0 / cut, 1.0 / fill, 1.0 / slope);
+            let flags: Vec<bool> = grades.chars().map(|c| c == '1').collect();
+            link.grades = [0, 1, 2].map(|k| flags.get(k).copied().unwrap_or(false));
+            self.push_undo_snapshot(i, "EDITGRADING");
+            match grading::set_link(&mut self.tabs[i].scene.session.document, grading, link) {
+                Ok(()) => {
+                    self.tabs[i].dirty = true;
+                    self.tabs[i].scene.bump_geometry();
+                    self.grading_modified();
+                }
+                Err(e) => {
+                    self.discard_last_undo_entry(i);
+                    self.command_line.push_error(&e);
+                }
+            }
+        }
+        self.run_grading_command(i, Box::new(GradingAtCommand::new(AtFor::Edit)));
     }
 
     /// CREATEGRADINGINFILL: needs a group (Create Grading Group first).
@@ -899,21 +1071,53 @@ impl OpenCADStudio {
         }
     }
 
-    /// Delete Grading: "Select a point in the grading or [Site]:".
-    pub(in crate::app) fn start_grading_delete(&mut self) {
+    /// The prompt for a point in a grading. Copy Create Grading (and
+    /// Create Transition) need a group, as Create Grading.
+    pub(in crate::app) fn start_grading_at(&mut self, what: AtFor) {
+        if what == AtFor::Copy && self.grading_group().is_none() {
+            self.dialogs.grading_dialogs.then = Some(Then::CopyGrading);
+            return self.open_create_grading_group();
+        }
+        self.dialogs.grading_dialogs.picked.clear();
         let i = self.active_tab;
-        self.run_grading_command(i, Box::new(GradingDeleteCommand));
+        self.run_grading_command(i, Box::new(GradingAtCommand::new(what)));
     }
 
-    fn grading_delete(&mut self, args: &str) {
+    /// A point in a grading (`<for> <x> <y> [M]`), Site (`<for> SITE`) or
+    /// Multiple's Enter (`<for> END`).
+    fn grading_at(&mut self, args: &str) {
         let i = self.active_tab;
-        let mut xy = args.split_whitespace().filter_map(|v| v.parse::<f64>().ok());
-        let (Some(x), Some(y)) = (xy.next(), xy.next()) else { return };
+        let parts: Vec<&str> = args.split_whitespace().collect();
+        let Some(what) = parts.first().and_then(|k| AtFor::from_key(k)) else { return };
+        let again = |s: &mut Self, multiple: bool| {
+            let c = GradingAtCommand::new(what);
+            s.run_grading_command(i, Box::new(if multiple { c.multiple() } else { c }));
+        };
+        match parts.get(1).copied() {
+            // Measured: Site shows Select Grading Group, then the prompt again.
+            Some("SITE") => {
+                self.dialogs.grading_dialogs.then = Some(Then::Resume(what));
+                return self.open_select_grading_group();
+            }
+            Some("END") => {
+                if !self.dialogs.grading_dialogs.picked.is_empty() {
+                    self.dialogs.grading_dialogs.then = Some(Then::ChangeGroup);
+                    self.open_select_grading_group();
+                }
+                return;
+            }
+            _ => {}
+        }
+        let multiple = parts.get(3) == Some(&"M");
+        let (Some(x), Some(y)) = (parts.get(1).and_then(|v| v.parse::<f64>().ok()), parts.get(2).and_then(|v| v.parse::<f64>().ok())) else { return };
         // The pick's reach: a share of the view's height, as the cloud pick.
         let reach = self.tabs[i].scene.view_state.camera.borrow().ortho_size() as f64 * 2.0 * 0.01;
         let doc = &self.tabs[i].scene.session.document;
-        match member_at(doc, [x, y], reach) {
-            Some(member) => {
+        // Measured: a point in no grading asks again without a message.
+        let Some(member) = member_at(doc, [x, y], reach) else { return again(self, multiple) };
+        let link = doc.get_entity(member).and_then(grading::link_of);
+        match what {
+            AtFor::Delete => {
                 self.push_undo_snapshot(i, "DELETEGRADING");
                 let doc = &mut self.tabs[i].scene.session.document;
                 match grading::delete(doc, member) {
@@ -927,10 +1131,124 @@ impl OpenCADStudio {
                         self.command_line.push_error(&e);
                     }
                 }
+                again(self, false);
             }
-            None => self.command_line.push_error(&crate::t!("No grading there.")),
+            AtFor::Edit => match link.as_ref().and_then(|l| self.criteria_of_link(l)) {
+                Some(c) => {
+                    let d = self.grading_doc();
+                    let command = CreateGradingCommand::new(c, d.precision, d.unit).editing(member.value());
+                    self.run_grading_command(i, Box::new(command));
+                }
+                None => again(self, false),
+            },
+            AtFor::Copy => match link.as_ref().and_then(|l| self.criteria_of_link(l)) {
+                Some(c) => {
+                    self.command_line.push_output(&crate::tf!("Grading Criteria:  {}", c.name));
+                    self.dialogs.grading_dialogs.copying = Some(c);
+                    self.grading_prompts(|c| c);
+                }
+                None => again(self, false),
+            },
+            AtFor::Properties => match link {
+                Some(l) => self.open_grading_props(member, &l),
+                None => again(self, false),
+            },
+            AtFor::Editor => match link.filter(|l| !matches!(l.spec.target, grading::Target::Transition(..))) {
+                Some(_) => self.open_grading_editor(member),
+                None => again(self, false),
+            },
+            AtFor::ChangeGroup => {
+                let picked = &mut self.dialogs.grading_dialogs.picked;
+                if !picked.contains(&member) {
+                    picked.push(member);
+                }
+                match multiple {
+                    true => again(self, true),
+                    false => {
+                        self.dialogs.grading_dialogs.then = Some(Then::ChangeGroup);
+                        self.open_select_grading_group();
+                    }
+                }
+            }
         }
-        self.run_grading_command(i, Box::new(GradingDeleteCommand));
+    }
+
+    /// Change Grading Group's OK: the gradings picked join `group`.
+    fn grading_change_group(&mut self, group: u64) {
+        let i = self.active_tab;
+        let picked = std::mem::take(&mut self.dialogs.grading_dialogs.picked);
+        self.push_undo_snapshot(i, "CHANGEGRADINGGROUP");
+        let doc = &mut self.tabs[i].scene.session.document;
+        // Each is checked before it moves; one refused leaves the others
+        // moved (undone as one step).
+        let failed = picked.iter().find_map(|h| grading::move_to_group(doc, *h, Handle::new(group)).err());
+        self.tabs[i].dirty = true;
+        self.tabs[i].scene.bump_geometry();
+        self.grading_modified();
+        if let Some(e) = failed {
+            self.command_line.push_error(&e);
+        }
+    }
+
+    /// CREATEGRADINGTRANSITION: needs a group, as Create Grading.
+    pub(in crate::app) fn start_grading_transition(&mut self) {
+        if self.grading_group().is_none() {
+            self.dialogs.grading_dialogs.then = Some(Then::Transition);
+            return self.open_create_grading_group();
+        }
+        let i = self.active_tab;
+        self.run_grading_command(i, Box::new(GradingTransitionCommand::new()));
+    }
+
+    /// Create Transition's feature (`F …`) or location (`L <footprint> <x>
+    /// <y>`): the gap round the location filled, then "Select the
+    /// feature:" again (measured; no values asked, none told when there is
+    /// no gap).
+    fn grading_transition(&mut self, args: &str) {
+        let i = self.active_tab;
+        let (kind, rest) = args.trim().split_once(' ').unwrap_or((args.trim(), ""));
+        if kind == "F" {
+            let command = match self.picked_footprint(rest) {
+                Some(h) => GradingTransitionCommand::with_footprint(h.value()),
+                None => {
+                    self.command_line.push_error(&crate::t!("*Invalid selection*"));
+                    self.command_line.push_output(&crate::t!("Expects a point or Last/FIlter"));
+                    GradingTransitionCommand::new()
+                }
+            };
+            return self.run_grading_command(i, Box::new(command));
+        }
+        let parts: Vec<&str> = rest.split_whitespace().collect();
+        let num = |k: usize| parts.get(k).and_then(|v| v.parse::<f64>().ok());
+        let (Some(footprint), Some(x), Some(y), Some(group)) = (parts.first().and_then(|h| u64::from_str_radix(h, 16).ok()).map(Handle::new), num(1), num(2), self.grading_group()) else { return };
+        let layer = self.grading_doc().layer.clone();
+        let doc = &self.tabs[i].scene.session.document;
+        let gap = grading::side_of(doc, footprint, [x, y]).zip(grading::chainage_of(doc, footprint, [x, y])).and_then(|(side, c)| grading::gap_at(doc, footprint, side, c).map(|g| (side, g)));
+        let first = gap.and_then(|(_, (a, ..))| doc.get_entity(a).and_then(grading::link_of));
+        if let (Some((side, (a, b, lo, hi))), Some(first)) = (gap, first) {
+            let spec = grading::Spec { target: grading::Target::Transition(a, b), side, range: Some((lo, hi)), ..first.spec };
+            let link = grading::Link { footprint, group: Handle::new(group), spec, ..first };
+            self.push_undo_snapshot(i, "CREATEGRADINGTRANSITION");
+            let made = self.ensure_layer(i, &layer) && {
+                let doc = &mut self.tabs[i].scene.session.document;
+                match grading::create(doc, link, &layer) {
+                    Ok(_) => true,
+                    Err(e) => {
+                        self.command_line.push_error(&e);
+                        false
+                    }
+                }
+            };
+            match made {
+                true => {
+                    self.tabs[i].dirty = true;
+                    self.tabs[i].scene.bump_geometry();
+                    self.grading_modified();
+                }
+                false => self.discard_last_undo_entry(i),
+            }
+        }
+        self.run_grading_command(i, Box::new(GradingTransitionCommand::new()));
     }
 
     /// A window's pick in the drawing (`what` and the handle; none: back
@@ -938,8 +1256,43 @@ impl OpenCADStudio {
     fn grading_pick(&mut self, args: &str) {
         let mut parts = args.split_whitespace();
         let what = parts.next().unwrap_or_default().to_string();
-        let picked = parts.next().and_then(|h| u64::from_str_radix(h, 16).ok());
         let i = self.active_tab;
+        let picked = match parts.next() {
+            // A point in one of the group's gradings.
+            Some("@") => {
+                let mut xy = parts.filter_map(|v| v.parse::<f64>().ok());
+                let reach = self.tabs[i].scene.view_state.camera.borrow().ortho_size() as f64 * 2.0 * 0.01;
+                let doc = &self.tabs[i].scene.session.document;
+                let tolerance = self.tabs[i].scene.world_per_pixel().map_or(0.0, |w| w as f64) * 5.0;
+                xy.next()
+                    .zip(xy.next())
+                    .and_then(|(x, y)| match what.as_str() {
+                        // A point on the line picks it.
+                        "elevations" => grading::footprint_at(doc, [x, y], tolerance.max(1e-6)),
+                        _ => member_at(doc, [x, y], reach),
+                    })
+                    .map(|h| h.value())
+            }
+            h => h.and_then(|h| u64::from_str_radix(h, 16).ok()),
+        };
+        if what == "elevations" {
+            if let Some(h) = picked {
+                self.open_elevation_editor(Handle::new(h));
+            }
+            return;
+        }
+        if what == "features" {
+            // Selection's footprints: those of the group's gradings.
+            let group = self.grading_group().map(Handle::new);
+            let doc = &self.tabs[i].scene.session.document;
+            let Some(h) = picked else { return };
+            let ours = grading::members_of(doc, group.unwrap_or(Handle::NULL)).iter().filter_map(|m| doc.get_entity(*m).and_then(grading::link_of)).any(|l| l.footprint.value() == h);
+            let selected = &mut self.dialogs.grading_dialogs.volume.selected;
+            if ours && !selected.contains(&h) {
+                selected.push(h);
+            }
+            return self.run_grading_command(i, Box::new(GradingPickCommand::new("features")));
+        }
         let doc = &self.tabs[i].scene.session.document;
         let entity = picked.and_then(|h| doc.get_entity(Handle::new(h)));
         // The group a grading or an infill belongs to.
@@ -978,6 +1331,16 @@ impl OpenCADStudio {
             Some(GradingWindow::SelectSurface(w)) => {
                 if let Some(k) = w.surfaces.iter().position(|s| Some(s.1) == surface) {
                     w.surface = k;
+                }
+            }
+            Some(GradingWindow::GradingProps(w)) => {
+                if let Some(k) = w.groups.iter().position(|g| Some(g.1) == group) {
+                    w.group = k;
+                }
+            }
+            Some(GradingWindow::GroupProps(w)) => {
+                if let Some(k) = w.surfaces.iter().position(|s| Some(s.1) == surface) {
+                    w.base = k;
                 }
             }
             _ => {}
@@ -1037,10 +1400,45 @@ impl OpenCADStudio {
             }
             "CRITERIAPICK" => self.grading_pick_start("criteria"),
             // `CRITERIA=<name>`: the criteria list's choice.
+            // The Grading Elevation Editor's controls by name (automation).
+            _ if id.starts_with("ELEV=") => {
+                let (name, arg) = id["ELEV=".len()..].split_once(' ').unwrap_or((&id["ELEV=".len()..], ""));
+                let k = arg.parse::<usize>().unwrap_or(0);
+                let m = match name {
+                    "ROW" => ElevationMsg::Row(k),
+                    "VALUE" => ElevationMsg::Value(k, arg.split_once(' ').map_or("", |x| x.1).into()),
+                    "UP" => ElevationMsg::Step(true),
+                    "DOWN" => ElevationMsg::Step(false),
+                    "INCREMENT" => ElevationMsg::Increment(arg.into()),
+                    "FLATTEN" => ElevationMsg::Flatten,
+                    "DELETE" => ElevationMsg::Delete,
+                    "SURFACE" => ElevationMsg::FromSurface,
+                    "REVERSE" => ElevationMsg::Reverse,
+                    "BREAKS" => ElevationMsg::Breaks(arg == "on"),
+                    "ZOOM" => ElevationMsg::Zoom,
+                    _ => ElevationMsg::Unselect,
+                };
+                self.on_elevation_editor(m);
+            }
             _ if id.starts_with("CRITERIA=") => return self.on_grading_dialog(G::PickCriteria(id["CRITERIA=".len()..].into())),
             "CREATE" => self.start_create_grading(),
+            "COPYCREATE" => self.start_grading_at(AtFor::Copy),
+            "TRANSITION" => self.start_grading_transition(),
             "INFILL" => self.start_grading_infill(),
-            "DELETE" => self.start_grading_delete(),
+            "EDIT" => self.start_grading_at(AtFor::Edit),
+            "DELETE" => self.start_grading_at(AtFor::Delete),
+            "CHANGEGROUP" => self.start_grading_at(AtFor::ChangeGroup),
+            "EDITOR" => self.start_grading_at(AtFor::Editor),
+            "PROPS" => self.start_grading_at(AtFor::Properties),
+            "ELEVEDITOR" => self.start_elevation_editor(),
+            "GROUPPROPS" => match self.grading_group() {
+                Some(g) => self.open_group_props(g),
+                None => self.start_group_props(),
+            },
+            "SELECTION" => {
+                self.dialogs.grading_dialogs.volume.selected.clear();
+                self.run_grading_command(i, Box::new(GradingPickCommand::new("features")));
+            }
             "VOLUME" => self.open_grading_volume_tools(),
             "DETACHED" => self.start_detached_grading_surface(),
             "EXPAND" => {
@@ -1069,8 +1467,6 @@ impl OpenCADStudio {
                     self.grading_window(GradingWindow::AutoBalance(AutoBalanceWindow { required: zero, error: None }));
                 }
             }
-            // Copy Create Grading, Create Transition, Edit Grading, Change
-            // Grading Group, the editors and the properties.
             _ => self.command_line.push_error(&crate::tf!("{}: not yet implemented.", button_label(id))),
         }
         Task::none()
@@ -1084,6 +1480,8 @@ impl OpenCADStudio {
                 GradingWindow::CreateGroup(w) => w.error = None,
                 GradingWindow::Criteria(w) => w.error = None,
                 GradingWindow::AutoBalance(w) => w.error = None,
+                GradingWindow::GradingProps(w) => w.error = None,
+                GradingWindow::GroupProps(w) => w.error = None,
                 _ => {}
             }
         }
@@ -1154,11 +1552,34 @@ impl OpenCADStudio {
                     w.description = Multiline::new(&s);
                 }
             }
-            G::AutoSurface(on) => {
-                if let Some(GradingWindow::CreateGroup(w)) = top {
-                    w.auto_surface = on;
+            G::AutoSurface(on) => match top {
+                Some(GradingWindow::CreateGroup(w)) => w.auto_surface = on,
+                // Measured: checked, Create Surface at once (Cancel of
+                // the properties takes the surface back); cleared, the
+                // group keeps no surface.
+                Some(GradingWindow::GroupProps(w)) => {
+                    let (group, base) = (w.group, w.base_on.then(|| w.surfaces.get(w.base).map(|s| s.1)).flatten());
+                    let i = self.active_tab;
+                    let doc = &self.tabs[i].scene.session.document;
+                    let tessellation = grading::tessellation_of(doc, Handle::new(group));
+                    if on {
+                        self.open_create_surface(Purpose::Grading(group, base, tessellation.0, tessellation.1));
+                    } else {
+                        self.push_undo_snapshot(i, "GRADINGGROUPPROPERTIES");
+                        let doc = &mut self.tabs[i].scene.session.document;
+                        match grading::set_group_surfaces(doc, Handle::new(group), None, base.map(Handle::new), tessellation) {
+                            Ok(()) => {
+                                self.tabs[i].dirty = true;
+                                self.grading_group_props_refresh();
+                            }
+                            Err(e) => {
+                                self.group_props_failed(e);
+                            }
+                        }
+                    }
                 }
-            }
+                _ => {}
+            },
             G::UseGroupName(on) => {
                 if let Some(GradingWindow::CreateGroup(w)) = top {
                     w.use_group_name = on;
@@ -1169,37 +1590,60 @@ impl OpenCADStudio {
                     w.style = w.styles.iter().position(|x| x.0 == s).unwrap_or(w.style);
                 }
             }
-            G::Spacing(s) => {
-                if let Some(GradingWindow::CreateGroup(w)) = top {
-                    w.spacing = s;
-                }
-            }
-            G::Angle(s) => {
-                if let Some(GradingWindow::CreateGroup(w)) = top {
-                    w.angle = s;
-                }
-            }
-            G::BaseOn(on) => {
-                if let Some(GradingWindow::CreateGroup(w)) = top {
-                    w.base_on = on;
-                }
-            }
-            G::Base(s) => {
-                if let Some(GradingWindow::CreateGroup(w)) = top {
-                    w.base = w.surfaces.iter().position(|x| x.0 == s).unwrap_or(w.base);
-                }
-            }
+            G::Spacing(s) => match top {
+                Some(GradingWindow::CreateGroup(w)) => w.spacing = s,
+                Some(GradingWindow::GroupProps(w)) => w.spacing = s,
+                _ => {}
+            },
+            G::Angle(s) => match top {
+                Some(GradingWindow::CreateGroup(w)) => w.angle = s,
+                Some(GradingWindow::GroupProps(w)) => w.angle = s,
+                _ => {}
+            },
+            G::BaseOn(on) => match top {
+                Some(GradingWindow::CreateGroup(w)) => w.base_on = on,
+                Some(GradingWindow::GroupProps(w)) => w.base_on = on,
+                _ => {}
+            },
+            G::Base(s) => match top {
+                Some(GradingWindow::CreateGroup(w)) => w.base = w.surfaces.iter().position(|x| x.0 == s).unwrap_or(w.base),
+                Some(GradingWindow::GroupProps(w)) => w.base = w.surfaces.iter().position(|x| x.0 == s).unwrap_or(w.base),
+                _ => {}
+            },
             G::Site(s) => {
                 if let Some(GradingWindow::SelectGroup(w)) = top {
                     w.site = w.sites.iter().position(|x| x.0 == s).unwrap_or(w.site);
                     w.group = 0;
                 }
             }
-            G::Group(s) => {
-                if let Some(GradingWindow::SelectGroup(w)) = top {
-                    w.group = w.sites.get(w.site).and_then(|x| x.1.iter().position(|y| y.0 == s)).unwrap_or(w.group);
+            G::Group(s) => match top {
+                Some(GradingWindow::SelectGroup(w)) => w.group = w.sites.get(w.site).and_then(|x| x.1.iter().position(|y| y.0 == s)).unwrap_or(w.group),
+                Some(GradingWindow::GradingProps(w)) => w.group = w.groups.iter().position(|y| y.0 == s).unwrap_or(w.group),
+                _ => {}
+            },
+            G::CutStyle(s) => {
+                if let Some(GradingWindow::GradingProps(w)) = top {
+                    w.cut_style = w.styles.iter().position(|x| *x == s).unwrap_or(w.cut_style);
                 }
             }
+            G::FillStyle(s) => {
+                if let Some(GradingWindow::GradingProps(w)) = top {
+                    w.fill_style = w.styles.iter().position(|x| *x == s).unwrap_or(w.fill_style);
+                }
+            }
+            // Measured: the window closes and the prompt asks again.
+            G::SelectGrading => {
+                self.active_modal = None;
+                self.grading_window_closed();
+            }
+            G::Apply => {
+                if let Some(GradingWindow::GroupProps(w)) = top.cloned() {
+                    self.group_props_apply(&w);
+                }
+            }
+            G::EditorParam(key, text) => self.grading_editor_value(key, text),
+            G::EditorSurface(name) => self.grading_editor_surface(name),
+            G::Elevation(m) => self.on_elevation_editor(m),
             G::PickSite => self.grading_pick_start("site"),
             G::PickGroup => self.grading_pick_start("group"),
             G::CreateGroup => self.open_create_grading_group(),
@@ -1265,6 +1709,8 @@ impl OpenCADStudio {
                     "layer" => "New gradings and infills are drawn on this layer; it is made when missing.",
                     "set" => "The criteria list of the pallet shows the criteria of the set picked.",
                     "criteria" => "A locked value is used as it is; the others are asked while grading.",
+                    "grading_props" => "The grading's group and its cut and fill styles; the criteria it is made with is shown only.",
+                    "group_props" => "The group's automatic surface, its tessellation and its volume base surface.",
                     _ => "The group is raised or lowered until its fill less its cut is the volume required.",
                 })
                 .as_ref(),
@@ -1280,8 +1726,22 @@ impl OpenCADStudio {
             GradingWindow::CreateGroup(_) => self.create_grading_group_ok(),
             GradingWindow::SelectGroup(w) => {
                 let Some(group) = w.sites.get(w.site).and_then(|s| s.1.get(w.group)).map(|g| g.1) else { return };
-                self.grading_doc().group = Some(group);
-                self.grading_pop();
+                match self.dialogs.grading_dialogs.then {
+                    Some(Then::ChangeGroup) if self.dialogs.grading_dialogs.windows.len() == 1 => {
+                        self.dialogs.grading_dialogs.then = None;
+                        self.grading_pop();
+                        self.grading_change_group(group);
+                    }
+                    Some(Then::GroupProps) if self.dialogs.grading_dialogs.windows.len() == 1 => {
+                        self.dialogs.grading_dialogs.then = None;
+                        self.grading_pop();
+                        self.open_group_props(group);
+                    }
+                    _ => {
+                        self.grading_doc().group = Some(group);
+                        self.grading_pop();
+                    }
+                }
             }
             GradingWindow::SelectSurface(w) => {
                 let Some(surface) = w.surfaces.get(w.surface).map(|s| s.1) else { return };
@@ -1342,6 +1802,12 @@ impl OpenCADStudio {
                 self.grading_pop();
             }
             GradingWindow::AutoBalance(_) => self.grading_balance(),
+            GradingWindow::GradingProps(w) => self.grading_props_ok(&w),
+            GradingWindow::GroupProps(w) => {
+                if self.group_props_apply(&w) {
+                    self.grading_pop();
+                }
+            }
         }
     }
 
@@ -1453,6 +1919,445 @@ impl OpenCADStudio {
         Task::none()
     }
 
+    /// Grading Properties of `grading`; OK or Cancel gives the prompt back
+    /// (measured).
+    fn open_grading_props(&mut self, grading: Handle, link: &grading::Link) {
+        let doc = &self.tabs[self.active_tab].scene.session.document;
+        let groups: Vec<(String, u64, String)> = groups(doc).into_iter().map(|g| (g.0, g.1, String::new())).collect();
+        let styles = grading_style_names(doc);
+        let at = |name: &str| styles.iter().position(|s| s == name).unwrap_or(0);
+        let w = GradingPropsWindow {
+            grading: grading.value(),
+            group: groups.iter().position(|g| g.1 == link.group.value()).unwrap_or(0),
+            groups,
+            cut_style: at(&link.styles[0]),
+            fill_style: at(&link.styles[1]),
+            styles,
+            criteria: link.criteria.clone(),
+            set: self.grading_doc().sets.iter().find(|s| s.1.iter().any(|c| c.name == link.criteria)).map_or_else(|| "Basic Set".into(), |s| s.0.clone()),
+            error: None,
+        };
+        self.dialogs.grading_dialogs.then = Some(Then::Resume(AtFor::Properties));
+        self.grading_window(GradingWindow::GradingProps(w));
+    }
+
+    /// Grading Properties' OK: the group and the styles written.
+    fn grading_props_ok(&mut self, w: &GradingPropsWindow) {
+        let i = self.active_tab;
+        let grading = Handle::new(w.grading);
+        let doc = &self.tabs[i].scene.session.document;
+        let Some(mut link) = doc.get_entity(grading).and_then(grading::link_of) else { return self.grading_pop() };
+        let group = w.groups.get(w.group).map(|g| Handle::new(g.1)).unwrap_or(link.group);
+        let styles = [w.styles.get(w.cut_style).cloned().unwrap_or_default(), w.styles.get(w.fill_style).cloned().unwrap_or_default()];
+        if group == link.group && styles == link.styles {
+            return self.grading_pop();
+        }
+        self.push_undo_snapshot(i, "GRADINGPROPERTIES");
+        let doc = &mut self.tabs[i].scene.session.document;
+        let mut result = Ok(());
+        if styles != link.styles {
+            link.styles = styles;
+            result = grading::set_link(doc, grading, link.clone());
+        }
+        if result.is_ok() && group != link.group {
+            result = grading::move_to_group(doc, grading, group);
+        }
+        match result {
+            Ok(()) => {
+                self.tabs[i].dirty = true;
+                self.tabs[i].scene.bump_geometry();
+                self.grading_modified();
+                self.grading_pop();
+            }
+            Err(e) => {
+                self.discard_last_undo_entry(i);
+                if let Some(GradingWindow::GradingProps(w)) = self.dialogs.grading_dialogs.windows.last_mut() {
+                    w.error = Some(e);
+                }
+            }
+        }
+    }
+
+    /// GRADINGGROUPPROPERTIES from the command: Select Grading Group first
+    /// (measured).
+    pub(in crate::app) fn start_group_props(&mut self) {
+        self.dialogs.grading_dialogs.then = Some(Then::GroupProps);
+        self.open_select_grading_group();
+    }
+
+    /// Grading Group Properties of `group`.
+    fn open_group_props(&mut self, group: u64) {
+        let i = self.active_tab;
+        let undo_depth = self.tabs[i].history.undo_stack.len();
+        let unit = self.grading_doc().unit;
+        let doc = &self.tabs[i].scene.session.document;
+        let g = Handle::new(group);
+        let (surface, base) = grading::group_surfaces(doc, g);
+        let (spacing, angle) = grading::tessellation_of(doc, g);
+        let surfaces: Vec<(String, u64)> = tin_surfaces(doc).into_iter().map(|s| (s.0, s.1)).collect();
+        // What the group's gradings use, by name with how many.
+        let (mut gradings, mut criteria, mut targets, mut styles) = (0, Vec::<(String, usize)>::new(), Vec::<String>::new(), Vec::<(String, usize)>::new());
+        let count = |list: &mut Vec<(String, usize)>, name: &str| match list.iter_mut().find(|x| x.0 == name) {
+            Some(x) => x.1 += 1,
+            None => list.push((name.to_string(), 1)),
+        };
+        for link in grading::members_of(doc, g).iter().filter_map(|m| doc.get_entity(*m).and_then(grading::link_of)) {
+            gradings += 1;
+            count(&mut criteria, &link.criteria);
+            for s in link.styles.iter().filter(|s| !s.is_empty()) {
+                count(&mut styles, s);
+            }
+            if let grading::Target::Surface(s) = link.spec.target {
+                let name = surface_text(doc, Some(s.value()));
+                if !name.is_empty() && !targets.contains(&name) {
+                    targets.push(name);
+                }
+            }
+        }
+        let w = GroupPropsWindow {
+            group,
+            tab: 0,
+            name: group_name(doc, Some(group)),
+            description: String::new(),
+            surface: surface.map(|s| surface_text(doc, Some(s.value()))),
+            // Measured: without a surface the values show zero.
+            spacing: if surface.is_some() { format!("{spacing:.3}{unit}") } else { format!("{:.3}{unit}", 0.0) },
+            angle: if surface.is_some() { format!("{angle:.4} (d)") } else { format!("{:.4} (d)", 0.0) },
+            base_on: base.is_some(),
+            base: base.and_then(|b| surfaces.iter().position(|s| s.1 == b.value())).unwrap_or(0),
+            surfaces,
+            gradings,
+            criteria,
+            targets,
+            styles,
+            undo_depth,
+            error: None,
+        };
+        self.grading_window(GradingWindow::GroupProps(w));
+    }
+
+    /// Grading Group Properties' Apply (and OK): the tessellation and the
+    /// volume base surface written; `false` (the window stays) when a
+    /// value does not read.
+    fn group_props_apply(&mut self, w: &GroupPropsWindow) -> bool {
+        let i = self.active_tab;
+        let read = |s: &str| s.trim().trim_end_matches("(d)").trim().trim_end_matches(|c: char| c.is_alphabetic()).trim().parse::<f64>().ok();
+        let doc = &self.tabs[i].scene.session.document;
+        let g = Handle::new(w.group);
+        let (surface, base) = grading::group_surfaces(doc, g);
+        let new_base = w.base_on.then(|| w.surfaces.get(w.base).map(|s| Handle::new(s.1))).flatten();
+        let Some(surface) = surface else {
+            // No surface: only the base surface is kept with the group.
+            if new_base == base {
+                return true;
+            }
+            self.push_undo_snapshot(i, "GRADINGGROUPPROPERTIES");
+            let doc = &mut self.tabs[i].scene.session.document;
+            return match grading::set_group_surfaces(doc, g, None, new_base, grading::tessellation_of(doc, g)) {
+                Ok(()) => true,
+                Err(e) => self.group_props_failed(e),
+            };
+        };
+        let (Some(spacing), Some(angle)) = (read(&w.spacing), read(&w.angle)) else {
+            return self.group_props_failed(crate::t!("The tessellation values must be numbers.").into_owned());
+        };
+        if !(spacing > 0.0) || !(0.0..90.0).contains(&angle) {
+            return self.group_props_failed(crate::t!("The tessellation values must be numbers.").into_owned());
+        }
+        if new_base == base && grading::tessellation_of(doc, g) == (spacing, angle) {
+            return true;
+        }
+        self.push_undo_snapshot(i, "GRADINGGROUPPROPERTIES");
+        let doc = &mut self.tabs[i].scene.session.document;
+        match grading::set_group_surfaces(doc, g, Some(surface), new_base, (spacing, angle)) {
+            Ok(()) => {
+                self.tabs[i].dirty = true;
+                self.tabs[i].scene.bump_geometry();
+                self.grading_modified();
+                true
+            }
+            Err(e) => self.group_props_failed(e),
+        }
+    }
+
+    fn group_props_failed(&mut self, e: String) -> bool {
+        self.discard_last_undo_entry(self.active_tab);
+        if let Some(GradingWindow::GroupProps(w)) = self.dialogs.grading_dialogs.windows.last_mut() {
+            w.error = Some(e);
+        }
+        false
+    }
+
+    /// The Grading Editor over `grading`'s values.
+    fn open_grading_editor(&mut self, grading: Handle) {
+        let i = self.active_tab;
+        let doc = &self.tabs[i].scene.session.document;
+        let Some(link) = doc.get_entity(grading).and_then(grading::link_of) else { return };
+        let surfaces: Vec<String> = tin_surfaces(doc).into_iter().map(|s| s.0).collect();
+        let surface = match link.spec.target {
+            grading::Target::Surface(s) => surface_text(doc, Some(s.value())),
+            _ => String::new(),
+        };
+        let values = self.criteria_of_link(&link);
+        let d = self.grading_doc();
+        let (precision, unit) = (d.precision, d.unit);
+        let editor = &mut self.dialogs.grading_dialogs.editor;
+        *editor = GradingEditor { open: true, grading: Some(grading.value()), values, surface, surfaces, edits: Vec::new(), precision, unit };
+        let id = PanelId::GradingEditor;
+        if !self.dock_ui.dock.is_placed(id) {
+            self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, 60.0, 140.0, 520.0, 420.0));
+        }
+        self.dock_ui.dock.raise_float(id);
+        self.dock_reveal(id);
+    }
+
+    /// A Grading Editor value typed: the grading worked out with it.
+    fn grading_editor_value(&mut self, key: ParamKey, text: String) {
+        let i = self.active_tab;
+        let editor = &mut self.dialogs.grading_dialogs.editor;
+        let (Some(grading), Some(values)) = (editor.grading, editor.values.as_mut()) else { return };
+        let mut edited = values.clone();
+        editor.edits.retain(|e| e.0 != key);
+        if !set_param(&mut edited, key, &text) {
+            editor.edits.push((key, text));
+            return;
+        }
+        *values = edited.clone();
+        let grading = Handle::new(grading);
+        let doc = &self.tabs[i].scene.session.document;
+        let Some(mut link) = doc.get_entity(grading).and_then(grading::link_of) else { return };
+        link.spec.target = match link.spec.target {
+            grading::Target::Elevation(_) => grading::Target::Elevation(edited.value),
+            grading::Target::RelativeElevation(_) => grading::Target::RelativeElevation(edited.value),
+            grading::Target::Distance(_) => grading::Target::Distance(edited.value),
+            t => t,
+        };
+        (link.spec.cut_grade, link.spec.fill_grade, link.spec.grade) = (1.0 / edited.cut.ratio, 1.0 / edited.fill.ratio, 1.0 / edited.slope.ratio);
+        link.grades = [edited.cut.grade, edited.fill.grade, edited.slope.grade];
+        self.grading_link_write(grading, link, "GRADINGEDITOR");
+    }
+
+    /// The Grading Editor's target surface picked.
+    fn grading_editor_surface(&mut self, name: String) {
+        let i = self.active_tab;
+        let Some(grading) = self.dialogs.grading_dialogs.editor.grading.map(Handle::new) else { return };
+        let doc = &self.tabs[i].scene.session.document;
+        let Some(surface) = tin_surfaces(doc).into_iter().find(|s| s.0 == name).map(|s| Handle::new(s.1)) else { return };
+        let Some(mut link) = doc.get_entity(grading).and_then(grading::link_of) else { return };
+        link.spec.target = grading::Target::Surface(surface);
+        self.dialogs.grading_dialogs.editor.surface = name;
+        self.grading_link_write(grading, link, "GRADINGEDITOR");
+    }
+
+    fn grading_link_write(&mut self, grading: Handle, link: grading::Link, label: &'static str) {
+        let i = self.active_tab;
+        self.push_undo_snapshot(i, label);
+        match grading::set_link(&mut self.tabs[i].scene.session.document, grading, link) {
+            Ok(()) => {
+                self.tabs[i].dirty = true;
+                self.tabs[i].scene.bump_geometry();
+                self.grading_modified();
+            }
+            Err(e) => {
+                self.discard_last_undo_entry(i);
+                self.command_line.push_error(&e);
+            }
+        }
+    }
+
+    /// GRADINGELEVEDITOR: "Select object:" (measured), then the pallet.
+    pub(in crate::app) fn start_elevation_editor(&mut self) {
+        let i = self.active_tab;
+        self.run_grading_command(i, Box::new(GradingPickCommand::new("elevations")));
+    }
+
+    /// The Grading Elevation Editor over feature line `feature`.
+    fn open_elevation_editor(&mut self, feature: Handle) {
+        let doc = &self.tabs[self.active_tab].scene.session.document;
+        if c3d::feature_line_vertices(doc, feature).is_none() {
+            return self.command_line.push_error(&crate::t!("The object is not a feature line whose elevations can be edited."));
+        }
+        // Measured: 1.000m to start with.
+        let one = self.length_text(1.0);
+        let e = &mut self.dialogs.grading_dialogs.elevations;
+        e.open = true;
+        e.feature = Some(feature.value());
+        e.selected.clear();
+        e.edits.clear();
+        if e.increment.is_empty() {
+            e.increment = one;
+        }
+        let id = PanelId::GradingElevationEditor;
+        if !self.dock_ui.dock.is_placed(id) {
+            self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, 60.0, 160.0, 760.0, 360.0));
+        }
+        self.dock_ui.dock.raise_float(id);
+        self.dock_reveal(id);
+    }
+
+    /// The feature's vertices with their stations along it.
+    fn elevation_vertices(&self) -> Option<(Handle, Vec<(f64, c3d::FeatureLineVertex)>)> {
+        let feature = Handle::new(self.dialogs.grading_dialogs.elevations.feature?);
+        let doc = &self.tabs[self.active_tab].scene.session.document;
+        let vertices = c3d::feature_line_vertices(doc, feature)?;
+        let mut station = 0.0;
+        let mut out = Vec::with_capacity(vertices.len());
+        for (k, v) in vertices.iter().enumerate() {
+            if k > 0 {
+                let a = &vertices[k - 1];
+                let chord = (v.point.x - a.point.x).hypot(v.point.y - a.point.y);
+                let sweep = 4.0 * a.bulge.atan();
+                station += if sweep.abs() > 1e-12 { chord * sweep / (2.0 * (sweep / 2.0).sin()) } else { chord };
+            }
+            out.push((station, v.clone()));
+        }
+        Some((feature, out))
+    }
+
+    /// The Grading Elevation Editor's rows.
+    fn elevation_rows(&self) -> Vec<ElevationRow> {
+        let Some((_, v)) = self.elevation_vertices() else { return Vec::new() };
+        let doc = &self.tabs[self.active_tab].scene.session.document;
+        let p = usize::try_from(doc.header.linear_unit_precision).unwrap_or(3).min(8);
+        let unit = unit_of(doc);
+        let grade = |a: &(f64, c3d::FeatureLineVertex), b: &(f64, c3d::FeatureLineVertex)| {
+            let run = (b.0 - a.0).abs();
+            if run.abs() < 1e-12 { String::new() } else { format!("{:.2}%", (b.1.point.z - a.1.point.z) / run * 100.0) }
+        };
+        (0..v.len())
+            .map(|k| ElevationRow {
+                station: crate::modules::civil::grading_tools::station_text(v[k].0, unit),
+                elevation: format!("{:.p$}{unit}", v[k].1.point.z),
+                // Measured: the length of the segment ahead, on its first
+                // row; the grade back is looking back (falling ahead reads
+                // rising back).
+                length: v.get(k + 1).map(|n| format!("{:.p$}{unit}", n.0 - v[k].0)).unwrap_or_default(),
+                grade_back: if k == 0 { String::new() } else { grade(&v[k], &v[k - 1]) },
+                grade_ahead: v.get(k + 1).map(|n| grade(&v[k], n)).unwrap_or_default(),
+                elevation_point: v[k].1.elevation_point,
+            })
+            .collect()
+    }
+
+    /// The feature's vertices replaced by `vertices`; its gradings follow.
+    fn elevation_write(&mut self, feature: Handle, vertices: &[c3d::FeatureLineVertex]) {
+        let i = self.active_tab;
+        self.push_undo_snapshot(i, "GRADINGELEVEDITOR");
+        let doc = &mut self.tabs[i].scene.session.document;
+        let result = c3d::set_feature_line_vertices(doc, feature, vertices).map_err(|e| e.to_string()).and_then(|()| grading::footprint_changed(doc, feature));
+        match result {
+            Ok(()) => {
+                self.tabs[i].dirty = true;
+                self.tabs[i].scene.bump_geometry();
+                self.grading_modified();
+            }
+            Err(e) => {
+                self.discard_last_undo_entry(i);
+                self.command_line.push_error(&e);
+            }
+        }
+    }
+
+    /// A Grading Elevation Editor control.
+    fn on_elevation_editor(&mut self, m: ElevationMsg) {
+        let e = &mut self.dialogs.grading_dialogs.elevations;
+        match m {
+            ElevationMsg::Select => return self.start_elevation_editor(),
+            ElevationMsg::Row(k) => {
+                match e.selected.iter().position(|x| *x == k) {
+                    Some(at) => {
+                        e.selected.remove(at);
+                    }
+                    None => e.selected.push(k),
+                }
+                return;
+            }
+            ElevationMsg::Increment(s) => return e.increment = s,
+            ElevationMsg::Breaks(on) => return e.breaks_only = on,
+            ElevationMsg::Unselect => return e.selected.clear(),
+            _ => {}
+        }
+        let Some((feature, v)) = self.elevation_vertices() else { return };
+        let mut vertices: Vec<c3d::FeatureLineVertex> = v.iter().map(|x| x.1.clone()).collect();
+        let e = &mut self.dialogs.grading_dialogs.elevations;
+        let mut selected = e.selected.clone();
+        selected.sort_unstable();
+        let number = |s: &str| s.trim().trim_end_matches(|c: char| c.is_alphabetic()).trim().parse::<f64>().ok();
+        match m {
+            ElevationMsg::Zoom => {
+                let i = self.active_tab;
+                self.tabs[i].scene.zoom_to_entities(&[feature]);
+                return;
+            }
+            ElevationMsg::Value(k, text) => {
+                e.edits.retain(|x| x.0 != k);
+                match (number(&text), vertices.get_mut(k)) {
+                    (Some(z), Some(v)) => v.point.z = z,
+                    _ => return e.edits.push((k, text)),
+                }
+            }
+            ElevationMsg::Step(up) => {
+                let Some(step) = number(&e.increment) else { return };
+                for k in &selected {
+                    if let Some(v) = vertices.get_mut(*k) {
+                        v.point.z += if up { step } else { -step };
+                    }
+                }
+            }
+            // The rows picked on one grade from the first to the last.
+            ElevationMsg::Flatten => {
+                let (Some(&a), Some(&b)) = (selected.first(), selected.last()) else { return };
+                let (sa, sb, za, zb) = (v[a].0, v[b].0, v[a].1.point.z, v[b].1.point.z);
+                for k in a + 1..b {
+                    vertices[k].point.z = za + (zb - za) * (v[k].0 - sa) / (sb - sa);
+                }
+            }
+            ElevationMsg::Delete => {
+                for k in selected.iter().rev() {
+                    if vertices.get(*k).is_some_and(|v| v.elevation_point) {
+                        vertices.remove(*k);
+                    }
+                }
+                e.selected.clear();
+            }
+            ElevationMsg::FromSurface => {
+                let Some(surface) = self.grading_surface().map(Handle::new) else { return };
+                let doc = &self.tabs[self.active_tab].scene.session.document;
+                let points: Vec<[f64; 2]> = selected.iter().filter_map(|k| vertices.get(*k)).map(|v| [v.point.x, v.point.y]).collect();
+                for (k, z) in selected.iter().zip(grading::surface_elevations(doc, surface, &points)) {
+                    if let Some(z) = z {
+                        vertices[*k].point.z = z;
+                    }
+                }
+            }
+            ElevationMsg::Reverse => {
+                vertices.reverse();
+                // A segment's bulge sits on its start: it moves one back and
+                // turns the other way.
+                let bulges: Vec<f64> = vertices.iter().map(|v| v.bulge).collect();
+                let n = vertices.len();
+                for k in 0..n {
+                    vertices[k].bulge = if k + 1 < n { -bulges[k + 1] } else { 0.0 };
+                }
+                e.selected.clear();
+            }
+            _ => return,
+        }
+        self.elevation_write(feature, &vertices);
+    }
+
+    /// The Grading Editor pallet.
+    pub(in crate::app) fn grading_editor_view<'a>(&'a self, _tab: &'a crate::app::DocumentTab, width: f32, chrome: crate::ui::dock::Chrome) -> iced::Element<'a, Message> {
+        crate::ui::window::grading_dialogs::view_editor_panel(&self.dialogs.grading_dialogs.editor, width, chrome)
+    }
+
+    /// The Grading Elevation Editor pallet.
+    pub(in crate::app) fn grading_elevations_view<'a>(&'a self, tab: &'a crate::app::DocumentTab, width: f32, chrome: crate::ui::dock::Chrome) -> iced::Element<'a, Message> {
+        let surface = self.dialogs.grading_dialogs.docs.get(&tab.id).and_then(|d| d.surface);
+        let relative = surface_text(&tab.scene.session.document, surface);
+        crate::ui::window::grading_dialogs::view_elevations_panel(&self.dialogs.grading_dialogs.elevations, self.elevation_rows(), relative, width, chrome)
+    }
+
     /// The Grading Creation Tools pallet of the drawing `tab`.
     pub(in crate::app) fn grading_tools_view<'a>(&'a self, tab: &'a crate::app::DocumentTab, width: f32, chrome: crate::ui::dock::Chrome) -> iced::Element<'a, Message> {
         let state = self.dialogs.grading_dialogs.docs.get(&tab.id);
@@ -1520,6 +2425,15 @@ impl OpenCADStudio {
             (GradingWindow::Criteria(_), "name") => m(G::CriteriaName(value.into())),
             (GradingWindow::Criteria(_), "description") => m(G::CriteriaDescription(value.into())),
             (GradingWindow::AutoBalance(_), "required") => m(G::Required(value.into())),
+            (GradingWindow::GradingProps(_), "group") => m(G::Group(value.into())),
+            (GradingWindow::GradingProps(_), "cut_style") => m(G::CutStyle(value.into())),
+            (GradingWindow::GradingProps(_), "fill_style") => m(G::FillStyle(value.into())),
+            (GradingWindow::GroupProps(_), "auto_surface") => m(G::AutoSurface(on)),
+            (GradingWindow::GroupProps(_), "spacing") => m(G::Spacing(value.into())),
+            (GradingWindow::GroupProps(_), "angle") => m(G::Angle(value.into())),
+            (GradingWindow::GroupProps(_), "base_surface") => m(G::BaseOn(on)),
+            (GradingWindow::GroupProps(_), "base") => m(G::Base(value.into())),
+            (GradingWindow::GroupProps(_), "apply") => m(G::Apply),
             _ => None,
         }
     }
@@ -1560,47 +2474,69 @@ fn start_infill(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Optio
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(&["CREATEGRADINGINFILL", "AECCCREATEGRADINGINFILL"], start_infill));
 
-fn start_delete(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
-    app.start_grading_delete();
+fn start_at(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let name = command_text.split_whitespace().next().unwrap_or_default().trim_start_matches('_').to_ascii_uppercase();
+    match name.as_str() {
+        "DELETEGRADING" | "AECCDELETEGRADING" | "AECCDELETEGRADINGS" => app.start_grading_at(AtFor::Delete),
+        "EDITGRADING" | "AECCEDITGRADING" => app.start_grading_at(AtFor::Edit),
+        "GRADINGEDITOR" | "AECCGRADINGEDITOR" => app.start_grading_at(AtFor::Editor),
+        "GRADINGPROPERTIES" | "AECCGRADINGPROPS" => app.start_grading_at(AtFor::Properties),
+        "CHANGEGRADINGGROUP" | "AECCCHANGEGRADINGGROUP" => app.start_grading_at(AtFor::ChangeGroup),
+        "GRADINGELEVEDITOR" | "AECCGRADINGELEVEDITOR" => app.start_elevation_editor(),
+        // Measured: from the command, Select Grading Group first.
+        _ => app.start_group_props(),
+    }
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart::new(&["DELETEGRADING", "AECCDELETEGRADING"], start_delete));
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &[
+        "DELETEGRADING",
+        "AECCDELETEGRADING",
+        "AECCDELETEGRADINGS",
+        "EDITGRADING",
+        "AECCEDITGRADING",
+        "GRADINGEDITOR",
+        "AECCGRADINGEDITOR",
+        "GRADINGPROPERTIES",
+        "AECCGRADINGPROPS",
+        "CHANGEGRADINGGROUP",
+        "AECCCHANGEGRADINGGROUP",
+        "GRADINGELEVEDITOR",
+        "AECCGRADINGELEVEDITOR",
+        "GRADINGGROUPPROPERTIES",
+        "AECCGRADINGGROUPPROPS",
+    ],
+    start_at
+));
 
 /// The command-line hand-backs: `prefix args`.
 fn hand_back(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     let i = app.active_tab;
     app.tabs[i].active_cmd = None;
     let (prefix, args) = command_text.split_once(' ').unwrap_or((command_text, ""));
-    let task = match prefix {
-        GRADING_FEATURE => {
-            app.grading_feature(args);
-            Task::none()
-        }
-        GRADING_CREATE => {
-            app.grading_create(args);
-            Task::none()
-        }
-        GRADING_INFILL => {
-            app.grading_infill(args);
-            Task::none()
-        }
-        GRADING_DELETE => {
-            app.grading_delete(args);
-            Task::none()
-        }
-        GRADING_PICK => {
-            app.grading_pick(args);
-            Task::none()
-        }
-        _ => app.grading_button(args.trim()),
-    };
-    Some(task.chain(app.finish_dispatch(command_text)))
+    match prefix {
+        GRADING_FEATURE => app.grading_feature(args),
+        GRADING_SIDE => app.grading_side(args),
+        GRADING_STATION => app.grading_station(args),
+        GRADING_CREATE => app.grading_create(args),
+        GRADING_EDIT => app.grading_edit(args),
+        GRADING_INFILL => app.grading_infill(args),
+        GRADING_AT => app.grading_at(args),
+        GRADING_TRANSITION => app.grading_transition(args),
+        GRADING_PICK => app.grading_pick(args),
+        _ => return Some(app.grading_button(args.trim()).chain(app.finish_dispatch(command_text))),
+    }
+    Some(app.finish_dispatch(command_text))
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix { prefix: GRADING_FEATURE, start: hand_back });
+inventory::submit!(crate::app::commands::AppCommandPrefix { prefix: GRADING_SIDE, start: hand_back });
+inventory::submit!(crate::app::commands::AppCommandPrefix { prefix: GRADING_STATION, start: hand_back });
 inventory::submit!(crate::app::commands::AppCommandPrefix { prefix: GRADING_CREATE, start: hand_back });
+inventory::submit!(crate::app::commands::AppCommandPrefix { prefix: GRADING_EDIT, start: hand_back });
 inventory::submit!(crate::app::commands::AppCommandPrefix { prefix: GRADING_INFILL, start: hand_back });
-inventory::submit!(crate::app::commands::AppCommandPrefix { prefix: GRADING_DELETE, start: hand_back });
+inventory::submit!(crate::app::commands::AppCommandPrefix { prefix: GRADING_AT, start: hand_back });
+inventory::submit!(crate::app::commands::AppCommandPrefix { prefix: GRADING_TRANSITION, start: hand_back });
 inventory::submit!(crate::app::commands::AppCommandPrefix { prefix: GRADING_PICK, start: hand_back });
 inventory::submit!(crate::app::commands::AppCommandPrefix { prefix: GRADING_BUTTON, start: hand_back });

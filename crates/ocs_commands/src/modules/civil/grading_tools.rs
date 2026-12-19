@@ -1,6 +1,7 @@
 //! The command line of the Grading Creation Tools: the criteria a grading
-//! is made with, Create Grading's prompts (measured), Create Infill's,
-//! Delete Grading's and the windows' picks in the drawing. What needs the
+//! is made with, Create Grading's prompts (measured; Copy Create Grading's
+//! and Edit Grading's too), Create Infill's, Create Transition's, the
+//! prompts for a point in a grading and the windows' picks in the drawing. What needs the
 //! drawing (the footprint's check, the grading itself) is handed back to
 //! the application with a dispatch line.
 
@@ -24,22 +25,41 @@ inventory::submit!(crate::command::CommandRegistration {
         "GRADINGVOLUMETOOLS",
         "AECCGRADINGVOLUMETOOLS",
         "EDITGRADING",
+        "AECCEDITGRADING",
         "GRADINGEDITOR",
+        "AECCGRADINGEDITOR",
         "GRADINGELEVEDITOR",
+        "AECCGRADINGELEVEDITOR",
         "GRADINGPROPERTIES",
+        "AECCGRADINGPROPS",
+        "GRADINGGROUPPROPERTIES",
+        "AECCGRADINGGROUPPROPS",
+        "CHANGEGRADINGGROUP",
+        "AECCCHANGEGRADINGGROUP",
+        "AECCDELETEGRADINGS",
     ]
 });
 
 /// The footprint picked: `<handle hex>`.
 pub const GRADING_FEATURE: &str = "_GRADING_FEATURE";
+/// The side picked: `<footprint hex> <x> <y>`.
+pub const GRADING_SIDE: &str = "_GRADING_SIDE";
+/// A start (`S`) or end (`E`) point picked: `<S|E> <footprint hex> <side x>
+/// <side y> <start station> <x> <y>`.
+pub const GRADING_STATION: &str = "_GRADING_STATION";
 /// Every answer given: `<footprint hex> <side x> <side y> <value> <cut>
-/// <fill> <slope> <M|-> W | P <x0> <y0> <x1> <y1> | L <x0> <y0> <length>`
-/// (slopes as run over rise; `M`: the criteria line is still to show).
+/// <fill> <slope> <grades> <M|-> W | S <from> <to>` (slopes as run over
+/// rise; grades: `1` where cut, fill, the one slope show as a grade; `M`:
+/// the criteria line is still to show).
 pub const GRADING_CREATE: &str = "_GRADING_CREATE";
+/// Edit Grading's values: `<grading hex> <value> <cut> <fill> <slope> <grades>`.
+pub const GRADING_EDIT: &str = "_GRADING_EDIT";
 /// A point of Create Infill: `<x> <y>`.
 pub const GRADING_INFILL: &str = "_GRADING_INFILL";
-/// A point of Delete Grading: `<x> <y>`.
-pub const GRADING_DELETE: &str = "_GRADING_DELETE";
+/// A point in a grading (see [`GradingAtCommand`]).
+pub const GRADING_AT: &str = "_GRADING_AT";
+/// Create Transition's answers (see [`GradingTransitionCommand`]).
+pub const GRADING_TRANSITION: &str = "_GRADING_TRANSITION";
 /// A window's pick in the drawing: `<what> [<handle hex>]` (no handle:
 /// Enter or Esc, back to the window unchanged).
 pub const GRADING_PICK: &str = "_GRADING_PICK";
@@ -201,22 +221,59 @@ pub enum Step {
     Side,
     Whole,
     Start,
+    /// The station of the start point picked (`self.start`).
+    StartStation,
     End,
+    /// The station of the end point picked (`self.end`).
+    EndStation,
     Length,
     Values,
 }
 
+/// What the prompts make: a grading, a copy of one (its values, no
+/// prompts), or new values for grading `<handle>`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Create,
+    Copy,
+    Edit(u64),
+}
+
+/// A station as the prompts show it: "0+040.00m" (thousands with metres,
+/// hundreds otherwise).
+pub fn station_text(s: f64, unit: &str) -> String {
+    let base: i64 = if unit == "m" { 1000 } else { 100 };
+    let total = (s.abs() * 100.0).round() as i64;
+    let sign = if s < 0.0 && total > 0 { "-" } else { "" };
+    let width = if base == 1000 { 3 } else { 2 };
+    format!("{sign}{}+{:0width$}.{:02}{unit}", total / (base * 100), (total % (base * 100)) / 100, total % 100)
+}
+
+/// A typed station: "40", "0+040" or "0+040.00m".
+fn read_station(text: &str, unit: &str) -> Option<f64> {
+    let t = text.trim().trim_end_matches(unit).trim();
+    let base = if unit == "m" { 1000.0 } else { 100.0 };
+    let v = match t.split_once('+') {
+        Some((a, b)) => factor(a.trim())? * base + factor(b.trim())?,
+        None => factor(t)?,
+    };
+    v.is_finite().then_some(v)
+}
+
 /// Create Grading: "Select the feature:", the side, the range, then the
-/// criteria's values not locked (measured prompts).
+/// criteria's values not locked (measured prompts); also Copy Create
+/// Grading (no values asked) and Edit Grading (only the values).
 pub struct CreateGradingCommand {
     criteria: Criteria,
     /// The drawing's precision and unit mark ("1.000m").
     precision: usize,
     unit: &'static str,
+    mode: Mode,
     step: Step,
     footprint: u64,
     side: DVec3,
-    start: DVec3,
+    start: f64,
+    end: f64,
     range: String,
     asks: Vec<Ask>,
     at: usize,
@@ -242,7 +299,22 @@ impl CreateGradingCommand {
                 asks.push(Ask::Slope(*which));
             }
         }
-        CreateGradingCommand { criteria, precision, unit, step: Step::Feature, footprint: 0, side: DVec3::ZERO, start: DVec3::ZERO, range: String::new(), asks, at: 0 }
+        CreateGradingCommand { criteria, precision, unit, mode: Mode::Create, step: Step::Feature, footprint: 0, side: DVec3::ZERO, start: 0.0, end: 0.0, range: String::new(), asks, at: 0 }
+    }
+
+    /// Copy Create Grading: `criteria` holds the source's values, none is asked.
+    pub fn copying(mut self) -> Self {
+        self.mode = Mode::Copy;
+        self.asks.clear();
+        self
+    }
+
+    /// Edit Grading of grading `grading`, `criteria` holding its values:
+    /// at its first value.
+    pub fn editing(mut self, grading: u64) -> Self {
+        self.mode = Mode::Edit(grading);
+        self.step = Step::Values;
+        self
     }
 
     /// At "Select the grading side:" for the footprint the application
@@ -250,6 +322,29 @@ impl CreateGradingCommand {
     pub fn with_footprint(mut self, footprint: u64) -> Self {
         self.footprint = footprint;
         self.step = Step::Side;
+        self
+    }
+
+    /// The side picked at `side`; `graded`: a grading runs on it already, so
+    /// the range is asked at once (measured: no "Apply to entire length?").
+    pub fn at_side(mut self, side: DVec3, graded: bool) -> Self {
+        self.side = side;
+        self.step = if graded { Step::Start } else { Step::Whole };
+        self
+    }
+
+    /// The start point picked at `station`: "Station <…>:".
+    pub fn at_start(mut self, station: f64) -> Self {
+        self.start = station;
+        self.step = Step::StartStation;
+        self
+    }
+
+    /// The end point picked at `station`, after the start at `start`.
+    pub fn at_end(mut self, start: f64, station: f64) -> Self {
+        self.start = start;
+        self.end = station;
+        self.step = Step::EndStation;
         self
     }
 
@@ -274,14 +369,15 @@ impl CreateGradingCommand {
     }
 
     /// The range is given: the criteria's line, then its first prompt (or
-    /// the grading, when every value is locked).
+    /// the grading, when every value is locked or copied).
     fn ranged(&mut self, range: String) -> CmdResult {
         self.range = range;
         self.step = Step::Values;
         self.at = 0;
-        match self.asks.is_empty() {
-            true => self.done(true),
-            false => CmdResult::ReportMessage(crate::tf!("Grading Criteria:  {}", self.criteria.name).into_owned()),
+        match (self.asks.is_empty(), self.mode) {
+            (true, Mode::Copy) => self.done(false),
+            (true, _) => self.done(true),
+            (false, _) => CmdResult::ReportMessage(crate::tf!("Grading Criteria:  {}", self.criteria.name).into_owned()),
         }
     }
 
@@ -296,18 +392,25 @@ impl CreateGradingCommand {
 
     fn done(&self, message: bool) -> CmdResult {
         let c = &self.criteria;
-        CmdResult::Dispatch(format!(
-            "{GRADING_CREATE} {:X} {} {} {} {} {} {} {} {}",
-            self.footprint,
-            self.side.x,
-            self.side.y,
-            c.value,
-            c.cut.ratio,
-            c.fill.ratio,
-            c.slope.ratio,
-            if message { "M" } else { "-" },
-            self.range
-        ))
+        let grades = format!("{}{}{}", u8::from(c.cut.grade), u8::from(c.fill.grade), u8::from(c.slope.grade));
+        let values = format!("{} {} {} {} {grades}", c.value, c.cut.ratio, c.fill.ratio, c.slope.ratio);
+        CmdResult::Dispatch(match self.mode {
+            Mode::Edit(grading) => format!("{GRADING_EDIT} {grading:X} {values}"),
+            _ => format!(
+                "{GRADING_CREATE} {:X} {} {} {values} {} {}",
+                self.footprint,
+                self.side.x,
+                self.side.y,
+                if message { "M" } else { "-" },
+                self.range
+            ),
+        })
+    }
+
+    /// The pick hands the footprint, side and the point to the
+    /// application, which answers with the station.
+    fn station_of(&self, which: &str, pt: DVec3) -> CmdResult {
+        CmdResult::Dispatch(format!("{GRADING_STATION} {which} {:X} {} {} {} {} {}", self.footprint, self.side.x, self.side.y, self.start, pt.x, pt.y))
     }
 
     fn invalid() -> CmdResult {
@@ -317,7 +420,11 @@ impl CreateGradingCommand {
 
 impl CadCommand for CreateGradingCommand {
     fn name(&self) -> &'static str {
-        "CREATEGRADING"
+        match self.mode {
+            Mode::Create => "CREATEGRADING",
+            Mode::Copy => "COPYCREATEGRADING",
+            Mode::Edit(_) => "EDITGRADING",
+        }
     }
 
     fn prompt(&self) -> String {
@@ -326,7 +433,9 @@ impl CadCommand for CreateGradingCommand {
             Step::Side => crate::t!("Select the grading side:").into_owned(),
             Step::Whole => crate::t!("Apply to entire length? [Yes/No] <Yes>:").into_owned(),
             Step::Start => crate::t!("Select the start point:").into_owned(),
+            Step::StartStation => crate::tf!("Station <{}>:", station_text(self.start, self.unit)).into_owned(),
             Step::End => crate::t!("Specify point or [Length]:").into_owned(),
+            Step::EndStation => crate::tf!("Station <{}>:", station_text(self.end, self.unit)).into_owned(),
             Step::Length => crate::t!("Specify length:").into_owned(),
             Step::Values => match self.asks.get(self.at).copied() {
                 Some(Ask::Value) => {
@@ -411,6 +520,16 @@ impl CadCommand for CreateGradingCommand {
                 }
                 _ => Some(CmdResult::ReportError(crate::t!("Invalid option keyword.").into_owned())),
             },
+            // A station typed in place of the one picked.
+            Step::StartStation | Step::EndStation => match read_station(&typed, &self.unit.to_ascii_uppercase()) {
+                Some(s) if self.step == Step::StartStation => {
+                    self.start = s;
+                    self.step = Step::End;
+                    Some(CmdResult::NeedPoint)
+                }
+                Some(s) => Some(self.ranged(format!("S {} {s}", self.start))),
+                None => Some(CmdResult::ReportError(crate::t!("Invalid input").into_owned())),
+            },
             Step::End if coordinate => None,
             Step::End => match typed.as_str() {
                 "L" | "LENGTH" => {
@@ -420,7 +539,7 @@ impl CadCommand for CreateGradingCommand {
                 _ => Some(CmdResult::ReportError(crate::t!("Point or option keyword required.").into_owned())),
             },
             Step::Length => match length(&typed).filter(|v| *v > 0.0) {
-                Some(l) => Some(self.ranged(format!("L {} {} {l}", self.start.x, self.start.y))),
+                Some(l) => Some(self.ranged(format!("S {} {}", self.start, self.start + l))),
                 None => Some(CmdResult::ReportError(crate::t!("Invalid input").into_owned())),
             },
             Step::Values => {
@@ -462,17 +581,10 @@ impl CadCommand for CreateGradingCommand {
 
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
         match self.step {
-            Step::Side => {
-                self.side = pt;
-                self.step = Step::Whole;
-                CmdResult::NeedPoint
-            }
-            Step::Start => {
-                self.start = pt;
-                self.step = Step::End;
-                CmdResult::NeedPoint
-            }
-            Step::End => self.ranged(format!("P {} {} {} {}", self.start.x, self.start.y, pt.x, pt.y)),
+            // The application checks whether the side is graded already.
+            Step::Side => CmdResult::Dispatch(format!("{GRADING_SIDE} {:X} {} {}", self.footprint, pt.x, pt.y)),
+            Step::Start => self.station_of("S", pt),
+            Step::End => self.station_of("E", pt),
             _ => CmdResult::NeedPoint,
         }
     }
@@ -482,6 +594,12 @@ impl CadCommand for CreateGradingCommand {
             // Measured: Enter at "Select the feature:" asks again.
             Step::Feature => CmdResult::NeedPoint,
             Step::Whole => self.ranged("W".into()),
+            // Enter takes the station picked.
+            Step::StartStation => {
+                self.step = Step::End;
+                CmdResult::NeedPoint
+            }
+            Step::EndStation => self.ranged(format!("S {} {}", self.start, self.end)),
             // Enter takes the default.
             Step::Values => self.next(),
             _ => CmdResult::Cancel,
@@ -511,40 +629,199 @@ impl CadCommand for GradingInfillCommand {
     }
 }
 
-/// Delete Grading: "Select a point in the grading or [Site]:", each point
-/// handed on.
-#[derive(Default)]
-pub struct GradingDeleteCommand;
+/// What a point in a grading is asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AtFor {
+    Delete,
+    Edit,
+    Properties,
+    Editor,
+    ChangeGroup,
+    Copy,
+}
 
-impl CadCommand for GradingDeleteCommand {
+impl AtFor {
+    pub fn key(self) -> &'static str {
+        match self {
+            AtFor::Delete => "delete",
+            AtFor::Edit => "edit",
+            AtFor::Properties => "props",
+            AtFor::Editor => "editor",
+            AtFor::ChangeGroup => "change",
+            AtFor::Copy => "copy",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        [AtFor::Delete, AtFor::Edit, AtFor::Properties, AtFor::Editor, AtFor::ChangeGroup, AtFor::Copy].into_iter().find(|a| a.key() == key)
+    }
+}
+
+/// "Select a point in the grading or [Site]:" (Delete Grading, Edit
+/// Grading, Grading Properties, Grading Editor), "… or [Multiple]:"
+/// (Change Grading Group) and "Select a point in the source grading:"
+/// (Copy Create Grading); each answer handed on: `<for> <x> <y>`, `<for>
+/// SITE`, `<for> END` (Multiple's Enter).
+pub struct GradingAtCommand {
+    what: AtFor,
+    multiple: bool,
+}
+
+impl GradingAtCommand {
+    pub fn new(what: AtFor) -> Self {
+        GradingAtCommand { what, multiple: false }
+    }
+
+    /// Change Grading Group's Multiple: "Select a point in the grading:".
+    pub fn multiple(mut self) -> Self {
+        self.multiple = true;
+        self
+    }
+}
+
+impl CadCommand for GradingAtCommand {
     fn name(&self) -> &'static str {
-        "DELETEGRADING"
+        match self.what {
+            AtFor::Delete => "DELETEGRADING",
+            AtFor::Edit => "EDITGRADING",
+            AtFor::Properties => "GRADINGPROPERTIES",
+            AtFor::Editor => "GRADINGEDITOR",
+            AtFor::ChangeGroup => "CHANGEGRADINGGROUP",
+            AtFor::Copy => "COPYCREATEGRADING",
+        }
     }
 
     fn prompt(&self) -> String {
-        crate::t!("Select a point in the grading or [Site]:").into_owned()
+        match (self.what, self.multiple) {
+            (AtFor::ChangeGroup, true) => crate::t!("Select a point in the grading:"),
+            (AtFor::ChangeGroup, false) => crate::t!("Select a point in the grading or [Multiple]:"),
+            (AtFor::Copy, _) => crate::t!("Select a point in the source grading:"),
+            _ => crate::t!("Select a point in the grading or [Site]:"),
+        }
+        .into_owned()
     }
 
     fn options(&self) -> Vec<CmdOption> {
-        vec![CmdOption::new("Site", "S")]
+        match (self.what, self.multiple) {
+            (AtFor::ChangeGroup, false) => vec![CmdOption::new("Multiple", "M")],
+            (AtFor::ChangeGroup, true) | (AtFor::Copy, _) => Vec::new(),
+            _ => vec![CmdOption::new("Site", "S")],
+        }
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         let typed = text.trim().to_ascii_uppercase();
+        let site = !matches!(self.what, AtFor::ChangeGroup | AtFor::Copy);
         match typed.as_str() {
             "" => None,
-            "S" | "SITE" => Some(CmdResult::ReportError(crate::tf!("{}: not yet implemented.", crate::t!("Site")).into_owned())),
+            "S" | "SITE" if site => Some(CmdResult::Dispatch(format!("{GRADING_AT} {} SITE", self.what.key()))),
+            "M" | "MULTIPLE" if self.what == AtFor::ChangeGroup && !self.multiple => {
+                self.multiple = true;
+                Some(CmdResult::NeedPoint)
+            }
             _ if is_typed_point(&typed) => None,
             _ => Some(CmdResult::ReportError(crate::t!("Point or option keyword required.").into_owned())),
         }
     }
 
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
-        CmdResult::Dispatch(format!("{GRADING_DELETE} {} {}", pt.x, pt.y))
+        let multiple = if self.multiple { " M" } else { "" };
+        CmdResult::Dispatch(format!("{GRADING_AT} {} {} {}{multiple}", self.what.key(), pt.x, pt.y))
     }
 
     fn on_enter(&mut self) -> CmdResult {
-        CmdResult::Done
+        match self.multiple {
+            true => CmdResult::Dispatch(format!("{GRADING_AT} {} END", self.what.key())),
+            false => CmdResult::Done,
+        }
+    }
+}
+
+/// Create Transition: "Select the feature:", then "Select a location
+/// between two gradings or [Points]:"; each answer handed on (`F <handle
+/// hex | @typed point>`, `L <footprint hex> <x> <y>`).
+pub struct GradingTransitionCommand {
+    footprint: Option<u64>,
+}
+
+impl GradingTransitionCommand {
+    pub fn new() -> Self {
+        GradingTransitionCommand { footprint: None }
+    }
+
+    pub fn with_footprint(footprint: u64) -> Self {
+        GradingTransitionCommand { footprint: Some(footprint) }
+    }
+}
+
+impl Default for GradingTransitionCommand {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl CadCommand for GradingTransitionCommand {
+    fn name(&self) -> &'static str {
+        "CREATEGRADINGTRANSITION"
+    }
+
+    fn prompt(&self) -> String {
+        match self.footprint {
+            None => crate::t!("Select the feature:"),
+            Some(_) => crate::t!("Select a location between two gradings or [Points]:"),
+        }
+        .into_owned()
+    }
+
+    fn options(&self) -> Vec<CmdOption> {
+        match self.footprint {
+            None => Vec::new(),
+            Some(_) => vec![CmdOption::new("Points", "P")],
+        }
+    }
+
+    fn input_kind(&self) -> InputKind {
+        InputKind::Point
+    }
+
+    fn needs_entity_pick(&self) -> bool {
+        self.footprint.is_none()
+    }
+
+    fn on_entity_pick(&mut self, handle: document::Handle, _pt: DVec3) -> CmdResult {
+        if handle.is_null() {
+            return CmdResult::NeedPoint;
+        }
+        CmdResult::Dispatch(format!("{GRADING_TRANSITION} F {:X}", handle.value()))
+    }
+
+    fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
+        let typed = text.trim().to_ascii_uppercase();
+        match (self.footprint, typed.as_str()) {
+            (_, "") => None,
+            (None, t) if is_typed_point(t) => Some(CmdResult::Dispatch(format!("{GRADING_TRANSITION} F @{t}"))),
+            (None, _) => Some(CreateGradingCommand::invalid()),
+            // ponytail: Points (a transition between picked points with
+            // values of its own) is not written; its rule is not measured.
+            (Some(_), "P" | "POINTS") => Some(CmdResult::ReportError(crate::tf!("{}: not yet implemented.", crate::t!("Points")).into_owned())),
+            (Some(_), t) if is_typed_point(t) => None,
+            (Some(_), _) => Some(CmdResult::ReportError(crate::t!("Point or option keyword required.").into_owned())),
+        }
+    }
+
+    fn on_point(&mut self, pt: DVec3) -> CmdResult {
+        match self.footprint {
+            Some(f) => CmdResult::Dispatch(format!("{GRADING_TRANSITION} L {f:X} {} {}", pt.x, pt.y)),
+            None => CmdResult::NeedPoint,
+        }
+    }
+
+    fn on_enter(&mut self) -> CmdResult {
+        match self.footprint {
+            // As Create Grading: Enter asks again.
+            None => CmdResult::NeedPoint,
+            Some(_) => CmdResult::Cancel,
+        }
     }
 }
 
@@ -569,21 +846,30 @@ impl CadCommand for GradingPickCommand {
         match self.what {
             "site" => crate::t!("Select object in site:"),
             "surface" => crate::t!("Select a surface:"),
+            // Measured: Volume Tools' Selection, a selection set.
+            "features" => crate::t!("Select the Grading Features:"),
+            // Measured: the Grading Elevation Editor's object.
+            "elevations" => crate::t!("Select object:"),
+            // Measured: a point in one of the group's gradings.
+            "group" => crate::t!("Select a point in the group:"),
             _ => crate::t!("Select a grading:"),
         }
         .into_owned()
     }
 
     fn needs_entity_pick(&self) -> bool {
-        true
+        self.what != "group"
     }
 
     fn on_entity_pick(&mut self, handle: document::Handle, _pt: DVec3) -> CmdResult {
         CmdResult::Dispatch(format!("{GRADING_PICK} {} {:X}", self.what, handle.value()))
     }
 
-    fn on_point(&mut self, _pt: DVec3) -> CmdResult {
-        CmdResult::NeedPoint
+    fn on_point(&mut self, pt: DVec3) -> CmdResult {
+        match self.what {
+            "group" | "elevations" => CmdResult::Dispatch(format!("{GRADING_PICK} {} @ {} {}", self.what, pt.x, pt.y)),
+            _ => CmdResult::NeedPoint,
+        }
     }
 
     fn on_enter(&mut self) -> CmdResult {

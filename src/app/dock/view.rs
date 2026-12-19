@@ -815,6 +815,8 @@ impl OpenCADStudio {
             crate::ui::dock::PanelId::ParcelLayoutParameters => crate::ui::window::parcel_dialogs::view_layout_parameters(&self.palettes.parcel_layout, width, chrome),
             crate::ui::dock::PanelId::GradingTools => self.grading_tools_view(tab, width, chrome),
             crate::ui::dock::PanelId::GradingVolumeTools => self.grading_volume_view(tab, width, chrome),
+            crate::ui::dock::PanelId::GradingEditor => self.grading_editor_view(tab, width, chrome),
+            crate::ui::dock::PanelId::GradingElevationEditor => self.grading_elevations_view(tab, width, chrome),
             crate::ui::dock::PanelId::CommandHistory => {
                 self.command_line
                     .history_panel(&self.command_line_ui.history_content, width, chrome)

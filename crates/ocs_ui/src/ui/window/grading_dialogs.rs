@@ -283,9 +283,9 @@ pub struct GradingPropsWindow {
     pub error: Option<String>,
 }
 
-/// Grading Group Properties of group `group`: its information (the name
-/// and description are not written: the codec keeps no writer for them),
-/// its automatic surface and volume base surface, and what its gradings
+/// Grading Group Properties of group `group`: its information (the
+/// description written to the group's record; the name not: the codec
+/// keeps no writer for it), its automatic surface and volume base surface, and what its gradings
 /// use.
 #[derive(Debug, Clone)]
 pub struct GroupPropsWindow {
@@ -1340,7 +1340,7 @@ fn view_group_props(w: &GroupPropsWindow, h: Length) -> Element<'_, Message> {
         heading(GROUP_ICON, crate::tf!("Grading Group Properties - {}", w.name).into_owned(), t!("The group's surface, its volume base surface and what its gradings use.").into_owned()),
         card(
             t!("Information").into_owned(),
-            column![labelled(t!("Name").into_owned(), read_only(w.name.clone())), labelled(t!("Description").into_owned(), read_only(w.description.clone()))].spacing(6)
+            column![labelled(t!("Name").into_owned(), read_only(w.name.clone())), labelled(t!("Description").into_owned(), field(&w.description, Some(GradingDialogMsg::DescriptionText)))].spacing(6)
         ),
         card(t!("Automatic surface").into_owned(), surface),
         card(t!("Volume base surface").into_owned(), base),

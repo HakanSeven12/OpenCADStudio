@@ -1,4 +1,6 @@
-use crate::ast::{ExprSpan, Symbol, Value};
+use crate::ast::{
+    ExprSpan, Symbol, Value, SYM_QUASIQUOTE, SYM_QUOTE, SYM_UNQUOTE, SYM_UNQUOTE_SPLICING,
+};
 use crate::error::LispError;
 use crate::lexer::{tokenize_spanned, Span, SpannedToken, Token};
 
@@ -57,19 +59,19 @@ impl Parser {
         match token {
             Token::Quote => {
                 let sub = self.parse_expr()?;
-                Ok(Value::from_slice(&[Value::Sym(Symbol::new("QUOTE")), sub]))
+                Ok(Value::cons(Value::Sym(SYM_QUOTE), Value::cons(sub, Value::Nil)))
             }
             Token::Quasiquote => {
                 let sub = self.parse_expr()?;
-                Ok(Value::from_slice(&[Value::Sym(Symbol::new("QUASIQUOTE")), sub]))
+                Ok(Value::cons(Value::Sym(SYM_QUASIQUOTE), Value::cons(sub, Value::Nil)))
             }
             Token::Unquote => {
                 let sub = self.parse_expr()?;
-                Ok(Value::from_slice(&[Value::Sym(Symbol::new("UNQUOTE")), sub]))
+                Ok(Value::cons(Value::Sym(SYM_UNQUOTE), Value::cons(sub, Value::Nil)))
             }
             Token::UnquoteSplicing => {
                 let sub = self.parse_expr()?;
-                Ok(Value::from_slice(&[Value::Sym(Symbol::new("UNQUOTE-SPLICING")), sub]))
+                Ok(Value::cons(Value::Sym(SYM_UNQUOTE_SPLICING), Value::cons(sub, Value::Nil)))
             }
             Token::LParen => self.parse_list(span),
             Token::RParen => Err(LispError::Syntax(format!(
@@ -108,7 +110,7 @@ impl Parser {
                     end_line: close_span.line as u32,
                     end_col: close_span.col as u32,
                 };
-                return Ok(Value::from_slice_spanned(&items, span));
+                return Ok(Value::from_vec_spanned(items, span));
             }
 
             if self.peek_token() == Some(&Token::Dot) {
@@ -157,7 +159,13 @@ impl Parser {
                 "Unexpected EOF while parsing OpenCAD LISP".to_string(),
             ))
         } else {
-            let t = self.tokens[self.cursor].clone();
+            let t = std::mem::replace(
+                &mut self.tokens[self.cursor],
+                SpannedToken {
+                    token: Token::Dot,
+                    span: Span { line: 0, col: 0 },
+                },
+            );
             self.cursor += 1;
             Ok(t)
         }

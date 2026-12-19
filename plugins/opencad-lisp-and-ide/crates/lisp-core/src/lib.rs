@@ -88,6 +88,14 @@ pub(crate) fn handle_error(
 
 /// Evaluate the expressions of one source text, with `*error*` called for an error.
 fn eval_all(exprs: Vec<Value>, env: &mut Rc<RefCell<Env>>) -> Result<Value, LispError> {
+    struct FlushWritersOnDrop;
+    impl Drop for FlushWritersOnDrop {
+        fn drop(&mut self) {
+            builtins::io::flush_open_writers();
+        }
+    }
+    let _flush_guard = FlushWritersOnDrop;
+
     let mut last_val = Value::Nil;
     for expr in exprs {
         error::clear_unwind_state();
@@ -1601,5 +1609,44 @@ mod tests {
         assert_eq!(eval_str("ran", &mut env).unwrap(), Value::Nil);
         assert!(eval_str("(repeat 1.5 (setq ran T))", &mut env).is_err());
         assert_eq!(eval_str("ran", &mut env).unwrap(), Value::Nil);
+    }
+
+    #[test]
+    fn buffered_writer_flushes_on_eval_return_and_before_open() {
+        let mut env = create_default_env();
+        let path = std::env::temp_dir().join(format!(
+            "opencad_lisp_unclosed_write_{}.txt",
+            std::process::id()
+        ));
+        let path_str = path.to_string_lossy().replace('\\', "\\\\");
+
+        // 1. Write without calling (close f) while keeping `f` alive in global env.
+        //    Finishing top-level evaluation must flush buffered bytes to disk.
+        let write_code = format!(
+            r#"(setq f (open "{path_str}" "w"))
+               (write-line "line-one" f)
+               (princ "part-two" f)"#
+        );
+        eval_str(&write_code, &mut env).unwrap();
+        let on_disk = std::fs::read_to_string(&path).unwrap();
+        assert!(on_disk.contains("line-one"), "expected line-one on disk, got: {on_disk:?}");
+        assert!(on_disk.contains("part-two"), "expected part-two on disk, got: {on_disk:?}");
+
+        // 2. Write more without closing and read it back via (open path "r") inside
+        //    the same evaluation before eval_str returns.
+        let readback_code = format!(
+            r#"(write-line "-done" f)
+               (setq r (open "{path_str}" "r"))
+               (setq l1 (read-line r))
+               (setq l2 (read-line r))
+               (close r)
+               (close f)
+               (list l1 l2)"#
+        );
+        let res = eval_str(&readback_code, &mut env).unwrap();
+        let items = res.to_vec().unwrap();
+        assert_eq!(items, vec![Value::Str("line-one".into()), Value::Str("part-two-done".into())]);
+
+        let _ = std::fs::remove_file(&path);
     }
 }

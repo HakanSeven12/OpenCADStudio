@@ -39,9 +39,47 @@ impl Layouts {
         Self { by_record, model_record }
     }
 
+    /// Resolve the `(owner_handle, layout_name)` for a single entity without building a full map.
+    pub(super) fn place_for_doc(doc: &CadDocument, owner: u64) -> Option<(u64, String)> {
+        let target = if owner == 0 {
+            doc.block_records
+                .iter()
+                .find(|r| r.is_layout() && r.name.eq_ignore_ascii_case("*Model_Space"))
+                .map(|r| r.handle.value())
+                .unwrap_or(0)
+        } else {
+            owner
+        };
+        if target != 0 {
+            for object in doc.objects.values() {
+                if let ObjectType::Layout(l) = object {
+                    if !l.block_record.is_null() && l.block_record.value() == target {
+                        return Some((target, l.name.clone()));
+                    }
+                }
+            }
+        }
+        if let Some(rec) = doc
+            .block_records
+            .iter()
+            .find(|r| r.handle.value() == target && r.is_layout())
+        {
+            let name = if rec.name.eq_ignore_ascii_case("*Model_Space") {
+                "Model"
+            } else {
+                "Layout1"
+            };
+            return Some((target, name.to_string()));
+        }
+        if owner == 0 {
+            return Some((target, "Model".to_string()));
+        }
+        None
+    }
+
     /// The owner block and the layout of an entity owned by `owner`. Nothing for an entity
     /// inside a block definition, which has no layout.
-    fn place(&self, owner: u64) -> Option<(u64, &str)> {
+    pub(super) fn place(&self, owner: u64) -> Option<(u64, &str)> {
         let owner = if owner == 0 { self.model_record } else { owner };
         match self.by_record.get(&owner) {
             Some(name) => Some((owner, name.as_str())),
@@ -103,8 +141,23 @@ pub(super) fn space_groups(ent: &EntityType, layouts: &Layouts) -> Vec<(i16, Dxf
     out
 }
 
+/// Adds the header groups to `list` for a single entity without building a full `Layouts` map.
+pub(super) fn add_for_doc(list: &mut Vec<(i16, DxfValue)>, ent: &EntityType, doc: &CadDocument) {
+    let place = Layouts::place_for_doc(doc, ent.common().owner_handle.value());
+    add_with_place(list, ent, place.as_ref().map(|(o, n)| (*o, n.as_str())));
+}
+
 /// Adds the header groups to `list`, the entity list of `ent` read by `entity_to_dxf`.
 pub(super) fn add(list: &mut Vec<(i16, DxfValue)>, ent: &EntityType, layouts: &Layouts) {
+    let place = layouts.place(ent.common().owner_handle.value());
+    add_with_place(list, ent, place);
+}
+
+fn add_with_place(
+    list: &mut Vec<(i16, DxfValue)>,
+    ent: &EntityType,
+    place: Option<(u64, &str)>,
+) {
     let handle = ent.common().handle.value();
     let has = |list: &Vec<(i16, DxfValue)>, code: i16| list.iter().any(|(c, _)| *c == code);
     let had_subclass = has(list, 100);
@@ -115,7 +168,6 @@ pub(super) fn add(list: &mut Vec<(i16, DxfValue)>, ent: &EntityType, layouts: &L
     let after = |list: &Vec<(i16, DxfValue)>, code: i16| {
         list.iter().position(|(c, _)| *c == code).map_or(list.len(), |i| i + 1)
     };
-    let place = layouts.place(ent.common().owner_handle.value());
     if !has(list, 330) {
         let owner = place.map(|(o, _)| o).unwrap_or(ent.common().owner_handle.value());
         if owner != 0 {

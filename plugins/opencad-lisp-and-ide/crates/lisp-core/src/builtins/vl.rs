@@ -1701,7 +1701,7 @@ fn cvunit_scalar(val: f64, from_unit: &str, to_unit: &str) -> Option<f64> {
 
 /// A stable merge sort: an element only moves before an earlier one when `less(later, earlier)`
 /// says so, so elements the comparator does not order keep their order.
-pub(crate) fn stable_sort<T: Clone>(
+pub(crate) fn stable_sort<T>(
     items: Vec<T>,
     less: &mut dyn FnMut(&T, &T) -> Result<bool, LispError>,
 ) -> Result<Vec<T>, LispError> {
@@ -1713,18 +1713,17 @@ pub(crate) fn stable_sort<T: Clone>(
     let left = stable_sort(left, less)?;
     let right = stable_sort(right, less)?;
     let mut out = Vec::with_capacity(left.len() + right.len());
-    let (mut i, mut j) = (0, 0);
-    while i < left.len() && j < right.len() {
-        if less(&right[j], &left[i])? {
-            out.push(right[j].clone());
-            j += 1;
+    let mut li = left.into_iter().peekable();
+    let mut ri = right.into_iter().peekable();
+    while let (Some(l), Some(r)) = (li.peek(), ri.peek()) {
+        if less(r, l)? {
+            out.push(ri.next().unwrap());
         } else {
-            out.push(left[i].clone());
-            i += 1;
+            out.push(li.next().unwrap());
         }
     }
-    out.extend_from_slice(&left[i..]);
-    out.extend_from_slice(&right[j..]);
+    out.extend(li);
+    out.extend(ri);
     Ok(out)
 }
 

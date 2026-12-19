@@ -1431,7 +1431,17 @@ impl LispInteractiveBridge {
 
     pub fn query_entity<R>(&self, handle: u64, f: impl FnOnce(&EntityType) -> R) -> Option<R> {
         if let Ok(list) = self.coordinator.pending_entities.lock() {
-            if let Some(ent) = list.iter().find(|e| e.common().handle.value() == handle) {
+            if let Ok(mut idx_map) = self.coordinator.pending_index.lock() {
+                if let Some(idx) = InteractiveCoordinator::lookup_pending_slot(
+                    &list,
+                    &mut idx_map,
+                    Handle::new(handle),
+                ) {
+                    if let Some(ent) = list.get(idx) {
+                        return Some(f(ent));
+                    }
+                }
+            } else if let Some(ent) = list.iter().find(|e| e.common().handle.value() == handle) {
                 return Some(f(ent));
             }
         }

@@ -2,31 +2,28 @@ use crate::ast::Value;
 use crate::env::Env;
 use crate::error::LispError;
 
-/// car of a list, nil of nil; anything else is refused as the reference refuses it.
-fn first(v: &Value) -> Result<Value, LispError> {
-    match v {
-        Value::Cons(c) => Ok(c.car.clone()),
-        Value::Nil => Ok(Value::Nil),
-        other => Err(LispError::TypeError { expected: "cons", actual: other.to_string() }),
-    }
-}
-
-/// cdr of a list, nil of nil; anything else is refused.
-fn rest(v: &Value) -> Result<Value, LispError> {
-    match v {
-        Value::Cons(c) => Ok(c.cdr.clone()),
-        Value::Nil => Ok(Value::Nil),
-        other => Err(LispError::TypeError { expected: "cons", actual: other.to_string() }),
-    }
-}
-
 /// `c<path>r`: the path's letters taken from the right.
 fn walk(v: &Value, path: &str) -> Result<Value, LispError> {
-    let mut cur = v.clone();
+    let mut cur = v;
     for step in path.bytes().rev() {
-        cur = if step == b'A' { first(&cur)? } else { rest(&cur)? };
+        cur = match cur {
+            Value::Cons(c) => {
+                if step == b'A' {
+                    &c.car
+                } else {
+                    &c.cdr
+                }
+            }
+            Value::Nil => return Ok(Value::Nil),
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "cons",
+                    actual: other.to_string(),
+                })
+            }
+        };
     }
-    Ok(cur)
+    Ok(cur.clone())
 }
 
 pub fn register(env: &mut Env) {

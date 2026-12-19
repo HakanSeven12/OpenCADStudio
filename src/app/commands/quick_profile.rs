@@ -15,7 +15,7 @@ const COLOR: [f32; 4] = [1.0, 0.85, 0.0, 1.0];
 
 impl OpenCADStudio {
     /// Takes the section along what the command picked in tab `i`.
-    fn quick_profile_picked(&mut self, i: usize, rest: &str) {
+    pub(in crate::app) fn quick_profile_picked(&mut self, i: usize, rest: &str) {
         let doc = &self.tabs[i].scene.session.document;
         let (path, skip) = match parse_picked(rest) {
             Some(Picked::Points(a, b)) => (Some(vec![a, b]), None),

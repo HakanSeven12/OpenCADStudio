@@ -47,6 +47,9 @@ static FLATTEN_ICON: &[u8] = icon!("ui/minus");
 static REVERSE_ICON: &[u8] = icon!("ui/refresh");
 static BREAKS_ICON: &[u8] = icon!("ui/eye");
 static UNSELECT_ICON: &[u8] = icon!("ui/close");
+static PROFILE_ICON: &[u8] = icon!("civil/profile");
+static RAISE_LOWER_ICON: &[u8] = icon!("ui/resize");
+static INCREMENT_ICON: &[u8] = icon!("ui/pencil");
 static LOCK_ICON: &[u8] = icon!("ui/lock");
 
 /// Which slope a criteria row is of.
@@ -330,6 +333,9 @@ pub struct ElevationRow {
     pub length: String,
     pub grade_back: String,
     pub grade_ahead: String,
+    /// The elevation over the Relative to surface (blank off it, or with
+    /// no surface chosen).
+    pub relative: String,
     /// An elevation point (not a PI).
     pub elevation_point: bool,
 }
@@ -344,6 +350,17 @@ pub struct ElevationEditor {
     pub increment: String,
     pub breaks_only: bool,
     pub edits: Vec<(usize, String)>,
+    /// Set Increment: the increment box takes typing (measured: it does
+    /// not at first).
+    pub increment_on: bool,
+    /// Raise/Lower: the box shows the elevation of the first row the
+    /// rows worked on and takes the new one.
+    pub raise_lower: Option<String>,
+    /// Relative to surface (`None`: <none>, measured as the start).
+    pub relative: Option<u64>,
+    /// Flatten's last choice (measured: kept): constant grade, else
+    /// constant elevation.
+    pub flatten_grade: bool,
 }
 
 /// The window shown (the one over another closes back to it).
@@ -358,6 +375,34 @@ pub enum GradingWindow {
     AutoBalance(AutoBalanceWindow),
     GradingProps(GradingPropsWindow),
     GroupProps(GroupPropsWindow),
+    /// The Grading Elevation Editor's Flatten (`true`: Constant Grade).
+    Flatten(bool),
+    /// The Grading Elevation Editor's Insert Elevation Point.
+    InsertPoint(InsertPointWindow),
+    /// The Grading Elevation Editor's Elevations from Surface.
+    FromSurface(FromSurfaceWindow),
+}
+
+/// Insert PVI: the station and elevation of the point inserted (measured:
+/// the picked point's station and the elevation there).
+#[derive(Debug, Clone)]
+pub struct InsertPointWindow {
+    pub station: String,
+    pub elevation: String,
+    pub error: Option<String>,
+}
+
+/// Set Elevations from Surface: the surface (the drawing's TIN surfaces:
+/// name, record), grade breaks where the line crosses its triangles and
+/// a height over it.
+#[derive(Debug, Clone)]
+pub struct FromSurfaceWindow {
+    pub surfaces: Vec<(String, u64)>,
+    pub surface: usize,
+    pub breaks: bool,
+    pub relative: bool,
+    pub height: String,
+    pub error: Option<String>,
 }
 
 impl GradingWindow {
@@ -375,6 +420,9 @@ impl GradingWindow {
             GradingWindow::AutoBalance(_) => t!("Auto-Balance Volumes").into_owned(),
             GradingWindow::GradingProps(_) => t!("Grading Properties").into_owned(),
             GradingWindow::GroupProps(w) => crate::tf!("Grading Group Properties - {}", w.name).into_owned(),
+            GradingWindow::Flatten(_) => t!("Flatten").into_owned(),
+            GradingWindow::InsertPoint(_) => t!("Insert PVI").into_owned(),
+            GradingWindow::FromSurface(_) => t!("Set Elevations from Surface").into_owned(),
         }
     }
 
@@ -393,6 +441,9 @@ impl GradingWindow {
             GradingWindow::AutoBalance(_) => (380, 230),
             GradingWindow::GradingProps(_) => (460, 520),
             GradingWindow::GroupProps(_) => (480, 640),
+            GradingWindow::Flatten(_) => (380, 260),
+            GradingWindow::InsertPoint(_) => (380, 280),
+            GradingWindow::FromSurface(_) => (420, 380),
         }
     }
 }
@@ -453,6 +504,13 @@ pub enum GradingDialogMsg {
     EditorParam(ParamKey, String),
     EditorSurface(String),
     Elevation(ElevationMsg),
+    // Flatten / Insert PVI / Set Elevations from Surface
+    FlattenGrade(bool),
+    InsertStation(String),
+    InsertElevation(String),
+    SurfaceBreaks(bool),
+    SurfaceRelative(bool),
+    SurfaceHeight(String),
     Ok,
     DismissError,
     Help(&'static str),
@@ -476,6 +534,17 @@ pub enum ElevationMsg {
     Reverse,
     Breaks(bool),
     Unselect,
+    QuickProfile,
+    /// Raise/Lower: the box takes the rows' new elevation.
+    RaiseLower,
+    RaiseLowerText(String),
+    /// The typed elevation applied (Enter in the box).
+    RaiseLowerApply,
+    SetIncrement,
+    Insert,
+    /// Relative to surface chosen by name (`<none>` for none).
+    Relative(String),
+    PickRelative,
 }
 
 fn msg(m: GradingDialogMsg) -> Message {
@@ -599,6 +668,9 @@ pub fn view_window<'a>(w: &'a GradingWindow, sizing: crate::ui::modal::ModalSizi
         GradingWindow::AutoBalance(w) => view_balance(w),
         GradingWindow::GradingProps(w) => view_grading_props(w),
         GradingWindow::GroupProps(w) => view_group_props(w),
+        GradingWindow::Flatten(grade) => view_flatten(*grade),
+        GradingWindow::InsertPoint(w) => view_insert_point(w),
+        GradingWindow::FromSurface(w) => view_from_surface(w),
     };
     column![body].padding([10, 12]).width(sizing.width).height(Fill).into()
 }
@@ -712,6 +784,63 @@ fn view_layer(w: &LayerWindow) -> Element<'_, Message> {
     ]
     .spacing(10);
     column![body, Space::new().height(Fill), footer("layer", Some(msg(GradingDialogMsg::Ok)))].spacing(10).into()
+}
+
+fn view_flatten<'a>(grade: bool) -> Element<'a, Message> {
+    let body = column![
+        heading(FLATTEN_ICON, t!("Flatten").into_owned(), t!("The rows picked, or the whole line when none is, are flattened.").into_owned()),
+        card(
+            t!("Flatten").into_owned(),
+            column![
+                crate::ui::kit::form::check(t!("Constant Elevation").into_owned(), !grade, Some(msg(GradingDialogMsg::FlattenGrade(false)))),
+                crate::ui::kit::form::check(t!("Constant Grade").into_owned(), grade, Some(msg(GradingDialogMsg::FlattenGrade(true)))),
+            ]
+            .spacing(6),
+        ),
+    ]
+    .spacing(10);
+    column![body, Space::new().height(Fill), footer("flatten", Some(msg(GradingDialogMsg::Ok)))].spacing(10).into()
+}
+
+fn view_insert_point(w: &InsertPointWindow) -> Element<'_, Message> {
+    let mut body = column![
+        heading(NEW_ICON, t!("Insert PVI").into_owned(), t!("An elevation point is inserted at the station.").into_owned()),
+        card(
+            t!("Elevation point").into_owned(),
+            column![labelled(t!("Station").into_owned(), field(&w.station, Some(GradingDialogMsg::InsertStation))), labelled(t!("Elevation").into_owned(), field(&w.elevation, Some(GradingDialogMsg::InsertElevation)))].spacing(6),
+        ),
+    ]
+    .spacing(10);
+    if let Some(band) = error_band(&w.error) {
+        body = body.push(band);
+    }
+    column![body, Space::new().height(Fill), footer("insert_point", Some(msg(GradingDialogMsg::Ok)))].spacing(10).into()
+}
+
+fn view_from_surface(w: &FromSurfaceWindow) -> Element<'_, Message> {
+    let surface = w.surfaces.get(w.surface).map(|s| s.0.clone()).unwrap_or_default();
+    let mut body = column![
+        heading(SURFACE_ICON, t!("Set Elevations from Surface").into_owned(), t!("The rows picked, or the whole line when none is, take the surface's elevations.").into_owned()),
+        card(t!("Surface").into_owned(), row![choice(surface, w.surfaces.iter().map(|s| s.0.clone()).collect(), Some(GradingDialogMsg::Surface)), icon_button(PICK_ICON, Some(GradingDialogMsg::PickSurface))].spacing(6).align_y(iced::Center)),
+        card(
+            t!("Options").into_owned(),
+            column![
+                crate::ui::kit::form::check(t!("Insert intermediate grade break points").into_owned(), w.breaks, Some(msg(GradingDialogMsg::SurfaceBreaks(!w.breaks)))),
+                row![
+                    crate::ui::kit::form::check(t!("Relative elevation to surface").into_owned(), w.relative, Some(msg(GradingDialogMsg::SurfaceRelative(!w.relative)))),
+                    field(&w.height, w.relative.then_some(GradingDialogMsg::SurfaceHeight as fn(String) -> GradingDialogMsg)),
+                ]
+                .spacing(8)
+                .align_y(iced::Center),
+            ]
+            .spacing(6),
+        ),
+    ]
+    .spacing(10);
+    if let Some(band) = error_band(&w.error) {
+        body = body.push(band);
+    }
+    column![body, Space::new().height(Fill), footer("from_surface", (!w.surfaces.is_empty()).then(|| msg(GradingDialogMsg::Ok)))].spacing(10).into()
 }
 
 fn view_set(w: &CriteriaSetWindow) -> Element<'_, Message> {
@@ -1255,34 +1384,70 @@ pub fn view_editor_panel<'a>(state: &'a GradingEditor, width: f32, chrome: crate
     crate::ui::kit::palette(title_bar, scrollable(container(col).padding(6).width(Fill)).height(Fill), width)
 }
 
-/// The Grading Elevation Editor pallet over the feature's `rows`.
-pub fn view_elevations_panel<'a>(state: &'a ElevationEditor, rows: Vec<ElevationRow>, relative: String, width: f32, chrome: crate::ui::dock::Chrome) -> Element<'a, Message> {
+fn relative_msg(s: String) -> GradingDialogMsg {
+    GradingDialogMsg::Elevation(ElevationMsg::Relative(s))
+}
+
+/// The Grading Elevation Editor pallet over the feature's `rows`;
+/// `surfaces` are the drawing's TIN surfaces for Relative to surface,
+/// `relative` the one chosen (`<none>`).
+pub fn view_elevations_panel<'a>(state: &'a ElevationEditor, rows: Vec<ElevationRow>, surfaces: Vec<String>, relative: String, width: f32, chrome: crate::ui::dock::Chrome) -> Element<'a, Message> {
     use ElevationMsg as E;
     let title_bar = crate::ui::dock::title_bar(crate::ui::dock::PanelId::GradingElevationEditor, t!("Grading Elevation Editor").into_owned(), chrome);
     let e = |m: ElevationMsg| GradingDialogMsg::Elevation(m);
-    let any = !state.selected.is_empty();
+    // Measured: every control works with no row picked (on every row).
     let shown = state.feature.is_some();
-    let points = state.selected.iter().any(|k| rows.get(*k).is_some_and(|r| r.elevation_point));
+    let on = |m: ElevationMsg| shown.then(|| e(m));
+    // The box: the new elevation under Raise/Lower, else the increment
+    // (typed only after Set Increment).
+    let boxed: Element<'a, Message> = match &state.raise_lower {
+        Some(z) => text_input("", z).on_input(move |s| msg(e(E::RaiseLowerText(s)))).on_submit(msg(e(E::RaiseLowerApply))).size(11).padding([3, 6]).width(Length::Fixed(80.0)).style(field_style).into(),
+        None => {
+            let input = text_input("", &state.increment).size(11).padding([3, 6]).width(Length::Fixed(80.0)).style(field_style);
+            match state.increment_on {
+                true => input.on_input(move |s| msg(e(E::Increment(s)))).into(),
+                false => input.into(),
+            }
+        }
+    };
     let tools = row![
         tool_button(PICK_ICON, t!("Select a feature line, lot line or survey figure").into_owned(), Some(e(E::Select)), false),
-        tool_button(ZOOM_ICON, t!("Zoom to").into_owned(), shown.then(|| e(E::Zoom)), false),
+        tool_button(ZOOM_ICON, t!("Zoom to").into_owned(), on(E::Zoom), false),
+        tool_button(PROFILE_ICON, t!("Quick Profile").into_owned(), on(E::QuickProfile), false),
         bar(),
-        tool_button(RAISE_ICON, t!("Raise incrementally").into_owned(), any.then(|| e(E::Step(true))), false),
-        tool_button(LOWER_ICON, t!("Lower incrementally").into_owned(), any.then(|| e(E::Step(false))), false),
-        text_input("", &state.increment).on_input(move |s| msg(e(E::Increment(s)))).size(11).padding([3, 6]).width(Length::Fixed(80.0)).style(field_style),
-        tool_button(FLATTEN_ICON, t!("Flatten grade").into_owned(), (state.selected.len() > 1).then(|| e(E::Flatten)), false),
+        tool_button(RAISE_LOWER_ICON, t!("Raise/Lower").into_owned(), on(E::RaiseLower), state.raise_lower.is_some()),
+        tool_button(RAISE_ICON, t!("Raise incrementally").into_owned(), on(E::Step(true)), false),
+        tool_button(LOWER_ICON, t!("Lower incrementally").into_owned(), on(E::Step(false)), false),
+        tool_button(INCREMENT_ICON, t!("Set Increment").into_owned(), on(E::SetIncrement), state.increment_on),
+        boxed,
+        tool_button(FLATTEN_ICON, t!("Flatten grade or elevations").into_owned(), on(E::Flatten), false),
         bar(),
-        tool_button(DELETE_ICON, t!("Delete elevation point").into_owned(), points.then(|| e(E::Delete)), false),
-        tool_button(SURFACE_ICON, t!("Elevations from surface").into_owned(), (any && !relative.is_empty()).then(|| e(E::FromSurface)), false),
-        tool_button(REVERSE_ICON, t!("Reverse the direction").into_owned(), any.then(|| e(E::Reverse)), false),
+        tool_button(NEW_ICON, t!("Insert elevation point").into_owned(), on(E::Insert), false),
+        tool_button(DELETE_ICON, t!("Delete elevation point").into_owned(), on(E::Delete), false),
+        tool_button(SURFACE_ICON, t!("Elevations from surface").into_owned(), on(E::FromSurface), false),
+        tool_button(REVERSE_ICON, t!("Reverse the direction").into_owned(), on(E::Reverse), false),
         bar(),
         tool_button(BREAKS_ICON, t!("Show grade breaks only").into_owned(), Some(e(E::Breaks(!state.breaks_only))), state.breaks_only),
         tool_button(UNSELECT_ICON, t!("Unselect all rows").into_owned(), Some(e(E::Unselect)), false),
     ]
     .spacing(3)
     .align_y(iced::Center);
+    let mut options = vec![t!("<none>").into_owned()];
+    options.extend(surfaces);
+    let relative_row = row![
+        small(t!("Relative to surface").into_owned()).style(muted_style),
+        container(choice(relative, options, Some(relative_msg as fn(String) -> GradingDialogMsg))).width(Length::Fixed(200.0)),
+        icon_button(PICK_ICON, Some(e(E::PickRelative))),
+    ]
+    .spacing(6)
+    .align_y(iced::Center);
+    let with_relative = state.relative.is_some();
     let head = |s: &'static str| small(t!(s).into_owned()).style(muted_style).width(Length::FillPortion(2));
-    let mut table = column![row![head("Station"), head("Elevation"), head("Length"), head("Grade back"), head("Grade ahead")].spacing(8)].spacing(2);
+    let mut header = row![head("Station"), head("Elevation (actual)")].spacing(8);
+    if with_relative {
+        header = header.push(head("Elevation (relative)"));
+    }
+    let mut table = column![header.push(head("Length")).push(head("Grade back")).push(head("Grade ahead"))].spacing(2);
     for (k, r) in rows.into_iter().enumerate() {
         if state.breaks_only && !r.elevation_point && r.grade_back == r.grade_ahead && k != 0 {
             continue;
@@ -1291,23 +1456,13 @@ pub fn view_elevations_panel<'a>(state: &'a ElevationEditor, rows: Vec<Elevation
         let picked = state.selected.contains(&k);
         let cell = |s: String| small(s).width(Length::FillPortion(2));
         let station = button(small(r.station.clone())).on_press(msg(e(E::Row(k)))).style(button_style(picked)).padding([1, 4]).width(Length::FillPortion(2));
-        table = table.push(
-            row![
-                station,
-                text_input("", &typed).on_input(move |s| msg(e(E::Value(k, s)))).size(11).padding([1, 4]).width(Length::FillPortion(2)).style(field_style),
-                cell(r.length),
-                cell(r.grade_back),
-                cell(r.grade_ahead),
-            ]
-            .spacing(8)
-            .align_y(iced::Center),
-        );
+        let mut line = row![station, text_input("", &typed).on_input(move |s| msg(e(E::Value(k, s)))).size(11).padding([1, 4]).width(Length::FillPortion(2)).style(field_style)].spacing(8).align_y(iced::Center);
+        if with_relative {
+            line = line.push(cell(r.relative));
+        }
+        table = table.push(line.push(cell(r.length)).push(cell(r.grade_back)).push(cell(r.grade_ahead)));
     }
-    let col = column![
-        tools,
-        container(small(crate::tf!("Relative to surface: {}", if relative.is_empty() { t!("<none>").into_owned() } else { relative }).into_owned()).style(muted_style)).padding([2, 4]),
-        scrollable(table).height(Fill),
-    ]
-    .spacing(6);
+    let col = column![tools, relative_row, scrollable(table).height(Fill)].spacing(6);
     crate::ui::kit::palette(title_bar, container(col).padding(6).width(Fill).height(Fill), width)
 }
+

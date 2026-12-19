@@ -697,6 +697,22 @@ pub fn surface_elevations(document: &Document, surface: Handle, points: &[[f64; 
         .collect()
 }
 
+/// Surface `surface`'s triangle edges in plan (each once).
+pub fn surface_edges(document: &Document, surface: Handle) -> Vec<([f64; 2], [f64; 2])> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out: Vec<([f64; 2], [f64; 2])> = Vec::new();
+    for t in engine_tin(document, surface).map(|t| t.drawn_triangles()).unwrap_or_default() {
+        for k in 0..3 {
+            let (a, b) = ([t[k].x, t[k].y], [t[(k + 1) % 3].x, t[(k + 1) % 3].y]);
+            let (a, b) = if (a[0], a[1]) <= (b[0], b[1]) { (a, b) } else { (b, a) };
+            if seen.insert([a[0].to_bits(), a[1].to_bits(), b[0].to_bits(), b[1].to_bits()]) {
+                out.push((a, b));
+            }
+        }
+    }
+    out
+}
+
 /// Whether plan point `p` is in triangle `t` (on its edges too).
 fn in_triangle(p: [f64; 2], t: &[Vector3; 3]) -> bool {
     let p = Vector3::new(p[0], p[1], 0.0);

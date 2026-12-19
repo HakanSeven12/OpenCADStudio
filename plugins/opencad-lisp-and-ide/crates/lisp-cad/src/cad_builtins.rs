@@ -3411,11 +3411,18 @@ impl OsnapScanner {
         self.max_dist
     }
 
-    /// True if `TAN` mode is active (tangent points can lie farther than `max_dist` if
-    /// the query point is outside a large circle; callers can pad box culling accordingly).
+    /// True when every active snap mode lies on the entity's geometry (so entities whose
+    /// tight 2D bounding box does not meet the query aperture can be safely skipped).
+    /// Returns `false` for `TAN`, `PER` (unclamped line projection), and `CEN` (arc center
+    /// can lie outside the arc's curve bounding box).
     #[inline]
-    pub fn wants_tangent(&self) -> bool {
-        self.modes.contains(&OsnapMode::Tangent)
+    pub fn can_box_cull(&self) -> bool {
+        !self.modes.iter().any(|m| {
+            matches!(
+                m,
+                OsnapMode::Tangent | OsnapMode::Perpendicular | OsnapMode::Center
+            )
+        })
     }
 
     #[inline]
@@ -4306,6 +4313,52 @@ impl crate::diesel::DieselHost for DieselLisp<'_> {
             Value::Str(text) => Some(text),
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod osnap_scanner_tests {
+    use super::*;
+
+    #[test]
+    fn can_box_cull_disables_for_tan_per_and_cen() {
+        let q = [0.0, 0.0, 0.0];
+        let s_local = OsnapScanner::new(q, "END,MID,INT,NEA,QUA,NOD,INS,APP", Some(25.0)).unwrap();
+        assert!(s_local.can_box_cull());
+
+        for mode in ["TAN", "PER", "CEN", "END,PER", "MID,CEN", "INT,TAN"] {
+            let s = OsnapScanner::new(q, mode, Some(25.0)).unwrap();
+            assert!(!s.can_box_cull(), "expected can_box_cull() == false for mode {mode}");
+        }
+    }
+
+    #[test]
+    fn osnap_scanner_finds_unclamped_per_and_arc_center() {
+        // LINE from (0,0) to (10,0), query at (100, 1) with aperture radius 5
+        let line = vec![
+            (0, DxfValue::Str("LINE".into())),
+            (10, DxfValue::Point([0.0, 0.0, 0.0])),
+            (11, DxfValue::Point([10.0, 0.0, 0.0])),
+        ];
+        let mut per_scan = OsnapScanner::new([100.0, 1.0, 0.0], "PER", Some(25.0)).unwrap();
+        assert!(!per_scan.can_box_cull());
+        per_scan.visit_records(&line);
+        let pt = per_scan.finish().expect("PER snap should hit extended line");
+        assert!((pt[0] - 100.0).abs() < 1e-6 && pt[1].abs() < 1e-6);
+
+        // Short ARC centered at (0,0), radius 100, from 85 deg to 95 deg; query near center (1, 0)
+        let arc = vec![
+            (0, DxfValue::Str("ARC".into())),
+            (10, DxfValue::Point([0.0, 0.0, 0.0])),
+            (40, DxfValue::Real(100.0)),
+            (50, DxfValue::Real(85.0_f64.to_radians())),
+            (51, DxfValue::Real(95.0_f64.to_radians())),
+        ];
+        let mut cen_scan = OsnapScanner::new([1.0, 0.0, 0.0], "CEN", Some(25.0)).unwrap();
+        assert!(!cen_scan.can_box_cull());
+        cen_scan.visit_records(&arc);
+        let pt = cen_scan.finish().expect("CEN snap should hit arc center");
+        assert!(pt[0].abs() < 1e-6 && pt[1].abs() < 1e-6);
     }
 }
 

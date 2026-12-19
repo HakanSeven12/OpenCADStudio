@@ -292,9 +292,14 @@ pub fn register(env: &mut Env) {
         match &args[0] {
             Value::File(fh) => {
                 let fd = fh.id();
-                with_file_table(|table| {
-                    table.remove(&fd);
+                let flush_res = with_file_table(|table| {
+                    if let Some(FileStream::Writer(mut w)) = table.remove(&fd) {
+                        w.flush()
+                    } else {
+                        Ok(())
+                    }
                 });
+                flush_res.map_err(|e| LispError::Io(format!("close flush error: {e}")))?;
                 Ok(Value::Nil)
             }
             other => Err(LispError::TypeError { expected: "file descriptor", actual: other.to_string() }),

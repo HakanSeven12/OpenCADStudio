@@ -8537,7 +8537,7 @@ impl CadBridge for OpenCadRustBridge {
             Ok(DxfValue::Str(s)) if !s.trim().is_empty() => s,
             _ => "Model".to_string(),
         };
-        let cull_box = if !scanner.wants_tangent() {
+        let cull_box = if scanner.can_box_cull() {
             scanner.max_dist().map(|r| {
                 (
                     [query_pt[0] - r, query_pt[1] - r],
@@ -8556,26 +8556,41 @@ impl CadBridge for OpenCadRustBridge {
                 .filter(|l| l.is_frozen() || l.is_off())
                 .map(|l| l.name.to_ascii_uppercase())
                 .collect();
-            for ent in canvas_entities(doc) {
+            let mut seen_pending: std::collections::HashSet<u64> = std::collections::HashSet::new();
+            let mut visit_ent = |ent: &EntityType| {
                 if !hidden_layers.is_empty()
                     && hidden_layers.contains(&ent.common().layer.to_ascii_uppercase())
                 {
-                    continue;
+                    return;
                 }
                 let ent_tab = layouts
                     .place(ent.common().owner_handle.value())
                     .map(|(_, name)| name)
                     .unwrap_or("Model");
                 if !ent_tab.eq_ignore_ascii_case(&active_tab) {
-                    continue;
+                    return;
                 }
                 if let (Some(cull), Some(eb)) = (cull_box, exact_box(ent)) {
                     if !boxes_meet(cull, eb) {
-                        continue;
+                        return;
                     }
                 }
                 let elist = entity_list(ent, &layouts);
                 scanner.visit_records(&elist);
+            };
+            if let Some(bridge) = active_interactive() {
+                if let Ok(list) = bridge.coordinator.pending_entities.lock() {
+                    for ent in list.iter() {
+                        seen_pending.insert(ent.common().handle.value());
+                        visit_ent(ent);
+                    }
+                }
+            }
+            for ent in canvas_entities(doc) {
+                if !seen_pending.is_empty() && seen_pending.contains(&ent.common().handle.value()) {
+                    continue;
+                }
+                visit_ent(ent);
             }
         });
 

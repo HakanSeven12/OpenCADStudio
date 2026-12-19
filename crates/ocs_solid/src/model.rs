@@ -444,6 +444,60 @@ mod tests {
         let (low, _) = bounds(&reflected).unwrap();
         assert!((low[0] + 4.0).abs() < 1e-9, "{low:?}");
     }
+
+    /// A 600 x 400 x 300 box with a 100 radius hole through it along z.
+    fn block_with_hole() -> Brep {
+        let block = make_box([0.0; 3], [600.0, 400.0, 300.0]).unwrap();
+        let hole = make_cylinder([300.0, 200.0, -10.0], 100.0, 320.0).unwrap();
+        boolean(&block, &hole, BooleanOp::Subtract).unwrap().unwrap()
+    }
+
+    #[test]
+    fn a_projected_view_splits_seen_and_hidden_edges() {
+        let front = ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]);
+        // A plain box seen square on: every edge at the back lies under one at the front.
+        let plain = make_box([0.0; 3], [600.0, 400.0, 300.0]).unwrap();
+        let view = projected_view(&[plain], front.0, front.1, front.2).unwrap();
+        assert!(!view.visible.is_empty());
+        assert!(view.hidden.is_empty(), "{:?}", view.hidden);
+        // The hole shows only as hidden lines from the front: its two sides, x = 200 and 400.
+        let view = projected_view(&[block_with_hole()], front.0, front.1, front.2).unwrap();
+        let xs: Vec<f64> = view
+            .hidden
+            .iter()
+            .filter_map(|(curve, [t0, t1])| Some((crate::geometry::point_on(curve, *t0)?, crate::geometry::point_on(curve, *t1)?)))
+            .filter(|(a, b)| (a[0] - b[0]).abs() < 1e-6)
+            .map(|(a, _)| a[0])
+            .collect();
+        assert!(xs.iter().any(|x| (x - 200.0).abs() < 1e-6) && xs.iter().any(|x| (x - 400.0).abs() < 1e-6), "{xs:?}");
+        // FLATSHOT's lines are the visible part.
+        let flat = flat_view(&[block_with_hole()], front.0, front.1, front.2).unwrap();
+        assert_eq!(flat.len(), view.visible.len());
+    }
+
+    #[test]
+    fn a_hole_seen_end_on_simplifies_to_circles() {
+        let view = projected_view(&[block_with_hole()], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]).unwrap();
+        let mut circles = 0;
+        for (curve, interval) in &view.visible {
+            let (simple, span) = simplified_span(curve, *interval);
+            match &simple {
+                r::Curve::Line { .. } => {}
+                r::Curve::Circle { radius, .. } => {
+                    assert!((radius - 100.0).abs() < 1e-6, "{radius}");
+                    circles += 1;
+                }
+                other => panic!("not simplified: {other:?}"),
+            }
+            // The simple curve runs between the same ends as the piece it stands for.
+            for (t, s) in [(interval[0], span[0]), (interval[1], span[1])] {
+                let a = crate::geometry::point_on(curve, t).unwrap();
+                let b = crate::geometry::point_on(&simple, s).unwrap();
+                assert!(crate::geometry::length(crate::geometry::sub(a, b)) < 1e-6, "{a:?} {b:?}");
+            }
+        }
+        assert!(circles > 0);
+    }
 }
 
 /// `brep` cut by the plane through `origin` across unit `normal` (reaching `reach` each way of
@@ -594,9 +648,119 @@ fn conic_span(spline: &r::Curve, interval: [f64; 2]) -> Option<(r::Curve, [f64; 
     Some((conic, [start, end]))
 }
 
+/// Whether every point of `samples` lies on the conic of `frame` and `radii` within the angle
+/// span `span`, the angles rising along the samples.
+fn on_conic(frame: &r::Frame, radii: [f64; 2], span: [f64; 2], samples: &[[f64; 3]], near: &dyn Fn([f64; 3], [f64; 3]) -> bool) -> bool {
+    let (ux, uy) = (dot(frame.x_axis, frame.x_axis).sqrt(), dot(frame.y_axis, frame.y_axis).sqrt());
+    if ux < 1e-300 || uy < 1e-300 || radii[0] <= 0.0 || radii[1] <= 0.0 {
+        return false;
+    }
+    let mut last = span[0] - 1e-9;
+    for p in samples {
+        let offset = crate::geometry::sub(*p, frame.origin);
+        let (x, y) = (dot(offset, frame.x_axis) / ux, dot(offset, frame.y_axis) / uy);
+        let mut angle = (y / radii[1]).atan2(x / radii[0]);
+        // The angle in the span's turn, at or after the previous sample's.
+        while angle < last - 1e-7 {
+            angle += std::f64::consts::TAU;
+        }
+        if angle > span[1] + 1e-7 {
+            return false;
+        }
+        let Some(q) = crate::geometry::point_on(&r::Curve::Ellipse { frame: frame.clone(), radii }, angle) else {
+            return false;
+        };
+        if !near(q, *p) {
+            return false;
+        }
+        last = angle;
+    }
+    true
+}
+
+/// `curve` over `interval` as the simplest curve that runs exactly where it runs: a line for a
+/// straight spline, a circle or an ellipse for a spline on a conic, else the curve itself. A
+/// conic is taken only when it passes through the curve's ends and middle (so it never stands
+/// for the other part of the conic).
+pub fn simplified_span(curve: &r::Curve, interval: [f64; 2]) -> (r::Curve, [f64; 2]) {
+    if !matches!(curve, r::Curve::Spline { .. } | r::Curve::RationalSpline { .. }) {
+        return (curve.clone(), interval);
+    }
+    let Some(samples) = points_on(curve, interval, 8) else {
+        return (curve.clone(), interval);
+    };
+    let size = samples.iter().flat_map(|p| p.iter()).fold(1.0f64, |m, v| m.max(v.abs()));
+    let tolerance = 1e-9 * size;
+    let near = |a: [f64; 3], b: [f64; 3]| crate::geometry::length(crate::geometry::sub(a, b)) <= tolerance;
+    // The candidate has the curve's ends, in order, and every sample of the curve lies on it
+    // within its span.
+    let same = |candidate: &(r::Curve, [f64; 2])| -> bool {
+        let (shape, [t0, t1]) = candidate;
+        let (Some(a), Some(b)) = (crate::geometry::point_on(shape, *t0), crate::geometry::point_on(shape, *t1)) else {
+            return false;
+        };
+        if !near(a, samples[0]) || !near(b, *samples.last().unwrap()) {
+            return false;
+        }
+        match shape {
+            r::Curve::Line { .. } => true,
+            r::Curve::Circle { frame, radius } => on_conic(frame, [*radius; 2], [*t0, *t1], &samples, &near),
+            r::Curve::Ellipse { frame, radii } => on_conic(frame, *radii, [*t0, *t1], &samples, &near),
+            _ => false,
+        }
+    };
+    if let Some(line) = straight_span(curve, interval) {
+        if same(&line) {
+            return line;
+        }
+    }
+    if let Some((conic, [start, end])) = conic_span(curve, interval) {
+        let candidate = (conic.clone(), [start, end]);
+        if same(&candidate) {
+            return candidate;
+        }
+        // The conic's frame turns the other way: the same arc, with y reversed.
+        let flipped = match conic {
+            r::Curve::Circle { frame, radius } => r::Curve::Circle { frame: r::Frame { y_axis: scale(frame.y_axis, -1.0), ..frame }, radius },
+            r::Curve::Ellipse { frame, radii } => r::Curve::Ellipse { frame: r::Frame { y_axis: scale(frame.y_axis, -1.0), ..frame }, radii },
+            other => other,
+        };
+        // The curve runs clockwise from `start` to `end`: with y reversed the angles change
+        // sign and it runs counter-clockwise from -start over the same sweep.
+        let tau = std::f64::consts::TAU;
+        let mut sweep = (start - end.rem_euclid(tau)).rem_euclid(tau);
+        if sweep < 1e-12 {
+            sweep = tau;
+        }
+        let a = (-start).rem_euclid(tau);
+        let candidate = (flipped, [a, a + sweep]);
+        if same(&candidate) {
+            return candidate;
+        }
+    }
+    (curve.clone(), interval)
+}
+
 /// The edges and silhouettes of `breps` seen along `sight`, hidden ones left out, drawn flat on
 /// screen axes `x` and `y` (z = 0): lines, arcs and splines over their intervals.
 pub fn flat_view(breps: &[Brep], x: [f64; 3], y: [f64; 3], sight: [f64; 3]) -> Result<Vec<(r::Curve, [f64; 2])>, String> {
+    Ok(projected_view(breps, x, y, sight)?.visible)
+}
+
+/// A hidden-line projection of bodies: the curves seen and the curves behind a face, flat on
+/// the screen axes (z = 0).
+#[derive(Clone, Debug, Default)]
+pub struct ProjectedView {
+    /// Seen (and undecided) pieces: what FLATSHOT draws.
+    pub visible: Vec<(r::Curve, [f64; 2])>,
+    /// Pieces behind a face and not lying on a seen piece.
+    pub hidden: Vec<(r::Curve, [f64; 2])>,
+}
+
+/// The edges and silhouettes of `breps` seen along `sight`, split into the visible and the
+/// hidden pieces, drawn flat on screen axes `x` and `y` (z = 0). A hidden piece that lies on a
+/// visible one is left out (hidden lines never show through visible ones).
+pub fn projected_view(breps: &[Brep], x: [f64; 3], y: [f64; 3], sight: [f64; 3]) -> Result<ProjectedView, String> {
     use solidcore_ops::hlr;
     use solidcore_record::{Seg2, Vec3};
     let v = |a: [f64; 3]| Vec3 { x: a[0], y: a[1], z: a[2] };
@@ -609,11 +773,12 @@ pub fn flat_view(breps: &[Brep], x: [f64; 3], y: [f64; 3], sight: [f64; 3]) -> R
     let drawing = hlr::hidden_lines(&defs, &scene, &view, &opts, &|| false).map_err(|e| format!("{e:?}"))?;
     let flat = |p: solidcore_record::Vec2| [p.x, p.y, 0.0];
     let ends = |n: usize| [vec![0.0; n + 1], vec![1.0; n + 1]].concat();
-    let mut out = Vec::new();
+    let mut out = ProjectedView::default();
     for piece in drawing.lines.iter().flat_map(|line| &line.pieces) {
-        if piece.covered || piece.visibility == hlr::Visibility::Hidden {
+        if piece.covered {
             continue;
         }
+        let target = if piece.visibility == hlr::Visibility::Hidden { &mut out.hidden } else { &mut out.visible };
         for segment in &piece.geometry {
             // A piece cut down to a point draws nothing.
             match *segment {
@@ -621,7 +786,7 @@ pub fn flat_view(breps: &[Brep], x: [f64; 3], y: [f64; 3], sight: [f64; 3]) -> R
                 Seg2::Arc { radius, sweep, .. } if (radius * sweep).abs() <= 1e-9 => continue,
                 _ => {}
             }
-            out.push(match *segment {
+            target.push(match *segment {
                 Seg2::Line { a, b } => (r::Curve::Line { start: flat(a), end: flat(b) }, [0.0, 1.0]),
                 Seg2::Arc { center, radius, start, sweep } => (
                     r::Curve::Circle { frame: r::Frame { origin: flat(center), x_axis: [1.0, 0.0, 0.0], y_axis: [0.0, 1.0, 0.0] }, radius },

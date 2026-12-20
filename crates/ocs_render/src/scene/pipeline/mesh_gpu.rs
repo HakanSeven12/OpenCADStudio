@@ -1681,7 +1681,10 @@ fn build_instanced_chunks(
         compact: compact_vertices,
     };
     let budget = super::gpu_budget::buffer_budget(device);
-    let needs_wire_vertices = first.include_edges && source.edge_verts.is_empty();
+    // A mesh made from a B-rep (its curved faces give silhouettes) draws its
+    // B-rep edges or nothing: its triangulation is no edge of the part.
+    let from_brep = !source.curved_gens.is_empty();
+    let needs_wire_vertices = first.include_edges && source.edge_verts.is_empty() && !from_brep;
     let split_geometry = (first.include_faces && material_has_box_projection(material))
         || mesh
             .verts
@@ -1780,7 +1783,7 @@ fn build_instanced_chunks(
     };
     let has_feature_edges = first.include_edges && !source.edge_verts.is_empty();
     let mut wire_indices = Vec::new();
-    if first.include_edges && !has_feature_edges && !split_geometry {
+    if first.include_edges && !has_feature_edges && !from_brep && !split_geometry {
         wire_indices.reserve(first.indices.len() * 2);
         for triangle in first.indices.chunks_exact(3) {
             wire_indices.extend_from_slice(&[
@@ -2685,6 +2688,16 @@ pub fn build_mesh_batch_filtered(
         // list and skip the triangulation wireframe. Absent (plain mesh) → keep
         // the triangle edges so the mesh still shows a wireframe.
         let has_feat = !set.edge_verts.is_empty();
+        // A mesh made from a B-rep with no edge lines left (every join smooth, no
+        // isolines) shows none: drawing its triangles as edges covers curved
+        // parts with the tessellation.
+        let from_brep = !set.curved_gens.is_empty()
+            || set.brep_snaps.is_some()
+            || set
+                .instance_source
+                .as_ref()
+                .is_some_and(|source| !source.curved_gens.is_empty());
+        let triangle_wire = !has_feat && !from_brep;
         if has_feat && part.include_edges {
             // Feature edges use their own vertex buffer, so they need their
             // own cap. Large ACIS models can have relatively few faces but
@@ -2841,7 +2854,7 @@ pub fn build_mesh_batch_filtered(
                     if part.include_faces {
                         si.extend_from_slice(&[b, b + 1, b + 2]);
                     }
-                    if part.include_edges && !has_feat {
+                    if part.include_edges && triangle_wire {
                         swi.extend_from_slice(&[b, b + 1, b + 1, b + 2, b + 2, b]);
                     }
                 }
@@ -2988,7 +3001,7 @@ pub fn build_mesh_batch_filtered(
                 });
             }
         }
-        if part.include_edges && !has_feat {
+        if part.include_edges && triangle_wire {
             for tri in part.indices.chunks_exact(3) {
                 let (a, b, c) = (base + tri[0], base + tri[1], base + tri[2]);
                 wire_indices.extend_from_slice(&[a, b, b, c, c, a]);

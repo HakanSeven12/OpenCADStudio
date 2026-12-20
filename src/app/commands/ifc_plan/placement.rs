@@ -20,6 +20,42 @@ mod tests {
         app.drive_headless_task(t).unwrap();
         (app, dir)
     }
+    // A continuous drag can enqueue the next sketch before the previous
+    // worker's reply has been consumed. Go through the parked tool's real
+    // update path, including the task routing applied on every iteration.
+    #[test]
+    fn ifc_preview_repeated_worker_replies_have_one_window_route() {
+        use crate::app::ModalKind::IfcPlan;
+        use crate::ui::window::ifc_plan::preview::Event;
+        let _lock = crate::headless_ui_lock();
+        let (mut app, _dir) = start();
+        let _ = app.settle_tool_windows();
+        let drag = |h| Message::ToolWindow(
+            IfcPlan,
+            Box::new(message(IfcPlanMsg::Preview(Event::MoveCut(h)))),
+        );
+        let mut task = app.update_root(drag(1.0));
+        for n in 1..=16 {
+            let _ = app.update_root(drag(1.0 + f64::from(n) * 0.02));
+            let reply = OpenCADStudio::first_task_message(task);
+            assert!(matches!(&reply, Message::ToolWindowTask(IfcPlan, inner)
+                if matches!(**inner, Message::ImportDialog(ImportDialogMsg::IfcPlan(
+                    IfcPlanMsg::Preview(Event::Finished(..))
+                )))), "nested or missing IFC route at frame {n}");
+            task = app.update_root(reply);
+        }
+        let _ = app.update_root(Message::ToolWindow(
+            IfcPlan,
+            Box::new(message(IfcPlanMsg::Preview(Event::Release))),
+        ));
+        let latest = OpenCADStudio::first_task_message(task);
+        let full = app.update_root(latest);
+        let done = OpenCADStudio::first_task_message(full);
+        let _ = app.update_root(done);
+        let dialog = app.dialogs.import_dialogs.ifc_plan.as_ref().unwrap();
+        assert_eq!(dialog.preview.status(), "full");
+        assert_eq!(dialog.cut_offset(), Some(1.32));
+    }
     fn run(app: &mut OpenCADStudio) {
         let t = app.update_ifc_plan(IfcPlanMsg::Import);
         app.drive_headless_task(t).unwrap();

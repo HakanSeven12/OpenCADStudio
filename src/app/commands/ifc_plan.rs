@@ -200,7 +200,11 @@ impl OpenCADStudio {
             smol::Timer::after(std::time::Duration::from_millis(160)),
             move |_| deliver(PreviewEvent::Settled(ticket)),
         ));
-        Task::batch(job.into_iter().chain(timer))
+        match (job, timer) {
+            (Some(work), Some(delay)) => Task::batch([work, delay]),
+            (Some(task), None) | (None, Some(task)) => task,
+            (None, None) => Task::none(),
+        }
     }
 
     pub(super) fn update_ifc_plan(&mut self, event: IfcPlanMsg) -> Task<Message> {

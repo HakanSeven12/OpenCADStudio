@@ -45,32 +45,61 @@ pub struct Guide {
     full_range: [f64; 2],
 }
 
+const SIDE_HEIGHT: f32 = 104.;
+
 impl Guide {
-    fn level_bottom(&self, d: &IfcPlanDialog) -> Option<f64> {
-        if d.model.as_ref()?.storeys.is_empty() {
+    /// Leave space for the handles proportional to the displayed interval.
+    /// Full height restores any model geometry below the current view.
+    fn range(&self, d: &IfcPlanDialog) -> [f64; 2] {
+        if let Some(range) = d.preview.drag_range {
+            return range;
+        }
+        let Some((cut, depth)) = d.elevations() else {
+            return self.full_range;
+        };
+        let [bottom, top] = self.full_range;
+        let low = cut - depth;
+        let margin = (top.max(cut) - low) / 8.;
+        let lower = low - margin;
+        let upper = top.max(cut + margin);
+        if !lower.is_finite() || !upper.is_finite() || upper <= lower {
+            return self.full_range;
+        }
+        [
+            if d.preview.show_all {
+                bottom.min(lower)
+            } else {
+                lower
+            },
+            upper,
+        ]
+    }
+
+    /// The pre-rendered envelope may cover less than the requested depth.
+    /// Crop and pad in the same coordinates as the interactive overlay.
+    fn image_layout(&self, d: &IfcPlanDialog) -> Option<(iced::Rectangle<u32>, iced::Padding)> {
+        let [from, to] = self.range(d);
+        let [bottom, top] = self.full_range;
+        let clipped = from.max(bottom);
+        if clipped >= top {
             return None;
         }
-        let bottom = d.reference_level()? - 2.;
-        (bottom > self.full_range[0] && bottom < self.full_range[1] - 0.1).then_some(bottom)
-    }
-    fn range(&self, d: &IfcPlanDialog) -> [f64; 2] {
-        let [bottom, top] = self.full_range;
-        if d.preview.show_all {
-            self.full_range
-        } else {
-            [self.level_bottom(d).unwrap_or(bottom), top]
-        }
-    }
-    fn crop(&self, d: &IfcPlanDialog) -> iced::Rectangle<u32> {
-        let [bottom, top] = self.range(d);
-        let fraction = (top - bottom) / (top - self.full_range[0]);
-        iced::Rectangle {
+        let fraction = (top - clipped) / (top - bottom);
+        let crop = iced::Rectangle {
             x: 0,
             y: 0,
             width: raster::SIDE_WIDTH,
             height: ((f64::from(raster::SIDE_HEIGHT) * fraction).round() as u32)
                 .clamp(1, raster::SIDE_HEIGHT),
-        }
+        };
+        let px = |span: f64| ((span / (to - from)) as f32 * SIDE_HEIGHT).clamp(0., SIDE_HEIGHT);
+        let padding = iced::Padding {
+            left: 21.,
+            right: 21.,
+            top: px(to - top),
+            bottom: px(clipped - from),
+        };
+        Some((crop, padding))
     }
 }
 
@@ -121,16 +150,7 @@ impl Job {
                 let top = hi[2] + index.origin_z();
                 let bottom = lo[2] + index.origin_z();
                 let margin = ((top - bottom) * 0.07).clamp(0.9, 1.8);
-                let lowest = model
-                    .storeys
-                    .iter()
-                    .map(|s| s.elevation)
-                    .filter(|z| *z >= bottom && *z <= top)
-                    .min_by(f64::total_cmp);
-                let full_range = [
-                    lowest.map_or(bottom - margin, |z| (z - 2.).min(bottom - margin)),
-                    top + margin,
-                ];
+                let full_range = [bottom - margin, top + margin];
                 let side = raster::side(&index, full_range);
                 Arc::new(Guide {
                     index,
@@ -181,6 +201,7 @@ pub struct State {
     dragging: bool,
     slider_held: bool,
     show_all: bool,
+    drag_range: Option<[f64; 2]>,
     level: Option<f64>,
     have_index: bool,
     guide: Option<Arc<Guide>>,
@@ -310,6 +331,13 @@ impl IfcPlanDialog {
         let Some(model) = &self.model else {
             return (None, None);
         };
+        // Freeze the pointer-to-height mapping only while a handle in the
+        // diagram itself is held. The independent sliders always zoom live.
+        if matches!(event, Event::MoveCut(_) | Event::MoveBottom(_))
+            && self.preview.drag_range.is_none()
+        {
+            self.preview.drag_range = self.preview.guide.as_ref().map(|g| g.range(self));
+        }
         let mut timer = None;
         let change = match event {
             Event::Finished(ticket, result) => {
@@ -331,6 +359,7 @@ impl IfcPlanDialog {
             }
             Event::SliderPress => {
                 self.preview.slider_held = true;
+                self.preview.drag_range = None;
                 return (None, None);
             }
             Event::SlideHeight(h) => {
@@ -363,6 +392,7 @@ impl IfcPlanDialog {
             }
             Event::Release => {
                 self.preview.slider_held = false;
+                self.preview.drag_range = None;
                 Some(Change::Release)
             }
             Event::Refresh(c) => Some(c),
@@ -374,6 +404,7 @@ impl IfcPlanDialog {
             if p.level != level {
                 p.level = level;
                 p.show_all = false;
+                p.drag_range = None;
                 p.gesture += 1;
             }
             if change == Change::Drag && !p.dragging {
@@ -451,17 +482,21 @@ pub(super) fn slider(dialog: &IfcPlanDialog, cut: bool) -> Element<'static, Mess
 pub(super) fn side(dialog: &IfcPlanDialog) -> Element<'_, Message> {
     use iced::widget::button;
     let p = &dialog.preview;
-    let mut layers = iced::widget::Stack::new().width(Fill).height(104);
-    if let Some(guide) = &p.guide {
+    let mut layers = iced::widget::Stack::new().width(Fill).height(SIDE_HEIGHT);
+    if let Some((guide, (crop, padding))) = p
+        .guide
+        .as_ref()
+        .and_then(|g| g.image_layout(dialog).map(|layout| (g, layout)))
+    {
         layers = layers.push(
             container(
                 image(guide.side.clone())
-                    .crop(guide.crop(dialog))
+                    .crop(crop)
                     .content_fit(iced::ContentFit::Fill)
                     .width(Fill)
                     .height(Fill),
             )
-            .padding([0, 21]),
+            .padding(padding),
         );
     }
     let diagram = container(layers.push(canvas(section::Section(dialog)).width(Fill).height(Fill)))
@@ -474,10 +509,7 @@ pub(super) fn side(dialog: &IfcPlanDialog) -> Element<'_, Message> {
         .size(10)
         .style(super::super::pdf_dialogs::accent_text)]
     .align_y(iced::Center);
-    if p.guide
-        .as_ref()
-        .is_some_and(|g| g.level_bottom(dialog).is_some())
-    {
+    if p.guide.is_some() && dialog.elevations().is_some() {
         let label = if p.show_all {
             crate::tr!("ifc2plan", "levels")
         } else {
@@ -727,6 +759,31 @@ mod tests {
     }
 
     #[test]
+    fn ifc_preview_depth_sets_the_locator_range_and_only_pointer_drag_locks_it() {
+        let mut d = dialog();
+        let prep = d.preview_step(Event::Refresh(Change::Release)).0.unwrap();
+        let sketch = finish(&mut d, prep).unwrap();
+        let exact = finish(&mut d, sketch).unwrap();
+        assert!(finish(&mut d, exact).is_none());
+        let guide = d.preview.guide.clone().unwrap();
+        let cut = d.elevations().unwrap().0;
+        let initial = guide.range(&d);
+        d.preview_step(Event::SliderPress);
+        let _ = d.preview_step(Event::SlideDepth(4.5));
+        let deep = guide.range(&d);
+        assert!(deep[0] < initial[0] && deep[0] < cut - 4.5);
+        let _ = d.preview_step(Event::Release);
+        let _ = d.preview_step(Event::MoveBottom(cut - 0.8));
+        assert_eq!(guide.range(&d), deep);
+        let _ = d.preview_step(Event::Release);
+        let close = guide.range(&d);
+        assert!(close[0] > initial[0] && close[0] < cut - 0.8);
+        let _ = d.preview_step(Event::ToggleHeight);
+        assert!(guide.range(&d)[0] <= guide.full_range[0]);
+        assert_eq!(d.elevations(), Some((cut, 0.8)));
+    }
+
+    #[test]
     fn ifc_preview_rejects_closed_session_even_if_reopened_with_same_model() {
         let mut d = dialog();
         let prep = d.preview_step(Event::Refresh(Change::Release)).0.unwrap();
@@ -786,26 +843,23 @@ mod tests {
         let exact = d.preview_step(Event::Release).0.unwrap();
         assert!(finish(&mut d, exact).is_none());
         snapshot(&d, "full");
-        if d.preview.guide.as_ref().unwrap().level_bottom(&d).is_some() {
-            assert!(d.preview_step(Event::ToggleHeight).0.is_none());
-            assert_eq!(
-                d.preview.guide.as_ref().unwrap().range(&d),
-                d.preview.guide.as_ref().unwrap().full_range
-            );
-            snapshot(&d, "overview");
-            assert!(d.preview_step(Event::ToggleHeight).0.is_none());
-            assert_eq!(
-                d.preview.guide.as_ref().unwrap().range(&d)[0],
-                d.reference_level().unwrap() - 2.
-            );
-            assert_eq!(d.preview.status(), "full");
-        }
+        let zoom = d.preview.guide.as_ref().unwrap().range(&d);
+        assert!(d.preview_step(Event::ToggleHeight).0.is_none());
+        let g = d.preview.guide.as_ref().unwrap();
+        assert!(g.range(&d)[0] <= g.full_range[0]);
+        snapshot(&d, "overview");
+        assert!(d.preview_step(Event::ToggleHeight).0.is_none());
+        assert_eq!(d.preview.guide.as_ref().unwrap().range(&d), zoom);
+        assert_eq!(d.preview.status(), "full");
         let top = d.elevations().unwrap().0;
         let drag = d.preview_step(Event::MoveBottom(top - 4.52)).0.unwrap();
         assert!(finish(&mut d, drag).is_none());
+        assert_eq!(d.preview.guide.as_ref().unwrap().range(&d), zoom);
         snapshot(&d, "deep-sketch");
         let exact = d.preview_step(Event::Release).0.unwrap();
         assert!(finish(&mut d, exact).is_none());
+        let deep = d.preview.guide.as_ref().unwrap().range(&d);
+        assert!(deep[0] < top - 4.52 && deep[0] < zoom[0]);
         snapshot(&d, "deep-full");
     }
 }

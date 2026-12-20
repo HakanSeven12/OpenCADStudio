@@ -258,3 +258,64 @@ fn tier2_and_tier3_compatibility_builtins() {
         Value::Str("fb2".into())
     );
 }
+
+#[test]
+fn regression_checks_for_audit_findings() {
+    let mut env = make_env();
+
+    // 1. vl-exit-with-value unwinding through a defun with local *error* must NOT call *error*.
+    let res = eval_str(
+        r#"(progn
+             (setq _local_err_called nil)
+             (defun _with_local_err (/ *error*)
+               (defun *error* (m) (setq _local_err_called m))
+               (vl-exit-with-value 321)
+               999)
+             (_with_local_err))"#,
+        &mut env,
+    )
+    .unwrap();
+    assert_eq!(res, Value::Int(321));
+    assert_eq!(eval_str("_local_err_called", &mut env).unwrap(), Value::Nil);
+
+    // 2. Object reactor set to 'all-documents must NOT fire across scopes on unrelated handles.
+    lisp_cad::reactors::set_scope(601);
+    eval_str(
+        r#"(progn
+             (setq _obj_hits 0)
+             (defun _on_mod (o r p) (setq _obj_hits (1+ _obj_hits)))
+             (setq _ln (entmakex '((0 . "LINE") (8 . "0") (10 0.0 0.0 0.0) (11 5.0 0.0 0.0))))
+             (setq _vo (vlax-ename->vla-object _ln))
+             (setq _orx (vlr-object-reactor (list _vo) "o" '((:vlr-modified . _on_mod))))
+             (vlr-set-notification _orx 'all-documents))"#,
+        &mut env,
+    )
+    .unwrap();
+    let handle = match eval_str("_ln", &mut env).unwrap() {
+        Value::Ename(h) => h,
+        other => panic!("expected Ename, got {other}"),
+    };
+    lisp_cad::reactors::set_scope(602);
+    lisp_cad::reactors::fire_object(&mut env, handle, ":VLR-MODIFIED", Value::Nil);
+    assert_eq!(eval_str("_obj_hits", &mut env).unwrap(), Value::Int(0));
+    assert!(lisp_cad::reactors::watched_owners(":VLR-MODIFIED").is_empty());
+
+    // 3. Reactor handles must NOT pass vlax-typeinfo-available-p or vlax-dump-object.
+    assert_eq!(eval_str("(vlax-typeinfo-available-p _orx)", &mut env).unwrap(), Value::Nil);
+    assert!(eval_str("(vlax-dump-object _orx)", &mut env).is_err());
+
+    lisp_cad::reactors::drop_scope(601);
+    lisp_cad::reactors::drop_scope(602);
+    lisp_cad::reactors::set_scope(0);
+
+    // 4. setpropertyvalue with optional 4th index arg updates the indexed component.
+    eval_str(r#"(setpropertyvalue _ln "EndPoint" 99.0 1)"#, &mut env).unwrap();
+    assert_eq!(
+        eval_str(r#"(getpropertyvalue _ln "EndPoint/Y")"#, &mut env).unwrap(),
+        Value::Real(99.0)
+    );
+    assert_eq!(
+        eval_str(r#"(getpropertyvalue _ln "EndPoint/X")"#, &mut env).unwrap(),
+        Value::Real(5.0)
+    );
+}

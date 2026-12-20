@@ -2808,6 +2808,12 @@ pub fn vlax_dump_object(
     handle: u64,
     include_methods: bool,
 ) -> Result<String, LispError> {
+    if crate::reactors::is_reactor(handle) {
+        return Err(LispError::TypeError {
+            expected: "vla-object",
+            actual: format!("#<VLR-REACTOR {:X}>", handle),
+        });
+    }
     if is_vla_released(handle) {
         return Err(LispError::Cad("ActiveX object has been released".to_string()));
     }

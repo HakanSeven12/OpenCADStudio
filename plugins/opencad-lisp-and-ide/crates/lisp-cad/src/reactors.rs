@@ -140,7 +140,8 @@ pub fn wants(event: &str) -> bool {
             .values()
             .any(|x| {
                 x.added
-                    && (x.scope == scope || x.notification == "ALL-DOCUMENTS")
+                    && (x.scope == scope
+                        || (x.kind != "OBJECT" && x.notification == "ALL-DOCUMENTS"))
                     && x.reactions.iter().any(|(e, _)| *e == event)
             })
     })
@@ -205,7 +206,7 @@ pub fn watched_owners(event: &str) -> Vec<u64> {
             .values()
             .filter(|x| {
                 x.added
-                    && (x.scope == scope || x.notification == "ALL-DOCUMENTS")
+                    && x.scope == scope
                     && x.kind == "OBJECT"
                     && x.reactions.iter().any(|(e, _)| *e == event)
             })
@@ -233,7 +234,10 @@ fn matching(event: &str, keep: impl Fn(&Reactor) -> bool) -> Vec<(u64, Value)> {
         r.borrow()
             .iter()
             .filter(|(_, x)| {
-                x.added && (x.scope == scope || x.notification == "ALL-DOCUMENTS") && keep(x)
+                x.added
+                    && (x.scope == scope
+                        || (x.kind != "OBJECT" && x.notification == "ALL-DOCUMENTS"))
+                    && keep(x)
             })
             .flat_map(|(id, x)| {
                 x.reactions

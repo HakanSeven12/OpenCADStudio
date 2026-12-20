@@ -274,6 +274,9 @@ pub fn clear_unwind_state() {
     UNWIND_STATE.with(|s| {
         *s.borrow_mut() = UnwindState::default();
     });
+    EXIT_VALUE.with(|slot| {
+        *slot.borrow_mut() = None;
+    });
 }
 
 /// Sets the in-flight unwind state aside while `*error*` runs.

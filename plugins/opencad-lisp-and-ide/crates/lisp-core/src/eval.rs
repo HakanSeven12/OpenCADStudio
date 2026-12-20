@@ -327,7 +327,7 @@ pub fn eval_with_depth(
                 SYM_SETQ => {
                     let res = eval_setq(cdr, env, call_depth);
                     if let Err(ref e) = res {
-                        if !matches!(e, LispError::UserExit) {
+                        if !matches!(e, LispError::UserExit | LispError::ExitWithValue) {
                             record_error_primitive("SETQ");
                             record_failing_expr(expr);
                         }
@@ -337,7 +337,7 @@ pub fn eval_with_depth(
                 SYM_DEFUN => {
                     let res = eval_defun(cdr, env);
                     if let Err(ref e) = res {
-                        if !matches!(e, LispError::UserExit) {
+                        if !matches!(e, LispError::UserExit | LispError::ExitWithValue) {
                             record_error_primitive("DEFUN");
                             record_failing_expr(expr);
                         }
@@ -347,7 +347,7 @@ pub fn eval_with_depth(
                 SYM_LAMBDA => {
                     let res = eval_lambda(cdr);
                     if let Err(ref e) = res {
-                        if !matches!(e, LispError::UserExit) {
+                        if !matches!(e, LispError::UserExit | LispError::ExitWithValue) {
                             record_error_primitive("LAMBDA");
                             record_failing_expr(expr);
                         }
@@ -431,7 +431,7 @@ pub fn eval_with_depth(
 
         let res = apply_with_depth(&func, evaluated_args.as_slice(), env, call_depth);
         if let Err(ref e) = res {
-            if !matches!(e, LispError::UserExit) {
+            if !matches!(e, LispError::UserExit | LispError::ExitWithValue) {
                 record_failing_expr(expr);
             }
         }
@@ -1568,7 +1568,7 @@ pub fn apply_with_depth(
                 trace_exit_subr(name, &res);
             }
             if let Err(ref e) = res {
-                if !matches!(e, LispError::UserExit) {
+                if !matches!(e, LispError::UserExit | LispError::ExitWithValue) {
                     record_error_primitive(name);
                 }
             }
@@ -1627,11 +1627,13 @@ pub fn apply_with_depth(
                             let err_res: Result<Value, LispError> = Err(e.clone());
                             trace_exit_usubr(user_fn, &err_res, call_depth);
                         }
-                        if !matches!(e, LispError::UserExit) && call_depth < MAX_ACTIVE_BT_DEPTH {
+                        if !matches!(e, LispError::UserExit | LispError::ExitWithValue)
+                            && call_depth < MAX_ACTIVE_BT_DEPTH
+                        {
                             record_error_frame(user_fn, args);
                         }
                         // An `*error*` that is local to this function is gone once it returns.
-                        if has_bindings {
+                        if has_bindings && !matches!(e, LispError::ExitWithValue) {
                             crate::handle_error(
                                 &e,
                                 &mut call_env_ref,

@@ -1189,8 +1189,9 @@ pub fn register(env: &mut Env) {
         match crate::catching(|| crate::eval::apply(func, &arg_list, env_rc)) {
             Ok(val) => Ok(val),
             Err(LispError::ExitWithValue) => {
+                let val = crate::error::take_exit_value();
                 crate::error::clear_unwind_state();
-                Ok(crate::error::take_exit_value())
+                Ok(val)
             }
             Err(e) => {
                 crate::error::clear_unwind_state();

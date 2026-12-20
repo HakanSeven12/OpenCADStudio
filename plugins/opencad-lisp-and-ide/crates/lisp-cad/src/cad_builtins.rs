@@ -1807,6 +1807,9 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         let Value::VlaObject(h) = args[0] else {
             return Ok(Value::Nil);
         };
+        if crate::reactors::is_reactor(h) {
+            return Ok(Value::Nil);
+        }
         let _scope = crate::activex::ScopeGuard::for_bridge(&b);
         if crate::activex::is_vla_released(h) {
             return Ok(Value::Nil);
@@ -1968,6 +1971,32 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
                 }
             };
             items[ax] = Value::Real(num);
+            crate::activex::vlax_put_property(
+                &mut *br,
+                handle,
+                base_prop,
+                &Value::from_slice(&items),
+            )?;
+        } else if let Some(idx_val) = args.get(3) {
+            let idx = match idx_val {
+                Value::Int(n) if *n >= 0 => *n as usize,
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "non-negative integer index",
+                        actual: other.to_string(),
+                    })
+                }
+            };
+            let cur_raw = crate::activex::vlax_get_property(&mut *br, handle, base_prop)?;
+            let mut items = activex_to_opm_value(cur_raw).to_vec().ok_or_else(|| {
+                LispError::Cad(format!("Property '{base_prop}' is not an indexed list"))
+            })?;
+            if idx >= items.len() {
+                return Err(LispError::Cad(format!(
+                    "Property index {idx} out of range for '{base_prop}'"
+                )));
+            }
+            items[idx] = args[2].clone();
             crate::activex::vlax_put_property(
                 &mut *br,
                 handle,

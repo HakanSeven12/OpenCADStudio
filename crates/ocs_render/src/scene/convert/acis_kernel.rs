@@ -25,6 +25,32 @@ pub fn tessellate_sat(
     planar_isolines: Option<bool>,
 ) -> Option<MeshLodSet> {
     let (bodies, loss) = lift(document);
+    tessellate_lifted(
+        document,
+        &bodies,
+        &loss,
+        name,
+        color,
+        facet_res,
+        chordal_deflection,
+        isolines,
+        planar_isolines,
+    )
+}
+
+/// [`tessellate_sat`] for bodies already lifted from `document`.
+#[allow(clippy::too_many_arguments)]
+pub fn tessellate_lifted(
+    document: &SatDocument,
+    bodies: &[ocs_solid::Lifted],
+    loss: &ocs_solid::Loss,
+    name: String,
+    color: [f32; 4],
+    facet_res: f64,
+    chordal_deflection: Option<f64>,
+    isolines: [usize; 2],
+    planar_isolines: Option<bool>,
+) -> Option<MeshLodSet> {
     if bodies.is_empty() {
         return None;
     }
@@ -88,7 +114,7 @@ pub fn tessellate_sat(
     // are counted before calling the mesh whole.
     let mut undrawn = 0usize;
     let mut snaps = crate::scene::model::mesh_model::BrepSnaps::default();
-    for body in &bodies {
+    for body in bodies {
         let tolerance = DisplayTolerance::new(max_angle)
             .with_isolines(isolines, planar_isolines)
             .with_chord(chordal_deflection);
@@ -144,7 +170,7 @@ pub fn tessellate_sat(
         color,
         None,
     ));
-    if let [single] = bodies.as_slice() {
+    if let [single] = bodies {
         if ocs_solid::model::is_solid(&single.brep) {
             if let Ok(estimate) = ocs_solid::model::mass_properties(&single.brep) {
                 set.apply_mass_properties(crate::scene::model::mass::MassProperties::from_estimate(&estimate));

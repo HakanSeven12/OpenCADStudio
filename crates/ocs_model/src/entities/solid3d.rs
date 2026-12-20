@@ -1051,13 +1051,80 @@ pub fn acis_document(acis: &document::entities::AcisData) -> Option<SatDocument>
 
 /// ACIS data holding one body, read whole, as a Solidcore record (placed by its transform).
 pub fn acis_record(acis: &document::entities::AcisData) -> Option<Brep> {
-    let sat = acis_document(acis)?;
-    let (mut bodies, loss) = ocs_solid::lift(&sat);
+    let lifted = lifted_acis(acis, None)?;
+    let (bodies, loss) = &*lifted;
     if !loss.is_empty() || bodies.len() != 1 {
         return None;
     }
-    bodies.pop().map(|body| body.brep)
+    bodies.first().map(|body| body.brep.clone())
 }
+
+/// What [`lifted_acis`] keeps: every body of the data and what could not be read.
+pub type LiftedAcis = std::sync::Arc<(Vec<ocs_solid::Lifted>, ocs_solid::Loss)>;
+
+/// The bodies an object's ACIS data lifts to, read once per distinct data.
+///
+/// Lifting rebuilds every seam and pcurve through Solidcore's assembler, which for a
+/// body of spline faces takes seconds; the open's mesh, the extents, the snaps and every
+/// later mesh rebuild asked for the same lift again. The data alone decides the lift, so
+/// it is kept by a hash of the data's bytes, up to [`LIFT_CACHE_BYTES`] of source data.
+/// `sat` is the data already parsed, when the caller has it.
+pub fn lifted_acis(
+    acis: &document::entities::AcisData,
+    sat: Option<&SatDocument>,
+) -> Option<LiftedAcis> {
+    use std::hash::{Hash, Hasher};
+    use std::sync::{Mutex, OnceLock};
+    struct Cache {
+        map: rustc_hash::FxHashMap<u64, Option<LiftedAcis>>,
+        bytes: usize,
+    }
+    static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
+
+    let source_bytes = acis.sat_data.len() + acis.sab_data.len();
+    if source_bytes == 0 {
+        return None;
+    }
+    let key = {
+        let mut hasher = rustc_hash::FxHasher::default();
+        acis.is_binary.hash(&mut hasher);
+        acis.sat_data.hash(&mut hasher);
+        acis.sab_data.hash(&mut hasher);
+        hasher.finish()
+    };
+    let cache = CACHE.get_or_init(|| {
+        Mutex::new(Cache {
+            map: Default::default(),
+            bytes: 0,
+        })
+    });
+    // A poisoned lock only means another thread panicked mid-insert; the map
+    // itself is still a valid cache.
+    if let Some(known) = cache.lock().unwrap_or_else(|p| p.into_inner()).map.get(&key) {
+        return known.clone();
+    }
+    let parsed;
+    let sat = match sat {
+        Some(sat) => Some(sat),
+        None => {
+            parsed = acis_document(acis);
+            parsed.as_ref()
+        }
+    };
+    let lifted = sat.map(|sat| std::sync::Arc::new(ocs_solid::lift(sat)));
+    let mut cache = cache.lock().unwrap_or_else(|p| p.into_inner());
+    if cache.bytes + source_bytes > LIFT_CACHE_BYTES {
+        cache.map.clear();
+        cache.bytes = 0;
+    }
+    if cache.map.insert(key, lifted.clone()).is_none() {
+        cache.bytes += source_bytes;
+    }
+    lifted
+}
+
+/// Source ACIS bytes whose lifts [`lifted_acis`] keeps; the cache starts over past it.
+pub const LIFT_CACHE_BYTES: usize = 512 * 1024 * 1024;
 
 #[cfg(test)]
 mod tests {

@@ -62,15 +62,29 @@ fn finish(
     planar_isolines: Option<bool>,
     acis: &document::entities::AcisData,
 ) -> Option<MeshLodSet> {
-    let mut set = tessellate_acis(
-        &sat,
-        name,
-        color,
-        facet_res,
-        chordal_deflection,
-        isolines,
-        planar_isolines,
-    )?;
+    // The lift is shared with the extents, the snaps and later mesh rebuilds.
+    let mut set = match crate::entities::solid3d::lifted_acis(acis, Some(&sat)) {
+        Some(lifted) => crate::scene::convert::acis_kernel::tessellate_lifted(
+            &sat,
+            &lifted.0,
+            &lifted.1,
+            name,
+            color,
+            facet_res,
+            chordal_deflection,
+            isolines,
+            planar_isolines,
+        )?,
+        None => tessellate_acis(
+            &sat,
+            name,
+            color,
+            facet_res,
+            chordal_deflection,
+            isolines,
+            planar_isolines,
+        )?,
+    };
     remap_acis_material_bindings(&mut set, acis);
     Some(set)
 }

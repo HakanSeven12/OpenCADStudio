@@ -2652,6 +2652,21 @@ pub fn build_derived_caches_impl(
                 crate::entities::mesh::DEFAULT_EDGE_SMOOTH,
             )
             .map(|mut mesh| {
+                // The mesh's box is the solid's extents: kept, the extents and the
+                // entity index need no B-rep read of their own.
+                let acis = match e {
+                    EntityType::Solid3D(solid) => Some(&solid.acis_data),
+                    EntityType::Surface(surface) => Some(&surface.acis_data),
+                    _ => None,
+                };
+                if let Some(acis) = acis {
+                    let ([x0, y0, x1, y1], [z0, z1]) = (mesh.world_aabb, mesh.z_aabb);
+                    crate::entities::bounds::remember_acis_box(
+                        acis,
+                        [x0 as f64, y0 as f64, z0 as f64],
+                        [x1 as f64, y1 as f64, z1 as f64],
+                    );
+                }
                 material.apply_to_with_face_overrides(&mut mesh, doc, material_base_dir);
                 crate::scene::model::visual_style_model::apply_mesh_visual_style(&mut mesh, doc, e);
                 let mesh = if top_level {

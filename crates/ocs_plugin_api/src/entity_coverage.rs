@@ -1631,8 +1631,9 @@ pub fn validate_new_canvas_entity(entity: &crate::host::EntityType) -> Result<()
             if value.dimension_style_name.trim().is_empty() {
                 return Err("Tolerance.dimension_style_name is empty".into());
             }
-            if !value.text_height.is_finite() || value.text_height <= 0.0 {
-                return Err("Tolerance.text_height must be finite and greater than zero".into());
+            // Zero is "not stored": the dimension style's DIMTXT applies.
+            if !value.text_height.is_finite() || value.text_height < 0.0 {
+                return Err("Tolerance.text_height must be finite and not negative".into());
             }
             if !value.dimension_gap.is_finite() {
                 return Err("Tolerance.dimension_gap must be finite".into());
@@ -2006,9 +2007,9 @@ pub fn validate_entity_mutation(
                 return Err("Tolerance.dimension_style_name is empty".into());
             }
             if old.text_height.to_bits() != new.text_height.to_bits()
-                && (!new.text_height.is_finite() || new.text_height <= 0.0)
+                && (!new.text_height.is_finite() || new.text_height < 0.0)
             {
-                return Err("Tolerance.text_height must be finite and greater than zero".into());
+                return Err("Tolerance.text_height must be finite and not negative".into());
             }
             if old.dimension_gap.to_bits() != new.dimension_gap.to_bits()
                 && !new.dimension_gap.is_finite()

@@ -1318,7 +1318,7 @@ pub fn rebuild_loft_with_options(value: &SolidHistoryLoft) -> Result<Brep, Strin
 /// A magnitude is the length the skin runs on square, as a share of the gap to the next
 /// section; none runs it at the straight way's speed.
 fn loft_ends(settings: &document::objects::SolidHistoryLoftParameters) -> [sc::LoftEnd; 2] {
-    let square = |magnitude: f64| sc::LoftEnd::Square { weight: if magnitude.is_finite() && magnitude > 0.0 { magnitude } else { 1.0 } };
+    let square = |magnitude: f64| sc::LoftEnd::Square { weight: if magnitude.is_finite() && magnitude > 0.0 { magnitude } else { 1.0 }, order: 1 };
     let right = |angle: f64| (angle - std::f64::consts::FRAC_PI_2).abs() <= 1e-9;
     let (start, end) = match settings.normals {
         2 => (true, false),

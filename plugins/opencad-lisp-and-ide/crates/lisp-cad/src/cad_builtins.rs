@@ -1911,11 +1911,195 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         }
     }
 
+    /// Read or write a vertex sub-property (`Position`, `Position/X|Y|Z`, `Bulge`, `StartWidth`, `EndWidth`)
+    /// on an `LWPOLYLINE` for 4-arg `getpropertyvalue` and 5-arg `setpropertyvalue`.
+    fn get_lwpoly_vertex_prop(
+        br: &dyn CadBridge,
+        handle: u64,
+        collection_upper: &str,
+        idx: usize,
+        subprop_upper: &str,
+    ) -> Result<Value, LispError> {
+        if collection_upper != "VERTICES" {
+            return Err(LispError::Cad(format!(
+                "Unknown property collection '{collection_upper}'"
+            )));
+        }
+        let recs = br.ent_get(handle, None).map_err(LispError::Cad)?;
+        let etype = recs
+            .iter()
+            .find_map(|(c, v)| if *c == 0 { if let DxfValue::Str(s) = v { Some(s.as_str()) } else { None } } else { None })
+            .unwrap_or("");
+        if !etype.eq_ignore_ascii_case("LWPOLYLINE") {
+            return Err(LispError::Cad(format!(
+                "Collection 'Vertices' is not supported on '{etype}'"
+            )));
+        }
+        let elev = recs
+            .iter()
+            .find_map(|(c, v)| if *c == 38 { match v { DxfValue::Real(r) => Some(*r), DxfValue::Int(n) => Some(*n as f64), _ => None } } else { None })
+            .unwrap_or(0.0);
+        // Partition vertices at each group 10
+        let mut v_idx: Option<usize> = None;
+        let mut found_pt: Option<[f64; 3]> = None;
+        let mut sw = 0.0;
+        let mut ew = 0.0;
+        let mut bulge = 0.0;
+        for (c, v) in &recs {
+            if *c == 10 {
+                if v_idx == Some(idx) {
+                    break;
+                }
+                v_idx = Some(v_idx.map_or(0, |k| k + 1));
+                if v_idx == Some(idx) {
+                    if let DxfValue::Point(p) = v {
+                        found_pt = Some([p[0], p[1], elev]);
+                    }
+                }
+            } else if v_idx == Some(idx) {
+                match (*c, v) {
+                    (40, DxfValue::Real(r)) => sw = *r,
+                    (40, DxfValue::Int(n)) => sw = *n as f64,
+                    (41, DxfValue::Real(r)) => ew = *r,
+                    (41, DxfValue::Int(n)) => ew = *n as f64,
+                    (42, DxfValue::Real(r)) => bulge = *r,
+                    (42, DxfValue::Int(n)) => bulge = *n as f64,
+                    _ => {}
+                }
+            }
+        }
+        let pt = found_pt.ok_or_else(|| {
+            LispError::Cad(format!("Vertex index {idx} out of range"))
+        })?;
+        let (base_sub, axis) = split_prop_axis(subprop_upper);
+        match (base_sub, axis) {
+            ("POSITION", None) => Ok(Value::from_slice(&[
+                Value::Real(pt[0]),
+                Value::Real(pt[1]),
+                Value::Real(pt[2]),
+            ])),
+            ("POSITION", Some(ax)) if ax < 3 => Ok(Value::Real(pt[ax])),
+            ("BULGE", None) => Ok(Value::Real(bulge)),
+            ("STARTWIDTH", None) => Ok(Value::Real(sw)),
+            ("ENDWIDTH", None) => Ok(Value::Real(ew)),
+            _ => Err(LispError::Cad(format!(
+                "Unknown vertex property '{subprop_upper}'"
+            ))),
+        }
+    }
+
+    fn set_lwpoly_vertex_prop(
+        br: &mut dyn CadBridge,
+        handle: u64,
+        collection_upper: &str,
+        idx: usize,
+        subprop_upper: &str,
+        val: &Value,
+    ) -> Result<(), LispError> {
+        if collection_upper != "VERTICES" {
+            return Err(LispError::Cad(format!(
+                "Unknown property collection '{collection_upper}'"
+            )));
+        }
+        let mut recs = br.ent_get(handle, None).map_err(LispError::Cad)?;
+        let etype = recs
+            .iter()
+            .find_map(|(c, v)| if *c == 0 { if let DxfValue::Str(s) = v { Some(s.as_str()) } else { None } } else { None })
+            .unwrap_or("");
+        if !etype.eq_ignore_ascii_case("LWPOLYLINE") {
+            return Err(LispError::Cad(format!(
+                "Collection 'Vertices' is not supported on '{etype}'"
+            )));
+        }
+        // Locate the slice [start..end) of `recs` belonging to vertex `idx`
+        let mut v_starts: Vec<usize> = Vec::new();
+        for (pos, (c, _)) in recs.iter().enumerate() {
+            if *c == 10 {
+                v_starts.push(pos);
+            }
+        }
+        let &v_start = v_starts.get(idx).ok_or_else(|| {
+            LispError::Cad(format!("Vertex index {idx} out of range"))
+        })?;
+        let v_end = v_starts
+            .get(idx + 1)
+            .copied()
+            .unwrap_or_else(|| {
+                recs[v_start + 1..]
+                    .iter()
+                    .position(|(c, _)| !matches!(*c, 40 | 41 | 42 | 91))
+                    .map_or(recs.len(), |rel| v_start + 1 + rel)
+            });
+
+        let to_num = |v: &Value| -> Result<f64, LispError> {
+            match v {
+                Value::Real(r) => Ok(*r),
+                Value::Int(n) => Ok(*n as f64),
+                other => Err(LispError::TypeError {
+                    expected: "number",
+                    actual: other.to_string(),
+                }),
+            }
+        };
+        let (base_sub, axis) = split_prop_axis(subprop_upper);
+        match (base_sub, axis) {
+            ("POSITION", None) => {
+                let pt = parse_point(val).ok_or_else(|| LispError::TypeError {
+                    expected: "2D or 3D point list",
+                    actual: val.to_string(),
+                })?;
+                if let DxfValue::Point(cur) = &mut recs[v_start].1 {
+                    cur[0] = pt[0];
+                    cur[1] = pt[1];
+                }
+            }
+            ("POSITION", Some(ax)) if ax < 2 => {
+                let num = to_num(val)?;
+                if let DxfValue::Point(cur) = &mut recs[v_start].1 {
+                    cur[ax] = num;
+                }
+            }
+            ("POSITION", Some(2)) => {
+                let num = to_num(val)?;
+                if let Some((_, slot)) = recs.iter_mut().find(|(c, _)| *c == 38) {
+                    *slot = DxfValue::Real(num);
+                } else {
+                    recs.push((38, DxfValue::Real(num)));
+                }
+            }
+            ("BULGE" | "STARTWIDTH" | "ENDWIDTH", None) => {
+                let target_code: i16 = match base_sub {
+                    "STARTWIDTH" => 40,
+                    "ENDWIDTH" => 41,
+                    _ => 42,
+                };
+                let num = to_num(val)?;
+                if let Some((_, slot)) = recs[v_start + 1..v_end]
+                    .iter_mut()
+                    .find(|(c, _)| *c == target_code)
+                {
+                    *slot = DxfValue::Real(num);
+                } else {
+                    recs.insert(v_end, (target_code, DxfValue::Real(num)));
+                }
+            }
+            _ => {
+                return Err(LispError::Cad(format!(
+                    "Unknown vertex property '{subprop_upper}'"
+                )))
+            }
+        }
+        if !recs.iter().any(|(c, _)| *c == -1) {
+            recs.insert(0, (-1, DxfValue::Handle(handle)));
+        }
+        br.ent_mod(&recs).map_err(LispError::Cad)
+    }
+
     let b = bridge.clone();
     env.def_subr("GETPROPERTYVALUE", move |args, _| {
-        if args.len() < 2 || args.len() > 3 {
+        if args.len() < 2 || args.len() > 4 {
             return Err(LispError::WrongArgCount {
-                expected: "2 or 3 (ename propname [idx])",
+                expected: "2 to 4 (ename propname [idx [subprop]])",
                 actual: args.len(),
             });
         }
@@ -1929,11 +2113,33 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
                 })
             }
         };
-        let (base_prop, axis) = split_prop_axis(&prop_upper);
         let _scope = crate::activex::ScopeGuard::for_bridge(&b);
         let guard = EnameAliveGuard::enter(&args[0])?;
         let handle = guard.handle;
         let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
+        if args.len() == 4 {
+            let idx = match &args[2] {
+                Value::Int(n) if *n >= 0 => *n as usize,
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "non-negative integer index",
+                        actual: other.to_string(),
+                    })
+                }
+            };
+            let subprop = match &args[3] {
+                Value::Str(s) => s.to_ascii_uppercase(),
+                Value::Sym(s) => s.as_str().to_ascii_uppercase(),
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "sub-property name string",
+                        actual: other.to_string(),
+                    })
+                }
+            };
+            return get_lwpoly_vertex_prop(&*br, handle, &prop_upper, idx, &subprop);
+        }
+        let (base_prop, axis) = split_prop_axis(&prop_upper);
         let raw = crate::activex::vlax_get_property(&mut *br, handle, base_prop)?;
         let mut val = activex_to_opm_value(raw);
         if let Some(ax) = axis {
@@ -1966,9 +2172,9 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
 
     let b = bridge.clone();
     env.def_subr("SETPROPERTYVALUE", move |args, _| {
-        if args.len() < 3 || args.len() > 4 {
+        if args.len() < 3 || args.len() > 5 {
             return Err(LispError::WrongArgCount {
-                expected: "3 or 4 (ename propname value [idx])",
+                expected: "3 to 5 (ename propname value [idx] | ename coll idx subprop value)",
                 actual: args.len(),
             });
         }
@@ -1982,11 +2188,34 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
                 })
             }
         };
-        let (base_prop, axis) = split_prop_axis(&prop_upper);
         let _scope = crate::activex::ScopeGuard::for_bridge(&b);
         let guard = EnameAliveGuard::enter(&args[0])?;
         let handle = guard.handle;
         let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
+        if args.len() == 5 {
+            let idx = match &args[2] {
+                Value::Int(n) if *n >= 0 => *n as usize,
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "non-negative integer index",
+                        actual: other.to_string(),
+                    })
+                }
+            };
+            let subprop = match &args[3] {
+                Value::Str(s) => s.to_ascii_uppercase(),
+                Value::Sym(s) => s.as_str().to_ascii_uppercase(),
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "sub-property name string",
+                        actual: other.to_string(),
+                    })
+                }
+            };
+            set_lwpoly_vertex_prop(&mut *br, handle, &prop_upper, idx, &subprop, &args[4])?;
+            return Ok(Value::Nil);
+        }
+        let (base_prop, axis) = split_prop_axis(&prop_upper);
         if let Some(ax) = axis {
             let cur_raw = crate::activex::vlax_get_property(&mut *br, handle, base_prop)?;
             let mut items = activex_to_opm_value(cur_raw).to_vec().ok_or_else(|| {
@@ -2208,6 +2437,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         }
         let records = crate::dxf::lisp_to_dxf(&args[0])?;
         let mut p10: Option<[f64; 3]> = None;
+        let mut p11: Option<[f64; 3]> = None;
         let mut p12: Option<[f64; 3]> = None;
         let mut height: Option<f64> = None;
         for (code, val) in &records {
@@ -2215,8 +2445,32 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
                 (40, DxfValue::Real(h)) if *h > 0.0 => height = Some(*h),
                 (40, DxfValue::Int(h)) if *h > 0 => height = Some(*h as f64),
                 (10, DxfValue::Point(pt)) => p10 = Some(*pt),
+                (11, DxfValue::Point(pt)) => p11 = Some(*pt),
                 (12, DxfValue::Point(pt)) => p12 = Some(*pt),
                 _ => {}
+            }
+        }
+        // Reject non-VIEW alists that contain zero view definition groups.
+        if p10.is_none() && p11.is_none() && p12.is_none() && height.is_none() {
+            return Ok(Value::Nil);
+        }
+        let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
+        let tilemode = match br.get_var("TILEMODE") {
+            Ok(DxfValue::Int(n)) => n,
+            _ => 1,
+        };
+        if tilemode == 0 {
+            let cvport = match br.get_var("CVPORT") {
+                Ok(DxfValue::Int(n)) if n > 0 => n,
+                _ => 1,
+            };
+            let target_vp = match args.get(1) {
+                Some(Value::Int(n)) if *n > 0 => *n,
+                _ => cvport,
+            };
+            // Standard CAD refuses setview on viewport 1 (the Paper Space sheet itself).
+            if target_vp == 1 {
+                return Ok(Value::Nil);
             }
         }
         // In DXF VIEW records, group 10 is the DCS center offset and group 12 is the WCS target;
@@ -2228,7 +2482,6 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             (None, None) => None,
         };
         if let Some(ctr) = center {
-            let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
             let zoom_cmd = match height {
                 Some(h) => format!("ZOOM CENTER {} {} {} {}", ctr[0], ctr[1], ctr[2], h),
                 None => format!("ZOOM CENTER {} {} {} 1X", ctr[0], ctr[1], ctr[2]),

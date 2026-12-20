@@ -1273,76 +1273,121 @@ pub fn register(env: &mut Env) {
         Err(LispError::ExitWithValue)
     });
 
-    // `(vlax-add-cmd global-name func-sym [local-name cmd-flags])`: registers `func-sym` as `C:<global-name>`.
-    env.def_subr("VLAX-ADD-CMD", |args, env_rc| {
-        if args.len() < 2 || args.len() > 4 {
-            return Err(LispError::WrongArgCount {
-                expected: "2 to 4 (global-name func-sym [local-name cmd-flags])",
-                actual: args.len(),
-            });
-        }
-        let global_name = match &args[0] {
-            Value::Str(s) if !s.trim().is_empty() => s.trim().to_string(),
-            other => {
-                return Err(LispError::TypeError {
-                    expected: "non-empty command name string",
-                    actual: other.to_string(),
-                })
+    // `(vlax-add-cmd global-name func-sym [local-name [cmd-flags]])`: registers `func-sym` as
+    // `C:<global-name>` (and `C:<local-name>` when a distinct localized alias is supplied).
+    {
+        use std::sync::{Mutex, OnceLock};
+        static CMD_LOCAL_ALIASES: OnceLock<Mutex<std::collections::HashMap<String, String>>> =
+            OnceLock::new();
+
+        env.def_subr("VLAX-ADD-CMD", |args, env_rc| {
+            if args.len() < 2 || args.len() > 4 {
+                return Err(LispError::WrongArgCount {
+                    expected: "2 to 4 (global-name func-sym [local-name cmd-flags])",
+                    actual: args.len(),
+                });
             }
-        };
-        let func_val = match &args[1] {
-            Value::Sym(sym) => {
-                let bound = env_rc
-                    .borrow()
-                    .get(sym)
-                    .ok_or_else(|| LispError::Eval(format!("vlax-add-cmd: unbound function symbol {sym}")))?;
-                if !crate::eval::is_callable_value(&bound) {
+            let global_name = match &args[0] {
+                Value::Str(s) if !s.trim().is_empty() => s.trim().to_string(),
+                other => {
                     return Err(LispError::TypeError {
-                        expected: "function",
-                        actual: bound.to_string(),
+                        expected: "non-empty command name string",
+                        actual: other.to_string(),
+                    })
+                }
+            };
+            let func_val = match &args[1] {
+                Value::Sym(sym) => {
+                    let bound = env_rc
+                        .borrow()
+                        .get(sym)
+                        .ok_or_else(|| LispError::Eval(format!("vlax-add-cmd: unbound function symbol {sym}")))?;
+                    if !crate::eval::is_callable_value(&bound) {
+                        return Err(LispError::TypeError {
+                            expected: "function",
+                            actual: bound.to_string(),
+                        });
+                    }
+                    bound
+                }
+                other if crate::eval::is_callable_value(other) => other.clone(),
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "function symbol",
+                        actual: other.to_string(),
+                    })
+                }
+            };
+            let local_name: Option<String> = match args.get(2) {
+                None | Some(Value::Nil) => None,
+                Some(Value::Str(s)) if !s.trim().is_empty() => Some(s.trim().to_string()),
+                Some(other) => {
+                    return Err(LispError::TypeError {
+                        expected: "non-empty local command name string",
+                        actual: other.to_string(),
+                    })
+                }
+            };
+            if let Some(flags) = args.get(3) {
+                if !matches!(flags, Value::Int(_) | Value::Nil) {
+                    return Err(LispError::TypeError {
+                        expected: "integer command flags",
+                        actual: flags.to_string(),
                     });
                 }
-                bound
             }
-            other if crate::eval::is_callable_value(other) => other.clone(),
-            other => {
-                return Err(LispError::TypeError {
-                    expected: "function symbol",
-                    actual: other.to_string(),
-                })
-            }
-        };
-        let cmd_sym = Symbol::new(&format!("C:{}", global_name.to_ascii_uppercase()));
-        Env::setq(env_rc, cmd_sym, func_val);
-        Ok(Value::Str(global_name))
-    });
 
-    // `(vlax-remove-cmd global-name)`: unregisters `C:<global-name>`, returning T if it existed.
-    env.def_subr("VLAX-REMOVE-CMD", |args, env_rc| {
-        if args.len() != 1 {
-            return Err(LispError::WrongArgCount { expected: "1 (global-name)", actual: args.len() });
-        }
-        let global_name = match &args[0] {
-            Value::Str(s) if !s.trim().is_empty() => s.trim(),
-            other => {
-                return Err(LispError::TypeError {
-                    expected: "non-empty command name string",
-                    actual: other.to_string(),
-                })
+            let global_upper = global_name.to_ascii_uppercase();
+            let cmd_sym = Symbol::new(&format!("C:{global_upper}"));
+            Env::setq(env_rc, cmd_sym, func_val.clone());
+
+            let aliases = CMD_LOCAL_ALIASES.get_or_init(|| Mutex::new(std::collections::HashMap::new()));
+            if let Some(loc) = local_name {
+                let loc_upper = loc.to_ascii_uppercase();
+                if loc_upper != global_upper {
+                    let loc_sym = Symbol::new(&format!("C:{loc_upper}"));
+                    Env::setq(env_rc, loc_sym, func_val);
+                    if let Ok(mut guard) = aliases.lock() {
+                        guard.insert(global_upper, loc_upper);
+                    }
+                }
             }
-        };
-        let cmd_sym = Symbol::new(&format!("C:{}", global_name.to_ascii_uppercase()));
-        let existed = env_rc
-            .borrow()
-            .get(&cmd_sym)
-            .is_some_and(|v| !v.is_nil());
-        if existed {
-            Env::setq(env_rc, cmd_sym, Value::Nil);
-            Ok(Value::T)
-        } else {
-            Ok(Value::Nil)
-        }
-    });
+            Ok(Value::Str(global_name))
+        });
+
+        // `(vlax-remove-cmd global-name)`: unregisters `C:<global-name>` (and any paired local alias).
+        env.def_subr("VLAX-REMOVE-CMD", |args, env_rc| {
+            if args.len() != 1 {
+                return Err(LispError::WrongArgCount { expected: "1 (global-name)", actual: args.len() });
+            }
+            let global_name = match &args[0] {
+                Value::Str(s) if !s.trim().is_empty() => s.trim(),
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "non-empty command name string",
+                        actual: other.to_string(),
+                    })
+                }
+            };
+            let global_upper = global_name.to_ascii_uppercase();
+            let cmd_sym = Symbol::new(&format!("C:{global_upper}"));
+            let existed = env_rc
+                .borrow()
+                .get(&cmd_sym)
+                .is_some_and(|v| !v.is_nil());
+            if existed {
+                Env::setq(env_rc, cmd_sym, Value::Nil);
+            }
+            let aliases = CMD_LOCAL_ALIASES.get_or_init(|| Mutex::new(std::collections::HashMap::new()));
+            if let Some(loc_upper) = aliases.lock().ok().and_then(|mut g| g.remove(&global_upper)) {
+                let loc_sym = Symbol::new(&format!("C:{loc_upper}"));
+                if env_rc.borrow().get(&loc_sym).is_some_and(|v| !v.is_nil()) {
+                    Env::setq(env_rc, loc_sym, Value::Nil);
+                }
+            }
+            Ok(if existed { Value::T } else { Value::Nil })
+        });
+    }
 
     env.def_subr("VL-ACAD-DEFUN", |args, _| {
         if args.len() != 1 {

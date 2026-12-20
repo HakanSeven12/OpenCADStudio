@@ -844,6 +844,77 @@ fn finish_interactive_or_eval(
     }
 }
 
+static SESSION_LOAD_ALL: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+thread_local! {
+    static IN_LISP_WORKER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static REPLAYING_LOAD_ALL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static PENDING_LOAD_ALL: std::cell::RefCell<Vec<(u64, String)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+struct ReplayLoadAllGuard(bool);
+
+impl ReplayLoadAllGuard {
+    fn enter() -> Self {
+        let prev = REPLAYING_LOAD_ALL.with(|c| {
+            let p = c.get();
+            c.set(true);
+            p
+        });
+        Self(prev)
+    }
+}
+
+impl Drop for ReplayLoadAllGuard {
+    fn drop(&mut self) {
+        REPLAYING_LOAD_ALL.with(|c| c.set(self.0));
+    }
+}
+
+fn replay_load_all_file(
+    tab_id: u64,
+    key: &str,
+    env: &mut std::rc::Rc<std::cell::RefCell<Env>>,
+    bridge: &Arc<Mutex<OpenCadRustBridge>>,
+) {
+    let _guard = ReplayLoadAllGuard::enter();
+    let prev_tab = crate::context::get_active_tab_id();
+    crate::context::set_thread_tab_id(Some(tab_id));
+    lisp_cad::reactors::set_scope(tab_id);
+    lisp_cad::activex::set_scope(tab_id);
+
+    let direct = Path::new(key);
+    let code_opt = if direct.is_file() {
+        read_lsp_text(direct).ok()
+    } else {
+        resolve_lisp_script_path_for_env(key, bridge)
+            .and_then(|p| read_lsp_text(&p).ok())
+            .or_else(|| get_loaded_script(key))
+    };
+    if let Some(code) = code_opt {
+        let _ = eval_str(&code, env);
+    }
+
+    crate::context::set_thread_tab_id(Some(prev_tab));
+    lisp_cad::reactors::set_scope(prev_tab);
+    lisp_cad::activex::set_scope(prev_tab);
+}
+
+fn replay_session_load_all(
+    tab_id: u64,
+    env: &mut std::rc::Rc<std::cell::RefCell<Env>>,
+    bridge: &Arc<Mutex<OpenCadRustBridge>>,
+) {
+    let files = SESSION_LOAD_ALL
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_default();
+    for key in files {
+        replay_load_all_file(tab_id, &key, env, bridge);
+    }
+}
+
 fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
     LISP_TASK_TX.get_or_init(|| {
         let (tx, rx) = std::sync::mpsc::channel::<LispTask>();
@@ -851,10 +922,11 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
             .name("opencad-lisp-worker".into())
             .stack_size(8 * 1024 * 1024)
             .spawn(move || {
+                IN_LISP_WORKER.with(|c| c.set(true));
                 let mut tab_envs: HashMap<u64, std::rc::Rc<std::cell::RefCell<Env>>> = HashMap::new();
 
                 lisp_core::set_output_sink(Some(Box::new(|text: &str| {
-                    if !text.is_empty() {
+                    if !text.is_empty() && !REPLAYING_LOAD_ALL.with(|c| c.get()) {
                         emit_interactive_output(text);
                     }
                 })));
@@ -942,8 +1014,9 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                         let mut env = tab_envs
                             .entry(active_tab)
                             .or_insert_with(|| {
-                                let new_env = create_cad_env(tab_bridge.clone());
+                                let mut new_env = create_cad_env(tab_bridge.clone());
                                 register_cad_reflection_builtins(&mut new_env.borrow_mut(), tab_bridge.clone());
+                                replay_session_load_all(active_tab, &mut new_env, &tab_bridge);
                                 new_env
                             })
                             .clone();
@@ -1079,6 +1152,7 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                             }
                         }
                     }));
+                    let pending_loads = PENDING_LOAD_ALL.with(|q| std::mem::take(&mut *q.borrow_mut()));
                     if task_outcome.is_err() {
                         crate::context::set_worker_tx(None);
                         lisp_core::set_debug_step_mode(lisp_core::DebugStepMode::None);
@@ -1094,6 +1168,18 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                             .lock()
                             .unwrap_or_else(|e| e.into_inner())
                             .reset_stream();
+                    } else if !pending_loads.is_empty() {
+                        for (origin_tab, key) in pending_loads {
+                            for (&other_tab, other_env_rc) in &tab_envs {
+                                if other_tab != origin_tab {
+                                    let other_bridge = bridge_for_tab(other_tab);
+                                    let mut other_env = other_env_rc.clone();
+                                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                        replay_load_all_file(other_tab, &key, &mut other_env, &other_bridge);
+                                    }));
+                                }
+                            }
+                        }
                     }
                 }
             })
@@ -1308,6 +1394,56 @@ fn register_cad_reflection_builtins(env: &mut Env, bridge: Arc<Mutex<OpenCadRust
         } else {
             Err(LispError::Io(format!("Cannot load file '{}': No such file", filename)))
         }
+    });
+
+    // Host-aware VL-LOAD-ALL: loads the script into the active tab via LOAD, and propagates it to
+    // every other open tab and every future tab opened during this session.
+    let b_vl_load = bridge.clone();
+    env.def_subr("VL-LOAD-ALL", move |args, env_rc| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 (filename)",
+                actual: args.len(),
+            });
+        }
+        let filename = match &args[0] {
+            Value::Str(s) => s.clone(),
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "filename string",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        let resolved_key = resolve_lisp_script_path_for_env(&filename, &b_vl_load)
+            .map(|p| {
+                std::path::absolute(&p)
+                    .unwrap_or(p)
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .unwrap_or_else(|| filename.clone());
+
+        let load_fn = env_rc.borrow().get(&lisp_core::ast::Symbol::new("LOAD"));
+        if let Some(f) = load_fn {
+            lisp_core::eval::apply(&f, &[Value::Str(resolved_key.clone())], env_rc)?;
+        }
+
+        if IN_LISP_WORKER.with(|c| c.get()) && !REPLAYING_LOAD_ALL.with(|c| c.get()) {
+            let origin_tab = crate::context::get_active_tab_id();
+            if let Ok(mut list) = SESSION_LOAD_ALL.lock() {
+                list.retain(|x| x != &resolved_key);
+                list.push(resolved_key.clone());
+            }
+            PENDING_LOAD_ALL.with(|q| {
+                let mut q = q.borrow_mut();
+                let entry = (origin_tab, resolved_key);
+                if !q.contains(&entry) {
+                    q.push(entry);
+                }
+            });
+        }
+        Ok(Value::Nil)
     });
 }
 
@@ -13560,7 +13696,7 @@ mod tests {
         }
     }
 
-    fn eval_on_tab(tab_id: u64, code: &str) -> Option<String> {
+    pub(super) fn eval_on_tab(tab_id: u64, code: &str) -> Option<String> {
         let (resp, rx) = std::sync::mpsc::channel();
         let (worker_tx, _) = std::sync::mpsc::channel();
         let _ = get_task_tx().send(LispTask::WithTab {
@@ -17036,5 +17172,66 @@ mod ssget_early_filter_tests {
             out.contains("HITS=0 WALKED=1000 AFTER_DEL=999 SUBS=(\"VERTEX\" \"VERTEX\" \"SEQEND\")"),
             "unexpected output: {out}"
         );
+    }
+
+    #[test]
+    fn test_vl_load_all_propagates_to_open_and_future_tabs() {
+        let tab_a = 9411;
+        let tab_b = 9412;
+        let tab_c = 9413;
+        use super::tests::eval_on_tab;
+        clean_tab_state(tab_a);
+        clean_tab_state(tab_b);
+        clean_tab_state(tab_c);
+
+        // Open tab A and tab B before calling vl-load-all; leave tab C unopened until afterwards.
+        assert_eq!(eval_on_tab(tab_a, "(setq _only_tab_a 10)").as_deref(), Some("10"));
+        assert_eq!(eval_on_tab(tab_b, "(setq _only_tab_b 20)").as_deref(), Some("20"));
+
+        let path = std::env::temp_dir().join(format!(
+            "ocs_multi_tab_vl_load_all_{}.lsp",
+            std::process::id()
+        ));
+        std::fs::write(
+            &path,
+            "(setq *multi_tab_shared* 4242)\n(defun _multi_tab_add1 (n) (1+ n))\n",
+        )
+        .unwrap();
+        let abs_key = std::path::absolute(&path)
+            .unwrap_or_else(|_| path.clone())
+            .to_string_lossy()
+            .into_owned();
+        let escaped = path.to_string_lossy().replace('\\', "\\\\");
+
+        // vl-load-all returns nil (none output when quiet/nil -> "nil") and loads into tab A + already-open tab B.
+        assert_eq!(
+            eval_on_tab(tab_a, &format!(r#"(vl-load-all "{escaped}")"#)).as_deref(),
+            Some("nil")
+        );
+        assert_eq!(
+            eval_on_tab(tab_a, "(_multi_tab_add1 *multi_tab_shared*)").as_deref(),
+            Some("4243")
+        );
+        assert_eq!(
+            eval_on_tab(tab_b, "(_multi_tab_add1 *multi_tab_shared*)").as_deref(),
+            Some("4243")
+        );
+        // Tab-local variables remain isolated across tabs.
+        assert_eq!(eval_on_tab(tab_b, "_only_tab_a").as_deref(), Some("nil"));
+
+        // Opening tab C AFTER vl-load-all automatically replays the session load-all list!
+        assert_eq!(
+            eval_on_tab(tab_c, "(_multi_tab_add1 *multi_tab_shared*)").as_deref(),
+            Some("4243")
+        );
+
+        // Clean up session state and temporary file so other tests on the worker thread stay pristine.
+        if let Ok(mut list) = SESSION_LOAD_ALL.lock() {
+            list.retain(|x| x != &abs_key);
+        }
+        let _ = std::fs::remove_file(&path);
+        clean_tab_state(tab_a);
+        clean_tab_state(tab_b);
+        clean_tab_state(tab_c);
     }
 }

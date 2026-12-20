@@ -443,14 +443,13 @@ pub fn register(env: &mut Env) {
     });
 
     // `(vl-load-all filename)`: loads a LISP file into the active environment (using `FINDFILE`
-    // and `LOAD` so host search paths and encodings apply).
+    // and `LOAD` so host search paths and encodings apply) and returns `nil`.
     env.def_subr("VL-LOAD-ALL", |args, env_rc| {
         if args.len() != 1 {
             return Err(LispError::WrongArgCount { expected: "1 (filename)", actual: args.len() });
         }
         let filename = match &args[0] {
             Value::Str(s) => s.clone(),
-            Value::Sym(s) => s.to_string(),
             other => {
                 return Err(LispError::TypeError {
                     expected: "filename string",
@@ -476,7 +475,8 @@ pub fn register(env: &mut Env) {
         };
         let load_fn = env_rc.borrow().get(&crate::ast::Symbol::new("LOAD"));
         if let Some(f) = load_fn {
-            return crate::eval::apply(&f, &[Value::Str(resolved)], env_rc);
+            crate::eval::apply(&f, &[Value::Str(resolved)], env_rc)?;
+            return Ok(Value::Nil);
         }
         Err(LispError::Eval("LOAD is not defined".to_string()))
     });

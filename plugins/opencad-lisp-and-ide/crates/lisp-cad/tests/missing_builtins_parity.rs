@@ -380,3 +380,141 @@ fn regression_checks_for_audit_findings() {
     lisp_cad::reactors::drop_scope(701);
     lisp_cad::reactors::set_scope(0);
 }
+
+#[test]
+fn completeness_checks_for_properties_vertices_setview_and_cmd_aliases() {
+    let mut env = make_env();
+
+    // 1. vlax-add-cmd with local-name + integer cmd-flags registers both C:<GLOBAL> and C:<LOCAL>,
+    //    and vlax-remove-cmd removes both cleanly.
+    let res = eval_str(
+        r#"(progn
+             (defun _loc_cmd_fn () 515)
+             (setq g (vlax-add-cmd "GLOB_CMD" '_loc_cmd_fn "LOC_ALIAS_CMD" 1))
+             (setq v1 (c:glob_cmd))
+             (setq v2 (c:loc_alias_cmd))
+             (setq r (vlax-remove-cmd "GLOB_CMD"))
+             (list g v1 v2 r (boundp 'c:glob_cmd) (boundp 'c:loc_alias_cmd)))"#,
+        &mut env,
+    )
+    .unwrap();
+    assert_eq!(
+        res.to_vec().unwrap(),
+        vec![
+            Value::Str("GLOB_CMD".into()),
+            Value::Int(515),
+            Value::Int(515),
+            Value::T,
+            Value::Nil,
+            Value::Nil,
+        ]
+    );
+    assert!(eval_str(r#"(vlax-add-cmd "G2" '_loc_cmd_fn 123)"#, &mut env).is_err());
+    assert!(eval_str(r#"(vlax-add-cmd "G2" '_loc_cmd_fn "L2" "bad-flag")"#, &mut env).is_err());
+
+    // 2. Common entity properties: LinetypeScale, Lineweight, Thickness, Visible, Normal.
+    eval_str(
+        r#"(setq ln (entmakex '((0 . "LINE") (8 . "0") (10 0.0 0.0 0.0) (11 10.0 0.0 0.0))))
+           (setq vo (vlax-ename->vla-object ln))"#,
+        &mut env,
+    )
+    .unwrap();
+    assert_eq!(eval_str(r#"(getpropertyvalue ln "LinetypeScale")"#, &mut env).unwrap(), Value::Real(1.0));
+    eval_str(r#"(setpropertyvalue ln "LinetypeScale" 2.5)"#, &mut env).unwrap();
+    assert_eq!(eval_str(r#"(getpropertyvalue ln "LinetypeScale")"#, &mut env).unwrap(), Value::Real(2.5));
+
+    assert_eq!(eval_str(r#"(getpropertyvalue ln "Lineweight")"#, &mut env).unwrap(), Value::Int(-1));
+    eval_str(r#"(setpropertyvalue ln "Lineweight" 35)"#, &mut env).unwrap();
+    assert_eq!(eval_str(r#"(getpropertyvalue ln "Lineweight")"#, &mut env).unwrap(), Value::Int(35));
+
+    assert_eq!(eval_str(r#"(getpropertyvalue ln "Thickness")"#, &mut env).unwrap(), Value::Real(0.0));
+    eval_str(r#"(setpropertyvalue ln "Thickness" 4.0)"#, &mut env).unwrap();
+    assert_eq!(eval_str(r#"(getpropertyvalue ln "Thickness")"#, &mut env).unwrap(), Value::Real(4.0));
+
+    assert_eq!(eval_str(r#"(getpropertyvalue ln "Visible")"#, &mut env).unwrap(), Value::Int(1));
+    eval_str(r#"(setpropertyvalue ln "Visible" 0)"#, &mut env).unwrap();
+    assert_eq!(eval_str(r#"(getpropertyvalue ln "Visible")"#, &mut env).unwrap(), Value::Int(0));
+    eval_str(r#"(vla-put-Visible vo :vlax-true)"#, &mut env).unwrap();
+    assert_eq!(eval_str(r#"(getpropertyvalue ln "Visible")"#, &mut env).unwrap(), Value::Int(1));
+
+    assert_eq!(
+        eval_str(r#"(getpropertyvalue ln "Normal")"#, &mut env).unwrap().to_vec().unwrap(),
+        vec![Value::Real(0.0), Value::Real(0.0), Value::Real(1.0)]
+    );
+    assert_eq!(
+        eval_str(r#"(vlax-property-available-p vo 'LinetypeScale T)"#, &mut env).unwrap(),
+        Value::T
+    );
+
+    // 3. 4-arg getpropertyvalue and 5-arg setpropertyvalue on LWPOLYLINE "Vertices" collection,
+    //    plus expanded vlax-dump-object property/method output.
+    eval_str(
+        r#"(setq pl (entmakex '((0 . "LWPOLYLINE") (100 . "AcDbEntity") (100 . "AcDbPolyline")
+                                (90 . 2) (70 . 0) (38 . 5.0)
+                                (10 1.0 2.0) (40 . 0.0) (41 . 0.0) (42 . 0.25)
+                                (10 10.0 20.0) (40 . 0.5) (41 . 1.0) (42 . 0.0))))
+           (setq pl_vo (vlax-ename->vla-object pl))"#,
+        &mut env,
+    )
+    .unwrap();
+    assert_eq!(
+        eval_str(r#"(getpropertyvalue pl "Vertices" 0 "Position")"#, &mut env).unwrap().to_vec().unwrap(),
+        vec![Value::Real(1.0), Value::Real(2.0), Value::Real(5.0)]
+    );
+    assert_eq!(
+        eval_str(r#"(getpropertyvalue pl "Vertices" 1 "Position/X")"#, &mut env).unwrap(),
+        Value::Real(10.0)
+    );
+    assert_eq!(
+        eval_str(r#"(getpropertyvalue pl "Vertices" 0 "Bulge")"#, &mut env).unwrap(),
+        Value::Real(0.25)
+    );
+    eval_str(r#"(setpropertyvalue pl "Vertices" 1 "Position/X" 42.0)"#, &mut env).unwrap();
+    eval_str(r#"(setpropertyvalue pl "Vertices" 0 "Bulge" 0.5)"#, &mut env).unwrap();
+    eval_str(r#"(setpropertyvalue pl "Vertices" 1 "EndWidth" 3.25)"#, &mut env).unwrap();
+    assert_eq!(
+        eval_str(r#"(getpropertyvalue pl "Vertices" 1 "Position/X")"#, &mut env).unwrap(),
+        Value::Real(42.0)
+    );
+    assert_eq!(
+        eval_str(r#"(getpropertyvalue pl "Vertices" 0 "Bulge")"#, &mut env).unwrap(),
+        Value::Real(0.5)
+    );
+    assert_eq!(
+        eval_str(r#"(getpropertyvalue pl "Vertices" 1 "EndWidth")"#, &mut env).unwrap(),
+        Value::Real(3.25)
+    );
+
+    // Capture vlax-dump-object output on LWPOLYLINE to verify specialized properties & methods appear.
+    let captured = Arc::new(Mutex::new(String::new()));
+    let cap_clone = captured.clone();
+    lisp_core::set_output_sink(Some(Box::new(move |s: &str| {
+        cap_clone.lock().unwrap().push_str(s);
+    })));
+    assert_eq!(eval_str("(vlax-dump-object pl_vo T)", &mut env).unwrap(), Value::T);
+    lisp_core::set_output_sink(None);
+    let dump_text = captured.lock().unwrap().clone();
+    assert!(dump_text.contains("Elevation"), "missing Elevation in dump: {dump_text}");
+    assert!(dump_text.contains("LinetypeScale"), "missing LinetypeScale in dump: {dump_text}");
+    assert!(dump_text.contains("GetBulge"), "missing GetBulge method in dump: {dump_text}");
+
+    // 4. setview returns nil for alists without view definition groups and on Paper Space sheet (CVPORT 1).
+    assert_eq!(eval_str(r#"(setview '((0 . "LINE") (8 . "0")))"#, &mut env).unwrap(), Value::Nil);
+    eval_str(r#"(setvar "TILEMODE" 0) (setvar "CVPORT" 1)"#, &mut env).unwrap();
+    assert_eq!(
+        eval_str(
+            r#"(setview '((0 . "VIEW") (40 . 50.0) (10 0.0 0.0) (12 0.0 0.0 0.0)))"#,
+            &mut env
+        )
+        .unwrap(),
+        Value::Nil
+    );
+    assert_eq!(
+        eval_str(
+            r#"(setview '((0 . "VIEW") (40 . 50.0) (10 0.0 0.0) (12 0.0 0.0 0.0)) 1)"#,
+            &mut env
+        )
+        .unwrap(),
+        Value::Nil
+    );
+}

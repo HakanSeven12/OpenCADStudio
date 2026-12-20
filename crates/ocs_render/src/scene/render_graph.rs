@@ -116,6 +116,18 @@ impl InsertStyleSpec {
         }
     }
 
+    /// Whether the reference takes its colour from the reference holding it
+    /// (ByBlock, or ByLayer on layer 0).
+    pub fn inherits_color(&self) -> bool {
+        self.color_byblock || (self.layer0 && self.color_bylayer)
+    }
+
+    /// Whether the reference's layer-0 style is the one of the reference
+    /// holding it (the reference itself is on layer 0).
+    pub fn inherits_layer0(&self) -> bool {
+        self.layer0
+    }
+
     pub fn resolve(self, parent: BlockStyle) -> BlockStyle {
         let mut insert = self.own.insert;
         if self.color_byblock {

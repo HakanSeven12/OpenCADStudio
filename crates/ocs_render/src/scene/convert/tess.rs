@@ -1075,6 +1075,21 @@ pub fn tessellate_entity(
         display_options,
     );
 
+    // On a locked layer the base colour is already faded (`fade_if_locked`);
+    // a glyph run in a colour of its own (an inline `\C`) fades too. A block
+    // reference's members are faded where they are expanded (`block_cache`).
+    if view::render::layer_locked(document, e) && !matches!(e, EntityType::Insert(_)) {
+        for wire in &mut wires {
+            let base = [wire.color[0], wire.color[1], wire.color[2]];
+            for vertex in &mut wire.text_verts {
+                if [vertex.color[0], vertex.color[1], vertex.color[2]] != base {
+                    vertex.color =
+                        crate::scene::cache::block_cache::layer_lock_fade(vertex.color, bg_color, display_options);
+                }
+            }
+        }
+    }
+
     let layer_plottable = document
         .layers
         .get(&e.common().layer)

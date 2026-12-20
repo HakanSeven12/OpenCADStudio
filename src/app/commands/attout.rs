@@ -95,7 +95,7 @@ pub(crate) fn attin_rows(text: &str) -> Result<Vec<(Handle, Vec<(String, String)
 }
 
 /// File bytes as text: UTF-16 (a spreadsheet's "Unicode text") or UTF-8.
-fn decode(bytes: &[u8]) -> String {
+pub(super) fn decode(bytes: &[u8]) -> String {
     match bytes {
         [0xFF, 0xFE, rest @ ..] => String::from_utf16_lossy(
             &rest

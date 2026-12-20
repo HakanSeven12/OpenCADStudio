@@ -7871,6 +7871,59 @@ impl Scene {
         &self,
         render_mode_override: Option<document::entities::ViewportRenderMode>,
     ) -> (Vec<WireModel>, Vec<WireModel>) {
+        self.plot_wire_groups_skipping(render_mode_override, &[])
+    }
+
+    /// The viewports of the current paper layout that plot shaded as they
+    /// display, with their paper rectangle `[min_x, min_y, max_x, max_y]`. A
+    /// plot draws these as a raster at the layout's shade-plot resolution, the
+    /// way the reference application does, instead of as vector triangles.
+    pub fn shaded_plot_viewports(
+        &self,
+        render_mode_override: Option<document::entities::ViewportRenderMode>,
+    ) -> Vec<(Handle, [f64; 4])> {
+        if self.session.current_layout == "Model" {
+            return Vec::new();
+        }
+        let paper_block = self.current_layout_block_handle();
+        let (_, _, viewport_handles) = self.paper_viewport_handles();
+        let mut out = Vec::new();
+        for handle in viewport_handles.iter().copied() {
+            let Some(EntityType::Viewport(viewport)) = self.session.document.get_entity(handle) else {
+                continue;
+            };
+            if viewport.common.owner_handle != paper_block || !viewport.is_on() {
+                continue;
+            }
+            let mode = render_mode_override.unwrap_or(match viewport.shade_plot_mode {
+                1 => document::entities::ViewportRenderMode::Wireframe2D,
+                2 => document::entities::ViewportRenderMode::HiddenLine,
+                3 => document::entities::ViewportRenderMode::GouraudShaded,
+                _ => viewport.render_mode,
+            });
+            // The raster is the viewport as the screen draws it, so only a
+            // viewport plotting in its own displayed mode can use it.
+            let flags = view::render::render_mode_flags(mode);
+            if mode != viewport.render_mode || !flags.mesh_fill || flags.hidden_line {
+                continue;
+            }
+            let (half_w, half_h) = (viewport.width * 0.5, viewport.height * 0.5);
+            if !(half_w > 0.0 && half_h > 0.0) {
+                continue;
+            }
+            let (cx, cy) = (viewport.center.x, viewport.center.y);
+            out.push((handle, [cx - half_w, cy - half_h, cx + half_w, cy + half_h]));
+        }
+        out
+    }
+
+    /// [`Self::plot_wire_groups`] without the model content of the viewports
+    /// in `skip`, which a plot draws as rasters.
+    pub fn plot_wire_groups_skipping(
+        &self,
+        render_mode_override: Option<document::entities::ViewportRenderMode>,
+        skip: &[Handle],
+    ) -> (Vec<WireModel>, Vec<WireModel>) {
         let _constraint_display = self.suppress_constraint_shading();
         let apply_mode = |wires: &mut Vec<WireModel>, mode| {
             let flags = view::render::render_mode_flags(mode);
@@ -7915,7 +7968,7 @@ impl Scene {
             let Some(EntityType::Viewport(viewport)) = self.session.document.get_entity(handle) else {
                 continue;
             };
-            if viewport.common.owner_handle != paper_block || !viewport.is_on() {
+            if viewport.common.owner_handle != paper_block || !viewport.is_on() || skip.contains(&handle) {
                 continue;
             }
             // The viewport's shade plot: 1 wireframe, 2 hidden, 3 rendered;

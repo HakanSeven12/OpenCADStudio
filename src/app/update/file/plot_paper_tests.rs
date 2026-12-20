@@ -1765,3 +1765,126 @@ fn exporting_a_sheet_without_margins_leaves_the_layout_in_place() {
     assert_eq!(saved.paper_size, "ISO_A4_(210.00_x_297.00_MM)");
     assert!(saved.margins.left > 0.0, "{:?}", saved.margins);
 }
+
+/// A viewport that plots shaded as it displays is listed for the raster
+/// plot, and its model content leaves the vector plot when a raster stands
+/// in for it; a wireframe viewport keeps plotting as vectors.
+#[test]
+fn a_shaded_viewport_plots_as_its_raster_instead_of_vector_triangles() {
+    use document::entities::{Solid3D, ViewportRenderMode};
+    use document::EntityType;
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    let body = crate::scene::model::solid_model::box_solid([0.0, 0.0, 5.0], 20.0, 20.0, 10.0)
+        .expect("kernel box");
+    let sat = crate::scene::convert::acis_export::solid_to_sat(&body).expect("sat");
+    let mut solid = Solid3D::new();
+    solid.set_sat_document(&sat);
+    let solid = app.tabs[i].scene.add_entity(EntityType::Solid3D(solid));
+    let _ = app.update(Message::Layout(LayoutMsg::Switch("Layout1".into())));
+    let scene = &mut app.tabs[i].scene;
+    let mut add_viewport = |center: [f64; 2], size: [f64; 2], id: i16, mode: ViewportRenderMode| {
+        let mut viewport = document::entities::Viewport::new();
+        viewport.center = document::types::Vector3::new(center[0], center[1], 0.0);
+        viewport.width = size[0];
+        viewport.height = size[1];
+        viewport.id = id;
+        viewport.status = document::entities::ViewportStatusFlags::default_on();
+        viewport.view_height = 60.0;
+        viewport.render_mode = mode;
+        viewport.shade_plot_mode = 0;
+        let handle = scene
+            .session
+            .document
+            .add_entity_to_layout(EntityType::Viewport(Box::new(viewport)), "Layout1")
+            .unwrap();
+        scene.notify_viewport_changed(handle);
+        scene.bump_entities(&[(handle, crate::scene::ChangeKind::Added)]);
+        handle
+    };
+    let shaded = add_viewport([150.0, 105.0], [100.0, 80.0], 2, ViewportRenderMode::GouraudShadedWithEdges);
+    let _wire = add_viewport([40.0, 40.0], [40.0, 40.0], 3, ViewportRenderMode::Wireframe2D);
+    let scene = &app.tabs[i].scene;
+
+    let listed = scene.shaded_plot_viewports(None);
+    assert_eq!(listed, vec![(shaded, [100.0, 65.0, 200.0, 145.0])]);
+    assert!(
+        scene.shaded_plot_viewports(Some(ViewportRenderMode::Wireframe2D)).is_empty(),
+        "a plot forced to wireframe has nothing to rasterize"
+    );
+
+    let name = solid.value().to_string();
+    let solid_wires = |content: &crate::output::pdf_export::PlotContent| {
+        content.wires.iter().filter(|wire| wire.wire.name == name).count()
+    };
+    let vector = super::plot_scene_content(scene, false, None);
+    let image = crate::scene::model::image_model::ImageModel::from_rgba_rect(
+        vec![255; 4],
+        1,
+        1,
+        [100.0, 65.0, 200.0, 145.0],
+    )
+    .expect("one pixel");
+    let raster = super::plot_scene_content_with_rasters(
+        scene,
+        false,
+        None,
+        vec![(
+            shaded,
+            crate::scene::PlotImage {
+                image,
+                clips: Vec::new(),
+                raster_fade: 0,
+                region_adjustments: None,
+            },
+        )],
+    );
+    assert_eq!(raster.images.len(), vector.images.len() + 1, "the raster joins the images");
+    assert!(solid_wires(&raster) > 0, "the wireframe viewport still plots the solid");
+    assert!(
+        solid_wires(&raster) < solid_wires(&vector),
+        "the shaded viewport's triangles stayed in the vector plot"
+    );
+}
+
+#[test]
+fn an_rgba_rect_image_spans_its_rectangle_and_refuses_a_wrong_size() {
+    use crate::scene::model::image_model::ImageModel;
+    let image = ImageModel::from_rgba_rect(vec![0; 2 * 3 * 4], 2, 3, [10.0, 20.0, 30.0, 50.0])
+        .expect("matching size");
+    assert_eq!(image.corners[0], [10.0, 20.0, 0.0]);
+    assert_eq!(image.corners[2], [30.0, 50.0, 0.0]);
+    assert_eq!(image.verts.len(), 6);
+    assert!(ImageModel::from_rgba_rect(vec![0; 5], 2, 3, [0.0, 0.0, 1.0, 1.0]).is_none());
+}
+
+#[test]
+fn the_plot_quality_picks_the_shaded_viewport_resolution() {
+    use crate::app::control::shade_plot_dpi;
+    use document::objects::{PlotSettings, ShadePlotResolutionLevel};
+    assert_eq!(shade_plot_dpi("Low", None), 150.0);
+    assert_eq!(shade_plot_dpi("Normal", None), 300.0);
+    assert_eq!(shade_plot_dpi("High", None), 600.0);
+    let mut custom = PlotSettings::default();
+    custom.shade_plot_resolution = ShadePlotResolutionLevel::Custom;
+    custom.shade_plot_dpi = 450;
+    assert_eq!(shade_plot_dpi("High", Some(&custom)), 450.0);
+    assert_eq!(shade_plot_dpi("Normal", Some(&custom)), 300.0);
+    custom.shade_plot_dpi = 5000;
+    assert_eq!(shade_plot_dpi("High", Some(&custom)), 1200.0);
+}
+
+#[test]
+fn the_raster_edge_band_is_painted_and_the_inside_kept() {
+    let (w, h) = (10u32, 8u32);
+    let mut pixels = vec![0u8; (w * h * 4) as usize];
+    crate::app::control::paint_raster_edges(&mut pixels, w, h, 2, [255; 4]);
+    let at = |x: u32, y: u32| pixels[((y * w + x) * 4) as usize];
+    assert_eq!(at(0, 0), 255);
+    assert_eq!(at(1, 4), 255);
+    assert_eq!(at(9, 7), 255);
+    assert_eq!(at(8, 4), 255);
+    assert_eq!(at(2, 2), 0);
+    assert_eq!(at(7, 5), 0);
+}

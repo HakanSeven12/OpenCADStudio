@@ -1145,6 +1145,162 @@ impl OpenCADStudio {
     }
 }
 
+/// Largest side of one GPU render while a plot rasterizes a viewport; bigger
+/// viewports are rendered in tiles and stitched.
+const SHADED_PLOT_TILE: u32 = 4096;
+/// Largest side of a whole rasterized viewport, so a huge sheet at a high
+/// resolution cannot ask for gigabytes.
+const SHADED_PLOT_MAX_SIDE: f64 = 16384.0;
+/// Raster pixels on each side of a rasterized viewport painted with the
+/// background, where the GPU draws the viewport's screen border (antialiased
+/// over three to four pixels).
+const SHADED_PLOT_EDGE_PX: u32 = 4;
+
+/// Paint a band of `band` pixels along each side of an RGBA buffer with
+/// `rgba`.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub(in crate::app) fn paint_raster_edges(pixels: &mut [u8], w: u32, h: u32, band: u32, rgba: [u8; 4]) {
+    for y in 0..h {
+        for x in 0..w {
+            if x < band || y < band || x + band >= w || y + band >= h {
+                let at = (y as usize * w as usize + x as usize) * 4;
+                if let Some(px) = pixels.get_mut(at..at + 4) {
+                    px.copy_from_slice(&rgba);
+                }
+            }
+        }
+    }
+}
+
+/// Shade-plot resolution of a plot quality: Low 150 dpi, Normal 300, High
+/// 600, or the layout's own resolution when its page setup asks for a
+/// custom one, as the reference application plots shaded viewports.
+pub(in crate::app) fn shade_plot_dpi(
+    quality: &str,
+    layout: Option<&document::objects::PlotSettings>,
+) -> f64 {
+    use document::objects::ShadePlotResolutionLevel as Level;
+    match quality {
+        "Low" | "Draft" => 150.0,
+        "High" | "Presentation" | "Maximum" | "Custom" => layout
+            .filter(|ps| ps.shade_plot_resolution == Level::Custom && ps.shade_plot_dpi >= 50)
+            .map_or(600.0, |ps| f64::from(ps.shade_plot_dpi.min(1200))),
+        _ => 300.0,
+    }
+}
+
+/// The shaded viewports of the current paper layout rendered by the GPU at
+/// the given shade-plot resolution, each as an image over its paper
+/// rectangle, so a plot shows them as the screen does instead of as vector
+/// triangles. Empty without a GPU, or when a render fails: the plot then
+/// keeps the vector projection.
+pub(in crate::app) fn shaded_viewport_rasters(
+    scene: &crate::scene::Scene,
+    render_mode_override: Option<document::entities::ViewportRenderMode>,
+    paper_space_last: bool,
+    dpi: f64,
+) -> Vec<(document::Handle, crate::scene::PlotImage)> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (scene, render_mode_override, paper_space_last, dpi);
+        Vec::new()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let viewports = scene.shaded_plot_viewports(render_mode_override);
+        if viewports.is_empty() || !super::offscreen_gpu::gpu_available() {
+            return Vec::new();
+        }
+        let dpi = if dpi.is_finite() && dpi > 0.0 { dpi.clamp(50.0, 1200.0) } else { 300.0 };
+        let mm_per_unit = 1.0 / scene.paper_space_unit_factor().max(1e-9);
+        let original_camera = scene.view_state.camera.borrow().clone();
+        let model_render_mode = scene.active_model_tile_render_mode();
+        let clear_color = scene.view_state.desk_bg_color;
+        let mut out = Vec::new();
+        for (handle, rect) in viewports {
+            let (width, height) = (rect[2] - rect[0], rect[3] - rect[1]);
+            let mut per_unit = dpi / 25.4 * mm_per_unit;
+            let longest = width.max(height) * per_unit;
+            if longest > SHADED_PLOT_MAX_SIDE {
+                per_unit *= SHADED_PLOT_MAX_SIDE / longest;
+            }
+            let w = (width * per_unit).ceil().max(1.0) as u32;
+            let h = (height * per_unit).ceil().max(1.0) as u32;
+            let mut pixels = vec![255u8; w as usize * h as usize * 4];
+            let top = rect[1] + f64::from(h) / per_unit;
+            let mut failed = false;
+            'tiles: for row in (0..h).step_by(SHADED_PLOT_TILE as usize) {
+                for col in (0..w).step_by(SHADED_PLOT_TILE as usize) {
+                    let tile_w = SHADED_PLOT_TILE.min(w - col);
+                    let tile_h = SHADED_PLOT_TILE.min(h - row);
+                    let bounds = [
+                        rect[0] + f64::from(col) / per_unit,
+                        top - f64::from(row + tile_h) / per_unit,
+                        rect[0] + f64::from(col + tile_w) / per_unit,
+                        top - f64::from(row) / per_unit,
+                    ];
+                    let cx = (bounds[0] + bounds[2]) * 0.5;
+                    let cy = (bounds[1] + bounds[3]) * 0.5;
+                    *scene.view_state.camera.borrow_mut() =
+                        make_top_down_camera(cx, cy, bounds, &original_camera);
+                    let canvas = iced::Rectangle {
+                        x: 0.0,
+                        y: 0.0,
+                        width: tile_w as f32,
+                        height: tile_h as f32,
+                    };
+                    let primitive =
+                        scene.build_offscreen_primitive(canvas, model_render_mode, None, paper_space_last);
+                    let rendered = match super::offscreen_gpu::render_primitive_rgba(
+                        primitive,
+                        tile_w,
+                        tile_h,
+                        clear_color,
+                    ) {
+                        Ok(rendered) => rendered.image,
+                        Err(error) => {
+                            log::warn!("shaded viewport plot raster failed: {error}");
+                            failed = true;
+                            break 'tiles;
+                        }
+                    };
+                    for y in 0..tile_h.min(rendered.height()) {
+                        let source = (y * rendered.width()) as usize * 4;
+                        let target = ((row + y) * w + col) as usize * 4;
+                        let len = tile_w.min(rendered.width()) as usize * 4;
+                        pixels[target..target + len]
+                            .copy_from_slice(&rendered.as_raw()[source..source + len]);
+                    }
+                }
+            }
+            if failed {
+                continue;
+            }
+            // The GPU draws the viewport's screen border on the rectangle's
+            // edge over the white sheet; the vector plot draws the border
+            // itself when it plots.
+            paint_raster_edges(&mut pixels, w, h, SHADED_PLOT_EDGE_PX, [255; 4]);
+            let area = [rect[0], rect[1], rect[0] + f64::from(w) / per_unit, top];
+            let Some(image) = crate::scene::model::image_model::ImageModel::from_rgba_rect(pixels, w, h, area)
+            else {
+                continue;
+            };
+            let clip = vec![[rect[0], rect[1]], [rect[2], rect[1]], [rect[2], rect[3]], [rect[0], rect[3]]];
+            out.push((
+                handle,
+                crate::scene::PlotImage {
+                    image,
+                    clips: vec![clip],
+                    raster_fade: 0,
+                    region_adjustments: None,
+                },
+            ));
+        }
+        *scene.view_state.camera.borrow_mut() = original_camera;
+        out
+    }
+}
+
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::super::session_id;

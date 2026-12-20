@@ -249,12 +249,27 @@ fn acis_box_cache() -> &'static std::sync::Mutex<rustc_hash::FxHashMap<u64, Opti
 }
 
 fn acis_key(acis: &document::entities::AcisData) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = rustc_hash::FxHasher::default();
-    acis.is_binary.hash(&mut hasher);
-    acis.sat_data.hash(&mut hasher);
-    acis.sab_data.hash(&mut hasher);
-    hasher.finish()
+    crate::entities::solid3d::acis_data_key(acis)
+}
+
+/// Modeler data whose mesh is still being built off the UI thread: until it is,
+/// its extents are the quick vertex box, so nothing waits for its lift.
+fn deferred_acis() -> &'static std::sync::Mutex<rustc_hash::FxHashSet<u64>> {
+    static DEFERRED: std::sync::OnceLock<std::sync::Mutex<rustc_hash::FxHashSet<u64>>> =
+        std::sync::OnceLock::new();
+    DEFERRED.get_or_init(Default::default)
+}
+
+/// Mark modeler data whose mesh is built later, off the UI thread: its extents
+/// stand on its vertices until [`remember_acis_box`] records the mesh's box.
+pub fn defer_acis_box(acis: &document::entities::AcisData) {
+    if acis.sat_data.is_empty() && acis.sab_data.is_empty() {
+        return;
+    }
+    deferred_acis()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .insert(acis_key(acis));
 }
 
 fn store_acis_box(key: u64, value: Option<AcisBox>) {
@@ -273,8 +288,13 @@ pub fn remember_acis_box(acis: &document::entities::AcisData, min: [f64; 3], max
     if acis.sat_data.is_empty() && acis.sab_data.is_empty() {
         return;
     }
+    let key = acis_key(acis);
+    deferred_acis()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .remove(&key);
     if min.iter().chain(&max).all(|v| v.is_finite()) && (0..3).all(|k| min[k] <= max[k]) {
-        store_acis_box(acis_key(acis), Some((min, max)));
+        store_acis_box(key, Some((min, max)));
     }
 }
 
@@ -285,6 +305,14 @@ fn cached_acis_box(acis: &document::entities::AcisData) -> Option<AcisBox> {
     let key = acis_key(acis);
     if let Some(known) = acis_box_cache().lock().unwrap_or_else(|p| p.into_inner()).get(&key) {
         return *known;
+    }
+    if deferred_acis()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .contains(&key)
+    {
+        // Its mesh is on its way: the vertex box stands in, kept out of the cache.
+        return crate::entities::solid3d::rough_acis_box(acis);
     }
     let measured = crate::entities::solid3d::acis_record(acis)
         .and_then(|body| ocs_solid::model::aabb(&body))

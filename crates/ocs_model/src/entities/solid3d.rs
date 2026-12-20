@@ -1073,10 +1073,11 @@ pub fn lifted_acis(
     acis: &document::entities::AcisData,
     sat: Option<&SatDocument>,
 ) -> Option<LiftedAcis> {
-    use std::hash::{Hash, Hasher};
-    use std::sync::{Mutex, OnceLock};
+    use std::sync::{Arc, Mutex, OnceLock};
+    /// One data's lift: computed by the first thread that asks, waited on by the others.
+    type Slot = Arc<OnceLock<Option<LiftedAcis>>>;
     struct Cache {
-        map: rustc_hash::FxHashMap<u64, Option<LiftedAcis>>,
+        map: rustc_hash::FxHashMap<u64, Slot>,
         bytes: usize,
     }
     static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
@@ -1085,42 +1086,60 @@ pub fn lifted_acis(
     if source_bytes == 0 {
         return None;
     }
-    let key = {
-        let mut hasher = rustc_hash::FxHasher::default();
-        acis.is_binary.hash(&mut hasher);
-        acis.sat_data.hash(&mut hasher);
-        acis.sab_data.hash(&mut hasher);
-        hasher.finish()
-    };
+    let key = acis_data_key(acis);
     let cache = CACHE.get_or_init(|| {
         Mutex::new(Cache {
             map: Default::default(),
             bytes: 0,
         })
     });
-    // A poisoned lock only means another thread panicked mid-insert; the map
-    // itself is still a valid cache.
-    if let Some(known) = cache.lock().unwrap_or_else(|p| p.into_inner()).map.get(&key) {
-        return known.clone();
-    }
-    let parsed;
-    let sat = match sat {
-        Some(sat) => Some(sat),
-        None => {
-            parsed = acis_document(acis);
-            parsed.as_ref()
+    let slot = {
+        // A poisoned lock only means another thread panicked mid-insert; the map
+        // itself is still a valid cache.
+        let mut cache = cache.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(slot) = cache.map.get(&key) {
+            Arc::clone(slot)
+        } else {
+            if cache.bytes + source_bytes > LIFT_CACHE_BYTES {
+                cache.map.clear();
+                cache.bytes = 0;
+            }
+            cache.bytes += source_bytes;
+            let slot: Slot = Arc::default();
+            cache.map.insert(key, Arc::clone(&slot));
+            slot
         }
     };
-    let lifted = sat.map(|sat| std::sync::Arc::new(ocs_solid::lift(sat)));
-    let mut cache = cache.lock().unwrap_or_else(|p| p.into_inner());
-    if cache.bytes + source_bytes > LIFT_CACHE_BYTES {
-        cache.map.clear();
-        cache.bytes = 0;
-    }
-    if cache.map.insert(key, lifted.clone()).is_none() {
-        cache.bytes += source_bytes;
-    }
-    lifted
+    // Outside the map's lock: a lift takes seconds, and other data lift meanwhile. A
+    // second ask for the same data waits here for the first lift instead of doing it again.
+    slot.get_or_init(|| {
+        let parsed;
+        let sat = match sat {
+            Some(sat) => Some(sat),
+            None => {
+                parsed = acis_document(acis);
+                parsed.as_ref()
+            }
+        };
+        sat.map(|sat| Arc::new(ocs_solid::lift(sat)))
+    })
+    .clone()
+}
+
+/// A hash of an object's ACIS data: the key under which its lift and its box are kept.
+pub fn acis_data_key(acis: &document::entities::AcisData) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = rustc_hash::FxHasher::default();
+    acis.is_binary.hash(&mut hasher);
+    acis.sat_data.hash(&mut hasher);
+    acis.sab_data.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// A quick box round an object's ACIS data: its vertices, placed, with no lift. Faces can
+/// bulge past their vertices, so it only stands in until the body is lifted or meshed.
+pub fn rough_acis_box(acis: &document::entities::AcisData) -> Option<([f64; 3], [f64; 3])> {
+    ocs_solid::acis::rough_box(&acis_document(acis)?)
 }
 
 /// Source ACIS bytes whose lifts [`lifted_acis`] keeps; the cache starts over past it.

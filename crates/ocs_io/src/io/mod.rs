@@ -89,7 +89,7 @@ use document::{Document, DwgWriter, DxfWriter};
 #[cfg(not(target_arch = "wasm32"))]
 use document::{DxfReader, DxfReaderConfiguration};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU16, AtomicU32, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, AtomicU8, Ordering};
 use std::sync::Arc;
 
 // Phase encoding for OpenProgress.phase atomic. Updated from the background
@@ -115,6 +115,10 @@ pub struct OpenProgressState {
     pub completed: AtomicU32,
     pub total: AtomicU32,
     pub saved_ifc_preview: std::sync::OnceLock<SavedIfcPreview>,
+    /// Whether the open may show the drawing before its heavy solids are
+    /// meshed, leaving them to a background job (an interactive open; a
+    /// script or an automation open waits for the whole drawing).
+    pub defer_solids: AtomicBool,
 }
 
 impl OpenProgressState {
@@ -125,6 +129,7 @@ impl OpenProgressState {
             completed: AtomicU32::new(0),
             total: AtomicU32::new(1),
             saved_ifc_preview: std::sync::OnceLock::new(),
+            defer_solids: AtomicBool::new(false),
         }
     }
 

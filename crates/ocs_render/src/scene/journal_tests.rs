@@ -666,7 +666,7 @@ fn prepared_open_geometry_keeps_layout_for_the_first_edit_patch() {
 
     let mut document = Document::new();
     document.add_entity(line(0.0)).unwrap();
-    let mut caches = build_derived_caches_impl(&document, None, None);
+    let mut caches = build_derived_caches_impl(&document, None, None, false);
     let model_bg = [0.0, 0.0, 0.0, 1.0];
     let (document, prepared) = prepare_open_geometry(document, &mut caches, model_bg);
     assert!(prepared.resident_layout.is_some());
@@ -732,7 +732,7 @@ fn the_prepared_dependency_index_is_the_scenes() {
     };
     assert!(expected.layers.len() >= 3 && !expected.block_roots.is_empty());
 
-    let mut caches = build_derived_caches_impl(&document, None, None);
+    let mut caches = build_derived_caches_impl(&document, None, None, false);
     let (_, prepared) = prepare_open_geometry(document, &mut caches, [0.0, 0.0, 0.0, 1.0]);
     let prepared = prepared.dependency_index.expect("an index");
     assert!(*prepared == expected, "the same index");

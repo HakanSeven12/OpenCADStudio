@@ -31,7 +31,7 @@ fn a_prewarmed_arena_is_filed_under_the_content_its_viewport_draws() {
     // Opened as the loader does: the drawing reopens on its sheet, which is
     // prepared off the UI thread.
     let (model_bg, paper_bg) = ([0.0, 0.0, 0.0, 1.0], [1.0; 4]);
-    let mut caches = build_derived_caches_impl(&document, None, None);
+    let mut caches = build_derived_caches_impl(&document, None, None, false);
     let (document, mut prepared) =
         prepare_open_geometry_with_sheet(document, &mut caches, model_bg, Some(paper_bg));
     let sheet = prepared

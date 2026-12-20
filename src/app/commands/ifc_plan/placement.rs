@@ -112,7 +112,9 @@ mod tests {
         assert_eq!(app.tabs[i].scene.session.document, old);
         assert_eq!(app.tabs[i].history.undo_stack.len(), undo);
         app.dialogs.import_dialogs.previous_ifc_plan = Some(previous);
-        let _ = app.begin_ifc_plan();
+        let reopen = app.begin_ifc_plan();
+        app.drive_headless_task(reopen).unwrap();
+        assert_eq!(app.dialogs.import_dialogs.ifc_plan.as_ref().unwrap().preview.status(), "full");
         run(&mut app);
         let result = app.tabs[i]
             .active_cmd
@@ -138,7 +140,9 @@ mod tests {
         let count = app.tabs.len();
         for n in 1..=2 {
             if n == 2 {
-                let _ = app.begin_ifc_plan();
+                let reopen = app.begin_ifc_plan();
+                app.drive_headless_task(reopen).unwrap();
+                assert_eq!(app.dialogs.import_dialogs.ifc_plan.as_ref().unwrap().preview.status(), "full");
             }
             let state = app.dialogs.import_dialogs.ifc_plan.as_mut().unwrap();
             state.options.output = Output::Block;

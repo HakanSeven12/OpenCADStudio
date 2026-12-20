@@ -6477,6 +6477,17 @@ impl OpenCADStudio {
                         _ => {}
                     }
                 }
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    use crate::ui::window::ifc_plan::preview::{Change, Event};
+                    let change = if req.get("dragging").and_then(Value::as_bool) == Some(true) {
+                        Change::Drag
+                    } else {
+                        Change::Release
+                    };
+                    return Ok(self.refresh_ifc_preview(Event::Refresh(change)));
+                }
+                #[cfg(target_arch = "wasm32")]
                 return Ok(Task::none());
             }
             // Read what an open native dialog shows (#4839): `dialog` names it

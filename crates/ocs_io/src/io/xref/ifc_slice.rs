@@ -363,15 +363,37 @@ impl ReadBatch {
 
 pub fn from_model(model: &PlanModel, path: &Path, view: &View) -> Result<XrefRead, String> {
     if view.token.is_some() {
-        let (out, pending) = continuity::runtime::initial(model, path, view)?;
-        let mut read = read_result(Some(path.to_path_buf()), Some(Ok(out)));
-        read.ifc_reload = Some(Box::new(pending));
-        return Ok(read);
+        return tracked_read(model, path, view, None);
     }
     Ok(read_result(
         Some(path.to_path_buf()),
         Some(Ok(generate(model, path, view)?)),
     ))
+}
+
+fn tracked_read(
+    model: &PlanModel,
+    path: &Path,
+    view: &View,
+    preview: Option<std::sync::Arc<ifc_plan::preview::Full>>,
+) -> Result<XrefRead, String> {
+    let (out, pending) = continuity::runtime::initial_with_preview(model, path, view, preview)?;
+    let mut read = read_result(Some(path.to_path_buf()), Some(Ok(out)));
+    read.ifc_reload = Some(Box::new(pending));
+    Ok(read)
+}
+
+pub fn prepare_preview_attachment(
+    model: &PlanModel,
+    path: &Path,
+    view: &View,
+    preview: std::sync::Arc<ifc_plan::preview::Full>,
+) -> Result<Ready, String> {
+    Ok(Ready {
+        path: path.to_path_buf(),
+        view: view.clone(),
+        read: tracked_read(model, path, view, Some(preview))?,
+    })
 }
 
 fn read_result(

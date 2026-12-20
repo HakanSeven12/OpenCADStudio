@@ -1,4 +1,5 @@
 pub mod comparison;
+pub mod preview;
 #[cfg(test)]
 mod comparison_tests;
 mod prepared_loader;
@@ -154,12 +155,29 @@ fn materialize_plan(
     profile: bim_drawing::input::ProjectionProfile,
     retain_comparison: bool,
 ) -> Result<(CadPlan, Option<shared_projection::MaterializationEvidence>), String> {
+    materialize_with_preview(model, file, cut_elevation, depth, profile, retain_comparison, None)
+}
+
+pub(crate) fn materialize_with_preview(
+    model: &PlanModel,
+    file: &str,
+    cut_elevation: f64,
+    depth: f64,
+    profile: bim_drawing::input::ProjectionProfile,
+    retain_comparison: bool,
+    preview: Option<std::sync::Arc<preview::Full>>,
+) -> Result<(CadPlan, Option<shared_projection::MaterializationEvidence>), String> {
     let high = (cut_elevation - model.anchor[2]) as f32;
     let low = (cut_elevation - model.anchor[2] - depth) as f32;
     if !high.is_finite() || !low.is_finite() || low >= high {
         return Err("The cut height and viewing depth fall outside the supported range.".into());
     }
-    let geometry = if retain_comparison {
+    let geometry = if let Some(full) = preview {
+        if profile != bim_drawing::input::ProjectionProfile::Current {
+            return Err("A preview cannot replace a historical projection.".into());
+        }
+        full.into_geometry(model, cut_elevation, depth)?
+    } else if retain_comparison {
         shared_projection::drawing_lines_for_comparison(model, cut_elevation, depth, profile)?
     } else {
         shared_projection::drawing_lines_with_profile(model, cut_elevation, depth, profile)?

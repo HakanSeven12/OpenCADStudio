@@ -2517,8 +2517,23 @@ impl super::OpenCADStudio {
             }
         };
         self.push_undo_snapshot(i, "FLATSHOT");
+        // The hidden-line pass cuts the outline of a curved face into many short
+        // chords: joined end to end they make one polyline per run instead of
+        // thousands of LINE entities.
+        let (runs, others) = flatshot_chains(curves);
         let mut n = 0usize;
-        for (curve, span) in &curves {
+        for run in runs {
+            let mut polyline = document::entities::LwPolyline::new();
+            polyline.is_closed = run.len() > 3 && run.first() == run.last();
+            let open = if polyline.is_closed { &run[..run.len() - 1] } else { &run[..] };
+            polyline.vertices = open
+                .iter()
+                .map(|p| document::entities::LwVertex::new(document::types::Vector2::new(p[0], p[1])))
+                .collect();
+            self.tabs[i].scene.add_entity(EntityType::LwPolyline(polyline));
+            n += 1;
+        }
+        for (curve, span) in &others {
             if let Some(entity) = super::solid_edit_ops::curve_entity(curve, *span, glam::DVec3::ZERO) {
                 self.tabs[i].scene.add_entity(entity);
                 n += 1;
@@ -2532,3 +2547,164 @@ impl super::OpenCADStudio {
     }
 }
 
+
+/// The straight pieces of a flat view joined end to end where exactly two meet,
+/// with the points a run passes straight through dropped; everything else (arcs,
+/// splines) is returned as it came. A run that comes back to its start repeats
+/// its first point last.
+fn flatshot_chains(
+    curves: Vec<(ocs_solid::model::r::Curve, [f64; 2])>,
+) -> (Vec<Vec<[f64; 2]>>, Vec<(ocs_solid::model::r::Curve, [f64; 2])>) {
+    use ocs_solid::model::r::Curve;
+    let mut segments: Vec<[[f64; 2]; 2]> = Vec::new();
+    let mut others = Vec::new();
+    for (curve, span) in curves {
+        match curve {
+            Curve::Line { start, end } if span == [0.0, 1.0] => {
+                segments.push([[start[0], start[1]], [end[0], end[1]]]);
+            }
+            _ => others.push((curve, span)),
+        }
+    }
+    if segments.is_empty() {
+        return (Vec::new(), others);
+    }
+    // Ends meet when they agree to a millionth of the drawing's size.
+    let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for p in segments.iter().flatten() {
+        for k in 0..2 {
+            lo[k] = lo[k].min(p[k]);
+            hi[k] = hi[k].max(p[k]);
+        }
+    }
+    let size = (hi[0] - lo[0]).max(hi[1] - lo[1]).max(1e-9);
+    let step = size * 1e-6;
+    let key = |p: [f64; 2]| ((p[0] / step).round() as i64, (p[1] / step).round() as i64);
+    let mut at: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+    for (index, segment) in segments.iter().enumerate() {
+        at.entry(key(segment[0])).or_default().push(index);
+        at.entry(key(segment[1])).or_default().push(index);
+    }
+    let mut used = vec![false; segments.len()];
+    // Walk on from `point` while it joins exactly one other unused piece.
+    let extend = |run: &mut Vec<[f64; 2]>, used: &mut Vec<bool>| loop {
+        let Some(&last) = run.last() else { return };
+        let Some(next) = at.get(&key(last)).filter(|ids| ids.len() == 2).and_then(|ids| ids.iter().copied().find(|&id| !used[id])) else {
+            return;
+        };
+        used[next] = true;
+        let [a, b] = segments[next];
+        run.push(if key(a) == key(last) { b } else { a });
+    };
+    let mut runs = Vec::new();
+    // Runs start at a free end or a branch first, then what is left is loops.
+    let mut order: Vec<usize> = (0..segments.len()).collect();
+    order.sort_by_key(|&index| {
+        let ends = segments[index].map(|p| at.get(&key(p)).map_or(0, Vec::len));
+        u8::from(ends[0] == 2 && ends[1] == 2)
+    });
+    for start in order {
+        if used[start] {
+            continue;
+        }
+        used[start] = true;
+        let [a, b] = segments[start];
+        let starts_free = at.get(&key(a)).map_or(0, Vec::len) != 2;
+        let (first, second) = if starts_free { (a, b) } else { (b, a) };
+        let mut run = vec![first, second];
+        extend(&mut run, &mut used);
+        // A run that began inside a chain grows backwards too.
+        if !starts_free || at.get(&key(first)).map_or(0, Vec::len) == 2 {
+            run.reverse();
+            extend(&mut run, &mut used);
+        }
+        let closed = run.len() > 2 && key(run[0]) == key(run[run.len() - 1]);
+        // `q` lies on the way from `p` to `r`, going straight on.
+        let straight = |p: [f64; 2], q: [f64; 2], r: [f64; 2]| {
+            let (u, v) = ([q[0] - p[0], q[1] - p[1]], [r[0] - q[0], r[1] - q[1]]);
+            let cross = u[0] * v[1] - u[1] * v[0];
+            let dot = u[0] * v[0] + u[1] * v[1];
+            dot > 0.0 && cross.abs() <= 1e-12 * (u[0].hypot(u[1]) * v[0].hypot(v[1])).max(f64::MIN_POSITIVE)
+        };
+        let mut kept: Vec<[f64; 2]> = Vec::with_capacity(run.len());
+        for point in run {
+            if kept.last().is_some_and(|q: &[f64; 2]| key(*q) == key(point)) {
+                continue;
+            }
+            if kept.len() >= 2 && straight(kept[kept.len() - 2], kept[kept.len() - 1], point) {
+                kept.pop();
+            }
+            kept.push(point);
+        }
+        if closed && kept.len() > 3 {
+            // A loop that began in the middle of a side starts again at a corner.
+            let n = kept.len();
+            if straight(kept[n - 2], kept[0], kept[1]) {
+                kept.remove(0);
+                kept.pop();
+                let first = kept[0];
+                kept.push(first);
+            } else {
+                kept[n - 1] = kept[0];
+            }
+        }
+        if kept.len() >= 2 {
+            runs.push(kept);
+        }
+    }
+    (runs, others)
+}
+
+#[cfg(test)]
+mod flatshot_tests {
+    use super::flatshot_chains;
+    use ocs_solid::model::r::Curve;
+
+    fn line(a: [f64; 2], b: [f64; 2]) -> (Curve, [f64; 2]) {
+        (Curve::Line { start: [a[0], a[1], 0.0], end: [b[0], b[1], 0.0] }, [0.0, 1.0])
+    }
+
+    /// Chords of a curved outline, given in any order and direction, make one
+    /// polyline; a square of eight half sides closes with its four corners.
+    #[test]
+    fn chords_join_into_polylines() {
+        let chords = vec![
+            line([2.0, 1.0], [1.0, 0.0]),
+            line([0.0, 0.0], [1.0, 0.0]),
+            line([2.0, 1.0], [3.0, 3.0]),
+        ];
+        let (runs, others) = flatshot_chains(chords);
+        assert!(others.is_empty());
+        assert_eq!(runs.len(), 1);
+        let run = &runs[0];
+        assert_eq!(run.len(), 4);
+        let ends = [run[0], run[3]];
+        assert!(ends.contains(&[0.0, 0.0]) && ends.contains(&[3.0, 3.0]), "{run:?}");
+
+        let square = vec![
+            line([0.0, 0.0], [1.0, 0.0]),
+            line([1.0, 0.0], [2.0, 0.0]),
+            line([2.0, 0.0], [2.0, 1.0]),
+            line([2.0, 1.0], [2.0, 2.0]),
+            line([2.0, 2.0], [1.0, 2.0]),
+            line([1.0, 2.0], [0.0, 2.0]),
+            line([0.0, 2.0], [0.0, 1.0]),
+            line([0.0, 1.0], [0.0, 0.0]),
+        ];
+        let (runs, _) = flatshot_chains(square);
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].len(), 5, "{:?}", runs[0]);
+        assert_eq!(runs[0].first(), runs[0].last());
+    }
+
+    /// Where three pieces meet, none is joined across the branch.
+    #[test]
+    fn branches_stay_apart() {
+        let (runs, _) = flatshot_chains(vec![
+            line([0.0, 0.0], [1.0, 0.0]),
+            line([1.0, 0.0], [2.0, 0.0]),
+            line([1.0, 0.0], [1.0, 1.0]),
+        ]);
+        assert_eq!(runs.len(), 3);
+    }
+}

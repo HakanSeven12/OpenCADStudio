@@ -1,5 +1,6 @@
 pub mod comparison;
 pub mod preview;
+pub mod semantics;
 #[cfg(test)]
 mod comparison_tests;
 mod prepared_loader;

@@ -1173,6 +1173,7 @@ impl OpenCADStudio {
                 | "layouts"
                 | "xrefs"
                 | "ifc_elements"
+                | "ifc_semantics"
                 | "page_setup_get"
                 | "header"
                 | "history"
@@ -1378,6 +1379,7 @@ impl OpenCADStudio {
             "layouts" => layout_listing(&self.tabs[self.active_tab].scene),
             "xrefs" => self.control_xrefs(&req),
             "ifc_elements" => self.control_ifc_elements(&req),
+            "ifc_semantics" => self.control_ifc_semantics(&req),
             "page_setup_get" => page_setup_read(
                 &self.tabs[self.active_tab].scene,
                 req["layout"].as_str().unwrap_or(""),

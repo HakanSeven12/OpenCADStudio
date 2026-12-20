@@ -809,6 +809,7 @@ impl OpenCADStudio {
                 | "layouts"
                 | "xrefs"
                 | "ifc_elements"
+                | "ifc_semantics"
                 | "page_setup_get"
                 | "header"
                 | "history"

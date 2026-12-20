@@ -2808,6 +2808,12 @@ pub fn vlax_dump_object(
     handle: u64,
     include_methods: bool,
 ) -> Result<String, LispError> {
+    if is_vla_released(handle) {
+        return Err(LispError::Cad("ActiveX object has been released".to_string()));
+    }
+    if !is_synthetic_vla_handle(handle) && br.ent_get(handle, None).is_err() {
+        return Err(LispError::Cad("ActiveX object has been erased".to_string()));
+    }
     const KNOWN_PROPS: &[&str] = &[
         "ObjectName", "EntityName", "Handle", "Name", "EffectiveName", "FullName",
         "Layer", "Color", "Linetype", "Length", "Area", "Circumference", "Radius",

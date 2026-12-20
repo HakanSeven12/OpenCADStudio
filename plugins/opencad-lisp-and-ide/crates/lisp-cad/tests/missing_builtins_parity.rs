@@ -29,9 +29,17 @@ fn tier1_visual_lisp_and_reactors() {
     .unwrap();
     assert_eq!(res2.to_vec().unwrap(), vec![Value::Real(1.0), Value::Real(2.0)]);
 
-    // vl-load-reactors, vl-exit-with-error, vl-exit-with-value
+    // vl-load-reactors, vl-exit-with-error, vl-exit-with-value (must actually unwind!)
     assert_eq!(eval_str("(vl-load-reactors)", &mut env).unwrap(), Value::Nil);
-    assert_eq!(eval_str("(vl-exit-with-value 42)", &mut env).unwrap(), Value::Int(42));
+    assert_eq!(
+        eval_str(
+            "(progn (setq _ran_after nil) (vl-exit-with-value 42) (setq _ran_after T) 99)",
+            &mut env
+        )
+        .unwrap(),
+        Value::Int(42)
+    );
+    assert_eq!(eval_str("_ran_after", &mut env).unwrap(), Value::Nil);
     let err = eval_str(
         r#"(let ((e (vl-catch-all-apply 'vl-exit-with-error '("boom-msg"))))
              (if (vl-catch-all-error-p e) (vl-catch-all-error-message e)))"#,
@@ -48,23 +56,32 @@ fn tier1_visual_lisp_and_reactors() {
     let _ = std::fs::remove_file(&path);
     assert_eq!(eval_str("*loaded_all_val*", &mut env).unwrap(), Value::Int(777));
 
-    // vlr-beep-reaction, vlr-trace-reaction, vlr-notification, vlr-set-notification
+    // vlr-beep-reaction, vlr-trace-reaction, vlr-notification, vlr-set-notification (cross-scope!)
     assert_eq!(eval_str("(vlr-beep-reaction)", &mut env).unwrap(), Value::Nil);
     assert_eq!(eval_str(r#"(vlr-trace-reaction "ev" '(1 2))"#, &mut env).unwrap(), Value::Nil);
-    let notif = eval_str(
+    lisp_cad::reactors::set_scope(501);
+    eval_str(
         r#"(progn
-             (setq r (vlr-command-reactor "d" nil))
-             (setq before (vlr-notification r))
-             (vlr-set-notification r 'all-documents)
-             (setq after (vlr-notification r))
-             (vlr-remove r)
-             (list before after))"#,
+             (setq _r_hits 0)
+             (defun _on_cmd (r d) (setq _r_hits (1+ _r_hits)))
+             (setq _r_local (vlr-command-reactor "loc" '((:vlr-commandEnded . _on_cmd))))
+             (setq _r_all (vlr-command-reactor "all" '((:vlr-commandEnded . _on_cmd))))
+             (vlr-set-notification _r_all 'all-documents))"#,
         &mut env,
     )
     .unwrap();
-    let pair = notif.to_vec().unwrap();
-    assert_eq!(pair[0].to_string(), "ACTIVE-DOCUMENT-ONLY");
-    assert_eq!(pair[1].to_string(), "ALL-DOCUMENTS");
+    assert_eq!(eval_str("(vlr-notification _r_local)", &mut env).unwrap().to_string(), "ACTIVE-DOCUMENT-ONLY");
+    assert_eq!(eval_str("(vlr-notification _r_all)", &mut env).unwrap().to_string(), "ALL-DOCUMENTS");
+
+    // In a different document scope (502), only the 'all-documents reactor should fire!
+    lisp_cad::reactors::set_scope(502);
+    assert!(lisp_cad::reactors::wants(":VLR-COMMANDENDED"));
+    lisp_cad::reactors::fire_editor(&mut env, ":VLR-COMMANDENDED", Value::Nil);
+    assert_eq!(eval_str("_r_hits", &mut env).unwrap(), Value::Int(1));
+
+    lisp_cad::reactors::drop_scope(501);
+    lisp_cad::reactors::drop_scope(502);
+    lisp_cad::reactors::set_scope(0);
 }
 
 #[test]
@@ -94,7 +111,7 @@ fn tier1_cad_viewport_and_property_api() {
     let _ = std::fs::remove_file(&path);
     assert!(matches!(found, Value::Str(s) if !s.is_empty()));
 
-    // getpropertyvalue, setpropertyvalue, ispropertyreadonly, dumpallproperties, vlax-dump-object
+    // getpropertyvalue (plain LISP points + /X sub-path), setpropertyvalue (/X), ispropertyreadonly
     eval_str(
         r#"(setq ln (entmakex '((0 . "LINE") (8 . "0") (10 0.0 0.0 0.0) (11 10.0 0.0 0.0))))
            (setq vobj (vlax-ename->vla-object ln))"#,
@@ -110,12 +127,28 @@ fn tier1_cad_viewport_and_property_api() {
         Value::Real(10.0)
     );
     assert_eq!(
+        eval_str(r#"(getpropertyvalue ln "StartPoint")"#, &mut env).unwrap().to_vec().unwrap(),
+        vec![Value::Real(0.0), Value::Real(0.0), Value::Real(0.0)]
+    );
+    assert_eq!(
+        eval_str(r#"(getpropertyvalue ln "EndPoint/X")"#, &mut env).unwrap(),
+        Value::Real(10.0)
+    );
+    assert_eq!(
         eval_str(r#"(setpropertyvalue ln "Color" 3)"#, &mut env).unwrap(),
         Value::Nil
     );
     assert_eq!(
         eval_str(r#"(getpropertyvalue ln "Color")"#, &mut env).unwrap(),
         Value::Int(3)
+    );
+    assert_eq!(
+        eval_str(r#"(setpropertyvalue ln "EndPoint/X" 25.0)"#, &mut env).unwrap(),
+        Value::Nil
+    );
+    assert_eq!(
+        eval_str(r#"(getpropertyvalue ln "EndPoint/X")"#, &mut env).unwrap(),
+        Value::Real(25.0)
     );
     assert_eq!(
         eval_str(r#"(ispropertyreadonly ln "Length")"#, &mut env).unwrap(),
@@ -125,8 +158,17 @@ fn tier1_cad_viewport_and_property_api() {
         eval_str(r#"(ispropertyreadonly ln "Color")"#, &mut env).unwrap(),
         Value::Nil
     );
+    assert_eq!(
+        eval_str(r#"(ispropertyreadonly ln "EndPoint/X")"#, &mut env).unwrap(),
+        Value::Nil
+    );
     assert_eq!(eval_str("(vlax-dump-object vobj T)", &mut env).unwrap(), Value::T);
     assert_eq!(eval_str("(dumpallproperties ln)", &mut env).unwrap(), Value::Nil);
+
+    // Released VLA object: vlax-typeinfo-available-p returns nil and vlax-dump-object errors
+    eval_str("(vlax-release-object vobj)", &mut env).unwrap();
+    assert_eq!(eval_str("(vlax-typeinfo-available-p vobj)", &mut env).unwrap(), Value::Nil);
+    assert!(eval_str("(vlax-dump-object vobj)", &mut env).is_err());
 }
 
 #[test]
@@ -149,7 +191,7 @@ fn tier2_and_tier3_compatibility_builtins() {
         vec![Value::Str("MY_TEST_CMD".into()), Value::Int(99), Value::T]
     );
 
-    // vl-acad-defun / vl-acad-undefun / namespace stubs
+    // vl-acad-defun / vl-acad-undefun
     assert_eq!(
         eval_str(
             "(progn (defun _exp_fn () 1) (vl-acad-defun '_exp_fn) (vl-acad-undefun '_exp_fn))",
@@ -158,12 +200,29 @@ fn tier2_and_tier3_compatibility_builtins() {
         .unwrap(),
         Value::T
     );
-    assert_eq!(eval_str("(vl-doc-export '_s)", &mut env).unwrap(), Value::Nil);
-    assert_eq!(eval_str(r#"(vl-doc-import "app" '_s)"#, &mut env).unwrap(), Value::Nil);
-    assert_eq!(eval_str("(vl-arx-import)", &mut env).unwrap(), Value::Nil);
-    assert_eq!(eval_str(r#"(vl-unload-vlx "none")"#, &mut env).unwrap(), Value::Nil);
 
-    // vlax-typeinfo-available-p, product keys, menugroup, help
+    // Unsupported VLX / ARX / VBA / COM TLB / external help functions error explicitly
+    for code in [
+        "(vl-doc-export '_s)",
+        r#"(vl-doc-import "app" '_s)"#,
+        "(vl-arx-import)",
+        r#"(vl-unload-vlx "none")"#,
+        r#"(vl-vbaload "none.dvb")"#,
+        r#"(vl-vbarun "none")"#,
+        r#"(vlax-import-type-library :tlb-filename "none.tlb")"#,
+        "(help)",
+        r#"(acad_helpdlg "h.chm" "t")"#,
+        r#"(arxload "missing.arx")"#,
+        r#"(arxunload "missing.arx")"#,
+    ] {
+        let err = eval_str(code, &mut env).expect_err(&format!("expected error for {code}"));
+        assert!(
+            err.to_string().contains("not supported in OpenCAD Studio"),
+            "unexpected error for {code}: {err}"
+        );
+    }
+
+    // vlax-typeinfo-available-p, product keys, menugroup, setfunhelp
     assert_eq!(
         eval_str("(vlax-typeinfo-available-p (vlax-get-acad-object))", &mut env).unwrap(),
         Value::T
@@ -178,11 +237,14 @@ fn tier2_and_tier3_compatibility_builtins() {
         eval_str(r#"(setfunhelp "C:FOO" "h.chm" "t")"#, &mut env).unwrap(),
         Value::Str("C:FOO".into())
     );
-    assert_eq!(eval_str("(help)", &mut env).unwrap(), Value::Nil);
-    assert_eq!(eval_str(r#"(acad_helpdlg "h.chm" "t")"#, &mut env).unwrap(), Value::Nil);
+    assert_eq!(
+        eval_str(r#"(setfunhelp "NOT_A_CMD" "h.chm" "t")"#, &mut env).unwrap(),
+        Value::Nil
+    );
 
-    // Tier 3 legacy stubs
-    assert_eq!(eval_str("(alloc 1024)", &mut env).unwrap(), Value::Int(1024));
+    // Deprecated memory functions & arxload/arxunload onfailure fallback
+    let _prev = eval_str("(alloc 1024)", &mut env).unwrap();
+    assert_eq!(eval_str("(alloc 2048)", &mut env).unwrap(), Value::Int(1024));
     assert_eq!(eval_str("(expand 2)", &mut env).unwrap(), Value::Int(2));
     assert_eq!(eval_str("(mem)", &mut env).unwrap(), Value::Nil);
     assert_eq!(eval_str("(vmon)", &mut env).unwrap(), Value::Nil);
@@ -194,11 +256,5 @@ fn tier2_and_tier3_compatibility_builtins() {
     assert_eq!(
         eval_str(r#"(arxunload "missing.arx" "fb2")"#, &mut env).unwrap(),
         Value::Str("fb2".into())
-    );
-    assert_eq!(eval_str(r#"(vl-vbaload "none.dvb")"#, &mut env).unwrap(), Value::Nil);
-    assert_eq!(eval_str(r#"(vl-vbarun "none")"#, &mut env).unwrap(), Value::Nil);
-    assert_eq!(
-        eval_str(r#"(vlax-import-type-library :tlb-filename "none.tlb")"#, &mut env).unwrap(),
-        Value::Nil
     );
 }

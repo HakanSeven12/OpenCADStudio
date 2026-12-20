@@ -1188,6 +1188,10 @@ pub fn register(env: &mut Env) {
 
         match crate::catching(|| crate::eval::apply(func, &arg_list, env_rc)) {
             Ok(val) => Ok(val),
+            Err(LispError::ExitWithValue) => {
+                crate::error::clear_unwind_state();
+                Ok(crate::error::take_exit_value())
+            }
             Err(e) => {
                 crate::error::clear_unwind_state();
                 Ok(Value::CatchError(e.reference_message()))
@@ -1259,7 +1263,8 @@ pub fn register(env: &mut Env) {
         if args.len() != 1 {
             return Err(LispError::WrongArgCount { expected: "1 (retvalue)", actual: args.len() });
         }
-        Ok(args[0].clone())
+        crate::error::set_exit_value(args[0].clone());
+        Err(LispError::ExitWithValue)
     });
 
     // `(vlax-add-cmd global-name func-sym [local-name cmd-flags])`: registers `func-sym` as `C:<global-name>`.
@@ -1320,7 +1325,6 @@ pub fn register(env: &mut Env) {
         Ok(if existed { Value::T } else { Value::Nil })
     });
 
-    // Namespace export/import compatibility helpers (single-namespace host).
     env.def_subr("VL-ACAD-DEFUN", |args, _| {
         if args.len() != 1 {
             return Err(LispError::WrongArgCount { expected: "1 (symbol)", actual: args.len() });
@@ -1347,73 +1351,86 @@ pub fn register(env: &mut Env) {
         }
     });
 
-    env.def_subr("VL-DOC-EXPORT", |args, _| {
-        if args.len() != 1 {
-            return Err(LispError::WrongArgCount { expected: "1 (symbol)", actual: args.len() });
-        }
-        Ok(Value::Nil)
+    // Unsupported separate-namespace / VLX / VBA / external help functions: fail explicitly
+    // rather than silently returning nil and masking missing functionality.
+    env.def_subr("VL-DOC-EXPORT", |_args, _| {
+        Err(LispError::Eval(
+            "vl-doc-export is not supported in OpenCAD Studio: separate VLX namespaces are unavailable".to_string(),
+        ))
+    });
+    env.def_subr("VL-DOC-IMPORT", |_args, _| {
+        Err(LispError::Eval(
+            "vl-doc-import is not supported in OpenCAD Studio: separate VLX namespaces are unavailable".to_string(),
+        ))
+    });
+    env.def_subr("VL-ARX-IMPORT", |_args, _| {
+        Err(LispError::Eval(
+            "vl-arx-import is not supported in OpenCAD Studio: native ARX modules are unavailable".to_string(),
+        ))
+    });
+    env.def_subr("VL-UNLOAD-VLX", |_args, _| {
+        Err(LispError::Eval(
+            "vl-unload-vlx is not supported in OpenCAD Studio: compiled VLX applications are unavailable".to_string(),
+        ))
+    });
+    env.def_subr("VL-VBALOAD", |_args, _| {
+        Err(LispError::Eval(
+            "vl-vbaload is not supported in OpenCAD Studio: VBA runtime is unavailable".to_string(),
+        ))
+    });
+    env.def_subr("VL-VBARUN", |_args, _| {
+        Err(LispError::Eval(
+            "vl-vbarun is not supported in OpenCAD Studio: VBA runtime is unavailable".to_string(),
+        ))
     });
 
-    env.def_subr("VL-DOC-IMPORT", |args, _| {
-        if args.is_empty() || args.len() > 2 {
-            return Err(LispError::WrongArgCount { expected: "1 or 2 (app [symbol])", actual: args.len() });
-        }
-        Ok(Value::Nil)
-    });
-
-    env.def_subr("VL-ARX-IMPORT", |_args, _| Ok(Value::Nil));
-    env.def_subr("VL-UNLOAD-VLX", |args, _| {
-        if args.len() != 1 {
-            return Err(LispError::WrongArgCount { expected: "1 (appname)", actual: args.len() });
-        }
-        Ok(Value::Nil)
-    });
-    env.def_subr("VL-VBALOAD", |args, _| {
-        if args.len() != 1 {
-            return Err(LispError::WrongArgCount { expected: "1 (filename)", actual: args.len() });
-        }
-        Ok(Value::Nil)
-    });
-    env.def_subr("VL-VBARUN", |args, _| {
-        if args.len() != 1 {
-            return Err(LispError::WrongArgCount { expected: "1 (macroname)", actual: args.len() });
-        }
-        Ok(Value::Nil)
-    });
-
-    // Help registration and display compatibility helpers.
+    // `(setfunhelp "C:CMD" [helpfile [topic [command]]])`: stores help registration for C: commands.
     env.def_subr("SETFUNHELP", |args, _| {
+        use std::sync::{Mutex, OnceLock};
+        static FUNHELP: OnceLock<Mutex<std::collections::HashMap<String, (String, String, String)>>> =
+            OnceLock::new();
         if args.is_empty() || args.len() > 4 {
             return Err(LispError::WrongArgCount {
                 expected: "1 to 4 (c:fname [helpfile [topic [command]]])",
                 actual: args.len(),
             });
         }
-        match &args[0] {
-            Value::Str(s) => Ok(Value::Str(s.clone())),
-            other => Err(LispError::TypeError { expected: "string", actual: other.to_string() }),
+        let cmd = match &args[0] {
+            Value::Str(s) => s.clone(),
+            other => return Err(LispError::TypeError { expected: "string", actual: other.to_string() }),
+        };
+        if !cmd.to_ascii_uppercase().starts_with("C:") {
+            return Ok(Value::Nil);
         }
+        let helpfile = args.get(1).and_then(|v| match v { Value::Str(s) => Some(s.clone()), _ => None }).unwrap_or_default();
+        let topic = args.get(2).and_then(|v| match v { Value::Str(s) => Some(s.clone()), _ => None }).unwrap_or_default();
+        let hcmd = args.get(3).and_then(|v| match v { Value::Str(s) => Some(s.clone()), _ => None }).unwrap_or_default();
+        let map = FUNHELP.get_or_init(|| Mutex::new(std::collections::HashMap::new()));
+        if let Ok(mut guard) = map.lock() {
+            guard.insert(cmd.to_ascii_uppercase(), (helpfile, topic, hcmd));
+        }
+        Ok(Value::Str(cmd))
     });
-    env.def_subr("HELP", |args, _| {
-        if args.len() > 3 {
-            return Err(LispError::WrongArgCount { expected: "0 to 3", actual: args.len() });
-        }
-        Ok(Value::Nil)
+    env.def_subr("HELP", |_args, _| {
+        Err(LispError::Eval(
+            "help is not supported in OpenCAD Studio: external Windows help files (.chm/.hlp) are unavailable".to_string(),
+        ))
     });
-    env.def_subr("ACAD_HELPDLG", |args, _| {
-        if args.len() != 2 {
-            return Err(LispError::WrongArgCount { expected: "2 (helpfile topic)", actual: args.len() });
-        }
-        Ok(Value::Nil)
+    env.def_subr("ACAD_HELPDLG", |_args, _| {
+        Err(LispError::Eval(
+            "acad_helpdlg is not supported in OpenCAD Studio: external Windows help dialogs are unavailable".to_string(),
+        ))
     });
 
-    // Legacy memory and native-module stubs.
+    // Legacy memory functions (deprecated no-ops in standard CAD; `alloc` returns previous segment size).
     env.def_subr("ALLOC", |args, _| {
+        use std::sync::atomic::{AtomicI64, Ordering};
+        static SEG_SIZE: AtomicI64 = AtomicI64::new(512);
         if args.len() != 1 {
             return Err(LispError::WrongArgCount { expected: "1 (int)", actual: args.len() });
         }
         match &args[0] {
-            Value::Int(n) => Ok(Value::Int((*n).max(1))),
+            Value::Int(n) => Ok(Value::Int(SEG_SIZE.swap((*n).max(1), Ordering::Relaxed))),
             other => Err(LispError::TypeError { expected: "integer", actual: other.to_string() }),
         }
     });
@@ -1457,7 +1474,9 @@ pub fn register(env: &mut Env) {
         if let Some(fallback) = args.get(1) {
             Ok(fallback.clone())
         } else {
-            Err(LispError::Eval(format!("arxload: cannot load native ARX module '{app}'")))
+            Err(LispError::Eval(format!(
+                "arxload is not supported in OpenCAD Studio: native ARX modules cannot be loaded ('{app}')"
+            )))
         }
     });
     env.def_subr("ARXUNLOAD", |args, _| {
@@ -1471,7 +1490,9 @@ pub fn register(env: &mut Env) {
         if let Some(fallback) = args.get(1) {
             Ok(fallback.clone())
         } else {
-            Err(LispError::Eval(format!("arxunload: native ARX module '{app}' is not loaded")))
+            Err(LispError::Eval(format!(
+                "arxunload is not supported in OpenCAD Studio: native ARX modules are unavailable ('{app}')"
+            )))
         }
     });
 

@@ -5132,12 +5132,19 @@ impl OpenCADStudio {
         } else {
             Subscription::none()
         };
-        // While the command-line overlay is still displaying any
-        // recently-pushed history entry that is expiring, re-render every frame so the
-        // entry disappears at the moment its visible window expires.
-        // The subscription auto-stops once no entry is expiring.
-        let history_tick = if self.command_line.has_expiring_history() || self.input_search_pending() {
+        // A history line above the command line shows whole until its fade
+        // time is up and then goes: one wake just after that moment redraws
+        // it. Asking for every frame of the wait kept a core busy for
+        // COMMANDLINEFADETIME after each command, a layout switch or an open.
+        // The wait is rounded up to whole 100 ms, so the timer is not made
+        // anew on every message (the web's is an interval of its own). The
+        // suggestions still follow a pause in the typing frame by frame.
+        let history_tick = if self.input_search_pending() {
             crate::app::tool_windows::main_window_frames().map(Message::Tick)
+        } else if let Some(left) = self.command_line.next_history_expiry() {
+            let steps = u64::try_from(left.as_millis() / 100).unwrap_or(u64::MAX - 1) + 1;
+            every(std::time::Duration::from_millis(steps.saturating_mul(100)))
+                .map(|_| Message::Tick(iced::time::Instant::now()))
         } else {
             Subscription::none()
         };

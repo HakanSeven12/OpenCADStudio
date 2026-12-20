@@ -527,6 +527,10 @@ pub fn handle_plugin_request(
         SetPluginGripsBased { grips } => {
             PluginResponse::SetPluginGripsResult(host.set_plugin_grips_based(plugin_id, grips))
         }
+        // API v81: draw order of the plugin's entities.
+        SetDrawOrder { handles, placement } => {
+            PluginResponse::SetDrawOrderResult(host.set_draw_order(&handles, placement))
+        }
         RefreshPanelTable { panel_id } => PluginResponse::Bool(if plugin_id.is_empty() {
             host.refresh_table(&panel_id)
         } else {

@@ -1199,6 +1199,22 @@ impl HostApi for PluginHostApi {
         )
     }
 
+    fn set_draw_order(
+        &mut self,
+        handles: &[document::Handle],
+        placement: crate::host::DrawOrderPlacement,
+    ) -> Result<(), String> {
+        match self.client.request(PluginRequest::SetDrawOrder {
+            handles: handles.to_vec(),
+            placement,
+        }) {
+            Ok(PluginResponse::SetDrawOrderResult(result)) => result,
+            Ok(PluginResponse::Error(error)) => Err(error),
+            Ok(other) => Err(format!("unexpected SetDrawOrder response: {other:?}")),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
     fn plot_media_names(&mut self, device: &str) -> Result<Vec<String>, String> {
         match self.client.request(PluginRequest::PlotMediaNames { device: device.to_owned() }) {
             Ok(PluginResponse::PlotMediaNames(result)) => result,

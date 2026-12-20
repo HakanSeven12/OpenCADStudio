@@ -12,16 +12,26 @@ The Quick Profile pallet opens (it can float or dock) with the section, chainage
 ## The pallet
 | Part | What it does |
 |---|---|
-| Surface list | Every TIN and grid surface of the drawing; the tick shows or hides one. A surface the line misses is marked *(not crossed)*. |
+| **Surfaces** | Closed at first; click the bar to open the list. The numbers are the surfaces the line crosses and all of them. Every TIN and grid surface of the drawing; the tick shows or hides one. A surface the line misses is marked *(not crossed)* and comes after the others. A long list scrolls. |
 | **A** / **B** | Pick the two surfaces whose height difference (A − B) is read under the cursor. A also gets the grades. |
 | **%** / **1 in x** | How grades are written. |
-| Vertical exaggeration | How much the heights are stretched (1 to 100). |
+| Vertical exaggeration | How much the heights are stretched (1 to 100). Ctrl + wheel over the chart changes it too. |
 | Shortest graded piece | Pieces shorter than this (metres) are joined to the next for the grade. |
 | **New Section** | Runs QUICKPROFILE again. |
 
 Lines the section crosses are marked with a tick and their name or code: feature lines and survey figures by name, surface breaklines by their definition's name, lines and polylines by their layer. A 3D line shows its height where it is crossed.
 
 Moving the cursor over the chart reads the chainage, each shown surface's height and A − B there, and puts a cross on the plan at that chainage.
+
+## Moving around the chart
+| Mouse | What it does |
+|---|---|
+| Wheel | Zooms in and out at the cursor. |
+| Ctrl + wheel | Steps the vertical exaggeration up or down through round values; the point under the cursor stays where it is and the box shows the new value. |
+| Wheel button held down | Moves the section with the mouse. |
+| Wheel button double-clicked | Shows the whole section again, at the same exaggeration. |
+
+Text and lines keep their size at any zoom, and the grid takes a round spacing that suits what is in view. A new section starts with everything in view.
 
 ## Notes
 - The surfaces are cut exactly: a point at every triangle edge crossed, and a break where a surface has a hole or ends.

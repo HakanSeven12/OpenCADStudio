@@ -22,4 +22,4 @@ i_overlay = "9"
 rustc-hash = "2"
 spade = { version = "=2.15.1" }
 # Solidcore's NURBS layer (NLib), which space::nurbs_tools calls.
-nlib = { package = "solidcore", git = "https://github.com/tangency-labs/solidcore.git", rev = "f607981467a73a0d2858946322e35db7d9c547e5" }
+nlib = { package = "solidcore", git = "https://github.com/tangency-labs/solidcore.git", rev = "8d13606427d8f54d4acb41d01ad6aee88579283a" }

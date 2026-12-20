@@ -5154,9 +5154,10 @@ impl Scene {
         }
     }
 
-    /// Entries the display plot style caches hold before they are emptied.
+    /// Entries the display plot style caches hold before they are emptied:
+    /// every set of a frame, and the shared base its viewports draw.
     fn display_style_cache_limit(&self) -> usize {
-        DISPLAY_STYLE_CACHE_LIMIT.max(self.frame_wire_set_count() + 1)
+        DISPLAY_STYLE_CACHE_LIMIT.max(self.frame_wire_set_count() + 2)
     }
 
     fn display_plot_style(&self) -> Option<Arc<crate::catalog::plot_style::PlotStyleTable>> {
@@ -7136,7 +7137,6 @@ impl Scene {
         };
         let arena_base = (!inst.paper_sheet
             && sheet_split.is_none()
-            && styled_gen == source_gen
             && !self.is_bounded_model_source(&styled_fill_source)
             && crate::scene::wire_gpu_patch_enabled())
         .then(|| self.view_arena_base(inst, &all_wires, wire_content_id, &vp_frozen))
@@ -8621,6 +8621,9 @@ impl Scene {
         }
         // First: it rebuilds a dropped dependency index the hidden set needs.
         let (base, gen, reached) = self.model_base_wires(None)?;
+        // A sheet that displays its plot styles recolours what its views draw:
+        // the base too, once for every view, as the views' own sets are.
+        let (base, gen) = self.display_styled_wires(base, gen);
         let mut frozen_view = None;
         if inst.tile_idx.is_none() {
             let viewport = (!inst.handle.is_null()).then_some(inst.handle)?;

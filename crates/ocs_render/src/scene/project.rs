@@ -906,7 +906,6 @@ impl Scene {
         viewport: Option<Handle>,
         shade: Option<document::entities::ViewportRenderMode>,
     ) -> Vec<WireModel> {
-        use document::types::Vector3;
         let flags = shade.map(view::render::render_mode_flags);
         // Hidden and shaded modes hide the edges that faces cover; shaded
         // modes also fill the faces, and drop the edges unless the mode
@@ -927,64 +926,7 @@ impl Scene {
             let Some(handle) = set.entity_handle() else {
                 continue;
             };
-            let place = |p: [f64; 3]| -> [f64; 3] {
-                set.instance_transform.map_or(p, |xform| {
-                    let q = xform.apply(Vector3::new(p[0], p[1], p[2]));
-                    [q.x, q.y, q.z]
-                })
-            };
-            let ds = |high: [f32; 3], low: Option<&[f32; 3]>| -> [f64; 3] {
-                let low = low.copied().unwrap_or([0.0; 3]);
-                std::array::from_fn(|i| high[i] as f64 + low[i] as f64)
-            };
-            let mut points: Vec<[f64; 3]> = Vec::new();
-            let mut segment = |a: [f64; 3], b: [f64; 3]| {
-                points.extend([place(a), place(b), [f64::NAN; 3]]);
-            };
-            let (edges, edges_low) = set.geometry_edges();
-            if edges.len() >= 2 {
-                for (i, pair) in edges.chunks_exact(2).enumerate() {
-                    let a = ds(pair[0], edges_low.get(2 * i));
-                    let b = ds(pair[1], edges_low.get(2 * i + 1));
-                    segment(a, b);
-                }
-            } else if let Some(mesh) = set.geometry_lods().first() {
-                let vertex = |i: u32| {
-                    let i = i as usize;
-                    ds(mesh.verts[i], mesh.verts_low.get(i))
-                };
-                for tri in mesh.indices.chunks_exact(3) {
-                    for k in 0..3 {
-                        segment(vertex(tri[k]), vertex(tri[(k + 1) % 3]));
-                    }
-                }
-            }
-            // Silhouettes of curved faces depend on the view, so they are not
-            // in the edge list: a cylinder seen side-on needs its two outlines.
-            let generators = set
-                .instance_source
-                .as_ref()
-                .map_or(set.curved_gens.as_slice(), |source| {
-                    source.curved_gens.as_slice()
-                });
-            for generator in generators {
-                // A block instance's source is block-local: place it first, so
-                // the contour is taken against the world view direction.
-                let placed = set.instance_transform.and_then(|xform| {
-                    let origin = xform.apply(Vector3::ZERO);
-                    let axes = [Vector3::UNIT_X, Vector3::UNIT_Y, Vector3::UNIT_Z]
-                        .map(|axis| xform.apply_rotation(axis))
-                        .map(|v| [v.x, v.y, v.z]);
-                    generator.source.transformed(axes, [origin.x, origin.y, origin.z])
-                });
-                if set.instance_transform.is_some() && placed.is_none() {
-                    continue;
-                }
-                let source = placed.as_ref().unwrap_or(&generator.source);
-                for pair in source.outline(view).chunks_exact(2) {
-                    points.extend([pair[0], pair[1], [f64::NAN; 3]]);
-                }
-            }
+            let mut points = mesh_set_edge_points(set, view, EdgelessMesh::Triangles);
             if let Some(occluders) = &occluders {
                 points = points
                     .chunks_exact(3)
@@ -1274,6 +1216,174 @@ impl Occluders {
         }
         out
     }
+}
+
+/// What a plot draws of a mesh that carries no edges of its own.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum EdgelessMesh {
+    /// Every triangle edge, as the screen shows the mesh.
+    Triangles,
+    /// Its creases, open borders and outline seen from `eye` (the camera's
+    /// eye of a perspective view) or along the view direction.
+    Features { eye: Option<[f64; 3]> },
+}
+
+/// Angle between two faces past which their shared edge is a crease.
+const FEATURE_CREASE_DEG: f64 = 30.0;
+
+/// The edges a plot draws for one mesh set, in absolute WCS, as `a, b, NaN`
+/// triples: its feature edges (for a mesh with none, as `edgeless` says) and
+/// the silhouettes of its curved faces seen along `view`.
+pub(super) fn mesh_set_edge_points(
+    set: &MeshLodSet,
+    view: [f64; 3],
+    edgeless: EdgelessMesh,
+) -> Vec<[f64; 3]> {
+    use document::types::Vector3;
+    let place = |p: [f64; 3]| -> [f64; 3] {
+        set.instance_transform.map_or(p, |xform| {
+            let q = xform.apply(Vector3::new(p[0], p[1], p[2]));
+            [q.x, q.y, q.z]
+        })
+    };
+    let ds = |high: [f32; 3], low: Option<&[f32; 3]>| -> [f64; 3] {
+        let low = low.copied().unwrap_or([0.0; 3]);
+        std::array::from_fn(|i| high[i] as f64 + low[i] as f64)
+    };
+    let mut points: Vec<[f64; 3]> = Vec::new();
+    let mut segment = |a: [f64; 3], b: [f64; 3]| {
+        points.extend([place(a), place(b), [f64::NAN; 3]]);
+    };
+    let (edges, edges_low) = set.geometry_edges();
+    if edges.len() >= 2 {
+        for (i, pair) in edges.chunks_exact(2).enumerate() {
+            let a = ds(pair[0], edges_low.get(2 * i));
+            let b = ds(pair[1], edges_low.get(2 * i + 1));
+            segment(a, b);
+        }
+    } else if let Some(mesh) = set.geometry_lods().first() {
+        let vertex = |i: u32| {
+            let i = i as usize;
+            ds(mesh.verts[i], mesh.verts_low.get(i))
+        };
+        match edgeless {
+            EdgelessMesh::Triangles => {
+                for tri in mesh.indices.chunks_exact(3) {
+                    for k in 0..3 {
+                        segment(vertex(tri[k]), vertex(tri[(k + 1) % 3]));
+                    }
+                }
+            }
+            EdgelessMesh::Features { eye } => {
+                let placed: Vec<[f64; 3]> =
+                    (0..mesh.verts.len() as u32).map(|i| place(vertex(i))).collect();
+                let keys: Vec<([u32; 3], [u32; 3])> = (0..mesh.verts.len())
+                    .map(|i| {
+                        let low = mesh.verts_low.get(i).copied().unwrap_or([0.0; 3]);
+                        (mesh.verts[i].map(f32::to_bits), low.map(f32::to_bits))
+                    })
+                    .collect();
+                for [a, b] in mesh_feature_edges(&placed, &keys, &mesh.indices, view, eye) {
+                    points.extend([placed[a], placed[b], [f64::NAN; 3]]);
+                }
+            }
+        }
+    }
+    // Silhouettes of curved faces depend on the view, so they are not
+    // in the edge list: a cylinder seen side-on needs its two outlines.
+    let generators = set
+        .instance_source
+        .as_ref()
+        .map_or(set.curved_gens.as_slice(), |source| {
+            source.curved_gens.as_slice()
+        });
+    for generator in generators {
+        // A block instance's source is block-local: place it first, so
+        // the contour is taken against the world view direction.
+        let placed = set.instance_transform.and_then(|xform| {
+            let origin = xform.apply(Vector3::ZERO);
+            let axes = [Vector3::UNIT_X, Vector3::UNIT_Y, Vector3::UNIT_Z]
+                .map(|axis| xform.apply_rotation(axis))
+                .map(|v| [v.x, v.y, v.z]);
+            generator.source.transformed(axes, [origin.x, origin.y, origin.z])
+        });
+        if set.instance_transform.is_some() && placed.is_none() {
+            continue;
+        }
+        let source = placed.as_ref().unwrap_or(&generator.source);
+        for pair in source.outline(view).chunks_exact(2) {
+            points.extend([pair[0], pair[1], [f64::NAN; 3]]);
+        }
+    }
+    points
+}
+
+/// The edges that draw the shape of a triangle mesh without edges of its own:
+/// those between faces meeting at more than [`FEATURE_CREASE_DEG`], those of
+/// one face only (an open border) or of more than two, and those between a
+/// face turned towards the viewer and one turned away (its outline), the
+/// viewer being at `eye` or, without one, along `view`. Vertices with equal
+/// `keys` are one vertex (a mesh repeats them per face for its normals).
+/// Returns pairs of indices into `placed`.
+pub(super) fn mesh_feature_edges<K: std::hash::Hash + Eq + Copy>(
+    placed: &[[f64; 3]],
+    keys: &[K],
+    indices: &[u32],
+    view: [f64; 3],
+    eye: Option<[f64; 3]>,
+) -> Vec<[usize; 2]> {
+    use glam::DVec3;
+    let at = |i: usize| DVec3::from_array(placed[i]);
+    let mut canon: rustc_hash::FxHashMap<K, usize> = rustc_hash::FxHashMap::default();
+    let ids: Vec<usize> = keys
+        .iter()
+        .enumerate()
+        .map(|(i, key)| *canon.entry(*key).or_insert(i))
+        .collect();
+    // Each edge's first two faces' normals and how many faces share it.
+    let mut edges: rustc_hash::FxHashMap<(usize, usize), ([DVec3; 2], u32)> =
+        rustc_hash::FxHashMap::default();
+    for tri in indices.chunks_exact(3) {
+        let v = [tri[0] as usize, tri[1] as usize, tri[2] as usize];
+        if v.iter().any(|&i| i >= placed.len()) {
+            continue;
+        }
+        let normal = (at(v[1]) - at(v[0])).cross(at(v[2]) - at(v[0]));
+        let Some(normal) = normal.try_normalize() else {
+            continue;
+        };
+        for k in 0..3 {
+            let (a, b) = (ids[v[k]], ids[v[(k + 1) % 3]]);
+            if a == b {
+                continue;
+            }
+            let entry = edges
+                .entry((a.min(b), a.max(b)))
+                .or_insert(([DVec3::ZERO; 2], 0));
+            if entry.1 < 2 {
+                entry.0[entry.1 as usize] = normal;
+            }
+            entry.1 += 1;
+        }
+    }
+    let crease = FEATURE_CREASE_DEG.to_radians().cos();
+    let view = DVec3::from_array(view);
+    let mut out: Vec<[usize; 2]> = edges
+        .into_iter()
+        .filter(|&((a, b), ([n0, n1], count))| {
+            if count != 2 {
+                return true;
+            }
+            if n0.dot(n1) < crease {
+                return true;
+            }
+            let toward = eye.map_or(view, |eye| DVec3::from_array(eye) - (at(a) + at(b)) * 0.5);
+            n0.dot(toward) * n1.dot(toward) <= 0.0
+        })
+        .map(|((a, b), _)| [a, b])
+        .collect();
+    out.sort_unstable();
+    out
 }
 
 pub fn clip_boundary_polygon_for_document(

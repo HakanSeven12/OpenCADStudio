@@ -191,7 +191,7 @@ impl Pipeline {
             0,
             bytemuck::cast_slice(&[1.0_f32, 0.0, 0.0, 0.0]),
         );
-        let mesh_depth_texture = create_mesh_depth_texture(device, Size::new(1, 1));
+        let mesh_depth_texture = create_mesh_depth_texture(device, Size::new(1, 1), false);
         let mesh_depth_view =
             mesh_depth_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let mut frame_views = FrameViews {
@@ -2286,6 +2286,7 @@ impl Pipeline {
             mesh_depth_texture,
             mesh_depth_view,
             meshes_hide_2d: true,
+            mesh_depth_copy: false,
             mesh_occluder_pipeline,
             mesh_plain_occluder_pipeline,
             background_texture,

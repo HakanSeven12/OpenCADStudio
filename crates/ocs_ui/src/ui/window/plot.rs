@@ -270,6 +270,9 @@ pub enum PlotFlag {
     Lineweights,
     Transparency,
     PaperspaceLast,
+    /// Shaded viewports plot their solids' visible edges as vectors over
+    /// their raster.
+    VectorEdges,
     Stamp,
     /// SVG only: emit glyph paths instead of visible font-dependent text.
     TextAsOutlines,
@@ -690,6 +693,11 @@ pub struct PlotDialogState {
     pub lineweights: bool,
     pub transparency: bool,
     pub paperspace_last: bool,
+    /// A shaded viewport, which plots as a raster, also plots the visible
+    /// edges of its solids as vectors over it, hidden by the depth of the
+    /// same render. An app preference, not a page-setup field.
+    #[serde(default = "vector_edges_default")]
+    pub vector_edges: bool,
     pub stamp: bool,
     /// Hidden-line removal for paper-space objects.
     pub hide_paperspace: bool,
@@ -800,6 +808,7 @@ impl Default for PlotDialogState {
             lineweights: true,
             transparency: false,
             paperspace_last: false,
+            vector_edges: true,
             stamp: false,
             hide_paperspace: false,
             save_to_layout: true,
@@ -862,6 +871,7 @@ impl PlotDialogState {
         self.lineweights = o.lineweights;
         self.transparency = o.transparency;
         self.paperspace_last = o.paperspace_last;
+        self.vector_edges = o.vector_edges;
         self.stamp = o.stamp;
         self.hide_paperspace = o.hide_paperspace;
         self.style_name = o.style_name.clone();
@@ -873,6 +883,10 @@ impl PlotDialogState {
 
 fn legacy_fit_to_paper_default() -> bool {
     false
+}
+
+fn vector_edges_default() -> bool {
+    true
 }
 
 fn btn(accent: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
@@ -2068,6 +2082,11 @@ pub fn view_window(
                         s.paperspace_last,
                         t!("Paper space last"),
                         PlotFlag::PaperspaceLast
+                    ),
+                    paper_space_option(
+                        s.vector_edges,
+                        t!("Vector edges on shaded viewports"),
+                        PlotFlag::VectorEdges
                     ),
                     check(
                         t!("Merge overlapping lines"),

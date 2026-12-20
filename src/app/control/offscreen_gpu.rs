@@ -14,6 +14,19 @@ pub(super) struct GpuRenderOutput {
     pub image: image::RgbaImage,
     pub adapter_name: String,
     pub software: bool,
+    /// The mesh depth of the viewport the job asked for, read back from the
+    /// same render as `image`.
+    pub depth: Option<DepthReadback>,
+}
+
+/// The mesh depth a render left for one viewport: `width` × `height`
+/// values (`Depth32Float`, 0 near to 1 far), rows from the top, whose
+/// texel (0, 0) is pixel `origin` of the rendered image.
+pub(super) struct DepthReadback {
+    pub depth: Vec<f32>,
+    pub width: u32,
+    pub height: u32,
+    pub origin: [u32; 2],
 }
 
 struct GpuJob {
@@ -21,6 +34,8 @@ struct GpuJob {
     width: u32,
     height: u32,
     clear_color: [f32; 4],
+    /// The render instance of a viewport whose mesh depth to read back.
+    depth_of: Option<u64>,
     reply: mpsc::Sender<Result<GpuRenderOutput, String>>,
 }
 
@@ -111,8 +126,18 @@ fn acquire_headless_context() -> Result<HeadlessGpuContext, String> {
                 }));
                 // OCS shaders emit sRGB-encoded floats directly (GAMMA_CORRECTION=false),
                 // so target format MUST be non-sRGB Rgba8Unorm.
-                let pipeline =
+                let mut pipeline =
                     MultiPipeline::new_headless(&device, &queue, wgpu::TextureFormat::Rgba8Unorm);
+                // A plot reads back the mesh depth of a shaded viewport to
+                // hide the edges it draws over its raster; GL cannot copy a
+                // depth texture, and its plots keep the raster alone.
+                if adapter
+                    .get_downlevel_capabilities()
+                    .flags
+                    .contains(wgpu::DownlevelFlags::DEPTH_TEXTURE_AND_BUFFER_COPIES)
+                {
+                    pipeline.enable_mesh_depth_copy();
+                }
                 return Ok(HeadlessGpuContext {
                     device,
                     queue,
@@ -164,7 +189,7 @@ fn execute_job(ctx: &mut HeadlessGpuContext, job: &GpuJob) -> Result<GpuRenderOu
     let oom_scope = ctx.device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
     let internal_scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Internal);
 
-    let render_res = (|| -> Result<Vec<u8>, String> {
+    let render_res = (|| -> Result<(Vec<u8>, Option<DepthReadback>), String> {
         let extent = wgpu::Extent3d {
             width,
             height,
@@ -231,6 +256,49 @@ fn execute_job(ctx: &mut HeadlessGpuContext, job: &GpuJob) -> Result<GpuRenderOu
         job.primitive
             .render_offscreen(&ctx.pipeline, &mut encoder, &view, &clip);
 
+        // The mesh depth of one viewport, copied out of the same encoder, so
+        // it is the depth this very image was drawn with.
+        let depth_copy = job
+            .depth_of
+            .and_then(|instance| ctx.pipeline.mesh_depth_source(instance))
+            .filter(|source| source.width > 0 && source.height > 0)
+            .map(|source| {
+                // A depth copy must cover the whole texture (wgpu refuses a
+                // part of one); the rows past `source.width` are dropped on
+                // reading.
+                let (full_w, full_h) = (source.texture.width(), source.texture.height());
+                let row_bytes = (full_w * 4).div_ceil(align) * align;
+                let buffer = ctx.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("ocs-offscreen-depth-readback"),
+                    size: u64::from(row_bytes) * u64::from(full_h),
+                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                    mapped_at_creation: false,
+                });
+                encoder.copy_texture_to_buffer(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: source.texture,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d::ZERO,
+                        aspect: wgpu::TextureAspect::DepthOnly,
+                    },
+                    wgpu::TexelCopyBufferInfo {
+                        buffer: &buffer,
+                        layout: wgpu::TexelCopyBufferLayout {
+                            offset: 0,
+                            bytes_per_row: Some(row_bytes),
+                            rows_per_image: Some(full_h),
+                        },
+                    },
+                    wgpu::Extent3d {
+                        width: full_w,
+                        height: full_h,
+                        depth_or_array_layers: 1,
+                    },
+                );
+                let (width, height) = (source.width.min(full_w), source.height.min(full_h));
+                (buffer, width, height, row_bytes, source.origin)
+            });
+
         let readback = ctx.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("ocs-offscreen-readback"),
             size: buffer_size,
@@ -264,6 +332,13 @@ fn execute_job(ctx: &mut HeadlessGpuContext, job: &GpuJob) -> Result<GpuRenderOu
             .map_async(wgpu::MapMode::Read, move |res| {
                 let _ = map_tx.send(res);
             });
+        let depth_map_rx = depth_copy.as_ref().map(|(buffer, ..)| {
+            let (tx, rx) = mpsc::channel();
+            buffer.slice(..).map_async(wgpu::MapMode::Read, move |res| {
+                let _ = tx.send(res);
+            });
+            rx
+        });
         ctx.device
             .poll(wgpu::PollType::wait_indefinitely())
             .map_err(|e| format!("wgpu device poll failed: {e}"))?;
@@ -271,6 +346,33 @@ fn execute_job(ctx: &mut HeadlessGpuContext, job: &GpuJob) -> Result<GpuRenderOu
             .recv()
             .map_err(|e| format!("wgpu readback channel failed: {e}"))?
             .map_err(|e| format!("wgpu buffer map failed: {e}"))?;
+        let depth = match (depth_copy, depth_map_rx) {
+            (Some((buffer, width, height, row_bytes, origin)), Some(rx)) => {
+                rx.recv()
+                    .map_err(|e| format!("wgpu depth readback channel failed: {e}"))?
+                    .map_err(|e| format!("wgpu depth buffer map failed: {e}"))?;
+                let mut depth = Vec::with_capacity(width as usize * height as usize);
+                {
+                    let view = buffer.slice(..).get_mapped_range();
+                    for row in 0..height as usize {
+                        let start = row * row_bytes as usize;
+                        depth.extend(
+                            view[start..start + width as usize * 4]
+                                .chunks_exact(4)
+                                .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])),
+                        );
+                    }
+                }
+                buffer.unmap();
+                Some(DepthReadback {
+                    depth,
+                    width,
+                    height,
+                    origin,
+                })
+            }
+            _ => None,
+        };
 
         let packed = {
             let view = readback.slice(..).get_mapped_range();
@@ -286,7 +388,7 @@ fn execute_job(ctx: &mut HeadlessGpuContext, job: &GpuJob) -> Result<GpuRenderOu
             out
         };
         readback.unmap();
-        Ok(packed)
+        Ok((packed, depth))
     })();
 
     // Always pop pushed error scopes in reverse LIFO order even when the body returns early.
@@ -303,7 +405,7 @@ fn execute_job(ctx: &mut HeadlessGpuContext, job: &GpuJob) -> Result<GpuRenderOu
     if let Some(err) = validation_err {
         return Err(format!("wgpu validation error: {err}"));
     }
-    let packed = render_res?;
+    let (packed, depth) = render_res?;
 
     let image = image::RgbaImage::from_raw(width, height, packed)
         .ok_or_else(|| "Rendered GPU image buffer size mismatch".to_string())?;
@@ -311,6 +413,7 @@ fn execute_job(ctx: &mut HeadlessGpuContext, job: &GpuJob) -> Result<GpuRenderOu
         image,
         adapter_name: ctx.adapter_name.clone(),
         software: ctx.software,
+        depth,
     })
 }
 
@@ -382,6 +485,18 @@ pub(super) fn render_primitive_rgba(
     height: u32,
     clear_color: [f32; 4],
 ) -> Result<GpuRenderOutput, String> {
+    render_primitive_rgba_with_depth(primitive, width, height, clear_color, None)
+}
+
+/// [`render_primitive_rgba`], also reading back the mesh depth the render
+/// left for the viewport drawn as render instance `depth_of`.
+pub(super) fn render_primitive_rgba_with_depth(
+    primitive: Primitive,
+    width: u32,
+    height: u32,
+    clear_color: [f32; 4],
+    depth_of: Option<u64>,
+) -> Result<GpuRenderOutput, String> {
     let client = gpu_client()?;
     let (reply_tx, reply_rx) = mpsc::channel();
     client
@@ -391,6 +506,7 @@ pub(super) fn render_primitive_rgba(
             width,
             height,
             clear_color,
+            depth_of,
             reply: reply_tx,
         })
         .map_err(|_| "Headless wgpu worker thread stopped unexpectedly".to_string())?;

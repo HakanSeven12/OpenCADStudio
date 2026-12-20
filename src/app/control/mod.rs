@@ -3586,7 +3586,9 @@ pub(crate) mod http_bridge;
 mod interactive;
 mod node_graph;
 mod offscreen_capture;
-pub(in crate::app) use offscreen_capture::{paint_raster_edges, shade_plot_dpi, shaded_viewport_rasters};
+pub(in crate::app) use offscreen_capture::{
+    paint_raster_edges, shade_plot_dpi, shaded_viewport_rasters, ShadedViewportPlot,
+};
 #[cfg(not(target_arch = "wasm32"))]
 mod offscreen_gpu;
 mod plugins;

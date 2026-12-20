@@ -205,7 +205,7 @@ impl OpenCADStudio {
             move |result| deliver(PreviewEvent::Finished(ticket, result)),
         ));
         let timer = timer.map(|ticket| Task::perform(
-            smol::Timer::after(std::time::Duration::from_millis(160)),
+            crate::app::update::rest(std::time::Duration::from_millis(160)),
             move |_| deliver(PreviewEvent::Settled(ticket)),
         ));
         match (job, timer) {

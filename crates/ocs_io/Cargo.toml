@@ -15,7 +15,7 @@ test-hooks = ["ocs_ifc/test-hooks"]
 workspace = true
 
 [dependencies]
-bim-drawing = { git = "https://github.com/OpenAEC-Foundation/open-bim-drawing.git", rev = "88c9cae10fb4b54e34da3976951a64d61b76df59" }
+bim-drawing = { git = "https://github.com/OpenAEC-Foundation/open-bim-drawing.git", rev = "ffef66e31b64f117b88f0300829f15b54963370d" }
 ocs_ifc = { path = "../ocs_ifc" }
 ocs_base = { path = "../ocs_base" }
 ocs_model = { path = "../ocs_model" }

@@ -466,7 +466,11 @@
 /// v79 appends `DialogControl::Popup` (wire tag 30): a trigger control that
 /// opens a popup of controls over the panel (#5262). A v78 host cannot
 /// decode it, so a plugin that sends it declares v79.
-pub const API_VERSION: u32 = 79;
+///
+/// v80 appends `TableOperation::CivilStyleDuplicate` (a copy of a civil
+/// style under a new name, #4133). A v79 host cannot decode it, so a plugin
+/// that sends it declares v80.
+pub const API_VERSION: u32 = 80;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

@@ -537,6 +537,12 @@ pub enum TableOperation {
         style: Handle,
         shown: Vec<(u16, bool)>,
     },
+    /// Add a copy of the civil style `style` named `name` to its collection,
+    /// as Civil 3D's Copy does: alignment, profile, profile view, section
+    /// view, band set, code set, surface, corridor and assembly styles.
+    /// Refused for another kind, an empty name or one the collection has.
+    /// One undo step; returns the copy's handle (API v80).
+    CivilStyleDuplicate { style: Handle, name: String },
 }
 
 /// The vertical curve at an inner PVI, in

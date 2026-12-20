@@ -401,6 +401,10 @@ mod tests {
                 style: document::Handle::new(0x33),
                 shown: vec![(1, false), (8, true)],
             },
+            TableOperation::CivilStyleDuplicate {
+                style: document::Handle::new(0x33),
+                name: "Contours 1m".into(),
+            },
         ] {
             let bytes = bincode::serialize(&PluginRequest::TableOperation {
                 operation: operation.clone(),

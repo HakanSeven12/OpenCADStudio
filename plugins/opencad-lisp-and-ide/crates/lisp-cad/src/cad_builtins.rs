@@ -1861,6 +1861,56 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         }
     }
 
+    /// Guard that allows `Ename`-based property functions to inspect a live entity even if a
+    /// separate `vlax-ename->vla-object` wrapper for the same handle was released, without
+    /// changing `(vlax-object-released-p vobj)` afterwards.
+    struct EnameAliveGuard {
+        handle: u64,
+        restore_released: bool,
+    }
+    impl EnameAliveGuard {
+        fn enter(val: &Value) -> Result<Self, LispError> {
+            match val {
+                Value::Ename(h) => {
+                    let was_released = crate::activex::is_vla_released(*h);
+                    if was_released {
+                        crate::activex::mark_vla_alive(*h);
+                    }
+                    Ok(Self {
+                        handle: *h,
+                        restore_released: was_released,
+                    })
+                }
+                Value::VlaObject(h) => {
+                    if crate::reactors::is_reactor(*h) {
+                        return Err(LispError::TypeError {
+                            expected: "entity name",
+                            actual: val.to_string(),
+                        });
+                    }
+                    if crate::activex::is_vla_released(*h) {
+                        return Err(LispError::Cad("ActiveX object has been released".to_string()));
+                    }
+                    Ok(Self {
+                        handle: *h,
+                        restore_released: false,
+                    })
+                }
+                other => Err(LispError::TypeError {
+                    expected: "entity name",
+                    actual: other.to_string(),
+                }),
+            }
+        }
+    }
+    impl Drop for EnameAliveGuard {
+        fn drop(&mut self) {
+            if self.restore_released {
+                crate::activex::mark_vla_released(self.handle);
+            }
+        }
+    }
+
     let b = bridge.clone();
     env.def_subr("GETPROPERTYVALUE", move |args, _| {
         if args.len() < 2 || args.len() > 3 {
@@ -1869,15 +1919,6 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
                 actual: args.len(),
             });
         }
-        let handle = match &args[0] {
-            Value::Ename(h) | Value::VlaObject(h) => *h,
-            other => {
-                return Err(LispError::TypeError {
-                    expected: "entity name",
-                    actual: other.to_string(),
-                })
-            }
-        };
         let prop_upper = match &args[1] {
             Value::Str(s) => s.to_ascii_uppercase(),
             Value::Sym(s) => s.as_str().to_ascii_uppercase(),
@@ -1890,6 +1931,8 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         };
         let (base_prop, axis) = split_prop_axis(&prop_upper);
         let _scope = crate::activex::ScopeGuard::for_bridge(&b);
+        let guard = EnameAliveGuard::enter(&args[0])?;
+        let handle = guard.handle;
         let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
         let raw = crate::activex::vlax_get_property(&mut *br, handle, base_prop)?;
         let mut val = activex_to_opm_value(raw);
@@ -1911,11 +1954,12 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
                     })
                 }
             };
-            if let Some(items) = val.to_vec() {
-                val = items.get(idx).cloned().ok_or_else(|| {
-                    LispError::Cad(format!("Property index {idx} out of range for '{base_prop}'"))
-                })?;
-            }
+            let items = val.to_vec().ok_or_else(|| {
+                LispError::Cad(format!("Property '{base_prop}' is not an indexed list"))
+            })?;
+            val = items.get(idx).cloned().ok_or_else(|| {
+                LispError::Cad(format!("Property index {idx} out of range for '{base_prop}'"))
+            })?;
         }
         Ok(val)
     });
@@ -1928,15 +1972,6 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
                 actual: args.len(),
             });
         }
-        let handle = match &args[0] {
-            Value::Ename(h) | Value::VlaObject(h) => *h,
-            other => {
-                return Err(LispError::TypeError {
-                    expected: "entity name",
-                    actual: other.to_string(),
-                })
-            }
-        };
         let prop_upper = match &args[1] {
             Value::Str(s) => s.to_ascii_uppercase(),
             Value::Sym(s) => s.as_str().to_ascii_uppercase(),
@@ -1949,6 +1984,8 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         };
         let (base_prop, axis) = split_prop_axis(&prop_upper);
         let _scope = crate::activex::ScopeGuard::for_bridge(&b);
+        let guard = EnameAliveGuard::enter(&args[0])?;
+        let handle = guard.handle;
         let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(ax) = axis {
             let cur_raw = crate::activex::vlax_get_property(&mut *br, handle, base_prop)?;
@@ -2017,15 +2054,6 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
                 actual: args.len(),
             });
         }
-        let handle = match &args[0] {
-            Value::Ename(h) | Value::VlaObject(h) => *h,
-            other => {
-                return Err(LispError::TypeError {
-                    expected: "entity name",
-                    actual: other.to_string(),
-                })
-            }
-        };
         let prop_upper = match &args[1] {
             Value::Str(s) => s.to_ascii_uppercase(),
             Value::Sym(s) => s.as_str().to_ascii_uppercase(),
@@ -2036,11 +2064,24 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
                 })
             }
         };
-        let (base_prop, _) = split_prop_axis(&prop_upper);
+        let (base_prop, axis) = split_prop_axis(&prop_upper);
         let _scope = crate::activex::ScopeGuard::for_bridge(&b);
-        let br = b.lock().unwrap_or_else(|e| e.into_inner());
+        let guard = EnameAliveGuard::enter(&args[0])?;
+        let handle = guard.handle;
+        let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
         if !crate::activex::vlax_property_available_p(&*br, handle, base_prop, false) {
             return Err(LispError::Cad(format!("Unknown property '{prop_upper}'")));
+        }
+        if let Some(ax) = axis {
+            let cur_raw = crate::activex::vlax_get_property(&mut *br, handle, base_prop)?;
+            let items = activex_to_opm_value(cur_raw).to_vec().ok_or_else(|| {
+                LispError::Cad(format!("Property '{base_prop}' is not a point/vector"))
+            })?;
+            if ax >= items.len() {
+                return Err(LispError::Cad(format!(
+                    "Component index {ax} out of range for '{base_prop}'"
+                )));
+            }
         }
         let writable = crate::activex::vlax_property_available_p(&*br, handle, base_prop, true);
         Ok(if writable { Value::Nil } else { Value::T })
@@ -2054,16 +2095,9 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
                 actual: args.len(),
             });
         }
-        let handle = match &args[0] {
-            Value::Ename(h) | Value::VlaObject(h) => *h,
-            other => {
-                return Err(LispError::TypeError {
-                    expected: "entity name",
-                    actual: other.to_string(),
-                })
-            }
-        };
         let _scope = crate::activex::ScopeGuard::for_bridge(&b);
+        let guard = EnameAliveGuard::enter(&args[0])?;
+        let handle = guard.handle;
         let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
         let dump = crate::activex::vlax_dump_object(&mut *br, handle, false)?;
         lisp_core::write_output(&dump);
@@ -2193,16 +2227,13 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             (None, Some(t)) => Some(t),
             (None, None) => None,
         };
-        if let (Some(ctr), Some(h)) = (center, height) {
+        if let Some(ctr) = center {
             let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
-            let ctr_str = format!("{},{}", ctr[0], ctr[1]);
-            let h_str = format!("{h}");
-            let _ = br.execute_command_args(&[
-                "ZOOM".to_string(),
-                "C".to_string(),
-                ctr_str,
-                h_str,
-            ]);
+            let zoom_cmd = match height {
+                Some(h) => format!("ZOOM CENTER {} {} {} {}", ctr[0], ctr[1], ctr[2], h),
+                None => format!("ZOOM CENTER {} {} {} 1X", ctr[0], ctr[1], ctr[2]),
+            };
+            let _ = br.execute_command(&zoom_cmd);
         }
         Ok(args[0].clone())
     });
@@ -2220,7 +2251,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
                 })
             }
         };
-        if name.is_empty() {
+        if name.is_empty() || name.chars().any(char::is_whitespace) {
             return Ok(Value::Nil);
         }
         if let Some(rest) = name.strip_prefix('_') {

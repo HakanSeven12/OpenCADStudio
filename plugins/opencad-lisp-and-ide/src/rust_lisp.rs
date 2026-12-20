@@ -8604,10 +8604,13 @@ impl CadBridge for OpenCadRustBridge {
                 .iter()
                 .filter(|vp| vp.name.eq_ignore_ascii_case("*ACTIVE"))
                 .map(|vp| {
-                    (
-                        [vp.lower_left.x, vp.lower_left.y],
-                        [vp.upper_right.x, vp.upper_right.y],
-                    )
+                    let ll = [vp.lower_left.x, vp.lower_left.y];
+                    let ur = [vp.upper_right.x, vp.upper_right.y];
+                    if (ur[0] - ll[0]).abs() < 1e-9 || (ur[1] - ll[1]).abs() < 1e-9 {
+                        ([0.0, 0.0], [1.0, 1.0])
+                    } else {
+                        (ll, ur)
+                    }
                 })
                 .collect()
         })

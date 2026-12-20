@@ -165,10 +165,22 @@ fn tier1_cad_viewport_and_property_api() {
     assert_eq!(eval_str("(vlax-dump-object vobj T)", &mut env).unwrap(), Value::T);
     assert_eq!(eval_str("(dumpallproperties ln)", &mut env).unwrap(), Value::Nil);
 
-    // Released VLA object: vlax-typeinfo-available-p returns nil and vlax-dump-object errors
+    // Released VLA object: vlax-typeinfo-available-p returns nil and vlax-dump-object errors,
+    // while Ename-based getpropertyvalue still works without reviving the released VLA wrapper.
     eval_str("(vlax-release-object vobj)", &mut env).unwrap();
     assert_eq!(eval_str("(vlax-typeinfo-available-p vobj)", &mut env).unwrap(), Value::Nil);
     assert!(eval_str("(vlax-dump-object vobj)", &mut env).is_err());
+    assert!(eval_str(r#"(getpropertyvalue vobj "Layer")"#, &mut env).is_err());
+    assert_eq!(
+        eval_str(r#"(getpropertyvalue ln "Layer")"#, &mut env).unwrap(),
+        Value::Str("0".into())
+    );
+    assert_eq!(eval_str("(vlax-object-released-p vobj)", &mut env).unwrap(), Value::T);
+
+    // Scalar property with index or /X axis fails cleanly instead of returning a bogus value.
+    assert!(eval_str(r#"(getpropertyvalue ln "Layer" 0)"#, &mut env).is_err());
+    assert!(eval_str(r#"(ispropertyreadonly ln "Layer/X")"#, &mut env).is_err());
+    assert_eq!(eval_str(r#"(getcname "bad cmd")"#, &mut env).unwrap(), Value::Nil);
 }
 
 #[test]
@@ -337,8 +349,8 @@ fn regression_checks_for_audit_findings() {
     .unwrap();
     let cmds = bridge2.lock().unwrap().executed_commands.clone();
     assert!(
-        cmds.iter().any(|c| c.contains("ZOOM") && c.contains("50,75") && c.contains("100")),
-        "expected ZOOM C 50,75 100, got: {cmds:?}"
+        cmds.iter().any(|c| c == "ZOOM CENTER 50 75 0 100"),
+        "expected ZOOM CENTER 50 75 0 100, got: {cmds:?}"
     );
     assert!(eval_str(r#"(setview '((0 . "VIEW")) "bad-id")"#, &mut env2).is_err());
 

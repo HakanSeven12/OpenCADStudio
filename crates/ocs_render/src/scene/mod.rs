@@ -179,6 +179,8 @@ mod base_walk_tests;
 #[cfg(test)]
 mod shared_overlay_tests;
 #[cfg(test)]
+mod plot_style_base_tests;
+#[cfg(test)]
 mod frozen_view_text_tests;
 #[cfg(test)]
 mod frozen_fill_tests;

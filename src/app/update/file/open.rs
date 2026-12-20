@@ -897,7 +897,7 @@ impl OpenCADStudio {
             &mut self.tabs[i].scene.session.document,
         );
         // Follow the file's saved current UCS from the moment it opens.
-        self.tabs[i].adopt_active_ucs_from_header();
+        self.tabs[i].adopt_saved_ucs_on_open();
         // Adopt the drawing's own Ortho ($ORTHOMODE) and running OSNAP
         // ($OSMODE) so each file keeps its own state.
         self.adopt_header_sysvars(i);

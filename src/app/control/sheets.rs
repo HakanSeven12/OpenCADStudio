@@ -1093,7 +1093,7 @@ impl OpenCADStudio {
             scene.rebuild_derived_caches();
         }
         crate::app::style_ops::ensure_standard_styles(&mut self.tabs[i].scene.session.document);
-        self.tabs[i].adopt_active_ucs_from_header();
+        self.tabs[i].adopt_saved_ucs_on_open();
         // The template's saved view and its grid/snap state, as an opened
         // drawing gets them (#2198).
         self.tabs[i].scene.restore_saved_camera();

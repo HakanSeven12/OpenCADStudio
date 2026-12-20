@@ -397,6 +397,8 @@ impl Scene {
         let isolines =
             crate::entities::solid3d::clamp_header_isolines(self.session.document.header.isolines);
         let edge_smooth = self.display_settings.edge_smooth;
+        // Meshed here: a background mesh of what the handle held is stale.
+        self.models.pending_meshes.remove(&entity.common().handle);
         let mesh_seed = if matches!(
             &entity,
             EntityType::Solid3D(_)
@@ -827,6 +829,8 @@ impl Scene {
         let isolines =
             crate::entities::solid3d::clamp_header_isolines(self.session.document.header.isolines);
         let edge_smooth = self.display_settings.edge_smooth;
+        // Meshed here: a background mesh of what the handle held is stale.
+        self.models.pending_meshes.remove(&entity.common().handle);
         let mesh_seed = if matches!(
             &entity,
             EntityType::Solid3D(_)
@@ -1090,6 +1094,7 @@ impl Scene {
             self.models.meshes.remove(handle);
             self.models.block_meshes.remove(handle);
             self.models.solid_models.remove(handle);
+            self.models.pending_meshes.remove(handle);
         }
         // The overwhelmingly common Undo/Redo target is 2-D geometry. Return
         // before scanning every Layout object just to discover there is no mesh
@@ -3838,6 +3843,10 @@ impl Scene {
                 | EntityType::PolygonMesh(_)
                 | EntityType::PolyfaceMesh(_) => {
                     let handle = e.common().handle;
+                    // Its mesh is being built off the UI thread: never here.
+                    if self.models.pending_meshes.contains(&handle) {
+                        return None;
+                    }
                     // Incremental (post-xref) pass: leave already-tessellated
                     // host solids untouched, only build the newly merged ones.
                     if incremental

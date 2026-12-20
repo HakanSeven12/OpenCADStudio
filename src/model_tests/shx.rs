@@ -20,7 +20,7 @@ fn the_open_worker_reads_the_font_of_a_style_that_no_text_uses() {
 
     // The open worker.
     let prepared = std::thread::spawn(move || {
-        let mut caches = crate::scene::build_derived_caches_impl(&document, None, None);
+        let mut caches = crate::scene::build_derived_caches_impl(&document, None, None, false);
         let (document, _) =
             crate::scene::prepare_open_geometry(document, &mut caches, [0.0, 0.0, 0.0, 1.0]);
         document

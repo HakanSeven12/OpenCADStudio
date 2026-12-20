@@ -118,6 +118,8 @@ mod find_replace;
 pub(crate) use crate::text_match;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) mod background_jobs;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod deferred_meshes;
 mod geographic_location;
 #[cfg(not(target_arch = "wasm32"))]
 mod sheet_publish;
@@ -1440,6 +1442,9 @@ pub(crate) struct FileJobs {
     /// In-flight background image reads/decodes (`IMAGEATTACH`, `ATTACH`,
     /// `IMAGEEMBED`, or dropped image), so `script_busy()` waits for them.
     pub(super) pending_image_reads: usize,
+    /// Solids whose meshes are being built after their drawing opened.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) deferred_meshes: Vec<deferred_meshes::DeferredMeshFeed>,
 }
 
 
@@ -3249,6 +3254,8 @@ impl OpenCADStudio {
                 saves_after_autosave: std::collections::HashMap::new(),
                 import_window_read: 0,
                 pending_image_reads: 0,
+                #[cfg(not(target_arch = "wasm32"))]
+                deferred_meshes: Vec::new(),
             }),
             theme: ThemeState {
                 default_bg_color: None,

@@ -1493,7 +1493,11 @@ impl OpenCADStudio {
                 self.report_plot_result(result, reopen_plot);
                 Task::none()
             }
-            BackgroundMsg::JobsPulse => Task::none(),
+            BackgroundMsg::JobsPulse => {
+                #[cfg(not(target_arch = "wasm32"))]
+                self.pump_deferred_meshes();
+                Task::none()
+            }
             BackgroundMsg::BackgroundTaskFailed { context, detail } => {
                 self.command_line
                     .push_error(crate::tf!("{context} failed: {detail}").as_ref());

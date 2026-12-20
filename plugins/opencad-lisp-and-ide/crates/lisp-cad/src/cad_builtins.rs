@@ -2075,14 +2075,14 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         if !args.is_empty() {
             return Err(LispError::WrongArgCount { expected: "0", actual: args.len() });
         }
-        let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
-        let cvport = match br.get_var("CVPORT") {
-            Ok(DxfValue::Int(n)) if n > 0 => n,
-            _ => 1,
-        };
+        let br = b.lock().unwrap_or_else(|e| e.into_inner());
         let tilemode = match br.get_var("TILEMODE") {
             Ok(DxfValue::Int(n)) => n,
             _ => 1,
+        };
+        let cvport = match br.get_var("CVPORT") {
+            Ok(DxfValue::Int(n)) if n > 0 => n,
+            _ => if tilemode == 0 { 1 } else { 2 },
         };
         let mut entries: Vec<(i64, [f64; 2], [f64; 2])> = Vec::new();
         if tilemode == 0 {
@@ -2102,11 +2102,16 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
                         *c == 0 && matches!(v, DxfValue::Str(s) if s.eq_ignore_ascii_case("VIEWPORT"))
                     });
                     if is_vp {
+                        // DXF group 68 <= 0 indicates an off/inactive viewport.
+                        let status = recs
+                            .iter()
+                            .find_map(|(c, v)| if *c == 68 { if let DxfValue::Int(n) = v { Some(*n) } else { None } } else { None })
+                            .unwrap_or(1);
                         let tab = recs
                             .iter()
                             .find_map(|(c, v)| if *c == 410 { if let DxfValue::Str(s) = v { Some(s.as_str()) } else { None } } else { None })
                             .unwrap_or("Model");
-                        if tab.eq_ignore_ascii_case(&active_tab) {
+                        if status > 0 && tab.eq_ignore_ascii_case(&active_tab) {
                             let id = recs.iter().find_map(|(c, v)| if *c == 69 { if let DxfValue::Int(n) = v { Some(*n) } else { None } } else { None }).unwrap_or(1);
                             let ctr = recs.iter().find_map(|(c, v)| if *c == 10 { if let DxfValue::Point(p) = v { Some(*p) } else { None } } else { None }).unwrap_or([0.0; 3]);
                             let w = recs.iter().find_map(|(c, v)| if *c == 40 { match v { DxfValue::Real(r) => Some(*r), DxfValue::Int(n) => Some(*n as f64), _ => None } } else { None }).unwrap_or(1.0);
@@ -2121,35 +2126,10 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
                 }
                 cur = br.ent_next(Some(h));
             }
-        } else {
-            let mut rewind = true;
-            let mut next_id = 1i64;
-            while let Some(recs) = br.tbl_next("VPORT", rewind) {
-                rewind = false;
-                let is_active = recs.iter().any(|(c, v)| {
-                    *c == 2 && matches!(v, DxfValue::Str(s) if s.eq_ignore_ascii_case("*ACTIVE"))
-                });
-                if !is_active {
-                    continue;
-                }
-                let mut p10 = [0.0, 0.0];
-                let mut p11 = [1.0, 1.0];
-                for (c, v) in recs {
-                    if c == 10 {
-                        if let DxfValue::Point(p) = v {
-                            p10 = [p[0], p[1]];
-                        }
-                    } else if c == 11 {
-                        if let DxfValue::Point(p) = v {
-                            p11 = [p[0], p[1]];
-                        }
-                    }
-                }
-                entries.push((next_id, p10, p11));
-                next_id += 1;
-                if entries.len() >= 64 {
-                    break;
-                }
+        } else if let Some(vps) = br.active_vports() {
+            // Model-space viewport IDs start at 2 (1 is reserved for paper space), matching CVPORT.
+            for (idx, (ll, ur)) in vps.into_iter().take(64).enumerate() {
+                entries.push((2 + idx as i64, ll, ur));
             }
         }
         if entries.is_empty() {
@@ -2181,20 +2161,38 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
                 actual: args.len(),
             });
         }
+        if let Some(vp_arg) = args.get(1) {
+            if !matches!(vp_arg, Value::Int(_) | Value::Nil) {
+                return Err(LispError::TypeError {
+                    expected: "integer viewport id",
+                    actual: vp_arg.to_string(),
+                });
+            }
+        }
         if args[0].is_nil() {
             return Ok(Value::Nil);
         }
         let records = crate::dxf::lisp_to_dxf(&args[0])?;
-        let mut center: Option<[f64; 3]> = None;
+        let mut p10: Option<[f64; 3]> = None;
+        let mut p12: Option<[f64; 3]> = None;
         let mut height: Option<f64> = None;
         for (code, val) in &records {
             match (*code, val) {
                 (40, DxfValue::Real(h)) if *h > 0.0 => height = Some(*h),
                 (40, DxfValue::Int(h)) if *h > 0 => height = Some(*h as f64),
-                (10 | 12, DxfValue::Point(pt)) => center = Some(*pt),
+                (10, DxfValue::Point(pt)) => p10 = Some(*pt),
+                (12, DxfValue::Point(pt)) => p12 = Some(*pt),
                 _ => {}
             }
         }
+        // In DXF VIEW records, group 10 is the DCS center offset and group 12 is the WCS target;
+        // for plan views the effective WCS view center is target + center offset.
+        let center = match (p10, p12) {
+            (Some(c), Some(t)) => Some([t[0] + c[0], t[1] + c[1], t[2]]),
+            (Some(c), None) => Some(c),
+            (None, Some(t)) => Some(t),
+            (None, None) => None,
+        };
         if let (Some(ctr), Some(h)) = (center, height) {
             let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
             let ctr_str = format!("{},{}", ctr[0], ctr[1]);

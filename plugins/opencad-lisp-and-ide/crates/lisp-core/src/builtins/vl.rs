@@ -1255,7 +1255,12 @@ pub fn register(env: &mut Env) {
         }
         let msg = match &args[0] {
             Value::Str(s) => s.clone(),
-            other => other.to_string(),
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "string",
+                    actual: other.to_string(),
+                })
+            }
         };
         Err(LispError::Eval(msg))
     });
@@ -1322,8 +1327,12 @@ pub fn register(env: &mut Env) {
             .borrow()
             .get(&cmd_sym)
             .is_some_and(|v| !v.is_nil());
-        Env::setq(env_rc, cmd_sym, Value::Nil);
-        Ok(if existed { Value::T } else { Value::Nil })
+        if existed {
+            Env::setq(env_rc, cmd_sym, Value::Nil);
+            Ok(Value::T)
+        } else {
+            Ok(Value::Nil)
+        }
     });
 
     env.def_subr("VL-ACAD-DEFUN", |args, _| {

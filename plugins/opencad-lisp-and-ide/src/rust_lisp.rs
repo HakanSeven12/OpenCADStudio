@@ -8597,6 +8597,23 @@ impl CadBridge for OpenCadRustBridge {
         Some(Ok(scanner.finish()))
     }
 
+    fn active_vports(&self) -> Option<Vec<([f64; 2], [f64; 2])>> {
+        self.flush_host_writes_now();
+        with_document(|doc| {
+            doc.vports
+                .iter()
+                .filter(|vp| vp.name.eq_ignore_ascii_case("*ACTIVE"))
+                .map(|vp| {
+                    (
+                        [vp.lower_left.x, vp.lower_left.y],
+                        [vp.upper_right.x, vp.upper_right.y],
+                    )
+                })
+                .collect()
+        })
+        .ok()
+    }
+
     fn tbl_search(&self, table: &str, symbol: &str) -> Option<Vec<(i16, DxfValue)>> {
         self.flush_host_writes_now();
         if table.eq_ignore_ascii_case("BLOCK") && is_layout_block(symbol) {

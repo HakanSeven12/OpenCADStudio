@@ -462,6 +462,13 @@ pub fn register(env: &mut Env) {
         let resolved = if let Some(find_fn) = find_fn {
             match crate::eval::apply(&find_fn, &[Value::Str(filename.clone())], env_rc) {
                 Ok(Value::Str(found)) if !found.is_empty() => found,
+                _ if !filename.ends_with(".lsp") && !filename.ends_with(".lisp") => {
+                    let with_ext = format!("{filename}.lsp");
+                    match crate::eval::apply(&find_fn, &[Value::Str(with_ext)], env_rc) {
+                        Ok(Value::Str(found)) if !found.is_empty() => found,
+                        _ => filename,
+                    }
+                }
                 _ => filename,
             }
         } else {

@@ -318,4 +318,31 @@ fn regression_checks_for_audit_findings() {
         eval_str(r#"(getpropertyvalue _ln "EndPoint/X")"#, &mut env).unwrap(),
         Value::Real(5.0)
     );
+
+    // 5. vl-exit-with-error requires a string argument; vlax-remove-cmd doesn't pollute env.
+    assert!(eval_str("(vl-exit-with-error 123)", &mut env).is_err());
+    assert_eq!(eval_str(r#"(vlax-remove-cmd "NEVER_EXISTED_CMD")"#, &mut env).unwrap(), Value::Nil);
+    assert!(env.borrow().get(&lisp_core::Symbol::new("C:NEVER_EXISTED_CMD")).is_none());
+
+    // 6. setview combines group 10 (center offset) + group 12 (target) instead of overwriting,
+    //    and validates optional viewport id.
+    let env2 = create_default_env();
+    let bridge2 = Arc::new(Mutex::new(MockCadBridge::new()));
+    register_cad_builtins(&mut env2.borrow_mut(), bridge2.clone());
+    let mut env2 = env2;
+    eval_str(
+        r#"(setview '((0 . "VIEW") (2 . "V1") (40 . 100.0) (10 50.0 75.0) (11 0.0 0.0 1.0) (12 0.0 0.0 0.0)))"#,
+        &mut env2,
+    )
+    .unwrap();
+    let cmds = bridge2.lock().unwrap().executed_commands.clone();
+    assert!(
+        cmds.iter().any(|c| c.contains("ZOOM") && c.contains("50,75") && c.contains("100")),
+        "expected ZOOM C 50,75 100, got: {cmds:?}"
+    );
+    assert!(eval_str(r#"(setview '((0 . "VIEW")) "bad-id")"#, &mut env2).is_err());
+
+    // 7. vports defaults model-space viewport id to 2 (matching standard CVPORT).
+    let vp_id = eval_str("(caar (vports))", &mut env2).unwrap();
+    assert_eq!(vp_id, Value::Int(2));
 }

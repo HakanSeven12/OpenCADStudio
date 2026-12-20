@@ -1672,6 +1672,7 @@ common =
     .dxf-files = DXF fayllari
     .backup-files = Zaxira fayllari
     .save-block-as = Blokni boşqa nom bilan saqlaş
+    .save-block-to-file = { common.block } · { common.save-as } ({ common.files })
     .save-data-extraction = Ma’lumot yiğuvini saqlaş
     .csv = CSV
     .csv-files = CSV fayllari

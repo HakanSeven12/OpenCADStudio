@@ -1684,6 +1684,7 @@ common =
     .dxf-files = DXF-fájlok
     .backup-files = Biztonsági másolatok
     .save-block-as = Blokk mentése másként
+    .save-block-to-file = { common.block } · { common.save-as } ({ common.files })
     .save-data-extraction = Adatkinyerés mentése
     .csv = CSV
     .export-stl = STL exportálása

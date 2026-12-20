@@ -1974,6 +1974,17 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_bsaveas
 ));
 
+/// BSAVEFILE — the block open in the Block Editor, to a file of its own.
+fn start_bsavefile(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let picked = app.save_edited_block_as_file(i);
+    Some(Task::batch([app.finish_dispatch(command_text), picked]))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["BSAVEFILE"],
+    start_bsavefile
+));
+
 /// ── MASSPROP — area, perimeter, centroid of selected entities ────
 ///
 /// The values are in the current UCS, as the Reference Application measures

@@ -1692,6 +1692,7 @@ common =
     .dxf-files = ໄຟລ໌ DXF
     .backup-files = ໄຟລ໌ສຳຮອງ
     .save-block-as = ບັນທຶກບລັອກເປັນ
+    .save-block-to-file = { common.block } · { common.save-as } ({ common.files })
     .save-data-extraction = ບັນທຶກການສະກັດຂໍ້ມູນ
     .csv = CSV
     .export-stl = ສົ່ງອອກ STL

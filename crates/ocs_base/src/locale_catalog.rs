@@ -7062,6 +7062,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "DWG Files" => Some(("common", "dwg-files")),
         "DXF Files" => Some(("common", "dxf-files")),
         "Backup Files" => Some(("common", "backup-files")),
+        "Save Block to File" => Some(("common", "save-block-to-file")),
         "Save Block As" => Some(("common", "save-block-as")),
         "Save Data Extraction" => Some(("common", "save-data-extraction")),
         "Enter a valid cell range such as A1:D10." => Some(("common", "enter-a-valid-cell-range-such-as-a1-d10")),

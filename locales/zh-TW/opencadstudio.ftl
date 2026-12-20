@@ -1686,6 +1686,7 @@ common =
     .dxf-files = { common.files } (DXF)
     .backup-files = { common.backup } · { common.files }
     .save-block-as = { common.block } · { common.save-as }
+    .save-block-to-file = 將圖塊儲存至檔案
     .save-data-extraction = 儲存資料擷取
     .csv = CSV
     .export-stl = { manage.export } STL

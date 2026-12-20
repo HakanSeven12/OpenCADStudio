@@ -861,6 +861,7 @@ impl OpenCADStudio {
                     | "REFEDIT_BEGIN"
                     | "BSAVE"
                     | "BSAVEAS"
+                    | "BSAVEFILE"
                     | "SAVE"
                     | "QSAVE"
                     | "SAVEAS"

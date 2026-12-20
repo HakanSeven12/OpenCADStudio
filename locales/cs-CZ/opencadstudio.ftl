@@ -1692,6 +1692,7 @@ common =
     .dxf-files = { common.files } (DXF)
     .backup-files = { common.backup } · { common.files }
     .save-block-as = { common.block } · { common.save-as }
+    .save-block-to-file = { common.block } · { common.save-as } ({ common.files })
     .save-data-extraction = Uložit extrakci dat
     .csv = CSV
     .export-stl = { manage.export } STL

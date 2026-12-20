@@ -244,6 +244,7 @@ Generated from the command registry of OpenCADStudio `main` (commit f664c42, 202
 | `BOUNDARY` | `BO` | Creates a region or closed polyline automatically from an enclosed area by clicking an internal point. *Tip:* Far faster than tracing complex overlapping geometry. Similar to the pick-point behavior in HATCH. |
 | `BSAVE` | `BS` | Ribbon: Save Block. |
 | `BSAVEAS` | — | Ribbon: Save Block As. |
+| `BSAVEFILE` | — | Ribbon: Save Block to File. |
 | `BYLAYER` | — | Ribbon: ByLayer. |
 | `CHANGELOG` | — | Displays commit history and recent feature release notes. |
 | `CIRCLE` | `C` | Creates a circle using center-radius, center-diameter, 2-point, 3-point, or Tangent-Tangent-Radius (TTR). *Tip:* Default prompt asks for center and radius; enter D to specify diameter instead. Use 2P for fitting between two parallel lines. |

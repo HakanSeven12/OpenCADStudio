@@ -1327,3 +1327,61 @@ fn save_after_session_undo_does_not_write_a_dangling_member() {
     let _ = app.dispatch_command("BEDIT_DISCARD");
     assert_eq!(members(&app).len(), 1);
 }
+
+/// Run a block write to its end and hand the app its result.
+fn finish_write(app: &mut OpenCADStudio, task: iced::Task<Message>) {
+    use iced::futures::StreamExt;
+    let mut stream = iced_runtime::task::into_stream(task).expect("a write");
+    iced::futures::executor::block_on(async {
+        while let Some(action) = stream.next().await {
+            if let iced_runtime::Action::Output(message) = action {
+                let written = matches!(message, Message::Wblock(_));
+                let _ = app.update(message);
+                if written {
+                    break;
+                }
+            }
+        }
+    });
+}
+
+#[test]
+fn the_edited_block_goes_to_a_file_and_the_editor_stays_open() {
+    let (mut app, reference) = fixture();
+    begin(&mut app, reference);
+    circle(&mut app, 1.0);
+    let i = app.active_tab;
+    let drawn = app.tabs[i]
+        .scene
+        .session
+        .document
+        .entities_in_block("EDIT_ME")
+        .count();
+    let _ = app.update(Message::DropdownSelectItem {
+        dropdown_id: "BLOCK_SAVE",
+        cmd: "BSAVEFILE",
+    });
+    let path = std::env::temp_dir().join(format!("ocs-bsavefile-{}.dwg", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let id = app.tabs[i].id;
+    let task = app.save_edited_block_file(id, "EDIT_ME".into(), Some(path.clone()));
+    finish_write(&mut app, task);
+    let written = crate::io::load_file(&path).unwrap();
+    assert_eq!(written.model_space_entities().count(), drawn);
+    // A name given without its extension does not replace that file.
+    let before = std::fs::read(&path).unwrap();
+    circle(&mut app, 2.0);
+    let _ = app.save_edited_block_file(id, "EDIT_ME".into(), Some(path.with_extension("")));
+    assert!(app
+        .command_line
+        .last_error
+        .as_ref()
+        .unwrap()
+        .contains("ocs-bsavefile"));
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(
+        app.tabs[i].active_block_edit_session().unwrap().block_name,
+        "EDIT_ME"
+    );
+    let _ = std::fs::remove_file(&path);
+}

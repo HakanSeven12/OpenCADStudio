@@ -1672,6 +1672,7 @@ common =
     .dxf-files = DXF Files
     .backup-files = Backup Files
     .save-block-as = Save Block As
+    .save-block-to-file = Save Block to File
     .save-data-extraction = Save Data Extraction
     .csv = CSV
     .csv-files = CSV Files

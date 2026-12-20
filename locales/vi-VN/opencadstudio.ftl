@@ -1685,6 +1685,7 @@ common =
     .dxf-files = Tệp DXF
     .backup-files = Tệp sao lưu
     .save-block-as = Lưu khối dưới dạng
+    .save-block-to-file = { common.block } · { common.save-as } ({ common.files })
     .save-data-extraction = Lưu trích xuất dữ liệu
     .csv = CSV
     .csv-files = Tệp CSV

@@ -14,11 +14,15 @@ test-hooks = []
 workspace = true
 
 [dependencies]
-bim-drawing = { git = "https://github.com/OpenAEC-Foundation/open-bim-drawing.git", rev = "2d6137eb4d01f9679ce70edbd9f550edef52a2ad" }
-bim-drawing-ifc = { git = "https://github.com/OpenAEC-Foundation/open-bim-drawing.git", rev = "2d6137eb4d01f9679ce70edbd9f550edef52a2ad" }
+bim-drawing = { git = "https://github.com/OpenAEC-Foundation/open-bim-drawing.git", rev = "3a014a954bc79cea2ea4b62731d56e8fd72b6fa7" }
+bim-drawing-ifc = { git = "https://github.com/OpenAEC-Foundation/open-bim-drawing.git", rev = "3a014a954bc79cea2ea4b62731d56e8fd72b6fa7" }
 document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "160788941284ee57327714df0477b42662963b13", features = ["serde", "mline-pilot"] }
 log = "0.4"
 sha2 = "0.11"
+
+[target.'cfg(windows)'.dependencies]
+bincode = "1.3"
+bim-drawing-ifc = { git = "https://github.com/OpenAEC-Foundation/open-bim-drawing.git", rev = "3a014a954bc79cea2ea4b62731d56e8fd72b6fa7", features = ["worker"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 getrandom = "0.4"

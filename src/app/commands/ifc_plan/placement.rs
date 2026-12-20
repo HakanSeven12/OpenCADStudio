@@ -20,6 +20,31 @@ mod tests {
         app.drive_headless_task(t).unwrap();
         (app, dir)
     }
+
+    #[test]
+    fn ifc_close_cancels_the_parked_read_and_reopening_is_independent() {
+        use crate::app::ModalKind::IfcPlan;
+        let _lock = crate::headless_ui_lock();
+        let (mut app, dir) = start();
+        let path = dir.path().join("two-walls.ifc");
+        let first = app.read_ifc_plan(path.to_str().unwrap());
+        let token = |app: &OpenCADStudio| {
+            app.dialogs.import_dialogs.ifc_plan.as_ref().unwrap().load_cancellation()
+        };
+        let old = token(&app);
+        let _ = app.settle_tool_windows();
+        assert!(!old.is_cancelled());
+        let _ = app.update_root(Message::ToolWindow(IfcPlan, Box::new(Message::CloseModal)));
+        assert!(old.is_cancelled());
+        let second = app.read_ifc_plan(path.to_str().unwrap());
+        let current = token(&app);
+        app.drive_headless_task(first).unwrap();
+        assert!(!current.is_cancelled());
+        assert!(app.dialogs.import_dialogs.ifc_plan.as_ref().unwrap().pending);
+        app.drive_headless_task(second).unwrap();
+        assert!(app.dialogs.import_dialogs.ifc_plan.as_ref().unwrap().model.is_some());
+    }
+
     // A continuous drag can enqueue the next sketch before the previous
     // worker's reply has been consumed. Go through the parked tool's real
     // update path, including the task routing applied on every iteration.

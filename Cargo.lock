@@ -745,7 +745,7 @@ dependencies = [
 [[package]]
 name = "bim-drawing"
 version = "0.1.0"
-source = "git+https://github.com/OpenAEC-Foundation/open-bim-drawing.git?rev=2d6137eb4d01f9679ce70edbd9f550edef52a2ad#2d6137eb4d01f9679ce70edbd9f550edef52a2ad"
+source = "git+https://github.com/OpenAEC-Foundation/open-bim-drawing.git?rev=3a014a954bc79cea2ea4b62731d56e8fd72b6fa7#3a014a954bc79cea2ea4b62731d56e8fd72b6fa7"
 dependencies = [
  "rayon",
 ]
@@ -753,13 +753,14 @@ dependencies = [
 [[package]]
 name = "bim-drawing-ifc"
 version = "0.1.0"
-source = "git+https://github.com/OpenAEC-Foundation/open-bim-drawing.git?rev=2d6137eb4d01f9679ce70edbd9f550edef52a2ad#2d6137eb4d01f9679ce70edbd9f550edef52a2ad"
+source = "git+https://github.com/OpenAEC-Foundation/open-bim-drawing.git?rev=3a014a954bc79cea2ea4b62731d56e8fd72b6fa7#3a014a954bc79cea2ea4b62731d56e8fd72b6fa7"
 dependencies = [
  "bim-drawing",
  "ifc-lite-core",
  "ifc-lite-geometry",
  "ifc-lite-processing",
  "rayon",
+ "serde",
  "sha2 0.11.1",
 ]
 
@@ -4970,6 +4971,7 @@ version = "0.1.0"
 dependencies = [
  "bim-drawing",
  "bim-drawing-ifc",
+ "bincode",
  "getrandom 0.4.3",
  "log",
  "opencaddocument",

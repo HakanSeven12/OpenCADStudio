@@ -17,6 +17,8 @@ use OpenCADStudio::sys;
 use OpenCADStudio::{cli, io, mcp, mcp_http};
 
 fn main() -> iced::Result {
+    #[cfg(windows)]
+    OpenCADStudio::ifc_plan::worker::init_desktop();
     #[cfg(not(target_arch = "wasm32"))]
     OpenCADStudio::sys::startup_times::mark("main entry");
     // Before any picker, drop or drawing load asks `image` about a .jp2.

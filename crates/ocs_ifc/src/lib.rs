@@ -3,10 +3,13 @@ pub mod preview;
 #[cfg(test)]
 mod comparison_tests;
 mod prepared_loader;
+#[cfg(windows)]
+pub mod worker;
 mod shared_projection;
 pub mod source;
 
 pub mod layers;
+pub use bim_drawing_ifc::IfcLoadCancellation;
 use std::collections::BTreeMap;
 
 pub const CUT_LAYER: &str = "IFC-CUT";
@@ -77,12 +80,21 @@ pub fn load_model(bytes: &[u8]) -> Result<PlanModel, String> {
 }
 
 pub fn load_model_for_source(bytes: &[u8], source: &str) -> Result<PlanModel, String> {
-    prepared_loader::load(bytes, source, false)
+    prepared_loader::load(bytes, source, prepared_loader::Mode::Basic)
 }
 
 /// Prepare an IFC XREF with scoped diagnostics and optional source feature evidence.
 pub fn load_model_for_xref(bytes: &[u8], source: &str) -> Result<PlanModel, String> {
-    prepared_loader::load(bytes, source, true)
+    prepared_loader::load(bytes, source, prepared_loader::Mode::Continuity(None))
+}
+
+/// Prepare the same model for either import route, scoped to a live dialog.
+pub fn load_model_for_dialog(
+    bytes: &[u8],
+    source: &str,
+    cancel: &IfcLoadCancellation,
+) -> Result<PlanModel, String> {
+    prepared_loader::load(bytes, source, prepared_loader::Mode::Continuity(Some(cancel)))
 }
 
 pub fn source_basename(path: &str) -> &str {

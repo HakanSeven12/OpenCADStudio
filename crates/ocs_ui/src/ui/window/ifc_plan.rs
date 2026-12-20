@@ -179,7 +179,19 @@ pub struct IfcXrefTarget {
     pub document_generation: u64,
 }
 
+// The worker holds only the shared signal. Moving the dialog into a tool
+// window keeps this owner alive. Closing or replacing it cancels that read.
+#[derive(Default)]
+struct DialogLoad(crate::ifc_plan::IfcLoadCancellation);
+
+impl Drop for DialogLoad {
+    fn drop(&mut self) {
+        self.0.cancel();
+    }
+}
+
 pub struct IfcPlanDialog {
+    load: DialogLoad,
     #[cfg(not(target_arch = "wasm32"))]
     pub preview: preview::State,
     pub options: Options,
@@ -201,8 +213,13 @@ pub struct IfcPlanDialog {
 }
 
 impl IfcPlanDialog {
+    pub fn load_cancellation(&self) -> crate::ifc_plan::IfcLoadCancellation {
+        self.load.0.clone()
+    }
+
     pub fn new(filename: String) -> Self {
         Self {
+            load: DialogLoad::default(),
             filename,
             #[cfg(not(target_arch = "wasm32"))]
             preview: preview::State::default(),

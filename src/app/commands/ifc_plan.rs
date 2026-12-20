@@ -139,6 +139,7 @@ impl OpenCADStudio {
             state.target = Some(target);
             state.options.output = Output::Xref;
         }
+        let cancel = state.load_cancellation();
         self.dialogs.import_dialogs.ifc_plan = Some(state);
         self.active_modal = Some(crate::app::ModalKind::IfcPlan);
         let ticket = self.start_window_read(crate::app::ModalKind::IfcPlan);
@@ -158,6 +159,9 @@ impl OpenCADStudio {
                 "IFC2PLAN".to_owned()
             },
             move || {
+                if cancel.is_cancelled() {
+                    return Err("IFC preparation cancelled".into());
+                }
                 #[cfg(target_arch = "wasm32")]
                 let bytes = if is_xref {
                     crate::io::xref::registered_bytes(&path)
@@ -169,7 +173,11 @@ impl OpenCADStudio {
                 let bytes = bytes.ok_or_else(|| format!("Could not read IFC file: {path}"))?;
                 let source = ifc_plan::source_basename(&path);
                 // Either import route can be selected once the model is loaded.
-                ifc_plan::load_model_for_xref(&bytes, source).map(std::sync::Arc::new)
+                #[cfg(not(target_arch = "wasm32"))]
+                let loaded = ifc_plan::load_model_for_dialog(&bytes, source, &cancel);
+                #[cfg(target_arch = "wasm32")]
+                let loaded = ifc_plan::load_model_for_xref(&bytes, source);
+                loaded.map(std::sync::Arc::new)
             },
             move |result| {
                 Message::ToolWindowTask(

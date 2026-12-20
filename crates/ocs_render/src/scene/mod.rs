@@ -189,6 +189,8 @@ mod locked_fill_fade_tests;
 #[cfg(test)]
 mod locked_text_fade_tests;
 #[cfg(test)]
+mod plot_style_fade_tests;
+#[cfg(test)]
 mod locked_nested_fade_tests;
 #[cfg(test)]
 mod frozen_view_placements_tests;

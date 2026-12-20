@@ -5186,27 +5186,38 @@ impl Scene {
         style
     }
 
+    /// Give `color`, drawn for colour index `aci`, the displayed plot style's
+    /// colour and screening. A colour faded toward the background (a locked
+    /// layer, a reference, REFEDIT) keeps its fade: the style's colour is
+    /// faded by the same share, `fade` when given, else the share `color`
+    /// shows. Returns that share, for the glyphs of the same wire.
     fn apply_display_plot_style(
         &self,
         color: &mut [f32; 4],
         aci: u8,
         style: &crate::catalog::plot_style::PlotStyleTable,
-    ) {
+        fade: Option<f32>,
+    ) -> Option<f32> {
         if aci == 0 {
-            return;
+            return None;
         }
-        if let Some(rgb) = style.resolve_color(aci) {
-            color[..3].copy_from_slice(&rgb);
-        }
-        let screening = style.resolve_screening(aci);
         let background = if self.session.current_layout == "Model" {
             self.view_state.bg_color
         } else {
             self.view_state.paper_bg_color
         };
+        let fade = fade.or_else(|| index_fade_share(*color, aci, background));
+        if let Some(rgb) = style.resolve_color(aci) {
+            color[..3].copy_from_slice(&rgb);
+        }
+        let screening = style.resolve_screening(aci);
         for (channel, paper) in color[..3].iter_mut().zip(background[..3].iter()) {
             *channel = *channel * screening + *paper * (1.0 - screening);
+            if let Some(share) = fade {
+                *channel = *channel * (1.0 - share) + *paper * share;
+            }
         }
+        fade
     }
 
     fn display_styled_wires(
@@ -5225,7 +5236,7 @@ impl Scene {
         // prototype's colour; expand them so each copy takes the style (#2030).
         let mut wires = crate::scene::model::instance_model::expand_stubs(&source).into_owned();
         for wire in &mut wires {
-            self.apply_display_plot_style(&mut wire.color, wire.aci, &style);
+            let fade = self.apply_display_plot_style(&mut wire.color, wire.aci, &style, None);
             if wire.aci > 0 {
                 if wire.fill_is_2d_solid
                     && style
@@ -5243,8 +5254,9 @@ impl Scene {
                 }
                 let aci = wire.aci;
                 if !wire.text_verts.is_empty() {
+                    // A run of a colour of its own fades as the text does.
                     for vertex in &mut wire.text_verts {
-                        self.apply_display_plot_style(&mut vertex.color, aci, &style);
+                        self.apply_display_plot_style(&mut vertex.color, aci, &style, fade);
                     }
                 }
             }
@@ -5281,7 +5293,7 @@ impl Scene {
         }
         let mut hatches = source.as_ref().clone();
         for hatch in &mut hatches {
-            self.apply_display_plot_style(&mut hatch.color, hatch.aci, &style);
+            let fade = self.apply_display_plot_style(&mut hatch.color, hatch.aci, &style, None);
             if hatch.aci > 0 {
                 if matches!(
                     hatch.pattern,
@@ -5304,7 +5316,7 @@ impl Scene {
                 if let crate::scene::model::hatch_model::HatchPattern::Gradient { color2, .. } =
                     &mut hatch.pattern
                 {
-                    self.apply_display_plot_style(color2, hatch.aci, &style);
+                    self.apply_display_plot_style(color2, hatch.aci, &style, fade);
                 }
             }
         }
@@ -5360,7 +5372,7 @@ impl Scene {
                 continue;
             };
             let mut color = wire.color;
-            self.apply_display_plot_style(&mut color, wire.aci, &style);
+            self.apply_display_plot_style(&mut color, wire.aci, &style, None);
             let line_weight_px = style
                 .resolve_lineweight(wire.aci)
                 .map(|mm| mm * MM_TO_PX)
@@ -5871,6 +5883,35 @@ pub fn render_style_for_block_sub_viewport(
     };
 
     (final_color, final_pat_len, final_pat, final_lw, aci)
+}
+
+/// How far `color`, drawn for colour index `aci`, was faded toward
+/// `background` (a locked layer, a reference, REFEDIT): the share of the way
+/// from the index's screen colour, the same on every channel the way moves.
+/// `None` for the index's own colour, or for a colour off that way.
+fn index_fade_share(color: [f32; 4], aci: u8, background: [f32; 4]) -> Option<f32> {
+    let [r, g, b] = crate::display::screen_palette::screen_rgb(aci);
+    let own = [r, g, b, color[3]];
+    [own, adapt_to_bg(own, background)].into_iter().find_map(|base| {
+        let mut share: Option<f32> = None;
+        for channel in 0..3 {
+            let way = background[channel] - base[channel];
+            let moved = color[channel] - base[channel];
+            if way.abs() < 0.05 {
+                if moved.abs() > 0.01 {
+                    return None;
+                }
+                continue;
+            }
+            let along = moved / way;
+            match share {
+                Some(known) if (known - along).abs() > 0.01 => return None,
+                Some(_) => {}
+                None => share = Some(along),
+            }
+        }
+        share.filter(|share| *share > 0.01 && *share < 0.99)
+    })
 }
 
 /// Adapt white→black or black→white based on background luminance.

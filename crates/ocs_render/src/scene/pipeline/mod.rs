@@ -2232,8 +2232,20 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                         sources.push(generator.source.clone());
                     }
                 }
+                // The outline is drawn as an edge, so it takes the colour the
+                // feature edges get (the edge colour adapted to the background,
+                // through the visual style); the face colour left a light
+                // body's outline white on a white sheet.
+                let edge_base = source
+                    .edge_color
+                    .or_else(|| source.display_color())
+                    .unwrap_or([0.0, 0.0, 0.0, 1.0]);
+                let color = source
+                    .visual_style
+                    .as_ref()
+                    .map_or(edge_base, |style| style.edge_color(edge_base));
                 Some(SilhouetteSourceGroup {
-                    color: source.display_color().unwrap_or([0.0, 0.0, 0.0, 1.0]),
+                    color,
                     sources,
                     instance_buffers,
                 })

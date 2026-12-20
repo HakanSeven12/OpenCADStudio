@@ -17,6 +17,7 @@ pub(super) struct MaterializationEvidence {
     pub diagnostics: Vec<Diagnostic>,
     pub segments: Vec<Vec<usize>>,
 }
+#[derive(Debug)]
 pub(super) struct ProjectedLines {
     pub lines: Vec<PlanLine>,
     pub warnings: Vec<String>,

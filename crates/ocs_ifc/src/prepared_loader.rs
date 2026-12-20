@@ -7,7 +7,25 @@ use bim_drawing_ifc::{
     IfcLoadOptions, IfcLoadPolicy, IfcPreparationProfile, IfcSourceDescriptor,
 };
 
-pub(super) fn load(bytes: &[u8], label: &str, continuity: bool) -> Result<PlanModel, String> {
+pub(super) enum Mode<'a> {
+    Basic,
+    Continuity(Option<&'a IfcLoadCancellation>),
+}
+
+pub(super) fn load(bytes: &[u8], label: &str, mode: Mode<'_>) -> Result<PlanModel, String> {
+    #[cfg(windows)]
+    if let Mode::Continuity(Some(cancel)) = mode {
+        if super::worker::available(bytes.len()) {
+            let loaded = super::worker::prepare(bytes, label, cancel)?;
+            return finish(bytes, loaded);
+        }
+    }
+    finish(bytes, prepare(bytes, label, mode)?)
+}
+
+pub(super) type Loaded = (bim_drawing_ifc::PreparedIfc, Vec<(String, String)>);
+
+pub(super) fn prepare(bytes: &[u8], label: &str, mode: Mode<'_>) -> Result<Loaded, String> {
     // This adapter supports one input per prepared model. The caller supplies its
     // source name at load time; it is not inferred anew for each projection.
     let label = if label.is_empty() {
@@ -32,10 +50,12 @@ pub(super) fn load(bytes: &[u8], label: &str, continuity: bool) -> Result<PlanMo
         csg_failures: IfcCsgFailurePolicy::Warn,
         object_identity: IfcIdentityPolicy::AllowSnapshotLocal,
     };
-    let report = if continuity {
-        load_ifc_for_continuity(bytes, &options, policy)
-    } else {
-        load_ifc_with_policy(bytes, &options, policy)
+    let report = match mode {
+        Mode::Basic => load_ifc_with_policy(bytes, &options, policy),
+        Mode::Continuity(None) => load_ifc_for_continuity(bytes, &options, policy),
+        Mode::Continuity(Some(cancel)) => {
+            bim_drawing_ifc::load_ifc_for_continuity_cancellable(bytes, &options, policy, cancel)
+        }
     }
     .map_err(|e| {
         if e.code == "ifc.invalid_step" {
@@ -47,14 +67,26 @@ pub(super) fn load(bytes: &[u8], label: &str, continuity: bool) -> Result<PlanMo
             format!("{}: {}", e.code, e.message)
         }
     })?;
-    for d in &report.diagnostics {
-        if d.code == "ifc.geometry_diagnostics" {
-            log::info!("IFC preparation: {}: {}", d.code, d.message);
+    Ok((
+        report.model,
+        report
+            .diagnostics
+            .into_iter()
+            .map(|d| (d.code.to_owned(), d.message))
+            .collect(),
+    ))
+}
+
+fn finish(bytes: &[u8], (model, diagnostics): Loaded) -> Result<PlanModel, String> {
+    let mut warnings = Vec::new();
+    for (code, message) in diagnostics {
+        if code == "ifc.geometry_diagnostics" {
+            log::info!("IFC preparation: {code}: {message}");
         } else {
-            log::warn!("IFC preparation: {}: {}", d.code, d.message);
+            log::warn!("IFC preparation: {code}: {message}");
+            warnings.push(format!("{code}: {message}"));
         }
     }
-    let model = report.model;
     if model.objects().is_empty() {
         return Err("IFClite found no usable building geometry.".into());
     }
@@ -73,7 +105,8 @@ pub(super) fn load(bytes: &[u8], label: &str, continuity: bool) -> Result<PlanMo
         project_global_id: model.project_global_id().map(str::to_owned),
         // Keep OCS's normalized-BOM digest for existing snapshot-local XREF keys.
         // The shared model retains its independent raw-byte source revision.
-        revision: bytes.strip_prefix(&[0xef, 0xbb, 0xbf])
+        revision: bytes
+            .strip_prefix(&[0xef, 0xbb, 0xbf])
             .map(bim_drawing_ifc::ifc_source_revision)
             .unwrap_or_else(|| model.source_revision().to_owned()),
         object_layers: super::layers::model_layers(
@@ -97,12 +130,7 @@ pub(super) fn load(bytes: &[u8], label: &str, continuity: bool) -> Result<PlanMo
         } else {
             bim_drawing::compare::PreparationQualification::Qualified
         },
-        preparation_warnings: report
-            .diagnostics
-            .iter()
-            .filter(|d| d.code != "ifc.geometry_diagnostics")
-            .map(|d| format!("{}: {}", d.code, d.message))
-            .collect(),
+        preparation_warnings: warnings,
         prepared: model,
     })
 }

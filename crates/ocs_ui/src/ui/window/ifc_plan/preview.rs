@@ -1,0 +1,865 @@
+//! Native IFC plan preview. This state belongs to the dialog, not the
+//! previous-import record or the drawing. No widget runs a projection.
+mod raster;
+mod section;
+
+use super::{msg, IfcPlanDialog, IfcPlanMsg, PlanModel};
+use crate::ifc_plan::preview::{self, Full, PlanIndex};
+use crate::ui::message::Message;
+use iced::widget::{canvas, column, container, image, row, text};
+use iced::{Element, Fill};
+use std::sync::Arc;
+use std::time::Instant;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Change {
+    Drag,
+    Release,
+    Typed,
+}
+
+#[derive(Clone, Debug)]
+pub enum Event {
+    ToggleHeight,
+    SliderPress,
+    SlideHeight(f64),
+    SlideDepth(f64),
+    MoveCut(f64),
+    MoveBottom(f64),
+    Release,
+    Refresh(Change),
+    Settled(Ticket),
+    Finished(Ticket, Outcome),
+}
+
+#[derive(Clone, Debug)]
+pub struct Ticket {
+    session: Arc<()>,
+    revision: u64,
+    gesture: u64,
+}
+
+pub struct Guide {
+    index: PlanIndex,
+    side: image::Handle,
+    full_range: [f64; 2],
+}
+
+const SIDE_HEIGHT: f32 = 104.;
+
+impl Guide {
+    /// Leave space for the handles proportional to the displayed interval.
+    /// Full height restores any model geometry below the current view.
+    fn range(&self, d: &IfcPlanDialog) -> [f64; 2] {
+        if let Some(range) = d.preview.drag_range {
+            return range;
+        }
+        let Some((cut, depth)) = d.elevations() else {
+            return self.full_range;
+        };
+        let [bottom, top] = self.full_range;
+        let low = cut - depth;
+        let margin = (top.max(cut) - low) / 8.;
+        let lower = low - margin;
+        let upper = top.max(cut + margin);
+        if !lower.is_finite() || !upper.is_finite() || upper <= lower {
+            return self.full_range;
+        }
+        [
+            if d.preview.show_all {
+                bottom.min(lower)
+            } else {
+                lower
+            },
+            upper,
+        ]
+    }
+
+    /// The pre-rendered envelope may cover less than the requested depth.
+    /// Crop and pad in the same coordinates as the interactive overlay.
+    fn image_layout(&self, d: &IfcPlanDialog) -> Option<(iced::Rectangle<u32>, iced::Padding)> {
+        let [from, to] = self.range(d);
+        let [bottom, top] = self.full_range;
+        let clipped = from.max(bottom);
+        if clipped >= top {
+            return None;
+        }
+        let fraction = (top - clipped) / (top - bottom);
+        let crop = iced::Rectangle {
+            x: 0,
+            y: 0,
+            width: raster::SIDE_WIDTH,
+            height: ((f64::from(raster::SIDE_HEIGHT) * fraction).round() as u32)
+                .clamp(1, raster::SIDE_HEIGHT),
+        };
+        let px = |span: f64| ((span / (to - from)) as f32 * SIDE_HEIGHT).clamp(0., SIDE_HEIGHT);
+        let padding = iced::Padding {
+            left: 21.,
+            right: 21.,
+            top: px(to - top),
+            bottom: px(clipped - from),
+        };
+        Some((crop, padding))
+    }
+}
+
+impl std::fmt::Debug for Guide {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("IFC height guide")
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Picture {
+    frame: Option<raster::Extent>,
+    pub image: image::Handle,
+    pub count: usize,
+    pub elapsed_ms: u128,
+}
+
+#[derive(Clone, Debug)]
+pub enum Outcome {
+    Guide(Option<Arc<Guide>>),
+    Sketch(Option<Picture>),
+    Exact(Result<(Picture, Arc<Full>), String>),
+}
+
+pub enum Job {
+    Prepare(Arc<PlanModel>),
+    Sketch(Arc<Guide>, f64, f64, Option<raster::Extent>),
+    Exact(Arc<PlanModel>, f64, f64, Option<raster::Extent>),
+}
+
+impl Job {
+    pub fn run(self) -> Outcome {
+        let failed = match &self {
+            Self::Prepare(_) => Outcome::Guide(None),
+            Self::Sketch(..) => Outcome::Sketch(None),
+            Self::Exact(..) => Outcome::Exact(Err(crate::tr!("ifc2plan", "failed"))),
+        };
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.calculate()))
+            .unwrap_or(failed)
+    }
+    fn calculate(self) -> Outcome {
+        let start = Instant::now();
+        match self {
+            Self::Prepare(model) => Outcome::Guide(preview::index(&model).ok().map(|index| {
+                let [lo, hi] = index.bounds();
+                // Cache one envelope. Changing the level crops the image,
+                // without remeshing, scanning edges or scheduling a projection.
+                let top = hi[2] + index.origin_z();
+                let bottom = lo[2] + index.origin_z();
+                let margin = ((top - bottom) * 0.07).clamp(0.9, 1.8);
+                let full_range = [bottom - margin, top + margin];
+                let side = raster::side(&index, full_range);
+                Arc::new(Guide {
+                    index,
+                    side,
+                    full_range,
+                })
+            })),
+            Self::Sketch(guide, cut, depth, extent) => {
+                Outcome::Sketch(guide.index.sketch(cut, depth).ok().map(|lines| {
+                    let (image, frame) = raster::plan(&lines, extent, false);
+                    Picture {
+                        frame,
+                        image,
+                        count: lines.len(),
+                        elapsed_ms: start.elapsed().as_millis(),
+                    }
+                }))
+            }
+            Self::Exact(model, cut, depth, extent) => {
+                Outcome::Exact(Full::project(&model, cut, depth).map(|result| {
+                    let strokes = result.strokes().collect::<Vec<_>>();
+                    let (image, frame) = raster::plan(&strokes, extent, true);
+                    (
+                        Picture {
+                            frame,
+                            image,
+                            count: result.len(),
+                            elapsed_ms: start.elapsed().as_millis(),
+                        },
+                        Arc::new(result),
+                    )
+                }))
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct State {
+    // An Arc tag cannot collide with an earlier open dialog, even if a
+    // previous import reuses the same model, path and drawing.
+    session: Arc<()>,
+    revision: u64,
+    gesture: u64,
+    view: Option<(f64, f64)>,
+    started: bool,
+    settled: bool,
+    dragging: bool,
+    slider_held: bool,
+    show_all: bool,
+    drag_range: Option<[f64; 2]>,
+    level: Option<f64>,
+    have_index: bool,
+    guide: Option<Arc<Guide>>,
+    sketch_busy: bool,
+    exact_busy: bool,
+    sketched: bool,
+    picture_revision: Option<u64>,
+    pub picture: Option<Picture>,
+    pub full: Option<Arc<Full>>,
+    pub failure: Option<String>,
+}
+
+impl State {
+    fn ticket(&self) -> Ticket {
+        Ticket {
+            session: self.session.clone(),
+            revision: self.revision,
+            gesture: self.gesture,
+        }
+    }
+
+    pub fn status(&self) -> &'static str {
+        if self.failure.is_some() {
+            "error"
+        } else if self.view.is_none() {
+            "idle"
+        } else if self.full.is_some() {
+            "full"
+        } else if self.picture_revision == Some(self.revision) {
+            "sketch"
+        } else if self.picture.is_some() {
+            "stale"
+        } else {
+            "preparing"
+        }
+    }
+
+    pub fn can_insert(&self, model: &PlanModel, view: (f64, f64)) -> bool {
+        !self.started
+            || (self.settled
+                && self
+                    .full
+                    .as_ref()
+                    .is_some_and(|p| p.matches(model, view) && !p.is_empty()))
+    }
+
+    // One sketch and one exact worker at most. A new drag may supersede
+    // a slow exact pass without queuing a backlog of obsolete positions.
+    fn next(&mut self, model: &Arc<PlanModel>) -> Option<Job> {
+        if !self.have_index {
+            if self.sketch_busy {
+                return None;
+            }
+            self.sketch_busy = true;
+            return Some(Job::Prepare(model.clone()));
+        }
+        let (cut, depth) = self.view?;
+        let extent = self.picture.as_ref().and_then(|p| p.frame);
+        if self.full.is_some() || self.failure.is_some() {
+            return None;
+        }
+        if !self.sketched {
+            if self.sketch_busy {
+                return None;
+            }
+            if let Some(guide) = &self.guide {
+                self.sketch_busy = true;
+                return Some(Job::Sketch(guide.clone(), cut, depth, extent));
+            }
+        }
+        if self.settled && !self.exact_busy {
+            self.exact_busy = true;
+            return Some(Job::Exact(model.clone(), cut, depth, extent));
+        }
+        None
+    }
+
+    fn accept(&mut self, ticket: Ticket, outcome: Outcome) {
+        if !Arc::ptr_eq(&self.session, &ticket.session) {
+            return;
+        }
+        let current = ticket.revision == self.revision;
+        match outcome {
+            Outcome::Guide(guide) => {
+                self.guide = guide;
+                self.have_index = true;
+                self.sketch_busy = false;
+            }
+            Outcome::Sketch(picture) => {
+                self.sketch_busy = false;
+                // The pointer can outrun the renderer. While moving, show
+                // successive frames of this gesture only, still marked as
+                // updating. Never count them as the requested revision.
+                let progressing = self.dragging
+                    && ticket.gesture == self.gesture
+                    && self.picture_revision.is_none_or(|r| ticket.revision > r);
+                if (current || progressing) && self.full.is_none() {
+                    self.sketched = current;
+                    if let Some(frame) = picture {
+                        self.picture = Some(frame);
+                        self.picture_revision = Some(ticket.revision);
+                    }
+                }
+            }
+            Outcome::Exact(result) => {
+                self.exact_busy = false;
+                if current {
+                    match result {
+                        Ok((picture, full)) => {
+                            self.picture = Some(picture);
+                            self.picture_revision = Some(self.revision);
+                            self.full = Some(full);
+                        }
+                        Err(err) => self.failure = Some(err),
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl IfcPlanDialog {
+    pub fn preview_step(&mut self, event: Event) -> (Option<(Ticket, Job)>, Option<Ticket>) {
+        if self.pending || self.awaiting_point || self.picked.is_some() {
+            return (None, None);
+        }
+        let Some(model) = &self.model else {
+            return (None, None);
+        };
+        // Freeze the pointer-to-height mapping only while a handle in the
+        // diagram itself is held. The independent sliders always zoom live.
+        if matches!(event, Event::MoveCut(_) | Event::MoveBottom(_))
+            && self.preview.drag_range.is_none()
+        {
+            self.preview.drag_range = self.preview.guide.as_ref().map(|g| g.range(self));
+        }
+        let mut timer = None;
+        let change = match event {
+            Event::Finished(ticket, result) => {
+                self.preview.accept(ticket, result);
+                None
+            }
+            Event::Settled(t) => {
+                if !self.preview.dragging
+                    && Arc::ptr_eq(&t.session, &self.preview.session)
+                    && t.revision == self.preview.revision
+                {
+                    self.preview.settled = true;
+                }
+                None
+            }
+            Event::ToggleHeight => {
+                self.preview.show_all = !self.preview.show_all;
+                return (None, None);
+            }
+            Event::SliderPress => {
+                self.preview.slider_held = true;
+                self.preview.drag_range = None;
+                return (None, None);
+            }
+            Event::SlideHeight(h) => {
+                self.height = format!("{h:.2}");
+                Some(if self.preview.slider_held {
+                    Change::Drag
+                } else {
+                    Change::Typed
+                })
+            }
+            Event::SlideDepth(d) => {
+                self.depth = format!("{d:.2}");
+                Some(if self.preview.slider_held {
+                    Change::Drag
+                } else {
+                    Change::Typed
+                })
+            }
+            Event::MoveCut(z) => {
+                if let Some(base) = self.reference_level() {
+                    self.height = format!("{:.2}", z - base);
+                }
+                Some(Change::Drag)
+            }
+            Event::MoveBottom(z) => {
+                if let Some((cut, _)) = self.elevations() {
+                    self.depth = format!("{:.2}", (cut - z).max(0.01));
+                }
+                Some(Change::Drag)
+            }
+            Event::Release => {
+                self.preview.slider_held = false;
+                self.preview.drag_range = None;
+                Some(Change::Release)
+            }
+            Event::Refresh(c) => Some(c),
+        };
+        if let Some(change) = change {
+            let view = self.elevations();
+            let level = self.reference_level();
+            let p = &mut self.preview;
+            if p.level != level {
+                p.level = level;
+                p.show_all = false;
+                p.drag_range = None;
+                p.gesture += 1;
+            }
+            if change == Change::Drag && !p.dragging {
+                p.gesture += 1;
+            }
+            p.started = true;
+            if p.view != view || p.failure.is_some() {
+                self.error = None;
+                p.revision += 1;
+                p.view = view;
+                p.sketched = false;
+                p.failure = None;
+                p.full = None;
+            }
+            p.dragging = change == Change::Drag;
+            p.settled = change == Change::Release;
+            if change == Change::Typed && view.is_some() {
+                timer = Some(p.ticket());
+            }
+        }
+        let p = &mut self.preview;
+        let job = p.next(model).map(|j| (p.ticket(), j));
+        (job, timer)
+    }
+}
+
+fn send(event: Event) -> Message {
+    msg(IfcPlanMsg::Preview(event))
+}
+
+pub(super) fn slider(dialog: &IfcPlanDialog, cut: bool) -> Element<'static, Message> {
+    use iced::widget::slider;
+    let value = if cut {
+        dialog.cut_offset().unwrap_or(1.2)
+    } else {
+        super::length(&dialog.depth, 6).unwrap_or(1.5)
+    };
+    // Keep a useful travel for a typical storey. Explicit metre inputs
+    // (including negative offsets and larger values) are never clamped.
+    let range = if cut { -1.0..=4.0 } else { 0.01..=6.0 };
+    if dialog.pending || dialog.model.is_none() {
+        return iced::widget::space().height(16).into();
+    }
+    let track = slider(range, value, move |v| {
+        send(if cut {
+            Event::SlideHeight(v)
+        } else {
+            Event::SlideDepth(v)
+        })
+    })
+    .step(0.01)
+    .height(16)
+    .width(Fill)
+    .on_release(send(Event::Release))
+    .style(move |theme, status| {
+        let mut s = slider::default(theme, status).with_circular_handle(6.);
+        let c = if cut {
+            iced::Color::from_rgb8(210, 119, 25)
+        } else {
+            iced::Color::from_rgb8(19, 129, 181)
+        };
+        s.rail.backgrounds.0 = c.into();
+        s.handle.background = c.into();
+        s
+    });
+    iced::widget::stack![
+        track,
+        canvas(section::SliderPointer).height(Fill).width(Fill)
+    ]
+    .height(16)
+    .width(Fill)
+    .into()
+}
+
+pub(super) fn side(dialog: &IfcPlanDialog) -> Element<'_, Message> {
+    use iced::widget::button;
+    let p = &dialog.preview;
+    let mut layers = iced::widget::Stack::new().width(Fill).height(SIDE_HEIGHT);
+    if let Some((guide, (crop, padding))) = p
+        .guide
+        .as_ref()
+        .and_then(|g| g.image_layout(dialog).map(|layout| (g, layout)))
+    {
+        layers = layers.push(
+            container(
+                image(guide.side.clone())
+                    .crop(crop)
+                    .content_fit(iced::ContentFit::Fill)
+                    .width(Fill)
+                    .height(Fill),
+            )
+            .padding(padding),
+        );
+    }
+    let diagram = container(layers.push(canvas(section::Section(dialog)).width(Fill).height(Fill)))
+        .style(|_| container::Style {
+            background: Some(iced::Background::Color(iced::Color::from_rgb8(21, 32, 45))),
+            ..Default::default()
+        });
+    let mut title = row![text(crate::tr!("ifc2plan", "side").to_uppercase())
+        .width(Fill)
+        .size(10)
+        .style(super::super::pdf_dialogs::accent_text)]
+    .align_y(iced::Center);
+    if p.guide.is_some() && dialog.elevations().is_some() {
+        let label = if p.show_all {
+            crate::tr!("ifc2plan", "levels")
+        } else {
+            crate::tr!("ifc2plan", "all-height")
+        };
+        title = title.push(
+            button(text(label).size(11))
+                .padding([1, 4])
+                .style(button::text)
+                .on_press_maybe((!dialog.pending).then(|| send(Event::ToggleHeight))),
+        );
+    }
+    container(
+        column![
+            title,
+            diagram,
+            text(crate::tr!("ifc2plan", "drag-hint")).size(11)
+        ]
+        .spacing(4),
+    )
+    .width(Fill)
+    .padding([8, 12])
+    .style(super::super::pdf_dialogs::card_style)
+    .into()
+}
+
+pub(super) fn plan(dialog: &IfcPlanDialog) -> Element<'_, Message> {
+    let state = &dialog.preview;
+    let title = crate::tr!("ifc2plan", "preview");
+    let status = match state.status() {
+        "full" if state.full.as_ref().is_some_and(|p| p.is_empty()) => {
+            crate::tr!("ifc2plan", "no-lines")
+        }
+        "full" => crate::tr!("ifc2plan", "exact"),
+        "sketch" if state.settled => crate::tr!("ifc2plan", "refining"),
+        "sketch" => crate::tr!("ifc2plan", "sketch"),
+        "stale" => crate::tr!("ifc2plan", "updating"),
+        "error" => crate::tr!("ifc2plan", "failed"),
+        "idle" if dialog.model.is_none() => crate::tr!("ifc2plan", "reading"),
+        "idle" if dialog.selected.is_none() => crate::tr!("ifc2plan", "choose-storey"),
+        "idle" => crate::tr!("ifc2plan", "check-values"),
+        _ => crate::tr!("ifc2plan", "updating"),
+    };
+    let body: Element<'_, Message> = match &state.picture {
+        Some(picture) if state.view.is_some() => image::viewer(picture.image.clone())
+            .width(Fill)
+            .height(Fill)
+            .content_fit(iced::ContentFit::Contain)
+            .min_scale(1.)
+            .max_scale(8.)
+            .into(),
+        _ => container(
+            text(status.clone())
+                .size(12)
+                .color(iced::Color::from_rgb8(178, 208, 225)),
+        )
+        .center_x(Fill)
+        .center_y(Fill)
+        .into(),
+    };
+    let body = if !dialog.pending
+        && (state.failure.is_some()
+            || (state.full.is_none()
+                && state.sketched
+                && state.settled
+                && !state.exact_busy
+                && state.view.is_some()))
+    {
+        iced::widget::stack![
+            body,
+            container(
+                iced::widget::button(text(crate::tr!("ifc2plan", "retry-preview")).size(12))
+                    .on_press(send(Event::Refresh(Change::Release)))
+            )
+            .center_x(Fill)
+            .padding(10)
+        ]
+        .into()
+    } else {
+        body
+    };
+    let pane = container(body)
+        .width(Fill)
+        .height(338)
+        .style(|_| container::Style {
+            background: Some(iced::Background::Color(iced::Color::from_rgb8(21, 32, 45))),
+            ..Default::default()
+        });
+    let count = state
+        .picture
+        .as_ref()
+        .filter(|_| state.view.is_some() && state.picture_revision == Some(state.revision))
+        .map_or_else(String::new, |p| {
+            format!("{} {}", p.count, crate::tr!("ifc2plan", "strokes"))
+        });
+    let key = row![
+        text("━").color(iced::Color::from_rgb8(223, 139, 49)),
+        text(crate::tr!("ifc2plan", "cut-key")).size(11),
+        text("━").color(iced::Color::from_rgb8(95, 164, 215)),
+        text(crate::tr!("ifc2plan", "visible-key"))
+            .size(11)
+            .width(Fill),
+        text("+Y ↑   +X →").size(11),
+    ]
+    .spacing(5)
+    .align_y(iced::Center);
+    super::card(
+        title,
+        column![
+            row![text(status).size(12).width(Fill), text(count).size(11)].spacing(4),
+            pane,
+            key,
+            text(crate::tr!("ifc2plan", "zoom-hint")).size(11),
+        ]
+        .spacing(8),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ifc_plan::{load_model, TWO_WALLS_FIXTURE};
+
+    fn dialog() -> IfcPlanDialog {
+        let mut d = IfcPlanDialog::new("two-walls.ifc".into());
+        d.set_model(Arc::new(load_model(TWO_WALLS_FIXTURE).unwrap()));
+        d.pending = false;
+        d
+    }
+    fn finish(d: &mut IfcPlanDialog, job: (Ticket, Job)) -> Option<(Ticket, Job)> {
+        d.preview_step(Event::Finished(job.0, job.1.run())).0
+    }
+
+    #[test]
+    fn ifc_preview_drag_both_sliders_and_locator() {
+        use super::super::ImportDialogMsg;
+        use iced::{mouse, Event as Input, Point};
+        use iced_test::simulator::Simulator;
+        for kind in 0..4 {
+            let d = dialog();
+            let control: Element<'_, Message> = match kind {
+                0 | 1 => slider(&d, kind == 0),
+                _ => canvas(section::Section(&d)).width(Fill).height(Fill).into(),
+            };
+            let mut sim = Simulator::with_size(iced::Settings::default(), (240., 100.), control);
+            let start = match kind {
+                2 => [10., 45.],
+                3 => [230., 60.],
+                _ => [40., 8.],
+            };
+            sim.point_at(Point::new(start[0], start[1]));
+            sim.simulate([Input::Mouse(mouse::Event::ButtonPressed(
+                mouse::Button::Left,
+            ))]);
+            let position = Point::new(142., if kind < 2 { 8. } else { 79. });
+            sim.point_at(position);
+            sim.simulate([
+                Input::Mouse(mouse::Event::CursorMoved { position }),
+                Input::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+            ]);
+            let events = sim
+                .into_messages()
+                .filter_map(|m| match m {
+                    Message::ImportDialog(ImportDialogMsg::IfcPlan(IfcPlanMsg::Preview(e))) => {
+                        Some(e)
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            assert!(
+                matches!(events.last(), Some(Event::Release)),
+                "{kind}: {events:?}"
+            );
+            if kind < 2 {
+                assert!(matches!(events.first(), Some(Event::SliderPress)));
+            }
+            assert!(
+                events.iter().any(|e| matches!(
+                    (kind, e),
+                    (0, Event::SlideHeight(_))
+                        | (1, Event::SlideDepth(_))
+                        | (2, Event::MoveCut(_))
+                        | (3, Event::MoveBottom(_))
+                )),
+                "{kind}: {events:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn ifc_preview_keeps_latest_drag_and_rejects_late_exact() {
+        let mut d = dialog();
+        let prep = d.preview_step(Event::Refresh(Change::Release)).0.unwrap();
+        let light = finish(&mut d, prep).unwrap();
+        let exact = finish(&mut d, light).unwrap();
+        let base = d.reference_level().unwrap();
+        let a = d.preview_step(Event::MoveCut(base + 0.9)).0.unwrap();
+        assert!(d.preview_step(Event::MoveCut(base + 0.8)).0.is_none());
+        let frame = a.0.revision;
+        let b = finish(&mut d, a).unwrap();
+        assert_eq!(d.preview.picture_revision, Some(frame));
+        assert_ne!(d.preview.revision, frame);
+        assert_eq!(d.preview.status(), "stale");
+        assert!(finish(&mut d, b).is_none());
+        assert_eq!(d.preview.status(), "sketch");
+        assert!(!d
+            .preview
+            .can_insert(d.model.as_ref().unwrap(), d.elevations().unwrap()));
+        assert!(finish(&mut d, exact).is_none());
+        assert_eq!(d.preview.status(), "sketch");
+        let done = d.preview_step(Event::Release).0.unwrap();
+        assert_eq!(d.preview.status(), "sketch");
+        assert!(finish(&mut d, done).is_none());
+        assert_eq!(d.preview.status(), "full");
+        assert_eq!(d.cut_offset(), Some(0.8));
+        assert!(d
+            .preview
+            .can_insert(d.model.as_ref().unwrap(), d.elevations().unwrap()));
+        let z = d.elevations().unwrap().0;
+        let bottom = d.preview_step(Event::MoveBottom(z - 0.65)).0.unwrap();
+        assert_eq!(d.elevations(), Some((z, 0.65)));
+        assert!(finish(&mut d, bottom).is_none());
+        assert_eq!(d.preview.status(), "sketch");
+    }
+
+    #[test]
+    fn ifc_preview_freezes_on_release_until_latest_sketch_and_full() {
+        let mut d = dialog();
+        let prep = d.preview_step(Event::Refresh(Change::Release)).0.unwrap();
+        let sketch = finish(&mut d, prep).unwrap();
+        let full = finish(&mut d, sketch).unwrap();
+        assert!(finish(&mut d, full).is_none());
+        let shown = d.preview.picture_revision;
+        d.preview_step(Event::SliderPress);
+        let slow = d.preview_step(Event::SlideHeight(0.9)).0.unwrap();
+        assert!(d.preview_step(Event::SlideHeight(0.7)).0.is_none());
+        assert!(d.preview_step(Event::Release).0.is_none());
+        let current = finish(&mut d, slow).unwrap();
+        assert_eq!(d.preview.picture_revision, shown);
+        let full = finish(&mut d, current).unwrap();
+        assert_eq!(d.preview.status(), "sketch");
+        assert!(finish(&mut d, full).is_none());
+        assert_eq!(d.preview.status(), "full");
+        let (key, timer) = d.preview_step(Event::SlideDepth(2.5));
+        assert!(finish(&mut d, key.unwrap()).is_none());
+        assert!(d.preview_step(Event::Settled(timer.unwrap())).0.is_some());
+    }
+
+    #[test]
+    fn ifc_preview_depth_sets_the_locator_range_and_only_pointer_drag_locks_it() {
+        let mut d = dialog();
+        let prep = d.preview_step(Event::Refresh(Change::Release)).0.unwrap();
+        let sketch = finish(&mut d, prep).unwrap();
+        let exact = finish(&mut d, sketch).unwrap();
+        assert!(finish(&mut d, exact).is_none());
+        let guide = d.preview.guide.clone().unwrap();
+        let cut = d.elevations().unwrap().0;
+        let initial = guide.range(&d);
+        d.preview_step(Event::SliderPress);
+        let _ = d.preview_step(Event::SlideDepth(4.5));
+        let deep = guide.range(&d);
+        assert!(deep[0] < initial[0] && deep[0] < cut - 4.5);
+        let _ = d.preview_step(Event::Release);
+        let _ = d.preview_step(Event::MoveBottom(cut - 0.8));
+        assert_eq!(guide.range(&d), deep);
+        let _ = d.preview_step(Event::Release);
+        let close = guide.range(&d);
+        assert!(close[0] > initial[0] && close[0] < cut - 0.8);
+        let _ = d.preview_step(Event::ToggleHeight);
+        assert!(guide.range(&d)[0] <= guide.full_range[0]);
+        assert_eq!(d.elevations(), Some((cut, 0.8)));
+    }
+
+    #[test]
+    fn ifc_preview_rejects_closed_session_even_if_reopened_with_same_model() {
+        let mut d = dialog();
+        let prep = d.preview_step(Event::Refresh(Change::Release)).0.unwrap();
+        let sketch = finish(&mut d, prep).unwrap();
+        let exact = finish(&mut d, sketch).unwrap();
+        d.set_model(d.model.clone().unwrap());
+        let other = d.preview_step(Event::Refresh(Change::Release)).0.unwrap();
+        assert!(finish(&mut d, exact).is_none());
+        assert!(d.preview.full.is_none());
+        assert!(finish(&mut d, other).is_some());
+    }
+
+    #[test]
+    #[ignore = "interactive preview snapshots with a local model"]
+    fn ifc_preview_desktop_snapshots() {
+        use crate::ui::{modal::ModalSizing, window::ifc_plan::view};
+        use iced_test::simulator::Simulator;
+        let path = std::path::PathBuf::from(std::env::var_os("OCS_IFC_PREVIEW_MODEL").unwrap());
+        let folder = std::path::PathBuf::from(std::env::var_os("OCS_IFC_PREVIEW_OUTPUT").unwrap());
+        crate::i18n::set_language(crate::i18n::Language::NlNl).unwrap();
+        let mut d = IfcPlanDialog::new(path.file_name().unwrap().to_string_lossy().into_owned());
+        d.set_model(Arc::new(
+            crate::ifc_plan::load_model_for_xref(&std::fs::read(&path).unwrap(), &d.filename)
+                .unwrap(),
+        ));
+        d.selected = d
+            .choices
+            .iter()
+            .find(|c| c.label.contains("01_eerste"))
+            .or_else(|| d.choices.first())
+            .cloned();
+        d.drawing = "Plattegrond.dwg".into();
+        d.options.host_units = 4;
+        d.pending = false;
+        let snapshot = |d: &IfcPlanDialog, label: &str| {
+            let mut sim = Simulator::with_size(
+                iced::Settings::default(),
+                (1140., 630.),
+                view(d, ModalSizing::FILL),
+            );
+            sim.snapshot(&iced::Theme::Light)
+                .unwrap()
+                .matches_image(folder.join(label))
+                .unwrap();
+            let p = d.preview.picture.as_ref().unwrap();
+            println!(
+                "{label} {} {} lines {} ms",
+                d.preview.status(),
+                p.count,
+                p.elapsed_ms
+            );
+        };
+        let build = d.preview_step(Event::Refresh(Change::Drag)).0.unwrap();
+        let drag = finish(&mut d, build).unwrap();
+        assert!(finish(&mut d, drag).is_none());
+        snapshot(&d, "sketch");
+        let exact = d.preview_step(Event::Release).0.unwrap();
+        assert!(finish(&mut d, exact).is_none());
+        snapshot(&d, "full");
+        let zoom = d.preview.guide.as_ref().unwrap().range(&d);
+        assert!(d.preview_step(Event::ToggleHeight).0.is_none());
+        let g = d.preview.guide.as_ref().unwrap();
+        assert!(g.range(&d)[0] <= g.full_range[0]);
+        snapshot(&d, "overview");
+        assert!(d.preview_step(Event::ToggleHeight).0.is_none());
+        assert_eq!(d.preview.guide.as_ref().unwrap().range(&d), zoom);
+        assert_eq!(d.preview.status(), "full");
+        let top = d.elevations().unwrap().0;
+        let drag = d.preview_step(Event::MoveBottom(top - 4.52)).0.unwrap();
+        assert!(finish(&mut d, drag).is_none());
+        assert_eq!(d.preview.guide.as_ref().unwrap().range(&d), zoom);
+        snapshot(&d, "deep-sketch");
+        let exact = d.preview_step(Event::Release).0.unwrap();
+        assert!(finish(&mut d, exact).is_none());
+        let deep = d.preview.guide.as_ref().unwrap().range(&d);
+        assert!(deep[0] < top - 4.52 && deep[0] < zoom[0]);
+        snapshot(&d, "deep-full");
+    }
+}

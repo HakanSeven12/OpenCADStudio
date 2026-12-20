@@ -561,8 +561,14 @@ impl OpenCADStudio {
         }
         // What the message starts (a file read, a save, a pick) answers to
         // the same dialog, as it did while that dialog was modal.
-        self.update(inner)
-            .map(move |msg| Message::ToolWindowTask(kind, Box::new(msg)))
+        self.update(inner).map(move |msg| match msg {
+            // Some jobs (IFC file reads and previews) already address their
+            // own tool, since they can also start outside its window. Wrapping
+            // that route again would add one nested update and task stream
+            // for every successive frame of a continuous drag.
+            Message::ToolWindowTask(target, _) if target == kind => msg,
+            _ => Message::ToolWindowTask(kind, Box::new(msg)),
+        })
     }
 
     /// The answer of a task tool `kind` started: it runs with the tool swapped

@@ -1265,7 +1265,8 @@ mod xref_attach_read_tests {
         assert!(state.error.is_none(), "{:?}", state.error);
         let choice = state.choices[storey].clone();
         let level = choice.label.clone();
-        let _ = app.update(Message::ImportDialog(ImportDialogMsg::IfcPlan(IfcPlanMsg::Storey(choice))));
+        let select = app.update(Message::ImportDialog(ImportDialogMsg::IfcPlan(IfcPlanMsg::Storey(choice))));
+        app.drive_headless_task(select).unwrap();
         let task = app.update(Message::ImportDialog(ImportDialogMsg::IfcPlan(IfcPlanMsg::Import)));
         app.drive_headless_task(task).unwrap();
         if let Some(state) = app.dialogs.import_dialogs.ifc_plan.as_ref() {

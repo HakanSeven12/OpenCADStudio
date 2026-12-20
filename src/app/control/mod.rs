@@ -10,6 +10,21 @@ mod transport;
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) use transport::{serve_headless, subscribe};
 
+fn ifc_preview_info(dialog: &crate::ui::window::ifc_plan::IfcPlanDialog) -> Value {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let p = &dialog.preview;
+        json!({
+            "status":p.status(), "cut_and_depth":dialog.elevations(),
+            "lines":p.picture.as_ref().map(|f| f.count),
+            "elapsed_ms":p.picture.as_ref().map(|f| f.elapsed_ms),
+            "error":p.failure
+        })
+    }
+    #[cfg(target_arch = "wasm32")]
+    { let _ = dialog; Value::Null }
+}
+
 pub(super) fn session_id() -> &'static str {
     static ID: OnceLock<String> = OnceLock::new();
     ID.get_or_init(|| {
@@ -716,6 +731,7 @@ impl OpenCADStudio {
                 "storeys":d.model.as_ref().map_or(Vec::new(),|m|m.storeys.iter().enumerate().map(|(i,s)|json!({"index":i,"name":s.name,"global_id":s.global_id,"elevation":s.elevation})).collect()),
                 "storey":d.selected.as_ref().map(|c|c.index),"height":d.height,"depth":d.depth,
                 "object_layers":d.model.as_ref().map(|m|m.object_layers()),
+                "preview":ifc_preview_info(d),
                 "rotation":d.options.rotation,
                 "coordinate_units":d.coordinate_unit(),"plan_units":"m","output":format!("{:?}", d.options.output),"layers":format!("{:?}", d.options.layers),
                 "placement":format!("{:?}", d.options.location),"x":d.options.x,"y":d.options.y})),

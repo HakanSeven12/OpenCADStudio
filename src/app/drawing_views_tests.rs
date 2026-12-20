@@ -1,4 +1,4 @@
-//! Tests of the drawing views (VIEWBASE, VIEWPROJ, VIEWSECTION, VIEWUPDATE).
+//! Tests of the drawing views (VIEWBASE, VIEWPROJ, VIEWSECTION, VIEWDETAIL, VIEWUPDATE).
 
 use super::*;
 use crate::command::StepInput;
@@ -1076,4 +1076,258 @@ fn isometric_views_and_mixed_scales_are_refused() {
     assert_eq!(app.drawing_view_measure(i), ViewMeasure::Mixed);
     let _ = app.feed_command(StepInput::Point(DVec3::new(200.0, 110.0, 0.0)));
     assert!(dimensions(&app).is_empty());
+}
+
+// ---------------------------------------------------------------------------------------------
+// Detail views
+// ---------------------------------------------------------------------------------------------
+
+fn paper_line(a: DVec2, b: DVec2) -> r::Curve {
+    r::Curve::Line {
+        start: [a.x, a.y, 0.0],
+        end: [b.x, b.y, 0.0],
+    }
+}
+
+fn point_at(curve: &r::Curve, t: f64) -> DVec2 {
+    let p = ocs_solid::geometry::point_on(curve, t).unwrap();
+    DVec2::new(p[0], p[1])
+}
+
+#[test]
+fn a_line_through_the_detail_circle_keeps_its_middle() {
+    let end = DVec2::new(10.0, 0.0);
+    let curve = paper_line(DVec2::new(-10.0, 0.0), end);
+    // The line runs over [0, 1] or over its length, as the kernel parameterises lines.
+    let last = if point_at(&curve, 1.0).distance(end) < 1e-9 {
+        1.0
+    } else {
+        20.0
+    };
+    let span = [0.0, last];
+    let pieces = inside_circle(&curve, span, DVec2::ZERO, 5.0);
+    assert_eq!(pieces.len(), 1, "{pieces:?}");
+    let a = point_at(&curve, pieces[0][0]);
+    let b = point_at(&curve, pieces[0][1]);
+    assert!(a.distance(DVec2::new(-5.0, 0.0)) < 1e-9, "{a:?}");
+    assert!(b.distance(DVec2::new(5.0, 0.0)) < 1e-9, "{b:?}");
+    // A line that passes by is dropped.
+    let away = paper_line(DVec2::new(-10.0, 6.0), DVec2::new(10.0, 6.0));
+    assert!(inside_circle(&away, span, DVec2::ZERO, 5.0).is_empty());
+}
+
+#[test]
+fn a_circle_crossing_the_detail_circle_keeps_the_arc_inside() {
+    let tau = std::f64::consts::TAU;
+    // A circle of radius 10 round (10, 0) and the detail circle of radius 10 round the
+    // origin: they cross at (5, ±8.66), the part inside runs through (0, 0).
+    let curve = r::Curve::Circle {
+        frame: r::Frame {
+            origin: [10.0, 0.0, 0.0],
+            x_axis: [1.0, 0.0, 0.0],
+            y_axis: [0.0, 1.0, 0.0],
+        },
+        radius: 10.0,
+    };
+    let pieces = inside_circle(&curve, [0.0, tau], DVec2::ZERO, 10.0);
+    let sweep: f64 = pieces.iter().map(|s| s[1] - s[0]).sum();
+    assert!((sweep - tau / 3.0).abs() < 1e-9, "{pieces:?}");
+    for span in &pieces {
+        let mid = point_at(&curve, 0.5 * (span[0] + span[1]));
+        assert!(mid.length() <= 10.0 + 1e-9, "{mid:?}");
+    }
+    // A circle wholly inside stays whole.
+    let small = r::Curve::Circle {
+        frame: r::Frame {
+            origin: [1.0, 0.0, 0.0],
+            x_axis: [1.0, 0.0, 0.0],
+            y_axis: [0.0, 1.0, 0.0],
+        },
+        radius: 2.0,
+    };
+    assert_eq!(
+        inside_circle(&small, [0.0, tau], DVec2::ZERO, 10.0),
+        vec![[0.0, tau]]
+    );
+}
+
+/// The detail of the corner of the block at (0, 0) in the top view: a circle of 50 mm drawn
+/// at 1:2.
+fn corner_detail() -> ViewSpec {
+    let frame = Orientation::Top.frame();
+    let mut spec = ViewSpec::new(ViewKind::Detail, frame, DVec3::new(0.0, 0.0, 150.0), 0.5);
+    spec.id = 2;
+    spec.parent = 1;
+    spec.hidden = false;
+    spec.cut_origin = spec.anchor;
+    spec.cut_ends = [spec.anchor, spec.anchor + frame.x * 50.0];
+    spec.label = "A".into();
+    spec
+}
+
+#[test]
+fn a_detail_shows_only_what_lies_inside_its_circle() {
+    let spec = corner_detail();
+    let geometry = view_geometry(&[block_with_hole()], &spec).unwrap();
+    assert!(!geometry.visible.is_empty());
+    // The two edges at the corner, 25 long on paper (50 mm at 1:2) from the circle's centre.
+    let lines = lines_of(&geometry.visible);
+    assert!(
+        has_line(&lines, DVec2::ZERO, DVec2::new(25.0, 0.0)),
+        "{lines:?}"
+    );
+    assert!(
+        has_line(&lines, DVec2::ZERO, DVec2::new(0.0, 25.0)),
+        "{lines:?}"
+    );
+    // Nothing reaches out of the circle, and the hole (far away) is not drawn.
+    let (lo, hi) = geometry.extents.unwrap();
+    assert!(
+        lo.min_element() >= -25.0 - 1e-6 && hi.max_element() <= 25.0 + 1e-6,
+        "{lo:?} {hi:?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .all(|(a, b)| a.length() <= 25.0 + 1e-6 && b.length() <= 25.0 + 1e-6),
+        "{lines:?}"
+    );
+    assert!(geometry
+        .visible
+        .iter()
+        .all(|e| !matches!(e, EntityType::Circle(_) | EntityType::Arc(_))));
+    // The definition survives its XDATA.
+    let back = ViewSpec::from_xdata(&spec.to_xdata()).unwrap();
+    assert_eq!(back.kind, ViewKind::Detail);
+    assert!(close(back.cut_ends[1], spec.cut_ends[1]));
+    let (centre, radius) = detail_circle(&back);
+    assert!(centre.length() < 1e-9 && (radius - 25.0).abs() < 1e-9);
+}
+
+#[test]
+fn a_detail_cannot_be_taken_of_a_section_or_a_marking() {
+    let mut spec = corner_detail();
+    assert!(detail_parent(&spec).is_ok());
+    for kind in [ViewKind::Section, ViewKind::Cut, ViewKind::Mark] {
+        spec.kind = kind;
+        assert!(detail_parent(&spec).is_err(), "{kind:?}");
+    }
+}
+
+#[test]
+fn viewdetail_circles_the_corner_and_places_it_twice_as_large() {
+    let (mut app, _) = app_with_block();
+    let _ = app.on_layout_switch("Layout1".into());
+    let i = app.active_tab;
+    let _ = app.dispatch_command("VIEWBASE");
+    let _ = app.feed_command(StepInput::Text("O".into()));
+    let _ = app.feed_command(StepInput::Text("T".into()));
+    let _ = app.feed_command(StepInput::Text("S".into()));
+    let _ = app.feed_command(StepInput::Text("1:10".into()));
+    let _ = app.feed_command(StepInput::Point(DVec3::new(100.0, 150.0, 0.0)));
+    let _ = app.feed_command(StepInput::Text("X".into()));
+    let base = views(&app)[0].clone();
+    // The block's corner at (600, 400) is at (130, 170) on paper; a circle of 5 (50 mm).
+    let _ = app.dispatch_command("VIEWDETAIL");
+    let _ = app.feed_command(StepInput::EntityPick(
+        base.handle,
+        DVec3::new(100.0, 150.0, 0.0),
+    ));
+    let _ = app.feed_command(StepInput::Point(DVec3::new(130.0, 170.0, 0.0)));
+    let _ = app.feed_command(StepInput::Point(DVec3::new(135.0, 170.0, 0.0)));
+    let _ = app.feed_command(StepInput::Point(DVec3::new(220.0, 100.0, 0.0)));
+    let placed = views(&app);
+    let detail = placed
+        .iter()
+        .find(|v| v.spec.kind == ViewKind::Detail)
+        .expect("detail view");
+    let mark = placed
+        .iter()
+        .find(|v| v.spec.kind == ViewKind::Mark)
+        .expect("detail mark");
+    // Twice the parent's scale, labelled A, its mark on the parent.
+    assert!((detail.spec.scale - 0.2).abs() < EPS);
+    assert_eq!(detail.spec.label, "A");
+    assert!(close(detail.spec.anchor, DVec3::new(600.0, 400.0, 150.0)));
+    assert!(mark.at.distance(base.at) < EPS && mark.spec.section == detail.spec.id);
+    let doc = &app.tabs[i].scene.session.document;
+    let members: Vec<EntityType> = doc.entities_in_block(&detail.block).cloned().collect();
+    assert!(members
+        .iter()
+        .any(|e| matches!(e, EntityType::Text(t) if t.value == "DETAIL A")));
+    assert!(members
+        .iter()
+        .any(|e| matches!(e, EntityType::Text(t) if t.value == "SCALE 1 : 5")));
+    // The border: a circle of 10 (50 mm at 1:5) round the insertion point.
+    assert!(members.iter().any(|e| matches!(e,
+        EntityType::Circle(c) if (c.radius - 10.0).abs() < 1e-9 && c.center.x.abs() < 1e-9)));
+    let lines = lines_of(&members);
+    assert!(
+        has_line(&lines, DVec2::ZERO, DVec2::new(-10.0, 0.0)),
+        "{lines:?}"
+    );
+    // On the parent: the circle (5 on its paper) and the letter.
+    let marks: Vec<EntityType> = doc.entities_in_block(&mark.block).cloned().collect();
+    assert!(marks.iter().any(|e| matches!(e,
+        EntityType::Circle(c) if (c.radius - 5.0).abs() < 1e-9
+            && (c.center.x - 30.0).abs() < 1e-9 && (c.center.y - 20.0).abs() < 1e-9)));
+    assert!(marks
+        .iter()
+        .any(|e| matches!(e, EntityType::Text(t) if t.value == "A")));
+    // A section after it takes the next letter; VIEWUPDATE draws the detail and its mark.
+    assert_eq!(app.next_label(i, &views(&app)), "B");
+    assert_eq!(app.update_drawing_views(i, true), Ok(3));
+    let again = views(&app);
+    assert!(again
+        .iter()
+        .any(|v| v.spec.kind == ViewKind::Mark && v.at.distance(base.at) < EPS));
+}
+
+#[test]
+fn viewdetail_takes_a_typed_radius_and_scale() {
+    let (mut app, _) = app_with_block();
+    let _ = app.on_layout_switch("Layout1".into());
+    let _ = app.dispatch_command("VIEWBASE");
+    let _ = app.feed_command(StepInput::Text("O".into()));
+    let _ = app.feed_command(StepInput::Text("T".into()));
+    let _ = app.feed_command(StepInput::Text("S".into()));
+    let _ = app.feed_command(StepInput::Text("1:10".into()));
+    let _ = app.feed_command(StepInput::Point(DVec3::new(100.0, 150.0, 0.0)));
+    let _ = app.feed_command(StepInput::Text("X".into()));
+    let base = views(&app)[0].clone();
+    let _ = app.dispatch_command("VIEWDETAIL");
+    let _ = app.feed_command(StepInput::EntityPick(
+        base.handle,
+        DVec3::new(100.0, 150.0, 0.0),
+    ));
+    // Round the hole (at the view's centre), radius 12 on paper, drawn at 1:2.
+    let _ = app.feed_command(StepInput::Point(DVec3::new(100.0, 150.0, 0.0)));
+    let _ = app.feed_command(StepInput::Text("12".into()));
+    let _ = app.feed_command(StepInput::Text("S".into()));
+    let _ = app.feed_command(StepInput::Text("1:2".into()));
+    let _ = app.feed_command(StepInput::Point(DVec3::new(250.0, 150.0, 0.0)));
+    let detail = views(&app)
+        .into_iter()
+        .find(|v| v.spec.kind == ViewKind::Detail)
+        .expect("detail view");
+    assert!((detail.spec.scale - 0.5).abs() < EPS);
+    let (centre, radius) = detail_circle(&detail.spec);
+    assert!(
+        centre.length() < 1e-9 && (radius - 60.0).abs() < 1e-9,
+        "{radius}"
+    );
+    // The hole (radius 100 mm) is 50 on paper at 1:2, whole inside the circle of 60.
+    let doc = &app.tabs[app.active_tab].scene.session.document;
+    let round: f64 = doc
+        .entities_in_block(&detail.block)
+        .filter(|e| e.common().layer == LAYER_VISIBLE)
+        .filter_map(|e| match e {
+            EntityType::Circle(c) if (c.radius - 50.0).abs() < 1e-6 => Some(std::f64::consts::TAU),
+            EntityType::Arc(a) if (a.radius - 50.0).abs() < 1e-6 => {
+                Some((a.end_angle - a.start_angle).rem_euclid(std::f64::consts::TAU))
+            }
+            _ => None,
+        })
+        .sum();
+    assert!((round - std::f64::consts::TAU).abs() < 1e-6, "{round}");
 }

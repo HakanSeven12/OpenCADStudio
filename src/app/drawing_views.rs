@@ -1,7 +1,8 @@
 //! Drawing views of the 3D model on a layout, as drawing views are commonly made:
 //! VIEWBASE (a base view and its projected views), VIEWPROJ (more projected views of a view),
-//! VIEWSECTION (a full section through a view), VIEWUPDATE (regenerate the views after the
-//! model changed) and VIEWUPDATEAUTO (regenerate them on their own when a layout opens).
+//! VIEWSECTION (a full section through a view), VIEWDETAIL (an enlarged detail of a circled
+//! part of a view), VIEWUPDATE (regenerate the views after the model changed) and
+//! VIEWUPDATEAUTO (regenerate them on their own when a layout opens).
 //!
 //! A view is an INSERT on the layout of a block that holds its 2D geometry: the visible edges
 //! (layer MD_Visible), the hidden edges (MD_Hidden, dashed), the section hatch (MD_Hatch) and
@@ -10,7 +11,8 @@
 //! solids it shows, so VIEWUPDATE can draw it again from the model. The geometry comes from the
 //! kernel's exact hidden-line projection ([`ocs_solid::model::projected_view`]); a section cuts
 //! the solids with [`ocs_solid::model::slice`] and hatches the exact plane section
-//! ([`ocs_solid::model::plane_section`]).
+//! ([`ocs_solid::model::plane_section`]). A detail draws its parent's projection at its own
+//! scale and keeps what lies inside its circle.
 
 use std::fmt::Write as _;
 use std::hash::Hasher as _;
@@ -63,6 +65,10 @@ pub(crate) enum ViewKind {
     Section,
     /// The cutting-plane line of a section, drawn on the section's parent view.
     Cut,
+    /// An enlarged detail of a circled part of its parent view.
+    Detail,
+    /// The circle and letter of a detail, drawn on the detail's parent view.
+    Mark,
 }
 
 impl ViewKind {
@@ -72,6 +78,23 @@ impl ViewKind {
             ViewKind::Projected => "PROJ",
             ViewKind::Section => "SECTION",
             ViewKind::Cut => "CUT",
+            ViewKind::Detail => "DETAIL",
+            ViewKind::Mark => "MARK",
+        }
+    }
+
+    /// Whether this is a marking drawn on another view (a cutting line or a detail's circle)
+    /// rather than a view of the model.
+    pub(crate) fn is_marking(self) -> bool {
+        matches!(self, ViewKind::Cut | ViewKind::Mark)
+    }
+
+    /// The kind of view a marking belongs to.
+    fn marked(self) -> Option<ViewKind> {
+        match self {
+            ViewKind::Cut => Some(ViewKind::Section),
+            ViewKind::Mark => Some(ViewKind::Detail),
+            _ => None,
         }
     }
     fn parse(text: &str) -> Option<Self> {
@@ -80,6 +103,8 @@ impl ViewKind {
             "PROJ" => ViewKind::Projected,
             "SECTION" => ViewKind::Section,
             "CUT" => ViewKind::Cut,
+            "DETAIL" => ViewKind::Detail,
+            "MARK" => ViewKind::Mark,
             _ => return None,
         })
     }
@@ -289,11 +314,12 @@ pub(crate) struct ViewSpec {
     pub sources: Vec<Handle>,
     /// A section's cutting plane: a point on it (its normal is the frame's sight).
     pub cut_origin: DVec3,
-    /// A section's cutting line on its parent, as model points (a section and its cut line).
+    /// A section's cutting line on its parent, as model points (a section and its cut line);
+    /// for a detail and its mark, the circle's centre and a point on the circle.
     pub cut_ends: [DVec3; 2],
-    /// A section's identifier ("A").
+    /// A section's or a detail's identifier ("A").
     pub label: String,
-    /// The section a cut line belongs to.
+    /// The section a cut line belongs to, or the detail a mark belongs to.
     pub section: u32,
     /// A fingerprint of the solids the view was last drawn from.
     pub fingerprint: u64,
@@ -822,6 +848,127 @@ fn merged_arcs(curves: &[(r::Curve, [f64; 2])]) -> Vec<(r::Curve, [f64; 2])> {
     plain
 }
 
+/// A detail's circle on its own paper: the centre (around the insertion point) and the radius.
+pub(crate) fn detail_circle(spec: &ViewSpec) -> (DVec2, f64) {
+    let centre = spec.frame.paper(spec.cut_ends[0], spec.anchor, spec.scale);
+    let radius = spec.cut_ends[0].distance(spec.cut_ends[1]) * spec.scale;
+    (centre, radius)
+}
+
+/// The parts of `span` over which paper curve `curve` (z = 0) lies inside the circle of
+/// `radius` round `centre`, in order. Exact for lines and circles; other curves are sampled
+/// finely and their crossings found by halving.
+pub(crate) fn inside_circle(
+    curve: &r::Curve,
+    span: [f64; 2],
+    centre: DVec2,
+    radius: f64,
+) -> Vec<[f64; 2]> {
+    let tau = std::f64::consts::TAU;
+    let at = |t: f64| ocs_solid::geometry::point_on(curve, t).map(|p| DVec2::new(p[0], p[1]));
+    let inside = |p: DVec2| p.distance(centre) <= radius;
+    let tiny = 1e-12 * (1.0 + (span[1] - span[0]).abs());
+    match curve {
+        r::Curve::Line { .. } => {
+            let (Some(p), Some(q)) = (at(span[0]), at(span[1])) else {
+                return Vec::new();
+            };
+            let d = q - p;
+            let a = d.length_squared();
+            if a < 1e-24 {
+                return if inside(p) { vec![span] } else { Vec::new() };
+            }
+            let f = p - centre;
+            let b = 2.0 * d.dot(f);
+            let c = f.length_squared() - radius * radius;
+            let disc = b * b - 4.0 * a * c;
+            if disc <= 0.0 {
+                return Vec::new();
+            }
+            let root = disc.sqrt();
+            let lo = ((-b - root) / (2.0 * a)).max(0.0);
+            let hi = ((-b + root) / (2.0 * a)).min(1.0);
+            if hi - lo <= 1e-12 {
+                return Vec::new();
+            }
+            let t = |s: f64| span[0] + s * (span[1] - span[0]);
+            vec![[t(lo), t(hi)]]
+        }
+        r::Curve::Circle { frame, radius: rho } => {
+            let o = DVec2::new(frame.origin[0], frame.origin[1]);
+            let x = DVec2::new(frame.x_axis[0], frame.x_axis[1]);
+            let y = DVec2::new(frame.y_axis[0], frame.y_axis[1]);
+            let gap = o.distance(centre);
+            if gap + rho <= radius {
+                return vec![span];
+            }
+            if gap >= rho + radius || gap + radius <= *rho {
+                return Vec::new();
+            }
+            // Inside over the angles within `half` of the direction to the centre.
+            let toward = centre - o;
+            let mid = toward.dot(y).atan2(toward.dot(x));
+            let cos =
+                ((rho * rho + gap * gap - radius * radius) / (2.0 * rho * gap)).clamp(-1.0, 1.0);
+            let half = cos.acos();
+            let mut out = Vec::new();
+            for k in -2..=2 {
+                let lo = (mid - half + k as f64 * tau).max(span[0]);
+                let hi = (mid + half + k as f64 * tau).min(span[1]);
+                if hi - lo > tiny {
+                    out.push([lo, hi]);
+                }
+            }
+            out.sort_by(|a, b| a[0].total_cmp(&b[0]));
+            out
+        }
+        _ => {
+            const SAMPLES: usize = 256;
+            let Some(points) = ocs_solid::geometry::points_on(curve, span, SAMPLES) else {
+                return Vec::new();
+            };
+            let t_of = |k: usize| span[0] + (span[1] - span[0]) * k as f64 / SAMPLES as f64;
+            // The parameter between `a` (inside when `a_in`) and `b` where the curve crosses.
+            let crossing = |mut a: f64, mut b: f64, a_in: bool| {
+                for _ in 0..48 {
+                    let m = 0.5 * (a + b);
+                    match at(m) {
+                        Some(p) if inside(p) == a_in => a = m,
+                        _ => b = m,
+                    }
+                }
+                0.5 * (a + b)
+            };
+            let flags: Vec<bool> = points
+                .iter()
+                .map(|p| inside(DVec2::new(p[0], p[1])))
+                .collect();
+            let mut out = Vec::new();
+            let mut start = flags[0].then_some(span[0]);
+            for k in 1..flags.len() {
+                match (flags[k - 1], flags[k]) {
+                    (false, true) => start = Some(crossing(t_of(k), t_of(k - 1), true)),
+                    (true, false) => {
+                        let end = crossing(t_of(k - 1), t_of(k), true);
+                        if let Some(s) = start.take() {
+                            if end - s > tiny {
+                                out.push([s, end]);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(s) = start {
+                if span[1] - s > tiny {
+                    out.push([s, span[1]]);
+                }
+            }
+            out
+        }
+    }
+}
+
 /// What a view draws, in paper units around its insertion point.
 #[derive(Default)]
 pub(crate) struct ViewGeometry {
@@ -883,6 +1030,8 @@ pub(crate) fn view_geometry(breps: &[Brep], spec: &ViewSpec) -> Result<ViewGeome
         breps.to_vec()
     };
     let mut geometry = ViewGeometry::default();
+    // A detail keeps what lies inside its circle (on paper, around its insertion point).
+    let window = (spec.kind == ViewKind::Detail).then(|| detail_circle(spec));
     if !shown.is_empty() {
         let projection = ocs_solid::model::projected_view(
             &shown,
@@ -900,15 +1049,21 @@ pub(crate) fn view_geometry(breps: &[Brep], spec: &ViewSpec) -> Result<ViewGeome
                 let Some(curve) = screen_curve(&curve, shift, spec.scale) else {
                     continue;
                 };
-                if let Some(samples) = ocs_solid::geometry::points_on(&curve, *span, 8) {
-                    for p in samples {
-                        grow(extents, DVec2::new(p[0], p[1]));
+                let pieces = match window {
+                    Some((centre, radius)) => inside_circle(&curve, *span, centre, radius),
+                    None => vec![*span],
+                };
+                for span in &pieces {
+                    if let Some(samples) = ocs_solid::geometry::points_on(&curve, *span, 8) {
+                        for p in samples {
+                            grow(extents, DVec2::new(p[0], p[1]));
+                        }
                     }
-                }
-                if let Some(entity) =
-                    super::solid_edit_ops::curve_entity(&curve, *span, DVec3::ZERO)
-                {
-                    out.push(with_layer(entity, layer));
+                    if let Some(entity) =
+                        super::solid_edit_ops::curve_entity(&curve, *span, DVec3::ZERO)
+                    {
+                        out.push(with_layer(entity, layer));
+                    }
                 }
             }
         };
@@ -1038,6 +1193,52 @@ fn section_label(spec: &ViewSpec, extents: Option<(DVec2, DVec2)>) -> Vec<Entity
             DVec2::new(x, top - LABEL_HEIGHT - 2.0),
             SCALE_HEIGHT,
         ),
+    ]
+}
+
+/// The label under a detail view: "DETAIL B" and its scale.
+fn detail_label(spec: &ViewSpec) -> Vec<EntityType> {
+    let (centre, radius) = detail_circle(spec);
+    let top = centre.y - radius - 6.0;
+    vec![
+        text(
+            &crate::tf!("DETAIL {}", spec.label),
+            DVec2::new(centre.x, top),
+            LABEL_HEIGHT,
+        ),
+        text(
+            &crate::tf!("SCALE {}", scale_text(spec.scale).replace(':', " : ")),
+            DVec2::new(centre.x, top - LABEL_HEIGHT - 2.0),
+            SCALE_HEIGHT,
+        ),
+    ]
+}
+
+fn circle(centre: DVec2, radius: f64, layer: &str) -> EntityType {
+    let mut circle = document::entities::Circle::new();
+    circle.center = Vector3::new(centre.x, centre.y, 0.0);
+    circle.radius = radius;
+    with_layer(EntityType::Circle(circle), layer)
+}
+
+/// The mark of a detail on its parent view, in the parent's paper units around the parent's
+/// insertion point: the circle round the part shown enlarged and the detail's letter outside
+/// it, up and to the right.
+fn detail_mark(parent: &ViewSpec, detail: &ViewSpec) -> Vec<EntityType> {
+    let centre = parent
+        .frame
+        .paper(detail.cut_ends[0], parent.anchor, parent.scale);
+    let radius = detail.cut_ends[0].distance(detail.cut_ends[1]) * parent.scale;
+    if radius <= 0.0 || !radius.is_finite() {
+        return Vec::new();
+    }
+    let corner = DVec2::splat(std::f64::consts::FRAC_1_SQRT_2);
+    let letter = centre
+        + corner * (radius + 1.5 + LETTER_HEIGHT * 0.5)
+        + DVec2::new(0.0, LETTER_HEIGHT * 0.5);
+    vec![
+        circle(centre, radius, LAYER_ANNOTATION),
+        text(&detail.label, letter, LETTER_HEIGHT),
     ]
 }
 
@@ -1277,6 +1478,14 @@ enum Request {
         b: DVec2,
         at: DVec2,
     },
+    Detail {
+        parent: Handle,
+        /// The circle on the parent's paper.
+        centre: DVec2,
+        radius: f64,
+        scale: f64,
+        at: DVec2,
+    },
 }
 
 thread_local! {
@@ -1356,7 +1565,7 @@ impl OpenCADStudio {
     }
 
     /// The drawing view a block reference (or a block reference on the way to it) is; a
-    /// section's cutting line is not a view.
+    /// section's cutting line and a detail's mark are not views.
     fn drawing_view_of(
         &self,
         i: usize,
@@ -1368,7 +1577,7 @@ impl OpenCADStudio {
                 return None;
             };
             let spec = ViewSpec::from_xdata(insert.common.extended_data.get_record(APP)?)?;
-            (spec.kind != ViewKind::Cut).then_some(spec)
+            (!spec.kind.is_marking()).then_some(spec)
         })
     }
 
@@ -1497,16 +1706,23 @@ impl OpenCADStudio {
         spec: &ViewSpec,
         all_views: &[PlacedView],
     ) -> Result<(Vec<EntityType>, u64), String> {
-        if spec.kind == ViewKind::Cut {
-            let section = all_views
+        if let Some(marked) = spec.kind.marked() {
+            let owner = all_views
                 .iter()
-                .find(|v| v.spec.kind == ViewKind::Section && v.spec.id == spec.section)
-                .ok_or_else(|| crate::t!("its section view is gone").into_owned())?;
+                .find(|v| v.spec.kind == marked && v.spec.id == spec.section)
+                .ok_or_else(|| match marked {
+                    ViewKind::Detail => crate::t!("its detail view is gone").into_owned(),
+                    _ => crate::t!("its section view is gone").into_owned(),
+                })?;
             let parent = all_views
                 .iter()
-                .find(|v| v.spec.id == spec.parent && v.spec.kind != ViewKind::Cut)
+                .find(|v| v.spec.id == spec.parent && !v.spec.kind.is_marking())
                 .ok_or_else(|| crate::t!("its parent view is gone").into_owned())?;
-            return Ok((cut_line(&parent.spec, &section.spec), 0));
+            let marking = match marked {
+                ViewKind::Detail => detail_mark(&parent.spec, &owner.spec),
+                _ => cut_line(&parent.spec, &owner.spec),
+            };
+            return Ok((marking, 0));
         }
         let solids = self.model_solids(i, &spec.sources);
         if solids.is_empty() {
@@ -1521,6 +1737,16 @@ impl OpenCADStudio {
         if spec.kind == ViewKind::Section {
             contents.extend(section_label(spec, geometry.extents));
         }
+        if spec.kind == ViewKind::Detail {
+            if contents.is_empty() {
+                return Err(
+                    crate::t!("nothing of the model lies inside the detail circle").into_owned(),
+                );
+            }
+            let (centre, radius) = detail_circle(spec);
+            contents.push(circle(centre, radius, LAYER_ANNOTATION));
+            contents.extend(detail_label(spec));
+        }
         if contents.is_empty() {
             return Err(crate::t!("nothing of the model is seen in this view").into_owned());
         }
@@ -1532,10 +1758,10 @@ impl OpenCADStudio {
         let views = self.placed_views(i);
         let (contents, print) = self.view_contents(i, &spec, &views)?;
         spec.fingerprint = print;
-        let stem = if spec.kind == ViewKind::Cut {
-            "_OCSCUT"
-        } else {
-            "_OCSVIEW"
+        let stem = match spec.kind {
+            ViewKind::Cut => "_OCSCUT",
+            ViewKind::Mark => "_OCSMARK",
+            _ => "_OCSVIEW",
         };
         let name = self.unused_block_name(i, stem);
         let scene = &mut self.tabs[i].scene;
@@ -1561,7 +1787,7 @@ impl OpenCADStudio {
         let (contents, print) = self.view_contents(i, &view.spec, all_views)?;
         let parent_at = all_views
             .iter()
-            .find(|v| v.spec.id == view.spec.parent && v.spec.kind != ViewKind::Cut)
+            .find(|v| v.spec.id == view.spec.parent && !v.spec.kind.is_marking())
             .map(|v| v.at);
         let scene = &mut self.tabs[i].scene;
         scene.redefine_block_raw(&view.block, Vector3::ZERO, contents)?;
@@ -1570,7 +1796,7 @@ impl OpenCADStudio {
         else {
             return Ok(());
         };
-        if view.spec.kind == ViewKind::Cut {
+        if view.spec.kind.is_marking() {
             if let Some(at) = parent_at {
                 insert.insert_point = Vector3::new(at.x, at.y, insert.insert_point.z);
             }
@@ -1666,12 +1892,7 @@ impl OpenCADStudio {
                         .push_error(&crate::t!("VIEWSECTION: the parent view is gone."));
                     return Task::none();
                 };
-                let used: Vec<String> = views.iter().map(|v| v.spec.label.clone()).collect();
-                let label = LABELS
-                    .iter()
-                    .find(|l| !used.iter().any(|u| u == *l))
-                    .map(|l| l.to_string())
-                    .unwrap_or_else(|| format!("S{}", self.next_view_id(i)));
+                let label = self.next_label(i, &views);
                 let Some((spec, at)) = section_spec(&parent_view, a, b, at, label) else {
                     self.command_line.push_error(&crate::t!(
                         "VIEWSECTION: the cutting line must have length."
@@ -1709,7 +1930,65 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
+            Request::Detail {
+                parent,
+                centre,
+                radius,
+                scale,
+                at,
+            } => {
+                let views = self.placed_views(i);
+                let Some(parent_view) = views.iter().find(|v| v.handle == parent).cloned() else {
+                    self.command_line
+                        .push_error(&crate::t!("VIEWDETAIL: the parent view is gone."));
+                    return Task::none();
+                };
+                let label = self.next_label(i, &views);
+                let Some(spec) = detail_spec(&parent_view, centre, radius, scale, label) else {
+                    self.command_line
+                        .push_error(&crate::t!("VIEWDETAIL: the circle must have a size."));
+                    return Task::none();
+                };
+                self.push_undo_snapshot(i, "VIEWDETAIL");
+                self.ensure_view_styles(i);
+                let mut spec = spec;
+                spec.id = self.next_view_id(i);
+                match self.place_view(i, spec.clone(), at) {
+                    Ok(_) => {
+                        let mut mark = spec.clone();
+                        mark.kind = ViewKind::Mark;
+                        mark.section = spec.id;
+                        mark.parent = parent_view.spec.id;
+                        mark.id = spec.id + 1;
+                        if let Err(error) = self.place_view(i, mark, parent_view.at) {
+                            self.command_line.push_error(&crate::tf!(
+                                "VIEWDETAIL: the detail circle: {}.",
+                                error
+                            ));
+                        }
+                        self.finish_view_edit(i);
+                        self.command_line.push_output(&crate::tf!(
+                            "VIEWDETAIL: detail {} placed (scale {}).",
+                            spec.label,
+                            scale_text(spec.scale)
+                        ));
+                    }
+                    Err(error) => self
+                        .command_line
+                        .push_error(&crate::tf!("VIEWDETAIL: {}.", error)),
+                }
+                Task::none()
+            }
         }
+    }
+
+    /// The first identifier no section or detail uses yet.
+    fn next_label(&self, i: usize, views: &[PlacedView]) -> String {
+        LABELS
+            .iter()
+            .find(|l| !views.iter().any(|v| v.spec.label == **l))
+            .map(|l| l.to_string())
+            .unwrap_or_else(|| format!("S{}", self.next_view_id(i)))
     }
 
     fn finish_view_edit(&mut self, i: usize) {
@@ -1730,7 +2009,7 @@ impl OpenCADStudio {
         for view in &views {
             let changed = all
                 || match view.spec.kind {
-                    ViewKind::Cut => false,
+                    ViewKind::Cut | ViewKind::Mark => false,
                     _ => {
                         let sources = view.spec.sources.as_slice();
                         let print = match prints.iter().find(|(s, _)| *s == sources) {
@@ -1755,27 +2034,29 @@ impl OpenCADStudio {
         self.ensure_view_styles(i);
         let mut count = 0;
         let mut errors = Vec::new();
-        // Views first, then the cutting lines drawn on them.
-        let mut order: Vec<&PlacedView> = stale
+        // Views first, then the cutting lines and detail marks drawn on them.
+        let mut order: Vec<&PlacedView> =
+            stale.iter().filter(|v| !v.spec.kind.is_marking()).collect();
+        let redrawn: Vec<(ViewKind, u32)> = order
             .iter()
-            .filter(|v| v.spec.kind != ViewKind::Cut)
-            .collect();
-        let sections: Vec<u32> = order
-            .iter()
-            .filter(|v| v.spec.kind == ViewKind::Section)
-            .map(|v| v.spec.id)
+            .filter(|v| matches!(v.spec.kind, ViewKind::Section | ViewKind::Detail))
+            .map(|v| (v.spec.kind, v.spec.id))
             .collect();
         let cuts: Vec<&PlacedView> = views
             .iter()
-            .filter(|v| v.spec.kind == ViewKind::Cut && (all || sections.contains(&v.spec.section)))
-            // A cutting line whose section or parent view was erased has nothing to show.
             .filter(|v| {
-                views
+                v.spec
+                    .kind
+                    .marked()
+                    .is_some_and(|marked| all || redrawn.contains(&(marked, v.spec.section)))
+            })
+            // A marking whose own view or parent view was erased has nothing to show.
+            .filter(|v| {
+                views.iter().any(|s| {
+                    Some(s.spec.kind) == v.spec.kind.marked() && s.spec.id == v.spec.section
+                }) && views
                     .iter()
-                    .any(|s| s.spec.kind == ViewKind::Section && s.spec.id == v.spec.section)
-                    && views
-                        .iter()
-                        .any(|p| p.spec.kind != ViewKind::Cut && p.spec.id == v.spec.parent)
+                    .any(|p| !p.spec.kind.is_marking() && p.spec.id == v.spec.parent)
             })
             .collect();
         order.extend(cuts);
@@ -2025,9 +2306,59 @@ fn section_spec(
     Some((spec, aligned))
 }
 
+/// The definition of the detail of `parent` inside the paper circle of `radius` round
+/// `centre`, drawn at `scale`. The detail looks the way its parent does; its insertion point
+/// shows the circle's centre.
+fn detail_spec(
+    parent: &PlacedView,
+    centre: DVec2,
+    radius: f64,
+    scale: f64,
+    label: String,
+) -> Option<ViewSpec> {
+    if !(radius > 1e-9 && radius.is_finite() && scale > 0.0 && scale.is_finite()) {
+        return None;
+    }
+    let p = &parent.spec;
+    let middle = p.anchor + p.frame.model_dir((centre - parent.at) / p.scale);
+    let mut spec = ViewSpec::new(ViewKind::Detail, p.frame, middle, scale);
+    spec.parent = p.id;
+    spec.first_angle = p.first_angle;
+    spec.sources = p.sources.clone();
+    spec.hidden = p.hidden;
+    spec.cut_origin = middle;
+    spec.cut_ends = [middle, middle + p.frame.x * (radius / p.scale)];
+    spec.label = label;
+    Some(spec)
+}
+
+/// The scale a detail of a view at `parent` gets unless one is typed: twice its parent's.
+pub(crate) fn default_detail_scale(parent: f64) -> f64 {
+    parent * 2.0
+}
+
 // ---------------------------------------------------------------------------------------------
 // Interactive commands
 // ---------------------------------------------------------------------------------------------
+
+fn circle_wire(centre: DVec2, radius: f64) -> crate::scene::WireModel {
+    let points = (0..=64)
+        .map(|k| {
+            let a = std::f64::consts::TAU * k as f64 / 64.0;
+            [
+                centre.x + radius * a.cos(),
+                centre.y + radius * a.sin(),
+                0.0,
+            ]
+        })
+        .collect();
+    crate::scene::WireModel::solid_f64(
+        "drawing_view_detail".into(),
+        points,
+        crate::scene::WireModel::CYAN,
+        false,
+    )
+}
 
 fn rectangle_wire(lo: DVec2, hi: DVec2) -> crate::scene::WireModel {
     let points = vec![
@@ -2280,7 +2611,7 @@ impl ProjectCommand {
         let parent = parent.and_then(|h| {
             info.views
                 .iter()
-                .position(|v| v.handle == h && v.spec.kind != ViewKind::Cut)
+                .position(|v| v.handle == h && !v.spec.kind.is_marking())
         });
         Self { info, parent }
     }
@@ -2328,7 +2659,7 @@ impl CadCommand for ProjectCommand {
             .info
             .views
             .iter()
-            .position(|v| v.handle == handle && v.spec.kind != ViewKind::Cut)
+            .position(|v| v.handle == handle && !v.spec.kind.is_marking())
         {
             Some(index) => {
                 self.parent = Some(index);
@@ -2396,7 +2727,7 @@ impl SectionCommand {
         let parent = parent.and_then(|h| {
             info.views
                 .iter()
-                .position(|v| v.handle == h && v.spec.kind != ViewKind::Cut)
+                .position(|v| v.handle == h && !v.spec.kind.is_marking())
         });
         Self {
             info,
@@ -2439,7 +2770,7 @@ impl CadCommand for SectionCommand {
             .info
             .views
             .iter()
-            .position(|v| v.handle == handle && v.spec.kind != ViewKind::Cut)
+            .position(|v| v.handle == handle && !v.spec.kind.is_marking())
         {
             Some(index) => {
                 self.parent = Some(index);
@@ -2516,6 +2847,230 @@ impl CadCommand for SectionCommand {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum DetailStep {
+    Parent,
+    Centre,
+    Radius(DVec2),
+    Place(DVec2, f64),
+    Scale(DVec2, f64),
+}
+
+/// VIEWDETAIL: circle part of a view and place it enlarged.
+pub(crate) struct DetailCommand {
+    info: ModelInfo,
+    parent: Option<usize>,
+    /// The detail's scale once typed; twice the parent's until then.
+    scale: Option<f64>,
+    step: DetailStep,
+}
+
+impl DetailCommand {
+    pub fn new(info: ModelInfo, parent: Option<Handle>) -> Self {
+        let parent = parent.and_then(|h| {
+            info.views
+                .iter()
+                .position(|v| v.handle == h && detail_parent(&v.spec).is_ok())
+        });
+        Self {
+            info,
+            parent,
+            scale: None,
+            step: if parent.is_some() {
+                DetailStep::Centre
+            } else {
+                DetailStep::Parent
+            },
+        }
+    }
+
+    fn scale(&self) -> f64 {
+        self.scale.unwrap_or_else(|| {
+            let parent = self.parent.map_or(1.0, |k| self.info.views[k].spec.scale);
+            default_detail_scale(parent)
+        })
+    }
+
+    fn parent_scale(&self) -> f64 {
+        self.parent.map_or(1.0, |k| self.info.views[k].spec.scale)
+    }
+}
+
+/// Whether a detail can be taken of `spec`: of any view but a section (its hatch is not cut
+/// to the circle yet) and of no marking.
+fn detail_parent(spec: &ViewSpec) -> Result<(), String> {
+    match spec.kind {
+        ViewKind::Cut | ViewKind::Mark => Err(crate::t!(
+            "That is not a drawing view. Select a view made by VIEWBASE."
+        )
+        .into_owned()),
+        ViewKind::Section => Err(crate::t!(
+            "A detail of a section view is not supported yet; take it from the view the section was cut from."
+        )
+        .into_owned()),
+        _ => Ok(()),
+    }
+}
+
+impl CadCommand for DetailCommand {
+    fn name(&self) -> &'static str {
+        "VIEWDETAIL"
+    }
+
+    fn prompt(&self) -> String {
+        match self.step {
+            DetailStep::Parent => crate::t!("VIEWDETAIL  Select parent view:").into_owned(),
+            DetailStep::Centre => {
+                crate::t!("VIEWDETAIL  Specify center point of the detail:").into_owned()
+            }
+            DetailStep::Radius(_) => {
+                crate::t!("VIEWDETAIL  Specify radius of the detail circle:").into_owned()
+            }
+            DetailStep::Place(..) => crate::tf!(
+                "VIEWDETAIL  Specify location of detail view or [Scale] <{}>:",
+                scale_text(self.scale())
+            )
+            .into_owned(),
+            DetailStep::Scale(..) => crate::tf!(
+                "VIEWDETAIL  Enter scale (1:10, 2:1 or a factor) <{}>:",
+                scale_text(self.scale())
+            )
+            .into_owned(),
+        }
+    }
+
+    fn options(&self) -> Vec<CmdOption> {
+        match self.step {
+            DetailStep::Place(..) => vec![CmdOption::new("Scale", "S")],
+            _ => Vec::new(),
+        }
+    }
+
+    fn input_kind(&self) -> crate::command::InputKind {
+        match self.step {
+            DetailStep::Scale(..) => crate::command::InputKind::SingleToken,
+            _ => crate::command::InputKind::Point,
+        }
+    }
+
+    fn point_step_accepts_keywords(&self) -> bool {
+        matches!(self.step, DetailStep::Radius(_) | DetailStep::Place(..))
+    }
+
+    fn needs_entity_pick(&self) -> bool {
+        self.step == DetailStep::Parent
+    }
+
+    fn on_entity_pick(&mut self, handle: Handle, _pt: DVec3) -> CmdResult {
+        let Some(index) = self.info.views.iter().position(|v| v.handle == handle) else {
+            return CmdResult::ReportError(
+                crate::t!("That is not a drawing view. Select a view made by VIEWBASE.")
+                    .into_owned(),
+            );
+        };
+        if let Err(error) = detail_parent(&self.info.views[index].spec) {
+            return CmdResult::ReportError(error);
+        }
+        self.parent = Some(index);
+        self.step = DetailStep::Centre;
+        CmdResult::NeedPoint
+    }
+
+    fn on_point(&mut self, pt: DVec3) -> CmdResult {
+        let p = pt.truncate();
+        match self.step {
+            DetailStep::Parent | DetailStep::Scale(..) => CmdResult::NeedPoint,
+            DetailStep::Centre => {
+                self.step = DetailStep::Radius(p);
+                CmdResult::NeedPoint
+            }
+            DetailStep::Radius(centre) => {
+                let radius = centre.distance(p);
+                if radius < 1e-9 {
+                    return CmdResult::ReportError(
+                        crate::t!("The radius must not be zero.").into_owned(),
+                    );
+                }
+                self.step = DetailStep::Place(centre, radius);
+                CmdResult::NeedPoint
+            }
+            DetailStep::Place(centre, radius) => {
+                let parent = self.info.views[self.parent.unwrap()].handle;
+                hand_over(Request::Detail {
+                    parent,
+                    centre,
+                    radius,
+                    scale: self.scale(),
+                    at: p,
+                })
+            }
+        }
+    }
+
+    fn on_enter(&mut self) -> CmdResult {
+        match self.step {
+            DetailStep::Scale(centre, radius) => {
+                self.step = DetailStep::Place(centre, radius);
+                CmdResult::NeedPoint
+            }
+            _ => CmdResult::Cancel,
+        }
+    }
+
+    fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
+        let keyword = text.trim().to_ascii_uppercase();
+        if keyword.is_empty() {
+            return Some(self.on_enter());
+        }
+        Some(match self.step {
+            DetailStep::Radius(centre) => match keyword.parse::<f64>() {
+                Ok(radius) if radius > 0.0 && radius.is_finite() => {
+                    self.step = DetailStep::Place(centre, radius);
+                    CmdResult::NeedPoint
+                }
+                _ => CmdResult::ReportError(
+                    crate::t!("Enter a radius greater than zero, or pick a point on the circle.")
+                        .into_owned(),
+                ),
+            },
+            DetailStep::Place(centre, radius) => match keyword.as_str() {
+                "S" | "SCALE" => {
+                    self.step = DetailStep::Scale(centre, radius);
+                    CmdResult::NeedPoint
+                }
+                _ => CmdResult::ReportError(
+                    crate::t!("Point or option keyword required.").into_owned(),
+                ),
+            },
+            DetailStep::Scale(centre, radius) => match parse_scale(&keyword) {
+                Some(scale) => {
+                    self.scale = Some(scale);
+                    self.step = DetailStep::Place(centre, radius);
+                    CmdResult::NeedPoint
+                }
+                None => CmdResult::ReportError(
+                    crate::t!("Enter a scale such as 1:10, 2:1 or 0.1.").into_owned(),
+                ),
+            },
+            _ => {
+                CmdResult::ReportError(crate::t!("Point or option keyword required.").into_owned())
+            }
+        })
+    }
+
+    fn on_preview_wires(&mut self, pt: DVec3) -> Vec<crate::scene::WireModel> {
+        let p = pt.truncate();
+        match self.step {
+            DetailStep::Radius(centre) => vec![circle_wire(centre, centre.distance(p))],
+            DetailStep::Place(centre, radius) => {
+                let grown = radius * self.scale() / self.parent_scale();
+                vec![circle_wire(centre, radius), circle_wire(p, grown)]
+            }
+            _ => Vec::new(),
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Command starts
 // ---------------------------------------------------------------------------------------------
@@ -2546,7 +3101,7 @@ fn preselected_view(app: &OpenCADStudio, i: usize, info: &ModelInfo) -> Option<H
         .find(|h| {
             info.views
                 .iter()
-                .any(|v| v.handle == *h && v.spec.kind != ViewKind::Cut)
+                .any(|v| v.handle == *h && !v.spec.kind.is_marking())
         })
 }
 
@@ -2604,6 +3159,34 @@ fn start_viewsection(
 inventory::submit!(crate::app::commands::AppCommandStart::new(
     &["VIEWSECTION"],
     start_viewsection
+));
+
+fn start_viewdetail(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
+    let (info, switched) = match app.drawing_view_start(i, "VIEWDETAIL") {
+        Ok(found) => found,
+        Err(task) => return Some(task),
+    };
+    if info.views.is_empty() {
+        app.command_line.push_error(&crate::t!(
+            "VIEWDETAIL: there is no drawing view yet; make one with VIEWBASE."
+        ));
+        return Some(switched);
+    }
+    let parent = preselected_view(app, i, &info);
+    app.tabs[i].scene.session.deselect_all();
+    let command = DetailCommand::new(info, parent);
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(Task::batch([switched, app.finish_dispatch(command_text)]))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["VIEWDETAIL"],
+    start_viewdetail
 ));
 
 fn start_viewupdate(

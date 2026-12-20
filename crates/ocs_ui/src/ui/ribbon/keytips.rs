@@ -527,6 +527,7 @@ const CODES: &[(&str, &str, &str)] = &[
     ("model", "VIEWBASE", "VB"),
     ("model", "VIEWPROJ", "VP"),
     ("model", "VIEWSECTION", "VS"),
+    ("model", "VIEWDETAIL", "VD"),
     ("model", "VIEWUPDATE", "VU"),
     // Insert.
     ("insert", "Block", "BK"),

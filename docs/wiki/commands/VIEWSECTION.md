@@ -1,6 +1,6 @@
 ---
 summary: Cuts a full section through a drawing view along a line and places the hatched section view.
-related: VIEWBASE, VIEWPROJ, VIEWUPDATE, SECTIONPLANE
+related: VIEWBASE, VIEWPROJ, VIEWDETAIL, VIEWUPDATE, SECTIONPLANE
 ribbon: Model tab › Drawing Views panel
 ---
 

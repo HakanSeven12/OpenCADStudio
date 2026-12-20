@@ -576,6 +576,20 @@ impl Scene {
         Vec<HatchModel>,
         Vec<PlotImage>,
     ) {
+        self.viewport_plot_fills_skipping(&[])
+    }
+
+    /// [`Self::viewport_plot_fills`] without the viewports in `skip`, which a
+    /// plot draws as rasters.
+    pub fn viewport_plot_fills_skipping(
+        &self,
+        skip: &[Handle],
+    ) -> (
+        Vec<(WireModel, f32)>,
+        Vec<HatchModel>,
+        Vec<HatchModel>,
+        Vec<PlotImage>,
+    ) {
         use document::entities::Viewport;
         use model::hatch_model::HatchPattern;
 
@@ -589,7 +603,9 @@ impl Scene {
             .iter()
             .filter_map(|handle| match self.session.document.get_entity(*handle) {
                 Some(EntityType::Viewport(viewport))
-                    if viewport.common.owner_handle == paper_block && viewport.is_on() =>
+                    if viewport.common.owner_handle == paper_block
+                        && viewport.is_on()
+                        && !skip.contains(handle) =>
                 {
                     Some(&**viewport)
                 }

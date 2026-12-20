@@ -10116,7 +10116,7 @@ context-menu =
     .customize = Dostosuj…
     .editor-title = Odznacz wiersz, aby go ukryć
     .my-commands = Moje polecenia
-    .command-placeholder = Polecenie lub alias, -- dla separatora
+    .command-placeholder = Polecenie lub alias, -- dla separatora, >Nazwa dla grupy
     .add = Dodaj
     .done = Gotowe
 

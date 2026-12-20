@@ -10092,7 +10092,7 @@ context-menu =
     .customize = Testreszabás…
     .editor-title = Egy sor elrejtéséhez vegye ki a pipát
     .my-commands = Saját parancsok
-    .command-placeholder = Parancs vagy álnév, -- elválasztóhoz
+    .command-placeholder = Parancs vagy álnév, -- elválasztóhoz, >Név csoporthoz
     .add = Hozzáadás
     .done = Kész
 

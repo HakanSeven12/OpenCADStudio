@@ -10111,7 +10111,7 @@ context-menu =
     .customize = Tùy biến…
     .editor-title = Bỏ chọn một dòng để ẩn nó
     .my-commands = Lệnh của tôi
-    .command-placeholder = Lệnh hoặc bí danh, -- cho đường phân cách
+    .command-placeholder = Lệnh hoặc bí danh, -- cho đường phân cách, >Tên cho một nhóm
     .add = Thêm
     .done = Xong
 

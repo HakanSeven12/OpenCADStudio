@@ -10114,7 +10114,7 @@ context-menu =
     .customize = Personalizar…
     .editor-title = Desmarque una fila para ocultarla
     .my-commands = Mis comandos
-    .command-placeholder = Comando o alias, -- para un separador
+    .command-placeholder = Comando o alias, -- para un separador, >Nombre para un grupo
     .add = Añadir
     .done = Hecho
 

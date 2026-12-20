@@ -169,6 +169,8 @@ pub enum ContextMenuEditMsg {
     Draft(String),
     /// Add the typed command.
     Add,
+    /// Add a suggested command, as (command, label).
+    AddCommand(String, String),
     Remove(usize),
     /// Move a user command up (`true`) or down.
     Move(usize, bool),

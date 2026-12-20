@@ -10113,7 +10113,7 @@ context-menu =
     .customize = Moslaştiriş…
     .editor-title = Yaşiriş uçun qatordagi belgini olib taşlang
     .my-commands = Mening buyruqlarim
-    .command-placeholder = Buyruq yoki taxallus, çiziq uçun --
+    .command-placeholder = Buyruq yoki taxallus, çiziq uçun --, guruh uchun >Nom
     .add = Qöşiş
     .done = Tayyor
 

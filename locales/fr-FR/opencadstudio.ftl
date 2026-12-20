@@ -10114,7 +10114,7 @@ context-menu =
     .customize = Personnaliser…
     .editor-title = Décochez une ligne pour la masquer
     .my-commands = Mes commandes
-    .command-placeholder = Commande ou alias, -- pour un séparateur
+    .command-placeholder = Commande ou alias, -- pour un séparateur, >Nom pour un groupe
     .add = Ajouter
     .done = Terminé
 

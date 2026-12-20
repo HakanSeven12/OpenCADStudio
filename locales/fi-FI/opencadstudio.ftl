@@ -10111,7 +10111,7 @@ context-menu =
     .customize = Mukauta…
     .editor-title = Piilota rivi poistamalla valinta
     .my-commands = Omat komennot
-    .command-placeholder = Komento tai alias, -- erotinviivalle
+    .command-placeholder = Komento tai alias, -- erotinviivalle, >Nimi ryhmälle
     .add = Lisää
     .done = Valmis
 

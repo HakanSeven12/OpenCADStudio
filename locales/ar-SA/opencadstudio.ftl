@@ -10121,7 +10121,7 @@ context-menu =
     .customize = تخصيص…
     .editor-title = ألغِ تحديد صف لإخفائه
     .my-commands = أوامري
-    .command-placeholder = أمر أو اسم مستعار، -- لخط فاصل
+    .command-placeholder = أمر أو اسم مستعار، -- لخط فاصل، >اسم لمجموعة
     .add = إضافة
     .done = تم
 

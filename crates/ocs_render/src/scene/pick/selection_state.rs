@@ -299,4 +299,7 @@ pub enum SubmenuId {
     SavedFilters,
     /// A submenu of a menu-bar menu opened from the keyboard.
     MenuBar(u16),
+    /// A group of the user's own commands in the right-click menu, by the
+    /// index of its entry.
+    UserGroup(u16),
 }

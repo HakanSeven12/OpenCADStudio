@@ -10119,7 +10119,7 @@ context-menu =
     .customize = Настроить…
     .editor-title = Снимите флажок, чтобы скрыть строку
     .my-commands = Мои команды
-    .command-placeholder = Команда или псевдоним, -- для разделителя
+    .command-placeholder = Команда или псевдоним, -- для разделителя, >Имя для группы
     .add = Добавить
     .done = Готово
 

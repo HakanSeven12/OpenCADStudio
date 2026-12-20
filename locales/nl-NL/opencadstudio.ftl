@@ -10112,7 +10112,7 @@ context-menu =
     .customize = Aanpassen…
     .editor-title = Vink een regel uit om die te verbergen
     .my-commands = Mijn opdrachten
-    .command-placeholder = Opdracht of alias, -- voor een scheidingslijn
+    .command-placeholder = Opdracht of alias, -- voor een scheidingslijn, >Naam voor een groep
     .add = Toevoegen
     .done = Klaar
 

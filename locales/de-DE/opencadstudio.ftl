@@ -10112,7 +10112,7 @@ context-menu =
     .customize = Anpassen…
     .editor-title = Häkchen entfernen, um eine Zeile auszublenden
     .my-commands = Meine Befehle
-    .command-placeholder = Befehl oder Alias, -- für eine Trennlinie
+    .command-placeholder = Befehl oder Alias, -- für eine Trennlinie, >Name für eine Gruppe
     .add = Hinzufügen
     .done = Fertig
 

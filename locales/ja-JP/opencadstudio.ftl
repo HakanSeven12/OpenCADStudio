@@ -10089,7 +10089,7 @@ context-menu =
     .customize = カスタマイズ…
     .editor-title = チェックを外すと行を非表示にします
     .my-commands = マイ コマンド
-    .command-placeholder = コマンドまたはエイリアス、区切り線は --
+    .command-placeholder = コマンドまたはエイリアス、区切り線は --、グループは >名前
     .add = 追加
     .done = 完了
 

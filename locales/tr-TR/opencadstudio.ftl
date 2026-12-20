@@ -10026,7 +10026,7 @@ context-menu =
     .customize = Özelleştir…
     .editor-title = Gizlemek için satırın işaretini kaldırın
     .my-commands = Komutlarım
-    .command-placeholder = Komut veya kısayol, ayırıcı için --
+    .command-placeholder = Komut veya kısayol, ayırıcı için --, grup için >Ad
     .add = Ekle
     .done = Bitti
 

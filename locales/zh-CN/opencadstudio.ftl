@@ -10077,7 +10077,7 @@ context-menu =
     .customize = 自定义…
     .editor-title = 取消勾选以隐藏该行
     .my-commands = 我的命令
-    .command-placeholder = 命令或别名，-- 表示分隔线
+    .command-placeholder = 命令或别名，-- 表示分隔线，>名称 表示分组
     .add = 添加
     .done = 完成
 

@@ -10114,7 +10114,7 @@ context-menu =
     .customize = Προσαρμογή…
     .editor-title = Αποεπιλέξτε μια γραμμή για απόκρυψη
     .my-commands = Οι εντολές μου
-    .command-placeholder = Εντολή ή ψευδώνυμο, -- για διαχωριστικό
+    .command-placeholder = Εντολή ή ψευδώνυμο, -- για διαχωριστικό, >Όνομα για ομάδα
     .add = Προσθήκη
     .done = Τέλος
 

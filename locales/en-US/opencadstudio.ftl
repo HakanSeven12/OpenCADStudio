@@ -10113,7 +10113,7 @@ context-menu =
     .customize = Customize…
     .editor-title = Untick a row to hide it
     .my-commands = My commands
-    .command-placeholder = Command or alias, -- for a line
+    .command-placeholder = Command or alias, -- for a line, >Name for a group
     .add = Add
     .done = Done
 

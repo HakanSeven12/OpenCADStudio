@@ -40,6 +40,7 @@ pub mod user_icons;
 pub mod wide_menu;
 pub mod window;
 pub mod wrap_bar;
+pub mod zoom_image;
 
 pub use command_line::CommandLine;
 pub use properties::PropertiesPanel;

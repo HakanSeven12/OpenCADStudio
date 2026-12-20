@@ -3170,6 +3170,37 @@ fn sync_justified_text_insertion(doc: &mut Document) {
     }
 }
 
+/// The font each text style of `doc` resolves to, read from the document
+/// itself. The per-thread style fonts the editor seeds are not there on a
+/// loader or save worker thread, where every style would measure with the
+/// fallback font.
+struct StyleFonts(rustc_hash::FxHashMap<String, String>);
+
+impl StyleFonts {
+    fn of(doc: &Document) -> Self {
+        Self(
+            doc.text_styles
+                .iter()
+                .map(|style| {
+                    (
+                        style.name.to_ascii_lowercase(),
+                        crate::entities::text_support::resolve_text_style(&style.name, doc)
+                            .font_name,
+                    )
+                })
+                .collect(),
+        )
+    }
+
+    fn font(&self, style: &str) -> &str {
+        let key = match style.trim() {
+            "" => "standard".to_string(),
+            name => name.to_ascii_lowercase(),
+        };
+        self.0.get(&key).map_or("", String::as_str)
+    }
+}
+
 /// [`sync_justified_text_insertion`] for attributes: a justified ATTDEF or
 /// ATTRIB made here (by a command or a plugin) can keep the alignment point
 /// as its insertion point too. A DWG reader draws it from that point, so a
@@ -3185,23 +3216,8 @@ fn sync_justified_attribute_insertion(doc: &mut Document) {
         attribute_text_start_in_font, definition_text_start_in_font, insertion_is_derived,
     };
     use document::types::Vector3;
-    let fonts: rustc_hash::FxHashMap<String, String> = doc
-        .text_styles
-        .iter()
-        .map(|style| {
-            (
-                style.name.to_ascii_lowercase(),
-                crate::entities::text_support::resolve_text_style(&style.name, doc).font_name,
-            )
-        })
-        .collect();
-    let font = |style: &str| -> &str {
-        let key = match style.trim() {
-            "" => "standard".to_string(),
-            name => name.to_ascii_lowercase(),
-        };
-        fonts.get(&key).map_or("", String::as_str)
-    };
+    let fonts = StyleFonts::of(doc);
+    let font = |style: &str| fonts.font(style);
     let same = |a: Vector3, b: Vector3| (a - b).length() <= 1e-9 * (1.0 + b.length());
     // The text is laid out only when the insertion point is still the
     // alignment point; a drawing from another program skips it.
@@ -3739,15 +3755,26 @@ pub fn fix_empty_layout_viewport_lists(doc: &mut Document) {
 /// (#2728).
 pub fn fix_dxf_attribute_insertion(doc: &mut Document) {
     use crate::entities::attribute::{
-        attribute_text_start, definition_text_start, insertion_is_derived,
+        attribute_text_start_in_font, definition_text_start_in_font, insertion_is_derived,
     };
-    let stale = |stored: document::types::Vector3, derived: document::types::Vector3| {
-        (stored - derived).length() > 1e-9 * (1.0 + derived.length())
+    // Measured with the fonts the drawing's styles name: the loader runs on
+    // a thread the editor never seeded, and the fallback font moved every
+    // justified attribute of a drawing (#5267).
+    let fonts = StyleFonts::of(doc);
+    // A point within a thousandth of the text height is the same point,
+    // measured in another program's arithmetic: it stays as stored.
+    let stale = |stored: document::types::Vector3,
+                 derived: document::types::Vector3,
+                 height: f64| {
+        (stored - derived).length() > 1e-3 * height.abs() + 1e-9 * (1.0 + derived.length())
     };
     let attribute_start = |a: &document::entities::AttributeEntity| {
         insertion_is_derived(a.horizontal_alignment, a.vertical_alignment, a.is_multiline)
-            .then(|| attribute_text_start(a))
-            .filter(|start| stale(a.insertion_point, *start))
+            .then(|| attribute_text_start_in_font(a, fonts.font(&a.text_style)))
+            .filter(|start| stale(a.insertion_point, *start, a.height))
+    };
+    let definition_text_start = |a: &document::entities::AttributeDefinition| {
+        definition_text_start_in_font(a, fonts.font(&a.text_style))
     };
     // Only what changes is written back: an entity taken mutably loses the
     // record it was read from.
@@ -3756,7 +3783,7 @@ pub fn fix_dxf_attribute_insertion(doc: &mut Document) {
         .filter(|e| match e {
             EntityType::AttributeDefinition(a) => {
                 insertion_is_derived(a.horizontal_alignment, a.vertical_alignment, a.is_multiline)
-                    && stale(a.insertion_point, definition_text_start(a))
+                    && stale(a.insertion_point, definition_text_start(a), a.height)
             }
             EntityType::AttributeEntity(a) => attribute_start(a).is_some(),
             EntityType::Insert(insert) => insert

@@ -357,4 +357,26 @@ fn regression_checks_for_audit_findings() {
     // 7. vports defaults model-space viewport id to 2 (matching standard CVPORT).
     let vp_id = eval_str("(caar (vports))", &mut env2).unwrap();
     assert_eq!(vp_id, Value::Int(2));
+
+    // 8. vlax-add-cmd rejects a symbol bound to a non-callable value; setfunhelp accepts 1-arg clear.
+    eval_str("(setq _not_a_fn 42)", &mut env2).unwrap();
+    assert!(eval_str(r#"(vlax-add-cmd "BAD_CMD" '_not_a_fn)"#, &mut env2).is_err());
+    assert_eq!(
+        eval_str(r#"(setfunhelp "C:FOO")"#, &mut env2).unwrap(),
+        Value::Str("C:FOO".into())
+    );
+
+    // 9. Reactor callback calling vl-exit-with-value must not record a reactor error.
+    lisp_cad::reactors::set_scope(701);
+    eval_str(
+        r#"(progn
+             (defun _rx_exit (r d) (vl-exit-with-value 123))
+             (vlr-command-reactor "ex" '((:vlr-commandEnded . _rx_exit))))"#,
+        &mut env2,
+    )
+    .unwrap();
+    let errs = lisp_cad::reactors::fire_editor(&mut env2, ":VLR-COMMANDENDED", Value::Nil);
+    assert!(errs.is_empty(), "expected no reactor error on vl-exit-with-value, got: {errs:?}");
+    lisp_cad::reactors::drop_scope(701);
+    lisp_cad::reactors::set_scope(0);
 }

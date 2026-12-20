@@ -1291,10 +1291,19 @@ pub fn register(env: &mut Env) {
             }
         };
         let func_val = match &args[1] {
-            Value::Sym(sym) => env_rc
-                .borrow()
-                .get(sym)
-                .ok_or_else(|| LispError::Eval(format!("vlax-add-cmd: unbound function symbol {sym}")))?,
+            Value::Sym(sym) => {
+                let bound = env_rc
+                    .borrow()
+                    .get(sym)
+                    .ok_or_else(|| LispError::Eval(format!("vlax-add-cmd: unbound function symbol {sym}")))?;
+                if !crate::eval::is_callable_value(&bound) {
+                    return Err(LispError::TypeError {
+                        expected: "function",
+                        actual: bound.to_string(),
+                    });
+                }
+                bound
+            }
             other if crate::eval::is_callable_value(other) => other.clone(),
             other => {
                 return Err(LispError::TypeError {
@@ -1412,12 +1421,17 @@ pub fn register(env: &mut Env) {
         if !cmd.to_ascii_uppercase().starts_with("C:") {
             return Ok(Value::Nil);
         }
-        let helpfile = args.get(1).and_then(|v| match v { Value::Str(s) => Some(s.clone()), _ => None }).unwrap_or_default();
-        let topic = args.get(2).and_then(|v| match v { Value::Str(s) => Some(s.clone()), _ => None }).unwrap_or_default();
-        let hcmd = args.get(3).and_then(|v| match v { Value::Str(s) => Some(s.clone()), _ => None }).unwrap_or_default();
         let map = FUNHELP.get_or_init(|| Mutex::new(std::collections::HashMap::new()));
         if let Ok(mut guard) = map.lock() {
-            guard.insert(cmd.to_ascii_uppercase(), (helpfile, topic, hcmd));
+            let key = cmd.to_ascii_uppercase();
+            if args.len() == 1 || args.get(1).is_some_and(Value::is_nil) {
+                guard.remove(&key);
+            } else {
+                let helpfile = args.get(1).and_then(|v| match v { Value::Str(s) => Some(s.clone()), _ => None }).unwrap_or_default();
+                let topic = args.get(2).and_then(|v| match v { Value::Str(s) => Some(s.clone()), _ => None }).unwrap_or_default();
+                let hcmd = args.get(3).and_then(|v| match v { Value::Str(s) => Some(s.clone()), _ => None }).unwrap_or_default();
+                guard.insert(key, (helpfile, topic, hcmd));
+            }
         }
         Ok(Value::Str(cmd))
     });

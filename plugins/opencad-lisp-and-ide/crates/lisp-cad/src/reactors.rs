@@ -269,8 +269,15 @@ fn run(
             let _guard = CurrentEventGuard;
             call(env, &callback, &args)
         };
-        if let Err(e) = result {
-            errors.push(format!("reactor callback for {event}: {e}"));
+        match result {
+            Ok(_) => {}
+            Err(LispError::ExitWithValue) => {
+                let _ = lisp_core::error::take_exit_value();
+                lisp_core::error::clear_unwind_state();
+            }
+            Err(e) => {
+                errors.push(format!("reactor callback for {event}: {e}"));
+            }
         }
     }
     errors

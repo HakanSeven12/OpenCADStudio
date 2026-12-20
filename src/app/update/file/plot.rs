@@ -3702,6 +3702,10 @@ impl OpenCADStudio {
                 self.active_modal = Some(crate::app::ModalKind::Plot);
                 Task::none()
             }
+            M::PreviewFit => {
+                self.plot_ui.plot_preview_fit = self.plot_ui.plot_preview_fit.wrapping_add(1);
+                Task::none()
+            }
             M::PreviewPlot => {
                 self.plot_ui.plot_preview = None;
                 self.active_modal = Some(crate::app::ModalKind::Plot);

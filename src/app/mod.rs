@@ -2155,6 +2155,9 @@ pub(crate) struct SnapUi {
 pub(crate) struct PlotUi {
     /// The picture the Plot Preview window shows.
     plot_preview: Option<iced::widget::image::Handle>,
+    /// Raised by the Plot Preview's Fit button: the sheet fits back to the
+    /// window after the user zoomed or panned it.
+    plot_preview_fit: u64,
     /// Pending model-space plot window (x0, y0, x1, y1) in world XY, or None.
     plot_window: Option<(f64, f64, f64, f64)>,
     /// Sheet the Plot dialog opens with when the layout has no page setup;
@@ -3584,6 +3587,7 @@ impl OpenCADStudio {
             },
             plot_ui: Box::new(PlotUi {
                 plot_preview: None,
+                plot_preview_fit: 0,
                 plot_window: None,
                 plot_paper: crate::io::paper_catalog::default_paper().clone(),
                 plot_orientation: crate::io::paper_catalog::Orientation::Landscape,

@@ -1387,7 +1387,7 @@ impl OpenCADStudio {
             super::super::ModalKind::PlotPreview => {
                 let page = self.plot_ui.plot_preview.as_ref()?;
                 sized_flow(ex, 900, 680, |flow| {
-                    crate::ui::window::plot::view_preview(page, flow)
+                    crate::ui::window::plot::view_preview(page, self.plot_ui.plot_preview_fit, flow)
                 })
             }
             super::super::ModalKind::PrintAll => sized_flow(ex, 760, 480, |flow| {

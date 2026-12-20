@@ -1051,13 +1051,99 @@ pub fn acis_document(acis: &document::entities::AcisData) -> Option<SatDocument>
 
 /// ACIS data holding one body, read whole, as a Solidcore record (placed by its transform).
 pub fn acis_record(acis: &document::entities::AcisData) -> Option<Brep> {
-    let sat = acis_document(acis)?;
-    let (mut bodies, loss) = ocs_solid::lift(&sat);
+    let lifted = lifted_acis(acis, None)?;
+    let (bodies, loss) = &*lifted;
     if !loss.is_empty() || bodies.len() != 1 {
         return None;
     }
-    bodies.pop().map(|body| body.brep)
+    bodies.first().map(|body| body.brep.clone())
 }
+
+/// What [`lifted_acis`] keeps: every body of the data and what could not be read.
+pub type LiftedAcis = std::sync::Arc<(Vec<ocs_solid::Lifted>, ocs_solid::Loss)>;
+
+/// The bodies an object's ACIS data lifts to, read once per distinct data.
+///
+/// Lifting rebuilds every seam and pcurve through Solidcore's assembler, which for a
+/// body of spline faces takes seconds; the open's mesh, the extents, the snaps and every
+/// later mesh rebuild asked for the same lift again. The data alone decides the lift, so
+/// it is kept by a hash of the data's bytes, up to [`LIFT_CACHE_BYTES`] of source data.
+/// `sat` is the data already parsed, when the caller has it.
+pub fn lifted_acis(
+    acis: &document::entities::AcisData,
+    sat: Option<&SatDocument>,
+) -> Option<LiftedAcis> {
+    use std::sync::{Arc, Mutex, OnceLock};
+    /// One data's lift: computed by the first thread that asks, waited on by the others.
+    type Slot = Arc<OnceLock<Option<LiftedAcis>>>;
+    struct Cache {
+        map: rustc_hash::FxHashMap<u64, Slot>,
+        bytes: usize,
+    }
+    static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
+
+    let source_bytes = acis.sat_data.len() + acis.sab_data.len();
+    if source_bytes == 0 {
+        return None;
+    }
+    let key = acis_data_key(acis);
+    let cache = CACHE.get_or_init(|| {
+        Mutex::new(Cache {
+            map: Default::default(),
+            bytes: 0,
+        })
+    });
+    let slot = {
+        // A poisoned lock only means another thread panicked mid-insert; the map
+        // itself is still a valid cache.
+        let mut cache = cache.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(slot) = cache.map.get(&key) {
+            Arc::clone(slot)
+        } else {
+            if cache.bytes + source_bytes > LIFT_CACHE_BYTES {
+                cache.map.clear();
+                cache.bytes = 0;
+            }
+            cache.bytes += source_bytes;
+            let slot: Slot = Arc::default();
+            cache.map.insert(key, Arc::clone(&slot));
+            slot
+        }
+    };
+    // Outside the map's lock: a lift takes seconds, and other data lift meanwhile. A
+    // second ask for the same data waits here for the first lift instead of doing it again.
+    slot.get_or_init(|| {
+        let parsed;
+        let sat = match sat {
+            Some(sat) => Some(sat),
+            None => {
+                parsed = acis_document(acis);
+                parsed.as_ref()
+            }
+        };
+        sat.map(|sat| Arc::new(ocs_solid::lift(sat)))
+    })
+    .clone()
+}
+
+/// A hash of an object's ACIS data: the key under which its lift and its box are kept.
+pub fn acis_data_key(acis: &document::entities::AcisData) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = rustc_hash::FxHasher::default();
+    acis.is_binary.hash(&mut hasher);
+    acis.sat_data.hash(&mut hasher);
+    acis.sab_data.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// A quick box round an object's ACIS data: its vertices, placed, with no lift. Faces can
+/// bulge past their vertices, so it only stands in until the body is lifted or meshed.
+pub fn rough_acis_box(acis: &document::entities::AcisData) -> Option<([f64; 3], [f64; 3])> {
+    ocs_solid::acis::rough_box(&acis_document(acis)?)
+}
+
+/// Source ACIS bytes whose lifts [`lifted_acis`] keeps; the cache starts over past it.
+pub const LIFT_CACHE_BYTES: usize = 512 * 1024 * 1024;
 
 #[cfg(test)]
 mod tests {

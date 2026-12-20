@@ -64,6 +64,8 @@ pub mod view;
 #[cfg(test)]
 mod annotation_visibility_tests;
 #[cfg(test)]
+mod deferred_meshes_tests;
+#[cfg(test)]
 mod annotative_memo_tests;
 #[cfg(test)]
 mod dimension_text_grip_tests;
@@ -2380,6 +2382,9 @@ pub struct DerivedCaches {
     pub meshes: HashMap<Handle, MeshLodSet>,
     /// Block-definition solid meshes, block-local frame (instanced per INSERT). (#123)
     pub block_meshes: HashMap<Handle, MeshLodSet>,
+    /// Solids the open did not mesh, largest first: built off the UI thread
+    /// after the drawing shows ([`build_deferred_mesh`]).
+    pub deferred_meshes: Vec<Handle>,
     /// Non-graphical DWG object relationships and Drawing-property rows.
     /// Prepared during file open so entity selection/deselection never scans
     /// the complete object store on the UI thread.
@@ -2401,7 +2406,7 @@ pub struct DerivedCaches {
 /// Intended to run on a background thread during file load.
 #[cfg(target_arch = "wasm32")]
 pub fn build_derived_caches(doc: &Document) -> DerivedCaches {
-    build_derived_caches_impl(doc, None, None)
+    build_derived_caches_impl(doc, None, None, false)
 }
 
 /// Build open-time caches while reporting monotonic progress in 0..=10000.
@@ -2414,13 +2419,296 @@ pub fn build_derived_caches_with_progress(
     progress: &(dyn Fn(u16) + Sync),
     material_base_dir: Option<&std::path::Path>,
 ) -> DerivedCaches {
-    build_derived_caches_impl(doc, Some(progress), material_base_dir)
+    build_derived_caches_impl(doc, Some(progress), material_base_dir, false)
+}
+
+/// [`build_derived_caches_with_progress`] for an open that shows the drawing
+/// before its heavy solids are meshed: those are listed in
+/// [`DerivedCaches::deferred_meshes`] for [`build_deferred_mesh`] instead.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn build_derived_caches_deferring_solids(
+    doc: &Document,
+    progress: &(dyn Fn(u16) + Sync),
+    material_base_dir: Option<&std::path::Path>,
+) -> DerivedCaches {
+    build_derived_caches_impl(doc, Some(progress), material_base_dir, true)
+}
+
+/// A solid's ACIS data, for the solids the open may leave to a background job.
+fn deferrable_acis(e: &EntityType) -> Option<&document::entities::AcisData> {
+    match e {
+        EntityType::Solid3D(solid) => Some(&solid.acis_data),
+        EntityType::Body(body) => Some(&body.acis_data),
+        EntityType::Surface(surface) => Some(&surface.acis_data),
+        _ => None,
+    }
+}
+
+fn acis_bytes(acis: &document::entities::AcisData) -> usize {
+    acis.sat_data.len() + acis.sab_data.len()
+}
+
+/// A solid of more ACIS data than this is meshed after the drawing shows.
+const OPEN_INLINE_SOLID_BYTES: usize = 64 * 1024;
+/// The open meshes small solids itself up to this much ACIS data in all; the
+/// rest follow off the UI thread. A drawing of a few small solids opens whole.
+const OPEN_INLINE_SOLID_BUDGET: usize = 2 * 1024 * 1024;
+
+/// Split the solids to mesh into those the open builds and those left to a
+/// background job: the smallest are kept while they fit the budget. Both lists
+/// come back largest first, so the slowest bodies start first and do not end a
+/// parallel build alone.
+fn split_open_meshes(doc: &Document, handles: Vec<Handle>, defer: bool) -> (Vec<Handle>, Vec<Handle>) {
+    let sized: Vec<(Handle, Option<usize>)> = handles
+        .into_iter()
+        .map(|handle| {
+            let acis = doc.get_entity(handle).and_then(deferrable_acis);
+            (handle, acis.map(acis_bytes))
+        })
+        .collect();
+    if !defer {
+        return split_by_size(sized, usize::MAX, usize::MAX);
+    }
+    split_by_size(sized, OPEN_INLINE_SOLID_BYTES, OPEN_INLINE_SOLID_BUDGET)
+}
+
+/// [`split_open_meshes`] on the sizes: `None` is no ACIS solid, always built
+/// at once; the smallest solids are kept while each is at most `each` bytes
+/// and they total at most `budget`.
+fn split_by_size(
+    mut sized: Vec<(Handle, Option<usize>)>,
+    each: usize,
+    budget: usize,
+) -> (Vec<Handle>, Vec<Handle>) {
+    sized.sort_by_key(|&(_, bytes)| bytes.unwrap_or(0));
+    let (mut inline, mut deferred) = (Vec::new(), Vec::new());
+    let mut spent = 0usize;
+    for (handle, bytes) in sized {
+        match bytes {
+            None => inline.push(handle),
+            Some(bytes) if bytes <= each && spent.saturating_add(bytes) <= budget => {
+                spent += bytes;
+                inline.push(handle);
+            }
+            Some(_) => deferred.push(handle),
+        }
+    }
+    inline.reverse();
+    deferred.reverse();
+    (inline, deferred)
+}
+
+/// One solid the open left to a background job, read off the scene so the job
+/// needs no document.
+pub struct DeferredMeshJob {
+    pub handle: Handle,
+    pub entity: EntityType,
+    pub color: [f32; 4],
+    pub key: u64,
+}
+
+/// The display settings a solid's mesh is built at.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MeshBuildSettings {
+    pub facet_res: f64,
+    pub chordal_deflection: Option<f64>,
+    pub isolines: usize,
+    pub edge_smooth: f32,
+}
+
+/// A deferred solid's mesh, as the background job built it.
+pub struct DeferredMesh {
+    pub handle: Handle,
+    pub key: u64,
+    pub settings: MeshBuildSettings,
+    pub mesh: Option<MeshLodSet>,
+}
+
+/// Build one deferred solid's mesh, off the UI thread. Only the kernel's
+/// tessellation runs here; materials and the render frame are applied when the
+/// scene installs it ([`Scene::install_deferred_meshes`]).
+pub fn build_deferred_mesh(job: &DeferredMeshJob, settings: MeshBuildSettings) -> DeferredMesh {
+    let mesh = crate::scene::convert::solid3d_tess::tessellate_volume(
+        &job.entity,
+        job.color,
+        settings.facet_res,
+        settings.chordal_deflection,
+        settings.isolines,
+        settings.edge_smooth,
+    );
+    DeferredMesh {
+        handle: job.handle,
+        key: job.key,
+        settings,
+        mesh,
+    }
+}
+
+impl Scene {
+    /// The settings solids are meshed at now.
+    pub fn mesh_build_settings(&self) -> MeshBuildSettings {
+        let header = &self.session.document.header;
+        let facet_res = header.facet_resolution;
+        MeshBuildSettings {
+            facet_res,
+            chordal_deflection: crate::entities::solid3d::display_deflection(header, facet_res),
+            isolines: crate::entities::solid3d::clamp_header_isolines(header.isolines),
+            edge_smooth: self.display_settings.edge_smooth,
+        }
+    }
+
+    /// Whether solids are still being meshed off the UI thread.
+    pub fn has_pending_meshes(&self) -> bool {
+        !self.models.pending_meshes.is_empty()
+    }
+
+    /// Mark the solids the open left unmeshed and read them for the background
+    /// job, largest first.
+    pub fn take_deferred_mesh_jobs(&mut self, handles: &[Handle]) -> Vec<DeferredMeshJob> {
+        let mut jobs = Vec::with_capacity(handles.len());
+        for &handle in handles {
+            let Some(entity) = self.session.document.get_entity(handle) else {
+                continue;
+            };
+            let Some(acis) = deferrable_acis(entity) else {
+                continue;
+            };
+            let key = crate::entities::solid3d::acis_data_key(acis);
+            let color = self.render_style(entity).0;
+            jobs.push(DeferredMeshJob {
+                handle,
+                entity: entity.clone(),
+                color,
+                key,
+            });
+            self.models.pending_meshes.insert(handle);
+        }
+        jobs
+    }
+
+    /// Mesh every solid still waiting, here and now, largest first: for what
+    /// reads every solid (a plot, an export, a script). A body the background
+    /// job is lifting is waited for, not lifted again. Returns how many meshes
+    /// went in.
+    pub fn finish_pending_meshes(&mut self) -> usize {
+        if self.models.pending_meshes.is_empty() {
+            return 0;
+        }
+        let mut handles: Vec<Handle> = self.models.pending_meshes.iter().copied().collect();
+        handles.sort_by_key(|&handle| {
+            std::cmp::Reverse(
+                self.session
+                    .document
+                    .get_entity(handle)
+                    .and_then(deferrable_acis)
+                    .map_or(0, acis_bytes),
+            )
+        });
+        let jobs = self.take_deferred_mesh_jobs(&handles);
+        let settings = self.mesh_build_settings();
+        use crate::par::prelude::*;
+        let built: Vec<DeferredMesh> = jobs
+            .par_iter()
+            .with_max_len(1)
+            .map(|job| build_deferred_mesh(job, settings))
+            .collect();
+        let installed = self.install_deferred_meshes(built);
+        // What is left names no solid any more.
+        self.models.pending_meshes.clear();
+        installed
+    }
+
+    /// Install meshes the background job built. A solid edited, erased or
+    /// meshed again since is skipped; one built at settings changed since is
+    /// meshed again here (its lift is kept, so only the tessellation repeats).
+    /// Returns how many meshes went in.
+    pub fn install_deferred_meshes(&mut self, built: Vec<DeferredMesh>) -> usize {
+        if built.is_empty() {
+            return 0;
+        }
+        let layout_blocks: std::collections::HashSet<Handle> = self
+            .session
+            .document
+            .objects
+            .values()
+            .filter_map(|o| match o {
+                document::objects::ObjectType::Layout(l) if !l.block_record.is_null() => {
+                    Some(l.block_record)
+                }
+                _ => None,
+            })
+            .collect();
+        let now = self.mesh_build_settings();
+        let base_dir = self.models.material_base_dir.clone();
+        let mut installed = 0usize;
+        for item in built {
+            if !self.models.pending_meshes.remove(&item.handle) {
+                continue;
+            }
+            let Some(entity) = self.session.document.get_entity(item.handle) else {
+                continue;
+            };
+            let Some(acis) = deferrable_acis(entity) else {
+                continue;
+            };
+            if crate::entities::solid3d::acis_data_key(acis) != item.key {
+                continue;
+            }
+            let color = self.render_style(entity).0;
+            let mesh = if item.settings == now {
+                item.mesh
+            } else {
+                crate::scene::convert::solid3d_tess::tessellate_volume(
+                    entity,
+                    color,
+                    now.facet_res,
+                    now.chordal_deflection,
+                    now.isolines,
+                    now.edge_smooth,
+                )
+            };
+            let Some(mut mesh) = mesh else {
+                continue;
+            };
+            let ([x0, y0, x1, y1], [z0, z1]) = (mesh.world_aabb, mesh.z_aabb);
+            crate::entities::bounds::remember_acis_box(
+                acis,
+                [x0 as f64, y0 as f64, z0 as f64],
+                [x1 as f64, y1 as f64, z1 as f64],
+            );
+            let doc = &self.session.document;
+            let material = crate::scene::model::material_model::resolve_material_with_base(
+                doc,
+                entity,
+                color,
+                None,
+                base_dir.as_deref(),
+            );
+            material.apply_to_with_face_overrides(&mut mesh, doc, base_dir.as_deref());
+            crate::scene::model::visual_style_model::apply_mesh_visual_style(&mut mesh, doc, entity);
+            if layout_blocks.contains(&entity.common().owner_handle) {
+                self.models.meshes.insert(item.handle, offset_mesh_lod_set(mesh));
+            } else {
+                mesh.prepare_instance_source(item.handle);
+                self.models.block_meshes.insert(item.handle, mesh);
+            }
+            installed += 1;
+        }
+        if installed > 0 {
+            // The boxes moved from the vertices to the meshes: extents and
+            // picking read them again.
+            *self.caches.entity_index_cache.borrow_mut() = None;
+            self.bump_geometry();
+        }
+        installed
+    }
 }
 
 pub fn build_derived_caches_impl(
     doc: &Document,
     progress: Option<&(dyn Fn(u16) + Sync)>,
     material_base_dir: Option<&std::path::Path>,
+    defer_heavy_solids: bool,
 ) -> DerivedCaches {
     // A new drawing must not inherit the previous one's resolved images — drop
     // the memoised set so each reference re-reads / re-fetches once here (and
@@ -2536,6 +2824,12 @@ pub fn build_derived_caches_impl(
         progress(4000);
     }
     let (local_center, local_extent_max) = cluster_extent_from_centers(centers, &doc.header);
+    let (mesh_handles, deferred_meshes) = split_open_meshes(doc, mesh_handles, defer_heavy_solids);
+    for &handle in &deferred_meshes {
+        if let Some(acis) = doc.get_entity(handle).and_then(deferrable_acis) {
+            crate::entities::bounds::defer_acis_box(acis);
+        }
+    }
 
     // Default bg adaptation target at load: the model background (paper
     // bg is only relevant after the user enters a paper layout, and
@@ -2633,8 +2927,10 @@ pub fn build_derived_caches_impl(
             _ => None,
         })
         .collect();
+    // Largest first, one solid per task: the slowest bodies start at once.
     let built: Vec<(Handle, MeshLodSet, bool)> = mesh_handles
         .par_iter()
+        .with_max_len(1)
         .filter_map(|&handle| {
             let e = doc.get_entity(handle)?;
             let (raw, ..) = view::render::render_style_for(doc, e);
@@ -2658,6 +2954,21 @@ pub fn build_derived_caches_impl(
                 crate::entities::mesh::DEFAULT_EDGE_SMOOTH,
             )
             .map(|mut mesh| {
+                // The mesh's box is the solid's extents: kept, the extents and the
+                // entity index need no B-rep read of their own.
+                let acis = match e {
+                    EntityType::Solid3D(solid) => Some(&solid.acis_data),
+                    EntityType::Surface(surface) => Some(&surface.acis_data),
+                    _ => None,
+                };
+                if let Some(acis) = acis {
+                    let ([x0, y0, x1, y1], [z0, z1]) = (mesh.world_aabb, mesh.z_aabb);
+                    crate::entities::bounds::remember_acis_box(
+                        acis,
+                        [x0 as f64, y0 as f64, z0 as f64],
+                        [x1 as f64, y1 as f64, z1 as f64],
+                    );
+                }
                 material.apply_to_with_face_overrides(&mut mesh, doc, material_base_dir);
                 crate::scene::model::visual_style_model::apply_mesh_visual_style(&mut mesh, doc, e);
                 let mesh = if top_level {
@@ -2698,6 +3009,7 @@ pub fn build_derived_caches_impl(
         images,
         meshes,
         block_meshes,
+        deferred_meshes,
         object_data,
         xrefs: Vec::new(),
         prepared_geometry: None,
@@ -4083,11 +4395,16 @@ pub struct EntityModels {
     pub solid_models: HashMap<Handle, ocs_solid::model::Brep>,
     /// GPU render data for raster images (RasterImage entities), keyed by handle.
     pub images: HashMap<Handle, ImageModel>,
+    /// Solids whose meshes the open left to a background job: a mesh rebuild
+    /// skips them, and the job's meshes are installed with
+    /// [`Scene::install_deferred_meshes`].
+    pub pending_meshes: std::collections::HashSet<Handle>,
 }
 
 impl EntityModels {
     fn new() -> Self {
         Self {
+            pending_meshes: Default::default(),
             hatches: HashMap::default(),
             meshes: HashMap::default(),
             material_base_dir: None,

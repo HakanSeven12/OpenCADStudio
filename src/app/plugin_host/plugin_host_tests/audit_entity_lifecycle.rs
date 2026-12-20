@@ -810,9 +810,10 @@ fn audit_python_attribute_definition_lifecycle_over_real_ipc() {
         expect_edited: "PART_NO|Serial|PN-002 ins4.0,5.0 al3.0,4.0 h3.0 r0.50 wf0.80 ob0.20 Right/Middle f0101 fl20 tg2 lock1",
         expect_reedited: "PART_NO|Serial|PN-003 ins4.0,5.0 al3.0,4.0 h3.0 r0.50 wf0.80 ob0.20 Right/Middle f0101 fl20 tg2 lock1",
         // Reading a DXF derives a justified attribute's insertion point
-        // from its alignment point (#2728).
-        expect_edited_dxf: "PART_NO|Serial|PN-002 ins-11.0,-5.4 al3.0,4.0 h3.0 r0.50 wf0.80 ob0.20 Right/Middle f0101 fl20 tg2 lock1",
-        expect_reedited_dxf: "PART_NO|Serial|PN-003 ins-11.0,-5.4 al3.0,4.0 h3.0 r0.50 wf0.80 ob0.20 Right/Middle f0101 fl20 tg2 lock1",
+        // from its alignment point (#2728), measured with the style's font
+        // as this machine resolves it (#5267), so it differs by platform.
+        expect_edited_dxf: "PART_NO|Serial|PN-002 ins* al3.0,4.0 h3.0 r0.50 wf0.80 ob0.20 Right/Middle f0101 fl20 tg2 lock1",
+        expect_reedited_dxf: "PART_NO|Serial|PN-003 ins* al3.0,4.0 h3.0 r0.50 wf0.80 ob0.20 Right/Middle f0101 fl20 tg2 lock1",
         expect_edited_dwg: "",
         expect_reedited_dwg: "",
     });

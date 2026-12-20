@@ -239,38 +239,86 @@ pub fn acis_entity_bounds(e: &document::EntityType) -> Option<document::types::B
 
 type AcisBox = ([f64; 3], [f64; 3]);
 
-fn cached_acis_box(acis: &document::entities::AcisData) -> Option<AcisBox> {
-    use std::hash::{Hash, Hasher};
-    use std::sync::{Mutex, OnceLock};
-    /// Distinct modeler data kept; the table is emptied when it fills.
-    const CAPACITY: usize = 4096;
-    static CACHE: OnceLock<Mutex<rustc_hash::FxHashMap<u64, Option<AcisBox>>>> = OnceLock::new();
+/// Distinct modeler data whose box is kept; the table is emptied when it fills.
+const ACIS_BOX_CAPACITY: usize = 4096;
 
+fn acis_box_cache() -> &'static std::sync::Mutex<rustc_hash::FxHashMap<u64, Option<AcisBox>>> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<rustc_hash::FxHashMap<u64, Option<AcisBox>>>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
+
+fn acis_key(acis: &document::entities::AcisData) -> u64 {
+    crate::entities::solid3d::acis_data_key(acis)
+}
+
+/// Modeler data whose mesh is still being built off the UI thread: until it is,
+/// its extents are the quick vertex box, so nothing waits for its lift.
+fn deferred_acis() -> &'static std::sync::Mutex<rustc_hash::FxHashSet<u64>> {
+    static DEFERRED: std::sync::OnceLock<std::sync::Mutex<rustc_hash::FxHashSet<u64>>> =
+        std::sync::OnceLock::new();
+    DEFERRED.get_or_init(Default::default)
+}
+
+/// Mark modeler data whose mesh is built later, off the UI thread: its extents
+/// stand on its vertices until [`remember_acis_box`] records the mesh's box.
+pub fn defer_acis_box(acis: &document::entities::AcisData) {
+    if acis.sat_data.is_empty() && acis.sab_data.is_empty() {
+        return;
+    }
+    deferred_acis()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .insert(acis_key(acis));
+}
+
+fn store_acis_box(key: u64, value: Option<AcisBox>) {
+    // A poisoned lock only means another thread panicked mid-insert; the map
+    // itself is still a valid cache.
+    let mut map = acis_box_cache().lock().unwrap_or_else(|p| p.into_inner());
+    if map.len() >= ACIS_BOX_CAPACITY {
+        map.clear();
+    }
+    map.insert(key, value);
+}
+
+/// Record the box of modeler data measured elsewhere, from the mesh the open
+/// built for it: the extents then need no B-rep read of their own.
+pub fn remember_acis_box(acis: &document::entities::AcisData, min: [f64; 3], max: [f64; 3]) {
+    if acis.sat_data.is_empty() && acis.sab_data.is_empty() {
+        return;
+    }
+    let key = acis_key(acis);
+    deferred_acis()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .remove(&key);
+    if min.iter().chain(&max).all(|v| v.is_finite()) && (0..3).all(|k| min[k] <= max[k]) {
+        store_acis_box(key, Some((min, max)));
+    }
+}
+
+fn cached_acis_box(acis: &document::entities::AcisData) -> Option<AcisBox> {
     if acis.sat_data.is_empty() && acis.sab_data.is_empty() {
         return None;
     }
-    let key = {
-        let mut hasher = rustc_hash::FxHasher::default();
-        acis.is_binary.hash(&mut hasher);
-        acis.sat_data.hash(&mut hasher);
-        acis.sab_data.hash(&mut hasher);
-        hasher.finish()
-    };
-    let cache = CACHE.get_or_init(Default::default);
-    // A poisoned lock only means another thread panicked mid-insert; the map
-    // itself is still a valid cache.
-    if let Some(known) = cache.lock().unwrap_or_else(|p| p.into_inner()).get(&key) {
+    let key = acis_key(acis);
+    if let Some(known) = acis_box_cache().lock().unwrap_or_else(|p| p.into_inner()).get(&key) {
         return *known;
+    }
+    if deferred_acis()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .contains(&key)
+    {
+        // Its mesh is on its way: the vertex box stands in, kept out of the cache.
+        return crate::entities::solid3d::rough_acis_box(acis);
     }
     let measured = crate::entities::solid3d::acis_record(acis)
         .and_then(|body| ocs_solid::model::aabb(&body))
         .filter(|bb| bb.min.iter().chain(&bb.max).all(|v| v.is_finite()))
         .map(|bb| (bb.min, bb.max));
-    let mut map = cache.lock().unwrap_or_else(|p| p.into_inner());
-    if map.len() >= CAPACITY {
-        map.clear();
-    }
-    map.insert(key, measured);
+    store_acis_box(key, measured);
     measured
 }
 
@@ -467,6 +515,35 @@ mod tests {
         assert!(close(max, [40.0, 60.0, 90.0]), "{max:?}");
         // The second read comes from the cache and agrees.
         assert_eq!(entity_bounds(&solid), (min, max));
+    }
+
+    /// A box remembered from the open's mesh answers for the solid: no B-rep is
+    /// read for its extents.
+    #[test]
+    fn a_remembered_box_answers_for_the_solid() {
+        let solid = box_solid([7.0, 8.0, 9.0], [17.0, 18.0, 19.0]);
+        let document::EntityType::Solid3D(record) = &solid else {
+            panic!("a 3DSOLID")
+        };
+        remember_acis_box(&record.acis_data, [7.0, 8.0, 9.0], [17.5, 18.0, 19.0]);
+        let (min, max) = entity_bounds(&solid);
+        assert!(close(min, [7.0, 8.0, 9.0]), "{min:?}");
+        // The remembered box, not one measured again on the B-rep.
+        assert!(close(max, [17.5, 18.0, 19.0]), "{max:?}");
+    }
+
+    /// The same modeler data is lifted once: every later ask shares that lift.
+    #[test]
+    fn the_same_modeler_data_is_lifted_once() {
+        let solid = box_solid([1.0, 2.0, 3.0], [4.0, 5.0, 6.0]);
+        let document::EntityType::Solid3D(record) = &solid else {
+            panic!("a 3DSOLID")
+        };
+        let first = crate::entities::solid3d::lifted_acis(&record.acis_data, None).expect("lifted");
+        let again = crate::entities::solid3d::lifted_acis(&record.acis_data, None).expect("lifted");
+        assert!(std::sync::Arc::ptr_eq(&first, &again));
+        assert_eq!(first.0.len(), 1);
+        assert!(first.1.is_empty());
     }
 
     /// A block holding only a solid has extents, carried by its reference (as a

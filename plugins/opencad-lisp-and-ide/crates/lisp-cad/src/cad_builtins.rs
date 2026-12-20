@@ -1454,6 +1454,35 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         Ok(crate::variants::array_variant(pt.map(Value::Real).to_vec()))
     });
 
+    env.def_subr("VLAX-2D-POINT", |args, _| {
+        if args.is_empty() || args.len() > 2 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 or 2 (pt-list or x y)",
+                actual: args.len(),
+            });
+        }
+        let (x, y) = if args.len() == 1 {
+            let pt = parse_point(&args[0]).ok_or_else(|| LispError::TypeError {
+                expected: "2D or 3D point list",
+                actual: args[0].to_string(),
+            })?;
+            (pt[0], pt[1])
+        } else {
+            let x = match &args[0] {
+                Value::Real(r) => *r,
+                Value::Int(n) => *n as f64,
+                other => return Err(LispError::TypeError { expected: "number", actual: other.to_string() }),
+            };
+            let y = match &args[1] {
+                Value::Real(r) => *r,
+                Value::Int(n) => *n as f64,
+                other => return Err(LispError::TypeError { expected: "number", actual: other.to_string() }),
+            };
+            (x, y)
+        };
+        Ok(crate::variants::array_variant(vec![Value::Real(x), Value::Real(y)]))
+    });
+
     let b = bridge.clone();
     env.def_subr("VLAX-COLLECTION-ITEMS", move |args, _| {
         if args.len() != 1 {
@@ -1743,6 +1772,293 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         } else {
             Value::Nil
         })
+    });
+
+    let b = bridge.clone();
+    env.def_subr("VLAX-DUMP-OBJECT", move |args, _| {
+        if args.is_empty() || args.len() > 2 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 or 2 (vla-object [methods-flag])",
+                actual: args.len(),
+            });
+        }
+        let handle = match &args[0] {
+            Value::VlaObject(h) => *h,
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "vla-object",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        let include_methods = args.get(1).is_some_and(|v| v.is_truthy());
+        let _scope = crate::activex::ScopeGuard::for_bridge(&b);
+        let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
+        let dump = crate::activex::vlax_dump_object(&mut *br, handle, include_methods)?;
+        lisp_core::write_output(&dump);
+        Ok(Value::T)
+    });
+
+    env.def_subr("VLAX-TYPEINFO-AVAILABLE-P", |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1 (vla-object)", actual: args.len() });
+        }
+        Ok(if matches!(args[0], Value::VlaObject(_)) {
+            Value::T
+        } else {
+            Value::Nil
+        })
+    });
+
+    for name in [
+        "VLAX-PRODUCT-KEY",
+        "VLAX-MACHINE-PRODUCT-KEY",
+        "VLAX-USER-PRODUCT-KEY",
+    ] {
+        env.def_subr(name, |args, _| {
+            if !args.is_empty() {
+                return Err(LispError::WrongArgCount { expected: "0", actual: args.len() });
+            }
+            Ok(Value::Str("Software\\OpenCADStudio\\OpenCADStudio".to_string()))
+        });
+    }
+
+    env.def_subr("VLAX-IMPORT-TYPE-LIBRARY", |_args, _| Ok(Value::Nil));
+
+    let b = bridge.clone();
+    env.def_subr("GETPROPERTYVALUE", move |args, _| {
+        if args.len() < 2 || args.len() > 3 {
+            return Err(LispError::WrongArgCount {
+                expected: "2 or 3 (ename propname [idx])",
+                actual: args.len(),
+            });
+        }
+        let handle = match &args[0] {
+            Value::Ename(h) | Value::VlaObject(h) => *h,
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "entity name",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        let prop = match &args[1] {
+            Value::Str(s) => s.to_ascii_uppercase(),
+            Value::Sym(s) => s.as_str().to_ascii_uppercase(),
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "property name string",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        let _scope = crate::activex::ScopeGuard::for_bridge(&b);
+        let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
+        crate::activex::vlax_get_property(&mut *br, handle, &prop)
+    });
+
+    let b = bridge.clone();
+    env.def_subr("SETPROPERTYVALUE", move |args, _| {
+        if args.len() < 3 || args.len() > 4 {
+            return Err(LispError::WrongArgCount {
+                expected: "3 or 4 (ename propname value [idx])",
+                actual: args.len(),
+            });
+        }
+        let handle = match &args[0] {
+            Value::Ename(h) | Value::VlaObject(h) => *h,
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "entity name",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        let prop = match &args[1] {
+            Value::Str(s) => s.to_ascii_uppercase(),
+            Value::Sym(s) => s.as_str().to_ascii_uppercase(),
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "property name string",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        let _scope = crate::activex::ScopeGuard::for_bridge(&b);
+        let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
+        crate::activex::vlax_put_property(&mut *br, handle, &prop, &args[2])?;
+        Ok(Value::Nil)
+    });
+
+    let b = bridge.clone();
+    env.def_subr("ISPROPERTYREADONLY", move |args, _| {
+        if args.len() != 2 {
+            return Err(LispError::WrongArgCount {
+                expected: "2 (ename propname)",
+                actual: args.len(),
+            });
+        }
+        let handle = match &args[0] {
+            Value::Ename(h) | Value::VlaObject(h) => *h,
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "entity name",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        let prop = match &args[1] {
+            Value::Str(s) => s.to_ascii_uppercase(),
+            Value::Sym(s) => s.as_str().to_ascii_uppercase(),
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "property name string",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        let _scope = crate::activex::ScopeGuard::for_bridge(&b);
+        let br = b.lock().unwrap_or_else(|e| e.into_inner());
+        if !crate::activex::vlax_property_available_p(&*br, handle, &prop, false) {
+            return Err(LispError::Cad(format!("Unknown property '{prop}'")));
+        }
+        let writable = crate::activex::vlax_property_available_p(&*br, handle, &prop, true);
+        Ok(if writable { Value::Nil } else { Value::T })
+    });
+
+    let b = bridge.clone();
+    env.def_subr("DUMPALLPROPERTIES", move |args, _| {
+        if args.is_empty() || args.len() > 2 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 or 2 (ename [context])",
+                actual: args.len(),
+            });
+        }
+        let handle = match &args[0] {
+            Value::Ename(h) | Value::VlaObject(h) => *h,
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "entity name",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        let _scope = crate::activex::ScopeGuard::for_bridge(&b);
+        let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
+        let dump = crate::activex::vlax_dump_object(&mut *br, handle, false)?;
+        lisp_core::write_output(&dump);
+        Ok(Value::Nil)
+    });
+
+    let b = bridge.clone();
+    env.def_subr("VPORTS", move |args, _| {
+        if !args.is_empty() {
+            return Err(LispError::WrongArgCount { expected: "0", actual: args.len() });
+        }
+        let br = b.lock().unwrap_or_else(|e| e.into_inner());
+        let cvport = match br.get_var("CVPORT") {
+            Ok(DxfValue::Int(n)) if n > 0 => n,
+            _ => 1,
+        };
+        let (ll, ur) = br
+            .tbl_search("VPORT", "*ACTIVE")
+            .map(|recs| {
+                let mut p10 = [0.0, 0.0];
+                let mut p11 = [1.0, 1.0];
+                for (c, v) in recs {
+                    if c == 10 {
+                        if let DxfValue::Point(p) = v {
+                            p10 = [p[0], p[1]];
+                        }
+                    } else if c == 11 {
+                        if let DxfValue::Point(p) = v {
+                            p11 = [p[0], p[1]];
+                        }
+                    }
+                }
+                (p10, p11)
+            })
+            .unwrap_or(([0.0, 0.0], [1.0, 1.0]));
+        let entry = Value::from_slice(&[
+            Value::Int(cvport),
+            Value::from_slice(&[Value::Real(ll[0]), Value::Real(ll[1])]),
+            Value::from_slice(&[Value::Real(ur[0]), Value::Real(ur[1])]),
+        ]);
+        Ok(Value::from_slice(&[entry]))
+    });
+
+    let b = bridge.clone();
+    env.def_subr("SETVIEW", move |args, _| {
+        if args.is_empty() || args.len() > 2 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 or 2 (view-descriptor [vport-id])",
+                actual: args.len(),
+            });
+        }
+        if args[0].is_nil() {
+            return Ok(Value::Nil);
+        }
+        let records = crate::dxf::lisp_to_dxf(&args[0])?;
+        let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
+        for (code, val) in &records {
+            match (*code, val) {
+                (40, DxfValue::Real(h)) if *h > 0.0 => {
+                    let _ = br.set_var("VIEWSIZE", DxfValue::Real(*h));
+                }
+                (10 | 12, DxfValue::Point(pt)) => {
+                    let _ = br.set_var("VIEWCTR", DxfValue::Point(*pt));
+                }
+                _ => {}
+            }
+        }
+        Ok(args[0].clone())
+    });
+
+    env.def_subr("GETCNAME", |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1 (cname)", actual: args.len() });
+        }
+        let name = match &args[0] {
+            Value::Str(s) => s.trim(),
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "string",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        if name.is_empty() {
+            return Ok(Value::Nil);
+        }
+        if let Some(rest) = name.strip_prefix('_') {
+            if rest.is_empty() {
+                Ok(Value::Nil)
+            } else {
+                Ok(Value::Str(rest.to_ascii_uppercase()))
+            }
+        } else {
+            Ok(Value::Str(format!("_{}", name.to_ascii_uppercase())))
+        }
+    });
+
+    env.def_subr("MENUGROUP", |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1 (groupname)", actual: args.len() });
+        }
+        let name = match &args[0] {
+            Value::Str(s) => s.trim(),
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "string",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        if name.eq_ignore_ascii_case("OPENCAD") || name.eq_ignore_ascii_case("ACAD") {
+            Ok(Value::Str(name.to_string()))
+        } else {
+            Ok(Value::Nil)
+        }
     });
 
     crate::variants::register(env);

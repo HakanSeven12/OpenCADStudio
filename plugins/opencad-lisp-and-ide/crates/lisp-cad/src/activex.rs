@@ -2801,6 +2801,75 @@ pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &
     }
 }
 
+/// Formats a human-readable dump of all available properties (and optionally methods)
+/// on a VLA object or entity handle, matching standard `vlax-dump-object` / `dumpallproperties`.
+pub fn vlax_dump_object(
+    br: &mut dyn CadBridge,
+    handle: u64,
+    include_methods: bool,
+) -> Result<String, LispError> {
+    const KNOWN_PROPS: &[&str] = &[
+        "ObjectName", "EntityName", "Handle", "Name", "EffectiveName", "FullName",
+        "Layer", "Color", "Linetype", "Length", "Area", "Circumference", "Radius",
+        "Diameter", "Center", "StartPoint", "EndPoint", "StartAngle", "EndAngle",
+        "TotalAngle", "ArcLength", "MajorRadius", "MinorRadius", "Closed", "Elevation",
+        "Coordinates", "TextString", "Height", "Rotation", "InsertionPoint", "StyleName",
+        "ScaleFactor", "ObliqueAngle", "Alignment", "TextAlignmentPoint", "TagString",
+        "AttachmentPoint", "Width", "HasAttributes", "XScaleFactor", "YScaleFactor",
+        "ZScaleFactor", "ColumnSpacing", "RowSpacing", "BasePoint", "Origin", "Count",
+        "ActiveDocument", "ActiveLayer", "ModelSpace", "PaperSpace", "Layers",
+        "Linetypes", "Blocks", "Layouts", "Groups", "Utility", "SummaryInfo",
+        "LayerOn", "Freeze", "Lock", "Block", "Version", "Preferences", "Document",
+        "Application", "ObjectID",
+    ];
+    const KNOWN_METHODS: &[&str] = &[
+        "Copy", "Delete", "Erase", "GetAttributes", "GetBoundingBox",
+        "GetDynamicBlockProperties", "GetExtensionDictionary", "Highlight", "Mirror",
+        "Move", "Rotate", "ScaleEntity", "TransformBy", "Update", "Item", "Add",
+        "AddLine", "AddCircle", "AddArc", "AddText", "AddMText", "AddPoint",
+        "AddLightWeightPolyline", "AddTable", "AddHatch", "AddDimAligned",
+        "AddDimArc", "AddDimRotated", "InsertBlock", "StartUndoMark", "EndUndoMark",
+        "Regen", "CopyObjects", "SaveAs", "CopyFrom", "NumCustomInfo",
+        "GetCustomByKey", "GetCustomByIndex", "SetCustomByKey", "SetCustomByIndex",
+        "AddCustomInfo", "RemoveCustomByKey", "RemoveCustomByIndex",
+    ];
+
+    let obj_name = vlax_get_property(br, handle, "OBJECTNAME")
+        .ok()
+        .and_then(|v| match v {
+            Value::Str(s) => Some(s),
+            _ => None,
+        })
+        .unwrap_or_else(|| format!("VLA-OBJECT #{handle:X}"));
+
+    let mut out = format!("; {obj_name}:\n; Property values:\n");
+    for &prop in KNOWN_PROPS {
+        let upper = prop.to_ascii_uppercase();
+        if vlax_property_available_p(br, handle, &upper, false) {
+            let ro = if vlax_property_available_p(br, handle, &upper, true) {
+                ""
+            } else {
+                " (RO)"
+            };
+            let val_str = match vlax_get_property(br, handle, &upper) {
+                Ok(v) => v.to_string(),
+                Err(_) => "<unavailable>".to_string(),
+            };
+            out.push_str(&format!(";   {prop}{ro} = {val_str}\n"));
+        }
+    }
+    if include_methods {
+        out.push_str("; Methods supported:\n");
+        for &m in KNOWN_METHODS {
+            let upper = m.to_ascii_uppercase();
+            if vlax_method_applicable_p(br, handle, &upper) {
+                out.push_str(&format!(";   {m}\n"));
+            }
+        }
+    }
+    Ok(out)
+}
+
 pub(crate) fn collection_index(val: &Value) -> Result<usize, LispError> {
     match val {
         Value::Int(i) => usize::try_from(*i)

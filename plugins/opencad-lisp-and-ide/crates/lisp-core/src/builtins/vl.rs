@@ -1239,6 +1239,242 @@ pub fn register(env: &mut Env) {
         Ok(Value::T)
     });
 
+    env.def_subr("VL-LOAD-REACTORS", |_args, _| {
+        // Reactors are built in; kept for compatibility with routines that call (vl-load-reactors).
+        Ok(Value::Nil)
+    });
+
+    env.def_subr("VL-EXIT-WITH-ERROR", |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1 (msg)", actual: args.len() });
+        }
+        let msg = match &args[0] {
+            Value::Str(s) => s.clone(),
+            other => other.to_string(),
+        };
+        Err(LispError::Eval(msg))
+    });
+
+    env.def_subr("VL-EXIT-WITH-VALUE", |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1 (retvalue)", actual: args.len() });
+        }
+        Ok(args[0].clone())
+    });
+
+    // `(vlax-add-cmd global-name func-sym [local-name cmd-flags])`: registers `func-sym` as `C:<global-name>`.
+    env.def_subr("VLAX-ADD-CMD", |args, env_rc| {
+        if args.len() < 2 || args.len() > 4 {
+            return Err(LispError::WrongArgCount {
+                expected: "2 to 4 (global-name func-sym [local-name cmd-flags])",
+                actual: args.len(),
+            });
+        }
+        let global_name = match &args[0] {
+            Value::Str(s) if !s.trim().is_empty() => s.trim().to_string(),
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "non-empty command name string",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        let func_val = match &args[1] {
+            Value::Sym(sym) => env_rc
+                .borrow()
+                .get(sym)
+                .ok_or_else(|| LispError::Eval(format!("vlax-add-cmd: unbound function symbol {sym}")))?,
+            other if crate::eval::is_callable_value(other) => other.clone(),
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "function symbol",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        let cmd_sym = Symbol::new(&format!("C:{}", global_name.to_ascii_uppercase()));
+        Env::setq(env_rc, cmd_sym, func_val);
+        Ok(Value::Str(global_name))
+    });
+
+    // `(vlax-remove-cmd global-name)`: unregisters `C:<global-name>`, returning T if it existed.
+    env.def_subr("VLAX-REMOVE-CMD", |args, env_rc| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1 (global-name)", actual: args.len() });
+        }
+        let global_name = match &args[0] {
+            Value::Str(s) if !s.trim().is_empty() => s.trim(),
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "non-empty command name string",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        let cmd_sym = Symbol::new(&format!("C:{}", global_name.to_ascii_uppercase()));
+        let existed = env_rc
+            .borrow()
+            .get(&cmd_sym)
+            .is_some_and(|v| !v.is_nil());
+        Env::setq(env_rc, cmd_sym, Value::Nil);
+        Ok(if existed { Value::T } else { Value::Nil })
+    });
+
+    // Namespace export/import compatibility helpers (single-namespace host).
+    env.def_subr("VL-ACAD-DEFUN", |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1 (symbol)", actual: args.len() });
+        }
+        match &args[0] {
+            Value::Sym(_) => Ok(args[0].clone()),
+            other => Err(LispError::TypeError { expected: "symbol", actual: other.to_string() }),
+        }
+    });
+
+    env.def_subr("VL-ACAD-UNDEFUN", |args, env_rc| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1 (symbol)", actual: args.len() });
+        }
+        let Value::Sym(sym) = &args[0] else {
+            return Err(LispError::TypeError { expected: "symbol", actual: args[0].to_string() });
+        };
+        let existed = env_rc.borrow().get(sym).is_some_and(|v| !v.is_nil());
+        if existed {
+            Env::setq(env_rc, *sym, Value::Nil);
+            Ok(Value::T)
+        } else {
+            Ok(Value::Nil)
+        }
+    });
+
+    env.def_subr("VL-DOC-EXPORT", |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1 (symbol)", actual: args.len() });
+        }
+        Ok(Value::Nil)
+    });
+
+    env.def_subr("VL-DOC-IMPORT", |args, _| {
+        if args.is_empty() || args.len() > 2 {
+            return Err(LispError::WrongArgCount { expected: "1 or 2 (app [symbol])", actual: args.len() });
+        }
+        Ok(Value::Nil)
+    });
+
+    env.def_subr("VL-ARX-IMPORT", |_args, _| Ok(Value::Nil));
+    env.def_subr("VL-UNLOAD-VLX", |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1 (appname)", actual: args.len() });
+        }
+        Ok(Value::Nil)
+    });
+    env.def_subr("VL-VBALOAD", |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1 (filename)", actual: args.len() });
+        }
+        Ok(Value::Nil)
+    });
+    env.def_subr("VL-VBARUN", |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1 (macroname)", actual: args.len() });
+        }
+        Ok(Value::Nil)
+    });
+
+    // Help registration and display compatibility helpers.
+    env.def_subr("SETFUNHELP", |args, _| {
+        if args.is_empty() || args.len() > 4 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 to 4 (c:fname [helpfile [topic [command]]])",
+                actual: args.len(),
+            });
+        }
+        match &args[0] {
+            Value::Str(s) => Ok(Value::Str(s.clone())),
+            other => Err(LispError::TypeError { expected: "string", actual: other.to_string() }),
+        }
+    });
+    env.def_subr("HELP", |args, _| {
+        if args.len() > 3 {
+            return Err(LispError::WrongArgCount { expected: "0 to 3", actual: args.len() });
+        }
+        Ok(Value::Nil)
+    });
+    env.def_subr("ACAD_HELPDLG", |args, _| {
+        if args.len() != 2 {
+            return Err(LispError::WrongArgCount { expected: "2 (helpfile topic)", actual: args.len() });
+        }
+        Ok(Value::Nil)
+    });
+
+    // Legacy memory and native-module stubs.
+    env.def_subr("ALLOC", |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1 (int)", actual: args.len() });
+        }
+        match &args[0] {
+            Value::Int(n) => Ok(Value::Int((*n).max(1))),
+            other => Err(LispError::TypeError { expected: "integer", actual: other.to_string() }),
+        }
+    });
+    env.def_subr("EXPAND", |args, _| {
+        if args.len() > 1 {
+            return Err(LispError::WrongArgCount { expected: "0 or 1 (int)", actual: args.len() });
+        }
+        match args.first() {
+            None => Ok(Value::Int(1)),
+            Some(Value::Int(n)) => Ok(Value::Int((*n).max(0))),
+            Some(other) => Err(LispError::TypeError { expected: "integer", actual: other.to_string() }),
+        }
+    });
+    env.def_subr("MEM", |args, _| {
+        if !args.is_empty() {
+            return Err(LispError::WrongArgCount { expected: "0", actual: args.len() });
+        }
+        crate::write_output("OpenCAD LISP: dynamic memory management active.\n");
+        Ok(Value::Nil)
+    });
+    env.def_subr("VMON", |args, _| {
+        if !args.is_empty() {
+            return Err(LispError::WrongArgCount { expected: "0", actual: args.len() });
+        }
+        Ok(Value::Nil)
+    });
+    env.def_subr("ADS", |args, _| {
+        if !args.is_empty() {
+            return Err(LispError::WrongArgCount { expected: "0", actual: args.len() });
+        }
+        Ok(Value::Nil)
+    });
+    env.def_subr("ARXLOAD", |args, _| {
+        if args.is_empty() || args.len() > 2 {
+            return Err(LispError::WrongArgCount { expected: "1 or 2 (application [onfailure])", actual: args.len() });
+        }
+        let app = match &args[0] {
+            Value::Str(s) => s.as_str(),
+            other => return Err(LispError::TypeError { expected: "string", actual: other.to_string() }),
+        };
+        if let Some(fallback) = args.get(1) {
+            Ok(fallback.clone())
+        } else {
+            Err(LispError::Eval(format!("arxload: cannot load native ARX module '{app}'")))
+        }
+    });
+    env.def_subr("ARXUNLOAD", |args, _| {
+        if args.is_empty() || args.len() > 2 {
+            return Err(LispError::WrongArgCount { expected: "1 or 2 (application [onfailure])", actual: args.len() });
+        }
+        let app = match &args[0] {
+            Value::Str(s) => s.as_str(),
+            other => return Err(LispError::TypeError { expected: "string", actual: other.to_string() }),
+        };
+        if let Some(fallback) = args.get(1) {
+            Ok(fallback.clone())
+        } else {
+            Err(LispError::Eval(format!("arxunload: native ARX module '{app}' is not loaded")))
+        }
+    });
+
     // `(gc)`: memory is freed as values go out of use, so there is nothing to collect.
     env.def_subr("GC", |args, _| {
         if !args.is_empty() {

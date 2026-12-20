@@ -1,6 +1,6 @@
 ---
 summary: Places a base view of the model's 3D solids on a layout, then its projected views.
-related: VIEWPROJ, VIEWSECTION, VIEWUPDATE, VIEWUPDATEAUTO, FLATSHOT
+related: VIEWPROJ, VIEWSECTION, VIEWDETAIL, VIEWUPDATE, VIEWUPDATEAUTO, FLATSHOT
 ribbon: Model tab › Drawing Views panel
 ---
 

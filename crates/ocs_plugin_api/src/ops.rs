@@ -113,6 +113,51 @@ pub const OP_PAGE: &str = "entity.page@1";
 /// drawing's revision.
 pub const OP_RESOLVE: &str = "entity.resolve@1";
 
+/// The read op that pages the boundary of one solid or surface (API v82):
+/// its faces with their surfaces, and its edges with the faces they join.
+/// Each item names a handle, a `collection` (`"faces"` or `"edges"`),
+/// optionally a `range` (`{"first":0,"limit":200}`, at most
+/// [`SOLID_BOUNDARY_MAX_LIMIT`] rows), the expected drawing revision, and the
+/// caller's read grant.
+///
+/// The answer is `{rev, faces, edges, rows, next}`: the number of faces and
+/// of edges, the rows of the page, and the first row of the next page
+/// (`null` after the last). A page ends early when the next row would not
+/// fit one answer, so a caller follows `next`. A row's `index` holds while
+/// the solid is unchanged: a next page names the first page's `rev` as
+/// `expected_rev`. Lengths are in drawing units, angles in radians; every
+/// direction is a unit vector.
+///
+/// A face row is `{index, surface, loops}`; `loops` counts the edges of each
+/// loop round the face. Its surface, by `kind`:
+///
+/// - `plane`: `origin`, `normal` (out of the material);
+/// - `cylinder`: `origin`, `axis`, `radius`, `convex`;
+/// - `cone`: `origin`, `axis`, `radius`, `half_angle`, `convex`; at distance
+///   `v` along the axis its radius is `radius + v * tan(half_angle)`;
+/// - `sphere`: `center`, `radius`, `convex`;
+/// - `torus`: `center`, `axis`, `major_radius`, `minor_radius`, `convex`;
+/// - `other`: a surface given by none of these.
+///
+/// `convex` says that the material lies on the inner side, as on a shaft and
+/// the outside of a bend, not as in a hole and the inside of a bend.
+///
+/// An edge row is `{index, curve, start, end, uses}`. A use is `{face, loop,
+/// position, forward}`: where the edge sits in that face's loops, and whether
+/// the loop runs from `start` to `end`. Two uses on two faces make the faces
+/// neighbours; two on one face are its seam; one is an open border. Going
+/// round a loop in `position` order, seen from outside the material, the face
+/// lies on the left. Its curve, by `kind`:
+///
+/// - `line`;
+/// - `circle`: `center`, `axis`, `radius`, `mid`;
+/// - `ellipse`: `center`, `major`, `minor` (half axes as vectors), `mid`;
+/// - `other`: `points` along the edge.
+///
+/// `mid` is the middle point of the edge, which tells an arc from the rest
+/// of its circle.
+pub const OP_SOLID_BOUNDARY: &str = "solid.boundary@1";
+
 /// The read op that answers count, minimum, maximum and sum over one
 /// child-row collection (stage S03c). Each item names a handle, a
 /// collection path the kind's catalog lists as a sequence, a numeric field
@@ -600,6 +645,10 @@ pub const MAX_ROWS_EXAMINED: u32 = 100_000;
 /// Most handles one `entity.resolve@1` item may carry. A larger request is
 /// rejected, never truncated (the summary-list exception the boundary names).
 pub const MAX_RESOLVE_HANDLES: usize = 256;
+
+/// Most rows one `solid.boundary@1` page serves, and the rows it serves when
+/// its range names no limit.
+pub const SOLID_BOUNDARY_MAX_LIMIT: u32 = 1_000;
 
 /// Most field paths one `entity.get@1` item may carry.
 pub const MAX_GET_PATHS: usize = 64;
@@ -1102,7 +1151,8 @@ impl OpDescriptor {
 
 /// The ops every host serves: the catalog read, the plugin's own command
 /// read, the kind-catalog read, the three bounded reads, the aggregate and
-/// dependents reads, the kind listing read, and the create, update and
+/// dependents reads, the kind listing read, the read of a solid's boundary
+/// (API v82), and the create, update and
 /// delete ops, followed by the read-grant control and the provisional
 /// preview ops (S09 part 3: stage and stage_discard, effect Stage).
 /// `OP_CATALOG` is answered statelessly by [`invoke_builtin`]; the document-
@@ -1189,6 +1239,17 @@ pub fn builtin_ops() -> &'static [OpDescriptor] {
         },
         OpDescriptor {
             op_id: OP_LIST,
+            effect: OpEffect::Read,
+            best_effort: false,
+            max_items: MAX_OP_ITEMS as u32,
+            max_item_json_bytes: MAX_OP_JSON_BYTES as u32,
+            max_request_bytes: MAX_OP_REQUEST_BYTES as u32,
+            max_response_bytes: MAX_OP_RESPONSE_BYTES as u32,
+            max_rows_examined: Some(MAX_ROWS_EXAMINED),
+        },
+        // API v82: the boundary of a solid.
+        OpDescriptor {
+            op_id: OP_SOLID_BOUNDARY,
             effect: OpEffect::Read,
             best_effort: false,
             max_items: MAX_OP_ITEMS as u32,
@@ -2842,6 +2903,7 @@ mod tests {
                 OP_AGGREGATE,
                 OP_DEPENDENTS,
                 OP_LIST,
+                OP_SOLID_BOUNDARY,
                 OP_CREATE,
                 OP_UPDATE,
                 OP_DELETE,
@@ -2987,7 +3049,7 @@ mod tests {
     /// rides the frame caps unchanged.
     #[test]
     fn read_ops_are_listed_with_their_caps() {
-        for op_id in [OP_GET, OP_PAGE, OP_RESOLVE] {
+        for op_id in [OP_GET, OP_PAGE, OP_RESOLVE, OP_SOLID_BOUNDARY] {
             let listed = catalog_json();
             assert!(listed.contains(&format!("\"op_id\":\"{op_id}\"")));
             let op = find_op(op_id).unwrap_or_else(|| panic!("{op_id} is registered"));
@@ -3021,7 +3083,7 @@ mod tests {
     /// document-data read it names.
     #[test]
     fn read_ops_refuse_undo_and_best_effort_like_the_catalog() {
-        for op_id in [OP_GET, OP_PAGE, OP_RESOLVE] {
+        for op_id in [OP_GET, OP_PAGE, OP_RESOLVE, OP_SOLID_BOUNDARY] {
             let mut request = OpRequest::new(8, op_id, 1, "{}".to_owned());
             request.undo = Some(OpUndo {
                 label: "read".to_owned(),

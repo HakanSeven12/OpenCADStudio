@@ -76,13 +76,20 @@ fn sheet(show_plot_styles: bool) -> Sheet {
     Sheet { scene, free, locked, reference, text }
 }
 
-/// The colours the sheet's viewport draws for `handle`, glyphs included.
+/// The colours the sheet's viewport draws for `handle`, glyphs included:
+/// from its overlay when it draws one over the shared base and the object
+/// is in it, else from the base, else from the viewport's own set.
 fn colours(scene: &Scene, handle: Handle) -> Vec<[f32; 3]> {
     let primitive = frame(scene);
     let name = handle.value().to_string();
     let mut colours = Vec::new();
     for viewport in &primitive.viewports {
-        let Some(wires) = viewport.wires.upgrade() else { continue };
+        let drawn = match &viewport.arena_base {
+            Some(base) if base.overlay.iter().any(|wire| wire.name == name) => Some(std::sync::Arc::clone(&base.overlay)),
+            Some(base) => base.wires.upgrade(),
+            None => viewport.wires.upgrade(),
+        };
+        let Some(wires) = drawn else { continue };
         for wire in wires.iter().filter(|wire: &&WireModel| wire.name == name) {
             if wire.text_verts.is_empty() && !wire.points.is_empty() {
                 colours.push([wire.color[0], wire.color[1], wire.color[2]]);

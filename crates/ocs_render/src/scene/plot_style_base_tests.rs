@@ -16,7 +16,7 @@ use crate::scene::Scene;
 /// Fences walked by the viewport scale, a red line on a layer of its own, and
 /// a sheet that displays the monochrome plot style through three viewports:
 /// two at 1:1 and one at 1:2.
-fn sheet(show_plot_styles: bool) -> (Scene, Handle, Vec<Handle>) {
+pub(in crate::scene) fn sheet(show_plot_styles: bool) -> (Scene, Handle, Vec<Handle>) {
     let mut scene = Scene::new();
     add_fence_linetype(&mut scene);
     add_layer(&mut scene, "FENCE_L");
@@ -102,4 +102,48 @@ fn viewports_of_a_sheet_without_plot_styles_share_one_base() {
     let wires = bases[0].wires.upgrade().expect("the base is alive");
     let line = wires.iter().find(|wire| wire.name == name).expect("the base draws the red line");
     assert_ne!(line.color[..3], [0.0; 3], "without plot styles the line keeps its red");
+}
+
+/// Over the recoloured base a viewport draws only its overlay, so only the
+/// overlay is recoloured: the viewport's own set stays the model's, with no
+/// recoloured copy of it per viewport.
+#[test]
+fn viewports_over_the_base_keep_no_recoloured_copy_of_their_set() {
+    let (scene, plain, viewports) = sheet(true);
+    let primitive = frame(&scene);
+    let name = plain.value().to_string();
+    let over_base: Vec<_> = primitive
+        .viewports
+        .iter()
+        .filter(|viewport| viewport.arena_base.is_some())
+        .collect();
+    assert_eq!(over_base.len(), viewports.len(), "every model viewport draws from the base");
+    for viewport in over_base {
+        let own = viewport.wires.upgrade().expect("the viewport's set is alive");
+        let line = own.iter().find(|wire| wire.name == name).expect("the set holds the red line");
+        assert_ne!(
+            line.color[..3],
+            [0.0; 3],
+            "the viewport's set is the model's, not a recoloured copy of it"
+        );
+    }
+}
+
+/// What a viewport draws over the base, its overlay, takes the plot style.
+#[test]
+fn the_overlay_of_a_viewport_over_the_base_is_recoloured() {
+    let (scene, _, _) = sheet(true);
+    let primitive = frame(&scene);
+    let overlays: Vec<_> = bases(&primitive)
+        .into_iter()
+        .map(|base| Arc::clone(&base.overlay))
+        .filter(|overlay| !overlay.is_empty())
+        .collect();
+    assert!(!overlays.is_empty(), "the fences walked by the scale are drawn from the overlays");
+    for overlay in overlays {
+        assert!(
+            overlay.iter().all(|wire| wire.color[..3] == [0.0; 3]),
+            "monochrome draws the overlay black"
+        );
+    }
 }

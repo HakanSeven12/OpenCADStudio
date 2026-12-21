@@ -1931,6 +1931,12 @@ fn build_nested_ref(
                 display_options,
             )
         })
+        .map(|mut wire| {
+            // Over every member of the nested block, its masks included, as
+            // a top-level insert's attributes are (`insert_tess`).
+            wire.local_rank = crate::scene::INSERT_ATTRIBUTE_RANK;
+            wire
+        })
         .collect()
     };
 
@@ -3621,6 +3627,16 @@ fn expand_defn(
                     l0_complex,
                     complex_lt_anno: ctx.complex_lt_anno,
                 };
+                // The attributes sit in the nested insert's own slot, at their
+                // rank over its members: in the outer block's range at rank 0
+                // a solid mask of the nested block covered them (#4793).
+                let attachment_range = (
+                    d_range.0 + nref.local_rank * d_range.1,
+                    d_range.1
+                        / (ctx.cache.defn(&nref.block_name).map_or(1, |defn| defn.child_count.max(1))
+                            as f32
+                            + 1.0),
+                );
                 for offset in &nref.instance_offsets {
                     let attachment_transform =
                         nested_attachment_transform(nref, *offset).then(accum_xform);
@@ -3630,7 +3646,7 @@ fn expand_defn(
                             &attachment_transform,
                             &inner_ctx,
                             out,
-                            d_range,
+                            attachment_range,
                             None,
                         );
                     }

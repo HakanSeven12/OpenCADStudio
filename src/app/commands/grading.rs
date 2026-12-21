@@ -745,7 +745,8 @@ impl OpenCADStudio {
         let id = PanelId::GradingTools;
         let h = if expanded { 470.0 } else { 110.0 };
         if !self.dock_ui.dock.is_placed(id) {
-            self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, 24.0, 24.0, 760.0, h));
+            let left = self.grading_float_left();
+            self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, left, 24.0, 760.0, h));
         } else if let Some(f) = self.dock_ui.dock.float_rect(id) {
             self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, f.x, f.y, f.w, h));
         }
@@ -783,7 +784,8 @@ impl OpenCADStudio {
         let id = PanelId::GradingVolumeTools;
         let h = if expanded { 330.0 } else { 100.0 };
         if !self.dock_ui.dock.is_placed(id) {
-            self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, 24.0, 150.0, 560.0, h));
+            let left = self.grading_float_left();
+            self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, left, 150.0, 560.0, h));
         } else if let Some(f) = self.dock_ui.dock.float_rect(id) {
             self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, f.x, f.y, f.w, h));
         }
@@ -1307,6 +1309,9 @@ impl OpenCADStudio {
             },
             AtFor::Copy => match link.as_ref().and_then(|l| self.criteria_of_link(l)) {
                 Some(c) => {
+                    // A Create Transition before it leaves its points behind.
+                    self.dialogs.grading_dialogs.transition = false;
+                    self.dialogs.grading_dialogs.points_from = None;
                     self.command_line.push_output(&crate::tf!("Grading Criteria:  {}", c.name));
                     self.dialogs.grading_dialogs.copying = Some(c);
                     self.grading_prompts(|c| c);
@@ -1459,6 +1464,8 @@ impl OpenCADStudio {
 
     /// CREATEGRADINGTRANSITION: needs a group, as Create Grading.
     pub(in crate::app) fn start_grading_transition(&mut self) {
+        // A Copy Create Grading before it leaves its source behind.
+        self.dialogs.grading_dialogs.copying = None;
         self.dialogs.grading_dialogs.transition = false;
         self.dialogs.grading_dialogs.points_from = None;
         if self.grading_group().is_none() {
@@ -2040,6 +2047,7 @@ impl OpenCADStudio {
             G::EditorParam(key, text) => self.grading_editor_value(key, text),
             G::EditorSurface(name) => self.grading_editor_surface(name),
             G::Elevation(m) => self.on_elevation_editor(m),
+            G::EditorTab(grading_editor) => self.show_grading_editor(if grading_editor { PanelId::GradingEditor } else { PanelId::GradingElevationEditor }),
             G::PickSite => self.grading_pick_start("site"),
             G::PickGroup => self.grading_pick_start("group"),
             G::CreateGroup => self.open_create_grading_group(),
@@ -2765,7 +2773,9 @@ impl OpenCADStudio {
         for link in grading::members_of(doc, g).iter().filter_map(|m| doc.get_entity(*m).and_then(grading::link_of)) {
             gradings += 1;
             count(&mut criteria, &link.criteria);
-            for s in link.styles.iter().filter(|s| !s.is_empty()) {
+            // Measured: Styles Used counts each grading's style (the cut
+            // style), not its fill style.
+            if let Some(s) = link.styles.first().filter(|s| !s.is_empty()) {
                 count(&mut styles, s);
             }
             if let grading::Target::Surface(s) = link.spec.target {
@@ -2879,12 +2889,60 @@ impl OpenCADStudio {
         let (precision, unit) = (d.precision, d.unit);
         let editor = &mut self.dialogs.grading_dialogs.editor;
         *editor = GradingEditor { open: true, grading: Some(grading.value()), values, surface, surfaces, edits: Vec::new(), precision, unit };
-        let id = PanelId::GradingEditor;
-        if !self.dock_ui.dock.is_placed(id) {
-            self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, 60.0, 140.0, 520.0, 420.0));
+        self.show_grading_editor(PanelId::GradingEditor);
+    }
+
+    /// Where a grading pallet first floats: right of the pallets docked on
+    /// the left, so it covers none of them.
+    fn grading_float_left(&self) -> f32 {
+        crate::ui::dock::DOCK_STRIP_W + self.dock_column_width(crate::app::config::DockSide::Left) + 12.0
+    }
+
+    /// Whether both editors are open, sharing one floating panel.
+    fn grading_editors_both(&self) -> bool {
+        let g = &self.dialogs.grading_dialogs;
+        g.editor.open && g.elevations.open
+    }
+
+    /// The Grading Editor or Grading Elevation Editor in front. They share
+    /// one floating panel, the other kept as its tab (measured: one
+    /// pallet, a tab per editor): the one shown takes the other's place.
+    /// The first opens right of the pallets docked on the left, so it
+    /// covers none of them.
+    pub(in crate::app) fn show_grading_editor(&mut self, id: PanelId) {
+        let peer = if id == PanelId::GradingEditor { PanelId::GradingElevationEditor } else { PanelId::GradingEditor };
+        let dock = &self.dock_ui.dock;
+        let rect = match (self.grading_editors_both(), dock.float_rect(peer)) {
+            (true, Some(f)) => Some((f.x, f.y, f.w, f.h)),
+            _ if !dock.is_placed(id) => Some((self.grading_float_left(), 160.0, 760.0, 380.0)),
+            _ => None,
+        };
+        if let Some((x, y, w, h)) = rect {
+            self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, x, y, w, h));
         }
         self.dock_ui.dock.raise_float(id);
         self.dock_reveal(id);
+    }
+
+    /// An editor of the shared panel closed: the other, still open, takes
+    /// its place.
+    pub(in crate::app) fn grading_editor_closed(&mut self, id: PanelId) {
+        let peer = if id == PanelId::GradingEditor { PanelId::GradingElevationEditor } else { PanelId::GradingEditor };
+        if let (Some(f), Some(_)) = (self.dock_ui.dock.float_rect(id), self.dock_ui.dock.float_rect(peer)) {
+            self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(peer, f.x, f.y, f.w, f.h));
+        }
+    }
+
+    /// The editor of the shared panel behind the other: not drawn.
+    pub(in crate::app) fn grading_editor_behind(&self, id: PanelId) -> bool {
+        let peer = match id {
+            PanelId::GradingEditor => PanelId::GradingElevationEditor,
+            PanelId::GradingElevationEditor => PanelId::GradingEditor,
+            _ => return false,
+        };
+        let floating = &self.dock_ui.dock.floating;
+        let at = |p: PanelId| floating.iter().position(|f| f.id == p);
+        self.grading_editors_both() && matches!((at(id), at(peer)), (Some(a), Some(b)) if a < b)
     }
 
     /// A Grading Editor value typed: the grading worked out with it.
@@ -2964,12 +3022,7 @@ impl OpenCADStudio {
         if e.increment.is_empty() {
             e.increment = one;
         }
-        let id = PanelId::GradingElevationEditor;
-        if !self.dock_ui.dock.is_placed(id) {
-            self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, 60.0, 160.0, 760.0, 360.0));
-        }
-        self.dock_ui.dock.raise_float(id);
-        self.dock_reveal(id);
+        self.show_grading_editor(PanelId::GradingElevationEditor);
     }
 
     /// The feature's vertices with their stations along it.
@@ -2993,8 +3046,21 @@ impl OpenCADStudio {
 
     /// The Grading Elevation Editor's rows.
     fn elevation_rows(&self) -> Vec<ElevationRow> {
-        let Some((_, v)) = self.elevation_vertices() else { return Vec::new() };
+        let Some((feature, vertices)) = self.elevation_vertices() else { return Vec::new() };
         let doc = &self.tabs[self.active_tab].scene.session.document;
+        // The rows: the vertices (their index), then where its gradings
+        // turn between cut and fill (no index; measured read only).
+        let mut v: Vec<(f64, c3d::FeatureLineVertex, Option<usize>)> = vertices.iter().enumerate().map(|(k, x)| (x.0, x.1.clone(), Some(k))).collect();
+        for (station, z) in grading::cut_fill_points(doc, feature) {
+            let Some(at) = v.iter().position(|x| x.0 > station) else { continue };
+            if (v[at].0 - station).abs() < 1e-6 || at == 0 || (station - v[at - 1].0).abs() < 1e-6 {
+                continue;
+            }
+            let a = &v[at - 1].1;
+            let t = (station - v[at - 1].0) / (v[at].0 - v[at - 1].0);
+            let point = document::types::Vector3::new(a.point.x + t * (v[at].1.point.x - a.point.x), a.point.y + t * (v[at].1.point.y - a.point.y), z);
+            v.insert(at, (station, c3d::FeatureLineVertex { point, bulge: 0.0, elevation_point: true }, None));
+        }
         let p = usize::try_from(doc.header.linear_unit_precision).unwrap_or(3).min(8);
         let unit = unit_of(doc);
         // The elevation over the Relative to surface.
@@ -3002,7 +3068,7 @@ impl OpenCADStudio {
             Some(s) => grading::surface_elevations(doc, Handle::new(s), &v.iter().map(|x| [x.1.point.x, x.1.point.y]).collect::<Vec<_>>()),
             None => Vec::new(),
         };
-        let grade = |a: &(f64, c3d::FeatureLineVertex), b: &(f64, c3d::FeatureLineVertex)| {
+        let grade = |a: &(f64, c3d::FeatureLineVertex, Option<usize>), b: &(f64, c3d::FeatureLineVertex, Option<usize>)| {
             let run = (b.0 - a.0).abs();
             if run.abs() < 1e-12 { String::new() } else { format!("{:.2}%", (b.1.point.z - a.1.point.z) / run * 100.0) }
         };
@@ -3019,6 +3085,7 @@ impl OpenCADStudio {
                 grade_ahead: v.get(k + 1).map(|n| grade(&v[k], n)).unwrap_or_default(),
                 relative: relative.get(k).copied().flatten().map(|s| format!("{:.p$}{unit}", v[k].1.point.z - s)).unwrap_or_default(),
                 elevation_point: v[k].1.elevation_point,
+                vertex: v[k].2,
             })
             .collect()
     }
@@ -3325,7 +3392,7 @@ impl OpenCADStudio {
 
     /// The Grading Editor pallet.
     pub(in crate::app) fn grading_editor_view<'a>(&'a self, _tab: &'a crate::app::DocumentTab, width: f32, chrome: crate::ui::dock::Chrome) -> iced::Element<'a, Message> {
-        crate::ui::window::grading_dialogs::view_editor_panel(&self.dialogs.grading_dialogs.editor, width, chrome)
+        crate::ui::window::grading_dialogs::view_editor_panel(&self.dialogs.grading_dialogs.editor, self.grading_editors_both(), width, chrome)
     }
 
     /// The Grading Elevation Editor pallet.
@@ -3337,7 +3404,7 @@ impl OpenCADStudio {
             Some(s) => surface_text(doc, Some(s)),
             None => crate::t!("<none>").into_owned(),
         };
-        crate::ui::window::grading_dialogs::view_elevations_panel(&self.dialogs.grading_dialogs.elevations, self.elevation_rows(), surfaces, relative, width, chrome)
+        crate::ui::window::grading_dialogs::view_elevations_panel(&self.dialogs.grading_dialogs.elevations, self.grading_editors_both(), self.elevation_rows(), surfaces, relative, width, chrome)
     }
 
     /// The Grading Creation Tools pallet of the drawing `tab`.

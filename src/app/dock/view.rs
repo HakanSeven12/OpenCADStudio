@@ -105,7 +105,7 @@ impl OpenCADStudio {
         }
         let movement = self.dock_ui.dock_drag.and_then(|d| d.movement());
         for f in &self.dock_ui.dock.floating {
-            if !self.dock_panel_visible(f.id) {
+            if !self.dock_panel_visible(f.id) || self.grading_editor_behind(f.id) {
                 continue;
             }
             // A floating pallet being dragged moves itself: it draws where it

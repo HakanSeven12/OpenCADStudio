@@ -115,3 +115,43 @@ fn finishing_meshes_every_waiting_solid_at_once() {
         );
     }
 }
+
+#[test]
+fn a_waiting_solid_of_a_block_shows_in_its_references_once_installed() {
+    use document::entities::Insert;
+    use document::types::Vector3;
+    let mut scene = Scene::new();
+    scene.define_block_raw(
+        "B",
+        Vector3::ZERO,
+        vec![box_solid([0.0; 3], [1.0; 3]), box_solid([3.0; 3], [4.0; 3])],
+    );
+    let reference = scene.add_entity(EntityType::Insert(Insert::new("B", Vector3::new(10.0, 0.0, 0.0))));
+    let members: Vec<Handle> = scene
+        .session
+        .document
+        .block_records
+        .iter()
+        .find(|record| record.name == "B")
+        .expect("block B")
+        .entity_handles
+        .clone();
+    assert_eq!(members.len(), 2);
+    let waiting = members[1];
+    scene.models.pending_meshes.insert(waiting);
+    scene.populate_meshes_from_document();
+    let placed = |scene: &Scene| {
+        scene
+            .meshes_arc()
+            .iter()
+            .filter(|set| set.instance_handle == Some(reference))
+            .count()
+    };
+    assert_eq!(placed(&scene), 1, "only the block's small solid before the job");
+
+    let jobs = scene.take_deferred_mesh_jobs(&[waiting]);
+    let settings = scene.mesh_build_settings();
+    let built = jobs.iter().map(|job| build_deferred_mesh(job, settings)).collect();
+    assert_eq!(scene.install_deferred_meshes(built), 1);
+    assert_eq!(placed(&scene), 2, "the job's solid placed by the reference");
+}

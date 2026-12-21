@@ -103,6 +103,10 @@ enum AreaStep {
 pub const RADIUS_ICON: IconKind = IconKind::Svg(include_bytes!(
     "../../../../../../assets/icons/measure-radius.svg"
 ));
+pub const QUICK_ICON: IconKind =
+    IconKind::Svg(include_bytes!("../../../../../../assets/icons/measure-quick.svg"));
+pub const VOLUME_ICON: IconKind =
+    IconKind::Svg(include_bytes!("../../../../../../assets/icons/measure-volume.svg"));
 pub const ANGLE_ICON: IconKind =
     IconKind::Svg(include_bytes!("../../../../../../assets/icons/measure-angle.svg"));
 

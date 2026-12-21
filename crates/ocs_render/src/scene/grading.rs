@@ -292,6 +292,51 @@ pub fn side_of(document: &Document, footprint: Handle, pick: [f64; 2]) -> Option
     Some(if cross > 0.0 { Side::Left } else { Side::Right })
 }
 
+/// Where the gradings of `footprint` that project to a surface turn
+/// between cut and fill: the chainages (with the footprint's elevation)
+/// where the footprint crosses their surface, within their range
+/// (measured: the elevation editor lists them as read-only points, gone
+/// with the grading).
+// ponytail: the crossing is found between samples 0.5 units apart, exact
+// on a plane; a TIN fold between two samples can hide a double crossing.
+pub fn cut_fill_points(document: &Document, footprint: Handle) -> Vec<(f64, f64)> {
+    let Some((segments, _)) = footprint_segments(document, footprint) else { return Vec::new() };
+    let total = segments.last().map_or(0.0, |s| s.from + s.length);
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    for link in document.entities().filter_map(link_of).filter(|l| l.footprint == footprint) {
+        let Target::Surface(surface) = link.spec.target else { continue };
+        let (lo, hi) = link.spec.range.unwrap_or((0.0, total));
+        let mut samples: Vec<(f64, Vector3)> = Vec::new();
+        for s in &segments {
+            let n = (s.length / 0.5).ceil().max(1.0) as usize;
+            samples.extend((0..n).map(|k| s.from + s.length * k as f64 / n as f64).filter(|c| (lo..=hi).contains(c)).map(|c| (c, s.at(c))));
+        }
+        if let Some(last) = segments.last().filter(|_| hi >= total - SAME) {
+            samples.push((total, last.b));
+        }
+        let ground = surface_elevations(document, surface, &samples.iter().map(|(_, p)| [p.x, p.y]).collect::<Vec<_>>());
+        let mut before: Option<(f64, f64, f64)> = None;
+        for ((c, p), g) in samples.iter().zip(ground) {
+            let Some(g) = g else {
+                before = None;
+                continue;
+            };
+            let d = p.z - g;
+            if d.abs() < 1e-9 {
+                continue;
+            }
+            if let Some((c0, z0, d0)) = before.filter(|b| b.2.signum() != d.signum()) {
+                let t = d0 / (d0 - d);
+                out.push((c0 + t * (c - c0), z0 + t * (p.z - z0)));
+            }
+            before = Some((*c, p.z, d));
+        }
+    }
+    out.sort_by(|a, b| a.0.total_cmp(&b.0));
+    out.dedup_by(|a, b| (a.0 - b.0).abs() < SAME);
+    out
+}
+
 /// The chainage along `footprint` nearest `point` (for Apply to entire
 /// length? No).
 pub fn chainage_of(document: &Document, footprint: Handle, point: [f64; 2]) -> Option<f64> {

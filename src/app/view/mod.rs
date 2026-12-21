@@ -7166,6 +7166,23 @@ fn recent_pin_button<'a>(path: &std::path::Path, pinned: bool) -> Element<'a, Me
     .into()
 }
 
+/// Right-click actions for a recent file (#5357): open it, pin or unpin
+/// it, or take it off the list (the file itself stays on disk).
+fn recent_context_menu(path: std::path::PathBuf, pinned: bool) -> Element<'static, Message> {
+    use crate::ui::kit::menu::Item;
+    let pin = if pinned {
+        crate::tr!("start", "unpin")
+    } else {
+        crate::tr!("start", "pin")
+    };
+    crate::ui::kit::menu::view(vec![
+        Item::new(t!("Open"), Message::FileOpen(FileOpenMsg::OpenRecent(path.clone()))),
+        Item::new(pin, Message::Recent(RecentMsg::TogglePin(path.clone()))),
+        Item::Separator,
+        Item::new(t!("Remove from List"), Message::Recent(RecentMsg::Remove(path))),
+    ])
+}
+
 /// Takes one file off the recent list.
 fn recent_remove_button<'a>(path: &std::path::Path) -> Element<'a, Message> {
     button(crate::ui::icons::themed_secondary(crate::ui::icons::CLOSE, 11.0))
@@ -7295,7 +7312,7 @@ fn recent_tiles<'a>(
                     .style(start_muted_style),
             );
         }
-        button(
+        let card = button(
             column![
                 picture,
                 label.spacing(crate::ui::style::start_metrics::GAP_XS)
@@ -7314,8 +7331,9 @@ fn recent_tiles<'a>(
                 ..Default::default()
             },
             ..Default::default()
-        })
-        .into()
+        });
+        let menu_path = path.clone();
+        ContextMenu::new(card, move || recent_context_menu(menu_path.clone(), i < pinned)).into()
     };
     let gap = if large {
         crate::ui::style::start_metrics::GAP
@@ -7491,11 +7509,14 @@ pub(super) fn recent_files_panel<'a>(
                 ..Default::default()
             });
 
-            col = col.push(
-                row![open_btn, recent_pin_button(path, i < pinned), recent_remove_button(path)]
+            let menu_path = path.clone();
+            let is_pinned = i < pinned;
+            col = col.push(ContextMenu::new(
+                row![open_btn, recent_pin_button(path, is_pinned), recent_remove_button(path)]
                     .spacing(0)
                     .align_y(iced::Center),
-            );
+                move || recent_context_menu(menu_path.clone(), is_pinned),
+            ));
         }
         iced::widget::scrollable(col).height(Fill).into()
     };

@@ -347,13 +347,38 @@ fn marked(rgb: [u8; 3], entry: usize) -> [f32; 3] {
     ]
 }
 
+/// Index 250's grey, its own RGB (51,51,51): what it draws in on a background
+/// so dark that the screen palette's black would vanish on it.
+const GREY_250: f32 = 51.0 / 255.0;
+
+/// Index 250 as drawn in `grey`, marked by green raised a hair (it cannot be
+/// lowered off black), past every [`ON_LIGHT`] entry's mark.
+fn marked_250(grey: f32) -> [f32; 3] {
+    [grey, grey + (ON_LIGHT.len() + 1) as f32 * MARK, grey]
+}
+
+/// Index 250 moved to a background of luminance `lum` (0-1), for a colour
+/// that is index 250's screen colour; `None` for any other colour. It draws
+/// black, as the screen palette has it for the default dark background and
+/// for a light one, or its own grey when that stands further from the
+/// background: on black, black would not show at all (#4793).
+pub fn index_250_for(rgb: [f32; 3], lum: f32) -> Option<[f32; 3]> {
+    if rgb != marked_250(0.0) && rgb != marked_250(GREY_250) {
+        return None;
+    }
+    Some(marked_250(if lum < GREY_250 * 0.5 { GREY_250 } else { 0.0 }))
+}
+
 /// The colour `index` draws in on a dark background, marked when the
 /// background changes it. Colour 7 is pure white, which the adaptation turns
-/// black on a light background; index 250 is kept a hair off pure black, as it
-/// stays black on both.
+/// black on a light background; index 250 is black, marked so that a
+/// background darker than its own grey draws it in that grey instead.
 pub fn screen_rgb(index: u8) -> [f32; 3] {
     if index == 7 {
         return [1.0; 3];
+    }
+    if index == 250 {
+        return marked_250(0.0);
     }
     let rgb = SCREEN[index as usize];
     match entry(index) {
@@ -399,7 +424,9 @@ pub fn for_background(rgb: [f32; 3], light: bool) -> Option<[f32; 3]> {
 /// True for a colour the background changes: an index's marked screen
 /// colour, on either background.
 pub fn is_marked(rgb: [f32; 3]) -> bool {
-    for_background(rgb, true).is_some() || for_background(rgb, false).is_some()
+    for_background(rgb, true).is_some()
+        || for_background(rgb, false).is_some()
+        || index_250_for(rgb, 0.0).is_some()
 }
 
 /// The colour a plot prints for `rgb` drawn by `index`: the index's own RGB

@@ -6,6 +6,7 @@
 //! with Ctrl it changes the vertical exaggeration, held down it pans and
 //! double-clicked it shows everything. Nothing in it changes the drawing.
 
+use crate::output::profile_print::{Align, Mark};
 use crate::modules::civil::quick_profile::{difference, elevation_at, grade_text, grades, GradeStyle, Section};
 use crate::ui::dock::PanelId;
 use crate::ui::kit;
@@ -40,6 +41,109 @@ pub struct Profile {
     pub b: Option<u64>,
     /// The chainage under the cursor.
     pub cursor: Option<f64>,
+    /// Measurements, in the order they were taken.
+    pub measures: Vec<Measure>,
+    /// The first point of a measurement under way.
+    pub first: Option<Spot>,
+    /// Measurements stay drawn on the chart.
+    pub keep: bool,
+    /// The chart's size on screen, last seen: printing shows the same part.
+    pub chart_size: Option<iced::Size>,
+}
+
+/// A point picked on the chart: true chainage and elevation, and the
+/// surface it was snapped to.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Spot {
+    pub chainage: f64,
+    pub elevation: f64,
+    pub surface: Option<u64>,
+}
+
+/// A measurement between two picked points. Its values are true, whatever
+/// the exaggeration.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Measure {
+    pub from: Spot,
+    pub to: Spot,
+}
+
+impl Measure {
+    pub fn horizontal(&self) -> f64 {
+        (self.to.chainage - self.from.chainage).abs()
+    }
+
+    /// Up from the first point to the second.
+    pub fn vertical(&self) -> f64 {
+        self.to.elevation - self.from.elevation
+    }
+
+    pub fn slope_distance(&self) -> f64 {
+        self.horizontal().hypot(self.vertical())
+    }
+
+    /// Rise over run along the chainage; `None` straight up or down.
+    pub fn grade(&self) -> Option<f64> {
+        let run = self.to.chainage - self.from.chainage;
+        (run.abs() > 1e-9).then(|| (self.to.elevation - self.from.elevation) / run)
+    }
+}
+
+/// A measurement as a line of the list: both points with the surfaces they
+/// are on, and the distances and slope.
+pub fn measure_text(profile: &Profile, m: &Measure) -> String {
+    let name = |s: &Spot| s.surface.and_then(|h| profile.section.surfaces.iter().find(|x| x.handle.value() == h)).map(|x| format!(" {}", x.name)).unwrap_or_default();
+    let (ch, rl) = (crate::tr!("quick-profile", "chainage"), crate::tr!("quick-profile", "rl"));
+    let spot = |s: &Spot| format!("{ch} {:.3} {rl} {:.3}{}", s.chainage, s.elevation, name(s));
+    let mut text = format!(
+        "{} → {}  {} {:.3}  {} {:+.3}  {} {:.3}",
+        spot(&m.from),
+        spot(&m.to),
+        crate::tr!("quick-profile", "horizontal"),
+        m.horizontal(),
+        crate::tr!("quick-profile", "vertical"),
+        m.vertical() + 0.0,
+        crate::tr!("quick-profile", "slope"),
+        m.slope_distance()
+    );
+    if let Some(g) = m.grade() {
+        text += &format!("  {:+.2}%  {}", g * 100.0 + 0.0, grade_text(g, GradeStyle::OneIn));
+    }
+    text
+}
+
+/// How near, in pixels, a click is taken to a vertex or a surface.
+const SNAP: f32 = 10.0;
+
+/// The point a click at `at` picks: with `first` given, a click straight
+/// above or below it takes the point on another surface there; then the
+/// nearest surface vertex; then the surface under the click; else the click
+/// itself. `free` (Shift held) takes the click itself.
+pub fn snap(profile: &Profile, f: &Frame, at: Point, first: Option<Spot>, free: bool) -> Spot {
+    let raw = Spot { chainage: f.chainage(at.x), elevation: f.elevation(at.y), surface: None };
+    if free {
+        return raw;
+    }
+    let shown: Vec<_> = profile.section.surfaces.iter().filter(|s| !profile.hidden.contains(&s.handle.value())).collect();
+    let nearest = |spots: Vec<(Spot, f32)>| spots.into_iter().filter(|(_, d)| *d <= SNAP).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(s, _)| s);
+    if let Some(a) = first.filter(|a| (f.point(a.chainage, a.elevation).x - at.x).abs() <= SNAP) {
+        let others = shown.iter().filter(|s| Some(s.handle.value()) != a.surface).filter_map(|s| {
+            let z = elevation_at(&s.runs, a.chainage)?;
+            Some((Spot { chainage: a.chainage, elevation: z, surface: Some(s.handle.value()) }, (f.point(a.chainage, z).y - at.y).abs()))
+        });
+        if let Some(s) = others.min_by(|a, b| a.1.total_cmp(&b.1)).map(|(s, _)| s) {
+            return s;
+        }
+    }
+    let vertices = shown.iter().flat_map(|s| s.runs.iter().flatten().map(move |q| (Spot { chainage: q[0], elevation: q[1], surface: Some(s.handle.value()) }, f.point(q[0], q[1]).distance(at))));
+    if let Some(s) = nearest(vertices.collect()) {
+        return s;
+    }
+    let on = shown.iter().filter_map(|s| {
+        let z = elevation_at(&s.runs, raw.chainage)?;
+        Some((Spot { chainage: raw.chainage, elevation: z, surface: Some(s.handle.value()) }, (f.point(raw.chainage, z).y - at.y).abs()))
+    });
+    nearest(on.collect()).unwrap_or(raw)
 }
 
 impl Profile {
@@ -81,6 +185,18 @@ impl Profile {
             QuickProfileMsg::A(h) => self.a = Some(h),
             QuickProfileMsg::B(h) => self.b = Some(h),
             QuickProfileMsg::Cursor(c) => self.cursor = c,
+            QuickProfileMsg::Measure(spot) => match self.first.take() {
+                Some(from) if from != spot => self.measures.push(Measure { from, to: spot }),
+                Some(_) => {}
+                None => self.first = Some(spot),
+            },
+            QuickProfileMsg::CancelMeasure => self.first = None,
+            QuickProfileMsg::ClearMeasures => {
+                self.measures.clear();
+                self.first = None;
+            }
+            QuickProfileMsg::KeepMeasures => self.keep = !self.keep,
+            QuickProfileMsg::ChartSize(size) => self.chart_size = Some(size),
             _ => {}
         }
     }
@@ -101,11 +217,39 @@ pub struct QuickProfilePalette {
     pub grade_style: GradeStyle,
     /// Shortest piece given its own grade, as typed.
     pub min_length: String,
+    /// The paper printed on.
+    pub paper: Paper,
+}
+
+/// Paper for printing, landscape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Paper {
+    A4,
+    A3,
+}
+
+impl Paper {
+    /// Width and height in points.
+    pub fn size(self) -> [f32; 2] {
+        match self {
+            Paper::A4 => crate::output::profile_print::A4,
+            Paper::A3 => crate::output::profile_print::A3,
+        }
+    }
+}
+
+/// What printing writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PrintKind {
+    /// A PDF page of vectors.
+    Pdf,
+    /// A JPG picture of the page.
+    Jpg,
 }
 
 impl Default for QuickProfilePalette {
     fn default() -> Self {
-        Self { show: false, profiles: Vec::new(), front: BTreeMap::new(), next_id: 1, list_open: false, grade_style: GradeStyle::Percent, min_length: "1".into() }
+        Self { show: false, profiles: Vec::new(), front: BTreeMap::new(), next_id: 1, list_open: false, grade_style: GradeStyle::Percent, min_length: "1".into(), paper: Paper::A4 }
     }
 }
 
@@ -151,6 +295,10 @@ impl QuickProfilePalette {
             hidden: BTreeSet::new(),
             view: ProfileView { exaggeration, place: None },
             cursor: None,
+            measures: Vec::new(),
+            first: None,
+            keep: true,
+            chart_size: None,
         });
         self.front.insert(tab, id);
         self.show = true;
@@ -176,6 +324,8 @@ impl QuickProfilePalette {
             QuickProfileMsg::List => self.list_open = !self.list_open,
             QuickProfileMsg::MinLength(v) => self.min_length = v,
             QuickProfileMsg::GradeStyle(s) => self.grade_style = s,
+            QuickProfileMsg::Paper(p) => self.paper = p,
+            QuickProfileMsg::Print(_) | QuickProfileMsg::CopyMeasures => {}
             QuickProfileMsg::Select(id) => {
                 if self.profiles(tab).any(|p| p.id == id) {
                     if let Some(p) = self.profile_mut(tab) {
@@ -217,6 +367,21 @@ pub enum QuickProfileMsg {
     B(u64),
     /// The chainage under the cursor in the chart (`None` off it).
     Cursor(Option<f64>),
+    /// A click on the chart picked this point: the first or the second of a
+    /// measurement.
+    Measure(Spot),
+    /// Drop the first point of a measurement under way.
+    CancelMeasure,
+    ClearMeasures,
+    /// Copy the measurements' list to the clipboard.
+    CopyMeasures,
+    /// Tick or untick keeping measurements drawn on the chart.
+    KeepMeasures,
+    /// The chart's size on screen.
+    ChartSize(iced::Size),
+    Paper(Paper),
+    /// Print the profile in front.
+    Print(PrintKind),
     /// Bring a profile's tab to the front.
     Select(u32),
     /// Close a profile's tab.
@@ -253,6 +418,11 @@ pub fn view<'a>(palette: &'a QuickProfilePalette, tab: u64, width: f32, chrome: 
         Space::new().width(Fill),
         kit::text_button("%", Some(msg(QuickProfileMsg::GradeStyle(GradeStyle::Percent))), percent),
         kit::text_button(crate::tr!("quick-profile", "one-in"), Some(msg(QuickProfileMsg::GradeStyle(GradeStyle::OneIn))), !percent),
+        Space::new().width(8),
+        kit::text_button("A4", Some(msg(QuickProfileMsg::Paper(Paper::A4))), palette.paper == Paper::A4),
+        kit::text_button("A3", Some(msg(QuickProfileMsg::Paper(Paper::A3))), palette.paper == Paper::A3),
+        kit::text_button("PDF", Some(msg(QuickProfileMsg::Print(PrintKind::Pdf))), false),
+        kit::text_button("JPG", Some(msg(QuickProfileMsg::Print(PrintKind::Jpg))), false),
     ]
     .spacing(km::TOOL_GAP)
     .align_y(iced::Center);
@@ -302,6 +472,22 @@ pub fn view<'a>(palette: &'a QuickProfilePalette, tab: u64, width: f32, chrome: 
         surfaces = surfaces.push(container(kit::scroll_area(list)).height(iced::Length::Fit.max(LIST_HEIGHT)));
     }
     let readout = container(kit::scroll_area(readout)).height(iced::Length::Fit.max(READOUT_HEIGHT));
+    // Measuring: what to do, the tick box, Copy and Clear, and the list.
+    let any = !profile.measures.is_empty();
+    let hint = if profile.first.is_some() { crate::tr!("quick-profile", "measure-second") } else { crate::tr!("quick-profile", "measure-hint") };
+    let mut measuring = column![row![
+        text(hint).size(11).width(iced::FillPortion(3)),
+        container(kit::form::check(crate::tr!("quick-profile", "keep"), profile.keep, Some(msg(QuickProfileMsg::KeepMeasures)))).width(iced::FillPortion(2)),
+        kit::text_button(crate::tr!("quick-profile", "copy"), any.then(|| msg(QuickProfileMsg::CopyMeasures)), false),
+        kit::text_button(crate::tr!("quick-profile", "clear"), any.then(|| msg(QuickProfileMsg::ClearMeasures)), false),
+    ]
+    .spacing(6)
+    .align_y(iced::Center)]
+    .spacing(2);
+    if any {
+        let lines = profile.measures.iter().map(|m| text(measure_text(profile, m)).size(11).into());
+        measuring = measuring.push(container(kit::scroll_area(column(lines.collect::<Vec<Element<'a, Message>>>()))).height(iced::Length::Fit.max(MEASURES_HEIGHT)));
+    }
     // The tabs, once there are two profiles: a name to bring it to the
     // front and a cross to close it.
     let tabs = (palette.profiles(tab).count() > 1).then(|| {
@@ -315,7 +501,7 @@ pub fn view<'a>(palette: &'a QuickProfilePalette, tab: u64, width: f32, chrome: 
     if let Some(tabs) = tabs {
         body = body.push(tabs);
     }
-    let body = body.push(column![kit::band(tools), container(column![settings, surfaces].spacing(6)).padding([4, 8]), container(chart).height(Fill), container(readout).padding([2, 8])]);
+    let body = body.push(column![kit::band(tools), container(column![settings, surfaces].spacing(6)).padding([4, 8]), container(chart).height(Fill), container(readout).padding([2, 8]), container(measuring).padding([2, 8])]);
     kit::palette(title_bar, body, width)
 }
 
@@ -323,6 +509,8 @@ pub fn view<'a>(palette: &'a QuickProfilePalette, tab: u64, width: f32, chrome: 
 const LIST_HEIGHT: f32 = 170.0;
 /// The most height the readout takes: about four lines.
 const READOUT_HEIGHT: f32 = 64.0;
+/// The most height the measurements take: about five lines.
+const MEASURES_HEIGHT: f32 = 76.0;
 
 /// The line under the chart: the chainage under the cursor, each shown
 /// surface's elevation there and A − B.
@@ -595,6 +783,229 @@ struct Chart<'a> {
     profile: &'a Profile,
 }
 
+/// `c` as RGBA.
+fn rgba(c: Color) -> [f32; 4] {
+    [c.r, c.g, c.b, c.a]
+}
+
+fn color([r, g, b, a]: [f32; 4]) -> Color {
+    Color { r, g, b, a }
+}
+
+/// Draws `marks` on the canvas.
+fn paint(frame: &mut canvas::Frame, marks: &[Mark]) {
+    let pt = |p: [f32; 2]| Point::new(p[0], p[1]);
+    for m in marks {
+        match m {
+            Mark::Line { points, color: c, width } => {
+                let Some((first, rest)) = points.split_first() else { continue };
+                let path = canvas::Path::new(|p| {
+                    p.move_to(pt(*first));
+                    for q in rest {
+                        p.line_to(pt(*q));
+                    }
+                });
+                frame.stroke(&path, canvas::Stroke::default().with_color(color(*c)).with_width(*width));
+            }
+            Mark::Dot { at, radius, color: c } => frame.fill(&canvas::Path::circle(pt(*at), *radius), color(*c)),
+            Mark::Text { at, text, size, color: c, align } => {
+                let align_x = match align {
+                    Align::Left => iced::alignment::Horizontal::Left,
+                    Align::Center => iced::alignment::Horizontal::Center,
+                    Align::Right => iced::alignment::Horizontal::Right,
+                };
+                frame.fill_text(canvas::Text { content: text.clone(), position: pt(*at), color: color(*c), size: iced::Pixels(*size), align_x: align_x.into(), align_y: iced::alignment::Vertical::Center, ..Default::default() });
+            }
+        }
+    }
+}
+
+/// The colour measurements are drawn in.
+const MEASURE_COLOR: [f32; 4] = [0.85, 0.1, 0.6, 1.0];
+
+/// Everything the chart of `size` shows through `f`, in `ink`: grid, crossed
+/// lines, surfaces with their grades, measurements, the cursor, and with
+/// `hover` the point a click would pick and the measurement under way.
+pub fn chart_marks(palette: &QuickProfilePalette, profile: &Profile, f: &Frame, size: iced::Size, ink: [f32; 4], hover: Option<Spot>) -> Vec<Mark> {
+    let mut marks = Vec::new();
+    let with_alpha = |a: f32| [ink[0], ink[1], ink[2], ink[3] * a];
+    let (faint, half) = (with_alpha(0.25), with_alpha(0.5));
+    let line = |a: Point, b: Point, color: [f32; 4], width: f32| Mark::Line { points: vec![[a.x, a.y], [b.x, b.y]], color, width };
+    let label = |text: String, at: Point, color: [f32; 4], align: Align| Mark::Text { at: [at.x, at.y], text, size: 10.0, color, align };
+    let (top, right) = (TOP, size.width - RIGHT);
+    let plot = Rectangle::new(Point::new(f.left, top), iced::Size::new((right - f.left).max(0.0), (f.bottom - top).max(0.0)));
+    let across = |x: f32| (plot.x - 0.5..=plot.x + plot.width + 0.5).contains(&x);
+    let inside = |p: Point| across(p.x) && (top - 0.5..=f.bottom + 0.5).contains(&p.y);
+    let cut = |points: &[[f64; 2]], color: [f32; 4], width: f32| -> Vec<Mark> {
+        clip(points.iter().map(|q| f.pixel(q[0], q[1])), plot).into_iter().map(|piece| Mark::Line { points: piece.iter().map(|p| [p.x, p.y]).collect(), color, width }).collect()
+    };
+    let section = &profile.section;
+    // Grid: chainages across, elevations up.
+    let (c_lo, c_hi) = (f.chainage(f.left), f.chainage(right));
+    let step = tick_step(c_hi - c_lo, ((right - f.left) / 80.0) as f64);
+    for (c, at) in ticks(c_lo.max(0.0), c_hi.min(section.length), step, 0) {
+        let x = f.point(c, f.z0).x;
+        marks.push(line(Point::new(x, top), Point::new(x, f.bottom), faint, 1.0));
+        marks.push(label(at, Point::new(x, f.bottom + 10.0), ink, Align::Center));
+    }
+    let (z_lo, z_hi) = (f.elevation(f.bottom), f.elevation(top));
+    let zstep = tick_step(z_hi - z_lo, ((f.bottom - top) / 40.0) as f64);
+    for (z, at) in ticks(z_lo, z_hi, zstep, 2) {
+        let y = f.point(f.c0, z).y;
+        marks.push(line(Point::new(f.left, y), Point::new(right, y), faint, 1.0));
+        marks.push(label(at, Point::new(f.left - 4.0, y), ink, Align::Right));
+    }
+    // Crossed lines: a tick, a dot at their elevation and their label,
+    // staggered over two rows.
+    for (k, cr) in section.crossings.iter().enumerate() {
+        let x = f.point(cr.chainage, f.z0).x;
+        if !across(x) {
+            continue;
+        }
+        marks.push(line(Point::new(x, top), Point::new(x, f.bottom), half, 1.0));
+        if let Some(z) = cr.elevation.filter(|z| inside(f.point(cr.chainage, *z))) {
+            let at = f.point(cr.chainage, z);
+            marks.push(Mark::Dot { at: [at.x, at.y], radius: 2.5, color: ink });
+        }
+        let text = match cr.elevation {
+            Some(z) => format!("{} {z:.3}", cr.label),
+            None => cr.label.clone(),
+        };
+        marks.push(label(text, Point::new(x, 8.0 + 12.0 * (k % 2) as f32), ink, Align::Center));
+    }
+    // The surfaces.
+    let first = section.surfaces.iter().position(|s| !profile.hidden.contains(&s.handle.value()));
+    let graded = profile.a.and_then(|a| section.surfaces.iter().position(|s| s.handle.value() == a && !profile.hidden.contains(&a))).or(first);
+    for (k, s) in section.surfaces.iter().enumerate() {
+        if profile.hidden.contains(&s.handle.value()) {
+            continue;
+        }
+        let colour = rgba(surface_color(k));
+        for run in &s.runs {
+            marks.extend(cut(run, colour, 1.6));
+            if Some(k) == graded {
+                for g in grades(run, palette.min_length()) {
+                    let Some((mid, wide)) = label_place(f, plot, run, (g.from, g.to)) else { continue };
+                    let Some(z) = elevation_at(std::slice::from_ref(run), mid) else { continue };
+                    let at = f.point(mid, z);
+                    if wide >= 36.0 && inside(at) {
+                        marks.push(label(grade_text(g.grade, palette.grade_style), Point::new(at.x, at.y - 9.0), colour, Align::Center));
+                    }
+                }
+            }
+        }
+    }
+    // Measurements: an arrow and its values.
+    let arrow = |marks: &mut Vec<Mark>, m: &Measure, color: [f32; 4]| {
+        let (a, b) = (f.point(m.from.chainage, m.from.elevation), f.point(m.to.chainage, m.to.elevation));
+        marks.extend(cut(&[[m.from.chainage, m.from.elevation], [m.to.chainage, m.to.elevation]], color, 1.2));
+        let d = b - a;
+        let long = (d.x * d.x + d.y * d.y).sqrt();
+        if long > 1.0 && inside(b) {
+            let (ux, uy) = (d.x / long, d.y / long);
+            for side in [-1.0f32, 1.0] {
+                let (c, sn) = (0.906f32, 0.423f32 * side);
+                let tip = Point::new(b.x - 8.0 * (ux * c - uy * sn), b.y - 8.0 * (uy * c + ux * sn));
+                marks.push(line(b, tip, color, 1.2));
+            }
+        }
+        let mid = Point::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+        if inside(mid) {
+            let mut text = format!("{:.3}  {:+.3}", m.horizontal(), m.vertical() + 0.0);
+            if let Some(g) = m.grade() {
+                text += &format!("  {:+.2}%", g * 100.0 + 0.0);
+            }
+            marks.push(label(text, Point::new(mid.x, mid.y - 10.0), color, Align::Center));
+        }
+    };
+    if profile.keep {
+        for m in &profile.measures {
+            arrow(&mut marks, m, MEASURE_COLOR);
+        }
+    }
+    if let Some(from) = profile.first {
+        let at = f.point(from.chainage, from.elevation);
+        if inside(at) {
+            marks.push(Mark::Dot { at: [at.x, at.y], radius: 3.0, color: MEASURE_COLOR });
+        }
+        if let Some(to) = hover {
+            arrow(&mut marks, &Measure { from, to }, MEASURE_COLOR);
+        }
+    }
+    // The point a click would pick: a ring on a surface, a cross off them.
+    if let Some(h) = hover {
+        let at = f.point(h.chainage, h.elevation);
+        if h.surface.is_some() {
+            let ring: Vec<[f32; 2]> = (0..=16).map(|k| k as f32 * std::f32::consts::TAU / 16.0).map(|t| [at.x + 5.0 * t.cos(), at.y + 5.0 * t.sin()]).collect();
+            marks.push(Mark::Line { points: ring, color: MEASURE_COLOR, width: 1.2 });
+        }
+    }
+    // The cursor.
+    if let Some(c) = profile.cursor {
+        let x = f.point(c, f.z0).x;
+        if across(x) {
+            marks.push(line(Point::new(x, top), Point::new(x, f.bottom), ink, 1.0));
+        }
+    }
+    marks
+}
+
+/// How the chart on paper, `size` big, maps the profile: the part shown on
+/// screen, as large as fits, at the same exaggeration.
+pub fn page_frame(profile: &Profile, size: iced::Size) -> Option<Frame> {
+    let screen = profile.chart_size.unwrap_or(iced::Size::new(600.0, 300.0));
+    let f = profile.frame(screen)?;
+    let (c_lo, c_hi) = (f.chainage(LEFT), f.chainage(screen.width - RIGHT));
+    let (z_lo, z_hi) = (f.elevation(f.bottom), f.elevation(TOP));
+    let (w, h) = plot_size(size);
+    let scale = (w / (c_hi - c_lo).max(1e-9)).min(h / ((z_hi - z_lo) * f.exaggeration).max(1e-9));
+    let place = Place { chainage: (c_lo + c_hi) / 2.0, elevation: (z_lo + z_hi) / 2.0, scale };
+    Some(ProfileView { exaggeration: profile.view.exaggeration.clone(), place: Some(place) }.frame(size, profile.extent()?))
+}
+
+/// The margin round a printed page, in points.
+const PAGE_MARGIN: f32 = 28.0;
+
+/// The page `paper` of `profile` in front: its name, the date and the
+/// exaggeration, the surfaces' colours and names, the chart as on screen in
+/// black on white, and the measurements.
+pub fn print_page(palette: &QuickProfilePalette, profile: &Profile, paper: Paper, date: &str) -> Vec<Mark> {
+    let [w, h] = paper.size();
+    let m = PAGE_MARGIN;
+    let black = [0.0, 0.0, 0.0, 1.0];
+    let mut marks = vec![Mark::Text {
+        at: [m, m + 6.0],
+        text: format!("{} {}    {date}    {} {}", crate::t!("Quick Profile"), profile.name, crate::tr!("quick-profile", "exaggeration"), profile.view.exaggeration()),
+        size: 12.0,
+        color: black,
+        align: Align::Left,
+    }];
+    // The legend.
+    let mut x = m;
+    for (k, s) in profile.section.surfaces.iter().enumerate().filter(|(_, s)| !profile.hidden.contains(&s.handle.value()) && !s.runs.is_empty()) {
+        let y = m + 24.0;
+        marks.push(Mark::Line { points: vec![[x, y], [x + 16.0, y]], color: rgba(surface_color(k)), width: 2.0 });
+        marks.push(Mark::Text { at: [x + 20.0, y], text: s.name.clone(), size: 9.0, color: black, align: Align::Left });
+        x += 34.0 + crate::output::profile_print::text_width(&s.name, 9.0);
+    }
+    // The measurements under the chart, as many as fit in a fifth of the page.
+    let lines: Vec<String> = profile.measures.iter().map(|ms| measure_text(profile, ms)).collect();
+    let shown = lines.len().min(((h / 5.0) / 11.0) as usize);
+    let below = if shown > 0 { 8.0 + 11.0 * shown as f32 } else { 0.0 };
+    let top = m + 36.0;
+    let chart = iced::Size::new(w - 2.0 * m, (h - top - m - below).max(40.0));
+    let mut shown_profile = profile.clone();
+    shown_profile.cursor = None;
+    shown_profile.first = None;
+    if let Some(f) = page_frame(profile, chart) {
+        marks.extend(chart_marks(palette, &shown_profile, &f, chart, black, None).into_iter().map(|mk| mk.moved([m, top])));
+    }
+    for (k, text) in lines.into_iter().take(shown).enumerate() {
+        marks.push(Mark::Text { at: [m, top + chart.height + 8.0 + 11.0 * k as f32 + 5.0], text, size: 8.0, color: black, align: Align::Left });
+    }
+    marks
+}
+
 /// What the chart keeps between events.
 #[derive(Default)]
 struct ChartState {
@@ -607,6 +1018,8 @@ struct ChartState {
     click: Option<mouse::Click>,
     /// Ctrl + wheel not yet a whole step (smooth wheels and touchpads).
     turned: f32,
+    /// The size last reported.
+    size: Option<iced::Size>,
 }
 
 /// Pixels of a touchpad's scroll that count as a notch of the wheel.
@@ -653,6 +1066,17 @@ impl canvas::Program<Message> for Chart<'_> {
                 state.pan = Some(at);
                 return Some(iced::widget::Action::capture());
             }
+            canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) if state.pan.is_none() => {
+                let f = self.profile.frame(size)?;
+                let p = inside.filter(|p| (LEFT..=size.width - RIGHT).contains(&p.x) && (TOP..=f.bottom).contains(&p.y))?;
+                return send(QuickProfileMsg::Measure(snap(self.profile, &f, p, self.profile.first, state.modifiers.shift())));
+            }
+            canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) if inside.is_some() && self.profile.first.is_some() => {
+                return send(QuickProfileMsg::CancelMeasure);
+            }
+            canvas::Event::Keyboard(keyboard::Event::KeyPressed { key: keyboard::Key::Named(keyboard::key::Named::Escape), .. }) if self.profile.first.is_some() => {
+                return send(QuickProfileMsg::CancelMeasure);
+            }
             canvas::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Middle)) if state.pan.take().is_some() => {
                 return Some(iced::widget::Action::capture());
             }
@@ -664,6 +1088,10 @@ impl canvas::Program<Message> for Chart<'_> {
             }
             _ => {}
         }
+        if state.size != Some(size) {
+            state.size = Some(size);
+            return Some(iced::widget::Action::publish(msg(QuickProfileMsg::ChartSize(size))));
+        }
         let at = inside
             .filter(|p| (LEFT..=size.width - RIGHT).contains(&p.x))
             .and_then(|p| Some(self.profile.frame(size)?.chainage(p.x)))
@@ -674,89 +1102,19 @@ impl canvas::Program<Message> for Chart<'_> {
         })
     }
 
-    fn draw(&self, _state: &ChartState, renderer: &iced::Renderer, theme: &Theme, bounds: Rectangle, _cursor: mouse::Cursor) -> Vec<canvas::Geometry> {
+    fn draw(&self, state: &ChartState, renderer: &iced::Renderer, theme: &Theme, bounds: Rectangle, cursor: mouse::Cursor) -> Vec<canvas::Geometry> {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
-        let ink = theme.palette().background.base.text;
-        let faint = Color { a: 0.25, ..ink };
-        let Some(f) = self.profile.frame(bounds.size()) else {
+        let size = bounds.size();
+        let Some(f) = self.profile.frame(size) else {
             return vec![frame.into_geometry()];
         };
-        let label = |frame: &mut canvas::Frame, content: String, at: Point, color: Color, align_x: iced::alignment::Horizontal| {
-            frame.fill_text(canvas::Text { content, position: at, color, size: iced::Pixels(10.0), align_x: align_x.into(), align_y: iced::alignment::Vertical::Center, ..Default::default() });
-        };
-        // Grid: chainages across, elevations up.
-        let (top, right) = (TOP, bounds.width - RIGHT);
-        let plot = Rectangle::new(Point::new(f.left, top), iced::Size::new((right - f.left).max(0.0), (f.bottom - top).max(0.0)));
-        let across = |x: f32| (plot.x - 0.5..=plot.x + plot.width + 0.5).contains(&x);
-        let inside = |p: Point| across(p.x) && (top..=f.bottom).contains(&p.y);
-        let (c_lo, c_hi) = (f.chainage(f.left), f.chainage(right));
-        let step = tick_step(c_hi - c_lo, ((right - f.left) / 80.0) as f64);
-        for (c, at) in ticks(c_lo.max(0.0), c_hi.min(self.profile.section.length), step, 0) {
-            let x = f.point(c, f.z0).x;
-            frame.stroke(&canvas::Path::line(Point::new(x, top), Point::new(x, f.bottom)), canvas::Stroke::default().with_color(faint).with_width(1.0));
-            label(&mut frame, at, Point::new(x, f.bottom + 10.0), ink, iced::alignment::Horizontal::Center);
-        }
-        let (z_lo, z_hi) = (f.elevation(f.bottom), f.elevation(top));
-        let zstep = tick_step(z_hi - z_lo, ((f.bottom - top) / 40.0) as f64);
-        for (z, at) in ticks(z_lo, z_hi, zstep, 2) {
-            let y = f.point(f.c0, z).y;
-            frame.stroke(&canvas::Path::line(Point::new(f.left, y), Point::new(right, y)), canvas::Stroke::default().with_color(faint).with_width(1.0));
-            label(&mut frame, at, Point::new(f.left - 4.0, y), ink, iced::alignment::Horizontal::Right);
-        }
-        // Crossed lines: a tick, a dot at their elevation and their label,
-        // staggered over two rows.
-        for (k, cr) in self.profile.section.crossings.iter().enumerate() {
-            let x = f.point(cr.chainage, f.z0).x;
-            if !across(x) {
-                continue;
-            }
-            frame.stroke(&canvas::Path::line(Point::new(x, top), Point::new(x, f.bottom)), canvas::Stroke::default().with_color(Color { a: 0.5, ..ink }).with_width(1.0));
-            if let Some(z) = cr.elevation.filter(|z| inside(f.point(cr.chainage, *z))) {
-                frame.fill(&canvas::Path::circle(f.point(cr.chainage, z), 2.5), ink);
-            }
-            let text = match cr.elevation {
-                Some(z) => format!("{} {z:.3}", cr.label),
-                None => cr.label.clone(),
-            };
-            label(&mut frame, text, Point::new(x, 8.0 + 12.0 * (k % 2) as f32), ink, iced::alignment::Horizontal::Center);
-        }
-        // The surfaces.
-        let first = self.profile.section.surfaces.iter().position(|s| !self.profile.hidden.contains(&s.handle.value()));
-        let graded = self.profile.a.and_then(|a| self.profile.section.surfaces.iter().position(|s| s.handle.value() == a && !self.profile.hidden.contains(&a))).or(first);
-        for (k, s) in self.profile.section.surfaces.iter().enumerate() {
-            if self.profile.hidden.contains(&s.handle.value()) {
-                continue;
-            }
-            for run in &s.runs {
-                let pieces = clip(run.iter().map(|q| f.pixel(q[0], q[1])), plot);
-                let path = canvas::Path::new(|p| {
-                    for piece in &pieces {
-                        p.move_to(piece[0]);
-                        for at in &piece[1..] {
-                            p.line_to(*at);
-                        }
-                    }
-                });
-                frame.stroke(&path, canvas::Stroke::default().with_color(surface_color(k)).with_width(1.6));
-                if Some(k) == graded {
-                    for g in grades(run, self.palette.min_length()) {
-                        let Some((mid, wide)) = label_place(&f, plot, run, (g.from, g.to)) else { continue };
-                        let Some(z) = elevation_at(std::slice::from_ref(run), mid) else { continue };
-                        let at = f.point(mid, z);
-                        if wide >= 36.0 && inside(at) {
-                            label(&mut frame, grade_text(g.grade, self.palette.grade_style), Point::new(at.x, at.y - 9.0), surface_color(k), iced::alignment::Horizontal::Center);
-                        }
-                    }
-                }
-            }
-        }
-        // The cursor.
-        if let Some(c) = self.profile.cursor {
-            let x = f.point(c, f.z0).x;
-            if across(x) {
-                frame.stroke(&canvas::Path::line(Point::new(x, top), Point::new(x, f.bottom)), canvas::Stroke::default().with_color(ink).with_width(1.0));
-            }
-        }
+        // The point a click would pick, and the measurement under way.
+        let hover = cursor
+            .position_in(bounds)
+            .filter(|p| state.pan.is_none() && (LEFT..=size.width - RIGHT).contains(&p.x) && (TOP..=f.bottom).contains(&p.y))
+            .map(|p| snap(self.profile, &f, p, self.profile.first, state.modifiers.shift()));
+        let ink = rgba(theme.palette().background.base.text);
+        paint(&mut frame, &chart_marks(self.palette, self.profile, &f, size, ink, hover));
         vec![frame.into_geometry()]
     }
 
@@ -1118,5 +1476,129 @@ mod tests {
         let mut ui = Simulator::with_size(iced::Settings::default(), (420.0, 600.0), view(&p, 1, 420.0, chrome));
         ui.click("pview1").unwrap();
         assert!(ui.into_messages().any(|m| matches!(m, Message::QuickProfile(QuickProfileMsg::Select(id)) if id == one)));
+    }
+
+    /// Clicks snap to a surface vertex, straight down to another surface,
+    /// onto a surface, or are taken as they are with Shift or far from all.
+    #[test]
+    fn clicks_snap_to_vertices_and_straight_down_to_another_surface() {
+        let mut p = QuickProfilePalette::default();
+        p.open(1, section());
+        let pr = p.profile(1).unwrap();
+        let f = pr.frame(SIZE).unwrap();
+        let v = |x, y| iced::Vector::new(x, y);
+        let ridge = f.point(30.0, 12.0);
+        assert_eq!(snap(pr, &f, ridge + v(4.0, -3.0), None, false), Spot { chainage: 30.0, elevation: 12.0, surface: Some(0x10) });
+        let free = snap(pr, &f, ridge + v(4.0, -3.0), None, true);
+        assert!(free.surface.is_none() && free.chainage > 30.0 && free.elevation > 12.0);
+        // On the design between vertices, then straight down to the as-built.
+        let first = snap(pr, &f, f.point(15.0, 11.25) + v(0.0, -3.0), None, false);
+        assert!(near(first.chainage, f.chainage(f.point(15.0, 11.25).x)) && first.surface == Some(0x10));
+        assert!(near(first.elevation, elevation_at(&pr.section.surfaces[0].runs, first.chainage).unwrap()));
+        let second = snap(pr, &f, f.point(first.chainage, 11.0) + v(3.0, 4.0), Some(first), false);
+        assert_eq!((second.chainage, second.surface), (first.chainage, Some(0x11)));
+        assert!(near(second.elevation, elevation_at(&pr.section.surfaces[1].runs, first.chainage).unwrap()));
+        // Far from everything: the click itself.
+        let far = snap(pr, &f, f.point(60.0, 11.5), None, false);
+        assert!(far.surface.is_none() && (far.chainage - 60.0).abs() < 0.3);
+    }
+
+    /// Two clicks make a measurement; its values are true, not exaggerated.
+    #[test]
+    fn two_clicks_make_a_measurement_with_true_values() {
+        let mut p = QuickProfilePalette::default();
+        p.open(1, section());
+        let spot = |c, z| Spot { chainage: c, elevation: z, surface: Some(0x10) };
+        p.update(1, QuickProfileMsg::Measure(spot(10.0, 11.0)));
+        assert!(p.profile(1).unwrap().first.is_some());
+        p.update(1, QuickProfileMsg::Exaggeration("20".into()));
+        p.update(1, QuickProfileMsg::Measure(spot(30.0, 12.0)));
+        let pr = p.profile(1).unwrap();
+        assert!(pr.first.is_none());
+        let m = pr.measures[0];
+        assert!(near(m.horizontal(), 20.0) && near(m.vertical(), 1.0) && near(m.slope_distance(), 401f64.sqrt()) && near(m.grade().unwrap(), 0.05));
+        assert_eq!(measure_text(pr, &m), "Ch 10.000 RL 11.000 Design → Ch 30.000 RL 12.000 Design  H 20.000  V +1.000  S 20.025  +5.00%  1 in 20.0");
+        // Backwards along the section: the same slope, falling to the left.
+        let back = Measure { from: spot(30.0, 12.0), to: spot(10.0, 11.0) };
+        assert!(near(back.grade().unwrap(), 0.05) && near(back.vertical(), -1.0));
+        // Straight up: no slope.
+        assert_eq!(Measure { from: spot(5.0, 1.0), to: spot(5.0, 2.0) }.grade(), None);
+        p.update(1, QuickProfileMsg::Measure(spot(40.0, 11.0)));
+        p.update(1, QuickProfileMsg::CancelMeasure);
+        p.update(1, QuickProfileMsg::KeepMeasures);
+        let pr = p.profile(1).unwrap();
+        assert!(pr.first.is_none() && pr.measures.len() == 1 && !pr.keep);
+        p.update(1, QuickProfileMsg::ClearMeasures);
+        assert!(p.profile(1).unwrap().measures.is_empty());
+    }
+
+    /// Clicks on the chart measure; Esc drops a first point.
+    #[test]
+    fn clicking_the_chart_measures() {
+        use canvas::Program;
+        use iced::mouse::{Button, Event as M};
+        let mut p = QuickProfilePalette::default();
+        p.open(1, section());
+        let bounds = Rectangle::new(Point::new(0.0, 0.0), SIZE);
+        let mut state = ChartState::default();
+        let mut send = |p: &mut QuickProfilePalette, event: canvas::Event, at: Point| {
+            let shown = p.clone();
+            let action = Chart { palette: &shown, profile: shown.profile(1).unwrap() }.update(&mut state, &event, bounds, mouse::Cursor::Available(at));
+            if let Some(Message::QuickProfile(m)) = action.and_then(|a| a.into_inner().0) {
+                p.update(1, m);
+            }
+        };
+        let f = p.profile(1).unwrap().frame(SIZE).unwrap();
+        let (a, b) = (f.point(0.0, 10.5), f.point(30.0, 12.0));
+        send(&mut p, canvas::Event::Mouse(M::CursorMoved { position: a }), a);
+        send(&mut p, canvas::Event::Mouse(M::ButtonPressed(Button::Left)), a);
+        send(&mut p, canvas::Event::Mouse(M::ButtonPressed(Button::Left)), b);
+        assert_eq!(p.profile(1).unwrap().measures, [Measure { from: Spot { chainage: 0.0, elevation: 10.5, surface: Some(0x10) }, to: Spot { chainage: 30.0, elevation: 12.0, surface: Some(0x10) } }]);
+        send(&mut p, canvas::Event::Mouse(M::ButtonPressed(Button::Left)), a);
+        let esc = iced::keyboard::Event::KeyPressed {
+            key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+            modified_key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+            physical_key: iced::keyboard::key::Physical::Code(iced::keyboard::key::Code::Escape),
+            location: iced::keyboard::Location::Standard,
+            modifiers: iced::keyboard::Modifiers::empty(),
+            text: None,
+            repeat: false,
+        };
+        send(&mut p, canvas::Event::Keyboard(esc), a);
+        assert!(p.profile(1).unwrap().first.is_none());
+        assert_eq!(p.profile(1).unwrap().chart_size, Some(SIZE));
+    }
+
+    /// The page shows what is on screen, with the name, date, exaggeration,
+    /// surface names and the measurements.
+    #[test]
+    fn the_page_shows_what_is_on_screen_with_names_and_measurements() {
+        let mut p = QuickProfilePalette::default();
+        p.open(1, section());
+        p.update(1, QuickProfileMsg::ChartSize(SIZE));
+        p.update(1, QuickProfileMsg::Zoom { at: Point::new(150.0, 120.0), size: SIZE, notches: 3.0 });
+        p.update(1, QuickProfileMsg::Measure(Spot { chainage: 10.0, elevation: 11.0, surface: Some(0x10) }));
+        p.update(1, QuickProfileMsg::Measure(Spot { chainage: 30.0, elevation: 12.0, surface: Some(0x10) }));
+        let pr = p.profile(1).unwrap();
+        let marks = print_page(&p, pr, Paper::A4, "2026-12-22");
+        let texts: Vec<&str> = marks.iter().filter_map(|m| if let Mark::Text { text, .. } = m { Some(text.as_str()) } else { None }).collect();
+        assert!(texts[0].contains("pview1") && texts[0].contains("2026-12-22") && texts[0].ends_with(" 5"), "{}", texts[0]);
+        assert!(texts.contains(&"Design") && texts.contains(&"Asbuilt"));
+        assert!(texts.contains(&measure_text(pr, &pr.measures[0]).as_str()));
+        // Everything is on the paper.
+        let [w, h] = Paper::A4.size();
+        for m in &marks {
+            if let Mark::Line { points, .. } = m {
+                assert!(points.iter().all(|q| (0.0..=w).contains(&q[0]) && (0.0..=h).contains(&q[1])), "{q:?}", q = points);
+            }
+        }
+        // The same part of the section as on screen, as large as fits.
+        let screen = pr.frame(SIZE).unwrap();
+        let page = page_frame(pr, iced::Size::new(700.0, 400.0)).unwrap();
+        let (sc, pc) = ((screen.chainage(LEFT), screen.chainage(SIZE.width - RIGHT)), (page.chainage(LEFT), page.chainage(700.0 - RIGHT)));
+        let (sz, pz) = ((screen.elevation(screen.bottom), screen.elevation(TOP)), (page.elevation(page.bottom), page.elevation(TOP)));
+        assert!(pc.0 <= sc.0 + 1e-6 && pc.1 >= sc.1 - 1e-6 && pz.0 <= sz.0 + 1e-6 && pz.1 >= sz.1 - 1e-6);
+        assert!(near(pc.0, sc.0) || near(pz.0, sz.0));
+        assert_eq!(page.exaggeration, 5.0);
     }
 }

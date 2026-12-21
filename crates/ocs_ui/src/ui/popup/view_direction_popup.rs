@@ -34,26 +34,31 @@ pub fn label_for(eye_dir: glam::Vec3) -> &'static str {
 }
 
 pub fn menu_entries(current: &str) -> Vec<Entry<'static>> {
-    let mut entries: Vec<Entry<'static>> = VIEWS
-        .iter()
-        .map(|&(label, _, option)| {
-            let content = row![
-                crate::ui::icons::themed_check_cell(label == current),
-                text(t!(label)).size(11),
-            ]
-            .spacing(6)
-            .align_y(iced::Center);
-            Entry::close(menu_button(content, format!("-VIEW {option}")))
-        })
-        .collect();
-    entries.push(Entry::close(menu_button(
-        text(t!("Named Views...")).size(11),
-        "VIEW".into(),
-    )));
+    let mut entries = Vec::new();
+    for (i, &(label, _, option)) in VIEWS.iter().enumerate() {
+        // The six orthographic views, then the four isometric ones (#5306).
+        if i == 6 {
+            entries.push(Entry::divider());
+        }
+        entries.push(Entry::close(menu_row(
+            label,
+            label == current,
+            format!("-VIEW {option}"),
+        )));
+    }
+    entries.push(Entry::divider());
+    // Unchecked check cell: the text lines up with the views' (#5306).
+    entries.push(Entry::close(menu_row("Named Views...", false, "VIEW".into())));
     entries
 }
 
-fn menu_button<'a>(content: impl Into<Element<'a, Message>>, command: String) -> Element<'a, Message> {
+fn menu_row(label: &'static str, checked: bool, command: String) -> Element<'static, Message> {
+    let content = row![
+        crate::ui::icons::themed_check_cell(checked),
+        text(t!(label)).size(11),
+    ]
+    .spacing(6)
+    .align_y(iced::Center);
     button(content)
         .on_press(Message::Command(command))
         .style(button::subtle)

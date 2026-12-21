@@ -1436,6 +1436,14 @@ pub(crate) struct FileJobs {
     /// tab id. It starts when the autosave ends.
     #[cfg(not(target_arch = "wasm32"))]
     saves_after_autosave: std::collections::HashMap<u64, PendingNativeThumbnailSave>,
+    /// Drawings closed while their save was still writing, by stable tab
+    /// id: they close once it ends instead of asking to save (#5320).
+    #[cfg(not(target_arch = "wasm32"))]
+    close_when_saved: std::collections::HashSet<u64>,
+    /// Quit asked for while a save was still writing: it goes on once every
+    /// save has ended (#5320).
+    #[cfg(not(target_arch = "wasm32"))]
+    quit_when_saved: bool,
     /// The number of the newest read of an import window (3D Studio
     /// Import, DGN Import, Import PDF); see `ReadTicket`.
     import_window_read: u64,
@@ -3252,6 +3260,10 @@ impl OpenCADStudio {
                 autosave_jobs: std::collections::HashSet::new(),
                 #[cfg(not(target_arch = "wasm32"))]
                 saves_after_autosave: std::collections::HashMap::new(),
+                #[cfg(not(target_arch = "wasm32"))]
+                close_when_saved: std::collections::HashSet::new(),
+                #[cfg(not(target_arch = "wasm32"))]
+                quit_when_saved: false,
                 import_window_read: 0,
                 pending_image_reads: 0,
                 #[cfg(not(target_arch = "wasm32"))]

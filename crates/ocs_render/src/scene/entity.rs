@@ -49,15 +49,26 @@ pub(super) fn chain_path_edges_with_directions(
         for (i, (_, p)) in polys.iter().enumerate() {
             let s = p[0];
             let e = *p.last().unwrap();
-            for c in [
+            let candidates = [
                 (d2(tail, s), i, false, false),
                 (d2(tail, e), i, true, false),
                 (d2(head, e), i, false, true),
                 (d2(head, s), i, true, true),
-            ] {
+            ];
+            // Most edges cannot improve the current match. Reject them
+            // together before updating the index and orientation.
+            if !candidates.iter().any(|c| c.0 < best.0) {
+                continue;
+            }
+            for c in candidates {
                 if c.0 < best.0 {
                     best = c;
                 }
+            }
+            // No later edge can beat the first exact join. Strict comparison
+            // above preserves the original choice when several ends coincide.
+            if best.0 == 0.0 {
+                break;
             }
         }
         let (_, idx, rev, at_front) = best;
@@ -84,6 +95,30 @@ pub(super) fn chain_path_edges_with_directions(
         }
     }
     (chain.into(), directions)
+}
+
+#[cfg(test)]
+mod path_edge_tests {
+    use super::chain_path_edges_with_directions;
+
+    #[test]
+    fn hatch_edge_joins_keep_tie_order_reversals_and_gaps() {
+        let (a, b, c, d) = ([0., 0.], [1., 0.], [2., 0.], [2., 1.]);
+        let (ring, directions) = chain_path_edges_with_directions(vec![
+            vec![a, b],
+            vec![],
+            vec![b, c],
+            vec![c, d],
+            vec![a, d],
+        ]);
+        assert_eq!(ring, [c, d, a, b, c]);
+        assert_eq!(directions, [1., 0., 1., 1., -1.]);
+
+        let (open, directions) =
+            chain_path_edges_with_directions(vec![vec![a, b], vec![[4., 0.], c]]);
+        assert_eq!(open, [a, b, c, [4., 0.]]);
+        assert_eq!(directions, [1., -1.]);
+    }
 }
 
 fn family_from_stored_line(

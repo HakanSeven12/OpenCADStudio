@@ -120,7 +120,7 @@ impl OpenCADStudio {
                 let props = declaration
                     .rows_of(&strings)
                     .into_iter()
-                    .map(|(label, value)| crate::entities::common::ro_prop(&label, "xdata_value", value))
+                    .map(|(label, value)| crate::entities::common::ro_prop(&label, "plugin_xdata_value", value))
                     .collect();
                 out.push((
                     rec.application_name.clone(),
@@ -5636,6 +5636,9 @@ fn retain_compact_solid_sections(sections: &mut Vec<crate::scene::model::object:
                     | "transparency"
                     | "hyperlink"
                     | "material"
+                    // A plugin's declared XDATA rows stay on a compact
+                    // solid too (#4962); the raw Extended Data row does not.
+                    | "plugin_xdata_value"
             ) || (!internal_surface_section
                 && crate::scene::model::solid_history::is_specialized_property(property.field))
         });

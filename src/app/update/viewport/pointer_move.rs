@@ -2346,6 +2346,13 @@ impl OpenCADStudio {
                 bounds,
                 Instant::now(),
             );
+            self.snapper.update_apparent_ref(
+                cursor_world,
+                &snap_candidates,
+                view_rot,
+                eye,
+                bounds,
+            );
             let otrack_hit = if axis_lock.is_none() && !is_gathering {
                 self.active_otrack_hit(
                     i,
@@ -2386,6 +2393,23 @@ impl OpenCADStudio {
                     }
                     self.tabs[i].snap_result = Some(par);
                 }
+            }
+            // Extended Apparent Intersection: the first line hovered and the
+            // one under the cursor, met where both would run if extended.
+            // (#5311)
+            if axis_lock.is_none()
+                && !raw_pick
+                && !is_gathering
+                && self.tabs[i].snap_result.is_none()
+                && otrack_hit.is_none()
+            {
+                self.tabs[i].snap_result = self.snapper.extended_apparent_snap(
+                    cursor_world,
+                    &snap_candidates,
+                    view_rot,
+                    eye,
+                    bounds,
+                );
             }
             let snap_tracking_ms = crate::perf::elapsed_ms(snap_tracking_started);
             if perf_move && snap_tracking_ms >= 1.0 {

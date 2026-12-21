@@ -322,6 +322,80 @@ mod native_attachment_tests {
     }
 
     #[test]
+    fn matching_xref_dependencies_load_once_and_conflicts_keep_the_previous_geometry() {
+        let guid = "{E5B4A9AF-CF20-4FC9-A30F-FFB20FD987E1}";
+        let (mut host, root, _) = fixture(guid);
+        let mut duplicate = host
+            .file_dependencies
+            .iter()
+            .find(|row| row.feature.eq_ignore_ascii_case("Acad:XRef"))
+            .unwrap()
+            .clone();
+        duplicate.file_name = duplicate.file_name.replace('/', "\\");
+        duplicate.fingerprint_guid = Some(guid.to_ascii_lowercase());
+        duplicate.found_path.clear();
+        host.file_dependencies.push(duplicate);
+        let count = host.file_dependencies.len();
+        let dir = root.join("Tekeningen");
+        let handle = host.block_records.get("grondplan").unwrap().handle;
+        let loaded = resolve_xrefs(&mut host, &dir);
+        assert_eq!(
+            loaded[0].status,
+            XrefStatus::Loaded,
+            "{:?}",
+            loaded[0].diagnostics
+        );
+        assert!(!loaded[0].other_drawing);
+        assert_eq!(host.file_dependencies.len(), count);
+        let lines = |doc: &Document| {
+            doc.entities()
+                .filter_map(|entity| match entity {
+                    EntityType::Line(line) if line.common.owner_handle == handle => {
+                        Some(line.common.handle)
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let keys = [handle].into_iter().collect();
+        let again = resolve_xrefs_for_keys(&mut host, &dir, &keys);
+        assert_eq!(again[0].status, XrefStatus::Loaded);
+        let before = lines(&host);
+        assert_eq!(before.len(), 1);
+        for invalid in [
+            Some("{11111111-2222-3333-4444-555555555555}".to_string()),
+            None,
+            Some("invalid".to_string()),
+        ] {
+            host.file_dependencies.last_mut().unwrap().fingerprint_guid = invalid;
+            let reload = resolve_xrefs_for_keys(&mut host, &dir, &keys);
+            assert_eq!(reload[0].status, XrefStatus::Failed);
+            assert!(reload[0]
+                .diagnostics
+                .iter()
+                .any(|d| d.contains("ambiguous FileDepList")));
+            assert_eq!(lines(&host), before);
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn matching_xref_dependencies_still_warn_about_a_replaced_drawing() {
+        let (mut host, root, _) = fixture("{11111111-2222-3333-4444-555555555555}");
+        let dep = host
+            .file_dependencies
+            .iter()
+            .find(|row| row.feature.eq_ignore_ascii_case("Acad:XRef"))
+            .unwrap()
+            .clone();
+        host.file_dependencies.extend([dep.clone(), dep]);
+        let loaded = resolve_xrefs(&mut host, &root.join("Tekeningen"));
+        std::fs::remove_dir_all(root).unwrap();
+        assert_eq!(loaded[0].status, XrefStatus::Loaded);
+        assert!(loaded[0].other_drawing);
+    }
+
+    #[test]
     fn native_and_dwg_file_dependency_guid_seed_the_same_warning() {
         let (mut host, root, _session) = fixture("{11111111-2222-3333-4444-555555555555}");
         let infos = resolve_xrefs(&mut host, &root.join("Tekeningen"));
@@ -588,6 +662,39 @@ pub fn xref_layer_plot_style(block: Handle, layer: &str) -> Option<String> {
 fn loaded_identities() -> &'static Mutex<HashMap<(String, Handle), String>> {
     static IDS: OnceLock<Mutex<HashMap<(String, Handle), String>>> = OnceLock::new();
     IDS.get_or_init(|| Mutex::new(HashMap::default()))
+}
+
+/// Some exporters repeat the same Acad:XRef row using different slashes.
+/// Only resolve the ambiguity when *every* matching row has the same valid
+/// fingerprint. Keep the document's dependency list intact for round trips.
+fn expected_xref_guid(
+    doc: &Document,
+    record: &document::tables::BlockRecord,
+) -> Result<Option<String>, String> {
+    let error = match document::dwg_xref_fingerprint_guid(doc, record) {
+        Ok(expected) => return Ok(expected),
+        Err(error) => error.to_string(),
+    };
+    let path = record.xref_path.replace('\\', "/");
+    let mut guids = doc
+        .file_dependencies
+        .iter()
+        .filter(|row| {
+            row.feature.eq_ignore_ascii_case("Acad:XRef")
+                && row.file_name.replace('\\', "/").eq_ignore_ascii_case(&path)
+        })
+        .map(|row| {
+            row.fingerprint_guid
+                .as_deref()
+                .and_then(document::ifccad::normalize_ifccad_fingerprint_guid)
+        });
+    let (Some(Some(first)), Some(Some(second))) = (guids.next(), guids.next()) else {
+        return Err(error);
+    };
+    if first != second || guids.any(|guid| guid.as_ref() != Some(&first)) {
+        return Err(error);
+    }
+    Ok(Some(first))
 }
 
 /// Point every dimension reference at an old xref copy to the copy of the
@@ -1636,10 +1743,10 @@ fn merge_xref_reads_with_ifc_upgrades(
         let xref_outcome = {
             xref_outcome.map(|outcome| {
                 outcome.and_then(|outcome| {
-                    if let Some(record) = doc.block_records.iter().find(|r| r.handle == br_handle) {
-                        document::dwg_xref_fingerprint_guid(doc, record)
-                            .map_err(|e| e.to_string())?;
-                    }
+                    let expected = match doc.block_records.iter().find(|r| r.handle == br_handle) {
+                        Some(record) => expected_xref_guid(doc, record)?,
+                        None => None,
+                    };
                     if let Some(session) = session {
                         if !circular_root && session.external_source(br_handle).is_some() {
                             let content = source_content
@@ -1648,13 +1755,13 @@ fn merge_xref_reads_with_ifc_upgrades(
                             session.check_external_source_reload(br_handle, content)?;
                         }
                     }
-                    Ok(outcome)
+                    Ok((outcome, expected))
                 })
             })
         };
         let mut other_drawing = false;
         let (status, diagnostics, read_stats) = match xref_outcome {
-            Some(Ok(outcome)) => {
+            Some(Ok((outcome, expected))) => {
                 let recovered = outcome.stats.recovered()
                     || outcome.stats.skipped_source_records > 0
                     || !outcome.stats.stream_completed
@@ -1688,11 +1795,6 @@ fn merge_xref_reads_with_ifc_upgrades(
                     // re-apply onto the freshly merged layers below. Without this
                     // every reload silently reset frozen/off/color tweaks the
                     // user made on `name|*` layers back to file defaults.
-                    let expected = doc
-                        .block_records
-                        .iter()
-                        .find(|r| r.handle == br_handle)
-                        .and_then(|r| document::dwg_xref_fingerprint_guid(doc, r).ok().flatten());
                     let loaded_guid = match source_content.as_ref() {
                         Some(content) => content.fingerprint_guid().unwrap_or(""),
                         None => &outcome.document.header.fingerprint_guid,
@@ -2980,7 +3082,6 @@ struct NestedScanKey {
 }
 
 /// What walking a referenced drawing found, with the files it read.
-#[derive(Clone)]
 struct NestedScan {
     stamps: Vec<(String, (u64, std::time::SystemTime))>,
     circular_root: bool,
@@ -2988,65 +3089,93 @@ struct NestedScan {
     rows: Vec<ocs_save::ExternalReferenceRow>,
 }
 
-/// The reference list is collected again after every edit while its palette
-/// is open. Reading each referenced drawing again each time took seconds on a
-/// large plan, though an edit of the open drawing does not change the files;
-/// a walk is reused while every file it read keeps its size and time.
-fn nested_scans() -> &'static Mutex<HashMap<NestedScanKey, NestedScan>> {
-    static SCANS: OnceLock<Mutex<HashMap<NestedScanKey, NestedScan>>> = OnceLock::new();
-    SCANS.get_or_init(|| Mutex::new(HashMap::default()))
+// Charge one unit per root and nested row. Cap the charge per tree so
+// even large trees retain the old capacity of 64 roots. A drawing with
+// only leaf references can reuse up to 8192 walks.
+const MAX_SCAN_WEIGHT: usize = 128;
+const SCAN_BUDGET: usize = 64 * MAX_SCAN_WEIGHT;
+
+impl NestedScan {
+    fn weight(&self) -> usize {
+        (1 + self.rows.len()).min(MAX_SCAN_WEIGHT)
+    }
+
+    fn is_current(&self) -> bool {
+        self.stamps
+            .iter()
+            .all(|(path, stamp)| file_stamp(path) == Some(*stamp))
+    }
 }
 
-fn cached_nested_scan(key: &NestedScanKey) -> Option<NestedScan> {
-    let scan = nested_scans()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .get(key)
-        .cloned()?;
-    scan.stamps
-        .iter()
-        .all(|(path, stamp)| file_stamp(path) == Some(*stamp))
-        .then_some(scan)
+/// The palette walks every root after each edit. Clearing the entire cache
+/// at a fixed root count turned a large drawing into a miss on every pass.
+struct NestedScanCache {
+    scans: lru::LruCache<NestedScanKey, Arc<NestedScan>>,
+    weight: usize,
+    budget: usize,
 }
 
-/// Keep a walk only when every file it depends on could be stamped: the
-/// root, read before the walk, and each nested file it found. A nested
-/// reference it could not find may turn up without any of those changing,
-/// so such a walk is done again next time.
+impl NestedScanCache {
+    fn new(budget: usize) -> Self {
+        Self {
+            scans: lru::LruCache::unbounded(),
+            weight: 0,
+            budget,
+        }
+    }
+
+    fn get(&mut self, key: &NestedScanKey) -> Option<Arc<NestedScan>> {
+        self.scans.get(key).cloned()
+    }
+
+    fn insert(&mut self, key: NestedScanKey, scan: Arc<NestedScan>) {
+        self.weight += scan.weight();
+        if let Some(old) = self.scans.put(key, scan) {
+            self.weight -= old.weight();
+        }
+        while self.weight > self.budget {
+            let Some((_, old)) = self.scans.pop_lru() else {
+                break;
+            };
+            self.weight -= old.weight();
+        }
+    }
+}
+
+fn nested_scans() -> &'static Mutex<NestedScanCache> {
+    static SCANS: OnceLock<Mutex<NestedScanCache>> = OnceLock::new();
+    SCANS.get_or_init(|| Mutex::new(NestedScanCache::new(SCAN_BUDGET)))
+}
+
+/// Keep a walk only if its root and all loaded children could be stamped.
+/// In particular, a missing child can appear without changing the parent.
 fn remember_nested_scan(
     key: NestedScanKey,
     root_stamp: Option<(u64, std::time::SystemTime)>,
-    scan: &NestedScan,
-) {
-    let Some(root_stamp) = root_stamp else {
-        return;
+    mut scan: NestedScan,
+) -> Arc<NestedScan> {
+    let Some(stamp) = root_stamp else {
+        return Arc::new(scan);
     };
-    let mut stamps = vec![(key.path.clone(), root_stamp)];
+    scan.stamps.push((key.path.clone(), stamp));
     for row in &scan.rows {
         if row.status == "Unloaded" {
             continue;
         }
         let Some(found) = &row.found_at else {
-            return;
+            return Arc::new(scan);
         };
         let Some(stamp) = file_stamp(found) else {
-            return;
+            return Arc::new(scan);
         };
-        stamps.push((found.clone(), stamp));
+        scan.stamps.push((found.clone(), stamp));
     }
-    let mut scans = nested_scans()
+    let scan = Arc::new(scan);
+    nested_scans()
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if scans.len() >= 64 {
-        scans.clear();
-    }
-    scans.insert(
-        key,
-        NestedScan {
-            stamps,
-            ..scan.clone()
-        },
-    );
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .insert(key, Arc::clone(&scan));
+    scan
 }
 
 fn reference_entry_from_row(
@@ -3318,34 +3447,41 @@ fn collect_entries_impl(
     // Use the same typed production traversal as geometry loading. Native
     // tab reports replace these rows in apply_native_source_status, including
     // explicitly selected browser resources which have no filesystem path.
-    let roots = entries.clone();
-    for root in roots.iter().filter(|e| {
-        e.kind == RefKind::DwgXref
-            && e.parent_key.is_none()
-            && matches!(e.status, RefStatus::Loaded | RefStatus::Stale)
-    }) {
-        let Some(path) = &root.found_at else {
-            continue;
-        };
-        let key = NestedScanKey {
-            path: path.clone(),
-            root_key: root.key,
-            locator: root.saved_path.clone(),
-            host: doc.source_path.clone(),
-        };
-        let scan = match cached_nested_scan(&key) {
+    // Take cheap references to this pass's hits before inserting misses.
+    // Even when the project exceeds the budget, an early miss cannot evict
+    // a later hit before we use it. Never hold the cache lock for file I/O.
+    let roots: Vec<_> = {
+        let mut scans = nested_scans()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        entries
+            .iter()
+            .filter(|e| {
+                e.kind == RefKind::DwgXref
+                    && e.parent_key.is_none()
+                    && matches!(e.status, RefStatus::Loaded | RefStatus::Stale)
+            })
+            .filter_map(|root| {
+                let key = NestedScanKey {
+                    path: root.found_at.clone()?,
+                    root_key: root.key,
+                    locator: root.saved_path.clone(),
+                    host: doc.source_path.clone(),
+                };
+                let cached = scans.get(&key);
+                Some((key, cached))
+            })
+            .collect()
+    };
+    for (key, cached) in roots {
+        let root_key = key.root_key;
+        let scan = match cached.filter(|scan| scan.is_current()) {
             Some(scan) => scan,
             None => {
-                let stamp = file_stamp(path);
-                let mut read = read_xref_file_for_format(path, base_dir, None, None);
-                if graph::prepare_read(
-                    doc,
-                    Handle::new(root.key),
-                    &root.saved_path,
-                    &mut read,
-                    None,
-                )
-                .is_err()
+                let stamp = file_stamp(&key.path);
+                let mut read = read_xref_file_for_format(&key.path, base_dir, None, None);
+                if graph::prepare_read(doc, Handle::new(root_key), &key.locator, &mut read, None)
+                    .is_err()
                 {
                     continue;
                 }
@@ -3355,17 +3491,18 @@ fn collect_entries_impl(
                     diagnostic: read.graph_diagnostics.first().cloned(),
                     rows: std::mem::take(&mut read.nested_rows),
                 };
-                remember_nested_scan(key, stamp, &scan);
-                scan
+                remember_nested_scan(key, stamp, scan)
             }
         };
         if scan.circular_root {
-            if let Some(entry) = entries.iter_mut().find(|e| e.key == root.key) {
+            if let Some(entry) = entries.iter_mut().find(|e| e.key == root_key) {
                 entry.status = RefStatus::Circular;
                 entry.diagnostic = scan.diagnostic.clone();
             }
         }
-        for row in scan.rows {
+        // A walk we could not cache owns its rows outright.
+        let rows = Arc::try_unwrap(scan).map_or_else(|s| s.rows.clone(), |s| s.rows);
+        for row in rows {
             let mut entry = reference_entry_from_row(row);
             entry.status = decide_status(
                 entry.status,

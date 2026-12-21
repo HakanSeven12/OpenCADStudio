@@ -20,7 +20,8 @@ use crate::scene::grading;
 use crate::ui::dock::PanelId;
 use crate::ui::window::grading_dialogs::{
     button_label, menu_items, set_lock, set_param, AutoBalanceWindow, CreateGroupWindow, CriteriaSetWindow, CriteriaWindow, ElevationEditor, ElevationMsg, ElevationRow, GradingDialogMsg as G, GradingDoc, GradingEditor, GradingMenu,
-    FromSurfaceWindow, GradingPropsWindow, GradingTools, GradingWindow, GroupPropsWindow, InsertPointWindow, LayerWindow, ParamKey, SelectGroupWindow, SelectSurfaceWindow, ToolNames, VolumeTools,
+    Folds, FromSurfaceWindow, GradingPropsWindow, GradingTools, GradingWindow, GroupPropsWindow, InsertPointWindow, LayerWindow, ParamKey, SelectGroupWindow, SelectSurfaceWindow, StyleAct, ToolNames,
+    VolumeTools,
 };
 use crate::ui::window::parcel_dialogs::Multiline;
 use crate::ui::window::surface_dialogs::{template_name, LayerList, NameStep, ObjectLayerStep, Purpose, SurfaceDialogMsg as M, NEXT_COUNTER};
@@ -65,6 +66,10 @@ pub struct GradingDialogs {
     points_from: Option<PointsFrom>,
     /// Change Grading Group's gradings.
     picked: Vec<Handle>,
+    /// The properties windows' open sections and the style menus' last
+    /// action, kept for the session.
+    folds: Folds,
+    style_last: Option<StyleAct>,
 }
 
 /// Create Transition's start, not in a grading: its values and whether a
@@ -519,6 +524,38 @@ impl OpenCADStudio {
         self.grading_then();
     }
 
+    /// Create Grading Group's surface style Copy Current Selection: a copy
+    /// "<name> [Copy]" (measured for the style lists' copies) picked in
+    /// the list.
+    fn copy_group_surface_style(&mut self) {
+        let i = self.active_tab;
+        let Some(GradingWindow::CreateGroup(w)) = self.dialogs.grading_dialogs.windows.last() else { return };
+        let Some((source, style)) = w.styles.get(w.style).map(|s| (s.0.clone(), Handle::new(s.1))) else { return };
+        let taken: Vec<String> = w.styles.iter().map(|s| s.0.clone()).collect();
+        let base = format!("{source} [Copy]");
+        let name = if taken.contains(&base) { super::surfaces::numbered(&base, &taken) } else { base };
+        let user = super::parcels::user_name();
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
+        self.push_undo_snapshot(i, "CREATEGRADINGGROUP");
+        let doc = &mut self.tabs[i].scene.session.document;
+        match c3d::duplicate_style(doc, style, &name, &user, now) {
+            Ok(_) => {
+                self.tabs[i].dirty = true;
+                let styles = surface_styles(&self.tabs[i].scene.session.document);
+                if let Some(GradingWindow::CreateGroup(w)) = self.dialogs.grading_dialogs.windows.last_mut() {
+                    w.style = styles.iter().position(|s| s.0 == name).unwrap_or(w.style);
+                    w.styles = styles;
+                }
+            }
+            Err(e) => {
+                self.discard_last_undo_entry(i);
+                if let Some(GradingWindow::CreateGroup(w)) = self.dialogs.grading_dialogs.windows.last_mut() {
+                    w.error = Some(e.to_string());
+                }
+            }
+        }
+    }
+
     /// CREATEGRADINGGROUP: the Create Grading Group window.
     pub(in crate::app) fn open_create_grading_group(&mut self) {
         // In the drawing's units (measured: "10.000m", "3.0000 (d)").
@@ -551,6 +588,9 @@ impl OpenCADStudio {
             surfaces,
             base: 0,
             error: None,
+            tab: 0,
+            style_menu: false,
+            style_last: self.dialogs.grading_dialogs.style_last.unwrap_or(StyleAct::Edit),
         }));
     }
 
@@ -1574,6 +1614,11 @@ impl OpenCADStudio {
                     w.base = k;
                 }
             }
+            Some(GradingWindow::CreateGroup(w)) => {
+                if let Some(k) = w.surfaces.iter().position(|s| Some(s.1) == surface) {
+                    w.base = k;
+                }
+            }
             _ => {}
         }
         if !self.dialogs.grading_dialogs.windows.is_empty() {
@@ -1878,6 +1923,52 @@ impl OpenCADStudio {
             }
             // Measured: the window closes and the prompt asks again.
             G::PickStyle(fill) => self.grading_pick_start(if fill { "fillstyle" } else { "cutstyle" }),
+            G::Tab(k) => {
+                if let Some(GradingWindow::CreateGroup(w)) = top {
+                    w.tab = k;
+                    w.style_menu = false;
+                    self.refit_tool_window(ModalKind::Grading);
+                }
+            }
+            // The section's state is kept for the session (both windows).
+            G::Fold(f) => {
+                self.dialogs.grading_dialogs.folds.toggle(f);
+                let folds = self.dialogs.grading_dialogs.folds;
+                match self.dialogs.grading_dialogs.windows.last_mut() {
+                    Some(GradingWindow::GradingProps(w)) => w.folds = folds,
+                    Some(GradingWindow::GroupProps(w)) => w.folds = folds,
+                    _ => {}
+                }
+                self.refit_tool_window(ModalKind::Grading);
+            }
+            G::StyleMenu(list) => {
+                match top {
+                    Some(GradingWindow::GradingProps(w)) => w.style_menu = list,
+                    Some(GradingWindow::CreateGroup(w)) => w.style_menu = list.is_some(),
+                    _ => {}
+                }
+                self.refit_tool_window(ModalKind::Grading);
+            }
+            G::StyleAct(fill, act) => {
+                match top {
+                    Some(GradingWindow::GradingProps(w)) => {
+                        w.style_menu = None;
+                        w.style_last = act;
+                    }
+                    Some(GradingWindow::CreateGroup(w)) => {
+                        w.style_menu = false;
+                        w.style_last = act;
+                    }
+                    _ => {}
+                }
+                self.dialogs.grading_dialogs.style_last = Some(act);
+                self.refit_tool_window(ModalKind::Grading);
+                match (self.dialogs.grading_dialogs.windows.last(), act) {
+                    (Some(GradingWindow::GradingProps(_)), StyleAct::Pick) => self.grading_pick_start(if fill { "fillstyle" } else { "cutstyle" }),
+                    (Some(GradingWindow::CreateGroup(_)), StyleAct::Copy) => self.copy_group_surface_style(),
+                    _ => {}
+                }
+            }
             G::SelectGrading => {
                 self.active_modal = None;
                 self.grading_window_closed();
@@ -2209,7 +2300,7 @@ impl OpenCADStudio {
     /// (measured).
     fn open_grading_props(&mut self, grading: Handle, link: &grading::Link) {
         let doc = &self.tabs[self.active_tab].scene.session.document;
-        let groups: Vec<(String, u64, String)> = groups(doc).into_iter().map(|g| (g.0, g.1, String::new())).collect();
+        let groups: Vec<(String, u64, String)> = groups(doc).into_iter().map(|g| (g.0, g.1, group_description(doc, Handle::new(g.1)))).collect();
         let styles = grading_style_names(doc);
         let at = |name: &str| styles.iter().position(|s| s == name).unwrap_or(0);
         let w = GradingPropsWindow {
@@ -2222,6 +2313,9 @@ impl OpenCADStudio {
             criteria: link.criteria.clone(),
             set: self.grading_doc().sets.iter().find(|s| s.1.iter().any(|c| c.name == link.criteria)).map_or_else(|| "Basic Set".into(), |s| s.0.clone()),
             error: None,
+            folds: self.dialogs.grading_dialogs.folds,
+            style_menu: None,
+            style_last: self.dialogs.grading_dialogs.style_last.unwrap_or(StyleAct::Edit),
         };
         self.dialogs.grading_dialogs.then = Some(Then::Resume(AtFor::Properties));
         self.grading_window(GradingWindow::GradingProps(w));
@@ -2323,6 +2417,7 @@ impl OpenCADStudio {
             styles,
             undo_depth,
             error: None,
+            folds: self.dialogs.grading_dialogs.folds,
         };
         self.grading_window(GradingWindow::GroupProps(w));
     }
@@ -2925,6 +3020,24 @@ impl OpenCADStudio {
             (GradingWindow::CreateGroup(_), "angle") => m(G::Angle(value.into())),
             (GradingWindow::CreateGroup(_), "base_surface") => m(G::BaseOn(on)),
             (GradingWindow::CreateGroup(_), "base") => m(G::Base(value.into())),
+            (GradingWindow::CreateGroup(_), "tab") => m(G::Tab(value.parse().ok()?)),
+            (GradingWindow::CreateGroup(_), "style_menu") => m(G::StyleMenu(on.then_some(false))),
+            (GradingWindow::CreateGroup(_), "style_copy") => m(G::StyleAct(false, StyleAct::Copy)),
+            (GradingWindow::GradingProps(_) | GradingWindow::GroupProps(_), "fold") => m(G::Fold(match value {
+                "description" if matches!(top, GradingWindow::GradingProps(_)) => crate::ui::window::grading_dialogs::Fold::PropsDescription,
+                "styles" => crate::ui::window::grading_dialogs::Fold::PropsStyles,
+                "general" => crate::ui::window::grading_dialogs::Fold::PropsGeneral,
+                "description" => crate::ui::window::grading_dialogs::Fold::GroupDescription,
+                "surface" => crate::ui::window::grading_dialogs::Fold::GroupSurface,
+                "base" => crate::ui::window::grading_dialogs::Fold::GroupBase,
+                "uses" => crate::ui::window::grading_dialogs::Fold::GroupUses,
+                _ => return None,
+            })),
+            (GradingWindow::GradingProps(_), "style_menu") => m(G::StyleMenu(match value {
+                "cut" => Some(false),
+                "fill" => Some(true),
+                _ => None,
+            })),
             (GradingWindow::SelectGroup(_), "site") => m(G::Site(value.into())),
             (GradingWindow::SelectGroup(_), "group") => m(G::Group(value.into())),
             (GradingWindow::SelectGroup(_), "create_group") => m(G::CreateGroup),

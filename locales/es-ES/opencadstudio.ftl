@@ -13609,6 +13609,15 @@ grading-cmd =
     .gr-the-rows-take-the-surface-s-elevations-raised-by-the = Las filas toman las cotas de la superficie, elevadas en la altura cuando es relativa; se añaden cambios de rasante donde la línea cruza los triángulos de la superficie.
     .gr-specify-point = Especifique un punto:
     .gr-select-the-end-point-or = Seleccione el punto final o [__ocs_fmt_0__]:
+    .gr-surface-and-volume = Surface and volume
+    .gr-the-group-s-volumes-are-measured-against-this-surface = The group's volumes are measured against this surface.
+    .gr-name-and-description-the-surface-and-volume-settings-are = Name and description; the surface and volume settings are on the second page.
+    .gr-uses = Uses
+    .gr-gradings-criteria-styles = __ocs_fmt_0__ gradings · __ocs_fmt_1__ criteria · __ocs_fmt_2__ styles
+    .gr-create-new = Create New...
+    .gr-copy-current-selection = Copy Current Selection...
+    .gr-edit-current-selection = Edit Current Selection...
+    .gr-empty = empty
 
 ui-text =
     .ucs-face-select-a-face-to-draw-on = UCS FACE  Seleccione una cara sobre la que dibujar:

@@ -13521,6 +13521,15 @@ grading-cmd =
     .gr-the-rows-take-the-surface-s-elevations-raised-by-the = Satırlar yüzeyin kotlarını alır, bağılsa yükseklik kadar artırılır; çizginin yüzey üçgenlerini kestiği yerlere eğim kırılmaları eklenir.
     .gr-specify-point = Nokta belirtin:
     .gr-select-the-end-point-or = Bitiş noktasını seçin veya [__ocs_fmt_0__]:
+    .gr-surface-and-volume = Yüzey ve hacim
+    .gr-the-group-s-volumes-are-measured-against-this-surface = Grubun hacmi bu yüzeye göre hesaplanır.
+    .gr-name-and-description-the-surface-and-volume-settings-are = Ad ve açıklama; yüzey ve hacim ayarları ikinci sekmede.
+    .gr-uses = Kullanım
+    .gr-gradings-criteria-styles = __ocs_fmt_0__ derecelendirme · __ocs_fmt_1__ kriter · __ocs_fmt_2__ stil
+    .gr-create-new = Yeni oluştur...
+    .gr-copy-current-selection = Geçerli seçimi kopyala...
+    .gr-edit-current-selection = Geçerli seçimi düzenle...
+    .gr-empty = boş
 
 ui-text =
     .ucs-face-select-a-face-to-draw-on = UCS FACE  Select a face to draw on:

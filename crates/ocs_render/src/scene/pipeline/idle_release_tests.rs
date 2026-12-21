@@ -1,5 +1,6 @@
 //! What a slot nobody drew gives back: everything, only its render targets
-//! (a viewport of the layout on screen that is off the canvas), or nothing.
+//! (soon after it stops drawing, and for good while it is a viewport of the
+//! layout on screen that is off the canvas), or nothing.
 
 use super::{idle_release, IdleRelease};
 
@@ -8,7 +9,10 @@ fn what_an_idle_slot_gives_back() {
     use IdleRelease::{Everything, Keep, Targets};
     // (idle frames, urgent, off canvas, holds targets, holds uploads, expected, why)
     let cases = [
-        (63, false, false, true, true, Keep, "not idle long enough"),
+        (1, false, false, true, true, Keep, "a sibling widget may still draw it"),
+        (2, false, false, true, true, Targets, "render targets go after two frames"),
+        (63, false, false, true, true, Targets, "render targets go before the uploads"),
+        (63, false, false, false, true, Keep, "parked, uploads not idle long enough"),
         (
             64,
             false,

@@ -7,6 +7,8 @@ use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{ErrorEvent, MessageEvent, Worker, WorkerOptions, WorkerType};
 
+pub mod ifc;
+
 const HASH_MARKER: &str = "\nreport-source-sha256:";
 /// Version of the shared worker wire format (`ocs_save`); the `?v=` on the
 /// worker URL cache-busts to match. v5 adds the `serialize` action.

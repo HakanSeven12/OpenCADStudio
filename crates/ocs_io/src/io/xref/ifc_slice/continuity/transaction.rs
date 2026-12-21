@@ -154,7 +154,7 @@ pub fn stage_reload<T>(
     packet: &SavedIfcXrefSnapshotV1,
     replace: impl FnOnce(&mut Document) -> Result<T, String>,
 ) -> Result<(Document, T), String> {
-    stage_materialization(doc, key, expected, packet, false, replace)
+    stage_materialization(doc, key, expected, packet, false, replace).map(|(doc,value,_)|(doc,value))
 }
 
 pub(super) fn stage_materialization<T>(
@@ -164,7 +164,7 @@ pub(super) fn stage_materialization<T>(
     packet: &SavedIfcXrefSnapshotV1,
     restore_only: bool,
     replace: impl FnOnce(&mut Document) -> Result<T, String>,
-) -> Result<(Document, T), String> {
+) -> Result<(Document, T, Option<storage::StoredSnapshot>), String> {
     if ReloadGuard::capture_stored(doc, key)? != *expected {
         return Err(
             "IFC reference changed while preparing reload; old accepted state retained".into(),
@@ -172,16 +172,17 @@ pub(super) fn stage_materialization<T>(
     }
     let mut candidate = doc.clone();
     let result = replace(&mut candidate)?;
-    if restore_only {
+    let stored = if restore_only {
         // The guard owns the exact previously decoded bytes. Restoring body
         // geometry must never write a new snapshot or advance its generation.
         if expected.packet.is_none() || storage::read_stored_snapshot(&candidate, key)? != expected.packet {
             return Err("Saved IFC snapshot changed while restoring display geometry".into());
         }
+        None
     } else {
-        storage::write_snapshot_if_unchanged(&mut candidate, key, packet, expected.packet.as_ref())?;
-    }
-    Ok((candidate, result))
+        Some(storage::write_candidate(&mut candidate, key, packet, expected.packet.as_ref())?)
+    };
+    Ok((candidate, result, stored))
 }
 
 /// Publish a fully validated candidate while preserving the host recorder's

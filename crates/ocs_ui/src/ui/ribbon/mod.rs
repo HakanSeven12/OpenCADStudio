@@ -1527,8 +1527,13 @@ impl Ribbon {
             self.open_dropdown = None;
         } else {
             self.open_dropdown = Some(id.to_string());
-            // Another panel's slide-out closes the peek.
-            if draw_panel::panel_for_dropdown(id).is_some_and(|panel| panel.id == id) {
+            // Another panel's slide-out closes the peek. The tool area of a
+            // ribbon minimized to tabs holds the panel, so it stays open
+            // under the slide-out (#5324).
+            let in_tool_area = self.layout.minimize == RibbonMinimize::Tabs && self.popup_open();
+            if !in_tool_area
+                && draw_panel::panel_for_dropdown(id).is_some_and(|panel| panel.id == id)
+            {
                 self.close_popup();
             }
         }

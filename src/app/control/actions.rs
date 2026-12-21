@@ -643,6 +643,9 @@ impl OpenCADStudio {
         }
         self.stamp_plot_fields();
         let i = self.active_tab;
+        // The solids an interactive open left to the background job print
+        // too, as they do for the PLOT command.
+        self.tabs[i].scene.finish_pending_meshes();
         let names = self.tabs[i].scene.layout_names();
         let targets: Vec<String> = if let Some(raw_list) = req.get("layouts").filter(|v| !v.is_null())
         {

@@ -8251,6 +8251,43 @@ mod tests {
     }
 
     #[test]
+    fn plot_op_meshes_the_solids_an_open_left_waiting() {
+        let mut app = OpenCADStudio::new_for_test();
+        request(&mut app, json!({"op":"new"}));
+        let vertices = [
+            [0.0, 0.0, 0.0],
+            [10.0, 0.0, 0.0],
+            [10.0, 10.0, 0.0],
+            [0.0, 10.0, 0.0],
+            [0.0, 0.0, 10.0],
+            [10.0, 0.0, 10.0],
+            [10.0, 10.0, 10.0],
+            [0.0, 10.0, 10.0],
+        ];
+        let faces = [
+            vec![0, 3, 2, 1],
+            vec![4, 5, 6, 7],
+            vec![0, 1, 5, 4],
+            vec![2, 3, 7, 6],
+            vec![0, 4, 7, 3],
+            vec![1, 2, 6, 5],
+        ];
+        let body = ocs_solid::model::faceted_solid(&vertices, &faces).expect("box solid");
+        let solid = crate::entities::acis_import::painted_body_entity(&body, None, &[], false)
+            .expect("box entity");
+        let i = app.active_tab;
+        let handle = app.tabs[i].scene.session.document.add_entity(solid).expect("added");
+        // As an interactive open leaves a heavy solid to the background job.
+        app.tabs[i].scene.models.pending_meshes.insert(handle);
+        let svg = std::env::temp_dir().join(format!("ocs-plot-waiting-{}.svg", std::process::id()));
+        let response = request(&mut app, json!({"op":"plot","path":svg.to_string_lossy()}));
+        let _ = std::fs::remove_file(&svg);
+        assert_eq!(response["status"], "completed", "{response}");
+        assert!(!app.tabs[i].scene.has_pending_meshes(), "meshed before the plot read the meshes");
+        assert!(app.tabs[i].scene.models.meshes.contains_key(&handle));
+    }
+
+    #[test]
     fn plot_op_model_defaults_to_fit_when_scale_and_fit_are_omitted() {
         let mut app = OpenCADStudio::new_for_test();
         request(&mut app, json!({"op":"new"}));

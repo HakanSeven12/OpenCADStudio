@@ -196,7 +196,7 @@ impl OpenCADStudio {
     }
 
     /// The drawing's file name, or its tab title before its first save.
-    fn drawing_file_name(&self, i: usize) -> String {
+    pub(in crate::app) fn drawing_file_name(&self, i: usize) -> String {
         self.tabs[i]
             .current_path
             .as_deref()

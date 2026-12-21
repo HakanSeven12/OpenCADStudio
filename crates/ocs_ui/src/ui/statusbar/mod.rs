@@ -791,7 +791,7 @@ impl StatusBar {
         if let (true, Some(current)) = (vis(StatusPill::ViewDirection), view_direction) {
             pills.push(status_menu::menu_bar(
                 menu_tip(
-                    popup_pill(t!(current).into_owned()),
+                    popup_pill(crate::ui::popup::view_direction_popup::view_name(current)),
                     format!("{}\n{} -VIEW", t!("View Direction"), t!("Command:")).into(),
                     tooltip_hidden,
                 ),

@@ -1238,11 +1238,12 @@ impl OpenCADStudio {
                         );
                         continue;
                     }
-                    match crate::io::xref::bind_reference(
+                    match crate::io::xref::bind_reference_as(
                         &mut self.tabs[i].scene.session.document,
                         *key,
                         &base_dir,
                         &host_dir,
+                        self.prefs.bind_type == 1,
                     ) {
                         Ok(outcome) => {
                             if outcome.unremapped == 0 {

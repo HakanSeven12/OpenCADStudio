@@ -65,9 +65,11 @@ type Decoders = RwLock<Vec<Arc<dyn RegionDecoder>>>;
 fn decoders() -> &'static Decoders {
     static DECODERS: OnceLock<Decoders> = OnceLock::new();
     DECODERS.get_or_init(|| {
-        RwLock::new(vec![Arc::new(
-            super::tiff_region::TiffRegionDecoder::default(),
-        )])
+        RwLock::new(vec![
+            Arc::new(super::tiff_region::TiffRegionDecoder::default()),
+            #[cfg(not(target_arch = "wasm32"))]
+            Arc::new(super::ecw_region::EcwRegionDecoder),
+        ])
     })
 }
 

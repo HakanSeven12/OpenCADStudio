@@ -3,6 +3,8 @@
 //! is the scene's; reading them is here so the drawing model can ask a page
 //! its size.
 
+#[cfg(not(target_arch = "wasm32"))]
+mod ecw_region;
 pub mod image_source;
 pub mod pdf_password;
 pub mod pdf_source;

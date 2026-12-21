@@ -33,6 +33,16 @@ impl Georef {
 /// The georeference stored in the image itself, else in its world file.
 pub fn find(image: &str) -> Option<Georef> {
     let path = Path::new(image);
+    #[cfg(not(target_arch = "wasm32"))]
+    if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("ecw")) {
+        let placement = crate::media::region_decoder::region_decoder(image)
+            .and_then(|(_, info)| info.georef)
+            .and_then(|g| {
+                let [x, a, b, y, d, e] = g.transform;
+                Georef([a, d, b, e, x + (a + b) * 0.5, y + (d + e) * 0.5]).valid()
+            });
+        return placement.or_else(|| world_file(path));
+    }
     embedded(path)
         .ok()
         .flatten()
@@ -420,4 +430,18 @@ mod tests {
             assert!((got - want).abs() < 1e-6, "{:?}", jp2.0);
         }
     }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[test]
+fn ecw_attachment_preserves_upper_left_pixel_corner() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut tile = include_bytes!("../../../../tests/fixtures/ecw/alt16.ecw").to_vec();
+    for (offset, value) in [(25, 0.25_f64), (33, -0.5), (41, 1000.), (49, 2000.)] {
+        tile[offset..offset+8].copy_from_slice(&value.to_le_bytes());
+    }
+    let path = dir.path().join("tile.ECW");
+    std::fs::write(&path, tile).unwrap();
+    let (corner, _, _) = find(path.to_str().unwrap()).unwrap().placement(16);
+    assert_eq!((corner.x, corner.y), (1000., 1992.));
 }

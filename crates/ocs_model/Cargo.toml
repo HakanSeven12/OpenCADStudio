@@ -66,6 +66,7 @@ windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_UI_Window
 libc = "0.2"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+ecw2tiff = { git = "https://github.com/itamarwe/ecw2tiff.git", rev = "20aab5cb82c010cf23fbdd37fece1a4c97bd3b9b", default-features = false }
 rayon = "1"
 getrandom = "0.4"
 ocs_plugin_api = { path = "../ocs_plugin_api", features = ["host"] }

@@ -78,7 +78,7 @@ clap = { version = "4", features = ["derive", "string"] }
 env_logger = "0.11"
 log = "0.4"
 svgtypes = "0.16"
-document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "fbac10244f192809585c56d9d91a809d98bc8be6", features = ["serde", "mline-pilot"] }
+document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "057622cdb688316b7c432fbec17ecbf06b4a7d4f", features = ["serde", "mline-pilot"] }
 # 2D curve algebra, the B-rep model and the constraint solver (from
 # opencadkernel); the operations on solids are Solidcore's.
 ocs_geom = { path = "crates/ocs_geom" }
@@ -244,12 +244,6 @@ iced_tiny_skia = { git = "https://github.com/HakanSeven12/iced.git", rev = "752d
 iced_wgpu = { git = "https://github.com/HakanSeven12/iced.git", rev = "752dd451f7e8ebbc87049ae2d926bff9728f9f5a" }
 iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "752dd451f7e8ebbc87049ae2d926bff9728f9f5a" }
 iced_winit = { git = "https://github.com/HakanSeven12/iced.git", rev = "752dd451f7e8ebbc87049ae2d926bff9728f9f5a" }
-
-# Until the grading style settings (hakanaktt/acadrust,
-# codex/grading-style-records) are pinned: grading styles are made,
-# copied and edited.
-[patch."https://github.com/hakanaktt/acadrust.git"]
-acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "233206e076426434a11b7a7ae4f33db17b604609" }
 
 # iced's winit plus two fork-only changes: on Android a mouse reports as a
 # mouse (hover, every button, the wheel) instead of as a finger (#4331); on

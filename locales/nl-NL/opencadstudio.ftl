@@ -13656,7 +13656,7 @@ grading-cmd =
     .gr-projection-lines = Projection Lines
     .gr-internal-edges = Internal Edges
     .gr-solid-shading = Solid Shading
-    .gr-slope-pattern = Slope Pattern
+    .gr-slope-pattern-2 = Slope Pattern
     .gr-grading-style-2 = Grading Style
 
 ui-text =

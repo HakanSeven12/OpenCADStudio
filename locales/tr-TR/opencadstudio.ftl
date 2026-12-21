@@ -13570,7 +13570,7 @@ grading-cmd =
     .gr-projection-lines = İzdüşüm çizgileri
     .gr-internal-edges = İç kenarlar
     .gr-solid-shading = Dolu gölgeleme
-    .gr-slope-pattern = Şev deseni
+    .gr-slope-pattern-2 = Şev deseni
     .gr-grading-style-2 = Derecelendirme Stili
 
 ui-text =

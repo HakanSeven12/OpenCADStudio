@@ -52,6 +52,27 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn refresh_area_preview(&mut self, i: usize) {
+        // HATCHEDIT Remove boundaries: the hatch shows without the picked
+        // loops before Enter commits them (#5372).
+        let removal = self.tabs[i]
+            .active_cmd
+            .as_ref()
+            .and_then(|command| command.hatch_panel())
+            .and_then(|panel| panel.hatch_removal())
+            .map(|(handle, points)| (handle, points.to_vec()));
+        if let Some((handle, points)) = removal {
+            if let Some(document::EntityType::Hatch(mut hatch)) =
+                self.tabs[i].scene.session.document.get_entity(handle).cloned()
+            {
+                crate::modules::draw::draw::hatchedit::remove_hatch_paths_near(&mut hatch, &points);
+                let models = self.tabs[i]
+                    .scene
+                    .edited_hatch_preview(handle, &document::EntityType::Hatch(hatch));
+                self.tabs[i].scene.set_command_preview_hidden(&[handle]);
+                self.tabs[i].scene.set_command_preview_hatches(models);
+                return;
+            }
+        }
         let hatches = self.tabs[i]
             .active_cmd
             .as_ref()

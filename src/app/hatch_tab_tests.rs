@@ -182,9 +182,10 @@ fn pick_points_hatches_the_area_clicked() {
     }
 }
 
-/// Pick Points and Select did nothing while a hatch was edited.
+/// Pick Points and Select did nothing while a hatch was edited; they add
+/// the areas picked to the hatch, which keeps its own (#5376).
 #[test]
-fn pick_points_and_select_give_an_edited_hatch_a_new_boundary() {
+fn pick_points_and_select_add_a_boundary_to_an_edited_hatch() {
     for method in ["METHOD 0", "METHOD 1"] {
         let (mut app, squares) = two_squares();
         let _ = app.dispatch_command("HATCH");
@@ -214,7 +215,7 @@ fn pick_points_and_select_give_an_edited_hatch_a_new_boundary() {
         }
         let made = hatches(&app);
         assert_eq!(made.len(), 1, "{method}");
-        assert_eq!(bounded_by(&made[0]), vec![squares[1]], "{method}");
+        assert_eq!(bounded_by(&made[0]), vec![squares[0], squares[1]], "{method}");
         assert!(app.tabs[i].active_cmd.is_none(), "{method}");
     }
 }

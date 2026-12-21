@@ -225,6 +225,9 @@ struct Operation {
     document_id: Option<u64>,
     origin_document: u64,
     geometry_revision: u64,
+    /// Undo depth when the request came in: the entries above it are the
+    /// request's own.
+    undo_depth: usize,
     result: Value,
     /// Set when an interactive request (`getpoint`/`user_select`) was answered
     /// with a cancellation, so the final status reports "cancelled".
@@ -265,6 +268,7 @@ fn background_mutation(op: &str) -> bool {
             | "xdata_set"
             | "block_define"
             | "block_delete"
+            | "block_import"
             | "group_create"
             | "undo"
             | "redo"
@@ -664,7 +668,7 @@ impl OpenCADStudio {
             "document_id":tab.id,"revision":tab.edit_revision,"geometry_revision":tab.scene.epochs.geometry_epoch,"camera_revision":tab.scene.epochs.camera_generation,
             "hand_seed":format!("{:X}",tab.scene.session.document.header.handle_seed.max(tab.scene.session.document.next_handle())),
             "plugins":plugin_ids(),
-            "documents":self.tabs.iter().map(|t|json!({"id":t.id,"title":t.tab_title,"path":t.current_path,"dirty":t.dirty,"revision":t.edit_revision,"start":t.is_start})).collect::<Vec<_>>(),
+            "documents":self.tabs.iter().map(|t|json!({"id":t.id,"title":t.tab_display_name(),"path":t.current_path,"dirty":t.dirty,"revision":t.edit_revision,"start":t.is_start})).collect::<Vec<_>>(),
             "clean_screen":self.clean_screen_saved.clean_screen,
             "dock":{
                 "left":self.dock_ui.dock.left.iter().enumerate().map(|(index,group)|json!({"index":index,"panels":group.panels.iter().map(|id|json!({"id":format!("{:?}",id),"visible":self.dock_panel_visible(*id)})).collect::<Vec<_>>()})).collect::<Vec<_>>(),
@@ -822,6 +826,7 @@ impl OpenCADStudio {
                 | "plugins"
                 | "plugin_panels"
                 | "plugin_ops"
+                | "plugin_commands"
         );
         #[cfg(target_arch = "wasm32")]
         let query_blocked = crate::io::host_bridge::is_embed_mode() && !self.control.enabled;
@@ -1304,6 +1309,7 @@ impl OpenCADStudio {
             document_id: doc,
             origin_document: tab.id,
             geometry_revision: tab.scene.epochs.geometry_epoch,
+            undo_depth: tab.history.undo_stack.len(),
             result: json!({}),
             cancelled: false,
             failure: None,
@@ -1370,6 +1376,33 @@ impl OpenCADStudio {
     /// visible tab, its command, selection and camera stay as they were. The
     /// document is only made current for the duration of this call, so the
     /// GUI never draws it.
+    /// What the undo entries above `depth` added, changed and removed: the
+    /// request's changes when a whole rebuild in between leaves the
+    /// geometry journal unable to name them (#5334).
+    fn undo_entity_changes_since(
+        &self,
+        depth: usize,
+    ) -> Option<Vec<(document::Handle, crate::scene::ChangeKind)>> {
+        use crate::app::tab_document::HistorySnapshot;
+        use crate::scene::ChangeKind;
+        let stack = &self.tabs[self.active_tab].history.undo_stack;
+        let mut changes = Vec::new();
+        for snapshot in stack.get(depth..).filter(|entries| !entries.is_empty())? {
+            let HistorySnapshot::Delta(delta) = snapshot else {
+                return None;
+            };
+            changes.extend(delta.entities.iter().map(|(handle, before, after)| {
+                let kind = match (before, after) {
+                    (None, _) => ChangeKind::Added,
+                    (_, None) => ChangeKind::Removed,
+                    _ => ChangeKind::Modified,
+                };
+                (*handle, kind)
+            }));
+        }
+        Some(crate::app::history::net_entity_changes(&changes))
+    }
+
     fn control_request_in_background(&mut self, id: u64, req: Value) -> (Value, Task<Message>) {
         let visible = self.tabs[self.active_tab].id;
         let Some(target) = self.tabs.iter().position(|t| t.id == id) else {
@@ -1395,15 +1428,27 @@ impl OpenCADStudio {
         Ok(match req["op"].as_str().unwrap_or("") {
             "new" => {
                 if let Some(template) = req["template"].as_str() {
+                    // A drawing of its own, as without a template: replacing
+                    // the active tab dropped an opened file and kept its
+                    // edit lock (#5329).
+                    let previous = self.tabs[i].id;
+                    let task = self.update(Message::Tab(TabMsg::New));
+                    let new_tab = self.active_tab;
                     match self.apply_template(template) {
                         Ok(()) => {
+                            self.tabs[new_tab].dirty = false;
+                            self.refresh_layer_panel();
+                            self.sync_ribbon_styles();
                             self.set_control_result(json!({
                                 "template": template,
-                                "total": self.tabs[i].scene.session.document.entities().count(),
+                                "total": self.tabs[new_tab].scene.session.document.entities().count(),
                             }));
-                            Task::none()
+                            task
                         }
-                        Err(error) => return Err(error),
+                        Err(error) => {
+                            self.close_tab_at(new_tab, Some(previous), false);
+                            return Err(error);
+                        }
                     }
                 } else {
                     self.update(Message::Tab(TabMsg::New))
@@ -2121,7 +2166,10 @@ impl OpenCADStudio {
             .replay_since(p.geometry_revision)
         {
             Some(values) => Some(values),
-            None => self.control.take_history_changes(),
+            None => self
+                .control
+                .take_history_changes()
+                .or_else(|| self.undo_entity_changes_since(p.undo_depth)),
         }
         .map(|values| {
             values
@@ -3185,8 +3233,7 @@ impl OpenCADStudio {
             let _ = self.drive_headless_task(cancel_task);
         }
 
-        // Collapse all intermediate command undo snapshots into our single
-        // pre-script snapshot so one UNDO reverses the entire script.
+        // One UNDO reverses the entire script.
         let mut mutated = self.tabs[i].edit_revision != before_rev
             || self.tabs[i].history.undo_stack.len() > undo_before + 1;
         let after_handles: rustc_hash::FxHashSet<u64> = self.tabs[i]
@@ -3199,10 +3246,11 @@ impl OpenCADStudio {
         if after_handles != before_handles {
             mutated = true;
         }
+        self.finish_pending_history(i);
         if mutated {
-            while self.tabs[i].history.undo_stack.len() > undo_before + 1 {
-                self.discard_last_undo_entry(i);
-            }
+            // Every entry the request made is one undo step. Dropping all
+            // but the first lost the command's own change (#5328).
+            self.tabs[i].history.join_entries_from(undo_before);
         } else if self.tabs[i].history.undo_stack.len() == undo_before + 1 {
             self.discard_last_undo_entry(i);
         }
@@ -3536,10 +3584,11 @@ impl OpenCADStudio {
         let mutated = self.tabs[i].edit_revision != before_rev
             || self.tabs[i].history.undo_stack.len() > undo_before + 1
             || after_handles != before_handles;
+        self.finish_pending_history(i);
         if mutated {
-            while self.tabs[i].history.undo_stack.len() > undo_before + 1 {
-                self.discard_last_undo_entry(i);
-            }
+            // Every entry the request made is one undo step. Dropping all
+            // but the first lost the command's own change (#5328).
+            self.tabs[i].history.join_entries_from(undo_before);
         } else if self.tabs[i].history.undo_stack.len() == undo_before + 1 {
             self.discard_last_undo_entry(i);
         }
@@ -6114,6 +6163,7 @@ mod tests {
             document_id: None,
             origin_document: app.tabs[app.active_tab].id,
             geometry_revision: 0,
+            undo_depth: 0,
             result: json!({}),
             cancelled: false,
             failure: None,
@@ -6139,6 +6189,7 @@ mod tests {
             document_id: None,
             origin_document: app.tabs[app.active_tab].id,
             geometry_revision: 0,
+            undo_depth: 0,
             result: json!({}),
             cancelled: false,
             failure: None,
@@ -8536,7 +8587,10 @@ mod tests {
     fn script_run_executes_lines_collapses_undo_and_reports_handles() {
         let mut app = OpenCADStudio::new_for_test();
         request(&mut app, json!({"op": "new"}));
-        let before_undo = app.tabs[app.active_tab].history.undo_stack.len();
+        let steps = |app: &OpenCADStudio| app.tabs[app.active_tab].history.undo_stack.step_labels(None).len();
+        let before_undo = steps(&app);
+        let entities = |app: &OpenCADStudio| app.tabs[app.active_tab].scene.session.document.entities().count();
+        let before_entities = entities(&app);
 
         let reply = request(
             &mut app,
@@ -8553,11 +8607,11 @@ mod tests {
         assert_eq!(reply["result"]["executed_lines"], 2, "{reply}");
         assert_eq!(reply["result"]["created"], 2, "{reply}");
         assert_eq!(reply["result"]["handles"].as_array().unwrap().len(), 2);
-        assert_eq!(
-            app.tabs[app.active_tab].history.undo_stack.len(),
-            before_undo + 1,
-            "multi-line script must collapse into one undo step"
-        );
+        assert_eq!(steps(&app), before_undo + 1, "multi-line script must collapse into one undo step");
+        // That step takes back both lines (#5328).
+        request(&mut app, json!({"op": "undo"}));
+        assert_eq!(entities(&app), before_entities);
+        request(&mut app, json!({"op": "redo"}));
 
         let failed = request(
             &mut app,

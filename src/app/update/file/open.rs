@@ -597,12 +597,15 @@ impl OpenCADStudio {
     /// Installs the caches built off the UI thread beside the document tab
     /// `i` now holds (an open's, or a DGN import's into a new drawing):
     /// fills, images, meshes, object data and, when prepared, the first
-    /// view's wires and indexes.
+    /// view's wires and indexes. Returns the solids the open left unmeshed,
+    /// for [`Self::start_deferred_meshes`] once the tab's document generation
+    /// has settled: a job started before it moves is dropped (#5352).
+    #[must_use]
     pub(in crate::app) fn install_derived_caches(
         &mut self,
         i: usize,
         mut caches: crate::scene::DerivedCaches,
-    ) {
+    ) -> Vec<document::Handle> {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let tab = &mut self.tabs[i];
@@ -636,10 +639,13 @@ impl OpenCADStudio {
                 scene.install_prepared_sheet(*ready, epoch, block_epoch);
             }
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        self.start_deferred_meshes(i, &deferred);
         #[cfg(target_arch = "wasm32")]
-        self.tabs[i].scene.finish_pending_meshes();
+        {
+            self.tabs[i].scene.finish_pending_meshes();
+            return Vec::new();
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        deferred
     }
 
     pub(in crate::app) fn on_file_opened(
@@ -938,7 +944,7 @@ impl OpenCADStudio {
         );
 
         // Caches were built on the background thread inside open_path().
-        self.install_derived_caches(i, caches);
+        let deferred_meshes = self.install_derived_caches(i, caches);
         self.tabs[i]
             .scene
             .replace_selection(rustc_hash::FxHashSet::default());
@@ -1054,6 +1060,10 @@ impl OpenCADStudio {
         // boundary announces `DocumentOpened` to native plugins exactly once
         // for this load (API v9).
         self.tabs[i].note_document_loaded(ifccad_session);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.start_deferred_meshes(i, &deferred_meshes);
+        #[cfg(target_arch = "wasm32")]
+        let _ = deferred_meshes;
         self.check_servers_of_opened(i);
         // Create Cropped Surface waiting for this drawing.
         self.crop_into_opened(i);

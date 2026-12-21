@@ -888,6 +888,23 @@ impl OpenCADStudio {
                 "active_space"
             },
         );
+        // `layout` lists one layout's inserts, or (`all`) those of every
+        // layout, paper space title blocks included (#5332).
+        let layout_names: FxHashMap<Handle, &str> = doc
+            .objects
+            .values()
+            .filter_map(|object| match object {
+                ObjectType::Layout(layout) if !layout.block_record.is_null() => {
+                    Some((layout.block_record, layout.name.as_str()))
+                }
+                _ => None,
+            })
+            .collect();
+        let layout_scope: Option<Option<Handle>> = match req.get("layout").and_then(Value::as_str) {
+            Some(all) if all.eq_ignore_ascii_case("all") => Some(None),
+            Some(_) => super::sheets::optional_layout_target(scene, req)?.map(|(_, block)| Some(block)),
+            None => None,
+        };
         let layer_filter = req.get("layer").and_then(Value::as_str);
 
         let handles_filter: Option<FxHashSet<Handle>> = if let Some(h) = req["handle"].as_str() {
@@ -969,11 +986,19 @@ impl OpenCADStudio {
             let handle = ins.common.handle;
 
             // Scope filter
-            let in_active = scene.entity_belongs_to_active_space(handle);
-            match scope {
-                "active_space" | "model_space" if !in_active => continue,
-                "blocks" if in_active => continue,
-                _ => {}
+            let owner = ins.common.owner_handle;
+            match layout_scope {
+                Some(Some(layout_block)) if owner != layout_block => continue,
+                Some(None) if !layout_names.contains_key(&owner) => continue,
+                Some(_) => {}
+                None => {
+                    let in_active = scene.entity_belongs_to_active_space(handle);
+                    match scope {
+                        "active_space" | "model_space" if !in_active => continue,
+                        "blocks" if in_active => continue,
+                        _ => {}
+                    }
+                }
             }
 
             // Layer filter
@@ -1034,6 +1059,9 @@ impl OpenCADStudio {
                 Value::String(format!("{:X}", handle.value())),
             );
             record.insert("layer".into(), Value::String(ins.common.layer.clone()));
+            if let Some(layout) = layout_names.get(&ins.common.owner_handle) {
+                record.insert("layout".into(), Value::String((*layout).to_string()));
+            }
             record.insert(
                 "position".into(),
                 json!([

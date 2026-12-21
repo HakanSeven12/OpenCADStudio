@@ -443,7 +443,9 @@ fn a_save_at_quit_during_an_autosave_quits_after_it() {
     assert_eq!(app.active_modal, Some(ModalKind::Unsaved));
 
     let _ = app.update(Message::UnsavedDialog(UnsavedDialogMsg::Save));
-    assert_ne!(app.active_modal, Some(ModalKind::Unsaved));
+    // The list of drawings stays up while it saves, its choices locked.
+    assert_eq!(app.active_modal, Some(ModalKind::Unsaved));
+    assert!(app.pending.quit_list.applying);
     assert!(!app.lifecycle.exit_requested);
 
     let saved = waiting_save(&mut app, autosave);
@@ -485,4 +487,152 @@ fn a_save_during_a_save_of_the_same_drawing_is_refused() {
         "{last:?}"
     );
     assert!(finished(first).result.is_ok());
+}
+
+// ── The list of drawings at quit ──
+
+use crate::ui::window::close_drawings::State;
+
+/// An app with two edited drawings saved at `a.dxf` and `b.dxf`, and one
+/// saved drawing `c.dxf` with no changes. Gives the paths and the tab ids.
+fn app_with_three_drawings(scratch: &Scratch) -> (OpenCADStudio, Vec<PathBuf>, Vec<u64>) {
+    let mut app = OpenCADStudio::new_for_test();
+    app.prefs.save_file_path = scratch.0.join("recovery").to_string_lossy().into_owned();
+    // Only the three drawings of the test are open.
+    app.tabs.retain(|tab| tab.is_start);
+    let (mut paths, mut ids) = (Vec::new(), Vec::new());
+    for (n, name) in ["a.dxf", "b.dxf", "c.dxf"].into_iter().enumerate() {
+        app.tabs
+            .push(crate::app::tab_document::DocumentTab::new_drawing(n + 11));
+        app.active_tab = app.tabs.len() - 1;
+        let path = scratch.0.join(name);
+        let saved = save(&mut app, &path, SavePurpose::SaveAs);
+        assert!(saved.result.is_ok(), "{:?}", saved.result);
+        let _ = app.on_save_finished(saved);
+        app.tabs[app.active_tab].dirty = name != "c.dxf";
+        paths.push(path);
+        ids.push(app.tabs[app.active_tab].id);
+    }
+    (app, paths, ids)
+}
+
+fn tab_of(app: &OpenCADStudio, id: u64) -> usize {
+    app.tabs.iter().position(|tab| tab.id == id).unwrap()
+}
+
+fn states(app: &OpenCADStudio) -> Vec<State> {
+    app.quit_list_lines().iter().map(|line| line.state).collect()
+}
+
+fn add_line(app: &mut OpenCADStudio, id: u64) {
+    use document::entities::Line;
+    use document::types::Vector3;
+    let i = tab_of(app, id);
+    let _ = app.tabs[i].scene.add_entity(document::EntityType::Line(Line::from_points(
+        Vector3::new(0.0, 0.0, 0.0),
+        Vector3::new(5.0, 5.0, 0.0),
+    )));
+    app.tabs[i].dirty = true;
+}
+
+/// Runs each save of Apply and hands its result to the app, as the window does.
+fn run_saves(app: &mut OpenCADStudio, mut task: iced::Task<Message>) {
+    for _ in 0..8 {
+        if app.lifecycle.exit_requested || !app.pending.quit_list.applying {
+            return;
+        }
+        let outcome = finished(task);
+        task = app.on_save_finished(outcome);
+    }
+    panic!("Apply did not end");
+}
+
+#[test]
+fn quitting_lists_every_drawing_with_its_state() {
+    let scratch = Scratch::new("quit-list");
+    let (mut app, _, ids) = app_with_three_drawings(&scratch);
+    let _ = app.request_quit_with_block_edits();
+    assert_eq!(app.active_modal, Some(ModalKind::Unsaved));
+    assert!(app.quit_list_shown());
+    let lines = app.quit_list_lines();
+    assert_eq!(lines.iter().map(|l| l.id).collect::<Vec<_>>(), ids);
+    assert_eq!(
+        states(&app),
+        [
+            State::Unsaved { save: true },
+            State::Unsaved { save: true },
+            State::Saved
+        ]
+    );
+    assert_eq!(lines[0].name, "a.dxf");
+    assert_eq!(lines[0].folder, scratch.0.display().to_string());
+
+    let _ = app.update(Message::UnsavedDialog(UnsavedDialogMsg::Pick(ids[0], false)));
+    assert_eq!(states(&app)[0], State::Unsaved { save: false });
+    let _ = app.update(Message::UnsavedDialog(UnsavedDialogMsg::SaveAll));
+    assert_eq!(states(&app)[0], State::Unsaved { save: true });
+    let _ = app.update(Message::UnsavedDialog(UnsavedDialogMsg::DiscardAll));
+    assert_eq!(states(&app)[1], State::Unsaved { save: false });
+
+    // Cancel keeps everything open and forgets the choices.
+    let _ = app.update(Message::UnsavedDialog(UnsavedDialogMsg::Cancel));
+    assert_ne!(app.active_modal, Some(ModalKind::Unsaved));
+    assert!(!app.lifecycle.exit_requested);
+    assert!(app.pending.quit_list.unticked.is_empty());
+}
+
+#[test]
+fn apply_saves_the_ticked_drawings_and_drops_the_rest() {
+    let scratch = Scratch::new("quit-list-apply");
+    let (mut app, paths, ids) = app_with_three_drawings(&scratch);
+    let before: Vec<_> = paths.iter().map(|p| std::fs::read(p).unwrap()).collect();
+    add_line(&mut app, ids[0]);
+    add_line(&mut app, ids[1]);
+    let _ = app.request_quit_with_block_edits();
+    let _ = app.update(Message::UnsavedDialog(UnsavedDialogMsg::Pick(ids[1], false)));
+
+    let task = app.update(Message::UnsavedDialog(UnsavedDialogMsg::Apply));
+    assert!(app.pending.quit_list.applying);
+    assert_eq!(states(&app)[0], State::Saving);
+    assert_eq!(states(&app)[1], State::Unsaved { save: false });
+    run_saves(&mut app, task);
+
+    assert!(app.lifecycle.exit_requested, "the app quits");
+    assert_ne!(std::fs::read(&paths[0]).unwrap(), before[0], "a is saved");
+    assert_eq!(std::fs::read(&paths[1]).unwrap(), before[1], "b keeps its file");
+    assert_eq!(std::fs::read(&paths[2]).unwrap(), before[2], "c is untouched");
+}
+
+#[test]
+fn discard_all_quits_without_writing() {
+    let scratch = Scratch::new("quit-list-discard");
+    let (mut app, paths, ids) = app_with_three_drawings(&scratch);
+    add_line(&mut app, ids[0]);
+    let before: Vec<_> = paths.iter().map(|p| std::fs::read(p).unwrap()).collect();
+    let _ = app.request_quit_with_block_edits();
+    // N answers for every drawing at once.
+    let _ = app.update(Message::UnsavedDialog(UnsavedDialogMsg::Discard));
+    assert!(app.lifecycle.exit_requested);
+    let after: Vec<_> = paths.iter().map(|p| std::fs::read(p).unwrap()).collect();
+    assert_eq!(after, before);
+}
+
+#[test]
+fn a_save_that_fails_during_apply_brings_the_list_back_marked() {
+    let scratch = Scratch::new("quit-list-fail");
+    let (mut app, _, ids) = app_with_three_drawings(&scratch);
+    // `a` can no longer be written: its folder is a file now.
+    let gone = scratch.0.join("gone");
+    std::fs::write(&gone, b"not a folder").unwrap();
+    let i = tab_of(&app, ids[0]);
+    app.tabs[i].current_path = Some(gone.join("a.dxf"));
+    let _ = app.request_quit_with_block_edits();
+    let task = app.update(Message::UnsavedDialog(UnsavedDialogMsg::Apply));
+    run_saves(&mut app, task);
+
+    assert!(!app.lifecycle.exit_requested, "the app stays open");
+    assert_eq!(app.active_modal, Some(ModalKind::Unsaved));
+    assert!(!app.pending.quit_list.applying);
+    assert_eq!(states(&app)[0], State::Failed { save: true });
+    assert_eq!(states(&app)[1], State::Unsaved { save: true }, "b waits");
 }

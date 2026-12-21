@@ -6,6 +6,8 @@
 DocumentFile(FileOpened)
 Save(Finished)
 UnsavedDialog(Save)
+# Apply of the list of drawings at quit saves them.
+UnsavedDialog(Apply)
 Script(Line) during EXIT
 # ETRANSMIT/ARCHIVE answered Yes to saving the unsaved changes first.
 CommandLine(Submit) during ARCHIVE

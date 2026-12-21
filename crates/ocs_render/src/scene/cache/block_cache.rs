@@ -3003,7 +3003,7 @@ pub struct DisplayOptions {
 
 impl Default for DisplayOptions {
     fn default() -> Self {
-        Self { layer_lock: 50, xref: 50, refedit: 70, field_display: true, ole_hide: 0, image_frame: crate::scene::frame::DEFAULT_PROFILE_IMAGE_FRAME }
+        Self { layer_lock: 50, xref: 70, refedit: 70, field_display: true, ole_hide: 0, image_frame: crate::scene::frame::DEFAULT_PROFILE_IMAGE_FRAME }
     }
 }
 
@@ -3649,6 +3649,12 @@ fn expand_defn(
                 }
                 let Some(nested_defn) = ctx.cache.defn(&nref.block_name) else {
                     continue;
+                };
+                // A reference attached inside a block fades as a reference,
+                // under the block as at the top (#4793).
+                let inner_ctx = ExpandCtx {
+                    is_xref: inner_ctx.is_xref || nested_defn.is_xref,
+                    ..inner_ctx
                 };
                 let world = nref
                     .instance_offsets

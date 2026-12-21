@@ -176,7 +176,8 @@ impl ActionSetCommand {
                     id,
                     &a.dependencies,
                 ),
-                target_source: matches!(kind, Kind::Move | Kind::Flip).then_some((kind, id)),
+                target_source: matches!(kind, Kind::Move | Kind::Flip | Kind::Stretch)
+                    .then_some((kind, id)),
                 stretch: actions::needs_frame(kind),
                 polar: kind == actions::Kind::PolarStretch,
                 expected: doc.objects[&handle].clone(),

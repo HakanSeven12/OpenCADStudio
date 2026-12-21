@@ -48,6 +48,17 @@ pub fn view_name(label: &str) -> String {
     }
 }
 
+/// A ribbon or menu tool's label in the interface language: the view
+/// tools (`VIEW_TOP`, `-VIEW TOP`) name their view as a view.
+pub fn tool_label(id: &str, label: &'static str) -> std::borrow::Cow<'static, str> {
+    let view = id.starts_with("VIEW_") || id.to_ascii_uppercase().starts_with("-VIEW ");
+    if view {
+        std::borrow::Cow::Owned(view_name(label))
+    } else {
+        t!(label)
+    }
+}
+
 pub fn menu_entries(current: &str) -> Vec<Entry<'static>> {
     let mut entries = Vec::new();
     for (i, &(label, _, option)) in VIEWS.iter().enumerate() {

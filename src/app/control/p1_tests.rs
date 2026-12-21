@@ -1038,7 +1038,9 @@ fn new_from_template_and_dwt_save_round_trip() {
     assert!(dwt.exists(), ".dwt file written");
 
     // A fresh template-based drawing carries the template's entities and
-    // no source path. The read may race the file-system rename on Windows.
+    // no source path, in a tab of its own (#5329). The read may race the
+    // file-system rename on Windows.
+    let tabs_before = app.tabs.len();
     let mut r = app.automation_op(&format!(
         r#"{{"protocol":1,"op":"new","request_id":"nt1","template":"{p}"}}"#
     ));
@@ -1054,6 +1056,7 @@ fn new_from_template_and_dwt_save_round_trip() {
     assert_eq!(r["ok"], true, "{}", r["error"]);
     assert_eq!(r["result"]["total"], 1);
     assert!(app.tabs[app.active_tab].current_path.is_none());
+    assert_eq!(app.tabs.len(), tabs_before + 1, "the saved drawing keeps its tab");
 
     drop(app);
     let sidecar = dwt.with_file_name(format!(

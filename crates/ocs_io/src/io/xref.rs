@@ -2253,6 +2253,9 @@ enum SymbolNaming {
     MergePipe { prefix: String },
     /// BIND path: `{parent}$N${sym}` with per-kind collision dedup.
     BindDollar { parent: String, taken: BindTaken },
+    /// BIND as Insert (BINDTYPE 1): `{sym}` as it is; a name the host had
+    /// already keeps the host's symbol.
+    BindInsert { taken: BindTaken },
 }
 
 impl SymbolNaming {
@@ -2260,6 +2263,22 @@ impl SymbolNaming {
         match self {
             SymbolNaming::MergePipe { prefix } => format!("{prefix}|{sym}"),
             SymbolNaming::BindDollar { parent, taken } => taken.claim(kind, parent, sym),
+            SymbolNaming::BindInsert { .. } => sym.to_string(),
+        }
+    }
+
+    /// Whether the host's own symbol of this name stands in for the source's.
+    fn host_keeps(&mut self, kind: SymbolKind, sym: &str) -> bool {
+        match self {
+            SymbolNaming::BindInsert { taken } => taken.set(kind).contains(&sym.to_uppercase()),
+            _ => false,
+        }
+    }
+
+    fn into_taken(self) -> BindTaken {
+        match self {
+            SymbolNaming::BindDollar { taken, .. } | SymbolNaming::BindInsert { taken } => taken,
+            SymbolNaming::MergePipe { .. } => unreachable!("bind merge never uses MergePipe"),
         }
     }
 }
@@ -2275,6 +2294,9 @@ struct XrefSymbolMaps {
     dim_styles: HashMap<String, String>,
     blocks: HashMap<String, String>,
     br_handles: HashMap<Handle, Handle>,
+    /// Source blocks an insert-bind left to the host's block of the same
+    /// name: their members are not merged in.
+    kept_blocks: HashSet<Handle>,
     image_defs: HashMap<Handle, Handle>,
     underlay_defs: HashMap<Handle, Handle>,
     /// New layer name → the plot style it has in the source drawing.
@@ -2353,6 +2375,11 @@ fn import_xref_symbols(
             maps.layers.insert(old.to_uppercase(), host);
             continue;
         }
+        if naming.host_keeps(SymbolKind::Layer, &old) {
+            let host = doc.layers.get(&old).map_or(old.clone(), |l| l.name.clone());
+            maps.layers.insert(old.to_uppercase(), host);
+            continue;
+        }
         let new = naming.name_for(SymbolKind::Layer, &old);
         let mut cloned = layer.clone();
         cloned.name = new.clone();
@@ -2395,6 +2422,13 @@ fn import_xref_symbols(
             }
         }
         let old = ts.name.clone();
+        if naming.host_keeps(SymbolKind::TextStyle, &old) {
+            if let Some(host) = doc.text_styles.get(&old) {
+                maps.text_style_handles.insert(ts.handle, host.handle);
+                maps.text_styles.insert(old.to_uppercase(), host.name.clone());
+                continue;
+            }
+        }
         let new = naming.name_for(SymbolKind::TextStyle, &old);
         let mut cloned = ts.clone();
         cloned.name = new.clone();
@@ -2409,6 +2443,11 @@ fn import_xref_symbols(
     for lt in xref_doc.line_types.iter() {
         let old = lt.name.clone();
         if is_sentinel_linetype(&old) {
+            continue;
+        }
+        if naming.host_keeps(SymbolKind::Linetype, &old) {
+            let host = doc.line_types.get(&old).map_or(old.clone(), |l| l.name.clone());
+            maps.linetypes.insert(old.to_uppercase(), host);
             continue;
         }
         let new = naming.name_for(SymbolKind::Linetype, &old);
@@ -2430,6 +2469,11 @@ fn import_xref_symbols(
 
     for ds in xref_doc.dim_styles.iter() {
         let old = ds.name.clone();
+        if naming.host_keeps(SymbolKind::DimStyle, &old) {
+            let host = doc.dim_styles.get(&old).map_or(old.clone(), |d| d.name.clone());
+            maps.dim_styles.insert(old.to_uppercase(), host);
+            continue;
+        }
         let new = naming.name_for(SymbolKind::DimStyle, &old);
         let mut cloned = ds.clone();
         cloned.name = new.clone();
@@ -2438,6 +2482,13 @@ fn import_xref_symbols(
         cloned.xref_resolved = false;
         cloned.xref_dependent = false;
         cloned.xref_handle = Handle::NULL;
+        // The dimension text style came in prefixed too (#5338).
+        if let Some(style) = maps.text_styles.get(&cloned.dimtxsty.to_uppercase()) {
+            cloned.dimtxsty = style.clone();
+        }
+        if let Some(&style) = maps.text_style_handles.get(&cloned.dimtxsty_handle) {
+            cloned.dimtxsty_handle = style;
+        }
         doc.dim_styles.add_or_replace(cloned);
         maps.dim_styles.insert(old.to_uppercase(), new);
     }
@@ -2462,6 +2513,14 @@ fn import_xref_symbols(
             continue;
         }
         let old = br.name.clone();
+        if naming.host_keeps(SymbolKind::Block, &old) {
+            if let Some(host) = doc.block_records.get(&old) {
+                maps.br_handles.insert(br.handle, host.handle);
+                maps.kept_blocks.insert(br.handle);
+                maps.blocks.insert(old.to_uppercase(), host.name.clone());
+                continue;
+            }
+        }
         let new = naming.name_for(SymbolKind::Block, &old);
         let mut cloned = br.clone();
         cloned.name = new.clone();
@@ -2582,7 +2641,21 @@ fn remap_xref_entity(host: &Document, entity: &mut EntityType, maps: &XrefSymbol
             unremapped += null_handle(&mut t.dimension_style_handle);
         }
         // ── Block refs by name ──
-        EntityType::Insert(ins) => rename(&maps.blocks, &mut ins.block_name),
+        EntityType::Insert(ins) => {
+            rename(&maps.blocks, &mut ins.block_name);
+            // The reference's own attributes take the prefixed symbols as
+            // the block's members do (#5338).
+            for a in &mut ins.attributes {
+                rename(&maps.text_styles, &mut a.text_style);
+                if let Some(m) = a.embedded_mtext.as_mut() {
+                    remap_mtext_style(m, maps);
+                }
+                rename(&maps.layers, &mut a.common.layer);
+                if !is_sentinel_linetype(&a.common.linetype) {
+                    rename(&maps.linetypes, &mut a.common.linetype);
+                }
+            }
+        }
         // ── Table: style handles nulled, legacy block refs remapped ──
         EntityType::Table(t) => {
             unremapped += null_handle(&mut t.table_style_handle);
@@ -2871,6 +2944,8 @@ fn merge_source_entities(
                 entity.translate(Vector3::new(-base.x, -base.y, -base.z));
             }
             target_br
+        } else if maps.kept_blocks.contains(&old_owner) {
+            continue;
         } else if let Some(&h) = maps.br_handles.get(&old_owner) {
             h
         } else {
@@ -3888,11 +3963,26 @@ pub fn bind_reference(
     base_dir: &Path,
     host_dir: &Path,
 ) -> Result<BindOutcome, String> {
+    bind_reference_as(doc, key, base_dir, host_dir, false)
+}
+
+/// [`bind_reference`], with `insert` (BINDTYPE 1) binding as Insert: the
+/// reference's layers, styles and blocks keep their own names, and a name
+/// the host drawing has already takes the host's.
+pub fn bind_reference_as(
+    doc: &mut Document,
+    key: u64,
+    base_dir: &Path,
+    host_dir: &Path,
+    insert: bool,
+) -> Result<BindOutcome, String> {
     let Some(target) = find_target(doc, key) else {
         return Err(crate::t!("XREF: no loaded reference with that key.").to_string());
     };
     match target {
-        RefTarget::DwgXref { handle, name } => bind_dwg(doc, handle, &name, base_dir, host_dir),
+        RefTarget::DwgXref { handle, name } => {
+            bind_dwg(doc, handle, &name, base_dir, host_dir, insert)
+        }
         RefTarget::Image { handle, name } => {
             collect_bind_images(doc, &name, base_dir, host_dir, Some(handle))?;
             Ok(BindOutcome {
@@ -4405,6 +4495,7 @@ fn bind_dwg(
     name: &str,
     base_dir: &Path,
     host_dir: &Path,
+    insert: bool,
 ) -> Result<BindOutcome, String> {
     let saved = doc
         .block_records
@@ -4429,14 +4520,15 @@ fn bind_dwg(
     let mut stack = vec![crate::io::xref_model::normalize_lexical(
         &found.to_string_lossy(),
     )];
-    let mut unremapped = bind_nested_closure(&mut source, &source_dir, host_dir, &mut stack)?;
+    let mut unremapped =
+        bind_nested_closure(&mut source, &source_dir, host_dir, &mut stack, insert)?;
     collect_bind_images(&mut source, name, &source_dir, host_dir, None)?;
     // Drop the previous merge + `name|*` symbols. INSERTs of the xref stay —
     // they now reference the bound block.
     unload_reference(doc, br_handle.value())?;
     remove_pipe_symbols(doc, name);
     let taken = BindTaken::capture(doc);
-    let (u, _) = merge_bound_doc(doc, name, br_handle, &source, taken);
+    let (u, _) = merge_bound_doc(doc, name, br_handle, &source, taken, insert);
     unremapped += u;
     // Convert the xref BlockRecord into a plain local block (same name, so
     // existing INSERTs keep resolving).
@@ -4484,6 +4576,7 @@ fn bind_nested_closure(
     source_dir: &Path,
     host_dir: &Path,
     stack: &mut Vec<String>,
+    insert: bool,
 ) -> Result<usize, String> {
     let children: Vec<(String, Handle, String)> = source
         .block_records
@@ -4510,11 +4603,12 @@ fn bind_nested_closure(
             .parent()
             .map(|p| p.to_path_buf())
             .unwrap_or_else(|| PathBuf::from("."));
-        unremapped += bind_nested_closure(&mut child_doc, &child_dir, host_dir, stack)?;
+        unremapped += bind_nested_closure(&mut child_doc, &child_dir, host_dir, stack, insert)?;
         stack.pop();
         check_no_pdf_underlays(&child_doc)?;
         collect_bind_images(&mut child_doc, &child_name, &child_dir, host_dir, None)?;
-        let (u, taken_back) = merge_bound_doc(source, &child_name, child_br, &child_doc, taken);
+        let (u, taken_back) =
+            merge_bound_doc(source, &child_name, child_br, &child_doc, taken, insert);
         unremapped += u;
         taken = taken_back;
         if let Some(br) = source
@@ -4539,11 +4633,16 @@ fn merge_bound_doc(
     target_br: Handle,
     source: &Document,
     taken: BindTaken,
+    insert: bool,
 ) -> (usize, BindTaken) {
     ensure_block_entities(target, parent);
-    let mut naming = SymbolNaming::BindDollar {
-        parent: parent.to_string(),
-        taken,
+    let mut naming = if insert {
+        SymbolNaming::BindInsert { taken }
+    } else {
+        SymbolNaming::BindDollar {
+            parent: parent.to_string(),
+            taken,
+        }
     };
     let maps = import_xref_symbols(target, source, &mut naming);
     let (unremapped, entity_handle_map) = merge_source_entities(target, source, target_br, &maps);
@@ -4554,11 +4653,7 @@ fn merge_bound_doc(
         &maps.br_handles,
         &entity_handle_map,
     );
-    let taken = match naming {
-        SymbolNaming::BindDollar { taken, .. } => taken,
-        SymbolNaming::MergePipe { .. } => unreachable!("bind merge always uses BindDollar"),
-    };
-    (unremapped, taken)
+    (unremapped, naming.into_taken())
 }
 
 /// COLLECT every raster image in `source`: copy the file next to the host
@@ -6397,6 +6492,34 @@ mod tests {
             assert!(outcome.imported.is_empty());
             assert_eq!(outcome.missing.len(), 2, "{outcome:?}");
             assert!(!host.layers.names().any(|name| name.contains("$0$")));
+            std::fs::remove_dir_all(&dir).ok();
+        }
+
+        #[test]
+        fn bind_as_insert_keeps_names_and_the_hosts_symbols() {
+            let dir = bind_dir("insert");
+            let xref_path = write_xref_file(&dir, "plan.dwg", |doc| {
+                add_layer(doc, "WALLS");
+                add_layer(doc, "DOORS");
+                doc.add_entity(line_on("WALLS")).unwrap();
+                doc.add_entity(line_on("DOORS")).unwrap();
+            });
+            let (mut host, key) = xref_doc_with("PLAN", &xref_path);
+            add_layer(&mut host, "WALLS");
+            let host_walls = host.layers.get("WALLS").unwrap().handle;
+            super::super::bind_reference_as(&mut host, key, &dir, &dir, true).expect("bind");
+            let br = host.block_records.get("PLAN").unwrap();
+            assert!(!br.flags.is_xref);
+            assert_eq!(host.layers.get("WALLS").unwrap().handle, host_walls, "host's layer kept");
+            assert!(host.layers.get("DOORS").is_some());
+            assert!(!host.layers.names().any(|n| n.contains('$') || n.contains('|')));
+            let mut layers: Vec<_> = host
+                .entities()
+                .filter(|e| e.common().owner_handle == br.handle)
+                .map(|e| e.common().layer.clone())
+                .collect();
+            layers.sort();
+            assert_eq!(layers, ["DOORS", "WALLS"]);
             std::fs::remove_dir_all(&dir).ok();
         }
 

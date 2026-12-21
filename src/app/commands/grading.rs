@@ -20,10 +20,10 @@ use crate::scene::grading;
 use crate::ui::dock::PanelId;
 use crate::ui::window::grading_dialogs::{
     button_label, menu_items, set_lock, set_param, AutoBalanceWindow, CreateGroupWindow, CriteriaSetWindow, CriteriaWindow, ElevationEditor, ElevationMsg, ElevationRow, GradingDialogMsg as G, GradingDoc, GradingEditor, GradingMenu,
-    Folds, FromSurfaceWindow, GradingPropsWindow, GradingTools, GradingWindow, GroupPropsWindow, InsertPointWindow, LayerWindow, ParamKey, SelectGroupWindow, SelectSurfaceWindow, StyleAct, ToolNames,
-    VolumeTools,
+    Folds, FromSurfaceWindow, GradingPropsWindow, GradingStyleDetailWindow, GradingStyleWindow, GradingTools, GradingWindow, GroupPropsWindow, InsertPointWindow, LayerWindow, ParamKey, SelectGroupWindow,
+    SelectSurfaceWindow, StyleAct, StyleMsg, ToolNames, VolumeTools, GRADING_COMPONENTS, MARKER_SIZES,
 };
-use crate::ui::window::parcel_dialogs::Multiline;
+use crate::ui::window::parcel_dialogs::{Multiline, StyleField};
 use crate::ui::window::surface_dialogs::{template_name, LayerList, NameStep, ObjectLayerStep, Purpose, SurfaceDialogMsg as M, NEXT_COUNTER};
 
 /// What runs once the windows opened for it are done.
@@ -70,6 +70,8 @@ pub struct GradingDialogs {
     /// action, kept for the session.
     folds: Folds,
     style_last: Option<StyleAct>,
+    /// Style Detail's list (`true`: the fill style).
+    detail_fill: bool,
 }
 
 /// Create Transition's start, not in a grading: its values and whether a
@@ -276,6 +278,48 @@ fn grading_style(doc: &document::Document, name: &str) -> String {
     styles.iter().find(|s| *s == name).or(styles.first()).cloned().unwrap_or_default()
 }
 
+/// The drawing's grading style named `name`.
+fn grading_style_record(doc: &document::Document, name: &str) -> Option<Handle> {
+    doc.objects.iter().find_map(|(h, o)| arch(o).filter(|a| a.dxf_name == "AECC_GRADING_STYLE" && a.decode().strings.first().is_some_and(|s| s == name)).map(|_| *h))
+}
+
+/// The drawing's slope pattern styles by name.
+fn slope_patterns(doc: &document::Document) -> Vec<(String, u64)> {
+    doc.objects
+        .iter()
+        .filter_map(|(h, o)| arch(o).filter(|a| a.dxf_name == "AECC_SLOPE_PATTERN_STYLE").and_then(|a| a.decode().strings.into_iter().next().filter(|s| !s.is_empty())).map(|s| (s, h.value())))
+        .collect()
+}
+
+/// A number without trailing zeros (at most four places).
+fn plain(v: f64) -> String {
+    let s = format!("{:.4}", v);
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+/// A slope (rise over run) as the style window shows it, "6.00:1".
+fn slope_ratio(v: f64) -> String {
+    if v > 0.0 { format!("{:.2}:1", 1.0 / v) } else { "0.00:1".into() }
+}
+
+/// A typed slope ("6:1", "6") as rise over run.
+fn parse_ratio(s: &str) -> Option<f64> {
+    let run = s.trim().trim_end_matches(":1").trim().parse::<f64>().ok()?;
+    (run.is_finite() && run > 0.0).then(|| 1.0 / run)
+}
+
+/// A component's colour in a preview: its layer's for by layer, the ink's
+/// for by block.
+fn component_rgb(doc: &document::CadDocument, c: &c3d::ParcelStyleComponent) -> Option<(u8, u8, u8)> {
+    use document::types::Color;
+    let aci = |i: u16| crate::ui::color_select::math::aci_rgb(i as u8).filter(|_| i != 7);
+    match c.color {
+        Color::ByLayer => doc.layers.iter().find(|l| l.handle == c.layer).and_then(|l| l.color.rgb().or_else(|| l.color.index().and_then(aci))),
+        Color::ByBlock => None,
+        other => other.rgb().or_else(|| other.index().and_then(aci)),
+    }
+}
+
 /// The grading or infill at plan point `p`: inside an infill, between a
 /// grading's footprint and its target line, or near one of its lines.
 fn member_at(doc: &document::Document, p: [f64; 2], reach: f64) -> Option<Handle> {
@@ -403,6 +447,7 @@ impl OpenCADStudio {
     fn grading_window(&mut self, w: GradingWindow) {
         self.dialogs.grading_dialogs.windows.push(w);
         self.reset_modal_geometry();
+        self.refit_tool_window(ModalKind::Grading);
         self.active_modal = Some(ModalKind::Grading);
     }
 
@@ -470,6 +515,8 @@ impl OpenCADStudio {
                 self.run_grading_command(i, Box::new(GradingAtCommand::new(what)));
             }
         }
+        // The window under it takes its own size again.
+        self.refit_tool_window(ModalKind::Grading);
         !self.dialogs.grading_dialogs.windows.is_empty()
     }
 
@@ -478,6 +525,7 @@ impl OpenCADStudio {
     fn grading_pop(&mut self) {
         self.dialogs.grading_dialogs.windows.pop();
         self.reset_modal_geometry();
+        self.refit_tool_window(ModalKind::Grading);
         if let Some(Then::StylePick(fill)) = self.dialogs.grading_dialogs.then {
             self.dialogs.grading_dialogs.then = None;
             return self.grading_pick_start(if fill { "fillstyle" } else { "cutstyle" });
@@ -1614,6 +1662,13 @@ impl OpenCADStudio {
                     w.base = k;
                 }
             }
+            // The surface style list's Pick from Drawing: the picked
+            // surface's style.
+            Some(GradingWindow::CreateGroup(w)) if what == "surfstyle" => {
+                if let Some(k) = surface.and_then(|s| c3d::surface_style(doc, Handle::new(s))).and_then(|st| w.styles.iter().position(|x| x.1 == st.value())) {
+                    w.style = k;
+                }
+            }
             Some(GradingWindow::CreateGroup(w)) => {
                 if let Some(k) = w.surfaces.iter().position(|s| Some(s.1) == surface) {
                     w.base = k;
@@ -1965,10 +2020,14 @@ impl OpenCADStudio {
                 self.refit_tool_window(ModalKind::Grading);
                 match (self.dialogs.grading_dialogs.windows.last(), act) {
                     (Some(GradingWindow::GradingProps(_)), StyleAct::Pick) => self.grading_pick_start(if fill { "fillstyle" } else { "cutstyle" }),
+                    (Some(GradingWindow::GradingProps(_)), act) => self.open_grading_style(fill, act),
                     (Some(GradingWindow::CreateGroup(_)), StyleAct::Copy) => self.copy_group_surface_style(),
+                    (Some(GradingWindow::CreateGroup(_)), StyleAct::Pick) => self.grading_pick_start("surfstyle"),
                     _ => {}
                 }
             }
+            G::StyleDetail(fill) => self.open_grading_style_detail(fill),
+            G::GradingStyle(m) => self.grading_style_msg(m),
             G::SelectGrading => {
                 self.active_modal = None;
                 self.grading_window_closed();
@@ -2173,6 +2232,21 @@ impl OpenCADStudio {
             }
             GradingWindow::AutoBalance(_) => self.grading_balance(),
             GradingWindow::GradingProps(w) => self.grading_props_ok(&w),
+            GradingWindow::Style(_) => self.grading_style_ok(true),
+            GradingWindow::StyleDetail(w) => {
+                // OK picks the style shown in the list it came from.
+                let name = w.names.get(w.current).cloned();
+                let fill = self.dialogs.grading_dialogs.detail_fill;
+                self.dialogs.grading_dialogs.windows.pop();
+                if let (Some(GradingWindow::GradingProps(p)), Some(name)) = (self.dialogs.grading_dialogs.windows.last_mut(), name) {
+                    if let Some(k) = p.styles.iter().position(|s| *s == name) {
+                        if fill { p.fill_style = k } else { p.cut_style = k }
+                    }
+                }
+                self.reset_modal_geometry();
+                self.refit_tool_window(ModalKind::Grading);
+                self.active_modal = Some(ModalKind::Grading);
+            }
             GradingWindow::GroupProps(w) => {
                 if self.group_props_apply(&w) {
                     self.grading_pop();
@@ -2352,6 +2426,267 @@ impl OpenCADStudio {
             Err(e) => {
                 self.discard_last_undo_entry(i);
                 if let Some(GradingWindow::GradingProps(w)) = self.dialogs.grading_dialogs.windows.last_mut() {
+                    w.error = Some(e);
+                }
+            }
+        }
+    }
+
+    /// Create New, Copy Current Selection or Edit Current Selection of a
+    /// Grading Properties style list: the grading style window over it,
+    /// on the list's style (measured: New starts from the collection's
+    /// settings as "New Grading Style" made by the user; Copy is "<name>
+    /// [Copy]" keeping the creator).
+    fn open_grading_style(&mut self, fill: bool, act: StyleAct) {
+        let i = self.active_tab;
+        let Some(GradingWindow::GradingProps(w)) = self.dialogs.grading_dialogs.windows.last() else { return };
+        let current = w.styles.get(if fill { w.fill_style } else { w.cut_style }).cloned().unwrap_or_default();
+        let taken = w.styles.clone();
+        let doc = &self.tabs[i].scene.session.document;
+        let Some(source) = grading_style_record(doc, &current) else { return };
+        let (Some(mut st), Some(info)) = (c3d::grading_style_settings(doc, source), c3d::parcel_style_info(doc, source)) else {
+            if let Some(GradingWindow::GradingProps(w)) = self.dialogs.grading_dialogs.windows.last_mut() {
+                w.error = Some(crate::t!("The style cannot be read.").into_owned());
+            }
+            return;
+        };
+        let user = super::parcels::user_name();
+        let now = super::parcels::local_stamp(Some(super::parcels::now_secs()));
+        // As for parcel styles: "<name> (2)", "<name> [Copy 1]" once taken.
+        let unused = |n: &String| !taken.iter().any(|s| s.eq_ignore_ascii_case(n));
+        let free = |base: String| std::iter::once(base.clone()).chain((2..).map(|n| format!("{base} ({n})"))).find(|n| unused(n)).unwrap_or(base);
+        let copy_name = std::iter::once(format!("{current} [Copy]")).chain((1..).map(|n| format!("{current} [Copy {n}]"))).find(|n| unused(n)).unwrap_or_default();
+        let (name, description, created_by, created, modified_by, modified) = match act {
+            StyleAct::New => {
+                let collection = doc.objects.get(&source).and_then(arch).map(|a| a.owner);
+                if let Some(defaults) = collection.and_then(|c| c3d::grading_style_settings(doc, c)) {
+                    st = c3d::GradingStyleSettings { size_type: 0, percent: 0.02, plotted: 2.0, fixed: 2.0, slope_pattern: Handle::new(0), slope_range: false, slope_min: 1.0 / 6.0, slope_max: 2.0, lists: defaults.lists };
+                }
+                (free(crate::t!("New Grading Style").into_owned()), String::new(), user.clone(), now.clone(), user, now)
+            }
+            StyleAct::Copy => (copy_name, info.description.clone(), info.created_by.clone(), now.clone(), user, now),
+            _ => (info.name.clone(), info.description.clone(), info.created_by.clone(), super::parcels::local_stamp(info.created), info.modified_by.clone(), super::parcels::local_stamp(info.modified)),
+        };
+        let patterns = slope_patterns(doc);
+        let rows = st.lists.iter().map(|l| l.iter().enumerate().map(|(k, c)| super::parcels::style_row(doc, GRADING_COMPONENTS.get(k).copied().unwrap_or(""), c)).collect()).collect();
+        let window = GradingStyleWindow {
+            source: source.value(),
+            act,
+            fill,
+            title: name.clone(),
+            tab: 0,
+            name,
+            description: Multiline::new(&description),
+            created_by,
+            created,
+            modified_by,
+            modified,
+            size_type: st.size_type.clamp(0, 2) as usize,
+            sizes: [format!("{}%", plain(st.percent * 100.0)), format!("{:.2}mm", st.plotted * 1000.0), format!("{:.3}m", st.fixed)],
+            slope_pattern: st.slope_pattern.value() != 0,
+            pattern: patterns.iter().position(|p| p.1 == st.slope_pattern.value()).unwrap_or(0),
+            patterns,
+            slope_range: st.slope_range,
+            slope_min: slope_ratio(st.slope_min),
+            slope_max: slope_ratio(st.slope_max),
+            view: 0,
+            rows,
+            layers: doc.layers.iter().map(|l| l.name.clone()).collect(),
+            layer_colors: doc.layers.iter().map(|l| (l.name.clone(), component_rgb(doc, &c3d::ParcelStyleComponent { visible: true, color: document::types::Color::ByLayer, layer: l.handle, linetype: Handle::new(0), lineweight: -1, linetype_scale: 1.0 }).unwrap_or((255, 255, 255)))).collect(),
+            linetypes: doc.line_types.iter().map(|l| l.name.clone()).collect(),
+            error: None,
+        };
+        self.grading_window(GradingWindow::Style(Box::new(window)));
+    }
+
+    /// Style Detail of a Grading Properties style list.
+    fn open_grading_style_detail(&mut self, fill: bool) {
+        let i = self.active_tab;
+        let Some(GradingWindow::GradingProps(w)) = self.dialogs.grading_dialogs.windows.last() else { return };
+        let current = if fill { w.fill_style } else { w.cut_style };
+        let names = w.styles.clone();
+        let doc = &self.tabs[i].scene.session.document;
+        let mut infos = Vec::new();
+        let mut looks = Vec::new();
+        for name in &names {
+            let h = grading_style_record(doc, name);
+            let info = h.and_then(|h| c3d::parcel_style_info(doc, h));
+            infos.push(info.map_or_else(Default::default, |i| [i.description, i.created_by, super::parcels::local_stamp(i.created), i.modified_by, super::parcels::local_stamp(i.modified)]));
+            let plan = h.and_then(|h| c3d::grading_style_settings(doc, h)).and_then(|s| s.lists.into_iter().next()).unwrap_or_default();
+            looks.push(plan.iter().map(|c| (c.visible, component_rgb(doc, c))).collect());
+        }
+        self.dialogs.grading_dialogs.detail_fill = fill;
+        self.grading_window(GradingWindow::StyleDetail(GradingStyleDetailWindow { names, infos, looks, current, tab: 0 }));
+    }
+
+    /// An edit of the grading style window or of Style Detail.
+    fn grading_style_msg(&mut self, m: StyleMsg) {
+        if let StyleMsg::Apply = m {
+            return self.grading_style_ok(false);
+        }
+        let views = ["Plan", "Model"];
+        // A page of its own size: the window fits it.
+        let mut refit = false;
+        match self.dialogs.grading_dialogs.windows.last_mut() {
+            Some(GradingWindow::Style(w)) => {
+                w.error = None;
+                let view = w.view;
+                match m {
+                    StyleMsg::Tab(k) => {
+                        w.tab = k;
+                        refit = true;
+                    }
+                    StyleMsg::Name(s) => w.name = s,
+                    StyleMsg::Description(a) => w.description.0.perform(a),
+                    StyleMsg::DescriptionText(s) => w.description = Multiline::new(&s),
+                    StyleMsg::CreatedBy(s) => w.created_by = s,
+                    StyleMsg::SizeAt(k, s) => {
+                        if let Some(v) = w.sizes.get_mut(k) {
+                            *v = s;
+                        }
+                    }
+                    StyleMsg::SizeType(s) => w.size_type = MARKER_SIZES.iter().position(|x| crate::t!(*x) == s.as_str() || *x == s).unwrap_or(w.size_type),
+                    StyleMsg::Size(s) => w.sizes[w.size_type.min(2)] = s,
+                    StyleMsg::SlopePattern(b) => w.slope_pattern = b,
+                    StyleMsg::Pattern(s) => w.pattern = w.patterns.iter().position(|p| p.0 == s).unwrap_or(w.pattern),
+                    StyleMsg::SlopeRange(b) => w.slope_range = b,
+                    StyleMsg::Min(s) => w.slope_min = s,
+                    StyleMsg::Max(s) => w.slope_max = s,
+                    StyleMsg::View(s) => w.view = views.iter().position(|v| crate::t!(*v) == s.as_str() || *v == s).unwrap_or(w.view),
+                    StyleMsg::Visible(k, b) => {
+                        if let Some(r) = w.rows.get_mut(view).and_then(|r| r.get_mut(k)) {
+                            r.visible = b;
+                        }
+                    }
+                    StyleMsg::Field(k, f, v) => {
+                        if let Some(r) = w.rows.get_mut(view).and_then(|r| r.get_mut(k)) {
+                            match f {
+                                StyleField::Layer => r.layer = v,
+                                StyleField::Color => r.color = v,
+                                StyleField::Linetype => r.linetype = v,
+                                StyleField::Scale => r.scale = v,
+                                StyleField::Lineweight => r.lineweight = v,
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Some(GradingWindow::StyleDetail(w)) => match m {
+                StyleMsg::Detail(s) => w.current = w.names.iter().position(|n| *n == s).unwrap_or(w.current),
+                StyleMsg::DetailTab(k) => {
+                    w.tab = k;
+                    refit = true;
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+        if refit {
+            self.refit_tool_window(ModalKind::Grading);
+        }
+    }
+
+    /// OK (`close`) or Apply of the grading style window: the style made,
+    /// copied or edited with the window's values, picked in the list it
+    /// came from; a bad value leaves the drawing as it was.
+    fn grading_style_ok(&mut self, close: bool) {
+        let i = self.active_tab;
+        let Some(GradingWindow::Style(w)) = self.dialogs.grading_dialogs.windows.last().cloned() else { return };
+        let name = w.name.trim().to_string();
+        let names = grading_style_names(&self.tabs[i].scene.session.document);
+        let editing = w.act == StyleAct::Edit;
+        let size = |k: usize, unit: &str, scale: f64| w.sizes[k].trim().trim_end_matches(unit).trim().parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0).map(|v| v * scale);
+        let values = (|| -> Result<(f64, f64, f64, f64, f64), String> {
+            if name.is_empty() {
+                return Err(crate::t!("The name must be at least one character long.").into_owned());
+            }
+            if names.iter().any(|s| s.eq_ignore_ascii_case(&name)) && !(editing && w.title.eq_ignore_ascii_case(&name)) {
+                return Err(crate::tf!("The name, {}, is already in use.", name).into_owned());
+            }
+            let number = || crate::t!("Enter a number above 0.").into_owned();
+            let sizes = (size(0, "%", 0.01).ok_or_else(number)?, size(1, "mm", 0.001).ok_or_else(number)?, size(2, "m", 1.0).ok_or_else(number)?);
+            let slopes = (parse_ratio(&w.slope_min).ok_or_else(number)?, parse_ratio(&w.slope_max).ok_or_else(number)?);
+            Ok((sizes.0, sizes.1, sizes.2, slopes.0, slopes.1))
+        })();
+        let (percent, plotted, fixed, slope_min, slope_max) = match values {
+            Ok(v) => v,
+            Err(e) => {
+                if let Some(GradingWindow::Style(w)) = self.dialogs.grading_dialogs.windows.last_mut() {
+                    w.error = Some(e);
+                }
+                return;
+            }
+        };
+        let user = super::parcels::user_name();
+        let now = super::parcels::now_secs();
+        let source = Handle::new(w.source);
+        let description = w.description.text();
+        self.push_undo_snapshot(i, "GRADINGPROPERTIES");
+        let doc = &mut self.tabs[i].scene.session.document;
+        let made = match w.act {
+            StyleAct::New => c3d::add_new_grading_style(doc, source, &name, &user, now).and_then(|h| if description.is_empty() { Ok(h) } else { c3d::set_parcel_style_info(doc, h, &name, &description, &user, now).map(|_| h) }),
+            StyleAct::Copy => c3d::add_parcel_style(doc, source, &name, &description, &w.created_by, &user, now),
+            _ => c3d::set_parcel_style_info(doc, source, &name, &description, &user, now).map(|_| source),
+        };
+        let result = made.map_err(|e| e.to_string()).and_then(|h| {
+            let mut st = c3d::grading_style_settings(doc, h).ok_or_else(|| crate::t!("The style cannot be read.").into_owned())?;
+            st.size_type = w.size_type as i32;
+            st.percent = percent;
+            st.plotted = plotted;
+            st.fixed = fixed;
+            st.slope_pattern = Handle::new(if w.slope_pattern { w.patterns.get(w.pattern).map_or(0, |p| p.1) } else { 0 });
+            st.slope_range = w.slope_range;
+            st.slope_min = slope_min;
+            st.slope_max = slope_max;
+            for (rows, list) in w.rows.iter().zip(st.lists.iter_mut()) {
+                for (r, c) in rows.iter().zip(list.iter_mut()) {
+                    super::parcels::apply_row(doc, r, c)?;
+                }
+            }
+            c3d::set_grading_style_settings(doc, h, &st, &user, now).map_err(|e| e.to_string())?;
+            // Summary's Created By.
+            if c3d::parcel_style_info(doc, h).is_some_and(|i| i.created_by != w.created_by) {
+                c3d::set_parcel_style_created_by(doc, h, &w.created_by).map_err(|e| e.to_string())?;
+            }
+            Ok(h)
+        });
+        match result {
+            Ok(h) => {
+                self.tabs[i].dirty = true;
+                let styles = grading_style_names(&self.tabs[i].scene.session.document);
+                let d = &mut self.dialogs.grading_dialogs;
+                if close {
+                    d.windows.pop();
+                } else if let Some(GradingWindow::Style(s)) = d.windows.last_mut() {
+                    // Apply: the window stays on the style written.
+                    s.source = h.value();
+                    s.act = StyleAct::Edit;
+                    s.title = name.clone();
+                    s.modified_by = user;
+                    s.modified = super::parcels::local_stamp(Some(now));
+                }
+                // The lists under it show the style, picked where it came from.
+                if let Some(GradingWindow::GradingProps(p)) = d.windows.iter_mut().rev().find(|x| matches!(x, GradingWindow::GradingProps(_))) {
+                    let keep = |k: usize| p.styles.get(k).cloned();
+                    let (cut, fill) = (keep(p.cut_style), keep(p.fill_style));
+                    let renamed = |old: Option<String>| if editing && old.as_deref() == Some(w.title.as_str()) { Some(name.clone()) } else { old };
+                    let (cut, fill) = (renamed(cut), renamed(fill));
+                    p.styles = styles;
+                    let at = |n: Option<String>, k: usize| n.and_then(|n| p.styles.iter().position(|s| *s == n)).unwrap_or(k);
+                    p.cut_style = at(cut, p.cut_style);
+                    p.fill_style = at(fill, p.fill_style);
+                    if let Some(k) = p.styles.iter().position(|s| *s == name) {
+                        if w.fill { p.fill_style = k } else { p.cut_style = k }
+                    }
+                }
+                self.reset_modal_geometry();
+                self.refit_tool_window(ModalKind::Grading);
+                self.active_modal = Some(ModalKind::Grading);
+            }
+            Err(e) => {
+                self.discard_last_undo_entry(i);
+                if let Some(GradingWindow::Style(w)) = self.dialogs.grading_dialogs.windows.last_mut() {
                     w.error = Some(e);
                 }
             }
@@ -3023,6 +3358,7 @@ impl OpenCADStudio {
             (GradingWindow::CreateGroup(_), "tab") => m(G::Tab(value.parse().ok()?)),
             (GradingWindow::CreateGroup(_), "style_menu") => m(G::StyleMenu(on.then_some(false))),
             (GradingWindow::CreateGroup(_), "style_copy") => m(G::StyleAct(false, StyleAct::Copy)),
+            (GradingWindow::CreateGroup(_), "style_pick") => m(G::StyleAct(false, StyleAct::Pick)),
             (GradingWindow::GradingProps(_) | GradingWindow::GroupProps(_), "fold") => m(G::Fold(match value {
                 "description" if matches!(top, GradingWindow::GradingProps(_)) => crate::ui::window::grading_dialogs::Fold::PropsDescription,
                 "styles" => crate::ui::window::grading_dialogs::Fold::PropsStyles,
@@ -3052,6 +3388,36 @@ impl OpenCADStudio {
             (GradingWindow::GradingProps(_), "cut_style") => m(G::CutStyle(value.into())),
             (GradingWindow::GradingProps(_), "fill_style") => m(G::FillStyle(value.into())),
             (GradingWindow::GradingProps(_), "pick_style") => m(G::PickStyle(value == "fill")),
+            (GradingWindow::GradingProps(_), "style_new" | "style_copy" | "style_edit") => m(G::StyleAct(
+                value == "fill",
+                match key {
+                    "style_new" => StyleAct::New,
+                    "style_copy" => StyleAct::Copy,
+                    _ => StyleAct::Edit,
+                },
+            )),
+            (GradingWindow::GradingProps(_), "style_detail") => m(G::StyleDetail(value == "fill")),
+            (GradingWindow::Style(_), "tab") => m(G::GradingStyle(StyleMsg::Tab(value.parse().ok()?))),
+            (GradingWindow::Style(_), "name") => m(G::GradingStyle(StyleMsg::Name(value.into()))),
+            (GradingWindow::Style(_), "size_type") => m(G::GradingStyle(StyleMsg::SizeType(MARKER_SIZES.get(value.parse::<usize>().ok()?)?.to_string()))),
+            (GradingWindow::Style(_), "size") => m(G::GradingStyle(StyleMsg::Size(value.into()))),
+            (GradingWindow::Style(_), "slope_pattern") => m(G::GradingStyle(StyleMsg::SlopePattern(on))),
+            (GradingWindow::Style(_), "pattern") => m(G::GradingStyle(StyleMsg::Pattern(value.into()))),
+            (GradingWindow::Style(_), "slope_range") => m(G::GradingStyle(StyleMsg::SlopeRange(on))),
+            (GradingWindow::Style(_), "min") => m(G::GradingStyle(StyleMsg::Min(value.into()))),
+            (GradingWindow::Style(_), "max") => m(G::GradingStyle(StyleMsg::Max(value.into()))),
+            (GradingWindow::Style(_), "view") => m(G::GradingStyle(StyleMsg::View(["Plan", "Model"].get(value.parse::<usize>().ok()?)?.to_string()))),
+            (GradingWindow::Style(_), "visible") => {
+                let (k, b) = value.split_once(',')?;
+                m(G::GradingStyle(StyleMsg::Visible(k.parse().ok()?, matches!(b, "on" | "1" | "true"))))
+            }
+            (GradingWindow::Style(_), "color") => {
+                let (k, c) = value.split_once(',')?;
+                m(G::GradingStyle(StyleMsg::Field(k.parse().ok()?, StyleField::Color, c.into())))
+            }
+            (GradingWindow::Style(_), "apply") => m(G::GradingStyle(StyleMsg::Apply)),
+            (GradingWindow::StyleDetail(_), "style") => m(G::GradingStyle(StyleMsg::Detail(value.into()))),
+            (GradingWindow::StyleDetail(_), "tab") => m(G::GradingStyle(StyleMsg::DetailTab(value.parse().ok()?))),
             (GradingWindow::GroupProps(_), "auto_surface") => m(G::AutoSurface(on)),
             (GradingWindow::GroupProps(_), "spacing") => m(G::Spacing(value.into())),
             (GradingWindow::GroupProps(_), "angle") => m(G::Angle(value.into())),

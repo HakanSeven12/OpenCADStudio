@@ -100,6 +100,16 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn open_unsaved_dialog_window(&mut self) -> Task<Message> {
+        // The list comes back while Apply runs only when a save stopped
+        // (failed, or its Save As was cancelled): stop Apply, mark that line.
+        if self.pending.quit_list.applying {
+            self.pending.quit_list.applying = false;
+            if let Some(id) = self.pending.quit_list.current.take() {
+                if self.tabs.iter().any(|tab| tab.id == id && tab.dirty) {
+                    self.pending.quit_list.failed.insert(id);
+                }
+            }
+        }
         self.active_modal = Some(crate::app::ModalKind::Unsaved);
         // Native prompts open in their own window after measurement. A main
         // window gain_focus task can run after that window opens and steal its
@@ -1238,11 +1248,12 @@ impl OpenCADStudio {
                         );
                         continue;
                     }
-                    match crate::io::xref::bind_reference(
+                    match crate::io::xref::bind_reference_as(
                         &mut self.tabs[i].scene.session.document,
                         *key,
                         &base_dir,
                         &host_dir,
+                        self.prefs.bind_type == 1,
                     ) {
                         Ok(outcome) => {
                             if outcome.unremapped == 0 {

@@ -3455,6 +3455,8 @@ mod tests {
                 ocs_plugin_api::ops::OP_DEPENDENTS,
                 // S03d: the kind listing joins the reads.
                 ocs_plugin_api::ops::OP_LIST,
+                // v82: the boundary of a solid.
+                ocs_plugin_api::ops::OP_SOLID_BOUNDARY,
                 // S05a: the create op joins the registry as its first
                 // mutating entry.
                 ocs_plugin_api::ops::OP_CREATE,

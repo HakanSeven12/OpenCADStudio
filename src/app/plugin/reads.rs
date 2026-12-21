@@ -188,7 +188,7 @@ fn serve(
 /// [`serve`] for the object-data reads: the closure also carries the
 /// caller's read budget, which each item checks before it runs and
 /// charges after it answered.
-fn serve_budgeted(
+pub(super) fn serve_budgeted(
     document: &document::Document,
     revision: u64,
     budget: &mut ReadBudget<'_>,
@@ -219,7 +219,7 @@ fn serve_budgeted(
 
 /// One rejected item with a reason and field errors (texts are clipped to
 /// the frame cap).
-fn refused(code: &str, message: &str, field_errors: Vec<OpFieldError>) -> OpItemOutcome {
+pub(super) fn refused(code: &str, message: &str, field_errors: Vec<OpFieldError>) -> OpItemOutcome {
     OpItemOutcome::Rejected {
         code: ops::clip_text(code),
         message: ops::clip_text(message),
@@ -228,7 +228,7 @@ fn refused(code: &str, message: &str, field_errors: Vec<OpFieldError>) -> OpItem
 }
 
 /// One field error naming `path`.
-fn field_error(path: &str, code: &str, message: &str) -> OpFieldError {
+pub(super) fn field_error(path: &str, code: &str, message: &str) -> OpFieldError {
     OpFieldError {
         path: ops::clip_text(path),
         code: ops::clip_text(code),
@@ -238,7 +238,7 @@ fn field_error(path: &str, code: &str, message: &str) -> OpFieldError {
 
 /// The item's arguments as a JSON object; anything else is refused as a
 /// malformed request.
-fn parsed_args(args_json: &str) -> Result<serde_json::Map<String, Value>, OpItemOutcome> {
+pub(super) fn parsed_args(args_json: &str) -> Result<serde_json::Map<String, Value>, OpItemOutcome> {
     let parsed: Value = serde_json::from_str(args_json).map_err(|_| {
         refused(
             "InvalidRequest",
@@ -258,7 +258,7 @@ fn parsed_args(args_json: &str) -> Result<serde_json::Map<String, Value>, OpItem
 /// Field errors for every argument key the op does not take (at most
 /// [`MAX_OP_FIELD_ERRORS`] of them), the way `entity.describe@1` refuses
 /// unknown keys.
-fn unknown_key_errors(map: &serde_json::Map<String, Value>, allowed: &[&str]) -> Vec<OpFieldError> {
+pub(super) fn unknown_key_errors(map: &serde_json::Map<String, Value>, allowed: &[&str]) -> Vec<OpFieldError> {
     map.keys()
         .filter(|key| !allowed.contains(&key.as_str()))
         .take(MAX_OP_FIELD_ERRORS)
@@ -391,7 +391,7 @@ fn applied(summary: Value) -> OpItemOutcome {
 /// cap is charged — the rows the read examined and the answer bytes it
 /// sends — and refused whole when the grant cannot cover it, nothing
 /// partial answered (P18). A refused answer spends nothing.
-fn applied_charged(
+pub(super) fn applied_charged(
     budget: &mut ReadBudget<'_>,
     grant_id: &str,
     rows_examined: u64,
@@ -418,7 +418,7 @@ fn applied_charged(
 /// The grant check every object-data read item runs before it touches
 /// document data: the item names the caller's grant, the host holds it for
 /// this caller on this document. `Err` refuses the item, nothing read.
-fn named_grant(
+pub(super) fn named_grant(
     budget: &mut ReadBudget<'_>,
     map: &serde_json::Map<String, Value>,
 ) -> Result<String, OpItemOutcome> {
@@ -654,7 +654,7 @@ fn read_path(value: &Value) -> Result<String, String> {
 
 /// The per-item refusal when the item expects a drawing revision that is
 /// not the current one; `None` lets the read run.
-fn expected_revision(map: &serde_json::Map<String, Value>, revision: u64) -> Option<OpItemOutcome> {
+pub(super) fn expected_revision(map: &serde_json::Map<String, Value>, revision: u64) -> Option<OpItemOutcome> {
     let expected = map.get("expected_rev")?;
     let Some(expected) = expected.as_u64() else {
         return Some(refused(

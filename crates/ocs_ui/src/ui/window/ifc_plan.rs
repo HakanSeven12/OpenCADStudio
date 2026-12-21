@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-#[cfg(not(target_arch = "wasm32"))]
 pub mod preview;
 
 use iced::widget::{button, column, container, row, scrollable, text, text_input};
@@ -137,7 +136,6 @@ impl IfcPlanDialog {
 
 #[derive(Debug, Clone)]
 pub enum IfcPlanMsg {
-    #[cfg(not(target_arch = "wasm32"))]
     Preview(preview::Event),
     Setting(Setting),
     Browse,
@@ -162,6 +160,8 @@ pub struct StoreyChoice {
 
 /// The last successful import in this Studio session.
 pub struct PreviousIfcPlan {
+    #[cfg(target_arch = "wasm32")]
+    worker: Arc<ocs_io::io::web_worker::ifc::Session>,
     path: std::path::PathBuf,
     options: Options,
     filename: String,
@@ -190,9 +190,39 @@ impl Drop for DialogLoad {
     }
 }
 
+#[cfg(target_arch = "wasm32")]
+pub struct WebPlacement;
+
+#[cfg(target_arch = "wasm32")]
+impl WebPlacement {
+    fn show(text: Option<&str>) {
+        if let Some(status) = web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.get_element_by_id("ifc-placement"))
+        {
+            status.set_text_content(text);
+        }
+    }
+
+    pub fn begin() -> Self {
+        Self::show(Some(&crate::tr!("ifc-xref", "attaching")));
+        Self
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+impl Drop for WebPlacement {
+    fn drop(&mut self) {
+        Self::show(None);
+    }
+}
+
 pub struct IfcPlanDialog {
+    #[cfg(target_arch = "wasm32")]
+    pub web_placement: Option<WebPlacement>,
+    #[cfg(target_arch = "wasm32")]
+    pub worker: Arc<ocs_io::io::web_worker::ifc::Session>,
     load: DialogLoad,
-    #[cfg(not(target_arch = "wasm32"))]
     pub preview: preview::State,
     pub options: Options,
     pub target: Option<IfcXrefTarget>,
@@ -219,9 +249,12 @@ impl IfcPlanDialog {
 
     pub fn new(filename: String) -> Self {
         Self {
+            #[cfg(target_arch = "wasm32")]
+            worker: ocs_io::io::web_worker::ifc::Session::new(),
+            #[cfg(target_arch = "wasm32")]
+            web_placement: None,
             load: DialogLoad::default(),
             filename,
-            #[cfg(not(target_arch = "wasm32"))]
             preview: preview::State::default(),
             options: Options::default(),
             target: None,
@@ -243,6 +276,8 @@ impl IfcPlanDialog {
 
     pub fn from_previous(previous: &PreviousIfcPlan) -> Self {
         let mut dialog = Self::new(previous.filename.clone());
+        #[cfg(target_arch = "wasm32")]
+        { dialog.worker = previous.worker.clone(); }
         dialog.set_model(previous.model.clone());
         dialog.options = previous.options.clone();
         dialog.target = Some(IfcXrefTarget {
@@ -259,8 +294,7 @@ impl IfcPlanDialog {
     }
 
     pub fn set_model(&mut self, model: Arc<PlanModel>) {
-        #[cfg(not(target_arch = "wasm32"))]
-        { self.preview = preview::State::default(); }
+        self.preview = preview::State::default();
         self.warning = None;
         self.choices = model
             .storeys
@@ -286,6 +320,8 @@ impl IfcPlanDialog {
 
     pub fn previous(&self) -> Option<PreviousIfcPlan> {
         Some(PreviousIfcPlan {
+            #[cfg(target_arch = "wasm32")]
+            worker: self.worker.clone(),
             path: self
                 .target
                 .as_ref()
@@ -388,10 +424,8 @@ pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Ele
             .spacing(4).align_y(iced::Center)
     };
     let controls=column![field(crate::tr!("ifc2plan","cut-label"),&state.height,IfcPlanMsg::Height)].spacing(3);
-    #[cfg(not(target_arch = "wasm32"))]
     let controls=controls.push(preview::slider(state,true));
     let controls=controls.push(field(crate::tr!("ifc2plan","depth-label"),&state.depth,IfcPlanMsg::Depth));
-    #[cfg(not(target_arch = "wasm32"))]
     let controls=controls.push(preview::slider(state,false));
     let plan=card(crate::tr!("ifc2plan","plan-label"),controls.push(caption(peil)));
     let mut placement = column![
@@ -528,21 +562,15 @@ pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Ele
     };
     let modes = column![modes, text(info).size(11)].spacing(5);
     let left = column![storeys].spacing(6);
-    #[cfg(not(target_arch = "wasm32"))]
     let left = left.push(preview::side(state)).push(plan).width(Length::FillPortion(26));
-    #[cfg(target_arch = "wasm32")]
-    let left = left.push(plan).width(Length::FillPortion(39));
     let right = column![
         card(crate::tr!("insert", "pdfui-placement"), placement),
         card(crate::tr!("common", "layers"), layers),
         card(crate::tr!("insert", "pdfui-import-options"), modes)
     ]
     .spacing(6)
-    .width(Length::FillPortion(if cfg!(target_arch = "wasm32") {61} else {36}));
-    #[cfg(not(target_arch = "wasm32"))]
+    .width(Length::FillPortion(36));
     let body = row![left, container(preview::plan(state)).width(Length::FillPortion(38)), right];
-    #[cfg(target_arch = "wasm32")]
-    let body = row![left, right];
     let ready = editable && state.elevations().is_some() && state.position().is_some()
         && rotation.is_some();
     let status = if state.pending {
@@ -564,7 +592,6 @@ pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Ele
     } else {
         state.warning.clone().unwrap_or_default()
     };
-    #[cfg(not(target_arch = "wasm32"))]
     let status = if !state.pending && state.error.is_none() {
         if let Some(error) = &state.preview.failure {
             error.clone()
@@ -572,7 +599,6 @@ pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Ele
             crate::tr!("ifc2plan", "geometry-warning")
         } else { status }
     } else { status };
-    #[cfg(not(target_arch = "wasm32"))]
     let ready = ready && state.model.as_ref().zip(state.elevations())
         .is_some_and(|(m, v)| state.preview.can_insert(m, v));
     let status = if !state.pending && (state.error.is_some() || !status.is_empty() || !ready) {

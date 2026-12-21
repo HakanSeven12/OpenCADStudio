@@ -77,7 +77,7 @@ pub(super) fn prepare(bytes: &[u8], label: &str, mode: Mode<'_>) -> Result<Loade
     ))
 }
 
-fn finish(bytes: &[u8], (model, diagnostics): Loaded) -> Result<PlanModel, String> {
+pub(super) fn finish(bytes: &[u8], (model, diagnostics): Loaded) -> Result<PlanModel, String> {
     let mut warnings = Vec::new();
     for (code, message) in diagnostics {
         if code == "ifc.geometry_diagnostics" {

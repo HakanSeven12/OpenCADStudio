@@ -4,10 +4,12 @@ use super::{shared_projection, CadPlan, PlanModel, CUT_LAYER};
 use bim_drawing::input::ProjectionProfile;
 use std::sync::{Arc, Weak};
 
-#[cfg(not(target_arch = "wasm32"))]
+pub mod raster;
+#[cfg(target_arch = "wasm32")]
+pub mod web;
+
 pub use bim_drawing::preview::{PlanIndex, Stroke, Unavailable};
 
-#[cfg(not(target_arch = "wasm32"))]
 pub fn index(model: &PlanModel) -> Result<PlanIndex, Unavailable> {
     model.prepared.preview_index()
 }
@@ -50,7 +52,6 @@ impl Full {
 
     /// The same deduplicated strokes the CAD adapter will place, returned
     /// in the local metre frame used by the interactive sketch.
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn strokes(&self) -> impl Iterator<Item = Stroke> + '_ {
         let origin = self.origin;
         self.lines.lines.iter().map(move |line| Stroke {

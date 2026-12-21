@@ -11,18 +11,13 @@ mod transport;
 pub(super) use transport::{serve_headless, subscribe};
 
 fn ifc_preview_info(dialog: &crate::ui::window::ifc_plan::IfcPlanDialog) -> Value {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let p = &dialog.preview;
-        json!({
-            "status":p.status(), "cut_and_depth":dialog.elevations(),
-            "lines":p.picture.as_ref().map(|f| f.count),
-            "elapsed_ms":p.picture.as_ref().map(|f| f.elapsed_ms),
-            "error":p.failure
-        })
-    }
-    #[cfg(target_arch = "wasm32")]
-    { let _ = dialog; Value::Null }
+    let p = &dialog.preview;
+    json!({
+        "status":p.status(), "cut_and_depth":dialog.elevations(),
+        "lines":p.picture.as_ref().map(|f| f.count),
+        "elapsed_ms":p.picture.as_ref().map(|f| f.elapsed_ms),
+        "error":p.failure
+    })
 }
 
 pub(super) fn session_id() -> &'static str {

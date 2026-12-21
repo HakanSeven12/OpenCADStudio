@@ -12,12 +12,14 @@ fn fresh_result_id() -> Result<String, String> {
 }
 
 #[derive(Clone, Debug)]
+#[cfg_attr(target_arch = "wasm32", derive(serde::Serialize, serde::Deserialize))]
 pub(super) struct MaterializationEvidence {
     pub view: ProjectedView,
     pub diagnostics: Vec<Diagnostic>,
     pub segments: Vec<Vec<usize>>,
 }
 #[derive(Debug)]
+#[cfg_attr(target_arch = "wasm32", derive(serde::Serialize, serde::Deserialize))]
 pub(super) struct ProjectedLines {
     pub lines: Vec<PlanLine>,
     pub warnings: Vec<String>,

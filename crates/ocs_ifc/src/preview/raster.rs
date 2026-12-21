@@ -1,9 +1,24 @@
 //! Render off the UI thread. The raster is for the window only; the CAD
 //! handoff keeps the original unrounded lines and contributor evidence.
-use crate::ifc_plan::preview::{PlanIndex, Stroke};
-use iced::widget::image::Handle;
+use super::{PlanIndex, Stroke};
 
-pub(super) type Extent = [[f64; 2]; 2];
+#[cfg_attr(target_arch = "wasm32", derive(serde::Serialize, serde::Deserialize))]
+pub struct Pixels {
+    pub width: u32,
+    pub height: u32,
+    #[cfg_attr(target_arch = "wasm32", serde(with = "serde_bytes"))]
+    pub rgba: Vec<u8>,
+}
+
+pub fn range(index: &PlanIndex) -> [f64; 2] {
+    let [lo, hi] = index.bounds();
+    let top = hi[2] + index.origin_z();
+    let bottom = lo[2] + index.origin_z();
+    let margin = ((top - bottom) * 0.07).clamp(0.9, 1.8);
+    [bottom - margin, top + margin]
+}
+
+pub type Extent = [[f64; 2]; 2];
 
 struct Ink {
     width: usize,
@@ -30,34 +45,57 @@ impl Ink {
                 continue;
             }
             let j = y as usize * self.width + x as usize;
+            // The browser samples the image without mipmaps. At 1x DPI the
+            // fitted viewer skips about four texels between adjacent samples.
+            // Keep a dim outer stroke so a horizontal wall cannot disappear
+            // between samples. The guide and vector output remain untouched.
+            #[cfg(target_arch = "wasm32")]
+            if self.width != SIDE_WIDTH as usize {
+                let radius: isize = if self.width == 1600 { 2 } else { 1 };
+                for dy in -radius..=radius {
+                    for dx in -radius..=radius {
+                        let (u, v) = (x + dx, y + dy);
+                        if u < 0 || v < 0 || u >= self.width as isize || v >= self.height as isize {
+                            continue;
+                        }
+                        let i = v as usize * self.width + u as usize;
+                        let outer = dx.abs().max(dy.abs()) == radius;
+                        let color = if outer { ink } else { ink + 3 };
+                        self.data[i] = self.data[i].max(color);
+                    }
+                }
+                continue;
+            }
             self.data[j] = self.data[j].max(ink);
         }
     }
-    fn finish(self, side: bool) -> Handle {
+    fn finish(self, side: bool) -> Pixels {
         let mut pixels = vec![0u8; self.width * self.height * 4];
         for (i, pixel) in pixels.chunks_exact_mut(4).enumerate() {
             let mut k = self.data[i];
-            if !side && i > self.width && i % self.width != 0 {
+            if !cfg!(target_arch = "wasm32") && !side && i > self.width && i % self.width != 0 {
                 k = k.max(self.data[i - 1]).max(self.data[i - self.width]);
             }
             pixel.copy_from_slice(match k {
-                2 => &[255, 181, 99, 255],
+                2 if cfg!(target_arch = "wasm32") => &[196, 137, 76, 255],
+                1 if !side && cfg!(target_arch = "wasm32") => &[108, 141, 166, 255],
+                2 | 5 => &[255, 181, 99, 255],
                 3 => &[158, 191, 212, 255],
                 1 if side => &[48, 74, 95, 255],
-                1 => &[175, 212, 237, 255],
+                1 | 4 => &[175, 212, 237, 255],
                 _ => &[21, 32, 45, 255],
             });
         }
-        Handle::from_rgba(self.width as u32, self.height as u32, pixels)
+        Pixels {
+            width: self.width as u32,
+            height: self.height as u32,
+            rgba: pixels,
+        }
     }
 }
 
 /// A fixed frame across quick and exact results keeps the model stationary.
-pub(super) fn plan(
-    strokes: &[Stroke],
-    frame: Option<Extent>,
-    full: bool,
-) -> (Handle, Option<Extent>) {
+pub fn plan(strokes: &[Stroke], frame: Option<Extent>, full: bool) -> (Pixels, Option<Extent>) {
     let (w, h) = if full { (1600, 1440) } else { (800, 720) };
     let mut image = Ink::new(w, h);
     if strokes.is_empty() {
@@ -96,9 +134,9 @@ pub(super) fn plan(
     (image.finish(false), Some([lo, hi]))
 }
 
-pub(super) const SIDE_WIDTH: u32 = 480;
-pub(super) const SIDE_HEIGHT: u32 = 1024;
-pub(super) fn side(index: &PlanIndex, [bottom, top]: [f64; 2]) -> Handle {
+pub const SIDE_WIDTH: u32 = 480;
+pub const SIDE_HEIGHT: u32 = 1024;
+pub fn side(index: &PlanIndex, [bottom, top]: [f64; 2]) -> Pixels {
     let [lo, hi] = index.bounds();
     let mut image = Ink::new(SIDE_WIDTH as usize, SIDE_HEIGHT as usize);
     let map = |[x, z]: [f64; 2]| {

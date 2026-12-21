@@ -523,6 +523,13 @@ impl Scene {
                     .cloned()
                     .unwrap_or_else(|| self.wire_models_for(std::slice::from_ref(handle)))
             })
+            .map(|mut wire| {
+                // A hidden frame shows while its object is edited.
+                if !wire.snap_only {
+                    wire.display_visible = true;
+                }
+                wire
+            })
             .collect()
     }
 

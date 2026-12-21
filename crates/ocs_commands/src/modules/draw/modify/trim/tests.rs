@@ -3050,6 +3050,38 @@ fn trim_preview_marks_only_the_removed_part() {
     assert_eq!(marked[0].color, WireModel::REMOVE);
 }
 
+/// #5359: the mark ends at the cuts, not at the last sample before them,
+/// which lies up to a quarter of the longest kept segment away.
+#[test]
+fn trim_preview_mark_ends_at_the_cuts() {
+    // A rectangle's three sides cut at (0, 4) and (10, 6).
+    let sides = [[0.0, 0.0, 0.0], [0.0, 10.0, 0.0], [10.0, 10.0, 0.0], [10.0, 0.0, 0.0]];
+    let runs = uncovered_runs(
+        &sides,
+        &[&[[0.0, 0.0, 0.0], [0.0, 4.0, 0.0]], &[[10.0, 6.0, 0.0], [10.0, 0.0, 0.0]]],
+    );
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    let (first, last) = (runs[0][0], *runs[0].last().unwrap());
+    assert!(first[0].abs() < 1e-4 && (first[1] - 4.0).abs() < 0.05, "{first:?}");
+    assert!((last[0] - 10.0).abs() < 1e-4 && (last[1] - 6.0).abs() < 0.05, "{last:?}");
+
+    // An arc cut at 1 and 2 radians, its kept pieces sampled apart.
+    let arc = |from: f32, to: f32, n: usize| -> Vec<[f32; 3]> {
+        (0..=n)
+            .map(|i| {
+                let a = from + (to - from) * i as f32 / n as f32;
+                [10.0 * a.cos(), 10.0 * a.sin(), 0.0]
+            })
+            .collect()
+    };
+    let runs = uncovered_runs(&arc(0.0, 3.0, 60), &[&arc(0.0, 1.0, 17), &arc(2.0, 3.0, 23)]);
+    assert_eq!(runs.len(), 1);
+    let angle = |p: [f32; 3]| p[1].atan2(p[0]);
+    assert!((angle(runs[0][0]) - 1.0).abs() < 0.01, "{}", angle(runs[0][0]));
+    let end = angle(*runs[0].last().unwrap());
+    assert!((end - 2.0).abs() < 0.01, "{end}");
+}
+
 /// TRIM and EXTEND move a linear dimension's extension line on the picked
 /// side to the boundary the dimension line meets (#3434).
 #[test]

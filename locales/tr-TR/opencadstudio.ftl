@@ -13572,6 +13572,7 @@ grading-cmd =
     .gr-solid-shading = Dolu gölgeleme
     .gr-slope-pattern-2 = Şev deseni
     .gr-grading-style-2 = Derecelendirme Stili
+    .gr-select-surface = Yüzey seçin:
 
 ui-text =
     .ucs-face-select-a-face-to-draw-on = UCS FACE  Select a face to draw on:

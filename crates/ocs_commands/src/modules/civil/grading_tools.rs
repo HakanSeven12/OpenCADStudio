@@ -925,6 +925,9 @@ impl CadCommand for GradingPickCommand {
         match self.what {
             "site" => crate::t!("Select object in site:"),
             "surface" => crate::t!("Select a surface:"),
+            // Measured: Create Grading Group's surface style Pick from
+            // Drawing.
+            "surfstyle" => crate::t!("Select surface:"),
             // Measured: Volume Tools' Selection, a selection set.
             "features" => crate::t!("Select the Grading Features:"),
             // Measured: the Grading Elevation Editor's object.

@@ -8129,6 +8129,43 @@ mod layer0_inherit_tests {
         assert_eq!(styled[0].color[..3], [0.0; 3]);
     }
 
+    /// Displayed plot styles recolour a block's prototype once: its copies
+    /// stay stubs that all point at one recoloured prototype, instead of
+    /// each copy being expanded into wires of its own.
+    #[test]
+    fn display_plot_style_keeps_block_copies_as_stubs_of_one_prototype() {
+        use crate::scene::model::instance_model::{expand_stubs, stub_wire, RenderInstance};
+        let mut scene = Scene::new();
+        scene.set_current_layout("Layout1".into());
+        let mut settings = scene.session.effective_plot_settings().expect("layout settings");
+        settings.current_style_sheet = crate::catalog::plot_style::MONOCHROME_PLOT_STYLE.into();
+        settings.flags.show_plot_styles = true;
+        assert!(scene.set_layout_plot_settings("Layout1", &settings));
+        let mut member = WireModel::solid("1".into(), vec![[0.0; 3], [1.0, 0.0, 0.0]], [1.0, 0.0, 1.0, 1.0], false);
+        member.aci = 6;
+        member.render_instance = Some(Box::new(RenderInstance { source_id: 1, translation: [0.0; 3] }));
+        let prototype = Arc::new(vec![member]);
+        let copies: Vec<WireModel> = (1..=3)
+            .map(|index| {
+                let mut copy = stub_wire(Arc::clone(&prototype), [0.0, 0.0, 1.0, 0.0], [5.0 * f64::from(index), 0.0, 0.0], 0.0);
+                copy.name = "1".into();
+                copy
+            })
+            .collect();
+        let (styled, _) = scene.display_styled_wires(Arc::new(copies), 1);
+        assert_eq!(styled.len(), 3, "the copies are not expanded");
+        let prototypes: Vec<_> = styled
+            .iter()
+            .map(|wire| Arc::as_ptr(&wire.stub().expect("each copy stays a stub").prototype))
+            .collect();
+        assert!(prototypes.iter().all(|p| *p == prototypes[0]), "one recoloured prototype for every copy");
+        assert_ne!(prototypes[0], Arc::as_ptr(&prototype), "the drawing's own prototype is left as it is");
+        assert_eq!(prototype[0].color[..3], [1.0, 0.0, 1.0], "the source keeps its magenta");
+        for wire in expand_stubs(&styled).iter() {
+            assert_eq!(wire.color[..3], [0.0; 3], "every copy draws black");
+        }
+    }
+
     /// A displayed plot style's lineweights under a screen pixel stay apart:
     /// the layout scales them by its pixels per millimetre, so 0.05 mm must
     /// not leave here as wide as 0.25 mm. (#3470)

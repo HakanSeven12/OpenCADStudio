@@ -7430,6 +7430,14 @@ impl GpuStatus {
 /// The adapter of the most recently created device.
 static GPU_ADAPTER: std::sync::Mutex<Option<GpuAdapter>> = std::sync::Mutex::new(None);
 
+/// The drawing device's adapter name and driver, for Options › Graphics
+/// where no start-up probe named them (Android runs none).
+static GPU_DEVICE_TEXT: std::sync::Mutex<Option<(String, String)>> = std::sync::Mutex::new(None);
+
+pub fn gpu_device_text() -> Option<(String, String)> {
+    GPU_DEVICE_TEXT.lock().ok().and_then(|slot| slot.clone())
+}
+
 /// Check without constructing the drawing pipeline on an empty Start tab.
 pub fn viewport_pipeline_initialized() -> bool {
     GPU_ADAPTER.lock().is_ok_and(|slot| slot.is_some())
@@ -7492,6 +7500,9 @@ fn record_gpu_adapter(device: &wgpu::Device) {
         "[gpu] adapter: {} ({:?}, {:?}, driver: {} {})",
         info.name, info.backend, info.device_type, info.driver, info.driver_info
     ));
+    if let Ok(mut slot) = GPU_DEVICE_TEXT.lock() {
+        *slot = Some((info.name.clone(), format!("{} {}", info.driver, info.driver_info)));
+    }
     let adapter = GpuAdapter {
         name: info.name,
         backend: info.backend,

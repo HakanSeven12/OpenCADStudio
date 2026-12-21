@@ -2887,9 +2887,16 @@ fn feature_line(data: &ArchEntityData, handle: u64, document: &document::Documen
     };
     let points: Vec<[f64; 3]> = topology.edge_points(index).into_iter().map(|p| [p.x, p.y, p.z]).collect();
     // A grading's daylight or projection line draws with the grading's styles.
-    let edge = topology.edge_ids.get(index).copied().unwrap_or(0);
+    // A grading without projection lines has 0 for their edges: an edge with
+    // no id must not match them.
+    let edge = topology.edge_ids.get(index).copied().filter(|id| *id != 0);
     let site = Handle::new(data.feature_line_container()?);
-    if let Some(g) = c3d::site_gradings(document, site).into_iter().find(|g| [g.daylight_edge, g.start_edge, g.end_edge].contains(&edge)) {
+    if let Some((g, edge)) = edge.and_then(|edge| {
+        c3d::site_gradings(document, site)
+            .into_iter()
+            .find(|g| [g.daylight_edge, g.start_edge, g.end_edge].contains(&edge))
+            .map(|g| (g, edge))
+    }) {
         grading_edge(document, &topology, &g, (edge == g.daylight_edge).then(|| topology.edges[index].as_slice()), &points, out);
         return Some(());
     }

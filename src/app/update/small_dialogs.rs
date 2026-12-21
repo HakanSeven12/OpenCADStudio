@@ -1157,6 +1157,16 @@ impl OpenCADStudio {
                 if focus == PasteFocus::Field {
                     Task::none()
                 } else if self.mtext_editor.is_none()
+                    && self.tabs[self.active_tab].scene.session.selection_set.table_cells.is_none()
+                    && self.adopt_foreign_dwg_clipboard()
+                {
+                    // Objects another program copied as a drawing (#5387);
+                    // the command line's own paste of any text is undone.
+                    if focus == PasteFocus::CommandLine {
+                        self.command_line.input.clear();
+                    }
+                    self.update(Message::Command("PASTECLIP".to_string()))
+                } else if self.mtext_editor.is_none()
                     && self.tabs[self.active_tab].scene.session.selection_set.table_cells.is_some()
                 {
                     // Selected cells take the clipboard text; the command

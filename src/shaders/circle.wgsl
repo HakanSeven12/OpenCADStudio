@@ -50,7 +50,8 @@ fn device_px() -> f32 {
 // The view's background as packed by `pack_adapt_bg` in view_tone.z
 // (1 + 0xRRGGBB, 0 for none), and a colour resolved against it by its
 // background rule: 1 swaps pure white and black by the background's
-// luminance, 2 paints the background, bits 8-15 fade toward it. One GPU copy of a wire set then draws
+// luminance, 2 paints the background, bits 8-15 fade toward it, bits 16-20
+// name a screen palette entry. One GPU copy of a wire set then draws
 // right under the Model and the sheet background alike.
 fn resolve_bg(color: vec4<f32>, rule_value: f32) -> vec4<f32> {
     let rule = u32(rule_value);
@@ -71,9 +72,10 @@ fn resolve_bg(color: vec4<f32>, rule_value: f32) -> vec4<f32> {
                 rgb = vec3<f32>(0.0);
             } else if all(rgb == vec3<f32>(0.0)) && luminance <= 0.5 {
                 rgb = vec3<f32>(1.0);
-            } else {
-                rgb = palette_for_bg(rgb, luminance);
             }
+            // Bits 16-20: the screen palette entry of an index colour the
+            // background changes, 0 for none.
+            rgb = palette_for_entry((rule >> 16u) & 31u, rgb, luminance);
         }
         // Bits 8-15: percent faded toward the background after adapting
         // (locked layers, references), as `block_cache::fade` does.

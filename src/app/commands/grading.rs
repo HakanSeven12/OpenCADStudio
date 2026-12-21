@@ -2046,7 +2046,10 @@ impl OpenCADStudio {
             }
             G::EditorParam(key, text) => self.grading_editor_value(key, text),
             G::EditorSurface(name) => self.grading_editor_surface(name),
-            G::Elevation(m) => self.on_elevation_editor(m),
+            G::Elevation(m) => {
+                self.on_elevation_editor(m);
+                self.elevation_marks();
+            }
             G::EditorTab(grading_editor) => self.show_grading_editor(if grading_editor { PanelId::GradingEditor } else { PanelId::GradingElevationEditor }),
             G::PickSite => self.grading_pick_start("site"),
             G::PickGroup => self.grading_pick_start("group"),
@@ -2980,6 +2983,7 @@ impl OpenCADStudio {
             e.increment = one;
         }
         self.show_grading_editor(PanelId::GradingElevationEditor);
+        self.elevation_marks();
     }
 
     /// The feature's vertices with their stations along it.
@@ -3001,12 +3005,12 @@ impl OpenCADStudio {
         Some((feature, out))
     }
 
-    /// The Grading Elevation Editor's rows.
-    fn elevation_rows(&self) -> Vec<ElevationRow> {
+    /// The editor's points by station: the vertices (their index), then
+    /// where its gradings turn between cut and fill (no index; measured
+    /// read only).
+    fn elevation_stations(&self) -> Vec<(f64, c3d::FeatureLineVertex, Option<usize>)> {
         let Some((feature, vertices)) = self.elevation_vertices() else { return Vec::new() };
         let doc = &self.tabs[self.active_tab].scene.session.document;
-        // The rows: the vertices (their index), then where its gradings
-        // turn between cut and fill (no index; measured read only).
         let mut v: Vec<(f64, c3d::FeatureLineVertex, Option<usize>)> = vertices.iter().enumerate().map(|(k, x)| (x.0, x.1.clone(), Some(k))).collect();
         for (station, z) in grading::cut_fill_points(doc, feature) {
             let Some(at) = v.iter().position(|x| x.0 > station) else { continue };
@@ -3018,6 +3022,64 @@ impl OpenCADStudio {
             let point = document::types::Vector3::new(a.point.x + t * (v[at].1.point.x - a.point.x), a.point.y + t * (v[at].1.point.y - a.point.y), z);
             v.insert(at, (station, c3d::FeatureLineVertex { point, bulge: 0.0, elevation_point: true }, None));
         }
+        v
+    }
+
+    /// The edited feature's points marked on the drawing while the editor
+    /// is open (measured: a large mark on each PI, a small one on each
+    /// elevation point and cut/fill turn; the marks themselves are drawn
+    /// the OpenCAD way). Drawn for the current zoom, again at each zoom.
+    pub(crate) fn elevation_marks(&mut self) {
+        let i = self.active_tab;
+        let e = &self.dialogs.grading_dialogs.elevations;
+        let v = if e.open { self.elevation_stations() } else { Vec::new() };
+        if v.is_empty() {
+            if std::mem::take(&mut self.dialogs.grading_dialogs.elevations.marked) {
+                self.tabs[i].scene.set_temp_graphics(Vec::new());
+            }
+            return;
+        }
+        let wpp = self.tabs[i].scene.camera_world_per_pixel().unwrap_or(0.0) / f64::from(crate::ui::icons::pixel_scale());
+        if wpp <= 0.0 {
+            return;
+        }
+        let ents: Vec<document::EntityType> = v
+            .iter()
+            .map(|(_, x, _)| {
+                let (c, pi) = (x.point, !x.elevation_point);
+                let r = if pi { 8.0 } else { 4.0 } * wpp;
+                let mut p = document::entities::LwPolyline::new();
+                p.is_closed = true;
+                p.elevation = c.z;
+                p.common.color = document::types::Color::Index(if pi { 3 } else { 8 });
+                // A PI: a diamond; an elevation point: a circle.
+                p.vertices = if pi {
+                    [(r, 0.0), (0.0, r), (-r, 0.0), (0.0, -r)].iter().map(|d| document::entities::LwVertex::new(document::types::Vector2::new(c.x + d.0, c.y + d.1))).collect()
+                } else {
+                    [r, -r]
+                        .iter()
+                        .map(|d| {
+                            let mut w = document::entities::LwVertex::new(document::types::Vector2::new(c.x + d, c.y));
+                            w.bulge = 1.0;
+                            w
+                        })
+                        .collect()
+                };
+                document::EntityType::LwPolyline(p)
+            })
+            .collect();
+        let wires = self.tabs[i].scene.wires_for_entities(&ents);
+        self.tabs[i].scene.set_temp_graphics(wires);
+        self.dialogs.grading_dialogs.elevations.marked = true;
+    }
+
+    /// The Grading Elevation Editor's rows.
+    fn elevation_rows(&self) -> Vec<ElevationRow> {
+        let v = self.elevation_stations();
+        if v.is_empty() {
+            return Vec::new();
+        }
+        let doc = &self.tabs[self.active_tab].scene.session.document;
         let p = usize::try_from(doc.header.linear_unit_precision).unwrap_or(3).min(8);
         let unit = unit_of(doc);
         // The elevation over the Relative to surface.

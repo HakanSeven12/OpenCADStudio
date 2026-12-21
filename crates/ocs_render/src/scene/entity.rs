@@ -2705,6 +2705,24 @@ impl Scene {
                 {
                     self.fade_locked_fill(&mut model, None, hatch_bg);
                 }
+                // A fill inside a referenced drawing fades by XDWGFADECTL, as
+                // the reference's lines do (#4793).
+                let in_xref = context.insert_path.iter().any(|insert| {
+                    document
+                        .block_records
+                        .get(&insert.block_name)
+                        .is_some_and(|record| record.flags.is_xref || record.flags.is_xref_overlay)
+                });
+                if !plot_only && in_xref {
+                    use crate::scene::cache::block_cache::xref_fade;
+                    let options = self.display_settings.display_options;
+                    model.color = xref_fade(model.color, hatch_bg, options);
+                    if let crate::scene::model::hatch_model::HatchPattern::Gradient { color2, .. } =
+                        &mut model.pattern
+                    {
+                        *color2 = xref_fade(*color2, hatch_bg, options);
+                    }
+                }
                 if let Some((report, palette)) = &constraint_display {
                     if let Some(mut color) =
                         self.constraint_display_color(report, context.root_handle, palette)

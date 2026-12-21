@@ -262,6 +262,22 @@ pub(crate) fn command_names() -> &'static [&'static str] {
     })
 }
 
+/// What the command line suggests: the commands, and the system variables
+/// typed the same way (HPGAPTOL), which list in their own group (#5373).
+pub(crate) fn command_line_names() -> &'static [&'static str] {
+    static NAMES: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+    NAMES.get_or_init(|| {
+        let mut names: Vec<&'static str> = command_names()
+            .iter()
+            .copied()
+            .chain(crate::modules::registry::system_variables())
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        names
+    })
+}
+
 /// Whether `name` is a step that another command or a button sends: a start
 /// registration marked internal. Typed input and scripts refuse it.
 pub(crate) fn is_internal_step(name: &str) -> bool {

@@ -423,6 +423,9 @@ pub struct ElevationRow {
     pub relative: String,
     /// An elevation point (not a PI).
     pub elevation_point: bool,
+    /// The feature line's vertex the row is; `None` where a grading turns
+    /// between cut and fill (measured: listed read only).
+    pub vertex: Option<usize>,
 }
 
 /// The Grading Elevation Editor pallet: the feature line shown, the rows
@@ -1174,6 +1177,7 @@ fn criteria_grid<'a>(
     unit: &str,
     value: fn(ParamKey, String) -> GradingDialogMsg,
     lock: Option<fn(ParamKey, bool) -> GradingDialogMsg>,
+    mut after_target: Option<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     let bold = iced::Font { weight: iced::font::Weight::Bold, ..iced::Font::DEFAULT };
     let mut grid = column![row![
@@ -1212,6 +1216,11 @@ fn criteria_grid<'a>(
                         .align_y(iced::Center)
                         .padding(iced::Padding { left: 12.0, ..iced::Padding::ZERO }),
                 );
+                if label == "Target" {
+                    if let Some(row) = after_target.take() {
+                        grid = grid.push(row);
+                    }
+                }
             }
         }
     }
@@ -1233,7 +1242,7 @@ fn view_criteria(w: &CriteriaWindow, h: Length) -> Element<'_, Message> {
     let mut body = column![
         heading(GRADING_ICON, crate::tf!("Grading Criteria - {}", c.name).into_owned(), t!("What the grading projects to and how; a locked value is not asked while grading.").into_owned()),
         card(t!("Information").into_owned(), info),
-        card(t!("Criteria").into_owned(), criteria_grid(c, &w.edits, w.precision, w.unit, GradingDialogMsg::CriteriaParam, Some(GradingDialogMsg::CriteriaLock))),
+        card(t!("Criteria").into_owned(), criteria_grid(c, &w.edits, w.precision, w.unit, GradingDialogMsg::CriteriaParam, Some(GradingDialogMsg::CriteriaLock), None)),
     ]
     .spacing(10);
     if let Some(band) = error_band(&w.error) {
@@ -1350,7 +1359,7 @@ pub fn view_tools<'a>(state: &'a GradingTools, doc: &GradingDoc, names: &ToolNam
                 _ => column![labelled(t!("Style").into_owned(), read_only(names.style.clone()))],
             }
             .spacing(4);
-            let grid = criteria_grid(c, &doc.edits, doc.precision, doc.unit, GradingDialogMsg::Param, Some(GradingDialogMsg::Lock));
+            let grid = criteria_grid(c, &doc.edits, doc.precision, doc.unit, GradingDialogMsg::Param, Some(GradingDialogMsg::Lock), None);
             col = col.push(container(column![grid, styles].spacing(8)).padding(6).width(Fill).style(crate::ui::window::pdf_dialogs::well_style));
         }
     }
@@ -1534,7 +1543,8 @@ fn view_group_props(w: &GroupPropsWindow, h: Length) -> Element<'_, Message> {
         text(t!("Criteria used").into_owned()).size(11),
         count(&w.criteria),
         text(t!("Target surfaces").into_owned()).size(11),
-        count(&w.targets.iter().map(|t| (t.clone(), 1)).collect::<Vec<_>>()),
+        // Measured: the target surfaces are listed without a count.
+        column(w.targets.iter().map(|t| small(t.clone()).style(muted_style).into())).spacing(2),
         text(t!("Styles used").into_owned()).size(11),
         count(&w.styles),
     ]
@@ -1575,10 +1585,19 @@ pub fn view_editor_panel<'a>(state: &'a GradingEditor, width: f32, chrome: crate
     .spacing(8);
     match &state.values {
         Some(c) => {
-            if c.target == CriteriaTarget::Surface {
-                col = col.push(labelled(t!("Surface").into_owned(), choice(state.surface.clone(), state.surfaces.clone(), Some(GradingDialogMsg::EditorSurface))));
-            }
-            col = col.push(criteria_grid(c, &state.edits, state.precision, state.unit, GradingDialogMsg::EditorParam, None));
+            // Measured: the grading's surface is the row after Target.
+            let surface = (c.target == CriteriaTarget::Surface).then(|| {
+                row![
+                    small(t!("Surface").into_owned()).width(Fill),
+                    container(choice(state.surface.clone(), state.surfaces.clone(), Some(GradingDialogMsg::EditorSurface))).width(Length::Fixed(170.0)),
+                    Space::new().width(Length::Fixed(36.0)),
+                ]
+                .spacing(8)
+                .align_y(iced::Center)
+                .padding(iced::Padding { left: 12.0, ..iced::Padding::ZERO })
+                .into()
+            });
+            col = col.push(criteria_grid(c, &state.edits, state.precision, state.unit, GradingDialogMsg::EditorParam, None, surface));
         }
         None => col = col.push(small(t!("No grading is selected.").into_owned()).style(muted_style)),
     }
@@ -1649,15 +1668,25 @@ pub fn view_elevations_panel<'a>(state: &'a ElevationEditor, rows: Vec<Elevation
         header = header.push(head("Elevation (relative)"));
     }
     let mut table = column![header.push(head("Length")).push(head("Grade back")).push(head("Grade ahead"))].spacing(2);
-    for (k, r) in rows.into_iter().enumerate() {
-        if state.breaks_only && !r.elevation_point && r.grade_back == r.grade_ahead && k != 0 {
+    for (n, r) in rows.into_iter().enumerate() {
+        if state.breaks_only && !r.elevation_point && r.grade_back == r.grade_ahead && n != 0 {
             continue;
         }
-        let typed = state.edits.iter().find(|x| x.0 == k).map_or(r.elevation.clone(), |x| x.1.clone());
-        let picked = state.selected.contains(&k);
         let cell = |s: String| small(s).width(Length::FillPortion(2));
-        let station = button(small(r.station.clone())).on_press(msg(e(E::Row(k)))).style(button_style(picked)).padding([1, 4]).width(Length::FillPortion(2));
-        let mut line = row![station, text_input("", &typed).on_input(move |s| msg(e(E::Value(k, s)))).size(11).padding([1, 4]).width(Length::FillPortion(2)).style(field_style)].spacing(8).align_y(iced::Center);
+        let mut line = match r.vertex {
+            Some(k) => {
+                let typed = state.edits.iter().find(|x| x.0 == k).map_or(r.elevation.clone(), |x| x.1.clone());
+                let station = button(small(r.station.clone())).on_press(msg(e(E::Row(k)))).style(button_style(state.selected.contains(&k))).padding([1, 4]).width(Length::FillPortion(2));
+                row![station, text_input("", &typed).on_input(move |s| msg(e(E::Value(k, s)))).size(11).padding([1, 4]).width(Length::FillPortion(2)).style(field_style)]
+            }
+            // A grading's cut/fill turn: shown, neither picked nor typed.
+            None => row![
+                container(small(r.station.clone())).padding([1, 4]).width(Length::FillPortion(2)),
+                container(small(r.elevation.clone()).style(muted_style)).padding([1, 4]).width(Length::FillPortion(2)),
+            ],
+        }
+        .spacing(8)
+        .align_y(iced::Center);
         if with_relative {
             line = line.push(cell(r.relative));
         }

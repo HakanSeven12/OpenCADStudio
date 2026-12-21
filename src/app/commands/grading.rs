@@ -2657,6 +2657,7 @@ impl OpenCADStudio {
             if c3d::parcel_style_info(doc, h).is_some_and(|i| i.created_by != w.created_by) {
                 c3d::set_parcel_style_created_by(doc, h, &w.created_by).map_err(|e| e.to_string())?;
             }
+            grading::restyle(doc, &name)?;
             Ok(h)
         });
         match result {

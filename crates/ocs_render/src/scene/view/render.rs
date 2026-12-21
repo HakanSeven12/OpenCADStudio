@@ -151,6 +151,72 @@ fn arena_content_of(vp: &ViewportData) -> u64 {
     vp.arena_base.as_ref().map_or(vp.wire_content_id, |base| base.content_id)
 }
 
+/// The slot of an earlier viewport of the frame that owns an arena of
+/// `content`, among `earlier` (content, slot) pairs: the first that holds
+/// it, not merely the first that shows it. A viewport that kept its frame
+/// does not draw and still holds the arena of the content it drew last.
+/// Asking only the first viewport showing the content then found no owner,
+/// and each later viewport built a copy of its own.
+fn earlier_arena_owner(
+    earlier: impl Iterator<Item = (u64, usize)>,
+    content: u64,
+    owns: impl Fn(usize) -> bool,
+) -> Option<usize> {
+    earlier
+        .filter(|&(shown, _)| shown == content)
+        .map(|(_, slot)| slot)
+        .find(|&slot| owns(slot))
+}
+
+#[cfg(test)]
+mod arena_owner_tests {
+    use super::{earlier_arena_owner, physical_viewport, render_signature};
+    use iced::{Rectangle, Size};
+
+    /// A view over the shared base draws again when the base or its overlay
+    /// changes, even if its own set (left unstyled under a plot style) does
+    /// not: another plot style recolours only the base and the overlay.
+    #[test]
+    fn a_view_over_a_new_base_or_overlay_draws_again() {
+        let (scene, _, _) = crate::scene::plot_style_base_tests::sheet(true);
+        let primitive = crate::scene::base_walk_tests::frame(&scene);
+        let view = primitive
+            .viewports
+            .iter()
+            .find(|view| view.arena_base.is_some())
+            .expect("a viewport over the base")
+            .clone();
+        let placement = physical_viewport(
+            Rectangle { x: 0.0, y: 0.0, width: 100.0, height: 100.0 },
+            Size::new(100, 100),
+        );
+        let signature = |view: &super::ViewportData| render_signature(view, &placement, false, false);
+        let before = signature(&view);
+        let mut new_base = view.clone();
+        new_base.arena_base.as_mut().unwrap().content_id ^= 1;
+        assert_ne!(signature(&new_base), before, "a new base draws the view again");
+        let mut new_overlay = view.clone();
+        new_overlay.arena_base.as_mut().unwrap().overlay_id ^= 2;
+        assert_ne!(signature(&new_overlay), before, "a new overlay draws the view again");
+        assert_eq!(signature(&view.clone()), before, "the same view keeps its frame");
+    }
+
+    #[test]
+    fn a_viewport_borrows_from_the_first_that_holds_the_arena() {
+        // Slot 1 shows content 28 but kept its frame, holding the arena of 20;
+        // slot 4 built 28.
+        let earlier = [(28, 1), (28, 4)];
+        let owns = |slot: usize| slot == 4;
+        assert_eq!(earlier_arena_owner(earlier.into_iter(), 28, owns), Some(4));
+    }
+
+    #[test]
+    fn no_viewport_holding_the_arena_leaves_none_to_borrow_from() {
+        let earlier = [(28, 1), (20, 2)];
+        assert_eq!(earlier_arena_owner(earlier.into_iter(), 28, |slot| slot == 2), None);
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct ViewportData {
     /// Stable identity of the source viewport (its entity handle / tile index /
@@ -756,17 +822,19 @@ impl Primitive {
             let owner_slot = if crate::scene::wire_gpu_patch_enabled()
                 && pipeline.inners[slots[i]].wire_const_bgl.is_some()
             {
-                self.viewports[..i]
-                    .iter()
-                    .zip(&slots[..i])
-                    .find(|(other, _)| arena_content_of(other) == arena_content)
-                    .map(|(_, &slot)| slot)
-                    .filter(|&slot| {
+                earlier_arena_owner(
+                    self.viewports[..i]
+                        .iter()
+                        .zip(&slots[..i])
+                        .map(|(other, &slot)| (arena_content_of(other), slot)),
+                    arena_content,
+                    |slot| {
                         let owner = &pipeline.inners[slot];
                         !owner.wire_borrowed
                             && owner.wire_arena_id == arena_content
                             && owner.wire_const_bgl.is_some()
-                    })
+                    },
+                )
                     // Or a slot no viewport draws this frame that still holds
                     // it: the Model view's while a sheet is shown, now that
                     // both draw one set. Building a second copy cost ~100 ms
@@ -3096,6 +3164,14 @@ fn render_signature(
     }
     vp.selected_sig.hash(&mut h);
     vp.wire_content_id.hash(&mut h);
+    // Over the shared base the view draws the base and its overlay, not its
+    // own set: a base or overlay recoloured anew (another plot style, or the
+    // style cache rebuilt) draws the view again even when its own set, left
+    // unstyled, is the same.
+    vp.arena_base
+        .as_ref()
+        .map(|base| (base.content_id, base.overlay_id))
+        .hash(&mut h);
     vp.fill_mode.hash(&mut h);
     vp.view_wireframe.hash(&mut h);
     vp.show_2d_solid_fills.hash(&mut h);
@@ -5299,6 +5375,18 @@ impl Scene {
         (wires, gen)
     }
 
+    /// [`Scene::display_styled_wires`] for wires no other view shares: a
+    /// view's overlay, recoloured in place.
+    fn display_styled_overlay(&self, mut wires: Vec<WireModel>) -> Vec<WireModel> {
+        if let Some(style) = self.display_plot_style() {
+            let mut prototypes = rustc_hash::FxHashMap::default();
+            for wire in &mut wires {
+                self.display_style_wire(wire, &style, &mut prototypes);
+            }
+        }
+        wires
+    }
+
     /// [`Scene::display_styled_wires`] for one wire: a stub is given its
     /// prototype recoloured (once for every copy that `prototypes` has seen
     /// it in), any other wire its style's colour, lineweight and fill.
@@ -7126,7 +7214,23 @@ impl Scene {
         vp_mark("wires");
         let source_gen = self.tessellation.last_model_wire_gen.get();
         let styled_fill_source = Arc::clone(&base_arc);
-        let (base_arc, styled_gen) = self.display_styled_wires(base_arc, source_gen);
+        // A content viewport of a sheet that displays its plot styles draws
+        // the shared base, recoloured once for every view, and an overlay of
+        // its own (`view_arena_base`): only the overlay needs recolouring.
+        // Its set is left as it is here and recoloured whole further down
+        // only if the viewport draws it itself. Recolouring every
+        // viewport's whole set kept a copy of the model per viewport.
+        let overlay_styling = self.display_plot_style().is_some()
+            && !inst.paper_sheet
+            && inst.tile_idx.is_none()
+            && inst.handle != document::Handle::NULL
+            && !self.is_bounded_model_source(&styled_fill_source)
+            && crate::scene::wire_gpu_patch_enabled();
+        let (base_arc, styled_gen) = if overlay_styling {
+            (base_arc, source_gen)
+        } else {
+            self.display_styled_wires(base_arc, source_gen)
+        };
         self.tessellation.last_model_wire_gen.set(styled_gen);
         vp_mark("styled");
         // A sheet with entities after the first content viewport in draw order
@@ -7265,8 +7369,31 @@ impl Scene {
             && sheet_split.is_none()
             && !self.is_bounded_model_source(&styled_fill_source)
             && crate::scene::wire_gpu_patch_enabled())
-        .then(|| self.view_arena_base(inst, &all_wires, wire_content_id, &vp_frozen))
+        .then(|| self.view_arena_base(inst, &all_wires, wire_content_id, &vp_frozen, overlay_styling))
         .flatten();
+        // The set left unstyled above: drawn by the viewport itself after all,
+        // it is recoloured whole; over the base, only its 3D faces, which the
+        // face pass draws from it. The two halves of the split are recoloured
+        // apart, under keys of their own when the split took faces out.
+        let (all_wires, face3d_wires, wire_content_id, wire_patch) = if overlay_styling {
+            let split = !Arc::ptr_eq(&all_wires, &base_arc);
+            let faces_key = wire_content_id.rotate_left(17) ^ 0xFACE_3D00_0000_0001;
+            let face3d_wires = if face3d_wires.is_empty() {
+                face3d_wires
+            } else {
+                self.display_styled_wires(face3d_wires, faces_key).0
+            };
+            if arena_base.is_some() {
+                (all_wires, face3d_wires, wire_content_id, None)
+            } else {
+                let key = if split { wire_content_id.rotate_left(29) ^ 0x0711_E450_0000_0001 } else { wire_content_id };
+                let (wires, gen) = self.display_styled_wires(all_wires, key);
+                self.tessellation.last_model_wire_gen.set(gen);
+                (wires, face3d_wires, gen, None)
+            }
+        } else {
+            (all_wires, face3d_wires, wire_content_id, wire_patch)
+        };
         // A live overlay belongs to one drawing space, but every viewport that
         // displays that space must project the same world-space preview. In a
         // paper layout, model-space overlays go to all content viewports while
@@ -8774,6 +8901,7 @@ impl Scene {
         all_wires: &Arc<Vec<WireModel>>,
         view_content: u64,
         frozen: &rustc_hash::FxHashSet<Handle>,
+        restyle_overlay: bool,
     ) -> Option<ArenaBase> {
         // Model tiles already share the complete resident set. Block Editor
         // tiles draw the edited block and must never borrow the model arena.
@@ -8784,8 +8912,13 @@ impl Scene {
         }
         // First: it rebuilds a dropped dependency index the hidden set needs.
         let (base, gen, reached) = self.model_base_wires(None)?;
+        // A view whose set is left unstyled is compared with the unstyled
+        // base: a view that draws the base itself needs no overlay.
+        if restyle_overlay && (gen == view_content || Arc::ptr_eq(&base, all_wires)) {
+            return None;
+        }
         // A sheet that displays its plot styles recolours what its views draw:
-        // the base too, once for every view, as the views' own sets are.
+        // the base too, once for every view.
         let (base, gen) = self.display_styled_wires(base, gen);
         let mut frozen_view = None;
         if inst.tile_idx.is_none() {
@@ -8885,6 +9018,13 @@ impl Scene {
                             })
                             .cloned()
                             .collect();
+                    // Taken from an unstyled set: recoloured here, the only
+                    // part of the view's set that it draws.
+                    let overlay = if restyle_overlay {
+                        self.display_styled_overlay(overlay)
+                    } else {
+                        overlay
+                    };
                     let (overlay, parts) = self.share_overlay_parts(overlay);
                     let (overlay, parts) = (Arc::new(overlay), Arc::new(parts));
                     if cache.len() > self.frame_wire_set_count() + 4 {

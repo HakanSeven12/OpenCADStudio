@@ -350,7 +350,7 @@ impl Ribbon {
                 if let Some(panel) = draw_panel::panel_for_group(&key) {
                     for more in panel.tools() {
                         let command = more.command();
-                        let label = crate::t!(more.tool.label).into_owned();
+                        let label = crate::ui::popup::view_direction_popup::tool_label(more.tool.id, more.tool.label).into_owned();
                         found.push((
                             label.clone(),
                             Some(command),
@@ -1265,7 +1265,7 @@ fn tool_found(
         _ => None,
     };
     (
-        crate::t!(tool.label).into_owned(),
+        crate::ui::popup::view_direction_popup::tool_label(tool.id, tool.label).into_owned(),
         command,
         Some(tool.icon),
         Message::Ribbon(RibbonMsg::ToolClick {

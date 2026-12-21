@@ -117,14 +117,28 @@ pub fn bar_button<'a>(
     tip: impl Into<String>,
     message: Message,
 ) -> Element<'a, Message> {
-    let b = button(
-        container(crate::ui::icons::tinted(art, km::BAR_ICON, chrome::text)).center(Length::Fill),
-    )
-    .on_press(message)
-    .width(Length::Fixed(km::BAR_BUTTON))
-    .height(Length::Fixed(km::BAR_BUTTON))
-    .padding(0)
-    .style(flat_button_style(false));
+    bar_button_maybe(art, tip, Some(message))
+}
+
+/// [`bar_button`] that shows disabled, its glyph muted, when `message` is
+/// `None`: there is nothing for it to do.
+pub fn bar_button_maybe<'a>(
+    art: &'static [u8],
+    tip: impl Into<String>,
+    message: Option<Message>,
+) -> Element<'a, Message> {
+    let tint = if message.is_some() {
+        chrome::text
+    } else {
+        chrome::muted
+    };
+    let b =
+        button(container(crate::ui::icons::tinted(art, km::BAR_ICON, tint)).center(Length::Fill))
+            .on_press_maybe(message)
+            .width(Length::Fixed(km::BAR_BUTTON))
+            .height(Length::Fixed(km::BAR_BUTTON))
+            .padding(0)
+            .style(flat_button_style(false));
     tooltip(b, tip, TipPosition::Bottom)
 }
 

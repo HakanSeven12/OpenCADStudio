@@ -119,7 +119,7 @@ impl ActionCommand {
     }
     fn target_source(&self) -> Option<(Kind, i32)> {
         let kind = self.kind?;
-        if !matches!(kind, Kind::Move | Kind::Flip) {
+        if !matches!(kind, Kind::Move | Kind::Flip | Kind::Stretch) {
             return None;
         }
         let source = self

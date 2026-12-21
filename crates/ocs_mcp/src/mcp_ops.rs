@@ -1410,7 +1410,7 @@ pub static CLOSE: OpDef = OpDef {
 
 pub static SYSVAR: OpDef = OpDef {
     name: "sysvar",
-    doc: "Read or write CAD system variables (ltscale, pdmode, pdsize, clayer, etc.).",
+    doc: "Read or write CAD system variables (ltscale, pdmode, pdsize, clayer, layoutcreateviewport, etc.).",
     batchable: true,
     params: &[
         opt(
@@ -1431,9 +1431,16 @@ pub static SYSVAR: OpDef = OpDef {
 
 pub static LAYOUT_CREATE: OpDef = OpDef {
     name: "layout_create",
-    doc: "Create a new paper-space layout tab.",
+    doc: "Create a new paper-space layout tab. It gets a first viewport onto the model (80% of the printable area) unless viewport is false; the default follows the LAYOUTCREATEVIEWPORT system variable.",
     batchable: true,
-    params: &[req("name", Ty::Str, "Layout tab name.")],
+    params: &[
+        req("name", Ty::Str, "Layout tab name."),
+        opt(
+            "viewport",
+            Ty::Bool,
+            "Add the first viewport onto the model (default: LAYOUTCREATEVIEWPORT).",
+        ),
+    ],
     rules: &[],
     rest_envelope: true,
     example: r#"{"op":"layout_create","name":"Sheet1"}"#,
@@ -1728,7 +1735,7 @@ pub static SAVE: OpDef = OpDef {
 pub static SAVE_VERIFIED: OpDef = OpDef {
     name: "save_verified",
     doc: "Save to an explicit path, reload and verify roundtrip semantic equality.",
-    batchable: false,
+    batchable: true,
     params: &[
         req("path", Ty::Str, "Destination file path (.dwg or .dxf)."),
         opt(

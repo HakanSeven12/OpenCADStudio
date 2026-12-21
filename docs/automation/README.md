@@ -390,7 +390,7 @@ cannot carry a file. Its `client_id` is set to the adapter's own.
 | `save` | With `path`: confined. Without: the drawing's own file is looked up, confined and named in the request. A drawing that has no file yet needs a `path`. |
 | `plot`, `page_setup_set` | `path` is confined. A `plot_style` that is a bare name (`monochrome.ctb`) stays a name; one with a folder is confined. |
 | `xref_reload`, `xref_bind` | Only for the active drawing, and only when the reference was found on disk inside the work folder. |
-| `property`, `set_properties`, `entities_create`, `records_create` | Refused when a field name names a file (`path`, `file`, `filename`, `font`, `sheet`, `stylesheet`, `folder`, ...). `entities_file` and `records_file` are refused: send the definitions inline, where they can be checked. |
+| `property`, `set_properties`, `entities_create`, `records_create` | Refused when a field name names a file (`path`, `file`, `filename`, `font`, `sheet`, `stylesheet`, `folder`, ...). `entities_file` and `records_file` must be in the work folder, like `steps_file`; the adapter reads them and checks their definitions as inline ones. |
 | `run`, `start`, `command`, `input` | See [typed commands](#typed-commands-in-managed-mode). |
 | `script_run`, `plugin_reload` | Refused: a script is many commands, or a file of them, that the adapter cannot check one by one (type them with `run`), and a reload loads plugin code again from disk. |
 | `action` | Only the listed UI actions: toggles, layer switches, dialog answers, text and MText editing, undo, redo, zoom extents. The refusal lists them. |

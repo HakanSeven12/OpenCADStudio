@@ -2167,7 +2167,7 @@ impl OpenCADStudio {
 /// Collapse a step's entity changes to one kind per handle: an add followed
 /// by a remove never existed, a remove dominates a prior modify, and a
 /// re-add of a removed handle reads as a modify.
-fn net_entity_changes(
+pub(in crate::app) fn net_entity_changes(
     changes: &[(Handle, crate::scene::ChangeKind)],
 ) -> Vec<(Handle, crate::scene::ChangeKind)> {
     use crate::scene::ChangeKind::{Added, Modified, Removed};

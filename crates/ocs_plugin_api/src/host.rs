@@ -543,6 +543,35 @@ pub enum TableOperation {
     /// Refused for another kind, an empty name or one the collection has.
     /// One undo step; returns the copy's handle (API v80).
     CivilStyleDuplicate { style: Handle, name: String },
+    /// [`TableOperation::CivilAlignmentCreate`] with station equations
+    /// (#5341). Each equation stands at `along`, the length along the
+    /// alignment from its first vertex (not a station), and makes the
+    /// stations ahead of it count from `ahead`, up or down. `along` values
+    /// increase and lie inside the alignment, not at an end; the first
+    /// vertex keeps `start_station`. Refused as a whole, with nothing
+    /// written, when an equation cannot be placed. One undo step; returns
+    /// the alignment's handle (API v83).
+    CivilAlignmentCreateWithEquations {
+        name: String,
+        layer: String,
+        start_station: f64,
+        vertices: Vec<[f64; 2]>,
+        first_arc: Option<[f64; 2]>,
+        curves: Vec<CivilAlignmentCurve>,
+        equations: Vec<CivilStationEquation>,
+    },
+}
+
+/// A station equation of
+/// [`TableOperation::CivilAlignmentCreateWithEquations`].
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CivilStationEquation {
+    /// Length along the alignment from its first vertex.
+    pub along: f64,
+    /// The station the alignment counts from there on.
+    pub ahead: f64,
+    /// Whether the stations ahead go up (`true`) or down.
+    pub increasing: bool,
 }
 
 /// The vertical curve at an inner PVI, in

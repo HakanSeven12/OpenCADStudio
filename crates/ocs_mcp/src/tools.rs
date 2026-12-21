@@ -171,6 +171,13 @@ pub(crate) fn shape_execute_response(
             }
         }
     }
+    if detail == "summary" {
+        // One operation's changes as a count: the result names what it made.
+        if let Some(changes) = response.as_object_mut().and_then(|object| object.remove("changes")) {
+            let count = changes.as_array().map_or(0, Vec::len);
+            response["change_count"] = json!(count);
+        }
+    }
     if detail != "full" {
         if let Some(state) = response.get("state").cloned() {
             if let Some(object) = response.as_object_mut() {

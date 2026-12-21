@@ -99,7 +99,7 @@ fn dropdown_breaks(id: &str) -> &'static [&'static str] {
 
 fn hash_tool_layout(tool: &ToolDef, hasher: &mut impl Hasher) {
     tool.id.hash(hasher);
-    t!(tool.label).as_ref().hash(hasher);
+    crate::ui::popup::view_direction_popup::tool_label(tool.id, tool.label).as_ref().hash(hasher);
 }
 
 fn hash_item_layout(item: &RibbonItem, hasher: &mut impl Hasher) {
@@ -1527,8 +1527,13 @@ impl Ribbon {
             self.open_dropdown = None;
         } else {
             self.open_dropdown = Some(id.to_string());
-            // Another panel's slide-out closes the peek.
-            if draw_panel::panel_for_dropdown(id).is_some_and(|panel| panel.id == id) {
+            // Another panel's slide-out closes the peek. The tool area of a
+            // ribbon minimized to tabs holds the panel, so it stays open
+            // under the slide-out (#5324).
+            let in_tool_area = self.layout.minimize == RibbonMinimize::Tabs && self.popup_open();
+            if !in_tool_area
+                && draw_panel::panel_for_dropdown(id).is_some_and(|panel| panel.id == id)
+            {
                 self.close_popup();
             }
         }

@@ -426,7 +426,8 @@ fn build_schema(name: &str) -> Result<Value, String> {
             "description":"Explicit 24-bit RGB TrueColor [r, g, b] (0..255)."
         },
         "lineweight":{"type":"integer","minimum":-3,"maximum":211,"description":"Hundredths of a millimetre (25 = 0.25 mm); -1 ByLayer, -2 ByBlock, -3 Default. Standard DXF values: -3,-2,-1,0,5,9,13,15,18,20,25,30,35,40,50,53,60,70,80,90,100,106,120,140,158,200,211. Non-standard values in 0..=211 snap to the nearest valid DXF lineweight with a warning."},
-        "linetype":{"type":"string","description":"Nonempty linetype names must exist in the target document; empty or ByLayer keeps ByLayer."}
+        "linetype":{"type":"string","description":"Nonempty linetype names must exist in the target document; empty or ByLayer keeps ByLayer."},
+        "linetype_scale":{"type":"number","exclusiveMinimum":0,"description":"The object's own linetype scale (CELTSCALE of the object), > 0; default 1."}
     });
     let justify = json!({"type":"string","enum":JUSTIFY,"description":"L (default), A(lign), F(it), C, M, R, TL…BR. Except L, position is the justification point; A and F also take second_point."});
     let (required, example) = match *canonical {
@@ -939,6 +940,16 @@ fn apply_common_properties(
             ));
         }
         entity.common_mut().linetype = linetype.to_owned();
+    }
+    if let Some(scale) = spec.get("linetype_scale").filter(|v| !v.is_null()) {
+        entity.common_mut().linetype_scale =
+            scale.as_f64().filter(|s| s.is_finite() && *s > 0.0).ok_or_else(|| {
+                failure_at(
+                    "invalid_linetype_scale",
+                    "/linetype_scale",
+                    "linetype_scale must be a finite number greater than zero",
+                )
+            })?;
     }
     Ok(())
 }

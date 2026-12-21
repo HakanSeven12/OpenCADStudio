@@ -112,6 +112,9 @@ pub fn recv_framed<R: Read, T: serde::de::DeserializeOwned>(
     }
     // Wire the per-frame dialog decode budget (see `crate::dialog`).
     crate::dialog::dialog_decode_frame_begin();
+    // The scene budget is per frame too; it ran on across frames and
+    // refused a reader after 10,000 nodes in all (#5336).
+    crate::scene::scene_decode_frame_begin();
     let msg = bincode::deserialize(&buf)?;
     Ok(msg)
 }
@@ -202,6 +205,9 @@ fn recv_framed_with_poll<R: Read>(
     }
     // Wire the per-frame dialog decode budget (see `crate::dialog`).
     crate::dialog::dialog_decode_frame_begin();
+    // The scene budget is per frame too; it ran on across frames and
+    // refused a reader after 10,000 nodes in all (#5336).
+    crate::scene::scene_decode_frame_begin();
     let msg = bincode::deserialize(&buf).map_err(ProxyError::Encode)?;
     Ok(msg)
 }

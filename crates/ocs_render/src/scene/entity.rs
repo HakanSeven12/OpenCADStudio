@@ -3169,13 +3169,12 @@ impl Scene {
         let mut ring_sources = Vec::new();
 
         for path in &dxf.paths {
-            // Skip TEXTBOX boundary paths (flag bit 3). These are text
-            // derived bounding boxes used for island detection; they are
-            // never drawn or filled. Treating one as a fill boundary paints its
-            // rectangle solid and creates a phantom bar.
-            if path.flags.bits() & 8 != 0 {
-                continue;
-            }
+            // TEXTBOX boundary paths (flag bit 3) are the boxes around the
+            // texts the hatch leaves clear. They never fill on their own (one
+            // taken as a fill boundary paints its rectangle solid: a phantom
+            // bar), so they are set apart here and cut a hole further down
+            // only where they lie inside the filled area.
+            let text_box = path.flags.bits() & 8 != 0;
             // Skip loops flagged not closed (flag bit 5) in a solid or gradient
             // fill: such a loop is left out even when its edges meet, so it
             // neither fills nor cuts an island. A pattern hatch keeps it like
@@ -3201,7 +3200,7 @@ impl Scene {
                     local_ring.push(first);
                 }
             }
-            let ring = local_ring
+            let ring: Vec<[f64; 2]> = local_ring
                 .iter()
                 .map(|point| to_xy(point[0], point[1]))
                 .collect();
@@ -3211,6 +3210,7 @@ impl Scene {
         }
 
         if rings.is_empty() {
+        let mut text_boxes = Vec::new();
             return None;
         }
 
@@ -3257,6 +3257,12 @@ impl Scene {
         let mut spline_paths = Vec::new();
         for (((ring, (local_ring, path)), sources), depth) in rings
             .into_iter()
+            if text_box {
+                if local_ring.len() >= 4 {
+                    text_boxes.push((ring, local_ring, path));
+                }
+                continue;
+            }
             .zip(local_rings)
             .zip(ring_sources)
             .zip(depths)
@@ -3347,6 +3353,73 @@ impl Scene {
                 angle_deg,
                 color2,
                 kind,
+        // A text box cuts a hole only where it lies wholly inside the filled
+        // area: every corner filled, no edge crossing a kept loop or an
+        // earlier box, and no kept loop or earlier box inside it (holes that
+        // overlap garble the even-odd fill). Any other box is left out, as
+        // before. The Ignore style hatches over islands and text alike.
+        if !text_boxes.is_empty() && !matches!(dxf.style, document::entities::HatchStyleType::Ignore)
+        {
+            // Even-odd: whether `p` lies in the area the closed rings fill.
+            fn filled(rings: &[Vec<[f64; 2]>], p: [f64; 2]) -> bool {
+                let mut inside = false;
+                for ring in rings {
+                    for s in ring.windows(2) {
+                        let (a, b) = (s[0], s[1]);
+                        if (a[1] > p[1]) != (b[1] > p[1])
+                            && p[0] < a[0] + (p[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1])
+                        {
+                            inside = !inside;
+                        }
+                    }
+                }
+                inside
+            }
+            fn cross(a: &[[f64; 2]], b: &[[f64; 2]]) -> bool {
+                let side = |p: [f64; 2], q: [f64; 2], r: [f64; 2]| {
+                    (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]) > 0.0
+                };
+                let lo = |v: &[[f64; 2]], i: usize| v.iter().map(|p| p[i]).fold(f64::INFINITY, f64::min);
+                let hi = |v: &[[f64; 2]], i: usize| v.iter().map(|p| p[i]).fold(f64::NEG_INFINITY, f64::max);
+                let (min, max) = ([lo(a, 0), lo(a, 1)], [hi(a, 0), hi(a, 1)]);
+                b.windows(2).any(|t| {
+                    let (t0, t1) = (t[0], t[1]);
+                    if t0[0].max(t1[0]) < min[0]
+                        || t0[0].min(t1[0]) > max[0]
+                        || t0[1].max(t1[1]) < min[1]
+                        || t0[1].min(t1[1]) > max[1]
+                    {
+                        return false;
+                    }
+                    a.windows(2).any(|s| {
+                        side(t0, t1, s[0]) != side(t0, t1, s[1])
+                            && side(s[0], s[1], t0) != side(s[0], s[1], t1)
+                    })
+                })
+            }
+            let kept: Vec<Vec<[f64; 2]>> = boundary
+                .split(|p| p[0].is_nan())
+                .map(<[[f64; 2]]>::to_vec)
+                .collect();
+            let mut cut: Vec<Vec<[f64; 2]>> = Vec::new();
+            for (ring, local_ring, path) in text_boxes {
+                let own = std::slice::from_ref(&ring);
+                let clear = ring.iter().all(|&p| filled(&kept, p))
+                    && !kept.iter().chain(&cut).any(|other| cross(&ring, other))
+                    && !kept.iter().chain(&cut).any(|other| other.iter().any(|&p| filled(own, p)))
+                    && !cut.iter().any(|other| ring.iter().any(|&p| filled(std::slice::from_ref(other), p)));
+                if !clear {
+                    continue;
+                }
+                boundary.push([f64::NAN, f64::NAN]);
+                local_boundary.push([f32::NAN, f32::NAN]);
+                boundary.extend(ring.iter().copied());
+                local_boundary.extend(local_ring.iter().map(|&[x, y]| [x as f32, y as f32]));
+                boundary_exterior.push(false);
+                boundary_sources.push(path.boundary_handles.clone());
+                cut.push(ring);
+            }
+        }
                 invert,
                 shift: dxf.gradient_color.shift as f32,
             }

@@ -428,6 +428,70 @@ fn island_style_keeps_loops_by_their_flags() {
     }
 }
 
+// A text box (path flag bit 3, stored as four lines) inside the hatch leaves
+// its text clear, as an island does. One across the boundary, outside it,
+// around an island or over an earlier box cuts nothing and never fills on
+// its own; the Ignore style hatches over text too. Outer 100 x 20 = 2000.
+#[test]
+fn a_text_box_inside_the_area_is_a_hole() {
+    use document::entities::HatchStyleType::{Ignore, Outer};
+    let text = |a: [f64; 2], b: [f64; 2]| {
+        let corners = [a, [b[0], a[1]], b, [a[0], b[1]]];
+        let mut path = BoundaryPath::new();
+        for i in 0..4 {
+            let (p, q) = (corners[i], corners[(i + 1) % 4]);
+            path.add_edge(BoundaryEdge::Line(LineEdge {
+                start: Vector2::new(p[0], p[1]),
+                end: Vector2::new(q[0], q[1]),
+            }));
+        }
+        path.flags = BoundaryPathFlags::from_bits(8 | 16);
+        path
+    };
+    let outer = || {
+        let mut path = rectangle([0.0, 0.0], [100.0, 20.0], [0.0; 2]);
+        path.flags = BoundaryPathFlags::from_bits(7);
+        path
+    };
+    let island = || {
+        let mut path = rectangle([15.0, 8.0], [20.0, 12.0], [0.0; 2]);
+        path.flags = BoundaryPathFlags::from_bits(16);
+        path
+    };
+    let area = |style, solid: bool, paths: Vec<BoundaryPath>| {
+        let mut hatch = Hatch::new();
+        hatch.is_solid = solid;
+        hatch.style = style;
+        hatch.paths = paths;
+        Scene::hatch_model_from_dxf(&hatch, [1.0; 4]).map_or(0.0, |model| filled_area(&model))
+    };
+    let box_a = || text([10.0, 5.0], [30.0, 15.0]);
+    let cases = [
+        ("inside", area(Outer, true, vec![outer(), box_a()]), 1800.0),
+        (
+            "two inside",
+            area(Outer, true, vec![outer(), box_a(), text([50.0, 5.0], [60.0, 15.0])]),
+            1700.0,
+        ),
+        ("pattern hatch", area(Outer, false, vec![outer(), box_a()]), 1800.0),
+        ("across the edge", area(Outer, true, vec![outer(), text([90.0, 5.0], [110.0, 15.0])]), 2000.0),
+        ("outside", area(Outer, true, vec![outer(), text([200.0, 5.0], [220.0, 15.0])]), 2000.0),
+        ("around an island", area(Outer, true, vec![outer(), island(), box_a()]), 1980.0),
+        (
+            "over an earlier box",
+            area(Outer, true, vec![outer(), box_a(), text([20.0, 5.0], [40.0, 15.0])]),
+            1800.0,
+        ),
+        ("ignore style", area(Ignore, true, vec![outer(), box_a()]), 2000.0),
+    ];
+    for (name, area, expected) in cases {
+        assert!(
+            (area - expected).abs() < 1e-3,
+            "{name}: {area}, expected {expected}"
+        );
+    }
+}
+
 // With no loop flagged the way the style needs, nesting depth picks the loops
 // as before: Ignore the outermost, Outer the outermost and the next.
 #[test]

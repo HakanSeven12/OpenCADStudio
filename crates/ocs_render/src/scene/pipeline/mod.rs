@@ -6145,6 +6145,7 @@ impl MultiPipeline {
         self.shared_overlays.clear();
         self.text_atlas = None;
         self.analytic_base = None;
+        self.analytic_base_unshared = None;
         self.hidden_placements.clear();
         self.mesh_batch_cache.clear();
         self.block_geometry.clear();
@@ -6216,6 +6217,7 @@ impl MultiPipeline {
         self.hidden_placements.retain(|_, copy| copy.upgrade().is_some());
         if self.inners.iter().all(|inner| inner.slot_id == u64::MAX) {
             self.analytic_base = None;
+            self.analytic_base_unshared = None;
         }
     }
 
@@ -6706,6 +6708,12 @@ pub struct MultiPipeline {
     /// placements, keyed like a slot's `analytic_key`: views freezing layers
     /// each draw a copy of the placements (`Pipeline::hide_analytic`).
     pub(in crate::scene) analytic_base: Option<(u64, AnalyticCopy)>,
+    /// The `analytic_base` key whose uploads could not be shared: their
+    /// placements were not recorded (more than one arena, or curve uploads
+    /// split), so no slot can copy them. Views freezing layers over that base
+    /// build their own uploads instead of building the base's again every
+    /// frame.
+    pub(in crate::scene) analytic_base_unshared: Option<u64>,
     /// Those copies, keyed like a slot's `analytic_key`: one copy depends only
     /// on the base and the objects hidden, so views hiding the same objects
     /// draw the copy the first of them made, whatever their scale. Only the
@@ -7540,6 +7548,7 @@ impl MultiPipeline {
             hidden_placements: rustc_hash::FxHashMap::default(),
             text_atlas: None,
             analytic_base: None,
+            analytic_base_unshared: None,
             arena_pool: ArenaPool::default(),
             wire_lod: wire_lod::LevelPool::default(),
         }
@@ -7572,6 +7581,7 @@ impl iced::widget::shader::Pipeline for MultiPipeline {
             hidden_placements: rustc_hash::FxHashMap::default(),
             text_atlas: None,
             analytic_base: None,
+            analytic_base_unshared: None,
             arena_pool: ArenaPool::default(),
             wire_lod: wire_lod::LevelPool::default(),
         }

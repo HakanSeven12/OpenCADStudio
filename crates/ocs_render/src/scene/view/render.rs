@@ -701,6 +701,7 @@ impl Primitive {
             pipeline.shared_overlays.clear();
             pipeline.text_atlas = None;
             pipeline.analytic_base = None;
+            pipeline.analytic_base_unshared = None;
             pipeline.mesh_batch_cache.clear();
             pipeline.block_geometry.clear();
             pipeline.wire_lod.clear();
@@ -2407,8 +2408,11 @@ retained_contributors={}",
                     inner.analytic_key = from_base;
                     inner.analytic_own = true;
                 }
+                let base_unshared = pipeline.analytic_base_unshared == Some(base_want);
                 if let Some(hidden) = base.hidden.as_ref().filter(|_| {
-                    inner.analytic_key != from_base && crate::scene::pipeline::analytic_patch_enabled()
+                    inner.analytic_key != from_base
+                        && !base_unshared
+                        && crate::scene::pipeline::analytic_patch_enabled()
                 }) {
                     if pipeline.analytic_base.as_ref().is_none_or(|(key, _)| *key != base_want) {
                         if inner.analytic_key != base_want || inner.analytic_own {
@@ -2441,7 +2445,20 @@ retained_contributors={}",
                             inner.partition_depth_generation = vp.draw_depth_generation;
                         }
                         // Built here or by this slot's arena build just now.
-                        pipeline.analytic_base = inner.take_analytic().map(|uploads| (base_want, uploads));
+                        let taken = inner.take_analytic();
+                        if taken.is_none() {
+                            // No placements were recorded (several arenas, or
+                            // split curve uploads), so there is nothing to copy:
+                            // the slot now holds the base's uploads under its old
+                            // key. Build this view's own set below instead, and
+                            // stop every view from building the base again each
+                            // frame, which also restarted the block levels of
+                            // detail and so asked for the next frame.
+                            pipeline.analytic_base_unshared = Some(base_want);
+                            inner.analytic_key = u64::MAX;
+                            inner.analytic_own = false;
+                        }
+                        pipeline.analytic_base = taken.map(|uploads| (base_want, uploads));
                     }
                     let copied = pipeline
                         .analytic_base

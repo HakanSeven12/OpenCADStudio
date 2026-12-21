@@ -708,7 +708,9 @@ impl Primitive {
             }
         }
         let profile_memory = !headless && frame_memory_enabled();
+        let mut built_any = false;
         for (i, vp) in self.viewports.iter().enumerate() {
+            let wire_before = pipeline.inners[slots[i]].cached_wire_id;
             let frame_memory = (profile_memory
                 && pipeline.inners[slots[i]].cached_wire_id == u64::MAX
                 && vp.wire_content_id != 0)
@@ -721,6 +723,19 @@ impl Primitive {
             memory_stage("before-viewport");
             pipeline.share_text_atlas(device, queue, slots[i]);
             let _viewport_timer = ViewportTimer(crate::perf::enabled().then(iced::time::Instant::now), i);
+            // Round texture coverage, retaining fractional raster placement.
+            let placement = physical_viewport(
+                Rectangle {
+                    x: (bounds.x + vp.screen_rect.x * bounds.width) * scale,
+                    y: (bounds.y + vp.screen_rect.y * bounds.height) * scale,
+                    width: vp.screen_rect.width * bounds.width * scale,
+                    height: vp.screen_rect.height * bounds.height * scale,
+                },
+                physical_size,
+            );
+            if !headless {
+                pipeline.adopt_idle_targets(device, slots[i], placement.size, &self.scene_owner);
+            }
             // What the wire arena draws: the shared scale-free base when the
             // view has one (and the slot holds storage arenas), else the
             // view's own set. Text, fills and highlights keep the view's.
@@ -1058,16 +1073,6 @@ impl Primitive {
                 inner.slot_owner = self.scene_owner.clone();
                 inner.forget_cached_keys();
             }
-            // Round texture coverage, retaining fractional raster placement.
-            let placement = physical_viewport(
-                Rectangle {
-                    x: (bounds.x + vp.screen_rect.x * bounds.width) * scale,
-                    y: (bounds.y + vp.screen_rect.y * bounds.height) * scale,
-                    width: vp.screen_rect.width * bounds.width * scale,
-                    height: vp.screen_rect.height * bounds.height * scale,
-                },
-                physical_size,
-            );
             let clip_size = placement.size;
             inner.viewport = Some(placement);
             inner.ensure_depth_texture(device, clip_size);
@@ -2543,6 +2548,20 @@ retained_contributors={}",
             if let Some(frame) = frame_memory {
                 pipeline.pending_frame_memory.store(frame, std::sync::atomic::Ordering::Relaxed);
             }
+            // A viewport that built what it draws has just queued its
+            // uploads. Send them now: the GPU copies them while the next
+            // viewport builds, and their staging memory is recycled instead of
+            // a whole sheet's being held until the frame is submitted.
+            if !headless && inner.cached_wire_id != wire_before {
+                built_any = true;
+                queue.submit([]);
+                let _ = device.poll(iced::wgpu::PollType::Poll);
+            }
+        }
+        // The workers that built those viewports go idle holding what they
+        // freed; once the building stops, they give it back.
+        if built_any {
+            ocs_base::memory_trim::trim_soon();
         }
         if !headless {
             let prepare_ms = nav_prepare_started.elapsed().as_secs_f64() * 1000.0;

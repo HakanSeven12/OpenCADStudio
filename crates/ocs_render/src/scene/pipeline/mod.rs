@@ -5330,6 +5330,38 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         }
     }
 
+    /// The size [`Self::ensure_depth_texture`] allocates for a `size` request.
+    pub(in crate::scene) fn target_alloc_size(device: &wgpu::Device, size: Size<u32>) -> Size<u32> {
+        let max_dim = device.limits().max_texture_dimension_2d.max(1);
+        Size::new(
+            round_up_tex(size.width.clamp(1, max_dim), max_dim),
+            round_up_tex(size.height.clamp(1, max_dim), max_dim),
+        )
+    }
+
+    /// Take over `donor`'s render targets, which have the size this slot is
+    /// about to allocate, and give `donor` back the smallest ones. The
+    /// resolve texture holds the donor's last frame, so this slot draws
+    /// again instead of blitting it; the donor does too, should it draw again.
+    fn adopt_render_targets(&mut self, donor: &mut Pipeline, device: &wgpu::Device) {
+        std::mem::swap(&mut self.depth_view, &mut donor.depth_view);
+        std::mem::swap(&mut self.mesh_depth_texture, &mut donor.mesh_depth_texture);
+        std::mem::swap(&mut self.mesh_depth_view, &mut donor.mesh_depth_view);
+        std::mem::swap(&mut self.msaa_view, &mut donor.msaa_view);
+        std::mem::swap(&mut self.resolve_view, &mut donor.resolve_view);
+        std::mem::swap(&mut self.alloc_size, &mut donor.alloc_size);
+        self.wire_highlight_target = None;
+        self.targets_released = false;
+        self.render_sig = u64::MAX;
+        self.rebuild_frame_bind_group(device);
+        self.blit_bind_group = self.resolve_blit_bind_group(device, &self.resolve_view, &self.blit_sampler);
+        // The donor's bind groups still name the views it handed over: point
+        // them at what it holds now before it gives that back.
+        donor.rebuild_frame_bind_group(device);
+        donor.blit_bind_group = donor.resolve_blit_bind_group(device, &donor.resolve_view, &donor.blit_sampler);
+        donor.release_render_targets(device);
+    }
+
     pub(in crate::scene) fn prepare_wire_highlight_overlay(
         &mut self,
         device: &wgpu::Device,
@@ -6019,6 +6051,14 @@ fn gpu_view_budget() -> u64 {
 }
 /// The same under memory pressure.
 const URGENT_IDLE_FRAMES: u64 = 2;
+/// Rendered frames a slot nobody draws keeps its render targets, which are
+/// sized to its viewport and quick to make again (a few milliseconds): only
+/// the frame they hold for a blit is lost, and the slot draws once more on
+/// its way back. The window draws only when something changes, so the
+/// [`SLOT_IDLE_FRAMES`] a slot keeps its uploads can take minutes, and the
+/// targets of a layout left behind (~150 MiB for a full-window slot) would
+/// stay all that time.
+const TARGETS_IDLE_FRAMES: u64 = URGENT_IDLE_FRAMES;
 
 /// What an idle slot gives back ([`idle_release`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -6037,7 +6077,8 @@ enum IdleRelease {
 /// took 0.56-0.77 s a viewport on a sheet of nine. While the device is healthy
 /// it gives back only its render targets; under memory pressure, or once no
 /// layout on screen has left it off the canvas for [`SLOT_IDLE_FRAMES`], it
-/// goes like any other slot.
+/// goes like any other slot. Until then, any idle slot that still holds
+/// render targets gives them back after [`TARGETS_IDLE_FRAMES`].
 fn idle_release(
     idle: u64,
     urgent: bool,
@@ -6051,7 +6092,11 @@ fn idle_release(
         SLOT_IDLE_FRAMES
     };
     if idle < after {
-        IdleRelease::Keep
+        if !urgent && holds_targets && idle >= TARGETS_IDLE_FRAMES {
+            IdleRelease::Targets
+        } else {
+            IdleRelease::Keep
+        }
     } else if off_canvas && !urgent {
         if holds_targets {
             IdleRelease::Targets
@@ -6269,11 +6314,10 @@ impl MultiPipeline {
             let inner = &self.inners[index];
             let holds_targets = inner.alloc_size != Size::new(0, 0) || inner.shadow_full.is_some();
             let idle = now.saturating_sub(self.slot_last_used[index]);
-            if let Some(&(_, whole)) = kept_arenas.iter().find(|&&(kept, _)| kept == index) {
-                // Past the first seats, a kept slot holds on to its uploads;
-                // its render targets, sized to the window, are quick to make
-                // again.
-                if !whole && holds_targets && idle >= SLOT_IDLE_FRAMES {
+            if kept_arenas.iter().any(|&(kept, _)| kept == index) {
+                // A kept slot holds on to its uploads; its render targets,
+                // sized to the window, are quick to make again.
+                if holds_targets && idle >= TARGETS_IDLE_FRAMES {
                     self.inners[index].release_render_targets(device);
                     parked += 1;
                 }
@@ -7079,6 +7123,45 @@ impl MultiPipeline {
             }
         }
         shed
+    }
+
+    /// Before `slot` allocates render targets for `size`, hand it those of a
+    /// slot of the same scene that holds them at that size and that no
+    /// widget has drawn this frame: the layout just left. Its slot would give
+    /// them back two frames later ([`TARGETS_IDLE_FRAMES`]); until then a
+    /// return to a sheet held a full-window set twice (~160 MiB each).
+    pub(in crate::scene) fn adopt_idle_targets(
+        &mut self,
+        device: &wgpu::Device,
+        slot: usize,
+        size: Size<u32>,
+        owner: &std::sync::Weak<()>,
+    ) {
+        let want = Pipeline::target_alloc_size(device, size);
+        let recipient = &self.inners[slot];
+        // Only sizes worth moving: the smallest are what a parked slot holds.
+        if recipient.alloc_size == want || want.width.max(want.height) <= 128 {
+            return;
+        }
+        let now = self.slot_clock;
+        let format = recipient.surface_format;
+        let donor = self.inners.iter().enumerate().position(|(index, inner)| {
+            index != slot
+                && self.slot_last_used[index] < now
+                && inner.alloc_size == want
+                && inner.surface_format == format
+                && inner.slot_owner.ptr_eq(owner)
+        });
+        if let Some(donor) = donor {
+            let (recipient, donor) = if slot < donor {
+                let (low, high) = self.inners.split_at_mut(donor);
+                (&mut low[slot], &mut high[0])
+            } else {
+                let (low, high) = self.inners.split_at_mut(slot);
+                (&mut high[0], &mut low[donor])
+            };
+            recipient.adopt_render_targets(donor, device);
+        }
     }
 
     /// Preserve viewport slots across frames; recycle only cold slots above the limit.

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use bim_drawing::{compare::*, input::*, output::*};
 use document::Handle;
+mod lines;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
@@ -253,6 +254,7 @@ fn kind(v: &Value) -> Result<DerivationKind, String> {
         _ => Err("Unknown snapshot derivation kind".into()),
     }
 }
+#[cfg(test)]
 fn jpresentation(p: &Presentation) -> Value {
     json!({"tone":match p.tone{Tone::Normal=>"normal",Tone::Faint=>"faint"},"style":p.style})
 }
@@ -267,6 +269,7 @@ fn presentation(v: &Value) -> Result<Presentation, String> {
         style: option(get(v, "style")?, string)?,
     })
 }
+#[cfg(test)]
 fn jcontributor(c: &ComparisonContributor) -> Value {
     json!({"object":jkey(&c.object),"part":c.part.as_ref().map(jidentity),"material":c.material.as_ref().map(|m|json!({"source":jid(&m.source),"identity":jidentity(&m.identity)})),"kind":jkind(c.kind),"presentation":jpresentation(&c.presentation)})
 }
@@ -286,6 +289,7 @@ fn contributor(v: &Value) -> Result<ComparisonContributor, String> {
         presentation: presentation(get(v, "presentation")?)?,
     })
 }
+#[cfg(test)]
 fn jline(l: &ComparisonLine) -> Value {
     let mut value = json!({"ends":l.ends_metres,"role":match l.role{ProjectionRole::Cut=>"cut",ProjectionRole::Projected=>"projected"},"contributors":null,"presentation":jpresentation(&l.presentation),"eligibility":jeligibility(&l.eligibility)});
     value["contributors"] = Value::Array(l.contributors.iter().map(jcontributor).collect());
@@ -384,9 +388,7 @@ fn context(v: &Value) -> Result<ComparisonContext, String> {
     })
 }
 fn jview(v: &ComparisonView) -> Value {
-    let mut value = json!({"snapshot_contract_version":v.snapshot_contract_version,"result_id":jid(&v.result_id),"context":jcontext(&v.context),"sources":v.sources.iter().map(|s|json!({"identity":jid(&s.identity),"revision":s.revision})).collect::<Vec<_>>(),"objects":v.objects.iter().map(|o|json!({"key":jkey(&o.key),"eligibility":jeligibility(&o.eligibility),"cut":jwork(o.cut),"projection":jwork(o.projection),"occlusion":jwork(o.occlusion)})).collect::<Vec<_>>(),"lines":null,"completion":match v.completion{Completion::Complete=>"complete",Completion::Partial=>"partial"},"preparation":match v.preparation{PreparationQualification::Qualified=>"qualified",PreparationQualification::UnlocalizedFailure=>"unlocalized-failure"}});
-    value["lines"] = Value::Array(v.lines.iter().map(jline).collect());
-    value
+    json!({"snapshot_contract_version":v.snapshot_contract_version,"result_id":jid(&v.result_id),"context":jcontext(&v.context),"sources":v.sources.iter().map(|s|json!({"identity":jid(&s.identity),"revision":s.revision})).collect::<Vec<_>>(),"objects":v.objects.iter().map(|o|json!({"key":jkey(&o.key),"eligibility":jeligibility(&o.eligibility),"cut":jwork(o.cut),"projection":jwork(o.projection),"occlusion":jwork(o.occlusion)})).collect::<Vec<_>>(),"lines":null,"completion":match v.completion{Completion::Complete=>"complete",Completion::Partial=>"partial"},"preparation":match v.preparation{PreparationQualification::Qualified=>"qualified",PreparationQualification::UnlocalizedFailure=>"unlocalized-failure"}})
 }
 fn view(v: &Value) -> Result<ComparisonView, String> {
     fields(
@@ -597,7 +599,12 @@ pub fn encode_packet(p: &SavedIfcXrefSnapshotV1) -> Result<Vec<u8>, String> {
             .map(jdiagnostics)
             .unwrap_or(Value::Null);
     }
-    let bytes = serde_json::to_vec(&payload).map_err(|e| e.to_string())?;
+    let bytes = lines::encode(&payload, &p.view.lines)?;
+    #[cfg(test)]
+    {
+        payload["view"]["lines"] = Value::Array(p.view.lines.iter().map(jline).collect());
+        assert_eq!(bytes, serde_json::to_vec(&payload).unwrap());
+    }
     if bytes.len() > MAX_PACKET_BYTES {
         return Err("IFC snapshot exceeds 64 MiB".into());
     }

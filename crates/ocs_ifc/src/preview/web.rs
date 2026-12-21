@@ -5,7 +5,9 @@ use super::{
     Full, PlanIndex, PlanModel,
 };
 use crate::{prepared_loader, shared_projection::ProjectedLines};
-use bim_drawing_ifc::worker::WorkerModel;
+mod catalog;
+pub(crate) use catalog::Prepared;
+pub use catalog::{accept_features, needs_features};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -47,6 +49,7 @@ impl<'de> Deserialize<'de> for crate::PlanLine {
 #[derive(Serialize, Deserialize)]
 pub enum Request {
     Open(String),
+    Features,
     Guide,
     Sketch(f64, f64, Option<Extent>),
     Exact(f64, f64, Option<Extent>),
@@ -89,7 +92,8 @@ impl Projection {
 
 #[derive(Serialize, Deserialize)]
 pub enum Reply {
-    Opened(Box<WorkerModel>, Vec<(String, String)>),
+    Opened(Box<catalog::Catalog>, Vec<(String, String)>),
+    Features(String, Vec<catalog::Feature>),
     Guide(Option<(Pixels, [f64; 2])>),
     Sketch(Option<Frame>),
     Exact(Frame, Box<Projection>),
@@ -99,8 +103,7 @@ pub fn opened(reply: Reply, bytes: &[u8]) -> Result<Arc<PlanModel>, String> {
     let Reply::Opened(model, diagnostics) = reply else {
         return Err("Unexpected IFC model response".into());
     };
-    let prepared = model.into_prepared().map_err(|e| e.message)?;
-    prepared_loader::finish(bytes, (prepared, diagnostics)).map(Arc::new)
+    prepared_loader::finish_model(bytes, Prepared::Remote(model), diagnostics).map(Arc::new)
 }
 
 #[derive(Default)]
@@ -116,18 +119,19 @@ impl Scene {
             if self.model.is_some() {
                 return Err("IFC worker already initialized".into());
             }
-            // Transfer one prepared copy to the CAD adapter for insertion and
-            // XREF feature capture. No source parsing or tessellation on the UI.
             let (model, diagnostics) =
                 prepared_loader::prepare(bytes, &label, prepared_loader::Mode::Continuity(None))?;
-            let reply = Reply::Opened(Box::new(model.into()), diagnostics);
-            let result = bincode::serialize(&reply).map_err(|e| e.to_string())?;
-            self.model = Some(opened(reply, bytes)?);
-            return Ok(result);
+            let reply = Reply::Opened(Box::new((&model).into()), diagnostics.clone());
+            self.model = Some(Arc::new(prepared_loader::finish(
+                bytes,
+                (model, diagnostics),
+            )?));
+            return bincode::serialize(&reply).map_err(|e| e.to_string());
         }
         let model = self.model.as_ref().ok_or("Missing IFC model")?;
         let reply = match request {
             Request::Open(_) => unreachable!(),
+            Request::Features => catalog::export(model)?,
             Request::Guide => {
                 if self.index.is_none() {
                     self.index = super::index(model).ok();

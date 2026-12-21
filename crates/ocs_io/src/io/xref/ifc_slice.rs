@@ -17,6 +17,15 @@ pub struct Ready {
     pub read: XrefRead,
 }
 
+#[cfg(target_arch = "wasm32")]
+pub fn watch_attachment(read:&mut XrefRead)->Option<continuity::storage::AttachProof>{
+    let pending=read.ifc_reload.as_mut()?;
+    if pending.baseline.is_some() || pending.bootstrap || pending.restore_only {return None;}
+    let proof=continuity::storage::AttachProof::default();
+    pending.proof=Some(proof.clone());
+    Some(proof)
+}
+
 mod view;
 pub use view::View;
 pub mod continuity;

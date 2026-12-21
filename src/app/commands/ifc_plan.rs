@@ -403,6 +403,11 @@ impl OpenCADStudio {
                     {
                         state.web_placement = Some(crate::ui::window::ifc_plan::WebPlacement::begin());
                     }
+                    #[cfg(target_arch = "wasm32")]
+                    let proofs = {
+                        use ifc_plan::preview::web::{needs_features,Request};
+                        needs_features(&model).then(||state.worker.request(Request::Features,&[]))
+                    };
                     let preview = state.preview.full.take();
                     let ticket = self.start_window_read(IfcPlan);
                     #[cfg(not(target_arch = "wasm32"))]
@@ -416,6 +421,10 @@ impl OpenCADStudio {
                             use crate::app::update::rest;
                             use std::time::Duration;
                             rest(Duration::from_millis(40)).await;
+                            if let Some(reply) = proofs {
+                                ifc_plan::preview::web::accept_features(&model,reply.await?)?;
+                                rest(Duration::from_millis(16)).await;
+                            }
                             let ready = ifc_slice::prepare_preview_attachment(
                                 &model, &path, &view,
                                 preview.ok_or_else(|| crate::tr!("ifc2plan", "failed"))?,

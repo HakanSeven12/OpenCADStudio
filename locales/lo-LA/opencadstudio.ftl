@@ -13651,6 +13651,7 @@ grading-cmd =
     .gr-solid-shading = Solid Shading
     .gr-slope-pattern = Slope Pattern
     .gr-grading-style-2 = Grading Style
+    .gr-select-surface = Select surface:
 
 ui-text =
     .ucs-face-select-a-face-to-draw-on = UCS FACE  Select a face to draw on:

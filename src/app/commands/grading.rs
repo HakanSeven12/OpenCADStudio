@@ -1662,6 +1662,13 @@ impl OpenCADStudio {
                     w.base = k;
                 }
             }
+            // The surface style list's Pick from Drawing: the picked
+            // surface's style.
+            Some(GradingWindow::CreateGroup(w)) if what == "surfstyle" => {
+                if let Some(k) = surface.and_then(|s| c3d::surface_style(doc, Handle::new(s))).and_then(|st| w.styles.iter().position(|x| x.1 == st.value())) {
+                    w.style = k;
+                }
+            }
             Some(GradingWindow::CreateGroup(w)) => {
                 if let Some(k) = w.surfaces.iter().position(|s| Some(s.1) == surface) {
                     w.base = k;
@@ -2015,6 +2022,7 @@ impl OpenCADStudio {
                     (Some(GradingWindow::GradingProps(_)), StyleAct::Pick) => self.grading_pick_start(if fill { "fillstyle" } else { "cutstyle" }),
                     (Some(GradingWindow::GradingProps(_)), act) => self.open_grading_style(fill, act),
                     (Some(GradingWindow::CreateGroup(_)), StyleAct::Copy) => self.copy_group_surface_style(),
+                    (Some(GradingWindow::CreateGroup(_)), StyleAct::Pick) => self.grading_pick_start("surfstyle"),
                     _ => {}
                 }
             }
@@ -2484,6 +2492,7 @@ impl OpenCADStudio {
             view: 0,
             rows,
             layers: doc.layers.iter().map(|l| l.name.clone()).collect(),
+            layer_colors: doc.layers.iter().map(|l| (l.name.clone(), component_rgb(doc, &c3d::ParcelStyleComponent { visible: true, color: document::types::Color::ByLayer, layer: l.handle, linetype: Handle::new(0), lineweight: -1, linetype_scale: 1.0 }).unwrap_or((255, 255, 255)))).collect(),
             linetypes: doc.line_types.iter().map(|l| l.name.clone()).collect(),
             error: None,
         };
@@ -2516,14 +2525,26 @@ impl OpenCADStudio {
             return self.grading_style_ok(false);
         }
         let views = ["Plan", "Model"];
+        // A page of its own size: the window fits it.
+        let mut refit = false;
         match self.dialogs.grading_dialogs.windows.last_mut() {
             Some(GradingWindow::Style(w)) => {
                 w.error = None;
                 let view = w.view;
                 match m {
-                    StyleMsg::Tab(k) => w.tab = k,
+                    StyleMsg::Tab(k) => {
+                        w.tab = k;
+                        refit = true;
+                    }
                     StyleMsg::Name(s) => w.name = s,
                     StyleMsg::Description(a) => w.description.0.perform(a),
+                    StyleMsg::DescriptionText(s) => w.description = Multiline::new(&s),
+                    StyleMsg::CreatedBy(s) => w.created_by = s,
+                    StyleMsg::SizeAt(k, s) => {
+                        if let Some(v) = w.sizes.get_mut(k) {
+                            *v = s;
+                        }
+                    }
                     StyleMsg::SizeType(s) => w.size_type = MARKER_SIZES.iter().position(|x| crate::t!(*x) == s.as_str() || *x == s).unwrap_or(w.size_type),
                     StyleMsg::Size(s) => w.sizes[w.size_type.min(2)] = s,
                     StyleMsg::SlopePattern(b) => w.slope_pattern = b,
@@ -2553,10 +2574,16 @@ impl OpenCADStudio {
             }
             Some(GradingWindow::StyleDetail(w)) => match m {
                 StyleMsg::Detail(s) => w.current = w.names.iter().position(|n| *n == s).unwrap_or(w.current),
-                StyleMsg::DetailTab(k) => w.tab = k,
+                StyleMsg::DetailTab(k) => {
+                    w.tab = k;
+                    refit = true;
+                }
                 _ => {}
             },
             _ => {}
+        }
+        if refit {
+            self.refit_tool_window(ModalKind::Grading);
         }
     }
 
@@ -2618,6 +2645,10 @@ impl OpenCADStudio {
                 }
             }
             c3d::set_grading_style_settings(doc, h, &st, &user, now).map_err(|e| e.to_string())?;
+            // Summary's Created By.
+            if c3d::parcel_style_info(doc, h).is_some_and(|i| i.created_by != w.created_by) {
+                c3d::set_parcel_style_created_by(doc, h, &w.created_by).map_err(|e| e.to_string())?;
+            }
             Ok(h)
         });
         match result {
@@ -3327,6 +3358,7 @@ impl OpenCADStudio {
             (GradingWindow::CreateGroup(_), "tab") => m(G::Tab(value.parse().ok()?)),
             (GradingWindow::CreateGroup(_), "style_menu") => m(G::StyleMenu(on.then_some(false))),
             (GradingWindow::CreateGroup(_), "style_copy") => m(G::StyleAct(false, StyleAct::Copy)),
+            (GradingWindow::CreateGroup(_), "style_pick") => m(G::StyleAct(false, StyleAct::Pick)),
             (GradingWindow::GradingProps(_) | GradingWindow::GroupProps(_), "fold") => m(G::Fold(match value {
                 "description" if matches!(top, GradingWindow::GradingProps(_)) => crate::ui::window::grading_dialogs::Fold::PropsDescription,
                 "styles" => crate::ui::window::grading_dialogs::Fold::PropsStyles,

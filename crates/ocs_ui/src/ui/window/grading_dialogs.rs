@@ -408,6 +408,8 @@ pub struct GradingStyleWindow {
     /// The components by view direction.
     pub rows: Vec<Vec<StyleRow>>,
     pub layers: Vec<String>,
+    /// The layers' colours, for the Color cells of rows by layer.
+    pub layer_colors: Vec<(String, (u8, u8, u8))>,
     pub linetypes: Vec<String>,
     pub error: Option<String>,
 }
@@ -434,8 +436,12 @@ pub enum StyleMsg {
     Tab(usize),
     Name(String),
     Description(iced::widget::text_editor::Action),
+    /// Summary's Description, Created By and marker sizes.
+    DescriptionText(String),
+    CreatedBy(String),
     SizeType(String),
     Size(String),
+    SizeAt(usize, String),
     SlopePattern(bool),
     Pattern(String),
     SlopeRange(bool),
@@ -619,7 +625,7 @@ impl GradingWindow {
             GradingWindow::Flatten(_) => (380, 260),
             GradingWindow::InsertPoint(_) => (380, 280),
             GradingWindow::FromSurface(_) => (420, 380),
-            GradingWindow::Style(_) => (720, 560),
+            GradingWindow::Style(_) => (800, 560),
             GradingWindow::StyleDetail(_) => (460, 560),
         }
     }
@@ -912,7 +918,7 @@ fn view_create_group(w: &CreateGroupWindow, h: Length) -> Element<'_, Message> {
             ]
             .spacing(8);
             if w.style_menu && auto {
-                surface = surface.push(style_menu(false, &[StyleAct::Copy]));
+                surface = surface.push(style_menu(false, &[StyleAct::Copy, StyleAct::Pick]));
             }
             let surface = surface.push(
                 row![
@@ -1062,7 +1068,26 @@ fn view_style(w: &GradingStyleWindow, h: Length) -> Element<'_, Message> {
         3 => {
             let views: Vec<String> = ["Plan", "Model"].iter().map(|v| t!(*v).into_owned()).collect();
             let fp = Length::FillPortion;
-            let cols: [(&str, Length); 7] = [("Component", fp(3)), ("Visible", Length::Fixed(52.0)), ("Layer", fp(3)), ("Color", fp(2)), ("Linetype", fp(3)), ("LT Scale", fp(2)), ("Lineweight", fp(2))];
+            let cols: [(&str, Length); 8] = [("Component", fp(3)), ("Visible", Length::Fixed(52.0)), ("Layer", fp(3)), ("Color", fp(3)), ("Linetype", fp(3)), ("LT Scale", fp(2)), ("Lineweight", fp(2)), ("Plot Style", fp(2))];
+            // The colour a row draws in: its layer's by layer, black by
+            // block, else the colour itself.
+            let swatch = |r: &StyleRow| -> Element<'_, Message> {
+                let k = STYLE_COLORS.iter().position(|n| t!(*n) == r.color.as_str() || *n == r.color).unwrap_or(0);
+                let rgb = match k {
+                    0 => w.layer_colors.iter().find(|l| l.0 == r.layer).map_or((255, 255, 255), |l| l.1),
+                    1 => (0, 0, 0),
+                    k => crate::ui::color_select::math::aci_rgb((k - 1) as u8).unwrap_or((255, 255, 255)),
+                };
+                container(Space::new())
+                    .width(Length::Fixed(10.0))
+                    .height(Length::Fixed(10.0))
+                    .style(move |t: &Theme| container::Style {
+                        background: Some(Background::Color(iced::Color::from_rgb8(rgb.0, rgb.1, rgb.2))),
+                        border: Border { color: t.palette().background.strong.color, width: 1.0, radius: 2.0.into() },
+                        ..container::Style::default()
+                    })
+                    .into()
+            };
             let pick = |current: &str, options: Vec<String>, k: usize, f: StyleField| -> Element<'_, Message> {
                 pick_list(Some(current.to_string()), options, |s: &String| s.clone()).on_select(move |s| msg(gstyle(StyleMsg::Field(k, f, s)))).text_size(10).padding([2, 4]).width(Fill).into()
             };
@@ -1073,10 +1098,12 @@ fn view_style(w: &GradingStyleWindow, h: Length) -> Element<'_, Message> {
                     crate::ui::kit::one_line(small(t!(r.component.as_str()).into_owned())).into(),
                     iced::widget::toggler(r.visible).on_toggle(move |b| msg(gstyle(StyleMsg::Visible(k, b)))).size(14.0).into(),
                     pick(&r.layer, w.layers.clone(), k, StyleField::Layer),
-                    pick(&r.color, STYLE_COLORS.iter().map(|c| t!(*c).into_owned()).collect(), k, StyleField::Color),
+                    row![swatch(r), pick(&r.color, STYLE_COLORS.iter().map(|c| t!(*c).into_owned()).collect(), k, StyleField::Color)].spacing(4).align_y(iced::Center).into(),
                     pick(&r.linetype, w.linetypes.clone(), k, StyleField::Linetype),
                     text_input("", &r.scale).size(10).padding([2, 4]).width(Fill).style(field_style).on_input(move |s| msg(gstyle(StyleMsg::Field(k, StyleField::Scale, s)))).into(),
                     pick(&r.lineweight, STYLE_LINEWEIGHTS.iter().map(|c| t!(*c).into_owned()).collect(), k, StyleField::Lineweight),
+                    // Measured: shown, not editable.
+                    small(t!("ByLayer").into_owned()).style(muted_style).into(),
                 ];
                 table = table.push(iced::widget::Row::with_children(cells.into_iter().zip(cols.iter()).map(|(c, (_, wd))| container(c).width(*wd).into())).spacing(6).align_y(iced::Center));
             }
@@ -1088,34 +1115,37 @@ fn view_style(w: &GradingStyleWindow, h: Length) -> Element<'_, Message> {
             .into()
         }
         4 => {
-            let yes = |b: bool| if b { t!("True").into_owned() } else { t!("False").into_owned() };
-            let group = |title: &'static str, rows: Vec<(&'static str, String)>| card(t!(title).into_owned(), column(rows.into_iter().map(|(l, v)| value_row(t!(l).into_owned(), v))).spacing(5));
+            // Measured: the name, description, creator and marker rows are
+            // edited here too; the dates and the last modifier are not.
+            let edit = |l: &'static str, v: &str, f: Box<dyn Fn(String) -> StyleMsg>| -> Element<'_, Message> {
+                labelled(t!(l).into_owned(), text_input("", v).size(11).padding([3, 8]).width(Fill).style(field_style).on_input(move |s| msg(gstyle(f(s)))))
+            };
+            let description = w.description.text();
             column![
-                group(
-                    "Information",
-                    vec![
-                        ("Name", w.name.clone()),
-                        ("Description", w.description.text()),
-                        ("Created by", w.created_by.clone()),
-                        ("Date created", w.created.clone()),
-                        ("Last modified by", w.modified_by.clone()),
-                        ("Date modified", w.modified.clone()),
-                    ],
+                card(
+                    t!("Information").into_owned(),
+                    column![
+                        edit("Name", &w.name, Box::new(StyleMsg::Name)),
+                        edit("Description", &description, Box::new(StyleMsg::DescriptionText)),
+                        edit("Created by", &w.created_by, Box::new(StyleMsg::CreatedBy)),
+                        value_row(t!("Date created").into_owned(), w.created.clone()),
+                        value_row(t!("Last modified by").into_owned(), w.modified_by.clone()),
+                        value_row(t!("Date modified").into_owned(), w.modified.clone()),
+                    ]
+                    .spacing(5),
                 ),
-                group(
-                    "Marker",
-                    vec![("Size type", sizes[w.size_type.min(2)].clone()), ("Percentage of Screen", w.sizes[0].clone()), ("Plotted Size", w.sizes[1].clone()), ("Fixed Size", w.sizes[2].clone())],
+                card(
+                    t!("Marker").into_owned(),
+                    column![
+                        labelled(t!("Size type").into_owned(), pick_list(Some(sizes[w.size_type.min(2)].clone()), sizes.clone(), |s: &String| s.clone()).on_select(|s| msg(gstyle(StyleMsg::SizeType(s)))).text_size(11).padding([3, 8]).width(Fill)),
+                        edit("Percentage of Screen", &w.sizes[0], Box::new(|s| StyleMsg::SizeAt(0, s))),
+                        edit("Plotted Size", &w.sizes[1], Box::new(|s| StyleMsg::SizeAt(1, s))),
+                        edit("Fixed Size", &w.sizes[2], Box::new(|s| StyleMsg::SizeAt(2, s))),
+                    ]
+                    .spacing(5),
                 ),
-                group(
-                    "Slope Pattern Style",
-                    vec![
-                        ("Slope pattern", yes(w.slope_pattern)),
-                        ("Pattern style", if w.slope_pattern { w.patterns.get(w.pattern).map(|p| p.0.clone()).unwrap_or_default() } else { t!("None").into_owned() }),
-                        ("Slope range", yes(w.slope_range)),
-                        ("Minimum", w.slope_min.clone()),
-                        ("Maximum", w.slope_max.clone()),
-                    ],
-                ),
+                // Measured: the group shows no rows.
+                card(t!("Slope Pattern Style").into_owned(), Space::new().height(Length::Fixed(0.0))),
             ]
             .spacing(10)
             .into()

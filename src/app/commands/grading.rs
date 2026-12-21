@@ -3070,7 +3070,9 @@ impl OpenCADStudio {
             .collect();
         let wires = self.tabs[i].scene.wires_for_entities(&ents);
         self.tabs[i].scene.set_temp_graphics(wires);
-        self.dialogs.grading_dialogs.elevations.marked = true;
+        let e = &mut self.dialogs.grading_dialogs.elevations;
+        e.marked = true;
+        e.marks_epoch = self.tabs[i].scene.epochs.geometry_epoch;
     }
 
     /// The Grading Elevation Editor's rows.

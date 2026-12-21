@@ -524,6 +524,9 @@ pub struct ElevationEditor {
     pub open: bool,
     /// Its marks are on the drawing (the drawing's temporary graphics).
     pub marked: bool,
+    /// The drawing's geometry epoch the marks were drawn at: an edit made
+    /// anywhere else (undo, redo, a grip) draws them again.
+    pub marks_epoch: u64,
     pub feature: Option<u64>,
     pub selected: Vec<usize>,
     pub increment: String,

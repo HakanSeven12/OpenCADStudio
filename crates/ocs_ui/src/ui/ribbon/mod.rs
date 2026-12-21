@@ -99,7 +99,7 @@ fn dropdown_breaks(id: &str) -> &'static [&'static str] {
 
 fn hash_tool_layout(tool: &ToolDef, hasher: &mut impl Hasher) {
     tool.id.hash(hasher);
-    t!(tool.label).as_ref().hash(hasher);
+    crate::ui::popup::view_direction_popup::tool_label(tool.id, tool.label).as_ref().hash(hasher);
 }
 
 fn hash_item_layout(item: &RibbonItem, hasher: &mut impl Hasher) {

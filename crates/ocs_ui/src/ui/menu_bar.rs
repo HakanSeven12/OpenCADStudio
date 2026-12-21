@@ -1010,7 +1010,7 @@ pub fn entry_for_line(line: &str) -> Option<(String, Option<&'static [u8]>)> {
     fn walk(entries: &'static [Entry], line: &str) -> Option<(String, Option<&'static [u8]>)> {
         entries.iter().find_map(|entry| match *entry {
             Cmd(label, cmd, _) if cmd.eq_ignore_ascii_case(line) => {
-                Some((crate::t!(label).into_owned(), command_icon(cmd)))
+                Some((crate::ui::popup::view_direction_popup::tool_label(cmd, label).into_owned(), command_icon(cmd)))
             }
             Sub(_, entries) => walk(entries, line),
             _ => None,
@@ -1029,7 +1029,7 @@ pub fn search_entries() -> Vec<SearchEntry> {
                 // The menu greys out what has no command yet; search leaves
                 // it out rather than offer it as runnable.
                 Cmd(label, line, _) if implemented(line) => out.push(SearchEntry {
-                    label: crate::t!(label).into_owned(),
+                    label: crate::ui::popup::view_direction_popup::tool_label(line, label).into_owned(),
                     path: path.to_string(),
                     line,
                     icon: command_icon(line),
@@ -1138,7 +1138,7 @@ fn rows(
                     .join("   ");
                 Row::Cmd {
                     icon: command_icon(command),
-                    label: crate::t!(label).into_owned(),
+                    label: crate::ui::popup::view_direction_popup::tool_label(command, label).into_owned(),
                     tail,
                     on_press: implemented(command)
                         .then(|| Box::new(Message::MenuCommand(command.to_string()))),

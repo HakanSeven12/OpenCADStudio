@@ -810,7 +810,7 @@ fn labeled_tool<'a>(
     let active = is_active_tool(t.id, active_tool, &state);
     let event = t.event.clone();
     let tool_id = t.id.to_string();
-    let label = t!(t.label).into_owned();
+    let label = crate::ui::popup::view_direction_popup::tool_label(t.id, t.label).into_owned();
     let tip_text = tool_tip_text(&label, tip_command(t));
     // One row: a label's line break becomes a space.
     let label = label.replace('\n', " ");
@@ -896,7 +896,7 @@ fn small_button<'a>(
             let active = is_active_tool(t.id, active_tool, &state);
             let event = t.event.clone();
             let tool_id = t.id.to_string();
-            let tip_text = tool_tip_text(&t!(t.label), tip_command(t));
+            let tip_text = tool_tip_text(&crate::ui::popup::view_direction_popup::tool_label(t.id, t.label), tip_command(t));
             let btn = button(make_icon(t.icon, SMALL_ICON))
                 .on_press_maybe(
             tool_enabled(&tool_id).then(|| Message::Ribbon(RibbonMsg::ToolClick { tool_id, event })),
@@ -1321,7 +1321,7 @@ fn tool_row<'a>(tools: &[ToolDef], active_tool: &Option<String>) -> Element<'a, 
                 active_tool.as_deref() == Some(t.id)
                     || super::text_editor::lit(t.id)
                     || super::hatch_tab::lit(t.id);
-            let tip = t!(t.label);
+            let tip = crate::ui::popup::view_direction_popup::tool_label(t.id, t.label);
             let event = t.event.clone();
             let icon_el: Element<Message> = make_icon(t.icon, SMALL_ICON);
             let msg = module_event_to_message(event);
@@ -1401,7 +1401,7 @@ fn large_item<'a>(
             let active = is_active_tool(t.id, active_tool, &state);
             let event = t.event.clone();
             let tool_id = t.id.to_string();
-            let label = t!(t.label).into_owned();
+            let label = crate::ui::popup::view_direction_popup::tool_label(t.id, t.label).into_owned();
             let tip_text = tool_tip_text(&label, tip_command(t));
             let btn = button(
                 column![

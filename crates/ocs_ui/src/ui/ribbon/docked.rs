@@ -278,7 +278,7 @@ impl Ribbon {
                     buttons.push(match dropdown {
                         None => face,
                         Some(id) => {
-                            let label = crate::t!(tool.label).into_owned();
+                            let label = crate::ui::popup::view_direction_popup::tool_label(tool.id, tool.label).into_owned();
                             let arrow = arrow_button(id.to_string(), id, label, across, tip);
                             if across {
                                 row![face, arrow].into()

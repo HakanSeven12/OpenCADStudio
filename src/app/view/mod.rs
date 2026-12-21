@@ -7227,7 +7227,36 @@ fn recent_tiles<'a>(
                 .width(Fill)
                 .height(Fill)
                 .into(),
-            None => crate::ui::icons::themed_secondary(crate::ui::icons::DOC, 28.0),
+            // No preview yet: the document icon over a badge naming the
+            // file type, in the theme's colours; the preview replaces it
+            // once it loads.
+            None => {
+                let kind = path
+                    .extension()
+                    .map(|e| e.to_string_lossy().to_uppercase())
+                    .unwrap_or_default();
+                let icon = crate::ui::icons::themed_secondary(crate::ui::icons::DOC, if large { 44.0 } else { 24.0 });
+                if kind.is_empty() {
+                    icon
+                } else {
+                    let badge = container(text(kind).size(crate::ui::style::text::UI_SMALL))
+                        .padding([1.0, 6.0])
+                        .style(|theme: &Theme| container::Style {
+                            background: Some(Background::Color(crate::ui::style::chrome::surface(theme))),
+                            text_color: Some(crate::ui::style::chrome::text(theme)),
+                            border: Border {
+                                color: crate::ui::style::chrome::border(theme),
+                                width: crate::ui::style::kit_metrics::line(),
+                                radius: 3.0.into(),
+                            },
+                            ..Default::default()
+                        });
+                    column![icon, badge]
+                        .spacing(crate::ui::style::start_metrics::GAP_XS)
+                        .align_x(iced::Center)
+                        .into()
+                }
+            }
         };
         // The padding keeps the picture inside the frame's border line, which
         // a full-size thumbnail otherwise covers (#4886).

@@ -1317,15 +1317,25 @@ pub fn raise(document: &mut Document, group: Handle, dz: f64) -> Result<usize, S
     // Every footprint is read first: refused, nothing moved, when one cannot be.
     let mut moved = Vec::new();
     for &f in &footprints {
-        let vertices = c3d::feature_line_vertices(document, f)
-            .ok_or("a footprint is not a feature line whose elevations can be changed")?;
+        let lot_line = document.get_entity(f).and_then(tie::arch).is_some_and(|a| a.dxf_name == "AECC_PARCEL_SEGMENT");
+        let vertices = match lot_line {
+            true => None,
+            false => Some(c3d::feature_line_vertices(document, f).ok_or("a footprint is not a feature line whose elevations can be changed")?),
+        };
         moved.push((f, vertices));
     }
-    for (f, mut vertices) in moved {
-        for v in &mut vertices {
-            v.point.z += dz;
+    for (f, vertices) in moved {
+        match vertices {
+            // A lot line's points are its run in the site's container
+            // (measured: the parcel's line raised with the group).
+            None => c3d::create::raise_lot_line(document, f, dz).map_err(tie::refused)?,
+            Some(mut vertices) => {
+                for v in &mut vertices {
+                    v.point.z += dz;
+                }
+                c3d::set_feature_line_vertices(document, f, &vertices).map_err(tie::refused)?;
+            }
         }
-        c3d::set_feature_line_vertices(document, f, &vertices).map_err(tie::refused)?;
     }
     // An infill lies on the footprints round it, so it rises with them
     // (measured: pad and infill raised 1.000m adds the infill's 1600 m³).

@@ -126,9 +126,49 @@ impl Parameter {
             && match kind {
                 Kind::Move => self.is_move_target(),
                 Kind::Flip => self.is_flip_target(),
+                // A Stretch carries the points of another parameter that its
+                // frame holds, and that parameter's actions follow (#5344).
+                Kind::Stretch => self.point || self.linear || self.flip,
                 _ => false,
             }
     }
+}
+
+fn stretch_parameter_target(doc: &Document, definition: Handle, source: i32, handle: Handle) -> bool {
+    all_parameters(doc, definition)
+        .iter()
+        .any(|p| p.handle == handle && p.is_action_target(Kind::Stretch, source))
+}
+
+/// The drawing objects among `targets` (the rest are parameters).
+fn entity_targets(doc: &Document, targets: &[Handle]) -> Vec<Handle> {
+    targets.iter().copied().filter(|h| doc.get_entity(*h).is_some()).collect()
+}
+
+/// One binding per parameter `targets` names: the points of it (0 = base,
+/// 1 = end) that the Stretch frame holds.
+fn stretch_parameter_codes(
+    doc: &Document,
+    definition: Handle,
+    source: i32,
+    action: &BlockStretchAction,
+    targets: &[Handle],
+) -> Vec<document::objects::BlockStretchCode> {
+    all_parameters(doc, definition)
+        .into_iter()
+        .filter(|q| targets.contains(&q.handle) && q.is_action_target(Kind::Stretch, source))
+        .filter_map(|q| {
+            let indexes: Vec<i32> = [(0, q.base), (1, q.end)]
+                .into_iter()
+                .filter(|(_, at)| stretch::frame_holds(action, *at))
+                .map(|(index, _)| index)
+                .collect();
+            (!indexes.is_empty()).then_some(document::objects::BlockStretchCode {
+                code: q.id,
+                indexes,
+            })
+        })
+        .collect()
 }
 
 fn flip_parameter_target(doc: &Document, definition: Handle, source: i32, handle: Handle) -> bool {
@@ -800,11 +840,12 @@ pub fn create_with_frame_points(
             match kind {
                 Kind::Move => chains::frame_target(doc, definition, p.id, *h).is_none(),
                 Kind::Flip => !flip_parameter_target(doc, definition, p.id, *h),
+                Kind::Stretch => !stretch_parameter_target(doc, definition, p.id, *h),
                 _ => true,
             }
         }
     }) {
-        return Err(if matches!(kind, Kind::Move | Kind::Flip) {
+        return Err(if matches!(kind, Kind::Move | Kind::Flip | Kind::Stretch) {
             "Select supported targets belonging to this block."
         } else {
             "Select lines, lightweight polylines, arcs, circles, ellipses, points or text belonging to this block."
@@ -828,7 +869,7 @@ pub fn create_with_frame_points(
         }
         Some(stretch::bind_frame(
             doc,
-            targets,
+            &entity_targets(doc, targets),
             frame.ok_or("Specify a stretch frame before selecting objects.")?,
             p.end.z,
         )?)
@@ -899,7 +940,7 @@ pub fn create_with_frame_points(
         })),
         Kind::Stretch => {
             let (points, handles) = stretch_binding.unwrap();
-            DynamicBlockData::StretchAction(Box::new(BlockStretchAction {
+            let mut stretch = BlockStretchAction {
                 action,
                 connections: move_connections(&p, xy_key_point),
                 points,
@@ -910,7 +951,9 @@ pub fn create_with_frame_points(
                     angle_offset: 0.,
                     flags: 0,
                 },
-            }))
+            };
+            stretch.codes = stretch_parameter_codes(doc, definition, p.id, &stretch, targets);
+            DynamicBlockData::StretchAction(Box::new(stretch))
         }
         Kind::PolarStretch => {
             let (points, bindings) = polar_binding.unwrap();
@@ -1081,8 +1124,10 @@ pub fn editable_action_targets(
                 Some(*handle)
             } else if kind == Kind::Move {
                 chains::frame_target(doc, definition, parameter_id, *handle)
-            } else if kind == Kind::Flip
-                && flip_parameter_target(doc, definition, parameter_id, *handle)
+            } else if (kind == Kind::Flip
+                && flip_parameter_target(doc, definition, parameter_id, *handle))
+                || (kind == Kind::Stretch
+                    && stretch_parameter_target(doc, definition, parameter_id, *handle))
             {
                 Some(*handle)
             } else {
@@ -1132,6 +1177,7 @@ pub fn retarget_frame_points(
             match kind {
                 Kind::Move => chains::frame_target(doc, definition, id, *h).is_none(),
                 Kind::Flip => !flip_parameter_target(doc, definition, id, *h),
+                Kind::Stretch => !stretch_parameter_target(doc, definition, id, *h),
                 _ => true,
             }
         }
@@ -1190,7 +1236,8 @@ pub fn retarget_frame_points(
                 .z;
             stretch::validate_options(a)?;
             if let Some(corners) = frame {
-                let (points, handles) = stretch::bind_frame(doc, &targets, corners, plane)?;
+                let (points, handles) =
+                    stretch::bind_frame(doc, &entity_targets(doc, &targets), corners, plane)?;
                 a.points = points;
                 a.handles = handles;
             } else {
@@ -1201,12 +1248,22 @@ pub fn retarget_frame_points(
                 let added = targets
                     .iter()
                     .copied()
-                    .filter(|h| !old_targets.contains(h))
+                    .filter(|h| !old_targets.contains(h) && doc.get_entity(*h).is_some())
                     .collect::<Vec<_>>();
                 a.handles
                     .extend(stretch::bind_existing(doc, &added, &a.points, plane)?);
                 a.handles.sort_by_key(|h| h.handle);
             }
+            // The carried parameters' bindings follow the new selection and
+            // frame; any other binding (a base point) stays.
+            let carried: Vec<i32> = all_parameters(doc, definition)
+                .into_iter()
+                .filter(|q| q.is_action_target(Kind::Stretch, id))
+                .map(|q| q.id)
+                .collect();
+            a.codes.retain(|code| !carried.contains(&code.code));
+            let codes = stretch_parameter_codes(doc, definition, id, a, &targets);
+            a.codes.extend(codes);
             a.action.dependencies = targets;
         }
         DynamicBlockData::PolarStretchAction(a) => {
@@ -2222,8 +2279,15 @@ fn evaluate_impl(
                 )
         });
         let transported_off = transported.get(&q.handle).copied().unwrap_or_default();
-        let (q_ctx, own_base, own_end) =
-            if transported_off.0 != DVec3::ZERO
+        // Chain Actions: a parameter an earlier Stretch carried fires its
+        // own actions with that movement (#5344); without it, they act on
+        // the parameter's own change only.
+        let chained = (transported_off.0 != DVec3::ZERO || transported_off.1 != DVec3::ZERO)
+            && chains_actions(baseline, q.handle);
+        let (q_ctx, own_base, own_end) = if chained {
+            let own_base = base + transported_off.0;
+            (q.clone(), own_base, own_base + (end - base) + transported_off.1 - transported_off.0)
+        } else if transported_off.0 != DVec3::ZERO
                 || transported_off.1 != DVec3::ZERO
                 || shared_pivot
                 || codes_target
@@ -2853,6 +2917,22 @@ fn stretch_transports(
         });
     }
     out
+}
+
+/// A parameter's Chain Actions flag.
+fn chains_actions(doc: &Document, handle: Handle) -> bool {
+    let Some(ObjectType::DynamicBlock(object)) = doc.objects.get(&handle) else {
+        return false;
+    };
+    match &object.data {
+        DynamicBlockData::LinearParameter(p) => p.parameter.parameter.chain_actions,
+        DynamicBlockData::PolarParameter(p) => p.parameter.parameter.chain_actions,
+        DynamicBlockData::XYParameter(p) => p.parameter.parameter.chain_actions,
+        DynamicBlockData::RotationParameter(p) => p.parameter.parameter.chain_actions,
+        DynamicBlockData::PointParameter(p) => p.parameter.parameter.chain_actions,
+        DynamicBlockData::FlipParameter(p) => p.parameter.parameter.chain_actions,
+        _ => false,
+    }
 }
 
 fn supported_parameter(doc: &Document, handle: Handle) -> bool {

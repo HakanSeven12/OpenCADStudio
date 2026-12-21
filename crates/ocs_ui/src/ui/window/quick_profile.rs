@@ -16,26 +16,25 @@ use iced::keyboard;
 use iced::widget::canvas;
 use iced::widget::{column, container, row, text, text_input, Space};
 use iced::{Color, Element, Fill, Point, Rectangle, Theme};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The pallet's icon (the surface profile tool's).
 pub const ICON: &[u8] = include_bytes!("../../../../../assets/icons/civil/surfaceprofile.svg");
 
-/// The pallet's state. The section belongs to the tab it was taken in.
+/// One section with everything about how it is looked at: one tab of the
+/// pallet. It belongs to the drawing tab it was taken in.
 #[derive(Debug, Clone)]
-pub struct QuickProfilePalette {
-    pub show: bool,
+pub struct Profile {
+    pub id: u32,
+    /// `pview1`, `pview2` ...: the smallest number free in its drawing.
+    pub name: String,
+    /// The drawing tab the section was taken in.
     pub tab: u64,
-    pub section: Option<Section>,
-    /// The surface list is open (its bar opens and closes it).
-    pub list_open: bool,
+    pub section: Section,
     /// Surfaces ticked off, by handle.
     pub hidden: BTreeSet<u64>,
     /// Which part of the section the chart shows, and how stretched.
     pub view: ProfileView,
-    pub grade_style: GradeStyle,
-    /// Shortest piece given its own grade, as typed.
-    pub min_length: String,
     /// The surfaces whose difference (A − B) is shown, by handle.
     pub a: Option<u64>,
     pub b: Option<u64>,
@@ -43,35 +42,11 @@ pub struct QuickProfilePalette {
     pub cursor: Option<f64>,
 }
 
-impl Default for QuickProfilePalette {
-    fn default() -> Self {
-        Self {
-            show: false,
-            tab: 0,
-            section: None,
-            list_open: false,
-            hidden: BTreeSet::new(),
-            view: ProfileView::default(),
-            grade_style: GradeStyle::Percent,
-            min_length: "1".into(),
-            a: None,
-            b: None,
-            cursor: None,
-        }
-    }
-}
-
-impl QuickProfilePalette {
-    /// The shortest piece given its own grade, 0 while the field reads no number.
-    pub fn min_length(&self) -> f64 {
-        self.min_length.trim().parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(0.0)
-    }
-
+impl Profile {
     /// What there is to show: the section's length and the elevations of the
     /// surfaces ticked on. `None` while there is nothing.
     fn extent(&self) -> Option<Extent> {
-        let section = self.section.as_ref()?;
-        Some(Extent { length: section.length, z: z_range(self, section)? })
+        Some(Extent { length: self.section.length, z: z_range(self)? })
     }
 
     /// How the chart of this size maps the section.
@@ -79,28 +54,13 @@ impl QuickProfilePalette {
         Some(self.view.frame(size, self.extent()?))
     }
 
-    /// A new section: all of it in view, every surface shows, the ones the
-    /// line crosses first, and the first two are A and B.
-    pub fn open(&mut self, tab: u64, mut section: Section) {
-        section.surfaces.sort_by_key(|s| s.runs.is_empty());
-        self.hidden.clear();
-        self.a = section.surfaces.first().map(|s| s.handle.value());
-        self.b = section.surfaces.get(1).map(|s| s.handle.value());
-        self.tab = tab;
-        self.section = Some(section);
-        self.view.show_all();
-        self.cursor = None;
-        self.show = true;
-    }
-
-    pub fn update(&mut self, msg: QuickProfileMsg) {
+    fn update(&mut self, msg: QuickProfileMsg) {
         match msg {
             QuickProfileMsg::Toggle(h) => {
                 if !self.hidden.remove(&h) {
                     self.hidden.insert(h);
                 }
             }
-            QuickProfileMsg::List => self.list_open = !self.list_open,
             QuickProfileMsg::Exaggeration(v) => self.view.exaggeration = v,
             QuickProfileMsg::Zoom { at, size, notches } => {
                 if let Some(extent) = self.extent() {
@@ -118,12 +78,119 @@ impl QuickProfilePalette {
                 }
             }
             QuickProfileMsg::ShowAll => self.view.show_all(),
-            QuickProfileMsg::MinLength(v) => self.min_length = v,
-            QuickProfileMsg::GradeStyle(s) => self.grade_style = s,
             QuickProfileMsg::A(h) => self.a = Some(h),
             QuickProfileMsg::B(h) => self.b = Some(h),
             QuickProfileMsg::Cursor(c) => self.cursor = c,
+            _ => {}
+        }
+    }
+}
+
+/// The pallet's state: the profiles of every drawing, and the settings they
+/// share.
+#[derive(Debug, Clone)]
+pub struct QuickProfilePalette {
+    pub show: bool,
+    /// Every profile, in the order of their tabs.
+    pub profiles: Vec<Profile>,
+    /// The profile in front in each drawing tab, by id.
+    front: BTreeMap<u64, u32>,
+    next_id: u32,
+    /// The surface list is open (its bar opens and closes it).
+    pub list_open: bool,
+    pub grade_style: GradeStyle,
+    /// Shortest piece given its own grade, as typed.
+    pub min_length: String,
+}
+
+impl Default for QuickProfilePalette {
+    fn default() -> Self {
+        Self { show: false, profiles: Vec::new(), front: BTreeMap::new(), next_id: 1, list_open: false, grade_style: GradeStyle::Percent, min_length: "1".into() }
+    }
+}
+
+impl QuickProfilePalette {
+    /// The shortest piece given its own grade, 0 while the field reads no number.
+    pub fn min_length(&self) -> f64 {
+        self.min_length.trim().parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(0.0)
+    }
+
+    /// The profiles of drawing tab `tab`, in tab order.
+    pub fn profiles(&self, tab: u64) -> impl Iterator<Item = &Profile> {
+        self.profiles.iter().filter(move |p| p.tab == tab)
+    }
+
+    /// The profile in front in drawing tab `tab`.
+    pub fn profile(&self, tab: u64) -> Option<&Profile> {
+        let id = self.front.get(&tab)?;
+        self.profiles.iter().find(|p| p.id == *id)
+    }
+
+    pub fn profile_mut(&mut self, tab: u64) -> Option<&mut Profile> {
+        let id = *self.front.get(&tab)?;
+        self.profiles.iter_mut().find(|p| p.id == id)
+    }
+
+    /// A new section in a new tab in front: all of it in view, every surface
+    /// shows, the ones the line crosses first, and the first two are A and B.
+    /// It keeps the exaggeration of the profile that was in front.
+    pub fn open(&mut self, tab: u64, mut section: Section) -> u32 {
+        section.surfaces.sort_by_key(|s| s.runs.is_empty());
+        let exaggeration = self.profile(tab).map_or_else(|| ProfileView::default().exaggeration, |p| p.view.exaggeration.clone());
+        let taken: BTreeSet<String> = self.profiles(tab).map(|p| p.name.clone()).collect();
+        let name = (1..).map(|n| format!("pview{n}")).find(|n| !taken.contains(n)).unwrap_or_default();
+        let id = self.next_id;
+        self.next_id += 1;
+        self.profiles.push(Profile {
+            id,
+            name,
+            tab,
+            a: section.surfaces.first().map(|s| s.handle.value()),
+            b: section.surfaces.get(1).map(|s| s.handle.value()),
+            section,
+            hidden: BTreeSet::new(),
+            view: ProfileView { exaggeration, place: None },
+            cursor: None,
+        });
+        self.front.insert(tab, id);
+        self.show = true;
+        id
+    }
+
+    /// Closes profile `id`; the tab next to it comes to the front.
+    fn close(&mut self, id: u32) {
+        let Some(k) = self.profiles.iter().position(|p| p.id == id) else { return };
+        let tab = self.profiles.remove(k).tab;
+        if self.front.get(&tab) == Some(&id) {
+            let next = self.profiles[k..].iter().chain(self.profiles[..k].iter().rev()).find(|p| p.tab == tab).map(|p| p.id);
+            match next {
+                Some(n) => self.front.insert(tab, n),
+                None => self.front.remove(&tab),
+            };
+        }
+    }
+
+    /// Applies `msg` from the pallet shown over drawing tab `tab`.
+    pub fn update(&mut self, tab: u64, msg: QuickProfileMsg) {
+        match msg {
+            QuickProfileMsg::List => self.list_open = !self.list_open,
+            QuickProfileMsg::MinLength(v) => self.min_length = v,
+            QuickProfileMsg::GradeStyle(s) => self.grade_style = s,
+            QuickProfileMsg::Select(id) => {
+                if self.profiles(tab).any(|p| p.id == id) {
+                    if let Some(p) = self.profile_mut(tab) {
+                        p.cursor = None;
+                    }
+                    self.front.insert(tab, id);
+                }
+            }
+            QuickProfileMsg::Close(id) => self.close(id),
             QuickProfileMsg::Again => {}
+            m => {
+                if let Some(p) = self.profile_mut(tab) {
+                    p.update(m);
+                }
+            }
         }
     }
 }
@@ -150,6 +217,10 @@ pub enum QuickProfileMsg {
     B(u64),
     /// The chainage under the cursor in the chart (`None` off it).
     Cursor(Option<f64>),
+    /// Bring a profile's tab to the front.
+    Select(u32),
+    /// Close a profile's tab.
+    Close(u32),
     /// Take another section (runs QUICKPROFILE).
     Again,
 }
@@ -168,13 +239,14 @@ pub fn surface_color(k: usize) -> Color {
 pub fn view<'a>(palette: &'a QuickProfilePalette, tab: u64, width: f32, chrome: crate::ui::dock::Chrome) -> Element<'a, Message> {
     let title_bar = crate::ui::dock::title_bar(PanelId::QuickProfile, crate::t!("Quick Profile").into_owned(), chrome);
     let again = kit::text_button(crate::tr!("quick-profile", "new-section"), Some(msg(QuickProfileMsg::Again)), true);
-    let Some(section) = palette.section.as_ref().filter(|_| palette.tab == tab) else {
+    let Some(profile) = palette.profile(tab) else {
         return kit::palette(
             title_bar,
             column![kit::band(row![again, Space::new().width(Fill)]), kit::empty_state(crate::tr!("quick-profile", "empty"))],
             width,
         );
     };
+    let section = &profile.section;
     let percent = palette.grade_style == GradeStyle::Percent;
     let tools = row![
         again,
@@ -193,7 +265,7 @@ pub fn view<'a>(palette: &'a QuickProfilePalette, tab: u64, width: f32, chrome: 
         .align_y(iced::Center)
     };
     let settings = column![
-        field(crate::tr!("quick-profile", "exaggeration"), &palette.view.exaggeration, QuickProfileMsg::Exaggeration),
+        field(crate::tr!("quick-profile", "exaggeration"), &profile.view.exaggeration, QuickProfileMsg::Exaggeration),
         field(crate::tr!("quick-profile", "min-length"), &palette.min_length, QuickProfileMsg::MinLength),
     ]
     .spacing(4);
@@ -201,7 +273,7 @@ pub fn view<'a>(palette: &'a QuickProfilePalette, tab: u64, width: f32, chrome: 
     let mut list = column![].spacing(2);
     for (k, s) in section.surfaces.iter().enumerate() {
         let h = s.handle.value();
-        let shown = !palette.hidden.contains(&h);
+        let shown = !profile.hidden.contains(&h);
         let swatch = container(Space::new().width(14).height(3)).style(move |_: &Theme| container::Style { background: Some(surface_color(k).into()), ..Default::default() });
         let name = if s.name.is_empty() { format!("{h:X}") } else { s.name.clone() };
         let empty = s.runs.is_empty();
@@ -211,16 +283,16 @@ pub fn view<'a>(palette: &'a QuickProfilePalette, tab: u64, width: f32, chrome: 
                 kit::form::check(label, shown, Some(msg(QuickProfileMsg::Toggle(h)))),
                 Space::new().width(Fill),
                 swatch,
-                kit::text_button("A", Some(msg(QuickProfileMsg::A(h))), palette.a == Some(h)),
-                kit::text_button("B", Some(msg(QuickProfileMsg::B(h))), palette.b == Some(h)),
+                kit::text_button("A", Some(msg(QuickProfileMsg::A(h))), profile.a == Some(h)),
+                kit::text_button("B", Some(msg(QuickProfileMsg::B(h))), profile.b == Some(h)),
             ]
             .spacing(6)
             .align_y(iced::Center),
         );
     }
 
-    let chart = canvas::Canvas::new(Chart { palette, section }).width(Fill).height(Fill);
-    let readout = text(readout(palette, section)).size(12);
+    let chart = canvas::Canvas::new(Chart { palette, profile }).width(Fill).height(Fill);
+    let readout = text(readout(profile)).size(12);
     // With many surfaces the list and the readout scroll: the chart takes
     // the height they leave.
     let crossed = section.surfaces.iter().filter(|s| !s.runs.is_empty()).count();
@@ -230,7 +302,20 @@ pub fn view<'a>(palette: &'a QuickProfilePalette, tab: u64, width: f32, chrome: 
         surfaces = surfaces.push(container(kit::scroll_area(list)).height(iced::Length::Fit.max(LIST_HEIGHT)));
     }
     let readout = container(kit::scroll_area(readout)).height(iced::Length::Fit.max(READOUT_HEIGHT));
-    let body = column![kit::band(tools), container(column![settings, surfaces].spacing(6)).padding([4, 8]), container(chart).height(Fill), container(readout).padding([2, 8])];
+    // The tabs, once there are two profiles: a name to bring it to the
+    // front and a cross to close it.
+    let tabs = (palette.profiles(tab).count() > 1).then(|| {
+        let tabs = palette.profiles(tab).map(|p| {
+            let front = p.id == profile.id;
+            row![kit::text_button(p.name.clone(), Some(msg(QuickProfileMsg::Select(p.id))), front), kit::text_button("×", Some(msg(QuickProfileMsg::Close(p.id))), front)].into()
+        });
+        kit::band(row(tabs.collect::<Vec<Element<'a, Message>>>()).spacing(8).wrap())
+    });
+    let mut body = column![];
+    if let Some(tabs) = tabs {
+        body = body.push(tabs);
+    }
+    let body = body.push(column![kit::band(tools), container(column![settings, surfaces].spacing(6)).padding([4, 8]), container(chart).height(Fill), container(readout).padding([2, 8])]);
     kit::palette(title_bar, body, width)
 }
 
@@ -241,18 +326,19 @@ const READOUT_HEIGHT: f32 = 64.0;
 
 /// The line under the chart: the chainage under the cursor, each shown
 /// surface's elevation there and A − B.
-pub fn readout(palette: &QuickProfilePalette, section: &Section) -> String {
-    let Some(c) = palette.cursor else {
+pub fn readout(profile: &Profile) -> String {
+    let section = &profile.section;
+    let Some(c) = profile.cursor else {
         return format!("{} {:.3}", crate::tr!("quick-profile", "length"), section.length);
     };
     let mut parts = vec![format!("{} {c:.3}", crate::tr!("quick-profile", "chainage"))];
-    for s in section.surfaces.iter().filter(|s| !palette.hidden.contains(&s.handle.value())) {
+    for s in section.surfaces.iter().filter(|s| !profile.hidden.contains(&s.handle.value())) {
         if let Some(z) = elevation_at(&s.runs, c) {
             parts.push(format!("{} {z:.3}", s.name));
         }
     }
     let find = |h: Option<u64>| h.and_then(|h| section.surfaces.iter().find(|s| s.handle.value() == h));
-    if let (Some(a), Some(b)) = (find(palette.a), find(palette.b)) {
+    if let (Some(a), Some(b)) = (find(profile.a), find(profile.b)) {
         if a.handle != b.handle {
             if let Some(d) = difference(a, b, c) {
                 parts.push(format!("A−B {d:+.3}"));
@@ -497,15 +583,16 @@ fn label_place(f: &Frame, plot: Rectangle, run: &Vec<[f64; 2]>, (from, to): (f64
 }
 
 /// The elevation range of what is shown.
-fn z_range(palette: &QuickProfilePalette, section: &Section) -> Option<(f64, f64)> {
-    let shown = section.surfaces.iter().filter(|s| !palette.hidden.contains(&s.handle.value()));
+fn z_range(profile: &Profile) -> Option<(f64, f64)> {
+    let section = &profile.section;
+    let shown = section.surfaces.iter().filter(|s| !profile.hidden.contains(&s.handle.value()));
     let zs = shown.flat_map(|s| s.runs.iter().flatten().map(|p| p[1])).chain(section.crossings.iter().filter_map(|c| c.elevation));
     zs.fold(None, |r: Option<(f64, f64)>, z| Some(r.map_or((z, z), |(lo, hi)| (lo.min(z), hi.max(z)))))
 }
 
 struct Chart<'a> {
     palette: &'a QuickProfilePalette,
-    section: &'a Section,
+    profile: &'a Profile,
 }
 
 /// What the chart keeps between events.
@@ -579,8 +666,8 @@ impl canvas::Program<Message> for Chart<'_> {
         }
         let at = inside
             .filter(|p| (LEFT..=size.width - RIGHT).contains(&p.x))
-            .and_then(|p| Some(self.palette.frame(size)?.chainage(p.x)))
-            .filter(|c| (0.0..=self.section.length).contains(c));
+            .and_then(|p| Some(self.profile.frame(size)?.chainage(p.x)))
+            .filter(|c| (0.0..=self.profile.section.length).contains(c));
         (at != state.last).then(|| {
             state.last = at;
             iced::widget::Action::publish(msg(QuickProfileMsg::Cursor(at)))
@@ -591,7 +678,7 @@ impl canvas::Program<Message> for Chart<'_> {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
         let ink = theme.palette().background.base.text;
         let faint = Color { a: 0.25, ..ink };
-        let Some(f) = self.palette.frame(bounds.size()) else {
+        let Some(f) = self.profile.frame(bounds.size()) else {
             return vec![frame.into_geometry()];
         };
         let label = |frame: &mut canvas::Frame, content: String, at: Point, color: Color, align_x: iced::alignment::Horizontal| {
@@ -604,7 +691,7 @@ impl canvas::Program<Message> for Chart<'_> {
         let inside = |p: Point| across(p.x) && (top..=f.bottom).contains(&p.y);
         let (c_lo, c_hi) = (f.chainage(f.left), f.chainage(right));
         let step = tick_step(c_hi - c_lo, ((right - f.left) / 80.0) as f64);
-        for (c, at) in ticks(c_lo.max(0.0), c_hi.min(self.section.length), step, 0) {
+        for (c, at) in ticks(c_lo.max(0.0), c_hi.min(self.profile.section.length), step, 0) {
             let x = f.point(c, f.z0).x;
             frame.stroke(&canvas::Path::line(Point::new(x, top), Point::new(x, f.bottom)), canvas::Stroke::default().with_color(faint).with_width(1.0));
             label(&mut frame, at, Point::new(x, f.bottom + 10.0), ink, iced::alignment::Horizontal::Center);
@@ -618,7 +705,7 @@ impl canvas::Program<Message> for Chart<'_> {
         }
         // Crossed lines: a tick, a dot at their elevation and their label,
         // staggered over two rows.
-        for (k, cr) in self.section.crossings.iter().enumerate() {
+        for (k, cr) in self.profile.section.crossings.iter().enumerate() {
             let x = f.point(cr.chainage, f.z0).x;
             if !across(x) {
                 continue;
@@ -634,10 +721,10 @@ impl canvas::Program<Message> for Chart<'_> {
             label(&mut frame, text, Point::new(x, 8.0 + 12.0 * (k % 2) as f32), ink, iced::alignment::Horizontal::Center);
         }
         // The surfaces.
-        let first = self.section.surfaces.iter().position(|s| !self.palette.hidden.contains(&s.handle.value()));
-        let graded = self.palette.a.and_then(|a| self.section.surfaces.iter().position(|s| s.handle.value() == a && !self.palette.hidden.contains(&a))).or(first);
-        for (k, s) in self.section.surfaces.iter().enumerate() {
-            if self.palette.hidden.contains(&s.handle.value()) {
+        let first = self.profile.section.surfaces.iter().position(|s| !self.profile.hidden.contains(&s.handle.value()));
+        let graded = self.profile.a.and_then(|a| self.profile.section.surfaces.iter().position(|s| s.handle.value() == a && !self.profile.hidden.contains(&a))).or(first);
+        for (k, s) in self.profile.section.surfaces.iter().enumerate() {
+            if self.profile.hidden.contains(&s.handle.value()) {
                 continue;
             }
             for run in &s.runs {
@@ -664,7 +751,7 @@ impl canvas::Program<Message> for Chart<'_> {
             }
         }
         // The cursor.
-        if let Some(c) = self.palette.cursor {
+        if let Some(c) = self.profile.cursor {
             let x = f.point(c, f.z0).x;
             if across(x) {
                 frame.stroke(&canvas::Path::line(Point::new(x, top), Point::new(x, f.bottom)), canvas::Stroke::default().with_color(ink).with_width(1.0));
@@ -713,7 +800,7 @@ mod tests {
         }
         let mut palette = QuickProfilePalette::default();
         palette.open(1, s);
-        assert_eq!((palette.a, palette.b), (Some(0x10), Some(0x11)));
+        assert_eq!((palette.profile(1).unwrap().a, palette.profile(1).unwrap().b), (Some(0x10), Some(0x11)));
         let chrome = crate::ui::dock::Chrome { auto_collapse: false, floating: false, title_hovered: false };
         let height = |p: &QuickProfilePalette| {
             let mut ui = Simulator::with_size(iced::Settings::default(), (420.0, 800.0), view(p, 1, 420.0, chrome));
@@ -731,7 +818,7 @@ mod tests {
             ui.click(format!("{}  2 / 132", crate::t!("Surfaces")).as_str()).unwrap();
             assert!(ui.into_messages().any(|m| matches!(m, Message::QuickProfile(QuickProfileMsg::List))));
         }
-        palette.update(QuickProfileMsg::List);
+        palette.update(1, QuickProfileMsg::List);
         let (open, bottom) = height(&palette);
         assert!(bottom <= 800.0, "the readout stays in the pallet: {bottom}");
         assert!(open > LIST_HEIGHT + 300.0, "room for the chart: {open}");
@@ -742,14 +829,14 @@ mod tests {
     fn the_readout_gives_each_surface_and_the_difference() {
         let mut p = QuickProfilePalette::default();
         p.open(1, section());
-        assert_eq!((p.a, p.b), (Some(0x10), Some(0x11)));
-        assert_eq!(readout(&p, p.section.as_ref().unwrap()), "Length 80.000");
-        p.update(QuickProfileMsg::Cursor(Some(15.0)));
-        assert_eq!(readout(&p, p.section.as_ref().unwrap()), "Ch 15.000  Design 11.250  Asbuilt 11.000  A−B +0.250");
+        assert_eq!((p.profile(1).unwrap().a, p.profile(1).unwrap().b), (Some(0x10), Some(0x11)));
+        assert_eq!(readout(p.profile(1).unwrap()), "Length 80.000");
+        p.update(1, QuickProfileMsg::Cursor(Some(15.0)));
+        assert_eq!(readout(p.profile(1).unwrap()), "Ch 15.000  Design 11.250  Asbuilt 11.000  A−B +0.250");
         // Off the as-built: no difference; a surface ticked off is left out.
-        p.update(QuickProfileMsg::Cursor(Some(50.0)));
-        p.update(QuickProfileMsg::Toggle(0x11));
-        assert_eq!(readout(&p, p.section.as_ref().unwrap()), "Ch 50.000  Design 10.000");
+        p.update(1, QuickProfileMsg::Cursor(Some(50.0)));
+        p.update(1, QuickProfileMsg::Toggle(0x11));
+        assert_eq!(readout(p.profile(1).unwrap()), "Ch 50.000  Design 10.000");
     }
 
     #[test]
@@ -777,12 +864,13 @@ mod tests {
     #[test]
     fn typed_settings_are_read_safely() {
         let mut p = QuickProfilePalette::default();
-        assert_eq!(p.view.exaggeration(), 5.0);
-        p.update(QuickProfileMsg::Exaggeration("abc".into()));
-        assert_eq!(p.view.exaggeration(), 1.0);
-        p.update(QuickProfileMsg::Exaggeration("1000".into()));
-        assert_eq!(p.view.exaggeration(), 100.0);
-        p.update(QuickProfileMsg::MinLength("-2".into()));
+        p.open(1, section());
+        assert_eq!(p.profile(1).unwrap().view.exaggeration(), 5.0);
+        p.update(1, QuickProfileMsg::Exaggeration("abc".into()));
+        assert_eq!(p.profile(1).unwrap().view.exaggeration(), 1.0);
+        p.update(1, QuickProfileMsg::Exaggeration("1000".into()));
+        assert_eq!(p.profile(1).unwrap().view.exaggeration(), 100.0);
+        p.update(1, QuickProfileMsg::MinLength("-2".into()));
         assert_eq!(p.min_length(), 0.0);
     }
 
@@ -880,11 +968,11 @@ mod tests {
     fn a_new_section_shows_everything() {
         let mut p = QuickProfilePalette::default();
         p.open(1, section());
-        p.update(QuickProfileMsg::Stretch { at: Point::new(100.0, 100.0), size: SIZE, steps: 1 });
-        p.update(QuickProfileMsg::Zoom { at: Point::new(100.0, 100.0), size: SIZE, notches: 2.0 });
-        assert!(p.view.place.is_some());
+        p.update(1, QuickProfileMsg::Stretch { at: Point::new(100.0, 100.0), size: SIZE, steps: 1 });
+        p.update(1, QuickProfileMsg::Zoom { at: Point::new(100.0, 100.0), size: SIZE, notches: 2.0 });
+        assert!(p.profile(1).unwrap().view.place.is_some());
         p.open(1, section());
-        assert_eq!(p.view, ProfileView { exaggeration: "6".into(), place: None });
+        assert_eq!(p.profile(1).unwrap().view, ProfileView { exaggeration: "6".into(), place: None });
     }
 
     #[test]
@@ -917,29 +1005,29 @@ mod tests {
         let bounds = Rectangle::new(Point::new(20.0, 300.0), SIZE);
         let mut state = ChartState::default();
         let mut send = |p: &mut QuickProfilePalette, event: canvas::Event, at: Point| {
-            let section = p.section.clone().unwrap();
+            let shown = p.clone();
             let cursor = mouse::Cursor::Available(at + iced::Vector::new(bounds.x, bounds.y));
-            let action = Chart { palette: p, section: &section }.update(&mut state, &event, bounds, cursor);
+            let action = Chart { palette: &shown, profile: shown.profile(1).unwrap() }.update(&mut state, &event, bounds, cursor);
             let sent = action.and_then(|a| a.into_inner().0);
             if let Some(Message::QuickProfile(m)) = sent.clone() {
-                p.update(m);
+                p.update(1, m);
             }
             matches!(sent, Some(Message::QuickProfile(_)))
         };
-        let frame = |p: &QuickProfilePalette| p.frame(SIZE).unwrap();
+        let frame = |p: &QuickProfilePalette| p.profile(1).unwrap().frame(SIZE).unwrap();
         let wheel = |y| canvas::Event::Mouse(M::WheelScrolled { delta: ScrollDelta::Lines { x: 0.0, y } });
         let at = Point::new(150.0, 100.0);
         let fit = frame(&p);
         send(&mut p, wheel(1.0), at);
         assert!(frame(&p).scale > fit.scale && near(frame(&p).chainage(at.x), fit.chainage(at.x)));
         // Outside the chart the wheel is not the chart's.
-        assert!(!send(&mut p, wheel(1.0), Point::new(150.0, -50.0)) || p.cursor.is_none());
+        assert!(!send(&mut p, wheel(1.0), Point::new(150.0, -50.0)) || p.profile(1).unwrap().cursor.is_none());
         // Ctrl: a smooth wheel adds up to whole steps.
         send(&mut p, canvas::Event::Keyboard(keyboard::Event::ModifiersChanged(Modifiers::CTRL)), at);
         send(&mut p, wheel(0.5), at);
-        assert_eq!(p.view.exaggeration, "5");
+        assert_eq!(p.profile(1).unwrap().view.exaggeration, "5");
         send(&mut p, wheel(0.5), at);
-        assert_eq!(p.view.exaggeration, "6");
+        assert_eq!(p.profile(1).unwrap().view.exaggeration, "6");
         send(&mut p, canvas::Event::Keyboard(keyboard::Event::ModifiersChanged(Modifiers::empty())), at);
         // Held down, it pans, outside the chart too, until released.
         let before = frame(&p);
@@ -947,17 +1035,17 @@ mod tests {
         let to = Point::new(170.0, 95.0);
         send(&mut p, canvas::Event::Mouse(M::CursorMoved { position: to }), to);
         assert!(near(frame(&p).chainage(to.x), before.chainage(at.x)));
-        let place = p.view.place;
+        let place = p.profile(1).unwrap().view.place;
         send(&mut p, canvas::Event::Mouse(M::ButtonReleased(Button::Middle)), to);
         send(&mut p, canvas::Event::Mouse(M::CursorMoved { position: at }), at);
-        assert_eq!(p.view.place, place);
+        assert_eq!(p.profile(1).unwrap().view.place, place);
         // Twice quickly: everything.
         for _ in 0..2 {
             send(&mut p, canvas::Event::Mouse(M::ButtonPressed(Button::Middle)), at);
             send(&mut p, canvas::Event::Mouse(M::ButtonReleased(Button::Middle)), at);
         }
-        assert_eq!(p.view.place, None);
-        assert_eq!(p.view.exaggeration, "6");
+        assert_eq!(p.profile(1).unwrap().view.place, None);
+        assert_eq!(p.profile(1).unwrap().view.exaggeration, "6");
     }
 
     /// A grade is written where its slope shows, not at the slope's middle.
@@ -971,5 +1059,64 @@ mod tests {
         assert!((mid - 75.0).abs() < 1e-3 && (wide - 50.0).abs() < 1e-3, "{mid} {wide}");
         // Out of view altogether.
         assert_eq!(label_place(&Frame { z0: 20.0, ..f }, plot, &run, (0.0, 100.0)), None);
+    }
+
+    fn names(p: &QuickProfilePalette, tab: u64) -> Vec<String> {
+        p.profiles(tab).map(|p| p.name.clone()).collect()
+    }
+
+    /// Every section opens in a tab of its own, which keeps its own view,
+    /// ticks and A/B; each drawing has its own tabs.
+    #[test]
+    fn each_section_gets_a_tab_that_keeps_its_own_view() {
+        let mut p = QuickProfilePalette::default();
+        let one = p.open(1, section());
+        p.update(1, QuickProfileMsg::Zoom { at: Point::new(100.0, 100.0), size: SIZE, notches: 3.0 });
+        p.update(1, QuickProfileMsg::Toggle(0x11));
+        p.update(1, QuickProfileMsg::B(0x10));
+        p.update(1, QuickProfileMsg::Exaggeration("8".into()));
+        let two = p.open(1, section());
+        assert_eq!(names(&p, 1), ["pview1", "pview2"]);
+        let front = p.profile(1).unwrap();
+        assert_eq!(front.id, two);
+        assert_eq!(front.view, ProfileView { exaggeration: "8".into(), place: None }, "a new tab shows everything at the exaggeration in use");
+        assert!(front.hidden.is_empty() && front.b == Some(0x11));
+        p.update(1, QuickProfileMsg::Select(one));
+        let back = p.profile(1).unwrap();
+        assert!(back.id == one && back.view.place.is_some() && back.hidden.contains(&0x11) && back.b == Some(0x10));
+        // Another drawing: its own tabs and its own front.
+        let other = p.open(2, section());
+        assert_eq!(names(&p, 2), ["pview1"]);
+        assert_eq!(p.profile(1).unwrap().id, one);
+        // A tab of another drawing is not brought to the front here.
+        p.update(1, QuickProfileMsg::Select(other));
+        assert_eq!(p.profile(1).unwrap().id, one);
+        // Closing the front tab brings its neighbour; its name is free again.
+        p.update(1, QuickProfileMsg::Close(one));
+        assert_eq!(p.profile(1).unwrap().id, two);
+        p.open(1, section());
+        assert_eq!(names(&p, 1), ["pview2", "pview1"]);
+        let all: Vec<u32> = p.profiles(1).map(|p| p.id).collect();
+        for id in all {
+            p.update(1, QuickProfileMsg::Close(id));
+        }
+        assert!(p.profile(1).is_none() && p.profile(2).is_some());
+    }
+
+    /// The tab strip shows once there is a second profile.
+    #[test]
+    fn the_tabs_show_from_the_second_profile() {
+        use iced_test::simulator::Simulator;
+        let chrome = crate::ui::dock::Chrome { auto_collapse: false, floating: false, title_hovered: false };
+        let mut p = QuickProfilePalette::default();
+        let one = p.open(1, section());
+        {
+            let mut ui = Simulator::with_size(iced::Settings::default(), (420.0, 600.0), view(&p, 1, 420.0, chrome));
+            assert!(ui.find("pview1").is_err());
+        }
+        p.open(1, section());
+        let mut ui = Simulator::with_size(iced::Settings::default(), (420.0, 600.0), view(&p, 1, 420.0, chrome));
+        ui.click("pview1").unwrap();
+        assert!(ui.into_messages().any(|m| matches!(m, Message::QuickProfile(QuickProfileMsg::Select(id)) if id == one)));
     }
 }

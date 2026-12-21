@@ -9,6 +9,8 @@ related: CREATESURFACEPROFILE, CREATESURFACE, PROCESSLINEWORK
 
 The Quick Profile pallet opens (it can float or dock) with the section, chainage 0 at the start of the line. The line is drawn over the plan in yellow until the pallet is closed.
 
+Every section opens in a new tab, like a web browser: running QUICKPROFILE again or **New Section** adds `pview2`, `pview3` ... The tabs show along the top of the pallet once there are two. Click a name to bring it to the front, × to close it; closing the last one closes the pallet. Each tab keeps its own section, zoom, exaggeration, ticked surfaces, A / B and measurements. The yellow line on the plan is the one of the tab in front. Tabs belong to the drawing they were taken in.
+
 ## The pallet
 | Part | What it does |
 |---|---|

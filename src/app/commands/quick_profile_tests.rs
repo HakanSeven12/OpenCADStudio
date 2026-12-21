@@ -53,8 +53,7 @@ fn two_clicks_open_the_pallet_with_the_section_and_leave_the_drawing_alone() {
     assert!(app.tabs[i].active_cmd.is_none());
     assert!(app.dock_panel_visible(PanelId::QuickProfile));
     let palette = &app.palettes.quick_profile;
-    let section = palette.section.as_ref().expect("a section");
-    assert_eq!(palette.tab, app.tabs[i].id);
+    let section = &palette.profile(app.tabs[i].id).expect("a section").section;
     assert!((section.length - 80.0).abs() < 1e-9);
     assert_eq!(section.surfaces.len(), 1);
     let top = section.surfaces[0].runs[0].iter().map(|p| p[1]).fold(f64::MIN, f64::max);
@@ -81,7 +80,7 @@ fn two_clicks_open_the_pallet_with_the_section_and_leave_the_drawing_alone() {
 }
 
 fn section_handle(app: &OpenCADStudio) -> u64 {
-    app.palettes.quick_profile.section.as_ref().unwrap().surfaces[0].handle.value()
+    app.palettes.quick_profile.profiles[0].section.surfaces[0].handle.value()
 }
 
 #[test]
@@ -89,11 +88,39 @@ fn a_picked_line_is_the_section_and_is_not_its_own_crossing() {
     let (mut app, i, kerb) = app();
     let before = drawing(&app, i);
     quick_profile(&mut app, i, |c| c.on_entity_pick(kerb, glam::DVec3::ZERO));
-    let section = app.palettes.quick_profile.section.as_ref().expect("a section");
+    let section = &app.palettes.quick_profile.profile(app.tabs[i].id).expect("a section").section;
     assert!((section.length - 100.0).abs() < 1e-9);
     assert!(section.crossings.is_empty());
     // Along the kerb at E 500,020 the surface is level at 11.0.
     let run = &section.surfaces[0].runs[0];
     assert!(run.iter().all(|p| (p[1] - 11.0).abs() < 1e-6), "{run:?}");
     assert_eq!(drawing(&app, i), before);
+}
+
+/// Each QUICKPROFILE opens a tab; the plan shows the line of the one in
+/// front, and closing the last tab closes the pallet.
+#[test]
+fn every_section_opens_a_tab_and_the_last_one_closed_closes_the_pallet() {
+    let (mut app, i, kerb) = app();
+    quick_profile(&mut app, i, |c| {
+        let _ = c.on_entity_pick(Handle::NULL, glam::DVec3::new(500_010.0, 6_000_030.0, 0.0));
+        c.on_point(glam::DVec3::new(500_090.0, 6_000_030.0, 0.0))
+    });
+    quick_profile(&mut app, i, |c| c.on_entity_pick(kerb, glam::DVec3::ZERO));
+    let tab = app.tabs[i].id;
+    let ids: Vec<u32> = app.palettes.quick_profile.profiles(tab).map(|p| p.id).collect();
+    assert_eq!(ids.len(), 2);
+    // The one in front has its line on the plan: the kerb, along E 500,020.
+    let front = |app: &OpenCADStudio| app.palettes.quick_profile.profile(tab).map(|p| p.section.path[0][0]);
+    assert_eq!(front(&app), Some(500_020.0));
+    assert!(!app.tabs[i].scene.previews.preview_wires.is_empty());
+    let _ = app.update(Message::QuickProfile(QuickProfileMsg::Select(ids[0])));
+    assert_eq!(front(&app), Some(500_010.0));
+    let _ = app.update(Message::QuickProfile(QuickProfileMsg::Close(ids[0])));
+    assert_eq!(front(&app), Some(500_020.0));
+    assert!(app.dock_panel_visible(PanelId::QuickProfile));
+    assert!(!app.tabs[i].scene.previews.preview_wires.is_empty());
+    let _ = app.update(Message::QuickProfile(QuickProfileMsg::Close(ids[1])));
+    assert!(!app.dock_panel_visible(PanelId::QuickProfile));
+    assert!(app.tabs[i].scene.previews.preview_wires.is_empty());
 }

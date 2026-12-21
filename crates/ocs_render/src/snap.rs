@@ -593,6 +593,12 @@ pub struct Snapper {
     /// marked on screen so the centre can be seen before the cursor is on it,
     /// and dropped once the cursor moves well away from that curve (#311).
     pub centre_cue: Option<(DVec3, f32)>,
+    /// Extended Apparent Intersection: the first line hovered with Apparent
+    /// Intersection on, as (unit direction, a point on it). Hovering another
+    /// line then snaps to where the two would meet if both were extended
+    /// (#5311). Dropped when a snap override starts or ends and when the
+    /// command ends.
+    pub apparent_ref: Option<(DVec3, DVec3)>,
     /// Dwell state for acquiring/removing `parallel_ref`: the candidate line
     /// direction + point under the cursor, when it was first hovered, and
     /// whether this dwell has already fired (so it acquires/toggles once).
@@ -674,6 +680,7 @@ impl Default for Snapper {
             from_point: None,
             parallel_ref: None,
             centre_cue: None,
+            apparent_ref: None,
             parallel_dwell: None,
             override_saved: None,
             osnap_z_plane: None,
@@ -836,6 +843,7 @@ impl Snapper {
         }
         self.enabled = std::iter::once(t).collect();
         self.snap_enabled = true;
+        self.apparent_ref = None;
     }
 
     /// One-shot "None" override (Snap Overrides ▸ None): the next pick takes
@@ -862,6 +870,7 @@ impl Snapper {
 
     /// Restore the pre-override snap configuration. No-op when inactive.
     pub fn clear_override(&mut self) {
+        self.apparent_ref = None;
         if let Some((enabled, on)) = self.override_saved.take() {
             self.enabled = enabled;
             self.snap_enabled = on;
@@ -1648,6 +1657,7 @@ impl Snapper {
         self.post_distance_perp_dir = None;
         self.parallel_ref = None;
         self.parallel_dwell = None;
+        self.apparent_ref = None;
         self.last_snap_world = None;
         self.dwell_since = None;
         self.dwell_acquired = false;
@@ -1711,6 +1721,92 @@ impl Snapper {
             }
             _ => self.parallel_dwell = Some((dir, pt, now, false)),
         }
+    }
+
+    /// Extended Apparent Intersection acquisition: with Apparent
+    /// Intersection on, the first line the cursor passes over becomes
+    /// [`Self::apparent_ref`]. Call on every viewport move. (#5311)
+    pub fn update_apparent_ref<W: WireSource + ?Sized>(
+        &mut self,
+        cursor_world: DVec3,
+        wires: &W,
+        view_rot: glam::Mat4,
+        eye: glam::DVec3,
+        bounds: iced::Rectangle,
+    ) {
+        if !(self.snap_enabled && self.is_on(SnapType::ApparentIntersection)) {
+            self.apparent_ref = None;
+            return;
+        }
+        if self.apparent_ref.is_none() {
+            self.apparent_ref = nearest_segment(
+                cursor_world,
+                wires,
+                view_rot,
+                eye,
+                bounds,
+                self.osnap_radius_px,
+            );
+        }
+    }
+
+    /// Extended Apparent Intersection: with the cursor on a line other than
+    /// [`Self::apparent_ref`], the point where the two lines would cross on
+    /// screen if both were extended, taken on the hovered line. (#5311)
+    pub fn extended_apparent_snap<W: WireSource + ?Sized>(
+        &self,
+        cursor_world: DVec3,
+        wires: &W,
+        view_rot: glam::Mat4,
+        eye: glam::DVec3,
+        bounds: iced::Rectangle,
+    ) -> Option<SnapResult> {
+        if !(self.snap_enabled && self.is_on(SnapType::ApparentIntersection)) {
+            return None;
+        }
+        let (ref_dir, ref_pt) = self.apparent_ref?;
+        let (dir, pt) = nearest_segment(
+            cursor_world,
+            wires,
+            view_rot,
+            eye,
+            bounds,
+            self.osnap_radius_px,
+        )?;
+        // Both lines as the view shows them, in f64 so the snapped point is
+        // exact: the view's screen axes are the first two rows of its matrix
+        // (a perspective view's divide is left out, as it bends no line).
+        let m = view_rot.as_dmat4();
+        let (rx, ry) = (m.row(0).truncate(), m.row(1).truncate());
+        let flat = |v: DVec3| glam::DVec2::new(rx.dot(v), ry.dot(v));
+        let (a0, ad) = (flat(ref_pt), flat(ref_dir));
+        let (b0, bd) = (flat(pt), flat(dir));
+        let denom = bd.perp_dot(ad);
+        // Parallel on screen, the same line under the cursor again, or a
+        // line seen end-on.
+        if !(denom.abs() > 1e-6 * ad.length() * bd.length()) {
+            return None;
+        }
+        let world = pt + dir * ((a0 - b0).perp_dot(ad) / denom);
+        let screen = world_to_screen(world, view_rot, eye, bounds);
+        if !self.snap_in_bounds(screen, bounds) {
+            return None;
+        }
+        Some(SnapResult {
+            world,
+            screen,
+            snap_type: SnapType::ApparentIntersection,
+            tangent_obj: None,
+            deferred: None,
+            extension_base: None,
+            extension_base2: None,
+            extension_origin: None,
+            extension_dir: None,
+            viewport: None,
+            source: None,
+            secondary_source: None,
+            model_point: None,
+        })
     }
 
     /// Parallel lock: if the cursor's direction from `base` runs parallel to the
@@ -1799,6 +1895,7 @@ impl Snapper {
             from_point: None,
             parallel_ref: None,
             centre_cue: None,
+            apparent_ref: None,
             parallel_dwell: None,
             override_saved: None,
             osnap_z_plane: None,

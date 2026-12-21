@@ -1002,9 +1002,15 @@ impl OpenCADStudio {
     /// test (a test closes without asking). The prompt, its Save and its
     /// Don't save all go by this, so they agree on which tabs are left.
     pub(in crate::app) fn next_unsaved_at_quit(&self) -> Option<usize> {
+        // A drawing being saved is not asked about: quitting waits for its
+        // save (`exit_app`, #5320).
+        #[cfg(not(target_arch = "wasm32"))]
+        let saving = |tab: &crate::app::tab_document::DocumentTab| self.manual_save_running(tab.id);
+        #[cfg(target_arch = "wasm32")]
+        let saving = |_: &crate::app::tab_document::DocumentTab| false;
         self.tabs
             .iter()
-            .position(|tab| tab.dirty && tab.block_test.is_none())
+            .position(|tab| tab.dirty && tab.block_test.is_none() && !saving(tab))
     }
 
     pub(super) fn request_quit_with_block_edits(&mut self) -> Task<Message> {

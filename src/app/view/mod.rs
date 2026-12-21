@@ -896,8 +896,11 @@ pub(crate) fn window_event_with_context(
                     physical().or_else(|| shortcut_key_name(&key, modifiers))
                 }
                 // A keypad digit names its digit whatever the key reports
-                // with Ctrl held (#5046).
-                _ if matches!(&physical_key, keyboard::key::Physical::Code(code) if format!("{code:?}").starts_with("Numpad")) => {
+                // with Ctrl held (#5046). With NumLock off the key is its
+                // navigation key (Ctrl+9 there is Ctrl+PageUp, #5327).
+                _ if !matches!(key, keyboard::Key::Named(_))
+                    && matches!(&physical_key, keyboard::key::Physical::Code(code) if format!("{code:?}").starts_with("Numpad")) =>
+                {
                     physical().or_else(|| shortcut_key_name(&key, modifiers))
                 }
                 _ => shortcut_key_name(&key, modifiers).or_else(physical),
@@ -4833,6 +4836,15 @@ bg={bg_ms:.1}ms n={view_count}"
             iced::widget::Space::new().width(0).height(0).into()
         };
 
+        // A save the user asked for shows while it writes (#5320).
+        #[cfg(not(target_arch = "wasm32"))]
+        let saving_layer: Element<'_, Message> = match self.manual_saves_running() {
+            names if names.is_empty() => iced::widget::Space::new().width(0).height(0).into(),
+            names => crate::ui::window::open_progress::saving_view(&names, iced::time::Instant::now()),
+        };
+        #[cfg(target_arch = "wasm32")]
+        let saving_layer: Element<'_, Message> = iced::widget::Space::new().width(0).height(0).into();
+
         // A minimized ribbon's popup lies over the drawing, under dropdowns.
         let ribbon_popup_layer: Element<'_, Message> = if self.clean_screen_saved.clean_screen || self.prefs.ribbon_closed {
             None
@@ -4900,6 +4912,7 @@ bg={bg_ms:.1}ms n={view_count}"
             search_layer,
             ribbon_menu_layer,
             snap_override_layer,
+            saving_layer,
             open_progress_layer,
             keytip_layer,
         ];
@@ -5126,10 +5139,16 @@ impl OpenCADStudio {
         // (currently just the open-progress indicator). Without this gate the
         // app burned 2-3% CPU continuously redrawing an unchanged view.
         // See #18.
-        let needs_frames = self
-            .file_jobs.opening
-            .as_ref()
-            .is_some_and(|progress| progress.recovery_error.is_none());
+        #[cfg(not(target_arch = "wasm32"))]
+        let saving = self.tabs.iter().any(|tab| self.manual_save_running(tab.id));
+        #[cfg(target_arch = "wasm32")]
+        let saving = false;
+        let needs_frames = saving
+            || self
+                .file_jobs
+                .opening
+                .as_ref()
+                .is_some_and(|progress| progress.recovery_error.is_none());
         let frames = if needs_frames {
             crate::app::tool_windows::main_window_frames().map(Message::Tick)
         } else {
@@ -6567,8 +6586,7 @@ fn start_page_content<'a>(
         Space::new().height(iced::Length::Fixed(52.0)),
     ]
     .spacing(0)
-    .width(Fill)
-    .height(Fill);
+    .width(Fill);
 
     // Collapse side panels one at a time as width shrinks: Tutorials first,
     // then Discussions, Supporters, and Recent Documents last. Without room
@@ -6634,7 +6652,9 @@ fn start_page_content<'a>(
         )
     });
     // With Recent Documents in the middle, New/Open is a narrow column.
-    let welcome = container(content)
+    // Scrolls when a small screen or a large UI scale leaves it too short
+    // (#5312).
+    let welcome = container(scrollable(content).height(Fill))
         .width(if centre && !compact {
             iced::Length::Fixed(welcome_wide_min)
         } else {

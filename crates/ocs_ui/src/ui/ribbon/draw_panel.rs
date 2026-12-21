@@ -169,6 +169,14 @@ impl SlideState {
             self.closing = None;
         }
     }
+
+    /// Forget the pointer over the panels of a minimized ribbon's popup
+    /// that closed: they go without sending an exit either.
+    pub(super) fn panels_gone(&mut self) {
+        self.over_panel = None;
+        self.footer = None;
+        self.closed(true);
+    }
 }
 
 impl Ribbon {
@@ -193,7 +201,7 @@ impl Ribbon {
     }
 
     /// The open slide-out that is not pinned, if any.
-    fn open_slide_out(&self) -> Option<&'static PanelExtras> {
+    pub(super) fn open_slide_out(&self) -> Option<&'static PanelExtras> {
         let panel = self.open_dropdown.as_deref().and_then(panel_for_dropdown)?;
         (!self.slide_out_pinned(panel.key)).then_some(panel)
     }

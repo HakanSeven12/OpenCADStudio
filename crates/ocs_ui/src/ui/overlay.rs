@@ -3266,15 +3266,7 @@ impl canvas::Program<Message> for SelectionCanvas {
                 {
                     // Inherit the crosshair's own colour (including a custom
                     // crosshair colour) so only the shape changes, never the ink.
-                    let [cr, cg, cb, ca] = self.crosshair.color.map_or_else(
-                        || {
-                            crate::scene::view::render::adapt_to_bg(
-                                [1.0, 1.0, 1.0, 0.90],
-                                self.crosshair_bg,
-                            )
-                        },
-                        |[r, g, b]| [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 0.90],
-                    );
+                    let [cr, cg, cb, ca] = crosshair_rgba(self.crosshair.color, self.crosshair_bg);
                     let pickbox_half = if self.crosshair.matchprop_pickbox {
                         pick_box_aperture_px(self.crosshair.pick_box)
                     } else {
@@ -3358,15 +3350,7 @@ impl canvas::Program<Message> for SelectionCanvas {
                     self.crosshair.aperture,
                     pointer,
                 ) {
-                    let [r, g, b, a] = self.crosshair.color.map_or_else(
-                        || {
-                            crate::scene::view::render::adapt_to_bg(
-                                [1.0, 1.0, 1.0, 0.90],
-                                self.crosshair_bg,
-                            )
-                        },
-                        |[r, g, b]| [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 0.90],
-                    );
+                    let [r, g, b, a] = crosshair_rgba(self.crosshair.color, self.crosshair_bg);
                     let color = Color { r, g, b, a };
                     // Pending client pick: drop the arms, keep a blue pickbox —
                     // the same blue as the MCP "waiting for you to pick" pill.
@@ -8449,5 +8433,18 @@ mod ucs_icon_canvas_fit_tests {
         // The centre moved from 500 to 490; the offset (+100, -50) stays.
         assert!((o.x - 590.0).abs() < 1e-3, "x = {}", o.x);
         assert!((o.y - 200.0).abs() < 1e-3, "y = {}", o.y);
+    }
+}
+
+/// The crosshair's ink: white by default, or the custom colour. Black and
+/// white swap to stay visible on the canvas, as colour 7 does, so a black
+/// crosshair chosen on a light canvas turns white on a dark one (#5315).
+fn crosshair_rgba(custom: Option<[u8; 3]>, bg: [f32; 4]) -> [f32; 4] {
+    let [r, g, b] = custom.unwrap_or([255, 255, 255]);
+    let rgba = [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 0.90];
+    if matches!([r, g, b], [255, 255, 255] | [0, 0, 0]) {
+        crate::scene::view::render::adapt_to_bg(rgba, bg)
+    } else {
+        rgba
     }
 }

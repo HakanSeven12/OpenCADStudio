@@ -111,7 +111,14 @@ impl OpenCADStudio {
                     .into_owned(),
             }
         };
-        let mut styles: Vec<String> = doc.text_styles.iter().map(|s| s.name.clone()).collect();
+        // The nameless shape-file entries (linetype shapes) are not styles
+        // to pick, as in the other style lists.
+        let mut styles: Vec<String> = doc
+            .text_styles
+            .iter()
+            .filter(|s| !s.is_shape_file && !s.name.is_empty())
+            .map(|s| s.name.clone())
+            .collect();
         styles.sort_by_key(|name| name.to_lowercase());
         let style_faces = styles
             .iter()

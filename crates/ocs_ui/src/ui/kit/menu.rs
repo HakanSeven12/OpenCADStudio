@@ -434,6 +434,7 @@ pub fn view_at_least<'a>(items: Vec<Item>, min_width: f32) -> Element<'a, Messag
 /// pointer, #2258). Coming onto any other row sends `close`.
 pub fn with_submenus<'a>(items: Vec<Item>, close: Message) -> Element<'a, Message> {
     let main_w = width(&items);
+    let main_h = height(&items);
     let flyout_w = items
         .iter()
         .filter_map(|it| match it {
@@ -479,12 +480,17 @@ pub fn with_submenus<'a>(items: Vec<Item>, close: Message) -> Element<'a, Messag
         .padding(inset(km::MENU_PAD_Y))
         .style(frame_style);
     let side: Element<'a, Message> = match flyout {
-        // The submenu's first item level with its row.
-        Some((at, items)) => column![
-            Space::new().height(Length::Fixed(at - km::MENU_PAD_Y - km::LINE)),
-            view(items)
-        ]
-        .into(),
+        // The submenu's first item level with its row, raised as far as it
+        // must to end within the menu: a taller pair would move the whole
+        // menu when the popup keeps it on screen.
+        Some((at, items)) => {
+            let below = (main_h - height(&items)).max(0.0);
+            column![
+                Space::new().height(Length::Fixed((at - km::MENU_PAD_Y - km::LINE).min(below))),
+                view(items)
+            ]
+            .into()
+        }
         None => Space::new().width(Length::Fixed(flyout_w)).into(),
     };
     row![main, side]

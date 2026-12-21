@@ -3426,6 +3426,23 @@ impl OpenCADStudio {
             (GradingWindow::CriteriaSet(_), "set") => m(G::Set(value.into())),
             (GradingWindow::Criteria(_), "name") => m(G::CriteriaName(value.into())),
             (GradingWindow::Criteria(_), "description") => m(G::CriteriaDescription(value.into())),
+            // `<param>=<text>` / `lock_<param>=1|0`: a criteria's row
+            // (value, format, cut_format, fill_format, search, overlap).
+            (GradingWindow::Criteria(_), k) => {
+                let param = |p: &str| match p {
+                    "value" => Some(ParamKey::Value),
+                    "format" => Some(ParamKey::Format(crate::ui::window::grading_dialogs::Which::One)),
+                    "cut_format" => Some(ParamKey::Format(crate::ui::window::grading_dialogs::Which::Cut)),
+                    "fill_format" => Some(ParamKey::Format(crate::ui::window::grading_dialogs::Which::Fill)),
+                    "search" => Some(ParamKey::Search),
+                    "overlap" => Some(ParamKey::Overlap),
+                    _ => None,
+                };
+                match k.strip_prefix("lock_") {
+                    Some(p) => m(G::CriteriaLock(param(p)?, value == "1")),
+                    None => m(G::CriteriaParam(param(k)?, value.into())),
+                }
+            }
             (GradingWindow::AutoBalance(_), "required") => m(G::Required(value.into())),
             (GradingWindow::GradingProps(_), "group") => m(G::Group(value.into())),
             (GradingWindow::GradingProps(_), "cut_style") => m(G::CutStyle(value.into())),

@@ -324,7 +324,7 @@ fn block_circles_and_arcs_extract_as_analytical_gpu_instances() {
         .unwrap();
 
     let wires = s.model_tile_wires_arc(0, &Camera::default(), 1.0, 1000.0);
-    let depths = rustc_hash::FxHashMap::default();
+    let depths = crate::scene::slot_table::DrawDepthMap::default();
     let partitioned = crate::scene::pipeline::wire_arena::partition_wires(&wires, &depths);
 
     // Both the circle and the arc inside the block must be extracted as analytical GPU circle instances!
@@ -358,7 +358,7 @@ fn single_bulge_polyline_extracts_as_analytical_gpu_arc() {
     let _ = s.add_entity(EntityType::LwPolyline(pline));
 
     let wires = s.model_tile_wires_arc(0, &Camera::default(), 1.0, 1000.0);
-    let depths = rustc_hash::FxHashMap::default();
+    let depths = crate::scene::slot_table::DrawDepthMap::default();
     let partitioned = crate::scene::pipeline::wire_arena::partition_wires(&wires, &depths);
 
     assert_eq!(
@@ -393,7 +393,7 @@ fn multi_bulge_polyline_extracts_as_analytical_gpu_arcs() {
     let _ = s.add_entity(EntityType::LwPolyline(pline));
 
     let wires = s.model_tile_wires_arc(0, &Camera::default(), 1.0, 1000.0);
-    let depths = rustc_hash::FxHashMap::default();
+    let depths = crate::scene::slot_table::DrawDepthMap::default();
     let partitioned = crate::scene::pipeline::wire_arena::partition_wires(&wires, &depths);
 
     assert_eq!(
@@ -431,7 +431,7 @@ fn mixed_bulge_polyline_splits_into_analytical_arcs_and_straight_lines() {
 
     let camera = Camera::default();
     let wires = scene.model_tile_wires_arc(0, &camera, 1.0, 1000.0);
-    let depths = rustc_hash::FxHashMap::default();
+    let depths = crate::scene::slot_table::DrawDepthMap::default();
     let partitioned = crate::scene::pipeline::wire_arena::partition_wires(&wires, &depths);
 
     assert_eq!(

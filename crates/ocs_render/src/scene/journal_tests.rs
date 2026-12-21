@@ -624,7 +624,7 @@ fn the_handed_over_draw_depth_map_matches_a_recompute() {
         wires: Arc::new(Vec::new()),
         interaction_index: None,
         entity_index: None,
-        tess_memo: HashMap::default(),
+        tess_memo: Default::default(),
         tess_memo_backing: MemoBacking::default(),
         tess_guard: 0,
         tess_guard_parts: None,
@@ -1112,7 +1112,7 @@ fn undoing_an_erase_gives_every_entity_its_draw_depth_back() {
             )))
         })
         .collect();
-    let before: HashMap<u64, [f32; 2]> = (*scene.draw_depth_map()).clone();
+    let before: crate::scene::slot_table::DrawDepthMap = (*scene.draw_depth_map()).clone();
     assert_eq!(before.len(), handles.len());
 
     // Every entity but each seventh goes, then comes back.
@@ -1502,7 +1502,7 @@ fn erasing_resolvable_raster_keeps_text_cache_warm() {
 /// whenever `text_unchanged` says the text is untouched.
 #[test]
 fn erasing_broken_raster_reference_drops_its_glyphs_from_the_text_buffer() {
-    let depth_map = rustc_hash::FxHashMap::default();
+    let depth_map = crate::scene::slot_table::DrawDepthMap::default();
     let mut s = Scene::new();
     let image = s.add_entity(EntityType::RasterImage(broken_raster("gather")));
 

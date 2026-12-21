@@ -236,7 +236,7 @@ impl Face3DGpu {
         keep_3d_mesh_fills: bool,
         show_2d_solid_fills: bool,
         view_dir: glam::Vec3,
-        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
     ) -> Self {
         let depth_of = |w: &WireModel| -> f32 { super::wire_gpu::wire_draw_depth(w, depth_map) };
         let mut verts_3d: Vec<Face3DVertex> = Vec::with_capacity(face3d_wires.len() * 6);
@@ -373,7 +373,7 @@ fn upload_block_chunks(
     keep_3d_mesh_fills: bool,
     show_2d_solid_fills: bool,
     view_dir: glam::Vec3,
-    depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+    depth_map: &crate::scene::slot_table::DrawDepthMap,
 ) -> (Vec<BlockFace3DChunk>, Vec<BlockFace3DChunk>) {
     let mut slots = rustc_hash::FxHashMap::default();
     let mut groups: Vec<(bool, Vec<&WireModel>)> = Vec::new();

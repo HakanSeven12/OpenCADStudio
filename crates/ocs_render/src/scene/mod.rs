@@ -138,6 +138,7 @@ pub use entity::CreateBlockOptions;
 mod group_layer;
 mod named_selections;
 mod reveal;
+pub mod slot_table;
 pub use named_selections::{NamedSelectionRecall, NamedSelectionVisibility};
 /// The one grip a whole picked group shows (GROUPDISPLAYMODE 1 and 2), at
 /// the centre of its extents: each member carries it, so dragging it moves
@@ -1065,7 +1066,7 @@ fn wire_bakes_background(wire: &WireModel) -> bool {
 /// drawing (#2164).
 fn drop_stale_text(
     scene: &Scene,
-    memo: &mut HashMap<Handle, MemoRun>,
+    memo: &mut slot_table::MemoRuns,
     cell: &std::cell::Cell<u64>,
 ) {
     let now = crate::scene::text::sdf_atlas::generation();
@@ -1084,7 +1085,7 @@ fn drop_stale_text(
 /// annotation geometry (complex-linetype users among them), not every entity.
 fn drop_stale_complex_lt(
     scene: &Scene,
-    memo: &mut HashMap<Handle, MemoRun>,
+    memo: &mut slot_table::MemoRuns,
     cell: &std::cell::Cell<u64>,
 ) {
     let now = scene.viewport_complex_lt_guard();
@@ -1121,9 +1122,9 @@ fn drop_stale_complex_lt(
 #[derive(Clone, Default)]
 #[cfg_attr(test, derive(PartialEq))]
 struct DependencyTargets {
-    own: HashSet<Handle>,
-    render_only: HashSet<Handle>,
-    source_only: HashSet<Handle>,
+    own: slot_table::SlotSet<Handle>,
+    render_only: slot_table::SlotSet<Handle>,
+    source_only: slot_table::SlotSet<Handle>,
     /// Render handles reached through a block definition (INSERTs and other
     /// block users), as opposed to entities that carry the name themselves.
     block_users: HashSet<Handle>,
@@ -1167,11 +1168,11 @@ impl DependencyTargets {
     }
 
     fn renders(&self) -> impl Iterator<Item = Handle> + '_ {
-        self.own.iter().chain(&self.render_only).copied()
+        self.own.iter().chain(self.render_only.iter())
     }
 
     fn sources(&self) -> impl Iterator<Item = Handle> + '_ {
-        self.own.iter().chain(&self.source_only).copied()
+        self.own.iter().chain(self.source_only.iter())
     }
 
     fn has_renders(&self) -> bool {
@@ -1192,13 +1193,13 @@ impl DependencyTargets {
     }
 
     fn extend_from(&mut self, other: &DependencyTargets) {
-        for &handle in &other.own {
+        for handle in other.own.iter() {
             self.insert_own(handle);
         }
-        for &handle in &other.render_only {
+        for handle in other.render_only.iter() {
             self.insert_render(handle);
         }
-        for &handle in &other.source_only {
+        for handle in other.source_only.iter() {
             self.insert_source(handle);
         }
         self.block_users.extend(other.block_users.iter().copied());
@@ -1284,7 +1285,7 @@ struct SceneDependencyIndex {
     ///
     /// [`WireStyle::follows_scale`]: crate::display::wire_model::WireStyle::follows_scale
     annotation_whole_wires: DependencyTargets,
-    signatures: HashMap<Handle, u64>,
+    signatures: slot_table::SlotTable<Handle, u64>,
     /// Block name (normalised) → the layout entities that draw it, nested
     /// references included.
     block_roots: HashMap<String, HashSet<Handle>>,
@@ -1549,10 +1550,10 @@ pub struct ResidentWireLayout {
     /// remains here with no range so grip commit can restore it in place.
     order: Vec<Handle>,
     /// Flat wire range `(start, len)` for each currently visible entity.
-    ranges: HashMap<Handle, (u32, u32)>,
+    ranges: slot_table::RunRanges,
     /// Blanked ranges retained in the flat Vec. Undo/Redo and grip hide/show can
     /// restore a same-shaped entity in place without shifting every later run.
-    vacant: HashMap<Handle, (u32, u32)>,
+    vacant: slot_table::RunRanges,
     /// Number of blank WireModel slots currently retained. Excessive waste
     /// triggers the normal full-build compaction fallback.
     tombstoned_wires: usize,
@@ -1609,7 +1610,7 @@ pub struct MemoBacking {
 /// sheet set) and re-tessellated them on the first build after it.
 #[derive(Clone)]
 pub struct ParkedMemo {
-    memo: HashMap<Handle, MemoRun>,
+    memo: slot_table::MemoRuns,
     backing: MemoBacking,
     /// The content generation of the backing set when parked; its `InSet`
     /// runs are read back only from that very content.
@@ -1732,7 +1733,7 @@ pub struct PreparedOpenGeometry {
     /// Loader-computed spatial entity index, re-stamped by the receiving scene.
     pub entity_index: Option<EntityIndex>,
     /// Loader tessellations and their guard; a state mismatch clears the memo.
-    pub tess_memo: HashMap<Handle, MemoRun>,
+    pub tess_memo: slot_table::MemoRuns,
     pub tess_memo_backing: MemoBacking,
     pub tess_guard: u64,
     pub tess_guard_parts: Option<(u64, u64, u64)>,
@@ -2287,7 +2288,7 @@ fn draw_depth_owner_listed(block: Handle, model: Handle, entry: &DrawDepthEntry)
 #[derive(Clone)]
 pub struct DrawDepthCache {
     epoch: u64,
-    depths: Arc<HashMap<u64, [f32; 2]>>,
+    depths: Arc<crate::scene::slot_table::DrawDepthMap>,
     /// Per-block stable order labels, including deleted tombstones retained for
     /// symmetric Undo/Redo.
     blocks: HashMap<Handle, Vec<DrawDepthEntry>>,
@@ -4146,12 +4147,12 @@ pub struct Tessellation {
     /// `tess_memo_guard` (tol / view / anno / offset / bg); a guard mismatch
     /// (zoom, layout, …) clears it. `bump_geometry` clears it (structural
     /// change); `mark_entity_dirty` drops one handle (incremental edit).
-    tess_memo: RefCell<HashMap<Handle, MemoRun>>,
+    tess_memo: RefCell<slot_table::MemoRuns>,
     /// Hash of the tessellation parameters `tess_memo` was built under. When
     /// the current call's parameters differ, the memo is stale and cleared.
     tess_memo_guard: std::cell::Cell<u64>,
     /// Camera-independent model tessellation, separate from the culled memo.
-    resident_tess_memo: RefCell<HashMap<Handle, MemoRun>>,
+    resident_tess_memo: RefCell<slot_table::MemoRuns>,
     /// The resident set `resident_tess_memo`'s `InSet` runs read from.
     resident_memo_backing: RefCell<MemoBacking>,
     /// Set while `resident_wires_for` assembles a set that will become the
@@ -4268,9 +4269,9 @@ impl Tessellation {
             resident_wire_sets: RefCell::new(HashMap::default()),
             walk_plain_geoms: RefCell::new(HashMap::default()),
             model_view_wires: RefCell::new(None),
-            tess_memo: RefCell::new(HashMap::default()),
+            tess_memo: RefCell::new(Default::default()),
             tess_memo_guard: std::cell::Cell::new(0),
-            resident_tess_memo: RefCell::new(HashMap::default()),
+            resident_tess_memo: RefCell::new(Default::default()),
             resident_memo_backing: RefCell::new(MemoBacking::default()),
             building_resident_set: std::cell::Cell::new(false),
             viewport_complex_lt: std::cell::Cell::new(None),
@@ -5183,7 +5184,7 @@ struct ViewportFrozenWires {
 
 #[derive(Clone, Default)]
 struct FrozenWiresLayout {
-    ranges: HashMap<Handle, (u32, u32)>,
+    ranges: slot_table::RunRanges,
     marker_start: usize,
     blanks: usize,
 }
@@ -8359,7 +8360,7 @@ impl Scene {
     }
 
     #[doc(hidden)]
-    pub fn draw_depth_map(&self) -> Arc<HashMap<u64, [f32; 2]>> {
+    pub fn draw_depth_map(&self) -> Arc<crate::scene::slot_table::DrawDepthMap> {
         {
             let cache = self.caches.draw_depth_cache.borrow();
             if let Some(cache) = cache.as_ref() {
@@ -8404,7 +8405,7 @@ impl Scene {
                         }
                     }
                 };
-                let set_depth = |depths: &mut HashMap<u64, [f32; 2]>,
+                let set_depth = |depths: &mut crate::scene::slot_table::DrawDepthMap,
                                  prints: &mut [u64; 2],
                                  block: Handle,
                                  value: u64,
@@ -8566,8 +8567,8 @@ impl Scene {
             by_block.entry(block).or_default().push((hv, eff));
         }
         let total_entries: usize = by_block.values().map(Vec::len).sum();
-        let mut depth_map: HashMap<u64, [f32; 2]> =
-            HashMap::with_capacity_and_hasher(total_entries, Default::default());
+        let mut depth_map: crate::scene::slot_table::DrawDepthMap =
+            slot_table::DrawDepthMap::with_capacity(total_entries);
         let mut owners: HashMap<u64, Handle> = HashMap::default();
         let mut blocks: HashMap<Handle, Vec<DrawDepthEntry>> =
             HashMap::with_capacity_and_hasher(by_block.len(), Default::default());
@@ -10864,7 +10865,7 @@ impl Scene {
             }
         }
         let arc = if self.has_point_cloud_definition() {
-            let depths = rustc_hash::FxHashMap::default();
+            let depths = crate::scene::slot_table::DrawDepthMap::default();
             let visibility_reveal = self.visibility_reveal_handles();
             let graph = render_graph::RenderSceneGraph::new(
                 &self.session.document,
@@ -13096,7 +13097,7 @@ impl Scene {
     /// Drop the memoized runs whose tessellation follows the annotation scale
     /// (annotative objects, hatches, complex linetypes, and the references
     /// placing them), as a CANNOSCALE change invalidates them.
-    fn drop_memo_runs_of_annotation(&self, memo: &mut HashMap<Handle, MemoRun>) {
+    fn drop_memo_runs_of_annotation(&self, memo: &mut slot_table::MemoRuns) {
         if memo.is_empty() {
             return;
         }

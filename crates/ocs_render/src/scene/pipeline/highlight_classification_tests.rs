@@ -39,7 +39,7 @@ use super::*;
     fn each_wire_lands_in_the_bucket_the_old_predicate_chose() {
         let wires = [plain("1"), circle("2"), ellipse("3"), plain("4")];
         let refs: Vec<&WireModel> = wires.iter().collect();
-        let depth_map = rustc_hash::FxHashMap::default();
+        let depth_map = crate::scene::slot_table::DrawDepthMap::default();
 
         let (circles, ellipses, regular, blocks) =
             Pipeline::classify_highlight_wires(&refs, None, &depth_map);
@@ -69,7 +69,7 @@ use super::*;
     fn the_colour_override_reaches_the_instances() {
         let wires = [circle("2"), ellipse("3")];
         let refs: Vec<&WireModel> = wires.iter().collect();
-        let depth_map = rustc_hash::FxHashMap::default();
+        let depth_map = crate::scene::slot_table::DrawDepthMap::default();
 
         let (tinted_circles, tinted_ellipses, _, _) =
             Pipeline::classify_highlight_wires(&refs, Some(WireModel::hover()), &depth_map);

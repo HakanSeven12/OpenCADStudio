@@ -2266,7 +2266,7 @@ fn draw_depth_entry(order: &[DrawDepthEntry], handle: u64) -> Option<&DrawDepthE
 /// included: the one `owners` lists, or else the cache's home block when its
 /// order has the entity at its own key.
 fn draw_depth_owner(
-    owners: &HashMap<u64, Handle>,
+    owners: &slot_table::DrawDepthOwners,
     blocks: &HashMap<Handle, Vec<DrawDepthEntry>>,
     home: Handle,
     handle: u64,
@@ -2307,7 +2307,7 @@ pub struct DrawDepthCache {
     /// Only the entries [`draw_depth_owner`] cannot find on their own are
     /// listed: an entity of `home` at its own key, nearly every entity of a
     /// large drawing, costs no entry here (#4429).
-    owners: HashMap<u64, Handle>,
+    owners: slot_table::DrawDepthOwners,
     /// The block [`draw_depth_home`] chose when the cache was built. It stays
     /// for the cache's life, so a tombstone is looked up where it was filed.
     home: Handle,
@@ -8583,7 +8583,7 @@ impl Scene {
         let total_entries: usize = by_block.values().map(Vec::len).sum();
         let mut depth_map: crate::scene::slot_table::DrawDepthMap =
             slot_table::DrawDepthMap::with_capacity(total_entries);
-        let mut owners: HashMap<u64, Handle> = HashMap::default();
+        let mut owners = slot_table::DrawDepthOwners::new();
         let mut blocks: HashMap<Handle, Vec<DrawDepthEntry>> =
             HashMap::with_capacity_and_hasher(by_block.len(), Default::default());
         let home = draw_depth_home(&by_block, ms);

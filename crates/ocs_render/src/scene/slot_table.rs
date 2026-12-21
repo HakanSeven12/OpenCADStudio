@@ -414,6 +414,10 @@ pub type RunRanges = SlotTable<Handle, (u32, u32)>;
 /// Each entity's memoized tessellation.
 pub type MemoRuns = SlotTable<Handle, crate::scene::MemoRun>;
 
+/// The block whose draw order holds an entity, for the entities the
+/// draw-depth cache cannot find on their own.
+pub type DrawDepthOwners = SlotTable<u64, Handle>;
+
 /// The set bits of a mask, lowest first, as bit numbers.
 struct Bits(u64);
 

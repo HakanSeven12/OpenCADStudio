@@ -341,7 +341,7 @@ fn a_sheet_holding_most_entities_keeps_no_owner_entries_for_them() {
         let cache = cache.as_ref().unwrap();
         assert_eq!(cache.home, layout, "the sheet holds the most entities");
         assert_eq!(
-            cache.owners.keys().copied().collect::<Vec<_>>(),
+            cache.owners.keys().collect::<Vec<_>>(),
             [model.value()],
             "only the model-space line needs an owner entry",
         );

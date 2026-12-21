@@ -582,6 +582,10 @@ pub struct ModelSpaceThemeConfig {
     pub selection_preview: u8,
     /// Maximum number of entities highlighted while a selection box is open.
     pub selection_preview_limit: u32,
+    /// PREVIEWFILTER bitcode: kinds the rollover does not light (2
+    /// references, 4 tables, 8 multiline text, 16 hatches, 32 group members;
+    /// 1, locked layers, is PICKLOCKED's to decide).
+    pub preview_filter: u8,
     /// GRIPSIZE: grip marker half-size in pixels (1–25, default 5).
     pub grip_size: u8,
     /// GRIPCOLOR: unselected grip ACI color (0 = Theme Primary outline, 1..=255 = ACI).
@@ -728,6 +732,7 @@ impl Default for ModelSpaceThemeConfig {
             selection_effect: true,
             selection_preview: 3,
             selection_preview_limit: 20_000,
+            preview_filter: 7,
             grip_size: 5,
             grip_color: 0,
             grip_hot: 0,

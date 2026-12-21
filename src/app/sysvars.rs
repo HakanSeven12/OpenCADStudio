@@ -197,6 +197,14 @@ pub(crate) const APP_VARS: &[AppVar] = &[
         run: setvar_selectionpreviewlimit,
     },
     AppVar {
+        names: &["PREVIEWFILTER"],
+        run: setvar_previewfilter,
+    },
+    AppVar {
+        names: &["BINDTYPE"],
+        run: setvar_bindtype,
+    },
+    AppVar {
         names: &["GRIPSIZE"],
         run: setvar_gripsize,
     },
@@ -1476,6 +1484,47 @@ fn setvar_crossingareacolor(
                 false,
             )),
         }
+    }
+}
+
+/// BINDTYPE.
+fn setvar_bindtype(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    match &value {
+        Some(v) => match v.parse::<u8>() {
+            Ok(kind @ 0..=1) => {
+                app.prefs.bind_type = kind;
+                Ok((format!("BINDTYPE = {kind}"), true))
+            }
+            _ => Err("SETVAR: integer from 0 to 1 required.".into()),
+        },
+        None => Ok((format!("BINDTYPE = {}", app.prefs.bind_type), false)),
+    }
+}
+
+/// PREVIEWFILTER.
+fn setvar_previewfilter(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    match &value {
+        Some(v) => match v.parse::<u8>() {
+            Ok(bits @ 0..=63) => {
+                app.theme.model_space.preview_filter = bits;
+                Ok((format!("PREVIEWFILTER = {bits}"), true))
+            }
+            _ => Err("SETVAR: integer from 0 to 63 required.".into()),
+        },
+        None => Ok((
+            format!("PREVIEWFILTER = {}", app.theme.model_space.preview_filter),
+            false,
+        )),
     }
 }
 

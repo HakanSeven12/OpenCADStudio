@@ -465,6 +465,9 @@ pub struct UserSettings {
     /// LAYLOCKFADECTL: how much objects on locked layers fade (-90..=90;
     /// negative is off).
     pub layer_lock_fade: i32,
+    /// BINDTYPE: how XREF Bind names the reference's symbols (0 Bind:
+    /// `ref$0$name`, 1 Insert: `name`, the host's own taking precedence).
+    pub bind_type: u8,
     /// FILEDIA: file dialogs of commands that have a command-line form.
     pub file_dia: bool,
     /// OLEHIDE: which OLE objects show (0 all, 1 paper space, 2 model space, 3 none).
@@ -1130,7 +1133,8 @@ impl Default for UserSettings {
             crop_surface_target: 0,
             traverse: Default::default(),
             hyperlink_options: true,
-            xref_fade: 50,
+            xref_fade: 70,
+            bind_type: 0,
             layer_lock_fade: 50,
             file_dia: true,
             ole_hide: 0,

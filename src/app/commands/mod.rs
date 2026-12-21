@@ -1761,6 +1761,8 @@ inventory::submit!(crate::command::CommandRegistration {
         "CROSSINGAREACOLOR",
         "SELECTIONPREVIEW",
         "SELECTIONPREVIEWLIMIT",
+        "PREVIEWFILTER",
+        "BINDTYPE",
         "GRIPSIZE",
         "GRIPCOLOR",
         "GRIPHOT",

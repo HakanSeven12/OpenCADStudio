@@ -728,7 +728,7 @@ impl Ribbon {
             plugin_context_on: Default::default(),
             plugin_context_prev: None,
             block_testing: None,
-            xref_fade: 50,
+            xref_fade: 70,
             text_find: String::new(),
             text_height: String::new(),
             text_height_editing: false,

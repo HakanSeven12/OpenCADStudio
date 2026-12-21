@@ -547,6 +547,16 @@ impl OpenCADStudio {
             (origin + normal * elevation, normal)
         });
     }
+
+    /// ELEVATION: the height of the drafting plane above the current UCS
+    /// that unsnapped model-space picks land on. Paper space draws at 0.
+    pub(in crate::app) fn drafting_elevation(&self, i: usize) -> f64 {
+        if self.tabs[i].editing_model_space() {
+            self.tabs[i].scene.session.document.header.elevation
+        } else {
+            0.0
+        }
+    }
 }
 
 #[cfg(test)]

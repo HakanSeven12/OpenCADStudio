@@ -603,13 +603,14 @@ impl OpenCADStudio {
                 .as_ref()
                 .and_then(|command| command.cursor_constraint().and_then(|c| c.cursor_plane()))
                 .or_else(|| {
-                    Some(match self.tabs[i].active_ucs.as_ref() {
+                    let (normal, origin) = match self.tabs[i].active_ucs.as_ref() {
                         Some(ucs) => (
                             ucs_z_axis(ucs),
                             glam::DVec3::new(ucs.origin.x, ucs.origin.y, ucs.origin.z),
                         ),
                         None => (glam::DVec3::Z, glam::DVec3::ZERO),
-                    })
+                    };
+                    Some((normal, origin + normal * self.drafting_elevation(i)))
                 })
         } else {
             None

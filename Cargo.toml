@@ -248,7 +248,7 @@ iced_winit = { git = "https://github.com/HakanSeven12/iced.git", rev = "752dd451
 # Until the lot line raise (hakanaktt/acadrust, codex/lot-line-elevations) is
 # pinned: a lot line's points are raised and lowered in its site.
 [patch."https://github.com/hakanaktt/acadrust.git"]
-acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "e301a91a8d828089117276a2219255e40ce73cc4" }
+acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "0a7ecbefe711e01a956c407005065d51679412af" }
 
 # iced's winit plus two fork-only changes: on Android a mouse reports as a
 # mouse (hover, every button, the wheel) instead of as a finger (#4331); on

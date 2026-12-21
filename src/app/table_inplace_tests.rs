@@ -227,6 +227,68 @@ fn the_caret_of_a_new_line_stands_clear_of_the_text_above() {
     );
 }
 
+/// A text taller than its cell is typed from the cell's top edge down, in a
+/// box that grows with it; the table itself waits for the end of the edit.
+#[test]
+fn the_typing_box_grows_down_from_the_top_of_the_cell() {
+    for (alignment, flow_up, typed) in
+        [(5, false, "WORD\n"), (2, false, "WORD\n"), (8, false, "WORD\n"), (5, true, "WORD\n")]
+    {
+        let what = format!("alignment {alignment}, flow up {flow_up}");
+        let (mut app, handle) = fixture("PUMP");
+        let i = app.active_tab;
+        if let Some(EntityType::Table(table)) =
+            app.tabs[i].scene.session.document.get_entity_mut(handle)
+        {
+            let style = table.cell_mut(0, 0).unwrap().style.get_or_insert_with(Default::default);
+            style.alignment = alignment;
+            style
+                .property_flags
+                .insert(document::entities::table::CellStylePropertyFlags::ALIGNMENT);
+            if flow_up {
+                let legacy = table.legacy_style_override.get_or_insert_with(Default::default);
+                legacy.flags |= 0x0004;
+                legacy.flow_direction = Some(1);
+            }
+        }
+        assert!(app.open_table_cell_editor(handle, 0, 0), "{what}");
+        let frame = |app: &OpenCADStudio| {
+            let canvas = app.table_cell_canvas().expect("a cell frame");
+            let ys = canvas.corners.map(|p| p.y);
+            let ink = app.mtext_editor.as_ref().unwrap().glyph_boxes.iter().fold(
+                (f32::MAX, f32::MIN),
+                |(top, bottom), b| {
+                    let a = canvas.project(b.xmin, b.ymax).y;
+                    let z = canvas.project(b.xmin, b.ymin).y;
+                    (top.min(a), bottom.max(z))
+                },
+            );
+            let top = ys.into_iter().fold(f32::MAX, f32::min);
+            let bottom = ys.into_iter().fold(f32::MIN, f32::max);
+            (top, bottom, ink, canvas)
+        };
+        let (top, bottom, ink, _) = frame(&app);
+        assert!(ink.0 >= top && ink.1 <= bottom, "{what}: the short text fits its cell");
+        let before = source(&app, handle);
+
+        app.mtext_type(&typed.repeat(60));
+        let (grown_top, grown_bottom, ink, canvas) = frame(&app);
+        assert!((grown_top - top).abs() < 0.01, "{what}: the top edge moved");
+        assert!(grown_bottom > bottom + 1.0, "{what}: the box did not grow");
+        assert!(
+            ink.0 > grown_top && ink.1 < grown_bottom,
+            "{what}: text {ink:?} leaves the box {grown_top}..{grown_bottom}"
+        );
+        let (above, below) = (ink.0 - grown_top, grown_bottom - ink.1);
+        assert!((above - below).abs() < 0.05, "{what}: margins {above} and {below}");
+        // A click in the part below the cell belongs to the text.
+        let x = (canvas.corners[0].x + canvas.corners[1].x) * 0.5;
+        assert!(canvas.contains(iced::Point::new(x, (bottom + grown_bottom) * 0.5)), "{what}");
+        assert!(canvas.fill.is_some_and(|fill| fill.a == 1.0), "{what}: the box is see-through");
+        assert_eq!(source(&app, handle), before, "{what}: the table changed while typing");
+    }
+}
+
 #[test]
 fn tab_enter_and_arrows_move_the_editor_and_highlight() {
     let (mut app, handle) = fixture("first");

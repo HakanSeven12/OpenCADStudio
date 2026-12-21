@@ -9,6 +9,8 @@ pub struct CellPicture {
     pub block_name: Option<String>,
     pub transform: document::types::Transform,
     pub corners: [DVec3; 4],
+    /// The space kept between the cell's text and its top and bottom edges.
+    pub margin: f64,
 }
 
 /// Resolve the drawn text in the cell's picture, preserving its authored style.
@@ -214,11 +216,13 @@ pub fn cell_picture(
             text.value = content_display_value(doc, table, content);
         }
     }
+    let margin = side_margin(resolved_table_margins(table, style).1, text.height);
     Some(CellPicture {
         text,
         members,
         block_name,
         transform,
         corners,
+        margin,
     })
 }

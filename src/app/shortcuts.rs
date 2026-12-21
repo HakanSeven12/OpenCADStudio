@@ -279,18 +279,38 @@ pub(super) const INPUT_ACTIONS: &[&str] = &[
 
 impl OpenCADStudio {
     /// Objects overlap under the cursor where the selection-cycling badge
-    /// shows: Shift+Space has something to cycle.
+    /// shows: Tab, Shift+Tab and Shift+Space have something to cycle.
     fn can_cycle_selection(&self) -> bool {
         let tab = &self.tabs[self.active_tab];
-        self.status_ui
-            .cycle_badge
-            .is_some_and(|(id, _)| id == tab.id)
+        // The badge outlives the hover that found it: a command, a grip or a
+        // cursor elsewhere has nothing to do with those objects.
+        let selecting = tab.active_grip.is_none()
+            && tab.active_cmd.as_ref().is_none_or(|cmd| {
+                cmd.selection_gathering()
+                    .is_some_and(|cap| cap.is_selection_gathering())
+            });
+        let cursor = tab.scene.selection.borrow().input.last_move_pos;
+        let reach = crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box);
+        selecting
             && self.status_ui.cycle_hits.len() >= 2
+            && self.status_ui.cycle_badge.is_some_and(|(id, point)| {
+                id == tab.id && cursor.is_some_and(|cursor| cursor.distance(point) <= reach)
+            })
     }
 
-    /// Light the next of the objects overlapping under the cursor; a click
-    /// there then picks it instead of the one on top.
-    fn cycle_selection_highlight(&mut self) {
+    /// Tab and Shift+Tab step through the overlapping objects only where they
+    /// have no other job: nothing is typed, and no dynamic input field and no
+    /// object snap shows.
+    pub(in crate::app) fn tab_cycles_selection(&self) -> bool {
+        self.command_line.input.is_empty()
+            && self.tabs[self.active_tab].dyn_fields.is_empty()
+            && self.snap_to_cycle().is_none()
+            && self.can_cycle_selection()
+    }
+
+    /// Light the next of the objects overlapping under the cursor, or the one
+    /// before; a click there then picks it instead of the one on top.
+    pub(in crate::app) fn cycle_selection_highlight(&mut self, forward: bool) {
         let i = self.active_tab;
         let Some((id, point)) = self.status_ui.cycle_badge.filter(|(id, _)| *id == self.tabs[i].id)
         else {
@@ -301,17 +321,23 @@ impl OpenCADStudio {
             return;
         }
         // The top object is what a plain click takes, so the first press
-        // moves on to the second.
-        let next = match self.selection_ui.space_cycle {
-            Some((_, _, lit)) => hits
-                .iter()
-                .position(|h| *h == lit)
-                .map_or(1, |at| (at + 1) % hits.len()),
-            None => 1,
-        };
-        let handle = hits[next];
-        self.selection_ui.space_cycle = Some((id, point, handle));
-        self.tabs[i].scene.set_hover_highlight(Some(handle));
+        // moves on to the second, or back to the last.
+        let at = self
+            .selection_ui
+            .lit_cycle
+            .and_then(|lit| hits.iter().position(|h| *h == lit.handle))
+            .unwrap_or(0);
+        let step = if forward { 1 } else { hits.len() - 1 };
+        let handle = hits[(at + step) % hits.len()];
+        let scene = &mut self.tabs[i].scene;
+        self.selection_ui.lit_cycle = Some(crate::app::LitCycle {
+            tab_id: id,
+            point,
+            handle,
+            camera_generation: scene.epochs.camera_generation,
+            geometry_epoch: scene.epochs.geometry_epoch,
+        });
+        scene.set_hover_highlight(Some(handle));
     }
 
     /// Commit the working rows to the live bindings, discarding an
@@ -560,7 +586,7 @@ impl OpenCADStudio {
             "DYNINPUT" => Message::StatusBar(StatusBarMsg::ToggleDynInput),
             "TOGGLESELECTIONCYCLING" => Message::StatusBar(StatusBarMsg::ToggleSelectionCycling),
             "SELECTIONCYCLE" => {
-                self.cycle_selection_highlight();
+                self.cycle_selection_highlight(true);
                 return Task::none();
             }
             "QPTOGGLE" => Message::StatusBar(StatusBarMsg::ToggleQuickProperties),

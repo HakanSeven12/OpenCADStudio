@@ -3788,10 +3788,15 @@ bg={bg_ms:.1}ms n={view_count}"
             }
 
             if self.selection_ui.selection_cycling > 0 && self.selection_ui.cycle_candidates.is_none() {
-                if let Some((_, point)) = self.status_ui.cycle_badge.filter(|&(id, point)| {
-                    id == tab.id
-                        && tab.scene.selection.borrow().input.last_move_pos == Some(point)
-                        && !tab.scene.selection.borrow().input.pointer_away
+                let cursor = {
+                    let selection = tab.scene.selection.borrow();
+                    (!selection.input.pointer_away)
+                        .then_some(selection.input.last_move_pos)
+                        .flatten()
+                };
+                if let Some(point) = cursor.filter(|&cursor| {
+                    self.status_ui.cycle_badge == Some((tab.id, cursor))
+                        || self.selection_cycle_holds(i, cursor)
                 }) {
                     let icon = iced::widget::svg::<Theme>(iced::widget::svg::Handle::from_memory(
                         include_bytes!("../../../assets/icons/status/selcycle.svg").as_slice(),

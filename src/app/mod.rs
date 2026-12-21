@@ -419,6 +419,18 @@ pub const HOVER_DWELL_MS: u128 = 500;
 /// The smallest main window; a reported size below it is a minimized one.
 pub const MAIN_WINDOW_MIN: (f32, f32) = (480.0, 320.0);
 
+/// The object Tab, Shift+Tab or Shift+Space lit among those overlapping under
+/// the cursor, with what tells that it is still the one there.
+#[derive(Clone, Copy)]
+struct LitCycle {
+    tab_id: u64,
+    /// The cursor (canvas pixels) the overlapping objects were found at.
+    point: Point,
+    handle: document::Handle,
+    camera_generation: u64,
+    geometry_epoch: u64,
+}
+
 struct SelectionCycle {
     tab_id: u64,
     point: Point,
@@ -1721,8 +1733,8 @@ pub(crate) struct StatusUi {
     /// pointer leaves the root for the opened menu.
     status_menu_tooltip_hidden: bool,
     cycle_badge: Option<(u64, Point)>,
-    /// The overlapping objects under the badge, top first: what Shift+Space
-    /// cycles through.
+    /// The overlapping objects under the badge, top first: what Tab,
+    /// Shift+Tab and Shift+Space cycle through.
     cycle_hits: Vec<document::Handle>,
     /// Which status-bar pills the user has chosen to show (persisted).
     statusbar_config: crate::ui::statusbar::statusbar_config::StatusBarConfig,
@@ -2243,9 +2255,9 @@ pub(crate) struct SelectionUi {
     /// gathered so far rather than subtract one thing. (#596)
     select_remove_mode: bool,
     cycle_candidates: Option<SelectionCycle>,
-    /// The object Shift+Space lit among those under the cursor (tab, cursor
-    /// point, object): a click there picks it.
-    space_cycle: Option<(u64, Point, document::Handle)>,
+    /// The object the selection cycle lit among those under the cursor: a
+    /// click there picks it.
+    lit_cycle: Option<LitCycle>,
     /// Drawing defaults captured by ADDSELECTED before it adopts the template
     /// object's properties, restored when the launched draw command ends so
     /// ADDSELECTED doesn't permanently change CLAYER / CECOLOR / … (issue #239).
@@ -3650,7 +3662,7 @@ impl OpenCADStudio {
                 selection_revision_by_tab: rustc_hash::FxHashMap::default(),
                 select_remove_mode: false,
                 cycle_candidates: None,
-                space_cycle: None,
+                lit_cycle: None,
                 add_selected_restore: None,
                 transparent_select: None,
             },

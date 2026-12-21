@@ -971,6 +971,38 @@ pub fn mesh_edge_click_hit<'a>(
     bounds: Rectangle,
     tolerance_px: f32,
 ) -> Option<Handle> {
+    mesh_edge_click_result(cursor, meshes, view_rot, eye, bounds, tolerance_px)
+        .map(|(_, _, handle)| handle)
+}
+
+/// Like [`mesh_edge_click_hit`] but returns every solid with an edge in the
+/// aperture, nearest first. A solid drawn by several meshes can repeat.
+pub fn mesh_edge_hits_all<'a>(
+    cursor: Point,
+    meshes: impl Iterator<Item = MeshEdgePickItem<'a>>,
+    view_rot: Mat4,
+    eye: glam::DVec3,
+    bounds: Rectangle,
+    tolerance_px: f32,
+) -> Vec<Handle> {
+    let mut hits: Vec<(f32, f32, Handle)> = meshes
+        .filter_map(|mesh| {
+            let mesh = std::iter::once(mesh);
+            mesh_edge_click_result(cursor, mesh, view_rot, eye, bounds, tolerance_px)
+        })
+        .collect();
+    hits.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    hits.into_iter().map(|(_, _, handle)| handle).collect()
+}
+
+fn mesh_edge_click_result<'a>(
+    cursor: Point,
+    meshes: impl Iterator<Item = MeshEdgePickItem<'a>>,
+    view_rot: Mat4,
+    eye: glam::DVec3,
+    bounds: Rectangle,
+    tolerance_px: f32,
+) -> Option<(f32, f32, Handle)> {
     if cursor.x < 0.0 || cursor.x > bounds.width || cursor.y < 0.0 || cursor.y > bounds.height {
         return None;
     }
@@ -1030,7 +1062,7 @@ pub fn mesh_edge_click_hit<'a>(
             }
         }
     }
-    best.map(|(_, _, handle)| handle)
+    best
 }
 
 pub fn mesh_click_hit<'a>(
@@ -1041,6 +1073,24 @@ pub fn mesh_click_hit<'a>(
     bounds: Rectangle,
 ) -> Option<Handle> {
     mesh_click_result(cursor, meshes, view_rot, eye, bounds).map(|(_, handle, _)| handle)
+}
+
+/// Like [`mesh_click_hit`] but returns every solid with a face under the
+/// cursor, nearest to the eye first. A solid drawn by several meshes can
+/// repeat.
+pub fn mesh_hits_all<'a>(
+    cursor: Point,
+    meshes: impl Iterator<Item = MeshPickItem<'a>>,
+    view_rot: Mat4,
+    eye: glam::DVec3,
+    bounds: Rectangle,
+) -> Vec<Handle> {
+    let mut hits: Vec<(f64, Handle)> = meshes
+        .filter_map(|mesh| mesh_click_result(cursor, std::iter::once(mesh), view_rot, eye, bounds))
+        .map(|(distance, handle, _)| (distance, handle))
+        .collect();
+    hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+    hits.into_iter().map(|(_, handle)| handle).collect()
 }
 
 pub fn mesh_click_point<'a>(
@@ -2889,6 +2939,52 @@ pub fn click_hit_hatch(
     )
 }
 
+/// Like [`click_hit_hatch`] but returns every fill picked at `cursor`, the
+/// one drawn on top first.
+pub fn hatch_hits_all(
+    cursor: Point,
+    hatches: &HashMap<Handle, HatchModel>,
+    view_rot: Mat4,
+    eye: glam::DVec3,
+    bounds: Rectangle,
+    aperture_px: f32,
+    draw_depth: &HashMap<u64, [f32; 2]>,
+) -> Vec<Handle> {
+    let mut hits: Vec<Handle> = hatches
+        .iter()
+        .filter(|(_, hatch)| hatch_picked_at(hatch, cursor, view_rot, eye, bounds, aperture_px))
+        .map(|(&handle, _)| handle)
+        .collect();
+    hits.sort_by(|&a, &b| draw_order(b, a, draw_depth));
+    hits
+}
+
+/// Like [`click_hit_insert_hatch`] but returns every block with a fill picked
+/// at `cursor`, the one drawn on top first.
+pub fn insert_hatch_hits_all(
+    cursor: Point,
+    insert_hatches: &HashMap<Handle, Vec<HatchModel>>,
+    view_rot: Mat4,
+    eye: glam::DVec3,
+    bounds: Rectangle,
+    aperture_px: f32,
+    draw_depth: &HashMap<u64, [f32; 2]>,
+    candidate_handles: Option<&HashSet<Handle>>,
+) -> Vec<Handle> {
+    let mut hits: Vec<Handle> = insert_hatches
+        .iter()
+        .filter(|(handle, _)| candidate_handles.is_none_or(|handles| handles.contains(handle)))
+        .filter(|(_, hatches)| {
+            hatches
+                .iter()
+                .any(|hatch| hatch_picked_at(hatch, cursor, view_rot, eye, bounds, aperture_px))
+        })
+        .map(|(&handle, _)| handle)
+        .collect();
+    hits.sort_by(|&a, &b| draw_order(b, a, draw_depth));
+    hits
+}
+
 /// Same as `click_hit_hatch` but tests block-internal hatches grouped by
 /// their parent Insert handle. A hit model returns its Insert so
 /// clicking a sub-hatch of a block selects the Insert, matching
@@ -2933,14 +3029,17 @@ fn front_most(
     hits: impl Iterator<Item = Handle>,
     draw_depth: &HashMap<u64, [f32; 2]>,
 ) -> Option<Handle> {
+    hits.max_by(|&a, &b| draw_order(a, b, draw_depth))
+}
+
+/// The fill drawn later is the greater one.
+fn draw_order(a: Handle, b: Handle, draw_depth: &HashMap<u64, [f32; 2]>) -> std::cmp::Ordering {
     let depth = |handle: Handle| draw_depth.get(&handle.value()).copied().unwrap_or([0.0; 2]);
-    hits.max_by(|&a, &b| {
-        let (da, db) = (depth(a), depth(b));
-        da[0]
-            .total_cmp(&db[0])
-            .then(da[1].total_cmp(&db[1]))
-            .then(a.value().cmp(&b.value()))
-    })
+    let (da, db) = (depth(a), depth(b));
+    da[0]
+        .total_cmp(&db[0])
+        .then(da[1].total_cmp(&db[1]))
+        .then(a.value().cmp(&b.value()))
 }
 
 /// Whether a pick at `cursor` takes this fill: inside its boundary and, for

@@ -1,4 +1,5 @@
-//! Distance parameters that a Rotate action selects ride along with it.
+//! Distance and Point parameters that a Rotate action selects ride along
+//! with it.
 //!
 //! A reference keeps such a parameter's frame where it shows: rotated with
 //! the geometry, so its grips sit on the rotated objects. Its own actions
@@ -16,7 +17,7 @@ pub struct Carrier {
     carried: Vec<Parameter>,
 }
 
-/// Rotate actions whose selection holds a Linear or Polar parameter.
+/// Rotate actions whose selection holds a Linear, Polar or Point parameter.
 pub(super) fn carriers(
     doc: &Document,
     definition: Handle,
@@ -48,7 +49,7 @@ fn carried(
     parameters
         .iter()
         .filter(|p| {
-            (p.linear || p.polar)
+            (p.linear || p.polar || p.point)
                 && p.handle != rotation.handle
                 && binding.dependencies.contains(&p.handle)
         })
@@ -103,6 +104,18 @@ fn turned(frame: ParameterFrame, turn: (DVec3, f64)) -> ParameterFrame {
     }
 }
 
+/// A Point parameter's base is its definition's: only its position turns.
+fn turned_parameter(p: &Parameter, frame: ParameterFrame, turn: (DVec3, f64)) -> ParameterFrame {
+    if p.point {
+        ParameterFrame {
+            base: frame.base,
+            end: rotate(frame.end, turn),
+        }
+    } else {
+        turned(frame, turn)
+    }
+}
+
 fn inverse((pivot, angle): (DVec3, f64)) -> (DVec3, f64) {
     (pivot, -angle)
 }
@@ -121,7 +134,7 @@ pub(super) fn unwind(
         let back = inverse(turn(doc, carrier, rotation)?);
         for p in &carrier.carried {
             if let Some(frame) = frames.get_mut(&p.handle) {
-                *frame = turned(*frame, back);
+                *frame = turned_parameter(p, *frame, back);
             }
         }
     }
@@ -162,7 +175,7 @@ pub(super) fn wind(
         let forward = turn(doc, carrier, rotation)?;
         for p in &carrier.carried {
             if let Some(frame) = evaluated(p) {
-                shown.push((p.clone(), turned(frame, forward)));
+                shown.push((p.clone(), turned_parameter(p, frame, forward)));
             }
         }
     }

@@ -489,7 +489,8 @@ fn try_all(aim: &Aim, spec: &Spec, settings: &TieSettings, stations: &[Station],
 ///   to the projections in between; its points lie where rays spread
 ///   evenly round the corner meet the arc, one fewer piece than the fan's
 ///   angle step asks for (29 over a right angle at 3°, 14 over half);
-/// - their elevations lie on a straight grade between the two.
+/// - their elevations lie on a straight grade between the two, by the
+///   length along the target line.
 /// `fan` holds each projection's share of the turn; `ray` turns a share
 /// into a direction from the corner `corner`, `pieces` is the turn over
 /// the fan's angle step.
@@ -564,15 +565,29 @@ fn corner_elevations(
             }
         }
         let arc = fit_arc((a.x, a.y), (b.x, b.y), &inner.iter().map(|q| (q.x, q.y)).collect::<Vec<_>>());
-        for (j, q) in inner.iter().enumerate() {
+        let placed: Vec<(f64, f64)> = inner
+            .iter()
+            .enumerate()
+            .map(|(j, q)| {
+                let u = ray(share(j + 1));
+                arc.and_then(|(c, r)| ray_on_circle(corner, (u.x, u.y), c, r)).unwrap_or((q.x, q.y))
+            })
+            .collect();
+        // The length along the target line to each point, and in all.
+        let mut along = vec![0.0];
+        let mut last = (a.x, a.y);
+        for &p in placed.iter().chain(std::iter::once(&(b.x, b.y))) {
+            along.push(along[along.len() - 1] + (p.0 - last.0).hypot(p.1 - last.1));
+            last = p;
+        }
+        let total = along[along.len() - 1].max(1e-12);
+        let side = match o0 {
+            ocs_tin::BatterOutcome::Daylight(d) => d.side,
+            _ => return Ok(fan),
+        };
+        for (j, &(x, y)) in placed.iter().enumerate() {
+            let z = a.z + (b.z - a.z) * along[j + 1] / total;
             let j = j + 1;
-            let u = ray(share(j));
-            let (x, y) = arc.and_then(|(c, r)| ray_on_circle(corner, (u.x, u.y), c, r)).unwrap_or((q.x, q.y));
-            let z = a.z + (b.z - a.z) * j as f64 / count as f64;
-            let side = match o0 {
-                ocs_tin::BatterOutcome::Daylight(d) => d.side,
-                _ => continue,
-            };
             out.push((
                 share(j),
                 ocs_tin::BatterOutcome::Daylight(ocs_tin::Daylight {

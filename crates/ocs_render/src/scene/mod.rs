@@ -10745,7 +10745,20 @@ impl Scene {
             return arc;
         }
         let spec = ViewSpec { all_visible, ..self.view_spec(target_block, None, scale, Some(frozen), Some(viewport)) };
-        let arc = Arc::new(self.synced_hatch_models(&spec, tint_selected));
+        let built = self.synced_hatch_models(&spec, tint_selected);
+        // A viewport whose scale, frozen layers and overrides change none of
+        // its fills draws the very set another viewport keeps: that set is
+        // shared, so its buffers are uploaded once for the sheet (each
+        // viewport at another scale kept and uploaded a copy of its own).
+        let shared = self.caches.frozen_hatch_cache.borrow().iter().find_map(|(other, (epoch, other_sel, fills))| {
+            (other.0 == target_block
+                && other.1 == self.session.current_layout
+                && *other_sel == sel
+                && *epoch == self.epochs.geometry_epoch
+                && same_fills(fills, &built))
+            .then(|| Arc::clone(fills))
+        });
+        let arc = shared.unwrap_or_else(|| Arc::new(built));
         self.caches.frozen_hatch_cache
             .borrow_mut()
             .insert(key, (self.epochs.geometry_epoch, sel, Arc::clone(&arc)));
@@ -10790,13 +10803,23 @@ impl Scene {
                 return arc;
             }
         }
-        let arc = Arc::new(self.wipeout_models(
+        let built = self.wipeout_models(
             target_block,
             Some(frozen),
             scale,
             all_visible,
             (!viewport.is_null()).then_some(viewport),
-        ));
+        );
+        // As for the fills: a viewport whose wipeouts are another's draws
+        // that set, so the sheet uploads it once.
+        let shared = self.caches.frozen_wipeout_cache.borrow().iter().find_map(|(other, (epoch, wipeouts))| {
+            (other.0 == target_block
+                && other.1 == self.session.current_layout
+                && *epoch == self.epochs.geometry_epoch
+                && same_fills(wipeouts, &built))
+            .then(|| Arc::clone(wipeouts))
+        });
+        let arc = shared.unwrap_or_else(|| Arc::new(built));
         self.caches.frozen_wipeout_cache
             .borrow_mut()
             .insert(key, (self.epochs.geometry_epoch, Arc::clone(&arc)));
@@ -17535,4 +17558,103 @@ fn image_clone_placement(
         let (u, v) = ((c * r1 - b * r2) / det, (a * r2 - b * r1) / det);
         [0, 1, 2].map(|i| k0[i] + u * f1[i] + v * f2[i])
     })
+}
+
+/// Whether two fill sets draw the same fills: the same models in the same
+/// order, over the same shared boundaries, with the same pattern, colour,
+/// scale and placement. Shared data is compared by pointer first and by
+/// value otherwise, since each build makes its own boundaries; floats are
+/// compared exactly, so two sets are merged only when nothing they draw can
+/// differ.
+fn same_fills(a: &[HatchModel], b: &[HatchModel]) -> bool {
+    fn same_arc<T: ?Sized + PartialEq>(x: &Option<Arc<T>>, y: &Option<Arc<T>>) -> bool {
+        match (x, y) {
+            (Some(x), Some(y)) => Arc::ptr_eq(x, y) || x == y,
+            (None, None) => true,
+            _ => false,
+        }
+    }
+    // Boundaries separate their rings with NaN, which no `==` matches:
+    // points are compared bit for bit.
+    fn same_points<const N: usize, F: Copy + Into<f64>>(x: &[[F; N]], y: &[[F; N]]) -> bool {
+        x.len() == y.len()
+            && x.iter().zip(y).all(|(x, y)| {
+                x.iter().zip(y).all(|(&a, &b)| {
+                    let (a, b): (f64, f64) = (a.into(), b.into());
+                    a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan())
+                })
+            })
+    }
+    fn same_boundary<F: Copy + Into<f64>>(x: &Option<Arc<Vec<[F; 2]>>>, y: &Option<Arc<Vec<[F; 2]>>>) -> bool {
+        match (x, y) {
+            (Some(x), Some(y)) => Arc::ptr_eq(x, y) || same_points(x, y),
+            (None, None) => true,
+            _ => false,
+        }
+    }
+    use model::hatch_model::{FillPlane, HatchPattern};
+    fn same_plane(x: &Option<FillPlane>, y: &Option<FillPlane>) -> bool {
+        match (x, y) {
+            (Some(x), Some(y)) => x.origin == y.origin && x.x_axis == y.x_axis && x.y_axis == y.y_axis,
+            (None, None) => true,
+            _ => false,
+        }
+    }
+    fn same_pattern(x: &HatchPattern, y: &HatchPattern) -> bool {
+        match (x, y) {
+            (HatchPattern::Solid, HatchPattern::Solid) => true,
+            (HatchPattern::Pattern(x), HatchPattern::Pattern(y)) => {
+                x.len() == y.len()
+                    && x.iter().zip(y).all(|(x, y)| {
+                        x.angle_deg == y.angle_deg
+                            && x.x0 == y.x0
+                            && x.y0 == y.y0
+                            && x.dx == y.dx
+                            && x.dy == y.dy
+                            && x.dashes == y.dashes
+                    })
+            }
+            (
+                HatchPattern::Gradient { angle_deg, color2, kind, invert, shift },
+                HatchPattern::Gradient {
+                    angle_deg: other_angle,
+                    color2: other_color2,
+                    kind: other_kind,
+                    invert: other_invert,
+                    shift: other_shift,
+                },
+            ) => {
+                angle_deg == other_angle
+                    && color2 == other_color2
+                    && kind == other_kind
+                    && invert == other_invert
+                    && shift == other_shift
+            }
+            _ => false,
+        }
+    }
+    a.len() == b.len()
+        && a.iter().zip(b).all(|(x, y)| {
+            x.entity == y.entity
+                && (Arc::ptr_eq(&x.boundary, &y.boundary) || same_points(&x.boundary, &y.boundary))
+                && same_boundary(&x.boundary_wcs, &y.boundary_wcs)
+                && same_boundary(&x.fill_plane_boundary, &y.fill_plane_boundary)
+                && same_arc(&x.boundary_exterior, &y.boundary_exterior)
+                && same_arc(&x.boundary_sources, &y.boundary_sources)
+                && same_arc(&x.boundary_paths, &y.boundary_paths)
+                && same_arc(&x.effective_layer, &y.effective_layer)
+                && same_plane(&x.fill_plane, &y.fill_plane)
+                && same_pattern(&x.pattern, &y.pattern)
+                && x.name == y.name
+                && x.color == y.color
+                && x.aci == y.aci
+                && x.scale == y.scale
+                && x.angle_offset == y.angle_offset
+                && x.line_weight_px == y.line_weight_px
+                && x.draw_depth == y.draw_depth
+                && x.style == y.style
+                && x.world_origin == y.world_origin
+                && x.pattern_origin == y.pattern_origin
+                && x.render_instance == y.render_instance
+        })
 }

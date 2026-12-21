@@ -1027,6 +1027,30 @@ impl Primitive {
                     .flatten()
                     .map(|donor| pipeline.inners[donor].text_buffers())
             };
+            // Another viewport of this frame uploaded this very wipeout set
+            // (and fill mode): draw its buffers.
+            let wipeout_donor = {
+                let target = &pipeline.inners[slots[i]];
+                let stale = target.cached_fill_mode != vp.fill_mode
+                    || target
+                        .cached_wipeout_source
+                        .as_ref()
+                        .is_none_or(|source| !Arc::ptr_eq(source, &vp.wipeout_hatches));
+                stale
+                    .then(|| {
+                        slots[..i].iter().copied().find(|&other| {
+                            let owner = &pipeline.inners[other];
+                            other != slots[i]
+                                && owner.cached_fill_mode == vp.fill_mode
+                                && owner
+                                    .cached_wipeout_source
+                                    .as_ref()
+                                    .is_some_and(|source| Arc::ptr_eq(source, &vp.wipeout_hatches))
+                        })
+                    })
+                    .flatten()
+                    .map(|donor| pipeline.inners[donor].wipeout_buffers())
+            };
             let (inner, arena_owner) = slot_and_owner(&mut pipeline.inners, slots[i], owner_slot);
             // A slot that drew a borrowed arena last frame and owns its content
             // now holds no arena of its own: build one.
@@ -1382,15 +1406,18 @@ impl Primitive {
                 inner.cached_preview_hatch_source = Some(Arc::clone(&vp.preview_hatches));
             }
             if wipeout_changed || fill_changed {
-                inner.upload_wipeouts(
-                    device,
-                    queue,
-                    if fill_mode {
-                        &vp.wipeout_hatches[..]
-                    } else {
-                        &[]
-                    },
-                );
+                match wipeout_donor {
+                    Some(shared) => inner.share_wipeouts(shared),
+                    None => inner.upload_wipeouts(
+                        device,
+                        queue,
+                        if fill_mode {
+                            &vp.wipeout_hatches[..]
+                        } else {
+                            &[]
+                        },
+                    ),
+                }
                 inner.cached_wipeout_source = Some(Arc::clone(&vp.wipeout_hatches));
             }
             if inner
@@ -5232,34 +5259,15 @@ impl Scene {
         if let Some((gen, wires)) = self.caches.styled_wire_cache.borrow().get(&key) {
             return (Arc::clone(wires), *gen);
         }
-        // A repeated block's further copies are stubs drawn in their
-        // prototype's colour; expand them so each copy takes the style (#2030).
-        let mut wires = crate::scene::model::instance_model::expand_stubs(&source).into_owned();
+        // A repeated block's further copies are stubs drawn from their
+        // prototype: the prototype is recoloured once and every copy keeps
+        // pointing at it, so each copy takes the style (#2030) without being
+        // expanded into wires of its own. Expanding them made a copy of every
+        // block placement for each viewport of a sheet.
+        let mut prototypes = rustc_hash::FxHashMap::default();
+        let mut wires = source.as_ref().clone();
         for wire in &mut wires {
-            let fade = self.apply_display_plot_style(&mut wire.color, wire.aci, &style, None);
-            if wire.aci > 0 {
-                if wire.fill_is_2d_solid
-                    && style
-                        .aci_entries
-                        .get(wire.aci as usize)
-                        .is_some_and(|entry| (65..=72).contains(&entry.fill_style))
-                {
-                    if !wire.fill_tris.is_empty() || !wire.fill_tris_low.is_empty() {
-                        wire.fill_tris.clear();
-                        wire.fill_tris_low.clear();
-                    }
-                }
-                if let Some(mm) = style.resolve_lineweight(wire.aci) {
-                    wire.line_weight_px = mm * MM_TO_PX;
-                }
-                let aci = wire.aci;
-                if !wire.text_verts.is_empty() {
-                    // A run of a colour of its own fades as the text does.
-                    for vertex in &mut wire.text_verts {
-                        self.apply_display_plot_style(&mut vertex.color, aci, &style, fade);
-                    }
-                }
-            }
+            self.display_style_wire(wire, &style, &mut prototypes);
         }
         let wires = Arc::new(wires);
         let gen = crate::scene::WIRE_CONTENT_GEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -5270,6 +5278,64 @@ impl Scene {
         }
         cache.insert(key, (gen, Arc::clone(&wires)));
         (wires, gen)
+    }
+
+    /// [`Scene::display_styled_wires`] for one wire: a stub is given its
+    /// prototype recoloured (once for every copy that `prototypes` has seen
+    /// it in), any other wire its style's colour, lineweight and fill.
+    fn display_style_wire(
+        &self,
+        wire: &mut WireModel,
+        style: &crate::catalog::plot_style::PlotStyleTable,
+        prototypes: &mut rustc_hash::FxHashMap<*const Vec<WireModel>, Arc<Vec<WireModel>>>,
+    ) {
+        if let Some(stub) = wire.stub().cloned() {
+            let key = Arc::as_ptr(&stub.prototype);
+            let styled = match prototypes.get(&key) {
+                Some(styled) => Arc::clone(styled),
+                None => {
+                    let mut copy = stub.prototype.as_ref().clone();
+                    for child in &mut copy {
+                        self.display_style_wire(child, style, prototypes);
+                    }
+                    let copy = Arc::new(copy);
+                    prototypes.insert(key, Arc::clone(&copy));
+                    copy
+                }
+            };
+            wire.set_stub(Some(Arc::new(crate::scene::model::instance_model::InstanceStub {
+                prototype: styled,
+                delta: stub.delta,
+                depth_delta: stub.depth_delta,
+                linear: stub.linear,
+            })));
+            return;
+        }
+        let fade = self.apply_display_plot_style(&mut wire.color, wire.aci, style, None);
+        if wire.aci > 0 {
+            if wire.fill_is_2d_solid
+                && style
+                    .aci_entries
+                    .get(wire.aci as usize)
+                    .is_some_and(|entry| (65..=72).contains(&entry.fill_style))
+                && (!wire.fill_tris.is_empty() || !wire.fill_tris_low.is_empty())
+            {
+                wire.fill_tris.clear();
+                wire.fill_tris_low.clear();
+            }
+            if let Some(mm) = style.resolve_lineweight(wire.aci) {
+                wire.line_weight_px = mm * MM_TO_PX;
+            }
+            let aci = wire.aci;
+            // Reaching the glyphs mutably copies the wire's shared geometry:
+            // only a wire that has glyphs pays it. A run of a colour of its
+            // own fades as the text does.
+            if !wire.text_verts.is_empty() {
+                for vertex in &mut wire.text_verts {
+                    self.apply_display_plot_style(&mut vertex.color, aci, style, fade);
+                }
+            }
+        }
     }
 
     fn display_styled_hatches(

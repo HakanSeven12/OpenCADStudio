@@ -448,6 +448,25 @@ pub fn entity_bounds_in(
             );
         }
     }
+    if let document::EntityType::MultiLeader(ml) = e {
+        // The stored box ends at the landing; the text is laid out (#5330).
+        let (mut min, mut max) = entity_bounds(e);
+        if let Some(drawn) = crate::entities::multileader::to_render(ml, document) {
+            let lines = match &drawn.object {
+                crate::display::render_entity::RenderObject::Lines(points) => points.as_slice(),
+                _ => &[],
+            };
+            for p in lines.iter().chain(&drawn.fill_tris) {
+                if p.iter().all(|v| v.is_finite()) {
+                    for k in 0..3 {
+                        min[k] = min[k].min(p[k]);
+                        max[k] = max[k].max(p[k]);
+                    }
+                }
+            }
+        }
+        return (min, max);
+    }
     entity_bounds(e)
 }
 

@@ -75,6 +75,12 @@ pub fn project_cad_slice_with_preview(
         .iter()
         .map(source_fingerprint)
         .collect::<Result<_, _>>()?;
+    #[cfg(target_arch = "wasm32")]
+    let mut features = model.prepared.evidence(
+        comparison.result_id.clone(),
+        comparison.sources[0].identity.clone(),
+    )?;
+    #[cfg(not(target_arch = "wasm32"))]
     let mut features = model.prepared.feature_evidence(
         comparison.result_id.clone(),
         comparison.sources[0].identity.clone(),

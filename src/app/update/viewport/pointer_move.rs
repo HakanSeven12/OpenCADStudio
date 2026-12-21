@@ -1998,7 +1998,7 @@ impl OpenCADStudio {
                             }
                         }
                         if self.tabs[i].active_ucs.is_none() && !drafted_elevation {
-                            pt.z = 0.0;
+                            pt.z = self.drafting_elevation(i);
                         }
                     }
                     pt
@@ -2206,6 +2206,8 @@ impl OpenCADStudio {
                 })
                 .flatten();
             let snap_started = perf_move.then(Instant::now);
+            // OSNAPZ follows the tab's UCS and elevation (#5366).
+            self.sync_osnap_z_plane(i);
             self.tabs[i].snap_result = if (needs_entity && !entity_pick_takes_points)
                 || is_gathering
                 || needs_structure
@@ -2492,7 +2494,7 @@ impl OpenCADStudio {
                     && !drafted_elevation
                     && !snap_keeps_elevation(pull.map(|s| s.snap_type))
                 {
-                    pt.z = 0.0;
+                    pt.z = self.drafting_elevation(i);
                 }
                 pt
             };
@@ -2547,7 +2549,7 @@ impl OpenCADStudio {
                     && self.tabs[i].active_ucs.is_none()
                     && !uses_command_cursor_plane
                 {
-                    pt.z = 0.0;
+                    pt.z = self.drafting_elevation(i);
                 }
                 let locked = !needs_entity
                     && self.tabs[i].active_cmd.is_some()

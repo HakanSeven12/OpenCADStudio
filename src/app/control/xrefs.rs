@@ -975,11 +975,12 @@ impl OpenCADStudio {
             return Err(source_missing(target.saved_path, Vec::new()));
         }
         self.push_undo_snapshot(i, "XREF-BIND");
-        let outcome = match crate::io::xref::bind_reference(
+        let outcome = match crate::io::xref::bind_reference_as(
             &mut self.tabs[i].scene.session.document,
             id,
             &host_dir,
             &host_dir,
+            self.prefs.bind_type == 1,
         ) {
             Ok(outcome) => outcome,
             Err(error) => {

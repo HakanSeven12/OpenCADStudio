@@ -1238,7 +1238,7 @@ impl OpenCADStudio {
                 let state = self.dialogs.import_dialogs.ifc_plan.as_ref()?;
                 sized_flow(
                     ex,
-                    if cfg!(target_arch = "wasm32") { 780 } else { 1140 },
+                    1140,
                     674,
                     |flow| crate::ui::window::ifc_plan::view(state, flow),
                 )
@@ -1976,6 +1976,7 @@ impl OpenCADStudio {
                                 .session.document
                                 .text_styles
                                 .iter()
+                                .filter(|style| !style.is_shape_file && !style.name.is_empty())
                                 .map(|style| (style.name.clone(), style.handle))
                                 .collect(),
                             linetypes: tab
@@ -2201,6 +2202,13 @@ impl OpenCADStudio {
                     .clone()
                     .unwrap_or_else(|| (Vec::new(), 0));
                 automatic_flow(ex, |flow| layer_delete_warning_window(&names, count, flow))
+            }
+            super::super::ModalKind::Unsaved if self.quit_list_shown() => {
+                let lines = self.quit_list_lines();
+                let busy = self.pending.quit_list.applying;
+                sized_flow(ex, 640, 720, |flow| {
+                    crate::ui::window::close_drawings::view(&lines, busy, flow)
+                })
             }
             super::super::ModalKind::Unsaved => {
                 let tab_name = match &self.pending.pending_close {

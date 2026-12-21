@@ -701,6 +701,7 @@ impl Primitive {
             pipeline.shared_overlays.clear();
             pipeline.text_atlas = None;
             pipeline.analytic_base = None;
+            pipeline.analytic_base_unshared = None;
             pipeline.mesh_batch_cache.clear();
             pipeline.block_geometry.clear();
             pipeline.wire_lod.clear();
@@ -2407,8 +2408,11 @@ retained_contributors={}",
                     inner.analytic_key = from_base;
                     inner.analytic_own = true;
                 }
+                let base_unshared = pipeline.analytic_base_unshared == Some(base_want);
                 if let Some(hidden) = base.hidden.as_ref().filter(|_| {
-                    inner.analytic_key != from_base && crate::scene::pipeline::analytic_patch_enabled()
+                    inner.analytic_key != from_base
+                        && !base_unshared
+                        && crate::scene::pipeline::analytic_patch_enabled()
                 }) {
                     if pipeline.analytic_base.as_ref().is_none_or(|(key, _)| *key != base_want) {
                         if inner.analytic_key != base_want || inner.analytic_own {
@@ -2441,7 +2445,20 @@ retained_contributors={}",
                             inner.partition_depth_generation = vp.draw_depth_generation;
                         }
                         // Built here or by this slot's arena build just now.
-                        pipeline.analytic_base = inner.take_analytic().map(|uploads| (base_want, uploads));
+                        let taken = inner.take_analytic();
+                        if taken.is_none() {
+                            // No placements were recorded (several arenas, or
+                            // split curve uploads), so there is nothing to copy:
+                            // the slot now holds the base's uploads under its old
+                            // key. Build this view's own set below instead, and
+                            // stop every view from building the base again each
+                            // frame, which also restarted the block levels of
+                            // detail and so asked for the next frame.
+                            pipeline.analytic_base_unshared = Some(base_want);
+                            inner.analytic_key = u64::MAX;
+                            inner.analytic_own = false;
+                        }
+                        pipeline.analytic_base = taken.map(|uploads| (base_want, uploads));
                     }
                     let copied = pipeline
                         .analytic_base
@@ -6105,6 +6122,7 @@ pub fn adapt_to_bg(color: [f32; 4], bg: [f32; 4]) -> [f32; 4] {
         [1.0, 1.0, 1.0, color[3]]
     } else if let Some([r, g, b]) =
         crate::display::screen_palette::for_background([color[0], color[1], color[2]], lum > 0.5)
+            .or_else(|| crate::display::screen_palette::index_250_for([color[0], color[1], color[2]], lum))
     {
         [r, g, b, color[3]]
     } else {
@@ -6121,7 +6139,7 @@ pub fn resolve_rules_for_bg(wires: &mut [WireModel], bg: [f32; 4]) {
         let (_, rule) = crate::scene::pipeline::wire_gpu::bg_rule_of(wire, wire.color);
         if rule == 2.0 {
             wire.color = bg;
-        } else if rule == 1.0 {
+        } else if crate::scene::pipeline::wire_gpu::rule_adapts(rule) {
             let raw = wire.bg_adapt.as_deref().map_or(wire.color, |adapt| adapt.raw_color);
             wire.color = adapt_to_bg(raw, bg);
         }
@@ -6139,7 +6157,7 @@ pub fn resolve_rules_for_bg(wires: &mut [WireModel], bg: [f32; 4]) {
         }
         let geom = std::sync::Arc::make_mut(&mut wire.geom);
         for (vertex, (raw, rule)) in geom.text_verts.iter_mut().zip(rules) {
-            if rule == 1.0 {
+            if crate::scene::pipeline::wire_gpu::rule_adapts(rule) {
                 vertex.color = adapt_to_bg(raw, bg);
             }
         }

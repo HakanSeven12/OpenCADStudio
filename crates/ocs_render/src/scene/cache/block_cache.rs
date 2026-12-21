@@ -1931,6 +1931,12 @@ fn build_nested_ref(
                 display_options,
             )
         })
+        .map(|mut wire| {
+            // Over every member of the nested block, its masks included, as
+            // a top-level insert's attributes are (`insert_tess`).
+            wire.local_rank = crate::scene::INSERT_ATTRIBUTE_RANK;
+            wire
+        })
         .collect()
     };
 
@@ -3003,7 +3009,7 @@ pub struct DisplayOptions {
 
 impl Default for DisplayOptions {
     fn default() -> Self {
-        Self { layer_lock: 50, xref: 50, refedit: 70, field_display: true, ole_hide: 0, image_frame: crate::scene::frame::DEFAULT_PROFILE_IMAGE_FRAME }
+        Self { layer_lock: 50, xref: 70, refedit: 70, field_display: true, ole_hide: 0, image_frame: crate::scene::frame::DEFAULT_PROFILE_IMAGE_FRAME }
     }
 }
 
@@ -3621,6 +3627,16 @@ fn expand_defn(
                     l0_complex,
                     complex_lt_anno: ctx.complex_lt_anno,
                 };
+                // The attributes sit in the nested insert's own slot, at their
+                // rank over its members: in the outer block's range at rank 0
+                // a solid mask of the nested block covered them (#4793).
+                let attachment_range = (
+                    d_range.0 + nref.local_rank * d_range.1,
+                    d_range.1
+                        / (ctx.cache.defn(&nref.block_name).map_or(1, |defn| defn.child_count.max(1))
+                            as f32
+                            + 1.0),
+                );
                 for offset in &nref.instance_offsets {
                     let attachment_transform =
                         nested_attachment_transform(nref, *offset).then(accum_xform);
@@ -3630,7 +3646,7 @@ fn expand_defn(
                             &attachment_transform,
                             &inner_ctx,
                             out,
-                            d_range,
+                            attachment_range,
                             None,
                         );
                     }
@@ -3649,6 +3665,12 @@ fn expand_defn(
                 }
                 let Some(nested_defn) = ctx.cache.defn(&nref.block_name) else {
                     continue;
+                };
+                // A reference attached inside a block fades as a reference,
+                // under the block as at the top (#4793).
+                let inner_ctx = ExpandCtx {
+                    is_xref: inner_ctx.is_xref || nested_defn.is_xref,
+                    ..inner_ctx
                 };
                 let world = nref
                     .instance_offsets

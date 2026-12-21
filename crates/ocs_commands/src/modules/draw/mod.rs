@@ -265,10 +265,13 @@ impl CadModule for DrawModule {
                         label: "Measure",
                         icon: dist::ICON,
                         items: vec![
+                            // Quick measure: live readouts as the cursor moves (#5360).
+                            ("MEASUREGEOM;Q", "Quick", measuregeom::QUICK_ICON),
                             ("DIST", "Distance", dist::ICON),
                             ("MEASURERADIUS", "Radius", measuregeom::RADIUS_ICON),
                             ("MEASUREANGLE", "Angle", measuregeom::ANGLE_ICON),
                             ("AREA", "Area", area::ICON),
+                            ("MEASUREGEOM;V", "Volume", measuregeom::VOLUME_ICON),
                         ],
                         default: "DIST",
                     }],

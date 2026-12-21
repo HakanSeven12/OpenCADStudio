@@ -50,13 +50,8 @@
     "description": "Vehicle swept paths: drive a bus, truck or machine over the plan with clicks and draw the area it sweeps, from a library of vehicles with sourced dimensions (design vehicles of road standards from the Americas, Europe and Asia, and manufacturers' data), trailers, articulated and rear-steered machines, simulation at speed, speed profile and 3D. English, Spanish, French, German, Italian, simplified Chinese, Japanese and Korean."
   },
   {
-    "repo": "Macchecaspita/opencad-plan2dxf",
-    "name": "Plan2DXF",
-    "description": "Turns architectural drawings (vector PDFs, scans and rotated photocopies) into DXF: walls, dimensions, texts and hatches on their own layers, dimension values read by OCR and the drawing fitted to them at real size; learns layers and dimension style from a corrected drawing. Italian interface."
-  },
-  {
     "repo": "Macchecaspita/opencad-pdf-plugin",
     "name": "PDF Tools",
-    "description": "PDF pages as images in DWG/DXF drawings: insert vector or scanned pages at real size, scale them or align to two points, clip with a rectangle, polygon or an open cut line, re-render the clipped zone at high resolution, make one colour transparent on a single PDF, adjust fade, contrast and brightness, bring to front or send behind. English, Italian, Spanish, French, German and Portuguese."
+    "description": "PDF pages as images in DWG/DXF drawings: insert vector or scanned pages at real size, scale them or align to two points, clip with a rectangle, polygon or an open cut line, re-render the clipped zone at high resolution, make one colour transparent on a single PDF, adjust fade, contrast and brightness, bring to front or send behind. A second tab, Plan2DXF, turns architectural drawings (vector PDFs, scans and photos) into walls, dimensions, texts and hatches on their own layers, with the dimension values read by OCR. English, Italian, Spanish, French, German and Portuguese; the Plan2DXF tab is in Italian."
   }
 ]

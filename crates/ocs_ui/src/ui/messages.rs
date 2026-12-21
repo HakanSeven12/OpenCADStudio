@@ -2135,6 +2135,15 @@ pub enum UnsavedDialogMsg {
     Discard,
     /// User clicked "Cancel" in the unsaved-changes dialog.
     Cancel,
+    // ── The list of open drawings shown when the application quits ──
+    /// Tick (save) or untick (discard) the drawing with this document id.
+    Pick(u64, bool),
+    /// Tick every drawing with unsaved changes.
+    SaveAll,
+    /// Untick every drawing with unsaved changes.
+    DiscardAll,
+    /// Save the ticked drawings one after the other, drop the rest, then quit.
+    Apply,
 }
 
 /// STL, STEP and FBX export and OBJ import: the file picked and the job's end: the messages it sends the application.

@@ -403,7 +403,7 @@ impl OpenCADStudio {
     }
 
     /// Pick Points and Select on a hatch being edited: what the panel changed
-    /// is applied, then the hatch is given a new boundary.
+    /// is applied, then the areas picked are added to the hatch (#5376).
     fn pick_hatch_boundary(
         &mut self,
         handle: document::Handle,

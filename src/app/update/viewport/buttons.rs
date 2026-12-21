@@ -1242,6 +1242,8 @@ impl OpenCADStudio {
                 } else {
                     None
                 };
+                // OSNAPZ follows the tab's UCS and elevation (#5366).
+                self.sync_osnap_z_plane(i);
                 let mut snap_hit = if skips_snap {
                     None
                 } else if needs_tan {
@@ -1376,11 +1378,12 @@ impl OpenCADStudio {
                     .as_ref()
                     .and_then(|command| command.cursor_constraint().and_then(|c| c.cursor_plane()))
                     .is_some();
+                let elevation = self.drafting_elevation(i);
                 let clamp_world_xy = self.tabs[i].active_ucs.is_none()
                     && !uses_command_cursor_plane
                     && !snap_keeps_elevation(snap_hit.map(|s| s.snap_type));
                 if clamp_world_xy {
-                    pt.z = 0.0;
+                    pt.z = elevation;
                 }
                 // ORTHO / polar draw from the last point, or in a command's
                 // own plane from the base the command names.
@@ -1406,7 +1409,7 @@ impl OpenCADStudio {
                 if let (Some(dir), Some(base)) = (axis_lock, self.point_input.last_point) {
                     pt = axis_lock_apply(pt, base, dir);
                     if clamp_world_xy {
-                        pt.z = 0.0;
+                        pt.z = elevation;
                     }
                 }
                 // An object pick tests the bare cursor: tracking from the
@@ -1439,7 +1442,7 @@ impl OpenCADStudio {
                     // projection onto Extension.
                     pt = h.aligned;
                     if clamp_world_xy {
-                        pt.z = 0.0;
+                        pt.z = elevation;
                     }
                 } else if axis_lock.is_none()
                     && !free_point
@@ -1480,17 +1483,17 @@ impl OpenCADStudio {
                     let mut u = raw;
                     let clamp_u = self.tabs[i].active_ucs.is_none() && !uses_command_cursor_plane;
                     if clamp_u {
-                        u.z = 0.0;
+                        u.z = elevation;
                     }
                     if let (Some(dir), Some(base)) = (axis_lock, self.point_input.last_point) {
                         u = axis_lock_apply(u, base, dir);
                         if clamp_u {
-                            u.z = 0.0;
+                            u.z = elevation;
                         }
                     } else if let Some(h) = otrack {
                         u = h.aligned;
                         if clamp_u {
-                            u.z = 0.0;
+                            u.z = elevation;
                         }
                     } else if !free_point && !needs_entity_click {
                         if let Some((point, _)) = drafting_base

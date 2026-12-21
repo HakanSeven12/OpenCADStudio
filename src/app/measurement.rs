@@ -114,7 +114,14 @@ mod measurement_tests {
         assert_eq!(*default, "DIST");
         assert_eq!(
             items.iter().map(|item| item.0).collect::<Vec<_>>(),
-            ["DIST", "MEASURERADIUS", "MEASUREANGLE", "AREA"]
+            [
+                "MEASUREGEOM;Q",
+                "DIST",
+                "MEASURERADIUS",
+                "MEASUREANGLE",
+                "AREA",
+                "MEASUREGEOM;V"
+            ]
         );
         let mut app = app();
         for name in [

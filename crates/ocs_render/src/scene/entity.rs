@@ -137,6 +137,50 @@ fn family_from_stored_line(
     }
 }
 
+/// Whether a hatch loop's edges, taken in their stored order, run end to end
+/// and come back to where they began (each edge may be stored either way
+/// round). A closed polyline edge closes its loop by itself.
+fn loop_runs_round(
+    path: &document::entities::BoundaryPath,
+    edge_polys: &[Vec<[f64; 2]>],
+) -> bool {
+    if path.edges.iter().any(|edge| {
+        matches!(edge, document::entities::BoundaryEdge::Polyline(poly) if poly.is_closed)
+    }) {
+        return true;
+    }
+    let ends: Vec<([f64; 2], [f64; 2])> = edge_polys
+        .iter()
+        .filter_map(|poly| Some((*poly.first()?, *poly.last()?)))
+        .collect();
+    let Some(&(a, b)) = ends.first() else {
+        return false;
+    };
+    let size = ends
+        .iter()
+        .flat_map(|&(p, q)| [p, q])
+        .fold(0.0_f64, |m, p| m.max((p[0] - a[0]).abs()).max((p[1] - a[1]).abs()));
+    let tolerance = (size * 1e-6).max(1e-9);
+    let same = |p: [f64; 2], q: [f64; 2]| {
+        (p[0] - q[0]).abs() <= tolerance && (p[1] - q[1]).abs() <= tolerance
+    };
+    'start: for (start, mut at) in [(a, b), (b, a)] {
+        for &(p, q) in &ends[1..] {
+            if same(p, at) {
+                at = q;
+            } else if same(q, at) {
+                at = p;
+            } else {
+                continue 'start;
+            }
+        }
+        if same(at, start) {
+            return true;
+        }
+    }
+    false
+}
+
 /// Preserve the selected hue while moving its HSL lightness towards the
 /// persisted one-colour tint/shade target (0 = black, 1 = white).
 pub fn gradient_tint_color(base: [f32; 4], target: f32) -> [f32; 4] {
@@ -2705,6 +2749,24 @@ impl Scene {
                 {
                     self.fade_locked_fill(&mut model, None, hatch_bg);
                 }
+                // A fill inside a referenced drawing fades by XDWGFADECTL, as
+                // the reference's lines do (#4793).
+                let in_xref = context.insert_path.iter().any(|insert| {
+                    document
+                        .block_records
+                        .get(&insert.block_name)
+                        .is_some_and(|record| record.flags.is_xref || record.flags.is_xref_overlay)
+                });
+                if !plot_only && in_xref {
+                    use crate::scene::cache::block_cache::xref_fade;
+                    let options = self.display_settings.display_options;
+                    model.color = xref_fade(model.color, hatch_bg, options);
+                    if let crate::scene::model::hatch_model::HatchPattern::Gradient { color2, .. } =
+                        &mut model.pattern
+                    {
+                        *color2 = xref_fade(*color2, hatch_bg, options);
+                    }
+                }
                 if let Some((report, palette)) = &constraint_display {
                     if let Some(mut color) =
                         self.constraint_display_color(report, context.root_handle, palette)
@@ -3149,15 +3211,15 @@ impl Scene {
         let mut rings = Vec::new();
         let mut local_rings = Vec::new();
         let mut ring_sources = Vec::new();
+        let mut text_boxes = Vec::new();
 
         for path in &dxf.paths {
-            // Skip TEXTBOX boundary paths (flag bit 3). These are text
-            // derived bounding boxes used for island detection; they are
-            // never drawn or filled. Treating one as a fill boundary paints its
-            // rectangle solid and creates a phantom bar.
-            if path.flags.bits() & 8 != 0 {
-                continue;
-            }
+            // TEXTBOX boundary paths (flag bit 3) are the boxes around the
+            // texts the hatch leaves clear. They never fill on their own (one
+            // taken as a fill boundary paints its rectangle solid: a phantom
+            // bar), so they are set apart here and cut a hole further down
+            // only where they lie inside the filled area.
+            let text_box = path.flags.bits() & 8 != 0;
             // Skip loops flagged not closed (flag bit 5) in a solid or gradient
             // fill: such a loop is left out even when its edges meet, so it
             // neither fills nor cuts an island. A pattern hatch keeps it like
@@ -3172,6 +3234,14 @@ impl Scene {
                     edge_polys.push(curve.tessellate_angle(ocs_geom::tessellation::DEFAULT_ANGLE));
                 }
             }
+            // A pattern hatch keeps a loop flagged not closed (#2549) only
+            // when its edges really run end to end back to where they began.
+            // A remnant whose edges do not meet (a jump back, zero-length
+            // edges) is left out, as a fill leaves it out: closing it by force
+            // made a sliver that cut a stray hole.
+            if path.flags.is_not_closed() && !loop_runs_round(path, &edge_polys) {
+                continue;
+            }
             let mut local_ring = chain_path_edges(edge_polys);
             if local_ring.is_empty() {
                 continue;
@@ -3183,10 +3253,16 @@ impl Scene {
                     local_ring.push(first);
                 }
             }
-            let ring = local_ring
+            let ring: Vec<[f64; 2]> = local_ring
                 .iter()
                 .map(|point| to_xy(point[0], point[1]))
                 .collect();
+            if text_box {
+                if local_ring.len() >= 4 {
+                    text_boxes.push((ring, local_ring, path));
+                }
+                continue;
+            }
             rings.push(ring);
             local_rings.push((local_ring, path));
             ring_sources.push(path.boundary_handles.clone());
@@ -3276,6 +3352,73 @@ impl Scene {
             }
             boundary_exterior.push(depth == 0);
             boundary_sources.push(sources);
+        }
+        // A text box cuts a hole only where it lies wholly inside the filled
+        // area: every corner filled, no edge crossing a kept loop or an
+        // earlier box, and no kept loop or earlier box inside it (holes that
+        // overlap garble the even-odd fill). Any other box is left out, as
+        // before. The Ignore style hatches over islands and text alike.
+        if !text_boxes.is_empty() && !matches!(dxf.style, document::entities::HatchStyleType::Ignore)
+        {
+            // Even-odd: whether `p` lies in the area the closed rings fill.
+            fn filled(rings: &[Vec<[f64; 2]>], p: [f64; 2]) -> bool {
+                let mut inside = false;
+                for ring in rings {
+                    for s in ring.windows(2) {
+                        let (a, b) = (s[0], s[1]);
+                        if (a[1] > p[1]) != (b[1] > p[1])
+                            && p[0] < a[0] + (p[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1])
+                        {
+                            inside = !inside;
+                        }
+                    }
+                }
+                inside
+            }
+            fn cross(a: &[[f64; 2]], b: &[[f64; 2]]) -> bool {
+                let side = |p: [f64; 2], q: [f64; 2], r: [f64; 2]| {
+                    (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]) > 0.0
+                };
+                let lo = |v: &[[f64; 2]], i: usize| v.iter().map(|p| p[i]).fold(f64::INFINITY, f64::min);
+                let hi = |v: &[[f64; 2]], i: usize| v.iter().map(|p| p[i]).fold(f64::NEG_INFINITY, f64::max);
+                let (min, max) = ([lo(a, 0), lo(a, 1)], [hi(a, 0), hi(a, 1)]);
+                b.windows(2).any(|t| {
+                    let (t0, t1) = (t[0], t[1]);
+                    if t0[0].max(t1[0]) < min[0]
+                        || t0[0].min(t1[0]) > max[0]
+                        || t0[1].max(t1[1]) < min[1]
+                        || t0[1].min(t1[1]) > max[1]
+                    {
+                        return false;
+                    }
+                    a.windows(2).any(|s| {
+                        side(t0, t1, s[0]) != side(t0, t1, s[1])
+                            && side(s[0], s[1], t0) != side(s[0], s[1], t1)
+                    })
+                })
+            }
+            let kept: Vec<Vec<[f64; 2]>> = boundary
+                .split(|p| p[0].is_nan())
+                .map(<[[f64; 2]]>::to_vec)
+                .collect();
+            let mut cut: Vec<Vec<[f64; 2]>> = Vec::new();
+            for (ring, local_ring, path) in text_boxes {
+                let own = std::slice::from_ref(&ring);
+                let clear = ring.iter().all(|&p| filled(&kept, p))
+                    && !kept.iter().chain(&cut).any(|other| cross(&ring, other))
+                    && !kept.iter().chain(&cut).any(|other| other.iter().any(|&p| filled(own, p)))
+                    && !cut.iter().any(|other| ring.iter().any(|&p| filled(std::slice::from_ref(other), p)));
+                if !clear {
+                    continue;
+                }
+                boundary.push([f64::NAN, f64::NAN]);
+                local_boundary.push([f32::NAN, f32::NAN]);
+                boundary.extend(ring.iter().copied());
+                local_boundary.extend(local_ring.iter().map(|&[x, y]| [x as f32, y as f32]));
+                boundary_exterior.push(false);
+                boundary_sources.push(path.boundary_handles.clone());
+                cut.push(ring);
+            }
         }
         // The kernel triangulates each boundary on the CPU, so a hatch keeps
         // at most this many boundary vertices. Every loop must survive the
@@ -3533,7 +3676,8 @@ impl Scene {
         let anchor = model.pattern_anchor();
         if prebaked {
             if let model::hatch_model::HatchPattern::Pattern(fams) = &mut model.pattern {
-                if let Some(rb) = dxf.pattern.lines.first().map(|l| l.base_point) {
+                if let Some(reference) = dxf.pattern.lines.first() {
+                    let rb = reference.base_point;
                     let spacing = dxf
                         .pattern
                         .lines
@@ -3542,12 +3686,30 @@ impl Scene {
                         .fold(0.0_f64, f64::max)
                         .max(1e-6);
                     let cell = spacing * 64.0;
-                    let fold = |v: f64, o: f64| -> f64 {
-                        let d = v - o;
-                        d - (d / cell).round() * cell
+                    // The fold must be a shift the reference family maps onto
+                    // itself, or its lines move: a grid of `cell` in X and Y
+                    // is one only for level and plumb lines. At 45° a fold
+                    // of (cell, 0) moved ANSI31 by a quarter of its spacing
+                    // on a UTM drawing. So fold across the lines by 64 of the
+                    // family's offsets, and along them by whole dash periods.
+                    let dir = [reference.angle.cos(), reference.angle.sin()];
+                    let normal = [-dir[1], dir[0]];
+                    let offset = [reference.offset.x, reference.offset.y];
+                    let across = offset[0] * normal[0] + offset[1] * normal[1];
+                    let mut d = [rb.x - anchor[0], rb.y - anchor[1]];
+                    if across.abs() > 1e-9 {
+                        let lines = (d[0] * normal[0] + d[1] * normal[1]) / across;
+                        let k = (lines / 64.0).round() * 64.0;
+                        d = [d[0] - k * offset[0], d[1] - k * offset[1]];
+                    }
+                    let period: f64 = reference.dash_lengths.iter().map(|l| l.abs()).sum();
+                    let along = if period > 1e-9 {
+                        period * (cell / period).round().max(1.0)
+                    } else {
+                        cell
                     };
-                    let ox = fold(rb.x, anchor[0]);
-                    let oy = fold(rb.y, anchor[1]);
+                    let m = ((d[0] * dir[0] + d[1] * dir[1]) / along).round();
+                    let (ox, oy) = (d[0] - m * along * dir[0], d[1] - m * along * dir[1]);
                     for (fam, ln) in fams.iter_mut().zip(dxf.pattern.lines.iter()) {
                         fam.x0 = (ln.base_point.x - rb.x + ox) as f32;
                         fam.y0 = (ln.base_point.y - rb.y + oy) as f32;

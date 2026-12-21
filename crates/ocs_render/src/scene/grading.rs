@@ -292,6 +292,51 @@ pub fn side_of(document: &Document, footprint: Handle, pick: [f64; 2]) -> Option
     Some(if cross > 0.0 { Side::Left } else { Side::Right })
 }
 
+/// Where the gradings of `footprint` that project to a surface turn
+/// between cut and fill: the chainages (with the footprint's elevation)
+/// where the footprint crosses their surface, within their range
+/// (measured: the elevation editor lists them as read-only points, gone
+/// with the grading).
+// ponytail: the crossing is found between samples 0.5 units apart, exact
+// on a plane; a TIN fold between two samples can hide a double crossing.
+pub fn cut_fill_points(document: &Document, footprint: Handle) -> Vec<(f64, f64)> {
+    let Some((segments, _)) = footprint_segments(document, footprint) else { return Vec::new() };
+    let total = segments.last().map_or(0.0, |s| s.from + s.length);
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    for link in document.entities().filter_map(link_of).filter(|l| l.footprint == footprint) {
+        let Target::Surface(surface) = link.spec.target else { continue };
+        let (lo, hi) = link.spec.range.unwrap_or((0.0, total));
+        let mut samples: Vec<(f64, Vector3)> = Vec::new();
+        for s in &segments {
+            let n = (s.length / 0.5).ceil().max(1.0) as usize;
+            samples.extend((0..n).map(|k| s.from + s.length * k as f64 / n as f64).filter(|c| (lo..=hi).contains(c)).map(|c| (c, s.at(c))));
+        }
+        if let Some(last) = segments.last().filter(|_| hi >= total - SAME) {
+            samples.push((total, last.b));
+        }
+        let ground = surface_elevations(document, surface, &samples.iter().map(|(_, p)| [p.x, p.y]).collect::<Vec<_>>());
+        let mut before: Option<(f64, f64, f64)> = None;
+        for ((c, p), g) in samples.iter().zip(ground) {
+            let Some(g) = g else {
+                before = None;
+                continue;
+            };
+            let d = p.z - g;
+            if d.abs() < 1e-9 {
+                continue;
+            }
+            if let Some((c0, z0, d0)) = before.filter(|b| b.2.signum() != d.signum()) {
+                let t = d0 / (d0 - d);
+                out.push((c0 + t * (c - c0), z0 + t * (p.z - z0)));
+            }
+            before = Some((*c, p.z, d));
+        }
+    }
+    out.sort_by(|a, b| a.0.total_cmp(&b.0));
+    out.dedup_by(|a, b| (a.0 - b.0).abs() < SAME);
+    out
+}
+
 /// The chainage along `footprint` nearest `point` (for Apply to entire
 /// length? No).
 pub fn chainage_of(document: &Document, footprint: Handle, point: [f64; 2]) -> Option<f64> {
@@ -423,19 +468,94 @@ fn try_all(aim: &Aim, spec: &Spec, settings: &TieSettings, stations: &[Station],
             }),
             Station::Fan { chainage, base, from, turn } => {
                 let count = ((turn.abs() / fan_step).ceil() as usize).max(1);
-                for k in 0..=count {
-                    let direction = tie::rotate(from, turn * k as f64 / count as f64);
-                    out.push(Tried {
-                        chainage,
-                        base,
-                        outcome: project(aim, spec, settings, chainage, base, direction, 1.0)?,
-                        valley: None,
-                    });
+                let shot = |t: f64| project(aim, spec, settings, chainage, base, tie::rotate(from, turn * t), 1.0);
+                let mut fan = (0..=count).map(|k| shot(k as f64 / count as f64).map(|o| (k as f64 / count as f64, o))).collect::<Result<Vec<_>, _>>()?;
+                if let Aim::Tin(ref cut, _) = *aim {
+                    fan = corner_elevations(cut, fan, &shot)?;
                 }
+                out.extend(fan.into_iter().map(|(_, outcome)| Tried { chainage, base, outcome, valley: None }));
             }
         }
     }
     Ok(out)
+}
+
+/// A corner's fan reaching a surface the way the target line is kept
+/// (measured: a pad's corner arcs, and the volumes they give): a point
+/// where the target line crosses an edge of the surface's triangles is
+/// added and kept on the surface, as are the fan's two ends; the points in
+/// between take their elevations on a straight grade between those, by
+/// the turn round the corner. `fan` holds each point's share of the turn.
+fn corner_elevations(
+    cut: &ocs_tin::TriangleCut,
+    fan: Vec<(f64, ocs_tin::BatterOutcome)>,
+    shot: &dyn Fn(f64) -> Result<ocs_tin::BatterOutcome, String>,
+) -> Result<Vec<(f64, ocs_tin::BatterOutcome)>, String> {
+    let at = |o: &ocs_tin::BatterOutcome| match o {
+        ocs_tin::BatterOutcome::Daylight(d) => Some(d.position),
+        _ => None,
+    };
+    if fan.len() < 3 || fan.iter().any(|(_, o)| at(o).is_none()) {
+        return Ok(fan);
+    }
+    let plan = |p: ocs_tin::Vector3| ocs_tin::Vector2::new(p.x, p.y);
+    // Whether the plan segment a-b crosses a triangle edge between its ends.
+    let crosses = |a: ocs_tin::Vector3, b: ocs_tin::Vector3| -> bool {
+        let length = (b.x - a.x).hypot(b.y - a.y);
+        cut.cut(&[plan(a), plan(b)]).is_ok_and(|runs| runs.iter().flatten().any(|s| s.chainage > 1e-6 && s.chainage < length - 1e-6))
+    };
+    let p: Vec<ocs_tin::Vector3> = fan.iter().filter_map(|(_, o)| at(o)).collect();
+    let n = fan.len();
+    let mut keys = vec![true; n];
+    let mut added: Vec<(usize, f64, ocs_tin::BatterOutcome)> = Vec::new();
+    for k in 1..n - 1 {
+        // A point on an edge: a short piece across it crosses the edge.
+        let (a, b) = (p[k - 1], p[k + 1]);
+        let l = (b.x - a.x).hypot(b.y - a.y).max(1e-12);
+        let e = 1e-4;
+        let u = ocs_tin::Vector3::new((b.x - a.x) / l * e, (b.y - a.y) / l * e, 0.0);
+        keys[k] = crosses(ocs_tin::Vector3::new(p[k].x - u.x, p[k].y - u.y, 0.0), ocs_tin::Vector3::new(p[k].x + u.x, p[k].y + u.y, 0.0));
+    }
+    for k in 0..n - 1 {
+        if !crosses(p[k], p[k + 1]) {
+            continue;
+        }
+        // Where the target line meets the edge, to a fine share of the turn.
+        let (mut lo, mut hi) = (fan[k].0, fan[k + 1].0);
+        for _ in 0..40 {
+            let mid = 0.5 * (lo + hi);
+            match at(&shot(mid)?) {
+                Some(q) if crosses(p[k], q) => hi = mid,
+                Some(_) => lo = mid,
+                None => break,
+            }
+        }
+        let t = 0.5 * (lo + hi);
+        let o = shot(t)?;
+        if at(&o).is_some() {
+            added.push((k + 1, t, o));
+        }
+    }
+    let mut out: Vec<(f64, ocs_tin::BatterOutcome, bool)> = fan.into_iter().zip(keys).map(|((t, o), key)| (t, o, key)).collect();
+    for (i, t, o) in added.into_iter().rev() {
+        out.insert(i, (t, o, true));
+    }
+    let mut last = 0;
+    for k in 1..out.len() {
+        if !out[k].2 {
+            continue;
+        }
+        let (t0, z0) = (out[last].0, at(&out[last].1).map_or(0.0, |q| q.z));
+        let (t1, z1) = (out[k].0, at(&out[k].1).map_or(0.0, |q| q.z));
+        for j in last + 1..k {
+            let t = out[j].0;
+            if let ocs_tin::BatterOutcome::Daylight(d) = &mut out[j].1 {
+                d.position.z = if t1 > t0 { z0 + (z1 - z0) * (t - t0) / (t1 - t0) } else { z0 };
+            }
+        }
+        last = k;
+    }
+    Ok(out.into_iter().map(|(t, o, _)| (t, o)).collect())
 }
 
 /// Where a projection starts.
@@ -850,12 +970,96 @@ fn place(document: &mut Document, name: String, record: Handle, layer: &str, val
     Ok(handle)
 }
 
+/// The plan Daylight Line and Projection Lines components of grading style
+/// `name`: shown, layer and colour (`None` when the style or its
+/// components do not read).
+fn style_looks(document: &Document, name: &str) -> Option<[c3d::ParcelStyleComponent; 2]> {
+    let style = document.objects.iter().find_map(|(h, o)| match o {
+        document::objects::ObjectType::Arch(a) if a.dxf_name == "AECC_GRADING_STYLE" && a.decode().strings.first().is_some_and(|s| s == name) => Some(*h),
+        _ => None,
+    })?;
+    let plan = c3d::grading_style_settings(document, style)?.lists.into_iter().next()?;
+    // Components: center marker, daylight line, projection lines, ...
+    Some([plan.get(1)?.clone(), plan.get(2)?.clone()])
+}
+
+/// The grading's lines in block `record`: its target lines and
+/// projections. Measured: a piece on the cut side (its target above its
+/// foot) draws with the cut style's Daylight Line or Projection Lines
+/// component, on the fill side with the fill style's; a hidden component
+/// draws nothing. Without a style that reads, on `layer` by layer.
+fn draw(document: &mut Document, record: Handle, layer: &str, link: &Link, graded: &Graded) -> Result<(), String> {
+    let looks = [style_looks(document, &link.styles[0]), style_looks(document, &link.styles[1])];
+    let mut lines: Vec<(Vec<Vector3>, bool, bool, usize)> = Vec::new();
+    for run in &graded.runs {
+        // Each point's rise above its foot (a point without one: the last).
+        let mut rise = 0.0;
+        let points: Vec<(Vector3, f64)> = run
+            .points
+            .iter()
+            .map(|(f, p)| {
+                if let Some(f) = f {
+                    rise = p.z - f.base.z;
+                }
+                (*p, rise)
+            })
+            .collect();
+        let n = points.len();
+        let ends = if run.ring { n } else { n.saturating_sub(1) };
+        // The target line in pieces of one side: a segment goes with the
+        // end standing further from its foot.
+        let mut pieces: Vec<(bool, Vec<Vector3>)> = Vec::new();
+        for i in 0..ends {
+            let (a, b) = (points[i], points[(i + 1) % n]);
+            if (a.0.x - b.0.x).hypot(a.0.y - b.0.y) <= SAME && (a.0.z - b.0.z).abs() <= SAME {
+                continue;
+            }
+            let cut = if a.1.abs() >= b.1.abs() { a.1 > 0.0 } else { b.1 > 0.0 };
+            match pieces.last_mut() {
+                Some((c, line)) if *c == cut && line.last() == Some(&a.0) => line.push(b.0),
+                _ => pieces.push((cut, vec![a.0, b.0])),
+            }
+        }
+        let whole = run.ring && pieces.len() == 1;
+        for (cut, mut line) in pieces {
+            if whole {
+                line.pop();
+            }
+            lines.push((line, whole, cut, 0));
+        }
+        for (f, p) in &run.points {
+            if let Some(f) = f {
+                if (f.base.x - p.x).hypot(f.base.y - p.y) > SAME {
+                    lines.push((vec![f.base, *p], false, p.z > f.base.z, 1));
+                }
+            }
+        }
+    }
+    for (points, closed, cut, component) in lines {
+        let look = looks[usize::from(!cut)].as_ref().map(|l| &l[component]);
+        if look.is_some_and(|l| !l.visible) {
+            continue;
+        }
+        let mut polyline = Polyline3D::from_points(points);
+        if closed {
+            polyline.close();
+        }
+        polyline.common.owner_handle = record;
+        polyline.common.layer = look.and_then(|l| document.layers.iter().find(|y| y.handle == l.layer)).map_or_else(|| layer.to_string(), |y| y.name.clone());
+        if let Some(l) = look {
+            polyline.common.color = l.color;
+        }
+        document.add_entity(EntityType::Polyline3D(polyline)).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 /// Adds the grading `link` describes on `layer`. Returns its reference.
 /// Refused (nothing added) with an English message.
 pub fn create(document: &mut Document, link: Link, layer: &str) -> Result<Handle, String> {
     let graded = work_out(document, &link)?;
     let (name, record) = new_block(document)?;
-    tie::fill(document, record, layer, &graded.strings(), true)?;
+    draw(document, record, layer, &link, &graded)?;
     let handle = place(document, name, record, layer, xdata_of(&link))?;
     rebuild(document, link.group)?;
     Ok(handle)
@@ -882,7 +1086,7 @@ fn update(document: &mut Document, insert: Handle) -> Result<(), String> {
     for handle in old {
         document.remove_entity(handle);
     }
-    tie::fill(document, record, &layer, &graded.strings(), true)
+    draw(document, record, &layer, &link, &graded)
 }
 
 /// The lines that close areas of `group`: whole footprints, target lines
@@ -1102,6 +1306,12 @@ pub fn set_link(document: &mut Document, insert: Handle, link: Link) -> Result<(
         rebuild(document, old.group)?;
     }
     Ok(())
+}
+
+/// Draws again every grading with style `name` (its components changed).
+pub fn restyle(document: &mut Document, name: &str) -> Result<(), String> {
+    let gradings: Vec<Handle> = document.entities().filter(|e| link_of(e).is_some_and(|l| l.styles.iter().any(|s| s == name))).map(|e| e.common().handle).collect();
+    gradings.into_iter().try_for_each(|g| update(document, g))
 }
 
 /// Moves a grading or an infill to `group`.

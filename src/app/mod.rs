@@ -1976,6 +1976,8 @@ pub(crate) struct PendingWork {
     // ── Unsaved-changes dialog ────────────────────────────────────────────
     /// Set when the user tries to close a tab or quit while there are unsaved changes.
     pending_close: Option<PendingClose>,
+    /// The choices and progress of the list of drawings shown at quit.
+    pub(super) quit_list: QuitList,
     pending_block_close: Option<(u64, block_editor::BlockEditContinuation, usize)>,
     /// Stable document ids waiting to be closed by "Close All" or
     /// "Close All Other Drawings". Dirty drawings pause this queue at the
@@ -2869,6 +2871,22 @@ pub(super) struct PendingPluginEmbedPicture {
 }
 
 
+/// The list of open drawings shown when the application quits
+/// (`crate::ui::window::close_drawings`). Every drawing with changes starts
+/// ticked; Apply saves the ticked ones one after the other and drops the
+/// changes of the rest, then quits.
+#[derive(Debug, Clone, Default)]
+pub(super) struct QuitList {
+    /// Drawings the user unticked: Apply drops their changes.
+    pub(super) unticked: std::collections::HashSet<u64>,
+    /// Apply is running.
+    pub(super) applying: bool,
+    /// The drawing whose save Apply started last.
+    pub(super) current: Option<u64>,
+    /// Drawings whose save did not go through during Apply.
+    pub(super) failed: std::collections::HashSet<u64>,
+}
+
 /// What triggered the "unsaved changes" dialog.
 #[derive(Debug, Clone)]
 pub(super) enum PendingClose {
@@ -3493,6 +3511,7 @@ impl OpenCADStudio {
                 pending_opens: std::collections::VecDeque::new(),
                 pending_startup_script_lines: Vec::new(),
                 pending_close: None,
+                quit_list: QuitList::default(),
                 pending_tab_closes: std::collections::VecDeque::new(),
                 pending_block_close: None,
                 #[cfg(not(target_arch = "wasm32"))]
@@ -3915,7 +3934,7 @@ impl OpenCADStudio {
             tab_counter: 0,
             ribbon: Box::new(Ribbon::with_modules(crate::plugin::all_ribbon_modules())),
             recent_thumbs: std::collections::HashMap::new(),
-            command_line: CommandLine::new().with_command_names(commands::command_names()),
+            command_line: CommandLine::new().with_command_names(commands::command_line_names()),
             collapsed_property_sections: rustc_hash::FxHashSet::default(),
             status_bar: StatusBar::new(),
             cursor_pos: Point::ORIGIN,

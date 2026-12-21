@@ -238,7 +238,10 @@ fn dock_drop_over_the_viewport_floats_the_panel() {
         .dock_ui.dock
         .float_rect(PanelId::BlockPalette)
         .expect("floating");
-    assert!(f.x > 600.0 && f.x < 800.0 && f.y > 350.0 && f.y < 400.0);
+    // The pointer stays on the title bar it held, on the right (#5349).
+    let bar_x = f.x + f.w;
+    assert!(bar_x <= 800.0 && 800.0 <= bar_x + crate::ui::dock::DOCK_FLOAT_BAR_W);
+    assert!(f.y > 350.0 && f.y < 400.0);
     // Dragging a floating panel keeps the grab point under the pointer.
     let target = drag_panel(
         &mut app,

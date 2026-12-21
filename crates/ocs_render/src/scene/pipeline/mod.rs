@@ -126,12 +126,33 @@ use device_capabilities::DeviceCapabilities;
 /// `Depth24PlusStencil8`; 2 and 8 need `TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES`,
 /// which the device is not requested with.
 pub fn msaa_samples() -> u32 {
-    static SAMPLES: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
-    *SAMPLES.get_or_init(|| {
-        let n = msaa_samples_from(std::env::var("OCS_MSAA").ok().as_deref());
-        crate::perf_record!("[perf] msaa samples={n}");
-        n
-    })
+    *MSAA_SAMPLES.get_or_init(|| msaa_samples_for(None))
+}
+
+static MSAA_SAMPLES: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+
+/// Fix [`msaa_samples`] from the GPU, before the first pipeline is built.
+pub fn init_msaa_samples(device: &wgpu::Device) {
+    let info = device.adapter_info();
+    MSAA_SAMPLES.get_or_init(|| msaa_samples_for(Some(&info)));
+}
+
+fn msaa_samples_for(info: Option<&wgpu::AdapterInfo>) -> u32 {
+    let n = match std::env::var("OCS_MSAA").ok() {
+        Some(value) => msaa_samples_from(Some(&value)),
+        None if info.is_some_and(skips_empty_resolve) => 1,
+        None => 4,
+    };
+    crate::perf_record!("[perf] msaa samples={n}");
+    n
+}
+
+/// Qualcomm's Vulkan driver (Adreno) skips the resolve of a render pass that
+/// has no draw calls, and the scene and the ViewCube resolve in one: their
+/// drawing never reached the screen (#5022). They draw single-sampled there.
+fn skips_empty_resolve(info: &wgpu::AdapterInfo) -> bool {
+    info.backend == wgpu::Backend::Vulkan
+        && (info.vendor == 0x5143 || info.name.to_ascii_lowercase().contains("adreno"))
 }
 
 /// The sample count an `OCS_MSAA` value asks for: 1 or 4, and 4 for any
@@ -6145,6 +6166,7 @@ impl MultiPipeline {
         self.shared_overlays.clear();
         self.text_atlas = None;
         self.analytic_base = None;
+        self.analytic_base_unshared = None;
         self.hidden_placements.clear();
         self.mesh_batch_cache.clear();
         self.block_geometry.clear();
@@ -6216,6 +6238,7 @@ impl MultiPipeline {
         self.hidden_placements.retain(|_, copy| copy.upgrade().is_some());
         if self.inners.iter().all(|inner| inner.slot_id == u64::MAX) {
             self.analytic_base = None;
+            self.analytic_base_unshared = None;
         }
     }
 
@@ -6706,6 +6729,12 @@ pub struct MultiPipeline {
     /// placements, keyed like a slot's `analytic_key`: views freezing layers
     /// each draw a copy of the placements (`Pipeline::hide_analytic`).
     pub(in crate::scene) analytic_base: Option<(u64, AnalyticCopy)>,
+    /// The `analytic_base` key whose uploads could not be shared: their
+    /// placements were not recorded (more than one arena, or curve uploads
+    /// split), so no slot can copy them. Views freezing layers over that base
+    /// build their own uploads instead of building the base's again every
+    /// frame.
+    pub(in crate::scene) analytic_base_unshared: Option<u64>,
     /// Those copies, keyed like a slot's `analytic_key`: one copy depends only
     /// on the base and the objects hidden, so views hiding the same objects
     /// draw the copy the first of them made, whatever their scale. Only the
@@ -7401,6 +7430,14 @@ impl GpuStatus {
 /// The adapter of the most recently created device.
 static GPU_ADAPTER: std::sync::Mutex<Option<GpuAdapter>> = std::sync::Mutex::new(None);
 
+/// The drawing device's adapter name and driver, for Options › Graphics
+/// where no start-up probe named them (Android runs none).
+static GPU_DEVICE_TEXT: std::sync::Mutex<Option<(String, String)>> = std::sync::Mutex::new(None);
+
+pub fn gpu_device_text() -> Option<(String, String)> {
+    GPU_DEVICE_TEXT.lock().ok().and_then(|slot| slot.clone())
+}
+
 /// Check without constructing the drawing pipeline on an empty Start tab.
 pub fn viewport_pipeline_initialized() -> bool {
     GPU_ADAPTER.lock().is_ok_and(|slot| slot.is_some())
@@ -7463,6 +7500,9 @@ fn record_gpu_adapter(device: &wgpu::Device) {
         "[gpu] adapter: {} ({:?}, {:?}, driver: {} {})",
         info.name, info.backend, info.device_type, info.driver, info.driver_info
     ));
+    if let Ok(mut slot) = GPU_DEVICE_TEXT.lock() {
+        *slot = Some((info.name.clone(), format!("{} {}", info.driver, info.driver_info)));
+    }
     let adapter = GpuAdapter {
         name: info.name,
         backend: info.backend,
@@ -7540,6 +7580,7 @@ impl MultiPipeline {
             hidden_placements: rustc_hash::FxHashMap::default(),
             text_atlas: None,
             analytic_base: None,
+            analytic_base_unshared: None,
             arena_pool: ArenaPool::default(),
             wire_lod: wire_lod::LevelPool::default(),
         }
@@ -7549,6 +7590,7 @@ impl MultiPipeline {
 impl iced::widget::shader::Pipeline for MultiPipeline {
     fn new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
         install_gpu_error_handler(device);
+        init_msaa_samples(device);
         record_gpu_adapter(device);
         Self {
             block_geometry: Default::default(),
@@ -7572,6 +7614,7 @@ impl iced::widget::shader::Pipeline for MultiPipeline {
             hidden_placements: rustc_hash::FxHashMap::default(),
             text_atlas: None,
             analytic_base: None,
+            analytic_base_unshared: None,
             arena_pool: ArenaPool::default(),
             wire_lod: wire_lod::LevelPool::default(),
         }

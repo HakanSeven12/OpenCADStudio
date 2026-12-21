@@ -57,6 +57,11 @@ impl CadModule for HatchEditorModule {
                             "Draw",
                             include_bytes!("../../../../../assets/icons/boundary.svg"),
                         ),
+                        small(
+                            "_HATCHTAB REMOVE",
+                            "Remove",
+                            include_bytes!("../../../../../assets/icons/xclip_remove.svg"),
+                        ),
                     ],
                 },
                 // The gallery of patterns or gradients, drawn by the ribbon.

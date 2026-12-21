@@ -405,6 +405,19 @@ mod tests {
                 style: document::Handle::new(0x33),
                 name: "Contours 1m".into(),
             },
+            TableOperation::CivilAlignmentCreateWithEquations {
+                name: "MC02".into(),
+                layer: "C-ROAD".into(),
+                start_station: 100.0,
+                vertices: vec![[0.0, 0.0], [0.0, 100.0]],
+                first_arc: None,
+                curves: Vec::new(),
+                equations: vec![crate::host::CivilStationEquation {
+                    along: 50.0,
+                    ahead: 130.0,
+                    increasing: true,
+                }],
+            },
         ] {
             let bytes = bincode::serialize(&PluginRequest::TableOperation {
                 operation: operation.clone(),

@@ -638,6 +638,9 @@ impl GradingWindow {
 pub enum GradingDialogMsg {
     /// A pallet button (`GROUP`, `SURFACE`, …, a list item's id).
     Button(&'static str),
+    /// The editors' tab picked: the Grading Editor (`true`) or the
+    /// Grading Elevation Editor.
+    EditorTab(bool),
     Menu(GradingMenu),
     MenuPick(GradingMenu, usize),
     /// The criteria list's pick (by name).
@@ -1942,14 +1945,25 @@ fn view_group_props(w: &GroupPropsWindow, h: Length) -> Element<'_, Message> {
 }
 
 /// The Grading Editor pallet: the grading's values, typed in place.
-pub fn view_editor_panel<'a>(state: &'a GradingEditor, width: f32, chrome: crate::ui::dock::Chrome) -> Element<'a, Message> {
+/// The editors' tabs when both are open: they share one floating panel,
+/// the one not shown kept as its tab (measured).
+fn editor_tabs<'a>(both: bool, grading_editor: bool) -> Option<Element<'a, Message>> {
+    both.then(|| {
+        crate::ui::kit::tabs(
+            vec![(t!("Grading Editor").into_owned(), msg(GradingDialogMsg::EditorTab(true))), (t!("Grading Elevation Editor").into_owned(), msg(GradingDialogMsg::EditorTab(false)))],
+            usize::from(!grading_editor),
+        )
+    })
+}
+
+pub fn view_editor_panel<'a>(state: &'a GradingEditor, both: bool, width: f32, chrome: crate::ui::dock::Chrome) -> Element<'a, Message> {
     let title_bar = crate::ui::dock::title_bar(crate::ui::dock::PanelId::GradingEditor, t!("Grading Editor").into_owned(), chrome);
-    let mut col = column![row![
+    let mut col = column![].push(editor_tabs(both, true)).push(row![
         tool_button(PICK_ICON, t!("Select a Grading").into_owned(), Some(GradingDialogMsg::Button("EDITOR")), false),
         small(crate::tf!("Criteria: {}", state.values.as_ref().map(|c| c.name.clone()).unwrap_or_default()).into_owned()).style(muted_style),
     ]
     .spacing(8)
-    .align_y(iced::Center)]
+    .align_y(iced::Center))
     .spacing(8);
     match &state.values {
         Some(c) => {
@@ -1979,7 +1993,7 @@ fn relative_msg(s: String) -> GradingDialogMsg {
 /// The Grading Elevation Editor pallet over the feature's `rows`;
 /// `surfaces` are the drawing's TIN surfaces for Relative to surface,
 /// `relative` the one chosen (`<none>`).
-pub fn view_elevations_panel<'a>(state: &'a ElevationEditor, rows: Vec<ElevationRow>, surfaces: Vec<String>, relative: String, width: f32, chrome: crate::ui::dock::Chrome) -> Element<'a, Message> {
+pub fn view_elevations_panel<'a>(state: &'a ElevationEditor, both: bool, rows: Vec<ElevationRow>, surfaces: Vec<String>, relative: String, width: f32, chrome: crate::ui::dock::Chrome) -> Element<'a, Message> {
     use ElevationMsg as E;
     let title_bar = crate::ui::dock::title_bar(crate::ui::dock::PanelId::GradingElevationEditor, t!("Grading Elevation Editor").into_owned(), chrome);
     let e = |m: ElevationMsg| GradingDialogMsg::Elevation(m);
@@ -2060,7 +2074,7 @@ pub fn view_elevations_panel<'a>(state: &'a ElevationEditor, rows: Vec<Elevation
         }
         table = table.push(line.push(cell(r.length)).push(cell(r.grade_back)).push(cell(r.grade_ahead)));
     }
-    let col = column![tools, relative_row, scrollable(table).height(Fill)].spacing(6);
+    let col = column![].push(editor_tabs(both, false)).push(tools).push(relative_row).push(scrollable(table).height(Fill)).spacing(6);
     crate::ui::kit::palette(title_bar, container(col).padding(6).width(Fill).height(Fill), width)
 }
 

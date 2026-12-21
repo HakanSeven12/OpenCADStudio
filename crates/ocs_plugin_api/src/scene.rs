@@ -284,11 +284,8 @@ thread_local! {
 /// rather than accumulating across frames.
 ///
 /// This mirrors `dialog_decode_frame_begin` and stays behind the same gate:
-/// the production callers (the wired scene transports) are a later task, so
-/// the feature-less data-contract build only materializes the helper for
-/// tests.
+/// the wire transports call both before each frame.
 #[cfg(any(feature = "host", test))]
-#[allow(dead_code)] // wired into the scene transport by the follow-up task
 pub(crate) fn scene_decode_frame_begin() {
     SCENE_DECODE_BUDGET.with(|budget| {
         budget.set(SceneDecodeBudget { depth: 0, nodes: 0 });

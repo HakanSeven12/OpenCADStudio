@@ -1003,9 +1003,10 @@ fn beyond_plane(breps: &[Brep], origin: DVec3, sight: DVec3) -> Result<Vec<Brep>
         match ocs_solid::model::slice(brep, origin.to_array(), sight.to_array()) {
             Ok(Some((_behind, front))) => kept.push(front),
             Ok(None) => {
-                // The plane misses the body: it lies wholly on one side.
-                let (lo, hi) = ocs_solid::model::bounds(brep).map_err(|e| format!("{e:?}"))?;
-                let centre = (DVec3::from_array(lo) + DVec3::from_array(hi)) * 0.5;
+                // The plane misses the body: it lies wholly on the side of its centroid.
+                let centre = ocs_solid::model::mass_properties(brep)
+                    .map(|mass| DVec3::from_array(mass.centroid))
+                    .map_err(|e| format!("{e:?}"))?;
                 if (centre - origin).dot(sight) > 0.0 {
                     kept.push(brep.clone());
                 }

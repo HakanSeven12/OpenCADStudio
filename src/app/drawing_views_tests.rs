@@ -620,6 +620,37 @@ fn viewupdate_follows_a_changed_model() {
     assert_eq!(app.update_drawing_views(i, true), Ok(1));
 }
 
+/// A cylinder standing clear of the test block, to its right.
+fn cylinder_beside_the_block() -> Brep {
+    ocs_solid::model::make_cylinder([900.0, 200.0, 0.0], 100.0, 450.0).unwrap()
+}
+
+#[test]
+fn a_section_leaves_out_a_solid_on_the_removed_side() {
+    let block = ocs_solid::model::make_box([0.0; 3], [600.0, 400.0, 300.0]).unwrap();
+    let cylinder = cylinder_beside_the_block();
+    // Cut at x = 400 and seen towards -X: the cylinder stands behind the viewer.
+    let mut spec = ViewSpec::new(
+        ViewKind::Section,
+        Orientation::Right.frame(),
+        DVec3::ZERO,
+        1.0,
+    );
+    spec.hidden = false;
+    spec.cut_origin = DVec3::new(400.0, 0.0, 0.0);
+    let alone = view_geometry(std::slice::from_ref(&block), &spec).unwrap();
+    let both = view_geometry(&[block.clone(), cylinder.clone()], &spec).unwrap();
+    assert_eq!(
+        lines_of(&both.visible).len(),
+        lines_of(&alone.visible).len()
+    );
+    assert_eq!(both.extents, alone.extents);
+    // Seen the other way it stands beyond the cut and shows above the block.
+    spec.frame = Orientation::Left.frame();
+    let beyond = view_geometry(&[block, cylinder], &spec).unwrap();
+    assert!((beyond.extents.unwrap().1.y - 450.0).abs() < 1e-6);
+}
+
 #[test]
 fn viewbase_in_model_space_switches_to_the_first_layout() {
     let (mut app, _) = app_with_block();

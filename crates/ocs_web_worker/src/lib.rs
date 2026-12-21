@@ -227,3 +227,14 @@ fn sha256_document_bytes(bytes: &[u8]) -> String {
     }
     output
 }
+
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen]
+pub fn ifc_preview(request: &[u8], source: &[u8]) -> Result<Vec<u8>, JsValue> {
+    thread_local! {
+        static SCENE: std::cell::RefCell<ocs_ifc::preview::web::Scene> = Default::default();
+    }
+    console_error_panic_hook::set_once();
+    SCENE.with(|scene| scene.borrow_mut().handle(request, source))
+        .map_err(|error| JsValue::from_str(&error))
+}

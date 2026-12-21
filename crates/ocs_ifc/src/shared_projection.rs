@@ -12,12 +12,14 @@ fn fresh_result_id() -> Result<String, String> {
 }
 
 #[derive(Clone, Debug)]
+#[cfg_attr(target_arch = "wasm32", derive(serde::Serialize, serde::Deserialize))]
 pub(super) struct MaterializationEvidence {
     pub view: ProjectedView,
     pub diagnostics: Vec<Diagnostic>,
     pub segments: Vec<Vec<usize>>,
 }
 #[derive(Debug)]
+#[cfg_attr(target_arch = "wasm32", derive(serde::Serialize, serde::Deserialize))]
 pub(super) struct ProjectedLines {
     pub lines: Vec<PlanLine>,
     pub warnings: Vec<String>,
@@ -87,9 +89,11 @@ fn selected_lines_with_profile(
     profile: ProjectionProfile,
     retain_comparison: bool,
 ) -> Result<ProjectedLines, String> {
-    let plan = model
-        .prepared
-        .prepare_plan(&PlanPreparation {
+    #[cfg(target_arch = "wasm32")]
+    let prepared = model.prepared.local()?;
+    #[cfg(not(target_arch = "wasm32"))]
+    let prepared = &model.prepared;
+    let plan = prepared.prepare_plan(&PlanPreparation {
             cut_elevation_metres: cut,
             depth_metres: depth,
             boundary_margin_metres: 1e-4,

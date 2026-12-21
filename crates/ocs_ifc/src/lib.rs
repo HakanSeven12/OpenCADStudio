@@ -35,7 +35,10 @@ pub struct Storey {
 
 #[derive(Debug)]
 pub struct PlanModel {
+    #[cfg(not(target_arch = "wasm32"))]
     prepared: bim_drawing_ifc::PreparedIfc,
+    #[cfg(target_arch = "wasm32")]
+    prepared: preview::web::Prepared,
     comparison_preparation: bim_drawing::compare::PreparationQualification,
     pub preparation_warnings: Vec<String>,
     anchor: [f64; 3],

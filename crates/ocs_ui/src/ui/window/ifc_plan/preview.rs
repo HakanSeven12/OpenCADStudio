@@ -1,14 +1,17 @@
-//! Native IFC plan preview. This state belongs to the dialog, not the
+//! IFC plan preview. This state belongs to the dialog, not the
 //! previous-import record or the drawing. No widget runs a projection.
-mod raster;
+use crate::ifc_plan::preview::raster;
 mod section;
 
 use super::{msg, IfcPlanDialog, IfcPlanMsg, PlanModel};
-use crate::ifc_plan::preview::{self, Full, PlanIndex};
+use crate::ifc_plan::preview::Full;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::ifc_plan::preview::{self, PlanIndex};
 use crate::ui::message::Message;
 use iced::widget::{canvas, column, container, image, row, text};
 use iced::{Element, Fill};
 use std::sync::Arc;
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -40,6 +43,7 @@ pub struct Ticket {
 }
 
 pub struct Guide {
+    #[cfg(not(target_arch = "wasm32"))]
     index: PlanIndex,
     side: image::Handle,
     full_range: [f64; 2],
@@ -130,6 +134,54 @@ pub enum Job {
     Exact(Arc<PlanModel>, f64, f64, Option<raster::Extent>),
 }
 
+#[cfg(target_arch = "wasm32")]
+impl Job {
+    pub fn run_web(
+        self,
+        session: &ocs_io::io::web_worker::ifc::Session,
+    ) -> impl std::future::Future<Output = Outcome> + 'static {
+        use crate::ifc_plan::preview::web::{Frame, Reply, Request};
+        let start = iced::time::Instant::now();
+        let request = match &self {
+            Self::Prepare(_) => Request::Guide,
+            Self::Sketch(_, cut, depth, frame) => Request::Sketch(*cut, *depth, *frame),
+            Self::Exact(_, cut, depth, frame) => Request::Exact(*cut, *depth, *frame),
+        };
+        let reply = session.request(request, &[]);
+        async move {
+            let picture = |p: Frame| Picture {
+                frame: p.extent,
+                image: handle(p.image),
+                count: p.count,
+                elapsed_ms: start.elapsed().as_millis(),
+            };
+            match (self, reply.await) {
+                (Self::Prepare(_), Ok(Reply::Guide(guide))) => {
+                    Outcome::Guide(guide.map(|(pixels, full_range)| {
+                        Arc::new(Guide {
+                            side: handle(pixels),
+                            full_range,
+                        })
+                    }))
+                }
+                (Self::Prepare(_), _) => Outcome::Guide(None),
+                (Self::Sketch(..), Ok(Reply::Sketch(frame))) => Outcome::Sketch(frame.map(picture)),
+                (Self::Sketch(..), _) => Outcome::Sketch(None),
+                (Self::Exact(model, cut, depth, _), Ok(Reply::Exact(frame, result))) => {
+                    Outcome::Exact(result.bind(&model, cut, depth).map(|p| (picture(frame), p)))
+                }
+                (Self::Exact(..), Err(e)) => Outcome::Exact(Err(e)),
+                _ => Outcome::Exact(Err(crate::tr!("ifc2plan", "failed"))),
+            }
+        }
+    }
+}
+
+fn handle(pixels: raster::Pixels) -> image::Handle {
+    image::Handle::from_rgba(pixels.width, pixels.height, pixels.rgba)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 impl Job {
     pub fn run(self) -> Outcome {
         let failed = match &self {
@@ -144,14 +196,8 @@ impl Job {
         let start = Instant::now();
         match self {
             Self::Prepare(model) => Outcome::Guide(preview::index(&model).ok().map(|index| {
-                let [lo, hi] = index.bounds();
-                // Cache one envelope. Changing the level crops the image,
-                // without remeshing, scanning edges or scheduling a projection.
-                let top = hi[2] + index.origin_z();
-                let bottom = lo[2] + index.origin_z();
-                let margin = ((top - bottom) * 0.07).clamp(0.9, 1.8);
-                let full_range = [bottom - margin, top + margin];
-                let side = raster::side(&index, full_range);
+                let full_range = raster::range(&index);
+                let side = handle(raster::side(&index, full_range));
                 Arc::new(Guide {
                     index,
                     side,
@@ -163,7 +209,7 @@ impl Job {
                     let (image, frame) = raster::plan(&lines, extent, false);
                     Picture {
                         frame,
-                        image,
+                        image: handle(image),
                         count: lines.len(),
                         elapsed_ms: start.elapsed().as_millis(),
                     }
@@ -176,7 +222,7 @@ impl Job {
                     (
                         Picture {
                             frame,
-                            image,
+                            image: handle(image),
                             count: result.len(),
                             elapsed_ms: start.elapsed().as_millis(),
                         },
@@ -605,10 +651,19 @@ pub(super) fn plan(dialog: &IfcPlanDialog) -> Element<'_, Message> {
         .map_or_else(String::new, |p| {
             format!("{} {}", p.count, crate::tr!("ifc2plan", "strokes"))
         });
+    let swatch = |color: iced::Color| {
+        container(iced::widget::Space::new())
+            .width(12)
+            .height(3)
+            .style(move |_| container::Style {
+                background: Some(color.into()),
+                ..Default::default()
+            })
+    };
     let key = row![
-        text("━").color(iced::Color::from_rgb8(223, 139, 49)),
+        swatch(iced::Color::from_rgb8(223, 139, 49)),
         text(crate::tr!("ifc2plan", "cut-key")).size(11),
-        text("━").color(iced::Color::from_rgb8(95, 164, 215)),
+        swatch(iced::Color::from_rgb8(95, 164, 215)),
         text(crate::tr!("ifc2plan", "visible-key"))
             .size(11)
             .width(Fill),
@@ -628,7 +683,7 @@ pub(super) fn plan(dialog: &IfcPlanDialog) -> Element<'_, Message> {
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
     use crate::ifc_plan::{load_model, TWO_WALLS_FIXTURE};

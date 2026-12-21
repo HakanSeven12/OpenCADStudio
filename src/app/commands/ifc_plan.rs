@@ -1,7 +1,6 @@
 use super::*;
 use crate::ifc_plan;
 mod placement;
-#[cfg(not(target_arch = "wasm32"))]
 use crate::ui::window::ifc_plan::preview::{Change, Event as PreviewEvent};
 use crate::ui::window::ifc_plan::{IfcPlanDialog, IfcPlanMsg, IfcXrefTarget};
 use crate::ui::window::ifc_plan::{Location, Output};
@@ -26,10 +25,7 @@ impl OpenCADStudio {
             self.bind_ifc_dialog(&mut state, path);
             self.dialogs.import_dialogs.ifc_plan = Some(state);
             self.active_modal = Some(IfcPlan);
-            #[cfg(not(target_arch = "wasm32"))]
             return self.refresh_ifc_preview(PreviewEvent::Refresh(Change::Release));
-            #[cfg(target_arch = "wasm32")]
-            return Task::none();
         }
         self.pick_ifc_plan()
     }
@@ -139,11 +135,37 @@ impl OpenCADStudio {
             state.target = Some(target);
             state.options.output = Output::Xref;
         }
+        #[cfg(not(target_arch = "wasm32"))]
         let cancel = state.load_cancellation();
+        #[cfg(target_arch = "wasm32")]
+        let worker = state.worker.clone();
         self.dialogs.import_dialogs.ifc_plan = Some(state);
         self.active_modal = Some(crate::app::ModalKind::IfcPlan);
         let ticket = self.start_window_read(crate::app::ModalKind::IfcPlan);
         let path = path.to_owned();
+        #[cfg(target_arch = "wasm32")]
+        {
+            use ifc_plan::preview::web::{opened, Request};
+            let bytes = if is_xref {
+                crate::io::xref::registered_bytes(&path)
+            } else {
+                crate::scene::model::pdf_raster::source_bytes(&path)
+            };
+            let Some(bytes) = bytes else {
+                return Task::done(message(IfcPlanMsg::Loaded(ticket,
+                    Err(format!("Could not read IFC file: {path}")))));
+            };
+            let source = ifc_plan::source_basename(&path).to_owned();
+            let pending = worker.request(Request::Open(source), &bytes);
+            return Task::perform(
+                async move { opened(pending.await?, &bytes) },
+                move |result| Message::ToolWindowTask(
+                    crate::app::ModalKind::IfcPlan,
+                    Box::new(message(IfcPlanMsg::Loaded(ticket, result))),
+                ),
+            );
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         crate::app::update::background_task(
             if self
                 .dialogs
@@ -162,21 +184,11 @@ impl OpenCADStudio {
                 if cancel.is_cancelled() {
                     return Err("IFC preparation cancelled".into());
                 }
-                #[cfg(target_arch = "wasm32")]
-                let bytes = if is_xref {
-                    crate::io::xref::registered_bytes(&path)
-                } else {
-                    crate::scene::model::pdf_raster::source_bytes(&path)
-                };
-                #[cfg(not(target_arch = "wasm32"))]
                 let bytes = crate::scene::model::pdf_raster::source_bytes(&path);
                 let bytes = bytes.ok_or_else(|| format!("Could not read IFC file: {path}"))?;
                 let source = ifc_plan::source_basename(&path);
                 // Either import route can be selected once the model is loaded.
-                #[cfg(not(target_arch = "wasm32"))]
                 let loaded = ifc_plan::load_model_for_dialog(&bytes, source, &cancel);
-                #[cfg(target_arch = "wasm32")]
-                let loaded = ifc_plan::load_model_for_xref(&bytes, source);
                 loaded.map(std::sync::Arc::new)
             },
             move |result| {
@@ -188,7 +200,6 @@ impl OpenCADStudio {
         )
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::app) fn refresh_ifc_preview(&mut self, event: PreviewEvent) -> Task<Message> {
         use crate::app::ModalKind::IfcPlan;
         let Some(dialog) = self.dialogs.import_dialogs.ifc_plan.as_mut() else {
@@ -199,6 +210,12 @@ impl OpenCADStudio {
             IfcPlan,
             Box::new(message(IfcPlanMsg::Preview(event))),
         );
+        #[cfg(target_arch = "wasm32")]
+        let job = job.map(|(ticket, work)| Task::perform(
+            work.run_web(&dialog.worker),
+            move |result| deliver(PreviewEvent::Finished(ticket, result)),
+        ));
+        #[cfg(not(target_arch = "wasm32"))]
         let job = job.map(|(ticket, work)| crate::app::update::background_task(
             "IFC",
             move || work.run(),
@@ -216,7 +233,6 @@ impl OpenCADStudio {
     }
 
     pub(super) fn update_ifc_plan(&mut self, event: IfcPlanMsg) -> Task<Message> {
-        #[cfg(not(target_arch = "wasm32"))]
         let change = match &event {
             IfcPlanMsg::Preview(_) => None,
             IfcPlanMsg::Loaded(ticket, _) if !self.window_read_current(*ticket, crate::app::ModalKind::IfcPlan) => None,
@@ -226,7 +242,6 @@ impl OpenCADStudio {
         };
         let task = self.handle_ifc_plan(event);
         self.report_ifc_pick_error();
-        #[cfg(not(target_arch = "wasm32"))]
         if let Some(change) = change {
             return Task::batch([task, self.refresh_ifc_preview(PreviewEvent::Refresh(change))]);
         }
@@ -294,7 +309,6 @@ impl OpenCADStudio {
             return Task::none();
         };
         match event {
-            #[cfg(not(target_arch = "wasm32"))]
             IfcPlanMsg::Preview(event) => return self.refresh_ifc_preview(event),
             IfcPlanMsg::Browse if !state.pending => return self.pick_ifc_plan(),
             IfcPlanMsg::Browse => {}
@@ -333,7 +347,6 @@ impl OpenCADStudio {
                 else {
                     return Task::none();
                 };
-                #[cfg(not(target_arch = "wasm32"))]
                 if !state.preview.can_insert(model, (elevation, depth)) {
                     return Task::none();
                 }
@@ -386,24 +399,43 @@ impl OpenCADStudio {
                     }
                     state.pending = true;
                     state.error = None;
-                    #[cfg(not(target_arch = "wasm32"))]
+                    #[cfg(target_arch = "wasm32")]
+                    {
+                        state.web_placement = Some(crate::ui::window::ifc_plan::WebPlacement::begin());
+                    }
+                    #[cfg(target_arch = "wasm32")]
+                    let proofs = {
+                        use ifc_plan::preview::web::{needs_features,Request};
+                        needs_features(&model).then(||state.worker.request(Request::Features,&[]))
+                    };
                     let preview = state.preview.full.take();
                     let ticket = self.start_window_read(IfcPlan);
                     #[cfg(not(target_arch = "wasm32"))]
                     return self.start_ifc_attachment(ticket, model, path, view, preview);
                     #[cfg(target_arch = "wasm32")]
-                    return crate::app::update::background_task(
-                        "IFC XREF",
-                        move || {
-                            Ok(std::sync::Arc::new(ifc_slice::prepare_attachment(
+                    return Task::perform(
+                        async move {
+                            // Yield for a paint before preparing the reference, then
+                            // again before the atomic host installation. Keep the
+                            // placement cursor independent of the CAD render loop.
+                            use crate::app::update::rest;
+                            use std::time::Duration;
+                            rest(Duration::from_millis(40)).await;
+                            if let Some(reply) = proofs {
+                                ifc_plan::preview::web::accept_features(&model,reply.await?)?;
+                                rest(Duration::from_millis(16)).await;
+                            }
+                            let ready = ifc_slice::prepare_preview_attachment(
                                 &model, &path, &view,
-                            )?))
+                                preview.ok_or_else(|| crate::tr!("ifc2plan", "failed"))?,
+                            )?;
+                            rest(Duration::from_millis(40)).await;
+                            Ok(std::sync::Arc::new(ready))
                         },
                         move |result| message(IfcPlanMsg::XrefGenerated(ticket, result)),
                     );
                 }
                 let filename = state.filename.clone();
-                #[cfg(not(target_arch = "wasm32"))]
                 let preview = (state.preview.full.take(), target.path.clone());
                 state.pending = true;
                 state.error = None;
@@ -411,9 +443,12 @@ impl OpenCADStudio {
                 return crate::app::update::background_task(
                     "IFC2PLAN",
                     move || {
-                        #[cfg(not(target_arch = "wasm32"))]
                         if let (Some(full), path) = preview {
+                            #[cfg(target_arch = "wasm32")]
+                            let _ = path;
+                            #[cfg(not(target_arch = "wasm32"))]
                             let stamp = crate::io::edit_lock::FileFingerprint::capture(&path).ok();
+                            #[cfg(not(target_arch = "wasm32"))]
                             if crate::io::stable_sha256_file(&path, stamp.as_ref()).as_deref()
                                 != Some(model.source_revision())
                             {
@@ -477,6 +512,8 @@ impl OpenCADStudio {
                 }
             }
             IfcPlanMsg::XrefGenerated(_, result) => {
+                #[cfg(target_arch = "wasm32")]
+                let _placement = state.web_placement.take();
                 state.pending = false;
                 match result {
                     Ok(ready) => {

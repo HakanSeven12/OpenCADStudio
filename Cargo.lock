@@ -745,15 +745,16 @@ dependencies = [
 [[package]]
 name = "bim-drawing"
 version = "0.1.0"
-source = "git+https://github.com/OpenAEC-Foundation/open-bim-drawing.git?rev=cb665e445b9680ceb3a2797db1d65fef353b955a#cb665e445b9680ceb3a2797db1d65fef353b955a"
+source = "git+https://github.com/OpenAEC-Foundation/open-bim-drawing.git?rev=4bdd900ace0f3343737cc404b84a00d73df44c16#4bdd900ace0f3343737cc404b84a00d73df44c16"
 dependencies = [
  "rayon",
+ "serde",
 ]
 
 [[package]]
 name = "bim-drawing-ifc"
 version = "0.1.0"
-source = "git+https://github.com/OpenAEC-Foundation/open-bim-drawing.git?rev=cb665e445b9680ceb3a2797db1d65fef353b955a#cb665e445b9680ceb3a2797db1d65fef353b955a"
+source = "git+https://github.com/OpenAEC-Foundation/open-bim-drawing.git?rev=4bdd900ace0f3343737cc404b84a00d73df44c16#4bdd900ace0f3343737cc404b84a00d73df44c16"
 dependencies = [
  "bim-drawing",
  "ifc-lite-core",
@@ -4989,6 +4990,8 @@ dependencies = [
  "getrandom 0.4.3",
  "log",
  "opencaddocument",
+ "serde",
+ "serde_bytes",
  "serde_json",
  "sha2 0.11.1",
 ]
@@ -5316,6 +5319,7 @@ dependencies = [
  "console_error_panic_hook",
  "getrandom 0.4.3",
  "js-sys",
+ "ocs_ifc",
  "ocs_save",
  "opencaddocument",
  "serde",

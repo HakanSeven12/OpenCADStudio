@@ -1195,6 +1195,12 @@ const VECTOR_EDGE_CHORD_MM: f64 = 0.02;
 /// Gap between the ends of two vector edge pieces that still joins them
 /// into one polyline, in millimetres of the sheet.
 const VECTOR_EDGE_JOIN_MM: f64 = 0.01;
+/// Pen width of a shaded viewport's vector edges, in millimetres of the
+/// sheet: a fine line, near the one-pixel edge of the screen, so the edges
+/// frame the shaded faces without darkening them. It is not the entity's
+/// lineweight nor its plot style pen, which make dense edges (threads,
+/// strands) run together over the image.
+const VECTOR_EDGE_WIDTH_MM: f32 = 0.09;
 
 /// A shaded viewport as a plot draws it: the image the GPU rendered over
 /// its paper rectangle and, drawn over it, the visible edges of its solids.
@@ -1419,7 +1425,8 @@ pub(in crate::app) fn vector_edge_wires(
                 false,
             );
             wire.set_effective_layer(source.effective_layer.clone());
-            wire.line_weight_px = source.line_weight;
+            // Line weights are in screen pixels of 96 dpi.
+            wire.line_weight_px = VECTOR_EDGE_WIDTH_MM / (25.4 / 96.0);
             wire.plot_visible = source.plot_visible;
             wire
         })

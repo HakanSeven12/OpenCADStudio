@@ -29,7 +29,6 @@ pub struct PlotEdgeSource {
     /// Absolute WCS segments as `a, b, NaN` triples.
     pub points: Vec<[f64; 3]>,
     pub color: [f32; 4],
-    pub line_weight: f32,
     pub plot_visible: bool,
     pub effective_layer: Option<std::sync::Arc<str>>,
 }
@@ -105,14 +104,6 @@ impl crate::scene::Scene {
                 continue;
             }
             let entity = self.session.document.get_entity(handle);
-            let line_weight = entity.map_or(0.0, |entity| {
-                crate::scene::view::render::render_style_for_viewport(
-                    &self.session.document,
-                    entity,
-                    Some(viewport),
-                )
-                .3
-            });
             let plot_visible = entity.is_none_or(|entity| {
                 self.session
                     .document
@@ -124,7 +115,6 @@ impl crate::scene::Scene {
                 handle,
                 points,
                 color: plot_edge_color(set),
-                line_weight,
                 plot_visible,
                 effective_layer: set.effective_layer.clone(),
             });

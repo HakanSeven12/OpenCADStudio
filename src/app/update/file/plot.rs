@@ -557,11 +557,12 @@ pub(crate) fn plot_scene_content_with_rasters(
     let mut raster_edges = Vec::new();
     for raster in rasters {
         let draw_depth = raster.image.image.draw_depth;
-        for mut wire in raster.edges {
+        for wire in raster.edges {
             if !wire.plot_visible || !shown(crate::scene::Scene::handle_from_wire_name(&wire.name)) {
                 continue;
             }
-            plot_owner_aci(scene, &mut wire);
+            // No owner ACI: a plot style pen would set the width of the
+            // edges, which keep their own fine pen and shade.
             raster_edges.push(crate::output::pdf_export::PlotWire { wire, draw_depth });
         }
         model_images.push(raster.image);

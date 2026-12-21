@@ -1277,13 +1277,17 @@ pub(super) fn mesh_set_edge_points(
             EdgelessMesh::Features { eye } => {
                 let placed: Vec<[f64; 3]> =
                     (0..mesh.verts.len() as u32).map(|i| place(vertex(i))).collect();
-                let keys: Vec<([u32; 3], [u32; 3])> = (0..mesh.verts.len())
-                    .map(|i| {
-                        let low = mesh.verts_low.get(i).copied().unwrap_or([0.0; 3]);
-                        (mesh.verts[i].map(f32::to_bits), low.map(f32::to_bits))
-                    })
-                    .collect();
-                for [a, b] in mesh_feature_edges(&placed, &keys, &mesh.indices, view, eye) {
+                let turn = |n: [f32; 3]| -> [f64; 3] {
+                    let n = Vector3::new(f64::from(n[0]), f64::from(n[1]), f64::from(n[2]));
+                    let n = set.instance_transform.map_or(n, |xform| xform.apply_rotation(n));
+                    [n.x, n.y, n.z]
+                };
+                let normals: Vec<[f64; 3]> = if mesh.normals.len() == mesh.verts.len() {
+                    mesh.normals.iter().map(|n| turn(*n)).collect()
+                } else {
+                    Vec::new()
+                };
+                for [a, b] in mesh_feature_edges(&placed, &normals, &mesh.indices, view, eye) {
                     points.extend([placed[a], placed[b], [f64::NAN; 3]]);
                 }
             }
@@ -1297,7 +1301,13 @@ pub(super) fn mesh_set_edge_points(
         .map_or(set.curved_gens.as_slice(), |source| {
             source.curved_gens.as_slice()
         });
-    for generator in generators {
+    // A mesh without edges takes its outline from its own faces (above):
+    // the contour through its smooth triangles would add the stubs where it
+    // turns behind a thin rim.
+    let own_outline = edges.len() < 2
+        && !set.geometry_lods().is_empty()
+        && matches!(edgeless, EdgelessMesh::Features { .. });
+    for generator in generators.iter().filter(|_| !own_outline) {
         // A block instance's source is block-local: place it first, so
         // the contour is taken against the world view direction.
         let placed = set.instance_transform.and_then(|xform| {
@@ -1318,71 +1328,273 @@ pub(super) fn mesh_set_edge_points(
     points
 }
 
+/// Share of a mesh's size within which two of its vertices are one.
+const FEATURE_WELD: f64 = 1e-6;
+/// Angle between the vertex normals two faces give a shared vertex past
+/// which their edge is a crease: a tessellator repeats a vertex with the
+/// normal of each surface where surfaces meet at an angle, and gives one
+/// normal where a surface runs on smoothly.
+const FEATURE_NORMAL_TURN_DEG: f64 = 15.0;
+/// Angle between two faces past which their edge is a crease in a mesh
+/// whose vertex normals turn nowhere: one that averages them across its
+/// sharp rims too.
+const FEATURE_FOLD_DEG: f64 = 40.0;
+/// Normals of two faces this close to opposite are taken for one surface
+/// whose faces were wound apart (a fold this sharp is no solid's edge).
+const FEATURE_FLIPPED_DOT: f64 = -0.94;
+
+/// One face along an edge: its own normal and the vertex normals it gives
+/// the edge's two ends.
+#[derive(Debug, Clone, Copy)]
+struct EdgeSide {
+    face: glam::DVec3,
+    ends: [glam::DVec3; 2],
+}
+
 /// The edges that draw the shape of a triangle mesh without edges of its own:
-/// those between faces meeting at more than [`FEATURE_CREASE_DEG`], those of
-/// one face only (an open border) or of more than two, and those between a
-/// face turned towards the viewer and one turned away (its outline), the
-/// viewer being at `eye` or, without one, along `view`. Vertices with equal
-/// `keys` are one vertex (a mesh repeats them per face for its normals).
+/// its creases, those between a face turned towards the viewer and one
+/// turned away (its outline), the viewer being at `eye` or, without one,
+/// along `view`, and its open borders.
+///
+/// A crease is where the vertex `normals` turn from one face to the next by
+/// more than [`FEATURE_NORMAL_TURN_DEG`]: where the surfaces of a solid meet
+/// at an angle, not where a coarse or thin triangle tilts on a smooth one.
+/// In a mesh whose vertex normals turn nowhere (averaged across its rims),
+/// faces meeting at more than [`FEATURE_FOLD_DEG`] make one, and without
+/// vertex normals, faces meeting at more than [`FEATURE_CREASE_DEG`]. An
+/// outline needs the vertex normals around it to turn from the eye as well
+/// as its faces.
+///
+/// A mesh tessellated face by face repeats its vertices along the seams
+/// between its faces, not always to the bit, and two faces may split a seam
+/// at different points. Vertices within [`FEATURE_WELD`] of the mesh's size
+/// are one, and a border edge that runs along the border of another face is
+/// a seam, judged like any edge between two faces.
 /// Returns pairs of indices into `placed`.
-pub(super) fn mesh_feature_edges<K: std::hash::Hash + Eq + Copy>(
+pub(super) fn mesh_feature_edges(
     placed: &[[f64; 3]],
-    keys: &[K],
+    normals: &[[f64; 3]],
     indices: &[u32],
     view: [f64; 3],
     eye: Option<[f64; 3]>,
 ) -> Vec<[usize; 2]> {
     use glam::DVec3;
     let at = |i: usize| DVec3::from_array(placed[i]);
-    let mut canon: rustc_hash::FxHashMap<K, usize> = rustc_hash::FxHashMap::default();
-    let ids: Vec<usize> = keys
-        .iter()
-        .enumerate()
-        .map(|(i, key)| *canon.entry(*key).or_insert(i))
+    let (lo, hi) = placed.iter().fold(
+        (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY)),
+        |(lo, hi), p| (lo.min(DVec3::from_array(*p)), hi.max(DVec3::from_array(*p))),
+    );
+    let size = if lo.x <= hi.x { (hi - lo).length() } else { 0.0 };
+    let tol = (size * FEATURE_WELD).max(1e-12);
+    // Weld: each vertex to the first one within `tol`, found through a grid
+    // of `tol` cells and their neighbours.
+    let cell = |p: DVec3| (p / tol).floor().as_i64vec3();
+    let mut grid: rustc_hash::FxHashMap<glam::I64Vec3, Vec<usize>> =
+        rustc_hash::FxHashMap::default();
+    let ids: Vec<usize> = (0..placed.len())
+        .map(|i| {
+            let p = at(i);
+            let c = cell(p);
+            for dx in -1..=1 {
+                for dy in -1..=1 {
+                    for dz in -1..=1 {
+                        if let Some(reps) = grid.get(&(c + glam::I64Vec3::new(dx, dy, dz))) {
+                            if let Some(&rep) = reps.iter().find(|&&r| at(r).distance(p) <= tol) {
+                                return rep;
+                            }
+                        }
+                    }
+                }
+            }
+            grid.entry(c).or_default().push(i);
+            i
+        })
         .collect();
-    // Each edge's first two faces' normals and how many faces share it.
-    let mut edges: rustc_hash::FxHashMap<(usize, usize), ([DVec3; 2], u32)> =
+    let smooth = normals.len() == placed.len();
+    let view = DVec3::from_array(view);
+    let toward = |p: DVec3| eye.map_or(view, |eye| DVec3::from_array(eye) - p);
+    // Which ways from the eye the vertex normals of the faces around each
+    // vertex point: bit 1 towards it, bit 2 away.
+    let mut facing = vec![0u8; placed.len()];
+    // Each edge's first two faces and how many faces share it.
+    let mut edges: rustc_hash::FxHashMap<(usize, usize), ([EdgeSide; 2], u32)> =
         rustc_hash::FxHashMap::default();
     for tri in indices.chunks_exact(3) {
-        let v = [tri[0] as usize, tri[1] as usize, tri[2] as usize];
-        if v.iter().any(|&i| i >= placed.len()) {
+        let corners = [tri[0] as usize, tri[1] as usize, tri[2] as usize];
+        if corners.iter().any(|&i| i >= placed.len()) {
             continue;
         }
-        let normal = (at(v[1]) - at(v[0])).cross(at(v[2]) - at(v[0]));
-        let Some(normal) = normal.try_normalize() else {
+        let v = corners.map(|i| ids[i]);
+        let face = (at(v[1]) - at(v[0])).cross(at(v[2]) - at(v[0]));
+        let Some(face) = face.try_normalize() else {
             continue;
         };
+        let normal = |k: usize| {
+            smooth
+                .then(|| DVec3::from_array(normals[corners[k]]).try_normalize())
+                .flatten()
+                .unwrap_or(face)
+        };
+        let ways = (0..3).fold(0u8, |ways, k| {
+            let d = normal(k).dot(toward(at(v[k])));
+            ways | if d > 0.0 { 1 } else if d < 0.0 { 2 } else { 3 }
+        });
+        for &i in &v {
+            facing[i] |= ways;
+        }
         for k in 0..3 {
-            let (a, b) = (ids[v[k]], ids[v[(k + 1) % 3]]);
+            let (a, b) = (v[k], v[(k + 1) % 3]);
             if a == b {
                 continue;
             }
-            let entry = edges
-                .entry((a.min(b), a.max(b)))
-                .or_insert(([DVec3::ZERO; 2], 0));
+            let (na, nb) = (normal(k), normal((k + 1) % 3));
+            let side = EdgeSide {
+                face,
+                ends: if a < b { [na, nb] } else { [nb, na] },
+            };
+            let entry = edges.entry((a.min(b), a.max(b))).or_insert(([side; 2], 0));
             if entry.1 < 2 {
-                entry.0[entry.1 as usize] = normal;
+                entry.0[entry.1 as usize] = side;
             }
             entry.1 += 1;
         }
     }
     let crease = FEATURE_CREASE_DEG.to_radians().cos();
-    let view = DVec3::from_array(view);
-    let mut out: Vec<[usize; 2]> = edges
-        .into_iter()
-        .filter(|&((a, b), ([n0, n1], count))| {
-            if count != 2 {
-                return true;
-            }
-            if n0.dot(n1) < crease {
-                return true;
-            }
-            let toward = eye.map_or(view, |eye| DVec3::from_array(eye) - (at(a) + at(b)) * 0.5);
-            n0.dot(toward) * n1.dot(toward) <= 0.0
-        })
-        .map(|((a, b), _)| [a, b])
-        .collect();
+    let turn = FEATURE_NORMAL_TURN_DEG.to_radians().cos();
+    let folded = FEATURE_FOLD_DEG.to_radians().cos();
+    // Whether the vertex normals two faces give their edge's ends turn.
+    // Orientation-free: two seams' ends may pair up either way.
+    let normals_turn = |s0: EdgeSide, s1: EdgeSide| {
+        let ends = |x: [DVec3; 2], y: [DVec3; 2]| x[0].dot(y[0]).min(x[1].dot(y[1]));
+        ends(s0.ends, s1.ends).max(ends(s0.ends, [s1.ends[1], s1.ends[0]])) < turn
+    };
+    let trusted = smooth
+        && edges
+            .values()
+            .any(|&([s0, s1], count)| count == 2 && normals_turn(s0, s1));
+    // Whether the edge `ia`–`ib` between faces `s0` and `s1` draws; `more`
+    // are the ends of the other side's edge, at a seam.
+    let feature = |ia: usize, ib: usize, more: [usize; 2], s0: EdgeSide, s1: EdgeSide| {
+        let f1 = if s0.face.dot(s1.face) < FEATURE_FLIPPED_DOT { -s1.face } else { s1.face };
+        let fold = s0.face.dot(f1);
+        let creased = if trusted {
+            normals_turn(s0, s1)
+        } else if smooth {
+            fold < folded
+        } else {
+            fold < crease
+        };
+        if creased {
+            return true;
+        }
+        let toward = toward((at(ia) + at(ib)) * 0.5);
+        if s0.face.dot(toward) * f1.dot(toward) > 0.0 {
+            return false;
+        }
+        // The faces turn from the eye here; the surface must too, near by:
+        // the vertex normals around the edge's ends face both ways. A flat
+        // or gently bent face seen edge-on has faces that flip on rounding
+        // and tilt alone, and no outline across it.
+        !smooth || facing[ia] | facing[ib] | facing[more[0]] | facing[more[1]] == 3
+    };
+    let mut out = Vec::new();
+    let mut borders: Vec<(usize, usize, EdgeSide)> = Vec::new();
+    for ((a, b), ([s0, s1], count)) in edges {
+        match count {
+            1 => borders.push((a, b, s0)),
+            2 if !feature(a, b, [a, b], s0, s1) => {}
+            _ => out.push([a, b]),
+        }
+    }
+    out.extend(border_features(&borders, &at, tol, &feature));
     out.sort_unstable();
+    out
+}
+
+/// The border edges of [`mesh_feature_edges`] that draw: those along no
+/// other border (the mesh's open borders), and seams whose two sides meet
+/// as an edge that draws. A border's partner is another border lying along
+/// it, both ways within a quarter of the shorter's length (the sagitta of
+/// two chords of one curve), and overlapping it.
+fn border_features(
+    borders: &[(usize, usize, EdgeSide)],
+    at: &dyn Fn(usize) -> glam::DVec3,
+    tol: f64,
+    feature: &dyn Fn(usize, usize, [usize; 2], EdgeSide, EdgeSide) -> bool,
+) -> Vec<[usize; 2]> {
+    use glam::DVec3;
+    if borders.is_empty() {
+        return Vec::new();
+    }
+    let lengths: Vec<f64> = borders.iter().map(|&(a, b, _)| at(a).distance(at(b))).collect();
+    let step = {
+        let mut sorted = lengths.clone();
+        sorted.sort_by(f64::total_cmp);
+        sorted[sorted.len() / 2].max(tol)
+    };
+    let cell = |p: DVec3| (p / step).floor().as_i64vec3();
+    let mut grid: rustc_hash::FxHashMap<glam::I64Vec3, Vec<usize>> =
+        rustc_hash::FxHashMap::default();
+    for (i, &(a, b, _)) in borders.iter().enumerate() {
+        // Every cell the edge passes, at half-cell steps (at most 64).
+        let n = ((lengths[i] / step * 2.0).ceil() as usize).clamp(1, 64);
+        let mut last = None;
+        for k in 0..=n {
+            let c = cell(at(a).lerp(at(b), k as f64 / n as f64));
+            if last != Some(c) {
+                let list = grid.entry(c).or_default();
+                if list.last() != Some(&i) {
+                    list.push(i);
+                }
+                last = Some(c);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for (i, &(a, b, n0)) in borders.iter().enumerate() {
+        let (pa, pb) = (at(a), at(b));
+        let len = lengths[i];
+        let dir = (pb - pa) / len.max(1e-300);
+        // Overlap of border `j` with this one and its partners' verdicts.
+        let mut partnered = false;
+        let mut draws = false;
+        let n = ((len / step * 2.0).ceil() as usize).clamp(1, 64);
+        let mut seen: Vec<usize> = Vec::new();
+        for k in 0..=n {
+            let c = cell(pa.lerp(pb, k as f64 / n as f64));
+            for dx in -1..=1 {
+                for dy in -1..=1 {
+                    for dz in -1..=1 {
+                        let Some(list) = grid.get(&(c + glam::I64Vec3::new(dx, dy, dz))) else {
+                            continue;
+                        };
+                        for &j in list {
+                            if j == i || seen.contains(&j) {
+                                continue;
+                            }
+                            seen.push(j);
+                            let (qa, qb, n1) = (at(borders[j].0), at(borders[j].1), borders[j].2);
+                            let reach = (0.25 * len.min(lengths[j])).max(tol);
+                            let off = |p: DVec3| (p - pa).reject_from_normalized(dir).length();
+                            if off(qa) > reach || off(qb) > reach {
+                                continue;
+                            }
+                            let (s, t) = ((qa - pa).dot(dir), (qb - pa).dot(dir));
+                            let overlap = s.max(t).min(len) - s.min(t).max(0.0);
+                            if overlap <= tol.max(1e-3 * len) {
+                                continue;
+                            }
+                            partnered = true;
+                            draws |= feature(a, b, [borders[j].0, borders[j].1], n0, n1);
+                        }
+                    }
+                }
+            }
+        }
+        if !partnered || draws {
+            out.push([a, b]);
+        }
+    }
     out
 }
 

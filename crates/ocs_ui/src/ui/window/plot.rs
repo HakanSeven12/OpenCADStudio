@@ -695,7 +695,8 @@ pub struct PlotDialogState {
     pub paperspace_last: bool,
     /// A shaded viewport, which plots as a raster, also plots the visible
     /// edges of its solids as vectors over it, hidden by the depth of the
-    /// same render. An app preference, not a page-setup field.
+    /// same render. Off by default. An app preference, not a page-setup
+    /// field.
     #[serde(default = "vector_edges_default")]
     pub vector_edges: bool,
     pub stamp: bool,
@@ -808,7 +809,7 @@ impl Default for PlotDialogState {
             lineweights: true,
             transparency: false,
             paperspace_last: false,
-            vector_edges: true,
+            vector_edges: false,
             stamp: false,
             hide_paperspace: false,
             save_to_layout: true,
@@ -886,7 +887,7 @@ fn legacy_fit_to_paper_default() -> bool {
 }
 
 fn vector_edges_default() -> bool {
-    true
+    false
 }
 
 fn btn(accent: bool) -> impl Fn(&Theme, button::Status) -> button::Style {

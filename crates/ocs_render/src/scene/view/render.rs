@@ -6121,7 +6121,7 @@ pub fn resolve_rules_for_bg(wires: &mut [WireModel], bg: [f32; 4]) {
         let (_, rule) = crate::scene::pipeline::wire_gpu::bg_rule_of(wire, wire.color);
         if rule == 2.0 {
             wire.color = bg;
-        } else if rule == 1.0 {
+        } else if crate::scene::pipeline::wire_gpu::rule_adapts(rule) {
             let raw = wire.bg_adapt.as_deref().map_or(wire.color, |adapt| adapt.raw_color);
             wire.color = adapt_to_bg(raw, bg);
         }
@@ -6139,7 +6139,7 @@ pub fn resolve_rules_for_bg(wires: &mut [WireModel], bg: [f32; 4]) {
         }
         let geom = std::sync::Arc::make_mut(&mut wire.geom);
         for (vertex, (raw, rule)) in geom.text_verts.iter_mut().zip(rules) {
-            if rule == 1.0 {
+            if crate::scene::pipeline::wire_gpu::rule_adapts(rule) {
                 vertex.color = adapt_to_bg(raw, bg);
             }
         }

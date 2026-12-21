@@ -1820,6 +1820,9 @@ impl OpenCADStudio {
                     // EXIT on the command line asks about the next drawing.
                     tasks.push(self.close_unsaved_dialog_window());
                     tasks.push(self.exit_from_command_line());
+                } else if self.pending.quit_list.applying {
+                    // The quit list's Apply goes on to the next drawing.
+                    tasks.push(self.continue_quit_list());
                 } else if self.next_unsaved_at_quit().is_some() {
                     self.pending.pending_close = Some(crate::app::PendingClose::Quit);
                     tasks.push(self.open_unsaved_dialog_window());
@@ -1846,6 +1849,17 @@ impl OpenCADStudio {
         continuation: crate::app::SaveContinuation,
         tab_idx: usize,
     ) {
+        // A save of the quit list's Apply that fails stops Apply; its
+        // line shows Save failed when the list comes back.
+        if matches!(continuation, crate::app::SaveContinuation::Quit)
+            && self.pending.quit_list.applying
+        {
+            self.pending.quit_list.applying = false;
+            if let Some(tab) = self.tabs.get(tab_idx) {
+                self.pending.quit_list.failed.insert(tab.id);
+            }
+            self.pending.quit_list.current = None;
+        }
         self.pending.pending_close = match continuation {
             crate::app::SaveContinuation::None => None,
             crate::app::SaveContinuation::CloseTab => self

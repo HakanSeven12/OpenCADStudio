@@ -1342,7 +1342,13 @@ impl OpenCADStudio {
                     Message::Shortcut(ShortcutMsg::Pressed(key)) if key == "ENTER" => Some('S'),
                     _ => None,
                 };
+                // In the quit list Enter applies the ticks as they are.
+                let enter = matches!(&msg, Message::CommandLine(CommandLineMsg::Submit))
+                    || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key == "ENTER");
                 let answer = match letter {
+                    Some('S') if enter && self.quit_list_shown() => {
+                        Some(Message::UnsavedDialog(UnsavedDialogMsg::Apply))
+                    }
                     Some('S') => Some(Message::UnsavedDialog(UnsavedDialogMsg::Save)),
                     Some('N') => Some(Message::UnsavedDialog(UnsavedDialogMsg::Discard)),
                     Some('C') => Some(Message::UnsavedDialog(UnsavedDialogMsg::Cancel)),

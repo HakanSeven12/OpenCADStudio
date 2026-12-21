@@ -2202,6 +2202,13 @@ impl OpenCADStudio {
                     .unwrap_or_else(|| (Vec::new(), 0));
                 automatic_flow(ex, |flow| layer_delete_warning_window(&names, count, flow))
             }
+            super::super::ModalKind::Unsaved if self.quit_list_shown() => {
+                let lines = self.quit_list_lines();
+                let busy = self.pending.quit_list.applying;
+                sized_flow(ex, 640, 720, |flow| {
+                    crate::ui::window::close_drawings::view(&lines, busy, flow)
+                })
+            }
             super::super::ModalKind::Unsaved => {
                 let tab_name = match &self.pending.pending_close {
                     Some(super::super::PendingClose::Tab(tab_id)) => self

@@ -27,6 +27,19 @@ impl<'a> Entry<'a> {
             close_on_click: true,
         }
     }
+
+    /// A one-pixel line between groups of rows.
+    pub fn divider() -> Self {
+        Self::stay(
+            iced::widget::container(iced::widget::Space::new().height(1))
+                .style(|theme: &Theme| iced::widget::container::Style {
+                    background: Some(Background::Color(theme.palette().background.weak.color)),
+                    ..Default::default()
+                })
+                .width(Length::Fill)
+                .padding([0, 4]),
+        )
+    }
 }
 
 /// Attach a menu to `root`. Each status-bar menu uses one root so the existing

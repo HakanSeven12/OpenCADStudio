@@ -5373,13 +5373,10 @@ fn keep_section_positive(
     match ocs_solid::model::slice(body, plane.origin, normal) {
         Ok(Some((_, front))) => Ok(Some(front)),
         Ok(None) => {
-            let bounds = ocs_solid::model::aabb(body).ok_or(())?;
-            let centre = [
-                (bounds.min[0] + bounds.max[0]) * 0.5,
-                (bounds.min[1] + bounds.max[1]) * 0.5,
-                (bounds.min[2] + bounds.max[2]) * 0.5,
-            ];
-            Ok((plane.distance_to(centre).ok_or(())? >= 0.0).then(|| body.clone()))
+            // The plane misses the body, which lies on the side of its centroid (the middle of
+            // its box can lie on the other side of a slanting plane).
+            let centroid = ocs_solid::model::mass_properties(body).map_err(|_| ())?.centroid;
+            Ok((plane.distance_to(centroid).ok_or(())? >= 0.0).then(|| body.clone()))
         }
         Err(_) => Err(()),
     }

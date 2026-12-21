@@ -1003,9 +1003,10 @@ fn beyond_plane(breps: &[Brep], origin: DVec3, sight: DVec3) -> Result<Vec<Brep>
         match ocs_solid::model::slice(brep, origin.to_array(), sight.to_array()) {
             Ok(Some((_behind, front))) => kept.push(front),
             Ok(None) => {
-                // The plane misses the body: it lies wholly on one side.
-                let (lo, hi) = ocs_solid::model::bounds(brep).map_err(|e| format!("{e:?}"))?;
-                let centre = (DVec3::from_array(lo) + DVec3::from_array(hi)) * 0.5;
+                // The plane misses the body: it lies wholly on the side of its centroid.
+                let centre = ocs_solid::model::mass_properties(brep)
+                    .map(|mass| DVec3::from_array(mass.centroid))
+                    .map_err(|e| format!("{e:?}"))?;
                 if (centre - origin).dot(sight) > 0.0 {
                     kept.push(brep.clone());
                 }
@@ -1404,10 +1405,43 @@ pub(crate) fn shows_true_lengths(spec: &ViewSpec) -> bool {
 /// What the interactive commands need to know of the drawing when they start.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ModelInfo {
-    pub corners: Vec<DVec3>,
-    pub anchor: DVec3,
+    /// The solids of model space with the corners of the box each one takes.
+    pub solids: Vec<(Handle, DVec3, DVec3)>,
     pub views: Vec<PlacedView>,
     pub room: DVec2,
+}
+
+impl ModelInfo {
+    /// The box round the solids `only` names (all of them when it is empty).
+    fn extent(&self, only: &[Handle]) -> Option<(DVec3, DVec3)> {
+        self.solids
+            .iter()
+            .filter(|(handle, ..)| only.is_empty() || only.contains(handle))
+            .map(|(_, lo, hi)| (*lo, *hi))
+            .reduce(|(lo, hi), (a, b)| (lo.min(a), hi.max(b)))
+    }
+
+    /// The corners of that box.
+    fn corners(&self, only: &[Handle]) -> Vec<DVec3> {
+        let Some((lo, hi)) = self.extent(only) else {
+            return Vec::new();
+        };
+        (0..8)
+            .map(|k| {
+                DVec3::new(
+                    if k & 1 == 0 { lo.x } else { hi.x },
+                    if k & 2 == 0 { lo.y } else { hi.y },
+                    if k & 4 == 0 { lo.z } else { hi.z },
+                )
+            })
+            .collect()
+    }
+
+    /// The middle of that box: the model point at a base view's insertion point.
+    fn anchor(&self, only: &[Handle]) -> DVec3 {
+        self.extent(only)
+            .map_or(DVec3::ZERO, |(lo, hi)| (lo + hi) * 0.5)
+    }
 }
 
 /// The world matrix of a block reference: block coordinates to the coordinates it is drawn in.
@@ -1463,6 +1497,11 @@ fn block_solids(
 /// A request an interactive command hands to the application when its input is complete.
 #[derive(Clone, Debug)]
 enum Request {
+    /// The solids picked for a base view, and the layout VIEWBASE was started on.
+    Solids {
+        picked: Vec<Handle>,
+        layout: Option<String>,
+    },
     Base {
         spec: ViewSpec,
         at: DVec2,
@@ -1614,30 +1653,20 @@ impl OpenCADStudio {
 
     fn model_info(&self, i: usize) -> Option<ModelInfo> {
         let solids = self.model_solids(i, &[]);
-        let mut lo = DVec3::splat(f64::INFINITY);
-        let mut hi = DVec3::splat(f64::NEG_INFINITY);
-        for (_, brep) in &solids {
-            if let Ok((a, b)) = ocs_solid::model::bounds(brep) {
-                lo = lo.min(DVec3::from_array(a));
-                hi = hi.max(DVec3::from_array(b));
-            }
-        }
-        if !lo.is_finite() || !hi.is_finite() {
-            return None;
-        }
-        let corners = (0..8)
-            .map(|k| {
-                DVec3::new(
-                    if k & 1 == 0 { lo.x } else { hi.x },
-                    if k & 2 == 0 { lo.y } else { hi.y },
-                    if k & 4 == 0 { lo.z } else { hi.z },
-                )
+        let solids: Vec<(Handle, DVec3, DVec3)> = solids
+            .iter()
+            .filter_map(|(handle, brep)| {
+                let (lo, hi) = ocs_solid::model::bounds(brep).ok()?;
+                let (lo, hi) = (DVec3::from_array(lo), DVec3::from_array(hi));
+                (lo.is_finite() && hi.is_finite()).then_some((*handle, lo, hi))
             })
             .collect();
+        if solids.is_empty() {
+            return None;
+        }
         let ((x0, y0), (x1, y1)) = self.tabs[i].scene.mview_paper_bounds();
         Some(ModelInfo {
-            corners,
-            anchor: (lo + hi) * 0.5,
+            solids,
             views: self.placed_views(i),
             room: DVec2::new((x1 - x0).abs(), (y1 - y0).abs()),
         })
@@ -1828,6 +1857,11 @@ impl OpenCADStudio {
             return Task::none();
         };
         match request {
+            Request::Solids { picked, layout } => {
+                self.tabs[i].scene.session.deselect_all();
+                let switched = layout.map_or_else(Task::none, |name| self.on_layout_switch(name));
+                Task::batch([switched, self.start_base_view(i, &picked)])
+            }
             Request::Base { spec, at } => {
                 let label = "VIEWBASE";
                 self.push_undo_snapshot(i, label);
@@ -2154,6 +2188,18 @@ impl OpenCADStudio {
         })
     }
 
+    /// Place a base view of the solids among `picked` (of all of them when there is none).
+    fn start_base_view(&mut self, i: usize, picked: &[Handle]) -> Task<Message> {
+        let (info, switched) = match self.drawing_view_start(i, "VIEWBASE") {
+            Ok(found) => found,
+            Err(task) => return task,
+        };
+        let command = BaseCommand::new(info, self.first_angle_default(i), picked);
+        self.command_line.push_info(&command.prompt());
+        self.tabs[i].active_cmd = Some(Box::new(command));
+        Task::batch([switched, self.finish_dispatch("VIEWBASE")])
+    }
+
     fn start_viewproj(&mut self, i: usize, parent: Option<Handle>) -> Task<Message> {
         let Some(info) = self.model_info(i) else {
             return Task::none();
@@ -2376,6 +2422,60 @@ fn rectangle_wire(lo: DVec2, hi: DVec2) -> crate::scene::WireModel {
     )
 }
 
+/// VIEWBASE's first step in a model of several solids: which of them the view shows.
+struct SolidsCommand {
+    solids: Vec<Handle>,
+    picked: Vec<Handle>,
+    /// The layout to go back to, when the command was started on one.
+    layout: Option<String>,
+}
+
+impl CadCommand for SolidsCommand {
+    fn name(&self) -> &'static str {
+        "VIEWBASE"
+    }
+
+    fn prompt(&self) -> String {
+        crate::t!("VIEWBASE  Select the solids to show, or press Enter for all of them:")
+            .into_owned()
+    }
+
+    fn on_point(&mut self, _pt: DVec3) -> CmdResult {
+        CmdResult::NeedPoint
+    }
+
+    fn on_enter(&mut self) -> CmdResult {
+        if !self.picked.is_empty() && !self.picked.iter().any(|h| self.solids.contains(h)) {
+            return CmdResult::ReportError(
+                crate::t!("There is no 3D solid among the selected objects.").into_owned(),
+            );
+        }
+        hand_over(Request::Solids {
+            picked: std::mem::take(&mut self.picked),
+            layout: self.layout.take(),
+        })
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for SolidsCommand {
+    fn is_selection_gathering(&self) -> bool {
+        true
+    }
+
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        self.picked = handles;
+        CmdResult::NeedPoint
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum BaseStep {
     Location,
@@ -2393,13 +2493,25 @@ pub(crate) struct BaseCommand {
     scale_set: bool,
     hidden: Option<bool>,
     first_angle: bool,
+    /// The solids the view is made of.
+    sources: Vec<Handle>,
+    /// Show the whole model instead, solids added to it later too.
+    entire: bool,
     step: BaseStep,
 }
 
 impl BaseCommand {
-    pub fn new(info: ModelInfo, first_angle: bool) -> Self {
+    /// `picked` are the entities selected before the command: the view shows the solids among
+    /// them, or every solid there is now when there is none.
+    pub fn new(info: ModelInfo, first_angle: bool, picked: &[Handle]) -> Self {
+        let mut all: Vec<Handle> = info.solids.iter().map(|(handle, ..)| *handle).collect();
+        // The bodies of one block reference share its handle.
+        all.dedup();
+        let chosen: Vec<Handle> = all.iter().copied().filter(|h| picked.contains(h)).collect();
         let mut command = Self {
             info,
+            sources: if chosen.is_empty() { all } else { chosen },
+            entire: false,
             orientation: Orientation::Front,
             scale: 1.0,
             scale_set: false,
@@ -2411,12 +2523,26 @@ impl BaseCommand {
         command
     }
 
+    /// The solids the view shows, as its definition keeps them: empty for the whole model.
+    fn shown(&self) -> &[Handle] {
+        if self.entire {
+            &[]
+        } else {
+            &self.sources
+        }
+    }
+
     fn fit_scale(&mut self) {
         if self.scale_set {
             return;
         }
         let frame = self.orientation.frame();
-        let (lo, hi) = paper_box(&self.info.corners, &frame, self.info.anchor, 1.0);
+        let (lo, hi) = paper_box(
+            &self.info.corners(self.shown()),
+            &frame,
+            self.info.anchor(self.shown()),
+            1.0,
+        );
         // A base view takes up to about a third of the sheet, leaving room for its projections.
         self.scale = default_scale(hi - lo, self.info.room * 0.35);
     }
@@ -2429,9 +2555,10 @@ impl BaseCommand {
         let mut spec = ViewSpec::new(
             ViewKind::Base,
             self.orientation.frame(),
-            self.info.anchor,
+            self.info.anchor(self.shown()),
             self.scale,
         );
+        spec.sources = self.shown().to_vec();
         spec.hidden = self.hidden();
         spec.first_angle = self.first_angle;
         spec
@@ -2446,7 +2573,7 @@ impl CadCommand for BaseCommand {
     fn prompt(&self) -> String {
         match self.step {
             BaseStep::Location => crate::tf!(
-                "VIEWBASE  Specify location of base view or [Orientation/Scale/Hidden lines/Projection] <{}, {}, {}, {}>:",
+                "VIEWBASE  Specify location of base view or [Orientation/Scale/Hidden lines/Projection/Entire model] <{}, {}, {}, {}>:",
                 crate::t!(self.orientation.name()),
                 scale_text(self.scale),
                 if self.hidden() { crate::t!("visible and hidden") } else { crate::t!("visible only") },
@@ -2472,6 +2599,7 @@ impl CadCommand for BaseCommand {
                 CmdOption::new("Scale", "S"),
                 CmdOption::new("Hidden lines", "H"),
                 CmdOption::new("Projection", "P"),
+                CmdOption::new("Entire model", "E"),
             ],
             BaseStep::Orientation => Orientation::ALL
                 .iter()
@@ -2546,6 +2674,18 @@ impl CadCommand for BaseCommand {
                         .into_owned(),
                     )
                 }
+                "E" | "ENTIRE" => {
+                    self.entire = !self.entire;
+                    self.fit_scale();
+                    CmdResult::ReportMessage(
+                        if self.entire {
+                            crate::t!("The views show the entire model, solids added later too.")
+                        } else {
+                            crate::t!("The views show only the solids chosen now.")
+                        }
+                        .into_owned(),
+                    )
+                }
                 _ => CmdResult::ReportError(
                     crate::t!("Point or option keyword required.").into_owned(),
                 ),
@@ -2591,9 +2731,9 @@ impl CadCommand for BaseCommand {
             return Vec::new();
         }
         let (lo, hi) = paper_box(
-            &self.info.corners,
+            &self.info.corners(self.shown()),
             &self.orientation.frame(),
-            self.info.anchor,
+            self.info.anchor(self.shown()),
             self.scale,
         );
         vec![rectangle_wire(pt.truncate() + lo, pt.truncate() + hi)]
@@ -2702,7 +2842,12 @@ impl CadCommand for ProjectCommand {
         let Some((_, at, spec)) = self.placement(pt.truncate()) else {
             return Vec::new();
         };
-        let (lo, hi) = paper_box(&self.info.corners, &spec.frame, spec.anchor, spec.scale);
+        let (lo, hi) = paper_box(
+            &self.info.corners(&spec.sources),
+            &spec.frame,
+            spec.anchor,
+            spec.scale,
+        );
         vec![rectangle_wire(at + lo, at + hi)]
     }
 }
@@ -2831,7 +2976,12 @@ impl CadCommand for SectionCommand {
                 let Some((spec, at)) = section_spec(parent, a, b, p, String::new()) else {
                     return Vec::new();
                 };
-                let (lo, hi) = paper_box(&self.info.corners, &spec.frame, spec.anchor, spec.scale);
+                let (lo, hi) = paper_box(
+                    &self.info.corners(&spec.sources),
+                    &spec.frame,
+                    spec.anchor,
+                    spec.scale,
+                );
                 vec![
                     crate::scene::WireModel::solid_f64(
                         "drawing_view_cut".into(),
@@ -3076,14 +3226,43 @@ impl CadCommand for DetailCommand {
 // ---------------------------------------------------------------------------------------------
 
 fn start_viewbase(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
-    let (info, switched) = match app.drawing_view_start(i, "VIEWBASE") {
-        Ok(found) => found,
-        Err(task) => return Some(task),
-    };
-    let command = BaseCommand::new(info, app.first_angle_default(i));
-    app.command_line.push_info(&command.prompt());
-    app.tabs[i].active_cmd = Some(Box::new(command));
-    Some(Task::batch([switched, app.finish_dispatch(command_text)]))
+    // Read before the switch to the layout, which has its own selection.
+    let picked: Vec<Handle> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .iter()
+        .map(|(handle, _)| *handle)
+        .collect();
+    let mut solids: Vec<Handle> = app
+        .model_info(i)
+        .map(|info| info.solids.iter().map(|(handle, ..)| *handle).collect())
+        .unwrap_or_default();
+    solids.dedup();
+    let in_model = app.tabs[i]
+        .scene
+        .session
+        .current_layout
+        .eq_ignore_ascii_case("Model");
+    let chosen = solids.iter().any(|handle| picked.contains(handle));
+    if solids.len() > 1 && !chosen && (in_model || app.in_paper_space(i)) {
+        // Which of them the view shows is asked in model space, where they can be picked.
+        let layout = app.tabs[i].scene.session.current_layout.clone();
+        let (layout, switched) = if in_model {
+            (None, Task::none())
+        } else {
+            (Some(layout), app.on_layout_switch("Model".into()))
+        };
+        app.tabs[i].scene.session.deselect_all();
+        let command = SolidsCommand {
+            solids,
+            picked: Vec::new(),
+            layout,
+        };
+        app.command_line.push_info(&command.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(command));
+        return Some(Task::batch([switched, app.finish_dispatch(command_text)]));
+    }
+    Some(app.start_base_view(i, &picked))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(

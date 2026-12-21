@@ -1,8 +1,8 @@
 //! Visual style status menu: the styles the viewport controls bar offers, for
 //! when that bar is hidden (#3181).
 
-use iced::widget::{button, container, row, text, Space};
-use iced::{Background, Element, Fill, Theme};
+use iced::widget::{button, row, text};
+use iced::{Element, Fill};
 
 use document::entities::ViewportRenderMode;
 
@@ -32,14 +32,13 @@ pub fn menu_entries(current: ViewportRenderMode) -> Vec<Entry<'static>> {
             ))
         })
         .collect();
-    entries.push(Entry::stay(divider()));
-    entries.push(Entry::close(
-        button(text(t!("Visual Styles Manager...")).size(11))
-            .on_press(Message::Command("VISUALSTYLES".into()))
-            .style(button::subtle)
-            .width(Fill)
-            .padding([4, 10]),
-    ));
+    entries.push(Entry::divider());
+    // Unchecked check cell: the manager's text lines up with the styles' (#5307).
+    entries.push(Entry::close(style_row(
+        "Visual Styles Manager...",
+        false,
+        Message::Command("VISUALSTYLES".into()),
+    )));
     entries
 }
 
@@ -56,17 +55,6 @@ fn style_row(label: &'static str, active: bool, msg: Message) -> Element<'static
         .style(button::subtle)
         .width(Fill)
         .padding([4, 10])
-        .into()
-}
-
-fn divider() -> Element<'static, Message> {
-    container(Space::new().height(1))
-        .style(|theme: &Theme| container::Style {
-            background: Some(Background::Color(theme.palette().background.weak.color)),
-            ..Default::default()
-        })
-        .width(Fill)
-        .padding([0, 4])
         .into()
 }
 

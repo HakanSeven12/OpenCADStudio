@@ -109,6 +109,7 @@ fn display_text(t: &MText, document: &document::Document) -> String {
 }
 
 thread_local! {
+    static BREAK_LONG_WORDS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static EDITOR_LAYOUT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -124,6 +125,21 @@ pub fn laid_out_for_editor<R>(f: impl FnOnce() -> R) -> R {
         }
     }
     let _restore = Restore(EDITOR_LAYOUT.replace(true));
+    f()
+}
+
+/// Runs `f` with MTEXT laid out as a table cell's text: a word wider than the
+/// cell breaks inside, where an ordinary MTEXT lets it run past its width.
+/// The cell editor's preview uses it, so a cell wraps while it is typed as
+/// it does in the finished table.
+pub fn laid_out_as_cell_text<R>(as_cell: bool, f: impl FnOnce() -> R) -> R {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            BREAK_LONG_WORDS.set(self.0);
+        }
+    }
+    let _restore = Restore(BREAK_LONG_WORDS.replace(as_cell));
     f()
 }
 
@@ -194,7 +210,7 @@ pub fn layout_of(
             || matches!(t.drawing_direction, DrawingDirection::ByStyle)
                 && resolved_style.is_vertical,
         want_glyph_boxes,
-        break_long_words: false,
+        break_long_words: BREAK_LONG_WORDS.get(),
         columns: columns_of(t),
     })
 }
@@ -253,7 +269,7 @@ fn to_render(t: &MText, document: &document::Document) -> RenderEntity {
             || matches!(t.drawing_direction, DrawingDirection::ByStyle)
                 && resolved_style.is_vertical,
         want_glyph_boxes: EDITOR_LAYOUT.get(),
-        break_long_words: false,
+        break_long_words: BREAK_LONG_WORDS.get(),
         columns: columns_of(t),
     });
     let insertion = glam::DVec3::new(

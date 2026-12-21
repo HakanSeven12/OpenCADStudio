@@ -52,11 +52,7 @@ impl WireExtents {
             // georeferenced block's sits far from what it draws (#1829).
             // A stub is no such marker: it carries no points of its own but
             // stands for a copy of the block's wires (array items included).
-            if matches!(entity, Some(EntityType::Insert(_)))
-                && wire.stub().is_none()
-                && wire.points.is_empty()
-                && wire.text_verts.is_empty()
-            {
+            if is_insertion_marker(entity, wire) {
                 continue;
             }
             let key = owner.or(named);
@@ -91,6 +87,16 @@ impl WireExtents {
         }
         (bounds, self.infinite.values().flatten().copied().collect())
     }
+}
+
+/// A block reference's insertion marker: a wire that carries no drawn
+/// points, only the insertion snap. It bounds nothing, and a block drawn at
+/// survey coordinates is often inserted far from where its content lands.
+fn is_insertion_marker(entity: Option<&EntityType>, wire: &WireModel) -> bool {
+    matches!(entity, Some(EntityType::Insert(_)))
+        && wire.stub().is_none()
+        && wire.points.is_empty()
+        && wire.text_verts.is_empty()
 }
 
 fn rendered_wire_bounds_memo(
@@ -879,7 +885,12 @@ impl Scene {
     /// Returns false when the selection has no finite visible geometry.
     pub fn zoom_to_entities(&mut self, handles: &[Handle]) -> bool {
         let fallback_z = self.active_camera_target().z;
-        let wires = self.wire_models_for(handles);
+        let mut wires = self.wire_models_for(handles);
+        wires.retain(|wire| {
+            let entity = Self::handle_from_wire_name(&wire.name)
+                .and_then(|handle| self.session.document.get_entity(handle));
+            !is_insertion_marker(entity, wire)
+        });
         let mut bounds = rendered_wire_bounds(&wires, fallback_z);
 
         for handle in handles {
@@ -2748,6 +2759,10 @@ pub fn copy_background(document: &mut document::Document, handle: Handle) -> Han
         _ => Handle::NULL,
     }
 }
+
+#[cfg(test)]
+#[path = "zoom_object_tests.rs"]
+mod zoom_object_tests;
 
 #[cfg(test)]
 mod far_view_center_tests {

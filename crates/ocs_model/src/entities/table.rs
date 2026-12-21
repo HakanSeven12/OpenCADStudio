@@ -2539,27 +2539,47 @@ pub fn tessellate_table(
     let mut text_by_layer: Vec<std::ops::Range<usize>> = Vec::new();
     let mut searchable: Vec<crate::display::wire_model::SearchableTextRun> = Vec::new();
     #[allow(clippy::type_complexity)]
-    let mut borders: HashMap<([u8; 4], u32, u64), ([f32; 4], f32, Vec<[f32; 3]>)> =
+    let mut borders: HashMap<([u8; 4], u32, u64), ([f32; 4], f32, Vec<[f64; 3]>)> =
         HashMap::default();
-    let mut emitted: rustc_hash::FxHashSet<(i32, i32, i32, i32, i32, i32)> =
+    let mut emitted: rustc_hash::FxHashSet<(i64, i64, i64, i64, i64, i64)> =
         rustc_hash::FxHashSet::default();
     let sel_col = WireModel::SELECTED;
+    // Object snaps of the visible cell borders: where they meet, each point
+    // once though up to four cells share it. The middle of one cell's border
+    // is no point of the drawn line, which runs on through its neighbours.
+    let mut border_snaps: Vec<(glam::DVec3, crate::display::wire_model::SnapHint)> = Vec::new();
+    let mut snapped: rustc_hash::FxHashSet<[i64; 3]> = rustc_hash::FxHashSet::default();
+    // The borders are laid out in f64 from the insertion point, so they and
+    // their snaps stay exact far from the origin.
+    let (insertion, across, down) = grip_frame(tab);
+    let flow = if flow_up { -down } else { down };
+    let running = |sizes: &mut dyn Iterator<Item = f64>| -> Vec<f64> {
+        let mut total = 0.0;
+        std::iter::once(0.0)
+            .chain(sizes.map(|size| {
+                total += size * f64::from(anno_scale);
+                total
+            }))
+            .collect()
+    };
+    let column_lines = running(&mut tab.columns.iter().map(|column| column.width));
+    let row_lines = running(&mut tab.rows.iter().map(|row| row.height));
 
     #[allow(clippy::type_complexity)]
     let mut add_edge =
-        |a: Vec3,
-         b: Vec3,
+        |a: glam::DVec3,
+         b: glam::DVec3,
          col: [f32; 4],
          lw: f32,
          linetype: u64,
-         borders: &mut HashMap<([u8; 4], u32, u64), ([f32; 4], f32, Vec<[f32; 3]>)>| {
+         borders: &mut HashMap<([u8; 4], u32, u64), ([f32; 4], f32, Vec<[f64; 3]>)>| {
             let k = (
-                (a.x * 1000.0) as i32,
-                (a.y * 1000.0) as i32,
-                (a.z * 1000.0) as i32,
-                (b.x * 1000.0) as i32,
-                (b.y * 1000.0) as i32,
-                (b.z * 1000.0) as i32,
+                (a.x * 1000.0) as i64,
+                (a.y * 1000.0) as i64,
+                (a.z * 1000.0) as i64,
+                (b.x * 1000.0) as i64,
+                (b.y * 1000.0) as i64,
+                (b.z * 1000.0) as i64,
             );
             let kr = (k.3, k.4, k.5, k.0, k.1, k.2);
             if emitted.contains(&k) || emitted.contains(&kr) {
@@ -2570,10 +2590,10 @@ pub fn tessellate_table(
                 .entry((key4(col), (lw * 100.0) as u32, linetype))
                 .or_insert_with(|| (col, lw, Vec::new()));
             if !entry.2.is_empty() {
-                entry.2.push([f32::NAN; 3]);
+                entry.2.push([f64::NAN; 3]);
             }
-            entry.2.push(rel(a));
-            entry.2.push(rel(b));
+            entry.2.push(a.to_array());
+            entry.2.push(b.to_array());
         };
 
     let normal = v3(&tab.normal).normalize_or(Vec3::Z);
@@ -2796,14 +2816,21 @@ pub fn tessellate_table(
                 };
                 // A double edge is two lines its spacing apart, about the
                 // edge line.
-                let mut draw_edge = |a: Vec3, b: Vec3, which: u8| {
+                let mut draw_edge = |a: glam::DVec3, b: glam::DVec3, which: u8| {
                     let (visible, color, weight, spacing, linetype) = edge(which);
                     if !visible {
                         return;
                     }
+                    for point in [a, b] {
+                        let key = (point * 1.0e4).round().to_array().map(|v| v as i64);
+                        if snapped.insert(key) {
+                            border_snaps
+                                .push((point, crate::display::wire_model::SnapHint::Endpoint));
+                        }
+                    }
                     if spacing > 0.0 {
-                        let along = (b - a).normalize_or(h);
-                        let offset = normal.cross(along) * (spacing * 0.5);
+                        let along = (b - a).normalize_or(across);
+                        let offset = normal.as_dvec3().cross(along) * f64::from(spacing * 0.5);
                         add_edge(
                             a + offset,
                             b + offset,
@@ -2824,10 +2851,21 @@ pub fn tessellate_table(
                         add_edge(a, b, color, weight, linetype, &mut borders);
                     }
                 };
-                draw_edge(tl, tr, 0);
-                draw_edge(tr, br_, 1);
-                draw_edge(bl, br_, 2);
-                draw_edge(tl, bl, 3);
+                // The piece of a broken table the row is drawn in starts off
+                // the insertion point, and its rows off their own lines.
+                let piece = insertion + (origin - v3(&tab.insertion_point)).as_dvec3();
+                let shift = f64::from(row_top - row_offsets[ri]);
+                let corner = |column: usize, row: usize| {
+                    piece
+                        + across * column_lines[column.min(column_lines.len() - 1)]
+                        + flow * (row_lines[row.min(row_lines.len() - 1)] + shift)
+                };
+                let (left, right) = (ci, column_end + 1);
+                let (top, bottom) = (ri, row_end + 1);
+                draw_edge(corner(left, top), corner(right, top), 0);
+                draw_edge(corner(right, top), corner(right, bottom), 1);
+                draw_edge(corner(left, bottom), corner(right, bottom), 2);
+                draw_edge(corner(left, top), corner(left, bottom), 3);
 
                 let value_contents: Vec<_> = cell
                     .contents
@@ -3199,13 +3237,13 @@ pub fn tessellate_table(
                                             continue;
                                         }
                                         if !entry.2.is_empty() {
-                                            entry.2.push([f32::NAN; 3]);
+                                            entry.2.push([f64::NAN; 3]);
                                         }
                                         for &[x, y] in s {
                                             entry.2.push([
-                                                stroke.origin[0] as f32 + x,
-                                                stroke.origin[1] as f32 + y,
-                                                to.z as f32,
+                                                stroke.origin[0] as f64 + x as f64,
+                                                stroke.origin[1] as f64 + y as f64,
+                                                to.z as f64,
                                             ]);
                                         }
                                     }
@@ -3300,7 +3338,18 @@ pub fn tessellate_table(
     }
     for ((_, _, linetype), (color, lw, pts)) in borders {
         if !pts.is_empty() {
-            let mut wire = mk(color, pts, vec![], lw);
+            let mut high = Vec::with_capacity(pts.len());
+            let mut low = Vec::with_capacity(pts.len());
+            for point in pts {
+                let split = point.map(WireModel::split_ds);
+                high.push(split.map(|(high, _)| high));
+                low.push(split.map(|(_, low)| if low.is_nan() { 0.0 } else { low }));
+            }
+            let mut wire = mk(color, high, vec![], lw);
+            wire.geom_mut().points_low = low.into();
+            if !border_snaps.is_empty() {
+                wire.set_snap_pts(std::mem::take(&mut border_snaps));
+            }
             if let Some(line_type) = line_types.iter().find(|lt| lt.handle.value() == linetype) {
                 let (length, pattern) = crate::display::linetype_style::resolve_pattern(
                     line_types,
@@ -6054,6 +6103,66 @@ mod tests {
         assert!(text.aabb[0] >= 0.0, "text starts at {}", text.aabb[0]);
     }
 
+    /// The borders a cell shows snap where they meet, never at the middle of a
+    /// cell; the edges a merge or a hidden border leaves out do not snap. Far
+    /// from the origin the points stay exact.
+    #[test]
+    fn visible_cell_borders_snap_at_their_corners_only() {
+        use crate::display::wire_model::SnapHint;
+        let document = document::Document::new();
+        let at = document::types::Vector3::new(500_000.123, 300_000.456, 0.0);
+        let mut table = Table::new(at, 2, 2);
+        for column in &mut table.columns {
+            column.width = 4.0;
+        }
+        for row in &mut table.rows {
+            row.height = 1.0;
+        }
+        let snaps = |table: &Table| -> Vec<(glam::DVec3, bool)> {
+            tessellate_table(table, &document, false, [1.0; 4], 1.0, 1.0, true)
+                .iter()
+                .flat_map(|wire| wire.iter_snap_points().collect::<Vec<_>>())
+                .filter_map(|(point, hint)| match hint {
+                    SnapHint::Endpoint => Some((point, false)),
+                    SnapHint::Midpoint => Some((point, true)),
+                    _ => None,
+                })
+                .collect()
+        };
+        let has = |found: &[(glam::DVec3, bool)], x: f64, y: f64, middle: bool| {
+            let want = glam::DVec3::new(at.x + x, at.y - y, 0.0);
+            found
+                .iter()
+                .any(|(point, m)| *m == middle && point.distance(want) < 1e-6)
+        };
+        let grid = snaps(&table);
+        assert_eq!(grid.len(), 9, "nine corners and no middles: {grid:?}");
+        assert!(has(&grid, 4.0, 1.0, false), "the inner corner");
+        assert!(has(&grid, 8.0, 2.0, false), "the last corner");
+
+        // The line between the top two cells hidden from both sides.
+        use document::entities::table::CellEdgeFlags as E;
+        let mut hidden = table.clone();
+        for (column, edge) in [(0, E::RIGHT), (1, E::LEFT)] {
+            let cell = hidden.cell_mut(0, column).unwrap();
+            let style = cell.style.get_or_insert_with(Default::default);
+            style.applied_border_edges.insert(edge);
+            if edge == E::RIGHT {
+                style.right_border.invisible = true;
+            } else {
+                style.left_border.invisible = true;
+            }
+        }
+        let hidden = snaps(&hidden);
+        assert!(has(&hidden, 4.0, 1.0, false), "the line below still ends here");
+
+        // The top row merged: its inner line is gone, the edge is one line.
+        table.merge_cells(document::entities::table::CellRange::new(0, 0, 0, 1));
+        let merged = snaps(&table);
+        assert!(!has(&merged, 4.0, 0.0, false), "no corner inside a merge");
+        assert!(has(&merged, 4.0, 1.0, false), "the line below starts here");
+    }
+
     /// An empty cell shows the height text typed into it will have: the
     /// table style's, not a fixed one.
     #[test]
@@ -8633,6 +8742,14 @@ fn cell_text_extents(
                 break_long_words: !words,
             });
             let lines = layout.line_count.max(1) as f64;
+            // First baseline to last, as the lines are drawn: a line whose ink
+            // rises above its capitals (an accent, a round C) sits lower by
+            // that much, which adds up over many lines.
+            let drop = match (layout.line_baselines.first(), layout.line_baselines.last()) {
+                (Some(first), Some(last)) => f64::from(first - last),
+                _ => 0.0,
+            }
+            .max((lines - 1.0) * layout.line_height as f64);
             let (mut low, mut high) = ([f64::MAX; 2], [f64::MIN; 2]);
             for run in &layout.strokes {
                 for point in run.strokes.iter().flatten().chain(&run.fill_tris) {
@@ -8647,7 +8764,7 @@ fn cell_text_extents(
             // bearing: Arial A, j) is not counted (measured: ABC 4130 units).
             // Upright, the box spans at least the lines' text height, from
             // the first line's top to the last baseline (txt "x": 4.5).
-            let lines_height = height + (lines - 1.0) * layout.line_height as f64;
+            let lines_height = height + drop;
             let ink = if low[0] <= high[0] && !text.trim().is_empty() {
                 [
                     high[0] - low[0].max(0.0),
@@ -8661,7 +8778,7 @@ fn cell_text_extents(
                 column: ci,
                 last_row: r1,
                 last_column: c1,
-                height: height + (lines - 1.0) * layout.line_height as f64,
+                height: height + drop,
                 ink,
                 text_height: height,
                 empty: text.trim().is_empty(),

@@ -1,10 +1,10 @@
 # OpenCADStudio command reference
 
-Generated from the command registry of OpenCADStudio `main` (commit f664c42, 2026-11-02).
+Generated from the command registry of OpenCADStudio `main` (commit f664c42, 2026-11-02), with XLA added below.
 
 | | Count |
 |---|---|
-| Registered commands (typed names, `-` command-line forms and internal sub-command tokens) | 701 |
+| Registered commands (typed names, `-` command-line forms and internal sub-command tokens) | 702 |
 | System variables | 203 |
 | Command aliases in the default `ocad.pgp` | 247 |
 
@@ -156,7 +156,7 @@ Generated from the command registry of OpenCADStudio `main` (commit f664c42, 202
 | `BVSHOW` | — | Ribbon: Make Visible. |
 | `BVSTATE` | `BVS` | Block Editor: manages visibility states. † |
 
-### Blocks & References (37)
+### Blocks & References (38)
 
 | Command | Aliases | Description |
 |---|---|---|
@@ -196,6 +196,7 @@ Generated from the command registry of OpenCADStudio `main` (commit f664c42, 202
 | `XATTACH` | `XA` | Directly opens the file browser to select and attach an external DWG drawing as an Xref. *Tip:* Faster than opening the Xref manager when quickly bringing in a consultant drawing. |
 | `XCLIP` | `XC` | Clips the visible boundary of an external reference (Xref) or block using a rectangular or polygonal border. *Tip:* Allows isolating just one tenant suite or building wing from a massive master site drawing without exploding. |
 | `XOPEN` | — | Select an externally referenced drawing (Xref) and opens its source DWG file directly in a new tab. *Tip:* Much faster than navigating through Windows file explorer to find the referenced drawing path. |
+| `XLA` | — | Inspect the external reference and effective layer of a picked object. Also accepts `XLAYER`. |
 | `XREF` | `XR` | Opens the External References palette to attach, reload, unload, detach, or bind external DWG, PDF, DWF, and image files. *Tip:* Choose "Overlay" rather than "Attachment" type for background architectural plans to avoid circular nesting loops. |
 
 ### Dimension (19)

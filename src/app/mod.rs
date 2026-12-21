@@ -153,6 +153,7 @@ mod objects_query;
 mod meshing;
 mod surfacing;
 mod sysvars;
+pub(crate) mod xref_pick;
 
 mod solid_edit_ops;
 mod mtext_editor;

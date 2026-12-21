@@ -3921,6 +3921,8 @@ bg={bg_ms:.1}ms n={view_count}"
                         .session.document
                         .text_styles
                         .iter()
+                        // A shape file's style has no name of its own.
+                        .filter(|s| !s.is_shape_file && !s.name.is_empty())
                         .map(|s| s.name.clone())
                         .collect();
                     let (camera, bounds) =

@@ -1976,6 +1976,7 @@ impl OpenCADStudio {
                                 .session.document
                                 .text_styles
                                 .iter()
+                                .filter(|style| !style.is_shape_file && !style.name.is_empty())
                                 .map(|style| (style.name.clone(), style.handle))
                                 .collect(),
                             linetypes: tab

@@ -1468,6 +1468,7 @@ fn start_dimoverride(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
         text_styles: document
             .text_styles
             .iter()
+            .filter(|style| !style.is_shape_file && !style.name.is_empty())
             .map(|style| style.name.clone())
             .collect(),
     };

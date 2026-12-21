@@ -492,6 +492,62 @@ fn a_text_box_inside_the_area_is_a_hole() {
     }
 }
 
+// A loop flagged not closed whose edges do not run end to end (a jump back,
+// a zero-length edge) is left out of a pattern hatch, as of a fill: closing
+// it by force cut a sliver out of the fill. A loop with the flag whose edges
+// do close still counts (#2549). Outer 100 x 20 = 2000.
+#[test]
+fn a_pattern_hatch_leaves_out_a_loop_flagged_not_closed_that_is_open() {
+    use document::entities::HatchStyleType::Outer;
+    let lines = |segments: &[([f64; 2], [f64; 2])], bits: u32| {
+        let mut path = BoundaryPath::new();
+        for &(p, q) in segments {
+            path.add_edge(BoundaryEdge::Line(LineEdge {
+                start: Vector2::new(p[0], p[1]),
+                end: Vector2::new(q[0], q[1]),
+            }));
+        }
+        path.flags = BoundaryPathFlags::from_bits(bits);
+        path
+    };
+    let outer = || {
+        let mut path = rectangle([0.0, 0.0], [100.0, 20.0], [0.0; 2]);
+        path.flags = BoundaryPathFlags::from_bits(1);
+        path
+    };
+    let area = |paths: Vec<BoundaryPath>| {
+        let mut hatch = Hatch::new();
+        hatch.is_solid = false;
+        hatch.pattern.name = "ANSI31".into();
+        hatch.style = Outer;
+        hatch.paths = paths;
+        Scene::hatch_model_from_dxf(&hatch, [1.0; 4]).map_or(0.0, |model| filled_area(&model))
+    };
+    // Out along the top and back, then down the left side: closed by force
+    // it is the triangle (40, 21), (-1, 21), (-1, 5) over the top-left corner.
+    let (p, q, r) = ([-1.0, 21.0], [40.0, 21.0], [-1.0, 5.0]);
+    let remnant = lines(&[(p, q), (q, q), (q, p), (p, r)], 33);
+    let square = lines(
+        &[
+            ([10.0, 5.0], [20.0, 5.0]),
+            ([20.0, 5.0], [20.0, 15.0]),
+            ([20.0, 15.0], [10.0, 15.0]),
+            ([10.0, 15.0], [10.0, 5.0]),
+        ],
+        33,
+    );
+    let cases = [
+        ("open remnant", area(vec![outer(), remnant]), 2000.0),
+        ("closed lines", area(vec![outer(), square]), 1900.0),
+    ];
+    for (name, area, expected) in cases {
+        assert!(
+            (area - expected).abs() < 1e-3,
+            "{name}: {area}, expected {expected}"
+        );
+    }
+}
+
 // With no loop flagged the way the style needs, nesting depth picks the loops
 // as before: Ignore the outermost, Outer the outermost and the next.
 #[test]

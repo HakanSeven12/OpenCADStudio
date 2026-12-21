@@ -137,6 +137,50 @@ fn family_from_stored_line(
     }
 }
 
+/// Whether a hatch loop's edges, taken in their stored order, run end to end
+/// and come back to where they began (each edge may be stored either way
+/// round). A closed polyline edge closes its loop by itself.
+fn loop_runs_round(
+    path: &document::entities::BoundaryPath,
+    edge_polys: &[Vec<[f64; 2]>],
+) -> bool {
+    if path.edges.iter().any(|edge| {
+        matches!(edge, document::entities::BoundaryEdge::Polyline(poly) if poly.is_closed)
+    }) {
+        return true;
+    }
+    let ends: Vec<([f64; 2], [f64; 2])> = edge_polys
+        .iter()
+        .filter_map(|poly| Some((*poly.first()?, *poly.last()?)))
+        .collect();
+    let Some(&(a, b)) = ends.first() else {
+        return false;
+    };
+    let size = ends
+        .iter()
+        .flat_map(|&(p, q)| [p, q])
+        .fold(0.0_f64, |m, p| m.max((p[0] - a[0]).abs()).max((p[1] - a[1]).abs()));
+    let tolerance = (size * 1e-6).max(1e-9);
+    let same = |p: [f64; 2], q: [f64; 2]| {
+        (p[0] - q[0]).abs() <= tolerance && (p[1] - q[1]).abs() <= tolerance
+    };
+    'start: for (start, mut at) in [(a, b), (b, a)] {
+        for &(p, q) in &ends[1..] {
+            if same(p, at) {
+                at = q;
+            } else if same(q, at) {
+                at = p;
+            } else {
+                continue 'start;
+            }
+        }
+        if same(at, start) {
+            return true;
+        }
+    }
+    false
+}
+
 /// Preserve the selected hue while moving its HSL lightness towards the
 /// persisted one-colour tint/shade target (0 = black, 1 = white).
 pub fn gradient_tint_color(base: [f32; 4], target: f32) -> [f32; 4] {
@@ -3167,6 +3211,7 @@ impl Scene {
         let mut rings = Vec::new();
         let mut local_rings = Vec::new();
         let mut ring_sources = Vec::new();
+        let mut text_boxes = Vec::new();
 
         for path in &dxf.paths {
             // TEXTBOX boundary paths (flag bit 3) are the boxes around the
@@ -3189,6 +3234,14 @@ impl Scene {
                     edge_polys.push(curve.tessellate_angle(ocs_geom::tessellation::DEFAULT_ANGLE));
                 }
             }
+            // A pattern hatch keeps a loop flagged not closed (#2549) only
+            // when its edges really run end to end back to where they began.
+            // A remnant whose edges do not meet (a jump back, zero-length
+            // edges) is left out, as a fill leaves it out: closing it by force
+            // made a sliver that cut a stray hole.
+            if path.flags.is_not_closed() && !loop_runs_round(path, &edge_polys) {
+                continue;
+            }
             let mut local_ring = chain_path_edges(edge_polys);
             if local_ring.is_empty() {
                 continue;
@@ -3204,13 +3257,18 @@ impl Scene {
                 .iter()
                 .map(|point| to_xy(point[0], point[1]))
                 .collect();
+            if text_box {
+                if local_ring.len() >= 4 {
+                    text_boxes.push((ring, local_ring, path));
+                }
+                continue;
+            }
             rings.push(ring);
             local_rings.push((local_ring, path));
             ring_sources.push(path.boundary_handles.clone());
         }
 
         if rings.is_empty() {
-        let mut text_boxes = Vec::new();
             return None;
         }
 
@@ -3257,12 +3315,6 @@ impl Scene {
         let mut spline_paths = Vec::new();
         for (((ring, (local_ring, path)), sources), depth) in rings
             .into_iter()
-            if text_box {
-                if local_ring.len() >= 4 {
-                    text_boxes.push((ring, local_ring, path));
-                }
-                continue;
-            }
             .zip(local_rings)
             .zip(ring_sources)
             .zip(depths)
@@ -3301,58 +3353,6 @@ impl Scene {
             boundary_exterior.push(depth == 0);
             boundary_sources.push(sources);
         }
-        // The kernel triangulates each boundary on the CPU, so a hatch keeps
-        // at most this many boundary vertices. Every loop must survive the
-        // limit or even-odd island detection breaks: a dropped outline leaves
-        // only its islands filled. Past the limit the loops are thinned below,
-        // after spline refinement, not dropped.
-        const MAX_HATCH_MODEL_VERTS: usize = 16_384;
-
-        // When the HATCH carries its own resolved pattern-line geometry
-        // (angle + world-unit offset, exactly as the DWG stores it), use THAT
-        // instead of re-deriving spacing from the name-matched catalog entry
-        // × pattern_scale. The catalog's base spacing (e.g. metric acadiso
-        // ANSI31 = 3.175) rarely matches what the drawing was authored against
-        // (imperial 0.125), so the catalog path rendered lines up to ~25×
-        // (= inch→mm) too coarse — a dense fill collapsed to a few stray
-        // lines. The stored offset is the authoritative world-unit spacing, so
-        // the resulting families are already final: no pattern_scale / angle
-        // is re-applied (see `prebaked` below and the HatchModel fields).
-        let prebaked =
-            !dxf.is_solid && !dxf.gradient_color.is_enabled() && !dxf.pattern.lines.is_empty();
-
-        // The gradient's first stop is the fill's start colour (not the
-        // entity colour); capture it so the HatchModel draws stop-0 → stop-1.
-        let mut gradient_color1: Option<[f32; 4]> = None;
-        let pattern = if dxf.gradient_color.is_enabled() {
-            let stop = |i: usize| {
-                dxf.gradient_color
-                    .colors
-                    .get(i)
-                    .and_then(|e| e.color.rgb())
-                    .map(|(r, g, b)| {
-                        [
-                            r as f32 / 255.0,
-                            g as f32 / 255.0,
-                            b as f32 / 255.0,
-                            color[3],
-                        ]
-                    })
-            };
-            gradient_color1 = stop(0);
-            let color1 = gradient_color1.unwrap_or(color);
-            let color2 = if dxf.gradient_color.is_single_color {
-                gradient_tint_color(color1, dxf.gradient_color.color_tint as f32)
-            } else {
-                stop(1).unwrap_or(color)
-            };
-            let angle_deg = dxf.gradient_color.angle.to_degrees() as f32;
-            let (kind, invert) =
-                model::hatch_model::GradientKind::from_name(&dxf.gradient_color.name);
-            model::hatch_model::HatchPattern::Gradient {
-                angle_deg,
-                color2,
-                kind,
         // A text box cuts a hole only where it lies wholly inside the filled
         // area: every corner filled, no edge crossing a kept loop or an
         // earlier box, and no kept loop or earlier box inside it (holes that
@@ -3420,6 +3420,58 @@ impl Scene {
                 cut.push(ring);
             }
         }
+        // The kernel triangulates each boundary on the CPU, so a hatch keeps
+        // at most this many boundary vertices. Every loop must survive the
+        // limit or even-odd island detection breaks: a dropped outline leaves
+        // only its islands filled. Past the limit the loops are thinned below,
+        // after spline refinement, not dropped.
+        const MAX_HATCH_MODEL_VERTS: usize = 16_384;
+
+        // When the HATCH carries its own resolved pattern-line geometry
+        // (angle + world-unit offset, exactly as the DWG stores it), use THAT
+        // instead of re-deriving spacing from the name-matched catalog entry
+        // × pattern_scale. The catalog's base spacing (e.g. metric acadiso
+        // ANSI31 = 3.175) rarely matches what the drawing was authored against
+        // (imperial 0.125), so the catalog path rendered lines up to ~25×
+        // (= inch→mm) too coarse — a dense fill collapsed to a few stray
+        // lines. The stored offset is the authoritative world-unit spacing, so
+        // the resulting families are already final: no pattern_scale / angle
+        // is re-applied (see `prebaked` below and the HatchModel fields).
+        let prebaked =
+            !dxf.is_solid && !dxf.gradient_color.is_enabled() && !dxf.pattern.lines.is_empty();
+
+        // The gradient's first stop is the fill's start colour (not the
+        // entity colour); capture it so the HatchModel draws stop-0 → stop-1.
+        let mut gradient_color1: Option<[f32; 4]> = None;
+        let pattern = if dxf.gradient_color.is_enabled() {
+            let stop = |i: usize| {
+                dxf.gradient_color
+                    .colors
+                    .get(i)
+                    .and_then(|e| e.color.rgb())
+                    .map(|(r, g, b)| {
+                        [
+                            r as f32 / 255.0,
+                            g as f32 / 255.0,
+                            b as f32 / 255.0,
+                            color[3],
+                        ]
+                    })
+            };
+            gradient_color1 = stop(0);
+            let color1 = gradient_color1.unwrap_or(color);
+            let color2 = if dxf.gradient_color.is_single_color {
+                gradient_tint_color(color1, dxf.gradient_color.color_tint as f32)
+            } else {
+                stop(1).unwrap_or(color)
+            };
+            let angle_deg = dxf.gradient_color.angle.to_degrees() as f32;
+            let (kind, invert) =
+                model::hatch_model::GradientKind::from_name(&dxf.gradient_color.name);
+            model::hatch_model::HatchPattern::Gradient {
+                angle_deg,
+                color2,
+                kind,
                 invert,
                 shift: dxf.gradient_color.shift as f32,
             }

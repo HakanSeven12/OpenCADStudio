@@ -50,7 +50,7 @@ impl Ink {
             // Keep a dim outer stroke so a horizontal wall cannot disappear
             // between samples. The guide and vector output remain untouched.
             #[cfg(target_arch = "wasm32")]
-            if self.width != SIDE_WIDTH as usize {
+            if self.width == 800 || self.width == 1600 {
                 let radius: isize = if self.width == 1600 { 2 } else { 1 };
                 for dy in -radius..=radius {
                     for dx in -radius..=radius {
@@ -169,6 +169,23 @@ pub fn side(index: &PlanIndex, [bottom, top]: [f64; 2]) -> Pixels {
                     .any(|&i| !matches!(columns.get(i),Some(Some((u,v))) if *u<=y && *v>=y));
             image.data[y * w + x] = if outer { 3 } else { 1 };
         }
+    }
+    image.finish(true)
+}
+
+/// Fixed XY locator from actual mesh edges, independent of the viewing direction.
+pub fn top(index: &PlanIndex, right: [f64; 2], radius: f64) -> Pixels {
+    let mut image = Ink::new(640, 640);
+    let [x, y] = right;
+    let scale = 320. / radius;
+    let point = |[u, v]: [f64; 2]| {
+        [
+            320. + (u * x + v * y) * scale,
+            320. - (u * y - v * x) * scale,
+        ]
+    };
+    for edge in index.side_edges() {
+        image.line(edge.map(point), 3);
     }
     image.finish(true)
 }

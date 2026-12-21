@@ -218,6 +218,11 @@ impl Drop for WebPlacement {
 }
 
 pub struct IfcPlanDialog {
+    pub vertical: Option<crate::ifc_plan::preview::Vertical>,
+    pub angle_text: String,
+    pub span: [f64;2],
+    pub radius: f64,
+    saved_plan: Option<(String, String, Output)>,
     #[cfg(target_arch = "wasm32")]
     pub web_placement: Option<WebPlacement>,
     #[cfg(target_arch = "wasm32")]
@@ -253,6 +258,11 @@ impl IfcPlanDialog {
             worker: ocs_io::io::web_worker::ifc::Session::new(),
             #[cfg(target_arch = "wasm32")]
             web_placement: None,
+            vertical: None,
+            span:[-1.,1.],
+            radius:1.,
+            angle_text:"0".into(),
+            saved_plan:None,
             load: DialogLoad::default(),
             filename,
             preview: preview::State::default(),
@@ -319,6 +329,7 @@ impl IfcPlanDialog {
     }
 
     pub fn previous(&self) -> Option<PreviousIfcPlan> {
+        if self.vertical.is_some(){ return None; }
         Some(PreviousIfcPlan {
             #[cfg(target_arch = "wasm32")]
             worker: self.worker.clone(),
@@ -337,7 +348,42 @@ impl IfcPlanDialog {
         })
     }
 
+    pub fn direction(&mut self, next:Option<crate::ifc_plan::preview::Vertical>){
+        let Some(model)=&self.model else{return};
+        if let Some(v)=next {
+            if self.vertical.is_none(){
+                self.saved_plan=Some((self.height.clone(),self.depth.clone(),self.options.output));
+            }
+            if self.options.output==Output::Xref {self.options.output=Output::Lines;}
+            self.span=v.range(model);
+            self.radius=v.radius(model);
+            let d=self.span[1]-self.span[0];
+            if v.elevation {
+                self.height=format!("{:.3}",self.span[1]+0.001);
+                // The opposite view has the same overall depth. Preserve the user's slab.
+                if !self.vertical.is_some_and(|old| old.elevation && old.angle == v.angle) {
+                    self.depth = format!("{:.3}", d + 0.01);
+                }
+            } else if let Some(old)=self.vertical.filter(|old| !old.elevation) {
+                if old.reversed != v.reversed {
+                    if let Some(offset) = self.cut_offset() {
+                        self.height = (0.0 - offset).to_string();
+                    }
+                }
+            } else {
+                self.height="0".into();
+                self.depth=format!("{:.2}",d.min(10.).max(0.1));
+            }
+        } else if let Some((height,depth,output))=self.saved_plan.take(){
+            self.height=height; self.depth=depth; self.options.output=output;
+        }
+        self.vertical=next;
+        self.preview=preview::State::default();
+        self.error=None;
+    }
+
     pub fn reference_level(&self) -> Option<f64> {
+        if self.vertical.is_some() {return Some(0.);}
         let model = self.model.as_ref()?;
         let choice = self.selected.as_ref()?;
         Some(if model.storeys.is_empty() { 0.0 } else { model.storeys.get(choice.index)?.elevation })
@@ -545,12 +591,13 @@ pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Ele
                 .style(well_style),
         );
     }
-    let modes = segmented(
-        vec![
+    let mut outputs = vec![
             (Output::Lines, crate::tr!("ifc2plan", "loose")),
             (Output::Block, crate::tr!("ifc2plan", "block-label")),
-            (Output::Xref, "XREF".into()),
-        ],
+        ];
+    if state.vertical.is_none(){ outputs.push((Output::Xref, "XREF".into())); }
+    let modes = segmented(
+        outputs,
         o.output,
         Setting::Output,
         editable,
@@ -561,8 +608,20 @@ pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Ele
         Output::Xref => crate::tr!("ifc2plan", "xref-info"),
     };
     let modes = column![modes, text(info).size(11)].spacing(5);
-    let left = column![storeys].spacing(6);
-    let left = left.push(preview::side(state)).push(plan).width(Length::FillPortion(26));
+    let left = if let Some(v)=state.vertical {
+        let opt=preview::orientation(state,v);
+        let mut settings=column![].spacing(4);
+        if !v.elevation {
+            settings=settings.push(field(crate::tr!("ifc2plan","offset-label"),&state.height,IfcPlanMsg::Height))
+                .push(preview::slider(state,true));
+        }
+        settings=settings.push(field(crate::tr!("ifc2plan","depth-label"),&state.depth,IfcPlanMsg::Depth))
+            .push(preview::slider(state,false))
+            .push(text(crate::tr!("ifc2plan","vertical-origin")).size(11));
+        column![opt,preview::locator(state),card(preview::label(v),settings)]
+    }else{
+        column![storeys,preview::side(state),plan]
+    }.spacing(6).width(Length::FillPortion(26));
     let right = column![
         card(crate::tr!("insert", "pdfui-placement"), placement),
         card(crate::tr!("common", "layers"), layers),
@@ -583,7 +642,7 @@ pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Ele
         }
     } else if let Some(err) = &state.error {
         err.clone()
-    } else if state.selected.is_none() {
+    } else if state.vertical.is_none() && state.selected.is_none() {
         crate::tr!("ifc2plan", "choose-storey")
     } else if rotation.is_none() {
         crate::tr!("ifc2plan", "invalid-rotation")
@@ -612,6 +671,7 @@ pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Ele
         column![
             row![
                 text(state.filename.clone()).size(13).width(Fill),
+                preview::tabs(state),
                 dialog_button_styled_opt(
                     crate::tr!("ifc2plan", "choose-file"),
                     (!state.pending).then(|| msg(IfcPlanMsg::Browse)),

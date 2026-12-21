@@ -5,6 +5,8 @@ use bim_drawing::input::ProjectionProfile;
 use std::sync::{Arc, Weak};
 
 pub mod raster;
+mod vertical;
+pub use vertical::Vertical;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 

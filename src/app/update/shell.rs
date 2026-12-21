@@ -507,6 +507,7 @@ impl OpenCADStudio {
                 self.windows.keyboard_tool = Some(kind);
                 self.raise_tool(kind)
             }
+            ToolWindowFrameMsg::Fitted(kind, size) => self.on_tool_window_fitted(kind, size),
         }
     }
 }

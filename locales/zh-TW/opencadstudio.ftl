@@ -13599,6 +13599,15 @@ grading-cmd =
     .gr-the-rows-take-the-surface-s-elevations-raised-by-the = 各列會採用曲面的高程（若為相對值則加上高度）；在線段穿過曲面三角形的位置會加入坡度轉折點。
     .gr-specify-point = 指定點：
     .gr-select-the-end-point-or = 選取終點或 [__ocs_fmt_0__]：
+    .gr-surface-and-volume = Surface and volume
+    .gr-the-group-s-volumes-are-measured-against-this-surface = The group's volumes are measured against this surface.
+    .gr-name-and-description-the-surface-and-volume-settings-are = Name and description; the surface and volume settings are on the second page.
+    .gr-uses = Uses
+    .gr-gradings-criteria-styles = __ocs_fmt_0__ gradings · __ocs_fmt_1__ criteria · __ocs_fmt_2__ styles
+    .gr-create-new = Create New...
+    .gr-copy-current-selection = Copy Current Selection...
+    .gr-edit-current-selection = Edit Current Selection...
+    .gr-empty = empty
 
 ui-text =
     .ucs-face-select-a-face-to-draw-on = UCS FACE  選取要繪製的面:

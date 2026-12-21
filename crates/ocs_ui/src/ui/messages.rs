@@ -2318,6 +2318,9 @@ pub enum ToolWindowFrameMsg {
     DragRelease,
     /// A press on a tool dialog's frame: bring it to the front.
     Raise(ModalKind),
+    /// A tool dialog in a window of its own measured again after its
+    /// content changed size (see `refit_tool_window`).
+    Fitted(ModalKind, iced::Size),
 }
 
 /// The shared colour picker window and its colour books: the messages it sends the application.

@@ -13621,6 +13621,15 @@ grading-cmd =
     .gr-the-rows-take-the-surface-s-elevations-raised-by-the = The rows take the surface's elevations, raised by the height when it is relative; grade breaks are added where the line crosses the surface's triangles.
     .gr-specify-point = Specify point:
     .gr-select-the-end-point-or = Select the end point or [__ocs_fmt_0__]:
+    .gr-surface-and-volume = Surface and volume
+    .gr-the-group-s-volumes-are-measured-against-this-surface = The group's volumes are measured against this surface.
+    .gr-name-and-description-the-surface-and-volume-settings-are = Name and description; the surface and volume settings are on the second page.
+    .gr-uses = Uses
+    .gr-gradings-criteria-styles = __ocs_fmt_0__ gradings · __ocs_fmt_1__ criteria · __ocs_fmt_2__ styles
+    .gr-create-new = Create New...
+    .gr-copy-current-selection = Copy Current Selection...
+    .gr-edit-current-selection = Edit Current Selection...
+    .gr-empty = empty
 
 ui-text =
     .ucs-face-select-a-face-to-draw-on = UCS FACE  Select a face to draw on:

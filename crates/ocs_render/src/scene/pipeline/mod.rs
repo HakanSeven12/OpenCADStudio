@@ -126,12 +126,33 @@ use device_capabilities::DeviceCapabilities;
 /// `Depth24PlusStencil8`; 2 and 8 need `TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES`,
 /// which the device is not requested with.
 pub fn msaa_samples() -> u32 {
-    static SAMPLES: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
-    *SAMPLES.get_or_init(|| {
-        let n = msaa_samples_from(std::env::var("OCS_MSAA").ok().as_deref());
-        crate::perf_record!("[perf] msaa samples={n}");
-        n
-    })
+    *MSAA_SAMPLES.get_or_init(|| msaa_samples_for(None))
+}
+
+static MSAA_SAMPLES: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+
+/// Fix [`msaa_samples`] from the GPU, before the first pipeline is built.
+pub fn init_msaa_samples(device: &wgpu::Device) {
+    let info = device.adapter_info();
+    MSAA_SAMPLES.get_or_init(|| msaa_samples_for(Some(&info)));
+}
+
+fn msaa_samples_for(info: Option<&wgpu::AdapterInfo>) -> u32 {
+    let n = match std::env::var("OCS_MSAA").ok() {
+        Some(value) => msaa_samples_from(Some(&value)),
+        None if info.is_some_and(skips_empty_resolve) => 1,
+        None => 4,
+    };
+    crate::perf_record!("[perf] msaa samples={n}");
+    n
+}
+
+/// Qualcomm's Vulkan driver (Adreno) skips the resolve of a render pass that
+/// has no draw calls, and the scene and the ViewCube resolve in one: their
+/// drawing never reached the screen (#5022). They draw single-sampled there.
+fn skips_empty_resolve(info: &wgpu::AdapterInfo) -> bool {
+    info.backend == wgpu::Backend::Vulkan
+        && (info.vendor == 0x5143 || info.name.to_ascii_lowercase().contains("adreno"))
 }
 
 /// The sample count an `OCS_MSAA` value asks for: 1 or 4, and 4 for any
@@ -7558,6 +7579,7 @@ impl MultiPipeline {
 impl iced::widget::shader::Pipeline for MultiPipeline {
     fn new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
         install_gpu_error_handler(device);
+        init_msaa_samples(device);
         record_gpu_adapter(device);
         Self {
             block_geometry: Default::default(),

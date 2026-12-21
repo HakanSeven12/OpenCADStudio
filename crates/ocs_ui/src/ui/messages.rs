@@ -358,6 +358,8 @@ pub enum ModalKind {
     SurfaceElevations,
     /// SURFACEOFFSET: a surface offset inside boundaries.
     SurfaceOffset,
+    /// CUTFILLMAP: the cut/fill map of two surfaces.
+    CutFillMap,
     /// CONFORMSTRING: the string conformance report's settings.
     ConformString,
     /// CONFORMDRAINAGE: the drainage conformance report's settings.

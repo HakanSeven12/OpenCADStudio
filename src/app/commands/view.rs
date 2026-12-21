@@ -2113,6 +2113,7 @@ fn dialog_help_topic(kind: ModalKind) -> Option<&'static str> {
         ModalKind::SurfaceElevations => "SURFACEELEVATIONS",
         ModalKind::ShrinkWrap => "SHRINKWRAP",
         ModalKind::SurfaceOffset => "SURFACEOFFSET",
+        ModalKind::CutFillMap => "CUTFILLMAP",
         ModalKind::ConformString => "CONFORMSTRING",
         ModalKind::ConformDrainage => "CONFORMDRAINAGE",
         ModalKind::McExport => "MCEXPORT",

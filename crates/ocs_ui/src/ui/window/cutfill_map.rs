@@ -1,0 +1,447 @@
+//! The CUTFILLMAP panel: the two surfaces and the colours on the left, the
+//! contour lines and labels on the right. Apply makes the map (again) and
+//! keeps the panel open. What it makes is the command line it stands for, so
+//! both say and refuse the same.
+
+use std::sync::Arc;
+
+use crate::modules::civil::cutfill_map::{parse, Mark, Measured, Request, NAME};
+use crate::t;
+use crate::ui::message::Message;
+use crate::ui::style::common::muted_style;
+use crate::ui::style::form::{dialog_button, dialog_button_styled_opt, form_radio};
+use document::Handle;
+use iced::widget::{button, checkbox, column, pick_list, row, text, text_input};
+use iced::{Element, Fill};
+
+/// Above this many labels the panel says so before they are made.
+pub const MANY_LABELS: usize = 2_000;
+
+/// Where the difference labels go.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Labels {
+    #[default]
+    None,
+    Grid,
+    Alignment,
+}
+
+/// The fields as typed.
+#[derive(Clone, Debug)]
+pub struct State {
+    /// The drawing's surfaces and alignments by name.
+    pub surfaces: Vec<String>,
+    pub alignments: Vec<String>,
+    pub from: Option<String>,
+    pub to: Option<String>,
+    /// The handle of the closed boundary; none: the whole overlap.
+    pub boundary: Option<u64>,
+    pub name: String,
+    pub shift: String,
+    pub tolerance: String,
+    pub limits: String,
+    /// Empty: the same as `limits`.
+    pub fill_limits: String,
+    pub red_high: bool,
+    pub contour_every: String,
+    pub contour_values: String,
+    pub labels: Labels,
+    pub grid: String,
+    pub rotation: String,
+    pub alignment: Option<String>,
+    pub chainage: String,
+    pub offsets: String,
+    pub offset_every: String,
+    pub width: String,
+    pub start: String,
+    pub end: String,
+    pub millimetres: bool,
+    pub decimals: String,
+    pub plus: bool,
+    pub levels: bool,
+    pub mark: Mark,
+    pub height: String,
+    pub map_colour: bool,
+    pub legend: bool,
+    pub csv: String,
+    /// The difference of the surfaces (and boundary) it was worked out for,
+    /// kept so that the count follows the typing.
+    pub measured: Option<((String, String, Option<Handle>), Arc<Measured>)>,
+    /// How many labels the fields would give.
+    pub count: Option<Result<usize, String>>,
+    /// What the last Apply made, or why it made nothing.
+    pub said: Option<Result<String, String>>,
+}
+
+impl Default for State {
+    fn default() -> State {
+        let empty = String::new;
+        State {
+            surfaces: Vec::new(),
+            alignments: Vec::new(),
+            from: None,
+            to: None,
+            boundary: None,
+            name: empty(),
+            shift: empty(),
+            tolerance: empty(),
+            limits: empty(),
+            fill_limits: empty(),
+            red_high: true,
+            contour_every: empty(),
+            contour_values: empty(),
+            labels: Labels::None,
+            grid: empty(),
+            rotation: empty(),
+            alignment: None,
+            chainage: empty(),
+            offsets: empty(),
+            offset_every: empty(),
+            width: empty(),
+            start: empty(),
+            end: empty(),
+            millimetres: false,
+            decimals: empty(),
+            plus: true,
+            levels: false,
+            mark: Mark::Cross,
+            height: empty(),
+            map_colour: false,
+            legend: true,
+            csv: empty(),
+            measured: None,
+            count: None,
+            said: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum CutFillMsg {
+    From(String),
+    To(String),
+    Swap,
+    PickBoundary,
+    ClearBoundary,
+    Name(String),
+    Shift(String),
+    Tolerance(String),
+    Limits(String),
+    FillLimits(String),
+    RedHigh(bool),
+    ContourEvery(String),
+    ContourValues(String),
+    Labels(Labels),
+    Grid(String),
+    Rotation(String),
+    Alignment(String),
+    Chainage(String),
+    Offsets(String),
+    OffsetEvery(String),
+    Width(String),
+    Start(String),
+    End(String),
+    Millimetres(bool),
+    Decimals(String),
+    Plus(bool),
+    ShowLevels(bool),
+    Mark(Mark),
+    Height(String),
+    MapColour(bool),
+    Legend(bool),
+    Csv(String),
+    Apply,
+}
+
+impl State {
+    /// Applies a field's change.
+    pub fn update(&mut self, msg: CutFillMsg) {
+        use CutFillMsg as M;
+        self.said = None;
+        match msg {
+            M::From(v) => self.from = Some(v),
+            M::To(v) => self.to = Some(v),
+            M::Swap => std::mem::swap(&mut self.from, &mut self.to),
+            M::ClearBoundary => self.boundary = None,
+            M::Name(v) => self.name = v,
+            M::Shift(v) => self.shift = v,
+            M::Tolerance(v) => self.tolerance = v,
+            M::Limits(v) => self.limits = v,
+            M::FillLimits(v) => self.fill_limits = v,
+            M::RedHigh(v) => self.red_high = v,
+            M::ContourEvery(v) => self.contour_every = v,
+            M::ContourValues(v) => self.contour_values = v,
+            M::Labels(v) => self.labels = v,
+            M::Grid(v) => self.grid = v,
+            M::Rotation(v) => self.rotation = v,
+            M::Alignment(v) => self.alignment = Some(v),
+            M::Chainage(v) => self.chainage = v,
+            M::Offsets(v) => self.offsets = v,
+            M::OffsetEvery(v) => self.offset_every = v,
+            M::Width(v) => self.width = v,
+            M::Start(v) => self.start = v,
+            M::End(v) => self.end = v,
+            M::Millimetres(v) => self.millimetres = v,
+            M::Decimals(v) => self.decimals = v,
+            M::Plus(v) => self.plus = v,
+            M::ShowLevels(v) => self.levels = v,
+            M::Mark(v) => self.mark = v,
+            M::Height(v) => self.height = v,
+            M::MapColour(v) => self.map_colour = v,
+            M::Legend(v) => self.legend = v,
+            M::Csv(v) => self.csv = v,
+            M::PickBoundary | M::Apply => {}
+        }
+    }
+
+    /// The command line the fields stand for.
+    pub fn command_line(&self) -> Result<String, String> {
+        let (Some(from), Some(to)) = (&self.from, &self.to) else {
+            return Err(t!("Choose the two surfaces.").into_owned());
+        };
+        let mut line = NAME.to_string();
+        let mut add = |key: &str, value: &str| {
+            let value = value.trim();
+            if !value.is_empty() {
+                line.push_str(&format!(" {key} \"{value}\""));
+            }
+        };
+        let yes = |v: bool| if v { "YES" } else { "NO" };
+        add("FROM", from);
+        add("TO", to);
+        add("NAME", &self.name);
+        if let Some(h) = self.boundary {
+            add("BOUNDARY", &format!("{h:X}"));
+        }
+        // Lists may be typed with spaces between the numbers.
+        let list = |v: &str| v.split([',', ' ']).filter(|p| !p.is_empty()).collect::<Vec<_>>().join(",");
+        add("SHIFT", &self.shift);
+        add("TOLERANCE", &self.tolerance);
+        add("CUTLIMITS", &list(&self.limits));
+        let fill = if self.fill_limits.trim().is_empty() { &self.limits } else { &self.fill_limits };
+        add("FILLLIMITS", &list(fill));
+        add("REDHIGH", yes(self.red_high));
+        add("CONTOUREVERY", &self.contour_every);
+        add("CONTOURS", &list(&self.contour_values));
+        match self.labels {
+            Labels::None => {}
+            Labels::Grid => {
+                if self.grid.trim().is_empty() {
+                    return Err(t!("Give the grid spacing.").into_owned());
+                }
+                add("GRID", &list(&self.grid));
+                add("ROTATION", &self.rotation);
+            }
+            Labels::Alignment => {
+                let Some(alignment) = &self.alignment else {
+                    return Err(t!("Choose the alignment.").into_owned());
+                };
+                add("ALIGNMENT", alignment);
+                add("CHAINAGE", &self.chainage);
+                add("OFFSETS", &list(&self.offsets));
+                add("OFFSETEVERY", &self.offset_every);
+                add("WIDTH", &self.width);
+                add("START", &self.start);
+                add("END", &self.end);
+            }
+        }
+        add("UNIT", if self.millimetres { "MM" } else { "M" });
+        add("DECIMALS", &self.decimals);
+        add("PLUS", yes(self.plus));
+        add("LEVELS", yes(self.levels));
+        add("MARK", self.mark.keyword());
+        add("HEIGHT", &self.height);
+        add("LABELCOLOUR", if self.map_colour { "MAP" } else { "LAYER" });
+        add("LEGEND", yes(self.legend));
+        add("CSV", &self.csv);
+        Ok(line)
+    }
+
+    pub fn request(&self) -> Result<Request, String> {
+        parse(&self.command_line()?)
+    }
+}
+
+fn msg(m: CutFillMsg) -> Message {
+    Message::CutFillMap(m)
+}
+
+fn mark_name(mark: Mark) -> std::borrow::Cow<'static, str> {
+    match mark {
+        Mark::Cross => t!("Cross"),
+        Mark::Tick => t!("Tick"),
+        Mark::Dot => t!("Dot"),
+        Mark::None => t!("None"),
+    }
+}
+
+pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Element<'_, Message> {
+    use CutFillMsg as M;
+    let label = |s: &'static str| text(t!(s)).size(12).width(130);
+    let field = |placeholder: &str, value: &str, on: fn(String) -> CutFillMsg| text_input(placeholder, value).on_input(move |v| msg(on(v))).padding([4, 8]).size(12).width(220);
+    let line = |name: &'static str, placeholder: &str, value: &str, on: fn(String) -> CutFillMsg| row![label(name), field(placeholder, value, on)].spacing(8).align_y(iced::Center);
+    let list = |chosen: &Option<String>, names: &[String], on: fn(String) -> CutFillMsg| {
+        pick_list(chosen.clone(), names.to_vec(), |s: &String| s.clone()).on_select(move |s| msg(on(s))).text_size(12).width(220)
+    };
+    let tick = |on: bool, name: &'static str, make: fn(bool) -> CutFillMsg| checkbox(on).label(t!(name)).on_toggle(move |v| msg(make(v))).size(15).text_size(12);
+    let small = |name: &'static str, m: CutFillMsg| button(text(t!(name)).size(11)).on_press(msg(m)).padding([4, 10]).style(crate::ui::style::form::button_style(false));
+    let note = |s: std::borrow::Cow<'static, str>| text(s).size(11).style(muted_style).width(360);
+
+    let mut left = column![
+        row![label("From (initial)"), list(&state.from, &state.surfaces, M::From)].spacing(8).align_y(iced::Center),
+        row![label("To (final)"), list(&state.to, &state.surfaces, M::To)].spacing(8).align_y(iced::Center),
+        row![small("Swap", M::Swap)],
+        note(t!("Positive means the final surface is above the initial one: fill.")),
+        row![
+            label("Boundary"),
+            text(match state.boundary {
+                Some(_) => t!("1 selected"),
+                None => t!("The whole overlap"),
+            })
+            .size(12),
+            small("Pick on screen", M::PickBoundary),
+            small("Clear", M::ClearBoundary),
+        ]
+        .spacing(8)
+        .align_y(iced::Center),
+        line("Name", "", &state.name, M::Name),
+        line("Milling depth", "", &state.shift, M::Shift),
+        line("Tolerance (green)", "", &state.tolerance, M::Tolerance),
+        line("Color limits", "0.05, 0.1, 0.2", &state.limits, M::Limits),
+        line("Fill limits, if other", "", &state.fill_limits, M::FillLimits),
+        note(t!("Without limits the colors fade from zero to the largest difference.")),
+        row![
+            label("Red is"),
+            form_radio(t!("High (fill)"), true, Some(state.red_high), |v| msg(M::RedHigh(v))),
+            form_radio(t!("Low (cut)"), false, Some(state.red_high), |v| msg(M::RedHigh(v))),
+        ]
+        .spacing(8)
+        .align_y(iced::Center),
+        line("Contour every", "", &state.contour_every, M::ContourEvery),
+        line("Contours at", "", &state.contour_values, M::ContourValues),
+        note(t!("The zero line is always drawn.")),
+        tick(state.legend, "Legend with areas and volumes", M::Legend),
+    ]
+    .spacing(6);
+    let _ = &mut left;
+
+    let mut right = column![row![
+        label("Labels"),
+        form_radio(t!("None"), Labels::None, Some(state.labels), |v| msg(M::Labels(v))),
+        form_radio(t!("East/North grid"), Labels::Grid, Some(state.labels), |v| msg(M::Labels(v))),
+        form_radio(t!("Along an alignment"), Labels::Alignment, Some(state.labels), |v| msg(M::Labels(v))),
+    ]
+    .spacing(8)
+    .align_y(iced::Center)]
+    .spacing(6);
+    match state.labels {
+        Labels::None => {}
+        Labels::Grid => {
+            right = right.push(line("Spacing", "10 / 10, 5", &state.grid, M::Grid)).push(line("Rotation, degrees", "0", &state.rotation, M::Rotation));
+        }
+        Labels::Alignment => {
+            right = right
+                .push(row![label("Alignment"), list(&state.alignment, &state.alignments, M::Alignment)].spacing(8).align_y(iced::Center))
+                .push(line("Chainage every", "", &state.chainage, M::Chainage))
+                .push(line("Offsets", "-3.5, 0, 3.5", &state.offsets, M::Offsets))
+                .push(line("Or offsets every", "", &state.offset_every, M::OffsetEvery))
+                .push(line("Out to", "", &state.width, M::Width))
+                .push(note(t!("Left offsets are negative.")))
+                .push(line("From chainage", "", &state.start, M::Start))
+                .push(line("To chainage", "", &state.end, M::End));
+        }
+    }
+    if state.labels != Labels::None {
+        right = right
+            .push(
+                row![
+                    label("Unit"),
+                    form_radio(t!("Metres"), false, Some(state.millimetres), |v| msg(M::Millimetres(v))),
+                    form_radio(t!("Millimetres"), true, Some(state.millimetres), |v| msg(M::Millimetres(v))),
+                ]
+                .spacing(8)
+                .align_y(iced::Center),
+            )
+            .push(line("Decimals", if state.millimetres { "0" } else { "3" }, &state.decimals, M::Decimals))
+            .push(line("Text height", "", &state.height, M::Height))
+            .push(
+                row![
+                    label("Mark"),
+                    pick_list(Some(state.mark), Mark::ALL.to_vec(), |m: &Mark| mark_name(*m).into_owned()).on_select(|m| msg(M::Mark(m))).text_size(12).width(220),
+                ]
+                .spacing(8)
+                .align_y(iced::Center),
+            )
+            .push(tick(state.plus, "Plus sign for fill", M::Plus))
+            .push(tick(state.levels, "Both levels as well", M::ShowLevels))
+            .push(tick(state.map_colour, "Labels in the map's colors", M::MapColour))
+            .push(line("Table file (.csv)", "", &state.csv, M::Csv));
+    }
+    let said = |line: String| text(line).size(11).width(360);
+    match &state.count {
+        Some(Ok(n)) => {
+            right = right.push(said(crate::tf!("{} labels.", n).into_owned()));
+            if *n > MANY_LABELS {
+                right = right.push(said(t!("That is a lot of labels; a wider spacing may read better.").into_owned()).style(text::warning));
+            }
+        }
+        Some(Err(e)) => right = right.push(said(e.clone()).style(text::danger)),
+        None => {}
+    }
+
+    let request = state.request();
+    let mut page = column![row![left, right].spacing(24)].spacing(8);
+    match (&state.said, &request) {
+        (Some(Ok(done)), _) => page = page.push(text(done.clone()).size(11).width(Fill)),
+        (Some(Err(e)), _) => page = page.push(text(e.clone()).size(11).style(text::danger).width(Fill)),
+        (None, Err(missing)) => page = page.push(note(missing.clone().into())),
+        _ => {}
+    }
+    page.push(
+        row![
+            dialog_button(t!("Close"), Message::CloseModal, false),
+            dialog_button_styled_opt(t!("Apply"), request.is_ok().then_some(msg(M::Apply)), button::primary),
+        ]
+        .spacing(8)
+        .align_y(iced::Center),
+    )
+    .padding(12)
+    .width(sizing.width)
+    .height(sizing.height)
+    .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn panel() -> State {
+        State { surfaces: vec!["Ground".into(), "Design".into()], alignments: vec!["Road".into()], ..State::default() }
+    }
+
+    #[test]
+    fn the_fields_make_the_command_they_stand_for() {
+        let mut s = panel();
+        assert!(s.request().is_err());
+        s.update(CutFillMsg::From("Ground".into()));
+        s.update(CutFillMsg::To("Design".into()));
+        let r = s.request().unwrap();
+        assert_eq!((r.from.as_str(), r.to.as_str(), r.grid, r.road, r.cut_limits.len()), ("Ground", "Design", None, None, 0));
+        s.update(CutFillMsg::Swap);
+        assert_eq!(s.request().unwrap().from, "Design");
+        s.update(CutFillMsg::Limits("0.05 0.1".into()));
+        s.update(CutFillMsg::Labels(Labels::Grid));
+        assert!(s.request().is_err(), "no spacing yet");
+        s.update(CutFillMsg::Grid("5, 10".into()));
+        let r = s.request().unwrap();
+        assert_eq!((r.cut_limits, r.fill_limits, r.grid), (vec![0.05, 0.1], vec![0.05, 0.1], Some((5.0, 10.0))));
+        s.update(CutFillMsg::Labels(Labels::Alignment));
+        s.update(CutFillMsg::Alignment("Road".into()));
+        s.update(CutFillMsg::Chainage("20".into()));
+        s.update(CutFillMsg::Offsets("-7, -3.5, 0".into()));
+        let road = s.request().unwrap().road.unwrap();
+        assert_eq!((road.alignment.as_str(), road.spacing), ("Road", 20.0));
+        s.update(CutFillMsg::OffsetEvery("2".into()));
+        assert!(s.request().is_err(), "a list and a spacing");
+    }
+}

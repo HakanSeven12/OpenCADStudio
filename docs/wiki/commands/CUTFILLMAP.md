@@ -1,0 +1,38 @@
+---
+summary: A cut/fill map of two surfaces. A difference surface colored with zero in the middle, the zero line and other contours, difference labels on an East/North grid or along an alignment, a legend with areas and volumes, and a table.
+related: SURFACEELEVATIONS, SURFACEBOUNDEDVOLUME, CREATETINSURFACE, CONFORMSURFACE
+---
+
+## Usage
+`CUTFILLMAP` (**Cut/Fill Map** in the Surfaces list) opens a panel. Two selected surfaces and a selected closed polyline are filled in.
+
+The difference is always **To minus From**: positive means the final surface is above the initial one (fill), negative means it is below (cut). All distances are in drawing units. No spacing, limit or tolerance is built in: what is left empty is not drawn.
+
+| Field | What it sets |
+|---|---|
+| **From (initial)** / **To (final)** | The two surfaces. **Swap** changes them over. |
+| **Boundary** | A closed polyline that limits the map. Without one it covers all the ground the two surfaces share. |
+| **Name** | The name of the difference surface. Left empty, "To - From". |
+| **Milling depth** | Moves the zero: a difference of this much counts as nothing to do. |
+| **Tolerance (green)** | Differences within plus or minus this are green. |
+| **Color limits** | The bands on each side of the zero, such as `0.05, 0.1, 0.2`; **Fill limits** if the fill side differs. Without limits the colors fade from zero to the largest difference. |
+| **Red is** | Red where the difference is high (fill), or where it is low (cut). The other side is blue. |
+| **Contour every** / **Contours at** | Contour lines besides the zero line, labeled with their difference. |
+| **Labels** | **None**, **East/North grid** (spacing, one number or east and north; rotation; the points fall on whole multiples of the spacing) or **Along an alignment** (every so far in chainage; offsets typed as a list, or every so far out to a width; a chainage range). Left offsets are negative. |
+| **Unit**, **Decimals**, **Text height**, **Mark** | How the labels are written. The text height starts as the drawing's. |
+| **Both levels as well** | The final and the initial level under the difference. |
+| **Table file (.csv)** | Saves the label points: chainage and offset, or East and North, both levels and the difference. |
+
+**Apply** makes the map and keeps the panel open. Applying again with the same name makes it anew in place of the old one, and one UNDO takes it back.
+
+For scripts, the same as one line:
+`CUTFILLMAP FROM "<surface>" TO "<surface>" [NAME "<name>"] [BOUNDARY <handle>] [SHIFT <d>] [TOLERANCE <d>] [LIMITS <l,..>] [CUTLIMITS <l,..>] [FILLLIMITS <l,..>] [REDHIGH YES|NO] [CONTOUREVERY <d>] [CONTOURS <v,..>] [GRID <east>[,<north>]] [ROTATION <degrees>] [ALIGNMENT "<name>" CHAINAGE <d> OFFSETS <o,..> | OFFSETEVERY <d> WIDTH <d>] [START <ch>] [END <ch>] [UNIT M|MM] [DECIMALS <n>] [PLUS YES|NO] [LEVELS YES|NO] [MARK CROSS|TICK|DOT|NONE] [HEIGHT <h>] [LABELCOLOUR MAP|LAYER] [LEGEND YES|NO] [AT <x>,<y>] [CSV "<file>"]`
+
+## Notes
+- The difference surface is a TIN volume surface: it stays in the drawing, and its volumes can be read like any other. It has its own surface style, **Cut and fill map**.
+- Everything is worked out from the triangles themselves: the areas, the volumes and the lines are exact, and the grid only places the labels.
+- The zero line is on the layer `CUTFILL-ZERO`, drawn heavier. The lines are 3D polylines at the level of the final surface, so they can be set out. Where the two surfaces are exactly equal over an area, its outline is drawn and the command line says so.
+- The labels, contours and legend are on `CUTFILL-LABELS`, `CUTFILL-CONTOURS` and `CUTFILL-LEGEND`.
+- The map does not follow later changes of its surfaces. The panel says which maps were made from surfaces that have changed since; run the map again.
+- There is no label where the two surfaces do not overlap. On the inside of a tight curve, offsets past the radius are left out and counted.
+- At most 50,000 labels are drawn.

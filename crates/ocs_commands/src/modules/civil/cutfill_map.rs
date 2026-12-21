@@ -293,6 +293,44 @@ impl Measured {
     }
 }
 
+/// Surfaces `from` and `to` of `doc` and their difference, inside the
+/// request's boundary.
+pub fn measure(doc: &document::Document, request: &Request, from: Handle, to: Handle) -> Result<Measured, String> {
+    use ocs_model::entities::civil as cv;
+    if from == to {
+        return Err(crate::t!("The two surfaces are the same one.").into_owned());
+    }
+    let tin = |h| cv::engine_tin(doc, h).ok_or_else(|| crate::t!("A source is not a surface.").into_owned());
+    let (initial, final_surface) = (tin(from)?, tin(to)?);
+    let unit = cv::metres_per_unit(doc);
+    let boundary = match request.boundary {
+        Some(h) => vec![(ocs_tin::BoundaryKind::Outer, vec![super::surface_offset::outline(doc, h)?])],
+        None => Vec::new(),
+    };
+    let (below, above) = (cv::engine_source(doc, from)?, cv::engine_source(doc, to)?);
+    let (vertices, triangles, hidden) = ocs_tin::overlay::volume_overlay(&below, &above, unit, &boundary).map_err(|e| e.0)?;
+    let difference = Tin { vertices, triangles, drawn: hidden.iter().map(|h| !h).collect() };
+    Measured::new(difference, initial, final_surface, unit, request.shift)
+}
+
+/// What tells two shapes of a surface apart.
+pub fn fingerprint(tin: &Tin) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    for t in tin.drawn_triangles() {
+        for p in t {
+            (p.x.to_bits(), p.y.to_bits(), p.z.to_bits()).hash(&mut hash);
+        }
+    }
+    format!("{:016x}", hash.finish())
+}
+
+/// The cut and fill volumes of a difference surface, by the surface engine.
+pub fn cut_and_fill(tin: &Tin) -> (f64, f64) {
+    let report = ocs_tin::volume::volume_report(tin.drawn_triangles());
+    (report.cut, report.fill)
+}
+
 /// The colour classes: the typed limits, or even steps to the largest
 /// difference on each side (a fade).
 pub fn bands(r: &Request, range: (f64, f64)) -> Result<Bands, String> {

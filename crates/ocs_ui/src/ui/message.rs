@@ -48,6 +48,8 @@ pub enum Message {
     SurfaceElevations(crate::ui::window::surface_elevations::SurfaceElevationsMsg),
     /// The SURFACEOFFSET panel.
     SurfaceOffset(crate::ui::window::surface_offset::SurfaceOffsetMsg),
+    /// The CUTFILLMAP panel.
+    CutFillMap(crate::ui::window::cutfill_map::CutFillMsg),
     /// The CONFORMSTRING dialog.
     ConformString(crate::ui::window::conform_string::ConformStringMsg),
     /// The CONFORMDRAINAGE dialog.

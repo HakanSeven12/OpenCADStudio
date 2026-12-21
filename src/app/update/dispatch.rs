@@ -634,6 +634,7 @@ impl OpenCADStudio {
             Message::SurfaceElevations(msg) => self.update_surface_elevations(msg),
             Message::ShrinkWrap(msg) => self.update_shrink_wrap(msg),
             Message::SurfaceOffset(msg) => self.update_surface_offset(msg),
+            Message::CutFillMap(msg) => self.update_cutfill_map(msg),
             Message::ConformString(msg) => self.update_conform_string(msg),
             Message::ConformDrainage(msg) => self.update_conform_drainage(msg),
             Message::McExport(msg) => self.update_mc_export(msg),

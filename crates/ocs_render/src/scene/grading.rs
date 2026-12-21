@@ -292,8 +292,6 @@ pub fn side_of(document: &Document, footprint: Handle, pick: [f64; 2]) -> Option
     Some(if cross > 0.0 { Side::Left } else { Side::Right })
 }
 
-/// The chainage along `footprint` nearest `point` (for Apply to entire
-/// length? No).
 /// Where the gradings of `footprint` that project to a surface turn
 /// between cut and fill: the chainages (with the footprint's elevation)
 /// where the footprint crosses their surface, within their range
@@ -339,6 +337,8 @@ pub fn cut_fill_points(document: &Document, footprint: Handle) -> Vec<(f64, f64)
     out
 }
 
+/// The chainage along `footprint` nearest `point` (for Apply to entire
+/// length? No).
 pub fn chainage_of(document: &Document, footprint: Handle, point: [f64; 2]) -> Option<f64> {
     let (segments, _) = footprint_segments(document, footprint)?;
     nearest(&segments, point).map(|(_, c)| c)

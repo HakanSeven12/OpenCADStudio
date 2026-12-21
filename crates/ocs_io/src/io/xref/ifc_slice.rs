@@ -418,6 +418,7 @@ fn read_result(
         resource_id: None,
         nested_rows: Vec::new(),
         graph_diagnostics: Vec::new(),
+        session_hidden: Default::default(),
         guard: None,
         circular_root: false,
         ifc_reload: None,

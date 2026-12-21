@@ -2377,7 +2377,7 @@ impl Pipeline {
             analytic_own: false,
             overlay_text_gpu: Vec::new(),
             overlay_block_text_gpu: Vec::new(),
-            gpu_wipeouts: vec![],
+            gpu_wipeouts: Default::default(),
             wipeout_skip_flags: vec![],
             gpu_images: vec![],
             gpu_point_clouds,

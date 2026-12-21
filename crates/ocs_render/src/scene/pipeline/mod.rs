@@ -532,7 +532,8 @@ pub struct Pipeline {
     pub(in crate::scene) overlay_block_text_gpu: Vec<text_gpu::BlockTextGpu>,
     /// Wipeout masks — solid fills rendered after wires in a separate pass via
     /// the legacy per-primitive `WipeoutGpu` renderer.
-    gpu_wipeouts: Vec<WipeoutGpu>,
+    /// Shared with the other slots of a sheet that show the same wipeouts.
+    gpu_wipeouts: std::sync::Arc<Vec<WipeoutGpu>>,
     /// Per-wipeout draw-time skip flag (Phase 2.3 frustum cull). `true`
     /// when the wipeout's projected AABB sits entirely outside the
     /// viewport rect. Recomputed by `compute_wipeout_lod`.
@@ -3125,7 +3126,20 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             .filter(|h| h.boundary.len() >= 3)
             .cloned()
             .collect();
-        self.gpu_wipeouts = WipeoutGpu::from_models(device, queue, &renderable, &self.wipeout_bgl1);
+        self.gpu_wipeouts = std::sync::Arc::new(WipeoutGpu::from_models(device, queue, &renderable, &self.wipeout_bgl1));
+    }
+
+    /// The wipeout buffers this slot draws, for another slot showing the
+    /// same wipeouts (see [`Self::share_wipeouts`]).
+    pub(in crate::scene) fn wipeout_buffers(&self) -> std::sync::Arc<Vec<WipeoutGpu>> {
+        std::sync::Arc::clone(&self.gpu_wipeouts)
+    }
+
+    /// Draw the wipeouts another slot uploaded: each wipeout keeps a large
+    /// boundary record, so a sheet's viewports uploading their own copies of
+    /// one set took tens of megabytes apiece.
+    pub(in crate::scene) fn share_wipeouts(&mut self, shared: std::sync::Arc<Vec<WipeoutGpu>>) {
+        self.gpu_wipeouts = shared;
     }
 
     pub fn upload_images(
@@ -5188,7 +5202,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.cached_halo_source = None;
         self.hatch_gpu.clear();
         self.hatch_translucent_gpu.clear();
-        self.gpu_wipeouts.clear();
+        self.gpu_wipeouts = std::sync::Arc::default();
         self.wipeout_skip_flags.clear();
         self.gpu_images.clear();
         self.gpu_point_clouds.clear();
@@ -5918,7 +5932,7 @@ impl Pipeline {
         bytes.point_clouds += self.gpu_point_clouds.gpu_bytes(counter);
         bytes.hatches +=
             self.hatch_gpu.gpu_bytes(counter) + self.hatch_translucent_gpu.gpu_bytes(counter);
-        for wipeout in &self.gpu_wipeouts {
+        for wipeout in self.gpu_wipeouts.iter() {
             bytes.hatches +=
                 counter.buffer(&wipeout.vertex_buffer) + counter.buffer(&wipeout.instance_buffer)
                 + counter.buffer(&wipeout.uniform_buffers[0])

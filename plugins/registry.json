@@ -36,8 +36,8 @@
   },
   {
     "repo": "Macchecaspita/opencad-rilievo-plugin",
-    "name": "Rilievo",
-    "description": "Architectural survey from tape and laser measures: draw rooms by eye as closed polylines, type the measured sides, diagonals and wall thicknesses, and a least-squares adjustment recomputes the true shape with the residual of every measure. Dimensions, a table and a CSV measure book. English and Italian."
+    "name": "Room Survey",
+    "description": "Architectural survey from tape and laser measures: draw rooms by eye as closed polylines, type the measured sides, diagonals and wall thicknesses, and a least-squares adjustment recomputes the true shape with the residual of every measure. Dimensions, a table and a CSV measure book. In the 23 languages of Open CAD Studio."
   },
   {
     "repo": "AwayZz20/Property-Lines",
@@ -53,5 +53,10 @@
     "repo": "Macchecaspita/opencad-plan2dxf",
     "name": "Plan2DXF",
     "description": "Turns architectural drawings (vector PDFs, scans and rotated photocopies) into DXF: walls, dimensions, texts and hatches on their own layers, dimension values read by OCR and the drawing fitted to them at real size; learns layers and dimension style from a corrected drawing. Italian interface."
+  },
+  {
+    "repo": "Macchecaspita/opencad-pdf-plugin",
+    "name": "PDF Tools",
+    "description": "PDF pages as images in DWG/DXF drawings: insert vector or scanned pages at real size, scale them or align to two points, clip with a rectangle, polygon or an open cut line, re-render the clipped zone at high resolution, make one colour transparent on a single PDF, adjust fade, contrast and brightness, bring to front or send behind. English, Italian, Spanish, French, German and Portuguese."
   }
 ]

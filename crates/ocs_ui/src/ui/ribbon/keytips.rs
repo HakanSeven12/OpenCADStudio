@@ -288,6 +288,7 @@ fn tab_code(module: &str) -> Option<&'static str> {
         "block_editor" => "BE",
         "text_editor" => "TE",
         "hatch_editor" => "HE",
+        "image_tab" => "IM",
         // The reference keeps these panels on its Home tab; here they have
         // a tab of their own, reached with C.
         "civil" => "C",
@@ -683,6 +684,16 @@ const CODES: &[(&str, &str, &str)] = &[
     ("hatch_editor", "_HATCHTAB PANEL", "HP"),
     ("hatch_editor", "_HATCHTAB OK", "OK"),
     ("hatch_editor", "_HATCHTAB CANCEL", "CX"),
+    // Image (contextual, while only raster images are selected).
+    ("image_tab", "_IMAGETAB RESET", "RA"),
+    ("image_tab", "_IMAGETAB CLIP", "CB"),
+    ("image_tab", "_IMAGETAB UNCLIP", "RC"),
+    ("image_tab", "_IMAGETAB CLIPSHOW", "SC"),
+    ("image_tab", "_IMAGETAB INVERT", "IC"),
+    ("image_tab", "_IMAGETAB SHOW", "SI"),
+    ("image_tab", "_IMAGETAB TRANSPARENCY", "BT"),
+    ("image_tab", "IMAGEFRAME_DROPDOWN", "IF"),
+    ("image_tab", "EXTERNALREFERENCES", "XR"),
     // Block editor.
     // Text Editor (contextual, while a multiline text is edited).
     ("text_editor", "_MTED ANNOTATIVE", "AN"),

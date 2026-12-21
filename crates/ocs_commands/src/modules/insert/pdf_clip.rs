@@ -171,6 +171,15 @@ impl PdfClipCommand {
         (command, first)
     }
 
+    /// A new boundary for an image already chosen (the Image tab's Create
+    /// Clipping Boundary): the New boundary branch at once. Returns the
+    /// command and the result of its first step.
+    pub fn new_image_boundary(handle: Handle, image: RasterImage) -> (Self, CmdResult) {
+        let mut command = Self::for_image(handle, image);
+        let first = command.option("N");
+        (command, first)
+    }
+
     /// An underlay CLIP picked: straight to the clipping option.
     pub fn for_underlay(handle: Handle, underlay: Underlay) -> Self {
         let mut command = Self::for_kind(underlay.underlay_type);

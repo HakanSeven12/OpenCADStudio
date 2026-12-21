@@ -6105,6 +6105,7 @@ pub fn adapt_to_bg(color: [f32; 4], bg: [f32; 4]) -> [f32; 4] {
         [1.0, 1.0, 1.0, color[3]]
     } else if let Some([r, g, b]) =
         crate::display::screen_palette::for_background([color[0], color[1], color[2]], lum > 0.5)
+            .or_else(|| crate::display::screen_palette::index_250_for([color[0], color[1], color[2]], lum))
     {
         [r, g, b, color[3]]
     } else {

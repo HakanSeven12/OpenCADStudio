@@ -481,7 +481,11 @@
 /// faces of a solid with their surfaces and the edges between them, read
 /// only. It is a registry entry, with no wire change. A v81 host refuses it
 /// by name, so a plugin that needs it declares v82.
-pub const API_VERSION: u32 = 82;
+///
+/// v83 appends `TableOperation::CivilAlignmentCreateWithEquations` (an
+/// alignment with station equations, #5341). A v82 host cannot decode it,
+/// so a plugin that sends it declares v83.
+pub const API_VERSION: u32 = 83;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

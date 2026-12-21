@@ -15,7 +15,7 @@ ribbon: Model tab › Drawing Views panel
 - Letters are handed out A, B, C, … (I, O, Q, S, X and Z are skipped).
 
 ## Notes
-- A solid that stands wholly on the removed side of the cutting plane is not drawn.
+- The section shows the solids of its parent view; solids added to the model later stay out of it unless the base view was placed with **Entire model** (see VIEWBASE). A solid that stands wholly on the removed side of the cutting plane is not drawn.
 - The section has the scale and the projection type of its parent. Hidden lines are not shown in a section.
 - The cutting line may run at any angle; the section then looks square to it.
 - VIEWUPDATE draws the section, its hatch and its cutting line again after the model changes.

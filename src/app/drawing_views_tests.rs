@@ -620,9 +620,132 @@ fn viewupdate_follows_a_changed_model() {
     assert_eq!(app.update_drawing_views(i, true), Ok(1));
 }
 
+/// Add `body` to model space as a solid, as an edit does (one undo step).
+fn add_solid(app: &mut OpenCADStudio, body: Brep) -> Handle {
+    let i = app.active_tab;
+    app.push_undo_snapshot(i, "EDIT");
+    let entity = crate::app::model_ops::entity_with_boolean_body(
+        EntityType::Solid3D(document::entities::Solid3D::new()),
+        &body,
+    )
+    .unwrap();
+    let scene = &mut app.tabs[i].scene;
+    let solid = scene.add_entity(entity);
+    scene.models.solid_models.insert(solid, body);
+    app.finish_pending_history(i);
+    solid
+}
+
 /// A cylinder standing clear of the test block, to its right.
 fn cylinder_beside_the_block() -> Brep {
     ocs_solid::model::make_cylinder([900.0, 200.0, 0.0], 100.0, 450.0).unwrap()
+}
+
+/// A front view, a projected view on its right and a section looking right (towards the
+/// cylinder's place), at 1:10, with `options` typed at VIEWBASE's prompt.
+fn front_side_and_section(app: &mut OpenCADStudio, options: &[&str]) {
+    let _ = app.on_layout_switch("Layout1".into());
+    let _ = app.dispatch_command("VIEWBASE");
+    for text in ["S", "1:10"].iter().chain(options) {
+        let _ = app.feed_command(StepInput::Text((*text).into()));
+    }
+    let _ = app.feed_command(StepInput::Point(DVec3::new(100.0, 140.0, 0.0)));
+    let _ = app.feed_command(StepInput::Point(DVec3::new(180.0, 140.0, 0.0)));
+    let _ = app.feed_command(StepInput::Text("X".into()));
+    let base = views(app)[0].clone();
+    let _ = app.dispatch_command("VIEWSECTION");
+    let _ = app.feed_command(StepInput::EntityPick(
+        base.handle,
+        DVec3::new(100.0, 140.0, 0.0),
+    ));
+    let _ = app.feed_command(StepInput::Point(DVec3::new(85.0, 110.0, 0.0)));
+    let _ = app.feed_command(StepInput::Point(DVec3::new(85.0, 170.0, 0.0)));
+    let _ = app.feed_command(StepInput::Point(DVec3::new(240.0, 140.0, 0.0)));
+    assert_eq!(views(app).len(), 4);
+}
+
+/// The contents of every view that is not a marking, in the order the views were placed.
+fn drawn(app: &OpenCADStudio) -> Vec<Vec<(DVec2, DVec2)>> {
+    let doc = &app.tabs[app.active_tab].scene.session.document;
+    views(app)
+        .iter()
+        .filter(|v| !v.spec.kind.is_marking())
+        .map(|v| {
+            let members: Vec<EntityType> = doc.entities_in_block(&v.block).cloned().collect();
+            lines_of(&members)
+        })
+        .collect()
+}
+
+#[test]
+fn a_solid_added_later_stays_out_of_the_views() {
+    let (mut app, block) = app_with_block();
+    front_side_and_section(&mut app, &[]);
+    let i = app.active_tab;
+    let before = drawn(&app);
+    assert_eq!(before.len(), 3);
+    assert!(views(&app).iter().all(|v| v.spec.sources == [block]));
+    let _ = app.on_layout_switch("Model".into());
+    add_solid(&mut app, cylinder_beside_the_block());
+    // Neither opening the layout nor VIEWUPDATE brings the cylinder in.
+    let _ = app.on_layout_switch("Layout1".into());
+    assert_eq!(drawn(&app), before);
+    assert_eq!(app.update_drawing_views(i, false), Ok(0));
+    assert_eq!(app.update_drawing_views(i, true), Ok(4));
+    assert_eq!(drawn(&app), before);
+}
+
+#[test]
+fn views_of_the_entire_model_take_in_a_solid_added_later() {
+    let (mut app, _) = app_with_block();
+    front_side_and_section(&mut app, &["E"]);
+    let before = drawn(&app);
+    assert!(views(&app).iter().all(|v| v.spec.sources.is_empty()));
+    let _ = app.on_layout_switch("Model".into());
+    add_solid(&mut app, cylinder_beside_the_block());
+    let _ = app.on_layout_switch("Layout1".into());
+    for (new, old) in drawn(&app).iter().zip(&before) {
+        assert_ne!(new, old);
+    }
+}
+
+#[test]
+fn viewbase_on_a_layout_asks_which_solids_to_show() {
+    let (mut app, block) = app_with_block();
+    let cylinder = add_solid(&mut app, cylinder_beside_the_block());
+    let i = app.active_tab;
+    for (picked, shown) in [(vec![block], vec![block]), (vec![], vec![block, cylinder])] {
+        let _ = app.on_layout_switch("Layout1".into());
+        let placed = views(&app).len();
+        let _ = app.dispatch_command("VIEWBASE");
+        // The solids are picked in model space.
+        assert_eq!(app.tabs[i].scene.session.current_layout, "Model");
+        if !picked.is_empty() {
+            let _ = app.feed_command(StepInput::SelectionComplete(picked));
+        }
+        let _ = app.feed_command(StepInput::Enter);
+        assert!(app.in_paper_space(i));
+        assert_eq!(app.tabs[i].scene.session.current_layout, "Layout1");
+        let _ = app.feed_command(StepInput::Point(DVec3::new(80.0, 140.0, 0.0)));
+        let _ = app.feed_command(StepInput::Text("X".into()));
+        assert_eq!(views(&app).len(), placed + 1);
+        assert_eq!(views(&app).last().unwrap().spec.sources, shown);
+    }
+}
+
+#[test]
+fn viewbase_shows_the_solids_selected_before_it() {
+    let (mut app, _) = app_with_block();
+    let cylinder = add_solid(&mut app, cylinder_beside_the_block());
+    let i = app.active_tab;
+    app.tabs[i].scene.select_entity(cylinder, true);
+    let _ = app.dispatch_command("VIEWBASE");
+    let _ = app.feed_command(StepInput::Point(DVec3::new(80.0, 140.0, 0.0)));
+    let _ = app.feed_command(StepInput::Text("X".into()));
+    let base = views(&app)[0].clone();
+    assert_eq!(base.spec.sources, [cylinder]);
+    // Centred on the cylinder alone.
+    assert!(base.spec.anchor.distance(DVec3::new(900.0, 200.0, 225.0)) < 1e-6);
 }
 
 #[test]

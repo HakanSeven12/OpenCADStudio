@@ -895,12 +895,96 @@ fn place(document: &mut Document, name: String, record: Handle, layer: &str, val
     Ok(handle)
 }
 
+/// The plan Daylight Line and Projection Lines components of grading style
+/// `name`: shown, layer and colour (`None` when the style or its
+/// components do not read).
+fn style_looks(document: &Document, name: &str) -> Option<[c3d::ParcelStyleComponent; 2]> {
+    let style = document.objects.iter().find_map(|(h, o)| match o {
+        document::objects::ObjectType::Arch(a) if a.dxf_name == "AECC_GRADING_STYLE" && a.decode().strings.first().is_some_and(|s| s == name) => Some(*h),
+        _ => None,
+    })?;
+    let plan = c3d::grading_style_settings(document, style)?.lists.into_iter().next()?;
+    // Components: center marker, daylight line, projection lines, ...
+    Some([plan.get(1)?.clone(), plan.get(2)?.clone()])
+}
+
+/// The grading's lines in block `record`: its target lines and
+/// projections. Measured: a piece on the cut side (its target above its
+/// foot) draws with the cut style's Daylight Line or Projection Lines
+/// component, on the fill side with the fill style's; a hidden component
+/// draws nothing. Without a style that reads, on `layer` by layer.
+fn draw(document: &mut Document, record: Handle, layer: &str, link: &Link, graded: &Graded) -> Result<(), String> {
+    let looks = [style_looks(document, &link.styles[0]), style_looks(document, &link.styles[1])];
+    let mut lines: Vec<(Vec<Vector3>, bool, bool, usize)> = Vec::new();
+    for run in &graded.runs {
+        // Each point's rise above its foot (a point without one: the last).
+        let mut rise = 0.0;
+        let points: Vec<(Vector3, f64)> = run
+            .points
+            .iter()
+            .map(|(f, p)| {
+                if let Some(f) = f {
+                    rise = p.z - f.base.z;
+                }
+                (*p, rise)
+            })
+            .collect();
+        let n = points.len();
+        let ends = if run.ring { n } else { n.saturating_sub(1) };
+        // The target line in pieces of one side: a segment goes with the
+        // end standing further from its foot.
+        let mut pieces: Vec<(bool, Vec<Vector3>)> = Vec::new();
+        for i in 0..ends {
+            let (a, b) = (points[i], points[(i + 1) % n]);
+            if (a.0.x - b.0.x).hypot(a.0.y - b.0.y) <= SAME && (a.0.z - b.0.z).abs() <= SAME {
+                continue;
+            }
+            let cut = if a.1.abs() >= b.1.abs() { a.1 > 0.0 } else { b.1 > 0.0 };
+            match pieces.last_mut() {
+                Some((c, line)) if *c == cut && line.last() == Some(&a.0) => line.push(b.0),
+                _ => pieces.push((cut, vec![a.0, b.0])),
+            }
+        }
+        let whole = run.ring && pieces.len() == 1;
+        for (cut, mut line) in pieces {
+            if whole {
+                line.pop();
+            }
+            lines.push((line, whole, cut, 0));
+        }
+        for (f, p) in &run.points {
+            if let Some(f) = f {
+                if (f.base.x - p.x).hypot(f.base.y - p.y) > SAME {
+                    lines.push((vec![f.base, *p], false, p.z > f.base.z, 1));
+                }
+            }
+        }
+    }
+    for (points, closed, cut, component) in lines {
+        let look = looks[usize::from(!cut)].as_ref().map(|l| &l[component]);
+        if look.is_some_and(|l| !l.visible) {
+            continue;
+        }
+        let mut polyline = Polyline3D::from_points(points);
+        if closed {
+            polyline.close();
+        }
+        polyline.common.owner_handle = record;
+        polyline.common.layer = look.and_then(|l| document.layers.iter().find(|y| y.handle == l.layer)).map_or_else(|| layer.to_string(), |y| y.name.clone());
+        if let Some(l) = look {
+            polyline.common.color = l.color;
+        }
+        document.add_entity(EntityType::Polyline3D(polyline)).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 /// Adds the grading `link` describes on `layer`. Returns its reference.
 /// Refused (nothing added) with an English message.
 pub fn create(document: &mut Document, link: Link, layer: &str) -> Result<Handle, String> {
     let graded = work_out(document, &link)?;
     let (name, record) = new_block(document)?;
-    tie::fill(document, record, layer, &graded.strings(), true)?;
+    draw(document, record, layer, &link, &graded)?;
     let handle = place(document, name, record, layer, xdata_of(&link))?;
     rebuild(document, link.group)?;
     Ok(handle)
@@ -927,7 +1011,7 @@ fn update(document: &mut Document, insert: Handle) -> Result<(), String> {
     for handle in old {
         document.remove_entity(handle);
     }
-    tie::fill(document, record, &layer, &graded.strings(), true)
+    draw(document, record, &layer, &link, &graded)
 }
 
 /// The lines that close areas of `group`: whole footprints, target lines
@@ -1147,6 +1231,12 @@ pub fn set_link(document: &mut Document, insert: Handle, link: Link) -> Result<(
         rebuild(document, old.group)?;
     }
     Ok(())
+}
+
+/// Draws again every grading with style `name` (its components changed).
+pub fn restyle(document: &mut Document, name: &str) -> Result<(), String> {
+    let gradings: Vec<Handle> = document.entities().filter(|e| link_of(e).is_some_and(|l| l.styles.iter().any(|s| s == name))).map(|e| e.common().handle).collect();
+    gradings.into_iter().try_for_each(|g| update(document, g))
 }
 
 /// Moves a grading or an infill to `group`.

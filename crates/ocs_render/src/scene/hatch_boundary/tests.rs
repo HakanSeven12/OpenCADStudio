@@ -548,6 +548,57 @@ fn a_pattern_hatch_leaves_out_a_loop_flagged_not_closed_that_is_open() {
     }
 }
 
+// A stored pattern far from its base point keeps its lines where the base
+// point and the offset put them, at any angle: ANSI31 at scale 1500 (45°,
+// 4762.5 apart) and a dashed family at 30°, on a fill near (-800000, 640000).
+#[test]
+fn a_far_pattern_keeps_its_lines_in_place() {
+    use crate::scene::model::hatch_model::HatchPattern;
+    use document::entities::hatch::HatchPatternLine;
+    let check = |angle_deg: f64, along: f64, across: f64, dashes: Vec<f64>| {
+        let angle = angle_deg.to_radians();
+        let (dir, normal) = ([angle.cos(), angle.sin()], [-angle.sin(), angle.cos()]);
+        let offset = [
+            along * dir[0] + across * normal[0],
+            along * dir[1] + across * normal[1],
+        ];
+        let period: f64 = dashes.iter().map(|d| d.abs()).sum();
+        let mut hatch = Hatch::new();
+        hatch.is_solid = false;
+        hatch.pattern.name = "STORED".into();
+        hatch.pattern.lines = vec![HatchPatternLine {
+            angle,
+            base_point: Vector2::new(0.0, 0.0),
+            offset: Vector2::new(offset[0], offset[1]),
+            dash_lengths: dashes,
+        }];
+        let mut path = rectangle([-800000.0, 640000.0], [-760000.0, 642000.0], [0.0; 2]);
+        path.flags = BoundaryPathFlags::from_bits(1);
+        hatch.paths = vec![path];
+        let model = Scene::hatch_model_from_dxf(&hatch, [1.0; 4]).unwrap();
+        let anchor = model.pattern_anchor();
+        let HatchPattern::Pattern(families) = &model.pattern else {
+            panic!("a pattern");
+        };
+        let q = [
+            anchor[0] + families[0].x0 as f64,
+            anchor[1] + families[0].y0 as f64,
+        ];
+        // Whole lines across from the base point.
+        let n = (q[0] * normal[0] + q[1] * normal[1]) / across;
+        assert!((n - n.round()).abs() < 1e-3, "{angle_deg}°: {n} lines across");
+        if period > 0.0 {
+            // And whole dash periods along that line.
+            let on_line = [q[0] - n.round() * offset[0], q[1] - n.round() * offset[1]];
+            let t = (on_line[0] * dir[0] + on_line[1] * dir[1]) / period;
+            assert!((t - t.round()).abs() < 1e-3, "{angle_deg}°: {t} periods along");
+        }
+    };
+    check(45.0, 0.0, 4762.5, vec![]);
+    check(30.0, 10.0, 40.0, vec![30.0, -20.0]);
+    check(0.0, 0.0, 3.175, vec![]);
+}
+
 // With no loop flagged the way the style needs, nesting depth picks the loops
 // as before: Ignore the outermost, Outer the outermost and the next.
 #[test]

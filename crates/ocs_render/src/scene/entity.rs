@@ -3676,7 +3676,8 @@ impl Scene {
         let anchor = model.pattern_anchor();
         if prebaked {
             if let model::hatch_model::HatchPattern::Pattern(fams) = &mut model.pattern {
-                if let Some(rb) = dxf.pattern.lines.first().map(|l| l.base_point) {
+                if let Some(reference) = dxf.pattern.lines.first() {
+                    let rb = reference.base_point;
                     let spacing = dxf
                         .pattern
                         .lines
@@ -3685,12 +3686,30 @@ impl Scene {
                         .fold(0.0_f64, f64::max)
                         .max(1e-6);
                     let cell = spacing * 64.0;
-                    let fold = |v: f64, o: f64| -> f64 {
-                        let d = v - o;
-                        d - (d / cell).round() * cell
+                    // The fold must be a shift the reference family maps onto
+                    // itself, or its lines move: a grid of `cell` in X and Y
+                    // is one only for level and plumb lines. At 45° a fold
+                    // of (cell, 0) moved ANSI31 by a quarter of its spacing
+                    // on a UTM drawing. So fold across the lines by 64 of the
+                    // family's offsets, and along them by whole dash periods.
+                    let dir = [reference.angle.cos(), reference.angle.sin()];
+                    let normal = [-dir[1], dir[0]];
+                    let offset = [reference.offset.x, reference.offset.y];
+                    let across = offset[0] * normal[0] + offset[1] * normal[1];
+                    let mut d = [rb.x - anchor[0], rb.y - anchor[1]];
+                    if across.abs() > 1e-9 {
+                        let lines = (d[0] * normal[0] + d[1] * normal[1]) / across;
+                        let k = (lines / 64.0).round() * 64.0;
+                        d = [d[0] - k * offset[0], d[1] - k * offset[1]];
+                    }
+                    let period: f64 = reference.dash_lengths.iter().map(|l| l.abs()).sum();
+                    let along = if period > 1e-9 {
+                        period * (cell / period).round().max(1.0)
+                    } else {
+                        cell
                     };
-                    let ox = fold(rb.x, anchor[0]);
-                    let oy = fold(rb.y, anchor[1]);
+                    let m = ((d[0] * dir[0] + d[1] * dir[1]) / along).round();
+                    let (ox, oy) = (d[0] - m * along * dir[0], d[1] - m * along * dir[1]);
                     for (fam, ln) in fams.iter_mut().zip(dxf.pattern.lines.iter()) {
                         fam.x0 = (ln.base_point.x - rb.x + ox) as f32;
                         fam.y0 = (ln.base_point.y - rb.y + oy) as f32;

@@ -1307,6 +1307,9 @@ impl OpenCADStudio {
             },
             AtFor::Copy => match link.as_ref().and_then(|l| self.criteria_of_link(l)) {
                 Some(c) => {
+                    // A Create Transition before it leaves its points behind.
+                    self.dialogs.grading_dialogs.transition = false;
+                    self.dialogs.grading_dialogs.points_from = None;
                     self.command_line.push_output(&crate::tf!("Grading Criteria:  {}", c.name));
                     self.dialogs.grading_dialogs.copying = Some(c);
                     self.grading_prompts(|c| c);
@@ -1459,6 +1462,8 @@ impl OpenCADStudio {
 
     /// CREATEGRADINGTRANSITION: needs a group, as Create Grading.
     pub(in crate::app) fn start_grading_transition(&mut self) {
+        // A Copy Create Grading before it leaves its source behind.
+        self.dialogs.grading_dialogs.copying = None;
         self.dialogs.grading_dialogs.transition = false;
         self.dialogs.grading_dialogs.points_from = None;
         if self.grading_group().is_none() {
@@ -2722,7 +2727,9 @@ impl OpenCADStudio {
         for link in grading::members_of(doc, g).iter().filter_map(|m| doc.get_entity(*m).and_then(grading::link_of)) {
             gradings += 1;
             count(&mut criteria, &link.criteria);
-            for s in link.styles.iter().filter(|s| !s.is_empty()) {
+            // Measured: Styles Used counts each grading's style (the cut
+            // style), not its fill style.
+            if let Some(s) = link.styles.first().filter(|s| !s.is_empty()) {
                 count(&mut styles, s);
             }
             if let grading::Target::Surface(s) = link.spec.target {
@@ -2950,8 +2957,21 @@ impl OpenCADStudio {
 
     /// The Grading Elevation Editor's rows.
     fn elevation_rows(&self) -> Vec<ElevationRow> {
-        let Some((_, v)) = self.elevation_vertices() else { return Vec::new() };
+        let Some((feature, vertices)) = self.elevation_vertices() else { return Vec::new() };
         let doc = &self.tabs[self.active_tab].scene.session.document;
+        // The rows: the vertices (their index), then where its gradings
+        // turn between cut and fill (no index; measured read only).
+        let mut v: Vec<(f64, c3d::FeatureLineVertex, Option<usize>)> = vertices.iter().enumerate().map(|(k, x)| (x.0, x.1.clone(), Some(k))).collect();
+        for (station, z) in grading::cut_fill_points(doc, feature) {
+            let Some(at) = v.iter().position(|x| x.0 > station) else { continue };
+            if (v[at].0 - station).abs() < 1e-6 || at == 0 || (station - v[at - 1].0).abs() < 1e-6 {
+                continue;
+            }
+            let a = &v[at - 1].1;
+            let t = (station - v[at - 1].0) / (v[at].0 - v[at - 1].0);
+            let point = document::types::Vector3::new(a.point.x + t * (v[at].1.point.x - a.point.x), a.point.y + t * (v[at].1.point.y - a.point.y), z);
+            v.insert(at, (station, c3d::FeatureLineVertex { point, bulge: 0.0, elevation_point: true }, None));
+        }
         let p = usize::try_from(doc.header.linear_unit_precision).unwrap_or(3).min(8);
         let unit = unit_of(doc);
         // The elevation over the Relative to surface.
@@ -2959,7 +2979,7 @@ impl OpenCADStudio {
             Some(s) => grading::surface_elevations(doc, Handle::new(s), &v.iter().map(|x| [x.1.point.x, x.1.point.y]).collect::<Vec<_>>()),
             None => Vec::new(),
         };
-        let grade = |a: &(f64, c3d::FeatureLineVertex), b: &(f64, c3d::FeatureLineVertex)| {
+        let grade = |a: &(f64, c3d::FeatureLineVertex, Option<usize>), b: &(f64, c3d::FeatureLineVertex, Option<usize>)| {
             let run = (b.0 - a.0).abs();
             if run.abs() < 1e-12 { String::new() } else { format!("{:.2}%", (b.1.point.z - a.1.point.z) / run * 100.0) }
         };
@@ -2976,6 +2996,7 @@ impl OpenCADStudio {
                 grade_ahead: v.get(k + 1).map(|n| grade(&v[k], n)).unwrap_or_default(),
                 relative: relative.get(k).copied().flatten().map(|s| format!("{:.p$}{unit}", v[k].1.point.z - s)).unwrap_or_default(),
                 elevation_point: v[k].1.elevation_point,
+                vertex: v[k].2,
             })
             .collect()
     }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use bim_drawing::{compare::*, input::*, output::*};
 use document::Handle;
+#[path = "wire/lines.rs"]
 mod lines;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;

@@ -16189,6 +16189,18 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                     && !name.eq_ignore_ascii_case("byblock")
             };
             add(&mut index.layers, &common.layer);
+            // A reference or dimension on a layer turned off stays drawn
+            // through its block, minus its layer-0 members: an off toggle
+            // must re-expand it, not reuse its memo (#5351).
+            if matches!(entity, EntityType::Insert(_) | EntityType::Dimension(_)) {
+                if let RenderHandles::SelfOnly(handle) | RenderHandles::EditedBlock(handle, _) =
+                    render_handles
+                {
+                    if let Some(target) = index.layers.get_mut(&normalize_name(&common.layer)) {
+                        target.block_users.insert(handle);
+                    }
+                }
+            }
             if is_direct_linetype(&common.linetype) {
                 add(&mut index.linetypes, &common.linetype);
             }

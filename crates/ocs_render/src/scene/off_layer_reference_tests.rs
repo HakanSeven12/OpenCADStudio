@@ -124,3 +124,17 @@ fn layer_0_turned_off_leaves_a_reference_on_another_layer_whole() {
         "the line on layer 0 shows on REF"
     );
 }
+
+#[test]
+fn turning_off_the_layer_of_a_drawn_reference_or_dimension_hides_its_layer_0_members() {
+    for placed in [insert_on("PARTS", "REF"), dimension_on("PARTS", "REF")] {
+        let mut scene = scene_with_parts();
+        scene.add_entity(placed);
+        assert_eq!(layers_seen(&scene), ["PLAIN", "REF"]);
+
+        // #5351: the off toggle came after the first draw.
+        scene.session.document.layers.get_mut("REF").unwrap().flags.off = true;
+        scene.invalidate_layer_visibility(&["REF".to_string()]);
+        assert_eq!(layers_seen(&scene), ["PLAIN"]);
+    }
+}

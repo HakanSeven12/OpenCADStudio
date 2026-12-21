@@ -2041,3 +2041,57 @@ fn a_table_made_shorter_keeps_its_rows_as_high_as_their_text() {
     )));
     fits(&heights(&app, handle), "property");
 }
+
+/// The fixture's document saved as a DWG and opened again.
+fn reopened_from_dwg(app: &OpenCADStudio, name: &str) -> (OpenCADStudio, Handle) {
+    let path = std::env::temp_dir().join(format!("ocs_{name}_{}.dwg", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    crate::io::save(&app.tabs[app.active_tab].scene.session.document, &path).unwrap();
+    let mut app = OpenCADStudio::new_for_test();
+    let p = path.to_string_lossy().replace('\\', "\\\\");
+    let opened = app.automation_op(&format!(r#"{{"op":"open","path":"{p}"}}"#));
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(opened["ok"], true, "{}", opened["error"]);
+    let i = app.active_tab;
+    app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
+    let handle = app.tabs[i]
+        .scene
+        .session
+        .document
+        .entities()
+        .find_map(|e| match e {
+            EntityType::Table(t) => Some(t.common.handle),
+            _ => None,
+        })
+        .expect("the table");
+    (app, handle)
+}
+
+/// A table drawn from the picture of its file snaps where its borders meet,
+/// and at nothing else: no middles, no text insertion points.
+#[test]
+fn a_table_drawn_from_its_picture_snaps_where_its_borders_meet() {
+    use crate::display::wire_model::SnapHint;
+    let (app, _) = fixture("x");
+    let (app, handle) = reopened_from_dwg(&app, "picture_snaps");
+    let scene = &app.tabs[app.active_tab].scene;
+    assert!(
+        table_in(&scene.session.document, handle).block_record_handle.is_some(),
+        "the table is drawn from its picture"
+    );
+    let name = handle.value().to_string();
+    let wires = scene.entity_wires();
+    let mut points: Vec<(i64, i64)> = Vec::new();
+    for wire in wires.iter().filter(|wire| wire.name == name) {
+        assert!(wire.key_vertices.is_empty(), "segment middles are read from these");
+        for (point, hint) in wire.iter_snap_points() {
+            assert!(matches!(hint, SnapHint::Endpoint), "{hint:?} at {point}");
+            points.push((point.x.round() as i64, -point.y.round() as i64));
+        }
+    }
+    points.sort_unstable();
+    let corners: Vec<(i64, i64)> = (0..=4)
+        .flat_map(|column| (0..=3).map(move |row| (column * 20, row * 10)))
+        .collect();
+    assert_eq!(points, corners);
+}

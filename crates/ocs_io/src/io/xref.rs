@@ -322,6 +322,80 @@ mod native_attachment_tests {
     }
 
     #[test]
+    fn matching_xref_dependencies_load_once_and_conflicts_keep_the_previous_geometry() {
+        let guid = "{E5B4A9AF-CF20-4FC9-A30F-FFB20FD987E1}";
+        let (mut host, root, _) = fixture(guid);
+        let mut duplicate = host
+            .file_dependencies
+            .iter()
+            .find(|row| row.feature.eq_ignore_ascii_case("Acad:XRef"))
+            .unwrap()
+            .clone();
+        duplicate.file_name = duplicate.file_name.replace('/', "\\");
+        duplicate.fingerprint_guid = Some(guid.to_ascii_lowercase());
+        duplicate.found_path.clear();
+        host.file_dependencies.push(duplicate);
+        let count = host.file_dependencies.len();
+        let dir = root.join("Tekeningen");
+        let handle = host.block_records.get("grondplan").unwrap().handle;
+        let loaded = resolve_xrefs(&mut host, &dir);
+        assert_eq!(
+            loaded[0].status,
+            XrefStatus::Loaded,
+            "{:?}",
+            loaded[0].diagnostics
+        );
+        assert!(!loaded[0].other_drawing);
+        assert_eq!(host.file_dependencies.len(), count);
+        let lines = |doc: &Document| {
+            doc.entities()
+                .filter_map(|entity| match entity {
+                    EntityType::Line(line) if line.common.owner_handle == handle => {
+                        Some(line.common.handle)
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let keys = [handle].into_iter().collect();
+        let again = resolve_xrefs_for_keys(&mut host, &dir, &keys);
+        assert_eq!(again[0].status, XrefStatus::Loaded);
+        let before = lines(&host);
+        assert_eq!(before.len(), 1);
+        for invalid in [
+            Some("{11111111-2222-3333-4444-555555555555}".to_string()),
+            None,
+            Some("invalid".to_string()),
+        ] {
+            host.file_dependencies.last_mut().unwrap().fingerprint_guid = invalid;
+            let reload = resolve_xrefs_for_keys(&mut host, &dir, &keys);
+            assert_eq!(reload[0].status, XrefStatus::Failed);
+            assert!(reload[0]
+                .diagnostics
+                .iter()
+                .any(|d| d.contains("ambiguous FileDepList")));
+            assert_eq!(lines(&host), before);
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn matching_xref_dependencies_still_warn_about_a_replaced_drawing() {
+        let (mut host, root, _) = fixture("{11111111-2222-3333-4444-555555555555}");
+        let dep = host
+            .file_dependencies
+            .iter()
+            .find(|row| row.feature.eq_ignore_ascii_case("Acad:XRef"))
+            .unwrap()
+            .clone();
+        host.file_dependencies.extend([dep.clone(), dep]);
+        let loaded = resolve_xrefs(&mut host, &root.join("Tekeningen"));
+        std::fs::remove_dir_all(root).unwrap();
+        assert_eq!(loaded[0].status, XrefStatus::Loaded);
+        assert!(loaded[0].other_drawing);
+    }
+
+    #[test]
     fn native_and_dwg_file_dependency_guid_seed_the_same_warning() {
         let (mut host, root, _session) = fixture("{11111111-2222-3333-4444-555555555555}");
         let infos = resolve_xrefs(&mut host, &root.join("Tekeningen"));
@@ -588,6 +662,39 @@ pub fn xref_layer_plot_style(block: Handle, layer: &str) -> Option<String> {
 fn loaded_identities() -> &'static Mutex<HashMap<(String, Handle), String>> {
     static IDS: OnceLock<Mutex<HashMap<(String, Handle), String>>> = OnceLock::new();
     IDS.get_or_init(|| Mutex::new(HashMap::default()))
+}
+
+/// Some exporters repeat the same Acad:XRef row using different slashes.
+/// Only resolve the ambiguity when *every* matching row has the same valid
+/// fingerprint. Keep the document's dependency list intact for round trips.
+fn expected_xref_guid(
+    doc: &Document,
+    record: &document::tables::BlockRecord,
+) -> Result<Option<String>, String> {
+    let error = match document::dwg_xref_fingerprint_guid(doc, record) {
+        Ok(expected) => return Ok(expected),
+        Err(error) => error.to_string(),
+    };
+    let path = record.xref_path.replace('\\', "/");
+    let mut guids = doc
+        .file_dependencies
+        .iter()
+        .filter(|row| {
+            row.feature.eq_ignore_ascii_case("Acad:XRef")
+                && row.file_name.replace('\\', "/").eq_ignore_ascii_case(&path)
+        })
+        .map(|row| {
+            row.fingerprint_guid
+                .as_deref()
+                .and_then(document::ifccad::normalize_ifccad_fingerprint_guid)
+        });
+    let (Some(Some(first)), Some(Some(second))) = (guids.next(), guids.next()) else {
+        return Err(error);
+    };
+    if first != second || guids.any(|guid| guid.as_ref() != Some(&first)) {
+        return Err(error);
+    }
+    Ok(Some(first))
 }
 
 /// Point every dimension reference at an old xref copy to the copy of the
@@ -1636,10 +1743,10 @@ fn merge_xref_reads_with_ifc_upgrades(
         let xref_outcome = {
             xref_outcome.map(|outcome| {
                 outcome.and_then(|outcome| {
-                    if let Some(record) = doc.block_records.iter().find(|r| r.handle == br_handle) {
-                        document::dwg_xref_fingerprint_guid(doc, record)
-                            .map_err(|e| e.to_string())?;
-                    }
+                    let expected = match doc.block_records.iter().find(|r| r.handle == br_handle) {
+                        Some(record) => expected_xref_guid(doc, record)?,
+                        None => None,
+                    };
                     if let Some(session) = session {
                         if !circular_root && session.external_source(br_handle).is_some() {
                             let content = source_content
@@ -1648,13 +1755,13 @@ fn merge_xref_reads_with_ifc_upgrades(
                             session.check_external_source_reload(br_handle, content)?;
                         }
                     }
-                    Ok(outcome)
+                    Ok((outcome, expected))
                 })
             })
         };
         let mut other_drawing = false;
         let (status, diagnostics, read_stats) = match xref_outcome {
-            Some(Ok(outcome)) => {
+            Some(Ok((outcome, expected))) => {
                 let recovered = outcome.stats.recovered()
                     || outcome.stats.skipped_source_records > 0
                     || !outcome.stats.stream_completed
@@ -1688,11 +1795,6 @@ fn merge_xref_reads_with_ifc_upgrades(
                     // re-apply onto the freshly merged layers below. Without this
                     // every reload silently reset frozen/off/color tweaks the
                     // user made on `name|*` layers back to file defaults.
-                    let expected = doc
-                        .block_records
-                        .iter()
-                        .find(|r| r.handle == br_handle)
-                        .and_then(|r| document::dwg_xref_fingerprint_guid(doc, r).ok().flatten());
                     let loaded_guid = match source_content.as_ref() {
                         Some(content) => content.fingerprint_guid().unwrap_or(""),
                         None => &outcome.document.header.fingerprint_guid,

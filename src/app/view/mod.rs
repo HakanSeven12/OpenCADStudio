@@ -896,8 +896,11 @@ pub(crate) fn window_event_with_context(
                     physical().or_else(|| shortcut_key_name(&key, modifiers))
                 }
                 // A keypad digit names its digit whatever the key reports
-                // with Ctrl held (#5046).
-                _ if matches!(&physical_key, keyboard::key::Physical::Code(code) if format!("{code:?}").starts_with("Numpad")) => {
+                // with Ctrl held (#5046). With NumLock off the key is its
+                // navigation key (Ctrl+9 there is Ctrl+PageUp, #5327).
+                _ if !matches!(key, keyboard::Key::Named(_))
+                    && matches!(&physical_key, keyboard::key::Physical::Code(code) if format!("{code:?}").starts_with("Numpad")) =>
+                {
                     physical().or_else(|| shortcut_key_name(&key, modifiers))
                 }
                 _ => shortcut_key_name(&key, modifiers).or_else(physical),

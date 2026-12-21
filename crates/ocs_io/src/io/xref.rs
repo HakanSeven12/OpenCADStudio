@@ -2438,6 +2438,13 @@ fn import_xref_symbols(
         cloned.xref_resolved = false;
         cloned.xref_dependent = false;
         cloned.xref_handle = Handle::NULL;
+        // The dimension text style came in prefixed too (#5338).
+        if let Some(style) = maps.text_styles.get(&cloned.dimtxsty.to_uppercase()) {
+            cloned.dimtxsty = style.clone();
+        }
+        if let Some(&style) = maps.text_style_handles.get(&cloned.dimtxsty_handle) {
+            cloned.dimtxsty_handle = style;
+        }
         doc.dim_styles.add_or_replace(cloned);
         maps.dim_styles.insert(old.to_uppercase(), new);
     }
@@ -2582,7 +2589,21 @@ fn remap_xref_entity(host: &Document, entity: &mut EntityType, maps: &XrefSymbol
             unremapped += null_handle(&mut t.dimension_style_handle);
         }
         // ── Block refs by name ──
-        EntityType::Insert(ins) => rename(&maps.blocks, &mut ins.block_name),
+        EntityType::Insert(ins) => {
+            rename(&maps.blocks, &mut ins.block_name);
+            // The reference's own attributes take the prefixed symbols as
+            // the block's members do (#5338).
+            for a in &mut ins.attributes {
+                rename(&maps.text_styles, &mut a.text_style);
+                if let Some(m) = a.embedded_mtext.as_mut() {
+                    remap_mtext_style(m, maps);
+                }
+                rename(&maps.layers, &mut a.common.layer);
+                if !is_sentinel_linetype(&a.common.linetype) {
+                    rename(&maps.linetypes, &mut a.common.linetype);
+                }
+            }
+        }
         // ── Table: style handles nulled, legacy block refs remapped ──
         EntityType::Table(t) => {
             unremapped += null_handle(&mut t.table_style_handle);

@@ -1,16 +1,9 @@
 //! Adapters between the editing commands and `opencadkernel`'s plane geometry.
 //!
-//! The kernel takes points as `[f64; 2]` and hands tessellation back as
-//! `[f64; 3]`. The commands here grew up passing loose `x, y` scalars and
-//! feeding [`WireModel::points`](crate::scene::model::wire_model::WireModel),
-//! which is `[f32; 3]`. These wrappers absorb that difference in one place so
-//! the maths itself lives once, in the kernel.
-//!
-//! Narrowing to `f32` happens here rather than in the kernel deliberately:
-//! preview wires leave `points_low` empty, so they accept the loss, while the
-//! resident render path splits the `f64` into a high/low pair instead. Only a
-//! caller knows which of the two it is.
+//! For world-space previews, keep the kernel's f64 coordinates through
+//! `WireModel::solid_f64`. Legacy adapters below still narrow to f32.
 
+use document::EntityType;
 use ocs_geom::geom2d::{self, Ellipse};
 
 /// Re-exported unchanged: these already speak in plain `f64`, so there is no
@@ -19,6 +12,18 @@ pub use ocs_geom::geom2d::{arc_parameter, ellipse_closest_parameter, lerp, norma
 
 /// Preview geometry keeps the density the commands have always used.
 const SEGMENTS_PER_RADIAN: f64 = geom2d::DEFAULT_SEGMENTS_PER_RADIAN;
+
+/// Sample in the entity's plane and keep world coordinates intact until
+/// the wire splits each vertex for rendering relative to the camera.
+pub(super) fn entity_wire_pts(e: &EntityType) -> Vec<[f64; 3]> {
+    use crate::entities::{curve::entity_curve, ray::display_points};
+    match e {
+        EntityType::XLine(x) => display_points(x.base_point, x.direction, true),
+        EntityType::Ray(r) => display_points(r.base_point, r.direction, false),
+        _ => entity_curve(e).map(|curve| curve.tessellate(SEGMENTS_PER_RADIAN)),
+    }
+    .unwrap_or_default()
+}
 
 fn narrow(points: Vec<[f64; 3]>) -> Vec<[f32; 3]> {
     points

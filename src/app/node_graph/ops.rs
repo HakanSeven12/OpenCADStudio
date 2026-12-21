@@ -829,11 +829,10 @@ impl AppHost<'_> {
             }),
             "Offset" => {
                 let (Some(entity), Some(distance), Some(side)) =
-                    (self.entity(&a[0]).cloned(), num(&a[1]), point(&a[2]))
+                    (self.entity(&a[0]).cloned(), num(&a[1]), vec3(&a[2]))
                 else {
                     return objects(Vec::new());
                 };
-                let side = glam::Vec3::new(side[0] as f32, side[1] as f32, side[2] as f32);
                 let results = crate::modules::draw::modify::offset::compute_offsets(
                     &entity,
                     distance.abs(),
@@ -1162,4 +1161,25 @@ fn write_text(path: &std::path::Path, contents: &str) -> bool {
     }
     std::fs::read_to_string(path).is_ok_and(|current| current == contents)
         || std::fs::write(path, contents).is_ok()
+}
+
+#[test]
+fn offset_node_keeps_the_side_point_at_survey_coordinates() {
+    let mut app = crate::app::OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    let (x, y) = (6_521_454.125, 6_596_871.125);
+    let line = document::entities::Line::from_coords(x, y, 0.0, x + 1.0, y, 0.0);
+    let source = app.tabs[i].scene.add_entity(EntityType::Line(line));
+    let mut host = AppHost {
+        app: &mut app,
+        i,
+        tasks: Vec::new(),
+    };
+    let args = [object(source), number(0.2), point_value([x, y + 0.04, 0.0])];
+    let result = host.op(1, resolve("Offset").unwrap(), &args);
+    let Some(EntityType::Line(copy)) = host.entity(&result[0][0]) else {
+        panic!("expected an offset line");
+    };
+    assert!((copy.start.y - (y + 0.2)).abs() < 1e-8);
 }

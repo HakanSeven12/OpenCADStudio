@@ -985,12 +985,22 @@ fn start_stretch(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
             let win_min = glam::DVec3::new(min_x, min_y, 0.0);
             let win_max = glam::DVec3::new(max_x, max_y, 0.0);
 
-            let touches = |h: document::Handle| -> bool {
-                aabb_by_handle.get(&h).is_some_and(|boxes| {
-                    boxes.iter().any(|[x0, y0, x1, y1]| {
-                        *x0 <= max_x && *x1 >= min_x && *y0 <= max_y && *y1 >= min_y
-                    })
-                })
+            let overlaps = |[x0, y0, x1, y1]: [f64; 4]| {
+                x0 <= max_x && x1 >= min_x && y0 <= max_y && y1 >= min_y
+            };
+            let touches = |h: document::Handle| {
+                // A rounded display box can miss a small crossing window by
+                // centimetres. Check the model before inferring a whole pick.
+                aabb_by_handle
+                    .get(&h)
+                    .is_some_and(|boxes| boxes.iter().copied().any(overlaps))
+                    || app.tabs[i]
+                        .scene
+                        .session
+                        .document
+                        .get_entity(h)
+                        .and_then(crate::scene::entity_world_aabb_f64)
+                        .is_some_and(overlaps)
             };
 
             if handles.iter().any(|h| touches(*h)) {

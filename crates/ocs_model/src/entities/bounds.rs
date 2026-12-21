@@ -28,8 +28,19 @@ pub fn entities_lower_left_by_bbox(
         let bb = match e {
             document::EntityType::Insert(insert) => insert_bounds(doc, insert, &mut blocks, 0)
                 .unwrap_or_else(|| e.as_entity().bounding_box()),
-            _ => acis_entity_bounds(e).unwrap_or_else(|| e.as_entity().bounding_box()),
+            _ => {
+                let (lo, hi) = entity_bounds(e);
+                document::types::BoundingBox3D::new(
+                    document::types::Vector3::new(lo[0], lo[1], lo[2]),
+                    document::types::Vector3::new(hi[0], hi[1], hi[2]),
+                )
+            }
         };
+        // A region with an empty body (and any entity that does not measure
+        // itself) reports the all-zero default box, not a place.
+        if is_default_box(&bb) {
+            continue;
+        }
         let lo = glam::DVec3::new(bb.min.x, bb.min.y, bb.min.z);
         if lo.x.is_finite() && lo.y.is_finite() && lo.z.is_finite() {
             min = min.min(lo);

@@ -32,7 +32,9 @@
 //! `ops.commands@1` (S07) answers the calling
 //! plugin's own declared commands, parsed and validated once when the
 //! plugin loaded; the helpers behind it serve the bridge reads
-//! `plugin_commands` and `plugin_command`. Operations are added here per
+//! `plugin_commands` and `plugin_command`. The read `solid.boundary@1` (API v82,
+//! `plugin::solid_boundary`) answers the faces and edges of a solid under the
+//! same read grants. Operations are added here per
 //! stage; each brings
 //! its argument schema, its caps, its tests and its check of the calling
 //! plugin's rights.
@@ -139,6 +141,7 @@ pub(crate) fn invoke(
             let mut budget = crate::plugin::grants::ReadBudget::new(context.plugin_id, generation, grants);
             crate::plugin::reads::entity_list(document, revision, &mut budget, request)
         }
+        ops::OP_SOLID_BOUNDARY => crate::plugin::solid_boundary::solid_boundary(context, request),
         ops::OP_READ_GRANT => crate::plugin::grants::entity_read_grant(context, request),
         ops::OP_CREATE => crate::plugin::writes::entity_create(context, request),
         ops::OP_UPDATE => crate::plugin::updates::entity_update(context, request),

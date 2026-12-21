@@ -227,6 +227,68 @@ fn the_caret_of_a_new_line_stands_clear_of_the_text_above() {
     );
 }
 
+/// A text taller than its cell is typed from the cell's top edge down, in a
+/// box that grows with it; the table itself waits for the end of the edit.
+#[test]
+fn the_typing_box_grows_down_from_the_top_of_the_cell() {
+    for (alignment, flow_up, typed) in
+        [(5, false, "WORD\n"), (2, false, "WORD\n"), (8, false, "WORD\n"), (5, true, "WORD\n")]
+    {
+        let what = format!("alignment {alignment}, flow up {flow_up}");
+        let (mut app, handle) = fixture("PUMP");
+        let i = app.active_tab;
+        if let Some(EntityType::Table(table)) =
+            app.tabs[i].scene.session.document.get_entity_mut(handle)
+        {
+            let style = table.cell_mut(0, 0).unwrap().style.get_or_insert_with(Default::default);
+            style.alignment = alignment;
+            style
+                .property_flags
+                .insert(document::entities::table::CellStylePropertyFlags::ALIGNMENT);
+            if flow_up {
+                let legacy = table.legacy_style_override.get_or_insert_with(Default::default);
+                legacy.flags |= 0x0004;
+                legacy.flow_direction = Some(1);
+            }
+        }
+        assert!(app.open_table_cell_editor(handle, 0, 0), "{what}");
+        let frame = |app: &OpenCADStudio| {
+            let canvas = app.table_cell_canvas().expect("a cell frame");
+            let ys = canvas.corners.map(|p| p.y);
+            let ink = app.mtext_editor.as_ref().unwrap().glyph_boxes.iter().fold(
+                (f32::MAX, f32::MIN),
+                |(top, bottom), b| {
+                    let a = canvas.project(b.xmin, b.ymax).y;
+                    let z = canvas.project(b.xmin, b.ymin).y;
+                    (top.min(a), bottom.max(z))
+                },
+            );
+            let top = ys.into_iter().fold(f32::MAX, f32::min);
+            let bottom = ys.into_iter().fold(f32::MIN, f32::max);
+            (top, bottom, ink, canvas)
+        };
+        let (top, bottom, ink, _) = frame(&app);
+        assert!(ink.0 >= top && ink.1 <= bottom, "{what}: the short text fits its cell");
+        let before = source(&app, handle);
+
+        app.mtext_type(&typed.repeat(60));
+        let (grown_top, grown_bottom, ink, canvas) = frame(&app);
+        assert!((grown_top - top).abs() < 0.01, "{what}: the top edge moved");
+        assert!(grown_bottom > bottom + 1.0, "{what}: the box did not grow");
+        assert!(
+            ink.0 > grown_top && ink.1 < grown_bottom,
+            "{what}: text {ink:?} leaves the box {grown_top}..{grown_bottom}"
+        );
+        let (above, below) = (ink.0 - grown_top, grown_bottom - ink.1);
+        assert!((above - below).abs() < 0.05, "{what}: margins {above} and {below}");
+        // A click in the part below the cell belongs to the text.
+        let x = (canvas.corners[0].x + canvas.corners[1].x) * 0.5;
+        assert!(canvas.contains(iced::Point::new(x, (bottom + grown_bottom) * 0.5)), "{what}");
+        assert!(canvas.fill.is_some_and(|fill| fill.a == 1.0), "{what}: the box is see-through");
+        assert_eq!(source(&app, handle), before, "{what}: the table changed while typing");
+    }
+}
+
 #[test]
 fn tab_enter_and_arrows_move_the_editor_and_highlight() {
     let (mut app, handle) = fixture("first");
@@ -2040,4 +2102,125 @@ fn a_table_made_shorter_keeps_its_rows_as_high_as_their_text() {
         "tbl_height",
     )));
     fits(&heights(&app, handle), "property");
+}
+
+/// The fixture's document saved as a DWG and opened again.
+fn reopened_from_dwg(app: &OpenCADStudio, name: &str) -> (OpenCADStudio, Handle) {
+    let path = std::env::temp_dir().join(format!("ocs_{name}_{}.dwg", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    crate::io::save(&app.tabs[app.active_tab].scene.session.document, &path).unwrap();
+    let mut app = OpenCADStudio::new_for_test();
+    let p = path.to_string_lossy().replace('\\', "\\\\");
+    let opened = app.automation_op(&format!(r#"{{"op":"open","path":"{p}"}}"#));
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(opened["ok"], true, "{}", opened["error"]);
+    let i = app.active_tab;
+    app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
+    let handle = app.tabs[i]
+        .scene
+        .session
+        .document
+        .entities()
+        .find_map(|e| match e {
+            EntityType::Table(t) => Some(t.common.handle),
+            _ => None,
+        })
+        .expect("the table");
+    (app, handle)
+}
+
+/// A table drawn from the picture of its file snaps where its borders meet,
+/// and at nothing else: no middles, no text insertion points.
+#[test]
+fn a_table_drawn_from_its_picture_snaps_where_its_borders_meet() {
+    use crate::display::wire_model::SnapHint;
+    let (app, _) = fixture("x");
+    let (app, handle) = reopened_from_dwg(&app, "picture_snaps");
+    let scene = &app.tabs[app.active_tab].scene;
+    assert!(
+        table_in(&scene.session.document, handle).block_record_handle.is_some(),
+        "the table is drawn from its picture"
+    );
+    let name = handle.value().to_string();
+    let wires = scene.entity_wires();
+    let mut points: Vec<(i64, i64)> = Vec::new();
+    for wire in wires.iter().filter(|wire| wire.name == name) {
+        assert!(wire.key_vertices.is_empty(), "segment middles are read from these");
+        for (point, hint) in wire.iter_snap_points() {
+            assert!(matches!(hint, SnapHint::Endpoint), "{hint:?} at {point}");
+            points.push((point.x.round() as i64, -point.y.round() as i64));
+        }
+    }
+    points.sort_unstable();
+    let corners: Vec<(i64, i64)> = (0..=4)
+        .flat_map(|column| (0..=3).map(move |row| (column * 20, row * 10)))
+        .collect();
+    assert_eq!(points, corners);
+}
+
+/// A word wider than its cell wraps while it is typed as it does in the
+/// finished table; an ordinary MTEXT still lets it run past its width.
+#[test]
+fn a_long_word_wraps_in_the_cell_editor_as_in_the_table() {
+    let lines = |app: &OpenCADStudio| {
+        let mut tops: Vec<i64> = app
+            .mtext_editor
+            .as_ref()
+            .unwrap()
+            .glyph_boxes
+            .iter()
+            .map(|b| (b.local[1] * 1000.0).round() as i64)
+            .collect();
+        tops.sort_unstable();
+        tops.dedup();
+        tops.len()
+    };
+    let word = "ABCDEFGHIJ".repeat(40);
+    let (mut app, handle) = fixture(&word);
+    start(&mut app, handle);
+    assert!(lines(&app) > 1, "the long word stayed on one line");
+    app.rebuild_mtext_preview();
+    assert!(lines(&app) > 1, "a rebuild put the word back on one line");
+    let template = app.table_edit_ui.table_cell_editor.as_ref().unwrap().picture.text.clone();
+    app.mtext_cancel();
+    app.open_mtext_editor(DVec3::ZERO, None, &word, template.height, Some(template));
+    assert_eq!(lines(&app), 1, "an ordinary MTEXT must not break a word");
+}
+
+/// How far the glyphs of a table reach right and down from its corner.
+fn glyph_reach(app: &OpenCADStudio, handle: Handle) -> (f64, f64) {
+    let document = &app.tabs[app.active_tab].scene.session.document;
+    drawn_glyphs(document, table_in(document, handle))
+        .iter()
+        .fold((0.0, 0.0), |(x, y), g| (f64::max(x, g[0]), f64::max(y, -g[1])))
+}
+
+/// A long word typed in a table that came from a DWG stays in its cell, and
+/// the row grows to hold its lines, at once and after the drawing is saved and
+/// opened again.
+#[test]
+fn a_long_word_typed_in_a_table_from_a_dwg_stays_in_its_cell() {
+    let (mut app, handle) = fixture("x");
+    let i = app.active_tab;
+    if let Some(EntityType::Table(t)) = app.tabs[i].scene.session.document.get_entity_mut(handle) {
+        t.cell_mut(0, 1).unwrap().set_text("");
+    }
+    let (mut app, handle) = reopened_from_dwg(&app, "longword_a");
+    start(&mut app, handle);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar("ABCDEFGHIJ".repeat(40))));
+    assert!(app.commit_table_cell_editor());
+    let height = |app: &OpenCADStudio, handle| {
+        table_in(&app.tabs[app.active_tab].scene.session.document, handle).rows[0].height
+    };
+    let row = height(&app, handle);
+    let (right, bottom) = glyph_reach(&app, handle);
+    assert!(row > 10.0, "the row kept its height {row}");
+    assert!(right <= 20.0, "the text runs {right} past its 20 wide cell");
+    assert!(bottom <= row, "the text ends {bottom} down in a row {row} high");
+
+    let (app, handle) = reopened_from_dwg(&app, "longword_b");
+    let row = height(&app, handle);
+    let (right, bottom) = glyph_reach(&app, handle);
+    assert!(right <= 20.0, "after reopening the text runs {right} past its cell");
+    assert!(bottom <= row, "after reopening the text ends {bottom} down in a row {row} high");
 }

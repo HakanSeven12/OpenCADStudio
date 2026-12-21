@@ -1513,48 +1513,11 @@ fn build_defn_from_record(
     let xref_override = (br.flags.is_xref || br.flags.is_xref_overlay || br.name.contains('|'))
         && doc.drawing_variable("XREFOVERRIDE").is_some_and(|value| value.trim() == "1");
 
-    let cap = br.entity_handles.len();
-    let mut subs: Vec<LocalSub> = Vec::with_capacity(cap);
-    // How many subs each member contributed, in member order.
-    let mut produced: Vec<u32> = Vec::with_capacity(cap);
-    if cap >= 128 {
-        let chunks: Vec<(Vec<LocalSub>, Vec<u32>)> = br
-            .entity_handles
-            .par_chunks(64)
-            .map(|chunk| {
-                let mut local = Vec::with_capacity(chunk.len());
-                let mut counts = Vec::with_capacity(chunk.len());
-                for &eh in chunk {
-                    let before = local.len();
-                    append_defn_entity(
-                        doc,
-                        eh,
-                        excluded,
-                        annotation_scale_handle,
-                        all_visible,
-                        anno_scale,
-                        member_scale,
-                        bg_color,
-                        viewport,
-                        depth_map,
-                        solid_snaps,
-                        complex_possible,
-                        &mut local,
-                        display_options,
-                        xref_override,
-                    );
-                    counts.push((local.len() - before) as u32);
-                }
-                (local, counts)
-            })
-            .collect();
-        for (chunk, counts) in chunks {
-            subs.extend(chunk);
-            produced.extend(counts);
-        }
-    } else {
-        for &eh in &br.entity_handles {
-            let before = subs.len();
+    // The picture of a table: its texts are cells', where a word wider than
+    // the cell breaks inside, as it does in a table drawn from its cells.
+    let cells = br.name.get(..2).is_some_and(|start| start.eq_ignore_ascii_case("*T"));
+    let append = |eh: Handle, subs: &mut Vec<LocalSub>| {
+        crate::entities::mtext::laid_out_as_cell_text(cells, || {
             append_defn_entity(
                 doc,
                 eh,
@@ -1568,10 +1531,40 @@ fn build_defn_from_record(
                 depth_map,
                 solid_snaps,
                 complex_possible,
-                &mut subs,
+                subs,
                 display_options,
                 xref_override,
-            );
+            )
+        })
+    };
+
+    let cap = br.entity_handles.len();
+    let mut subs: Vec<LocalSub> = Vec::with_capacity(cap);
+    // How many subs each member contributed, in member order.
+    let mut produced: Vec<u32> = Vec::with_capacity(cap);
+    if cap >= 128 {
+        let chunks: Vec<(Vec<LocalSub>, Vec<u32>)> = br
+            .entity_handles
+            .par_chunks(64)
+            .map(|chunk| {
+                let mut local = Vec::with_capacity(chunk.len());
+                let mut counts = Vec::with_capacity(chunk.len());
+                for &eh in chunk {
+                    let before = local.len();
+                    append(eh, &mut local);
+                    counts.push((local.len() - before) as u32);
+                }
+                (local, counts)
+            })
+            .collect();
+        for (chunk, counts) in chunks {
+            subs.extend(chunk);
+            produced.extend(counts);
+        }
+    } else {
+        for &eh in &br.entity_handles {
+            let before = subs.len();
+            append(eh, &mut subs);
             produced.push((subs.len() - before) as u32);
         }
     }

@@ -350,6 +350,12 @@ impl Scene {
                 {
                     let (a, b) =
                         crate::scene::convert::tess::entity_bounds_in(&self.session.document, entity);
+                    // The all-zero box is the default of a member that does
+                    // not measure itself (a region with an empty body): it
+                    // says nothing about where the member is.
+                    if a == [0.0; 3] && b == [0.0; 3] {
+                        continue;
+                    }
                     min = min.min(glam::DVec3::from_array(a));
                     max = max.max(glam::DVec3::from_array(b));
                 }
@@ -375,6 +381,30 @@ mod group_reactor_tests {
     use super::*;
     use document::entities::{EntityType, Line};
     use document::types::Vector3;
+
+    /// A member that measures as the all-zero default box (a region with an
+    /// empty body) does not stretch the group's frame to the origin.
+    #[test]
+    fn whole_group_frame_ignores_a_member_without_extents() {
+        let mut scene = Scene::new();
+        let line = scene.add_entity(EntityType::Line(Line::from_points(
+            Vector3::new(1000.0, 500.0, 0.0),
+            Vector3::new(1010.0, 500.0, 0.0),
+        )));
+        let region =
+            scene.add_entity(EntityType::Region(document::entities::Region::new()));
+        scene.session.document.header.pick_style |= 1;
+        scene.create_group("G".into(), vec![line, region]);
+        scene.session.selection_set.selected.extend([line, region]);
+        let groups = scene.selected_whole_groups();
+        assert_eq!(groups.len(), 1);
+        let (_, min, max) = &groups[0];
+        assert!(
+            min.distance(glam::DVec3::new(1000.0, 500.0, 0.0)) < 1e-6
+                && max.distance(glam::DVec3::new(1010.0, 500.0, 0.0)) < 1e-6,
+            "group frame {min:?} - {max:?}"
+        );
+    }
 
     fn two_lines() -> (Scene, [Handle; 2]) {
         let mut scene = Scene::new();

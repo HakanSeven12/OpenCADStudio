@@ -432,6 +432,7 @@ const CODES: &[(&str, &str, &str)] = &[
     ("draw", "BLOCK", "BC"),
     ("draw", "BEDIT", "BE"),
     ("draw", "ATTEDIT", "AE"),
+    ("home_block_extension", "WBLOCK", "WB"),
     ("home_block_extension", "ATTDEF", "AD"),
     ("home_block_extension", "ATTMAN", "AM"),
     ("home_block_extension", "ATTSYNC", "AS"),

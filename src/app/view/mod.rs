@@ -1502,11 +1502,13 @@ bg={bg_ms:.1}ms n={view_count}"
                 .then(|| tab.snap_result.and_then(|s| s.extension_base2))
                 .flatten();
 
-            let show_grips = tab.active_cmd.is_none()
-                || tab
-                    .active_cmd
-                    .as_ref()
-                    .is_some_and(|cmd| cmd.name() == "STRETCH");
+            // The box a table cell is typed in has no grips on it.
+            let show_grips = tab.scene.table_edit.table_cell_editing.is_none()
+                && (tab.active_cmd.is_none()
+                    || tab
+                        .active_cmd
+                        .as_ref()
+                        .is_some_and(|cmd| cmd.name() == "STRETCH"));
 
             // Screen grips with the object they belong to, for the frames.
             let mut owned_grips: Vec<(
@@ -3968,6 +3970,7 @@ bg={bg_ms:.1}ms n={view_count}"
                             x,
                             y,
                             height: ed.height_value() as f32,
+                            fill: None,
                             corners: [
                                 point(left, top),
                                 point(left + width, top),

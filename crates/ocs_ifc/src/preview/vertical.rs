@@ -94,7 +94,7 @@ impl Vertical {
     }
 }
 
-fn center(model: &PlanModel) -> [f64; 2] {
+pub(super) fn center(model: &PlanModel) -> [f64; 2] {
     let mut lo = [f64::INFINITY; 2];
     let mut hi = [f64::NEG_INFINITY; 2];
     for b in model

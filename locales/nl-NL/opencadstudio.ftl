@@ -8522,7 +8522,7 @@ ifc2plan =
     .orientation = Kijkrichting
     .reverse = Omkeren
     .looking = Kijkt naar
-    .top-view = Bovenaanzicht · +Y boven
+    .top-view = Bovenaanzicht · sleep de pijlen
     .vertical-origin = Invoegpunt op de middenas bij Z = 0. XREF is alleen beschikbaar voor plattegronden.
     .rotation-hint = Positief draait linksom rond het invoegpunt.
     .invalid-rotation = Vul een geldige rotatiehoek in graden in.

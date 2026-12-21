@@ -173,19 +173,31 @@ pub fn side(index: &PlanIndex, [bottom, top]: [f64; 2]) -> Pixels {
     image.finish(true)
 }
 
-/// Fixed XY locator from actual mesh edges, independent of the viewing direction.
-pub fn top(index: &PlanIndex, right: [f64; 2], radius: f64) -> Pixels {
-    let mut image = Ink::new(640, 640);
-    let [x, y] = right;
-    let scale = 320. / radius;
-    let point = |[u, v]: [f64; 2]| {
-        [
-            320. + (u * x + v * y) * scale,
-            320. - (u * y - v * x) * scale,
-        ]
-    };
-    for edge in index.side_edges() {
-        image.line(edge.map(point), 3);
+/// Plan reference for positioning a vertical drawing. Map the original XY
+/// strokes into the same local frame as the section and mute uncut lines.
+/// This image is independent of the vertical direction and has no CAD use.
+pub fn top(model: &super::PlanModel, strokes: impl Iterator<Item = Stroke>) -> Pixels {
+    let [cx, cy] = super::vertical::center(model);
+    let scale = 240. / super::Vertical::default().radius(model);
+    let mut image = Ink::new(480, 480);
+    let point = |[x, y]: [f64; 2]| [240. + (x - cx) * scale, 240. - (y - cy) * scale];
+    for line in strokes {
+        image.line(line.ends.map(point), if line.cut { 3 } else { 1 });
     }
-    image.finish(true)
+    // A cut must survive downsampling to the small locator at 1x DPI.
+    let mut out = Ink::new(image.width, image.height);
+    for (i, &color) in image.data.iter().enumerate() {
+        if color == 0 {
+            continue;
+        }
+        let (x, y) = (i % image.width, i / image.width);
+        let r = if color == 3 { 2 } else { 1 };
+        for row in y.saturating_sub(r)..=(y + r).min(image.height - 1) {
+            for col in x.saturating_sub(r)..=(x + r).min(image.width - 1) {
+                let v = &mut out.data[row * image.width + col];
+                *v = color.max(*v);
+            }
+        }
+    }
+    out.finish(true)
 }

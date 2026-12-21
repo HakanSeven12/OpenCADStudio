@@ -8525,7 +8525,7 @@ ifc2plan =
     .orientation = View direction
     .reverse = Reverse
     .looking = Looking along
-    .top-view = Top view · +Y up
+    .top-view = Top view · drag arrows to rotate
     .vertical-origin = Insertion on the centre axis at Z = 0. XREF is available for floor plans only.
     .rotation-hint = Positive angles rotate counterclockwise about the insertion point.
     .invalid-rotation = Enter a valid rotation angle in degrees.

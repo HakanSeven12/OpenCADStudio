@@ -350,18 +350,20 @@ impl IfcPlanDialog {
 
     pub fn direction(&mut self, next:Option<crate::ifc_plan::preview::Vertical>){
         let Some(model)=&self.model else{return};
+        let previous_view = self.elevations();
         if let Some(v)=next {
             if self.vertical.is_none(){
                 self.saved_plan=Some((self.height.clone(),self.depth.clone(),self.options.output));
             }
             if self.options.output==Output::Xref {self.options.output=Output::Lines;}
+            let auto_depth = length(&self.depth, 6).is_some_and(|d| (d - (self.span[1] - self.span[0] + 0.01)).abs() < 0.00051);
             self.span=v.range(model);
-            self.radius=v.radius(model);
+            if self.vertical.is_none() { self.radius=v.radius(model); }
             let d=self.span[1]-self.span[0];
             if v.elevation {
                 self.height=format!("{:.3}",self.span[1]+0.001);
                 // The opposite view has the same overall depth. Preserve the user's slab.
-                if !self.vertical.is_some_and(|old| old.elevation && old.angle == v.angle) {
+                if !self.vertical.is_some_and(|old| old.elevation && (old.angle == v.angle || !auto_depth)) {
                     self.depth = format!("{:.3}", d + 0.01);
                 }
             } else if let Some(old)=self.vertical.filter(|old| !old.elevation) {
@@ -377,8 +379,8 @@ impl IfcPlanDialog {
         } else if let Some((height,depth,output))=self.saved_plan.take(){
             self.height=height; self.depth=depth; self.options.output=output;
         }
+        self.preview.redirect(self.vertical, next, previous_view);
         self.vertical=next;
-        self.preview=preview::State::default();
         self.error=None;
     }
 

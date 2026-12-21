@@ -26,6 +26,7 @@ pub enum Change {
 #[derive(Clone, Debug)]
 pub enum Event {
     Direction(Option<Vertical>),
+    Rotate(f64),
     Angle(String),
     ApplyAngle,
     ToggleHeight,
@@ -45,6 +46,7 @@ pub struct Ticket {
     session: Arc<()>,
     revision: u64,
     gesture: u64,
+    orientation: u64,
 }
 
 pub struct Guide {
@@ -57,6 +59,24 @@ pub struct Guide {
 const SIDE_HEIGHT: f32 = 104.;
 
 impl Guide {
+    #[cfg(not(target_arch = "wasm32"))]
+    fn sketch(
+        &self,
+        cut: f64,
+        depth: f64,
+        extent: Option<raster::Extent>,
+        start: Instant,
+    ) -> Option<Picture> {
+        let lines = self.index.sketch(cut, depth).ok()?;
+        let (image, frame) = raster::plan(&lines, extent, false);
+        Some(Picture {
+            frame,
+            image: handle(image),
+            count: lines.len(),
+            elapsed_ms: start.elapsed().as_millis(),
+        })
+    }
+
     /// Leave space for the handles proportional to the displayed interval.
     /// Full height restores any model geometry below the current view.
     fn range(&self, d: &IfcPlanDialog) -> [f64; 2] {
@@ -128,13 +148,65 @@ pub struct Picture {
 
 #[derive(Clone, Debug)]
 pub enum Outcome {
-    Guide(Option<Arc<Guide>>),
+    Guide(Option<Arc<Guide>>, Option<Picture>),
     Sketch(Option<Picture>),
     Exact(Result<(Picture, Arc<Full>), String>),
 }
 
+#[derive(Clone, Default)]
+pub struct Reference {
+    plan: Option<Arc<Full>>,
+    guide: Option<Arc<Guide>>,
+    view: Option<(f64, f64)>,
+    image: Option<image::Handle>,
+}
+
+impl Reference {
+    fn job(&mut self) -> Self {
+        Self {
+            plan: self.plan.take(),
+            guide: self.guide.take(),
+            view: self.view,
+            image: self.image.clone(),
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Reference {
+    fn render(self, model: &PlanModel) -> image::Handle {
+        if let Some(image) = self.image {
+            return image;
+        }
+        if let Some(plan) = self.plan.filter(|p| !p.is_empty()) {
+            return handle(raster::top(model, plan.strokes()));
+        }
+        // Switching before the floor plan has finished must also work.
+        // Reuse its index, or build a temporary one before the upright index.
+        let (cut, depth) = self.view.unwrap_or_else(|| {
+            let z = model
+                .storeys
+                .iter()
+                .map(|s| s.elevation)
+                .min_by(|a, b| a.abs().total_cmp(&b.abs()))
+                .unwrap_or(0.);
+            (z + 1.2, 1.5)
+        });
+        let lines = match self.guide {
+            Some(g) => g.index.sketch(cut, depth),
+            None => preview::index(model).and_then(|i| i.sketch(cut, depth)),
+        };
+        handle(raster::top(model, lines.unwrap_or_default().into_iter()))
+    }
+}
+
 pub enum Job {
-    Prepare(Arc<PlanModel>, Option<Vertical>),
+    Prepare(
+        Arc<PlanModel>,
+        Option<Vertical>,
+        Reference,
+        Option<(f64, f64)>,
+    ),
     Sketch(Arc<Guide>, f64, f64, Option<raster::Extent>),
     Exact(
         Arc<PlanModel>,
@@ -167,15 +239,16 @@ impl Job {
                 elapsed_ms: start.elapsed().as_millis(),
             };
             match (self, reply.await) {
-                (Self::Prepare(..), Ok(Reply::Guide(guide))) => {
-                    Outcome::Guide(guide.map(|(pixels, full_range)| {
+                (Self::Prepare(..), Ok(Reply::Guide(guide))) => Outcome::Guide(
+                    guide.map(|(pixels, full_range)| {
                         Arc::new(Guide {
                             side: handle(pixels),
                             full_range,
                         })
-                    }))
-                }
-                (Self::Prepare(..), _) => Outcome::Guide(None),
+                    }),
+                    None,
+                ),
+                (Self::Prepare(..), _) => Outcome::Guide(None, None),
                 (Self::Sketch(..), Ok(Reply::Sketch(frame))) => Outcome::Sketch(frame.map(picture)),
                 (Self::Sketch(..), _) => Outcome::Sketch(None),
                 (Self::Exact(model, cut, depth, _, _), Ok(Reply::Exact(frame, result))) => {
@@ -196,7 +269,7 @@ fn handle(pixels: raster::Pixels) -> image::Handle {
 impl Job {
     pub fn run(self) -> Outcome {
         let failed = match &self {
-            Self::Prepare(..) => Outcome::Guide(None),
+            Self::Prepare(..) => Outcome::Guide(None, None),
             Self::Sketch(..) => Outcome::Sketch(None),
             Self::Exact(..) => Outcome::Exact(Err(crate::tr!("ifc2plan", "failed"))),
         };
@@ -206,33 +279,26 @@ impl Job {
     fn calculate(self) -> Outcome {
         let start = Instant::now();
         match self {
-            Self::Prepare(model, vertical) => Outcome::Guide(
-                vertical
+            Self::Prepare(model, vertical, reference, turn) => {
+                let top = vertical.map(|_| reference.render(&model));
+                let guide = vertical
                     .map_or_else(|| preview::index(&model), |v| v.index(&model))
                     .ok()
                     .map(|index| {
                         let full_range = raster::range(&index);
-                        let side = handle(vertical.map_or_else(
-                            || raster::side(&index, full_range),
-                            |v| raster::top(&index, v.right(), v.radius(&model)),
-                        ));
+                        let side = top.unwrap_or_else(|| handle(raster::side(&index, full_range)));
                         Arc::new(Guide {
                             index,
                             side,
                             full_range,
                         })
-                    }),
-            ),
+                    });
+                let picture =
+                    turn.and_then(|(cut, depth)| guide.as_ref()?.sketch(cut, depth, None, start));
+                Outcome::Guide(guide, picture)
+            }
             Self::Sketch(guide, cut, depth, extent) => {
-                Outcome::Sketch(guide.index.sketch(cut, depth).ok().map(|lines| {
-                    let (image, frame) = raster::plan(&lines, extent, false);
-                    Picture {
-                        frame,
-                        image: handle(image),
-                        count: lines.len(),
-                        elapsed_ms: start.elapsed().as_millis(),
-                    }
-                }))
+                Outcome::Sketch(guide.sketch(cut, depth, extent, start))
             }
             Self::Exact(model, cut, depth, extent, vertical) => Outcome::Exact(
                 vertical
@@ -260,6 +326,9 @@ impl Job {
 
 #[derive(Default)]
 pub struct State {
+    reference: Reference,
+    orientation: u64,
+    vertical: bool,
     // An Arc tag cannot collide with an earlier open dialog, even if a
     // previous import reuses the same model, path and drawing.
     session: Arc<()>,
@@ -285,11 +354,48 @@ pub struct State {
 }
 
 impl State {
+    pub(super) fn redirect(
+        &mut self,
+        old: Option<Vertical>,
+        next: Option<Vertical>,
+        view: Option<(f64, f64)>,
+    ) {
+        if next.is_none() {
+            *self = Self::default();
+        } else if old.is_none() {
+            let reference = Reference {
+                plan: self.full.take(),
+                guide: self.guide.take(),
+                view,
+                image: None,
+            };
+            *self = Self {
+                reference,
+                ..Self::default()
+            };
+        } else {
+            // Angles share one preparation slot. A fast pointer can invalidate
+            // an index before it arrives, but never start a queue of indexes.
+            self.orientation += 1;
+            self.revision += 1;
+            self.guide = None;
+            self.have_index = false;
+            self.sketched = false;
+            self.full = None;
+            self.failure = None;
+            self.settled = false;
+            if let Some(p) = &mut self.picture {
+                p.frame = None;
+            }
+        }
+        self.vertical = next.is_some();
+    }
     fn ticket(&self) -> Ticket {
         Ticket {
             session: self.session.clone(),
             revision: self.revision,
             gesture: self.gesture,
+            orientation: self.orientation,
         }
     }
 
@@ -326,7 +432,17 @@ impl State {
                 return None;
             }
             self.sketch_busy = true;
-            return Some(Job::Prepare(model.clone(), vertical));
+            let turn = if self.dragging && vertical.is_some() {
+                self.view
+            } else {
+                None
+            };
+            return Some(Job::Prepare(
+                model.clone(),
+                vertical,
+                self.reference.job(),
+                turn,
+            ));
         }
         let (cut, depth) = self.view?;
         let extent = self.picture.as_ref().and_then(|p| p.frame);
@@ -349,32 +465,49 @@ impl State {
         None
     }
 
+    fn accept_sketch(&mut self, ticket: &Ticket, picture: Option<Picture>) {
+        let current = ticket.revision == self.revision;
+        // The pointer can outrun the renderer. While moving, show
+        // successive frames of this gesture only, still marked as
+        // updating. Never count them as the requested revision.
+        let progressing = self.dragging
+            && ticket.gesture == self.gesture
+            && self.picture_revision.is_none_or(|r| ticket.revision > r);
+        if (current || progressing) && self.full.is_none() {
+            self.sketched = current;
+            if let Some(frame) = picture {
+                self.picture = Some(frame);
+                self.picture_revision = Some(ticket.revision);
+            }
+        }
+    }
+
     fn accept(&mut self, ticket: Ticket, outcome: Outcome) {
         if !Arc::ptr_eq(&self.session, &ticket.session) {
             return;
         }
         let current = ticket.revision == self.revision;
         match outcome {
-            Outcome::Guide(guide) => {
+            Outcome::Guide(guide, picture) => {
+                if let Some(mut pic) = picture {
+                    if !current {
+                        pic.frame = None;
+                    }
+                    self.accept_sketch(&ticket, Some(pic));
+                }
+                if self.vertical {
+                    self.reference.image = guide.as_ref().map(|g| g.side.clone());
+                }
+                self.sketch_busy = false;
+                if ticket.orientation != self.orientation {
+                    return;
+                }
                 self.guide = guide;
                 self.have_index = true;
-                self.sketch_busy = false;
             }
             Outcome::Sketch(picture) => {
                 self.sketch_busy = false;
-                // The pointer can outrun the renderer. While moving, show
-                // successive frames of this gesture only, still marked as
-                // updating. Never count them as the requested revision.
-                let progressing = self.dragging
-                    && ticket.gesture == self.gesture
-                    && self.picture_revision.is_none_or(|r| ticket.revision > r);
-                if (current || progressing) && self.full.is_none() {
-                    self.sketched = current;
-                    if let Some(frame) = picture {
-                        self.picture = Some(frame);
-                        self.picture_revision = Some(ticket.revision);
-                    }
-                }
+                self.accept_sketch(&ticket, picture);
             }
             Outcome::Exact(result) => {
                 self.exact_busy = false;
@@ -405,6 +538,17 @@ impl IfcPlanDialog {
                 }
                 self.direction(v);
                 Event::Refresh(Change::Release)
+            }
+            Event::Rotate(angle) => {
+                let Some(v) = self.vertical else {
+                    return (None, None);
+                };
+                if angle == v.angle || !angle.is_finite() {
+                    return (None, None);
+                }
+                self.angle_text = angle.to_string();
+                self.direction(Some(Vertical { angle, ..v }));
+                Event::Refresh(Change::Drag)
             }
             Event::Angle(s) => {
                 self.angle_text = s;
@@ -495,7 +639,9 @@ impl IfcPlanDialog {
                 self.preview.drag_range = None;
                 Some(Change::Release)
             }
-            Event::Direction(_) | Event::Angle(_) | Event::ApplyAngle => unreachable!(),
+            Event::Direction(_) | Event::Rotate(_) | Event::Angle(_) | Event::ApplyAngle => {
+                unreachable!()
+            }
             Event::Refresh(c) => Some(c),
         };
         if let Some(change) = change {
@@ -830,7 +976,7 @@ pub(super) fn orientation(d: &IfcPlanDialog, v: Vertical) -> Element<'_, Message
             text(format!(
                 "{}   X {:+.2}   Y {:+.2}",
                 crate::tr!("ifc2plan", "looking"),
-                if y == 0. {0.} else {-y},
+                if y == 0. { 0. } else { -y },
                 x
             ))
             .size(11)
@@ -840,10 +986,10 @@ pub(super) fn orientation(d: &IfcPlanDialog, v: Vertical) -> Element<'_, Message
 }
 
 pub(super) fn locator(d: &IfcPlanDialog) -> Element<'_, Message> {
-    let mut stack = iced::widget::Stack::new().width(Fill).height(138);
-    if let Some(g) = &d.preview.guide {
+    let mut stack = iced::widget::Stack::new().width(Fill).height(160);
+    if let Some(top) = &d.preview.reference.image {
         stack = stack.push(
-            image(g.side.clone())
+            image(top.clone())
                 .width(Fill)
                 .height(Fill)
                 .content_fit(iced::ContentFit::Contain),
@@ -875,6 +1021,94 @@ mod tests {
     }
 
     #[test]
+    fn ifc_vertical_drag_arrows_and_reverse() {
+        use super::super::ImportDialogMsg;
+        use iced::{mouse, Event as Input, Point};
+        use iced_test::simulator::Simulator;
+        for reversed in [false, true] {
+            for sign in [-1., 1.] {
+                let mut d = dialog();
+                d.direction(Some(Vertical {
+                    reversed,
+                    ..Vertical::default()
+                }));
+                let control: Element<'_, Message> =
+                    canvas(locator::Locator(&d)).width(Fill).height(Fill).into();
+                let mut sim =
+                    Simulator::with_size(iced::Settings::default(), (240., 160.), control);
+                let x = sign * 49.;
+                let y = if reversed { 11. } else { -11. };
+                sim.point_at(Point::new(120. + x, 80. + y));
+                sim.simulate([Input::Mouse(mouse::Event::ButtonPressed(
+                    mouse::Button::Left,
+                ))]);
+                let position = Point::new(120. + y, 80. - x);
+                sim.point_at(position);
+                sim.simulate([
+                    Input::Mouse(mouse::Event::CursorMoved { position }),
+                    Input::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+                ]);
+                let events = sim
+                    .into_messages()
+                    .filter_map(|m| match m {
+                        Message::ImportDialog(ImportDialogMsg::IfcPlan(IfcPlanMsg::Preview(e))) => {
+                            Some(e)
+                        }
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>();
+                assert!(matches!(events.last(), Some(Event::Release)), "{events:?}");
+                assert!(
+                    events
+                        .iter()
+                        .any(|e| matches!(e,Event::Rotate(a) if *a==90.)),
+                    "{events:?}"
+                );
+                assert!(!events
+                    .iter()
+                    .any(|e| matches!(e, Event::MoveCut(_) | Event::MoveBottom(_))));
+            }
+        }
+    }
+
+    #[test]
+    fn ifc_vertical_rotation_coalesces_and_blocks_stale_import() {
+        let mut d = dialog();
+        let mut job = d
+            .preview_step(Event::Direction(Some(Vertical::default())))
+            .0;
+        while let Some(t) = job {
+            job = finish(&mut d, t);
+        }
+        let map = d.preview.reference.image.as_ref().unwrap().id();
+        let first = d.preview_step(Event::Rotate(10.)).0.unwrap();
+        for n in 11..=45 {
+            assert!(d.preview_step(Event::Rotate(f64::from(n))).0.is_none());
+            assert!(!d
+                .preview
+                .can_insert(d.model.as_ref().unwrap(), d.elevations().unwrap()));
+        }
+        let newest = finish(&mut d, first).unwrap();
+        assert_eq!(d.preview.status(), "stale");
+        assert!(d.preview.guide.is_none());
+        assert!(finish(&mut d, newest).is_none());
+        assert_eq!(d.preview.status(), "sketch");
+        assert_eq!(d.preview.reference.image.as_ref().unwrap().id(), map);
+        let exact = d.preview_step(Event::Release).0.unwrap();
+        let rotated = d.preview_step(Event::Rotate(72.)).0.unwrap();
+        assert!(finish(&mut d, exact).is_none());
+        assert!(d.preview.full.is_none());
+        assert!(d.preview_step(Event::Release).0.is_none());
+        let mut pending = finish(&mut d, rotated);
+        while let Some(t) = pending {
+            pending = finish(&mut d, t);
+        }
+        assert_eq!(d.preview.status(), "full");
+        assert_eq!(d.vertical.unwrap().angle, 72.);
+        assert_eq!(d.angle_text, "72");
+    }
+
+    #[test]
     fn ifc_vertical_flip_preserves_plane_and_restores_plan() {
         let mut d = dialog();
         d.options.output = super::super::Output::Xref;
@@ -889,7 +1123,9 @@ mod tests {
         let mut job = d.preview_step(Event::Direction(Some(flipped))).0;
         assert_eq!(d.cut_offset(), Some(-0.35));
         assert_ne!(d.options.output, super::super::Output::Xref);
-        assert!(finish(&mut d, old).is_none());
+        assert!(job.is_none());
+        job = finish(&mut d, old);
+        assert!(job.is_some());
         while let Some(task) = job {
             job = finish(&mut d, task);
         }
@@ -902,12 +1138,20 @@ mod tests {
     #[test]
     fn ifc_elevation_flip_preserves_custom_depth() {
         let mut d = dialog();
-        let v = Vertical { elevation: true, ..Vertical::default() };
+        let v = Vertical {
+            elevation: true,
+            ..Vertical::default()
+        };
         d.direction(Some(v));
         d.depth = "1.25".into();
-        d.direction(Some(Vertical { reversed: true, ..v }));
+        d.direction(Some(Vertical {
+            reversed: true,
+            ..v
+        }));
         assert_eq!(d.elevations().unwrap().1, 1.25);
         assert!(d.elevations().unwrap().0 > d.span[1]);
+        d.direction(Some(Vertical { angle: 90., ..v }));
+        assert_eq!(d.elevations().unwrap().1, 1.25);
     }
 
     #[test]
@@ -1144,11 +1388,17 @@ mod tests {
             while let Some(task) = j {
                 j = finish(&mut d, task);
             }
-            println!("view {name} {:?}, span {:?}, frame {:?}, error {:?}",d.elevations(),d.span,d.preview.picture.as_ref().and_then(|p|p.frame),d.preview.failure);
-            if let Some(full)=d.preview.full.as_ref(){
-                println!("first segment {:?}",full.strokes().next().map(|s|s.ends));
+            println!(
+                "view {name} {:?}, span {:?}, frame {:?}, error {:?}",
+                d.elevations(),
+                d.span,
+                d.preview.picture.as_ref().and_then(|p| p.frame),
+                d.preview.failure
+            );
+            if let Some(full) = d.preview.full.as_ref() {
+                println!("first segment {:?}", full.strokes().next().map(|s| s.ends));
             }
-            assert_eq!(d.preview.status(), "full", "{name} {:?}",d.preview.failure);
+            assert_eq!(d.preview.status(), "full", "{name} {:?}", d.preview.failure);
             snapshot(&d, name);
         }
     }

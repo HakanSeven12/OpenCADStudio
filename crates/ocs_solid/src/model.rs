@@ -445,6 +445,27 @@ mod tests {
         assert!((low[0] + 4.0).abs() < 1e-9, "{low:?}");
     }
 
+    #[test]
+    fn a_plane_that_misses_a_body_does_not_slice_it() {
+        let cylinder = make_cylinder([300.0, 100.0, 0.0], 50.0, 252.0).unwrap();
+        let across = std::f64::consts::FRAC_1_SQRT_2;
+        // Well clear on either side, touching, and through the corner of the box round it.
+        for (origin, normal) in [
+            ([128.0, 0.0, 0.0], [-1.0, 0.0, 0.0]),
+            ([128.0, 0.0, 0.0], [1.0, 0.0, 0.0]),
+            ([900.0, 0.0, 0.0], [1.0, 0.0, 0.0]),
+            ([250.0, 0.0, 0.0], [1.0, 0.0, 0.0]),
+            ([252.0, 52.0, 0.0], [across, across, 0.0]),
+        ] {
+            assert!(slice(&cylinder, origin, normal).unwrap().is_none(), "{origin:?} {normal:?}");
+        }
+        let whole = volume(&cylinder).unwrap();
+        let (back, front) = slice(&cylinder, [300.0, 0.0, 0.0], [1.0, 0.0, 0.0]).unwrap().unwrap();
+        for half in [back, front] {
+            assert!((volume(&half).unwrap() - 0.5 * whole).abs() < 1e-6 * whole);
+        }
+    }
+
     /// A 600 x 400 x 300 box with a 100 radius hole through it along z.
     fn block_with_hole() -> Brep {
         let block = make_box([0.0; 3], [600.0, 400.0, 300.0]).unwrap();
@@ -512,7 +533,12 @@ pub fn split_by_plane(brep: &Brep, origin: [f64; 3], normal: [f64; 3], reach: f6
     };
     let (body, _) = open(brep)?;
     match solidcore_ops::split::split_body(&body, &tool)? {
-        Some((back, front)) => Ok(Some((record(&back)?, record(&front)?))),
+        Some((back, front)) => {
+            let (back, front) = (record(&back)?, record(&front)?);
+            // Solidcore leaves both parts the whole body when the plane misses it. The parts of
+            // a body really cut lie on opposite sides of the plane, so they are never the same.
+            Ok((back != front).then_some((back, front)))
+        }
         None => Ok(None),
     }
 }

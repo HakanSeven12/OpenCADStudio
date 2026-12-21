@@ -1,0 +1,673 @@
+//! CUTFILLMAP's command line (the panel builds the same line) and what it
+//! draws on a difference surface: the colour ranges, the contour lines, the
+//! difference labels and the legend.
+//!
+//! `CUTFILLMAP FROM "<surface>" TO "<surface>" [NAME "<name>"]
+//! [BOUNDARY <handle>] [SHIFT <d>] [TOLERANCE <d>] [LIMITS <l,l,..>]
+//! [CUTLIMITS <l,..>] [FILLLIMITS <l,..>] [REDHIGH YES|NO]
+//! [CONTOUREVERY <d>] [CONTOURS <v,v,..>]
+//! [GRID <east>[,<north>]] [ROTATION <degrees>]
+//! [ALIGNMENT "<name>" CHAINAGE <d> (OFFSETS <o,o,..> | OFFSETEVERY <d>
+//! WIDTH <d>) [START <ch>] [END <ch>]]
+//! [UNIT M|MM] [DECIMALS <n>] [PLUS YES|NO] [LEVELS YES|NO]
+//! [MARK CROSS|TICK|DOT|NONE] [HEIGHT <h>] [LABELCOLOUR MAP|LAYER]
+//! [LEGEND YES|NO] [AT <x>,<y>] [CSV "<file.csv>"]`
+//!
+//! The difference is TO minus FROM: positive is fill. All distances are in
+//! drawing units. Nothing has a built-in distance: what is not typed is not
+//! drawn (no grid, no contours besides the zero line, no tolerance).
+
+use super::conform::{number, words};
+use super::cutfill::alignment::Alignment;
+use super::cutfill::bands::{Bands, Colour, Colours, Side};
+use super::cutfill::contours::contours;
+use super::cutfill::label_text::{label_text, level_text, LengthUnit, TextSettings};
+use super::cutfill::labels::{labels_grid, labels_road, GridSettings, Label, Offsets, RoadSettings};
+use super::cutfill::quantities::{quantities, Quantities};
+use super::cutfill::table::{table, LabelKind};
+use super::cutfill::Difference;
+use crate::command::{CadCommand, CmdResult, InputKind, SelectionEntity};
+use document::entities::{Circle, Line, Polyline3D, Solid, Text, TextHorizontalAlignment, TextVerticalAlignment, Vertex3DPolyline};
+use document::types::{Color, Vector3};
+use document::{EntityType, Handle};
+use ocs_tin::Tin;
+
+pub const NAME: &str = "CUTFILLMAP";
+
+/// The XDATA application that marks a cut/fill map's surface and the objects
+/// drawn for it.
+pub const APP: &str = "OCS_CUTFILLMAP";
+
+pub const LAYER_ZERO: &str = "CUTFILL-ZERO";
+pub const LAYER_CONTOURS: &str = "CUTFILL-CONTOURS";
+pub const LAYER_LABELS: &str = "CUTFILL-LABELS";
+pub const LAYER_LEGEND: &str = "CUTFILL-LEGEND";
+
+/// The most labels drawn: above this the drawing would be unusable.
+pub const MOST_LABELS: usize = 50_000;
+
+/// The colour steps of each side when no limits are typed.
+const FADE_STEPS: usize = 20;
+
+/// The most typed limits on one side (a surface holds 63 colour ranges).
+const MOST_LIMITS: usize = 30;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mark {
+    #[default]
+    Cross,
+    Tick,
+    Dot,
+    None,
+}
+
+impl Mark {
+    pub const ALL: [Mark; 4] = [Mark::Cross, Mark::Tick, Mark::Dot, Mark::None];
+
+    pub fn keyword(self) -> &'static str {
+        match self {
+            Mark::Cross => "CROSS",
+            Mark::Tick => "TICK",
+            Mark::Dot => "DOT",
+            Mark::None => "NONE",
+        }
+    }
+}
+
+/// The labels beside an alignment.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Road {
+    pub alignment: String,
+    pub spacing: f64,
+    pub offsets: Offsets,
+    /// The chainages as the distance along; none: the alignment's own ends.
+    pub start: Option<f64>,
+    pub end: Option<f64>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Request {
+    pub from: String,
+    pub to: String,
+    pub name: Option<String>,
+    pub boundary: Option<Handle>,
+    pub shift: f64,
+    pub tolerance: f64,
+    pub cut_limits: Vec<f64>,
+    pub fill_limits: Vec<f64>,
+    /// Positive (final above initial) is red; else negative is.
+    pub red_high: bool,
+    pub contour_every: Option<f64>,
+    pub contour_values: Vec<f64>,
+    pub grid: Option<(f64, f64)>,
+    pub rotation: f64,
+    pub road: Option<Road>,
+    pub millimetres: bool,
+    pub decimals: Option<usize>,
+    pub plus: bool,
+    pub levels: bool,
+    pub mark: Mark,
+    pub height: Option<f64>,
+    /// Labels in the colour of their class, else their layer's.
+    pub map_colour: bool,
+    pub legend: bool,
+    pub legend_at: Option<[f64; 2]>,
+    pub csv: Option<String>,
+}
+
+impl Default for Request {
+    fn default() -> Request {
+        Request {
+            from: String::new(),
+            to: String::new(),
+            name: None,
+            boundary: None,
+            shift: 0.0,
+            tolerance: 0.0,
+            cut_limits: Vec::new(),
+            fill_limits: Vec::new(),
+            red_high: true,
+            contour_every: None,
+            contour_values: Vec::new(),
+            grid: None,
+            rotation: 0.0,
+            road: None,
+            millimetres: false,
+            decimals: None,
+            plus: true,
+            levels: false,
+            mark: Mark::Cross,
+            height: None,
+            map_colour: false,
+            legend: true,
+            legend_at: None,
+            csv: None,
+        }
+    }
+}
+
+impl Request {
+    /// The map's name: the typed one, else "<to> - <from>".
+    pub fn map_name(&self) -> String {
+        match self.name.as_deref().map(str::trim) {
+            Some(name) if !name.is_empty() => name.to_string(),
+            _ => format!("{} - {}", self.to, self.from),
+        }
+    }
+}
+
+/// The numbers of a comma separated list.
+pub fn list(keyword: &str, text: &str) -> Result<Vec<f64>, String> {
+    text.split(',').map(str::trim).filter(|t| !t.is_empty()).map(|t| number(keyword, t)).collect()
+}
+
+fn positive(keyword: &str, text: &str) -> Result<f64, String> {
+    Some(number(keyword, text)?).filter(|v| *v > 0.0).ok_or_else(|| format!("{keyword} is a positive number, not \"{text}\"."))
+}
+
+fn yes(keyword: &str, text: &str) -> Result<bool, String> {
+    match text.to_ascii_uppercase().as_str() {
+        "YES" => Ok(true),
+        "NO" => Ok(false),
+        _ => Err(format!("{keyword} is YES or NO, not \"{text}\".")),
+    }
+}
+
+/// Reads a CUTFILLMAP line (its first word the command).
+pub fn parse(command_text: &str) -> Result<Request, String> {
+    let mut r = Request::default();
+    let mut rest = words(command_text)?.into_iter().skip(1);
+    let (mut alignment, mut chainage, mut typed, mut every, mut width, mut start, mut end) = (None, None, Vec::new(), None, None, None, None);
+    while let Some(keyword) = rest.next() {
+        let key = keyword.to_ascii_uppercase();
+        let Some(value) = rest.next() else {
+            return Err(format!("{key} needs a value."));
+        };
+        match key.as_str() {
+            "FROM" => r.from = value,
+            "TO" => r.to = value,
+            "NAME" => r.name = Some(value),
+            "BOUNDARY" => r.boundary = Some(u64::from_str_radix(value.trim(), 16).map(Handle::new).map_err(|_| format!("BOUNDARY is an object's handle, not \"{value}\"."))?),
+            "SHIFT" => r.shift = number(&key, &value)?,
+            "TOLERANCE" => r.tolerance = Some(number(&key, &value)?).filter(|v| *v >= 0.0).ok_or("TOLERANCE is not negative.")?,
+            "LIMITS" => {
+                r.cut_limits = list(&key, &value)?;
+                r.fill_limits = r.cut_limits.clone();
+            }
+            "CUTLIMITS" => r.cut_limits = list(&key, &value)?,
+            "FILLLIMITS" => r.fill_limits = list(&key, &value)?,
+            "REDHIGH" => r.red_high = yes(&key, &value)?,
+            "CONTOUREVERY" => r.contour_every = Some(positive(&key, &value)?),
+            "CONTOURS" => r.contour_values = list(&key, &value)?,
+            "GRID" => {
+                r.grid = Some(match list(&key, &value)?[..] {
+                    [a] if a > 0.0 => (a, a),
+                    [a, b] if a > 0.0 && b > 0.0 => (a, b),
+                    _ => return Err("GRID is a spacing, or an east and a north spacing.".into()),
+                })
+            }
+            "ROTATION" => r.rotation = number(&key, &value)?,
+            "ALIGNMENT" => alignment = Some(value),
+            "CHAINAGE" => chainage = Some(positive(&key, &value)?),
+            "OFFSETS" => typed = list(&key, &value)?,
+            "OFFSETEVERY" => every = Some(positive(&key, &value)?),
+            "WIDTH" => width = Some(number(&key, &value)?),
+            "START" => start = Some(number(&key, &value)?),
+            "END" => end = Some(number(&key, &value)?),
+            "UNIT" => {
+                r.millimetres = match value.to_ascii_uppercase().as_str() {
+                    "MM" => true,
+                    "M" => false,
+                    _ => return Err(format!("UNIT is M or MM, not \"{value}\".")),
+                }
+            }
+            "DECIMALS" => r.decimals = Some(value.trim().parse().ok().filter(|d| *d <= 6).ok_or("DECIMALS is 0 to 6.")?),
+            "PLUS" => r.plus = yes(&key, &value)?,
+            "LEVELS" => r.levels = yes(&key, &value)?,
+            "MARK" => r.mark = Mark::ALL.into_iter().find(|m| m.keyword().eq_ignore_ascii_case(&value)).ok_or("MARK is CROSS, TICK, DOT or NONE.")?,
+            "HEIGHT" => r.height = Some(positive(&key, &value)?),
+            "LABELCOLOUR" => {
+                r.map_colour = match value.to_ascii_uppercase().as_str() {
+                    "MAP" => true,
+                    "LAYER" => false,
+                    _ => return Err(format!("LABELCOLOUR is MAP or LAYER, not \"{value}\".")),
+                }
+            }
+            "LEGEND" => r.legend = yes(&key, &value)?,
+            "AT" => {
+                r.legend_at = Some(match list(&key, &value)?[..] {
+                    [x, y] => [x, y],
+                    _ => return Err("AT is x,y.".into()),
+                })
+            }
+            "CSV" => r.csv = Some(value),
+            _ => return Err(format!("Unknown option \"{keyword}\".")),
+        }
+    }
+    if r.from.is_empty() || r.to.is_empty() {
+        return Err("FROM and TO name the two surfaces.".into());
+    }
+    if r.cut_limits.len() > MOST_LIMITS || r.fill_limits.len() > MOST_LIMITS {
+        return Err(format!("At most {MOST_LIMITS} limits on a side."));
+    }
+    let of_road = chainage.is_some() || !typed.is_empty() || every.is_some() || width.is_some() || start.is_some() || end.is_some();
+    match alignment {
+        Some(alignment) => {
+            let offsets = match (typed.is_empty(), every, width) {
+                (false, None, None) => Offsets::List(typed),
+                (true, Some(spacing), Some(width)) => Offsets::Even { spacing, width },
+                _ => return Err("Give OFFSETS, or OFFSETEVERY with WIDTH.".into()),
+            };
+            let spacing = chainage.ok_or("CHAINAGE is the distance between the labels along the alignment.")?;
+            if r.grid.is_some() {
+                return Err("Give GRID or ALIGNMENT, not both.".into());
+            }
+            r.road = Some(Road { alignment, spacing, offsets, start, end });
+        }
+        None if of_road => return Err("Name the ALIGNMENT.".into()),
+        None => {}
+    }
+    Ok(r)
+}
+
+/// What is measured on the two surfaces before anything is drawn.
+#[derive(Debug)]
+pub struct Measured {
+    /// Final minus initial, less the milling shift.
+    pub difference: Difference,
+    pub initial: Tin,
+    pub final_surface: Tin,
+    /// The lowest and highest shifted difference.
+    pub range: (f64, f64),
+}
+
+impl Measured {
+    /// `difference` is final minus initial as the difference surface has it.
+    pub fn new(difference: Tin, initial: Tin, final_surface: Tin, unit: f64, shift: f64) -> Result<Measured, String> {
+        let difference = Difference { tin: difference, unit }.shifted(shift);
+        let range = difference.triangles().iter().flatten().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), p| (l.min(p.z), h.max(p.z)));
+        if range.0 > range.1 {
+            return Err("The surfaces share no ground.".into());
+        }
+        Ok(Measured { difference, initial, final_surface, range })
+    }
+}
+
+/// The colour classes: the typed limits, or even steps to the largest
+/// difference on each side (a fade).
+pub fn bands(r: &Request, range: (f64, f64)) -> Result<Bands, String> {
+    let fade = r.cut_limits.is_empty() && r.fill_limits.is_empty();
+    let steps = |most: f64| -> Vec<f64> {
+        let span = most - r.tolerance;
+        if !(span > 0.0) {
+            return Vec::new();
+        }
+        (1..=FADE_STEPS).map(|k| r.tolerance + span * k as f64 / FADE_STEPS as f64).collect()
+    };
+    let (cut, fill) = if fade { (steps(-range.0), steps(range.1)) } else { (r.cut_limits.clone(), r.fill_limits.clone()) };
+    // The library paints cut red and fill blue.
+    let colours = if r.red_high { Colours::default().swapped() } else { Colours::default() };
+    Bands::with_colours(&cut, &fill, r.tolerance, colours).map_err(|e| e.message().to_string())
+}
+
+fn colour(c: Colour) -> Color {
+    Color::Rgb { r: c.red, g: c.green, b: c.blue }
+}
+
+/// The difference surface's elevation ranges: each class's colour from its
+/// lower to its upper difference, on the surface's own elevations (the
+/// shift put back).
+pub fn colour_ranges(r: &Request, measured: &Measured, bands: &Bands) -> Vec<(Color, f64, f64)> {
+    let (low, high) = measured.range;
+    bands
+        .classes()
+        .iter()
+        .filter_map(|c| {
+            // A flat difference still needs a range with some height.
+            let pad = 1e-6;
+            let (from, to) = (c.lower.max(low - pad), c.upper.min(high + pad));
+            (to > from).then(|| (colour(c.colour), from + r.shift, to + r.shift))
+        })
+        .collect()
+}
+
+/// Everything drawn for the map, and what there is to say about it.
+pub struct Drawn {
+    /// Each object with its layer.
+    pub entities: Vec<(&'static str, EntityType)>,
+    pub quantities: Quantities,
+    pub labels: usize,
+    /// Label offsets left out on the inside of a tight curve.
+    pub crossed_over: usize,
+    /// Areas lying exactly at the zero, outlined rather than lined.
+    pub flat_areas: usize,
+    /// The label points as CSV, when asked for.
+    pub table: Option<String>,
+}
+
+fn text(value: String, at: [f64; 2], height: f64, rotation: f64, centred: bool) -> Text {
+    let mut t = Text::with_value(value, Vector3::new(at[0], at[1], 0.0));
+    t.height = height;
+    t.rotation = rotation;
+    if centred {
+        t.horizontal_alignment = TextHorizontalAlignment::Center;
+        t.vertical_alignment = TextVerticalAlignment::Middle;
+        t.alignment_point = Some(t.insertion_point);
+    }
+    t
+}
+
+fn polyline(points: &[[f64; 3]], closed: bool) -> EntityType {
+    let mut line = Polyline3D::new();
+    line.vertices = points.iter().map(|p| Vertex3DPolyline::new(Vector3::new(p[0], p[1], p[2]))).collect();
+    line.flags.closed = closed;
+    EntityType::Polyline3D(line)
+}
+
+/// The contour values to draw besides the zero line.
+fn contour_values(r: &Request, range: (f64, f64)) -> Result<Vec<f64>, String> {
+    let mut values = r.contour_values.clone();
+    if let Some(every) = r.contour_every {
+        let (from, to) = ((range.0 / every).ceil(), (range.1 / every).floor());
+        if !(to - from < 2000.0) {
+            return Err("That contour interval would give more than 2000 levels.".into());
+        }
+        let (from, to) = (from as i64, to as i64);
+        values.extend((from..=to).map(|k| k as f64 * every));
+    }
+    values.retain(|v| v.abs() > 1e-9);
+    values.sort_by(f64::total_cmp);
+    values.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    Ok(values)
+}
+
+impl Request {
+    pub fn text_settings(&self, unit: f64) -> TextSettings {
+        TextSettings {
+            metres_per_unit: unit,
+            unit: if self.millimetres { LengthUnit::Millimetres } else { LengthUnit::Metres },
+            decimals: self.decimals.unwrap_or(if self.millimetres { 0 } else { 3 }),
+            plus: self.plus,
+            level_decimals: 3,
+        }
+    }
+
+    /// The label grid, its points on round coordinates.
+    fn grid_settings(&self, spacing: (f64, f64)) -> GridSettings {
+        GridSettings { spacing_east: spacing.0, spacing_north: spacing.1, rotation_deg: self.rotation, origin_east: 0.0, origin_north: 0.0, boundary: None }
+    }
+
+    fn road_settings(road: &Road) -> RoadSettings {
+        RoadSettings {
+            chainage_spacing: road.spacing,
+            chainage_start: road.start.unwrap_or(f64::MIN),
+            chainage_end: road.end.unwrap_or(f64::MAX),
+            offsets: road.offsets.clone(),
+            boundary: None,
+        }
+    }
+}
+
+/// The label places of `r`, and the offsets left out on tight curves.
+pub fn label_places(r: &Request, measured: &Measured, line: Option<&dyn Alignment>) -> Result<(Vec<Label>, usize), String> {
+    let message = |e: super::cutfill::Error| e.message().to_string();
+    if let Some(spacing) = r.grid {
+        return Ok((labels_grid(&measured.difference, &r.grid_settings(spacing)).map_err(message)?, 0));
+    }
+    let (Some(road), Some(line)) = (&r.road, line) else { return Ok((Vec::new(), 0)) };
+    let placed = labels_road(&measured.difference, line, &Request::road_settings(road)).map_err(message)?;
+    Ok((placed.labels, placed.crossed_over))
+}
+
+/// Draws the map's lines, labels and legend. `line` is the alignment of the
+/// labels, `shown` its chainage as it is written, `height` the text height.
+pub fn draw(r: &Request, measured: &Measured, bands: &Bands, line: Option<&dyn Alignment>, shown: &dyn Fn(f64) -> f64, height: f64) -> Result<Drawn, String> {
+    let settings = r.text_settings(measured.difference.unit);
+    let (places, crossed_over) = label_places(r, measured, line)?;
+    if places.len() > MOST_LABELS {
+        return Err(format!("That would give {} labels; at most {MOST_LABELS} are drawn. Use a wider spacing.", places.len()));
+    }
+    let mut entities: Vec<(&'static str, EntityType)> = Vec::new();
+
+    // Contour lines, at the level of the ground: the final surface where it
+    // is, else the initial one.
+    let design = measured.final_surface.elevations();
+    let ground = measured.initial.elevations();
+    let level = |x: f64, y: f64, difference: f64| design.at(x, y).or_else(|| ground.at(x, y).map(|z| z + difference + r.shift)).unwrap_or(0.0);
+    let draped = |points: &[ocs_tin::Vector3]| -> Vec<[f64; 3]> { points.iter().map(|p| [p.x, p.y, level(p.x, p.y, p.z)]).collect() };
+    let mut values = contour_values(r, measured.range)?;
+    values.insert(0, 0.0);
+    let lines = contours(&measured.difference, &values);
+    for contour in &lines.lines {
+        let zero = contour.value == 0.0;
+        let points = draped(&contour.points);
+        if points.len() < 2 {
+            continue;
+        }
+        let mut drawn = polyline(&points, false);
+        if !zero {
+            drawn.common_mut().color = if (contour.value > 0.0) == r.red_high { colour(Colours::default().cut) } else { colour(Colours::default().fill) };
+        }
+        entities.push((if zero { LAYER_ZERO } else { LAYER_CONTOURS }, drawn));
+        if !zero {
+            // The value, on the middle segment of the line.
+            let k = (points.len() - 1) / 2;
+            let (a, b) = (points[k], points[k + 1]);
+            let rotation = super::cutfill::labels::text_rotation([b[0] - a[0], b[1] - a[1]]).to_radians();
+            let value = label_text(contour.value, &settings);
+            entities.push((LAYER_CONTOURS, EntityType::Text(text(value, [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0], height, rotation, true))));
+        }
+    }
+    let mut flat_areas = 0;
+    for flat in &lines.flats {
+        for area in &flat.areas {
+            flat_areas += usize::from(flat.value == 0.0);
+            let layer = if flat.value == 0.0 { LAYER_ZERO } else { LAYER_CONTOURS };
+            for ring in std::iter::once(&area.outer).chain(&area.holes) {
+                entities.push((layer, polyline(&draped(ring), true)));
+            }
+        }
+    }
+
+    // Labels.
+    let difference = measured.difference.elevations();
+    for place in &places {
+        let Some(value) = difference.at(place.east, place.north) else { continue };
+        let rotation = place.rotation_deg.to_radians();
+        let (sin, cos) = rotation.sin_cos();
+        let at = |u: f64, v: f64| [place.east + u * cos - v * sin, place.north + u * sin + v * cos];
+        let mut mine: Vec<EntityType> = Vec::new();
+        let stroke = |a: [f64; 2], b: [f64; 2]| EntityType::Line(Line::from_coords(a[0], a[1], 0.0, b[0], b[1], 0.0));
+        let arm = height * 0.4;
+        match r.mark {
+            Mark::Cross => {
+                mine.push(stroke(at(-arm, 0.0), at(arm, 0.0)));
+                mine.push(stroke(at(0.0, -arm), at(0.0, arm)));
+            }
+            Mark::Tick => mine.push(stroke(at(0.0, -arm), at(0.0, arm))),
+            Mark::Dot => mine.push(EntityType::Circle(Circle::from_coords(place.east, place.north, 0.0, height * 0.1))),
+            Mark::None => {}
+        }
+        mine.push(EntityType::Text(text(label_text(value, &settings), at(height * 0.3, height * 0.3), height, rotation, false)));
+        if r.levels {
+            if let (Some(from), Some(to)) = (ground.at(place.east, place.north), design.at(place.east, place.north)) {
+                mine.push(EntityType::Text(text(level_text(to, &settings), at(height * 0.3, -height * 1.3), height * 0.8, rotation, false)));
+                mine.push(EntityType::Text(text(level_text(from, &settings), at(height * 0.3, -height * 2.4), height * 0.8, rotation, false)));
+            }
+        }
+        if r.map_colour {
+            let class = colour(bands.classes()[bands.class_of(value)].colour);
+            for e in &mut mine {
+                e.common_mut().color = class;
+            }
+        }
+        entities.extend(mine.into_iter().map(|e| (LAYER_LABELS, e)));
+    }
+
+    let quantities = quantities(&measured.difference, bands);
+    if r.legend {
+        let at = r.legend_at.unwrap_or_else(|| {
+            let b = measured.difference.bounds().unwrap_or([0.0; 4]);
+            [b[2] + height * 6.0, b[3]]
+        });
+        legend(r, bands, &quantities, &settings, measured.range, at, height, &mut entities);
+    }
+
+    let table = r.csv.as_ref().map(|_| {
+        let kind = if r.road.is_some() { LabelKind::Road } else { LabelKind::Grid };
+        let written: Vec<Label> = places.iter().cloned().map(|mut p| {
+            p.chainage = p.chainage.map(shown);
+            p
+        }).collect();
+        // The shift is off the difference already; the table takes it off
+        // the levels' difference itself.
+        table(&written, kind, &measured.initial, &measured.final_surface, r.shift, &settings)
+    });
+    Ok(Drawn { entities, quantities, labels: places.len(), crossed_over, flat_areas, table })
+}
+
+/// The colour bar with its limits, and the areas and volumes, at `at` (its
+/// top left corner). A fade lists no quantity per step.
+#[allow(clippy::too_many_arguments)]
+fn legend(r: &Request, bands: &Bands, q: &Quantities, settings: &TextSettings, range: (f64, f64), at: [f64; 2], height: f64, out: &mut Vec<(&'static str, EntityType)>) {
+    let fade = r.cut_limits.is_empty() && r.fill_limits.is_empty();
+    let row = if fade { height * 0.6 } else { height * 2.0 };
+    let width = height * 3.0;
+    let mut y = at[1];
+    let mut texts: Vec<EntityType> = Vec::new();
+    let mut line = |y: f64, x: f64, value: String| texts.push(EntityType::Text(text(value, [x, y], height, 0.0, false)));
+    line(y, at[0], format!("{} - {}", r.to, r.from));
+    y -= height * 1.8;
+    if r.shift != 0.0 {
+        line(y, at[0], format!("zero at {}", label_text(r.shift, settings)));
+        y -= height * 1.8;
+    }
+    let mut boxes = Vec::new();
+    let classes = bands.classes();
+    // The highest differences on top.
+    let shown: Vec<usize> = (0..classes.len()).rev().filter(|k| classes[*k].upper.min(range.1) > classes[*k].lower.max(range.0) || !fade).collect();
+    for (n, k) in shown.iter().enumerate() {
+        let class = &classes[*k];
+        let bottom = y - row;
+        let corner = |x: f64, y: f64| Vector3::new(x, y, 0.0);
+        let mut square = Solid::new(corner(at[0], bottom), corner(at[0] + width, bottom), corner(at[0], y), corner(at[0] + width, y));
+        square.common.color = colour(class.colour);
+        boxes.push(EntityType::Solid(square));
+        let tx = at[0] + width + height;
+        if !fade {
+            let (lower, upper) = (class.lower, class.upper);
+            let limits = match (lower.is_finite(), upper.is_finite()) {
+                (true, true) => format!("{} .. {}", label_text(lower, settings), label_text(upper, settings)),
+                (false, _) => format!("< {}", label_text(upper, settings)),
+                _ => format!("> {}", label_text(lower, settings)),
+            };
+            let measured = &q.classes[*k];
+            line(bottom + height * 0.5, tx, format!("{limits}   {:.1} m2   {:.2} m3", measured.area, measured.volume.abs()));
+        } else {
+            let edge = if n == 0 {
+                Some(range.1)
+            } else if n + 1 == shown.len() {
+                Some(range.0)
+            } else if class.side == Side::Within {
+                Some(0.0)
+            } else {
+                None
+            };
+            if let Some(v) = edge {
+                line(bottom, tx, label_text(v, settings));
+            }
+        }
+        y = bottom;
+    }
+    y -= height * 2.0;
+    let t = q.totals;
+    for value in [
+        format!("Cut {:.2} m3 over {:.1} m2", t.cut_volume, t.cut_area),
+        format!("Fill {:.2} m3 over {:.1} m2", t.fill_volume, t.fill_area),
+        format!("Net {:+.2} m3", t.net()),
+    ] {
+        line(y, at[0], value);
+        y -= height * 1.8;
+    }
+    out.extend(boxes.into_iter().chain(texts).map(|e| (LAYER_LEGEND, e)));
+}
+
+/// Hands the picked boundary back to the panel; alone, it comes back as it
+/// was.
+pub const PICKED: &str = "_CUTFILLMAP_PICKED";
+
+/// The boundary the panel steps aside for, ended by Enter.
+#[derive(Default)]
+pub struct BoundaryPickCommand {
+    picked: Option<Handle>,
+}
+
+/// Whether an object can limit a cut/fill map: a closed polyline.
+pub fn is_boundary(entity: &EntityType) -> bool {
+    super::surface_offset::is_outline(entity) && !matches!(entity, EntityType::Circle(_))
+}
+
+impl CadCommand for BoundaryPickCommand {
+    fn name(&self) -> &'static str {
+        NAME
+    }
+
+    fn prompt(&self) -> String {
+        crate::t!("Select the closed boundary, then press Enter:").into_owned()
+    }
+
+    fn input_kind(&self) -> InputKind {
+        InputKind::Point
+    }
+
+    fn on_point(&mut self, _pt: glam::DVec3) -> CmdResult {
+        CmdResult::NeedPoint
+    }
+
+    fn on_enter(&mut self) -> CmdResult {
+        let handle = self.picked.map(|h| format!(" {:X}", h.value())).unwrap_or_default();
+        CmdResult::Dispatch(format!("{PICKED}{handle}"))
+    }
+
+    fn on_escape(&mut self) -> CmdResult {
+        CmdResult::Dispatch(PICKED.into())
+    }
+
+    fn selection_entities(&self) -> Option<&dyn crate::command::SelectionEntities> {
+        Some(self)
+    }
+
+    fn selection_entities_mut(&mut self) -> Option<&mut dyn crate::command::SelectionEntities> {
+        Some(self)
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for BoundaryPickCommand {
+    fn is_selection_gathering(&self) -> bool {
+        true
+    }
+    fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
+        CmdResult::NeedPoint
+    }
+}
+
+impl crate::command::SelectionEntities for BoundaryPickCommand {
+    fn needs_selection_entities(&self) -> bool {
+        true
+    }
+    fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {
+        self.picked = entities.iter().find(|e| is_boundary(&e.entity)).map(|e| e.handle);
+    }
+}
+
+#[cfg(test)]
+#[path = "cutfill_map_tests.rs"]
+mod tests;

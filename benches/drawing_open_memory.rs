@@ -226,7 +226,8 @@ fn main() {
                     input.is_none()
                         && expected.is_none()
                         && output.is_none()
-                        && args.next().is_none(),
+                        // `cargo bench` puts its own `--bench` after ours.
+                        && args.all(|arg| arg == "--bench"),
                     "--self-test must be used alone"
                 );
                 allocator_self_test();

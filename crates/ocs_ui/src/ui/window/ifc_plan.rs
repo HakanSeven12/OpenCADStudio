@@ -166,7 +166,10 @@ pub struct PreviousIfcPlan {
     options: Options,
     filename: String,
     model: Arc<PlanModel>,
-    selected: StoreyChoice,
+    selected: Option<StoreyChoice>,
+    vertical: Option<crate::ifc_plan::preview::Vertical>,
+    saved_plan: Option<(String, String, Output)>,
+    top: Option<iced::widget::image::Handle>,
     height: String,
     depth: String,
     warning: Option<String>,
@@ -295,7 +298,20 @@ impl IfcPlanDialog {
             tab_id: 0,
             document_generation: 0,
         });
-        dialog.selected = Some(previous.selected.clone());
+        dialog.selected = previous.selected.clone();
+        if let Some(v) = previous.vertical {
+            // Restore the floor-plan inputs first. A vertical view uses an
+            // offset, not a storey height, and may have no selected level.
+            if let Some((height, depth, output)) = &previous.saved_plan {
+                dialog.height = height.clone();
+                dialog.depth = depth.clone();
+                dialog.options.output = *output;
+            }
+            dialog.direction(Some(v));
+            dialog.options.output = previous.options.output;
+            dialog.angle_text = v.angle.to_string();
+            dialog.preview.reference.image = previous.top.clone();
+        }
         dialog.height = previous.height.clone();
         dialog.depth = previous.depth.clone();
         dialog.warning = previous.warning.clone();
@@ -329,7 +345,7 @@ impl IfcPlanDialog {
     }
 
     pub fn previous(&self) -> Option<PreviousIfcPlan> {
-        if self.vertical.is_some(){ return None; }
+        if self.vertical.is_none() && self.selected.is_none() { return None; }
         Some(PreviousIfcPlan {
             #[cfg(target_arch = "wasm32")]
             worker: self.worker.clone(),
@@ -341,7 +357,10 @@ impl IfcPlanDialog {
             options: self.options.clone(),
             filename: self.filename.clone(),
             model: self.model.clone()?,
-            selected: self.selected.clone()?,
+            selected: self.selected.clone(),
+            vertical: self.vertical,
+            saved_plan: self.saved_plan.clone(),
+            top: self.preview.reference.image.clone(),
             height: self.height.clone(),
             depth: self.depth.clone(),
             warning: self.warning.clone(),

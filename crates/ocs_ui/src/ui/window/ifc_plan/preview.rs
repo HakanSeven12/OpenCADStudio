@@ -158,7 +158,7 @@ pub struct Reference {
     plan: Option<Arc<Full>>,
     guide: Option<Arc<Guide>>,
     view: Option<(f64, f64)>,
-    image: Option<image::Handle>,
+    pub(super) image: Option<image::Handle>,
 }
 
 impl Reference {
@@ -326,7 +326,7 @@ impl Job {
 
 #[derive(Default)]
 pub struct State {
-    reference: Reference,
+    pub(super) reference: Reference,
     orientation: u64,
     vertical: bool,
     // An Arc tag cannot collide with an earlier open dialog, even if a
@@ -1018,6 +1018,24 @@ mod tests {
     }
     fn finish(d: &mut IfcPlanDialog, job: (Ticket, Job)) -> Option<(Ticket, Job)> {
         d.preview_step(Event::Finished(job.0, job.1.run())).0
+    }
+
+    #[test]
+    fn ifc_vertical_reopen_keeps_plan_settings_separate() {
+        let mut d = dialog();
+        d.height = "1.35".into();
+        d.depth = "2.75".into();
+        let original = d.elevations().unwrap();
+        let v = Vertical { angle: 62.5, reversed: true, elevation: false };
+        d.direction(Some(v));
+        d.height = "-0.25".into();
+        d.depth = "4.20".into();
+        let mut reopened = IfcPlanDialog::from_previous(&d.previous().unwrap());
+        assert_eq!(reopened.elevations(), Some((-0.25, 4.2)));
+        assert_eq!(reopened.vertical, Some(v));
+        assert_eq!(reopened.angle_text, "62.5");
+        reopened.direction(None);
+        assert_eq!(reopened.elevations(), Some(original));
     }
 
     #[test]

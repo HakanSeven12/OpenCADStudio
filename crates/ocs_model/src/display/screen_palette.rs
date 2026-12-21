@@ -11,12 +11,15 @@
 //! still shows on white paper) and the dark blues and purples ending in 9 lose
 //! the lift that keeps them visible on a dark one ([`ON_LIGHT`]).
 //!
-//! Those entries reach the background adaptation (`adapt_to_bg`, and the
-//! shaders' `resolve_bg` through `src/shaders/screen_palette.wgsl`) with a
-//! mark: their green is lowered by `(entry + 1) * MARK`, a tenth of a display
-//! step at most. A colour chosen by value is a whole number of steps, so the
-//! mark tells an index's screen colour from the same RGB chosen as a true
-//! colour, and the entries that share a colour (129, 139, 149) from each other.
+//! Those entries reach the background adaptation (`adapt_to_bg`) with a mark:
+//! their green is lowered by `(entry + 1) * MARK`, a tenth of a display step
+//! at most. A colour chosen by value is a whole number of steps, so the mark
+//! tells an index's screen colour from the same RGB chosen as a true colour,
+//! and the entries that share a colour (129, 139, 149) from each other.
+//!
+//! The shaders do not read the mark. The background rule of a marked colour
+//! names its entry ([`entry_on_dark`]), and `resolve_bg` takes the colour for
+//! a light background from `src/shaders/screen_palette.wgsl` by that number.
 
 use document::types::aci_to_rgb;
 
@@ -421,12 +424,29 @@ pub fn for_background(rgb: [f32; 3], light: bool) -> Option<[f32; 3]> {
         })
 }
 
+/// The [`ON_LIGHT`] entry `rgb` is the marked screen colour of, on either
+/// background, with that entry's marked colour on a dark one. Index 250, in
+/// black or its grey, is the entry after the last ([`index_250_for`]).
+pub fn entry_on_dark(rgb: [f32; 3]) -> Option<(usize, [f32; 3])> {
+    if index_250_for(rgb, 0.0).is_some() {
+        return Some((ON_LIGHT.len(), marked_250(0.0)));
+    }
+    if !off_step(rgb) {
+        return None;
+    }
+    ON_LIGHT
+        .iter()
+        .enumerate()
+        .find_map(|(entry, (index, on_light))| {
+            let dark = marked(SCREEN[*index as usize], entry);
+            (rgb == dark || rgb == marked(*on_light, entry)).then_some((entry, dark))
+        })
+}
+
 /// True for a colour the background changes: an index's marked screen
 /// colour, on either background.
 pub fn is_marked(rgb: [f32; 3]) -> bool {
-    for_background(rgb, true).is_some()
-        || for_background(rgb, false).is_some()
-        || index_250_for(rgb, 0.0).is_some()
+    entry_on_dark(rgb).is_some()
 }
 
 /// The colour a plot prints for `rgb` drawn by `index`: the index's own RGB
@@ -461,30 +481,45 @@ pub fn plot_rgb(index: u8, rgb: [f32; 3]) -> [f32; 3] {
 mod tests {
     use super::*;
 
-    /// The shaders adapt by their own copy of [`ON_LIGHT`].
+    /// The shaders hold the light colours, one `case` per entry in order.
     #[test]
     fn the_shaders_hold_the_same_palette() {
         let source = include_str!("../../../../src/shaders/screen_palette.wgsl");
-        let rows: Vec<[u8; 3]> = source
-            .split("vec3<f32>(")
+        let rows: Vec<(usize, [u8; 3])> = source
+            .split("case ")
             .skip(1)
             .filter_map(|rest| {
-                let inside = rest.split(')').next()?;
+                let entry = rest.split('u').next()?.parse().ok()?;
+                let inside = rest.split("vec3<f32>(").nth(1)?.split(')').next()?;
                 let values: Vec<u8> = inside
                     .split(',')
                     .map(|v| v.trim().trim_end_matches(".0").parse().ok())
                     .collect::<Option<_>>()?;
-                values.try_into().ok()
+                Some((entry, values.try_into().ok()?))
             })
             .collect();
-        let dark: Vec<[u8; 3]> = ON_LIGHT
+        let light: Vec<(usize, [u8; 3])> = ON_LIGHT
             .iter()
-            .map(|(index, _)| SCREEN[*index as usize])
+            .enumerate()
+            .map(|(entry, (_, rgb))| (entry + 1, *rgb))
             .collect();
-        let light: Vec<[u8; 3]> = ON_LIGHT.iter().map(|(_, rgb)| *rgb).collect();
-        assert_eq!(rows, [dark, light].concat());
-        assert!(source.contains(&format!("{}u", ON_LIGHT.len())));
-        assert!(source.contains("/ 65536.0") && MARK == 1.0 / 65536.0);
+        assert_eq!(rows, light);
+        assert!(source.contains(&format!("entry == {}u", ON_LIGHT.len() + 1)));
+    }
+
+    #[test]
+    fn a_marked_colour_names_its_entry_from_either_background() {
+        for (entry, (index, _)) in ON_LIGHT.iter().enumerate() {
+            let dark = screen_rgb(*index);
+            assert_eq!(entry_on_dark(dark), Some((entry, dark)));
+            assert_eq!(entry_on_dark(screen_rgb_on_light(*index)), Some((entry, dark)));
+        }
+        let black_250 = screen_rgb(250);
+        let grey_250 = index_250_for(black_250, 0.0).unwrap();
+        assert_eq!(entry_on_dark(black_250), Some((ON_LIGHT.len(), black_250)));
+        assert_eq!(entry_on_dark(grey_250), Some((ON_LIGHT.len(), black_250)));
+        assert_eq!(entry_on_dark([1.0; 3]), None);
+        assert_eq!(entry_on_dark([101.0 / 255.0; 3]), None);
     }
 
     /// A mark stays below half a display step, and no two marked colours meet.

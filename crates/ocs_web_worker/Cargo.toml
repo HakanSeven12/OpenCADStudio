@@ -23,3 +23,6 @@ js-sys = "0.3"
 ocs_save = { path = "../ocs_save" }
 sha2 = "0.11"
 wasm-bindgen = "0.2"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+ocs_ifc = { path = "../ocs_ifc" }

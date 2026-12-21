@@ -251,17 +251,22 @@ pub fn write_snapshot(
     if let Some(record) = &previous {
         record.decode()?;
     }
-    write_snapshot_if_unchanged(doc, key, packet, previous.as_ref())
+    let mut candidate = doc.clone();
+    write_candidate(&mut candidate, key, packet, previous.as_ref())?;
+    *doc = candidate;
+    Ok(())
 }
 
 /// The expected record was semantically decoded when its reload guard was
 /// captured. Compare the exact checked bytes before replacing it.
-pub(super) fn write_snapshot_if_unchanged(
-    doc: &mut Document,
+/// Only call on a private candidate that will be discarded on any error.
+pub(super) fn write_candidate(
+    candidate: &mut Document,
     key: Handle,
     packet: &SavedIfcXrefSnapshotV1,
     expected: Option<&StoredSnapshot>,
-) -> Result<(), String> {
+) -> Result<StoredSnapshot, String> {
+    let doc=&*candidate;
     block(doc, key)?;
     if !token(&packet.token) {
         return Err("Invalid IFC XREF token".into());
@@ -284,9 +289,7 @@ pub(super) fn write_snapshot_if_unchanged(
     if actual.as_ref() != expected {
         return Err("IFC snapshot changed before replacement".into());
     }
-    // Work on a private candidate: validation/codec errors never leave half a
-    // dictionary or mismatched handle map in the accepted document.
-    let mut candidate = doc.clone();
+    // The surrounding transaction already owns the rollback boundary.
     let dictionary = match &prior {
         Some((h, _)) => *h,
         None => {
@@ -340,12 +343,32 @@ pub(super) fn write_snapshot_if_unchanged(
     // encode_packet already validated the input. Verify the installed binding,
     // checksum and exact payload without rebuilding the entire comparison graph.
     let installed =
-        read_stored_snapshot(&candidate, key)?.ok_or("IFC snapshot was not installed")?;
+        read_stored_snapshot(candidate, key)?.ok_or("IFC snapshot was not installed")?;
     if installed.token != packet.token || installed.bytes != bytes {
         return Err("Installed IFC snapshot differs from its validated payload".into());
     }
-    *doc = candidate;
-    Ok(())
+    Ok(installed)
+}
+
+// A browser attach has no native reload cache to fill. Compare the final record
+// byte for byte with the validated candidate instead of decoding its whole graph
+// a second time. This proof is never used for existing drawings or reload.
+#[cfg(target_arch="wasm32")]
+#[derive(Debug,Clone,Default)]
+pub struct AttachProof(std::sync::Arc<std::sync::OnceLock<(Handle,StoredSnapshot)>>);
+
+#[cfg(target_arch="wasm32")]
+impl AttachProof {
+    pub(super) fn record(&self, key:Handle, stored:StoredSnapshot)->Result<(),String>{
+        self.0.set((key,stored)).map_err(|_|"Duplicate IFC installation".into())
+    }
+    pub fn verify(&self,doc:&Document,key:Handle)->Result<(),String>{
+        let (expected,record)=self.0.get().ok_or("IFC attachment was not installed")?;
+        if key!=*expected || read_stored_snapshot(doc,key)?.as_ref()!=Some(record) {
+            return Err("Installed IFC reference differs from its verified candidate".into())
+        }
+        Ok(())
+    }
 }
 
 pub fn remove_snapshot(doc: &mut Document, key: Handle) -> Result<(), String> {

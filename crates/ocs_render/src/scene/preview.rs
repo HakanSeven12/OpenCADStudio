@@ -114,6 +114,10 @@ impl Scene {
             if !hovered.is_empty() {
                 self.highlights.hover_generation.hash(&mut hasher);
             }
+            // The halo colours are options of their own.
+            for value in [self.display_settings.selection_color, WireModel::hover()] {
+                value.map(f32::to_bits).hash(&mut hasher);
+            }
             hasher.finish()
         };
         let halo_handles: rustc_hash::FxHashSet<Handle> = self
@@ -133,6 +137,18 @@ impl Scene {
         let target_block = self.content_render_block_handle();
         let annotation_scale = self.displayed_annotation_scale_handle();
         let all_visible = self.annotation_all_visible();
+        // The halo takes its colour from the mask: a selected fill rings in
+        // the selection colour, a hovered one in the hover colour (#5363).
+        let selected_rgb = self.display_settings.selection_color;
+        let hover_rgb = WireModel::hover();
+        let tint = |model: &mut HatchModel, handle: Handle| {
+            let rgb = if self.session.selection_set.selected.contains(&handle) {
+                selected_rgb
+            } else {
+                hover_rgb
+            };
+            model.color = [rgb[0], rgb[1], rgb[2], model.color[3]];
+        };
         // Same visibility and style sync as the resident set, so the tinted
         // copy lands exactly on the fill it covers.
         let mut models: Vec<HatchModel> = halo_handles
@@ -142,16 +158,18 @@ impl Scene {
                 self.hatch_fill_shown(handle, target_block, None, annotation_scale, all_visible)
             })
             .map(|(handle, model)| {
-                self.synced_hatch_model(
+                let mut model = self.synced_hatch_model(
                     handle,
                     model,
                     annotation_scale,
                     None,
                     self.view_state.bg_color,
                     &depth_map,
-                    true,
+                    false,
                 )
-                .1
+                .1;
+                tint(&mut model, handle);
+                model
             })
             .collect();
         let own_ms = crate::perf::elapsed_ms(started);
@@ -170,7 +188,15 @@ impl Scene {
                     && !self.layer_hidden(&common.layer)
             })
             .collect();
-        models.extend(self.selected_insert_hatch_models(&selected_inserts));
+        let (picked_inserts, hovered_inserts): (Vec<Handle>, Vec<Handle>) = selected_inserts
+            .iter()
+            .partition(|handle| self.session.selection_set.selected.contains(handle));
+        for (inserts, rgb) in [(picked_inserts, selected_rgb), (hovered_inserts, hover_rgb)] {
+            models.extend(self.selected_insert_hatch_models(&inserts).into_iter().map(|mut model| {
+                model.color = [rgb[0], rgb[1], rgb[2], model.color[3]];
+                model
+            }));
+        }
         // Selected masks: their area into the halo mask, in the highlight
         // colour (the masks themselves stay the background).
         let selected = &halo_handles;
@@ -180,7 +206,10 @@ impl Scene {
                 .filter(|model| model.entity.is_some_and(|handle| selected.contains(&handle)))
                 .map(|model| {
                     let mut model = model.clone();
-                    model.color = [0.15, 0.55, 1.00, 1.0];
+                    model.color[3] = 1.0;
+                    if let Some(handle) = model.entity {
+                        tint(&mut model, handle);
+                    }
                     model
                 }),
         );

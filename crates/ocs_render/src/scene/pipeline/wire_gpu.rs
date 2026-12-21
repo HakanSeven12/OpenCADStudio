@@ -1035,12 +1035,13 @@ pub fn emit_wire_packed(
 
 /// The colour to upload and its background rule: `1` adapts it to the
 /// background as `adapt_to_bg` does (pure white and black swap by its
-/// luminance, an index's marked screen colour takes its colour for it), `2` paints the
-/// background itself. A colour the rule cannot explain from the recorded raw
-/// one (a highlight, a fade applied after resolution) goes up as it is.
+/// luminance, an index's marked screen colour takes its colour for it, by the
+/// entry [`adapting`] names), `2` paints the background itself. A colour the
+/// rule cannot explain from the recorded raw one (a highlight, a fade applied
+/// after resolution) goes up as it is.
 pub fn bg_rule_of(wire: &WireModel, color: [f32; 4]) -> ([f32; 4], f32) {
     let Some(adapt) = wire.bg_adapt.as_deref() else {
-        return (color, unrecorded_rule(wire, color));
+        return unrecorded_rule(wire, color);
     };
     if color != wire.color || adapt.contrast_bg.is_some() {
         return (color, 0.0);
@@ -1053,10 +1054,27 @@ pub fn bg_rule_of(wire: &WireModel, color: [f32; 4]) -> ([f32; 4], f32) {
     }
     let raw = adapt.raw_color;
     if adapts_from(raw, color) {
-        (raw, 1.0)
+        adapting(raw)
     } else {
         (color, 0.0)
     }
+}
+
+/// Rule `1` for `color` and the colour to upload with it. An index's marked
+/// screen colour goes up as its colour on a dark background with its
+/// `screen_palette` entry, counted from 1, in bits 16-20 of the rule: the
+/// shaders pick the colour for a light background by that number, since the
+/// mark does not survive an 8-bit colour attribute.
+fn adapting(color: [f32; 4]) -> ([f32; 4], f32) {
+    match crate::display::screen_palette::entry_on_dark([color[0], color[1], color[2]]) {
+        Some((entry, [r, g, b])) => ([r, g, b, color[3]], (1 + ((entry as u32 + 1) << 16)) as f32),
+        None => (color, 1.0),
+    }
+}
+
+/// True for a rule that adapts its colour to the background.
+pub fn rule_adapts(rule: f32) -> bool {
+    rule as u32 & 1 != 0
 }
 
 /// True when `color` is what adapting `raw` to some background gives.
@@ -1072,14 +1090,14 @@ fn adapts_from(raw: [f32; 4], color: [f32; 4]) -> bool {
 /// adapting it again by the view's background gives what adapting the raw
 /// colour would, whichever background it was adapted to.
 /// A highlight colour (passed in place of the wire's own) goes up as it is.
-fn unrecorded_rule(wire: &WireModel, color: [f32; 4]) -> f32 {
+fn unrecorded_rule(wire: &WireModel, color: [f32; 4]) -> ([f32; 4], f32) {
     let pure = color[..3] == [1.0f32; 3]
         || color[..3] == [0.0f32; 3]
         || crate::display::screen_palette::is_marked([color[0], color[1], color[2]]);
     if pure && (color == wire.color || wire.text_verts.iter().any(|vertex| vertex.color == color)) {
-        1.0
+        adapting(color)
     } else {
-        0.0
+        (color, 0.0)
     }
 }
 
@@ -1087,7 +1105,7 @@ fn unrecorded_rule(wire: &WireModel, color: [f32; 4]) -> f32 {
 /// raw glyph colour.
 pub fn text_bg_rule_of(wire: &WireModel, index: usize, color: [f32; 4]) -> ([f32; 4], f32) {
     let Some(adapt) = wire.bg_adapt.as_deref() else {
-        return (color, unrecorded_rule(wire, color));
+        return unrecorded_rule(wire, color);
     };
     if adapt.preserve_color
         || adapt.contrast_bg.is_some()
@@ -1099,7 +1117,7 @@ pub fn text_bg_rule_of(wire: &WireModel, index: usize, color: [f32; 4]) -> ([f32
         return (color, 0.0);
     };
     if adapts_from(raw, color) {
-        (raw, 1.0)
+        adapting(raw)
     } else {
         (color, 0.0)
     }
@@ -3230,5 +3248,53 @@ mod grouping_tests {
                 "{count} items over {keys} keys"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod bg_rule_tests {
+    use super::{bg_rule_of, emit_wire_packed, rule_adapts, WireModel};
+    use crate::display::screen_palette::{screen_rgb, screen_rgb_on_light, ON_LIGHT};
+
+    fn line(rgb: [f32; 3]) -> WireModel {
+        WireModel::solid(
+            "line".to_string(),
+            vec![[0.0; 3], [1.0, 0.0, 0.0]],
+            [rgb[0], rgb[1], rgb[2], 1.0],
+            false,
+        )
+    }
+
+    #[test]
+    fn a_palette_colour_goes_up_dark_with_its_entry_in_the_rule() {
+        for (entry, (index, _)) in ON_LIGHT.iter().enumerate() {
+            let [r, g, b] = screen_rgb(*index);
+            let expected = ([r, g, b, 1.0], (1 + ((entry as u32 + 1) << 16)) as f32);
+            for drawn in [screen_rgb(*index), screen_rgb_on_light(*index)] {
+                let wire = line(drawn);
+                assert_eq!(bg_rule_of(&wire, wire.color), expected, "index {index}");
+            }
+            assert!(rule_adapts(expected.1));
+        }
+    }
+
+    #[test]
+    fn colour_7_and_a_colour_by_value_name_no_entry() {
+        let white = line([1.0; 3]);
+        assert_eq!(bg_rule_of(&white, white.color), ([1.0; 4], 1.0));
+        let grey = line([101.0 / 255.0; 3]);
+        assert_eq!(bg_rule_of(&grey, grey.color), (grey.color, 0.0));
+        let black_250 = line(screen_rgb(250));
+        let rule_250 = bg_rule_of(&black_250, black_250.color).1;
+        assert_eq!(rule_250, (1 + (27u32 << 16)) as f32);
+    }
+
+    /// The packed path rounds a colour to 8 bits; the rule still names the entry.
+    #[test]
+    fn a_packed_wire_carries_the_entry_beside_its_8_bit_colour() {
+        let wire = line(screen_rgb(255));
+        let instances = emit_wire_packed(&wire, wire.color, 0.0);
+        assert_eq!(instances[0].color, [255; 4]);
+        assert_eq!(instances[0]._reserved, (1 + (26u32 << 16)) as f32);
     }
 }

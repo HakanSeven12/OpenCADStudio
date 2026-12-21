@@ -522,6 +522,12 @@ impl OpenCADStudio {
         }
         let ifc_attach = crate::io::xref::ifc_slice::is_ifc(std::path::Path::new(&request.path));
         let tracked = matches!(&entity,document::EntityType::Insert(i) if i.common.extended_data.get_record("OPENAEC_IFC_XREF").is_some_and(|r| matches!(r.values.first(),Some(document::xdata::XDataValue::String(v)) if v=="tracked-v1")));
+        #[cfg(target_arch="wasm32")]
+        let (read, proof) = {
+            let mut read=read;
+            let proof=read.as_mut().and_then(crate::io::xref::ifc_slice::watch_attachment);
+            (read,proof)
+        };
         let before = ifc_attach.then(||self.tabs[i].scene.session.document.clone());
         let pending = if ifc_attach { self.push_undo_snapshot(i,"XATTACH"); None }
             else { self.begin_undo(i, "XATTACH", 1, false) };
@@ -544,7 +550,18 @@ impl OpenCADStudio {
         let verified = if tracked {
             let doc = &self.tabs[i].scene.session.document;
             let installed = doc.block_records.get(&name).ok_or_else(||"Missing IFC reference definition".to_owned())
-                .and_then(|b|crate::io::xref::ifc_slice::continuity::storage::verify_installation(doc,b.handle));
+                .and_then(|b| {
+                    use crate::io::xref::ifc_slice::continuity::storage;
+                    #[cfg(target_arch="wasm32")]
+                    {
+                        if let Some(receipt) = proof {
+                            return receipt.verify(doc,b.handle);
+                        }
+                        storage::verify_installation(doc,b.handle).map(drop)
+                    }
+                    #[cfg(not(target_arch="wasm32"))]
+                    storage::verify_installation(doc,b.handle)
+                });
             match installed {
                 Ok(snapshot) => Some(snapshot),
                 Err(error) => {
@@ -610,7 +627,7 @@ impl OpenCADStudio {
         self.refresh_layer_panel();
         let _ = self.commit_entity_handle_with_units(entity, !ignore_units);
         #[cfg(target_arch = "wasm32")]
-        drop(verified);
+        let _ = verified;
         #[cfg(not(target_arch = "wasm32"))]
         if let (Some(verified), Some(base)) = (verified, host.as_deref().and_then(|p| p.parent())) {
             let tab = &mut self.tabs[i];

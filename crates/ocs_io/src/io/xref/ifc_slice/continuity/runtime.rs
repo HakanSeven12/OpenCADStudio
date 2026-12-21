@@ -27,6 +27,8 @@ use std::{
 
 #[derive(Clone, Debug)]
 pub struct PendingReload {
+    #[cfg(target_arch = "wasm32")]
+    pub(in super::super) proof: Option<storage::AttachProof>,
     pub packet: SavedIfcXrefSnapshotV1,
     pub baseline: Option<SavedIfcXrefSnapshotV1>,
     pub view: View,
@@ -202,6 +204,8 @@ pub(crate) fn initial_with_preview(
     Ok((
         outcome,
         PendingReload {
+            #[cfg(target_arch = "wasm32")]
+            proof: None,
             packet: staged.packet,
             baseline: None,
             view: view.tracked(view.profile, token)?,
@@ -245,6 +249,8 @@ pub(in super::super) fn restore_saved(
     let plan = reconcile::bind_lines(plan, &packet, &BTreeSet::new()).ok()?;
     let source = source_document(view.layers, plan, &packet, &diagnostics.messages).ok()?;
     Some((source, PendingReload {
+        #[cfg(target_arch = "wasm32")]
+        proof: None,
         baseline: Some(packet.clone()),
         packet,
         view: view.clone(),
@@ -305,6 +311,8 @@ pub fn prepare(
         Ok((
             out,
             PendingReload {
+                #[cfg(target_arch = "wasm32")]
+                proof: None,
                 packet: next.packet,
                 baseline: Some(previous),
                 view: target,
@@ -347,6 +355,8 @@ pub fn prepare(
         Ok((
             out,
             PendingReload {
+                #[cfg(target_arch = "wasm32")]
+                proof: None,
                 packet: upgrade.next.packet,
                 baseline: Some(upgrade.baseline),
                 view: target,
@@ -897,7 +907,7 @@ pub fn apply(
         );
         retire_keys(pending.view.layers, &mut source, &mut packet, &rejected)?;
     }
-    let (candidate, summary) =
+    let (candidate, summary, _stored) =
         transaction::stage_materialization(doc, block, &guard, &packet, pending.restore_only, |candidate| {
             host::store_references_by_source(candidate, block);
             if pending.bootstrap {
@@ -1027,6 +1037,10 @@ pub fn apply(
                     .len(),
             })
         })?;
+    #[cfg(target_arch = "wasm32")]
+    if let Some(proof) = &pending.proof {
+        proof.record(block, _stored.ok_or("Missing staged IFC snapshot")?)?;
+    }
     transaction::commit_candidate(doc, candidate);
     Ok(Applied::Committed(summary))
 }

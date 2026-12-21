@@ -920,6 +920,7 @@ impl OpenCADStudio {
             PanelId::GradingElevationEditor => {
                 self.dialogs.grading_dialogs.elevations.open = false;
                 self.grading_editor_closed(id);
+                self.elevation_marks();
             }
             PanelId::CommandHistory => {
                 self.panels_shown.show_command_history = false;

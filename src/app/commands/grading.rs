@@ -2276,8 +2276,51 @@ impl OpenCADStudio {
             fill_slope: c.target.cut_fill().then_some(1.0 / c.fill.ratio),
             target_surface: None,
         };
+        // The formats, search order, corner overlap and locks that changed
+        // from the record's.
+        let stored = self.tabs[i].scene.session.document.objects.get(&Handle::new(record)).and_then(arch).and_then(|a| a.grading_criteria());
+        let mut flags = c3d::create::GradingCriteriaFlags::default();
+        if let Some(g) = &stored {
+            let was = criteria_of(c.name.clone(), record, g);
+            let changed = |a: i32, b: i32| (a != b).then_some(a);
+            let format = |s: &Slope| i32::from(s.grade);
+            if c.target.cut_fill() {
+                flags.cut_slope_format = changed(format(&c.cut), format(&was.cut));
+                flags.fill_slope_format = changed(format(&c.fill), format(&was.fill));
+            } else {
+                flags.slope_format = changed(format(&c.slope), format(&was.slope));
+            }
+            if c.target == CriteriaTarget::Surface {
+                flags.search_order = changed(i32::from(!c.cut_first), i32::from(!was.cut_first));
+            }
+            flags.interior_corner_overlap = changed(c.overlap as i32, was.overlap as i32);
+            let value_key = match c.target {
+                CriteriaTarget::Elevation => Some(0x3002),
+                CriteriaTarget::RelativeElevation => Some(0x3003),
+                CriteriaTarget::Distance => Some(0x3004),
+                CriteriaTarget::Surface => None,
+            };
+            let slopes: &[(u16, u16, &Slope, &Slope)] = match c.target.cut_fill() {
+                true => &[(0x3100, 0x3102, &c.cut, &was.cut), (0x3110, 0x3112, &c.fill, &was.fill)],
+                false => &[(0x3120, 0x3122, &c.slope, &was.slope)],
+            };
+            let mut locks = vec![(value_key, c.value_locked, was.value_locked), (Some(0x3060), c.overlap_locked, was.overlap_locked)];
+            if c.target == CriteriaTarget::Surface {
+                locks.push((Some(0x3090), c.search_locked, was.search_locked));
+            }
+            for (f, v, now, before) in slopes {
+                locks.push((Some(*f), now.format_locked, before.format_locked));
+                locks.push((Some(*v), now.value_locked, before.value_locked));
+            }
+            flags.locks = locks.into_iter().filter_map(|(k, now, before)| k.filter(|_| now != before).map(|k| (k, now))).collect();
+        }
         self.push_undo_snapshot(i, "GRADINGTOOLS");
-        match c3d::create::set_grading_criteria_values(&mut self.tabs[i].scene.session.document, Handle::new(record), &values) {
+        let doc = &mut self.tabs[i].scene.session.document;
+        let result = c3d::create::set_grading_criteria_values(doc, Handle::new(record), &values).and_then(|()| match flags == c3d::create::GradingCriteriaFlags::default() {
+            true => Ok(()),
+            false => c3d::create::set_grading_criteria_flags(doc, Handle::new(record), &flags),
+        });
+        match result {
             Ok(()) => self.tabs[i].dirty = true,
             Err(e) => {
                 self.discard_last_undo_entry(i);

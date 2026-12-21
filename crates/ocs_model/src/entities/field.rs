@@ -766,10 +766,18 @@ pub fn common_hosts_field(document: &Document, common: &document::entities::Enti
     let Some(xdict) = common.xdictionary_handle else {
         return false;
     };
-    matches!(
+    if !matches!(
         document.objects.get(&xdict),
         Some(document::objects::ObjectType::Dictionary(d)) if d.get("ACAD_FIELD").is_some()
-    )
+    ) {
+        return false;
+    }
+    // A `_text` container without fields inside is plain text (an attribute
+    // keeps one around its value): nothing in it is a field.
+    match text_container(document, common.handle) {
+        Some((container, _)) => document.fields.values().any(|field| field.owner == container),
+        None => true,
+    }
 }
 
 fn now_utc_julian() -> f64 {

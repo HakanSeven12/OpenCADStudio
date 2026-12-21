@@ -29,8 +29,13 @@ pub(super) const TAB_BAR_ID: &str = "ribbon_tab_bar";
 pub(super) const POPUP_ID: &str = "ribbon_minimized_popup";
 /// Prefix of the anchors of the panel titles and buttons.
 const OPENER_PREFIX: &str = "minimized:";
-/// How long the pointer rests on a tab or title before its popup opens.
-const OPEN_DELAY: Duration = Duration::from_millis(150);
+/// How long the pointer rests on a tab or title before its popup opens: long
+/// enough that passing over the ribbon on the way to the file tabs opens nothing
+/// (a click opens it at once).
+const OPEN_DELAY: Duration = Duration::from_millis(400);
+/// The same while another popup is already open: moving along the tabs or titles
+/// switches quickly.
+const SWITCH_DELAY: Duration = Duration::from_millis(150);
 /// How long a popup stays after the pointer leaves it and its opener.
 const CLOSE_DELAY: Duration = Duration::from_millis(1000);
 /// Two clicks on a tab within this time are a double click.
@@ -260,7 +265,8 @@ impl Ribbon {
                 // On a touch screen the pointer stays where a finger lifted:
                 // resting there is no hover, so only a tap opens.
                 let rests = !showing && !cfg!(target_os = "android");
-                self.min.opening = rests.then_some((opener, now + OPEN_DELAY));
+                let delay = if self.popup_open() { SWITCH_DELAY } else { OPEN_DELAY };
+                self.min.opening = rests.then_some((opener, now + delay));
             }
             // Moving onto a neighbour can report entering it before leaving
             // this one: only what this opener started is undone.
@@ -752,14 +758,15 @@ mod tests {
         let insert = tab(&ribbon, "insert");
         let t0 = Instant::now();
         ribbon.on_minimize(MinimizeMsg::EnterOpener(Opener::Tab(insert)), t0);
-        ribbon.tick(t0 + Duration::from_millis(100));
+        // Passing over it on the way elsewhere opens nothing.
+        ribbon.tick(t0 + Duration::from_millis(300));
         assert!(!ribbon.popup_open());
-        ribbon.tick(t0 + Duration::from_millis(160));
+        ribbon.tick(t0 + Duration::from_millis(410));
         assert!(ribbon.popup_open());
         assert_eq!(ribbon.active, insert);
 
         // Leaving the tab for the popup keeps it.
-        let t1 = t0 + Duration::from_millis(200);
+        let t1 = t0 + Duration::from_millis(500);
         ribbon.on_minimize(MinimizeMsg::LeaveOpener(Opener::Tab(insert)), t1);
         ribbon.on_minimize(MinimizeMsg::EnterPopup, t1);
         ribbon.tick(t1 + Duration::from_secs(2));
@@ -785,11 +792,11 @@ mod tests {
         let insert = tab(&ribbon, "insert");
         let t0 = Instant::now();
         ribbon.on_minimize(MinimizeMsg::EnterOpener(Opener::Tab(insert)), t0);
-        ribbon.tick(t0 + Duration::from_millis(200));
+        ribbon.tick(t0 + Duration::from_millis(410));
         assert_eq!(ribbon.active, insert);
         // The tab on the left reports the pointer before the right one lets
-        // go of it.
-        let t1 = t0 + Duration::from_millis(300);
+        // go of it. With a popup open, the switch takes the short delay.
+        let t1 = t0 + Duration::from_millis(500);
         ribbon.on_minimize(MinimizeMsg::EnterOpener(Opener::Tab(draw)), t1);
         ribbon.on_minimize(MinimizeMsg::LeaveOpener(Opener::Tab(insert)), t1);
         ribbon.tick(t1 + Duration::from_millis(200));

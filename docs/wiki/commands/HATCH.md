@@ -1,6 +1,6 @@
 ---
 summary: Fills enclosed areas or selected closed objects with a hatch pattern, a solid fill or a gradient.
-related: GRADIENT, HATCHEDIT, BOUNDARY, HATCHTOBACK, HPNAME
+related: GRADIENT, HATCHEDIT, BOUNDARY, HATCHTOBACK, HPNAME, HPSCALE, HPANG
 ribbon: Draw tab › Draw panel
 ---
 
@@ -56,6 +56,6 @@ After **Draw**, the prompt is "Specify start point or [picK internal point/Selec
 - If objects are selected when you start, the command starts in Select objects mode. If one of them is a hatch, the new hatch takes its settings.
 - The command remembers the boundary method and draw mode you used last.
 - Only objects visible on screen are used to find boundaries.
-- [`HPDLGMODE`](HPDLGMODE-System-Variable) controls whether the settings panel opens by itself. [`HPASSOC`](HPASSOC-System-Variable) sets whether new hatches are associative, [`HPGAPTOL`](HPGAPTOL-System-Variable) sets the largest gap a boundary may bridge, and [`HPNAME`](HPNAME-System-Variable) holds the default pattern.
+- [`HPDLGMODE`](HPDLGMODE-System-Variable) controls whether the settings panel opens by itself. [`HPASSOC`](HPASSOC-System-Variable) sets whether new hatches are associative, [`HPGAPTOL`](HPGAPTOL-System-Variable) sets the largest gap a boundary may bridge, and [`HPNAME`](HPNAME-System-Variable) holds the default pattern, with [`HPSCALE`](HPSCALE-System-Variable) and [`HPANG`](HPANG-System-Variable) its default scale and angle.
 - The pattern file is metric. In a drawing whose MEASUREMENT is 0 (imperial), a pattern is used at its size in inches, 1/25.4 of its metric size: ANSI31 lines are 1/8" apart at scale 1. The ISO patterns (ISO02W100 to ISO15W100) keep their millimetre size. A pattern from your own `.pat` file keeps its size in every drawing. A new drawing is metric (MEASUREMENT 1).
 - The default path width in angle brackets, and the width in the settings line, use the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)).

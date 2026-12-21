@@ -3566,7 +3566,22 @@ fn expand_defn(
                     layer0: ctx.l0,
                     layer0_aci: ctx.l0_aci,
                 };
-                let nested_style = nref.style.resolve(parent_style);
+                let mut nested_style = nref.style.resolve(parent_style);
+                // A reference on a locked layer, or inside one, fades the
+                // colours its members inherit (ByBlock, layer 0), as the outer
+                // reference's are faded: once, so not what it takes from a
+                // holder already faded.
+                if !ctx.selected && (ctx.insert_layer_locked || nref.layer_locked) {
+                    let fade = |color: [f32; 4]| {
+                        fade_toward_bg(crate::scene::view::render::adapt_to_bg(color, ctx.bg_color), ctx.bg_color)
+                    };
+                    if !(ctx.insert_layer_locked && nref.style.inherits_color()) {
+                        nested_style.insert.0 = fade(nested_style.insert.0);
+                    }
+                    if !(ctx.insert_layer_locked && nref.style.inherits_layer0()) {
+                        nested_style.layer0.color = fade(nested_style.layer0.color);
+                    }
+                }
                 let (ins_complex, l0_complex) = nref
                     .complex_style
                     .resolve(&ctx.ins_complex, &ctx.l0_complex);
@@ -3874,6 +3889,23 @@ fn resolve_color(lw: &LocalWire, ctx: &ExpandCtx, byblock: bool, l0: bool) -> [f
     // needs the current INSERT-layer fade applied here.
     let inherited_color = byblock || l0;
     if !ctx.selected && (lw.layer_locked || (ctx.insert_layer_locked && !inherited_color)) {
+        color = fade_toward_bg(color, ctx.bg_color);
+    }
+    color
+}
+
+/// The fades `resolve_color` gives a wire's own colour, for a glyph that keeps
+/// a colour of its own (an inline `\C` run): XDWGFADECTL in a reference,
+/// LAYLOCKFADECTL on a locked layer or under a reference on one.
+fn fade_own_glyph_color(color: [f32; 4], lw: &LocalWire, ctx: &ExpandCtx) -> [f32; 4] {
+    if ctx.selected {
+        return color;
+    }
+    let mut color = color;
+    if ctx.is_xref {
+        color = xref_fade(color, ctx.bg_color, ctx.display_options);
+    }
+    if lw.layer_locked || ctx.insert_layer_locked {
         color = fade_toward_bg(color, ctx.bg_color);
     }
     color
@@ -5201,7 +5233,10 @@ fn emit_wire(
         {
             [final_color[0], final_color[1], final_color[2]]
         } else {
-            [tv.color[0], tv.color[1], tv.color[2]]
+            // Its own colour, faded as the base colour is: a run of a
+            // reference or on a locked layer fades with the rest of it.
+            let color = fade_own_glyph_color(tv.color, lw, ctx);
+            [color[0], color[1], color[2]]
         };
         entry
             .text_verts

@@ -190,6 +190,10 @@ pub(super) struct DocumentTab {
     /// thread) checks it before touching the drawing: the tab keeps its id,
     /// the document does not.
     pub(super) document_generation: u64,
+    /// The document generation, edit revision and geometry epoch at which the drawing
+    /// views were last compared with the model, so opening a layout repeats no work while
+    /// nothing in model space has changed.
+    pub(super) drawing_views_seen: Option<(u64, u64, u64)>,
     /// A whole document replaced this tab's content (file open, template new,
     /// system open) and native plugins have not been told yet: the
     /// message boundary (`OpenCADStudio::notify_plugins_document_opened`,
@@ -925,6 +929,47 @@ impl DocumentTab {
         self.refresh_active_ucs();
     }
 
+    /// [`Self::adopt_active_ucs_from_header`] for a drawing just read from a file:
+    /// first settle which UCS is the Model tab's own. Saved in a paper layout,
+    /// the header holds the UCS of the viewport worked in last; the Model tab
+    /// keeps its own in the `*Active` VPORT when that record says so (UCSVP), and
+    /// that is the one the Model tab shows on its first visit. Taken into the
+    /// header's model-space UCS, which the Model tab reads and saves.
+    pub(super) fn adopt_saved_ucs_on_open(&mut self) {
+        self.adopt_model_ucs_from_active_vport();
+        self.refresh_active_ucs();
+    }
+
+    fn adopt_model_ucs_from_active_vport(&mut self) {
+        let doc = &mut self.scene.session.document;
+        if doc.header.show_model_space {
+            return;
+        }
+        let Some(vport) = doc
+            .vports
+            .iter()
+            .find(|v| v.name.trim_start_matches('*').eq_ignore_ascii_case("active"))
+        else {
+            return;
+        };
+        if !vport.ucs_per_viewport {
+            return;
+        }
+        let (origin, x_axis, y_axis, named) =
+            (vport.ucs_origin, vport.ucs_x_axis, vport.ucs_y_axis, vport.named_ucs_handle);
+        let name = doc
+            .ucss
+            .iter()
+            .find(|ucs| !named.is_null() && ucs.handle == named)
+            .map(|ucs| ucs.name.clone())
+            .unwrap_or_default();
+        let header = &mut doc.header;
+        header.model_space_ucs_origin = origin;
+        header.model_space_ucs_x_axis = x_axis;
+        header.model_space_ucs_y_axis = y_axis;
+        header.model_space_ucs_name = name;
+    }
+
     /// Push the active UCS rotation into the scene so the ViewCube composes with
     /// it. Call after any change to `active_ucs`.
     pub(super) fn sync_ucs_to_scene(&mut self) {
@@ -972,6 +1017,7 @@ impl DocumentTab {
             ifccad_session: None,
             edit_revision: 0,
             document_generation: 0,
+            drawing_views_seen: None,
             document_opened_pending: true,
             prev_selection: Vec::new(),
             tab_title: format!("Drawing{}", n),

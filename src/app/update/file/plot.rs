@@ -459,7 +459,20 @@ pub(crate) fn plot_scene_content(
     paper_space_last: bool,
     render_mode_override: Option<document::entities::ViewportRenderMode>,
 ) -> PlotContent {
-    let (mut paper_wires, mut model_wires) = scene.plot_wire_groups(render_mode_override);
+    plot_scene_content_with_rasters(scene, paper_space_last, render_mode_override, Vec::new())
+}
+
+/// [`plot_scene_content`] with some viewports already rendered as rasters:
+/// each replaces that viewport's projected model content.
+pub(crate) fn plot_scene_content_with_rasters(
+    scene: &crate::scene::Scene,
+    paper_space_last: bool,
+    render_mode_override: Option<document::entities::ViewportRenderMode>,
+    rasters: Vec<(document::Handle, crate::scene::PlotImage)>,
+) -> PlotContent {
+    let skip: Vec<document::Handle> = rasters.iter().map(|(handle, _)| *handle).collect();
+    let (mut paper_wires, mut model_wires) =
+        scene.plot_wire_groups_skipping(render_mode_override, &skip);
     // A viewport border plots whenever its layer plots, as in the reference
     // application: the page setup's plot-viewport-borders flag (off in its
     // layouts) does not hide it.
@@ -536,8 +549,9 @@ pub(crate) fn plot_scene_content(
             object_of,
         };
     }
-    let (mut model_pattern_wires, model_hatches, model_wipeouts, model_images) =
-        scene.viewport_plot_fills();
+    let (mut model_pattern_wires, model_hatches, model_wipeouts, mut model_images) =
+        scene.viewport_plot_fills_skipping(&skip);
+    model_images.extend(rasters.into_iter().map(|(_, image)| image));
     model_pattern_wires.retain(|(wire, _)| wire.plot_visible);
     let model_pattern_wires = model_pattern_wires
         .into_iter()
@@ -2329,10 +2343,28 @@ impl OpenCADStudio {
         let scene = &self.tabs[i].scene;
         let paper_space = scene.session.current_layout != "Model";
         let selected_sheet = plot_dialog_sheet_mm(&self.plot_ui.plot_dialog);
-        let mut content = plot_scene_content(
+        let render_mode_override = plot_render_mode_override(&self.plot_ui.plot_dialog);
+        // Shaded viewports plot as the GPU draws them, at the layout's
+        // shade-plot resolution, as the reference application does.
+        let rasters = if paper_space {
+            let layout = scene.session.plot_settings_for(&scene.session.current_layout);
+            crate::app::control::shaded_viewport_rasters(
+                scene,
+                render_mode_override,
+                self.plot_ui.plot_dialog.paperspace_last,
+                crate::app::control::shade_plot_dpi(
+                    &self.plot_ui.plot_dialog.quality,
+                    layout.as_ref(),
+                ),
+            )
+        } else {
+            Vec::new()
+        };
+        let mut content = plot_scene_content_with_rasters(
             scene,
             self.plot_ui.plot_dialog.paperspace_last,
-            plot_render_mode_override(&self.plot_ui.plot_dialog),
+            render_mode_override,
+            rasters,
         );
         // The printable-area rectangle is an on-screen guide, not drawing
         // content. It used to leak into every paper-space PDF/preview/print.
@@ -3668,6 +3700,10 @@ impl OpenCADStudio {
             M::PreviewClose => {
                 self.plot_ui.plot_preview = None;
                 self.active_modal = Some(crate::app::ModalKind::Plot);
+                Task::none()
+            }
+            M::PreviewFit => {
+                self.plot_ui.plot_preview_fit = self.plot_ui.plot_preview_fit.wrapping_add(1);
                 Task::none()
             }
             M::PreviewPlot => {

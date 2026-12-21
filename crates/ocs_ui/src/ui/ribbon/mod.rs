@@ -1560,7 +1560,7 @@ impl Ribbon {
         // From a submenu back to its slide-out, unless that one is pinned
         // and shows anyway.
         let pinned = draw_panel::panel_for_dropdown(parent)
-            .is_some_and(|panel| self.layout.pinned_slideouts.contains(panel.key));
+            .is_some_and(|panel| self.slide_out_pinned(panel.key));
         self.slide.closed(false);
         // In a peek, from a submenu back to the peek.
         if self.collapsed_open.is_some() {
@@ -2405,9 +2405,11 @@ impl Ribbon {
         // The tab's panels, and the floating ones, whose dropdowns open from
         // any tab.
         let floating = self.floating_groups();
+        let docked = self.docked_groups();
         let groups = self
             .groups_for(self.active)
-            .chain(floating.iter().map(|(_, group, _)| *group));
+            .chain(floating.iter().map(|(_, group, _)| *group))
+            .chain(docked.iter().map(|(group, _)| *group));
         let mut items_list: Option<Vec<(&'static str, &'static str, IconKind)>> = None;
         let mut dd_default = "";
         let mut dd_id: &'static str = "";
@@ -2451,6 +2453,13 @@ impl Ribbon {
                 cmd,
             },
         );
+        if let Some(anchor) =
+            crate::ui::wrap_bar::dropdown_bounds(open_id).filter(|_| self.docked_dropdown(open_id))
+        {
+            return Some(dropdown_backdrop(docked::place_at_arrow(
+                panel, anchor, panel_w, win,
+            )));
+        }
         let (align_right, h_pad, top) = self.dd_anchor(open_id, panel_w, win.0);
         Some(dropdown_backdrop(position_ribbon_dropdown(
             panel,

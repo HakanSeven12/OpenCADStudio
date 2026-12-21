@@ -716,6 +716,34 @@ mod tests {
         }
     }
 
+    /// API v81: the draw order request is appended at the request tail, one
+    /// past the v70 grip batch, its verdict at the response tail, and both
+    /// round-trip.
+    #[test]
+    fn draw_order_request_tag_is_eighty() {
+        use crate::host::{DrawOrderPlacement, Handle};
+        use crate::ipc::protocol::{PluginRequest, PluginResponse};
+        let request = PluginRequest::SetDrawOrder {
+            handles: vec![Handle::new(0x2A)],
+            placement: DrawOrderPlacement::Above(vec![Handle::new(0x2B)]),
+        };
+        let bytes = bincode::serialize(&request).unwrap();
+        assert_eq!(bytes[0], 80);
+        match bincode::deserialize::<PluginRequest>(&bytes).unwrap() {
+            PluginRequest::SetDrawOrder { handles, placement } => {
+                assert_eq!(handles, vec![Handle::new(0x2A)]);
+                assert_eq!(
+                    placement,
+                    DrawOrderPlacement::Above(vec![Handle::new(0x2B)])
+                );
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+        let verdict = bincode::serialize(&PluginResponse::SetDrawOrderResult(Ok(()))).unwrap();
+        let media = bincode::serialize(&PluginResponse::PlotMediaNames(Ok(Vec::new()))).unwrap();
+        assert_eq!(verdict[0], media[0] + 1);
+    }
+
     #[test]
     fn panel_surface_event_notification_tag_is_sixteen() {
         let notification = crate::host::HostNotification::PanelSurfaceEvent {

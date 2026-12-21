@@ -234,12 +234,17 @@ impl PluginPanelState {
                 }
                 | DialogControl::Tabs {
                     pages: sub_ctrls, ..
-                } => {
+                }
+                | DialogControl::Popup { controls: sub_ctrls, .. } => {
                     if let DialogControl::Tabs {
                         id, default_index, ..
                     } = c
                     {
                         cv.insert(id.clone(), *default_index);
+                    }
+                    // A popup opens closed.
+                    if let DialogControl::Popup { id, .. } = c {
+                        bv.insert(id.clone(), false);
                     }
                     for sub in sub_ctrls {
                         init_control(sub, tv, bv, cv, mcv, clrv, fv, tbv, cs);
@@ -664,7 +669,8 @@ impl PluginPanelState {
                     | DialogControl::Column { controls, .. }
                     | DialogControl::Tabs {
                         pages: controls, ..
-                    } => {
+                    }
+                    | DialogControl::Popup { controls, .. } => {
                         // A tab strip's value is its selected tab.
                         if let DialogControl::Tabs { id, labels, .. } = control {
                             declare_control(
@@ -679,6 +685,12 @@ impl PluginPanelState {
                                 let text = text.clone();
                                 values.insert(id.clone(), DialogValue::Choice { index, text });
                             }
+                        }
+                        // A popup's value is whether it is open.
+                        if let DialogControl::Popup { id, .. } = control {
+                            declare_control(id, Some(SnapshotValueKind::Bool), ids, expected, errors);
+                            let open = state.bool_values.get(id).copied().unwrap_or(false);
+                            values.insert(id.clone(), DialogValue::Bool(open));
                         }
                         if budget.depth >= MAX_SNAPSHOT_FIELDS_DEPTH {
                             errors.push(
@@ -1143,6 +1155,11 @@ impl PluginPanelState {
                 pages,
                 default_index,
             } => self.palette_tabs(id, labels, pages, *default_index, is_disabled),
+            DialogControl::Popup {
+                id,
+                controls,
+                width,
+            } => self.palette_popup(id, controls, *width, is_disabled),
             DialogControl::HostPicker {
                 id,
                 label,
@@ -1312,7 +1329,10 @@ impl PluginPanelState {
                     .height(Length::Fixed(km::ROW_H))
                     .padding([0.0, km::CELL_PAD_X])
                     .width(Fill);
-                    if !is_disabled {
+                    let row_disabled = self
+                        .disabled_controls
+                        .contains(&ocs_plugin_api::dialog::list_row_id(id, idx));
+                    if !is_disabled && !row_disabled {
                         item_btn = item_btn.on_press(Message::PluginPanel(
                             PluginPanelMsg::ListSelect(pid, cid, idx),
                         ));
@@ -2103,7 +2123,8 @@ fn declares_control_id(controls: &[DialogControl], id: &str) -> bool {
                 | DialogControl::Fields { controls, .. }
                 | DialogControl::Tabs {
                     pages: controls, ..
-                } => declares_control_id(controls, id),
+                }
+                | DialogControl::Popup { controls, .. } => declares_control_id(controls, id),
                 _ => false,
             }
     })
@@ -2219,6 +2240,7 @@ pub enum PluginPanelMsg {
 
 mod host_pickers;
 mod search_choice;
+mod popup;
 mod tabs;
 mod text_area;
 mod tooltips;
@@ -2258,6 +2280,14 @@ pub fn edit_panels(
         }
         PluginPanelMsg::BoolToggle(panel_id, control_id, checked) => {
             if let Some(panel) = panels.get_mut(&panel_id) {
+                // Opening a popup closes the panel's other ones.
+                if checked {
+                    for other in crate::ui::window::plugin_dialog::popup_ids(&panel.def.controls) {
+                        if other != control_id {
+                            panel.bool_values.insert(other, false);
+                        }
+                    }
+                }
                 panel.bool_values.insert(control_id.clone(), checked);
             }
             event(panel_id, control_id, "change", Some(DialogValue::Bool(checked)))
@@ -2438,7 +2468,8 @@ fn table_columns(controls: &[DialogControl], target: &str) -> Option<usize> {
         | DialogControl::Column { controls, .. }
         | DialogControl::Tabs {
             pages: controls, ..
-        } => table_columns(controls, target),
+        }
+        | DialogControl::Popup { controls, .. } => table_columns(controls, target),
         _ => None,
     })
 }

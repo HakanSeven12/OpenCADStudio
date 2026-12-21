@@ -173,15 +173,25 @@ pub fn initial(
     path: &Path,
     view: &View,
 ) -> Result<(document::ReadOutcome, PendingReload), String> {
+    initial_with_preview(model, path, view, None)
+}
+
+pub(crate) fn initial_with_preview(
+    model: &PlanModel,
+    path: &Path,
+    view: &View,
+    preview: Option<std::sync::Arc<ocs_ifc::preview::Full>>,
+) -> Result<(document::ReadOutcome, PendingReload), String> {
     let token = view.token.as_deref().ok_or("Missing tracked IFC scope")?;
     let file = path.file_name().unwrap_or_default().to_string_lossy();
-    let slice = project_cad_slice(
+    let slice = ocs_ifc::comparison::project_cad_slice_with_preview(
         model,
         &file,
         view.elevation(model)?,
         view.depth,
         view.profile,
         token,
+        preview,
     )?;
     if slice.cad.entities.is_empty() {
         return Err("No lines at this cut height or within the view depth.".into());

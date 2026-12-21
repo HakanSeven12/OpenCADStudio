@@ -6,6 +6,9 @@ use super::*;
 /// 1200 DPI printer resolves.
 const PLOT_SAGITTA_OF_VIEWPORT: f64 = 1e-5;
 
+/// Share of a body's colour its edges keep when a shaded viewport plots them.
+const PLOT_EDGE_SHADE: f32 = 0.3;
+
 impl Scene {
     /// Collect model-space wires projected into paper space for all (or one specific)
     /// user viewports.  `only_vp = Some(h)` restricts output to that viewport.
@@ -93,11 +96,11 @@ impl Scene {
             // Pass 0.0 for screen height — the CPU-projection / hit-test
             // path wants the full-fidelity (no-LOD-stub) wire list,
             // regardless of paper zoom.
-            // A plot has no later frame to catch up on a zoom that just ended.
-            if plot {
-                self.viewport_complex_lt_factor(vp_handle, true);
-            }
+            // A plot has no later frame to catch up on a zoom that just ended,
+            // and no pixel to leave a complex linetype's pattern under.
+            self.tessellation.complex_lt_plot.set(plot);
             let model_wires = self.model_wires_for_viewport_arc(vp_handle, 0.0);
+            self.tessellation.complex_lt_plot.set(false);
             let mut model_wires = crate::scene::model::instance_model::expand_stubs(&model_wires);
             if plot {
                 let frozen: HashSet<Handle> = vp.frozen_layers.iter().copied().collect();
@@ -576,6 +579,20 @@ impl Scene {
         Vec<HatchModel>,
         Vec<PlotImage>,
     ) {
+        self.viewport_plot_fills_skipping(&[])
+    }
+
+    /// [`Self::viewport_plot_fills`] without the viewports in `skip`, which a
+    /// plot draws as rasters.
+    pub fn viewport_plot_fills_skipping(
+        &self,
+        skip: &[Handle],
+    ) -> (
+        Vec<(WireModel, f32)>,
+        Vec<HatchModel>,
+        Vec<HatchModel>,
+        Vec<PlotImage>,
+    ) {
         use document::entities::Viewport;
         use model::hatch_model::HatchPattern;
 
@@ -589,7 +606,9 @@ impl Scene {
             .iter()
             .filter_map(|handle| match self.session.document.get_entity(*handle) {
                 Some(EntityType::Viewport(viewport))
-                    if viewport.common.owner_handle == paper_block && viewport.is_on() =>
+                    if viewport.common.owner_handle == paper_block
+                        && viewport.is_on()
+                        && !skip.contains(handle) =>
                 {
                     Some(&**viewport)
                 }
@@ -978,7 +997,15 @@ impl Scene {
             if points.is_empty() {
                 continue;
             }
-            let color = set.display_color().unwrap_or([0.0, 0.0, 0.0, 1.0]);
+            let body = set.display_color().unwrap_or([0.0, 0.0, 0.0, 1.0]);
+            // Over shaded faces an edge in the body's own colour vanishes (a white insulator on
+            // white paper): draw it in a dark shade of that colour, as the screen does.
+            let color = if shaded {
+                let [r, g, b, a] = body;
+                [r * PLOT_EDGE_SHADE, g * PLOT_EDGE_SHADE, b * PLOT_EDGE_SHADE, a]
+            } else {
+                body
+            };
             let mut wire = WireModel::solid_f64(handle.value().to_string(), points, color, false);
             wire.set_effective_layer(set.effective_layer.clone());
             if let Some(entity) = self.session.document.get_entity(handle) {

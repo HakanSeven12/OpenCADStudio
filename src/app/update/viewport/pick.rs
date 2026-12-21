@@ -68,6 +68,17 @@ impl OpenCADStudio {
         !names.is_empty()
     }
 
+    /// Where ORTHO and polar draw from in a command that holds the cursor to
+    /// a plane of its own (a dynamic block grip: the grip, or the center it
+    /// turns around).
+    pub(in crate::app) fn command_drafting_base(&self, tab: usize) -> Option<glam::DVec3> {
+        self.tabs[tab]
+            .active_cmd
+            .as_ref()?
+            .cursor_constraint()?
+            .drafting_base()
+    }
+
     pub(in crate::app) fn active_construction_ray(
         &self,
         tab: usize,

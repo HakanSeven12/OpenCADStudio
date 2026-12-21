@@ -634,6 +634,11 @@ pub fn validate_polar(
     Ok(())
 }
 
+/// Whether the action's stretch frame holds `p`.
+pub(super) fn frame_holds(action: &BlockStretchAction, p: DVec3) -> bool {
+    frame_inside(p, &outline(&action.points, p.z))
+}
+
 fn frame_inside(p: DVec3, polygon: &[Vector3]) -> bool {
     let mut crossing = false;
     for (a, b) in polygon

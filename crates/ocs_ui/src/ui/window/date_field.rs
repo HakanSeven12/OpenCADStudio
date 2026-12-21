@@ -211,7 +211,8 @@ pub fn date_format(controls: &[ocs_plugin_api::dialog::DialogControl], id: &str)
         | DialogControl::Column { controls, .. }
         | DialogControl::Tabs {
             pages: controls, ..
-        } => date_format(controls, id),
+        }
+        | DialogControl::Popup { controls, .. } => date_format(controls, id),
         _ => None,
     })
 }

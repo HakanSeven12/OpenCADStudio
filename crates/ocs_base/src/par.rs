@@ -82,6 +82,11 @@ pub mod prelude {
         {
             self.flat_map(f)
         }
+
+        /// rayon's task-size bound means nothing to a sequential iterator.
+        fn with_max_len(self, _max: usize) -> Self {
+            self
+        }
     }
 
     impl<I: Iterator> IterParExt for I {}

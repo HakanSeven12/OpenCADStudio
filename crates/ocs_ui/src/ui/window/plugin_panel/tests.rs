@@ -617,3 +617,45 @@ fn api_v37_controls_and_multichoice_updates_keep_snapshots_valid() {
         })
     );
 }
+
+/// API v79: a popup opens closed, its content's values are in the snapshot
+/// with its own open state, and opening one popup closes the other.
+#[test]
+fn popups_open_one_at_a_time_and_snapshot_their_content() {
+    let popup = |id: &str, list: &str| DialogControl::Popup {
+        id: id.to_string(),
+        controls: vec![
+            DialogControl::Button {
+                id: format!("{id}_button"),
+                label: id.to_string(),
+                action: None,
+                align_h: None,
+                width: None,
+            },
+            choice_control(list, &["A", "B"]),
+        ],
+        width: None,
+    };
+    let mut panels = std::collections::BTreeMap::new();
+    panels.insert(
+        "test_panel".to_string(),
+        panel_state(vec![DialogControl::row(vec![
+            popup("objects", "object"),
+            popup("layers", "layer"),
+        ])]),
+    );
+    let open = |panels: &std::collections::BTreeMap<String, PluginPanelState>, id: &str| {
+        panels["test_panel"].bool_values.get(id).copied()
+    };
+    assert_eq!(open(&panels, "objects"), Some(false));
+    let toggle = |id: &str, on| PluginPanelMsg::BoolToggle("test_panel".into(), id.into(), on);
+    let event = edit_panels(&mut panels, toggle("objects", true)).unwrap().unwrap();
+    assert_eq!(event.value, Some(DialogValue::Bool(true)));
+    edit_panels(&mut panels, toggle("layers", true)).unwrap();
+    assert_eq!(open(&panels, "objects"), Some(false));
+    assert_eq!(open(&panels, "layers"), Some(true));
+    let snapshot = panels["test_panel"].snapshot(1);
+    assert_eq!(snapshot.values.get("layers"), Some(&DialogValue::Bool(true)));
+    assert!(snapshot.values.contains_key("object"));
+    assert!(snapshot.values.contains_key("layer"));
+}

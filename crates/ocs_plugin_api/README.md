@@ -32,7 +32,9 @@ for worker-thread access. A panic in the callback fails plugin loading.
 `HostApi::document_path(tab_id)` returns the saved path for a document tab.
 
 V6 adds a typed system-variable interface. This fork currently implements
-`CLAYER` (current drawing layer) and `SNAPANG` (snap-angle degrees). Unknown
+`CLAYER` (current drawing layer), `SNAPANG` (snap-angle degrees) and the
+pattern, scale and angle the next `HATCH` starts with (`HPNAME`, `HPSCALE`,
+`HPANG` in degrees). Unknown
 variables return an error rather than silently accepting a value.
 
 ### High-level layout

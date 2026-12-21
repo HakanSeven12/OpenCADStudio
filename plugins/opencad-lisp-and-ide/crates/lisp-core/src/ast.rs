@@ -39,6 +39,7 @@ const PREINTERNED_SYMBOLS: &[&str] = &[
     "VLAX-PUT-PROPERTY",
     "VLAX-INVOKE-METHOD",
     "VLAX-COLLECTION-ITEMS",
+    "T",
 ];
 
 pub const SYM_EMPTY: Symbol = Symbol(0);
@@ -71,6 +72,7 @@ pub const SYM_VLAX_GET_PROP: Symbol = Symbol(26);
 pub const SYM_VLAX_PUT_PROP: Symbol = Symbol(27);
 pub const SYM_VLAX_INVOKE: Symbol = Symbol(28);
 pub const SYM_VLAX_COLL_ITEMS: Symbol = Symbol(29);
+pub const SYM_T: Symbol = Symbol(30);
 
 struct SymbolInterner {
     map: HashMap<&'static str, u32>,
@@ -619,9 +621,25 @@ impl Value {
         list
     }
 
+    /// Constructs a proper list of Cons cells ending in Nil, moving elements out of `items`.
+    pub fn from_vec(items: Vec<Value>) -> Self {
+        let mut list = Value::Nil;
+        for item in items.into_iter().rev() {
+            list = Value::Cons(Rc::new(Cons::new(item, list)));
+        }
+        list
+    }
+
     /// Constructs a proper list of Cons cells ending in Nil and attaches `span` to the head cell.
     pub fn from_slice_spanned(items: &[Value], span: ExprSpan) -> Self {
         let list = Self::from_slice(items);
+        list.set_expr_span(span);
+        list
+    }
+
+    /// Constructs a proper list of Cons cells ending in Nil, moving elements, and attaches `span`.
+    pub fn from_vec_spanned(items: Vec<Value>, span: ExprSpan) -> Self {
+        let list = Self::from_vec(items);
         list.set_expr_span(span);
         list
     }
@@ -646,6 +664,9 @@ impl Value {
 
     /// Attaches a source `ExprSpan` to the head `Cons` cell if this value is a `Cons`.
     pub fn set_expr_span(&self, span: ExprSpan) {
+        if span.start_line == 0 {
+            return;
+        }
         if let Value::Cons(c) = self {
             let key = Rc::as_ptr(c) as usize;
             let weak = Rc::downgrade(c);

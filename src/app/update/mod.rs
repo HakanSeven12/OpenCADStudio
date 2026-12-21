@@ -336,6 +336,9 @@ impl OpenCADStudio {
         if self.active_modal == Some(SpreadsheetDrop) {
             self.dialogs.import_dialogs.spreadsheet_drop = None;
         }
+        if self.active_modal == Some(ShrinkWrap) {
+            self.shrink_wrap_closed();
+        }
         if self.active_modal == Some(IfccadAlphaWarning) {
             self.pending.pending_ifccad_alpha_save = None;
             self.pending.pending_conversion_save = None;

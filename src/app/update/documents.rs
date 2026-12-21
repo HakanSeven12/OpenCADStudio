@@ -157,6 +157,11 @@ impl OpenCADStudio {
                 let progress = std::sync::Arc::new(crate::io::OpenProgressState::new(
                     super::super::OPEN_PHASE_READING,
                 ));
+                #[cfg(not(target_arch = "wasm32"))]
+                progress.defer_solids.store(
+                    self.solids_mesh_in_background(),
+                    std::sync::atomic::Ordering::Relaxed,
+                );
                 let open_id = self.next_open_id();
                 self.file_jobs.opening = Some(super::super::OpenProgress {
                     id: open_id,

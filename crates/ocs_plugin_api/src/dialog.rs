@@ -406,6 +406,11 @@ pub enum DialogControl {
     /// value is [`DialogValue::Choice`]; when true its value is
     /// [`DialogValue::MultiChoice`]. Clicking reports `"change"` and
     /// double-clicking a row reports `"double_click"`. Wire tail (tag 20).
+    ///
+    /// A single row is disabled by its [`list_row_id`] (API v78), in the
+    /// def's `disabled` list or by an [`DialogValue::Enabled`] update: it
+    /// stays in place, greyed, and a click on it neither selects it nor
+    /// reports anything.
     ListBox {
         id: String,
         label: String,
@@ -577,6 +582,57 @@ pub enum DialogControl {
         #[serde(deserialize_with = "budgeted_sketch_items")]
         items: Vec<SketchItem>,
     },
+    /// A control that opens a popup of controls (API v79). The first of
+    /// `controls` is the trigger and shows in place, usually an
+    /// [`DialogControl::ImageButton`] or a [`DialogControl::Button`]: a
+    /// click on it opens or closes the popup instead of reaching the plugin.
+    /// The others show in the popup, anchored under the trigger (above it
+    /// when there is no room) over the panel, `width` logical pixels wide
+    /// (240 when absent). They keep their ids and work as in the panel
+    /// itself: the same actions, updates, `disabled` and `tooltips` entries
+    /// and snapshot values. A click outside the popup or Escape closes it,
+    /// and opening one popup closes the panel's other ones. Its own value is
+    /// a [`DialogValue::Bool`], whether it is open: opening or closing
+    /// reports `"change"`, and a `Bool` update opens or closes it, so a
+    /// plugin can close it after a pick. A popup inside a popup is refused
+    /// at the decoder. Appended at the wire tail (tag 30): a plugin that
+    /// sends it declares v79.
+    Popup {
+        id: String,
+        #[serde(deserialize_with = "budgeted_popup_controls")]
+        controls: Vec<DialogControl>,
+        width: Option<f32>,
+    },
+}
+
+/// Whether `controls` hold a [`DialogControl::Popup`], at any depth.
+fn holds_popup(controls: &[DialogControl]) -> bool {
+    controls.iter().any(|control| match control {
+        DialogControl::Popup { .. } => true,
+        DialogControl::Row { controls, .. }
+        | DialogControl::Column { controls, .. }
+        | DialogControl::Fields { controls, .. }
+        | DialogControl::Tabs {
+            pages: controls, ..
+        } => holds_popup(controls),
+        _ => false,
+    })
+}
+
+/// Bounded deserialize helper for a popup's trigger and content: as
+/// [`budgeted_controls`], and refused when they hold another popup or no
+/// trigger.
+fn budgeted_popup_controls<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<DialogControl>, D::Error> {
+    let controls = budgeted_controls(deserializer)?;
+    if controls.is_empty() {
+        return Err(serde::de::Error::custom("a popup needs a trigger control"));
+    }
+    if holds_popup(&controls) {
+        return Err(serde::de::Error::custom("a popup cannot hold another popup"));
+    }
+    Ok(controls)
 }
 
 /// Most marks one [`DialogControl::Sketch`] holds: a payload past it
@@ -884,6 +940,14 @@ pub fn check_host_paged_table(
     Ok(())
 }
 
+/// The id of row `row` of the `ListBox` `list` (API v78), for
+/// disabling that one row: in a def's `disabled` list, or as the key of a
+/// [`DialogValue::Enabled`] update. A row's id follows its index, so a
+/// [`DialogValue::ChoiceOptions`] update that moves rows needs new ones.
+pub fn list_row_id(list: &str, row: usize) -> String {
+    format!("{list}#{row}")
+}
+
 fn default_true() -> bool {
     true
 }
@@ -938,6 +1002,7 @@ impl DialogControl {
             | Self::CadColorPicker { id, .. }
             | Self::TextArea { id, .. }
             | Self::Sketch { id, .. }
+            | Self::Popup { id, .. }
             | Self::Button { id, .. }
             | Self::StyledButton { id, .. } => Some(id.as_str()),
         }
@@ -1032,7 +1097,8 @@ pub struct DialogDef {
     /// Ids of the controls that open disabled (API v56): shown but not
     /// editable until a [`DialogValue::Enabled`]`(true)` update turns them on.
     /// A disabled text-entry control reads as off (greyed). Empty by default,
-    /// so every control opens enabled as before.
+    /// so every control opens enabled as before. A [`list_row_id`] here opens
+    /// that one `ListBox` row disabled (API v78).
     ///
     /// A trailing field rather than a field of each control: a field added to
     /// a control variant would shift every control after it in an older
@@ -1193,7 +1259,8 @@ pub struct PanelDef {
     /// Ids of the controls that open disabled (API v56): shown but not
     /// editable until a [`DialogValue::Enabled`]`(true)` update turns them on.
     /// A disabled text-entry control reads as off (greyed). Empty by default,
-    /// so every control opens enabled as before.
+    /// so every control opens enabled as before. A [`list_row_id`] here opens
+    /// that one `ListBox` row disabled (API v78).
     ///
     /// A trailing field rather than a field of each control: a field added to
     /// a control variant would shift every control after it in an older
@@ -2361,6 +2428,55 @@ mod tests {
         let back: DialogControl = bincode::deserialize(&bytes).expect("deserialize control");
         assert_eq!(back, area);
         assert_eq!(back.id(), Some("note"));
+    }
+
+    /// API v79: the popup appends at the control wire tail (tag 30) and
+    /// round-trips over bincode; one without a trigger, or holding another
+    /// popup, is refused.
+    #[cfg(feature = "host")]
+    #[test]
+    fn popup_v79_wire_tail_is_pinned() {
+        let tag = |bytes: &[u8]| u32::from_le_bytes(bytes[..4].try_into().expect("variant tag"));
+        let trigger = DialogControl::Button {
+            id: "pick".to_owned(),
+            label: "Objects".to_owned(),
+            action: None,
+            align_h: None,
+            width: None,
+        };
+        let list = DialogControl::ListBox {
+            id: "tree".to_owned(),
+            label: String::new(),
+            options: vec!["A".to_owned(), "B".to_owned()],
+            default_selected: vec![],
+            multi_select: false,
+            height: Some(200.0),
+        };
+        let popup = DialogControl::Popup {
+            id: "objects".to_owned(),
+            controls: vec![trigger.clone(), list],
+            width: Some(300.0),
+        };
+        let bytes = bincode::serialize(&popup).expect("serialize control");
+        assert_eq!(tag(&bytes), 30);
+        let back: DialogControl = bincode::deserialize(&bytes).expect("deserialize control");
+        assert_eq!(back, popup);
+        assert_eq!(back.id(), Some("objects"));
+
+        let empty = DialogControl::Popup {
+            id: "empty".to_owned(),
+            controls: vec![],
+            width: None,
+        };
+        let bytes = bincode::serialize(&empty).expect("serialize control");
+        assert!(bincode::deserialize::<DialogControl>(&bytes).is_err());
+        let nested = DialogControl::Popup {
+            id: "outer".to_owned(),
+            controls: vec![trigger, DialogControl::column(vec![popup])],
+            width: None,
+        };
+        let bytes = bincode::serialize(&nested).expect("serialize control");
+        assert!(bincode::deserialize::<DialogControl>(&bytes).is_err());
     }
 
     /// API v64: the sketch appends at the control wire tail (tag 29), its

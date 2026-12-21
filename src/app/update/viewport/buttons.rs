@@ -1382,6 +1382,13 @@ impl OpenCADStudio {
                 if clamp_world_xy {
                     pt.z = 0.0;
                 }
+                // ORTHO / polar draw from the last point, or in a command's
+                // own plane from the base the command names.
+                let drafting_base = if uses_command_cursor_plane {
+                    self.command_drafting_base(i)
+                } else {
+                    self.point_input.last_point
+                };
                 let axis_lock = if let Some(base) = self.point_input.last_point {
                     self.active_axis_lock(
                         i,
@@ -1437,13 +1444,11 @@ impl OpenCADStudio {
                 } else if axis_lock.is_none()
                     && !free_point
                     && !needs_entity_click
-                    && !uses_command_cursor_plane
                     && !snap_hit.is_some_and(|s| s.snap_type != crate::snap::SnapType::Grid)
                 {
                     // Object snap wins over ortho/polar — a snapped point
                     // commits as-is. Grid snap still combines. (#132)
-                    if let Some((point, _)) = self
-                        .point_input.last_point
+                    if let Some((point, _)) = drafting_base
                         .and_then(|base| self.drafting_point(i, p, pt, base, view_rot, eye, bounds))
                     {
                         pt = point;
@@ -1487,10 +1492,8 @@ impl OpenCADStudio {
                         if clamp_u {
                             u.z = 0.0;
                         }
-                    } else if !free_point && !needs_entity_click && !uses_command_cursor_plane {
-                        if let Some((point, _)) = self
-                            .point_input
-                            .last_point
+                    } else if !free_point && !needs_entity_click {
+                        if let Some((point, _)) = drafting_base
                             .and_then(|base| self.drafting_point(i, p, u, base, view_rot, eye, bounds))
                         {
                             u = point;

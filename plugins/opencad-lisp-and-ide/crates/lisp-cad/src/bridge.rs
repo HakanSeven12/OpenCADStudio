@@ -560,6 +560,16 @@ pub trait CadBridge: Send + Sync {
         }))
     }
 
+    /// Optional fast-path `osnap` implemented directly against the host document
+    /// in a single read pass. Returning `None` falls back to generic `ent_next`/`ent_get`.
+    fn osnap_fast(
+        &self,
+        _query_pt: [f64; 3],
+        _mode_str: &str,
+    ) -> Option<Result<Option<[f64; 3]>, String>> {
+        None
+    }
+
     // Symbol Tables (tblsearch / tblnext)
     fn tbl_search(&self, table: &str, symbol: &str) -> Option<Vec<(i16, DxfValue)>> {
         let _ = table;

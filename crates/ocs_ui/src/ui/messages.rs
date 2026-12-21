@@ -169,6 +169,8 @@ pub enum ContextMenuEditMsg {
     Draft(String),
     /// Add the typed command.
     Add,
+    /// Add a suggested command, as (command, label).
+    AddCommand(String, String),
     Remove(usize),
     /// Move a user command up (`true`) or down.
     Move(usize, bool),
@@ -347,10 +349,14 @@ pub enum ModalKind {
     ArrayClassic,
     /// CONFORMSURFACE: the surface conformance report's settings.
     ConformSurface,
+    /// SHRINKWRAP: closed lines around objects or in the spaces between.
+    ShrinkWrap,
     /// CREATECOMPOSITESURFACE: a composite surface's sources and method.
     CompositeSurface,
     /// SURFACEELEVATIONS: a surface's colors by elevation.
     SurfaceElevations,
+    /// SURFACEOFFSET: a surface offset inside boundaries.
+    SurfaceOffset,
     /// CONFORMSTRING: the string conformance report's settings.
     ConformString,
     /// CONFORMDRAINAGE: the drainage conformance report's settings.

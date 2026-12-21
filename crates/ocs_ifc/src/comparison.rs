@@ -51,10 +51,23 @@ pub fn project_cad_slice(
     profile: ProjectionProfile,
     scope: &str,
 ) -> Result<ProjectedCadSlice, String> {
+    project_cad_slice_with_preview(model, file, cut, depth, profile, scope, None)
+}
+
+pub fn project_cad_slice_with_preview(
+    model: &PlanModel,
+    file: &str,
+    cut: f64,
+    depth: f64,
+    profile: ProjectionProfile,
+    scope: &str,
+    preview: Option<std::sync::Arc<crate::preview::Full>>,
+) -> Result<ProjectedCadSlice, String> {
     if scope.trim().is_empty() {
         return Err("A persistent IFC XREF source scope is required".into());
     }
-    let (cad, evidence) = crate::materialize_plan(model, file, cut, depth, profile, true)?;
+    let (cad, evidence) =
+        crate::materialize_with_preview(model, file, cut, depth, profile, true, preview)?;
     let evidence = evidence.ok_or("Comparison evidence was not retained")?;
     let comparison = build_view(model, &cad, evidence, cut, scope)?;
     let source_fingerprints = cad

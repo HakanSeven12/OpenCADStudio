@@ -21,6 +21,7 @@ pub mod raster_image;
 pub mod ray;
 pub mod revcloud;
 pub mod shapes;
+pub mod shrink_wrap;
 pub mod sketch;
 pub mod solid2d;
 pub mod spline;

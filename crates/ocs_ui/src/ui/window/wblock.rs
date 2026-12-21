@@ -563,6 +563,9 @@ pub enum WblockMsg {
     Apply,
     DismissError,
     Help,
+    /// BSAVEFILE: the file picked for the block (`1`) open in the editor of
+    /// the drawing (`0`).
+    EditedBlockFile(u64, String, Option<std::path::PathBuf>),
     /// Trigger the WBLOCK save dialog for `block_name` (or `*` = selection).
     Save(String),
     /// Result of the WBLOCK save path dialog.

@@ -71,10 +71,18 @@ fn the_warning_matches_what_the_writer_keeps() {
     }
 }
 
+/// A DWG or DWT keeps a multiline attribute at every version: before 2018
+/// as one attribute per line plus an `ACAD_MLATT` record.
 #[test]
-fn dwt_is_warned_as_dwg() {
-    assert!(review_note_losses_on_save(&with_note(), "dwt", DxfVersion::AC1027).is_some());
-    assert!(review_note_losses_on_save(&with_note(), "dwt", DxfVersion::AC1032).is_none());
+fn dwg_and_dwt_are_never_warned() {
+    for ext in ["dwg", "dwt"] {
+        for version in TARGETS {
+            assert!(
+                review_note_losses_on_save(&with_note(), ext, version).is_none(),
+                "{ext} {version:?}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -82,7 +90,7 @@ fn the_warning_counts_the_notes() {
     let mut doc = with_note();
     let second = notes::new_note(&doc, Vector3::new(9.0, 2.0, 0.0), 1.0, COMMENT);
     doc.add_entity(EntityType::Insert(second)).unwrap();
-    let warning = review_note_losses_on_save(&doc, "dwg", DxfVersion::AC1027).unwrap();
+    let warning = review_note_losses_on_save(&doc, "dxf", DxfVersion::AC1014).unwrap();
     // Fluent puts its arguments in bidi isolation marks.
     let plain = warning.replace(['\u{2068}', '\u{2069}'], "");
     assert!(plain.starts_with("2 "), "{warning}");
@@ -91,10 +99,10 @@ fn the_warning_counts_the_notes() {
 #[test]
 fn no_warning_without_notes() {
     let mut doc = Document::new();
-    assert!(review_note_losses_on_save(&doc, "dwg", DxfVersion::AC1027).is_none());
+    assert!(review_note_losses_on_save(&doc, "dxf", DxfVersion::AC1014).is_none());
     // A note block with no note placed is nothing to lose either.
     notes::ensure_note_block(&mut doc);
-    assert!(review_note_losses_on_save(&doc, "dwg", DxfVersion::AC1027).is_none());
+    assert!(review_note_losses_on_save(&doc, "dxf", DxfVersion::AC1014).is_none());
 }
 
 #[test]

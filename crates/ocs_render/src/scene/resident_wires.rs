@@ -854,7 +854,7 @@ impl Scene {
         let ratio = crate::scene::convert::tess::complex_linetype_anno(
             &self.session.document,
             anno,
-            self.viewport_lt_for(anno_scale_override),
+            self.viewport_lt_for(anno_scale_override).map(|lt| lt.factor),
         );
         (ratio.to_bits() as u64 | 1 << 40).wrapping_mul(0xD6E8_FEB8_6659_FD93)
     }
@@ -998,7 +998,7 @@ impl Scene {
             mix(self
                 .tessellation.viewport_complex_lt
                 .get()
-                .map_or(u64::MAX, |factor| factor.to_bits() as u64));
+                .map_or(u64::MAX, |lt| lt.key()));
         }
         // quantized_wpp removed: GPU analytical rendering for circles/arcs/
         // ellipses makes tessellation zoom-independent, so the resident set is
@@ -1569,11 +1569,16 @@ impl Scene {
         // back from the memo, provided it was built under this display context.
         let avp = self.model_style_viewport(style_viewport);
         self.drop_memos_for_moved_depths();
-        let memo_ok = !styled
-            && self.tessellation.resident_tess_guard.get()
-            == tess_memo_guard(None, anno, annotation_scale_handle, all_visible, self.key_bg(bg), avp)
-            && self.tessellation.resident_tess_atlas.get() == crate::scene::text::sdf_atlas::generation()
+        // The display context this set is built under; the memo's guard names
+        // the one its runs were built under. A set derived for another
+        // viewport's annotation scale is built under another one.
+        let guard_here =
+            tess_memo_guard(None, anno, annotation_scale_handle, all_visible, self.key_bg(bg), avp);
+        let memo_context_here = self.tessellation.resident_tess_guard.get() == guard_here
             && self.tessellation.resident_tess_complex_lt.get() == self.viewport_complex_lt_guard();
+        let memo_ok = !styled
+            && memo_context_here
+            && self.tessellation.resident_tess_atlas.get() == crate::scene::text::sdf_atlas::generation();
         let tessellate = {
             let document = &self.session.document;
             let selection = &empty_sel;
@@ -1581,7 +1586,7 @@ impl Scene {
             let reference_only = self.session.visibility.reference_only.handles();
             let fades = self.display_settings.display_options;
             move |e: &EntityType, block_cache: Option<&cache::block_cache::BlockCache>| {
-                tessellate_entity(
+                crate::scene::tessellate_entity_in(
                     document,
                     selection,
                     avp,
@@ -1592,7 +1597,7 @@ impl Scene {
                     block_cache,
                     None,
                     None,
-                    viewport_lt,
+                    viewport_lt.as_ref(),
                     reference_only,
                     fades,
                 )
@@ -1810,7 +1815,9 @@ impl Scene {
         let tessellated = memo_updates.len();
         self.tessellation.resident_patch_tessellated
             .set(self.tessellation.resident_patch_tessellated.get() + tessellated as u64);
-        if !styled {
+        // A copy of its own built under another context than the memo's
+        // would be taken back by a build under the memo's.
+        if !styled && (shareable || memo_context_here) {
             let mut memo = self.tessellation.resident_tess_memo.borrow_mut();
             for (h, run) in memo_updates {
                 memo.insert(h, run);
@@ -2311,6 +2318,26 @@ impl Scene {
             backing.set = Arc::downgrade(&arc);
         } else if shareable {
             self.bind_memo_to_set(&arc, &layout.ranges);
+        }
+        if shareable && !memo_context_here {
+            // The memo now holds this set's runs. Its guard named another
+            // context: a build under that one took this set's runs of
+            // annotative objects back as its own, at this viewport's scale.
+            // It names this set's context now, and keeps no run of the old.
+            self.tessellation.resident_tess_memo.borrow_mut().retain(|handle, run| {
+                matches!(run, MemoRun::InSet { .. }) && layout.ranges.contains_key(handle)
+            });
+            self.tessellation.resident_tess_guard.set(guard_here);
+            self.tessellation.resident_tess_guard_parts.set(Some(tess_memo_guard_parts(
+                None,
+                anno,
+                annotation_scale_handle,
+                all_visible,
+                self.key_bg(bg),
+                avp,
+                self.constraint_shading_active(),
+            )));
+            self.tessellation.resident_tess_complex_lt.set(self.viewport_complex_lt_guard());
         }
         let bind_done = t_patch.elapsed();
         let cur_epoch = self.epochs.geometry_epoch;

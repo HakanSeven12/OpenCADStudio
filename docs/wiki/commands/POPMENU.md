@@ -9,4 +9,4 @@ related: SHORTCUTMENU
 3. The menu opens at the cursor with only your commands. Pick one to run it; Esc or a click elsewhere closes the menu.
 
 ## Notes
-- The menu lists the same commands and separators you added to the right-click menu, in the same order.
+- The menu lists the same commands, separators and groups you added to the right-click menu, in the same order.

@@ -28,19 +28,41 @@ pub struct SpannedToken {
     pub span: Span,
 }
 
-fn offset_to_span(source: &str, offset: usize) -> Span {
-    let prefix = &source.as_bytes()[..offset.min(source.len())];
-    let mut line = 1usize;
-    let mut col = 1usize;
-    for &b in prefix {
-        if b == b'\n' {
-            line += 1;
-            col = 1;
-        } else if b != b'\r' {
-            col += 1;
+struct SpanTracker<'a> {
+    bytes: &'a [u8],
+    cursor: usize,
+    line: usize,
+    col: usize,
+}
+
+impl<'a> SpanTracker<'a> {
+    fn new(source: &'a str) -> Self {
+        Self {
+            bytes: source.as_bytes(),
+            cursor: 0,
+            line: 1,
+            col: 1,
         }
     }
-    Span { line, col }
+
+    #[inline]
+    fn span_at(&mut self, offset: usize) -> Span {
+        let target = offset.min(self.bytes.len());
+        while self.cursor < target {
+            let b = self.bytes[self.cursor];
+            if b == b'\n' {
+                self.line += 1;
+                self.col = 1;
+            } else if b != b'\r' {
+                self.col += 1;
+            }
+            self.cursor += 1;
+        }
+        Span {
+            line: self.line,
+            col: self.col,
+        }
+    }
 }
 
 pub fn tokenize(source: &str) -> Result<Vec<Token>, LispError> {
@@ -53,7 +75,8 @@ pub fn tokenize(source: &str) -> Result<Vec<Token>, LispError> {
 pub fn tokenize_spanned(source: &str) -> Result<Vec<SpannedToken>, LispError> {
     let bytes = source.as_bytes();
     let len = bytes.len();
-    let mut tokens = Vec::new();
+    let mut tokens = Vec::with_capacity(len / 4);
+    let mut tracker = SpanTracker::new(source);
     let mut i = 0;
 
     while i < len {
@@ -94,7 +117,7 @@ pub fn tokenize_spanned(source: &str) -> Result<Vec<SpannedToken>, LispError> {
                 }
             }
             if depth > 0 {
-                let sp = offset_to_span(source, comment_start);
+                let sp = tracker.span_at(comment_start);
                 return Err(LispError::Syntax(format!(
                     "Unterminated block comment ;| ... |; (started at line {}, column {})",
                     sp.line, sp.col
@@ -109,7 +132,7 @@ pub fn tokenize_spanned(source: &str) -> Result<Vec<SpannedToken>, LispError> {
         if b == b'(' {
             tokens.push(SpannedToken {
                 token: Token::LParen,
-                span: offset_to_span(source, token_start),
+                span: tracker.span_at(token_start),
             });
             i += 1;
             continue;
@@ -117,7 +140,7 @@ pub fn tokenize_spanned(source: &str) -> Result<Vec<SpannedToken>, LispError> {
         if b == b')' {
             tokens.push(SpannedToken {
                 token: Token::RParen,
-                span: offset_to_span(source, token_start),
+                span: tracker.span_at(token_start),
             });
             i += 1;
             continue;
@@ -127,7 +150,7 @@ pub fn tokenize_spanned(source: &str) -> Result<Vec<SpannedToken>, LispError> {
         if b == b'\'' {
             tokens.push(SpannedToken {
                 token: Token::Quote,
-                span: offset_to_span(source, token_start),
+                span: tracker.span_at(token_start),
             });
             i += 1;
             continue;
@@ -135,7 +158,7 @@ pub fn tokenize_spanned(source: &str) -> Result<Vec<SpannedToken>, LispError> {
         if b == b'`' {
             tokens.push(SpannedToken {
                 token: Token::Quasiquote,
-                span: offset_to_span(source, token_start),
+                span: tracker.span_at(token_start),
             });
             i += 1;
             continue;
@@ -146,13 +169,13 @@ pub fn tokenize_spanned(source: &str) -> Result<Vec<SpannedToken>, LispError> {
             if i + 1 < len && bytes[i + 1] == b'@' {
                 tokens.push(SpannedToken {
                     token: Token::UnquoteSplicing,
-                    span: offset_to_span(source, token_start),
+                    span: tracker.span_at(token_start),
                 });
                 i += 2;
             } else {
                 tokens.push(SpannedToken {
                     token: Token::Unquote,
-                    span: offset_to_span(source, token_start),
+                    span: tracker.span_at(token_start),
                 });
                 i += 1;
             }
@@ -161,6 +184,7 @@ pub fn tokenize_spanned(source: &str) -> Result<Vec<SpannedToken>, LispError> {
 
         // String literal
         if b == b'"' {
+            let span = tracker.span_at(token_start);
             i += 1;
             let mut s = String::new();
             let mut terminated = false;
@@ -171,18 +195,22 @@ pub fn tokenize_spanned(source: &str) -> Result<Vec<SpannedToken>, LispError> {
                     i += 1;
                     let esc = source[i..].chars().next().unwrap();
                     // \ddd: up to three octal digits give that character code (a 0 code is dropped).
-                    let octal: Vec<u32> = source[i..]
-                        .bytes()
-                        .take(3)
-                        .take_while(|b| (b'0'..=b'7').contains(b))
-                        .map(|b| (b - b'0') as u32)
-                        .collect();
-                    if !octal.is_empty() {
-                        let code = octal.iter().fold(0, |acc, d| acc * 8 + d);
-                        if let Some(c) = char::from_u32(code).filter(|&c| c != '\0') {
+                    let mut oct_code = 0u32;
+                    let mut oct_len = 0usize;
+                    while oct_len < 3 && i + oct_len < len {
+                        let ob = bytes[i + oct_len];
+                        if (b'0'..=b'7').contains(&ob) {
+                            oct_code = oct_code * 8 + (ob - b'0') as u32;
+                            oct_len += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    if oct_len > 0 {
+                        if let Some(c) = char::from_u32(oct_code).filter(|&c| c != '\0') {
                             s.push(c);
                         }
-                        i += octal.len();
+                        i += oct_len;
                         continue;
                     }
                     // \U+XXXX: four hex digits give that Unicode character.
@@ -219,15 +247,14 @@ pub fn tokenize_spanned(source: &str) -> Result<Vec<SpannedToken>, LispError> {
             }
 
             if !terminated {
-                let sp = offset_to_span(source, token_start);
                 return Err(LispError::Syntax(format!(
                     "Unterminated string literal (started at line {}, column {})",
-                    sp.line, sp.col
+                    span.line, span.col
                 )));
             }
             tokens.push(SpannedToken {
                 token: Token::Str(s),
-                span: offset_to_span(source, token_start),
+                span,
             });
             continue;
         }
@@ -242,7 +269,7 @@ pub fn tokenize_spanned(source: &str) -> Result<Vec<SpannedToken>, LispError> {
         }
 
         let atom_str = &source[start..i];
-        let span = offset_to_span(source, start);
+        let span = tracker.span_at(start);
 
         let tok = if atom_str == "." {
             Token::Dot

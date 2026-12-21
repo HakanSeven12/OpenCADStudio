@@ -1,6 +1,7 @@
 // Undo groups, dirty state, system variables and the output stream.
 
 use super::*;
+use crate::modules::draw::draw::hatch;
 
 impl<'a> HostSession<'a> {
     pub fn push_undo(&mut self, label: &str) {
@@ -97,6 +98,10 @@ impl<'a> HostSession<'a> {
                 self.document().header.current_layer_name.clone(),
             )),
             "SNAPANG" => Some(HostSettingValue::Number(self.app.prefs.snap_angle_deg as f64)),
+            // What the next HATCH starts with (#5263); HPANG in degrees.
+            "HPNAME" => Some(HostSettingValue::Text(hatch::hpname())),
+            "HPSCALE" => Some(HostSettingValue::Number(hatch::hpscale())),
+            "HPANG" => Some(HostSettingValue::Number(hatch::hpang())),
             "CTAB" => Some(HostSettingValue::Text(
                 self.app.tabs[self.tab].scene.session.current_layout.clone(),
             )),
@@ -205,7 +210,19 @@ impl<'a> HostSession<'a> {
             ("SNAPANG", HostSettingValue::Number(_)) => {
                 Err("SNAPANG: finite number required".to_owned())
             }
-            ("CLAYER", _) | ("SNAPANG", _) => {
+            ("HPNAME", HostSettingValue::Text(pattern)) => {
+                let pattern = hatch::hpname_value(&pattern)
+                    .ok_or_else(|| format!("HPNAME: no hatch pattern named {pattern:?}"))?;
+                hatch::set_hpname(&pattern);
+                Ok(HostSettingValue::Text(pattern))
+            }
+            ("HPSCALE", HostSettingValue::Number(scale)) => hatch::set_hpscale(scale)
+                .then(|| HostSettingValue::Number(hatch::hpscale()))
+                .ok_or_else(|| "HPSCALE: positive number required".to_owned()),
+            ("HPANG", HostSettingValue::Number(angle)) => hatch::set_hpang(angle)
+                .then(|| HostSettingValue::Number(hatch::hpang()))
+                .ok_or_else(|| "HPANG: finite number required".to_owned()),
+            ("CLAYER", _) | ("SNAPANG", _) | ("HPNAME", _) | ("HPSCALE", _) | ("HPANG", _) => {
                 Err(format!("{}: wrong value type", name.to_ascii_uppercase()))
             }
             _ => Err(format!("unsupported system variable {name:?}")),

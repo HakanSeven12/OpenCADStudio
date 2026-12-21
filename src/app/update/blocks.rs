@@ -512,6 +512,110 @@ impl OpenCADStudio {
 // How the application handles `WblockMsg`, the messages of `crate::ui::window::wblock`.
 
 impl OpenCADStudio {
+    /// BSAVEFILE: write the block open in the Block Editor to a drawing
+    /// file of its own, as it stands in the editor, starting in the block
+    /// library folder.
+    pub(in crate::app) fn save_edited_block_as_file(&mut self, i: usize) -> Task<Message> {
+        let Some(session) = self.tabs[i].active_block_edit_session() else {
+            self.command_line
+                .push_error(crate::t!("No block editor is open.").as_ref());
+            return Task::none();
+        };
+        let name = session.block_name.clone();
+        if self.lifecycle.read_only {
+            self.command_line.push_error(
+                crate::t!("Read-only session (--read-only): saving is disabled.").as_ref(),
+            );
+            return Task::none();
+        }
+        let document = self.tabs[i].id;
+        let folder = self.block_file_folder(i);
+        // A name may hold characters a file name cannot.
+        let file: String = name
+            .chars()
+            .map(|c| if "<>:\"/\\|?*".contains(c) { '_' } else { c })
+            .collect();
+        Task::perform(
+            async move {
+                let mut dialog = crate::sys::file_dialog()
+                    .set_title(crate::t!("Save Block to File").as_ref())
+                    .set_file_name(format!("{file}.dwg"))
+                    .add_filter(crate::t!("DWG Files").as_ref(), &["dwg"])
+                    .add_filter(crate::t!("DXF Files").as_ref(), &["dxf"]);
+                if let Some(folder) = folder {
+                    dialog = dialog.set_directory(folder);
+                }
+                dialog
+                    .save_file()
+                    .await
+                    .map(|h| crate::sys::handle_path(&h))
+            },
+            move |path| {
+                Message::Wblock(WblockMsg::EditedBlockFile(document, name.clone(), path))
+            },
+        )
+    }
+
+    /// Where a block file goes first: BLOCKNAVIGATE's folder, else the
+    /// library folder the Blocks palette shows, else the drawing's.
+    fn block_file_folder(&self, i: usize) -> Option<std::path::PathBuf> {
+        let navigate = self.prefs.block_navigate.trim();
+        let palette = &self.block_dialogs.block_palette;
+        Some(navigate)
+            .filter(|p| !p.is_empty() && *p != ".")
+            .map(std::path::PathBuf::from)
+            .into_iter()
+            .chain(palette.library_dir.clone())
+            .chain(palette.library_resume.clone())
+            .chain(
+                self.tabs[i]
+                    .current_path
+                    .as_ref()
+                    .and_then(|p| p.parent().map(|p| p.to_path_buf())),
+            )
+            .find(|dir| dir.is_dir())
+            // The system's dialog takes full paths only.
+            .and_then(|dir| std::path::absolute(dir).ok())
+    }
+
+    pub(in crate::app) fn save_edited_block_file(
+        &mut self,
+        document: u64,
+        name: String,
+        path: Option<std::path::PathBuf>,
+    ) -> Task<Message> {
+        let Some(mut path) = path else {
+            return Task::none();
+        };
+        if path.extension().is_none() {
+            path.set_extension("dwg");
+            // The system's dialog asked about the name without its extension.
+            if path.exists() {
+                self.command_line
+                    .push_error(crate::tf!("{} already exists.", path.display()).as_ref());
+                return Task::none();
+            }
+        }
+        let Some(i) = self.tabs.iter().position(|tab| tab.id == document) else {
+            return Task::none();
+        };
+        // Writing a block over a drawing that is open would lose the drawing.
+        if self
+            .tabs
+            .iter()
+            .any(|tab| tab.current_path.as_ref() == Some(&path))
+        {
+            self.command_line
+                .push_error(crate::t!("Cannot write to the current drawing file.").as_ref());
+            return Task::none();
+        }
+        self.finish_pending_history(i);
+        self.reconcile_block_edit_membership(i);
+        let unit = self.tabs[i].scene.session.document.header.insertion_units;
+        let source = crate::modules::insert::block_cmdline::WblockSource::Block(name);
+        self.wblock_write(i, source, path, unit)
+    }
+
     pub(super) fn update_wblock(&mut self, msg: WblockMsg) -> Task<Message> {
         let msg = match self.dialogs.wblock.as_mut() {
             Some(state) => match state.edit(msg) {
@@ -559,12 +663,16 @@ impl OpenCADStudio {
             WblockMsg::WriteFinished(block_name, path, result) => {
                 // A written file is not reported (as in the reference); a
                 // failed write is.
-                let _ = (&block_name, &path);
+                let _ = &block_name;
                 if let Err(error) = result {
                     self.command_line
                         .push_error(crate::tf!("WBLOCK save failed: {error}").as_ref());
+                    return Task::none();
                 }
-                Task::none()
+                self.relist_block_library(&path)
+            }
+            WblockMsg::EditedBlockFile(document, name, path) => {
+                self.save_edited_block_file(document, name, path)
             }
             WblockMsg::PickPoint => {
                 self.active_modal = None;

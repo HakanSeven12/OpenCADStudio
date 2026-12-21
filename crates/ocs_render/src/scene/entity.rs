@@ -397,6 +397,8 @@ impl Scene {
         let isolines =
             crate::entities::solid3d::clamp_header_isolines(self.session.document.header.isolines);
         let edge_smooth = self.display_settings.edge_smooth;
+        // Meshed here: a background mesh of what the handle held is stale.
+        self.models.pending_meshes.remove(&entity.common().handle);
         let mesh_seed = if matches!(
             &entity,
             EntityType::Solid3D(_)
@@ -827,6 +829,8 @@ impl Scene {
         let isolines =
             crate::entities::solid3d::clamp_header_isolines(self.session.document.header.isolines);
         let edge_smooth = self.display_settings.edge_smooth;
+        // Meshed here: a background mesh of what the handle held is stale.
+        self.models.pending_meshes.remove(&entity.common().handle);
         let mesh_seed = if matches!(
             &entity,
             EntityType::Solid3D(_)
@@ -1090,6 +1094,7 @@ impl Scene {
             self.models.meshes.remove(handle);
             self.models.block_meshes.remove(handle);
             self.models.solid_models.remove(handle);
+            self.models.pending_meshes.remove(handle);
         }
         // The overwhelmingly common Undo/Redo target is 2-D geometry. Return
         // before scanning every Layout object just to discover there is no mesh
@@ -1909,6 +1914,21 @@ impl Scene {
         Some(b)
     }
 
+    /// LAYLOCKFADECTL on a fill: its colour, a gradient's second colour and
+    /// its backdrop fade toward the background, as the lines on a locked
+    /// layer do (`layer_lock_fade`).
+    fn fade_locked_fill(&self, model: &mut HatchModel, backdrop: Option<&mut HatchModel>, bg: [f32; 4]) {
+        use crate::scene::cache::block_cache::layer_lock_fade;
+        let options = self.display_settings.display_options;
+        model.color = layer_lock_fade(model.color, bg, options);
+        if let model::hatch_model::HatchPattern::Gradient { color2, .. } = &mut model.pattern {
+            *color2 = layer_lock_fade(*color2, bg, options);
+        }
+        if let Some(backdrop) = backdrop {
+            backdrop.color = layer_lock_fade(backdrop.color, bg, options);
+        }
+    }
+
     /// `model` synced to its entity's current display style: the fill and
     /// its optional background (HATCHBACKGROUNDCOLOR) backdrop.
     #[allow(clippy::too_many_arguments)]
@@ -1984,6 +2004,9 @@ impl Scene {
                     | model::hatch_model::HatchPattern::Solid => {}
                 }
             }
+        }
+        if entity.is_some_and(|e| crate::scene::view::render::layer_locked(&self.session.document, e)) {
+            self.fade_locked_fill(&mut m, backdrop.as_mut(), hatch_bg);
         }
         m.color = self.count_color(handle, m.color, self.current_bg());
         if let Some(b) = &mut backdrop {
@@ -2637,6 +2660,16 @@ impl Scene {
                 model.effective_layer = Some(std::sync::Arc::from(
                     context.effective_layer(&source_hatch.common.layer),
                 ));
+                // On screen, a fill on a locked layer, or placed by a reference
+                // on one at any depth, fades as the lines of that reference do.
+                // A plot does not fade.
+                let locked = |layer: &str| crate::scene::view::render::layer_locked_by_name(document, layer);
+                if !plot_only
+                    && (model.effective_layer.as_deref().is_some_and(locked)
+                        || context.insert_path.iter().any(|insert| locked(&insert.common.layer)))
+                {
+                    self.fade_locked_fill(&mut model, None, hatch_bg);
+                }
                 if let Some((report, palette)) = &constraint_display {
                     if let Some(mut color) =
                         self.constraint_display_color(report, context.root_handle, palette)
@@ -3810,6 +3843,10 @@ impl Scene {
                 | EntityType::PolygonMesh(_)
                 | EntityType::PolyfaceMesh(_) => {
                     let handle = e.common().handle;
+                    // Its mesh is being built off the UI thread: never here.
+                    if self.models.pending_meshes.contains(&handle) {
+                        return None;
+                    }
                     // Incremental (post-xref) pass: leave already-tessellated
                     // host solids untouched, only build the newly merged ones.
                     if incremental

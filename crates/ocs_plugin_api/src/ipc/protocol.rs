@@ -617,6 +617,14 @@ pub enum PluginRequest {
     SetPluginGripsBased {
         grips: Vec<crate::host::PluginGripBased>,
     },
+    /// v81 (additive; appended at the tail): `HostApi::set_draw_order`,
+    /// answered with [`PluginResponse::SetDrawOrderResult`]. A peer that
+    /// predates the tag never decodes it, so a plugin that sends it declares
+    /// v81.
+    SetDrawOrder {
+        handles: Vec<Handle>,
+        placement: crate::host::DrawOrderPlacement,
+    },
 }
 
 /// Responses the host sends back for `PluginRequest`.
@@ -750,6 +758,8 @@ pub enum PluginResponse {
     /// v67 (additive): the paper sizes of a plot device, or why they were
     /// not listed.
     PlotMediaNames(Result<Vec<String>, String>),
+    /// v81 (additive): the verdict of a `SetDrawOrder`.
+    SetDrawOrderResult(Result<(), String>),
 }
 
 /// Messages sent from the host to the plugin runner.

@@ -35,8 +35,12 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 pub use bridge::{CadBridge, DxfValue, GrReadEvent};
-pub use cad_builtins::register_cad_builtins;
-pub use dxf::{check_spatial, check_spatial_entity, dxf_to_lisp, dxf_wildcard_match, eval_dxf_filter, eval_dxf_filter_known, get_entity_bbox, lisp_to_dxf};
+pub use cad_builtins::{register_cad_builtins, OsnapScanner};
+pub use dxf::{
+    check_spatial, check_spatial_entity, dxf_to_lisp, dxf_wildcard_match, eval_dxf_filter,
+    eval_dxf_filter_known, eval_dxf_filter_unchecked, get_entity_bbox, is_dxf_filter_valid,
+    lisp_to_dxf,
+};
 pub use mock::MockCadBridge;
 pub use ui_builtins::register_ui_builtins;
 pub use ui_types::*;

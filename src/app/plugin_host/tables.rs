@@ -293,6 +293,15 @@ impl<'a> HostSession<'a> {
                     document::classes::civil::set_surface_style_shown(doc, style, &shown, &user, now)
                 })
             }
+            TableOperation::CivilStyleDuplicate { style, name } => {
+                let (user, now) = style_modifier();
+                let mut copy = Handle::NULL;
+                self.civil_surface_style_edit(style, "Duplicate style", |doc| {
+                    copy = document::classes::civil::duplicate_style(doc, style, name.trim(), &user, now)?;
+                    Ok(())
+                })
+                .map(|_| copy)
+            }
             TableOperation::CivilTinSurfaceCreate {
                 name,
                 layer,

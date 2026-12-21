@@ -1963,9 +1963,21 @@ impl OpenCADStudio {
                         .as_ref()
                         .and_then(|command| command.cursor_constraint().and_then(|c| c.cursor_plane()))
                         .is_some();
+                    let drafting_base = if uses_command_cursor_plane {
+                        self.command_drafting_base(i)
+                    } else {
+                        self.point_input.last_point
+                    };
+                    if let Some(base) = drafting_base.filter(|_| uses_command_cursor_plane) {
+                        if let Some((point, _)) =
+                            self.drafting_point(i, p, pt, base, view_rot, eye, bounds)
+                        {
+                            pt = point;
+                        }
+                    }
                     if !uses_command_cursor_plane {
                         let mut drafted_elevation = false;
-                        if let Some(base) = self.point_input.last_point {
+                        if let Some(base) = drafting_base {
                             // Match the authoritative Ortho/Polar path, including
                             // elevated drafting planes and the UCS Z direction.
                             if let Some((point, on_z)) =
@@ -2414,8 +2426,14 @@ impl OpenCADStudio {
                     let mut pt = pull.map(|s| s.world).unwrap_or(cursor_world);
                     let osnap_locked =
                         pull.is_some_and(|s| s.snap_type != crate::snap::SnapType::Grid);
-                    let drafted = (!osnap_locked && !free_point && !uses_command_cursor_plane)
-                        .then_some(self.point_input.last_point)
+                    let drafted = (!osnap_locked && !free_point)
+                        .then(|| {
+                            if uses_command_cursor_plane {
+                                self.command_drafting_base(i)
+                            } else {
+                                self.point_input.last_point
+                            }
+                        })
                         .flatten()
                         .and_then(|base| {
                             let hit = self.drafting_point(i, p, pt, base, view_rot, eye, bounds)?;

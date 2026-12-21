@@ -1113,6 +1113,23 @@ impl CommandLine {
             .any(|e| !e.pinned && e.created_at.elapsed().as_secs_f32() < self.fade_secs())
     }
 
+    /// How long until the next history line that fades leaves the overlay,
+    /// `None` when none is waiting to. A line shows whole until its time is
+    /// up and nothing changes it before then, so the host wakes once at that
+    /// moment instead of drawing every frame of the wait.
+    pub fn next_history_expiry(&self) -> Option<std::time::Duration> {
+        if self.cliprompt_lines == 0 || self.fade_ms == 0 {
+            return None;
+        }
+        let fade = std::time::Duration::from_millis(u64::from(self.fade_ms));
+        self.history
+            .iter()
+            .filter(|e| !e.pinned)
+            .filter_map(|e| fade.checked_sub(e.created_at.elapsed()))
+            .filter(|left| !left.is_zero())
+            .min()
+    }
+
     pub fn toggle_history(&mut self) {
         self.history_open = !self.history_open;
     }
@@ -3002,6 +3019,31 @@ mod tests {
             .collect()
     }
 
+
+    /// A new line leaves the overlay when its fade time is up: the host is
+    /// told how long that is, not asked for every frame until then.
+    #[test]
+    fn the_next_history_expiry_is_when_the_newest_line_fades() {
+        let mut cl = CommandLine::new();
+        cl.set_commandline_fade_ms(3000);
+        cl.push_info("opened");
+        let left = cl.next_history_expiry().expect("the line fades");
+        assert!(left <= std::time::Duration::from_millis(3000), "{left:?}");
+        assert!(left > std::time::Duration::from_millis(2500), "{left:?}");
+    }
+
+    /// Lines that never fade, or that have faded, leave nothing to wait for.
+    #[test]
+    fn no_history_expiry_without_a_fade_or_after_it() {
+        let mut cl = CommandLine::new();
+        cl.set_commandline_fade_ms(0);
+        cl.push_info("kept");
+        assert_eq!(cl.next_history_expiry(), None, "COMMANDLINEFADETIME 0 keeps the lines");
+        cl.set_commandline_fade_ms(1);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        assert_eq!(cl.next_history_expiry(), None, "the line has faded");
+        assert!(!cl.has_expiring_history());
+    }
 
     /// The right-click menu collapses the notification lines at once (#334):
     /// they no longer take room above the command line; later lines show.

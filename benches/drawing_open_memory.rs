@@ -130,6 +130,24 @@ fn record(stages: &mut Vec<Stage>, name: &'static str, start: Instant) {
     });
 }
 
+/// What one part of the opened drawing held: the live bytes its drop freed.
+#[derive(Serialize)]
+struct Retained {
+    name: &'static str,
+    freed_requested_bytes: usize,
+}
+
+/// Drops `part` and records how many live bytes that freed. A part shared
+/// with something still alive (an `Arc` held elsewhere) frees nothing here.
+fn drop_measured<T>(retained: &mut Vec<Retained>, name: &'static str, part: T) {
+    let before = LIVE.load(Ordering::Relaxed);
+    drop(part);
+    retained.push(Retained {
+        name,
+        freed_requested_bytes: before.saturating_sub(LIVE.load(Ordering::Relaxed)),
+    });
+}
+
 #[derive(Default, Serialize)]
 struct WireMemory {
     wire_models: usize,
@@ -208,7 +226,8 @@ fn main() {
                     input.is_none()
                         && expected.is_none()
                         && output.is_none()
-                        && args.next().is_none(),
+                        // `cargo bench` puts its own `--bench` after ours.
+                        && args.all(|arg| arg == "--bench"),
                     "--self-test must be used alone"
                 );
                 allocator_self_test();
@@ -244,6 +263,7 @@ fn main() {
     // Reserve bookkeeping before the baseline; reporting and hashing happen
     // only after all snapshots. Global caches and worker pools remain live.
     let mut stages = Vec::with_capacity(8);
+    let mut retained = Vec::with_capacity(16);
     let start = Instant::now();
     record(&mut stages, "baseline", start);
     let start = Instant::now();
@@ -288,8 +308,34 @@ fn main() {
     let start = Instant::now();
     std::thread::sleep(std::time::Duration::from_secs(2));
     record(&mut stages, "settled_2s", start);
+    // Dropped part by part, so the report says what each one held. The
+    // order is fixed: a part that shares memory with a later one frees it
+    // only when the later one goes.
     let start = Instant::now();
-    drop((doc, caches, geometry, xrefs));
+    let mut geometry = geometry;
+    let parts = &mut retained;
+    drop_measured(parts, "wires", std::mem::take(&mut geometry.wires));
+    drop_measured(parts, "entity_index", geometry.entity_index.take());
+    drop_measured(parts, "tess_memo", std::mem::take(&mut geometry.tess_memo));
+    drop_measured(
+        parts,
+        "tess_memo_backing",
+        std::mem::take(&mut geometry.tess_memo_backing),
+    );
+    drop_measured(parts, "resident_layout", geometry.resident_layout.take());
+    drop_measured(parts, "draw_depths", geometry.draw_depths.take());
+    drop_measured(parts, "block_defns", std::mem::take(&mut geometry.block_defns));
+    drop_measured(
+        parts,
+        "interaction_indexes",
+        (geometry.interaction_index.take(), geometry.handle_index.take()),
+    );
+    drop_measured(parts, "sheet_ready", geometry.sheet_ready.take());
+    // The dependency index and the placed block hatches.
+    drop_measured(parts, "geometry_rest", geometry);
+    drop_measured(parts, "derived_caches", caches);
+    drop_measured(parts, "xrefs", xrefs);
+    drop_measured(parts, "document", doc);
     record(&mut stages, "after_drop", start);
     let start = Instant::now();
     OpenCADStudio::scene::text::ttf_glyph::clear_fallback_cache();
@@ -308,7 +354,7 @@ fn main() {
         "profile": if cfg!(debug_assertions) {"debug"} else {"release"},
         "resident_memo_enabled": std::env::var_os("OCS_NO_RESIDENT_MEMO").is_none(),
         "model_background": [33.0 / 255.0, 40.0 / 255.0, 48.0 / 255.0, 1.0],
-        "text_entities": text, "total_entities": total, "wire_memory": memory, "cpu_text_atlas_bytes": atlas_bytes, "stages": stages,
+        "text_entities": text, "total_entities": total, "wire_memory": memory, "cpu_text_atlas_bytes": atlas_bytes, "stages": stages, "retained": retained,
         "scope": "Rust System allocator requested bytes only; excludes allocator overhead, foreign allocations, GUI, GPU and child processes; timings include instrumentation overhead"
     });
     let rendered = serde_json::to_string_pretty(&report).expect("serialize report");

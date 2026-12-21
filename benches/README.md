@@ -257,7 +257,12 @@ Use `--output PATH` to additionally write JSON to a **new** file. The optional
 number of TEXT entities. Run a fresh process per sample; the probe waits two
 seconds after geometry preparation for background index work, then reports the
 state after dropping its document and geometry. Process-wide caches and worker
-threads may remain live. A final diagnostic stage clears the shaping and
+threads may remain live. The drop is done part by part, and `retained` lists
+the live bytes each part freed: the wires, each per-entity side table of the
+prepared geometry (entity index, tessellation memo, resident layout, draw
+depths, the dependency index under `geometry_rest`), the derived caches and
+the parsed document. Divide by the entity count to compare drawings. A final
+diagnostic stage clears the shaping and
 fallback caches in the probe process only; their hash-table capacity and other
 process-wide caches may remain allocated. The report also includes CPU text
 atlas bytes. Test the counting allocator itself with:

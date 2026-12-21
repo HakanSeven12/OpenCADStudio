@@ -40,10 +40,14 @@ pub enum Message {
     ArrayClassic(crate::ui::window::array_classic::ArrayClassicMsg),
     /// The CONFORMSURFACE dialog.
     ConformSurface(crate::ui::window::conform_surface::ConformSurfaceMsg),
+    /// The SHRINKWRAP panel.
+    ShrinkWrap(crate::ui::window::shrink_wrap::ShrinkWrapMsg),
     /// The CREATECOMPOSITESURFACE palette.
     CompositeSurface(crate::ui::window::composite_surface::CompositeSurfaceMsg),
     /// The SURFACEELEVATIONS panel.
     SurfaceElevations(crate::ui::window::surface_elevations::SurfaceElevationsMsg),
+    /// The SURFACEOFFSET panel.
+    SurfaceOffset(crate::ui::window::surface_offset::SurfaceOffsetMsg),
     /// The CONFORMSTRING dialog.
     ConformString(crate::ui::window::conform_string::ConformStringMsg),
     /// The CONFORMDRAINAGE dialog.

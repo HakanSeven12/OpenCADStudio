@@ -1179,7 +1179,7 @@ impl Scene {
 
         let scale_handle = self.viewport_scale_handle(vp_handle);
         self.tessellation.viewport_complex_lt
-            .set(self.viewport_complex_lt_factor(vp_handle, false));
+            .set(self.viewport_complex_lt(vp_handle, false));
         let wires = self.resident_wires_for(&self.view_spec(
             self.model_space_block_handle(),
             Some(self.viewport_annotation_multiplier(vp_handle)),
@@ -1584,44 +1584,33 @@ impl Scene {
     /// glyphs are geometry, so a new factor means a new resident set: it follows
     /// the viewport's scale only once the view has stopped moving, unless
     /// `settle` asks for the current one. A drawing with no complex linetype gets
-    /// `None`, which leaves its resident set alone.
+    /// `None`, which leaves its resident set alone. The rest of the bake is
+    /// [`Scene::viewport_complex_lt`]'s.
     pub(super) fn viewport_complex_lt_factor(
         &self,
         vp_handle: Handle,
         settle: bool,
     ) -> Option<f32> {
-        if !crate::catalog::linetypes::defines_complex_lt(&self.session.document) {
-            return None;
-        }
-        let current = self.viewport_psltscale_factor(vp_handle)?;
-        let mut baked = self.tessellation.viewport_complex_lt_baked.borrow_mut();
-        match baked.get(&vp_handle) {
-            Some(&factor) if factor == current || (!settle && self.navigating_lod()) => {
-                Some(factor)
-            }
-            _ => {
-                baked.insert(vp_handle, current);
-                // Hit-testing reads the projected copy of the old set.
-                self.caches.paper_projected_cache.borrow_mut().remove(&vp_handle);
-                Some(current)
-            }
-        }
+        self.viewport_complex_lt(vp_handle, settle).map(|lt| lt.factor)
     }
 
-    /// The factor on complex linetypes for a tessellation pass: the viewport's
-    /// PSLTSCALE factor, else 1 for any other viewport content.
-    pub(super) fn viewport_lt_for(&self, anno_scale_override: Option<f32>) -> Option<f32> {
+    /// How complex linetypes are walked in a tessellation pass: as the
+    /// viewport's bake says, else at factor 1 for any other viewport content.
+    pub(super) fn viewport_lt_for(
+        &self,
+        anno_scale_override: Option<f32>,
+    ) -> Option<crate::scene::viewport_walk::ViewportLt> {
         self.tessellation.viewport_complex_lt
             .get()
-            .or(anno_scale_override.map(|_| 1.0))
+            .or(anno_scale_override.map(|_| crate::scene::viewport_walk::ViewportLt::plain(1.0)))
     }
 
-    /// Part of the resident memo's guard: what the memo holds is baked at this
-    /// factor.
+    /// Part of the resident memo's guard: what the memo holds is baked as
+    /// this says.
     pub(super) fn viewport_complex_lt_guard(&self) -> u64 {
         self.tessellation.viewport_complex_lt
             .get()
-            .map_or(0, |factor| (factor.to_bits() as u64 + 1).rotate_left(31))
+            .map_or(0, |lt| lt.key().wrapping_add(1).rotate_left(31))
     }
 
     /// Resident model wires for a paper content viewport. Just the unified

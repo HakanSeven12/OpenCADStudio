@@ -64,11 +64,17 @@ fn unit(a: [f64; 3]) -> Option<[f64; 3]> {
     (length.is_finite() && length > 1e-300).then(|| a.map(|x| x / length))
 }
 
+/// The largest chord a body may keep, as a share of its own size: a drawing-wide chord comes
+/// from the model extents, which a far-off 2D view stretches until small parts go polygonal.
+const BODY_CHORD_SHARE: f64 = 1.0e-3;
+
 fn tolerance(display: &Display, size: f64) -> tess::MeshTolerance {
+    let own = tess::MeshTolerance::display_of(size).chord;
+    let body = size * BODY_CHORD_SHARE;
     let chord = display
         .chord
         .filter(|c| c.is_finite() && *c > 0.0)
-        .unwrap_or_else(|| tess::MeshTolerance::display_of(size).chord);
+        .map_or(own, |c| if body.is_finite() && body > 0.0 { c.min(body) } else { c });
     tess::MeshTolerance {
         chord,
         angle: Some(display.angle),

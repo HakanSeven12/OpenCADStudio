@@ -537,6 +537,12 @@ pub enum TableOperation {
         style: Handle,
         shown: Vec<(u16, bool)>,
     },
+    /// Add a copy of the civil style `style` named `name` to its collection,
+    /// as Civil 3D's Copy does: alignment, profile, profile view, section
+    /// view, band set, code set, surface, corridor and assembly styles.
+    /// Refused for another kind, an empty name or one the collection has.
+    /// One undo step; returns the copy's handle (API v80).
+    CivilStyleDuplicate { style: Handle, name: String },
 }
 
 /// The vertical curve at an inner PVI, in
@@ -2143,6 +2149,21 @@ pub struct PluginGripBased {
     pub drafting_base: Option<[f64; 3]>,
 }
 
+/// Where [`HostApi::set_draw_order`] puts entities in their space's draw
+/// order (API v81, additive).
+///
+/// `Front` and `Back` move them past every other entity of the space;
+/// `Above` and `Under` place them just above the topmost, or just under the
+/// lowest, of the named reference entities. The moved entities keep their
+/// order among themselves.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DrawOrderPlacement {
+    Front,
+    Back,
+    Above(Vec<Handle>),
+    Under(Vec<Handle>),
+}
+
 /// A plugin-declared custom grip point (API v11).
 ///
 /// The whole batch passed to
@@ -2606,6 +2627,11 @@ pub trait HostApi {
 
     /// Set a named host setting without re-entering command dispatch.
     /// Returns the effective value after validation and normalization.
+    ///
+    /// The desktop host sets `CLAYER`, `SNAPANG` (degrees) and what the next
+    /// `HATCH` starts with: `HPNAME` (a pattern name, refused when the pattern
+    /// file lacks it), `HPSCALE` (positive) and `HPANG` (degrees). All three
+    /// are read back by `system_variable` too.
     fn set_system_variable(
         &mut self,
         _name: &str,
@@ -3568,6 +3594,24 @@ pub trait HostApi {
         _grips: Vec<PluginGripBased>,
     ) -> Result<(), String> {
         Err("Grips with a drafting base are not supported by this host".to_owned())
+    }
+
+    /// Change where `handles` draw among the entities of their space (API
+    /// v81, additive), as the draw order command does: a plugin keeps a
+    /// symbol above the lines it sits on after it rewrites those lines.
+    ///
+    /// The order is written to the drawing, so it saves and reopens. A
+    /// change inside a plugin-opened `push_undo` scope joins it; a call with
+    /// no scope open is one undo step of its own. An unknown handle, or no
+    /// usable reference for `Above` / `Under`, is refused before anything
+    /// changes. The default refuses with a reason, so a host that does not
+    /// implement it keeps compiling.
+    fn set_draw_order(
+        &mut self,
+        _handles: &[Handle],
+        _placement: DrawOrderPlacement,
+    ) -> Result<(), String> {
+        Err("Draw order is not supported by this host".to_owned())
     }
 }
 

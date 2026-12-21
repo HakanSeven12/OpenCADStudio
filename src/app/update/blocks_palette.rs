@@ -325,6 +325,18 @@ impl OpenCADStudio {
         task
     }
 
+    /// List the library folder again when `written`, a new file, is in it.
+    pub(super) fn relist_block_library(&mut self, written: &Path) -> Task<Message> {
+        let Some(dir) = self.block_dialogs.block_palette.library_dir.clone() else {
+            return Task::none();
+        };
+        let full = |p: &Path| std::fs::canonicalize(p).ok();
+        if dir.is_dir() && written.parent().and_then(full) == full(&dir) {
+            return self.list_block_library(dir);
+        }
+        Task::none()
+    }
+
     /// Show `dir`: its sub-folders, then its drawings, each by name. A
     /// drawing shows its blocks (read off the UI thread).
     fn list_block_library(&mut self, dir: PathBuf) -> Task<Message> {

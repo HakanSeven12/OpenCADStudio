@@ -30,6 +30,10 @@ const ICON_BOUNDARY: IconKind = IconKind::Svg(include_bytes!(
     "../../../../../../assets/icons/hatch/hatch_boundary.svg"
 ));
 
+const ICON_SHRINK_WRAP: IconKind = IconKind::Svg(include_bytes!(
+    "../../../../../../assets/icons/shrink_wrap.svg"
+));
+
 // ── Dropdown metadata ──────────────────────────────────────────────────────
 
 pub const DROPDOWN_ID: &str = "HATCH";
@@ -39,6 +43,7 @@ pub const DROPDOWN_ITEMS: &[(&str, &str, IconKind)] = &[
     ("HATCH", "Hatch", ICON_HATCH),
     ("GRADIENT", "Gradient", ICON_GRADIENT),
     ("BOUNDARY", "Boundary", ICON_BOUNDARY),
+    ("SHRINKWRAP", "Shrink Wrap", ICON_SHRINK_WRAP),
 ];
 
 // ── Shared ─────────────────────────────────────────────────────────────────
@@ -218,6 +223,40 @@ pub fn hpname() -> String {
 
 pub fn set_hpname(name: &str) {
     HPNAME.with(|hpname| *hpname.borrow_mut() = name.to_string());
+}
+
+thread_local! {
+    /// HPSCALE and HPANG (degrees): the scale and angle a new hatch starts
+    /// with, for this session only.
+    static HPSCALE: std::cell::Cell<f64> = const { std::cell::Cell::new(1.0) };
+    static HPANG: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
+}
+
+pub fn hpscale() -> f64 {
+    HPSCALE.with(std::cell::Cell::get)
+}
+
+/// Refused unless positive and finite.
+pub fn set_hpscale(scale: f64) -> bool {
+    let ok = scale.is_finite() && scale > 0.0;
+    if ok {
+        HPSCALE.with(|cell| cell.set(scale));
+    }
+    ok
+}
+
+/// HPANG in degrees.
+pub fn hpang() -> f64 {
+    HPANG.with(std::cell::Cell::get)
+}
+
+/// Refused unless finite; kept in 0..360.
+pub fn set_hpang(degrees: f64) -> bool {
+    let ok = degrees.is_finite();
+    if ok {
+        HPANG.with(|cell| cell.set(degrees.rem_euclid(360.0)));
+    }
+    ok
 }
 
 /// The pattern a typed HPNAME names, spelled as the pattern file has it
@@ -971,6 +1010,24 @@ impl HatchCommand {
         CmdResult::NeedPoint
     }
 
+    /// The angle (radians) a hatch is made at: the one chosen, else HPANG
+    /// (a gradient starts at 0).
+    fn start_angle(&self) -> f32 {
+        self.angle_override.unwrap_or_else(|| {
+            if self.gradient {
+                0.0
+            } else {
+                (hpang() as f32).to_radians()
+            }
+        })
+    }
+
+    /// The scale chosen, else HPSCALE (a gradient has none).
+    fn start_scale(&self) -> f32 {
+        self.scale_override
+            .unwrap_or_else(|| if self.gradient { 1.0 } else { hpscale() as f32 })
+    }
+
     /// The settings the Hatch panel shows.
     fn current_settings(&self) -> HatchSettings {
         let inherited = self.inherited.as_ref().map(|(model, _, _)| model);
@@ -979,13 +1036,13 @@ impl HatchCommand {
             angle_deg: f64::from(
                 self.angle_override
                     .or(inherited.map(|model| model.angle_offset))
-                    .unwrap_or(0.0),
+                    .unwrap_or_else(|| self.start_angle()),
             )
             .to_degrees(),
             scale: f64::from(
                 self.scale_override
                     .or(inherited.map(|model| model.scale))
-                    .unwrap_or(1.0),
+                    .unwrap_or_else(|| self.start_scale()),
             ),
             origin: self.default_origin,
             method: method_code(self.mode),
@@ -1017,9 +1074,15 @@ impl HatchCommand {
         }
         if settings.angle_deg != now.angle_deg && settings.angle_deg.is_finite() {
             self.angle_override = Some((settings.angle_deg as f32).to_radians());
+            if !self.gradient {
+                set_hpang(settings.angle_deg);
+            }
         }
         if settings.scale != now.scale && settings.scale > 0.0 {
             self.scale_override = Some(settings.scale as f32);
+            if !self.gradient {
+                set_hpscale(settings.scale);
+            }
         }
         self.default_origin = settings.origin;
         if settings.method != now.method {
@@ -1505,13 +1568,10 @@ impl HatchCommand {
                 draw_depth: source.draw_depth,
             };
         }
-        let (name, mut pattern) = fill_pattern(
-            &self.current_fill(),
-            self.angle_override.unwrap_or(0.0).to_degrees(),
-            &self.gradient_colors,
-        );
-        let angle = self.angle_override.unwrap_or(0.0);
-        let scale = self.scale_override.unwrap_or(1.0).max(1.0e-6);
+        let angle = self.start_angle();
+        let scale = self.start_scale().max(1.0e-6);
+        let (name, mut pattern) =
+            fill_pattern(&self.current_fill(), angle.to_degrees(), &self.gradient_colors);
         if let (HatchPattern::Pattern(families), Some(anchor)) =
             (&mut pattern, local_boundary.first())
         {
@@ -1547,8 +1607,8 @@ impl HatchCommand {
             color,
             aci: 0,
             line_weight_px: 1.0,
-            angle_offset: self.angle_override.unwrap_or(0.0),
-            scale: self.scale_override.unwrap_or(1.0).max(1.0e-6),
+            angle_offset: angle,
+            scale,
             world_origin: origin,
             boundary_wcs: Some(std::sync::Arc::new(wcs)),
             fill_plane: Some(fill_plane),

@@ -630,10 +630,29 @@ fn explode_leader(leader: &document::entities::Leader, doc: &Document) -> Vec<En
     common.reactors.clear();
     // Reuse the live path (including spline leaders), hook and all arrow kinds.
     // The document-only explode API bakes at annotation scale 1.
-    let model = crate::display::dim_geom::with_lines_to_tip(|| {
+    let wires = crate::display::dim_geom::with_lines_to_tip(|| {
         leader.tessellate(doc, Handle::NULL, false, [1.0; 4], 1.0, 1.0)
     });
-    explode_leader_wire(&model, common)
+    // After the leader come the members of its arrow block that keep a
+    // colour of their own.
+    let mut out = Vec::new();
+    for (i, wire) in wires.iter().enumerate() {
+        let mut common = common.clone();
+        if i > 0 {
+            let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+            common.color = if wire.aci != 0 {
+                document::types::Color::Index(wire.aci)
+            } else {
+                document::types::Color::Rgb {
+                    r: byte(wire.color[0]),
+                    g: byte(wire.color[1]),
+                    b: byte(wire.color[2]),
+                }
+            };
+        }
+        out.extend(explode_leader_wire(wire, common));
+    }
+    out
 }
 
 fn explode_multileader(

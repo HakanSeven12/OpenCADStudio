@@ -187,6 +187,44 @@ pub fn underlay_adjust(
 }
 
 impl ImageModel {
+    /// An opaque RGBA8 raster (`width` × `height`, rows from the top) laid
+    /// over the axis-aligned rectangle `[min_x, min_y, max_x, max_y]`, as a
+    /// plot places a shaded viewport it rendered. `None` when the pixel count
+    /// does not match the size.
+    pub fn from_rgba_rect(pixels: Vec<u8>, width: u32, height: u32, rect: [f64; 4]) -> Option<Self> {
+        if width == 0 || height == 0 || pixels.len() != width as usize * height as usize * 4 {
+            return None;
+        }
+        let split = |v: f64| {
+            let high = v as f32;
+            (high, (v - f64::from(high)) as f32)
+        };
+        let point = |x: f64, y: f64| {
+            let (xh, xl) = split(x);
+            let (yh, yl) = split(y);
+            ([xh, yh, 0.0], [xl, yl, 0.0])
+        };
+        let [x0, y0, x1, y1] = rect;
+        let points = [point(x0, y0), point(x1, y0), point(x1, y1), point(x0, y1)];
+        let corners = points.map(|(high, _)| high);
+        let corners_low = points.map(|(_, low)| low);
+        Some(Self {
+            render_instance: None,
+            entity: None,
+            file_path: String::new(),
+            pixels: Arc::new(pixels),
+            width,
+            height,
+            opacity: 1.0,
+            corners,
+            corners_low,
+            draw_depth: 0.0,
+            verts: quad_verts(&corners, &corners_low),
+            pixelated: false,
+            use_alpha: false,
+        })
+    }
+
     /// Build an ImageModel from a DXF RasterImage entity.
     /// Returns `None` if Show Image is off or the file cannot be opened or decoded.
     pub fn from_raster_image(img: &document::entities::RasterImage) -> Option<Self> {

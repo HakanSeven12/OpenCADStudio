@@ -458,7 +458,25 @@
 /// (a civil surface's style, and a surface style's contour intervals and
 /// plan components, #4133). A v76 host cannot decode them, so a plugin that
 /// sends them declares v77.
-pub const API_VERSION: u32 = 77;
+///
+/// v78 lets a `ListBox` row be disabled by its `dialog::list_row_id` in a
+/// def's `disabled` list or an `Enabled` update (#5257). A v77 host leaves
+/// such a row enabled, so a plugin that relies on it declares v78.
+///
+/// v79 appends `DialogControl::Popup` (wire tag 30): a trigger control that
+/// opens a popup of controls over the panel (#5262). A v78 host cannot
+/// decode it, so a plugin that sends it declares v79.
+///
+/// v80 appends `TableOperation::CivilStyleDuplicate` (a copy of a civil
+/// style under a new name, #4133). A v79 host cannot decode it, so a plugin
+/// that sends it declares v80.
+///
+/// v81 appends `PluginRequest::SetDrawOrder` (request tag 80) with the
+/// `HostApi` default `set_draw_order`, the enum `DrawOrderPlacement` and
+/// `PluginResponse::SetDrawOrderResult`: a plugin puts its entities in front
+/// of, behind, above or under others, as the draw order command does. A v80
+/// host cannot decode it, so a plugin that sends it declares v81.
+pub const API_VERSION: u32 = 81;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

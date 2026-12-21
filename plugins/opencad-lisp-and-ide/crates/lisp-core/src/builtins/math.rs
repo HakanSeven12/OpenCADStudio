@@ -455,19 +455,19 @@ pub fn register(env: &mut Env) {
 
     env.def_subr("DISTANCE", |args, _| {
         if args.len() != 2 { return Err(LispError::WrongArgCount { expected: "2", actual: args.len() }); }
-        let p1 = to_point(&args[0])?;
-        let p2 = to_point(&args[1])?;
+        let (p1, p1_3d) = to_point_with_dim(&args[0])?;
+        let (p2, p2_3d) = to_point_with_dim(&args[1])?;
         let dx = p2[0] - p1[0];
         let dy = p2[1] - p1[1];
         // A 2D point on either side makes it a 2D distance.
-        let dz = if is_3d(&args[0]) && is_3d(&args[1]) { p2[2] - p1[2] } else { 0.0 };
+        let dz = if p1_3d && p2_3d { p2[2] - p1[2] } else { 0.0 };
         Ok(Value::Real((dx * dx + dy * dy + dz * dz).sqrt()))
     });
 
     env.def_subr("ANGLE", |args, _| {
         if args.len() != 2 { return Err(LispError::WrongArgCount { expected: "2", actual: args.len() }); }
-        let p1 = to_point(&args[0])?;
-        let p2 = to_point(&args[1])?;
+        let (p1, _) = to_point_with_dim(&args[0])?;
+        let (p2, _) = to_point_with_dim(&args[1])?;
         let dx = p2[0] - p1[0];
         let dy = p2[1] - p1[1];
         let mut a = dy.atan2(dx);
@@ -477,26 +477,29 @@ pub fn register(env: &mut Env) {
 
     env.def_subr("POLAR", |args, _| {
         if args.len() != 3 { return Err(LispError::WrongArgCount { expected: "3", actual: args.len() }); }
-        let pt = to_point(&args[0])?;
+        let (pt, pt_3d) = to_point_with_dim(&args[0])?;
         let ang = to_float(&args[1])?;
         let dist = to_float(&args[2])?;
         let x = pt[0] + dist * ang.cos();
         let y = pt[1] + dist * ang.sin();
         // A 2D point gives a 2D point.
-        if !is_3d(&args[0]) {
-            return Ok(Value::from_slice(&[Value::Real(x), Value::Real(y)]));
+        if !pt_3d {
+            return Ok(Value::cons(Value::Real(x), Value::cons(Value::Real(y), Value::Nil)));
         }
-        Ok(Value::from_slice(&[Value::Real(x), Value::Real(y), Value::Real(pt[2])]))
+        Ok(Value::cons(
+            Value::Real(x),
+            Value::cons(Value::Real(y), Value::cons(Value::Real(pt[2]), Value::Nil)),
+        ))
     });
 
     env.def_subr("INTERS", |args, _| {
         if args.len() < 4 || args.len() > 5 {
             return Err(LispError::WrongArgCount { expected: "4 or 5 (pt1 pt2 pt3 pt4 [onseg])", actual: args.len() });
         }
-        let pt1 = to_point(&args[0])?;
-        let pt2 = to_point(&args[1])?;
-        let pt3 = to_point(&args[2])?;
-        let pt4 = to_point(&args[3])?;
+        let (pt1, d1) = to_point_with_dim(&args[0])?;
+        let (pt2, d2) = to_point_with_dim(&args[1])?;
+        let (pt3, d3) = to_point_with_dim(&args[2])?;
+        let (pt4, d4) = to_point_with_dim(&args[3])?;
         let test_on_seg = if args.len() == 5 {
             args[4].is_truthy()
         } else {
@@ -504,9 +507,13 @@ pub fn register(env: &mut Env) {
         };
 
         // Four 3D points: the lines must meet in space. Any 2D point makes it a 2D test and result.
-        if args[..4].iter().all(is_3d) {
-            return Ok(inters_3d(pt1, pt2, pt3, pt4, test_on_seg)
-                .map_or(Value::Nil, |p| Value::from_slice(&p.map(Value::Real))));
+        if d1 && d2 && d3 && d4 {
+            return Ok(inters_3d(pt1, pt2, pt3, pt4, test_on_seg).map_or(Value::Nil, |p| {
+                Value::cons(
+                    Value::Real(p[0]),
+                    Value::cons(Value::Real(p[1]), Value::cons(Value::Real(p[2]), Value::Nil)),
+                )
+            }));
         }
 
         // 2D line intersection: line 1 = pt1->pt2, line 2 = pt3->pt4
@@ -552,9 +559,33 @@ fn to_float(val: &Value) -> Result<f64, LispError> {
     }
 }
 
-/// True for a point list with a Z value.
-fn is_3d(val: &Value) -> bool {
-    val.to_vec().is_some_and(|v| v.len() >= 3)
+/// Parse a 2D or 3D proper point list directly from cons cells with zero heap allocations.
+/// Returns `([x, y, z], is_3d)`.
+fn to_point_with_dim(val: &Value) -> Result<([f64; 3], bool), LispError> {
+    let Value::Cons(c1) = val else {
+        return Err(LispError::TypeError { expected: "2D or 3D point list", actual: val.to_string() });
+    };
+    let Value::Cons(c2) = &c1.cdr else {
+        return Err(LispError::TypeError { expected: "2D or 3D point list", actual: val.to_string() });
+    };
+    // Verify proper list tail (2D, 3D, or longer proper list)
+    let (z_opt, mut tail) = match &c2.cdr {
+        Value::Nil => (None, &Value::Nil),
+        Value::Cons(c3) => (Some(&c3.car), &c3.cdr),
+        _ => return Err(LispError::TypeError { expected: "2D or 3D point list", actual: val.to_string() }),
+    };
+    while let Value::Cons(c) = tail {
+        tail = &c.cdr;
+    }
+    if !tail.is_nil() {
+        return Err(LispError::TypeError { expected: "2D or 3D point list", actual: val.to_string() });
+    }
+    let x = to_float(&c1.car)?;
+    let y = to_float(&c2.car)?;
+    match z_opt {
+        Some(zv) => Ok(([x, y, to_float(zv)?], true)),
+        None => Ok(([x, y, 0.0], false)),
+    }
 }
 
 /// Where the lines p1-p2 and p3-p4 meet in space, or None when they are parallel or skew
@@ -582,16 +613,4 @@ fn inters_3d(p1: [f64; 3], p2: [f64; 3], p3: [f64; 3], p4: [f64; 3], on_seg: boo
         return None;
     }
     Some(q1)
-}
-
-fn to_point(val: &Value) -> Result<[f64; 3], LispError> {
-    if let Some(vec) = val.to_vec() {
-        if vec.len() >= 2 {
-            let x = to_float(&vec[0])?;
-            let y = to_float(&vec[1])?;
-            let z = if vec.len() >= 3 { to_float(&vec[2])? } else { 0.0 };
-            return Ok([x, y, z]);
-        }
-    }
-    Err(LispError::TypeError { expected: "2D or 3D point list", actual: val.to_string() })
 }

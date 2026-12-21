@@ -112,11 +112,14 @@ mod drafting_settings_toggle_tests;
 #[cfg(test)]
 mod drafting_settings_units_tests;
 mod drawing_properties;
+mod drawing_views;
 pub(crate) mod filter_dialog;
 mod find_replace;
 pub(crate) use crate::text_match;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) mod background_jobs;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod deferred_meshes;
 mod geographic_location;
 #[cfg(not(target_arch = "wasm32"))]
 mod sheet_publish;
@@ -1239,10 +1242,14 @@ pub(crate) struct DialogStates {
     overkill_dialog: Option<crate::ui::window::overkill::State>,
     array_classic: Option<crate::ui::window::array_classic::State>,
     conform_surface_dialog: Option<crate::ui::window::conform_surface::State>,
+    /// The SHRINKWRAP panel.
+    pub(crate) shrink_wrap_dialog: Option<crate::ui::window::shrink_wrap::State>,
     /// The CREATECOMPOSITESURFACE palette.
     pub(crate) composite_surface_dialog: Option<crate::ui::window::composite_surface::State>,
     /// The SURFACEELEVATIONS panel.
     pub(crate) surface_elevations_dialog: Option<crate::ui::window::surface_elevations::State>,
+    /// The SURFACEOFFSET panel.
+    pub(crate) surface_offset_dialog: Option<crate::ui::window::surface_offset::State>,
     conform_string_dialog: Option<crate::ui::window::conform_string::State>,
     conform_drainage_dialog: Option<crate::ui::window::conform_drainage::State>,
     mc_export_dialog: Option<crate::ui::window::mc_export::State>,
@@ -1435,6 +1442,9 @@ pub(crate) struct FileJobs {
     /// In-flight background image reads/decodes (`IMAGEATTACH`, `ATTACH`,
     /// `IMAGEEMBED`, or dropped image), so `script_busy()` waits for them.
     pub(super) pending_image_reads: usize,
+    /// Solids whose meshes are being built after their drawing opened.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) deferred_meshes: Vec<deferred_meshes::DeferredMeshFeed>,
 }
 
 
@@ -2150,6 +2160,9 @@ pub(crate) struct SnapUi {
 pub(crate) struct PlotUi {
     /// The picture the Plot Preview window shows.
     plot_preview: Option<iced::widget::image::Handle>,
+    /// Raised by the Plot Preview's Fit button: the sheet fits back to the
+    /// window after the user zoomed or panned it.
+    plot_preview_fit: u64,
     /// Pending model-space plot window (x0, y0, x1, y1) in world XY, or None.
     plot_window: Option<(f64, f64, f64, f64)>,
     /// Sheet the Plot dialog opens with when the layout has no page setup;
@@ -3150,6 +3163,8 @@ impl OpenCADStudio {
                 conform_surface_dialog: None,
                 composite_surface_dialog: None,
                 surface_elevations_dialog: None,
+                shrink_wrap_dialog: None,
+                surface_offset_dialog: None,
                 conform_string_dialog: None,
                 conform_drainage_dialog: None,
                 mc_export_dialog: None,
@@ -3239,6 +3254,8 @@ impl OpenCADStudio {
                 saves_after_autosave: std::collections::HashMap::new(),
                 import_window_read: 0,
                 pending_image_reads: 0,
+                #[cfg(not(target_arch = "wasm32"))]
+                deferred_meshes: Vec::new(),
             }),
             theme: ThemeState {
                 default_bg_color: None,
@@ -3577,6 +3594,7 @@ impl OpenCADStudio {
             },
             plot_ui: Box::new(PlotUi {
                 plot_preview: None,
+                plot_preview_fit: 0,
                 plot_window: None,
                 plot_paper: crate::io::paper_catalog::default_paper().clone(),
                 plot_orientation: crate::io::paper_catalog::Orientation::Landscape,
@@ -4050,7 +4068,8 @@ impl OpenCADStudio {
                         | ocs_plugin_api::dialog::DialogControl::Fields { controls, .. }
                         | ocs_plugin_api::dialog::DialogControl::Tabs {
                             pages: controls, ..
-                        } => {
+                        }
+                        | ocs_plugin_api::dialog::DialogControl::Popup { controls, .. } => {
                             stack.extend(controls.iter());
                         }
                         _ => {}

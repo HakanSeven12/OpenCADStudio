@@ -615,6 +615,10 @@ impl OpenCADStudio {
         self.tabs[i].scene.models.images = caches.images;
         self.tabs[i].scene.models.meshes = caches.meshes;
         self.tabs[i].scene.models.block_meshes = caches.block_meshes;
+        // Before the edge angle below can rebuild meshes: the solids the open
+        // left are not meshed on this thread.
+        let deferred = std::mem::take(&mut caches.deferred_meshes);
+        self.tabs[i].scene.models.pending_meshes = deferred.iter().copied().collect();
         // The caches hold the meshes at the default VSEDGESMOOTH.
         self.tabs[i].scene.display_settings.edge_smooth = crate::entities::mesh::DEFAULT_EDGE_SMOOTH;
         self.tabs[i].scene.set_edge_smooth(self.theme.model_space.edge_smooth);
@@ -632,6 +636,10 @@ impl OpenCADStudio {
                 scene.install_prepared_sheet(*ready, epoch, block_epoch);
             }
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        self.start_deferred_meshes(i, &deferred);
+        #[cfg(target_arch = "wasm32")]
+        self.tabs[i].scene.finish_pending_meshes();
     }
 
     pub(in crate::app) fn on_file_opened(
@@ -897,7 +905,7 @@ impl OpenCADStudio {
             &mut self.tabs[i].scene.session.document,
         );
         // Follow the file's saved current UCS from the moment it opens.
-        self.tabs[i].adopt_active_ucs_from_header();
+        self.tabs[i].adopt_saved_ucs_on_open();
         // Adopt the drawing's own Ortho ($ORTHOMODE) and running OSNAP
         // ($OSMODE) so each file keeps its own state.
         self.adopt_header_sysvars(i);

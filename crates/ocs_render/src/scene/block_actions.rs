@@ -2031,9 +2031,9 @@ fn evaluate_impl(
             let DynamicBlockData::StretchAction(s) = &o.data else {
                 continue;
             };
-            for code in &s.codes {
+            for (code, _, _) in stretch_transports(baseline, definition, s, all[i].3) {
                 for (j, (_, _, _, owner_id)) in all.iter().enumerate() {
-                    if j != i && *owner_id == code.code && seen_edges.insert((i, j)) {
+                    if j != i && *owner_id == code && seen_edges.insert((i, j)) {
                         edges.entry(i).or_default().push(j);
                         indegree[j] += 1;
                     }
@@ -2096,6 +2096,8 @@ fn evaluate_impl(
     // actions' `codes` bindings: (base point, end point) displacements.
     let mut transported: std::collections::BTreeMap<Handle, (DVec3, DVec3)> =
         std::collections::BTreeMap::new();
+    // Parameters a Stretch carries whole (both frame points).
+    let mut carried_whole = std::collections::BTreeSet::new();
     for &action_idx in &prepare_order {
         let (action_handle, a, kind, id) = &all[action_idx];
         if *kind == Kind::Stretch {
@@ -2206,22 +2208,19 @@ fn evaluate_impl(
                 stretch_origins.insert(*target, base - q.base);
             }
         }
-        let codes_target = {
-            let params = all_parameters(baseline, definition);
-            all.iter().any(|(h, _, k, _)| {
-                *k == Kind::Stretch
-                    && matches!(
-                        baseline.objects.get(h),
-                        Some(ObjectType::DynamicBlock(o)) if matches!(
-                            &o.data,
-                            DynamicBlockData::StretchAction(s)
-                                if s.codes.iter().any(|c| {
-                                    params.iter().any(|p| p.handle == q.handle && p.id == c.code)
-                                })
-                        )
+        let codes_target = all.iter().any(|(h, _, k, source)| {
+            *k == Kind::Stretch
+                && matches!(
+                    baseline.objects.get(h),
+                    Some(ObjectType::DynamicBlock(o)) if matches!(
+                        &o.data,
+                        DynamicBlockData::StretchAction(s)
+                            if stretch_transports(baseline, definition, s, *source)
+                                .iter()
+                                .any(|(code, _, _)| *code == q.id)
                     )
-            })
-        };
+                )
+        });
         let transported_off = transported.get(&q.handle).copied().unwrap_or_default();
         let (q_ctx, own_base, own_end) =
             if transported_off.0 != DVec3::ZERO
@@ -2361,16 +2360,19 @@ fn evaluate_impl(
                 let delta = *delta;
                 if let DynamicBlockData::StretchAction(s) = &action_object.data {
                     let params = all_parameters(baseline, definition);
-                    for code in &s.codes {
-                        let Some(tp) = params.iter().find(|p| p.id == code.code) else {
+                    for (code, base, end) in stretch_transports(baseline, definition, s, *id) {
+                        let Some(tp) = params.iter().find(|p| p.id == code) else {
                             continue;
                         };
                         let entry = transported.entry(tp.handle).or_default();
-                        if code.indexes.contains(&0) {
+                        if base {
                             entry.0 += delta;
                         }
-                        if code.indexes.contains(&1) {
+                        if end {
                             entry.1 += delta;
+                        }
+                        if base && end {
+                            carried_whole.insert(tp.handle);
                         }
                     }
                 }
@@ -2425,10 +2427,11 @@ fn evaluate_impl(
             {
                 continue;
             }
-            // A Stretch only carries the base point when it binds it
-            // explicitly with a (node, [0]) secondary binding. Reference
-            // files may list the parameter in dependencies/action_ids
-            // without that binding; their base point then stays put.
+            // A Stretch carries the base point when it binds it explicitly
+            // with a (node, [0]) secondary binding, or when its frame holds
+            // the point, as it moves any selected object it holds whole.
+            // Reference files may list the parameter in dependencies and
+            // action_ids with the point outside the frame; it stays put then.
             if kind == Kind::Stretch {
                 let bound = matches!(
                     baseline.objects.get(&action),
@@ -2436,6 +2439,7 @@ fn evaluate_impl(
                         &o.data,
                         DynamicBlockData::StretchAction(s)
                             if s.codes.iter().any(|c| c.code == node && c.indexes == [0])
+                                || stretch::frame_holds(s, v(baseline_point.point))
                     )
                 );
                 if !bound {
@@ -2759,6 +2763,38 @@ fn evaluate_impl(
             }
         }
     }
+    // A parameter carried whole by Stretch bindings keeps its own length and
+    // sits where the transport puts its definition frame; publish that frame,
+    // or its grips stay behind while the geometry it measures moves.
+    let mut carried_frames = Vec::new();
+    for handle in &carried_whole {
+        if *handle == parameter
+            || evaluation
+                .resolved_frames
+                .as_deref()
+                .is_some_and(|frames| frames.contains_key(handle))
+        {
+            continue;
+        }
+        let Some(p) = all_parameters(baseline, definition)
+            .into_iter()
+            .find(|p| p.handle == *handle && p.linear)
+        else {
+            continue;
+        };
+        // Opposed stretches sharing a scale pivot also shift what they carry
+        // by their pivot's move (`stretch_origins`), the parameter included.
+        let (offset, _) = transported[handle];
+        let base = p.base + offset + stretch_origins.get(handle).copied().unwrap_or_default();
+        let end = base + (current(staged, &p) - base_for(&p));
+        carried_frames.push((p, instance::ParameterFrame { base, end }));
+    }
+    for (p, frame) in carried_frames {
+        set_value(staged, &p, Value::Point(frame.end))?;
+        if let Some(frames) = evaluation.resolved_frames.as_deref_mut() {
+            frames.insert(p.handle, frame);
+        }
+    }
     for (p, frame) in detached_points {
         if !p.flip {
             set_value(staged, &p, Value::Point(frame.end))?;
@@ -2780,6 +2816,43 @@ fn evaluate_impl(
         *doc = staged;
     }
     Ok(true)
+}
+
+/// The parameter points a Stretch carries, as (parameter id, base, end):
+/// its secondary `codes` bindings, and any other parameter its selection
+/// holds without one. Like geometry without a vertex binding, such a
+/// parameter moves the points the frame holds, or whole when the frame holds
+/// neither or both.
+fn stretch_transports(
+    doc: &Document,
+    definition: Handle,
+    action: &BlockStretchAction,
+    source: i32,
+) -> Vec<(i32, bool, bool)> {
+    let mut out: Vec<(i32, bool, bool)> = action
+        .codes
+        .iter()
+        .map(|code| (code.code, code.indexes.contains(&0), code.indexes.contains(&1)))
+        .collect();
+    for p in all_parameters(doc, definition) {
+        if p.id == source
+            || !p.linear
+            || !action.action.dependencies.contains(&p.handle)
+            || action.codes.iter().any(|code| code.code == p.id)
+        {
+            continue;
+        }
+        let (base, end) = (
+            stretch::frame_holds(action, p.base),
+            stretch::frame_holds(action, p.end),
+        );
+        out.push(if base == end {
+            (p.id, true, true)
+        } else {
+            (p.id, base, end)
+        });
+    }
+    out
 }
 
 fn supported_parameter(doc: &Document, handle: Handle) -> bool {

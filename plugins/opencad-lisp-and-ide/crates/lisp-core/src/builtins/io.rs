@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::fs::{File, OpenOptions};
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, BufWriter, Read, Write};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -12,7 +12,7 @@ use crate::error::LispError;
 
 enum FileStream {
     Reader(BufReader<File>),
-    Writer(File),
+    Writer(BufWriter<File>),
 }
 
 /// Text as a file opened in text mode stores it: on Windows every line feed
@@ -42,7 +42,23 @@ where
 
 fn close_fd(fd: usize) {
     with_file_table(|table| {
-        table.remove(&fd);
+        if let Some(FileStream::Writer(mut w)) = table.remove(&fd) {
+            let _ = w.flush();
+        }
+    });
+}
+
+/// Flushes every currently open buffered file writer to the OS.
+/// Called when a top-level evaluation finishes and before `open` opens a file
+/// so routines that omit `(close f)` or read back an unclosed file never see
+/// truncated or empty output.
+pub fn flush_open_writers() {
+    with_file_table(|table| {
+        for stream in table.values_mut() {
+            if let FileStream::Writer(w) = stream {
+                let _ = w.flush();
+            }
+        }
     });
 }
 
@@ -165,8 +181,6 @@ fn write_to_dest(file_arg: Option<&Value>, text: &str, bytes_when_file: &[u8], o
                 if let Some(FileStream::Writer(file)) = table.get_mut(&fd) {
                     file.write_all(bytes_when_file)
                         .map_err(|e| LispError::Io(format!("{op} error: {e}")))?;
-                    file.flush()
-                        .map_err(|e| LispError::Io(format!("{op} flush error: {e}")))?;
                     Ok(())
                 } else {
                     Err(LispError::Io(format!("Invalid file descriptor for writing: {fd}")))
@@ -264,10 +278,18 @@ pub fn register(env: &mut Env) {
             other => return Err(LispError::TypeError { expected: "mode string (\"r\", \"w\", \"a\")", actual: other.to_string() }),
         };
 
+        // Flush any open buffered writers first so reading back an unclosed
+        // file written earlier in the same routine sees all buffered bytes.
+        flush_open_writers();
+
         let opened = match mode.as_str() {
             "r" => File::open(filename).map(|file| FileStream::Reader(BufReader::new(file))),
-            "w" => File::create(filename).map(FileStream::Writer),
-            "a" => OpenOptions::new().create(true).append(true).open(filename).map(FileStream::Writer),
+            "w" => File::create(filename).map(|f| FileStream::Writer(BufWriter::new(f))),
+            "a" => OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(filename)
+                .map(|f| FileStream::Writer(BufWriter::new(f))),
             other => return Err(LispError::Eval(format!("Unknown open mode: '{}' (must be \"r\", \"w\", or \"a\")", other))),
         };
         // A file that cannot be opened (missing, missing folder, no access) gives nil.
@@ -290,9 +312,14 @@ pub fn register(env: &mut Env) {
         match &args[0] {
             Value::File(fh) => {
                 let fd = fh.id();
-                with_file_table(|table| {
-                    table.remove(&fd);
+                let flush_res = with_file_table(|table| {
+                    if let Some(FileStream::Writer(mut w)) = table.remove(&fd) {
+                        w.flush()
+                    } else {
+                        Ok(())
+                    }
                 });
+                flush_res.map_err(|e| LispError::Io(format!("close flush error: {e}")))?;
                 Ok(Value::Nil)
             }
             other => Err(LispError::TypeError { expected: "file descriptor", actual: other.to_string() }),

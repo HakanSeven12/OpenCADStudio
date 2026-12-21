@@ -315,6 +315,7 @@ impl OpenCADStudio {
         model: Arc<crate::ifc_plan::PlanModel>,
         path: PathBuf,
         view: ifc_slice::View,
+        preview: Option<Arc<crate::ifc_plan::preview::Full>>,
     ) -> Task<Message> {
         use crate::app::ModalKind::IfcPlan;
         use crate::modules::insert::xattach::{self, XrefAttachRequest};
@@ -330,7 +331,10 @@ impl OpenCADStudio {
                 {
                     return Err(crate::tr!("ifc-xref", "job-stale"));
                 }
-                let ready = ifc_slice::prepare_attachment(&model, &path, &view)?;
+                let ready = match preview {
+                    Some(full) => ifc_slice::prepare_preview_attachment(&model, &path, &view, full)?,
+                    None => ifc_slice::prepare_attachment(&model, &path, &view)?,
+                };
                 let stem = xattach::path_to_block_name(&raw);
                 let request = XrefAttachRequest {
                     path: raw,

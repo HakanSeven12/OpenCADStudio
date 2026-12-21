@@ -89,6 +89,39 @@ pub fn lift(document: &SatDocument) -> (Vec<Lifted>, Loss) {
     (bodies, loss)
 }
 
+/// A quick box round the document's bodies: every vertex, placed by each body's transform.
+/// Faces may bulge past their vertices, so this only stands in for the body's box until the
+/// body is lifted; reading it parses no curve or surface.
+pub fn rough_box(document: &SatDocument) -> Option<([f64; 3], [f64; 3])> {
+    let mut places: Vec<Place> = document
+        .bodies()
+        .iter()
+        .map(|body| match resolve(document, body.transform()) {
+            None => Place::NONE,
+            Some(record) => body_placement(record)
+                .and_then(|matrix| Place::of(&matrix))
+                .unwrap_or(Place::NONE),
+        })
+        .collect();
+    if places.is_empty() {
+        places.push(Place::NONE);
+    }
+    let (mut min, mut max) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for record in document.records_of_type("vertex") {
+        let Some(point) = vertex_point(document, record) else { continue };
+        for place in &places {
+            let placed = place.point(point);
+            if placed.iter().all(|v| v.is_finite()) {
+                for axis in 0..3 {
+                    min[axis] = min[axis].min(placed[axis]);
+                    max[axis] = max[axis].max(placed[axis]);
+                }
+            }
+        }
+    }
+    (min.iter().zip(&max).all(|(a, b)| a <= b)).then_some((min, max))
+}
+
 /// One body, named by the record index of its `body` record.
 pub fn lift_body(document: &SatDocument, record: usize) -> Option<(Lifted, Loss)> {
     let source = document.record(record)?;

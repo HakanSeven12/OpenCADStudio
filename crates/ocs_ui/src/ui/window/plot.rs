@@ -339,6 +339,8 @@ pub enum PlotDlgMsg {
     PreviewClose,
     /// Plot Preview: plot the sheet shown.
     PreviewPlot,
+    /// Plot Preview: fit the sheet back to the window after zooming.
+    PreviewFit,
     PrinterProperties,
     /// The driver options of a printer arrived (or failed to), for the
     /// in-line properties editor; carries the printer's name so a late
@@ -2339,25 +2341,28 @@ mod sidebar_layout_tests {
 }
 
 /// The Plot Preview window: the sheet as it will plot, fitted to the window,
-/// with Plot and Close (back to the Plot dialog).
+/// with Plot and Close (back to the Plot dialog). The wheel zooms about the
+/// cursor, dragging pans, and a double click or Fit (which raises
+/// `fit_epoch`) fits the sheet back.
 pub fn view_preview<'a>(
     page: &'a iced::widget::image::Handle,
+    fit_epoch: u64,
     sizing: crate::ui::modal::ModalSizing,
 ) -> Element<'a, Message> {
-    let picture = container(
-        iced::widget::image(page.clone())
-            .content_fit(iced::ContentFit::Contain)
-            .width(Length::Fill)
-            .height(Length::Fill),
-    )
-    .padding(8)
-    .width(Length::Fill)
-    .height(Length::Fill)
-    .style(|theme: &Theme| container::Style {
-        background: Some(Background::Color(theme.palette().background.weak.color)),
-        ..Default::default()
-    });
+    let picture = container(crate::ui::zoom_image::zoom_image(page.clone(), fit_epoch))
+        .padding(8)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(|theme: &Theme| container::Style {
+            background: Some(Background::Color(theme.palette().background.weak.color)),
+            ..Default::default()
+        });
     let footer = row![
+        form::dialog_button_styled_opt(
+            t!("Fit"),
+            Some(Message::Plot(PlotMsg::Dlg(PlotDlgMsg::PreviewFit))),
+            button::secondary
+        ),
         Space::new().width(Length::Fill),
         form::dialog_button_styled_opt(
             t!("Close"),

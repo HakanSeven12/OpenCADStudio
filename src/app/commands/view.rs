@@ -2101,6 +2101,8 @@ fn dialog_help_topic(kind: ModalKind) -> Option<&'static str> {
         ModalKind::ConformSurface => "CONFORMSURFACE",
         ModalKind::CompositeSurface => "CREATECOMPOSITESURFACE",
         ModalKind::SurfaceElevations => "SURFACEELEVATIONS",
+        ModalKind::ShrinkWrap => "SHRINKWRAP",
+        ModalKind::SurfaceOffset => "SURFACEOFFSET",
         ModalKind::ConformString => "CONFORMSTRING",
         ModalKind::ConformDrainage => "CONFORMDRAINAGE",
         ModalKind::McExport => "MCEXPORT",

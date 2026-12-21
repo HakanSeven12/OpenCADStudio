@@ -8,7 +8,8 @@
 
 | Release | Date | Highlights | Details |
 | :--- | :--- | :--- | :--- |
-| **[Unreleased](changelogs/unreleased.md)** | *2026-12-14 to Present* | `CLIPBOUNDARY` (concave solids, splines, arcs, surfaces), `SURVEYSYMBOLS`/`SURVEYLABEL`/`TOPOGRID`/`ADDLEGEND`, solid B-rep associative dims, Civil Feature Lines, 25+ `BACTION` stretch fixes, dockable Design Center & source Block palette previews, IFCCAD IFC XREF save/reload, `Plugin API v67` & `wire_schema`, `LISP` `VIEWPORT` parity, `WireModel`/`PointResiduals` & pooled slabs (`#4837`), background file reads (`#4849`), `serde_json 1.0.157` | [changelogs/unreleased.md](changelogs/unreleased.md) |
+| **[Unreleased](changelogs/unreleased.md)** | *2026-12-21 to Present* | — | [changelogs/unreleased.md](changelogs/unreleased.md) |
+| **[v2026.52](changelogs/v2026.52.md)** | *2026-12-21* | `CLIPBOUNDARY` (concave solids, splines, arcs, surfaces), `SURVEYSYMBOLS`/`SURVEYLABEL`/`TOPOGRID`/`ADDLEGEND`, solid B-rep associative dims, Civil Feature Lines, 25+ `BACTION` stretch fixes, dockable Design Center & source Block palette previews, IFCCAD IFC XREF save/reload, `Plugin API v67` & `wire_schema`, `LISP` `VIEWPORT` parity, `WireModel`/`PointResiduals` & pooled slabs (`#4837`), background file reads (`#4849`), `serde_json 1.0.157` | [changelogs/v2026.52.md](changelogs/v2026.52.md) |
 | **[v2026.51](changelogs/v2026.51.md)** | *2026-12-14* | Units & arithmetic in every typed value with `UNITMODE`/`MEASUREMENT`, Civil parcels, survey reduction & `ADJUSTNETWORK`, `PROCESSLINEWORK`/`QUICKPROFILE`/`CONFORM*`/`MCEXPORT`, Plugin API v47–v66, selection halo & command line rework, JPEG 2000 & tiled TIFF images, `MOCORO`/`BSCALE`/`TRANSFORM`/`SVGOUT`, SpaceMouse on macOS & Android mouse, in-app updates, headless MCP, `cargo-deny`/`calamine 0.40`, byte-bounded caches, slimmed `WireModel`/`WireGeom`, chunked wire culling, and paired CPU/RAM benchmarks | [changelogs/v2026.51.md](changelogs/v2026.51.md) |
 | **[v2026.49](changelogs/v2026.49.md)** | *2026-12-06* | Android app & phone layout, bundled OpenCAD LISP & IDE, Traverse Editor/Adjustment & DEM/point-cloud/volume surfaces, pallet tear-out windows, Selection Sets palette & User commands, `ARCTEXT`/`TCIRCLE`, whole-command undo, MultiPlot PDF & Word/OLE table import, glow highlight & shared GPU arena, MCP streamable HTTP & takeoff/clearance ops, Plugin API v34–v46, seven new crates, security & CI hardening | [changelogs/v2026.49.md](changelogs/v2026.49.md) |
 | **[v2026.48](changelogs/v2026.48.md)** | *2026-11-29* | **Mesh** tab, completed **Surface** tab & glTF import, `IFC2PLAN` & nested/IFCCAD/DXF XREFs, Geometry Cleanup, Civil 3D `Create Points`, deferred `TAN`/`PER`, `TT`/`TK`/point filters/`NAMEDSEL`/`CUTBASE`, BricsCAD visibility states, `.dsd` `PUBLISH` & in-memory `Plot Preview`, integrated title bar & `INTERFACESETTINGS`, dual-backend headless capture & MCP vision, Plugin API v29–v33 & off-UI-thread runs, 10-PR security hardening & `ocs_base`/`ocs_model`/`ocs_io` crates, `parry` BVH & polygon/large-drawing speedups | [changelogs/v2026.48.md](changelogs/v2026.48.md) |
@@ -25,9 +26,13 @@
 
 ---
 
-## [Unreleased] - 2026-12-14
+## [Unreleased] - 2026-12-21
 
-> **Summary:** Added **`CLIPBOUNDARY`** (including the `clip` automation op and cutting splines, polyline arcs, meshes, surfaces, and 3D solids in any boundary), **`SURVEYSYMBOLS`**, **`SURVEYLABEL`**, **`TOPOGRID`**, **`ADDLEGEND`**, associative dimensions on 3D solid B-rep features, and the **Civil Feature Line** creation suite; shipped **25+ `BACTION` stretch fixes**, dockable **Design Center** (`ADCENTER`), source-drawing **Block palette** library previews, native **IFCCAD** IFC XREF save/reload, `ifc_elements`, **Plugin API v67** (`plot_media_names`), `wire_schema` compatibility checks, and `LISP` `VIEWPORT` entity parity; offloaded remaining interactive file reads and slimmed `WireModel`/`WireGeom`, `PointResiduals`, and slab pools (`#4837`, `#4849`); and updated `serde_json 1.0.157` past security advisories (`#4858`). See the [full Unreleased notes](changelogs/unreleased.md).
+> **Summary:** Nothing yet. See the [full Unreleased notes](changelogs/unreleased.md).
+
+## [v2026.52] - 2026-12-21
+
+> **Summary:** Added **`CLIPBOUNDARY`** (including the `clip` automation op and cutting splines, polyline arcs, meshes, surfaces, and 3D solids in any boundary), **`SURVEYSYMBOLS`**, **`SURVEYLABEL`**, **`TOPOGRID`**, **`ADDLEGEND`**, associative dimensions on 3D solid B-rep features, and the **Civil Feature Line** creation suite; shipped **25+ `BACTION` stretch fixes**, dockable **Design Center** (`ADCENTER`), source-drawing **Block palette** library previews, native **IFCCAD** IFC XREF save/reload, `ifc_elements`, **Plugin API v67** (`plot_media_names`), `wire_schema` compatibility checks, and `LISP` `VIEWPORT` entity parity; offloaded remaining interactive file reads and slimmed `WireModel`/`WireGeom`, `PointResiduals`, and slab pools (`#4837`, `#4849`); and updated `serde_json 1.0.157` past security advisories (`#4858`). See the [full v2026.52 release notes](changelogs/v2026.52.md).
 
 ## [v2026.51] - 2026-12-14
 

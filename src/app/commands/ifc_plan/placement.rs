@@ -20,6 +20,67 @@ mod tests {
         app.drive_headless_task(t).unwrap();
         (app, dir)
     }
+
+    #[test]
+    fn ifc_close_cancels_the_parked_read_and_reopening_is_independent() {
+        use crate::app::ModalKind::IfcPlan;
+        let _lock = crate::headless_ui_lock();
+        let (mut app, dir) = start();
+        let path = dir.path().join("two-walls.ifc");
+        let first = app.read_ifc_plan(path.to_str().unwrap());
+        let token = |app: &OpenCADStudio| {
+            app.dialogs.import_dialogs.ifc_plan.as_ref().unwrap().load_cancellation()
+        };
+        let old = token(&app);
+        let _ = app.settle_tool_windows();
+        assert!(!old.is_cancelled());
+        let _ = app.update_root(Message::ToolWindow(IfcPlan, Box::new(Message::CloseModal)));
+        assert!(old.is_cancelled());
+        let second = app.read_ifc_plan(path.to_str().unwrap());
+        let current = token(&app);
+        app.drive_headless_task(first).unwrap();
+        assert!(!current.is_cancelled());
+        assert!(app.dialogs.import_dialogs.ifc_plan.as_ref().unwrap().pending);
+        app.drive_headless_task(second).unwrap();
+        assert!(app.dialogs.import_dialogs.ifc_plan.as_ref().unwrap().model.is_some());
+    }
+
+    // A continuous drag can enqueue the next sketch before the previous
+    // worker's reply has been consumed. Go through the parked tool's real
+    // update path, including the task routing applied on every iteration.
+    #[test]
+    fn ifc_preview_repeated_worker_replies_have_one_window_route() {
+        use crate::app::ModalKind::IfcPlan;
+        use crate::ui::window::ifc_plan::preview::Event;
+        let _lock = crate::headless_ui_lock();
+        let (mut app, _dir) = start();
+        let _ = app.settle_tool_windows();
+        let drag = |h| Message::ToolWindow(
+            IfcPlan,
+            Box::new(message(IfcPlanMsg::Preview(Event::MoveCut(h)))),
+        );
+        let mut task = app.update_root(drag(1.0));
+        for n in 1..=16 {
+            let _ = app.update_root(drag(1.0 + f64::from(n) * 0.02));
+            let reply = OpenCADStudio::first_task_message(task);
+            assert!(matches!(&reply, Message::ToolWindowTask(IfcPlan, inner)
+                if matches!(**inner, Message::ImportDialog(ImportDialogMsg::IfcPlan(
+                    IfcPlanMsg::Preview(Event::Finished(..))
+                )))), "nested or missing IFC route at frame {n}");
+            task = app.update_root(reply);
+        }
+        let _ = app.update_root(Message::ToolWindow(
+            IfcPlan,
+            Box::new(message(IfcPlanMsg::Preview(Event::Release))),
+        ));
+        let latest = OpenCADStudio::first_task_message(task);
+        let full = app.update_root(latest);
+        let done = OpenCADStudio::first_task_message(full);
+        let _ = app.update_root(done);
+        let dialog = app.dialogs.import_dialogs.ifc_plan.as_ref().unwrap();
+        assert_eq!(dialog.preview.status(), "full");
+        assert_eq!(dialog.cut_offset(), Some(1.32));
+    }
     fn run(app: &mut OpenCADStudio) {
         let t = app.update_ifc_plan(IfcPlanMsg::Import);
         app.drive_headless_task(t).unwrap();
@@ -112,7 +173,9 @@ mod tests {
         assert_eq!(app.tabs[i].scene.session.document, old);
         assert_eq!(app.tabs[i].history.undo_stack.len(), undo);
         app.dialogs.import_dialogs.previous_ifc_plan = Some(previous);
-        let _ = app.begin_ifc_plan();
+        let reopen = app.begin_ifc_plan();
+        app.drive_headless_task(reopen).unwrap();
+        assert_eq!(app.dialogs.import_dialogs.ifc_plan.as_ref().unwrap().preview.status(), "full");
         run(&mut app);
         let result = app.tabs[i]
             .active_cmd
@@ -138,7 +201,9 @@ mod tests {
         let count = app.tabs.len();
         for n in 1..=2 {
             if n == 2 {
-                let _ = app.begin_ifc_plan();
+                let reopen = app.begin_ifc_plan();
+                app.drive_headless_task(reopen).unwrap();
+                assert_eq!(app.dialogs.import_dialogs.ifc_plan.as_ref().unwrap().preview.status(), "full");
             }
             let state = app.dialogs.import_dialogs.ifc_plan.as_mut().unwrap();
             state.options.output = Output::Block;

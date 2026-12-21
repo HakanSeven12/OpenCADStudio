@@ -1104,27 +1104,93 @@ pub fn rtl_display_word(word: String) -> String {
 /// except that a run of right-to-left words — with the spaces between and
 /// after them — reads backwards as a whole (`אבג דה abc` shows
 /// ` הד גבאabc`). Each right-to-left word is itself shaped backwards.
+///
+/// A run does not end at a number or at punctuation standing between its
+/// words, as in the Unicode bidirectional algorithm: `شارع 25 متر` shows
+/// `متر 25 شارع` and `العرض 25` shows `25 العرض`, the number keeping its
+/// own digits in order. A number before the first right-to-left word, and
+/// punctuation after the last one, stay where they are.
 pub fn reorder_rtl_runs(atoms: Vec<LayoutAtom>) -> Vec<LayoutAtom> {
-    let rtl = |a: &LayoutAtom| matches!(&a.kind, AtomKind::Word(w) if is_rtl_word(w));
-    if !atoms.iter().any(rtl) {
+    let class = |a: &LayoutAtom| match &a.kind {
+        AtomKind::Word(w) => rtl_run_class(w),
+        _ => RtlRunClass::Other,
+    };
+    let space = |a: &LayoutAtom| matches!(a.kind, AtomKind::Space);
+    if !atoms.iter().any(|a| class(a) == RtlRunClass::Rtl) {
         return atoms;
     }
     let mut atoms = atoms;
     let mut i = 0;
     while i < atoms.len() {
-        if !rtl(&atoms[i]) {
+        if class(&atoms[i]) != RtlRunClass::Rtl {
             i += 1;
             continue;
         }
+        // The run reaches to its last right-to-left word or number, over
+        // the numbers, punctuation and spaces in between.
         let mut end = i + 1;
-        while end < atoms.len() && (rtl(&atoms[end]) || matches!(atoms[end].kind, AtomKind::Space))
-        {
+        let mut scan = end;
+        while scan < atoms.len() {
+            match class(&atoms[scan]) {
+                RtlRunClass::Rtl | RtlRunClass::Number => {
+                    scan += 1;
+                    end = scan;
+                }
+                RtlRunClass::Neutral => scan += 1,
+                RtlRunClass::Other if space(&atoms[scan]) => scan += 1,
+                RtlRunClass::Other => break,
+            }
+        }
+        while end < atoms.len() && space(&atoms[end]) {
             end += 1;
         }
         atoms[i..end].reverse();
         i = end;
     }
     atoms
+}
+
+/// What a word is to a right-to-left run (`reorder_rtl_runs`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum RtlRunClass {
+    /// Right-to-left letters, with or without digits and punctuation, and
+    /// no left-to-right letter: starts a run and continues one.
+    Rtl,
+    /// Digits with their signs and separators (`25`, `12.50`, `-3%`):
+    /// stays in a run that a right-to-left word started.
+    Number,
+    /// Punctuation only (`:`, `-`, `/`): stays in a run between two of its
+    /// words.
+    Neutral,
+    /// A word with a left-to-right letter, or not a word: ends the run.
+    Other,
+}
+
+fn rtl_run_class(word: &str) -> RtlRunClass {
+    use unicode_bidi::BidiClass as B;
+    let (mut rtl, mut digit) = (false, false);
+    for c in word.chars() {
+        // The mark `rtl_display_word` puts after a right-to-left run is not
+        // a letter of the word.
+        if c == LRM {
+            continue;
+        }
+        match unicode_bidi::bidi_class(c) {
+            B::R | B::AL => rtl = true,
+            B::EN | B::AN => digit = true,
+            B::L | B::LRE | B::LRO | B::LRI => return RtlRunClass::Other,
+            _ => {}
+        }
+    }
+    if rtl {
+        RtlRunClass::Rtl
+    } else if digit {
+        RtlRunClass::Number
+    } else if word.is_empty() {
+        RtlRunClass::Other
+    } else {
+        RtlRunClass::Neutral
+    }
 }
 
 pub fn run_scale(state: &RunState, entity_h: f32, base_wf: f32) -> f32 {
@@ -4088,6 +4154,63 @@ mod v_anchor_tests {
         );
         // A word starting with multi-byte punctuation ends the run whole.
         assert_eq!(reorder(&["שלום", " ", "«x"]), vec![" ", "שלום", "«x"]);
+    }
+
+    /// #4975: a number inside an Arabic sentence split it into runs that
+    /// each turned round alone, so the words came out in the wrong order
+    /// with the number glued to one of them.
+    #[test]
+    fn a_number_does_not_end_a_right_to_left_run() {
+        fn reorder(text: &str) -> String {
+            let mut atoms: Vec<super::LayoutAtom> = Vec::new();
+            for (i, w) in text.split(' ').enumerate() {
+                if i > 0 {
+                    atoms.push(super::LayoutAtom {
+                        kind: super::AtomKind::Space,
+                        state: Default::default(),
+                        char_offset: 0,
+                    });
+                }
+                atoms.push(super::LayoutAtom {
+                    kind: super::AtomKind::Word(w.to_string()),
+                    state: Default::default(),
+                    char_offset: 0,
+                });
+            }
+            super::reorder_rtl_runs(atoms)
+                .into_iter()
+                .map(|a| match a.kind {
+                    super::AtomKind::Word(w) => w,
+                    _ => " ".to_string(),
+                })
+                .collect()
+        }
+
+        // Between two words, and after the last one.
+        assert_eq!(reorder("شارع 25 متر"), "متر 25 شارع");
+        assert_eq!(reorder("العرض 25"), "25 العرض");
+        assert_eq!(reorder("عرض الشارع 12.50 م"), "م 12.50 الشارع عرض");
+        assert_eq!(reorder("שלום 25 עולם"), "עולם 25 שלום");
+        // A word of letters and digits is part of the run.
+        assert_eq!(reorder("مساحة 20 م2"), "م2 20 مساحة");
+        // The same word as the layout hands it over, with the mark that
+        // `rtl_display_word` puts after its letters.
+        let marked = super::rtl_display_word("م2".to_string());
+        assert_ne!(marked, "م2");
+        assert_eq!(
+            reorder(&format!("مساحة 20 {marked}")),
+            format!("{marked} 20 مساحة")
+        );
+        // Punctuation between two words of the run stays in it; after the
+        // last one it stays where it is.
+        assert_eq!(reorder("طول : عرض"), "عرض : طول");
+        assert_eq!(reorder("طول عرض -"), " عرض طول-");
+        // A number before the first right-to-left word stays in front, and
+        // a left-to-right word still ends the run.
+        assert_eq!(reorder("25 متر"), "25 متر");
+        assert_eq!(reorder("العرض 25 mm"), " 25 العرضmm");
+        // Without right-to-left words nothing moves.
+        assert_eq!(reorder("width 25 - 30 mm"), "width 25 - 30 mm");
     }
 
     /// A width up to a tenth of the text height does not wrap: the title

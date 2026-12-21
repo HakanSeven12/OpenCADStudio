@@ -1,11 +1,16 @@
 pub mod comparison;
+pub mod preview;
+pub mod semantics;
 #[cfg(test)]
 mod comparison_tests;
 mod prepared_loader;
+#[cfg(windows)]
+pub mod worker;
 mod shared_projection;
 pub mod source;
 
 pub mod layers;
+pub use bim_drawing_ifc::IfcLoadCancellation;
 use std::collections::BTreeMap;
 
 pub const CUT_LAYER: &str = "IFC-CUT";
@@ -76,12 +81,21 @@ pub fn load_model(bytes: &[u8]) -> Result<PlanModel, String> {
 }
 
 pub fn load_model_for_source(bytes: &[u8], source: &str) -> Result<PlanModel, String> {
-    prepared_loader::load(bytes, source, false)
+    prepared_loader::load(bytes, source, prepared_loader::Mode::Basic)
 }
 
 /// Prepare an IFC XREF with scoped diagnostics and optional source feature evidence.
 pub fn load_model_for_xref(bytes: &[u8], source: &str) -> Result<PlanModel, String> {
-    prepared_loader::load(bytes, source, true)
+    prepared_loader::load(bytes, source, prepared_loader::Mode::Continuity(None))
+}
+
+/// Prepare the same model for either import route, scoped to a live dialog.
+pub fn load_model_for_dialog(
+    bytes: &[u8],
+    source: &str,
+    cancel: &IfcLoadCancellation,
+) -> Result<PlanModel, String> {
+    prepared_loader::load(bytes, source, prepared_loader::Mode::Continuity(Some(cancel)))
 }
 
 pub fn source_basename(path: &str) -> &str {
@@ -154,12 +168,29 @@ fn materialize_plan(
     profile: bim_drawing::input::ProjectionProfile,
     retain_comparison: bool,
 ) -> Result<(CadPlan, Option<shared_projection::MaterializationEvidence>), String> {
+    materialize_with_preview(model, file, cut_elevation, depth, profile, retain_comparison, None)
+}
+
+pub(crate) fn materialize_with_preview(
+    model: &PlanModel,
+    file: &str,
+    cut_elevation: f64,
+    depth: f64,
+    profile: bim_drawing::input::ProjectionProfile,
+    retain_comparison: bool,
+    preview: Option<std::sync::Arc<preview::Full>>,
+) -> Result<(CadPlan, Option<shared_projection::MaterializationEvidence>), String> {
     let high = (cut_elevation - model.anchor[2]) as f32;
     let low = (cut_elevation - model.anchor[2] - depth) as f32;
     if !high.is_finite() || !low.is_finite() || low >= high {
         return Err("The cut height and viewing depth fall outside the supported range.".into());
     }
-    let geometry = if retain_comparison {
+    let geometry = if let Some(full) = preview {
+        if profile != bim_drawing::input::ProjectionProfile::Current {
+            return Err("A preview cannot replace a historical projection.".into());
+        }
+        full.into_geometry(model, cut_elevation, depth)?
+    } else if retain_comparison {
         shared_projection::drawing_lines_for_comparison(model, cut_elevation, depth, profile)?
     } else {
         shared_projection::drawing_lines_with_profile(model, cut_elevation, depth, profile)?

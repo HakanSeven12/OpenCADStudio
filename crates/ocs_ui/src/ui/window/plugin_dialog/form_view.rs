@@ -514,6 +514,11 @@ impl<'a> FormControlView<'a> {
                 pages,
                 default_index,
             } => self.tabs(id, labels, pages, *default_index, is_disabled),
+            DialogControl::Popup {
+                id,
+                controls,
+                width,
+            } => self.popup(id, controls, *width, is_disabled),
             DialogControl::HostPicker {
                 id,
                 label,
@@ -906,7 +911,11 @@ impl<'a> FormControlView<'a> {
                             };
                             button::Style {
                                 background: Some(iced::Background::Color(bg)),
-                                text_color: palette.background.base.text,
+                                text_color: if matches!(status, button::Status::Disabled) {
+                                    palette.background.base.text.scale_alpha(0.5)
+                                } else {
+                                    palette.background.base.text
+                                },
                                 border: iced::Border {
                                     radius: 2.0.into(),
                                     ..Default::default()
@@ -914,7 +923,10 @@ impl<'a> FormControlView<'a> {
                                 ..Default::default()
                             }
                         });
-                    if !is_disabled {
+                    let row_disabled = self
+                        .disabled_controls
+                        .contains(&ocs_plugin_api::dialog::list_row_id(id, idx));
+                    if !is_disabled && !row_disabled {
                         let msg = if let Some(p) = pid {
                             Message::PluginPanel(PluginPanelMsg::ListSelect(p, cid, idx))
                         } else {

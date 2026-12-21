@@ -55,6 +55,8 @@ impl OpenCADStudio {
             Some(K::ConformSurface) => crate::t!("Surface Conformance").into_owned(),
             Some(K::CompositeSurface) => crate::t!("Create Composite Surface").into_owned(),
             Some(K::SurfaceElevations) => crate::t!("Elevation Colors").into_owned(),
+            Some(K::ShrinkWrap) => crate::t!("Shrink Wrap").into_owned(),
+            Some(K::SurfaceOffset) => crate::t!("Offset Surface").into_owned(),
             Some(K::ConformString) => crate::t!("String Conformance").into_owned(),
             Some(K::ConformDrainage) => crate::t!("Drainage Conformance").into_owned(),
             Some(K::McExport) => crate::t!("Machine Control Export").into_owned(),
@@ -511,8 +513,7 @@ impl OpenCADStudio {
                                         .map(|p| p.display().to_string()),
                                     plugins: crate::plugin::external::plugins_dir()
                                         .map(|p| p.display().to_string()),
-                                    autosave: crate::config::config_dir()
-                                        .map(|_| std::env::temp_dir().display().to_string()),
+                                    autosave: Some(self.save_file_folder().display().to_string()),
                                     fonts: crate::io::font_repo::fonts_dir()
                                         .map(|p| p.display().to_string()),
                                     color_books: crate::ui::color_select::book::folder()
@@ -607,11 +608,19 @@ impl OpenCADStudio {
                 let state = self.dialogs.surface_elevations_dialog.as_ref()?;
                 automatic_flow(ex, |flow| crate::ui::window::surface_elevations::view_window(state, flow))
             }
+            super::super::ModalKind::ShrinkWrap => {
+                let state = self.dialogs.shrink_wrap_dialog.as_ref()?;
+                automatic_flow(ex, |flow| crate::ui::window::shrink_wrap::view_window(state, flow))
+            }
             super::super::ModalKind::CompositeSurface => {
                 let state = self.dialogs.composite_surface_dialog.as_ref()?;
                 automatic_flow(ex, |flow| {
                     crate::ui::window::composite_surface::view_window(state, flow)
                 })
+            }
+            super::super::ModalKind::SurfaceOffset => {
+                let state = self.dialogs.surface_offset_dialog.as_ref()?;
+                automatic_flow(ex, |flow| crate::ui::window::surface_offset::view_window(state, flow))
             }
             super::super::ModalKind::ConformString => {
                 let state = self.dialogs.conform_string_dialog.as_ref()?;
@@ -1229,7 +1238,7 @@ impl OpenCADStudio {
                 let state = self.dialogs.import_dialogs.ifc_plan.as_ref()?;
                 sized_flow(
                     ex,
-                    780,
+                    if cfg!(target_arch = "wasm32") { 780 } else { 1140 },
                     674,
                     |flow| crate::ui::window::ifc_plan::view(state, flow),
                 )
@@ -1378,7 +1387,7 @@ impl OpenCADStudio {
             super::super::ModalKind::PlotPreview => {
                 let page = self.plot_ui.plot_preview.as_ref()?;
                 sized_flow(ex, 900, 680, |flow| {
-                    crate::ui::window::plot::view_preview(page, flow)
+                    crate::ui::window::plot::view_preview(page, self.plot_ui.plot_preview_fit, flow)
                 })
             }
             super::super::ModalKind::PrintAll => sized_flow(ex, 760, 480, |flow| {

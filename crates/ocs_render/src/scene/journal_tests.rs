@@ -308,6 +308,59 @@ fn an_erased_model_entity_gets_its_depth_back_without_an_owner_entry() {
     assert!(scene.caches.draw_depth_cache.borrow().as_ref().unwrap().owners.is_empty());
 }
 
+/// A drawing laid out on a sheet holds nearly all of its entities there: the
+/// sheet's entities keep no owner entry then, and the few in model space do
+/// (#4429). An erased sheet entity still gets its own depth back on Undo.
+#[test]
+fn a_sheet_holding_most_entities_keeps_no_owner_entries_for_them() {
+    use document::entities::Line;
+    use document::types::Vector3;
+
+    fn line(x: f64) -> EntityType {
+        EntityType::Line(Line::from_points(
+            Vector3::new(x, 0.0, 0.0),
+            Vector3::new(x + 1.0, 0.0, 0.0),
+        ))
+    }
+    let mut scene = Scene::new();
+    let model = scene.add_entity(line(-1.0));
+    scene.session.document.add_layout("Sheet").expect("unique layout");
+    scene.set_current_layout("Sheet".to_string());
+    let sheet = [0.0, 1.0, 2.0].map(|x| scene.add_entity(line(x)));
+    let layout = scene.current_layout_block_handle();
+    assert_ne!(layout, scene.model_space_block_handle());
+    for handle in sheet {
+        let owner = scene.session.document.get_entity(handle).unwrap().common().owner_handle;
+        assert_eq!(owner, layout, "the line is on the sheet");
+    }
+
+    scene.caches.draw_depth_cache.borrow_mut().take();
+    let before = scene.draw_depth_map();
+    {
+        let cache = scene.caches.draw_depth_cache.borrow();
+        let cache = cache.as_ref().unwrap();
+        assert_eq!(cache.home, layout, "the sheet holds the most entities");
+        assert_eq!(
+            cache.owners.keys().copied().collect::<Vec<_>>(),
+            [model.value()],
+            "only the model-space line needs an owner entry",
+        );
+    }
+
+    let middle = sheet[1];
+    let image = scene.session.document.get_entity_arc(middle).unwrap();
+    scene.erase_entities(&[middle]);
+    assert_eq!(scene.draw_depth_map().get(&middle.value()), None);
+
+    let restored = scene.apply_entity_delta(&[(middle, Some(image), None)], true);
+    for &(handle, _) in &restored {
+        scene.reseed_derived_caches(handle);
+    }
+    scene.bump_entities(&restored);
+    assert_eq!(*scene.draw_depth_map(), *before, "Undo must restore the erased entity's own depth");
+    assert_eq!(scene.caches.draw_depth_cache.borrow().as_ref().unwrap().owners.len(), 1);
+}
+
 /// An entity that renders itself is held once, as a render and a source
 /// handle together, whatever order its two roles arrive in (#4429).
 #[test]

@@ -2263,26 +2263,37 @@ fn draw_depth_entry(order: &[DrawDepthEntry], handle: u64) -> Option<&DrawDepthE
 }
 
 /// The block whose order holds `handle`'s entry, removed entities' tombstones
-/// included: the one `owners` lists, or else model space when its order has
-/// the entity at its own key.
+/// included: the one `owners` lists, or else the cache's home block when its
+/// order has the entity at its own key.
 fn draw_depth_owner(
     owners: &HashMap<u64, Handle>,
     blocks: &HashMap<Handle, Vec<DrawDepthEntry>>,
-    model: Handle,
+    home: Handle,
     handle: u64,
 ) -> Option<Handle> {
     owners.get(&handle).copied().or_else(|| {
         blocks
-            .get(&model)
+            .get(&home)
             .and_then(|order| draw_depth_entry_at_own_key(order, handle))
-            .map(|_| model)
+            .map(|_| home)
     })
 }
 
 /// Whether [`draw_depth_owner`] needs an `owners` entry to find `entry` in
 /// `block`'s order.
-fn draw_depth_owner_listed(block: Handle, model: Handle, entry: &DrawDepthEntry) -> bool {
-    block != model || entry.effective != entry.handle
+fn draw_depth_owner_listed(block: Handle, home: Handle, entry: &DrawDepthEntry) -> bool {
+    block != home || entry.effective != entry.handle
+}
+
+/// The block whose entities [`draw_depth_owner`] finds without an `owners`
+/// entry: the one with the most of them. That is model space in most
+/// drawings, but a drawing laid out on a sheet or in one large block holds
+/// nearly all of its entities there instead (#4429).
+fn draw_depth_home<V>(blocks: &HashMap<Handle, Vec<V>>, model: Handle) -> Handle {
+    blocks
+        .iter()
+        .max_by_key(|(block, order)| (order.len(), **block == model, block.value()))
+        .map_or(model, |(block, _)| *block)
 }
 
 #[derive(Clone)]
@@ -2294,9 +2305,12 @@ pub struct DrawDepthCache {
     blocks: HashMap<Handle, Vec<DrawDepthEntry>>,
     /// Reverse owner lookup retained across removal for tombstone restoration.
     /// Only the entries [`draw_depth_owner`] cannot find on their own are
-    /// listed: an entity of model space at its own key, nearly every entity
-    /// of a large drawing, costs no entry here (#4429).
+    /// listed: an entity of `home` at its own key, nearly every entity of a
+    /// large drawing, costs no entry here (#4429).
     owners: HashMap<u64, Handle>,
+    /// The block [`draw_depth_home`] chose when the cache was built. It stays
+    /// for the cache's life, so a tombstone is looked up where it was filed.
+    home: Handle,
 }
 
 struct PaperViewportCache {
@@ -8420,7 +8434,7 @@ impl Scene {
                         ChangeKind::Modified => {}
                         ChangeKind::Removed => {
                             if let Some(old) = depths.remove(&handle.value()) {
-                                let block = draw_depth_owner(&cache.owners, &cache.blocks, ms, handle.value())
+                                let block = draw_depth_owner(&cache.owners, &cache.blocks, cache.home, handle.value())
                                     .unwrap_or(ms);
                                 account(&mut prints, block, draw_depth_entry_print(handle.value(), old), false);
                             }
@@ -8448,7 +8462,7 @@ impl Scene {
                                 common.owner_handle
                             };
                             let value = handle.value();
-                            if let Some(known_block) = draw_depth_owner(&cache.owners, &cache.blocks, ms, value) {
+                            if let Some(known_block) = draw_depth_owner(&cache.owners, &cache.blocks, cache.home, value) {
                                 if known_block != block {
                                     fallback = "owner-moved";
                                     incremental_ok = false;
@@ -8493,7 +8507,7 @@ impl Scene {
                                     half_label,
                                 },
                             );
-                            if block != ms {
+                            if block != cache.home {
                                 cache.owners.insert(value, block);
                             }
                             set_depth(depths, &mut prints, block, value, draw_depth_value(label, half_label));
@@ -8572,6 +8586,7 @@ impl Scene {
         let mut owners: HashMap<u64, Handle> = HashMap::default();
         let mut blocks: HashMap<Handle, Vec<DrawDepthEntry>> =
             HashMap::with_capacity_and_hasher(by_block.len(), Default::default());
+        let home = draw_depth_home(&by_block, ms);
         for (block, mut order) in by_block {
             order.sort_unstable_by_key(|(handle, effective)| (*effective, *handle));
             let entries = seed_draw_depth_entries(order);
@@ -8580,7 +8595,7 @@ impl Scene {
                     entry.handle,
                     draw_depth_value(entry.label, entry.half_label),
                 );
-                if draw_depth_owner_listed(block, ms, entry) {
+                if draw_depth_owner_listed(block, home, entry) {
                     owners.insert(entry.handle, block);
                 }
             }
@@ -8625,6 +8640,7 @@ impl Scene {
             depths: Arc::clone(&arc),
             blocks,
             owners,
+            home,
         });
         if perf {
             crate::perf_record!(

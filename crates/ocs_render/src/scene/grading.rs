@@ -1547,15 +1547,11 @@ fn distance_record(document: &Document, link: &Link, layer: &str) -> Option<c3d:
     if !link.styles[1].is_empty() && link.styles[1] != link.styles[0] {
         return None;
     }
-    let named = |class: &str, name: &str, in_set: bool| {
+    // A grading's own criteria copy is named by a number, so the name finds
+    // the criteria of a set.
+    let named = |class: &str, name: &str| {
         document.objects.iter().find_map(|(h, o)| match o {
-            document::objects::ObjectType::Arch(a)
-                if a.dxf_name == class
-                    && a.decode().strings.first().is_some_and(|s| s == name)
-                    && (!in_set || matches!(document.objects.get(&a.owner), Some(document::objects::ObjectType::Arch(set)) if set.dxf_name == "AECC_GRADING_CRITERIA_SET")) =>
-            {
-                Some(*h)
-            }
+            document::objects::ObjectType::Arch(a) if a.dxf_name == class && a.decode().strings.first().is_some_and(|s| s == name) => Some(*h),
             _ => None,
         })
     };
@@ -1563,8 +1559,8 @@ fn distance_record(document: &Document, link: &Link, layer: &str) -> Option<c3d:
     Some(c3d::create::GradeToDistance {
         feature_line: link.footprint,
         group: link.group,
-        criteria: named("AECC_GRADING_CRITERIA", &link.criteria, true)?,
-        style: named("AECC_GRADING_STYLE", &link.styles[0], false)?,
+        criteria: named("AECC_GRADING_CRITERIA", &link.criteria)?,
+        style: named("AECC_GRADING_STYLE", &link.styles[0])?,
         left: link.spec.side == Side::Left,
         distance,
         slope: link.spec.grade,

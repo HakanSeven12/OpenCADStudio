@@ -250,7 +250,7 @@ pub fn extend_along_start(job: &Job<'_>, closed: bool, corners: Corners) -> Resu
         let pieces = untangled(pieces, whole, total, stub);
         let worked = (raw.first().map_or(range.0, |r| r.point.chainage), raw.last().map_or(range.1, |r| r.point.chainage));
         let gaps = gaps_between(&pieces, &gaps_of_runs, range, worked, whole, total, side);
-        swallowed(&done, &gaps_of_runs, &joins, total, &mut notes);
+        swallowed(&done, k, &pieces, &gaps_of_runs, &joins, total, &mut notes);
         for j in &joins {
             if (j.level_a - j.level_b).abs() > LEVEL_SAID {
                 notes.push(format!("chainage {:.3}: the two lines meet {:.3} apart in level; the mean is used", j.from, (j.level_a - j.level_b).abs()));
@@ -536,17 +536,21 @@ impl Chords {
 
     /// The parts of the piece `p`-`q` (as shares along it) nearer than
     /// `reach` to a chord outside the chainages `own`.
-    fn too_near(&self, p: [f64; 2], q: [f64; 2], reach: f64, own: Option<(f64, f64)>) -> Vec<(f64, f64)> {
+    /// The reach may change along the piece, from `reach.0` at `p` to
+    /// `reach.1` at `q` (a string target).
+    fn too_near(&self, p: [f64; 2], q: [f64; 2], reach: (f64, f64), own: Option<(f64, f64)>) -> Vec<(f64, f64)> {
         let mut out = Vec::new();
-        if reach <= 0.0 {
+        let most = reach.0.max(reach.1);
+        if most <= 0.0 {
             return out;
         }
-        for i in self.near(p, q, reach) {
+        for i in self.near(p, q, most) {
             let (a, b, ca, cb) = self.chords[i];
             if own.is_some_and(|o| self.is_own(ca, cb, o)) {
                 continue;
             }
-            if let Some(span) = within(p, q, a, b, reach) {
+            let span = if (reach.0 - reach.1).abs() < 1e-7 { within(p, q, a, b, reach.0.min(reach.1)) } else { within_changing(p, q, a, b, reach) };
+            if let Some(span) = span {
                 out.push(span);
             }
         }
@@ -630,6 +634,42 @@ fn within(p: [f64; 2], q: [f64; 2], a: [f64; 2], b: [f64; 2], r: f64) -> Option<
     (hi > lo).then_some((lo, hi))
 }
 
+/// The shares along `p`-`q` nearer to the chord `a`-`b` than a reach that
+/// changes from `reach.0` at `p` to `reach.1` at `q`. The distance less
+/// the reach is convex along the piece, so the places nearer are one
+/// span: its lowest point is found, then the two ends of the span.
+fn within_changing(p: [f64; 2], q: [f64; 2], a: [f64; 2], b: [f64; 2], reach: (f64, f64)) -> Option<(f64, f64)> {
+    let at = |t: f64| [p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])];
+    let f = |t: f64| to_segment(at(t), a, b) - (reach.0 + t * (reach.1 - reach.0));
+    let (mut lo, mut hi) = (0.0f64, 1.0f64);
+    for _ in 0..100 {
+        let (m1, m2) = (lo + (hi - lo) / 3.0, hi - (hi - lo) / 3.0);
+        if f(m1) <= f(m2) {
+            hi = m2;
+        } else {
+            lo = m1;
+        }
+    }
+    let low = (lo + hi) / 2.0;
+    if f(low) >= 0.0 {
+        return None;
+    }
+    let root = |mut inside: f64, mut outside: f64| {
+        for _ in 0..60 {
+            let m = (inside + outside) / 2.0;
+            if f(m) < 0.0 {
+                inside = m;
+            } else {
+                outside = m;
+            }
+        }
+        (inside + outside) / 2.0
+    };
+    let first = if f(0.0) < 0.0 { 0.0 } else { root(low, 0.0) };
+    let last = if f(1.0) < 0.0 { 1.0 } else { root(low, 1.0) };
+    (last > first).then_some((first, last))
+}
+
 /// A point between two points of a new line, `t` along.
 fn between(a: &GradePoint, b: &GradePoint, t: f64) -> GradePoint {
     let f = |x: f64, y: f64| x + t * (y - x);
@@ -688,7 +728,7 @@ fn trimmed(raw: &[RawPoint], chords: &Chords, whole: bool, total: f64) -> (Vec<L
         if link == Link::Across {
             continue;
         }
-        let reach = raw[index].out.min(raw[index + 1].out) - NEAR;
+        let reach = (raw[index].out - NEAR, raw[index + 1].out - NEAR);
         let own = (link == Link::Along).then(|| chords.own(a.chainage.min(b.chainage), a.chainage.max(b.chainage)));
         let mut cut = chords.too_near(xy(a), xy(b), reach, own);
         cut.sort_by(|x, y| x.0.total_cmp(&y.0));
@@ -996,25 +1036,45 @@ fn gaps_between(pieces: &[LinePiece], of_runs: &[Gap], range: (f64, f64), worked
     gaps
 }
 
-/// Says where a join at a crossing swallowed a part of the start line: a
-/// run of it, or a gap of a run, wholly between the two lines joined.
-fn swallowed(done: &[(f64, f64, Extended)], of_runs: &[Gap], joins: &[Join], total: f64, notes: &mut Vec<String>) {
+/// Says where the start line has no new line of its own left: a run of
+/// it whose new line is all cut away, or a stretch between two lines
+/// joined where they cross with a run or a gap of a run wholly inside.
+fn swallowed(done: &[(f64, f64, Extended)], k: usize, pieces: &[LinePiece], of_runs: &[Gap], joins: &[Join], total: f64, notes: &mut Vec<String>) {
+    if pieces.is_empty() {
+        return; // the gap says it all
+    }
+    let mut stretches: Vec<(f64, f64)> = Vec::new();
+    for (lo, hi, ext) in done {
+        let had = ext.lines[k].pieces.iter().any(|p| p.points.len() >= 2);
+        let left = pieces.iter().flat_map(|p| p.points.iter()).any(|p| p.chainage > lo + 1e-6 && p.chainage < hi - 1e-6);
+        if had && !left && hi - lo > 1e-6 {
+            stretches.push((*lo, *hi));
+        }
+    }
     for j in joins {
         // Wholly between the two lines joined; past the end of a closed
         // line, round again.
-        let inside = |lo: f64, hi: f64| {
-            hi - lo > 1e-6 && [0.0, total].iter().any(|s| lo + s >= j.from - 1e-6 && hi + s <= j.to + 1e-6)
-        };
-        let mut said: Vec<(f64, f64)> = done.iter().map(|(lo, hi, _)| (*lo, *hi)).filter(|(lo, hi)| inside(*lo, *hi)).collect();
-        said.extend(of_runs.iter().map(|g| (g.from, g.to)).filter(|(lo, hi)| inside(*lo, *hi)));
-        if !said.is_empty() {
-            let stretch = if j.to > total + 1e-9 {
-                format!("chainage {:.3} to the end and 0.000 - {:.3}", j.from, j.to - total)
-            } else {
-                format!("chainage {:.3} - {:.3}", j.from, j.to)
-            };
-            notes.push(format!("{stretch}: the start line there has no new line of its own (it is swallowed); the lines either side are joined where they cross"));
+        let inside = |lo: f64, hi: f64| hi - lo > 1e-6 && [0.0, total].iter().any(|s| lo + s >= j.from - 1e-6 && hi + s <= j.to + 1e-6);
+        let runs = done.iter().any(|(lo, hi, _)| inside(*lo, *hi));
+        if runs || of_runs.iter().any(|g| inside(g.from, g.to)) {
+            stretches.push((j.from, j.to));
         }
+    }
+    stretches.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut merged: Vec<(f64, f64)> = Vec::new();
+    for (lo, hi) in stretches {
+        match merged.last_mut() {
+            Some(last) if lo <= last.1 + 1e-6 => last.1 = last.1.max(hi),
+            _ => merged.push((lo, hi)),
+        }
+    }
+    for (from, to) in merged {
+        let stretch = if to > total + 1e-9 {
+            format!("chainage {from:.3} to the end and 0.000 - {:.3}", to - total)
+        } else {
+            format!("chainage {from:.3} - {to:.3}")
+        };
+        notes.push(format!("{stretch}: the start line there has no new line of its own (it is swallowed by the lines either side)"));
     }
 }
 

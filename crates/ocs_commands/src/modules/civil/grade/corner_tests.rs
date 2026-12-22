@@ -622,3 +622,54 @@ fn hard_made_up_lines_worked_out_a_second_way() {
 
 
 
+
+/// To a string, not a distance: the distance out is each point's own, and
+/// nothing is left nearer to the whole start line than that. North, a
+/// chamfer of 0.7 m, east; the string 2 m inside on the right, then a
+/// slanting one.
+#[test]
+fn to_a_string_nothing_is_left_nearer_than_its_own_distance() {
+    let start = line(&[(0.0, -20.0, 0.0), (0.0, 0.0, 0.0), (0.5, 0.5, 0.0), (20.0, 0.5, 0.0)]);
+    let targets = [
+        line(&[(2.0, -20.0, 0.0), (2.0, -1.5, 0.0), (20.0, -1.5, 0.0)]),
+        line(&[(3.0, -20.0, 0.0), (4.0, -4.0, 0.0), (20.0, -2.5, 0.0)]),
+    ];
+    for (k, target) in targets.iter().enumerate() {
+        let mut target = target.clone();
+        target.name = "TARGET".into();
+        let strings = vec![start.clone(), target];
+        let baseline = StringLine::new(&start);
+        let job = Job {
+            alignment: &baseline,
+            start: &start,
+            strings: &strings,
+            grade: Grade::Percent(-3.0),
+            target: Target::ToString { name: "TARGET".into() },
+            stations: StationSettings { from: 0.0, to: start.length(), spacing: Some(0.5), smallest_gap: 0.05, max_stations: 100_000, checking_step: None },
+            direction: Direction::Normal,
+            surface: None,
+            side: Side::Right,
+            left_name: None,
+            right_name: Some("R".into()),
+            grade_settings: GradeSettings { min_offset_gap: 0.01 },
+        };
+        let done = extend_along_start(&job, false, Corners::default()).expect("the work is done");
+        let l = &done.lines[0];
+        assert!(!l.pieces.is_empty(), "{k}: {:?} {:?} {}", l.gaps, l.notes, done.lines.len());
+        let edges = edges(&start, false);
+        for p in l.pieces.iter().flat_map(|p| p.points.iter()) {
+            let own = dist(xy(p), [p.start_east, p.start_north]);
+            let at = to_start(xy(p), &edges);
+            assert!(at >= own - 1e-4, "{k}: a point {own:.4} out is {at:.4} from the start line: {p:?}");
+        }
+        assert!(l.notes.iter().any(|n| n.contains("swallowed")), "{k}: {:?}", l.notes);
+        let segs = segments(l);
+        for (x, s) in segs.iter().enumerate() {
+            for t in &segs[x + 1..] {
+                if !(s.0 == t.0 && t.1 == s.1 + 1) {
+                    assert!(!cross(s.2, s.3, t.2, t.3), "{k}: crosses");
+                }
+            }
+        }
+    }
+}

@@ -1,5 +1,46 @@
 use super::*;
 
+impl ResidentWireLayout {
+    // The full primitive index may be absent on large xrefs. Keep the much
+    // smaller reject boxes with the slots, independent of any grip or camera.
+    fn grip_bounds_for(wires: &[WireModel]) -> Vec<[f32; 4]> {
+        if wires.len() < Scene::INTERACTION_INDEX_MIN_WIRES
+            || !wires.iter().any(|w| w.stub().is_some())
+        {
+            return Vec::new();
+        }
+        use crate::par::prelude::*;
+        wires
+            .par_iter()
+            .map(super::pick::interaction_index::grip_snap_bounds)
+            .collect()
+    }
+
+    fn patch_grip_bounds(&mut self, wires: &[WireModel], changes: &[(Handle, ChangeKind)]) {
+        if self.grip_bounds.is_empty() {
+            return;
+        }
+        // Patches never shift unchanged entity runs. They blank old slots
+        // and grow only at the tail. Blank slots are rejected by holds_nothing.
+        if self.marker_start > self.grip_bounds.capacity() {
+            self.grip_bounds
+                .reserve_exact((self.marker_start - self.grip_bounds.len()).max(256));
+        }
+        self.grip_bounds.resize(self.marker_start, [0.0; 4]);
+        for (handle, _) in changes {
+            if let Some(&(start, len)) = self.ranges.get(handle) {
+                let (start, len) = (start as usize, len as usize);
+                for (b, w) in self.grip_bounds[start..start + len]
+                    .iter_mut()
+                    .zip(&wires[start..start + len])
+                {
+                    *b = super::pick::interaction_index::grip_snap_bounds(w);
+                }
+            }
+        }
+    }
+}
+
 /// How many new entities a patch looks at to tell whether it has to decline,
 /// before it stops asking and goes on.
 const DECLINE_PROBES: usize = 4;
@@ -50,6 +91,7 @@ impl Scene {
         let resident: usize = t.resident_wire_sets.borrow().values().map(|set| {
             set.estimated_bytes + set.layout.as_ref().map_or(0, |layout| {
                 layout.order.capacity() * std::mem::size_of::<Handle>()
+                    + layout.grip_bounds.capacity() * std::mem::size_of::<[f32; 4]>()
                     + (layout.ranges.capacity() + layout.vacant.capacity())
                         * std::mem::size_of::<(Handle, (u32, u32))>()
             })
@@ -135,6 +177,7 @@ impl Scene {
             bytes += charge(&set.wires)
                 + set.layout.as_ref().map_or(0, |layout| {
                     layout.order.capacity() * std::mem::size_of::<Handle>()
+                    + layout.grip_bounds.capacity() * std::mem::size_of::<[f32; 4]>()
                         + (layout.ranges.capacity() + layout.vacant.capacity())
                             * std::mem::size_of::<(Handle, (u32, u32))>()
                 });
@@ -1227,6 +1270,7 @@ impl Scene {
             vacant: HashMap::default(),
             tombstoned_wires: 0,
             marker_start,
+            grip_bounds: ResidentWireLayout::grip_bounds_for(&wires[..marker_start]),
         })
     }
 
@@ -2241,6 +2285,7 @@ impl Scene {
 
         let place_done = t_patch.elapsed();
         let arc = Arc::new(reclaim.wires.take().unwrap_or_default());
+        layout.patch_grip_bounds(&arc, &deltas);
         self.tessellation.last_tess_wires.set(arc.len());
         self.tessellation.resident_patch_hits
             .set(self.tessellation.resident_patch_hits.get() + 1);

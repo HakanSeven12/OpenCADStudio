@@ -1559,6 +1559,7 @@ pub struct ResidentWireLayout {
     /// First synthesized marker wire. Markers have no entity handle and remain
     /// at the tail while entity runs are inserted/removed before them.
     marker_start: usize,
+    grip_bounds: Vec<[f32; 4]>,
 }
 
 /// One memoized entity tessellation.
@@ -12750,7 +12751,14 @@ impl Scene {
             InteractionCandidates::pending(wires)
         } else {
             match near {
-                Some(aabb) => InteractionCandidates::all_near(wires, aabb),
+                Some(aabb) => {
+                    let sets = self.tessellation.resident_wire_sets.borrow();
+                    let bounds = sets.values()
+                        .find(|set| Arc::ptr_eq(&set.wires, &wires))
+                        .and_then(|set| set.layout.as_ref())
+                        .map_or(&[][..], |layout| layout.grip_bounds.as_slice());
+                    InteractionCandidates::grip_window(wires, aabb, bounds)
+                }
                 None => InteractionCandidates::all(wires),
             }
         }

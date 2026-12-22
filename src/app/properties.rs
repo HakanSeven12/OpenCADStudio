@@ -79,7 +79,47 @@ fn visual_style_properties_text(style: &document::objects::VisualStyle) -> Strin
         .join("\n")
 }
 
+/// Marks the rows plugins give for the selection (API v86).
+#[cfg(not(target_arch = "wasm32"))]
+const PLUGIN_SELECTION_FIELD: &str = "plugin_selection_value";
+
 impl OpenCADStudio {
+    /// Put the sections plugins gave for the current selection of tab `i`
+    /// (`HostApi::set_selection_properties`) at the end of its Properties
+    /// panel, in place of the ones shown there. The rest of the panel, and
+    /// an edit going on in it, stays as it is.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn show_plugin_selection_properties(&mut self, i: usize) {
+        let tab_id = self.tabs[i].id;
+        let revision = self.selection_revision(tab_id);
+        let fingerprint = self.tabs[i].scene.selection_fingerprint();
+        let shown = self
+            .plugin_ui
+            .selection_properties
+            .iter()
+            .filter(|((tab, plugin), given)| {
+                *tab == tab_id
+                    && given.revision == revision
+                    && given.fingerprint == fingerprint
+                    && !self.plugin_ui.disabled_plugins.contains(plugin)
+            })
+            .flat_map(|(_, given)| &given.sections)
+            .map(|section| crate::scene::model::object::PropSection {
+                title: section.title.clone(),
+                props: section
+                    .rows
+                    .iter()
+                    .map(|row| {
+                        crate::entities::common::ro_prop(&row.label, PLUGIN_SELECTION_FIELD, row.value.as_str())
+                    })
+                    .collect(),
+            })
+            .collect::<Vec<_>>();
+        let sections = &mut self.tabs[i].properties.sections;
+        sections.retain(|section| section.props.first().is_none_or(|row| row.field != PLUGIN_SELECTION_FIELD));
+        sections.extend(shown);
+    }
+
     /// Rebuild the PropertiesPanel from the current entity selection.
     /// Preserves UI state (open pickers, edit buffer) across refreshes.
     /// The Properties sections loaded plugins declare for `xd`'s records
@@ -3989,6 +4029,8 @@ filter={:.1} local={:.1} aggregate={:.1} entities={}",
         }
 
         *self.tabs[i].properties = new_panel;
+        #[cfg(not(target_arch = "wasm32"))]
+        self.show_plugin_selection_properties(i);
         self.refresh_selected_grips();
         let m_panel = t_all.map(|t| t.elapsed().as_secs_f64() * 1000.0);
         let t_ribbon = crate::perf::enabled().then(iced::time::Instant::now);

@@ -110,6 +110,25 @@ const ANALYSIS_OPTIONS: &[Opt] = &[
     Opt { label: "Maximum draft", keyword: "MA", key: "draft_max", prompt: "Draft angle shown at the high colour, degrees", kind: OptKind::Number },
 ];
 
+const CURVE_REBUILD_OPTIONS: &[Opt] = &[Opt {
+    label: "Delete input",
+    keyword: "D",
+    key: "delete",
+    prompt: "Delete the original curve (1 yes, 0 no)",
+    kind: OptKind::Number,
+}];
+
+/// CVREBUILD's steps after it gathered splines: the curve's number of
+/// control vertices and degree, then whether the original goes. The app
+/// starts each value at REBUILD2DCV, REBUILD2DDEGREE and REBUILD2DOPTION.
+pub fn curve_rebuild_steps() -> Vec<Step> {
+    vec![
+        Step::Value { prompt: "Number of control vertices", key: "cv_count", default: 6.0 },
+        Step::Value { prompt: "Degree", key: "degree", default: 3.0 },
+        Step::Accept { prompt: "Press Enter to rebuild or [Delete input]:", options: CURVE_REBUILD_OPTIONS },
+    ]
+}
+
 /// The steps of surface command `name`; `None` for a command this module does not run.
 pub fn steps(name: &str) -> Option<Vec<Step>> {
     use Filter::*;
@@ -161,7 +180,7 @@ pub fn steps(name: &str) -> Option<Vec<Step>> {
             Step::Accept { prompt: "Press Enter to accept or [Direction]:", options: CV_OPTIONS },
         ],
         "CVREBUILD" => vec![
-            Step::Objects { prompt: "Select a NURBS surface to rebuild:", filter: Surfaces, slot: 0 },
+            Step::Objects { prompt: "Select a spline or NURBS surface to rebuild:", filter: SplinesOrSurfaces, slot: 0 },
             Step::Value { prompt: "Number of control vertices in U", key: "u_count", default: 8.0 },
             Step::Value { prompt: "Number of control vertices in V", key: "v_count", default: 8.0 },
             Step::Value { prompt: "Degree in U", key: "u_degree", default: 3.0 },

@@ -457,6 +457,41 @@ fn polyline_walks_one_dash_path(
         && polyline_max_width(entity) <= 1e-9
 }
 
+/// A 3D polyline's wire `points` as its linetype runs along them
+/// (LINETYPE3DPLINE on): without linetype generation the pattern starts
+/// again at each vertex, so each segment is a run of its own. A fit
+/// polyline, and one with linetype generation, runs on as one. The flag
+/// says the runs restart (the wire's `plinegen` off).
+fn polyline3d_dash_runs(
+    entity: &EntityType,
+    points: Vec<[f64; 3]>,
+    pattern_length: f32,
+    display_options: &crate::scene::cache::block_cache::DisplayOptions,
+) -> (Vec<[f64; 3]>, bool) {
+    let EntityType::Polyline3D(polyline) = entity else {
+        return (points, false);
+    };
+    let fitted = polyline.flags.spline_fit
+        || polyline.smooth_type != document::entities::polyline3d::SmoothSurfaceType::None;
+    if !display_options.linetype_3d_pline
+        || pattern_length <= 1e-6
+        || polyline.flags.linetype_continuous
+        || fitted
+        || points.len() < 3
+        || points.iter().any(|p| !p[0].is_finite())
+    {
+        return (points, false);
+    }
+    let mut runs = Vec::with_capacity(points.len() * 3);
+    for (index, pair) in points.windows(2).enumerate() {
+        if index > 0 {
+            runs.push([f64::NAN; 3]);
+        }
+        runs.extend_from_slice(pair);
+    }
+    (runs, true)
+}
+
 /// How a dash pattern closes around this entity's wire `points`.
 pub fn dash_closure_of(
     entity: &EntityType,
@@ -1167,6 +1202,49 @@ pub fn tessellate(
     wires
 }
 
+/// The wire of a plain point ([`crate::entities::point::is_plain`]), all but
+/// its name and colours. Both the entity tessellation and the point table
+/// ([`crate::scene::point_table`]) take a point's shape from here, so there is
+/// one description of it.
+pub fn plain_point_wire(
+    location: [f64; 3],
+    dot: bool,
+    glyph: crate::entities::point::PointGlyph,
+    line_weight_px: f32,
+    world_per_pixel: Option<f32>,
+) -> WireModel {
+    let (render, marker) = crate::entities::point::plain_render(location, dot, glyph);
+    let points = match render.object {
+        RenderObject::Dot(position) => {
+            return dot_wire_model(
+                Default::default(),
+                WireModel::WHITE,
+                false,
+                position,
+                world_per_pixel,
+            );
+        }
+        RenderObject::Lines(points) => points,
+        _ => Vec::new(),
+    };
+    let (points, points_low) = points_to_ds(points);
+    WireModel {
+        point_marker: marker.map(Box::new),
+        line_weight_px,
+        geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
+            points: points.into(),
+            points_low: points_low.into(),
+            extras: crate::display::wire_model::WireExtras {
+                snap_pts: render.snap_pts,
+                ..Default::default()
+            }
+            .into_optional(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+}
+
 fn dot_wire_model(
     name: crate::display::wire_model::WireName,
     color: [f32; 4],
@@ -1231,6 +1309,19 @@ fn tessellate_wires(
     };
     let name = crate::display::wire_model::WireName::from_handle(handle);
     if let EntityType::Point(pt) = entity {
+        if crate::entities::point::is_plain(pt) {
+            let mut wire = plain_point_wire(
+                [pt.location.x, pt.location.y, pt.location.z],
+                crate::entities::point::always_dot(pt),
+                crate::entities::point::PointGlyph::of(document),
+                line_weight_px,
+                world_per_pixel,
+            );
+            wire.name = name;
+            wire.color = color;
+            wire.selected = selected;
+            return vec![wire];
+        }
         if let Some(position) = crate::entities::point::dot_location(pt, document) {
             return vec![dot_wire_model(name, color, selected, position, world_per_pixel)];
         }
@@ -2204,6 +2295,8 @@ fn tessellate_wires(
             }
 
             RenderObject::Lines(points) => {
+                let (points, vertex_runs) =
+                    polyline3d_dash_runs(entity, points, pattern_length, &display_options);
                 // Points are world-space f64 from entity converters (polyline,
                 // leader, mesh, solid2d, etc.). Subtract world_offset in f64
                 // and split into double-single (high, low) f32 buffers — the
@@ -2263,7 +2356,8 @@ fn tessellate_wires(
                         | EntityType::Spline(_)
                         | EntityType::LwPolyline(_)
                         | EntityType::Polyline2D(_)
-                ) {
+                ) || matches!(entity, EntityType::Polyline3D(_)) && display_options.linetype_3d_pline
+                {
                     (pattern_length, pattern)
                 } else {
                     (0.0, [0.0; 8])
@@ -2340,6 +2434,7 @@ fn tessellate_wires(
                             world_width,
                             fill_is_3d,
                             tangent_from_points,
+                            plinegen: !vertex_runs,
                             name: name.clone(),
                             color: edge_color,
                             selected,

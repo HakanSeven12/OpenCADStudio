@@ -419,7 +419,9 @@ impl OpenCADStudio {
                 Task::none()
             }
             #[cfg(target_arch = "wasm32")]
-            OptionsMsg::ChooseFolder(_) | OptionsMsg::FolderChosen(..) => Task::none(),
+            OptionsMsg::ChooseFolder(_)
+            | OptionsMsg::FolderChosen(..)
+            | OptionsMsg::RemoveSupportFolder(_) => Task::none(),
             #[cfg(not(target_arch = "wasm32"))]
             OptionsMsg::ChooseFolder(folder) => Task::perform(
                 async {
@@ -446,12 +448,33 @@ impl OpenCADStudio {
                         self.prefs.plot_styles_folder = shown;
                         crate::io::plot_style::set_plot_styles_folder(path)
                     }
+                    // A chosen folder joins the end of the list; Default
+                    // empties it.
                     MovableFolder::Support => {
-                        self.prefs.support_folder = shown;
-                        crate::io::font_repo::set_support_folder(path)
+                        match shown {
+                            Some(shown) if !self.prefs.support_folders.contains(&shown) => {
+                                self.prefs.support_folders.push(shown)
+                            }
+                            Some(_) => {}
+                            None => self.prefs.support_folders.clear(),
+                        }
+                        crate::io::font_repo::set_support_folders(
+                            self.prefs.support_folders.iter().map(Into::into).collect(),
+                        )
                     }
                 }
                 self.save_config();
+                Task::none()
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            OptionsMsg::RemoveSupportFolder(index) => {
+                if index < self.prefs.support_folders.len() {
+                    self.prefs.support_folders.remove(index);
+                    crate::io::font_repo::set_support_folders(
+                        self.prefs.support_folders.iter().map(Into::into).collect(),
+                    );
+                    self.save_config();
+                }
                 Task::none()
             }
             OptionsMsg::PickDragModeChanged(mode) => {

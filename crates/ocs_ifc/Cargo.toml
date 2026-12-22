@@ -14,21 +14,21 @@ test-hooks = []
 workspace = true
 
 [dependencies]
-bim-drawing = { git = "https://github.com/OpenAEC-Foundation/open-bim-drawing.git", rev = "4bdd900ace0f3343737cc404b84a00d73df44c16" }
-bim-drawing-ifc = { git = "https://github.com/OpenAEC-Foundation/open-bim-drawing.git", rev = "4bdd900ace0f3343737cc404b84a00d73df44c16" }
-document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "882e84dd4de97e712a62bd0875b5437012001cd1", features = ["serde", "mline-pilot"] }
+bim-drawing = { git = "https://github.com/OpenAEC-Foundation/open-bim-drawing.git", rev = "841851f55eeaba3d8bb0aa11f55c00ba58e85189" }
+bim-drawing-ifc = { git = "https://github.com/OpenAEC-Foundation/open-bim-drawing.git", rev = "841851f55eeaba3d8bb0aa11f55c00ba58e85189" }
+document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "4f90937012292353ad51c049b764aa8e8f7b4485", features = ["serde", "mline-pilot"] }
 log = "0.4"
 sha2 = "0.11"
 
 [target.'cfg(any(windows, target_arch = "wasm32"))'.dependencies]
 bincode = "1.3"
-bim-drawing-ifc = { git = "https://github.com/OpenAEC-Foundation/open-bim-drawing.git", rev = "4bdd900ace0f3343737cc404b84a00d73df44c16", features = ["worker"] }
+bim-drawing-ifc = { git = "https://github.com/OpenAEC-Foundation/open-bim-drawing.git", rev = "841851f55eeaba3d8bb0aa11f55c00ba58e85189", features = ["worker"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 getrandom = "0.4"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-bim-drawing = { git = "https://github.com/OpenAEC-Foundation/open-bim-drawing.git", rev = "4bdd900ace0f3343737cc404b84a00d73df44c16", features = ["worker"] }
+bim-drawing = { git = "https://github.com/OpenAEC-Foundation/open-bim-drawing.git", rev = "841851f55eeaba3d8bb0aa11f55c00ba58e85189", features = ["worker"] }
 serde = { version = "1", features = ["derive"] }
 serde_bytes = "0.11"
 getrandom = { version = "0.4", features = ["wasm_js"] }

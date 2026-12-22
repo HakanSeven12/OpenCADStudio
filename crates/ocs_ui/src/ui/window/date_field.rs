@@ -209,6 +209,7 @@ pub fn date_format(controls: &[ocs_plugin_api::dialog::DialogControl], id: &str)
         DialogControl::Fields { controls, .. }
         | DialogControl::Row { controls, .. }
         | DialogControl::Column { controls, .. }
+        | DialogControl::Sized { controls, .. }
         | DialogControl::Tabs {
             pages: controls, ..
         }

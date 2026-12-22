@@ -1,4 +1,5 @@
 // Auto-split from scene/mod.rs. Pure text-move; behaviour unchanged.
+use super::point_table::PointTable;
 use super::*;
 
 impl Scene {
@@ -294,14 +295,16 @@ impl Scene {
         let wires = self.paper_sheet_wires_arc();
         let (hatches, wipeouts, images) = self.paper_sheet_render_models_for_view(tint_selected);
         let sources = key
-            ^ (Arc::as_ptr(&wires) as usize as u64).rotate_left(11)
+            ^ (Arc::as_ptr(&wires.wires) as usize as u64).rotate_left(11)
+            ^ wires.points.content_gen().rotate_left(17)
             ^ (Arc::as_ptr(&hatches) as usize as u64).rotate_left(23)
             ^ (Arc::as_ptr(&wipeouts) as usize as u64).rotate_left(37)
             ^ (Arc::as_ptr(&images) as usize as u64).rotate_left(51);
         let known = self.caches.paper_sheet_split_cache.borrow().any_over.filter(|(k, _)| *k == sources);
         let any_over = known.map(|(_, any)| any).unwrap_or_else(|| {
             let entity_over = |e: &Option<Handle>| e.is_some_and(|h| split.is_over(h.value()));
-            let any = wires.iter().any(|w| split.is_over_name(&w.name))
+            let any = wires.wires.iter().any(|w| split.is_over_name(&w.name))
+                || wires.points.rows().any(|row| split.is_over(row.handle.value()))
                 || hatches.iter().any(|h| entity_over(&h.entity))
                 || wipeouts.iter().any(|h| entity_over(&h.entity))
                 || images.iter().any(|i| entity_over(&i.entity));
@@ -1161,7 +1164,7 @@ impl Scene {
         &self,
         vp_handle: Handle,
         _screen_height_px: f32,
-    ) -> Arc<Vec<WireModel>> {
+    ) -> WireSet {
         use rustc_hash::FxHashSet as HSet;
 
         // The viewport's live zoom is camera magnification, not CANNOSCALE:
@@ -1180,7 +1183,7 @@ impl Scene {
         let scale_handle = self.viewport_scale_handle(vp_handle);
         self.tessellation.viewport_complex_lt
             .set(self.viewport_complex_lt(vp_handle, false));
-        let wires = self.resident_wires_for(&self.view_spec(
+        let WireSet { wires, points } = self.resident_wires_for(&self.view_spec(
             self.model_space_block_handle(),
             Some(self.viewport_annotation_multiplier(vp_handle)),
             scale_handle,
@@ -1201,7 +1204,63 @@ impl Scene {
             // leaves layers out must not be taken for one that shows them.
             self.tessellation.last_model_wire_gen.set(frozen_content_id(gen, sig));
         }
-        shown
+        WireSet::new(shown, self.without_viewport_frozen_points(points, &frozen, sig))
+    }
+
+    /// `points` without the ones the viewport hides, by handle or with the
+    /// layer they are on. The same tables are asked for on every frame, and
+    /// viewports that hide the same share the answer.
+    fn without_viewport_frozen_points(
+        &self,
+        points: Arc<PointTable>,
+        frozen: &rustc_hash::FxHashSet<Handle>,
+        signature: u64,
+    ) -> Arc<PointTable> {
+        if frozen.is_empty() || points.is_empty() {
+            return points;
+        }
+        self.derived_points(points, ("frozen", signature), |points| {
+            let layers = &self.session.document.layers;
+            let on_frozen: Vec<bool> = points
+                .styles()
+                .iter()
+                .map(|style| {
+                    layers.get(style.layer()).is_some_and(|layer| frozen.contains(&layer.handle))
+                })
+                .collect();
+            points.without(|row| on_frozen[row.style as usize] || frozen.contains(&row.handle))
+        })
+    }
+
+    /// The table `change` makes of `points`, kept under `name`: the same ones
+    /// are asked for on every frame, and views that ask for the same share it.
+    pub(super) fn derived_points(
+        &self,
+        points: Arc<PointTable>,
+        name: impl std::hash::Hash,
+        change: impl FnOnce(&PointTable) -> PointTable,
+    ) -> Arc<PointTable> {
+        use std::hash::Hasher;
+        let mut hasher = rustc_hash::FxHasher::default();
+        name.hash(&mut hasher);
+        let key = (points.content_gen(), hasher.finish());
+        let mut cache = self.caches.derived_points.borrow_mut();
+        if let Some(at) = cache.iter().position(|(known, _)| *known == key) {
+            let entry = cache.remove(at);
+            let shown = entry.1.clone();
+            cache.push(entry);
+            return shown.unwrap_or(points);
+        }
+        let made = change(&points);
+        let shown = (made.content_gen() != points.content_gen()).then(|| Arc::new(made));
+        // What one frame asks for, frozen and recoloured, before and after an
+        // edit.
+        let kept = 4 * self.frame_wire_set_count() + 4;
+        while cache.len() >= kept {
+            cache.remove(0);
+        }
+        cache.push((key, shown.clone()));
+        shown.unwrap_or(points)
     }
 
     /// The edit that led the viewport's source set to `gen`, made fit for its
@@ -1445,7 +1504,7 @@ impl Scene {
         // `false` once there are more changes than `LIMIT`.
         let mut note = |handle: Handle, kind: ChangeKind, old: &[WireModel], new: &[WireModel]| {
             face_pass_changed |= old.iter().chain(new).any(|wire| !wire.fill_tris.is_empty());
-            text_pass_changed |= old.iter().chain(new).any(WireModel::has_text_geometry);
+            text_pass_changed |= old.iter().chain(new).any(WireModel::has_block_text);
             changes.push((handle, kind));
             runs.insert(handle, Arc::new(new.to_vec()));
             changes.len() <= LIMIT
@@ -1621,7 +1680,7 @@ impl Scene {
         &self,
         vp_handle: Handle,
         screen_height_px: f32,
-    ) -> Arc<Vec<WireModel>> {
+    ) -> WireSet {
         self.model_wires_for_viewport(vp_handle, screen_height_px)
     }
 }

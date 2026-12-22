@@ -53,6 +53,7 @@ pub fn popup_ids(controls: &[DialogControl]) -> Vec<String> {
             }
             DialogControl::Row { controls, .. }
             | DialogControl::Column { controls, .. }
+            | DialogControl::Sized { controls, .. }
             | DialogControl::Fields { controls, .. }
             | DialogControl::Tabs {
                 pages: controls, ..

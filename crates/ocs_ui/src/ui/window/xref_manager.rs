@@ -179,7 +179,8 @@ pub struct XrefManagerPanel {
     pub attach_open: bool,
     pub refresh_open: bool,
     pub path_open: bool,
-    pub row_change_path_open: bool,
+    /// Which submenu of the row menu is open.
+    pub row_flyout: RowFlyout,
     /// A click in the reference list gives it the keys (Delete detaches,
     /// Esc gives them back) until the drawing or the command line is used,
     /// as the Layer manager's table does.
@@ -251,7 +252,7 @@ impl Default for XrefManagerPanel {
             attach_open: false,
             refresh_open: false,
             path_open: false,
-            row_change_path_open: false,
+            row_flyout: RowFlyout::None,
             keys_active: false,
             list_view: None,
             previews: HashMap::new(),
@@ -286,6 +287,22 @@ pub enum XrefPaletteOp {
     Overlay,
     Attach,
     Pathtype(Pathtype),
+    /// Change an attached drawing's reference type (row menu; `Attach`
+    /// alone attaches another file there).
+    SetRefType(crate::io::xref_model::RefType),
+    /// Bind as BINDTYPE does, Bind (false) or Insert (true), whatever
+    /// BINDTYPE holds.
+    BindAs(bool),
+}
+
+/// The submenu of a row's right-click menu that is open.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RowFlyout {
+    #[default]
+    None,
+    ChangePath,
+    RefType,
+    Bind,
 }
 
 /// Stable row identity carried by row messages instead of the positional
@@ -1121,7 +1138,7 @@ impl XrefManagerPanel {
                 is_expanded,
                 table_w,
                 &col_widths,
-                self.row_change_path_open,
+                self.row_flyout,
                 !display.is_nested && choices_needed.contains(&entry.key),
             ));
         }
@@ -1159,7 +1176,7 @@ impl XrefManagerPanel {
                     is_sel,
                     has_children,
                     is_expanded,
-                    self.row_change_path_open,
+                    self.row_flyout,
                     !display.is_nested && choices_needed.contains(&entry.key),
                 ));
             }
@@ -1596,17 +1613,18 @@ fn menu_item(label: String, msg: Option<Message>, gate: Option<String>) -> Item 
     }
 }
 
-/// Per-row right-click menu, the kit menu: universal tools, then path
-/// tools. No Bind, no Attach/Overlay — those are DWG-only and hidden
-/// entirely. Change Path Type opens its list beside the menu on hover.
+/// Per-row right-click menu, the kit menu: universal tools, then, for an
+/// attached drawing (`dwg_type`, its reference type), Reference Type and
+/// Bind, then path tools. The submenus open beside the menu on hover.
 /// `nested` greys everything but Open: a nested reference is changed in its
 /// host drawing. `current` is the path type the reference already has, which
 /// its flyout greys.
 fn row_menu_for(
     id: XrefRowId,
-    change_path_open: bool,
+    flyout: RowFlyout,
     nested: bool,
     current: Pathtype,
+    dwg_type: Option<crate::io::xref_model::RefType>,
 ) -> Element<'static, Message> {
     let op = |label: &str, op: XrefPaletteOp| {
         let enabled = !nested || matches!(op, XrefPaletteOp::Open);
@@ -1619,23 +1637,66 @@ fn row_menu_for(
         )
         .enabled(pt != current)
     };
-    let items = vec![
+    let mut items = vec![
         op(&crate::t!("Open"), XrefPaletteOp::Open),
         op(&crate::t!("Attach..."), XrefPaletteOp::Attach),
         op(&crate::t!("Unload"), XrefPaletteOp::Unload),
         op(&crate::t!("Reload"), XrefPaletteOp::Reload),
         op(&crate::t!("Detach"), XrefPaletteOp::Detach),
+    ];
+    // An attached drawing: its reference type and Bind (#5417).
+    if let Some(ref_type) = dwg_type {
+        use crate::io::xref_model::RefType;
+        let ref_type_item = |label: &str, t: RefType| {
+            Item::new(
+                label,
+                Message::Xref(XrefMsg::RowOp(id.clone(), XrefPaletteOp::SetRefType(t))),
+            )
+            .mark(menu::Mark::Radio(t == ref_type))
+            .enabled(t != ref_type)
+        };
+        let bind = |label: &str, insert: bool| {
+            Item::new(
+                label,
+                Message::Xref(XrefMsg::RowOp(id.clone(), XrefPaletteOp::BindAs(insert))),
+            )
+        };
+        items.extend([
+            Item::Separator,
+            Item::submenu(
+                crate::t!("Reference Type"),
+                Message::Xref(XrefMsg::RowFlyoutEnter(RowFlyout::RefType)),
+                vec![
+                    ref_type_item(&crate::t!("Attach"), RefType::Attach),
+                    ref_type_item(&crate::t!("Overlay"), RefType::Overlay),
+                ],
+            )
+            .open(flyout == RowFlyout::RefType)
+            .enabled(!nested),
+            Item::submenu(
+                crate::t!("Bind"),
+                Message::Xref(XrefMsg::RowFlyoutEnter(RowFlyout::Bind)),
+                vec![
+                    bind(&crate::t!("Bind"), false),
+                    bind(&crate::t!("Insert"), true),
+                ],
+            )
+            .open(flyout == RowFlyout::Bind)
+            .enabled(!nested),
+        ]);
+    }
+    items.extend([
         Item::Separator,
         Item::submenu(
             crate::t!("Change Path Type"),
-            Message::Xref(XrefMsg::RowChangePathEnter),
+            Message::Xref(XrefMsg::RowFlyoutEnter(RowFlyout::ChangePath)),
             vec![
                 pathtype(&crate::t!("Make Absolute"), Pathtype::Full),
                 pathtype(&crate::t!("Make Relative"), Pathtype::Relative),
                 pathtype(&crate::t!("Remove Path"), Pathtype::None),
             ],
         )
-        .open(change_path_open)
+        .open(flyout == RowFlyout::ChangePath)
         .enabled(!nested),
         Item::Separator,
         Item::new(
@@ -1648,7 +1709,7 @@ fn row_menu_for(
             Message::Xref(XrefMsg::RowFindReplacePrompt(id.clone())),
         )
         .enabled(!nested),
-    ];
+    ]);
     menu::with_submenus(items, Message::Xref(XrefMsg::RowChangePathLeave))
 }
 
@@ -1660,7 +1721,7 @@ fn xref_row<'a>(
     is_expanded: bool,
     table_w: f32,
     cw: &[f32; 6],
-    change_path_open: bool,
+    flyout: RowFlyout,
     choice_needed: bool,
 ) -> Element<'a, Message> {
     let mut name = entry.name.clone();
@@ -1765,9 +1826,10 @@ fn xref_row<'a>(
         display.is_nested,
         crate::io::xref_model::pathtype_of(&entry.saved_path),
     );
+    let dwg_type = (entry.kind == crate::io::xref_model::RefKind::DwgXref).then_some(entry.ref_type);
     let cm = iced_aw::ContextMenu::new(row, {
         let row_id = row_id.clone();
-        move || row_menu_for(row_id.clone(), change_path_open, nested, current)
+        move || row_menu_for(row_id.clone(), flyout, nested, current, dwg_type)
     });
     kit::press_first(
         cm,
@@ -1795,7 +1857,7 @@ fn tree_row(
     is_selected: bool,
     show_expand: bool,
     is_expanded: bool,
-    change_path_open: bool,
+    flyout: RowFlyout,
     choice_needed: bool,
 ) -> Element<'_, Message> {
     let mut cells = row![].align_y(iced::Center);
@@ -1854,9 +1916,10 @@ fn tree_row(
         display.is_nested,
         crate::io::xref_model::pathtype_of(&entry.saved_path),
     );
+    let dwg_type = (entry.kind == crate::io::xref_model::RefKind::DwgXref).then_some(entry.ref_type);
     let cm = iced_aw::ContextMenu::new(row, {
         let row_id = row_id.clone();
-        move || row_menu_for(row_id.clone(), change_path_open, nested, current)
+        move || row_menu_for(row_id.clone(), flyout, nested, current, dwg_type)
     });
     kit::press_first(
         cm,
@@ -2190,7 +2253,8 @@ pub enum XrefMsg {
     RowPathPick(XrefRowId),
     /// Prefill the command line for Find & Replace for a specific row id.
     RowFindReplacePrompt(XrefRowId),
-    RowChangePathEnter,
+    /// The pointer came onto a submenu row of the row menu.
+    RowFlyoutEnter(RowFlyout),
     RowChangePathLeave,
     /// The Reference slide-out's xref fading: amount dragged, drag done,
     /// switch.
@@ -2224,7 +2288,7 @@ mod tests {
             false,
             1200.,
             &[400., 180., 100., 120., 100., 300.],
-            false,
+            RowFlyout::None,
             false,
         );
         let mut ui =
@@ -2673,10 +2737,10 @@ mod tests {
     /// Builds the shipped row menu inside a real `ContextMenu` overlay and
     /// opens it with a synthetic right-click on the underlay, mirroring a
     /// user right-clicking a reference row.
-    fn open_row_menu(change_path_open: bool) -> MenuSimulator {
+    fn open_row_menu(flyout: RowFlyout) -> MenuSimulator {
         let row_id = XrefRowId::of(0, "");
         let mut ui = iced_test::simulator(iced_aw::ContextMenu::new(text("anchor"), move || {
-            row_menu_for(row_id.clone(), change_path_open, false, Pathtype::Relative)
+            row_menu_for(row_id.clone(), flyout, false, Pathtype::Relative, None)
         }));
         let anchor = ui.find("anchor").expect("anchor underlay present");
         let center = anchor.visible_bounds().expect("anchor visible").center();
@@ -2700,7 +2764,7 @@ mod tests {
     #[test]
     fn context_menu_row_click_delivers_op() {
         let unload = crate::t!("Unload").into_owned();
-        let mut ui = open_row_menu(false);
+        let mut ui = open_row_menu(RowFlyout::None);
         ui.click(unload.as_str())
             .expect("Unload row is clickable inside the overlay");
         assert!(
@@ -2713,7 +2777,7 @@ mod tests {
     fn hover_change_path_row_requests_flyout() {
         // The "Change Path Type >" row reveals the second menu on hover.
         let label = crate::t!("Change Path Type").into_owned();
-        let mut ui = open_row_menu(false);
+        let mut ui = open_row_menu(RowFlyout::None);
         let target = ui
             .find(label.as_str())
             .expect("Change Path Type row present in overlay");
@@ -2724,7 +2788,10 @@ mod tests {
         })]);
         let mut saw_enter = false;
         for message in ui.into_messages() {
-            if matches!(message, Message::Xref(XrefMsg::RowChangePathEnter)) {
+            if matches!(
+                message,
+                Message::Xref(XrefMsg::RowFlyoutEnter(RowFlyout::ChangePath))
+            ) {
                 saw_enter = true;
             }
         }
@@ -2734,10 +2801,46 @@ mod tests {
         );
     }
 
+    /// An attached drawing's menu turns it into an overlay and binds it as
+    /// an insert (#5417).
+    #[test]
+    fn dwg_row_menu_sets_reference_type_and_binds() {
+        use crate::io::xref_model::RefType;
+        let open = |flyout: RowFlyout| {
+            let mut ui = iced_test::simulator(iced_aw::ContextMenu::new(text("anchor"), move || {
+                row_menu_for(
+                    XrefRowId::of(0, ""),
+                    flyout,
+                    false,
+                    Pathtype::Relative,
+                    Some(RefType::Attach),
+                )
+            }));
+            let anchor = ui.find("anchor").expect("anchor underlay present");
+            let center = anchor.visible_bounds().expect("anchor visible").center();
+            ui.point_at(center);
+            ui.simulate([iced_core::Event::Mouse(iced::mouse::Event::ButtonPressed(
+                iced::mouse::Button::Right,
+            ))]);
+            ui
+        };
+        let mut ui = open(RowFlyout::RefType);
+        ui.click(crate::t!("Overlay").as_ref())
+            .expect("Overlay row is clickable");
+        assert!(published_ops(ui).contains(&(
+            XrefRowId::of(0, ""),
+            XrefPaletteOp::SetRefType(RefType::Overlay)
+        )));
+        let mut ui = open(RowFlyout::Bind);
+        ui.click(crate::t!("Insert").as_ref())
+            .expect("Insert row is clickable");
+        assert!(published_ops(ui).contains(&(XrefRowId::of(0, ""), XrefPaletteOp::BindAs(true))));
+    }
+
     #[test]
     fn context_menu_flyout_click_delivers_pathtype_op() {
         let make_absolute = crate::t!("Make Absolute").into_owned();
-        let mut ui = open_row_menu(true);
+        let mut ui = open_row_menu(RowFlyout::ChangePath);
         ui.click(make_absolute.as_str())
             .expect("flyout row is clickable inside the overlay");
         assert!(
@@ -2773,7 +2876,7 @@ mod tests {
         use iced_core::Widget;
 
         let mut menu = iced_aw::ContextMenu::new(text("anchor"), || {
-            row_menu_for(XrefRowId::of(0, ""), false, false, Pathtype::Relative)
+            row_menu_for(XrefRowId::of(0, ""), RowFlyout::None, false, Pathtype::Relative, None)
         });
         let mut tree = iced_core::widget::Tree::new(
             &menu as &dyn Widget<Message, iced::Theme, iced::Renderer>,
@@ -2832,7 +2935,7 @@ impl XrefUi {
                 }
             }
             XrefMsg::RowRightClick(id) => {
-                self.xref_manager.row_change_path_open = false;
+                self.xref_manager.row_flyout = RowFlyout::None;
                 self.xref_manager.right_click_select(&id);
                 self.xref_manager.keys_active = true;
                 return Some(XrefMsg::IfcInspectSelection);
@@ -2904,16 +3007,16 @@ impl XrefUi {
                 self.xref_manager.attach_open = false;
                 self.xref_manager.refresh_open = false;
                 self.xref_manager.path_open = false;
-                self.xref_manager.row_change_path_open = false;
+                self.xref_manager.row_flyout = RowFlyout::None;
             }
             XrefMsg::ManagerToggleExpand(key) => {
                 self.xref_manager.toggle_expand(key);
             }
-            XrefMsg::RowChangePathEnter => {
-                self.xref_manager.row_change_path_open = true;
+            XrefMsg::RowFlyoutEnter(flyout) => {
+                self.xref_manager.row_flyout = flyout;
             }
             XrefMsg::RowChangePathLeave => {
-                self.xref_manager.row_change_path_open = false;
+                self.xref_manager.row_flyout = RowFlyout::None;
             }
             other => return Some(other),
         }

@@ -75,6 +75,7 @@ impl OpenCADStudio {
         command_id: Option<u64>,
     ) {
         if let Some(id) = command_id {
+            self.reset_command_start_state(tab);
             self.set_active_command(
                 tab,
                 Box::new(PluginProcessInteractiveAdapter::new(
@@ -83,6 +84,31 @@ impl OpenCADStudio {
                 )),
             );
         }
+    }
+
+    /// Start the interactive command `command_id`, which plugin `process`
+    /// asked for outside a host call (a press of its panel's button, a
+    /// notification). A command the user is in the middle of is not cut
+    /// short for it: the plugin's one is dropped and the command line says so.
+    pub(in crate::app) fn start_requested_command(
+        &mut self,
+        tab: usize,
+        process: &std::sync::Arc<ocs_plugin_api::process::PluginProcess>,
+        command_id: u64,
+    ) {
+        let reason = if self.tabs[tab].is_start {
+            "no drawing is open"
+        } else if self.tabs[tab].active_cmd.is_some() || self.tabs[tab].suspended_cmd.is_some() {
+            "another command is running"
+        } else {
+            self.start_hook_command(tab, process, Some(command_id));
+            return;
+        };
+        let _ = process.drop_interactive(command_id);
+        self.push_plugin_error(&format!(
+            "Plugin '{}' could not start its command: {reason}",
+            process.id()
+        ));
     }
 
     /// The XDATA application names of the entities `handles`, each once,

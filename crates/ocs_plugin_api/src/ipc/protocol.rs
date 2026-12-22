@@ -625,6 +625,15 @@ pub enum PluginRequest {
         handles: Vec<Handle>,
         placement: crate::host::DrawOrderPlacement,
     },
+    /// v86 (additive; appended at the tail):
+    /// `HostApi::set_selection_properties`, answered with
+    /// [`PluginResponse::Bool`]. A peer that predates the tag never decodes
+    /// it, so a plugin that sends it declares v86.
+    SetSelectionProperties {
+        tab_id: u64,
+        revision: u64,
+        sections: Vec<crate::host::PropertySection>,
+    },
 }
 
 /// Responses the host sends back for `PluginRequest`.

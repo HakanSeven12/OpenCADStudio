@@ -43,13 +43,13 @@ fn main() {
 
     let wires = scene.hit_test_wires();
     let key = scene
-        .interaction_index_build_key(&wires, BOUNDS.height)
+        .interaction_index_build_key(&wires.wires, BOUNDS.height)
         .expect("interaction_index_build_key");
-    let index = Arc::new(InteractionIndex::build(&wires));
+    let index = Arc::new(InteractionIndex::build(&wires.wires));
     assert!(scene.install_prepared_interaction_index(
         key.0,
         key.1,
-        Arc::downgrade(&wires),
+        Arc::downgrade(&wires.wires),
         Arc::clone(&index),
     ));
     drop(wires);

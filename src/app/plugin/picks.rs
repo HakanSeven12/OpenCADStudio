@@ -58,6 +58,10 @@ pub(crate) fn pick_reference(
     })
 }
 
+/// The plugin API version that added the object pick answered as a
+/// reference: every later version keeps it.
+const OBJECT_PICK_REF_API: u32 = 52;
+
 /// The interactive event a step is sent: a legacy object pick for a process
 /// that declares v52 or newer is upgraded to the reference answer when its
 /// handle names a registered kind; every other pick — an older process, an
@@ -70,7 +74,7 @@ pub(crate) fn upgrade_pick_event(
     let InteractiveEvent::ObjectPick { handle, pt } = event else {
         return event;
     };
-    if api_version < ocs_plugin_api::API_VERSION {
+    if api_version < OBJECT_PICK_REF_API {
         return InteractiveEvent::ObjectPick { handle, pt };
     }
     match pick_reference(document, handle, pt) {
@@ -235,8 +239,8 @@ mod tests {
         };
         let upgraded = upgrade_pick_event(&document, ocs_plugin_api::API_VERSION, event.clone());
         assert!(matches!(upgraded, InteractiveEvent::ObjectPick { .. }));
-        // An older declaration always keeps the legacy event.
-        let upgraded = upgrade_pick_event(&document, ocs_plugin_api::API_VERSION - 1, event);
+        // A declaration older than v52 always keeps the legacy event.
+        let upgraded = upgrade_pick_event(&document, OBJECT_PICK_REF_API - 1, event);
         assert!(matches!(upgraded, InteractiveEvent::ObjectPick { .. }));
     }
 }

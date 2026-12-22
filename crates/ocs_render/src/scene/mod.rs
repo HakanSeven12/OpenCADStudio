@@ -10,6 +10,7 @@ pub use crate::perf::OpenTimings;
 //   cache   — block-definition and property caches
 pub mod analysis;
 pub mod view_spec;
+pub use point_table::WireSet;
 pub use view_spec::ViewSpec;
 pub use ocs_session::annotative;
 pub use ocs_session::SUB_PART_EDGE;
@@ -54,6 +55,7 @@ pub mod clip_boundary;
 pub mod section_cull;
 pub mod sub_select;
 pub mod composite_surface;
+pub mod surface_explorer;
 pub mod surface_intersect;
 pub mod grading;
 pub mod surface_tie;
@@ -103,6 +105,8 @@ mod ole_resolution_tests;
 #[cfg(test)]
 mod reference_only_tests;
 #[cfg(test)]
+mod point_table_tests;
+#[cfg(test)]
 mod resident_patch_adds_tests;
 #[cfg(test)]
 mod resident_patch_shorter_runs_tests;
@@ -140,6 +144,7 @@ mod group_layer;
 mod named_selections;
 mod reveal;
 pub mod slot_table;
+pub mod point_table;
 pub use named_selections::{NamedSelectionRecall, NamedSelectionVisibility};
 /// The one grip a whole picked group shows (GROUPDISPLAYMODE 1 and 2), at
 /// the centre of its extents: each member carries it, so dragging it moves
@@ -1415,6 +1420,7 @@ pub use model::mesh_model::MeshLodSet;
 pub use model::object::{GripApply, GripDef};
 pub use model::wire_model::{WireGeom, WireModel};
 use pick::interaction_index::{InteractionCandidates, InteractionIndex, SnapQueryCategory};
+use pick::point_query::PointArea;
 pub use parametric_solve::status::{display_color, normalize_color};
 pub use pick::selection_state::SelectionState;
 pub use project::PlotImage;
@@ -1528,6 +1534,9 @@ pub struct ResidentWireSet {
     /// the least recently used set first.
     used: std::cell::Cell<u64>,
     wires: Arc<Vec<WireModel>>,
+    /// The block's plain points, which have neither a wire, a run in
+    /// `layout` nor a memo entry.
+    points: Arc<point_table::PointTable>,
     layout: Option<ResidentWireLayout>,
     /// The block the set draws.
     block: Handle,
@@ -1537,6 +1546,17 @@ pub struct ResidentWireSet {
     /// [`Scene::resident_wire_family`]: sets of other annotation scales it
     /// can be derived from.
     family: u64,
+}
+
+impl ResidentWireSet {
+    fn view(&self) -> WireSet {
+        WireSet::new(Arc::clone(&self.wires), Arc::clone(&self.points))
+    }
+
+    /// What the set holds, for the budgets that drive eviction.
+    fn bytes(&self) -> usize {
+        self.estimated_bytes + self.points.heap_bytes()
+    }
 }
 
 /// Monotonic stamp for [`ResidentWireSet::used`].
@@ -1730,7 +1750,7 @@ fn resident_patch_enabled() -> bool {
 #[derive(Clone)]
 pub struct PreparedOpenGeometry {
     dependency_index: Option<Arc<SceneDependencyIndex>>,
-    pub wires: Arc<Vec<WireModel>>,
+    pub wires: WireSet,
     pub interaction_index: Option<Arc<crate::scene::pick::interaction_index::InteractionIndex>>,
     /// Loader-computed spatial entity index, re-stamped by the receiving scene.
     pub entity_index: Option<EntityIndex>,
@@ -1938,6 +1958,9 @@ impl std::fmt::Debug for PreparedOpenGeometry {
             .finish()
     }
 }
+
+/// Cached Face3D partition and the positions occupied by faces in its source.
+type FaceWireSplit = (Arc<Vec<WireModel>>, Option<Arc<Vec<WireModel>>>, Arc<Vec<usize>>);
 
 #[derive(Debug)]
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
@@ -3112,7 +3135,7 @@ pub fn prepare_open_geometry_with_sheet(
             Some(Box::new(job.run()))
         });
     let wires = if !saved_model || Scene::low_memory_viewing() {
-        Arc::default()
+        WireSet::default()
     } else {
         scene.model_tile_wires_arc(0, &camera, 1.0, 1.0)
     };
@@ -3149,7 +3172,7 @@ pub fn prepare_open_geometry_with_sheet(
         .borrow_mut()
         .drain()
         .find_map(|(_, set)| {
-            Arc::ptr_eq(&set.wires, &wires)
+            Arc::ptr_eq(&set.wires, &wires.wires)
                 .then_some(set.layout)
                 .flatten()
         });
@@ -3767,7 +3790,7 @@ pub struct DrawingMemos {
     /// sources (sheet + content viewports), each with its own stable content
     /// id — one slot would thrash between them every frame.
     sdf_text_cache:
-        RefCell<HashMap<u64, std::sync::Arc<Vec<crate::scene::pipeline::text_gpu::TextVertex>>>>,
+        RefCell<HashMap<u64, std::sync::Arc<crate::scene::pipeline::text_set::TextSet>>>,
     /// Layer visibility changes since a `block_epoch` (`from`, `to`, and the
     /// definitions they touched): a cache built at `from` is brought to `to`
     /// by rebuilding only those definitions, not all of them (#2696).
@@ -4055,7 +4078,7 @@ pub struct Tessellation {
     /// `outline_detail`). A view that is being zoomed keeps its step until
     /// it rests.
     outline_steps: RefCell<HashMap<(Handle, Option<usize>), Option<i32>>>,
-    /// Per wire-source `(geometry_epoch, gathered text)` of the most recent
+    /// Per wire-source `(geometry_epoch, draw_depth_generation, gathered text)` of the most recent
     /// SDF-text build. When a new content id misses the cache but the journal
     /// shows no text-bearing entity changed since that epoch, the same glyphs
     /// are reused instead of re-walking every wire — an edit on plain geometry
@@ -4068,7 +4091,8 @@ pub struct Tessellation {
             u64,
             (
                 u64,
-                std::sync::Arc<Vec<crate::scene::pipeline::text_gpu::TextVertex>>,
+                u64,
+                std::sync::Arc<crate::scene::pipeline::text_set::TextSet>,
             ),
         >,
     >,
@@ -4105,7 +4129,7 @@ pub struct Tessellation {
     /// invalidates the cull-dependent wire list as well as a geometry change.
     /// Uses `Arc` so `build_primitive()` avoids a full Vec clone during navigation.
     /// The middle `u64` is the set's [`WIRE_CONTENT_GEN`] content id.
-    wire_cache: RefCell<Option<((u64, u64), u64, Arc<Vec<WireModel>>)>>,
+    wire_cache: RefCell<Option<((u64, u64), u64, WireSet)>>,
     /// Latest large source requested for off-thread preparation. A matching
     /// cache miss returns no candidates temporarily instead of scanning the
     /// entire scene on the UI thread.
@@ -4360,6 +4384,9 @@ pub struct Epochs {
     /// Bumped when a full draw-order rebuild can move existing depths.
     /// Cached uploads compare it before reusing baked depth values.
     draw_depth_generation: std::cell::Cell<u64>,
+    /// The geometry epoch at which existing depths last moved. The journal
+    /// does not name such a rebuild when additions alone caused it.
+    draw_depths_moved_epoch: std::cell::Cell<u64>,
     /// [`draw_depth_entry_print`] summed over the depths now served, for
     /// model content (every block but the sheets) and for the sheets (every
     /// block but model space), kept through incremental patches. A full
@@ -4389,6 +4416,7 @@ impl Epochs {
             groups_epoch: 0,
             named_selections_epoch: 0,
             draw_depth_generation: std::cell::Cell::new(0),
+            draw_depths_moved_epoch: std::cell::Cell::new(0),
             draw_depth_prints: std::cell::Cell::new([0; 2]),
             draw_depth_side_generations: std::cell::Cell::new([0; 2]),
             layout_epoch: 0,
@@ -5026,7 +5054,7 @@ pub struct RenderCaches {
     /// Per-layout `(geometry_epoch, content gen, wires)` — the base is
     /// camera-independent, so paper pan/zoom and Model↔Paper tab switches keep
     /// every already-visited sheet warm.
-    paper_sheet_cache: RefCell<HashMap<String, (u64, u64, Arc<Vec<WireModel>>)>>,
+    paper_sheet_cache: RefCell<HashMap<String, (u64, u64, WireSet)>>,
     /// Layout viewport handles, collected from the owning block record once per
     /// geometry epoch. Avoids walking every document entity on every Paper
     /// pan/zoom frame just to rediscover the same handful of viewports.
@@ -5132,7 +5160,7 @@ pub struct RenderCaches {
     /// `geometry_epoch` change. See `EntityIndex` for what each side
     /// holds and why both are needed.
     entity_index_cache: RefCell<Option<(u64, EntityIndex)>>,
-    /// Memoized `(face3d, other)` split of a resident wire set, keyed by its
+    /// Memoized Face3D split and source face slots of a resident wire set, keyed by its
     /// [`WIRE_CONTENT_GEN`] id. `split_face3d_wires` is an O(N) per-wire
     /// handle lookup + clone that otherwise re-runs every frame. A map, not a
     /// slot: a paper frame walks several sources (sheet + viewports).
@@ -5143,7 +5171,7 @@ pub struct RenderCaches {
     /// incremental patch while its `Arc` is uniquely held, so pinning it in
     /// this cache would silently force a full rebuild on every edit (#358).
     #[allow(clippy::type_complexity)]
-    split_cache: RefCell<HashMap<u64, (Arc<Vec<WireModel>>, Option<Arc<Vec<WireModel>>>)>>,
+    split_cache: RefCell<HashMap<u64, FaceWireSplit>>,
     /// The shared base without its walked complex linetypes, which each view
     /// draws at its own scale: `(base content, faces split off, the cut set)`,
     /// the set `None` when the base walks none.
@@ -5188,7 +5216,13 @@ pub struct RenderCaches {
     /// The latest filtered wire set per viewport. Keep the source weak so
     /// geometry changes can still patch a resident set in place.
     viewport_frozen_member_cache: RefCell<HashMap<Handle, ViewportFrozenWires>>,
+    /// Tables taken from others for display ([`Scene::derived_points`]).
+    derived_points: RefCell<Vec<DerivedPoints>>,
 }
+
+/// The content of a table and the name of a change made to it, and the table
+/// the change gave: `None` when it left the points as they are.
+type DerivedPoints = ((u64, u64), Option<Arc<point_table::PointTable>>);
 
 #[derive(Clone)]
 struct ViewportFrozenWires {
@@ -5285,6 +5319,7 @@ impl RenderCaches {
             frozen_view_hidden: RefCell::new(HashMap::default()),
             stub_expansion_cache: RefCell::new(None),
             viewport_frozen_member_cache: RefCell::new(HashMap::default()),
+            derived_points: RefCell::new(Vec::new()),
         }
     }
 }
@@ -6255,11 +6290,12 @@ impl Scene {
         self.tessellation.resident_wire_sets.borrow_mut().insert(
             key,
             ResidentWireSet {
-                estimated_bytes: Self::resident_wire_bytes(&prepared.wires),
+                estimated_bytes: Self::resident_wire_bytes(&prepared.wires.wires),
                 epoch: self.epochs.geometry_epoch,
                 gen,
                 used: std::cell::Cell::new(resident_touch()),
-                wires: Arc::clone(&prepared.wires),
+                wires: Arc::clone(&prepared.wires.wires),
+                points: prepared.wires.points,
                 layout: prepared.resident_layout,
                 block,
                 unfiltered: true,
@@ -6288,7 +6324,7 @@ impl Scene {
         // finishing and this call, so they describe it exactly.
         self.install_prepared_block_defns(prepared.block_defns);
         if let Some(index) = prepared.interaction_index {
-            self.cache_interaction_index(self.epochs.geometry_epoch, prepared.wires, index);
+            self.cache_interaction_index(self.epochs.geometry_epoch, prepared.wires.wires, index);
         }
         if let Some((space_key, index)) = prepared.handle_index {
             keep_by_space(
@@ -8087,7 +8123,7 @@ impl Scene {
         _cam: &Camera,
         _cam_aspect: f32,
         _tile_pixel_height: f32,
-    ) -> Arc<Vec<WireModel>> {
+    ) -> WireSet {
         // In a BEDIT block editor the resident set is the edited block's own
         // (block-local) entities; otherwise model space. (#261)
         let block = self
@@ -8128,13 +8164,13 @@ impl Scene {
     /// "dressing" layer over the unified resident set (border drop +
     /// printable-area guide) — camera-independent, epoch-keyed, so paper
     /// pan/zoom never re-tessellates the sheet.
-    fn paper_sheet_wires_arc(&self) -> Arc<Vec<WireModel>> {
+    fn paper_sheet_wires_arc(&self) -> WireSet {
         {
             let cache = self.caches.paper_sheet_cache.borrow();
             if let Some((epoch, gen, arc)) = cache.get(&self.session.current_layout) {
                 if *epoch == self.epochs.geometry_epoch {
                     self.tessellation.last_model_wire_gen.set(*gen);
-                    return Arc::clone(arc);
+                    return arc.clone();
                 }
             }
         }
@@ -8143,7 +8179,7 @@ impl Scene {
         let frozen = self.sheet_frozen_layers();
         let base =
             self.resident_wires_for(&self.view_spec(layout_block, None, scale, frozen.as_ref(), None));
-        let mut wires = (*base).clone();
+        let mut wires = (*base.wires).clone();
         // The overall "sheet" viewport now IS the paper view itself, so its own
         // border rectangle must not be drawn as an entity on the sheet.
         let sheet = self.current_layout_sheet_viewport_handle();
@@ -8155,14 +8191,14 @@ impl Scene {
         if let Some(pa) = self.printable_area_wire() {
             wires.push(pa);
         }
-        let arc = Arc::new(wires);
+        let arc = WireSet::new(Arc::new(wires), base.points);
         let gen = WIRE_CONTENT_GEN.fetch_add(1, Ordering::Relaxed);
         self.tessellation.last_model_wire_gen.set(gen);
         let mut cache = self.caches.paper_sheet_cache.borrow_mut();
         cache.retain(|_, (epoch, _, _)| *epoch == self.epochs.geometry_epoch);
         cache.insert(
             self.session.current_layout.clone(),
-            (self.epochs.geometry_epoch, gen, Arc::clone(&arc)),
+            (self.epochs.geometry_epoch, gen, arc.clone()),
         );
         arc
     }
@@ -8170,14 +8206,14 @@ impl Scene {
     /// Build WireModels from all document entities for the current layout.
     /// Returns a shared `Arc` so `build_primitive()` can skip the clone during
     /// navigation frames where no preview wires are active.
-    pub fn entity_wires_arc(&self) -> Arc<Vec<WireModel>> {
+    pub fn entity_wires_arc(&self) -> WireSet {
         let key = (self.epochs.geometry_epoch, self.epochs.camera_generation);
         {
             let cache = self.tessellation.wire_cache.borrow();
             if let Some((cached_key, gen, ref arc)) = *cache {
                 if cached_key == key {
                     self.tessellation.last_model_wire_gen.set(gen);
-                    return Arc::clone(arc);
+                    return arc.clone();
                 }
             }
         }
@@ -8199,7 +8235,8 @@ impl Scene {
         // This composite is the CPU pick/snap set; the projection follows the
         // paper camera, so the key keeps `camera_generation`.
         let started = crate::perf::enabled().then(iced::time::Instant::now);
-        let mut wires = (*self.paper_sheet_wires_arc()).clone();
+        let sheet = self.paper_sheet_wires_arc();
+        let mut wires = (*sheet.wires).clone();
         wires.extend(self.viewport_content_wires(layout_block, None, None, false, None));
         if started.is_some() {
             crate::perf_record!(
@@ -8208,10 +8245,10 @@ impl Scene {
                 wires.len(),
             );
         }
-        let arc = Arc::new(wires);
+        let arc = WireSet::new(Arc::new(wires), sheet.points);
         let gen = WIRE_CONTENT_GEN.fetch_add(1, Ordering::Relaxed);
         self.tessellation.last_model_wire_gen.set(gen);
-        *self.tessellation.wire_cache.borrow_mut() = Some((key, gen, Arc::clone(&arc)));
+        *self.tessellation.wire_cache.borrow_mut() = Some((key, gen, arc.clone()));
         arc
     }
 
@@ -8221,7 +8258,7 @@ impl Scene {
     /// the previous per-call deep clone was a full copy of every wire buffer
     /// (hundreds of MB on large mesh imports, #358).
     pub fn entity_wires(&self) -> Arc<Vec<WireModel>> {
-        let wires = self.entity_wires_arc();
+        let wires = self.entity_wires_arc().all();
         match crate::scene::model::instance_model::expand_stubs(&wires) {
             std::borrow::Cow::Borrowed(_) => wires,
             std::borrow::Cow::Owned(expanded) => Arc::new(expanded),
@@ -8315,7 +8352,7 @@ impl Scene {
         };
         if self.session.current_layout == "Model" {
             let mut wires =
-                crate::scene::model::instance_model::expand_stubs(&self.entity_wires_arc())
+                crate::scene::model::instance_model::expand_stubs(&self.entity_wires_arc().all())
                     .into_owned();
             // Model space plots in plan, so solids show their top view.
             let mode = render_mode_override.unwrap_or_else(|| self.active_model_tile_render_mode());
@@ -8360,7 +8397,7 @@ impl Scene {
             model_wires.extend(wires);
         }
         let mut paper =
-            crate::scene::model::instance_model::expand_stubs(&self.paper_sheet_wires_arc())
+            crate::scene::model::instance_model::expand_stubs(&self.paper_sheet_wires_arc().all())
                 .into_owned();
         // The sheet itself always displays and plots as a 2-D wireframe:
         // its 3-D faces are outlines, as on screen.
@@ -8426,9 +8463,15 @@ impl Scene {
         // entries stay in `blocks`/`owners` as tombstones, so Undo/Redo restores
         // their exact prior label without shifting a sibling.
         let stale_cache = self.caches.draw_depth_cache.borrow_mut().take();
+        let handed_out = stale_cache.is_some() || self.epochs.draw_depth_generation.get() != 0;
         let mut fallback = if stale_cache.is_some() { "journal" } else { "no-cache" };
         if let Some(mut cache) = stale_cache {
-            if let Some(deltas) = self.replay_spatial_changes_since(cache.epoch) {
+            if let Some(mut deltas) = self.replay_spatial_changes_since(cache.epoch) {
+                // The replay hands its changes over in no order. Taken out of
+                // order, a batch lands in the middle of itself: each addition
+                // halves the room left there, and a few hundred used it up
+                // and spread every depth again.
+                deltas.sort_unstable_by_key(|(handle, _)| handle.value());
                 if deltas
                     .iter()
                     .all(|(_, kind)| matches!(kind, ChangeKind::Modified))
@@ -8661,6 +8704,9 @@ impl Scene {
         if first || prints != held {
             let next = self.epochs.draw_depth_generation.get().wrapping_add(1);
             self.epochs.draw_depth_generation.set(next);
+            if handed_out {
+                self.epochs.draw_depths_moved_epoch.set(self.epochs.geometry_epoch);
+            }
             let mut sides = self.epochs.draw_depth_side_generations.get();
             for side in 0..2 {
                 if first || prints[side] != held[side] {
@@ -8737,6 +8783,9 @@ impl Scene {
             }
             (*epoch, Arc::clone(arc))
         };
+        if !self.draw_depths_kept_since(epoch) {
+            return None;
+        }
         let hosts = {
             let held = self.memos.hatch_hosts.borrow();
             let (weak, hosts) = held.get(key)?;
@@ -11633,8 +11682,7 @@ impl Scene {
         let wires = self.whole_hit_test_wires();
         let mut seen: HashSet<Handle> = HashSet::default();
         let handles: Vec<Handle> = wires
-            .iter()
-            .filter_map(|wire| Self::handle_from_wire_name(&wire.name))
+            .handles()
             .filter(|handle| seen.insert(*handle))
             .collect();
         // Cloned side by side: TRIM, OFFSET and the like copy every drawn
@@ -11818,7 +11866,7 @@ impl Scene {
                 .map(|position| cache.remove(position))
         };
         if let Some((epoch, cached_space, mut map)) = stale {
-            if cached_space == space_key {
+            if cached_space == space_key && self.draw_depths_kept_since(epoch) {
                 if let Some(changes) = self.replay_since(epoch) {
                     let changed: Vec<Handle> = changes.iter().map(|(handle, _)| *handle).collect();
                     let fresh = self.collect_insert_hatches(
@@ -11991,7 +12039,7 @@ impl Scene {
     ///   viewport content is NOT interactive.
     /// - MSPACE (active viewport set): model-space content of the active viewport
     ///   only — paper-space entities are NOT interactive.
-    pub fn hit_test_wires(&self) -> Arc<Vec<WireModel>> {
+    pub fn hit_test_wires(&self) -> WireSet {
         if self.session.current_layout == "Model" {
             // Callers can hold the selection borrow (a click inside a
             // gesture); the whole model then answers the hit test.
@@ -12001,7 +12049,7 @@ impl Scene {
             if let Some((width, height)) = size {
                 let camera = self.view_state.camera.borrow().clone();
                 if let Some(wires) = self.bounded_model_wires(&camera, width / height) {
-                    return wires;
+                    return wires.into();
                 }
             }
             return self.entity_wires_arc();
@@ -12009,7 +12057,7 @@ impl Scene {
         self.whole_hit_test_wires()
     }
 
-    pub fn whole_hit_test_wires(&self) -> Arc<Vec<WireModel>> {
+    pub fn whole_hit_test_wires(&self) -> WireSet {
         if self.session.current_layout == "Model" {
             return self.entity_wires_arc();
         }
@@ -12029,13 +12077,17 @@ impl Scene {
         &self,
         aabb: [f64; 4],
     ) -> crate::scene::pick::interaction_index::InteractionCandidates {
-        let wires = self.whole_hit_test_wires();
-        if self.session.current_layout != "Model" || !self.interaction_index_worthwhile(&wires) {
-            return self.materialize_stubs_cached(
+        let WireSet { wires, points } = self.whole_hit_test_wires();
+        let candidates = if self.session.current_layout != "Model"
+            || !self.interaction_index_worthwhile(&wires)
+        {
+            self.materialize_stubs_cached(
                 crate::scene::pick::interaction_index::InteractionCandidates::all(wires),
-            );
-        }
-        self.indexed_interaction_candidates_xy(wires, aabb, false, false, false, None)
+            )
+        } else {
+            self.indexed_interaction_candidates_xy(wires, aabb, false, false, false, None)
+        };
+        candidates.with_points(points.wires_in(&aabb, points.stored_reach()))
     }
 
     /// Small simple sets are cheaper to scan. Either many wires or substantial
@@ -12138,8 +12190,17 @@ impl Scene {
 
     pub fn view_needs_projected_interaction(&self) -> bool {
         let camera = self.navigation_camera();
+        let (width, height) = self.selection.try_borrow().ok()
+            .map(|selection| selection.view.vp_size)
+            .unwrap_or((1.0, 1.0));
+        let matrix = camera.view_proj_rte(iced::Rectangle {
+            x: 0.0, y: 0.0, width: width.max(1.0), height: height.max(1.0),
+        });
         camera.projection == view::camera::Projection::Perspective
             || (camera.rotation * glam::Vec3::Z).truncate().length_squared() > 1.0e-12
+            || matrix.z_axis.x.abs() >= 1e-9
+            || matrix.z_axis.y.abs() >= 1e-9
+            || (matrix.w_axis.w - 1.0).abs() >= 1e-6
     }
 
     /// [`Self::view_needs_projected_interaction`], or a sheet holding a
@@ -12243,6 +12304,10 @@ impl Scene {
         index: Arc<crate::scene::pick::interaction_index::InteractionIndex>,
     ) {
         const MAX_CACHED_SOURCES: usize = 4;
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.interaction_may_need_projection() {
+            index.prepare_screen_in_background();
+        }
         let source = Arc::as_ptr(&wires) as usize;
         let mut cache = self.caches.interaction_index_cache.borrow_mut();
         cache.retain(|(cached_epoch, ptr, weak, _)| {
@@ -12437,6 +12502,15 @@ impl Scene {
         let annotation_scale_handle = self.displayed_annotation_scale_handle();
         let all_visible = self.annotation_all_visible();
         let context = std::cell::OnceCell::new();
+        let tables: Vec<Arc<point_table::PointTable>> = self
+            .tessellation
+            .resident_wire_sets
+            .borrow()
+            .values()
+            .filter(|set| set.epoch == epoch && set.block == block && !set.points.is_empty())
+            .map(|set| Arc::clone(&set.points))
+            .collect();
+        let tabled = |handle: &Handle| tables.iter().any(|points| points.contains(handle));
         let mut wires = Vec::new();
         let mut ranges = HashMap::default();
         let mut rebuilt = 0;
@@ -12451,6 +12525,10 @@ impl Scene {
             if !self.resident_entity_visible(
                 entity, block, frozen.as_ref(), annotation_scale_handle, all_visible,
             ) {
+                continue;
+            }
+            // A plain point is asked of the table it is a row of.
+            if tabled(&handle) {
                 continue;
             }
             let start = wires.len();
@@ -12825,7 +12903,7 @@ impl Scene {
         allow_pending_empty: bool,
         snap: Option<SnapQueryCategory>,
     ) -> InteractionCandidates {
-        self.materialize_stubs_cached(self.indexed_interaction_candidates_screen_stubbed(
+        let candidates = self.indexed_interaction_candidates_screen_stubbed(
             wires,
             screen_rect,
             view_rot,
@@ -12833,7 +12911,12 @@ impl Scene {
             bounds,
             allow_pending_empty,
             snap,
-        ))
+        );
+        if snap.is_some() && candidates.screen_query().is_some() {
+            candidates.materialize_screen_snap_stubs()
+        } else {
+            self.materialize_stubs_cached(candidates)
+        }
     }
 
     fn indexed_interaction_candidates_screen_stubbed(
@@ -12858,6 +12941,11 @@ impl Scene {
             None => index.query_pick_screen(wires, screen_rect, view_rot, eye, bounds),
         };
         if let Some((base_epoch, base, changes)) = self.full_space_interaction_overlay(&wires) {
+            #[cfg(not(target_arch = "wasm32"))]
+            if snap.is_some() && allow_pending_empty && !base.snap_screen_ready() {
+                base.prepare_screen_in_background();
+                return InteractionCandidates::pending(wires);
+            }
             let perf = crate::perf::enabled();
             let t0 = iced::time::Instant::now();
             let base_parts = snap.map(|category| {
@@ -12871,6 +12959,14 @@ impl Scene {
             let t_changed = iced::time::Instant::now();
             let overlay = self.interaction_overlay_changed_index(base_epoch, &changes, Some(&wires));
             let changed_index = &overlay.index;
+            #[cfg(not(target_arch = "wasm32"))]
+            if snap.is_some() && allow_pending_empty && !changed_index.snap_screen_ready()
+                && (overlay.wires.len() >= Self::INTERACTION_INDEX_MIN_WIRES
+                    || InteractionIndex::estimated_work(&overlay.wires) >= Self::INTERACTION_INDEX_MIN_WORK)
+            {
+                changed_index.prepare_screen_in_background();
+                return InteractionCandidates::pending(wires);
+            }
             let changed_ms = t_changed.elapsed().as_secs_f64() * 1000.0;
             let changed_parts = snap.map(|category| {
                 changed_index.snap_candidate_parts_screen(
@@ -12958,6 +13054,11 @@ impl Scene {
         }
         let t_query = crate::perf::enabled().then(iced::time::Instant::now);
         let (path, result) = if let Some(index) = self.cached_interaction_index(&wires) {
+            #[cfg(not(target_arch = "wasm32"))]
+            if snap.is_some() && allow_pending_empty && !index.snap_screen_ready() {
+                index.prepare_screen_in_background();
+                return InteractionCandidates::pending(wires);
+            }
             ("indexed", direct(&index, wires))
         } else {
             ("unindexed", self.unindexed_interaction_candidates(wires, allow_pending_empty, snap, None))
@@ -13005,9 +13106,9 @@ impl Scene {
         match self.session.active_viewport {
             Some(viewport) => {
                 let resident = self.model_wires_for_viewport_arc(viewport, screen_height_px);
-                Arc::ptr_eq(&resident, wires)
+                Arc::ptr_eq(&resident.wires, wires)
             }
-            None => Arc::ptr_eq(&self.paper_sheet_wires_arc(), wires),
+            None => Arc::ptr_eq(&self.paper_sheet_wires_arc().wires, wires),
         }
     }
 
@@ -13312,7 +13413,7 @@ impl Scene {
     /// no heavyweight `WireModel` clone occurs.
     pub fn interaction_candidates_near(
         &self,
-        wires: Arc<Vec<WireModel>>,
+        wires: impl Into<WireSet>,
         cursor: glam::DVec3,
         view_rot: glam::Mat4,
         eye: glam::DVec3,
@@ -13332,12 +13433,32 @@ impl Scene {
         )
     }
 
+    /// A full preview query may defer while its projected index is built.
+    /// Clicks continue to use the authoritative, synchronous query above.
+    pub fn interaction_snap_hover_candidates_near(
+        &self,
+        wires: impl Into<WireSet>,
+        cursor: glam::DVec3,
+        view_rot: glam::Mat4,
+        eye: glam::DVec3,
+        bounds: iced::Rectangle,
+        radius_px: f32,
+        allow_pending: bool,
+    ) -> InteractionCandidates {
+        self.interaction_candidates_near_impl(
+            wires, cursor, view_rot, eye, bounds, radius_px,
+            false,
+            allow_pending,
+            Some(SnapQueryCategory::Full),
+        )
+    }
+
     /// Return moving-pointer candidates and whether they cover Intersection.
     /// Start with the discrete query so a dense aperture can skip fetching
     /// general wires and tessellated segments that would exceed the budget.
     pub fn interaction_snap_preview_candidates_near(
         &self,
-        wires: Arc<Vec<WireModel>>,
+        wires: impl Into<WireSet>,
         cursor: glam::DVec3,
         view_rot: glam::Mat4,
         eye: glam::DVec3,
@@ -13345,7 +13466,8 @@ impl Scene {
         radius_px: f32,
         include_intersections: bool,
     ) -> (InteractionCandidates, bool) {
-        let query = |wires, category| {
+        let wires = wires.into();
+        let query = |wires: WireSet, category| {
             self.interaction_candidates_near_impl(
                 wires,
                 cursor,
@@ -13358,7 +13480,7 @@ impl Scene {
                 Some(category),
             )
         };
-        let discrete = query(Arc::clone(&wires), SnapQueryCategory::DiscretePreview);
+        let discrete = query(wires.clone(), SnapQueryCategory::DiscretePreview);
         if !include_intersections {
             return (discrete, false);
         }
@@ -13367,7 +13489,7 @@ impl Scene {
             return (discrete, true);
         }
         if discrete.len() > crate::snap::LIVE_INTERSECTION_MAX_WIRES
-            || (discrete.query_aabb().is_none() && discrete.screen_query().is_none())
+            || discrete.is_pending()
         {
             return (discrete, false);
         }
@@ -13376,7 +13498,7 @@ impl Scene {
 
     pub fn interaction_pick_candidates_near(
         &self,
-        wires: Arc<Vec<WireModel>>,
+        wires: impl Into<WireSet>,
         cursor: glam::DVec3,
         view_rot: glam::Mat4,
         eye: glam::DVec3,
@@ -13398,7 +13520,7 @@ impl Scene {
 
     pub fn interaction_hover_candidates_near(
         &self,
-        wires: Arc<Vec<WireModel>>,
+        wires: impl Into<WireSet>,
         cursor: glam::DVec3,
         view_rot: glam::Mat4,
         eye: glam::DVec3,
@@ -13418,7 +13540,46 @@ impl Scene {
         )
     }
 
+    /// The wire candidates and, after them, the wires of the plain points in
+    /// reach of the cursor, which are found without an index of their own.
+    #[allow(clippy::too_many_arguments)]
     fn interaction_candidates_near_impl(
+        &self,
+        source: impl Into<WireSet>,
+        cursor: glam::DVec3,
+        view_rot: glam::Mat4,
+        eye: glam::DVec3,
+        bounds: iced::Rectangle,
+        radius_px: f32,
+        include_line_weight: bool,
+        allow_pending_empty: bool,
+        snap: Option<SnapQueryCategory>,
+    ) -> InteractionCandidates {
+        let WireSet { wires, points } = source.into();
+        let candidates = self.wire_candidates_near(
+            wires,
+            cursor,
+            view_rot,
+            eye,
+            bounds,
+            radius_px,
+            include_line_weight,
+            allow_pending_empty,
+            snap,
+        );
+        if points.is_empty() {
+            return candidates;
+        }
+        let half_width = if include_line_weight { points.max_line_weight_px() * 0.5 } else { 0.0 };
+        let area = PointArea::around(cursor, radius_px.max(half_width), view_rot, eye, bounds);
+        match area {
+            Some(area) => candidates.with_points(points.wires_near(&area, snap.is_some())),
+            None => candidates,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn wire_candidates_near(
         &self,
         wires: Arc<Vec<WireModel>>,
         cursor: glam::DVec3,
@@ -13540,6 +13701,9 @@ impl Scene {
     /// `interaction_candidate_handles`, none of which snap, so the flat-ortho
     /// path asks for the reduced category set. A caller that needs snapping
     /// belongs on `interaction_candidates_near` instead.
+    ///
+    /// These are the wires of a set. Its plain points are asked with
+    /// [`point_table::PointTable::handles_hit`].
     pub fn interaction_box_candidates(
         &self,
         wires: Arc<Vec<WireModel>>,
@@ -13782,11 +13946,13 @@ impl Scene {
     /// every wire. STRETCH took all of them, so every block in the drawing
     /// joined it and vanished from its preview (#1891).
     pub fn interaction_handles_in_world_aabb(&self, aabb: [f64; 4]) -> HashSet<Handle> {
-        let wires = self.whole_hit_test_wires();
+        let WireSet { wires, points } = self.whole_hit_test_wires();
         let candidates =
             self.indexed_interaction_candidates_xy(wires, aabb, false, false, false, None);
+        let points = points.wires_in(&aabb, points.stored_reach());
         let mut handles: HashSet<Handle> = candidates
             .iter()
+            .chain(&points)
             .filter(|wire| wire_meets_xy_box(wire, aabb))
             .filter_map(|wire| Self::handle_from_wire_name(&wire.name))
             .collect();
@@ -13911,7 +14077,7 @@ impl Scene {
         poly_pts: &[iced::Point],
         crossing: bool,
         open_fence: bool,
-        all_wires: std::sync::Arc<Vec<WireModel>>,
+        all_wires: WireSet,
         view_rot: glam::Mat4,
         eye: glam::DVec3,
         bounds: iced::Rectangle,
@@ -13948,8 +14114,9 @@ impl Scene {
                 rect
             },
         );
+        let WireSet { wires, points } = all_wires;
         let area_candidates = self.interaction_box_candidates(
-            all_wires,
+            wires,
             world_aabb,
             screen_rect,
             view_rot,
@@ -13979,6 +14146,16 @@ impl Scene {
             .into_iter()
             .filter_map(Self::handle_from_wire_name)
             .collect();
+        let area = PointArea { aabb: world_aabb, rect: screen_rect, view_rot, eye, bounds };
+        handles.extend(points.handles_hit(&area, false, None, |wires| {
+            use crate::scene::pick::hit_test::{poly_fence_hit, poly_hit};
+            let hits = if open_fence {
+                poly_fence_hit(poly_pts, wires, view_rot, eye, bounds)
+            } else {
+                poly_hit(poly_pts, crossing, wires, view_rot, eye, bounds)
+            };
+            hits.into_iter().filter_map(Self::handle_from_wire_name).collect()
+        }));
         // An open fence has no interior, so the area-based geometry can only be
         // reached by the polygon gestures.
         if !open_fence {
@@ -14778,7 +14955,35 @@ impl Scene {
         self.belongs_to_visible_block(c.handle, c.owner_handle, block_handle)
     }
 
-    fn wires_for_block_culled<'doc>(
+    #[allow(clippy::too_many_arguments)]
+    fn wires_for_block_culled(
+        &self,
+        block_handle: Handle,
+        view_aabb: Option<[f32; 4]>,
+        wpp: Option<f32>,
+        frozen_layers: Option<&HashSet<Handle>>,
+        anno_scale_override: Option<f32>,
+        annotation_scale_handle: Option<Handle>,
+        all_visible: bool,
+        style_viewport: Option<Handle>,
+        only: Option<&HashSet<Handle>>,
+    ) -> Vec<WireModel> {
+        self.block_wires_and_points(
+            block_handle,
+            view_aabb,
+            wpp,
+            frozen_layers,
+            anno_scale_override,
+            annotation_scale_handle,
+            all_visible,
+            style_viewport,
+            only,
+            None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn block_wires_and_points<'doc>(
         &'doc self,
         block_handle: Handle,
         view_aabb: Option<[f32; 4]>,
@@ -14799,6 +15004,9 @@ impl Scene {
         // them, though not in document order — instead of the whole block.
         // View culling is not applied.
         only: Option<&HashSet<Handle>>,
+        // Takes the block's plain points as a table; the wires then leave
+        // them out.
+        points: Option<&mut point_table::PointTable>,
     ) -> Vec<WireModel> {
         use document::objects::ObjectType;
 
@@ -14940,7 +15148,7 @@ impl Scene {
         // entities (Insert/Viewport) are appended via a small linear scan.
         // Paper space and the first-frame "settle" path fall back to the
         // full doc scan — preserving prior behaviour.
-        let visible: Vec<&EntityType> = if let Some(only) = only {
+        let mut visible: Vec<&EntityType> = if let Some(only) = only {
             debug_assert!(view_aabb.is_none(), "a restricted build is never culled");
             visible_path = "only";
             visible_candidates = only.len();
@@ -15149,6 +15357,31 @@ impl Scene {
             self.block_cache_arc_for(annotation_scale_handle, all_visible, style_viewport);
         let blk_ms = crate::perf::elapsed_ms(t_blk);
         let blk_ref: &cache::block_cache::BlockCache = &blk_cache;
+        if let Some(points) = points {
+            let tessellate = |e: &EntityType| {
+                tessellate_entity_in(
+                    doc,
+                    sel,
+                    avp,
+                    bg,
+                    anno,
+                    annotation_scale_handle,
+                    e,
+                    Some(blk_ref),
+                    None,
+                    None,
+                    paper,
+                    reference_only_set,
+                    fades,
+                )
+            };
+            *points = point_table::PointPacker::new(self, &tessellate, bg, avp).build(&visible);
+            if !points.is_empty() {
+                visible.retain(|e| {
+                    !matches!(e, EntityType::Point(_)) || !points.contains(&e.common().handle)
+                });
+            }
+        }
         // Per-entity tessellation memo. Same classify/tessellate logic, two
         // SEPARATE stores so they can't thrash each other:
         //   * culled path (`view_aabb == Some`) → `tess_memo`, guard keyed on the

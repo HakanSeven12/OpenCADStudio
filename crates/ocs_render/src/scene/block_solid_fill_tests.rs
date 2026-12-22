@@ -31,7 +31,7 @@ fn arrow(normal: Vector3) -> EntityType {
 fn solid_fills(scene: &mut Scene) -> Vec<WireModel> {
     let camera = scene.view_state.camera.borrow().clone();
     let wires = scene.model_tile_wires_arc(0, &camera, 1.0, 1.0);
-    crate::scene::model::instance_model::expand_stubs(&wires)
+    crate::scene::model::instance_model::expand_stubs(&wires.wires)
         .iter()
         .filter(|wire| wire.fill_is_2d_solid && !wire.fill_tris.is_empty())
         .cloned()

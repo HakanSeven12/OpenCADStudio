@@ -396,17 +396,22 @@ const ON_LINE: DVec3 = DVec3::new(100.0, 0.0, 0.0);
 /// The cursor drifted off the line after the click.
 const OFF_LINE: DVec3 = DVec3::new(100.0, 3.0, 0.0);
 
-/// A line's end grip asks for the length to add, the whole length and the
-/// angle, in that order, measured from the line's other end.
+/// A line's end grip asks for the length to add, the whole length, the angle
+/// and the angle to turn, in that order, measured from the line's other end.
 #[test]
-fn a_line_end_grip_asks_for_change_length_and_angle() {
+fn a_line_end_grip_asks_for_lengths_and_angles() {
     use crate::command::{DynGuide, DynRole};
     for (grip_id, fixed) in [(1, DVec3::ZERO), (0, DVec3::new(93.0, 0.0, 0.0))] {
         let (app, _) = line_with_hot_grip(grip_id, ON_LINE);
         let tab = &app.tabs[app.active_tab];
         assert_eq!(
             tab.dyn_fields.iter().map(|f| f.role).collect::<Vec<_>>(),
-            [DynRole::LengthChange, DynRole::Distance, DynRole::Angle]
+            [
+                DynRole::LengthChange,
+                DynRole::Distance,
+                DynRole::Angle,
+                DynRole::AngleChange
+            ]
         );
         assert_eq!(tab.dyn_active, 0);
         assert_eq!(tab.dyn_anchor, Some(fixed));

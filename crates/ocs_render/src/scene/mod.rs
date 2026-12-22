@@ -4364,6 +4364,9 @@ pub struct Epochs {
     /// Bumped when a full draw-order rebuild can move existing depths.
     /// Cached uploads compare it before reusing baked depth values.
     draw_depth_generation: std::cell::Cell<u64>,
+    /// The geometry epoch at which existing depths last moved. The journal
+    /// does not name such a rebuild when additions alone caused it.
+    draw_depths_moved_epoch: std::cell::Cell<u64>,
     /// [`draw_depth_entry_print`] summed over the depths now served, for
     /// model content (every block but the sheets) and for the sheets (every
     /// block but model space), kept through incremental patches. A full
@@ -4393,6 +4396,7 @@ impl Epochs {
             groups_epoch: 0,
             named_selections_epoch: 0,
             draw_depth_generation: std::cell::Cell::new(0),
+            draw_depths_moved_epoch: std::cell::Cell::new(0),
             draw_depth_prints: std::cell::Cell::new([0; 2]),
             draw_depth_side_generations: std::cell::Cell::new([0; 2]),
             layout_epoch: 0,
@@ -8430,9 +8434,15 @@ impl Scene {
         // entries stay in `blocks`/`owners` as tombstones, so Undo/Redo restores
         // their exact prior label without shifting a sibling.
         let stale_cache = self.caches.draw_depth_cache.borrow_mut().take();
+        let handed_out = stale_cache.is_some() || self.epochs.draw_depth_generation.get() != 0;
         let mut fallback = if stale_cache.is_some() { "journal" } else { "no-cache" };
         if let Some(mut cache) = stale_cache {
-            if let Some(deltas) = self.replay_spatial_changes_since(cache.epoch) {
+            if let Some(mut deltas) = self.replay_spatial_changes_since(cache.epoch) {
+                // The replay hands its changes over in no order. Taken out of
+                // order, a batch lands in the middle of itself: each addition
+                // halves the room left there, and a few hundred used it up
+                // and spread every depth again.
+                deltas.sort_unstable_by_key(|(handle, _)| handle.value());
                 if deltas
                     .iter()
                     .all(|(_, kind)| matches!(kind, ChangeKind::Modified))
@@ -8665,6 +8675,9 @@ impl Scene {
         if first || prints != held {
             let next = self.epochs.draw_depth_generation.get().wrapping_add(1);
             self.epochs.draw_depth_generation.set(next);
+            if handed_out {
+                self.epochs.draw_depths_moved_epoch.set(self.epochs.geometry_epoch);
+            }
             let mut sides = self.epochs.draw_depth_side_generations.get();
             for side in 0..2 {
                 if first || prints[side] != held[side] {
@@ -8741,6 +8754,9 @@ impl Scene {
             }
             (*epoch, Arc::clone(arc))
         };
+        if !self.draw_depths_kept_since(epoch) {
+            return None;
+        }
         let hosts = {
             let held = self.memos.hatch_hosts.borrow();
             let (weak, hosts) = held.get(key)?;
@@ -11822,7 +11838,7 @@ impl Scene {
                 .map(|position| cache.remove(position))
         };
         if let Some((epoch, cached_space, mut map)) = stale {
-            if cached_space == space_key {
+            if cached_space == space_key && self.draw_depths_kept_since(epoch) {
                 if let Some(changes) = self.replay_since(epoch) {
                     let changed: Vec<Handle> = changes.iter().map(|(handle, _)| *handle).collect();
                     let fresh = self.collect_insert_hatches(

@@ -16,6 +16,7 @@
 /// The line the offsets are measured from, shared with the cut/fill map.
 pub use super::cutfill::alignment;
 
+pub mod baseline;
 pub mod batter;
 pub mod error;
 pub mod extend;
@@ -29,6 +30,7 @@ pub mod strip;
 pub mod table;
 pub mod target;
 
+pub use baseline::{extend_along_start, turned_round, StringLine};
 pub use batter::{batter, Battered, BatterPiece, BatterPoint};
 pub use error::Error;
 pub use extend::{
@@ -56,6 +58,8 @@ pub enum Side {
 
 #[cfg(test)]
 mod test_common;
+#[cfg(test)]
+mod baseline_tests;
 #[cfg(test)]
 mod checking_tests;
 #[cfg(test)]

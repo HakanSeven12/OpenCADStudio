@@ -386,6 +386,7 @@ async fn parse_web_document(name: &str, bytes: &[u8]) -> Result<Document, String
         .map_err(|error| error.message)?;
     let mut doc = outcome.document;
     normalize_block_origins(&mut doc);
+    ocs_session::annotative::sync_hatch_scales_to_default_context(&mut doc);
     crate::entities::center_native::import(&mut doc);
     if name.to_ascii_lowercase().ends_with(".dxf") {
         fix_dxf_layout_plot_settings(&mut doc);
@@ -525,6 +526,7 @@ pub fn load_bytes_finalized(path: &Path, bytes: Vec<u8>) -> Result<Document, Str
         .unwrap_or_else(|| path.to_string_lossy().into_owned());
     let mut doc = load_bytes(&name, bytes)?;
     normalize_block_origins(&mut doc);
+    ocs_session::annotative::sync_hatch_scales_to_default_context(&mut doc);
     crate::entities::center_native::import(&mut doc);
     resolve_raster_image_paths(&mut doc, path.parent());
     doc.source_path = Some(path.to_string_lossy().into_owned());
@@ -837,6 +839,7 @@ pub fn finalize_loaded_outcome(
 ) -> Result<document::ReadOutcome, String> {
     let doc = &mut outcome.document;
     normalize_block_origins(doc);
+    ocs_session::annotative::sync_hatch_scales_to_default_context(doc);
     crate::entities::center_native::import(doc);
     materialize_missing_block_markers(doc);
     if outcome.stats.source_format == Some(document::SourceFormat::Dxf) {

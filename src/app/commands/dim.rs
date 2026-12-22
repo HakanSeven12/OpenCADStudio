@@ -1411,10 +1411,15 @@ fn start_extend(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
         })
         .map(|(handle, _)| handle)
         .collect();
-    let all_entities: Vec<_> = entities.into_iter().map(|(_, e)| e).collect();
-    let block_boundaries = trim_block_boundaries(app, i);
-    let new_cmd =
+    let frame = trim_projection_frame(app, i);
+    let all_entities = frame.entities_in(entities.into_iter().map(|(_, e)| e).collect());
+    let block_boundaries = trim_block_boundaries(app, i)
+        .into_iter()
+        .map(|(handle, entities)| (handle, frame.entities_in(entities)))
+        .collect();
+    let mut new_cmd =
         ExtendCommand::with_block_boundaries(all_entities, block_boundaries, initial_edges);
+    new_cmd.frame = frame;
     app.command_line.push_info(&new_cmd.prompt());
     app.tabs[i].active_cmd = Some(Box::new(new_cmd));
     Some(app.finish_dispatch(command_text))
@@ -2812,6 +2817,43 @@ fn xref_block_entities(
     )
 }
 
+/// The plane TRIM and EXTEND work in (PROJMODE): the current UCS, or with 2
+/// the view, so that curves at different depths meet where they cross on
+/// screen (#5407). A UCS seen edge-on flattens everything to a line there, so
+/// the view is used then too.
+fn trim_projection_frame(
+    app: &OpenCADStudio,
+    i: usize,
+) -> crate::modules::draw::modify::trim::ProjectionFrame {
+    use crate::entities::ucs_xform::UcsXform;
+    let rotation = app.tabs[i].scene.active_camera_rotation();
+    let ucs = app.tabs[i].ucs_xform();
+    let view_z = (rotation * glam::Vec3::Z).as_dvec3();
+    let edge_on = ucs.axes().3.dot(view_z).abs() < 1e-6;
+    let frame = if app.prefs.proj_mode == 2 || edge_on {
+        // The camera turns in f32: clear its rounding noise, so a front view's
+        // axes are exactly world X and Z and curves keep exact normals.
+        let axis = |v: glam::Vec3| {
+            let [x, y, z] = v
+                .as_dvec3()
+                .to_array()
+                .map(|c| if c.abs() < 1e-6 { 0.0 } else { c });
+            document::types::Vector3::new(x, y, z)
+        };
+        let mut view = document::tables::Ucs::new("*VIEW*");
+        view.x_axis = axis(rotation * glam::Vec3::X);
+        view.y_axis = axis(rotation * glam::Vec3::Y);
+        view.origin = app.tabs[i]
+            .active_ucs
+            .as_ref()
+            .map_or(document::types::Vector3::ZERO, |ucs| ucs.origin);
+        UcsXform::from_ucs(&view)
+    } else {
+        ucs
+    };
+    crate::modules::draw::modify::trim::ProjectionFrame::new(frame)
+}
+
 fn start_trim(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     use crate::modules::draw::modify::trim::{is_trim_boundary_entity, TrimCommand};
     // Only curves cut or get cut: text and the like stay out of
@@ -2848,13 +2890,18 @@ fn start_trim(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<T
         })
         .map(|(handle, _)| handle)
         .collect();
-    let all_entities: Vec<_> = entities.into_iter().map(|(_, e)| e).collect();
-    let block_boundaries = trim_block_boundaries(app, i);
-    let new_cmd = TrimCommand::with_block_boundaries(
+    let frame = trim_projection_frame(app, i);
+    let all_entities = frame.entities_in(entities.into_iter().map(|(_, e)| e).collect());
+    let block_boundaries = trim_block_boundaries(app, i)
+        .into_iter()
+        .map(|(handle, entities)| (handle, frame.entities_in(entities)))
+        .collect();
+    let mut new_cmd = TrimCommand::with_block_boundaries(
         all_entities,
         block_boundaries,
         initial_edges,
     );
+    new_cmd.frame = frame;
     app.command_line.push_info(&new_cmd.prompt());
     app.tabs[i].active_cmd = Some(Box::new(new_cmd));
     Some(app.finish_dispatch(command_text))

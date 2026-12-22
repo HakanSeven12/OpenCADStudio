@@ -591,11 +591,13 @@ fn emit_wire(
     let mut d = String::new();
     let mut pen_down = false;
     let mut any = false;
-    // A circle or arc is drawn as its curve, not as chords.
+    // A circle or arc is drawn as its curve, not as chords; a polyline's
+    // pieces each start a path of their own.
     let spans = crate::output::plot::wire_arc_beziers(wire, view_h).unwrap_or_default();
     for (index, span) in spans.iter().enumerate() {
+        let joined = index > 0 && spans[index - 1][3] == span[0];
         let [p0, c1, c2, p3] = span.map(|p| map.apply(p.x + ox, p.y + oy));
-        if index == 0 {
+        if !joined {
             d.push_str(&format!("M {} {} ", fmt(p0.0), fmt(p0.1)));
         }
         d.push_str(&format!(

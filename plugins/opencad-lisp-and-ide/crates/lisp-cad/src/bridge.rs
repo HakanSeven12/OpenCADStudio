@@ -570,6 +570,12 @@ pub trait CadBridge: Send + Sync {
         None
     }
 
+    /// Optional read-only query of `*ACTIVE` model-space `VPORT` lower-left / upper-right
+    /// corners without mutating any `tblnext` cursor. Returning `None` falls back to default.
+    fn active_vports(&self) -> Option<Vec<([f64; 2], [f64; 2])>> {
+        None
+    }
+
     // Symbol Tables (tblsearch / tblnext)
     fn tbl_search(&self, table: &str, symbol: &str) -> Option<Vec<(i16, DxfValue)>> {
         let _ = table;

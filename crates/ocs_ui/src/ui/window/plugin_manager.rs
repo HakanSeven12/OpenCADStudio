@@ -380,11 +380,21 @@ fn trim_version_prefix(value: &str) -> &str {
     value.trim_start_matches(['v', 'V'])
 }
 
-fn newest_update(installed: &str, releases: &[ReleaseInfo]) -> Option<String> {
+/// The newest release above `installed` that this build can install.
+pub fn newest_update(installed: &str, releases: &[ReleaseInfo]) -> Option<String> {
+    newest_release(installed, releases, release_compatible)
+}
+
+/// The newest release above `installed` that `fits`.
+pub fn newest_release(
+    installed: &str,
+    releases: &[ReleaseInfo],
+    fits: impl Fn(&ReleaseInfo) -> bool,
+) -> Option<String> {
     let installed = semver::Version::parse(trim_version_prefix(installed)).ok()?;
     releases
         .iter()
-        .filter(|release| release_compatible(release))
+        .filter(|release| fits(release))
         .filter_map(|release| {
             semver::Version::parse(trim_version_prefix(&release.tag))
                 .ok()
@@ -1619,6 +1629,7 @@ mod tests {
                 rustc_version: None,
                 rustc_declared: false,
                 rustc_compatible: true,
+                wire_schema: None,
                 wire_schema_compatible: true,
             },
             ReleaseInfo {
@@ -1630,6 +1641,7 @@ mod tests {
                 rustc_version: None,
                 rustc_declared: false,
                 rustc_compatible: true,
+                wire_schema: None,
                 wire_schema_compatible: true,
             },
             ReleaseInfo {
@@ -1641,6 +1653,7 @@ mod tests {
                 rustc_version: None,
                 rustc_declared: false,
                 rustc_compatible: true,
+                wire_schema: None,
                 wire_schema_compatible: true,
             },
         ];
@@ -1662,6 +1675,7 @@ mod tests {
                 rustc_version: None,
                 rustc_declared: false,
                 rustc_compatible: true,
+                wire_schema: None,
                 wire_schema_compatible: true,
             },
             ReleaseInfo {
@@ -1675,6 +1689,7 @@ mod tests {
                 rustc_version: None,
                 rustc_declared: false,
                 rustc_compatible: true,
+                wire_schema: None,
                 wire_schema_compatible: true,
             },
         ];
@@ -1697,6 +1712,7 @@ mod tests {
             wire_schema: None,
             ribbon_order: 0,
             command_prefixes: Vec::new(),
+            default_save_format: None,
             dir: std::path::PathBuf::new(),
             bundled: false,
             lib_present: true,

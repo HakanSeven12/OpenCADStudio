@@ -552,6 +552,9 @@ pub struct ModelSpaceThemeConfig {
     /// ACI index of the rollover (hover) highlight (0 = the default orange,
     /// 1..=255 = ACI).
     pub hover_highlight_color: u8,
+    /// ACI index of what TRIM, EXTEND and EXTRIM are about to remove (0 = the
+    /// default red, 1..=255 = ACI).
+    pub trim_highlight_color: u8,
     /// VSEDGECOLOR: the edge colour of the shaded-with-edges modes
     /// (`None`: black).
     pub edge_color: Option<[u8; 3]>,
@@ -599,6 +602,7 @@ pub struct ModelSpaceThemeConfig {
     /// list or its system variable) clears it.
     pub selection_highlight_rgb: Option<[u8; 3]>,
     pub hover_highlight_rgb: Option<[u8; 3]>,
+    pub trim_highlight_rgb: Option<[u8; 3]>,
     pub grip_rgb: Option<[u8; 3]>,
     pub grip_hot_rgb: Option<[u8; 3]>,
     pub grip_hover_rgb: Option<[u8; 3]>,
@@ -718,6 +722,7 @@ impl Default for ModelSpaceThemeConfig {
             selection_crossing_color: 0,
             selection_highlight_color: 0,
             hover_highlight_color: 0,
+            trim_highlight_color: 0,
             edge_color: None,
             edge_smooth: 1.0,
             occluded_edges: false,
@@ -739,6 +744,7 @@ impl Default for ModelSpaceThemeConfig {
             grip_hover: 0,
             selection_highlight_rgb: None,
             hover_highlight_rgb: None,
+            trim_highlight_rgb: None,
             grip_rgb: None,
             grip_hot_rgb: None,
             grip_hover_rgb: None,
@@ -790,6 +796,11 @@ impl ModelSpaceThemeConfig {
     /// The rollover (hover) highlight colour: `None` for the default orange.
     pub fn resolve_hover_rgb(&self) -> Option<(u8, u8, u8)> {
         display_rgb(self.hover_highlight_rgb, self.hover_highlight_color).map(|[r, g, b]| (r, g, b))
+    }
+
+    /// The removal (TRIM) highlight colour: `None` for the default red.
+    pub fn resolve_trim_rgb(&self) -> Option<(u8, u8, u8)> {
+        display_rgb(self.trim_highlight_rgb, self.trim_highlight_color).map(|[r, g, b]| (r, g, b))
     }
 
     /// Resolve active selection highlight overlay color as [f32; 4].

@@ -1,5 +1,5 @@
 //! Keep a bounded, local expansion of nested inserts for one grip drag.
-use super::{InteractionCandidates, Scene, SnapQueryCategory, WireModel};
+use super::{InteractionCandidates, PointArea, Scene, SnapQueryCategory, WireModel, WireSet};
 use glam::{DVec3, Mat4};
 use iced::Rectangle;
 use std::sync::{Arc, Weak};
@@ -32,7 +32,7 @@ impl Scene {
     pub fn grip_snap_candidates_near(
         &self,
         cache: &mut Option<Box<GripSnapCache>>,
-        wires: Arc<Vec<WireModel>>,
+        source: WireSet,
         cursor: DVec3,
         view_rot: Mat4,
         eye: DVec3,
@@ -41,14 +41,14 @@ impl Scene {
     ) -> InteractionCandidates {
         let scale = |v: glam::Vec4| (v.x * bounds.width * 0.5).hypot(v.y * bounds.height * 0.5);
         let scale = scale(view_rot.x_axis).min(scale(view_rot.y_axis));
-        if wires.len() >= Self::INTERACTION_INDEX_MIN_WIRES
+        if source.wires.len() >= Self::INTERACTION_INDEX_MIN_WIRES
             && view_rot.z_axis.x.abs() < 1e-9
             && view_rot.z_axis.y.abs() < 1e-9
             && (view_rot.w_axis.w - 1.0).abs() < 1e-6
             && scale.is_finite()
             && scale > 1e-6
             && cursor.is_finite()
-            && self.interaction_source_is_resident(&wires, bounds.height)
+            && self.interaction_source_is_resident(&source.wires, bounds.height)
         {
             let area_at = |pixels: f32| {
                 let r = pixels.max(0.0) as f64 / scale as f64;
@@ -56,15 +56,23 @@ impl Scene {
             };
             // A short run of cursor movements usually stays within this margin.
             let margin = (radius_px * 12.0).clamp(0.0, 256.0);
-            return self.resident_grip_snap_xy(
+            let candidates = self.resident_grip_snap_xy(
                 cache,
-                wires,
+                source.wires,
                 area_at(radius_px),
                 area_at(radius_px + margin),
             );
+            // Only expanded inserts are cached. Query the point table at
+            // the current cursor position, just like an ordinary snap.
+            if !source.points.is_empty() {
+                if let Some(area) = PointArea::around(cursor, radius_px, view_rot, eye, bounds) {
+                    return candidates.with_points(source.points.wires_near(&area, true));
+                }
+            }
+            return candidates;
         }
         *cache = None;
-        self.interaction_candidates_near(wires, cursor, view_rot, eye, bounds, radius_px)
+        self.interaction_candidates_near(source, cursor, view_rot, eye, bounds, radius_px)
     }
 
     fn resident_grip_snap_xy(
@@ -142,6 +150,51 @@ mod tests {
         );
         wire.aabb = [x, -0.5, x, 0.5];
         wire
+    }
+
+    #[test]
+    fn grip_snap_follows_the_cursor_across_points_stored_as_rows() {
+        use document::entities::{Line, Point};
+        use document::types::Vector3;
+        use document::EntityType;
+
+        let mut scene = Scene::new();
+        scene.add_entities(
+            (0..Scene::INTERACTION_INDEX_MIN_WIRES)
+                .map(|n| {
+                    let y = 10.0 + n as f64;
+                    EntityType::Line(Line::from_coords(0.0, y, 0.0, 1.0, y, 0.0))
+                })
+                .collect(),
+        );
+        let handles = [0.0, 0.5].map(|x| {
+            let mut point = Point::new();
+            point.location = Vector3::new(x, 0.0, 0.0);
+            scene.add_entity(EntityType::Point(point))
+        });
+        let source = scene.whole_hit_test_wires();
+        assert!(source.wires.len() >= Scene::INTERACTION_INDEX_MIN_WIRES);
+        assert_eq!(source.points.len(), 2);
+        let mut cache = None;
+        for (x, expected) in [0.0, 0.5].into_iter().zip(handles) {
+            let hits = scene.grip_snap_candidates_near(
+                &mut cache,
+                source.clone(),
+                DVec3::new(x, 0.0, 0.0),
+                Mat4::IDENTITY,
+                DVec3::ZERO,
+                Rectangle::with_size(iced::Size::new(400.0, 300.0)),
+                10.0,
+            );
+            // Before the wire index is ready the broad phase may return
+            // ordinary lines too. The point table already filters its rows.
+            let found_points: Vec<_> = hits
+                .iter()
+                .filter_map(|wire| Scene::handle_from_wire_name(&wire.name))
+                .filter(|handle| source.points.contains(handle))
+                .collect();
+            assert_eq!(found_points, [expected]);
+        }
     }
 
     #[test]

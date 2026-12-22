@@ -66,7 +66,7 @@ pub const TRIM_REMOVE_GRAY: [f32; 4] = [0.40, 0.40, 0.40, 0.88];
 pub fn trim_removed_only(wires: Vec<WireModel>) -> Vec<WireModel> {
     let removal_halo = |w: WireModel| {
         if w.color == TRIM_REMOVE_GRAY {
-            w.into_halo(WireModel::REMOVE)
+            w.into_halo(WireModel::remove())
         } else {
             w
         }
@@ -88,7 +88,8 @@ pub fn trim_removed_only(wires: Vec<WireModel>) -> Vec<WireModel> {
         .map(removal_halo)
         .collect();
     out.extend(runs.into_iter().enumerate().map(|(i, run)| {
-        WireModel::solid(format!("trim_rm_{i}"), run, WireModel::REMOVE, false).into_halo(WireModel::REMOVE)
+        let color = WireModel::remove();
+        WireModel::solid(format!("trim_rm_{i}"), run, color, false).into_halo(color)
     }));
     out
 }

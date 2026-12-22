@@ -88,7 +88,7 @@ fn inherit_source_header(src: &Document, out: &mut Document) {
 
 /// Handles of the entities placed in model space; entities that belong to a
 /// block definition travel through the references that use them.
-fn model_space_handles(out: &Document) -> Vec<document::Handle> {
+pub fn model_space_handles(out: &Document) -> Vec<document::Handle> {
     let model_space = out.header.model_space_block_handle;
     out.entities()
         .filter(|entity| {

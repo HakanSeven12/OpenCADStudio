@@ -51,6 +51,11 @@ fn polyline_add_vertex_target(entity: &AcadEntityType, grip_id: usize) -> Option
         AcadEntityType::Polyline3D(polyline) if grip_id < polyline.vertices.len() => {
             Some((grip_id + 1, polyline.vertices.len()))
         }
+        // A clipped image's boundary vertex: the new vertex is the next grip.
+        AcadEntityType::RasterImage(image) => {
+            crate::entities::raster_image::image_clip_vertex(image, grip_id)
+                .map(|(_, count)| (grip_id + 1, count))
+        }
         // A hatch boundary vertex: the new vertex is the next grip.
         AcadEntityType::Hatch(hatch) => {
             use crate::entities::traits::Grippable;
@@ -92,6 +97,9 @@ fn polyline_vertex_count(entity: &AcadEntityType) -> Option<usize> {
         AcadEntityType::Polyline3D(polyline) => Some(polyline.vertices.len()),
         AcadEntityType::Hatch(hatch) => {
             Some(crate::entities::traits::Grippable::grips(hatch).len())
+        }
+        AcadEntityType::RasterImage(image) => {
+            Some(crate::entities::traits::Grippable::grips(image).len())
         }
         _ => None,
     }
@@ -739,6 +747,7 @@ impl OpenCADStudio {
                 if let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(popup.handle) {
                     entity.apply_grip_menu(popup.grip_id, item.action);
                 }
+                self.tabs[i].scene.note_clip_edit(popup.handle, popup.grip_id);
                 let inserted = self.tabs[i]
                     .scene
                     .session.document
@@ -845,6 +854,7 @@ impl OpenCADStudio {
         if let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(popup.handle) {
             entity.apply_grip_menu(popup.grip_id, item.action);
         }
+        self.tabs[i].scene.note_clip_edit(popup.handle, popup.grip_id);
         // Menu actions reshape dimensions too — drop a stale baked *D
         // block so the edit is visible (no-op for non-dims). (#398)
         self.tabs[i]

@@ -107,6 +107,15 @@ commits that do not change those shapes, which is most of them, leave a
 plugin working. Rebuild against a newer `ocs_plugin_api` when the message
 says so.
 
+Name the fingerprint in each release's `plugin.toml` (`[opencad] wire_schema`)
+and declare `repository`, and an update of the program takes the plugin along:
+
+- The update notice says which installed plugins have a release for the new
+  version and which have none yet, and then puts waiting first.
+- At the first start of the new version, however it was installed, a plugin
+  refused for its wire schema gets its newest matching release and is loaded
+  at once. Only plugins the user approved and has not turned off.
+
 The gates below apply to API v4 to v13 plugins only.
 
 ### Build-time ABI metadata (API v4 to v13)
@@ -268,6 +277,10 @@ api_version = 14
 ribbon_order = 50
 command_prefixes = ["EX_"]
 xdata_apps = []
+# Optional: the Save As format new drawings are first saved in, for a plugin
+# whose work belongs in one format. Options names the plugin that asked; a
+# format the user picks there comes first, and existing drawings keep theirs.
+# default_save_format = "IFCCAD"
 ```
 
 (API v4 to v13 plugins also declare `rustc_version` and `acadrust_source`,
@@ -312,6 +325,12 @@ command works by clicking in the viewport and by feeding coordinates over the
 `--serve` automation API (`run "MY_CMD 0,0 10,10"`). This is what bumped the
 API to **v2** — the added `HostApi` method changes the contract's vtable, so v1
 binaries are refused at load.
+
+A plugin may also call `start_interactive` outside `dispatch`, say when its
+panel reports a button press (`HostNotification::PanelAction`) or from another
+`on_notification_with_host`. The host then starts the command on the drawing
+the notification is for, unless another command is running or no drawing is open: the plugin's
+command object is dropped and the command line says why.
 
 To reference **existing** geometry (e.g. connect a pipe between two structures),
 set `needs_object_pick() -> true`; the host then calls
@@ -381,6 +400,23 @@ panel the plugin registers again keeps its place and stays open.
 Store domain data on entities as XDATA (under your `xdata_apps` ids), not in a
 side database, so it round-trips through DWG/DXF. `write_record` also registers
 the APPID. Document your schemas in the plugin's own `PLUGIN.md`.
+
+### Rows in Properties for the selection (API v86)
+
+A plugin can show what it knows about the selected objects without storing it
+in the drawing. The host does not ask, so a click never waits for a plugin:
+
+1. The selection changes: the plugin gets
+   `HostNotification::SelectionChangedDigest { tab_id, revision, count }`.
+2. It looks up its data and calls
+   `host.set_selection_properties(tab_id, revision, sections)` with
+   `PropertySection { title, rows: Vec<PropertyRow { label, value }> }`.
+
+The sections stand at the end of the Properties palette, read-only, until the
+selection changes. A call with an older `revision` returns `false`, so a late
+answer never lands on another object. They stay when a selected object is
+edited: a plugin that shows a value of the geometry sends its rows again. At
+most 200 rows per plugin. Data that belongs to the object goes in its XDATA instead, so it stays with the drawing.
 
 ### Entity class display labels (API v10)
 

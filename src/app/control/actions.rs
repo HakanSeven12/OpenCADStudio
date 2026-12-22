@@ -801,6 +801,7 @@ impl OpenCADStudio {
             ("scale_lineweights", 5),
             ("paperspace_last", 6),
             ("apply_plot_styles", 7),
+            ("vector_edges", 8),
         ] {
             if let Some(flag) = req[key].as_bool() {
                 match field {
@@ -811,7 +812,8 @@ impl OpenCADStudio {
                     4 => request.non_scaling_stroke = flag,
                     5 => request.scale_lw = flag,
                     6 => request.paperspace_last = flag,
-                    _ => request.apply_plot_styles = flag,
+                    7 => request.apply_plot_styles = flag,
+                    _ => request.vector_edges = flag,
                 }
             }
         }
@@ -959,6 +961,9 @@ impl OpenCADStudio {
                     }
                     if req["paperspace_last"].is_boolean() {
                         page_dialog.paperspace_last = request.paperspace_last;
+                    }
+                    if req["vector_edges"].is_boolean() {
+                        page_dialog.vector_edges = request.vector_edges;
                     }
                     if req["apply_plot_styles"].is_boolean() {
                         page_dialog.apply_plot_styles = request.apply_plot_styles;
@@ -1443,6 +1448,7 @@ impl OpenCADStudio {
                 }
                 ocs_plugin_api::dialog::DialogControl::Row { controls, .. }
                 | ocs_plugin_api::dialog::DialogControl::Column { controls, .. }
+                | ocs_plugin_api::dialog::DialogControl::Sized { controls, .. }
                 | ocs_plugin_api::dialog::DialogControl::Fields { controls, .. }
                 | ocs_plugin_api::dialog::DialogControl::Tabs {
                     pages: controls, ..
@@ -3274,6 +3280,7 @@ impl OpenCADStudio {
                         C::Fields { controls, .. }
                         | C::Row { controls, .. }
                         | C::Column { controls, .. }
+                        | C::Sized { controls, .. }
                         | C::Tabs { pages: controls, .. }
                         | C::Popup { controls, .. }
                             if control.id() != Some(id) =>
@@ -3919,6 +3926,28 @@ impl OpenCADStudio {
                 // Grading layer ("layer=", "layer_open"), Select a Criteria
                 // Set ("set="), Grading Criteria ("name=", "description="),
                 // Auto-Balance Volumes ("required="); "ok", "cancel".
+                // The creation pallet's style lists (0: style, 1: cut, 2:
+                // fill): "tool_style_menu=<k>" (empty closes), "tool_style=<k>=<name>",
+                // "tool_style_act=<k>=new|copy|edit|pick".
+                if let Some((k, act)) = string(req, "value")?.strip_prefix("tool_style_act=").and_then(|s| s.split_once('=')) {
+                    use crate::ui::window::grading_dialogs::StyleAct as A;
+                    let act = match act {
+                        "new" => A::New,
+                        "copy" => A::Copy,
+                        "edit" => A::Edit,
+                        "pick" => A::Pick,
+                        _ => return Err(failure("invalid_value", act)),
+                    };
+                    let k = k.parse().map_err(|_| failure("invalid_value", k))?;
+                    return Ok(self.update(Message::GradingDialog(crate::ui::window::grading_dialogs::GradingDialogMsg::ToolStyleAct(k, act))));
+                }
+                if let Some(k) = string(req, "value")?.strip_prefix("tool_style_menu=") {
+                    return Ok(self.update(Message::GradingDialog(crate::ui::window::grading_dialogs::GradingDialogMsg::ToolStyleMenu(k.parse().ok()))));
+                }
+                if let Some((k, name)) = string(req, "value")?.strip_prefix("tool_style=").and_then(|s| s.split_once('=')) {
+                    let k = k.parse().map_err(|_| failure("invalid_value", k))?;
+                    return Ok(self.update(Message::GradingDialog(crate::ui::window::grading_dialogs::GradingDialogMsg::ToolStyle(k, name.into()))));
+                }
                 if self.active_modal == Some(K::Grading) || self.focus_dialog(K::Grading) {
                     let spec = string(req, "value")?;
                     let (key, value) = spec.split_once('=').unwrap_or((spec, ""));
@@ -6424,6 +6453,26 @@ impl OpenCADStudio {
                 };
                 if state.pending {
                     return Err(failure("busy", "The IFC file is still being read"));
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                if let Some(kind) = req.get("view_kind").and_then(Value::as_str) {
+                    let next = match kind {
+                        "plan" => None,
+                        "section" | "elevation" => Some(crate::ifc_plan::preview::Vertical {
+                            angle: req.get("angle").and_then(Value::as_f64).unwrap_or(0.0),
+                            reversed: req
+                                .get("reversed")
+                                .and_then(Value::as_bool)
+                                .unwrap_or(false),
+                            elevation: kind == "elevation",
+                        }),
+                        _ => return Err(failure("bad_argument", "Unknown IFC view")),
+                    };
+                    state.angle_text = next.map(|v| v.angle).unwrap_or_default().to_string();
+                    state.direction(next);
+                }
+                if state.vertical.is_some_and(|v| v.elevation) && req.get("height").is_some() {
+                    return Err(failure("bad_argument", "Elevation plane is automatic"));
                 }
                 if let Some(wanted) = req.get("storey").filter(|v| !v.is_null()) {
                     let storeys = state.model.as_ref().map_or(&[][..], |m| &m.storeys[..]);

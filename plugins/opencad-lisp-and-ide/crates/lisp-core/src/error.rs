@@ -48,6 +48,21 @@ pub enum LispError {
 
     #[error("Quit / Exit")]
     UserExit,
+
+    #[error("Exit with value")]
+    ExitWithValue,
+}
+
+thread_local! {
+    static EXIT_VALUE: RefCell<Option<Value>> = const { RefCell::new(None) };
+}
+
+pub fn set_exit_value(val: Value) {
+    EXIT_VALUE.with(|slot| *slot.borrow_mut() = Some(val));
+}
+
+pub fn take_exit_value() -> Value {
+    EXIT_VALUE.with(|slot| slot.borrow_mut().take()).unwrap_or(Value::Nil)
 }
 
 impl LispError {
@@ -70,6 +85,7 @@ impl LispError {
             LispError::UnboundSymbol(name) => format!("no function definition: {name}"),
             LispError::DivisionByZero => "divide by zero".to_string(),
             LispError::UserExit => "quit / exit abort".to_string(),
+            LispError::ExitWithValue => "exit with value".to_string(),
             LispError::Syntax(msg)
             | LispError::Eval(msg)
             | LispError::Io(msg)
@@ -257,6 +273,9 @@ thread_local! {
 pub fn clear_unwind_state() {
     UNWIND_STATE.with(|s| {
         *s.borrow_mut() = UnwindState::default();
+    });
+    EXIT_VALUE.with(|slot| {
+        *slot.borrow_mut() = None;
     });
 }
 

@@ -476,6 +476,8 @@ fn tool_palettes_persistence_roundtrip() {
                 scale_xyz: None,
                 rotation_deg: 90.0,
                 explode: false,
+                layer: "AM_5".to_string(),
+                command: String::new(),
                 captured: None,
                 preview: std::rc::Rc::new(crate::ui::window::block_palette::BlockPreview::default()),
             },
@@ -490,6 +492,8 @@ fn tool_palettes_persistence_roundtrip() {
                 scale_xyz: None,
                 rotation_deg: 0.0,
                 explode: true,
+                layer: String::new(),
+                command: "DIMLINEAR".to_string(),
                 captured: None,
                 preview: std::rc::Rc::new(crate::ui::window::block_palette::BlockPreview::default()),
             },
@@ -679,4 +683,28 @@ fn cancelled_tool_placement_clears_the_palette_highlight() {
     assert!(app.tabs[i].active_cmd.is_none());
     assert!(app.tool_ui.tool_palettes.placing.is_none());
     assert_eq!(app.tabs[i].scene.session.document, before);
+}
+
+#[test]
+fn an_object_tool_draws_on_its_layer_and_gives_the_current_layer_back() {
+    let mut app = fresh();
+    let i = app.active_tab;
+    let line = Line::from_points(Vector3::ZERO, Vector3::new(10.0, 0.0, 0.0));
+    let handle = app.tabs[i].scene.session.document.add_entity(EntityType::Line(line)).expect("add_entity");
+    app.tabs[i].scene.select_entity(handle, true);
+    assert_eq!(app.add_selected_blocks_to_tool_palette(), 1);
+    let tool = app.tool_ui.tool_palettes.active_tab().tools.last().cloned().expect("a tool");
+    assert_eq!(tool.command, "LINE");
+    let idx = app.tool_ui.tool_palettes.active_tab().tools.len() - 1;
+    let _ = app.update(Message::ToolPalettes(ToolPalettesMsg::SetToolLayer(idx, "AM_5".to_string())));
+    let before = app.tabs[i].active_layer.clone();
+
+    let _ = app.update(Message::ToolPalettes(ToolPalettesMsg::InsertTool(idx)));
+    assert!(app.tabs[i].active_cmd.is_some(), "the tool runs LINE");
+    assert_eq!(app.tabs[i].active_layer, "AM_5", "the layer the drawing lacked is made and current");
+    assert!(app.tabs[i].scene.session.document.layers.get("AM_5").is_some());
+
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
+    assert!(app.tabs[i].active_cmd.is_none());
+    assert_eq!(app.tabs[i].active_layer, before, "the current layer comes back when LINE ends");
 }

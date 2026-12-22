@@ -806,7 +806,7 @@ impl BlockCache {
         viewport: Option<Handle>,
         // Scene draw-depth map ([depth, half] per handle) — source of each
         // block child's in-block rank, shared by cached wires and graph leaves.
-        depth_map: &HashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
         display_options: crate::scene::cache::block_cache::DisplayOptions,
     ) -> Self {
         Self::build_with_solid_snaps(
@@ -832,7 +832,7 @@ impl BlockCache {
         all_visible: bool,
         bg_color: [f32; 4],
         viewport: Option<Handle>,
-        depth_map: &HashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
         solid_snaps: &HashMap<Handle, Vec<(glam::DVec3, SnapHint)>>,
         display_options: crate::scene::cache::block_cache::DisplayOptions,
     ) -> Self {
@@ -916,7 +916,7 @@ impl BlockCache {
         all_visible: bool,
         bg_color: [f32; 4],
         viewport: Option<Handle>,
-        depth_map: &HashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
         display_options: crate::scene::cache::block_cache::DisplayOptions,
     ) -> Self {
         Self::build_for_block_excluding(
@@ -947,7 +947,7 @@ impl BlockCache {
         all_visible: bool,
         bg_color: [f32; 4],
         viewport: Option<Handle>,
-        depth_map: &HashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
         solid_snaps: &HashMap<Handle, Vec<(glam::DVec3, SnapHint)>>,
         display_options: crate::scene::cache::block_cache::DisplayOptions,
     ) -> Self {
@@ -1092,7 +1092,7 @@ impl BlockCache {
         all_visible: bool,
         bg_color: [f32; 4],
         viewport: Option<Handle>,
-        depth_map: &HashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
         excluded: &HashSet<Handle>,
         display_options: crate::scene::cache::block_cache::DisplayOptions,
     ) -> Self {
@@ -1451,7 +1451,7 @@ fn build_defn(
     all_visible: bool,
     bg_color: [f32; 4],
     viewport: Option<Handle>,
-    depth_map: &HashMap<u64, [f32; 2]>,
+    depth_map: &crate::scene::slot_table::DrawDepthMap,
     solid_snaps: &HashMap<Handle, Vec<(glam::DVec3, SnapHint)>>,
     excluded: &HashSet<Handle>,
     complex_possible: bool,
@@ -1487,7 +1487,7 @@ fn build_defn_from_record(
     all_visible: bool,
     bg_color: [f32; 4],
     viewport: Option<Handle>,
-    depth_map: &HashMap<u64, [f32; 2]>,
+    depth_map: &crate::scene::slot_table::DrawDepthMap,
     solid_snaps: &HashMap<Handle, Vec<(glam::DVec3, SnapHint)>>,
     excluded: &HashSet<Handle>,
     complex_possible: bool,
@@ -1651,7 +1651,7 @@ fn mark_stroke_runs(
     subs: &mut [LocalSub],
     members: &[Handle],
     produced: &[u32],
-    depth_map: &HashMap<u64, [f32; 2]>,
+    depth_map: &crate::scene::slot_table::DrawDepthMap,
 ) {
     // `+ 0.0` folds a negative zero into the positive one.
     let rank_of = |member: &Handle| depth_map.get(&member.value()).map_or(0.0, |d| d[0]) + 0.0;
@@ -1710,7 +1710,7 @@ fn append_defn_entity(
     member_scale: Option<f32>,
     bg_color: [f32; 4],
     viewport: Option<Handle>,
-    depth_map: &HashMap<u64, [f32; 2]>,
+    depth_map: &crate::scene::slot_table::DrawDepthMap,
     solid_snaps: &HashMap<Handle, Vec<(glam::DVec3, SnapHint)>>,
     complex_possible: bool,
     subs: &mut Vec<LocalSub>,
@@ -1895,7 +1895,7 @@ fn build_nested_ref(
     annotation_scale_handle: Option<Handle>,
     bg_color: [f32; 4],
     viewport: Option<Handle>,
-    depth_map: &HashMap<u64, [f32; 2]>,
+    depth_map: &crate::scene::slot_table::DrawDepthMap,
     complex_possible: bool,
     display_options: crate::scene::cache::block_cache::DisplayOptions,
 ) -> NestedRef {
@@ -1979,7 +1979,7 @@ fn tessellate_sub_local(
     annotation_scale_handle: Option<Handle>,
     bg_color: [f32; 4],
     viewport: Option<Handle>,
-    depth_map: &HashMap<u64, [f32; 2]>,
+    depth_map: &crate::scene::slot_table::DrawDepthMap,
     complex_possible: bool,
     display_options: crate::scene::cache::block_cache::DisplayOptions,
 ) -> Vec<LocalWire> {
@@ -3005,11 +3005,14 @@ pub struct DisplayOptions {
     /// IMAGEFRAME of the user profile: the image frame a drawing without its
     /// own image variables shows (`frame::mode`).
     pub image_frame: i16,
+    /// LINETYPE3DPLINE: 3D polylines draw their linetype; off, they stay
+    /// continuous.
+    pub linetype_3d_pline: bool,
 }
 
 impl Default for DisplayOptions {
     fn default() -> Self {
-        Self { layer_lock: 50, xref: 70, refedit: 70, field_display: true, ole_hide: 0, image_frame: crate::scene::frame::DEFAULT_PROFILE_IMAGE_FRAME }
+        Self { layer_lock: 50, xref: 70, refedit: 70, field_display: true, ole_hide: 0, image_frame: crate::scene::frame::DEFAULT_PROFILE_IMAGE_FRAME, linetype_3d_pline: false }
     }
 }
 
@@ -5631,7 +5634,7 @@ mod compact_nested_tests {
             true,
             [0.0, 0.0, 0.0, 1.0],
             None,
-            &HashMap::default(),
+            &crate::scene::slot_table::DrawDepthMap::default(),
             Default::default(),
         );
         let wires = expand_insert(
@@ -5700,7 +5703,7 @@ mod compact_nested_tests {
             .add_entity(EntityType::Insert(Insert::new("XR", Vector3::new(5.0, 0.0, 0.0))))
             .unwrap();
         let black = [0.0, 0.0, 0.0, 1.0];
-        let cache = BlockCache::build(&document, 1.0, None, true, black, None, &HashMap::default(), Default::default());
+        let cache = BlockCache::build(&document, 1.0, None, true, black, None, &crate::scene::slot_table::DrawDepthMap::default(), Default::default());
         let color_at = |xref_fade: i32| {
             let display_options = DisplayOptions { xref: xref_fade, ..Default::default() };
             let wires = expand_insert(
@@ -5774,7 +5777,7 @@ mod compact_nested_tests {
             true,
             [0.0, 0.0, 0.0, 1.0],
             None,
-            &HashMap::default(),
+            &crate::scene::slot_table::DrawDepthMap::default(),
             Default::default(),
         );
         let wires = expand_insert(
@@ -5964,7 +5967,7 @@ mod metrics_depth_tests {
             true,
             [0.0, 0.0, 0.0, 1.0],
             None,
-            &HashMap::default(),
+            &crate::scene::slot_table::DrawDepthMap::default(),
             Default::default(),
         );
         assert_eq!(cache.defns.len(), DEPTH + 1);
@@ -6011,7 +6014,7 @@ mod metrics_depth_tests {
             true,
             [0.0, 0.0, 0.0, 1.0],
             None,
-            &HashMap::default(),
+            &crate::scene::slot_table::DrawDepthMap::default(),
             Default::default(),
         );
         let root = cache.defns.get("B0").expect("root block built");
@@ -6064,7 +6067,7 @@ mod metrics_depth_tests {
             true,
             [0.0, 0.0, 0.0, 1.0],
             None,
-            &HashMap::default(),
+            &crate::scene::slot_table::DrawDepthMap::default(),
             Default::default(),
         );
 
@@ -6171,7 +6174,7 @@ mod picture_preview_tests {
             true,
             [0.0, 0.0, 0.0, 1.0],
             None,
-            &HashMap::default(),
+            &crate::scene::slot_table::DrawDepthMap::default(),
             &[handles[0]].into_iter().collect(),
             Default::default(),
         );
@@ -6184,7 +6187,7 @@ mod picture_preview_tests {
             true,
             [0.0, 0.0, 0.0, 1.0],
             None,
-            &HashMap::default(),
+            &crate::scene::slot_table::DrawDepthMap::default(),
             Default::default(),
         );
         assert_eq!(complete.defn("CELL_PREVIEW").unwrap().subs.len(), 2);
@@ -6245,7 +6248,7 @@ mod stroke_run_tests {
     }
 
     /// Ranks in member order.
-    fn ranks(members: &[Handle]) -> HashMap<u64, [f32; 2]> {
+    fn ranks(members: &[Handle]) -> crate::scene::slot_table::DrawDepthMap {
         members
             .iter()
             .enumerate()
@@ -6257,7 +6260,7 @@ mod stroke_run_tests {
     /// `(lines, depth)` sorted by depth.
     fn expand(
         members: Vec<EntityType>,
-        ranks: impl Fn(&[Handle]) -> HashMap<u64, [f32; 2]>,
+        ranks: impl Fn(&[Handle]) -> crate::scene::slot_table::DrawDepthMap,
     ) -> Vec<(usize, f32)> {
         let mut document = Document::new();
         let block = add_block(&mut document, "B");
@@ -6432,7 +6435,7 @@ mod stroke_run_tests {
     fn lines_level_with_another_member_keep_their_own_ranks() {
         // No ranks at all: every member sits at 0, level with the others.
         let strokes = expand((0..3).map(|y| line(y, RED)).collect(), |_| {
-            HashMap::default()
+            crate::scene::slot_table::DrawDepthMap::default()
         });
         assert_eq!(strokes, vec![(3, 0.0)]);
         // A rank shared with a band: the line may not leave it for another.

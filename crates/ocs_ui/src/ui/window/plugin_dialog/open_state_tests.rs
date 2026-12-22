@@ -118,3 +118,129 @@ fn a_control_with_a_tooltip_still_shows_and_edits() {
         );
     }
 }
+
+fn object_list() -> DialogControl {
+    DialogControl::ListBox {
+        id: "objects".into(),
+        label: String::new(),
+        options: vec!["Roads".into(), "Paving".into(), "Kerbs".into()],
+        default_selected: vec![0],
+        multi_select: false,
+        height: Some(110.0),
+    }
+}
+
+fn clicked_row(element: Element<'_, Message>, label: &str) -> Option<usize> {
+    let mut ui = Simulator::with_size(iced::Settings::default(), (700.0, 400.0), element);
+    ui.click(label).expect("list row");
+    ui.into_messages().find_map(|message| match message {
+        Message::PluginDialog(PluginDialogMsg::ListSelect(_, index))
+        | Message::PluginPanel(PluginPanelMsg::ListSelect(_, _, index)) => Some(index),
+        _ => None,
+    })
+}
+
+#[test]
+fn dialog_row_accents_change_and_reset_without_changing_clicks() {
+    use ocs_plugin_api::dialog::list_row_id;
+
+    let row = list_row_id("objects", 1);
+    let def = DialogDef::new("Objects")
+        .with_control(object_list())
+        .row_color(row.clone(), [1, 2, 3]);
+    let mut state = PluginDialogState::new(def);
+    assert_eq!(clicked_row(state.view(), "Paving"), Some(1));
+    for color in [Some([34, 120, 213]), None] {
+        state.update_values(HashMap::from([(
+            row.clone(),
+            DialogValue::RowAccent(color),
+        )]));
+        assert_eq!(state.row_colors.get(&row).copied(), color);
+        assert_eq!(clicked_row(state.view(), "Paving"), Some(1));
+    }
+    state.reset_values();
+    assert_eq!(state.row_colors[&row], [1, 2, 3]);
+}
+
+#[test]
+fn panel_row_accents_preserve_selection_and_disabled_rows() {
+    use ocs_plugin_api::dialog::list_row_id;
+
+    for style in [PanelStyle::Palette, PanelStyle::Form] {
+        let row = list_row_id("objects", 1);
+        let def = PanelDef::new("tree", "Objects")
+            .with_style(style)
+            .with_control(object_list())
+            .with_row_color(row.clone(), [10, 20, 30])
+            .with_disabled(row.clone());
+        let mut state = PluginPanelState::from_def(def);
+        let initial = state.snapshot(1);
+        let view = |state: &PluginPanelState, label| {
+            clicked_row(state.view(1, 320.0, Chrome::default()), label)
+        };
+        assert_eq!(view(&state, "Paving"), None);
+        assert_eq!(view(&state, "Kerbs"), Some(2));
+        state.update_values(HashMap::from([(row.clone(), DialogValue::Enabled(true))]));
+        assert_eq!(state.row_colors[&row], [10, 20, 30]);
+        assert_eq!(view(&state, "Paving"), Some(1));
+        state.update_values(HashMap::from([(row.clone(), DialogValue::RowAccent(None))]));
+        assert!(!state.row_colors.contains_key(&row));
+        assert_eq!(state.snapshot(1).values, initial.values);
+    }
+}
+
+#[test]
+fn a_live_row_accent_appears_and_clears_in_both_panel_styles() {
+    use iced::advanced::{layout::Limits, renderer::Headless, widget::Tree, Layout, Renderer};
+    use ocs_plugin_api::dialog::list_row_id;
+
+    let _guard = crate::ui::headless_ui_lock();
+    let mut renderer = iced::futures::executor::block_on(iced::Renderer::new(
+        Default::default(),
+        Some("tiny-skia"),
+    ))
+    .expect("software renderer");
+    let rgb = [237, 93, 41];
+    let row = list_row_id("objects", 1);
+    let mut has_accent = |state: &PluginPanelState, theme: &Theme| {
+        let mut panel = state.view(1, 320.0, Chrome::default());
+        let mut tree = Tree::empty();
+        tree.diff(panel.as_widget_mut());
+        let size = iced::Size::new(320.0, 200.0);
+        let bounds = iced::Rectangle::with_size(size);
+        renderer.reset(bounds);
+        let node = panel
+            .as_widget_mut()
+            .layout(&mut tree, &renderer, &Limits::new(size, size));
+        panel.as_widget().draw(
+            &tree,
+            &mut renderer,
+            theme,
+            &Default::default(),
+            Layout::new(&node),
+            iced::mouse::Cursor::Unavailable,
+            &bounds,
+        );
+        renderer
+            .screenshot(iced::Size::new(320, 200), 1.0, iced::Color::BLACK)
+            .chunks_exact(4)
+            .any(|pixel| pixel[..3] == rgb)
+    };
+    for (style, theme) in [
+        (PanelStyle::Palette, Theme::Dark),
+        (PanelStyle::Form, Theme::Light),
+    ] {
+        let def = PanelDef::new("tree", "Objects")
+            .with_style(style)
+            .with_control(object_list());
+        let mut state = PluginPanelState::from_def(def);
+        assert!(!has_accent(&state, &theme));
+        for color in [Some(rgb), None] {
+            state.update_values(HashMap::from([(
+                row.clone(),
+                DialogValue::RowAccent(color),
+            )]));
+            assert_eq!(has_accent(&state, &theme), color.is_some(), "{style:?}");
+        }
+    }
+}

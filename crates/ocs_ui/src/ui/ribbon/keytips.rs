@@ -288,6 +288,8 @@ fn tab_code(module: &str) -> Option<&'static str> {
         "block_editor" => "BE",
         "text_editor" => "TE",
         "hatch_editor" => "HE",
+        "image_tab" => "IM",
+        "layout" => "LA",
         // The reference keeps these panels on its Home tab; here they have
         // a tab of their own, reached with C.
         "civil" => "C",
@@ -683,6 +685,42 @@ const CODES: &[(&str, &str, &str)] = &[
     ("hatch_editor", "_HATCHTAB PANEL", "HP"),
     ("hatch_editor", "_HATCHTAB OK", "OK"),
     ("hatch_editor", "_HATCHTAB CANCEL", "CX"),
+    // Image (contextual, while only raster images are selected).
+    ("image_tab", "_IMAGETAB RESET", "RA"),
+    ("image_tab", "_IMAGETAB CLIP", "CB"),
+    ("image_tab", "_IMAGETAB UNCLIP", "RC"),
+    ("image_tab", "_IMAGETAB CLIPSHOW", "SC"),
+    ("image_tab", "_IMAGETAB INVERT", "IC"),
+    ("image_tab", "_IMAGETAB SHOW", "SI"),
+    ("image_tab", "_IMAGETAB TRANSPARENCY", "BT"),
+    ("image_tab", "IMAGEFRAME_DROPDOWN", "IF"),
+    ("image_tab", "EXTERNALREFERENCES", "XR"),
+    // Layout (contextual, while a layout is current).
+    ("layout", "LAYOUT_NEW_DROPDOWN", "NL"),
+    ("LAYOUT_NEW_DROPDOWN", "LAYOUT N", "N"),
+    ("LAYOUT_NEW_DROPDOWN", "LAYOUT T", "T"),
+    ("layout", "PAGESETUP", "PS"),
+    ("layout", "LAYOUTMANAGER", "LM"),
+    ("layout", "LAYOUT_VIEWPORT_DROPDOWN", "VP"),
+    ("LAYOUT_VIEWPORT_DROPDOWN", "MVIEW", "R"),
+    ("LAYOUT_VIEWPORT_DROPDOWN", "_LAYOUTTAB VIEWPORT POLYGONAL", "P"),
+    ("LAYOUT_VIEWPORT_DROPDOWN", "_LAYOUTTAB VIEWPORT OBJECT", "O"),
+    ("LAYOUT_VIEWPORT_DROPDOWN", "_LAYOUTTAB VIEWPORT FIT", "F"),
+    ("LAYOUT_VIEWPORT_DROPDOWN", "_LAYOUTTAB VIEWPORT INSERT", "I"),
+    ("layout", "VPCLIP", "CL"),
+    ("layout", "_LAYOUTTAB LOCK", "LK"),
+    ("layout", "_LAYOUTTAB MAXIMIZE", "MX"),
+    ("layout", "ALIGNSPACE", "AL"),
+    ("layout", "VPSYNC", "SY"),
+    ("layout", "MSPACE", "MS"),
+    ("layout", "PSPACE", "PA"),
+    ("layout", "CHSPACE", "CS"),
+    ("layout", "VIEWBASE", "VB"),
+    ("layout", "VIEWPROJ", "VJ"),
+    ("layout", "VIEWSECTION", "VS"),
+    ("layout", "VIEWDETAIL", "VD"),
+    ("layout", "PLOT", "PL"),
+    ("layout", "PRINTALL", "PR"),
     // Block editor.
     // Text Editor (contextual, while a multiline text is edited).
     ("text_editor", "_MTED ANNOTATIVE", "AN"),
@@ -922,7 +960,7 @@ impl Ribbon {
 
     fn tab_tips(&self) -> Vec<Tip> {
         let tabs = self.modules.iter().enumerate().filter(|(index, module)| {
-            module.id() != "layout" && !self.contextual_off(module.id()) && !self.tab_hidden(*index)
+            !self.contextual_off(module.id()) && !self.tab_hidden(*index)
         });
         let mut tips: Vec<Tip> = tabs
             .map(|(index, module)| Tip {

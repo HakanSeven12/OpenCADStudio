@@ -204,6 +204,34 @@ fn a_new_sheet_is_written_on_a_worker() {
     assert_eq!(link.sheet_set_version, db.file_revision());
 }
 
+/// The drawing of a sheet made from a template is a drawing of its own.
+#[test]
+fn sheets_made_from_one_template_have_their_own_fingerprint() {
+    let _sets = crate::entities::field::sheet_sets_one_at_a_time();
+    let (_app, dir) = set_with_sheets("fingerprint", &["T-1"]);
+    let template = dir.join("T-1 Plan.dwg");
+    let fingerprint =
+        |path: &Path| crate::io::load_file(path).unwrap().header.fingerprint_guid.clone();
+    let mut seen = vec![fingerprint(&template)];
+    for name in ["B-1", "B-2"] {
+        let path = dir.join(format!("{name}.dwg"));
+        let written = write_new_sheet(&NewSheetWrite {
+            file: name.into(),
+            path: path.clone(),
+            template: Some((template.display().to_string(), "T-1 Plan".into())),
+            layout_name: name.into(),
+            dst: String::new(),
+            version: 1,
+        });
+        assert!(written.is_ok(), "{written:?}");
+        seen.push(fingerprint(&path));
+    }
+    seen.sort();
+    seen.dedup();
+    assert_eq!(seen.len(), 3, "{seen:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A writer panic is caught on the worker: the form comes back with it,
 /// and no sheet joins the set.
 #[test]

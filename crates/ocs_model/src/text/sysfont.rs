@@ -87,7 +87,7 @@ fn fonts() -> &'static SysFonts {
             // installed ones, as the folder's SHX fonts already do (#925).
             for dir in crate::text::font_repo::fonts_dir()
                 .into_iter()
-                .chain(crate::text::font_repo::support_folder())
+                .chain(crate::text::font_repo::support_folders())
             {
                 db.load_fonts_dir(dir);
             }

@@ -21,6 +21,8 @@ pub enum Filter {
     Curves,
     /// Surfaces.
     Surfaces,
+    /// Splines and surfaces (CVREBUILD).
+    SplinesOrSurfaces,
     /// Surfaces, solids and regions.
     Bodies,
     /// Civil 3D COGO points.
@@ -96,6 +98,7 @@ impl Filter {
                 )
             },
             Filter::Surfaces => |e| matches!(e, EntityType::Surface(_)),
+            Filter::SplinesOrSurfaces => |e| matches!(e, EntityType::Spline(_) | EntityType::Surface(_)),
             Filter::Bodies => |e| {
                 matches!(e, EntityType::Surface(_) | EntityType::Solid3D(_) | EntityType::Region(_))
             },
@@ -294,17 +297,35 @@ impl SurfaceCommand {
         };
         if let Some(Step::Objects { filter, slot, .. }) = command.steps.first().copied() {
             let keeps = filter.keeps();
-            let kept: Vec<Handle> = preselection
+            let (kept, preselection_kinds): (Vec<Handle>, Vec<bool>) = preselection
                 .into_iter()
                 .filter(|(_, e)| keeps(e))
-                .map(|(h, _)| h)
-                .collect();
+                .map(|(h, e)| (h, matches!(e, EntityType::Spline(_))))
+                .unzip();
             if !kept.is_empty() {
                 command.request.objects[slot] = kept;
                 command.at = 1;
+                command.fit_steps_to_objects(&preselection_kinds);
             }
         }
         command
+    }
+
+    /// CVREBUILD of splines alone asks a curve's count and degree instead of
+    /// a surface's; `kinds` says which of the gathered objects are splines.
+    fn fit_steps_to_objects(&mut self, kinds: &[bool]) {
+        if self.request.command != "CVREBUILD" {
+            return;
+        }
+        let splines = !kinds.is_empty() && kinds.iter().all(|spline| *spline);
+        let Some(mut steps) = super::steps("CVREBUILD") else {
+            return;
+        };
+        if splines {
+            steps.truncate(1);
+            steps.extend(super::curve_rebuild_steps());
+        }
+        self.steps = steps;
     }
 
     /// A value set before the first step (a mode the command was started with).
@@ -416,7 +437,10 @@ impl CadCommand for SurfaceCommand {
                 let current = self.current(key, default);
                 let shown = if key == "crease" && current < 0.0 {
                     crate::t!("Always").into_owned()
-                } else if matches!(key, "start" | "angle" | "level" | "crease") {
+                } else if matches!(
+                    key,
+                    "start" | "angle" | "level" | "crease" | "u_count" | "v_count" | "u_degree" | "v_degree" | "cv_count" | "degree"
+                ) {
                     // Counts and angles, not lengths.
                     format!("{current}")
                 } else {
@@ -646,11 +670,13 @@ impl crate::command::SelectionEntities for SurfaceCommand {
     fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {
         if let Some(Step::Objects { filter, slot, .. }) = self.step() {
             let keeps = filter.keeps();
-            self.request.objects[slot] = entities
+            let (kept, kinds): (Vec<Handle>, Vec<bool>) = entities
                 .into_iter()
                 .filter(|e| keeps(&e.entity))
-                .map(|e| e.handle)
-                .collect();
+                .map(|e| (e.handle, matches!(e.entity, EntityType::Spline(_))))
+                .unzip();
+            self.request.objects[slot] = kept;
+            self.fit_steps_to_objects(&kinds);
         }
     }
 }

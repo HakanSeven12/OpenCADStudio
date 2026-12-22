@@ -1025,6 +1025,47 @@ fn renamed_layout_and_page_setup_survive_a_save_open_round_trip() {
     let _ = std::fs::remove_file(path);
 }
 
+/// $FINGERPRINTGUID says which drawing a file is: every new drawing has its
+/// own, one started from a template too, and saving and opening keep it.
+#[test]
+fn every_new_drawing_has_a_fingerprint_of_its_own_and_keeps_it() {
+    let mut app = OpenCADStudio::new_for_test();
+    let fingerprint = |app: &OpenCADStudio| {
+        app.tabs[app.active_tab].scene.session.document.header.fingerprint_guid.clone()
+    };
+    app.automation_op(r#"{"op":"new"}"#);
+    let first = fingerprint(&app);
+    assert_eq!((first.len(), first.starts_with('{')), (38, true), "{first}");
+    app.automation_op(r#"{"op":"run","cmd":"CIRCLE 5,5 2"}"#);
+
+    let files: Vec<_> = ["dwt", "dwg", "dxf"]
+        .iter()
+        .map(|ext| {
+            let name = format!("ocs_fingerprint_{}.{ext}", std::process::id());
+            let path = std::env::temp_dir().join(name);
+            let p = path.to_string_lossy().replace('\\', "\\\\");
+            let saved = app.automation_op(&format!(r#"{{"op":"save","path":"{p}"}}"#));
+            assert_eq!(saved["ok"], true, "{}", saved["error"]);
+            (path, p)
+        })
+        .collect();
+    for (_, p) in &files[1..] {
+        app.automation_op(r#"{"op":"new"}"#);
+        assert_ne!(fingerprint(&app), first);
+        let opened = app.automation_op(&format!(r#"{{"op":"open","path":"{p}"}}"#));
+        assert_eq!(opened["ok"], true, "{}", opened["error"]);
+        assert_eq!(fingerprint(&app), first, "{p}");
+    }
+    let applied = app.apply_template(&files[0].0.to_string_lossy());
+    assert!(applied.is_ok(), "{applied:?}");
+    assert_ne!(fingerprint(&app), first);
+
+    drop(app);
+    for (path, _) in files {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 #[test]
 fn new_from_template_and_dwt_save_round_trip() {
     let mut app = OpenCADStudio::new_for_test();

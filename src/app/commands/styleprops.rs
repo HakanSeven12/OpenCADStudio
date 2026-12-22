@@ -218,6 +218,12 @@ impl OpenCADStudio {
                                         | "DYNPICOORDS"
                                         | "DYNPIVIS"
                                         | "DYNPROMPT"
+                                        | "DYNDIGRIP"
+                                        | "DYNDIVIS"
+                                        | "LINETYPE3DPLINE"
+                                        | "REBUILD2DCV"
+                                        | "REBUILD2DDEGREE"
+                                        | "REBUILD2DOPTION"
                                 ) {
                                     self.persist_settings_if_changed();
                                 } else {

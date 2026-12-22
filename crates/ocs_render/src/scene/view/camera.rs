@@ -382,15 +382,22 @@ impl Camera {
                 (origin, forward)
             }
         };
-        ocs_geom::space::plane::intersect_line_plane(
-            (ray_origin - (plane_point - eye)).to_array(),
-            ray_dir.to_array(),
-            [0.0; 3],
-            plane_normal.as_dvec3().to_array(),
-            1e-6,
-        )
-        .map(|point| plane_point + DVec3::from_array(point))
-        .unwrap_or(plane_point)
+        let start = (ray_origin - (plane_point - eye)).to_array();
+        let meet = |normal: DVec3| {
+            ocs_geom::space::plane::intersect_line_plane(
+                start,
+                ray_dir.to_array(),
+                [0.0; 3],
+                normal.to_array(),
+                1e-6,
+            )
+        };
+        // A plane seen edge-on is never met: the click is then where it is on
+        // screen, at the plane's depth, rather than the plane's origin (#5407).
+        meet(plane_normal.as_dvec3())
+            .or_else(|| meet((self.rotation * Vec3::NEG_Z).as_dvec3()))
+            .map(|point| plane_point + DVec3::from_array(point))
+            .unwrap_or(plane_point)
     }
 
     /// Eye position split into two f32 (high + low) emulating f64, for the
@@ -411,8 +418,8 @@ impl Camera {
     ///
     /// The plane is defined by `plane_normal` (unit vector) and a `plane_point`
     /// that lies on it. Returns the ray–plane intersection (falling back to
-    /// `plane_point` when nearly parallel), eye-relative in f64 so the cursor
-    /// stays precise at UTM-scale coordinates.
+    /// the view plane through `plane_point` when nearly parallel), eye-relative
+    /// in f64 so the cursor stays precise at UTM-scale coordinates.
     pub fn pick_on_plane(
         &self,
         screen: Point,

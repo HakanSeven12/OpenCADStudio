@@ -270,6 +270,95 @@ fn adding_an_entity_leaves_existing_draw_depths_alone() {
     );
 }
 
+/// A batch of additions (a paste, a plugin's import) goes to the end of the
+/// draw order one after another, like single additions, and moves no depth.
+#[test]
+fn a_batch_of_additions_leaves_existing_draw_depths_alone() {
+    use document::entities::Line;
+    use document::types::Vector3;
+
+    let lines = |count: i32| -> Vec<EntityType> {
+        (0..count)
+            .map(|x| {
+                let x = f64::from(x);
+                EntityType::Line(Line::from_points(Vector3::new(x, 0.0, 0.0), Vector3::new(x, 1.0, 0.0)))
+            })
+            .collect()
+    };
+    for count in [300, 500, 1_000] {
+        let mut scene = Scene::new();
+        scene.add_entities(lines(4));
+        scene.bump_geometry_no_blocks();
+        scene.draw_depth_map();
+        let generation = scene.draw_depth_generation();
+
+        let added = scene.add_entities(lines(count));
+        let depths = scene.draw_depth_map();
+        assert_eq!(scene.draw_depth_generation(), generation, "{count} additions spread the order again");
+        let depth = |handle: Handle| depths.get(&handle.value()).unwrap()[0];
+        assert!(added.windows(2).all(|pair| depth(pair[0]) < depth(pair[1])));
+    }
+}
+
+/// Additions that find no room left at the end of the draw order spread every
+/// depth again. The gathered fills, masks and pictures follow, or a picture
+/// put under a line covers it from then on.
+#[test]
+fn fills_masks_and_pictures_follow_a_respread_draw_order() {
+    use document::entities::{BoundaryEdge, BoundaryPath, Hatch, Line, PolylineEdge, RasterImage, Wipeout};
+    use document::types::{Vector2, Vector3};
+
+    let line = |x: f64| {
+        EntityType::Line(Line::from_points(Vector3::new(x, 0.0, 0.0), Vector3::new(x, 1.0, 0.0)))
+    };
+    let corners: Vec<Vector2> = [[0.0, 0.0], [4.0, 0.0], [4.0, 4.0], [0.0, 4.0]]
+        .into_iter()
+        .map(|p| Vector2::new(p[0], p[1]))
+        .collect();
+    let folder = std::env::temp_dir().join(format!("ocs-draw-order-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("picture.png");
+    image::RgbaImage::from_pixel(2, 2, image::Rgba([200, 40, 40, 255])).save(&file).unwrap();
+
+    let mut scene = Scene::new();
+    let picture = scene.add_entity(EntityType::RasterImage(RasterImage::with_size(
+        file.to_str().unwrap(),
+        Vector3::ZERO,
+        16.0,
+        16.0,
+        10.0,
+        10.0,
+    )));
+    let mut hatch = Hatch::new();
+    hatch.is_solid = true;
+    let mut path = BoundaryPath::new();
+    path.add_edge(BoundaryEdge::Polyline(PolylineEdge::new(corners.clone(), true)));
+    hatch.paths.push(path);
+    let fill = scene.add_entity(EntityType::Hatch(Box::new(hatch)));
+    let mask = scene.add_entity(EntityType::Wipeout(Wipeout::polygonal(&corners, 0.5)));
+    let own_line = scene.add_entity(line(0.0));
+    // As DRAWORDER leaves it: a few objects spread over the whole range.
+    scene.bump_geometry_no_blocks();
+
+    let drawn = |scene: &Scene| {
+        let (pictures, fills, masks) =
+            (scene.images_arc(), scene.hatch_models_arc(), scene.wipeout_models_arc());
+        assert_eq!((pictures.len(), fills.len(), masks.len()), (1, 1, 1));
+        [pictures[0].draw_depth, fills[0].draw_depth, masks[0].draw_depth]
+    };
+    drawn(&scene);
+    let generation = scene.draw_depth_generation();
+    scene.add_entities((0..3_000).map(|x| line(f64::from(x))).collect());
+    let after = drawn(&scene);
+    let _ = std::fs::remove_dir_all(&folder);
+
+    let depths = scene.draw_depth_map();
+    let depth = |handle: Handle| depths.get(&handle.value()).unwrap()[0];
+    assert_ne!(scene.draw_depth_generation(), generation, "the additions must spread the order again");
+    assert_eq!(after, [picture, fill, mask].map(depth), "a gathered list keeps an old depth");
+    assert!(after.iter().all(|&held| held < depth(own_line)), "a picture, fill or mask covers the line over it");
+}
+
 /// A model-space entity keeps no owner entry in the draw-depth cache (#4429),
 /// and an erased one still gets its own depth back on Undo, found from its
 /// tombstone in model space's order.
@@ -306,6 +395,59 @@ fn an_erased_model_entity_gets_its_depth_back_without_an_owner_entry() {
     let after = scene.draw_depth_map();
     assert_eq!(*after, *before, "Undo must restore the erased entity's own depth");
     assert!(scene.caches.draw_depth_cache.borrow().as_ref().unwrap().owners.is_empty());
+}
+
+/// A drawing laid out on a sheet holds nearly all of its entities there: the
+/// sheet's entities keep no owner entry then, and the few in model space do
+/// (#4429). An erased sheet entity still gets its own depth back on Undo.
+#[test]
+fn a_sheet_holding_most_entities_keeps_no_owner_entries_for_them() {
+    use document::entities::Line;
+    use document::types::Vector3;
+
+    fn line(x: f64) -> EntityType {
+        EntityType::Line(Line::from_points(
+            Vector3::new(x, 0.0, 0.0),
+            Vector3::new(x + 1.0, 0.0, 0.0),
+        ))
+    }
+    let mut scene = Scene::new();
+    let model = scene.add_entity(line(-1.0));
+    scene.session.document.add_layout("Sheet").expect("unique layout");
+    scene.set_current_layout("Sheet".to_string());
+    let sheet = [0.0, 1.0, 2.0].map(|x| scene.add_entity(line(x)));
+    let layout = scene.current_layout_block_handle();
+    assert_ne!(layout, scene.model_space_block_handle());
+    for handle in sheet {
+        let owner = scene.session.document.get_entity(handle).unwrap().common().owner_handle;
+        assert_eq!(owner, layout, "the line is on the sheet");
+    }
+
+    scene.caches.draw_depth_cache.borrow_mut().take();
+    let before = scene.draw_depth_map();
+    {
+        let cache = scene.caches.draw_depth_cache.borrow();
+        let cache = cache.as_ref().unwrap();
+        assert_eq!(cache.home, layout, "the sheet holds the most entities");
+        assert_eq!(
+            cache.owners.keys().collect::<Vec<_>>(),
+            [model.value()],
+            "only the model-space line needs an owner entry",
+        );
+    }
+
+    let middle = sheet[1];
+    let image = scene.session.document.get_entity_arc(middle).unwrap();
+    scene.erase_entities(&[middle]);
+    assert_eq!(scene.draw_depth_map().get(&middle.value()), None);
+
+    let restored = scene.apply_entity_delta(&[(middle, Some(image), None)], true);
+    for &(handle, _) in &restored {
+        scene.reseed_derived_caches(handle);
+    }
+    scene.bump_entities(&restored);
+    assert_eq!(*scene.draw_depth_map(), *before, "Undo must restore the erased entity's own depth");
+    assert_eq!(scene.caches.draw_depth_cache.borrow().as_ref().unwrap().owners.len(), 1);
 }
 
 /// An entity that renders itself is held once, as a render and a source
@@ -621,10 +763,10 @@ fn the_handed_over_draw_depth_map_matches_a_recompute() {
     scene.bump_geometry();
     scene.install_prepared_open_geometry(PreparedOpenGeometry {
         dependency_index: None,
-        wires: Arc::new(Vec::new()),
+        wires: Default::default(),
         interaction_index: None,
         entity_index: None,
-        tess_memo: HashMap::default(),
+        tess_memo: Default::default(),
         tess_memo_backing: MemoBacking::default(),
         tess_guard: 0,
         tess_guard_parts: None,
@@ -886,6 +1028,7 @@ fn resident_set_incremental_matches_full_rebuild() {
         let cam = Camera::default();
         let arc = s.model_tile_wires_arc(0, &cam, 1.0, 1.0);
         let names: Vec<String> = arc
+            .wires
             .iter()
             .filter(|wire| Scene::handle_from_wire_name(&wire.name).is_some())
             .map(|wire| wire.name.to_string())
@@ -1112,7 +1255,7 @@ fn undoing_an_erase_gives_every_entity_its_draw_depth_back() {
             )))
         })
         .collect();
-    let before: HashMap<u64, [f32; 2]> = (*scene.draw_depth_map()).clone();
+    let before: crate::scene::slot_table::DrawDepthMap = (*scene.draw_depth_map()).clone();
     assert_eq!(before.len(), handles.len());
 
     // Every entity but each seventh goes, then comes back.
@@ -1502,7 +1645,7 @@ fn erasing_resolvable_raster_keeps_text_cache_warm() {
 /// whenever `text_unchanged` says the text is untouched.
 #[test]
 fn erasing_broken_raster_reference_drops_its_glyphs_from_the_text_buffer() {
-    let depth_map = rustc_hash::FxHashMap::default();
+    let depth_map = crate::scene::slot_table::DrawDepthMap::default();
     let mut s = Scene::new();
     let image = s.add_entity(EntityType::RasterImage(broken_raster("gather")));
 
@@ -1519,7 +1662,7 @@ fn erasing_broken_raster_reference_drops_its_glyphs_from_the_text_buffer() {
     assert!(
         after.is_empty(),
         "the erased placeholder left {} glyph vertices on screen",
-        after.len()
+        after.vertices().count()
     );
 }
 

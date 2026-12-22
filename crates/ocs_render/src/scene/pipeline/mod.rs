@@ -63,6 +63,7 @@ mod selection_halo_tests;
 #[cfg(test)]
 mod text_highlight_depth_tests;
 pub mod point_cloud_gpu;
+pub mod point_gpu;
 pub mod text_gpu;
 pub mod text_set;
 pub mod uniforms;
@@ -231,6 +232,13 @@ pub struct Pipeline {
     wire_pipeline: wgpu::RenderPipeline,
     /// `wire_pipeline` for the selection pass: [`SELECTION_PULL`].
     wire_selection_pipeline: wgpu::RenderPipeline,
+    /// The drawing's plain points: the layout of their glyph, the pipelines
+    /// that match the wires' three, and what this slot draws of them.
+    pub(in crate::scene) point_glyph_bgl: wgpu::BindGroupLayout,
+    point_pipeline: wgpu::RenderPipeline,
+    point_selection_pipeline: wgpu::RenderPipeline,
+    point_xray_pipeline: wgpu::RenderPipeline,
+    pub(in crate::scene) points: point_gpu::PointPass,
     circle_pipeline: wgpu::RenderPipeline,
     ellipse_pipeline: wgpu::RenderPipeline,
     block_wire_pipeline: wgpu::RenderPipeline,
@@ -3682,6 +3690,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             || !self.gpu_halo_wires.is_empty()
             || !self.gpu_halo_circles.is_empty()
             || !self.gpu_halo_ellipses.is_empty()
+            || self.points.has_highlights()
     }
 
     fn render_wire_highlights(
@@ -3788,6 +3797,10 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                 }
             }
         }
+        self.points.draw_highlights(
+            &mut pass,
+            if occluded { &self.point_selection_pipeline } else { &self.point_xray_pipeline },
+        );
         if !self.gpu_selected_block_wires.is_empty() {
             pass.set_pipeline(if occluded {
                 &self.block_wire_selection_pipeline
@@ -4625,6 +4638,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                         wire.first_instance..wire.first_instance + wire.instance_count,
                     );
                 }
+                self.points.draw(&mut pass, &self.point_pipeline);
                 let mut block_black_active = false;
                 pass.set_pipeline(&self.block_wire_pipeline);
                 for wire in self.gpu_block_wires.iter().chain(self.gpu_overlay_block_wires.iter()) {
@@ -5228,6 +5242,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
     pub fn release_heavy_resources(&mut self, device: &wgpu::Device) {
         self.forget_cached_keys();
 
+        self.points = Default::default();
         self.gpu_wires = std::sync::Arc::new(Vec::new());
         self.gpu_block_wires = std::sync::Arc::new(Vec::new());
         self.gpu_circles = std::sync::Arc::new(Vec::new());
@@ -6000,6 +6015,9 @@ impl Pipeline {
         bytes.wires += counter.wires(&self.gpu_wires)
             + counter.wires(&self.wire_arena_fallback)
             + counter.wires(&self.gpu_face3d_edges);
+        for buffer in self.points.buffers() {
+            bytes.wires += counter.buffer(buffer);
+        }
         for circle in self.gpu_circles.iter() {
             bytes.wires += counter.buffer(&circle.instance_buffer);
         }
@@ -6848,6 +6866,8 @@ pub struct MultiPipeline {
     /// drawing a part keep it: releasing them frees it at once, as it frees
     /// a view's own overlay.
     pub(in crate::scene) shared_overlays: rustc_hash::FxHashMap<u64, std::sync::Weak<SharedOverlayGpu>>,
+    /// The chunks of plain points every slot draws from.
+    pub(in crate::scene) point_buffers: point_gpu::PointBuffers,
     /// Shared resident batches, keyed by wire content identity.
     pub wire_buffer_cache: rustc_hash::FxHashMap<
         u64,
@@ -7680,6 +7700,7 @@ impl MultiPipeline {
             gpu_error_streak: 0,
             gpu_clean_frames: 0,
             mesh_batch_cache: Default::default(),
+            point_buffers: Default::default(),
             wire_buffer_cache: rustc_hash::FxHashMap::default(),
             shared_overlays: rustc_hash::FxHashMap::default(),
             hidden_placements: rustc_hash::FxHashMap::default(),
@@ -7715,6 +7736,7 @@ impl iced::widget::shader::Pipeline for MultiPipeline {
             gpu_error_streak: 0,
             gpu_clean_frames: 0,
             mesh_batch_cache: Default::default(),
+            point_buffers: Default::default(),
             wire_buffer_cache: rustc_hash::FxHashMap::default(),
             shared_overlays: rustc_hash::FxHashMap::default(),
             hidden_placements: rustc_hash::FxHashMap::default(),

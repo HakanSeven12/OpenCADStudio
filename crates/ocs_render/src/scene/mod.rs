@@ -5208,7 +5208,13 @@ pub struct RenderCaches {
     /// The latest filtered wire set per viewport. Keep the source weak so
     /// geometry changes can still patch a resident set in place.
     viewport_frozen_member_cache: RefCell<HashMap<Handle, ViewportFrozenWires>>,
+    /// Tables taken from others for display ([`Scene::derived_points`]).
+    derived_points: RefCell<Vec<DerivedPoints>>,
 }
+
+/// The content of a table and the name of a change made to it, and the table
+/// the change gave: `None` when it left the points as they are.
+type DerivedPoints = ((u64, u64), Option<Arc<point_table::PointTable>>);
 
 #[derive(Clone)]
 struct ViewportFrozenWires {
@@ -5305,6 +5311,7 @@ impl RenderCaches {
             frozen_view_hidden: RefCell::new(HashMap::default()),
             stub_expansion_cache: RefCell::new(None),
             viewport_frozen_member_cache: RefCell::new(HashMap::default()),
+            derived_points: RefCell::new(Vec::new()),
         }
     }
 }

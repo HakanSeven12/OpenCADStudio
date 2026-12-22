@@ -236,6 +236,7 @@ impl Scene {
         c.insert_hatch_cache.get_mut().clear();
         c.stub_expansion_cache.get_mut().take();
         c.viewport_frozen_member_cache.get_mut().clear();
+        c.derived_points.get_mut().clear();
         c.frozen_hatch_cache.get_mut().clear();
         c.frozen_wipeout_cache.get_mut().clear();
         c.frozen_image_cache.get_mut().clear();

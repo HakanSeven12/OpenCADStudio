@@ -13,7 +13,7 @@ related: GRADINGTOOLS, CREATECORRIDOR, CREATEFEATURELINES, SURFACEOFFSET
 | **Direction** | Without an alignment, left and right are seen along the start string; the plan preview shows an arrow. **Turned round** runs it the other way. |
 | **Grade** | A typed percent (down is negative), or **Between two strings**: the slope through two strings in the section, worked out at every chainage. The start need not be one of the two. |
 | **Side** | Left, right or both. Left is negative offset. |
-| **Square to** | The alignment, or the start string (a kerb return that runs across the road). |
+| **Square to** | With an alignment: the alignment, or the start string (a kerb return that runs across the road). Without one it is always the start string. |
 | **From / To chainage** | The range; empty is all of it. |
 | **Spacing** | Round chainages; every vertex of the strings in use is worked as well. Empty: the vertices only. |
 | **Smallest gap** | No two chainages closer than this. |
@@ -25,7 +25,7 @@ related: GRADINGTOOLS, CREATECORRIDOR, CREATEFEATURELINES, SURFACEOFFSET
 | **Batter to a surface** | The line where a batter from the new string meets a surface, with cut and fill slopes as 1 in X and how far out to look. |
 | **Table file** | The table as CSV, and as text beside it. |
 
-**Preview** works it out and shows it on the drawing: the new strings dashed, the ends at a gap ringed, the batter dashed, and the cross section at the first chainage, which **<** and **>** step through: the start, the grade strings, the target, the new point. Every gap is listed with its chainages and the reason; **Zoom** goes to it. **Apply** draws, as one undo step.
+**Preview** works it out and shows it on the drawing: the new strings dashed, the ends at a gap ringed, the batter dashed, and the cross section at the first chainage, which **<** and **>** step through: the start, the grade strings, the target, the new point and the batter to the surface. Every gap is listed with its chainages and the reason; **Zoom** goes to it. **Apply** draws, as one undo step.
 
 The same as one line, for scripts and for an AI through the MCP server; the answer is text:
 `EXTENDGRADE START "<string>" [ALIGNMENT "<name>"] [REVERSE YES] (GRADE <%> | GRADEFROM "<string>" GRADETO "<string>") (DISTANCE <d> | TARGET "<string>" [PAST <d>] | FACE1 "<string>" FACE2 "<string>" PAST <d> | GROUND "<surface>" REACH <d>) [SIDE LEFT|RIGHT|BOTH] [SQUARE ALIGNMENT|START] [FROM <ch>] [TO <ch>] [SPACING <d>] [GAP <d>] [CHECK <d>] [MOST <n>] [NAME "<name>"] [LEFTNAME "<name>"] [RIGHTNAME "<name>"] [LAYER "<layer>"] [STRIP YES] [BATTER "<surface>" CUT <x> FILL <x> BATTERREACH <d>] [FILE "<table.csv>"] [REPORT YES]`

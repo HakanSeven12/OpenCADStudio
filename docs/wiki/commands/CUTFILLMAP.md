@@ -15,13 +15,14 @@ The difference is always **To minus From**: positive means the final surface is 
 | **Boundary** | A closed polyline that limits the map. Without one it covers all the ground the two surfaces share. |
 | **Name** | The name of the difference surface. Left empty, "To - From". |
 | **Milling depth** | Moves the zero: a difference of this much counts as nothing to do. |
-| **Tolerance up**, **Tolerance down**, **Same both ways** | Differences from -down to +up are green. Ticked (the start), the one value counts both ways; unticked they differ, for example up 10 and down 20 mm, and either may be 0. A minus may be typed for down. |
+| **Colors** | **Red and blue** (the start), **Mountain and depth** (cut from white near zero down to dark blue, fill from green up to orange) or **Blue and yellow**, for color-blind eyes (cut from a middle grey down to dark blue, fill up to yellow). |
+| **Tolerance up**, **Tolerance down**, **Same both ways** | Differences from -down to +up are green with red and blue, light grey with the other colors. Ticked (the start), the one value counts both ways; unticked they differ, for example up 10 and down 20 mm, and either may be 0. A minus may be typed for down. |
 | **Stepped colors** | Off, the colors fade smoothly from zero to the largest difference. On, each band has one flat color, and the legend has a row for it with its area and volume. |
 | **Step every** | Bands this far apart, counted from zero to both sides as far as the differences go (the green tolerance stays in the middle and the limits stay round). The last band on each side is open. At most 10 bands a side: a smaller step is refused and the command line says which step will do. |
 | **Cut limits** | Instead of a step, the bands below the zero. Any values will do, uneven ones too, such as `20, 50, 200`; a minus may be typed, and the order does not matter. Typed limits win over the step. |
 | **Same for fill**, **Fill limits** | Ticked (the start), the limits count for both sides. Unticked, fill has limits of its own; left empty, all fill beyond the tolerance is one band. |
 | **Leave uncolored** | **Cut side** or **Fill side**: that side gets no color beyond the tolerance. It keeps its legend row (marked not colored), its volume and its labels. |
-| **Red is** | Red where the difference is low (cut), the start, or where it is high (fill). The other side is blue. |
+| **Red is** | With red and blue only: red where the difference is low (cut), the start, or where it is high (fill). The other side is blue. |
 | **Contour every** / **Contours at** | Contour lines besides the zero line, labeled with their difference. |
 | **Labels** | **None**, **East/North grid** (spacing, one number or east and north; rotation; the points fall on whole multiples of the spacing) or **Along an alignment** (every so far in chainage; offsets typed as a list, or every so far out to a width; a chainage range). Left offsets are negative. |
 | **Text height**, **Mark** | How the labels are written. The text height starts as the drawing's. |
@@ -33,7 +34,7 @@ The difference is always **To minus From**: positive means the final surface is 
 **Apply** makes the map and keeps the panel open. Applying again with the same name makes it anew in place of the old one, and one UNDO takes it back.
 
 For scripts, the same as one line. Here every distance is in drawing units, also the differences: `UNIT` only sets how they are shown.
-`CUTFILLMAP FROM "<surface>" TO "<surface>" [NAME "<name>"] [BOUNDARY <handle>] [SHIFT <d>] [TOLERANCE <d> | <up>,<down>] [LIMITS <l,..>] [CUTLIMITS <l,..>] [FILLLIMITS <l,..>] [STEP <d>] [REDHIGH NO|YES] [UNCOLOURED CUT|FILL|BOTH|NONE] [CONTOUREVERY <d>] [CONTOURS <v,..>] [GRID <east>[,<north>]] [ROTATION <degrees>] [ALIGNMENT "<name>" CHAINAGE <d> OFFSETS <o,..> | OFFSETEVERY <d> WIDTH <d>] [START <ch>] [END <ch>] [UNIT M|MM] [DECIMALS <n>] [PLUS YES|NO] [LEVELS YES|NO] [MARK CROSS|TICK|DOT|NONE] [HEIGHT <h>] [LABELCOLOUR MAP|LAYER] [LEGEND YES|NO] [AT <x>,<y>] [CSV "<file>"]`
+`CUTFILLMAP FROM "<surface>" TO "<surface>" [NAME "<name>"] [BOUNDARY <handle>] [SHIFT <d>] [TOLERANCE <d> | <up>,<down>] [LIMITS <l,..>] [CUTLIMITS <l,..>] [FILLLIMITS <l,..>] [STEP <d>] [COLORS REDBLUE|MOUNTAINDEPTH|BLUEYELLOW] [REDHIGH NO|YES] [UNCOLOURED CUT|FILL|BOTH|NONE] [CONTOUREVERY <d>] [CONTOURS <v,..>] [GRID <east>[,<north>]] [ROTATION <degrees>] [ALIGNMENT "<name>" CHAINAGE <d> OFFSETS <o,..> | OFFSETEVERY <d> WIDTH <d>] [START <ch>] [END <ch>] [UNIT M|MM] [DECIMALS <n>] [PLUS YES|NO] [LEVELS YES|NO] [MARK CROSS|TICK|DOT|NONE] [HEIGHT <h>] [LABELCOLOUR MAP|LAYER] [LEGEND YES|NO] [AT <x>,<y>] [CSV "<file>"]`
 
 ## Notes
 - With two tolerance values the first is up (above the zero), the second down: `TOLERANCE 0.01,0.02` is +10 / -20 mm.
@@ -41,6 +42,7 @@ For scripts, the same as one line. Here every distance is in drawing units, also
 - The tolerance row of the legend shows its net volume with its sign. The **Cut** and **Fill** lines count the tolerance band too, each on its own side of the zero, so all the rows together add up to **Net**, and the cut rows alone are less than **Cut** by the cut inside the band.
 - Bands meet exactly at the limits, and a difference of exactly the tolerance, on either end, is within it. For example `TOLERANCE 0.02 CUTLIMITS 0.2` gives four bands: below -200 mm, -200 to -20, within 20, and above +20.
 - A band alone on its side has a middle strength of its color.
+- With **Mountain and depth** the cut nearest the zero is white: on a white sheet it reads as blank, between the grey band and the light blue.
 - The difference surface is a TIN volume surface: it stays in the drawing, and its volumes can be read like any other. It has its own surface style, **Cut and fill map**.
 - Everything is worked out from the triangles themselves: the areas, the volumes and the lines are exact, and the grid only places the labels.
 - The zero line is on the layer `CUTFILL-ZERO`: a 3D polyline at the level of the final surface, carrying the string name `<name> zero` (numbered when there are several), so it can be set out. A wide line a quarter of the text height under it makes it stand out on screen and in print. Where the two surfaces are exactly equal over an area, its outline is drawn and the command line says so.

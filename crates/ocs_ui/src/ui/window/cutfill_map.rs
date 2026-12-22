@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use crate::modules::civil::cutfill_map::{parse, Mark, Measured, Request, NAME};
+use crate::modules::civil::cutfill_map::{parse, Mark, Measured, Request, Scheme, NAME};
 use crate::t;
 use crate::ui::message::Message;
 use crate::ui::style::common::muted_style;
@@ -48,6 +48,7 @@ pub struct State {
     pub stepped: bool,
     pub step: String,
     pub limits: String,
+    pub colors: Scheme,
     /// Used when `same_for_fill` is off; empty: one band.
     pub fill_limits: String,
     /// The limits are for both sides.
@@ -105,6 +106,7 @@ impl Default for State {
             stepped: false,
             step: empty(),
             limits: empty(),
+            colors: Scheme::RedBlue,
             fill_limits: empty(),
             same_for_fill: true,
             cut_plain: false,
@@ -159,6 +161,7 @@ pub enum CutFillMsg {
     CutPlain(bool),
     FillPlain(bool),
     RedHigh(bool),
+    Colors(Scheme),
     ContourEvery(String),
     ContourValues(String),
     Labels(Labels),
@@ -206,6 +209,7 @@ impl State {
             M::CutPlain(v) => self.cut_plain = v,
             M::FillPlain(v) => self.fill_plain = v,
             M::RedHigh(v) => self.red_high = v,
+            M::Colors(v) => self.colors = v,
             M::ContourEvery(v) => self.contour_every = v,
             M::ContourValues(v) => self.contour_values = v,
             M::Labels(v) => self.labels = v,
@@ -294,7 +298,11 @@ impl State {
                 add("STEP", &difference(&self.step));
             }
         }
-        add("REDHIGH", yes(self.red_high));
+        if self.colors == Scheme::RedBlue {
+            add("REDHIGH", yes(self.red_high));
+        } else {
+            add("COLORS", self.colors.keyword());
+        }
         match (self.cut_plain, self.fill_plain) {
             (true, true) => add("UNCOLOURED", "BOTH"),
             (true, false) => add("UNCOLOURED", "CUT"),
@@ -370,6 +378,14 @@ fn msg(m: CutFillMsg) -> Message {
     Message::CutFillMap(m)
 }
 
+fn scheme_name(scheme: Scheme) -> std::borrow::Cow<'static, str> {
+    match scheme {
+        Scheme::RedBlue => t!("Red and blue"),
+        Scheme::MountainDepth => t!("Mountain and depth"),
+        Scheme::BlueYellow => t!("Blue and yellow (color-blind)"),
+    }
+}
+
 fn mark_name(mark: Mark) -> std::borrow::Cow<'static, str> {
     match mark {
         Mark::Cross => t!("Cross"),
@@ -421,6 +437,20 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
         (true, false) => t!("One color for each band, counted from zero. Give the step or the limits."),
         (true, true) => t!("The typed limits are used, not the step."),
     };
+    // Greyed out text where the colors have no red to place.
+    let red_is: Element<'_, Message> = if state.colors == Scheme::RedBlue {
+        row![
+            label("Red is"),
+            form_radio(t!("Low (cut)"), false, Some(state.red_high), |v| msg(M::RedHigh(v))),
+            form_radio(t!("High (fill)"), true, Some(state.red_high), |v| msg(M::RedHigh(v))),
+        ]
+        .spacing(8)
+        .align_y(iced::Center)
+        .into()
+    } else {
+        let low = if state.red_high { t!("High (fill)") } else { t!("Low (cut)") };
+        row![text(t!("Red is")).size(12).width(130).style(muted_style), text(low).size(11).style(muted_style)].spacing(8).align_y(iced::Center).into()
+    };
     let units = row![
         label("Display units"),
         form_radio(t!("Metres"), false, Some(state.millimetres), |v| msg(M::Millimetres(v))),
@@ -450,6 +480,12 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
         .align_y(iced::Center),
         line("Name", "", &state.name, M::Name),
         difference("Milling depth", "", &state.shift, M::Shift),
+        row![
+            label("Colors"),
+            pick_list(Some(state.colors), Scheme::ALL.to_vec(), |s: &Scheme| scheme_name(*s).into_owned()).on_select(|s| msg(M::Colors(s))).text_size(12).width(220),
+        ]
+        .spacing(8)
+        .align_y(iced::Center),
         difference("Tolerance up", "", &state.tolerance, M::Tolerance),
         tolerance_down,
         tick(state.same_both, "Same both ways", M::SameBoth),
@@ -461,13 +497,7 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
         note(t!("Any values will do, uneven ones too, for example 20, 50, 200.")),
         note(bands_note),
         row![label("Leave uncolored"), tick(state.cut_plain, "Cut side", M::CutPlain), tick(state.fill_plain, "Fill side", M::FillPlain)].spacing(8).align_y(iced::Center),
-        row![
-            label("Red is"),
-            form_radio(t!("Low (cut)"), false, Some(state.red_high), |v| msg(M::RedHigh(v))),
-            form_radio(t!("High (fill)"), true, Some(state.red_high), |v| msg(M::RedHigh(v))),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
+        red_is,
         difference("Contour every", "", &state.contour_every, M::ContourEvery),
         difference("Contours at", "", &state.contour_values, M::ContourValues),
         note(t!("The zero line is always drawn.")),
@@ -663,6 +693,17 @@ mod tests {
         assert_eq!(of(&s).unwrap(), (0.0, 0.02));
         s.update(CutFillMsg::Tolerance("-10".into()));
         assert!(of(&s).unwrap_err().contains("tolerance up"));
+    }
+
+    #[test]
+    fn another_choice_of_colors_leaves_red_is_out() {
+        let mut s = State { from: Some("Ground".into()), to: Some("Design".into()), ..panel() };
+        assert!(s.command_line().unwrap().contains("REDHIGH") && !s.command_line().unwrap().contains("COLORS"));
+        for scheme in [Scheme::MountainDepth, Scheme::BlueYellow] {
+            s.update(CutFillMsg::Colors(scheme));
+            assert!(!s.command_line().unwrap().contains("REDHIGH"));
+            assert_eq!(s.request().unwrap().colors, scheme);
+        }
     }
 
     #[test]

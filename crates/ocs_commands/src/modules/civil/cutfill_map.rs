@@ -5,6 +5,7 @@
 //! `CUTFILLMAP FROM "<surface>" TO "<surface>" [NAME "<name>"]
 //! [BOUNDARY <handle>] [SHIFT <d>] [TOLERANCE <d>|<up>,<down>] [LIMITS <l,l,..>]
 //! [CUTLIMITS <l,..>] [FILLLIMITS <l,..>] [STEP <d>] [REDHIGH YES|NO]
+//! [COLORS REDBLUE|MOUNTAINDEPTH|BLUEYELLOW]
 //! [UNCOLOURED CUT|FILL|BOTH|NONE]
 //! [CONTOUREVERY <d>] [CONTOURS <v,v,..>]
 //! [GRID <east>[,<north>]] [ROTATION <degrees>]
@@ -19,6 +20,7 @@
 //! Areas are shown in square metres and volumes in cubic metres. Nothing has a built-in distance: what is not typed is not
 //! drawn (no grid, no contours besides the zero line, no tolerance).
 
+use super::color_schemes::{self, MOUNTAIN_DEPTH};
 use super::conform::{number, words};
 use super::cutfill::alignment::Alignment;
 use super::cutfill::bands::{Bands, Colour, Colours, Side};
@@ -81,6 +83,67 @@ impl Mark {
     }
 }
 
+/// The colours of a map. All have a middle: cut one side of it, fill the other.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Scheme {
+    /// Cut red and fill blue (or swapped), the tolerance green.
+    #[default]
+    RedBlue,
+    /// Cut from white down to dark blue, fill from green up to orange.
+    MountainDepth,
+    /// Cut down to dark blue and fill up to yellow from a middle grey, for
+    /// eyes that mix up red and green.
+    BlueYellow,
+}
+
+/// The tolerance band of the schemes that use green, or are read without it.
+const GREY_BAND: Colour = Colour { red: 200, green: 200, blue: 200 };
+
+impl Scheme {
+    pub const ALL: [Scheme; 3] = [Scheme::RedBlue, Scheme::MountainDepth, Scheme::BlueYellow];
+
+    pub fn keyword(self) -> &'static str {
+        match self {
+            Scheme::RedBlue => "REDBLUE",
+            Scheme::MountainDepth => MOUNTAIN_DEPTH,
+            Scheme::BlueYellow => "BLUEYELLOW",
+        }
+    }
+
+    /// The colour of `side` at `away` from the zero (0 nearest, 1 farthest);
+    /// none for red and blue, which the bands paint themselves.
+    fn colour(self, side: Side, away: f64) -> Option<Color> {
+        let cut = side == Side::Cut;
+        match self {
+            Scheme::RedBlue => None,
+            Scheme::MountainDepth => color_schemes::side_color_at(MOUNTAIN_DEPTH, if cut { color_schemes::Side::Below } else { color_schemes::Side::Above }, away),
+            Scheme::BlueYellow => Some(color_schemes::color_at("BLUEYELLOW", false, if cut { 0.5 - away / 2.0 } else { 0.5 + away / 2.0 })),
+        }
+    }
+}
+
+fn parts(c: Color) -> Colour {
+    match c {
+        Color::Rgb { r, g, b } => Colour { red: r, green: g, blue: b },
+        _ => GREY_BAND,
+    }
+}
+
+/// A scheme's colour as a label can be read in: white darkened and dark blue
+/// lightened, so that neither is lost on the background.
+fn readable(c: Colour) -> Colour {
+    let light = 0.299 * f64::from(c.red) + 0.587 * f64::from(c.green) + 0.114 * f64::from(c.blue);
+    let (to, share) = if light > 170.0 {
+        (0.0, 1.0 - 170.0 / light)
+    } else if light < 90.0 {
+        (255.0, (90.0 - light) / (255.0 - light))
+    } else {
+        return c;
+    };
+    let mix = |v: u8| (f64::from(v) * (1.0 - share) + to * share).round() as u8;
+    Colour { red: mix(c.red), green: mix(c.green), blue: mix(c.blue) }
+}
+
 /// The labels beside an alignment.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Road {
@@ -109,6 +172,7 @@ pub struct Request {
     /// The side gets no colour beyond the tolerance.
     pub cut_plain: bool,
     pub fill_plain: bool,
+    pub colors: Scheme,
     /// Positive (final above initial) is red; else negative is (the start:
     /// cut red, fill blue).
     pub red_high: bool,
@@ -145,6 +209,7 @@ impl Default for Request {
             step: None,
             cut_plain: false,
             fill_plain: false,
+            colors: Scheme::RedBlue,
             red_high: false,
             contour_every: None,
             contour_values: Vec::new(),
@@ -271,6 +336,7 @@ pub fn parse(command_text: &str) -> Result<Request, String> {
                 }
             }
             "STEP" => r.step = Some(positive(&key, &value)?),
+            "COLORS" => r.colors = Scheme::ALL.into_iter().find(|s| s.keyword().eq_ignore_ascii_case(&value)).ok_or("COLORS is REDBLUE, MOUNTAINDEPTH or BLUEYELLOW.")?,
             "REDHIGH" => r.red_high = yes(&key, &value)?,
             "CONTOUREVERY" => r.contour_every = Some(positive(&key, &value)?),
             "CONTOURS" => r.contour_values = list(&key, &value)?,
@@ -470,7 +536,11 @@ pub fn bands(r: &Request, range: (f64, f64), unit: f64) -> Result<Bands, String>
     };
     // The library paints cut red and fill blue.
     let colours = if r.red_high { Colours::default().swapped() } else { Colours::default() };
-    Bands::with_tolerances(&cut, &fill, r.tolerance_down, r.tolerance_up, colours).map_err(|e| e.message().to_string())
+    let mut bands = Bands::with_tolerances(&cut, &fill, r.tolerance_down, r.tolerance_up, colours).map_err(|e| e.message().to_string())?;
+    if r.colors != Scheme::RedBlue {
+        bands.repaint(GREY_BAND, |side, away| r.colors.colour(side, away).map_or(GREY_BAND, parts));
+    }
+    Ok(bands)
 }
 
 fn colour(c: Colour) -> Color {
@@ -650,7 +720,8 @@ pub fn draw(r: &Request, measured: &Measured, bands: &Bands, line: Option<&dyn A
         } else {
             let side = if contour.value > 0.0 { Side::Fill } else { Side::Cut };
             if !r.plain(side) {
-                drawn.common_mut().color = if (contour.value > 0.0) == r.red_high { colour(Colours::default().cut) } else { colour(Colours::default().fill) };
+                let red_blue = if (contour.value > 0.0) == r.red_high { colour(Colours::default().cut) } else { colour(Colours::default().fill) };
+                drawn.common_mut().color = r.colors.colour(side, 1.0).unwrap_or(red_blue);
             }
         }
         entities.push((if zero { LAYER_ZERO } else { LAYER_CONTOURS }, drawn));
@@ -719,7 +790,7 @@ pub fn draw(r: &Request, measured: &Measured, bands: &Bands, line: Option<&dyn A
         }
         let class = &bands.classes()[bands.class_of(value)];
         if r.map_colour && !r.plain(class.side) {
-            let class = colour(class.colour);
+            let class = colour(if r.colors == Scheme::RedBlue { class.colour } else { readable(class.colour) });
             for e in &mut mine {
                 e.common_mut().color = class;
             }
@@ -890,6 +961,12 @@ fn legend(r: &Request, bands: &Bands, q: &Quantities, settings: &TextSettings, r
         if !note.is_empty() {
             texts.push(EntityType::Text(text(note.to_string(), [volumes + height, *y], height, 0.0, false)));
         }
+    }
+    if r.colors == Scheme::MountainDepth && !shown.is_empty() {
+        let mut edge = LwPolyline::new();
+        edge.vertices = [(0.0, top + row), (width, top + row), (width, floor + row), (0.0, floor + row)].iter().map(|&(x, y)| LwVertex::new(Vector2::new(at[0] + x, y))).collect();
+        edge.is_closed = true;
+        boxes.push(EntityType::LwPolyline(edge));
     }
     out.extend(boxes.into_iter().chain(texts).map(|e| (LAYER_LEGEND, e)));
 }

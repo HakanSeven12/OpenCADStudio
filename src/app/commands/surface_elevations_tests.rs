@@ -139,3 +139,21 @@ fn an_edited_surface_is_measured_again() {
     undo(&mut app);
     assert_eq!(ranges_of(&app, top), before);
 }
+
+/// An edit on a surface of given triangles (an import) builds on them
+/// (#5340): the swapped diagonal is drawn, and Undo takes it back.
+#[test]
+fn an_edge_of_given_triangles_is_swapped() {
+    let (mut app, top) = app();
+    let diagonal = |app: &OpenCADStudio, a: (f64, f64), b: (f64, f64)| {
+        let Some(EntityType::Extended(x)) = app.tabs[app.active_tab].scene.session.document.get_entity(top) else { panic!("no surface") };
+        let document::entities::ExtendedEntityData::Arch(arch) = &x.data else { panic!("not civil") };
+        let at = |p: (f64, f64)| Vector3::new(500_000.0 + p.0, 6_900_000.0 + p.1, 10.0 + 0.1 * p.0);
+        arch.tin_surface().unwrap().visible_triangles().any(|t| t.contains(&at(a)) && t.contains(&at(b)))
+    };
+    assert!(diagonal(&app, (0.0, 0.0), (40.0, 40.0)));
+    run(&mut app, &format!("_SURFACEEDIT {:X} W {} {}", top.value(), 500_020.0, 6_900_020.0));
+    assert!(diagonal(&app, (40.0, 0.0), (0.0, 40.0)) && !diagonal(&app, (0.0, 0.0), (40.0, 40.0)));
+    undo(&mut app);
+    assert!(diagonal(&app, (0.0, 0.0), (40.0, 40.0)));
+}

@@ -608,14 +608,12 @@ fn own(
             }
             Ok(())
         }
-        // Inline definitions are checked; a file of them could name files
-        // the adapter never sees.
+        // A file of definitions is confined like a `steps_file` and read
+        // here, so its definitions are checked as inline ones are (#5333).
         "entities_create" | "records_create" => {
-            for field in ["entities_file", "records_file"] {
+            for (field, inline) in [("entities_file", "entities"), ("records_file", "records")] {
                 if request.get(field).is_some_and(|value| !value.is_null()) {
-                    return Err(format!(
-                        "{field} is not available in managed mode: send the definitions inline"
-                    ));
+                    inline_definitions_file(mode, request, field, inline)?;
                 }
             }
             check_keys(request.get("entities").unwrap_or(&Value::Null))?;
@@ -771,6 +769,38 @@ pub(crate) fn confine_field(
         }
         Some(_) => Err(format!("{field} must be text")),
     }
+}
+
+/// Reads the confined file of `field` into the request as its `inline`
+/// array (a JSON array, or an object holding one under `inline`).
+fn inline_definitions_file(
+    mode: &Mode,
+    request: &mut Map<String, Value>,
+    field: &str,
+    inline: &str,
+) -> Result<(), String> {
+    if request.get(inline).is_some_and(|value| !value.is_null()) {
+        return Err(format!("Supply either {inline} or {field}, not both"));
+    }
+    confine_field(mode, request, field)?;
+    let path = request
+        .remove(field)
+        .and_then(|value| value.as_str().map(str::to_string))
+        .unwrap_or_default();
+    let raw = std::fs::read_to_string(&path)
+        .map_err(|error| format!("Could not read {field} '{path}': {error}"))?;
+    let parsed: Value = serde_json::from_str(&raw)
+        .map_err(|error| format!("Invalid JSON in {field} '{path}': {error}"))?;
+    let definitions = match parsed {
+        Value::Array(list) => list,
+        Value::Object(mut map) => match map.remove(inline) {
+            Some(Value::Array(list)) => list,
+            _ => return Err(format!("{field} '{path}' must be a JSON array or an object with a '{inline}' array")),
+        },
+        _ => return Err(format!("{field} '{path}' must be a JSON array or an object with a '{inline}' array")),
+    };
+    request.insert(inline.into(), Value::Array(definitions));
+    Ok(())
 }
 
 /// A plot style is a named style (`monochrome.ctb`, found in the drawing's
@@ -1291,10 +1321,15 @@ mod tests {
         .is_err());
         assert!(check(json!({"op":"entities_create","request_id":"r","entities":[{"type":"Line","start":[0,0,0],"end":[1,0,0]}]})).is_ok());
         assert!(check(json!({"op":"entities_create","request_id":"r","entities":[{"type":"Line","image":{"file_path":"/etc/x"}}]})).is_err());
-        assert!(check(
-            json!({"op":"entities_create","request_id":"r","entities_file":"in/e.json"})
-        )
-        .is_err());
+        // A file in the work folder is read and checked as inline (#5333).
+        std::fs::write(root.join("e.json"), r#"[{"type":"Line","start":[0,0,0],"end":[1,0,0]}]"#).unwrap();
+        std::fs::write(root.join("bad.json"), r#"{"entities":[{"type":"Line","image":{"file_path":"/etc/x"}}]}"#).unwrap();
+        let mut inlined = json!({"op":"entities_create","request_id":"r","entities_file":"e.json"});
+        guard(&mode, inlined.as_object_mut().unwrap(), "me", &mut no_gui).unwrap();
+        assert_eq!(inlined["entities"][0]["type"], "Line");
+        assert!(inlined.get("entities_file").is_none());
+        assert!(check(json!({"op":"entities_create","request_id":"r","entities_file":"bad.json"})).is_err());
+        assert!(check(json!({"op":"entities_create","request_id":"r","entities_file":"../e.json"})).is_err());
         assert!(check(json!({"op":"records_create","request_id":"r","collection":"entities","records":[{"type":"Line"}]})).is_ok());
         assert!(check(json!({"op":"records_create","request_id":"r","collection":"entities","records_file":"in/r.json"})).is_err());
     }

@@ -488,13 +488,11 @@ impl OpenCADStudio {
                     self.dock_ui.dock_title_hover = None;
                     match self.dock_ui.dock.float_rect(panel) {
                         Some(f) => (iced::Vector::new(origin.x - f.x, origin.y - f.y), f.bar),
-                        None => (
-                            iced::Vector::new(
-                                (self.dock_ui.dock.width(panel, self.win_size.0) * 0.5).min(120.0),
-                                14.0,
-                            ),
-                            self.dock_ui.dock.location(panel).map_or(DockSide::Left, |(s, _)| s),
-                        ),
+                        None => {
+                            let side =
+                                self.dock_ui.dock.location(panel).map_or(DockSide::Left, |(s, _)| s);
+                            (self.dock_docked_grab(panel, side, origin), side)
+                        }
                     }
                 } else {
                     (grab, bar)
@@ -915,8 +913,15 @@ impl OpenCADStudio {
             PanelId::ParcelLayoutParameters => self.palettes.parcel_layout.parameters_open = false,
             PanelId::GradingTools => self.dialogs.grading_dialogs.tools.open = false,
             PanelId::GradingVolumeTools => self.dialogs.grading_dialogs.volume.open = false,
-            PanelId::GradingEditor => self.dialogs.grading_dialogs.editor.open = false,
-            PanelId::GradingElevationEditor => self.dialogs.grading_dialogs.elevations.open = false,
+            PanelId::GradingEditor => {
+                self.dialogs.grading_dialogs.editor.open = false;
+                self.grading_editor_closed(id);
+            }
+            PanelId::GradingElevationEditor => {
+                self.dialogs.grading_dialogs.elevations.open = false;
+                self.grading_editor_closed(id);
+                self.elevation_marks();
+            }
             PanelId::CommandHistory => {
                 self.panels_shown.show_command_history = false;
                 self.save_config();
@@ -1025,7 +1030,7 @@ impl OpenCADStudio {
     /// Pallets whose open state only `DockState::reopen` keeps (#4738).
     /// The others have a setting of their own, need a drawing state to
     /// open (Block Editor, a walk, a section), or start a process.
-    pub(crate) const DOCK_REOPENED: [crate::ui::dock::PanelId; 11] = {
+    pub(crate) const DOCK_REOPENED: [crate::ui::dock::PanelId; 16] = {
         use crate::ui::dock::PanelId;
         [
             PanelId::Browser,
@@ -1039,6 +1044,11 @@ impl OpenCADStudio {
             PanelId::QuickCalc,
             PanelId::CreatePoints,
             PanelId::TraverseEditor,
+            PanelId::DesignCenter,
+            PanelId::GradingTools,
+            PanelId::GradingVolumeTools,
+            PanelId::GradingEditor,
+            PanelId::GradingElevationEditor,
         ]
     };
 
@@ -1079,6 +1089,13 @@ impl OpenCADStudio {
                 PanelId::QuickCalc => self.palettes.quick_calc.show = true,
                 PanelId::CreatePoints => self.palettes.points_menu.open = true,
                 PanelId::TraverseEditor => self.palettes.traverse.open = true,
+                PanelId::DesignCenter => self.open_design_center(),
+                PanelId::GradingTools => self.dialogs.grading_dialogs.tools.open = true,
+                PanelId::GradingVolumeTools => self.dialogs.grading_dialogs.volume.open = true,
+                PanelId::GradingEditor => self.dialogs.grading_dialogs.editor.open = true,
+                PanelId::GradingElevationEditor => {
+                    self.dialogs.grading_dialogs.elevations.open = true
+                }
                 _ => {}
             }
         }
@@ -1445,6 +1462,34 @@ impl OpenCADStudio {
             h = h.max(crate::ui::window::quick_calc::float_height().min(avail));
         }
         (self.dock_ui.dock.width(id, self.win_size.0), h)
+    }
+
+    /// Where the pointer holds docked `panel`, pressed at workspace point
+    /// `origin`, once it floats with its title bar on `side`: on that bar, as
+    /// far down as it was pressed on the docked pallet, inside the smaller
+    /// floating frame. Holding it by its middle threw the frame away from
+    /// the pointer (#5349).
+    fn dock_docked_grab(
+        &self,
+        panel: crate::ui::dock::PanelId,
+        side: crate::app::config::DockSide,
+        origin: iced::Point,
+    ) -> iced::Vector {
+        let (w, h) = self.dock_float_size(panel);
+        let half_bar = crate::ui::dock::DOCK_FLOAT_BAR_W * 0.5;
+        let x = match side {
+            crate::app::config::DockSide::Left => half_bar,
+            crate::app::config::DockSide::Right => w + half_bar,
+        };
+        let top = self.dock_shown_group(side).and_then(|gi| {
+            let panels = &self.dock_ui.dock.groups(side)[gi].panels;
+            self.dock_slot_spans(side)
+                .into_iter()
+                .find(|(pos, _, _)| panels.get(*pos) == Some(&panel))
+                .map(|(_, top, _)| top)
+        });
+        let y = top.map_or(14.0, |top| origin.y - top);
+        iced::Vector::new(x, y.clamp(14.0, (h - 14.0).max(14.0)))
     }
 
     /// Where a dragged pallet lands if released at workspace point `p`:

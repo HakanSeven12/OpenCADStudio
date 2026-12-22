@@ -169,6 +169,14 @@ impl SlideState {
             self.closing = None;
         }
     }
+
+    /// Forget the pointer over the panels of a minimized ribbon's popup
+    /// that closed: they go without sending an exit either.
+    pub(super) fn panels_gone(&mut self) {
+        self.over_panel = None;
+        self.footer = None;
+        self.closed(true);
+    }
 }
 
 impl Ribbon {
@@ -193,7 +201,7 @@ impl Ribbon {
     }
 
     /// The open slide-out that is not pinned, if any.
-    fn open_slide_out(&self) -> Option<&'static PanelExtras> {
+    pub(super) fn open_slide_out(&self) -> Option<&'static PanelExtras> {
         let panel = self.open_dropdown.as_deref().and_then(panel_for_dropdown)?;
         (!self.slide_out_pinned(panel.key)).then_some(panel)
     }
@@ -751,7 +759,7 @@ fn slide_out_button(
         .width(cell)
         .height(cell)
         .padding((cell - CELL_ICON) / 2.0);
-    let tip = super::widgets::tool_tip_text(&t!(tool.tool.label), command);
+    let tip = super::widgets::tool_tip_text(&crate::ui::popup::view_direction_popup::tool_label(tool.tool.id, tool.tool.label), command);
     let face: Element<'static, Message> =
         crate::ui::kit::tooltip(face, tip, tooltip::Position::Bottom);
     let face = keytips::anchor_with(|| keytips::item_anchor(panel_id, command), face);

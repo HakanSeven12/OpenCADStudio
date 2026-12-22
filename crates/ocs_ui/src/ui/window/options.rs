@@ -22,6 +22,7 @@ use crate::ui::messages::SaveMsg;
 use crate::ui::messages::GripMsg;
 use crate::ui::messages::PluginMsg;
 use crate::ui::messages::SnapMsg;
+use crate::ui::window::xref_manager::XrefMsg;
 use crate::ui::messages::StatusBarMsg;
 use crate::ui::messages::PanelsMsg;
 use crate::ui::messages::FileOpenMsg;
@@ -83,6 +84,8 @@ pub struct AppPrefs {
     pub cliprompt_lines: i32,
     /// COMMANDLINEFADETIME: how long overlay history lines stay visible, in ms.
     pub commandline_fade_ms: i32,
+    /// XDWGFADECTL: how much references fade (-90..=90; negative is off).
+    pub xref_fade: i32,
     /// AUTOCOMPLETEMODE: typing lists the matching command names.
     pub autocomplete: bool,
     /// CMDDESCRIPTIONS: the list shows each command's description.
@@ -958,6 +961,30 @@ pub fn view_window<'a>(
                 ],
             ),
             Section::new(
+                crate::t!("Fade"),
+                vec![Setting::new(
+                    crate::t!("Xref fading"),
+                    row![
+                        switch(prefs.xref_fade > 0)
+                            .on_toggle(|_| Message::Xref(XrefMsg::FadeToggle)),
+                        slider_value(
+                            slider(
+                                0..=90u8,
+                                prefs.xref_fade.unsigned_abs().min(90) as u8,
+                                |v0| Message::Xref(XrefMsg::FadeSlide(v0)),
+                            )
+                            .on_release(Message::Xref(XrefMsg::FadeCommit))
+                            .style(crate::ui::style::panel_look::slider_style)
+                            .step(1u8),
+                            format!("{}%", prefs.xref_fade.unsigned_abs().min(90)),
+                        ),
+                    ]
+                    .spacing(8)
+                    .align_y(iced::Center),
+                )
+                .var("XDWGFADECTL")],
+            ),
+            Section::new(
                 crate::t!("Lineweight"),
                 vec![
                     Setting::new(
@@ -1202,6 +1229,7 @@ pub fn view_window<'a>(
         };
         let selected_default = rgb8(crate::scene::model::wire_model::WireModel::SELECTED);
         let hover_default = rgb8(crate::scene::model::wire_model::WireModel::HOVER);
+        let trim_default = rgb8(crate::scene::model::wire_model::WireModel::REMOVE);
         let grip_default = [128, 128, 128];
         vec![
             Section::new(
@@ -1366,6 +1394,16 @@ pub fn view_window<'a>(
                             hover_default,
                             crate::ui::messages::UiColor::HoverHighlight,
                             |v| Message::Selection(SelectionMsg::HoverColorChanged(v)),
+                        ),
+                    ),
+                    Setting::new(
+                        crate::t!("Trim highlight color"),
+                        custom_pick(
+                            model_space.trim_highlight_color,
+                            model_space.trim_highlight_rgb,
+                            trim_default,
+                            crate::ui::messages::UiColor::TrimHighlight,
+                            |v| Message::Selection(SelectionMsg::TrimColorChanged(v)),
                         ),
                     ),
                     Setting::new(

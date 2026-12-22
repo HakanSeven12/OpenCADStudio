@@ -419,6 +419,18 @@ pub const HOVER_DWELL_MS: u128 = 500;
 /// The smallest main window; a reported size below it is a minimized one.
 pub const MAIN_WINDOW_MIN: (f32, f32) = (480.0, 320.0);
 
+/// The object Tab, Shift+Tab or Shift+Space lit among those overlapping under
+/// the cursor, with what tells that it is still the one there.
+#[derive(Clone, Copy)]
+struct LitCycle {
+    tab_id: u64,
+    /// The cursor (canvas pixels) the overlapping objects were found at.
+    point: Point,
+    handle: document::Handle,
+    camera_generation: u64,
+    geometry_epoch: u64,
+}
+
 struct SelectionCycle {
     tab_id: u64,
     point: Point,
@@ -911,6 +923,10 @@ pub(crate) struct Lifecycle {
     update_notice_body: Option<String>,
     /// The release file this install can update itself from, when it can.
     update_notice_asset: Option<String>,
+    /// Percent of the update downloaded; `None` when no install runs.
+    update_progress: Option<std::sync::Arc<std::sync::atomic::AtomicU16>>,
+    /// How the last install goes or ended, as the notice shows it.
+    update_status: Option<String>,
     /// Panics that `update_guarded` caught in this session
     /// (`update/panic_guard.rs`).
     #[cfg(not(target_arch = "wasm32"))]
@@ -1436,6 +1452,14 @@ pub(crate) struct FileJobs {
     /// tab id. It starts when the autosave ends.
     #[cfg(not(target_arch = "wasm32"))]
     saves_after_autosave: std::collections::HashMap<u64, PendingNativeThumbnailSave>,
+    /// Drawings closed while their save was still writing, by stable tab
+    /// id: they close once it ends instead of asking to save (#5320).
+    #[cfg(not(target_arch = "wasm32"))]
+    close_when_saved: std::collections::HashSet<u64>,
+    /// Quit asked for while a save was still writing: it goes on once every
+    /// save has ended (#5320).
+    #[cfg(not(target_arch = "wasm32"))]
+    quit_when_saved: bool,
     /// The number of the newest read of an import window (3D Studio
     /// Import, DGN Import, Import PDF); see `ReadTicket`.
     import_window_read: u64,
@@ -1713,8 +1737,8 @@ pub(crate) struct StatusUi {
     /// pointer leaves the root for the opened menu.
     status_menu_tooltip_hidden: bool,
     cycle_badge: Option<(u64, Point)>,
-    /// The overlapping objects under the badge, top first: what Shift+Space
-    /// cycles through.
+    /// The overlapping objects under the badge, top first: what Tab,
+    /// Shift+Tab and Shift+Space cycle through.
     cycle_hits: Vec<document::Handle>,
     /// Which status-bar pills the user has chosen to show (persisted).
     statusbar_config: crate::ui::statusbar::statusbar_config::StatusBarConfig,
@@ -1968,6 +1992,8 @@ pub(crate) struct PendingWork {
     // ── Unsaved-changes dialog ────────────────────────────────────────────
     /// Set when the user tries to close a tab or quit while there are unsaved changes.
     pending_close: Option<PendingClose>,
+    /// The choices and progress of the list of drawings shown at quit.
+    pub(super) quit_list: QuitList,
     pending_block_close: Option<(u64, block_editor::BlockEditContinuation, usize)>,
     /// Stable document ids waiting to be closed by "Close All" or
     /// "Close All Other Drawings". Dirty drawings pause this queue at the
@@ -2233,9 +2259,9 @@ pub(crate) struct SelectionUi {
     /// gathered so far rather than subtract one thing. (#596)
     select_remove_mode: bool,
     cycle_candidates: Option<SelectionCycle>,
-    /// The object Shift+Space lit among those under the cursor (tab, cursor
-    /// point, object): a click there picks it.
-    space_cycle: Option<(u64, Point, document::Handle)>,
+    /// The object the selection cycle lit among those under the cursor: a
+    /// click there picks it.
+    lit_cycle: Option<LitCycle>,
     /// Drawing defaults captured by ADDSELECTED before it adopts the template
     /// object's properties, restored when the launched draw command ends so
     /// ADDSELECTED doesn't permanently change CLAYER / CECOLOR / … (issue #239).
@@ -2861,6 +2887,22 @@ pub(super) struct PendingPluginEmbedPicture {
 }
 
 
+/// The list of open drawings shown when the application quits
+/// (`crate::ui::window::close_drawings`). Every drawing with changes starts
+/// ticked; Apply saves the ticked ones one after the other and drops the
+/// changes of the rest, then quits.
+#[derive(Debug, Clone, Default)]
+pub(super) struct QuitList {
+    /// Drawings the user unticked: Apply drops their changes.
+    pub(super) unticked: std::collections::HashSet<u64>,
+    /// Apply is running.
+    pub(super) applying: bool,
+    /// The drawing whose save Apply started last.
+    pub(super) current: Option<u64>,
+    /// Drawings whose save did not go through during Apply.
+    pub(super) failed: std::collections::HashSet<u64>,
+}
+
 /// What triggered the "unsaved changes" dialog.
 #[derive(Debug, Clone)]
 pub(super) enum PendingClose {
@@ -3011,6 +3053,8 @@ impl OpenCADStudio {
                 update_notice_version: None,
                 update_notice_body: None,
                 update_notice_asset: None,
+                update_progress: None,
+                update_status: None,
                 exit_requested: false,
                 #[cfg(not(target_arch = "wasm32"))]
                 terminating: false,
@@ -3252,6 +3296,10 @@ impl OpenCADStudio {
                 autosave_jobs: std::collections::HashSet::new(),
                 #[cfg(not(target_arch = "wasm32"))]
                 saves_after_autosave: std::collections::HashMap::new(),
+                #[cfg(not(target_arch = "wasm32"))]
+                close_when_saved: std::collections::HashSet::new(),
+                #[cfg(not(target_arch = "wasm32"))]
+                quit_when_saved: false,
                 import_window_read: 0,
                 pending_image_reads: 0,
                 #[cfg(not(target_arch = "wasm32"))]
@@ -3481,6 +3529,7 @@ impl OpenCADStudio {
                 pending_opens: std::collections::VecDeque::new(),
                 pending_startup_script_lines: Vec::new(),
                 pending_close: None,
+                quit_list: QuitList::default(),
                 pending_tab_closes: std::collections::VecDeque::new(),
                 pending_block_close: None,
                 #[cfg(not(target_arch = "wasm32"))]
@@ -3619,7 +3668,7 @@ impl OpenCADStudio {
                 selection_revision_by_tab: rustc_hash::FxHashMap::default(),
                 select_remove_mode: false,
                 cycle_candidates: None,
-                space_cycle: None,
+                lit_cycle: None,
                 add_selected_restore: None,
                 transparent_select: None,
             },
@@ -3903,7 +3952,7 @@ impl OpenCADStudio {
             tab_counter: 0,
             ribbon: Box::new(Ribbon::with_modules(crate::plugin::all_ribbon_modules())),
             recent_thumbs: std::collections::HashMap::new(),
-            command_line: CommandLine::new().with_command_names(commands::command_names()),
+            command_line: CommandLine::new().with_command_names(commands::command_line_names()),
             collapsed_property_sections: rustc_hash::FxHashSet::default(),
             status_bar: StatusBar::new(),
             cursor_pos: Point::ORIGIN,
@@ -4065,6 +4114,7 @@ impl OpenCADStudio {
                         }
                         ocs_plugin_api::dialog::DialogControl::Row { controls, .. }
                         | ocs_plugin_api::dialog::DialogControl::Column { controls, .. }
+                        | ocs_plugin_api::dialog::DialogControl::Sized { controls, .. }
                         | ocs_plugin_api::dialog::DialogControl::Fields { controls, .. }
                         | ocs_plugin_api::dialog::DialogControl::Tabs {
                             pages: controls, ..

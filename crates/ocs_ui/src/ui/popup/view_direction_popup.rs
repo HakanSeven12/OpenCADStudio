@@ -33,6 +33,32 @@ pub fn label_for(eye_dir: glam::Vec3) -> &'static str {
         .map_or("Custom", |(label, _, _)| label)
 }
 
+/// A view's name in the interface language. The six orthographic views
+/// have names of their own: "Top" or "Back" alone also names a margin, a
+/// justification or a button, which a language may word differently.
+pub fn view_name(label: &str) -> String {
+    match label {
+        "Top" => crate::tr!("menu-labels", "view-top"),
+        "Bottom" => crate::tr!("menu-labels", "view-bottom"),
+        "Left" => crate::tr!("menu-labels", "view-left"),
+        "Right" => crate::tr!("menu-labels", "view-right"),
+        "Front" => crate::tr!("menu-labels", "view-front"),
+        "Back" => crate::tr!("menu-labels", "view-back"),
+        _ => t!(label).into_owned(),
+    }
+}
+
+/// A ribbon or menu tool's label in the interface language: the view
+/// tools (`VIEW_TOP`, `-VIEW TOP`) name their view as a view.
+pub fn tool_label(id: &str, label: &'static str) -> std::borrow::Cow<'static, str> {
+    let view = id.starts_with("VIEW_") || id.to_ascii_uppercase().starts_with("-VIEW ");
+    if view {
+        std::borrow::Cow::Owned(view_name(label))
+    } else {
+        t!(label)
+    }
+}
+
 pub fn menu_entries(current: &str) -> Vec<Entry<'static>> {
     let mut entries = Vec::new();
     for (i, &(label, _, option)) in VIEWS.iter().enumerate() {
@@ -55,7 +81,7 @@ pub fn menu_entries(current: &str) -> Vec<Entry<'static>> {
 fn menu_row(label: &'static str, checked: bool, command: String) -> Element<'static, Message> {
     let content = row![
         crate::ui::icons::themed_check_cell(checked),
-        text(t!(label)).size(11),
+        text(view_name(label)).size(11),
     ]
     .spacing(6)
     .align_y(iced::Center);

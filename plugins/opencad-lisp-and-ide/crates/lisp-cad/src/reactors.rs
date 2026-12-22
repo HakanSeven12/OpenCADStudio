@@ -97,6 +97,7 @@ struct Reactor {
     reactions: Vec<(String, Value)>,
     owners: Vec<Value>,
     added: bool,
+    notification: &'static str,
 }
 
 /// Set once any reactor was made: until then the host need not send events at all.
@@ -137,7 +138,12 @@ pub fn wants(event: &str) -> bool {
     REACTORS.with(|r| {
         r.borrow()
             .values()
-            .any(|x| x.added && x.scope == scope && x.reactions.iter().any(|(e, _)| *e == event))
+            .any(|x| {
+                x.added
+                    && (x.scope == scope
+                        || (x.kind != "OBJECT" && x.notification == "ALL-DOCUMENTS"))
+                    && x.reactions.iter().any(|(e, _)| *e == event)
+            })
     })
 }
 
@@ -227,7 +233,12 @@ fn matching(event: &str, keep: impl Fn(&Reactor) -> bool) -> Vec<(u64, Value)> {
     REACTORS.with(|r| {
         r.borrow()
             .iter()
-            .filter(|(_, x)| x.added && x.scope == scope && keep(x))
+            .filter(|(_, x)| {
+                x.added
+                    && (x.scope == scope
+                        || (x.kind != "OBJECT" && x.notification == "ALL-DOCUMENTS"))
+                    && keep(x)
+            })
             .flat_map(|(id, x)| {
                 x.reactions
                     .iter()
@@ -258,8 +269,15 @@ fn run(
             let _guard = CurrentEventGuard;
             call(env, &callback, &args)
         };
-        if let Err(e) = result {
-            errors.push(format!("reactor callback for {event}: {e}"));
+        match result {
+            Ok(_) => {}
+            Err(LispError::ExitWithValue) => {
+                let _ = lisp_core::error::take_exit_value();
+                lisp_core::error::clear_unwind_state();
+            }
+            Err(e) => {
+                errors.push(format!("reactor callback for {event}: {e}"));
+            }
         }
     }
     errors
@@ -354,6 +372,7 @@ fn make(
                 reactions,
                 owners,
                 added: true,
+                notification: "ACTIVE-DOCUMENT-ONLY",
             },
         )
     });
@@ -367,7 +386,12 @@ pub fn register(env: &mut Env) {
         .iter()
         .flat_map(|(_, e)| e.iter())
         .chain(QUIET_EVENTS.iter());
-    for name in types.iter().map(String::as_str).chain(events.copied()) {
+    for name in types
+        .iter()
+        .map(String::as_str)
+        .chain(events.copied())
+        .chain([":ACTIVE-DOCUMENT-ONLY", ":ALL-DOCUMENTS"])
+    {
         let sym = Symbol::new(name);
         env.set_local(sym, Value::Sym(sym));
     }
@@ -490,6 +514,42 @@ pub fn register(env: &mut Env) {
         count(args, 2, 2, "2 (reactor data)")?;
         with_reactor(&args[0], |r| r.data = args[1].clone())?;
         Ok(args[1].clone())
+    });
+    env.def_subr("VLR-BEEP-REACTION", |_args, _| {
+        lisp_core::write_output("\x07");
+        Ok(Value::Nil)
+    });
+    env.def_subr("VLR-TRACE-REACTION", |args, _| {
+        let joined: Vec<String> = args.iter().map(|v| v.to_string()).collect();
+        lisp_core::write_output(&format!("; vlr-trace-reaction: {}\n", joined.join(" ")));
+        Ok(Value::Nil)
+    });
+    env.def_subr("VLR-NOTIFICATION", |args, _| {
+        count(args, 1, 1, "1 (reactor)")?;
+        with_reactor(&args[0], |r| Value::Sym(Symbol::new(r.notification)))
+    });
+    env.def_subr("VLR-SET-NOTIFICATION", |args, _| {
+        count(args, 2, 2, "2 (reactor range)")?;
+        let range: &'static str = match &args[1] {
+            Value::Sym(s) => match s.as_str().trim_start_matches(':').to_ascii_uppercase().as_str() {
+                "ACTIVE-DOCUMENT-ONLY" => "ACTIVE-DOCUMENT-ONLY",
+                "ALL-DOCUMENTS" => "ALL-DOCUMENTS",
+                _ => {
+                    return Err(LispError::TypeError {
+                        expected: "'active-document-only or 'all-documents",
+                        actual: args[1].to_string(),
+                    })
+                }
+            },
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "'active-document-only or 'all-documents",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        with_reactor(&args[0], |r| r.notification = range)?;
+        Ok(args[0].clone())
     });
     env.def_subr("VLR-TYPE", |args, _| {
         count(args, 1, 1, "1 (reactor)")?;

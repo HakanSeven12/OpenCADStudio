@@ -465,6 +465,9 @@ pub struct UserSettings {
     /// LAYLOCKFADECTL: how much objects on locked layers fade (-90..=90;
     /// negative is off).
     pub layer_lock_fade: i32,
+    /// BINDTYPE: how XREF Bind names the reference's symbols (0 Bind:
+    /// `ref$0$name`, 1 Insert: `name`, the host's own taking precedence).
+    pub bind_type: u8,
     /// FILEDIA: file dialogs of commands that have a command-line form.
     pub file_dia: bool,
     /// OLEHIDE: which OLE objects show (0 all, 1 paper space, 2 model space, 3 none).
@@ -612,6 +615,9 @@ pub struct UserSettings {
     /// OSNAPZ: object snaps take the current elevation instead of the
     /// snapped object's Z.
     pub osnap_z: bool,
+    /// PROJMODE: the plane TRIM and EXTEND work in (0 and 1 the current
+    /// UCS, 2 the view).
+    pub proj_mode: i16,
     /// SELECTSIMILARMODE: the properties besides the type that Select
     /// Similar matches (1 colour, 2 layer, 4 linetype, 8 linetype scale,
     /// 16 lineweight, 32 plot style, 64 object style, 128 name).
@@ -1093,6 +1099,7 @@ impl Default for UserSettings {
             selection_cycling: false,
             selection_cycling_mode: None,
             osnap_z: false,
+            proj_mode: 1,
             select_similar_mode: crate::scene::SELECT_SIMILAR_DEFAULT,
             double_click_block_refedit: false,
             double_click_block_attedit: true,
@@ -1130,7 +1137,8 @@ impl Default for UserSettings {
             crop_surface_target: 0,
             traverse: Default::default(),
             hyperlink_options: true,
-            xref_fade: 50,
+            xref_fade: 70,
+            bind_type: 0,
             layer_lock_fade: 50,
             file_dia: true,
             ole_hide: 0,

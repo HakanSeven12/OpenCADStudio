@@ -52,6 +52,41 @@ fn serves_on_tab(tab_id: Option<u64>, payload: &PluginRequest, current_tab_id: u
         || tab_id.is_none_or(|request_tab| request_tab == current_tab_id)
 }
 
+/// Whether a request that comes while the host waits on a call is served
+/// inline. A call with no drawing behind it (tab 0, [`NullHost`]) serves only
+/// what needs none: an answer from it to a request naming a drawing looked
+/// carried out while nothing was (#5421), so that request is refused.
+///
+/// [`NullHost`]: crate::process::NullHost
+fn serves_inline(tab_id: Option<u64>, payload: &PluginRequest, current_tab_id: u64) -> bool {
+    serves_on_tab(tab_id, payload, current_tab_id)
+        || (current_tab_id == 0
+            && matches!(
+                payload,
+                PluginRequest::PushInfo(_)
+                    | PluginRequest::PushOutput(_)
+                    | PluginRequest::PushError(_)
+            ))
+}
+
+/// The error a request for `requested_tab` gets while the host serves
+/// `current_tab_id`; the plugin sends it again once that call returns.
+fn foreign_tab_error(requested_tab: u64, current_tab_id: u64) -> PluginResponse {
+    PluginResponse::Error(if current_tab_id == 0 {
+        format!(
+            "nested plugin request for tab {requested_tab} cannot be served inline \
+             while the host waits on a call with no drawing behind it; send it \
+             again after that call returns"
+        )
+    } else {
+        format!(
+            "nested plugin request for tab {requested_tab} cannot be served inline \
+             while the host dispatches to tab {current_tab_id}; send it again \
+             after that dispatch returns"
+        )
+    })
+}
+
 /// Maximum plugin requests served per `drain_requests` tick: bounds one
 /// host frame's plugin work; the rest stay queued for the next tick.
 const MAX_REQUESTS_PER_DRAIN: usize = 256;
@@ -334,7 +369,7 @@ impl V4Connection {
                     // while paused in an interactive debugger).
                     deadline = Instant::now() + timeout;
                     let current_tab_id = host.tab_id();
-                    if serves_on_tab(tab_id, &payload, current_tab_id) || current_tab_id == 0 {
+                    if serves_inline(tab_id, &payload, current_tab_id) {
                         self.respond_to_plugin_request(host, rid, payload, on_start_interactive)?;
                     } else {
                         // Deferring here causes a cycle: the runner waits for this
@@ -387,7 +422,7 @@ impl V4Connection {
             .collect();
         for (rid, tab_id, payload) in parked {
             let current_tab_id = host.tab_id();
-            if serves_on_tab(tab_id, &payload, current_tab_id) || current_tab_id == 0 {
+            if serves_inline(tab_id, &payload, current_tab_id) {
                 self.respond_to_plugin_request(host, rid, payload, on_start_interactive)?;
             } else {
                 self.refuse_foreign_tab(rid, tab_id, current_tab_id)?;
@@ -406,11 +441,7 @@ impl V4Connection {
         current_tab_id: u64,
     ) -> Result<(), PluginError> {
         let requested_tab = tab_id.expect("an unserviceable foreign-tab request has a tab id");
-        let response = PluginResponse::Error(format!(
-            "nested plugin request for tab {requested_tab} cannot be served inline \
-             while the host dispatches to tab {current_tab_id}; send it again \
-             after that dispatch returns"
-        ));
+        let response = foreign_tab_error(requested_tab, current_tab_id);
         let mut writer = self.shared.writer.lock().unwrap_or_else(|e| e.into_inner());
         let stream = writer.as_mut().ok_or_else(|| {
             PluginError::Io(std::io::Error::new(
@@ -578,7 +609,7 @@ impl V4Connection {
                     served += 1;
                     state.deadline = Instant::now() + state.timeout;
                     let current_tab_id = host.tab_id();
-                    if serves_on_tab(tab_id, &payload, current_tab_id) || current_tab_id == 0 {
+                    if serves_inline(tab_id, &payload, current_tab_id) {
                         if let Err(e) =
                             self.respond_to_plugin_request(host, rid, payload, on_start_interactive)
                         {
@@ -591,11 +622,7 @@ impl V4Connection {
                         // goes on.
                         let requested_tab =
                             tab_id.expect("an unserviceable foreign-tab request has a tab id");
-                        let response = PluginResponse::Error(format!(
-                            "nested plugin request for tab {requested_tab} cannot be served \
-                             while the host dispatches to tab {current_tab_id}; send it again \
-                             after that dispatch returns"
-                        ));
+                        let response = foreign_tab_error(requested_tab, current_tab_id);
                         let mut writer =
                             self.shared.writer.lock().unwrap_or_else(|e| e.into_inner());
                         if let Some(stream) = writer.as_mut() {
@@ -2245,5 +2272,79 @@ mod tests {
             .set_plugin_grips_ref("test.plugin", Vec::new())
             .expect_err("the tail default refuses");
         assert!(error.contains("not supported"), "{error}");
+    }
+
+    /// A notification handler's requests for drawing 1, sent while the host
+    /// waits on a call with no drawing behind it, are refused, not answered
+    /// as if carried out; a command-line message is still served (#5421).
+    #[test]
+    fn a_request_for_a_drawing_is_not_answered_without_one() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        set_test_env();
+        let (host_stream, mut runner_stream) = connect_pair();
+        let handler: Arc<dyn Fn(Option<u64>, PluginNotification) + Send + Sync> =
+            Arc::new(|_, _| {});
+        let conn = V4Connection::new(host_stream, handler, None).unwrap();
+        let (done_tx, done_rx) = mpsc::channel::<()>();
+        let runner = thread::spawn(move || {
+            let HostToPluginV4::Request { id, .. } =
+                recv::<HostToPluginV4>(&mut runner_stream).unwrap()
+            else {
+                panic!("expected GetPrompt")
+            };
+            let mut answers = Vec::new();
+            for (n, payload) in [
+                PluginRequest::QueryEntities { query: "{}".into() },
+                PluginRequest::BeginUndoGroup { label: "x".into() },
+                PluginRequest::RemoveEntities {
+                    handles: vec![Handle::new(0x2A)],
+                },
+                PluginRequest::EndUndoGroup,
+                PluginRequest::PushInfo("note".into()),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let rid = 90 + n as u64;
+                send(
+                    &mut runner_stream,
+                    &PluginToHostV4::Request {
+                        id: rid,
+                        tab_id: Some(1),
+                        payload,
+                    },
+                )
+                .unwrap();
+                match recv::<HostToPluginV4>(&mut runner_stream).unwrap() {
+                    HostToPluginV4::Response { payload, .. } => answers.push(payload),
+                    other => panic!("unexpected: {other:?}"),
+                }
+            }
+            send(
+                &mut runner_stream,
+                &PluginToHostV4::Response {
+                    id,
+                    payload: HostResponse::Bool(true),
+                },
+            )
+            .unwrap();
+            let _ = done_rx.recv_timeout(Duration::from_secs(10));
+            answers
+        });
+        let mut host = crate::process::NullHost::default();
+        conn.call(&mut host, HostRequest::GetPrompt { command_id: 1 }, &mut |_| {})
+            .unwrap();
+        done_tx.send(()).unwrap();
+        let answers = runner.join().unwrap();
+        restore_test_env();
+        let (drawing, message) = answers.split_at(4);
+        assert!(
+            drawing.iter().all(|a| matches!(a, PluginResponse::Error(_))),
+            "a request for drawing 1 was answered as if served: {drawing:?}"
+        );
+        assert!(
+            !matches!(message[0], PluginResponse::Error(_)),
+            "{message:?}"
+        );
     }
 }

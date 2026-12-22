@@ -66,7 +66,7 @@ pub const TRIM_REMOVE_GRAY: [f32; 4] = [0.40, 0.40, 0.40, 0.88];
 pub fn trim_removed_only(wires: Vec<WireModel>) -> Vec<WireModel> {
     let removal_halo = |w: WireModel| {
         if w.color == TRIM_REMOVE_GRAY {
-            w.into_halo(WireModel::REMOVE)
+            w.into_halo(WireModel::remove())
         } else {
             w
         }
@@ -88,7 +88,8 @@ pub fn trim_removed_only(wires: Vec<WireModel>) -> Vec<WireModel> {
         .map(removal_halo)
         .collect();
     out.extend(runs.into_iter().enumerate().map(|(i, run)| {
-        WireModel::solid(format!("trim_rm_{i}"), run, WireModel::REMOVE, false).into_halo(WireModel::REMOVE)
+        let color = WireModel::remove();
+        WireModel::solid(format!("trim_rm_{i}"), run, color, false).into_halo(color)
     }));
     out
 }
@@ -150,6 +151,23 @@ pub fn uncovered_runs(points: &[[f32; 3]], covers: &[&[[f32; 3]]]) -> Vec<Vec<[f
     }
     let points = dense.as_slice();
     let covered: Vec<bool> = points.iter().map(|p| distance(*p) <= tolerance).collect();
+    // A covered neighbour lies up to a step short of the cut: move it along
+    // that step to where the cover stops, so the mark ends at the cut (#5359).
+    let cut = |mut kept: [f32; 3], mut gone: [f32; 3]| {
+        for _ in 0..32 {
+            let mid = [
+                (kept[0] + gone[0]) * 0.5,
+                (kept[1] + gone[1]) * 0.5,
+                (kept[2] + gone[2]) * 0.5,
+            ];
+            if distance(mid) <= tolerance {
+                kept = mid;
+            } else {
+                gone = mid;
+            }
+        }
+        kept
+    };
     let mut runs = Vec::new();
     let mut i = 0;
     while i < points.len() {
@@ -157,13 +175,22 @@ pub fn uncovered_runs(points: &[[f32; 3]], covers: &[&[[f32; 3]]]) -> Vec<Vec<[f
             i += 1;
             continue;
         }
+        let first_gone = i;
         let start = i.saturating_sub(1);
         while i < points.len() && !covered[i] {
             i += 1;
         }
         let end = i.min(points.len() - 1);
         if end > start {
-            runs.push(points[start..=end].to_vec());
+            let mut run = points[start..=end].to_vec();
+            if start < first_gone {
+                run[0] = cut(points[start], points[start + 1]);
+            }
+            if i < points.len() {
+                let last = run.len() - 1;
+                run[last] = cut(points[end], points[end - 1]);
+            }
+            runs.push(run);
         }
     }
     runs

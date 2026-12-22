@@ -32,6 +32,7 @@ pub use crate::ui::messages::ToolScope;
 use crate::ui::messages::ViewportMsg;
 use crate::ui::messages::PaneMsg;
 use crate::ui::messages::ModalMsg;
+use crate::ui::messages::UpdateMsg;
 use crate::ui::command_line::CommandLineMsg;
 use crate::ui::messages::ToolWindowFrameMsg;
 #[cfg(not(target_arch = "wasm32"))]
@@ -345,6 +346,7 @@ impl OpenCADStudio {
         }
         let task = Task::batch([task, self.traverse_sync_tab()]);
         self.traverse_sync_cover();
+        self.design_center_sync_tabs();
         let settled = self.settle_tool_windows();
         #[cfg(not(target_arch = "wasm32"))]
         let settled = if self.present_next_docx_drop() || self.present_next_spreadsheet_drop() {
@@ -617,7 +619,10 @@ impl OpenCADStudio {
     /// The answer of a task tool `kind` started: it runs with the tool swapped
     /// in while it is still open, and as a plain message once it is not.
     pub(crate) fn on_tool_window_task(&mut self, kind: ModalKind, inner: Message) -> Task<Message> {
-        if self.tool_open(kind) {
+        // The end of an update's download needs no window, and must not be
+        // lost to a modal dialog opened while it ran.
+        let own_window = !matches!(inner, Message::Update(UpdateMsg::Installed(_)));
+        if own_window && self.tool_open(kind) {
             self.on_tool_window_msg(kind, inner)
         } else {
             self.update(inner)

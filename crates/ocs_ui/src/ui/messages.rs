@@ -35,6 +35,7 @@ pub enum UiColor {
     /// keep an ACI index when one is picked, else the true colour.
     SelectionHighlight,
     HoverHighlight,
+    TrimHighlight,
     Grip,
     GripHot,
     GripHover,
@@ -1297,6 +1298,8 @@ pub enum SelectionMsg {
     HighlightColorChanged(u8),
     /// Change the hover (rollover) highlight color ACI index (0 = default orange).
     HoverColorChanged(u8),
+    /// Change the TRIM removal highlight color ACI index (0 = default red).
+    TrimColorChanged(u8),
     /// Toggle the solid selection highlight (SELECTIONEFFECT).
     EffectToggled(bool),
     /// Toggle rollover preview while no command is running (SELECTIONPREVIEW bit 1).
@@ -2135,6 +2138,15 @@ pub enum UnsavedDialogMsg {
     Discard,
     /// User clicked "Cancel" in the unsaved-changes dialog.
     Cancel,
+    // ── The list of open drawings shown when the application quits ──
+    /// Tick (save) or untick (discard) the drawing with this document id.
+    Pick(u64, bool),
+    /// Tick every drawing with unsaved changes.
+    SaveAll,
+    /// Untick every drawing with unsaved changes.
+    DiscardAll,
+    /// Save the ticked drawings one after the other, drop the rest, then quit.
+    Apply,
 }
 
 /// STL, STEP and FBX export and OBJ import: the file picked and the job's end: the messages it sends the application.

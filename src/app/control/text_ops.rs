@@ -390,9 +390,12 @@ pub fn replace_mtext_safe(
 
     let mut doc = document::entities::mtext_format::parse_mtext(raw, true);
     let mut total_replaced = 0;
+    // A span holds plain text, where a paragraph break would be stored as
+    // the characters `\P` (#5331): such a replacement goes to the raw path.
+    let breaks_paragraph = raw_replacement.contains("\\P");
 
     // First attempt: replace within individual parsed spans (preserves fine-grained formatting)
-    for para in &mut doc.paragraphs {
+    for para in doc.paragraphs.iter_mut().filter(|_| !breaks_paragraph) {
         for span in &mut para.spans {
             if span.stacking.is_none() {
                 let (new_text, count) =
@@ -1723,6 +1726,13 @@ mod tests {
             replace_mtext_safe(raw1, &matcher1, "Security \nGuard Booth", true);
         assert_eq!(count1, 1);
         assert_eq!(replaced1, "Security \\PGuard Booth");
+
+        // A break in the replacement of a one-line match is a real break (#5331).
+        let matcher = TextMatcher::new("XX".into(), false, false, true);
+        for with in ["\n", "\\P"] {
+            let (replaced, count) = replace_mtext_safe("AAA XX BBB", &matcher, with, true);
+            assert_eq!((replaced.as_str(), count), ("AAA \\P BBB", 1));
+        }
 
         // Test 2: Multiline with complex formatting codes preserved
         let raw2 = "\\pxqc;{\\fCentury Gothic|b1|i0|c0|p34;ACCÈS ET SORTIE\\PMARCHANDISES}";

@@ -1276,6 +1276,7 @@ mod load_read_tests {
             document_id: None,
             origin_document: app.tabs[app.active_tab].id,
             geometry_revision: 0,
+            undo_depth: 0,
             result: json!({}),
             cancelled: false,
             failure: None,

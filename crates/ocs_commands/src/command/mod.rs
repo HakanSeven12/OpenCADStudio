@@ -49,12 +49,14 @@ pub enum HatchEditOperation {
         region: bool,
     },
     BeginAssociate,
-    /// New boundary for the hatch, associative or not: by internal points, or
-    /// by selecting objects first.
+    /// Add boundaries to the hatch: by internal points, or by selecting
+    /// objects first.
     PickBoundary {
         select: bool,
     },
     AssociatePaths(Vec<document::entities::BoundaryPath>),
+    /// Loops added to the hatch's own (Add boundaries, #5376).
+    AddPaths(Vec<document::entities::BoundaryPath>),
     DrawOrderBoundary {
         above: bool,
     },
@@ -4020,6 +4022,11 @@ pub trait HatchPanel {
     /// from. `false` when the command has no such pick (HATCHEDIT).
     fn begin_hatch_inherit(&mut self) -> bool {
         false
+    }
+    /// HATCHEDIT's Remove boundaries: the hatch and the picks made so far,
+    /// so the host can show the hatch without those loops. Default `None`.
+    fn hatch_removal(&self) -> Option<(Handle, &[[f64; 3]])> {
+        None
     }
     /// HATCHEDIT's panel edit: the hatch, the settings the panel opened
     /// with, and the settings it shows now. Default `None`.

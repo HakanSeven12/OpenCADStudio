@@ -241,6 +241,72 @@ pub fn view<'a>(progress: &'a OpenProgress, _now: Instant) -> Element<'a, Messag
     stack![backdrop, centered].width(Fill).height(Fill).into()
 }
 
+/// A small card in the drawing's corner while a save is writing: the
+/// drawing's name and a bar that keeps moving (the writer reports no
+/// fraction). It takes no clicks, so drafting goes on. (#5320)
+pub fn saving_view<'a>(names: &[String], now: Instant) -> Element<'a, Message> {
+    const TRACK: f32 = 220.0;
+    const SLIDER: f32 = 64.0;
+    static EPOCH: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    let elapsed = now.saturating_duration_since(*EPOCH.get_or_init(|| now));
+    // Back and forth across the track once every 1.6 s.
+    let phase = (elapsed.as_secs_f32() / 1.6).fract();
+    let at = (1.0 - (phase * 2.0 - 1.0).abs()) * (TRACK - SLIDER);
+    let slider = container(Space::new().width(SLIDER).height(BAR_TRACK_HEIGHT)).style(
+        |theme: &Theme| container::Style {
+            background: Some(Background::Color(theme.palette().primary.base.color)),
+            border: Border {
+                radius: 3.0.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+    );
+    let track = container(row![Space::new().width(at), slider])
+        .width(TRACK)
+        .height(BAR_TRACK_HEIGHT)
+        .style(|theme: &Theme| container::Style {
+            background: Some(Background::Color(theme.palette().background.strong.color)),
+            border: Border {
+                radius: 3.0.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+    let card = container(
+        column![
+            text(crate::tf!("Saving {}…", names.join(", ")))
+                .size(12)
+                .wrapping(iced::widget::text::Wrapping::None),
+            track,
+        ]
+        .spacing(8),
+    )
+    .padding([10, 14])
+    .style(|theme: &Theme| {
+        let palette = theme.palette();
+        container::Style {
+            background: Some(Background::Color(palette.background.weak.color)),
+            border: Border {
+                color: palette.background.neutral.color,
+                width: 1.0,
+                radius: 6.0.into(),
+            },
+            ..Default::default()
+        }
+    });
+    container(card)
+        .align_right(Fill)
+        .align_bottom(Fill)
+        .padding(iced::Padding {
+            top: 0.0,
+            right: 16.0,
+            bottom: 72.0,
+            left: 0.0,
+        })
+        .into()
+}
+
 #[derive(Debug, Clone)]
 pub struct OpenProgress {
     pub id: u64,

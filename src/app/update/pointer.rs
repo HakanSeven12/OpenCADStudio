@@ -1030,6 +1030,13 @@ impl OpenCADStudio {
                 self.persist_settings_if_changed();
                 Task::none()
             }
+            SelectionMsg::TrimColorChanged(color) => {
+                self.theme.model_space.trim_highlight_color = color;
+                self.theme.model_space.trim_highlight_rgb = None;
+                self.sync_model_space_theme(false);
+                self.persist_settings_if_changed();
+                Task::none()
+            }
             SelectionMsg::HighlightOpacityChanged(opacity) => {
                 self.theme.model_space.selection_highlight_opacity = opacity.clamp(10, 100);
                 self.sync_model_space_theme(false);

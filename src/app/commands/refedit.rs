@@ -432,6 +432,10 @@ impl OpenCADStudio {
             return;
         };
         self.push_undo_snapshot(i, "REFCLOSE");
+        // The working set is erased below, whatever the lock thinks of it: an
+        // object a command made without joining the kept set must still leave
+        // the host space (#5389).
+        self.tabs[i].scene.session.visibility.refedit_lock = false;
         self.command_line
             .push_output(crate::t!("Regenerating model.").as_ref());
         let space = self.tabs[i].scene.current_layout_block_handle_pub();

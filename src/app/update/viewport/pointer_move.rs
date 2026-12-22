@@ -1998,7 +1998,7 @@ impl OpenCADStudio {
                             }
                         }
                         if self.tabs[i].active_ucs.is_none() && !drafted_elevation {
-                            pt.z = 0.0;
+                            pt.z = self.drafting_elevation(i);
                         }
                     }
                     pt
@@ -2206,6 +2206,8 @@ impl OpenCADStudio {
                 })
                 .flatten();
             let snap_started = perf_move.then(Instant::now);
+            // OSNAPZ follows the tab's UCS and elevation (#5366).
+            self.sync_osnap_z_plane(i);
             self.tabs[i].snap_result = if (needs_entity && !entity_pick_takes_points)
                 || is_gathering
                 || needs_structure
@@ -2346,6 +2348,13 @@ impl OpenCADStudio {
                 bounds,
                 Instant::now(),
             );
+            self.snapper.update_apparent_ref(
+                cursor_world,
+                &snap_candidates,
+                view_rot,
+                eye,
+                bounds,
+            );
             let otrack_hit = if axis_lock.is_none() && !is_gathering {
                 self.active_otrack_hit(
                     i,
@@ -2386,6 +2395,23 @@ impl OpenCADStudio {
                     }
                     self.tabs[i].snap_result = Some(par);
                 }
+            }
+            // Extended Apparent Intersection: the first line hovered and the
+            // one under the cursor, met where both would run if extended.
+            // (#5311)
+            if axis_lock.is_none()
+                && !raw_pick
+                && !is_gathering
+                && self.tabs[i].snap_result.is_none()
+                && otrack_hit.is_none()
+            {
+                self.tabs[i].snap_result = self.snapper.extended_apparent_snap(
+                    cursor_world,
+                    &snap_candidates,
+                    view_rot,
+                    eye,
+                    bounds,
+                );
             }
             let snap_tracking_ms = crate::perf::elapsed_ms(snap_tracking_started);
             if perf_move && snap_tracking_ms >= 1.0 {
@@ -2468,7 +2494,7 @@ impl OpenCADStudio {
                     && !drafted_elevation
                     && !snap_keeps_elevation(pull.map(|s| s.snap_type))
                 {
-                    pt.z = 0.0;
+                    pt.z = self.drafting_elevation(i);
                 }
                 pt
             };
@@ -2523,7 +2549,7 @@ impl OpenCADStudio {
                     && self.tabs[i].active_ucs.is_none()
                     && !uses_command_cursor_plane
                 {
-                    pt.z = 0.0;
+                    pt.z = self.drafting_elevation(i);
                 }
                 let locked = !needs_entity
                     && self.tabs[i].active_cmd.is_some()

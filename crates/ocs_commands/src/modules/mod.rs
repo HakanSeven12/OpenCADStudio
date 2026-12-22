@@ -38,6 +38,7 @@ pub mod surface;
 pub mod parametric;
 pub mod table_cell;
 pub mod hatch_editor;
+pub mod image_tab;
 pub mod text_editor;
 pub mod view;
 

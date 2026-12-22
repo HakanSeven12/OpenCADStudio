@@ -1242,6 +1242,8 @@ impl OpenCADStudio {
                 } else {
                     None
                 };
+                // OSNAPZ follows the tab's UCS and elevation (#5366).
+                self.sync_osnap_z_plane(i);
                 let mut snap_hit = if skips_snap {
                     None
                 } else if needs_tan {
@@ -1376,11 +1378,12 @@ impl OpenCADStudio {
                     .as_ref()
                     .and_then(|command| command.cursor_constraint().and_then(|c| c.cursor_plane()))
                     .is_some();
+                let elevation = self.drafting_elevation(i);
                 let clamp_world_xy = self.tabs[i].active_ucs.is_none()
                     && !uses_command_cursor_plane
                     && !snap_keeps_elevation(snap_hit.map(|s| s.snap_type));
                 if clamp_world_xy {
-                    pt.z = 0.0;
+                    pt.z = elevation;
                 }
                 // ORTHO / polar draw from the last point, or in a command's
                 // own plane from the base the command names.
@@ -1406,7 +1409,7 @@ impl OpenCADStudio {
                 if let (Some(dir), Some(base)) = (axis_lock, self.point_input.last_point) {
                     pt = axis_lock_apply(pt, base, dir);
                     if clamp_world_xy {
-                        pt.z = 0.0;
+                        pt.z = elevation;
                     }
                 }
                 // An object pick tests the bare cursor: tracking from the
@@ -1439,7 +1442,7 @@ impl OpenCADStudio {
                     // projection onto Extension.
                     pt = h.aligned;
                     if clamp_world_xy {
-                        pt.z = 0.0;
+                        pt.z = elevation;
                     }
                 } else if axis_lock.is_none()
                     && !free_point
@@ -1480,17 +1483,17 @@ impl OpenCADStudio {
                     let mut u = raw;
                     let clamp_u = self.tabs[i].active_ucs.is_none() && !uses_command_cursor_plane;
                     if clamp_u {
-                        u.z = 0.0;
+                        u.z = elevation;
                     }
                     if let (Some(dir), Some(base)) = (axis_lock, self.point_input.last_point) {
                         u = axis_lock_apply(u, base, dir);
                         if clamp_u {
-                            u.z = 0.0;
+                            u.z = elevation;
                         }
                     } else if let Some(h) = otrack {
                         u = h.aligned;
                         if clamp_u {
-                            u.z = 0.0;
+                            u.z = elevation;
                         }
                     } else if !free_point && !needs_entity_click {
                         if let Some((point, _)) = drafting_base
@@ -2550,15 +2553,11 @@ properties={:.1}ms picked={}",
                         // Gated behind the toggle, so default picking is
                         // unchanged when off.
                         let mut handled_by_cycling = false;
-                        // Shift+Space lit one of the overlapping objects
-                        // under the cursor: the click picks that one.
-                        let space_lit = self
-                            .selection_ui
-                            .space_cycle
-                            .take()
-                            .filter(|&(tab, point, _)| tab == self.tabs[i].id && point == p_full)
-                            .map(|(_, _, handle)| handle);
-                        if let Some(handle) = space_lit {
+                        // Tab or Shift+Space lit one of the overlapping
+                        // objects under the cursor: the click picks that one.
+                        let holds = self.selection_cycle_holds(i, p_full);
+                        let lit = self.selection_ui.lit_cycle.take().filter(|_| holds);
+                        if let Some(crate::app::LitCycle { handle, .. }) = lit {
                             self.tabs[i].scene.set_hover_highlight(None);
                             selection_just_completed = self.commit_point_selection(
                                 i,
@@ -2569,25 +2568,19 @@ properties={:.1}ms picked={}",
                             handled_by_cycling = true;
                         }
                         if !handled_by_cycling && self.selection_ui.selection_cycling == 2 {
-                            let cands: Vec<Handle> = scene::pick::hit_test::click_hits_all(
-                                p,
-                                &click_candidates,
-                                view_rot,
+                            let context = crate::command::PointPickContext {
+                                view: view_rot,
                                 eye,
                                 bounds,
-                                self.tabs[i].scene.lineweights_shown(),
-                                pick_aperture,
-                            )
-                            .into_iter()
-                            .filter_map(Scene::handle_from_wire_name)
-                            .filter(|&h| self.tabs[i].scene.passes_selection_filter(h))
-                            .filter(|&h| !self.tabs[i].scene.session.is_reference_only(h))
-                            .collect();
-                            // An object drawn by several wires (a dimension's
-                            // lines, arrows and text) is one candidate.
-                            let mut seen = std::collections::HashSet::new();
-                            let cands: Vec<Handle> =
-                                cands.into_iter().filter(|h| seen.insert(*h)).collect();
+                                aperture_px: pick_aperture,
+                            };
+                            let cands = self.overlapping_objects(
+                                i,
+                                p,
+                                context,
+                                &click_candidates,
+                                candidate_handles.as_ref(),
+                            );
                             if cands.len() >= 2 {
                                 // Overlap: open the list box at the cursor.
                                 let first = cands[0];

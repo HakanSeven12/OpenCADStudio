@@ -24,7 +24,10 @@ use viewcube_text_atlas::{
     CARDINAL_TILE_START, FACE_TILE_COUNT, TILE_COUNT,
 };
 
-const VIEWCUBE_MSAA_SAMPLES: u32 = 4;
+/// The scene's sample count: 1 where the driver skips empty resolve passes.
+fn viewcube_samples() -> u32 {
+    crate::scene::pipeline::msaa_samples()
+}
 
 // ── ViewCube layout ───────────────────────────────────────────────────────
 pub const VIEWCUBE_PX: u32 = 84; // 30% smaller cube (was 120)
@@ -475,7 +478,7 @@ impl ViewCubeText {
                 bias: wgpu::DepthBiasState::default(),
             }),
             multisample: wgpu::MultisampleState {
-                count: VIEWCUBE_MSAA_SAMPLES,
+                count: viewcube_samples(),
                 mask: !0,
                 alpha_to_coverage_enabled: false,
             },
@@ -1096,6 +1099,7 @@ pub struct ViewCubePipeline {
 
 impl ViewCubePipeline {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
+        crate::scene::pipeline::init_msaa_samples(device);
         let (verts, idxs) = build_geometry();
         let line_verts = surface_edge_lines(&verts, &idxs);
         let (ring_verts, ring_idxs) = build_ring_geometry();
@@ -1220,7 +1224,7 @@ impl ViewCubePipeline {
                 bias: wgpu::DepthBiasState::default(),
             }),
             multisample: wgpu::MultisampleState {
-                count: VIEWCUBE_MSAA_SAMPLES,
+                count: viewcube_samples(),
                 mask: !0,
                 alpha_to_coverage_enabled: false,
             },
@@ -1259,7 +1263,7 @@ impl ViewCubePipeline {
                 bias: wgpu::DepthBiasState::default(),
             }),
             multisample: wgpu::MultisampleState {
-                count: VIEWCUBE_MSAA_SAMPLES,
+                count: viewcube_samples(),
                 mask: !0,
                 alpha_to_coverage_enabled: false,
             },
@@ -1476,13 +1480,20 @@ impl ViewCubePipeline {
         );
         if self.alloc_size != alloc {
             let depth_tex = create_depth_texture(device, alloc);
-            let msaa_tex = create_msaa_texture(device, alloc, self.surface_format);
-            self.targets = Some((
-                depth_tex.create_view(&wgpu::TextureViewDescriptor::default()),
-                msaa_tex.create_view(&wgpu::TextureViewDescriptor::default()),
-            ));
             let resolve_tex = create_resolve_texture(device, alloc, self.surface_format);
             let resolve_view = resolve_tex.create_view(&wgpu::TextureViewDescriptor::default());
+            // Single-sampled, the cube draws straight into the texture the
+            // composite reads, with no resolve pass.
+            let color_view = if viewcube_samples() > 1 {
+                create_msaa_texture(device, alloc, self.surface_format)
+                    .create_view(&wgpu::TextureViewDescriptor::default())
+            } else {
+                resolve_tex.create_view(&wgpu::TextureViewDescriptor::default())
+            };
+            self.targets = Some((
+                depth_tex.create_view(&wgpu::TextureViewDescriptor::default()),
+                color_view,
+            ));
             self.composite_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("vc.composite_bg"),
                 layout: &self.composite_bind_group_layout,
@@ -1618,7 +1629,7 @@ impl ViewCubePipeline {
         };
         self.text
             .render(encoder, msaa_view, depth_view, local_clip);
-        {
+        if viewcube_samples() > 1 {
             let _resolve = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("vc.resolve_pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1683,7 +1694,7 @@ fn create_depth_texture(device: &wgpu::Device, size: Size<u32>) -> wgpu::Texture
             depth_or_array_layers: 1,
         },
         mip_level_count: 1,
-        sample_count: VIEWCUBE_MSAA_SAMPLES,
+        sample_count: viewcube_samples(),
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Depth24PlusStencil8,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
@@ -1704,7 +1715,7 @@ fn create_msaa_texture(
             depth_or_array_layers: 1,
         },
         mip_level_count: 1,
-        sample_count: VIEWCUBE_MSAA_SAMPLES,
+        sample_count: viewcube_samples(),
         dimension: wgpu::TextureDimension::D2,
         format,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,

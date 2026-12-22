@@ -77,5 +77,8 @@ pub fn recv<T: DeserializeOwned>(stream: &mut Stream) -> Result<T, TransportErro
     // `crate::dialog`): reset the per-frame budget, then let the decoders
     // refuse deep/wide payloads instead of overflowing the stack.
     crate::dialog::dialog_decode_frame_begin();
+    // The scene budget is per frame too; it ran on across frames and
+    // refused a reader after 10,000 nodes in all (#5336).
+    crate::scene::scene_decode_frame_begin();
     Ok(bincode::deserialize(&buf)?)
 }

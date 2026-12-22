@@ -107,6 +107,7 @@ mod fileops;
 mod group_display;
 mod hatch_dialogs;
 mod hatch_tab;
+mod image_tab;
 mod hatch_vars;
 mod modemacro;
 pub(in crate::app) use modemacro::diesel;
@@ -255,6 +256,22 @@ pub(crate) fn command_names() -> &'static [&'static str] {
             .chain(app_commands)
             .filter(|name| !name.contains(' '))
             .chain(crate::command::all_registered_command_names())
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        names
+    })
+}
+
+/// What the command line suggests: the commands, and the system variables
+/// typed the same way (HPGAPTOL), which list in their own group (#5373).
+pub(crate) fn command_line_names() -> &'static [&'static str] {
+    static NAMES: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+    NAMES.get_or_init(|| {
+        let mut names: Vec<&'static str> = command_names()
+            .iter()
+            .copied()
+            .chain(crate::modules::registry::system_variables())
             .collect();
         names.sort_unstable();
         names.dedup();
@@ -1672,6 +1689,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "SELECTIONCYCLING",
         "VPCONTROL",
         "OSNAPZ",
+        "PROJMODE",
         "SELECTSIMILARMODE",
         "UCSDETECT",
         "SURFACEASSOCIATIVITY",
@@ -1761,6 +1779,8 @@ inventory::submit!(crate::command::CommandRegistration {
         "CROSSINGAREACOLOR",
         "SELECTIONPREVIEW",
         "SELECTIONPREVIEWLIMIT",
+        "PREVIEWFILTER",
+        "BINDTYPE",
         "GRIPSIZE",
         "GRIPCOLOR",
         "GRIPHOT",

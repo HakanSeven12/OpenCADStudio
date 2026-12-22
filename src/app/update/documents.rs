@@ -982,10 +982,41 @@ impl OpenCADStudio {
             UnsavedDialogMsg::Cancel => {
                 self.pending.pending_close = None;
                 self.pending.pending_tab_closes.clear();
+                self.pending.quit_list = Default::default();
                 self.close_unsaved_dialog_window()
+            }
+            // At quit the dialog is the list of drawings; Save and Don't
+            // Save (S, N, automation) answer for all of them at once.
+            UnsavedDialogMsg::Discard if self.quit_list_shown() => {
+                self.quit_list_tick_all(false);
+                self.apply_quit_list()
+            }
+            UnsavedDialogMsg::Save if self.quit_list_shown() => {
+                self.quit_list_tick_all(true);
+                self.apply_quit_list()
             }
             UnsavedDialogMsg::Discard => self.on_unsaved_dialog_discard(),
             UnsavedDialogMsg::Save => self.on_unsaved_dialog_save(),
+            UnsavedDialogMsg::Pick(tab_id, save) => {
+                if !self.pending.quit_list.applying {
+                    if save {
+                        self.pending.quit_list.unticked.remove(&tab_id);
+                    } else {
+                        self.pending.quit_list.unticked.insert(tab_id);
+                    }
+                }
+                Task::none()
+            }
+            UnsavedDialogMsg::SaveAll => {
+                self.quit_list_tick_all(true);
+                Task::none()
+            }
+            UnsavedDialogMsg::DiscardAll => {
+                self.quit_list_tick_all(false);
+                Task::none()
+            }
+            UnsavedDialogMsg::Apply if self.quit_list_shown() => self.apply_quit_list(),
+            UnsavedDialogMsg::Apply => self.on_unsaved_dialog_save(),
         }
     }
 }
@@ -1883,7 +1914,7 @@ impl OpenCADStudio {
                 // Open is not a palette op — it navigates to the file.
                 if op == crate::ui::window::xref_manager::XrefPaletteOp::Open {
                     self.xref_ui.xref_manager.right_click_select(&id);
-                    self.xref_ui.xref_manager.row_change_path_open = false;
+                    self.xref_ui.xref_manager.row_flyout = Default::default();
                     if let Some(index) = self.xref_ui.xref_manager.row_index(&id) {
                         if let Some(entry) = self.xref_ui.xref_manager.entries.get(index) {
                             if let Some(found) = entry.found_at.clone() {
@@ -1930,13 +1961,13 @@ impl OpenCADStudio {
                 // Attach prompts the file dialog to pick a drawing to attach.
                 if matches!(op, crate::ui::window::xref_manager::XrefPaletteOp::Attach) {
                     self.xref_ui.xref_manager.right_click_select(&id);
-                    self.xref_ui.xref_manager.row_change_path_open = false;
+                    self.xref_ui.xref_manager.row_flyout = Default::default();
                     self.command_line.push_output(crate::t!("XATTACH").as_ref());
                     return self.update(Message::AttachFile(AttachFileMsg::XAttachPick));
                 }
                 // Row-scoped op: select the row first, then run the op.
                 self.xref_ui.xref_manager.right_click_select(&id);
-                self.xref_ui.xref_manager.row_change_path_open = false;
+                self.xref_ui.xref_manager.row_flyout = Default::default();
                 #[cfg(not(target_arch = "wasm32"))]
                 if op == crate::ui::window::xref_manager::XrefPaletteOp::Reload {
                     if let Some(task) = self.start_ifc_menu_reload() {
@@ -1948,12 +1979,12 @@ impl OpenCADStudio {
             }
             XrefMsg::RowPathPick(id) => {
                 self.xref_ui.xref_manager.right_click_select(&id);
-                self.xref_ui.xref_manager.row_change_path_open = false;
+                self.xref_ui.xref_manager.row_flyout = Default::default();
                 self.update(Message::Xref(XrefMsg::PathPick))
             }
             XrefMsg::RowFindReplacePrompt(id) => {
                 self.xref_ui.xref_manager.right_click_select(&id);
-                self.xref_ui.xref_manager.row_change_path_open = false;
+                self.xref_ui.xref_manager.row_flyout = Default::default();
                 let prefill = if let Some(index) = self.xref_ui.xref_manager.row_index(&id) {
                     self.xref_ui.xref_manager.entries.get(index).map_or_else(
                         || "XREF Path Find ".to_string(),
@@ -2004,12 +2035,125 @@ impl OpenCADStudio {
             // The text goes to Find and Replace, which lists where it occurs.
             XrefMsg::FadeToggle => {
                 let fade = self.display_options.xref;
-                self.set_xref_fade(if fade == 0 { 50 } else { -fade });
+                self.set_xref_fade(if fade == 0 { 70 } else { -fade });
                 Task::none()
             }
             // `XrefUi::edit` applied the rest; attaching goes through
             // `update_xref_attach`.
             _ => Task::none(),
+        }
+    }
+}
+
+// ── quit_list ──
+// The list of open drawings shown when the application quits.
+
+impl OpenCADStudio {
+    /// The unsaved dialog shows the list of drawings: a quit is pending in
+    /// the desktop editor (the web editor keeps one question per drawing).
+    pub(in crate::app) fn quit_list_shown(&self) -> bool {
+        cfg!(not(target_arch = "wasm32"))
+            && matches!(self.pending.pending_close, Some(crate::app::PendingClose::Quit))
+    }
+
+    /// The list's lines: every open drawing, block tests and the start page left out.
+    pub(in crate::app) fn quit_list_lines(&self) -> Vec<crate::ui::window::close_drawings::Line> {
+        use crate::ui::window::close_drawings::{Line, State};
+        let list = &self.pending.quit_list;
+        self.tabs
+            .iter()
+            .filter(|tab| !tab.is_start && tab.block_test.is_none())
+            .map(|tab| {
+                let save = !list.unticked.contains(&tab.id);
+                #[cfg(not(target_arch = "wasm32"))]
+                let saving = self.file_jobs.active_save_jobs.contains_key(&tab.id)
+                    && !self.autosave_is_running(tab.id);
+                #[cfg(target_arch = "wasm32")]
+                let saving = false;
+                let state = if saving {
+                    State::Saving
+                } else if !tab.dirty {
+                    State::Saved
+                } else if list.failed.contains(&tab.id) {
+                    State::Failed { save }
+                } else {
+                    State::Unsaved { save }
+                };
+                Line {
+                    id: tab.id,
+                    name: tab.tab_display_name(),
+                    folder: tab
+                        .current_path
+                        .as_deref()
+                        .and_then(|p| p.parent())
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_default(),
+                    state,
+                }
+            })
+            .collect()
+    }
+
+    pub(in crate::app) fn quit_list_tick_all(&mut self, save: bool) {
+        if self.pending.quit_list.applying {
+            return;
+        }
+        self.pending.quit_list.unticked = if save {
+            Default::default()
+        } else {
+            self.tabs
+                .iter()
+                .filter(|tab| tab.dirty && tab.block_test.is_none())
+                .map(|tab| tab.id)
+                .collect()
+        };
+    }
+
+    /// Apply: save the ticked drawings one after the other, then quit.
+    pub(in crate::app) fn apply_quit_list(&mut self) -> Task<Message> {
+        self.pending.quit_list.applying = true;
+        self.pending.quit_list.failed.clear();
+        self.continue_quit_list()
+    }
+
+    /// The next step of Apply: save the next ticked drawing, or quit when
+    /// none is left. A drawing that has a file is saved with the list still
+    /// on screen (its line shows Saving); a new drawing first asks for a name.
+    pub(in crate::app) fn continue_quit_list(&mut self) -> Task<Message> {
+        let Some(idx) = self.next_unsaved_at_quit() else {
+            self.pending.pending_close = None;
+            self.pending.quit_list = Default::default();
+            return Task::batch([self.close_unsaved_dialog_window(), self.exit_app()]);
+        };
+        let tab_id = self.tabs[idx].id;
+        self.pending.quit_list.current = Some(tab_id);
+        self.pending.pending_close = Some(crate::app::PendingClose::Quit);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if !self.tabs[idx].recovery_save_as_required {
+                if let Some(path) = self.tabs[idx].current_path.clone() {
+                    let version = self.tabs[idx].scene.session.document.version;
+                    self.prepare_native_save(idx);
+                    return self.queue_native_save(
+                        idx,
+                        path,
+                        version,
+                        crate::app::SavePurpose::Manual,
+                        crate::app::SaveContinuation::Quit,
+                        false,
+                        true,
+                    );
+                }
+            }
+            self.active_tab = idx;
+            self.save_dialog.save_dialog_for_unsaved = true;
+            let close = self.close_unsaved_dialog_window();
+            let save = self.save_with_default_format(idx);
+            Task::batch([close, save])
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.on_unsaved_dialog_save()
         }
     }
 }

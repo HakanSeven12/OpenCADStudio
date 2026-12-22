@@ -176,6 +176,14 @@ impl Ribbon {
         self.min.backdrop_at = None;
         self.min.dismissed_at = None;
         self.collapsed_open = None;
+        // A slide-out hangs from a panel of the popup: it goes with it, not
+        // left floating over the drawing (#5324).
+        if open {
+            if self.open_slide_out().is_some() {
+                self.close_dropdown();
+            }
+            self.slide.panels_gone();
+        }
         open
     }
 

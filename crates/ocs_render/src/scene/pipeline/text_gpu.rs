@@ -733,7 +733,7 @@ pub fn upload_block_vertices(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     wires: &[crate::scene::model::wire_model::WireModel],
-    depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+    depth_map: &crate::scene::slot_table::DrawDepthMap,
 ) -> Vec<BlockTextGpu> {
     let refs: Vec<&crate::scene::model::wire_model::WireModel> = wires.iter().collect();
     upload_block_vertex_refs(device, queue, &refs, depth_map, None)
@@ -743,7 +743,7 @@ pub fn upload_block_vertex_refs(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     wires: &[&crate::scene::model::wire_model::WireModel],
-    depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+    depth_map: &crate::scene::slot_table::DrawDepthMap,
     tint: Option<[f32; 4]>,
 ) -> Vec<BlockTextGpu> {
     let mut slots = rustc_hash::FxHashMap::default();
@@ -861,7 +861,7 @@ pub fn upload_block_vertex_refs(
 fn text_placement(
     leaf: super::wire_gpu::BlockRef<'_>,
     base: [f64; 3],
-    depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+    depth_map: &crate::scene::slot_table::DrawDepthMap,
 ) -> Option<BlockTextInstance> {
     let instance = leaf.wire.render_instance.as_deref()?;
     let delta = std::array::from_fn::<_, 3, _>(|i| instance.translation[i] - base[i] + leaf.delta[i]);

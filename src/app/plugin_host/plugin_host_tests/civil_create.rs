@@ -222,3 +222,31 @@ fn a_profile_request_that_is_wrong_is_refused_and_changes_nothing() {
         assert_eq!(host.document().entities().count(), before, "{error}");
     }
 }
+
+/// Station equations come with the alignment, and one that cannot be
+/// placed refuses the whole request (#5341).
+#[test]
+fn an_alignment_is_created_with_its_station_equations() {
+    use ocs_plugin_api::host::CivilStationEquation;
+    let mut app = app();
+    let before = app.tabs[0].scene.session.document.entities().count();
+    let mut host = HostSession::new(&mut app, 0);
+    let straight = |along: f64| TableOperation::CivilAlignmentCreateWithEquations {
+        name: "MC02".to_string(),
+        layer: "DESIGN".to_string(),
+        start_station: 100.0,
+        vertices: vec![[E, N], [E, N + 100.0]],
+        first_arc: None,
+        curves: Vec::new(),
+        equations: vec![CivilStationEquation { along, ahead: 130.0, increasing: true }],
+    };
+    let error = host.table_operation(straight(150.0)).unwrap_err();
+    assert!(!error.is_empty());
+    assert_eq!(host.document().entities().count(), before, "nothing is left of a refused request");
+    let handle = host.table_operation(straight(50.0)).unwrap();
+    // 120 is 20 along; past the equation at 50, 160 is 30 more.
+    assert!((point_at(&host, handle, 120.0)[1] - 20.0).abs() < 0.002);
+    assert!((point_at(&host, handle, 160.0)[1] - 80.0).abs() < 0.002);
+    app.undo_steps(1);
+    assert_eq!(app.tabs[0].scene.session.document.entities().count(), before);
+}

@@ -355,8 +355,12 @@ pub fn view<'a>(
         crate::t!("Point Cloud Manager").into_owned(),
         chrome,
     );
+    let lines = lines(state, document, selected);
+    // A button with nothing to fold or unfold shows disabled (#5350).
+    let any_open = lines.iter().any(|line| line.fold == Some(true));
+    let any_folded = lines.iter().any(|line| line.fold == Some(false));
     let mut tree = column![];
-    for line in lines(state, document, selected) {
+    for line in lines {
         let icon = if line.switch.is_some() {
             crate::ui::icons::semantic(line.icon, km::ROW_ICON)
         } else {
@@ -376,15 +380,15 @@ pub fn view<'a>(
     let header = kit::section_bar(
         crate::t!("REGIONS AND SCANS").into_owned(),
         vec![
-            kit::bar_button(
+            kit::bar_button_maybe(
                 crate::ui::icons::MINUS,
                 crate::t!("Collapse all").into_owned(),
-                msg(PcManagerMsg::CollapseAll),
+                any_open.then(|| msg(PcManagerMsg::CollapseAll)),
             ),
-            kit::bar_button(
+            kit::bar_button_maybe(
                 crate::ui::icons::PLUS,
                 crate::t!("Expand all").into_owned(),
-                msg(PcManagerMsg::ExpandAll),
+                any_folded.then(|| msg(PcManagerMsg::ExpandAll)),
             ),
         ],
     );

@@ -1872,6 +1872,33 @@ mod standard_spatial_distance_tests {
     }
 }
 #[cfg(test)]
+/// A surface of given triangles is rebuilt from its snapshot pasted in:
+/// the given diagonal stays until an edit swaps it, and an added vertex
+/// splits the given triangles (#5340).
+#[test]
+fn edits_on_a_pasted_snapshot_swap_its_diagonal_and_split_it() {
+    let point = Vector3::new;
+    let c = [point(0.0, 0.0, 0.0), point(10.0, 0.0, 0.0), point(10.0, 10.0, 10.0), point(0.0, 9.0, 0.0)];
+    let given = vec![vec![[c[0], c[1], c[2]], [c[0], c[2], c[3]]]];
+    let def = |operation| TinDefinition { operation };
+    let drawn = |definitions: &[TinDefinition]| {
+        let pasted: Vec<Vec<Vec<[Vector3; 3]>>> = std::iter::once(given.clone()).chain(definitions[1..].iter().map(|_| Vec::new())).collect();
+        let (mesh, hidden) = build_pasting(definitions, TinCrossingElevation::UseNone, &pasted, 1.0).unwrap();
+        mesh.triangles.iter().zip(hidden).filter(|(_, h)| !h).map(|(t, _)| t.map(|i| mesh.vertices[i])).collect::<Vec<_>>()
+    };
+    let joined = |tris: &[[Vector3; 3]], p: Vector3, q: Vector3| tris.iter().any(|t| t.contains(&p) && t.contains(&q));
+    let kept = drawn(&[def(TinOperation::PasteSurface)]);
+    assert_eq!(kept.len(), 2);
+    assert!(joined(&kept, c[0], c[2]));
+    let swapped = drawn(&[def(TinOperation::PasteSurface), def(TinOperation::SwapEdge(Vector2::new(5.0, 5.0)))]);
+    assert_eq!(swapped.len(), 2);
+    assert!(joined(&swapped, c[1], c[3]) && !joined(&swapped, c[0], c[2]));
+    let split = drawn(&[def(TinOperation::PasteSurface), def(TinOperation::AddVertex(point(6.0, 3.0, 4.0)))]);
+    assert_eq!(split.len(), 4);
+    assert!(joined(&split, c[0], c[2]));
+}
+
+#[cfg(test)]
 #[test]
 fn a_swapped_edge_joins_the_other_two_corners() {
     let point = Vector3::new;

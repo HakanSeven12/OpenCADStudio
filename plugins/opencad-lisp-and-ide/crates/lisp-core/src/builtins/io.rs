@@ -429,6 +429,58 @@ pub fn register(env: &mut Env) {
         }
     });
 
+    // `(findtrustedfile filename)`: delegates to the active `FINDFILE` binding (host-aware when
+    // running inside OpenCAD Studio) so trusted-path lookups resolve identically.
+    env.def_subr("FINDTRUSTEDFILE", |args, env_rc| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1 (filename)", actual: args.len() });
+        }
+        let find_fn = env_rc.borrow().get(&crate::ast::Symbol::new("FINDFILE"));
+        if let Some(f) = find_fn {
+            return crate::eval::apply(&f, args, env_rc);
+        }
+        Ok(Value::Nil)
+    });
+
+    // `(vl-load-all filename)`: loads a LISP file into the active environment (using `FINDFILE`
+    // and `LOAD` so host search paths and encodings apply) and returns `nil`.
+    env.def_subr("VL-LOAD-ALL", |args, env_rc| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1 (filename)", actual: args.len() });
+        }
+        let filename = match &args[0] {
+            Value::Str(s) => s.clone(),
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "filename string",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        let find_fn = env_rc.borrow().get(&crate::ast::Symbol::new("FINDFILE"));
+        let resolved = if let Some(find_fn) = find_fn {
+            match crate::eval::apply(&find_fn, &[Value::Str(filename.clone())], env_rc) {
+                Ok(Value::Str(found)) if !found.is_empty() => found,
+                _ if !filename.ends_with(".lsp") && !filename.ends_with(".lisp") => {
+                    let with_ext = format!("{filename}.lsp");
+                    match crate::eval::apply(&find_fn, &[Value::Str(with_ext)], env_rc) {
+                        Ok(Value::Str(found)) if !found.is_empty() => found,
+                        _ => filename,
+                    }
+                }
+                _ => filename,
+            }
+        } else {
+            filename
+        };
+        let load_fn = env_rc.borrow().get(&crate::ast::Symbol::new("LOAD"));
+        if let Some(f) = load_fn {
+            crate::eval::apply(&f, &[Value::Str(resolved)], env_rc)?;
+            return Ok(Value::Nil);
+        }
+        Err(LispError::Eval("LOAD is not defined".to_string()))
+    });
+
     env.def_subr("READ-CHAR", |args, _| {
         if args.len() > 1 {
             return Err(LispError::WrongArgCount { expected: "0 or 1 ([file-descriptor])", actual: args.len() });

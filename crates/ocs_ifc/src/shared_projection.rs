@@ -89,9 +89,11 @@ fn selected_lines_with_profile(
     profile: ProjectionProfile,
     retain_comparison: bool,
 ) -> Result<ProjectedLines, String> {
-    let plan = model
-        .prepared
-        .prepare_plan(&PlanPreparation {
+    #[cfg(target_arch = "wasm32")]
+    let prepared = model.prepared.local()?;
+    #[cfg(not(target_arch = "wasm32"))]
+    let prepared = &model.prepared;
+    let plan = prepared.prepare_plan(&PlanPreparation {
             cut_elevation_metres: cut,
             depth_metres: depth,
             boundary_margin_metres: 1e-4,

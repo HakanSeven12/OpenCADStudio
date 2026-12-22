@@ -29,6 +29,7 @@ pub fn pick_target(controls: &[DialogControl], id: &str) -> Option<PickTarget> {
         DialogControl::Fields { controls, .. }
         | DialogControl::Row { controls, .. }
         | DialogControl::Column { controls, .. }
+        | DialogControl::Sized { controls, .. }
         | DialogControl::Tabs {
             pages: controls, ..
         }
@@ -201,6 +202,7 @@ pub fn find_choice_option_in_controls(
             }
             DialogControl::Row { controls: sub, .. }
             | DialogControl::Column { controls: sub, .. }
+            | DialogControl::Sized { controls: sub, .. }
             | DialogControl::Fields { controls: sub, .. }
             | DialogControl::Tabs { pages: sub, .. }
             | DialogControl::Popup { controls: sub, .. } => {
@@ -223,6 +225,7 @@ pub fn is_listbox_multi_select(controls: &[DialogControl], control_id: &str) -> 
             } if id == control_id => return *multi_select,
             DialogControl::Row { controls: sub, .. }
             | DialogControl::Column { controls: sub, .. }
+            | DialogControl::Sized { controls: sub, .. }
             | DialogControl::Fields { controls: sub, .. }
             | DialogControl::Tabs { pages: sub, .. }
             | DialogControl::Popup { controls: sub, .. } => {
@@ -264,6 +267,7 @@ pub fn collect_svg_handles(
             DialogControl::Fields { controls, .. }
             | DialogControl::Row { controls, .. }
             | DialogControl::Column { controls, .. }
+            | DialogControl::Sized { controls, .. }
             | DialogControl::Tabs {
                 pages: controls, ..
             }

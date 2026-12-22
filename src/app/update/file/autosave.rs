@@ -674,6 +674,18 @@ impl OpenCADStudio {
 
     /// Remove the autosave recovery files, then quit the application.
     pub(in crate::app) fn exit_app(&mut self) -> Task<Message> {
+        // A save still writing finishes first; the quit goes on from
+        // `close_after_save` (#5320).
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.tabs.iter().any(|tab| self.manual_save_running(tab.id)) {
+            if !self.file_jobs.quit_when_saved {
+                self.file_jobs.quit_when_saved = true;
+                self.command_line.push_info(
+                    crate::t!("Open CAD Studio closes when the save finishes.").as_ref(),
+                );
+            }
+            return Task::none();
+        }
         self.cleanup_autosaves();
         self.lifecycle.exit_requested = true;
         self.quit()

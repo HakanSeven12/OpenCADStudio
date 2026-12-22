@@ -603,6 +603,24 @@ pub enum DialogControl {
         controls: Vec<DialogControl>,
         width: Option<f32>,
     },
+    /// A column of controls with a width of its own (API v84, #5418): a
+    /// fixed width in pixels, or a share of the width its `Row` has left
+    /// after its other children (`Fill(1)` beside `Fill(2)` takes a third).
+    /// Wrap one control in it to size that control.
+    Sized {
+        #[serde(deserialize_with = "budgeted_controls")]
+        controls: Vec<DialogControl>,
+        width: ControlWidth,
+    },
+}
+
+/// The width of a [`DialogControl::Sized`].
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum ControlWidth {
+    /// This many pixels.
+    Fixed(f32),
+    /// This share (at least 1) of the width the enclosing row has left.
+    Fill(u16),
 }
 
 /// Whether `controls` hold a [`DialogControl::Popup`], at any depth.
@@ -611,6 +629,7 @@ fn holds_popup(controls: &[DialogControl]) -> bool {
         DialogControl::Popup { .. } => true,
         DialogControl::Row { controls, .. }
         | DialogControl::Column { controls, .. }
+        | DialogControl::Sized { controls, .. }
         | DialogControl::Fields { controls, .. }
         | DialogControl::Tabs {
             pages: controls, ..
@@ -977,7 +996,8 @@ impl DialogControl {
             Self::InfoText { .. }
             | Self::StyledText { .. }
             | Self::Row { .. }
-            | Self::Column { .. } => None,
+            | Self::Column { .. }
+            | Self::Sized { .. } => None,
             Self::Label { id, .. }
             | Self::Svg { id, .. }
             | Self::Text { id, .. }
@@ -1031,6 +1051,11 @@ impl DialogControl {
             align_h: None,
             align_v: None,
         }
+    }
+
+    /// `controls` in a column of `width` (see [`Self::Sized`]).
+    pub fn sized(width: ControlWidth, controls: Vec<DialogControl>) -> Self {
+        Self::Sized { controls, width }
     }
 }
 
@@ -2428,6 +2453,22 @@ mod tests {
         let back: DialogControl = bincode::deserialize(&bytes).expect("deserialize control");
         assert_eq!(back, area);
         assert_eq!(back.id(), Some("note"));
+    }
+
+    /// API v84: a sized column appends at the control wire tail (tag 31)
+    /// and round-trips over bincode.
+    #[cfg(feature = "host")]
+    #[test]
+    fn sized_v84_wire_tail_is_pinned() {
+        let tag = |bytes: &[u8]| u32::from_le_bytes(bytes[..4].try_into().expect("variant tag"));
+        for width in [ControlWidth::Fixed(120.0), ControlWidth::Fill(2)] {
+            let sized = DialogControl::sized(width, vec![DialogControl::row(vec![])]);
+            let bytes = bincode::serialize(&sized).expect("serialize control");
+            assert_eq!(tag(&bytes), 31);
+            let back: DialogControl = bincode::deserialize(&bytes).expect("deserialize control");
+            assert_eq!(back, sized);
+            assert_eq!(back.id(), None);
+        }
     }
 
     /// API v79: the popup appends at the control wire tail (tag 30) and

@@ -56,6 +56,16 @@ const OUTSIDE: &str = "Outside mode - Objects outside boundary will be hidden.";
 const INSIDE: &str = "Inside mode - Objects inside boundary will be hidden.";
 const BOUNDARY: &str = "Specify clipping boundary or select invert option:";
 
+/// A picked LWPOLYLINE's vertices in world coordinates: they are stored in
+/// its OCS, which a (0,0,-1) normal mirrors in X.
+pub(crate) fn lwpolyline_world_points(pl: &document::entities::LwPolyline) -> Vec<DVec3> {
+    let plane = crate::entities::curve::ocs_plane(pl.normal, pl.elevation);
+    pl.vertices
+        .iter()
+        .map(|v| DVec3::from(plane.point_at([v.location.x, v.location.y])))
+        .collect()
+}
+
 impl PdfClipCommand {
     pub fn new() -> Self {
         Self::for_kind(UnderlayType::Pdf)
@@ -167,6 +177,15 @@ impl PdfClipCommand {
         command.handle = handle;
         command.underlay = Some(underlay);
         command.step = Step::Option;
+        let first = command.option("N");
+        (command, first)
+    }
+
+    /// A new boundary for an image already chosen (the Image tab's Create
+    /// Clipping Boundary): the New boundary branch at once. Returns the
+    /// command and the result of its first step.
+    pub fn new_image_boundary(handle: Handle, image: RasterImage) -> (Self, CmdResult) {
+        let mut command = Self::for_image(handle, image);
         let first = command.option("N");
         (command, first)
     }
@@ -402,13 +421,7 @@ impl CadCommand for PdfClipCommand {
             },
             Step::Polyline => match picked {
                 Some(EntityType::LwPolyline(pl)) if pl.vertices.len() >= 3 => {
-                    let z = pl.elevation;
-                    let world: Vec<DVec3> = pl
-                        .vertices
-                        .iter()
-                        .map(|v| DVec3::new(v.location.x, v.location.y, z))
-                        .collect();
-                    self.apply_boundary(&world, false)
+                    self.apply_boundary(&lwpolyline_world_points(&pl), false)
                 }
                 _ => CmdResult::ReportError("Invalid object selected.".to_string()),
             },

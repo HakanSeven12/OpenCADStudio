@@ -78,6 +78,17 @@ pub(super) fn prepare(bytes: &[u8], label: &str, mode: Mode<'_>) -> Result<Loade
 }
 
 pub(super) fn finish(bytes: &[u8], (model, diagnostics): Loaded) -> Result<PlanModel, String> {
+    #[cfg(target_arch = "wasm32")]
+    let model = crate::preview::web::Prepared::Local(Box::new(model));
+    finish_model(bytes, model, diagnostics)
+}
+
+pub(crate) fn finish_model(
+    bytes: &[u8],
+    #[cfg(not(target_arch = "wasm32"))] model: bim_drawing_ifc::PreparedIfc,
+    #[cfg(target_arch = "wasm32")] model: crate::preview::web::Prepared,
+    diagnostics: Vec<(String, String)>,
+) -> Result<PlanModel, String> {
     let mut warnings = Vec::new();
     for (code, message) in diagnostics {
         if code == "ifc.geometry_diagnostics" {

@@ -197,6 +197,14 @@ pub(crate) const APP_VARS: &[AppVar] = &[
         run: setvar_selectionpreviewlimit,
     },
     AppVar {
+        names: &["PREVIEWFILTER"],
+        run: setvar_previewfilter,
+    },
+    AppVar {
+        names: &["BINDTYPE"],
+        run: setvar_bindtype,
+    },
+    AppVar {
         names: &["GRIPSIZE"],
         run: setvar_gripsize,
     },
@@ -1479,6 +1487,47 @@ fn setvar_crossingareacolor(
     }
 }
 
+/// BINDTYPE.
+fn setvar_bindtype(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    match &value {
+        Some(v) => match v.parse::<u8>() {
+            Ok(kind @ 0..=1) => {
+                app.prefs.bind_type = kind;
+                Ok((format!("BINDTYPE = {kind}"), true))
+            }
+            _ => Err("SETVAR: integer from 0 to 1 required.".into()),
+        },
+        None => Ok((format!("BINDTYPE = {}", app.prefs.bind_type), false)),
+    }
+}
+
+/// PREVIEWFILTER.
+fn setvar_previewfilter(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    match &value {
+        Some(v) => match v.parse::<u8>() {
+            Ok(bits @ 0..=63) => {
+                app.theme.model_space.preview_filter = bits;
+                Ok((format!("PREVIEWFILTER = {bits}"), true))
+            }
+            _ => Err("SETVAR: integer from 0 to 63 required.".into()),
+        },
+        None => Ok((
+            format!("PREVIEWFILTER = {}", app.theme.model_space.preview_filter),
+            false,
+        )),
+    }
+}
+
 /// SELECTIONPREVIEW.
 fn setvar_selectionpreview(
     app: &mut OpenCADStudio,
@@ -1880,6 +1929,10 @@ pub(crate) const COMMAND_VARS: &[CommandVar] = &[
     CommandVar {
         names: &["OSNAPZ"],
         run: setvar_osnapz,
+    },
+    CommandVar {
+        names: &["PROJMODE"],
+        run: setvar_projmode,
     },
     CommandVar {
         names: &["SELECTIONCYCLING"],
@@ -2782,6 +2835,42 @@ fn setvar_osnapz(
         }
         Some(None) => {
             let (min, max) = (0, 1);
+            app.command_line.push_rejection(&crate::tf!(
+                "Requires an integer between {min} and {max}."
+            ));
+            app.command_line.push_output(&prompt);
+            app.pending.pending_setvar = Some(name.clone());
+        }
+        None => {
+            app.command_line.push_output(&prompt);
+            app.pending.pending_setvar = Some(name.clone());
+        }
+    }
+    Some(app.finish_dispatch(cmd))
+}
+
+/// PROJMODE: 0 and 1 the current UCS, 2 the view (TRIM, EXTEND).
+fn setvar_projmode(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    let current = app.prefs.proj_mode;
+    let prompt = crate::ui::command_line::value_prompt("PROJMODE", &current);
+    match value
+        .as_deref()
+        .map(|v| v.trim().parse::<i16>().ok().filter(|v| (0..=2).contains(v)))
+    {
+        Some(Some(mode)) => {
+            if app.prefs.proj_mode != mode {
+                app.prefs.proj_mode = mode;
+                app.persist_settings_if_changed();
+            }
+        }
+        Some(None) => {
+            let (min, max) = (0, 2);
             app.command_line.push_rejection(&crate::tf!(
                 "Requires an integer between {min} and {max}."
             ));

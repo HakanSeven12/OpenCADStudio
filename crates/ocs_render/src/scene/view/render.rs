@@ -272,10 +272,10 @@ pub struct ViewportData {
     /// See `Scene::draw_depth_generation`. Cached uploads that bake a depth are
     /// only reusable while this is unchanged.
     pub(in crate::scene) draw_depth_generation: u64,
-    pub(in crate::scene) draw_depths: std::sync::Weak<rustc_hash::FxHashMap<u64, [f32; 2]>>,
+    pub(in crate::scene) draw_depths: std::sync::Weak<crate::scene::slot_table::DrawDepthMap>,
     /// Keeps `draw_depths` alive for off-screen async captures even if the
     /// live scene mutates or closes before the worker thread prepares.
-    pub(in crate::scene) _draw_depths_copy: Option<Arc<rustc_hash::FxHashMap<u64, [f32; 2]>>>,
+    pub(in crate::scene) _draw_depths_copy: Option<Arc<crate::scene::slot_table::DrawDepthMap>>,
     pub(in crate::scene) hatches: Arc<Vec<HatchModel>>,
     /// Wipeout fills — rendered in a separate pass AFTER wires.
     pub(in crate::scene) wipeout_hatches: Arc<Vec<HatchModel>>,
@@ -308,6 +308,10 @@ pub struct ViewportData {
     /// viewport this frame — bypasses the scene-render cache even if the
     /// signature is unchanged. Consumed (reset) in `prepare`.
     pub(in crate::scene) force_rasterize: bool,
+    /// Draw every mesh at its full level of detail, whatever its size on
+    /// the target: a plot's raster under vector edges taken from the exact
+    /// geometry.
+    pub(in crate::scene) full_mesh_detail: bool,
     /// Header.fill_mode (FILLMODE): when false, hatch / wipeout / face3d-fill
     /// uploads short-circuit so the renderer draws only wireframe.
     pub(in crate::scene) fill_mode: bool,
@@ -592,6 +596,21 @@ impl Primitive {
         h.finish().max(1)
     }
 
+    /// Prepare the viewport drawn as render instance `instance_id` for a
+    /// plot that draws its solids' edges as vectors over its raster: every
+    /// mesh at full detail, so faces and edges meet, and without the edges
+    /// and silhouettes the visual style would rasterize under the vectors.
+    /// False when the frame has no such viewport.
+    pub fn plot_with_vector_edges(&mut self, instance_id: u64) -> bool {
+        let Some(vp) = self.viewports.iter_mut().find(|vp| vp.instance_id == instance_id) else {
+            return false;
+        };
+        vp.full_mesh_detail = true;
+        vp.show_3d_edges = false;
+        vp.display_silhouette = false;
+        true
+    }
+
     /// Headless off-screen equivalent of [`shader::Primitive::prepare`] that
     /// leaves global GUI HiDPI scale and GPU status counters untouched.
     #[cfg(not(target_arch = "wasm32"))]
@@ -701,6 +720,7 @@ impl Primitive {
             pipeline.shared_overlays.clear();
             pipeline.text_atlas = None;
             pipeline.analytic_base = None;
+            pipeline.analytic_base_unshared = None;
             pipeline.mesh_batch_cache.clear();
             pipeline.block_geometry.clear();
             pipeline.wire_lod.clear();
@@ -2288,6 +2308,9 @@ retained_contributors={}",
             }
             inner.cached_mesh_content_id = vp.wire_content_id;
             inner.select_mesh_lods();
+            if vp.full_mesh_detail {
+                inner.draw_full_mesh_detail();
+            }
             // Selection / hover highlight overlay — tinted copies of just the
             // picked solids, rebuilt only when the highlight set (or geometry)
             // changes. Drawn over the static batch so the base never re-packs.
@@ -2407,8 +2430,11 @@ retained_contributors={}",
                     inner.analytic_key = from_base;
                     inner.analytic_own = true;
                 }
+                let base_unshared = pipeline.analytic_base_unshared == Some(base_want);
                 if let Some(hidden) = base.hidden.as_ref().filter(|_| {
-                    inner.analytic_key != from_base && crate::scene::pipeline::analytic_patch_enabled()
+                    inner.analytic_key != from_base
+                        && !base_unshared
+                        && crate::scene::pipeline::analytic_patch_enabled()
                 }) {
                     if pipeline.analytic_base.as_ref().is_none_or(|(key, _)| *key != base_want) {
                         if inner.analytic_key != base_want || inner.analytic_own {
@@ -2441,7 +2467,20 @@ retained_contributors={}",
                             inner.partition_depth_generation = vp.draw_depth_generation;
                         }
                         // Built here or by this slot's arena build just now.
-                        pipeline.analytic_base = inner.take_analytic().map(|uploads| (base_want, uploads));
+                        let taken = inner.take_analytic();
+                        if taken.is_none() {
+                            // No placements were recorded (several arenas, or
+                            // split curve uploads), so there is nothing to copy:
+                            // the slot now holds the base's uploads under its old
+                            // key. Build this view's own set below instead, and
+                            // stop every view from building the base again each
+                            // frame, which also restarted the block levels of
+                            // detail and so asked for the next frame.
+                            pipeline.analytic_base_unshared = Some(base_want);
+                            inner.analytic_key = u64::MAX;
+                            inner.analytic_own = false;
+                        }
+                        pipeline.analytic_base = taken.map(|uploads| (base_want, uploads));
                     }
                     let copied = pipeline
                         .analytic_base
@@ -2834,7 +2873,7 @@ impl Primitive {
         queue: &iced::wgpu::Queue,
         vp: &ViewportData,
         wires: &[WireModel],
-        draw_depths: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        draw_depths: &crate::scene::slot_table::DrawDepthMap,
         lent: Option<crate::scene::pipeline::LentArena<'_>>,
         arena_content: u64,
     ) -> (bool, bool) {
@@ -3446,6 +3485,11 @@ pub(in crate::scene) struct PhysicalViewport {
 }
 
 impl PhysicalViewport {
+    /// The target pixel the viewport's own textures start at.
+    pub(in crate::scene) fn surface_origin(&self) -> [u32; 2] {
+        [self.surface.x, self.surface.y]
+    }
+
     /// The fraction of a pixel the frame is drawn at, as bits.
     fn origin_bits(&self) -> [u32; 2] {
         [self.raster.x.to_bits(), self.raster.y.to_bits()]
@@ -6105,6 +6149,7 @@ pub fn adapt_to_bg(color: [f32; 4], bg: [f32; 4]) -> [f32; 4] {
         [1.0, 1.0, 1.0, color[3]]
     } else if let Some([r, g, b]) =
         crate::display::screen_palette::for_background([color[0], color[1], color[2]], lum > 0.5)
+            .or_else(|| crate::display::screen_palette::index_250_for([color[0], color[1], color[2]], lum))
     {
         [r, g, b, color[3]]
     } else {
@@ -6121,7 +6166,7 @@ pub fn resolve_rules_for_bg(wires: &mut [WireModel], bg: [f32; 4]) {
         let (_, rule) = crate::scene::pipeline::wire_gpu::bg_rule_of(wire, wire.color);
         if rule == 2.0 {
             wire.color = bg;
-        } else if rule == 1.0 {
+        } else if crate::scene::pipeline::wire_gpu::rule_adapts(rule) {
             let raw = wire.bg_adapt.as_deref().map_or(wire.color, |adapt| adapt.raw_color);
             wire.color = adapt_to_bg(raw, bg);
         }
@@ -6139,7 +6184,7 @@ pub fn resolve_rules_for_bg(wires: &mut [WireModel], bg: [f32; 4]) {
         }
         let geom = std::sync::Arc::make_mut(&mut wire.geom);
         for (vertex, (raw, rule)) in geom.text_verts.iter_mut().zip(rules) {
-            if rule == 1.0 {
+            if crate::scene::pipeline::wire_gpu::rule_adapts(rule) {
                 vertex.color = adapt_to_bg(raw, bg);
             }
         }
@@ -6200,7 +6245,7 @@ impl Scene {
         wires: &[WireModel],
         wire_content_id: u64,
         source_key: u64,
-        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
     ) -> std::sync::Arc<Vec<crate::scene::pipeline::text_gpu::TextVertex>> {
         self.gather_shown_text_verts(wires, wire_content_id, source_key, None, depth_map)
     }
@@ -6221,7 +6266,7 @@ impl Scene {
         wire_content_id: u64,
         source_key: u64,
         hidden: Option<&rustc_hash::FxHashSet<Handle>>,
-        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
     ) -> std::sync::Arc<Vec<crate::scene::pipeline::text_gpu::TextVertex>> {
         use std::sync::Arc;
         let limit = self.text_cache_limit();
@@ -7901,6 +7946,7 @@ impl Scene {
         Some(ViewportData {
             instance_id,
             force_rasterize,
+            full_mesh_detail: false,
             wires: Arc::downgrade(&all_wires),
             _wires_copy: (!self.is_resident_wire_set(&all_wires)).then(|| Arc::clone(&all_wires)),
             arena_base,

@@ -1,5 +1,5 @@
 // Serve a Trunk build including its worker, then run with Playwright installed:
-// node docs/automation/web_ifc_preview.cjs http://127.0.0.1:8080/app/
+// node docs/automation/web_ifc_preview.cjs http://127.0.0.1:8080/app/ [--xref]
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { chromium } = require('playwright');
@@ -57,9 +57,10 @@ const { chromium } = require('playwright');
         await (await picker).setFiles(path.resolve(__dirname, '../../tests/fixtures/ifc-xref/two-walls.ifc'));
         await started;
         await waitFor('full');
+        const output = process.argv.includes('--xref') ? 'xref' : 'lines';
         const set = args => act({ op: 'action', name: 'ifc_plan', ...args });
         await set({ height: 1.8, dragging: true });
-        await set({ height: 1.1, depth: 1.3, dragging: true, placement: 'origin', output: 'lines' });
+        await set({ height: 1.1, depth: 1.3, dragging: true, placement: 'origin', output });
         const sketch = await waitFor('sketch');
         assert.deepEqual(sketch.cut_and_depth, [1.1, 1.3]);
         await act({ op: 'action', name: 'dialog_ok' });
@@ -70,11 +71,19 @@ const { chromium } = require('playwright');
         assert(full.lines > 0);
         await act({ op: 'action', name: 'dialog_ok' });
         await waitFor('closed');
-        const lines = await raw({ op: 'query', type: 'LINE', limit: 500 });
-        assert.equal(lines.count, full.lines);
+        if (output === 'xref') {
+            const app = 'OPENAEC_IFC_XREF';
+            const refs = await raw({ op: 'query', type: 'INSERT', xdata_app: app, limit: 2 });
+            assert.equal(refs.count, 1);
+            const data = await raw({ op: 'xdata_get', handles: [refs.entities[0].handle], app });
+            assert.equal(data.items[0].xdata[app][5], 'bim-drawing.downward-plan/4');
+        } else {
+            const lines = await raw({ op: 'query', type: 'LINE', limit: 500 });
+            assert.equal(lines.count, full.lines);
+        }
         assert.equal(workers.length, 1);
         assert.deepEqual(errors, []);
-        console.log('IFC preview and insertion passed', full.lines);
+        console.log('IFC preview and insertion passed', output, full.lines);
     } finally {
         await browser.close();
     }

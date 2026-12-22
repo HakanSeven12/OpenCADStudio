@@ -1442,6 +1442,8 @@ mod mleader_inline_height_tests;
 #[cfg(test)]
 mod options_tests;
 #[cfg(test)]
+mod ribbon_tests;
+#[cfg(test)]
 mod rotation_tests;
 #[cfg(test)]
 mod stack_tests;

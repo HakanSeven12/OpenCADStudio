@@ -2162,8 +2162,6 @@ fn layer_colors(doc: &document::CadDocument) -> Vec<(String, (u8, u8, u8))> {
 /// A parcel style's settings as Design, Section and Display show them.
 fn style_design(doc: &document::CadDocument, style: Handle) -> Option<StyleDesign> {
     let st = c3d::parcel_style_settings(doc, style)?;
-    let layer = |h: Handle| doc.layers.iter().find(|l| l.handle == h).map_or_else(|| "0".into(), |l| l.name.clone());
-    let linetype = |h: Handle| doc.line_types.iter().find(|l| l.handle == h).map_or_else(|| "ByLayer".into(), |l| l.name.clone());
     // Measured: the list starts with "_No Markers" (the style record of that
     // name, or no record at all), the style's marker shown by name.
     let all = marker_styles(doc);
@@ -2176,22 +2174,7 @@ fn style_design(doc: &document::CadDocument, style: Handle) -> Option<StyleDesig
         _ => no_markers.unwrap_or(0),
     };
     let marker = markers.iter().find(|m| m.1 == st.marker_style.value()).map_or(none.clone(), |m| m.0.clone());
-    let row = |list: usize| -> Vec<StyleRow> {
-        st.lists.get(list).map_or_else(Vec::new, |l| {
-            l.iter()
-                .enumerate()
-                .map(|(k, (c, _))| StyleRow {
-                    component: component_name(list, k).into(),
-                    visible: c.visible,
-                    layer: layer(c.layer),
-                    color: crate::t!(color_text(c.color).as_str()).into_owned(),
-                    linetype: linetype(c.linetype),
-                    scale: format!("{:.4}", c.linetype_scale),
-                    lineweight: crate::t!(lineweight_text(c.lineweight).as_str()).into_owned(),
-                })
-                .collect()
-        })
-    };
+    let row = |list: usize| -> Vec<StyleRow> { st.lists.get(list).map_or_else(Vec::new, |l| l.iter().enumerate().map(|(k, (c, _))| style_row(doc, component_name(list, k), c)).collect()) };
     let hatch = |list: usize| -> Vec<StyleHatchRow> {
         st.lists.get(list).map_or_else(Vec::new, |l| {
             l.iter().filter_map(|(_, h)| h.as_ref()).map(|h| StyleHatchRow {
@@ -2459,6 +2442,47 @@ fn normalize_design(doc: &document::CadDocument, d: &mut StyleDesign) {
 }
 
 /// `st` with the window's Design, Section and Display values.
+/// A style component as a Display row shows it.
+pub(super) fn style_row(doc: &document::CadDocument, component: &str, c: &c3d::ParcelStyleComponent) -> StyleRow {
+    StyleRow {
+        component: component.into(),
+        visible: c.visible,
+        layer: doc.layers.iter().find(|l| l.handle == c.layer).map_or_else(|| "0".into(), |l| l.name.clone()),
+        color: crate::t!(color_text(c.color).as_str()).into_owned(),
+        linetype: doc.line_types.iter().find(|l| l.handle == c.linetype).map_or_else(|| "ByLayer".into(), |l| l.name.clone()),
+        scale: format!("{:.4}", c.linetype_scale),
+        lineweight: crate::t!(lineweight_text(c.lineweight).as_str()).into_owned(),
+    }
+}
+
+/// A Display row written back to its component.
+pub(super) fn apply_row(doc: &document::CadDocument, r: &StyleRow, c: &mut c3d::ParcelStyleComponent) -> Result<(), String> {
+    c.visible = r.visible;
+    if let Some(l) = doc.layers.iter().find(|l| l.name == r.layer) {
+        c.layer = l.handle;
+    }
+    if let Some(l) = doc.line_types.iter().find(|l| l.name == r.linetype) {
+        c.linetype = l.handle;
+    }
+    c.linetype_scale = r.scale.trim().parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0).ok_or_else(|| crate::t!("Enter a number.").into_owned())?;
+    if let Some(k) = STYLE_COLORS.iter().position(|n| crate::t!(*n) == r.color.as_str() || *n == r.color) {
+        c.color = match k {
+            0 => Color::ByLayer,
+            1 => Color::ByBlock,
+            k => Color::from_index((k - 1) as i16),
+        };
+    }
+    if let Some(k) = STYLE_LINEWEIGHTS.iter().position(|n| crate::t!(*n) == r.lineweight.as_str() || *n == r.lineweight) {
+        c.lineweight = match k {
+            0 => -1,
+            1 => -2,
+            2 => -3,
+            k => (STYLE_LINEWEIGHTS[k].trim_end_matches(" mm").parse::<f64>().unwrap_or(0.0) * 100.0).round() as i16,
+        };
+    }
+    Ok(())
+}
+
 fn apply_design(doc: &document::CadDocument, mut st: c3d::ParcelStyleSettings, d: &StyleDesign) -> Result<c3d::ParcelStyleSettings, String> {
     st.observe_fill = d.observe_fill;
     st.fill_distance = d.fill_distance.trim().trim_end_matches(['m', '\'']).trim().parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0).ok_or_else(|| crate::t!("Enter a number.").into_owned())?;
@@ -2466,29 +2490,7 @@ fn apply_design(doc: &document::CadDocument, mut st: c3d::ParcelStyleSettings, d
     st.marker_style = Handle::new(d.markers.iter().position(|m| *m == d.marker).and_then(|k| d.marker_handles.get(k).copied()).unwrap_or(0));
     for (view, list) in [(0, 0), (1, 1), (2, 3)] {
         for (r, (c, _)) in d.rows[view].iter().zip(st.lists[list].iter_mut()) {
-            c.visible = r.visible;
-            if let Some(l) = doc.layers.iter().find(|l| l.name == r.layer) {
-                c.layer = l.handle;
-            }
-            if let Some(l) = doc.line_types.iter().find(|l| l.name == r.linetype) {
-                c.linetype = l.handle;
-            }
-            c.linetype_scale = r.scale.trim().parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0).ok_or_else(|| crate::t!("Enter a number.").into_owned())?;
-            if let Some(k) = STYLE_COLORS.iter().position(|n| crate::t!(*n) == r.color.as_str() || *n == r.color) {
-                c.color = match k {
-                    0 => Color::ByLayer,
-                    1 => Color::ByBlock,
-                    k => Color::from_index((k - 1) as i16),
-                };
-            }
-            if let Some(k) = STYLE_LINEWEIGHTS.iter().position(|n| crate::t!(*n) == r.lineweight.as_str() || *n == r.lineweight) {
-                c.lineweight = match k {
-                    0 => -1,
-                    1 => -2,
-                    2 => -3,
-                    k => (STYLE_LINEWEIGHTS[k].trim_end_matches(" mm").parse::<f64>().unwrap_or(0.0) * 100.0).round() as i16,
-                };
-            }
+            apply_row(doc, r, c)?;
         }
     }
     // A predefined pattern's Scale column is its scale factor, a

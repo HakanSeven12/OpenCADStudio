@@ -64,6 +64,10 @@ impl OpenCADStudio {
             Some(K::GeometryCleanupSettings) => crate::t!("Geometry Cleanup Settings").into_owned(),
             Some(K::PluginManager) => crate::tr!("modal", "plugin-manager"),
             Some(K::PluginConsent) => crate::t!("Approve Native Plugins").into_owned(),
+            // Asked for with nothing newer out, it is the check's own window (#5391).
+            Some(K::UpdateNotice) if self.lifecycle.update_notice_version.is_none() => {
+                crate::tr!("modal", "check-for-updates")
+            }
             Some(K::UpdateNotice) => crate::tr!("modal", "update-available"),
             Some(K::DonationPrompt) => crate::tr!("donation", "title"),
             Some(K::LayerStateManager) => crate::tr!("modal", "layer-state-manager"),
@@ -416,6 +420,7 @@ impl OpenCADStudio {
                             textfill: self.prefs.textfill,
                             cliprompt_lines: self.prefs.cliprompt_lines,
                             commandline_fade_ms: self.prefs.commandline_fade_ms,
+                            xref_fade: self.ribbon.xref_fade,
                             autocomplete: self.prefs.autocomplete,
                             command_descriptions: self.prefs.command_descriptions,
                             command_line_opacity: self.command_line.opacity_percent(),
@@ -695,7 +700,12 @@ impl OpenCADStudio {
                     crate::ui::window::update_notice::view_window(
                         latest,
                         body,
-                        self.lifecycle.update_notice_asset.is_some(),
+                        self.lifecycle.update_notice_asset.is_some()
+                            && self.lifecycle.update_progress.is_none(),
+                        self.lifecycle.update_status.as_deref().map(|line| {
+                            let percent = self.lifecycle.update_progress.as_ref();
+                            (line, percent.map(|p| p.load(std::sync::atomic::Ordering::Relaxed) as u8))
+                        }),
                         flow,
                     )
                 })
@@ -1976,6 +1986,7 @@ impl OpenCADStudio {
                                 .session.document
                                 .text_styles
                                 .iter()
+                                .filter(|style| !style.is_shape_file && !style.name.is_empty())
                                 .map(|style| (style.name.clone(), style.handle))
                                 .collect(),
                             linetypes: tab
@@ -2201,6 +2212,13 @@ impl OpenCADStudio {
                     .clone()
                     .unwrap_or_else(|| (Vec::new(), 0));
                 automatic_flow(ex, |flow| layer_delete_warning_window(&names, count, flow))
+            }
+            super::super::ModalKind::Unsaved if self.quit_list_shown() => {
+                let lines = self.quit_list_lines();
+                let busy = self.pending.quit_list.applying;
+                sized_flow(ex, 640, 720, |flow| {
+                    crate::ui::window::close_drawings::view(&lines, busy, flow)
+                })
             }
             super::super::ModalKind::Unsaved => {
                 let tab_name = match &self.pending.pending_close {

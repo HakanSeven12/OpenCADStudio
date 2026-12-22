@@ -86,6 +86,7 @@ const SAMPLE_SEGMENTS_PER_RADIAN: f64 = ocs_geom::geom2d::DEFAULT_SEGMENTS_PER_R
 mod extend_cmd;
 mod extrim_cmd;
 mod fence;
+mod frame;
 mod geo;
 mod hatch;
 mod mode;
@@ -97,6 +98,7 @@ mod trim_cmd;
 
 pub use self::extrim_cmd::*;
 pub use self::fence::*;
+pub use self::frame::ProjectionFrame;
 pub use self::geo::*;
 pub use self::hatch::*;
 pub use self::mode::*;

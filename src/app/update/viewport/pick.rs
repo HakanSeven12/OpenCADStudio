@@ -1,4 +1,5 @@
 use super::*;
+use crate::scene::pick::point_query::PointArea;
 use super::super::util::*;
 
 impl OpenCADStudio {
@@ -1008,6 +1009,13 @@ impl OpenCADStudio {
                 return None;
             }
             affected.extend(scene.interaction_candidate_handles(&candidates)?);
+            affected.extend(wires.points.handles_near(&PointArea {
+                aabb: world_aabb,
+                rect,
+                view_rot: view,
+                eye,
+                bounds,
+            }));
         }
         Some(affected)
     }
@@ -1083,7 +1091,7 @@ impl OpenCADStudio {
         crossing: bool,
         only: Option<&rustc_hash::FxHashSet<Handle>>,
     ) -> Option<(Vec<Handle>, BoxSelectTiming)> {
-        let (view_rot, eye, crate::scene::WireSet { wires: all_wires, .. }) =
+        let (view_rot, eye, crate::scene::WireSet { wires: all_wires, points }) =
             self.pick_view(i, edit_cam, bounds);
         let world_aabb = [a, iced::Point::new(a.x, p.y), p, iced::Point::new(p.x, a.y)]
             .map(|point| self.cursor_model_point(i, edit_cam, point, bounds))
@@ -1151,6 +1159,14 @@ impl OpenCADStudio {
                 .into_iter()
                 .filter_map(Scene::handle_from_wire_name)
                 .collect();
+        let area = PointArea { aabb: world_aabb, rect, view_rot, eye, bounds };
+        handles.extend(points.handles_hit(&area, true, only, |wires| {
+            let clip = edit_cam.is_some();
+            scene::pick::hit_test::box_hit_clipped(a, p, crossing, wires, view_rot, eye, bounds, clip)
+                .into_iter()
+                .filter_map(Scene::handle_from_wire_name)
+                .collect()
+        }));
         // Block copies the crossing box holds whole were caught before
         // their wires were expanded.
         if !caught_copies.is_empty() {

@@ -182,16 +182,7 @@ impl OpenCADStudio {
         self.snapper.enabled = saved;
         let owner = under.and_then(|hit| hit.source).map(|source| source.handle);
         if let Some(owner) = owner {
-            let wires: Vec<_> = self.tabs[i]
-                .scene
-                .whole_hit_test_wires()
-                .wires
-                .iter()
-                .filter(|wire| {
-                    crate::scene::Scene::handle_from_wire_name(&wire.name) == Some(owner)
-                })
-                .cloned()
-                .collect();
+            let wires = self.tabs[i].scene.whole_hit_test_wires().wires_of(owner);
             let radius = self.snapper.osnap_radius_px;
             self.snapper.osnap_radius_px = f32::MAX / 4.0;
             let hit = self.snap_query(i, wcs, from, Some(&wires));

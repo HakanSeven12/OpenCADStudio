@@ -1418,6 +1418,7 @@ pub use model::mesh_model::MeshLodSet;
 pub use model::object::{GripApply, GripDef};
 pub use model::wire_model::{WireGeom, WireModel};
 use pick::interaction_index::{InteractionCandidates, InteractionIndex, SnapQueryCategory};
+use pick::point_query::PointArea;
 pub use parametric_solve::status::{display_color, normalize_color};
 pub use pick::selection_state::SelectionState;
 pub use project::PlotImage;
@@ -12059,13 +12060,17 @@ impl Scene {
         &self,
         aabb: [f64; 4],
     ) -> crate::scene::pick::interaction_index::InteractionCandidates {
-        let wires = self.whole_hit_test_wires().wires;
-        if self.session.current_layout != "Model" || !self.interaction_index_worthwhile(&wires) {
-            return self.materialize_stubs_cached(
+        let WireSet { wires, points } = self.whole_hit_test_wires();
+        let candidates = if self.session.current_layout != "Model"
+            || !self.interaction_index_worthwhile(&wires)
+        {
+            self.materialize_stubs_cached(
                 crate::scene::pick::interaction_index::InteractionCandidates::all(wires),
-            );
-        }
-        self.indexed_interaction_candidates_xy(wires, aabb, false, false, false, None)
+            )
+        } else {
+            self.indexed_interaction_candidates_xy(wires, aabb, false, false, false, None)
+        };
+        candidates.with_points(points.wires_in(&aabb, points.stored_reach()))
     }
 
     /// Small simple sets are cheaper to scan. Either many wires or substantial
@@ -12480,6 +12485,15 @@ impl Scene {
         let annotation_scale_handle = self.displayed_annotation_scale_handle();
         let all_visible = self.annotation_all_visible();
         let context = std::cell::OnceCell::new();
+        let tables: Vec<Arc<point_table::PointTable>> = self
+            .tessellation
+            .resident_wire_sets
+            .borrow()
+            .values()
+            .filter(|set| set.epoch == epoch && set.block == block && !set.points.is_empty())
+            .map(|set| Arc::clone(&set.points))
+            .collect();
+        let tabled = |handle: &Handle| tables.iter().any(|points| points.contains(handle));
         let mut wires = Vec::new();
         let mut ranges = HashMap::default();
         let mut rebuilt = 0;
@@ -12494,6 +12508,10 @@ impl Scene {
             if !self.resident_entity_visible(
                 entity, block, frozen.as_ref(), annotation_scale_handle, all_visible,
             ) {
+                continue;
+            }
+            // A plain point is asked of the table it is a row of.
+            if tabled(&handle) {
                 continue;
             }
             let start = wires.len();
@@ -13447,7 +13465,7 @@ impl Scene {
             return (discrete, true);
         }
         if discrete.len() > crate::snap::LIVE_INTERSECTION_MAX_WIRES
-            || (discrete.query_aabb().is_none() && discrete.screen_query().is_none())
+            || discrete.is_pending()
         {
             return (discrete, false);
         }
@@ -13498,6 +13516,8 @@ impl Scene {
         )
     }
 
+    /// The wire candidates and, after them, the wires of the plain points in
+    /// reach of the cursor, which are found without an index of their own.
     #[allow(clippy::too_many_arguments)]
     fn interaction_candidates_near_impl(
         &self,
@@ -13511,8 +13531,9 @@ impl Scene {
         allow_pending_empty: bool,
         snap: Option<SnapQueryCategory>,
     ) -> InteractionCandidates {
-        self.wire_candidates_near(
-            source.into().wires,
+        let WireSet { wires, points } = source.into();
+        let candidates = self.wire_candidates_near(
+            wires,
             cursor,
             view_rot,
             eye,
@@ -13521,7 +13542,16 @@ impl Scene {
             include_line_weight,
             allow_pending_empty,
             snap,
-        )
+        );
+        if points.is_empty() {
+            return candidates;
+        }
+        let half_width = if include_line_weight { points.max_line_weight_px() * 0.5 } else { 0.0 };
+        let area = PointArea::around(cursor, radius_px.max(half_width), view_rot, eye, bounds);
+        match area {
+            Some(area) => candidates.with_points(points.wires_near(&area, snap.is_some())),
+            None => candidates,
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -13647,6 +13677,9 @@ impl Scene {
     /// `interaction_candidate_handles`, none of which snap, so the flat-ortho
     /// path asks for the reduced category set. A caller that needs snapping
     /// belongs on `interaction_candidates_near` instead.
+    ///
+    /// These are the wires of a set. Its plain points are asked with
+    /// [`point_table::PointTable::handles_hit`].
     pub fn interaction_box_candidates(
         &self,
         wires: Arc<Vec<WireModel>>,
@@ -13889,11 +13922,13 @@ impl Scene {
     /// every wire. STRETCH took all of them, so every block in the drawing
     /// joined it and vanished from its preview (#1891).
     pub fn interaction_handles_in_world_aabb(&self, aabb: [f64; 4]) -> HashSet<Handle> {
-        let wires = self.whole_hit_test_wires().wires;
+        let WireSet { wires, points } = self.whole_hit_test_wires();
         let candidates =
             self.indexed_interaction_candidates_xy(wires, aabb, false, false, false, None);
+        let points = points.wires_in(&aabb, points.stored_reach());
         let mut handles: HashSet<Handle> = candidates
             .iter()
+            .chain(&points)
             .filter(|wire| wire_meets_xy_box(wire, aabb))
             .filter_map(|wire| Self::handle_from_wire_name(&wire.name))
             .collect();
@@ -14055,8 +14090,9 @@ impl Scene {
                 rect
             },
         );
+        let WireSet { wires, points } = all_wires;
         let area_candidates = self.interaction_box_candidates(
-            all_wires.wires,
+            wires,
             world_aabb,
             screen_rect,
             view_rot,
@@ -14086,6 +14122,16 @@ impl Scene {
             .into_iter()
             .filter_map(Self::handle_from_wire_name)
             .collect();
+        let area = PointArea { aabb: world_aabb, rect: screen_rect, view_rot, eye, bounds };
+        handles.extend(points.handles_hit(&area, false, None, |wires| {
+            use crate::scene::pick::hit_test::{poly_fence_hit, poly_hit};
+            let hits = if open_fence {
+                poly_fence_hit(poly_pts, wires, view_rot, eye, bounds)
+            } else {
+                poly_hit(poly_pts, crossing, wires, view_rot, eye, bounds)
+            };
+            hits.into_iter().filter_map(Self::handle_from_wire_name).collect()
+        }));
         // An open fence has no interior, so the area-based geometry can only be
         // reached by the polygon gestures.
         if !open_fence {

@@ -345,10 +345,16 @@ impl OpenCADStudio {
                     (cam.view_proj_rte(bounds), cam.eye())
                 }
             };
-            let wires = self.tabs[i].scene.hit_test_wires();
+            let wires = self.tabs[i].scene.hit_test_wires().near(
+                self.cursor_model_point(i, &edit_cam, p, bounds),
+                crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box) * 2.0,
+                view_rot,
+                eye,
+                bounds,
+            );
             let hit = scene::pick::hit_test::click_hit(
                 p,
-                &*wires.wires,
+                &wires,
                 view_rot,
                 eye,
                 bounds,
@@ -570,10 +576,16 @@ impl OpenCADStudio {
                 let cam = self.tabs[i].scene.view_state.camera.borrow();
                 (cam.view_proj_rte(bounds), cam.eye())
             };
-            let wires = self.tabs[i].scene.hit_test_wires();
+            let wires = self.tabs[i].scene.hit_test_wires().near(
+                self.cursor_model_point(i, &None, p, bounds),
+                crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box) * 2.0,
+                view_rot,
+                eye,
+                bounds,
+            );
             let url = scene::pick::hit_test::click_hit(
                 p,
-                &*wires.wires,
+                &wires,
                 view_rot,
                 eye,
                 bounds,
@@ -606,10 +618,16 @@ impl OpenCADStudio {
                 let cam = self.tabs[i].scene.view_state.camera.borrow();
                 (cam.view_proj_rte(bounds), cam.eye())
             };
-            let wires = self.tabs[i].scene.hit_test_wires();
+            let wires = self.tabs[i].scene.hit_test_wires().near(
+                self.cursor_model_point(i, &None, p, bounds),
+                crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box) * 2.0,
+                view_rot,
+                eye,
+                bounds,
+            );
             let hit = scene::pick::hit_test::click_hit(
                 p,
-                &*wires.wires,
+                &wires,
                 view_rot,
                 eye,
                 bounds,

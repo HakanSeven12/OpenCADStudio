@@ -1945,11 +1945,16 @@ impl OpenCADStudio {
             };
             let snap = crate::snap::merge_snap(snap, original_snap, p);
             // An unsampled move far off the dwelt point still ends that dwell.
-            if !run_live_preview && self.snapper.tracking_active() {
-                let wires = self.tabs[i].scene.hit_test_wires();
+            if let (false, true, Some(dwelt)) = (
+                run_live_preview,
+                self.snapper.tracking_active(),
+                self.snapper.last_snap_world,
+            ) {
+                let wires =
+                    self.tabs[i].scene.hit_test_wires().near(dwelt, 1.0, view_rot, eye, bounds);
                 self.snapper.note_unsampled_move(
                     p,
-                    wires.wires.as_slice(),
+                    &wires,
                     view_rot,
                     eye,
                     bounds,
@@ -2121,10 +2126,7 @@ impl OpenCADStudio {
                 self.snapper.osnap_radius_px,
                 fast_point,
             );
-            let snap_pending = snap_candidates.is_indexed()
-                && snap_candidates.len() == 0
-                && snap_candidates.query_aabb().is_none()
-                && snap_candidates.screen_query().is_none();
+            let snap_pending = snap_candidates.is_pending();
             let candidate_ms = crate::perf::elapsed_ms(candidate_started);
             if perf_move && (hit_test_ms >= 1.0 || candidate_ms >= 1.0) {
                 crate::perf_record!(

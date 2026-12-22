@@ -33,6 +33,8 @@ use crate::entities::point::PointGlyph;
 use crate::scene::convert::tess::set_wire_aabb;
 use crate::scene::convert::tessellate::plain_point_wire;
 use crate::scene::model::wire_model::WireModel;
+use crate::scene::pick::interaction_index::InteractionCandidates;
+use crate::scene::pick::point_query::PointArea;
 use crate::scene::slot_table::SlotTable;
 use crate::scene::Scene;
 
@@ -1011,6 +1013,21 @@ impl WireSet {
             .iter()
             .filter_map(|wire| Scene::handle_from_wire_name(&wire.name))
             .chain(self.points.rows().map(|row| row.handle))
+    }
+
+    /// Every wire, and the wires of the points within `radius_px` of the
+    /// cursor, for a hit test that needs no index.
+    pub fn near(
+        self,
+        cursor: glam::DVec3,
+        radius_px: f32,
+        view_rot: glam::Mat4,
+        eye: glam::DVec3,
+        bounds: iced::Rectangle,
+    ) -> InteractionCandidates {
+        let area = PointArea::around(cursor, radius_px, view_rot, eye, bounds);
+        let points = area.map_or_else(Vec::new, |area| self.points.wires_near(&area, false));
+        InteractionCandidates::all(self.wires).with_points(points)
     }
 
     /// How many wires [`Self::all`] gives.

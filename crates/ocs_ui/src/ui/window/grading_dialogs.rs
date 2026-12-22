@@ -53,7 +53,9 @@ static FOLD_SHUT_ICON: &[u8] = icon!("ui/tri_right");
 static COPY_ICON: &[u8] = icon!("ui/copy");
 static RAISE_LOWER_ICON: &[u8] = icon!("ui/resize");
 static INCREMENT_ICON: &[u8] = icon!("ui/pencil");
-static LOCK_ICON: &[u8] = icon!("ui/lock");
+static LOCK_ICON: &[u8] = icon!("ui/view_lock");
+static UNLOCK_ICON: &[u8] = icon!("ui/view_unlock");
+static CARET_ICON: &[u8] = icon!("ui/tri_down");
 static DETAIL_ICON: &[u8] = icon!("ui/search");
 
 /// Which slope a criteria row is of.
@@ -787,6 +789,22 @@ fn small<'a>(s: impl Into<String>) -> iced::widget::Text<'a> {
     text(s.into()).size(11)
 }
 
+/// A list's arrow (split buttons, chips): centred in its button.
+fn caret<'a>() -> Element<'a, Message> {
+    container(crate::ui::icons::themed(CARET_ICON, 8.0)).center_y(Length::Fixed(14.0)).into()
+}
+
+/// A value's lock: open while unlocked, closed and accented while locked;
+/// `on` is None where the lock is only shown.
+fn lock_button<'a>(locked: bool, on: Option<GradingDialogMsg>) -> Element<'a, Message> {
+    tooltip(
+        button(crate::ui::icons::themed(if locked { LOCK_ICON } else { UNLOCK_ICON }, 12.0)).on_press_maybe(on.map(msg)).style(button_style(locked)).padding([4, 6]),
+        container(small(t!("Lock").into_owned())).padding(4).style(container::rounded_box),
+        tooltip::Position::Bottom,
+    )
+    .into()
+}
+
 fn labelled<'a>(label: String, content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     row![small(label).style(muted_style).width(Length::Fixed(130.0)), content.into()].spacing(8).align_y(iced::Center).into()
 }
@@ -1034,7 +1052,7 @@ fn style_split<'a>(last: StyleAct, enabled: &[StyleAct], act: impl Fn(StyleAct) 
             container(small(t!(last.label()).into_owned())).padding(4).style(container::rounded_box),
             tooltip::Position::Bottom,
         ),
-        button(text("▾").size(9)).on_press_maybe(arrow.map(msg)).style(button_style(open)).padding([4, 4]),
+        button(caret()).on_press_maybe(arrow.map(msg)).style(button_style(open)).padding([4, 4]),
     ]
     .spacing(1)
     .align_y(iced::Center)
@@ -1624,9 +1642,9 @@ fn criteria_grid<'a>(
                     }
                 };
                 let lock_cell: Element<'a, Message> = match (key, locked, lock) {
-                    (Some(k), Some(on), Some(lock)) => container(crate::ui::kit::form::tri_check(Some(on), msg(lock(k, !on)))).width(Length::Fixed(36.0)).center_x(Length::Fixed(36.0)).into(),
+                    (Some(k), Some(on), Some(lock)) => container(lock_button(on, Some(lock(k, !on)))).width(Length::Fixed(36.0)).center_x(Length::Fixed(36.0)).into(),
                     // A grading's values: the criteria's locks shown only.
-                    (Some(_), Some(true), None) => container(crate::ui::icons::themed(LOCK_ICON, 12.0)).width(Length::Fixed(36.0)).center_x(Length::Fixed(36.0)).into(),
+                    (Some(_), Some(on), None) => container(lock_button(on, None)).width(Length::Fixed(36.0)).center_x(Length::Fixed(36.0)).into(),
                     _ => Space::new().width(Length::Fixed(36.0)).into(),
                 };
                 grid = grid.push(
@@ -1685,7 +1703,7 @@ fn split<'a>(open: Option<GradingMenu>, menu: GradingMenu, current: usize, icon:
     let (id, tip) = menu_items(menu)[current.min(menu_items(menu).len() - 1)];
     row![
         tool_button(icon, t!(tip).into_owned(), Some(GradingDialogMsg::Button(id)), false),
-        button(text("▾").size(10)).on_press(msg(GradingDialogMsg::Menu(menu))).style(button_style(open == Some(menu))).padding([4, 3]),
+        button(caret()).on_press(msg(GradingDialogMsg::Menu(menu))).style(button_style(open == Some(menu))).padding([4, 3]),
     ]
     .spacing(0)
     .into()
@@ -1718,7 +1736,7 @@ fn menu_list<'a>(menu: GradingMenu, picked: Option<usize>) -> Element<'a, Messag
 fn chip<'a>(icon: &'static [u8], label: String, value: String, id: &'static str) -> Element<'a, Message> {
     let bold = iced::Font { weight: iced::font::Weight::Bold, ..iced::Font::DEFAULT };
     tooltip(
-        button(row![crate::ui::icons::themed(icon, 14.0), small(label).style(muted_style), text(value).size(11).font(bold), text("▾").size(9)].spacing(6).align_y(iced::Center))
+        button(row![crate::ui::icons::themed(icon, 14.0), small(label).style(muted_style), text(value).size(11).font(bold), caret()].spacing(6).align_y(iced::Center))
             .on_press(msg(GradingDialogMsg::Button(id)))
             .style(button_style(false))
             .padding([5, 10]),
@@ -1738,7 +1756,7 @@ fn main_split<'a>(menu: GradingMenu, current: usize, icon: &'static [u8]) -> Ele
             .on_press(msg(GradingDialogMsg::Button(id)))
             .style(button_style(true))
             .padding([4, 10]),
-        button(text("▾").size(10)).on_press(msg(GradingDialogMsg::Menu(menu))).style(button_style(true)).padding([4, 5]),
+        button(caret()).on_press(msg(GradingDialogMsg::Menu(menu))).style(button_style(true)).padding([4, 5]),
     ]
     .spacing(1)
     .into()
@@ -1775,12 +1793,7 @@ fn tool_row<'a>(label: &'static str, label_w: f32, key: Option<ParamKey>, shown:
         }
     };
     let lock: Element<'a, Message> = match (key, locked) {
-        (Some(k), Some(on)) => tooltip(
-            button(crate::ui::icons::themed(LOCK_ICON, 12.0)).on_press(msg(GradingDialogMsg::Lock(k, !on))).style(button_style(on)).padding([4, 6]),
-            container(small(t!("Lock").into_owned())).padding(4).style(container::rounded_box),
-            tooltip::Position::Bottom,
-        )
-        .into(),
+        (Some(k), Some(on)) => lock_button(on, Some(GradingDialogMsg::Lock(k, !on))),
         _ => Space::new().width(Length::Fixed(26.0)).into(),
     };
     row![small(t!(label).into_owned()).style(muted_style).width(Length::Fixed(label_w)), value, lock].spacing(6).align_y(iced::Center).into()

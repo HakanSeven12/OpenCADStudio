@@ -808,6 +808,7 @@ impl OpenCADStudio {
     }
 
     /// The revision the selection of `tab_id` was last announced with.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn selection_revision(&self, tab_id: u64) -> u64 {
         let revisions = &self.selection_ui.selection_revision_by_tab;
         revisions.get(&tab_id).copied().unwrap_or(0)

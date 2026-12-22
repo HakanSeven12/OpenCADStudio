@@ -1612,8 +1612,9 @@ fn dock_divider(
 
 /// Opacity of the accent on a lit group grip.
 const GRIP_LIT: f32 = 0.55;
-/// Width of the bar an overflowing icon strip scrolls by.
-const STRIP_SCROLLBAR_W: f32 = 3.0;
+/// Width of the bar an overflowing icon strip scrolls by: thin beside the
+/// icons, yet wide enough to grab (3 px was hard to hit, #5396).
+const STRIP_SCROLLBAR_W: f32 = 6.0;
 
 /// The pallet menu of an edge's + button and of a right-click on the strip:
 /// one item per pallet with its icon, its name and a check mark when it is

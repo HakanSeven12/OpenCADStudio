@@ -1689,6 +1689,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "SELECTIONCYCLING",
         "VPCONTROL",
         "OSNAPZ",
+        "PROJMODE",
         "SELECTSIMILARMODE",
         "UCSDETECT",
         "SURFACEASSOCIATIVITY",

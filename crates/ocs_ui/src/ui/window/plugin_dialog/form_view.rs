@@ -148,6 +148,7 @@ pub struct FormControlView<'a> {
     pub table_values: &'a HashMap<String, Vec<Vec<String>>>,
     pub collapsed_sections: &'a HashSet<String>,
     pub disabled_controls: &'a HashSet<String>,
+    pub row_colors: &'a HashMap<String, [u8; 3]>,
     /// The hint each empty text-entry control shows, by id (api v56).
     pub placeholders: &'a HashMap<String, String>,
     /// The tooltip of each control, by id (api v59).

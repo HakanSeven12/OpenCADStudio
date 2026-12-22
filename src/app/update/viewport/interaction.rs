@@ -38,10 +38,11 @@ impl OpenCADStudio {
         }
 
         // If the camera moved since we last synced, write it back to
-        // the document and mark the file dirty.
+        // the document and mark the file dirty, unless only the docks moved it.
         let gen = self.tabs[i].scene.epochs.camera_generation;
         if gen != self.tabs[i].last_synced_camera_gen {
             self.tabs[i].last_synced_camera_gen = gen;
+            let moved = self.tabs[i].docked_camera_gen != Some(gen);
             self.traverse_rescaled(i);
             if self.dialogs.grading_dialogs.elevations.marked {
                 self.elevation_marks();
@@ -56,9 +57,9 @@ impl OpenCADStudio {
                 // the viewport entity. Syncing the separate main camera here
                 // can overwrite the saved Model/Paper view with a camera that
                 // does not own this change.
-                self.tabs[i].dirty = true;
+                self.tabs[i].dirty |= moved;
             } else if self.tabs[i].scene.sync_camera_to_document() {
-                self.tabs[i].dirty = true;
+                self.tabs[i].dirty |= moved;
             }
         }
 

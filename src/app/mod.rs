@@ -258,6 +258,8 @@ mod command_name_table_tests;
 mod update;
 #[cfg(test)]
 mod table_content_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod plugin_dialog_owner_tests;
 mod view;
 #[cfg(test)]
 mod view_spacing_tests;

@@ -18,7 +18,9 @@ The difference is always **To minus From**: positive means the final surface is 
 | **Tolerance (green)** | Differences within plus or minus this are green. |
 | **Stepped colors** | Off, the colors fade smoothly from zero to the largest difference. On, each band has one flat color, and the legend has a row for it with its area and volume. |
 | **Step every** | Bands this far apart, counted from zero to both sides as far as the differences go (the green tolerance stays in the middle and the limits stay round). The last band on each side is open. At most 10 bands a side: a smaller step is refused and the command line says which step will do. |
-| **Color limits** | Instead of a step, the bands on each side of the zero, such as `50, 100, 200`; **Fill limits** if the fill side differs. Typed limits win over the step. |
+| **Cut limits** | Instead of a step, the bands below the zero. Any values will do, uneven ones too, such as `20, 50, 200`; a minus may be typed, and the order does not matter. Typed limits win over the step. |
+| **Same for fill**, **Fill limits** | Ticked (the start), the limits count for both sides. Unticked, fill has limits of its own; left empty, all fill beyond the tolerance is one band. |
+| **Leave uncolored** | **Cut side** or **Fill side**: that side gets no color beyond the tolerance. It keeps its legend row (marked not colored), its volume and its labels. |
 | **Red is** | Red where the difference is low (cut), the start, or where it is high (fill). The other side is blue. |
 | **Contour every** / **Contours at** | Contour lines besides the zero line, labeled with their difference. |
 | **Labels** | **None**, **East/North grid** (spacing, one number or east and north; rotation; the points fall on whole multiples of the spacing) or **Along an alignment** (every so far in chainage; offsets typed as a list, or every so far out to a width; a chainage range). Left offsets are negative. |
@@ -26,14 +28,16 @@ The difference is always **To minus From**: positive means the final surface is 
 | **Both levels as well** | The final and the initial level under the difference. |
 | **Table file (.csv)** | Saves the label points: chainage and offset, or East and North, both levels and the difference. |
 
-**Milling depth**, **Tolerance**, **Step every**, **Color limits**, **Fill limits**, **Contour every** and **Contours at** are typed in the display units, shown beside each name; changing the display units converts what is typed. All other distances (spacing, offsets, chainage, text height) are in drawing units.
+**Milling depth**, **Tolerance**, **Step every**, **Cut limits**, **Fill limits**, **Contour every** and **Contours at** are typed in the display units, shown beside each name; changing the display units converts what is typed. All other distances (spacing, offsets, chainage, text height) are in drawing units.
 
 **Apply** makes the map and keeps the panel open. Applying again with the same name makes it anew in place of the old one, and one UNDO takes it back.
 
 For scripts, the same as one line. Here every distance is in drawing units, also the differences: `UNIT` only sets how they are shown.
-`CUTFILLMAP FROM "<surface>" TO "<surface>" [NAME "<name>"] [BOUNDARY <handle>] [SHIFT <d>] [TOLERANCE <d>] [LIMITS <l,..>] [CUTLIMITS <l,..>] [FILLLIMITS <l,..>] [STEP <d>] [REDHIGH NO|YES] [CONTOUREVERY <d>] [CONTOURS <v,..>] [GRID <east>[,<north>]] [ROTATION <degrees>] [ALIGNMENT "<name>" CHAINAGE <d> OFFSETS <o,..> | OFFSETEVERY <d> WIDTH <d>] [START <ch>] [END <ch>] [UNIT M|MM] [DECIMALS <n>] [PLUS YES|NO] [LEVELS YES|NO] [MARK CROSS|TICK|DOT|NONE] [HEIGHT <h>] [LABELCOLOUR MAP|LAYER] [LEGEND YES|NO] [AT <x>,<y>] [CSV "<file>"]`
+`CUTFILLMAP FROM "<surface>" TO "<surface>" [NAME "<name>"] [BOUNDARY <handle>] [SHIFT <d>] [TOLERANCE <d>] [LIMITS <l,..>] [CUTLIMITS <l,..>] [FILLLIMITS <l,..>] [STEP <d>] [REDHIGH NO|YES] [UNCOLOURED CUT|FILL|BOTH|NONE] [CONTOUREVERY <d>] [CONTOURS <v,..>] [GRID <east>[,<north>]] [ROTATION <degrees>] [ALIGNMENT "<name>" CHAINAGE <d> OFFSETS <o,..> | OFFSETEVERY <d> WIDTH <d>] [START <ch>] [END <ch>] [UNIT M|MM] [DECIMALS <n>] [PLUS YES|NO] [LEVELS YES|NO] [MARK CROSS|TICK|DOT|NONE] [HEIGHT <h>] [LABELCOLOUR MAP|LAYER] [LEGEND YES|NO] [AT <x>,<y>] [CSV "<file>"]`
 
 ## Notes
+- Bands meet exactly at the limits, and a difference of exactly the tolerance is within it. For example `TOLERANCE 0.02 CUTLIMITS 0.2` gives four bands: below -200 mm, -200 to -20, within 20, and above +20.
+- A band alone on its side has a middle strength of its color.
 - The difference surface is a TIN volume surface: it stays in the drawing, and its volumes can be read like any other. It has its own surface style, **Cut and fill map**.
 - Everything is worked out from the triangles themselves: the areas, the volumes and the lines are exact, and the grid only places the labels.
 - The zero line is on the layer `CUTFILL-ZERO`: a 3D polyline at the level of the final surface, carrying the string name `<name> zero` (numbered when there are several), so it can be set out. A wide line a quarter of the text height under it makes it stand out on screen and in print. Where the two surfaces are exactly equal over an area, its outline is drawn and the command line says so.

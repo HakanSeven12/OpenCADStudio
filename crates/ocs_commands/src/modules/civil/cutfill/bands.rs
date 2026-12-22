@@ -202,8 +202,10 @@ impl Bands {
 /// How much white is mixed into a class `away` steps from the zero: the one
 /// nearest the zero is the lightest, the open end the strongest.
 fn lightness(limits: usize, away: f64) -> f64 {
+    // A band alone on its side: neither the lightest nor the strongest, so it
+    // does not shout beside a side with several.
     if limits == 0 {
-        return 0.0;
+        return LIGHT / 2.0;
     }
     LIGHT * (1.0 - away / limits as f64)
 }

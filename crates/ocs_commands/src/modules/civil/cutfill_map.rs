@@ -5,6 +5,7 @@
 //! `CUTFILLMAP FROM "<surface>" TO "<surface>" [NAME "<name>"]
 //! [BOUNDARY <handle>] [SHIFT <d>] [TOLERANCE <d>] [LIMITS <l,l,..>]
 //! [CUTLIMITS <l,..>] [FILLLIMITS <l,..>] [STEP <d>] [REDHIGH YES|NO]
+//! [UNCOLOURED CUT|FILL|BOTH|NONE]
 //! [CONTOUREVERY <d>] [CONTOURS <v,v,..>]
 //! [GRID <east>[,<north>]] [ROTATION <degrees>]
 //! [ALIGNMENT "<name>" CHAINAGE <d> (OFFSETS <o,o,..> | OFFSETEVERY <d>
@@ -103,6 +104,9 @@ pub struct Request {
     pub fill_limits: Vec<f64>,
     /// Flat bands this far apart, counted from the zero; typed limits win.
     pub step: Option<f64>,
+    /// The side gets no colour beyond the tolerance.
+    pub cut_plain: bool,
+    pub fill_plain: bool,
     /// Positive (final above initial) is red; else negative is (the start:
     /// cut red, fill blue).
     pub red_high: bool,
@@ -136,6 +140,8 @@ impl Default for Request {
             cut_limits: Vec::new(),
             fill_limits: Vec::new(),
             step: None,
+            cut_plain: false,
+            fill_plain: false,
             red_high: false,
             contour_every: None,
             contour_values: Vec::new(),
@@ -157,6 +163,15 @@ impl Default for Request {
 }
 
 impl Request {
+    /// Whether the side of `side` is left uncoloured.
+    fn plain(&self, side: Side) -> bool {
+        match side {
+            Side::Cut => self.cut_plain,
+            Side::Fill => self.fill_plain,
+            Side::Within => false,
+        }
+    }
+
     /// Whether limits are typed.
     fn listed(&self) -> bool {
         !self.cut_limits.is_empty() || !self.fill_limits.is_empty()
@@ -179,6 +194,24 @@ impl Request {
 /// The numbers of a comma separated list.
 pub fn list(keyword: &str, text: &str) -> Result<Vec<f64>, String> {
     text.split(',').map(str::trim).filter(|t| !t.is_empty()).map(|t| number(keyword, t)).collect()
+}
+
+/// The limits of a list, any order, a sign or none; `wrong` is the sign of
+/// the other side, which is refused.
+fn limits(keyword: &str, text: &str, wrong: Option<char>) -> Result<Vec<f64>, String> {
+    if let Some(sign) = wrong {
+        if text.split(',').any(|t| t.trim().starts_with(sign)) {
+            return Err(match sign {
+                '+' => "Cut limits are below the zero: they take a minus or no sign, not a plus.",
+                _ => "Fill limits are above the zero: they take a plus or no sign, not a minus.",
+            }
+            .into());
+        }
+    }
+    let mut values: Vec<f64> = list(keyword, text)?.iter().map(|v| v.abs()).collect();
+    values.sort_by(f64::total_cmp);
+    values.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    Ok(values)
 }
 
 fn positive(keyword: &str, text: &str) -> Result<f64, String> {
@@ -211,11 +244,20 @@ pub fn parse(command_text: &str) -> Result<Request, String> {
             "SHIFT" => r.shift = number(&key, &value)?,
             "TOLERANCE" => r.tolerance = Some(number(&key, &value)?).filter(|v| *v >= 0.0).ok_or("TOLERANCE is not negative.")?,
             "LIMITS" => {
-                r.cut_limits = list(&key, &value)?;
+                r.cut_limits = limits(&key, &value, None)?;
                 r.fill_limits = r.cut_limits.clone();
             }
-            "CUTLIMITS" => r.cut_limits = list(&key, &value)?,
-            "FILLLIMITS" => r.fill_limits = list(&key, &value)?,
+            "CUTLIMITS" => r.cut_limits = limits(&key, &value, Some('+'))?,
+            "FILLLIMITS" => r.fill_limits = limits(&key, &value, Some('-'))?,
+            "UNCOLOURED" => {
+                (r.cut_plain, r.fill_plain) = match value.to_ascii_uppercase().as_str() {
+                    "CUT" => (true, false),
+                    "FILL" => (false, true),
+                    "BOTH" => (true, true),
+                    "NONE" => (false, false),
+                    _ => return Err(format!("UNCOLOURED is CUT, FILL, BOTH or NONE, not \"{value}\".")),
+                }
+            }
             "STEP" => r.step = Some(positive(&key, &value)?),
             "REDHIGH" => r.red_high = yes(&key, &value)?,
             "CONTOUREVERY" => r.contour_every = Some(positive(&key, &value)?),
@@ -267,6 +309,13 @@ pub fn parse(command_text: &str) -> Result<Request, String> {
     }
     if r.from.is_empty() || r.to.is_empty() {
         return Err("FROM and TO name the two surfaces.".into());
+    }
+    // A limit on the tolerance is the edge of its band already.
+    let beyond = |l: &&f64| (**l - r.tolerance).abs() > 1e-9;
+    if r.cut_limits.iter().chain(&r.fill_limits).any(|l| beyond(&l)) {
+        let tolerance = r.tolerance;
+        r.cut_limits.retain(|l| (l - tolerance).abs() > 1e-9);
+        r.fill_limits.retain(|l| (l - tolerance).abs() > 1e-9);
     }
     if r.cut_limits.len() > MOST_LIMITS || r.fill_limits.len() > MOST_LIMITS {
         return Err(format!("At most {MOST_LIMITS} limits on a side."));
@@ -415,6 +464,7 @@ pub fn colour_ranges(r: &Request, measured: &Measured, bands: &Bands) -> Vec<(Co
     bands
         .classes()
         .iter()
+        .filter(|c| !r.plain(c.side))
         .filter_map(|c| {
             // A flat difference still needs a range with some height.
             let pad = 1e-6;
@@ -565,7 +615,10 @@ pub fn draw(r: &Request, measured: &Measured, bands: &Bands, line: Option<&dyn A
         if zero {
             entities.push((LAYER_ZERO, band(&points, false, height)));
         } else {
-            drawn.common_mut().color = if (contour.value > 0.0) == r.red_high { colour(Colours::default().cut) } else { colour(Colours::default().fill) };
+            let side = if contour.value > 0.0 { Side::Fill } else { Side::Cut };
+            if !r.plain(side) {
+                drawn.common_mut().color = if (contour.value > 0.0) == r.red_high { colour(Colours::default().cut) } else { colour(Colours::default().fill) };
+            }
         }
         entities.push((if zero { LAYER_ZERO } else { LAYER_CONTOURS }, drawn));
         if !zero {
@@ -631,8 +684,9 @@ pub fn draw(r: &Request, measured: &Measured, bands: &Bands, line: Option<&dyn A
                 mine.push(EntityType::Text(text(level_text(from, &settings), at(height * 0.3, -height * 2.4), height * 0.8, rotation, false)));
             }
         }
-        if r.map_colour {
-            let class = colour(bands.classes()[bands.class_of(value)].colour);
+        let class = &bands.classes()[bands.class_of(value)];
+        if r.map_colour && !r.plain(class.side) {
+            let class = colour(class.colour);
             for e in &mut mine {
                 e.common_mut().color = class;
             }
@@ -687,6 +741,14 @@ fn in_metres(mut q: Quantities, unit: f64) -> Quantities {
     q
 }
 
+/// A box without colour, from its lower left to its upper right corner.
+fn outline(low: [f64; 2], high: [f64; 2]) -> EntityType {
+    let mut line = LwPolyline::new();
+    line.vertices = [(low[0], low[1]), (high[0], low[1]), (high[0], high[1]), (low[0], high[1])].iter().map(|&(x, y)| LwVertex::new(Vector2::new(x, y))).collect();
+    line.is_closed = true;
+    EntityType::LwPolyline(line)
+}
+
 /// The colour bar with its limits, and the areas and volumes, at `at` (its
 /// top left corner). A fade lists no quantity per step.
 #[allow(clippy::too_many_arguments)]
@@ -714,9 +776,14 @@ fn legend(r: &Request, bands: &Bands, q: &Quantities, settings: &TextSettings, r
         let class = &classes[*k];
         let bottom = y - row;
         let corner = |x: f64, y: f64| Vector3::new(x, y, 0.0);
-        let mut square = Solid::new(corner(at[0], bottom), corner(at[0] + width, bottom), corner(at[0], y), corner(at[0] + width, y));
-        square.common.color = colour(class.colour);
-        boxes.push(EntityType::Solid(square));
+        let plain = r.plain(class.side);
+        if !plain {
+            let mut square = Solid::new(corner(at[0], bottom), corner(at[0] + width, bottom), corner(at[0], y), corner(at[0] + width, y));
+            square.common.color = colour(class.colour);
+            boxes.push(EntityType::Solid(square));
+        } else if !fade {
+            boxes.push(outline([at[0], bottom], [at[0] + width, y]));
+        }
         let tx = at[0] + width + height;
         if !fade {
             let (lower, upper) = (class.lower, class.upper);
@@ -726,7 +793,8 @@ fn legend(r: &Request, bands: &Bands, q: &Quantities, settings: &TextSettings, r
                 _ => format!("> {}", label_text(lower, settings)),
             };
             let measured = &q.classes[*k];
-            line(bottom + height * 0.5, tx, format!("{limits}   {:.1} m2   {:.2} m3", measured.area, measured.volume.abs()));
+            let note = if plain { "   not colored" } else { "" };
+            line(bottom + height * 0.5, tx, format!("{limits}   {:.1} m2   {:.2} m3{note}", measured.area, measured.volume.abs()));
         } else {
             let edge = if n == 0 {
                 Some(range.1)
@@ -742,6 +810,17 @@ fn legend(r: &Request, bands: &Bands, q: &Quantities, settings: &TextSettings, r
             }
         }
         y = bottom;
+    }
+    // A fade has no row a class: one empty box for the whole side.
+    if fade {
+        for side in [Side::Cut, Side::Fill] {
+            let rows: Vec<usize> = (0..shown.len()).filter(|n| classes[shown[*n]].side == side).collect();
+            if let (true, Some(first), Some(last)) = (r.plain(side), rows.first(), rows.last()) {
+                let (high, low) = (top + row - row * *first as f64, top + row - row * (*last + 1) as f64);
+                boxes.push(outline([at[0], low], [at[0] + width, high]));
+                line((high + low) / 2.0 - height * 0.5, at[0] + width + height, "not colored".to_string());
+            }
+        }
     }
     y -= height * 2.0;
     let t = q.totals;

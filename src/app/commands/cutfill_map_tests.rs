@@ -221,3 +221,34 @@ fn the_panel_in_a_millimetre_drawing_is_typed_in_the_display_units() {
     assert!(legend.iter().any(|l| l.0.starts_with("+100 .. +200 ")), "{legend:?}");
     assert!(legend.iter().any(|l| l.0 == "Cut 160.00 m3 over 800.0 m2"), "{legend:?}");
 }
+
+/// Jan's uneven bands, worked out by hand. The difference is 0.02 m a metre
+/// from x = 20, on 40 m: below -200 mm is x 0..10 (400 m2, mean 300 mm,
+/// 120 m3), -200..-20 is x 10..19 (360 m2, mean 110 mm, 39.6 m3), the
+/// tolerance x 19..21 (80 m2, no net) and above +20 x 21..40 (760 m2, mean
+/// 210 mm, 159.6 m3).
+#[test]
+fn uneven_cut_bands_by_hand_through_the_line_and_the_panel() {
+    use crate::ui::window::cutfill_map::CutFillMsg as M;
+    let rows = |app: &OpenCADStudio| -> Vec<String> {
+        let mut rows: Vec<String> = texts(app, LAYER_LEGEND).into_iter().map(|t| t.0).filter(|t| t.contains(" m2   ")).collect();
+        rows.sort();
+        rows
+    };
+    let mut expected = vec![
+        "< -200   400.0 m2   120.00 m3",
+        "-200 .. -20   360.0 m2   39.60 m3",
+        "-20 .. +20   80.0 m2   0.00 m3",
+        "> +20   760.0 m2   159.60 m3",
+    ];
+    expected.sort();
+    let mut typed = app();
+    run(&mut typed, r#"CUTFILLMAP FROM "Ground" TO "Design" TOLERANCE 0.02 CUTLIMITS -0.2 UNIT MM HEIGHT 1"#);
+    assert_eq!(rows(&typed), expected);
+    let mut panel = app();
+    run(&mut panel, "CUTFILLMAP");
+    for msg in [M::From("Ground".into()), M::To("Design".into()), M::Height("1".into()), M::Millimetres(true), M::Stepped(true), M::Tolerance("20".into()), M::Limits("-200".into()), M::SameForFill(false), M::Apply] {
+        let _ = panel.update_cutfill_map(msg);
+    }
+    assert_eq!(rows(&panel), expected);
+}

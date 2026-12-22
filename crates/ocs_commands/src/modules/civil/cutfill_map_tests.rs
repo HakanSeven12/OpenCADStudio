@@ -90,6 +90,8 @@ fn no_text_of_a_map_lies_on_another() {
         "CUTFILLMAP FROM a TO b GRID 10 HEIGHT 1 CONTOUREVERY 0.1 TOLERANCE 0.02",
         "CUTFILLMAP FROM a TO b ALIGNMENT r CHAINAGE 10 OFFSETS -5,0,5,15 HEIGHT 1 CONTOUREVERY 0.1 LEVELS YES",
         "CUTFILLMAP FROM a TO b HEIGHT 2 CONTOUREVERY 0.02 LIMITS 0.1,0.2",
+        "CUTFILLMAP FROM a TO b GRID 10 HEIGHT 1 CONTOUREVERY 0.1 UNCOLOURED BOTH",
+        "CUTFILLMAP FROM a TO b HEIGHT 1 TOLERANCE 0.02 LIMITS 0.1 UNCOLOURED FILL",
     ] {
         let r = parse(line).unwrap();
         let measured = Measured::new(square(&slope), square(&|_, _| 10.0), square(&|x, y| 10.0 + slope(x, y)), 1.0, 0.0).unwrap();
@@ -235,4 +237,51 @@ fn a_step_gives_flat_bands_with_a_row_each_and_straight_edges() {
     // The shifted zero moves the bands with it.
     let lows: Vec<f64> = ranges.iter().filter(|g| g.2 - g.1 > 1e-3).map(|g| (g.1 * 1e3).round() / 1e3).collect();
     assert_eq!(lows, [-0.2, -0.15, -0.05, 0.05, 0.15, 0.25]);
+}
+
+#[test]
+fn limits_take_any_order_and_the_sign_of_their_side() {
+    let r = parse("CUTFILLMAP FROM a TO b TOLERANCE 0.02 CUTLIMITS -0.2,-0.02,-0.05 FILLLIMITS +0.5,0.1").unwrap();
+    assert_eq!((r.cut_limits, r.fill_limits), (vec![0.05, 0.2], vec![0.1, 0.5]));
+    assert_eq!(parse("CUTFILLMAP FROM a TO b LIMITS -0.1,+0.3").unwrap().fill_limits, [0.1, 0.3]);
+    for (line, why) in [("CUTLIMITS +0.2", "Cut limits"), ("FILLLIMITS -0.2", "Fill limits"), ("UNCOLOURED SOME", "UNCOLOURED")] {
+        let refused = parse(&format!("CUTFILLMAP FROM a TO b {line}")).unwrap_err();
+        assert!(refused.contains(why), "{refused}");
+    }
+}
+
+/// Only plus or minus 20 mm matters, then one band of cut to 200, then the rest.
+#[test]
+fn uneven_bands_meet_at_the_limits_and_the_tolerance_takes_its_own_edge() {
+    let r = parse("CUTFILLMAP FROM a TO b TOLERANCE 0.02 CUTLIMITS 0.2").unwrap();
+    let classes = bands(&r, (-0.4, 0.4), 1.0).unwrap();
+    let spans: Vec<(f64, f64)> = classes.classes().iter().map(|c| (c.lower, c.upper)).collect();
+    assert_eq!(spans, [(f64::NEG_INFINITY, -0.2), (-0.2, -0.02), (-0.02, 0.02), (0.02, f64::INFINITY)]);
+    assert_eq!((classes.class_of(-0.02), classes.class_of(0.02), classes.class_of(-0.0201)), (2, 2, 1));
+    // The band alone on the fill side is not the strongest colour.
+    let fill = classes.classes()[3].colour;
+    let cut = classes.classes()[0].colour;
+    assert!(fill.red > 90 && cut.green < 60, "{fill:?} {cut:?}");
+}
+
+#[test]
+fn a_side_left_uncolored_keeps_its_rows_labels_and_volumes() {
+    for limits in ["CUTLIMITS 0.2 TOLERANCE 0.02", ""] {
+        let full = drawn(&format!("CUTFILLMAP FROM a TO b GRID 10 HEIGHT 1 LABELCOLOUR MAP {limits}"), 1.0);
+        let plain = drawn(&format!("CUTFILLMAP FROM a TO b GRID 10 HEIGHT 1 LABELCOLOUR MAP {limits} UNCOLOURED FILL"), 1.0);
+        let solids = |d: &Drawn| d.entities.iter().filter(|(_, e)| matches!(e, EntityType::Solid(_))).count();
+        assert!(solids(&plain) < solids(&full), "{limits}");
+        assert!(written(&plain, LAYER_LEGEND).iter().any(|l| l.ends_with("not colored")), "{limits}");
+        assert_eq!(written(&plain, LAYER_LABELS), written(&full, LAYER_LABELS));
+        assert_eq!(plain.quantities.totals, full.quantities.totals);
+        let layer_coloured = |d: &Drawn| d.entities.iter().filter(|(l, e)| *l == LAYER_LABELS && e.common().color == Color::ByLayer).count();
+        assert!(layer_coloured(&plain) > layer_coloured(&full));
+        let r = parse(&format!("CUTFILLMAP FROM a TO b {limits} UNCOLOURED FILL")).unwrap();
+        let flat = ocs_tin::Tin { vertices: [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)].iter().map(|&(x, y)| ocs_tin::Vector3::new(x, y, 0.0)).collect(), triangles: vec![[0, 1, 2]], drawn: vec![true] };
+        let mut measured = Measured::new(flat.clone(), flat.clone(), flat, 1.0, 0.0).unwrap();
+        measured.range = (-0.4, 0.4);
+        // No range of the surface reaches past the tolerance on the fill side.
+        let ranges = colour_ranges(&r, &measured, &bands(&r, measured.range, 1.0).unwrap());
+        assert!(!ranges.is_empty() && ranges.iter().all(|g| g.2 <= r.tolerance + 1e-5), "{ranges:?}");
+    }
 }

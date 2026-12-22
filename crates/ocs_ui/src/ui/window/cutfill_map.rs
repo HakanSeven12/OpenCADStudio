@@ -45,8 +45,13 @@ pub struct State {
     pub stepped: bool,
     pub step: String,
     pub limits: String,
-    /// Empty: the same as `limits`.
+    /// Used when `same_for_fill` is off; empty: one band.
     pub fill_limits: String,
+    /// The limits are for both sides.
+    pub same_for_fill: bool,
+    /// The side gets no color.
+    pub cut_plain: bool,
+    pub fill_plain: bool,
     pub red_high: bool,
     pub contour_every: String,
     pub contour_values: String,
@@ -96,6 +101,9 @@ impl Default for State {
             step: empty(),
             limits: empty(),
             fill_limits: empty(),
+            same_for_fill: true,
+            cut_plain: false,
+            fill_plain: false,
             red_high: false,
             contour_every: empty(),
             contour_values: empty(),
@@ -140,6 +148,9 @@ pub enum CutFillMsg {
     Step(String),
     Limits(String),
     FillLimits(String),
+    SameForFill(bool),
+    CutPlain(bool),
+    FillPlain(bool),
     RedHigh(bool),
     ContourEvery(String),
     ContourValues(String),
@@ -182,6 +193,9 @@ impl State {
             M::Step(v) => self.step = v,
             M::Limits(v) => self.limits = v,
             M::FillLimits(v) => self.fill_limits = v,
+            M::SameForFill(v) => self.same_for_fill = v,
+            M::CutPlain(v) => self.cut_plain = v,
+            M::FillPlain(v) => self.fill_plain = v,
             M::RedHigh(v) => self.red_high = v,
             M::ContourEvery(v) => self.contour_every = v,
             M::ContourValues(v) => self.contour_values = v,
@@ -223,7 +237,7 @@ impl State {
 
     /// Whether color limits are typed; they win over the step.
     fn listed(&self) -> bool {
-        !list_parts(&self.limits).is_empty() || !list_parts(&self.fill_limits).is_empty()
+        !list_parts(&self.limits).is_empty() || (!self.same_for_fill && !list_parts(&self.fill_limits).is_empty())
     }
 
     /// The command line the fields stand for.
@@ -254,9 +268,12 @@ impl State {
         add("TOLERANCE", &difference(&self.tolerance));
         if self.stepped {
             if self.listed() {
-                add("CUTLIMITS", &difference(&self.limits));
-                let fill = if self.fill_limits.trim().is_empty() { &self.limits } else { &self.fill_limits };
-                add("FILLLIMITS", &difference(fill));
+                if self.same_for_fill {
+                    add("LIMITS", &difference(&self.limits));
+                } else {
+                    add("CUTLIMITS", &difference(&self.limits));
+                    add("FILLLIMITS", &difference(&self.fill_limits));
+                }
             } else if self.step.trim().is_empty() {
                 return Err(t!("Give the step or the color limits.").into_owned());
             } else {
@@ -264,6 +281,12 @@ impl State {
             }
         }
         add("REDHIGH", yes(self.red_high));
+        match (self.cut_plain, self.fill_plain) {
+            (true, true) => add("UNCOLOURED", "BOTH"),
+            (true, false) => add("UNCOLOURED", "CUT"),
+            (false, true) => add("UNCOLOURED", "FILL"),
+            (false, false) => {}
+        }
         add("CONTOUREVERY", &difference(&self.contour_every));
         add("CONTOURS", &difference(&self.contour_values));
         match self.labels {
@@ -318,7 +341,13 @@ fn scaled(text: &str, factor: f64, between: &str) -> String {
     let numbers: Option<Vec<f64>> = parts.iter().map(|p| p.parse::<f64>().ok().filter(|v| v.is_finite())).collect();
     match numbers {
         // Twelve figures: 0.05 is 50, not 50.000000000000007.
-        Some(numbers) if factor != 1.0 => numbers.iter().map(|v| format!("{:.11e}", v * factor).parse::<f64>().unwrap_or(v * factor).to_string()).collect::<Vec<_>>().join(between),
+        // A typed plus is kept: it says which side was meant.
+        Some(numbers) if factor != 1.0 => numbers
+            .iter()
+            .zip(&parts)
+            .map(|(v, typed)| format!("{}{}", if typed.starts_with('+') { "+" } else { "" }, format!("{:.11e}", v * factor).parse::<f64>().unwrap_or(v * factor)))
+            .collect::<Vec<_>>()
+            .join(between),
         _ => parts.join(between),
     }
 }
@@ -362,6 +391,12 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
         let input = text_input(placeholder, value).on_input_maybe(state.stepped.then_some(move |v| msg(on(v)))).padding([4, 8]).size(12).width(220);
         row![text(format!("{} ({unit})", t!(name))).size(12).width(130), input].spacing(8).align_y(iced::Center)
     };
+    // The fill limits open only when they are their own.
+    let fill_limits = {
+        let open = state.stepped && !state.same_for_fill;
+        let input = text_input("", &state.fill_limits).on_input_maybe(open.then_some(|v| msg(M::FillLimits(v)))).padding([4, 8]).size(12).width(220);
+        row![text(format!("{} ({unit})", t!("Fill limits"))).size(12).width(130), input].spacing(8).align_y(iced::Center)
+    };
     let bands_note = match (state.stepped, state.listed() && !state.step.trim().is_empty()) {
         (false, _) => t!("The colors fade from zero to the largest difference."),
         (true, false) => t!("One color for each band, counted from zero. Give the step or the limits."),
@@ -399,9 +434,12 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
         difference("Tolerance (green)", "", &state.tolerance, M::Tolerance),
         tick(state.stepped, "Stepped colors", M::Stepped),
         color("Step every", if state.millimetres { "100" } else { "0.1" }, &state.step, M::Step),
-        color("Color limits", if state.millimetres { "50, 100, 200" } else { "0.05, 0.1, 0.2" }, &state.limits, M::Limits),
-        color("Fill limits, if other", "", &state.fill_limits, M::FillLimits),
+        color("Cut limits", if state.millimetres { "20, 50, 200" } else { "0.02, 0.05, 0.2" }, &state.limits, M::Limits),
+        tick(state.same_for_fill, "Same for fill", M::SameForFill),
+        fill_limits,
+        note(t!("Any values will do, uneven ones too, for example 20, 50, 200.")),
         note(bands_note),
+        row![label("Leave uncolored"), tick(state.cut_plain, "Cut side", M::CutPlain), tick(state.fill_plain, "Fill side", M::FillPlain)].spacing(8).align_y(iced::Center),
         row![
             label("Red is"),
             form_radio(t!("Low (cut)"), false, Some(state.red_high), |v| msg(M::RedHigh(v))),
@@ -560,6 +598,29 @@ mod tests {
 
     fn fields(s: &State) -> [&str; 8] {
         [&s.shift, &s.tolerance, &s.limits, &s.fill_limits, &s.contour_every, &s.contour_values, &s.grid, &s.height].map(String::as_str)
+    }
+
+    #[test]
+    fn cut_and_fill_have_limits_of_their_own_and_may_be_left_uncolored() {
+        let mut s = State { from: Some("Ground".into()), to: Some("Design".into()), ..panel() };
+        for msg in [CutFillMsg::Millimetres(true), CutFillMsg::Stepped(true), CutFillMsg::Tolerance("20".into()), CutFillMsg::Limits("-200, -20".into())] {
+            s.update(msg);
+        }
+        let r = s.request().unwrap();
+        assert_eq!((r.cut_limits, r.fill_limits), (vec![0.2], vec![0.2]));
+        s.update(CutFillMsg::SameForFill(false));
+        let r = s.request().unwrap();
+        assert_eq!((r.cut_limits, r.fill_limits), (vec![0.2], vec![]));
+        s.update(CutFillMsg::Limits("+200".into()));
+        assert!(s.request().unwrap_err().contains("Cut limits"));
+        s.update(CutFillMsg::Limits("200".into()));
+        s.update(CutFillMsg::FillLimits("-50".into()));
+        assert!(s.request().unwrap_err().contains("Fill limits"));
+        s.update(CutFillMsg::FillLimits("+50".into()));
+        assert_eq!(s.request().unwrap().fill_limits, [0.05]);
+        s.update(CutFillMsg::FillPlain(true));
+        let r = s.request().unwrap();
+        assert!(r.fill_plain && !r.cut_plain);
     }
 
     #[test]

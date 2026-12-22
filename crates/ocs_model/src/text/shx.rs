@@ -424,14 +424,15 @@ pub fn bigfont_glyph(path: &str, ch: char) -> Option<Arc<crate::text::lff::Glyph
 /// use the drawing's legacy code page. The raw numeric [`font_glyph`] lookup
 /// stays separate for shape entities, linetypes and already-encoded big fonts.
 ///
-/// The `%%d`, `%%p` and `%%c` signs a font has no character code for come
-/// from shapes 127, 128 and 129, where the text fonts keep them (#3928).
+/// The `%%d`, `%%p` and `%%c` signs come from shapes 127, 128 and 129, where
+/// the text fonts keep them (#3928): in a classic font always, whatever letter
+/// it has at the sign's own code, in a unifont when it lacks that code.
 pub fn font_char_glyph(
     path: &str,
     ch: char,
     code_page: &str,
 ) -> Option<Arc<crate::text::lff::Glyph>> {
-    char_glyph(path, ch, code_page).or_else(|| {
+    let special = || {
         let special = match ch {
             '°' => 127,
             '±' => 128,
@@ -442,8 +443,13 @@ pub fn font_char_glyph(
         if file.kind == ShxKind::Bigfont || !file.shapes.contains_key(&special) {
             return None;
         }
-        font_glyph(path, special)
-    })
+        Some((font_glyph(path, special)?, file.kind))
+    };
+    let sign = special();
+    if let Some((glyph, ShxKind::Shapes)) = &sign {
+        return Some(glyph.clone());
+    }
+    char_glyph(path, ch, code_page).or(sign.map(|(glyph, _)| glyph))
 }
 
 fn char_glyph(
@@ -526,6 +532,10 @@ pub fn shape_with_advance(path: &str, shape_number: u16) -> Option<(ShapePolylin
 
 fn build_shape(path: &str, shape_number: u16) -> Option<(ShapePolylines, f64)> {
     let file = load_file(path)?;
+    // A shape the file has may be blank: it draws nothing, not a stand-in.
+    if !file.shapes.contains_key(&shape_number) {
+        return None;
+    }
     let mut out: Vec<Vec<[f64; 2]>> = Vec::new();
     let mut cur: Vec<[f64; 2]> = vec![[0.0, 0.0]];
     let mut st = InterpState {
@@ -539,15 +549,7 @@ fn build_shape(path: &str, shape_number: u16) -> Option<(ShapePolylines, f64)> {
     if cur.len() > 1 {
         out.push(cur);
     }
-    let advance = st.x;
-    if out.is_empty() {
-        // A pen-up-only glyph (space) still carries its advance.
-        if advance.abs() < 1e-12 {
-            return None;
-        }
-        return Some((Arc::new(Vec::new()), advance));
-    }
-    Some((Arc::new(out), advance))
+    Some((Arc::new(out), st.x))
 }
 
 // ── SHX text fonts ────────────────────────────────────────────────────────────
@@ -649,11 +651,11 @@ fn advance(
 }
 
 /// Arc from the current point: `start`/`sweep` in radians over `r` (already
-/// scale-applied). Sampled into short segments.
+/// scale-applied). Sampled into short segments. An arc draws with the pen up
+/// too (GENISO's `γ` is made of such arcs); only straight moves obey it.
 fn emit_arc(
     st: &mut InterpState,
     cur: &mut Vec<[f64; 2]>,
-    out: &mut Vec<Vec<[f64; 2]>>,
     r: f64,
     start: f64,
     sweep: f64,
@@ -666,23 +668,14 @@ fn emit_arc(
     let steps = ((sweep.abs() / std::f64::consts::TAU * 32.0).ceil() as usize).max(2);
     for i in 1..=steps {
         let a = start + sweep * i as f64 / steps as f64;
-        let nx = cx + r * a.cos();
-        let ny = cy + r * a.sin();
-        if st.pen_down {
-            cur.push([nx, ny]);
-        } else if i == steps {
-            if cur.len() > 1 {
-                out.push(std::mem::take(cur));
-            }
-            cur.clear();
-            cur.push([nx, ny]);
-        }
-        st.x = nx;
-        st.y = ny;
+        st.x = cx + r * a.cos();
+        st.y = cy + r * a.sin();
+        cur.push([st.x, st.y]);
     }
 }
 
-/// Bulge segment (like LWPOLYLINE bulge, in ±127 units).
+/// Bulge segment (like LWPOLYLINE bulge, in ±127 units), drawn with the pen
+/// up too unless it is flat (see [`emit_arc`]).
 fn emit_bulge(
     st: &mut InterpState,
     cur: &mut Vec<[f64; 2]>,
@@ -694,7 +687,7 @@ fn emit_bulge(
     let (sx, sy) = (st.x, st.y);
     let (ex, ey) = (sx + dx * st.scale, sy + dy * st.scale);
     let b = bulge / 127.0;
-    if b.abs() < 1e-6 || !st.pen_down {
+    if b.abs() < 1e-6 {
         advance(st, cur, out, dx, dy);
         return;
     }
@@ -789,6 +782,9 @@ fn interpret(
     let Some((_, spec)) = file.shapes.get(&shape_number) else {
         return;
     };
+    // Every shape starts with the pen down, a subshape too, and leaves it to
+    // the caller as it ends (the slash of AMGDT's `⌀` is such a subshape).
+    st.pen_down = true;
     let b = spec.as_slice();
     let mut i = 0usize;
     let mut skip_next = false;
@@ -904,7 +900,7 @@ fn interpret(
                     }
                     let start = start_oct * std::f64::consts::FRAC_PI_4;
                     let sweep = n_oct * std::f64::consts::FRAC_PI_4 * if cw { -1.0 } else { 1.0 };
-                    emit_arc(st, cur, out, r * st.scale, start, sweep);
+                    emit_arc(st, cur, r * st.scale, start, sweep);
                 }
             }
             0xB => {
@@ -924,19 +920,21 @@ fn interpret(
                     }
                     // The arc spans `n_oct` octants from `start_oct`, starting
                     // `so`/256 of an octant into the first one and ending `eo`/256
-                    // into the last (0 = on its far boundary) (#1638).
-                    let q = std::f64::consts::FRAC_PI_4;
+                    // into the last (0 = on its far boundary) (#1638). Both
+                    // offsets count in whole degrees.
+                    let degrees = |offset: f64| (offset * 45.0 / 256.0).round();
                     let dir = if cw { -1.0 } else { 1.0 };
-                    let start = (start_oct + dir * so / 256.0) * q;
+                    let start = start_oct * 45.0 + dir * degrees(so);
                     let end = if eo == 0.0 {
-                        (start_oct + dir * n_oct) * q
+                        (start_oct + dir * n_oct) * 45.0
                     } else {
-                        (start_oct + dir * (n_oct - 1.0 + eo / 256.0)) * q
+                        (start_oct + dir * (n_oct - 1.0)) * 45.0 + dir * degrees(eo)
                     };
-                    let sweep = end - start;
-                    if sweep * dir > 0.0 {
-                        emit_arc(st, cur, out, radius, start, sweep);
-                    }
+                    // One that ends before it starts goes round: the ring of a
+                    // `＠` is 338 degrees of a single octant (measured).
+                    let round = if (end - start) * dir < 0.0 { dir * 360.0 } else { 0.0 };
+                    let sweep = (end - start + round).to_radians();
+                    emit_arc(st, cur, radius, start.to_radians(), sweep);
                 }
             }
             0xC => {
@@ -1317,6 +1315,102 @@ pub mod tests {
         let (lo, hi) = ys.fold((f32::MAX, f32::MIN), |(lo, hi), y| (lo.min(y), hi.max(y)));
         // 36 font units at above = 36 → the 9-unit cap height.
         assert!(((hi - lo) - 9.0).abs() < 0.05, "ink height {}", hi - lo);
+    }
+
+    /// A font with the glyph `A` and these shapes besides, at one font unit to
+    /// the glyph unit.
+    fn font_of(name: &str, unifont: bool, spec: &[u8], others: &[(u16, &[u8])]) -> String {
+        let mut shapes = vec![('A' as u16, spec)];
+        shapes.extend_from_slice(others);
+        let data: Vec<Vec<u8>> = shapes.iter().map(|(_, s)| [b"\x00", *s].concat()).collect();
+        let mut b;
+        if unifont {
+            b = b"AutoCAD-86 unifont 1.0\r\n\x1a".to_vec();
+            b.extend_from_slice(&(shapes.len() as u32 + 1).to_le_bytes());
+            let head = [b"UNI\x00".as_slice(), &[9u8, 2, 0, 0, 0, 0]].concat();
+            b.extend_from_slice(&(head.len() as u16).to_le_bytes());
+            b.extend_from_slice(&head);
+            for ((code, _), data) in shapes.iter().zip(&data) {
+                b.extend_from_slice(&code.to_le_bytes());
+                b.extend_from_slice(&(data.len() as u16).to_le_bytes());
+                b.extend_from_slice(data);
+            }
+        } else {
+            b = b"AutoCAD-86 shapes 1.0\r\n\x1a".to_vec();
+            let head = [b"CS\x00".as_slice(), &[9u8, 2, 0, 0]].concat();
+            let last = shapes.iter().map(|(code, _)| *code).max().unwrap();
+            for v in [0, last, shapes.len() as u16 + 1, 0, head.len() as u16] {
+                b.extend_from_slice(&v.to_le_bytes());
+            }
+            for ((code, _), data) in shapes.iter().zip(&data) {
+                b.extend_from_slice(&code.to_le_bytes());
+                b.extend_from_slice(&(data.len() as u16).to_le_bytes());
+            }
+            b.extend_from_slice(&head);
+            data.iter().for_each(|data| b.extend_from_slice(data));
+        }
+        tmp(name, &b)
+    }
+
+    /// The pen is up from (20, 12) on: an arc draws all the same, a straight
+    /// move does not, and a subshape starts with the pen down and leaves it to
+    /// the caller as it ends.
+    #[rstest::rstest]
+    #[case::octants(&[0x0A, 8, 0x02], Some([12.0, 12.0, 20.0, 20.0]))]
+    #[case::fractional(&[0x0B, 0, 0, 0, 8, 0x02], Some([12.0, 12.0, 20.0, 20.0]))]
+    // It ends before it starts: from 341 round to 319 degrees.
+    #[case::ring(&[0x0B, 147, 22, 0, 8, 0x71], Some([4.4359, 6.6045, 20.4359, 22.6045]))]
+    #[case::bulge(&[0x0C, 0, 16, 0x81], Some([12.0, 12.0, 20.0, 28.0]))]
+    #[case::flat_bulge(&[0x0C, 0, 16, 0], None)]
+    #[case::vector(&[0x08, 9, 17], None)]
+    #[case::subshape(&[7, 0xF0], Some([20.0, 12.0, 29.0, 29.0]))]
+    #[case::vector_after_a_subshape(&[7, 0xF0, 0x08, 5, 22], Some([20.0, 12.0, 34.0, 51.0]))]
+    #[case::vector_after_one_that_lifts_the_pen(&[7, 0xF1, 0x08, 5, 22], Some([20.0, 12.0, 29.0, 29.0]))]
+    fn what_a_lifted_pen_draws(#[case] codes: &[u8], #[case] want: Option<[f32; 4]>) {
+        let spec = [&[0x02, 0x08, 20, 12], codes, &[0x02, 0x08, 30, 0, 0]].concat();
+        let subshapes: [(u16, &[u8]); 2] = [(0xF0, &[8, 9, 17, 0]), (0xF1, &[8, 9, 17, 2, 0])];
+        let name = format!("lifted {codes:?}.shx");
+        let path = font_of(&name, false, &spec, &subshapes);
+        let glyph = font_glyph(&path, 'A' as u16).expect("a glyph");
+        let ink = glyph.strokes.iter().flatten().fold(None, |ink: Option<[f32; 4]>, &[x, y]| {
+            let [x0, y0, x1, y1] = ink.unwrap_or([x, y, x, y]);
+            Some([x0.min(x), y0.min(y), x1.max(x), y1.max(y)])
+        });
+        let near = match (ink, want) {
+            // An arc is drawn in steps of about a tenth of a turn.
+            (Some(ink), Some(want)) => ink.iter().zip(want).all(|(a, b)| (a - b).abs() < 0.05),
+            (ink, want) => ink == want,
+        };
+        assert!(near, "{ink:?}");
+    }
+
+    /// A shape the font has but that draws nothing is blank, with its
+    /// advance: nothing stands in for it.
+    #[rstest::rstest]
+    #[case("blank.shx", &[0x00], 0.0)]
+    #[case("blank-wide.shx", &[0x02, 0x70, 0x00], 7.0)]
+    fn a_blank_glyph_draws_nothing(#[case] name: &str, #[case] spec: &[u8], #[case] advance: f32) {
+        let path = font_of(name, false, spec, &[]);
+        let glyph = font_glyph(&path, 'A' as u16).expect("a glyph");
+        assert!(glyph.strokes.is_empty());
+        assert_eq!(glyph.advance, advance);
+    }
+
+    /// `%%d`, `%%p` and `%%c` come from shapes 127 to 129 in a classic font,
+    /// even one with a letter at the sign's own code (greekc keeps `°` at 176
+    /// for another letter); a unifont's own code wins.
+    #[rstest::rstest]
+    #[case("signs.shx", false, 3.0)]
+    #[case("signs-uni.shx", true, 5.0)]
+    fn the_signs_of_a_classic_font_are_its_shapes_127_to_129(
+        #[case] name: &str,
+        #[case] unifont: bool,
+        #[case] advance: f32,
+    ) {
+        let (sign, own): (&[u8], &[u8]) = (&[0x30, 0x00], &[0x50, 0x00]);
+        let path = font_of(name, unifont, &BAR, &[(127, sign), (176, own)]);
+        let glyph = font_char_glyph(&path, '°', "ANSI_1252").expect("a sign");
+        assert_eq!(glyph.advance, advance);
     }
 
     /// Build a synthetic `bigfont 1.0` with an arbitrary shape #0 tail and

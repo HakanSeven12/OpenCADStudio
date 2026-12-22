@@ -1939,6 +1939,9 @@ impl std::fmt::Debug for PreparedOpenGeometry {
     }
 }
 
+/// Cached Face3D partition and the positions occupied by faces in its source.
+type FaceWireSplit = (Arc<Vec<WireModel>>, Option<Arc<Vec<WireModel>>>, Arc<Vec<usize>>);
+
 #[derive(Debug)]
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub struct WireGpuPatch {
@@ -5133,7 +5136,7 @@ pub struct RenderCaches {
     /// `geometry_epoch` change. See `EntityIndex` for what each side
     /// holds and why both are needed.
     entity_index_cache: RefCell<Option<(u64, EntityIndex)>>,
-    /// Memoized `(face3d, other)` split of a resident wire set, keyed by its
+    /// Memoized Face3D split and source face slots of a resident wire set, keyed by its
     /// [`WIRE_CONTENT_GEN`] id. `split_face3d_wires` is an O(N) per-wire
     /// handle lookup + clone that otherwise re-runs every frame. A map, not a
     /// slot: a paper frame walks several sources (sheet + viewports).
@@ -5144,7 +5147,7 @@ pub struct RenderCaches {
     /// incremental patch while its `Arc` is uniquely held, so pinning it in
     /// this cache would silently force a full rebuild on every edit (#358).
     #[allow(clippy::type_complexity)]
-    split_cache: RefCell<HashMap<u64, (Arc<Vec<WireModel>>, Option<Arc<Vec<WireModel>>>)>>,
+    split_cache: RefCell<HashMap<u64, FaceWireSplit>>,
     /// The shared base without its walked complex linetypes, which each view
     /// draws at its own scale: `(base content, faces split off, the cut set)`,
     /// the set `None` when the base walks none.
@@ -12139,8 +12142,17 @@ impl Scene {
 
     pub fn view_needs_projected_interaction(&self) -> bool {
         let camera = self.navigation_camera();
+        let (width, height) = self.selection.try_borrow().ok()
+            .map(|selection| selection.view.vp_size)
+            .unwrap_or((1.0, 1.0));
+        let matrix = camera.view_proj_rte(iced::Rectangle {
+            x: 0.0, y: 0.0, width: width.max(1.0), height: height.max(1.0),
+        });
         camera.projection == view::camera::Projection::Perspective
             || (camera.rotation * glam::Vec3::Z).truncate().length_squared() > 1.0e-12
+            || matrix.z_axis.x.abs() >= 1e-9
+            || matrix.z_axis.y.abs() >= 1e-9
+            || (matrix.w_axis.w - 1.0).abs() >= 1e-6
     }
 
     /// [`Self::view_needs_projected_interaction`], or a sheet holding a
@@ -12244,6 +12256,10 @@ impl Scene {
         index: Arc<crate::scene::pick::interaction_index::InteractionIndex>,
     ) {
         const MAX_CACHED_SOURCES: usize = 4;
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.interaction_may_need_projection() {
+            index.prepare_screen_in_background();
+        }
         let source = Arc::as_ptr(&wires) as usize;
         let mut cache = self.caches.interaction_index_cache.borrow_mut();
         cache.retain(|(cached_epoch, ptr, weak, _)| {
@@ -12819,7 +12835,7 @@ impl Scene {
         allow_pending_empty: bool,
         snap: Option<SnapQueryCategory>,
     ) -> InteractionCandidates {
-        self.materialize_stubs_cached(self.indexed_interaction_candidates_screen_stubbed(
+        let candidates = self.indexed_interaction_candidates_screen_stubbed(
             wires,
             screen_rect,
             view_rot,
@@ -12827,7 +12843,12 @@ impl Scene {
             bounds,
             allow_pending_empty,
             snap,
-        ))
+        );
+        if snap.is_some() && candidates.screen_query().is_some() {
+            candidates.materialize_screen_snap_stubs()
+        } else {
+            self.materialize_stubs_cached(candidates)
+        }
     }
 
     fn indexed_interaction_candidates_screen_stubbed(
@@ -12852,6 +12873,11 @@ impl Scene {
             None => index.query_pick_screen(wires, screen_rect, view_rot, eye, bounds),
         };
         if let Some((base_epoch, base, changes)) = self.full_space_interaction_overlay(&wires) {
+            #[cfg(not(target_arch = "wasm32"))]
+            if snap.is_some() && allow_pending_empty && !base.snap_screen_ready() {
+                base.prepare_screen_in_background();
+                return InteractionCandidates::pending(wires);
+            }
             let perf = crate::perf::enabled();
             let t0 = iced::time::Instant::now();
             let base_parts = snap.map(|category| {
@@ -12865,6 +12891,14 @@ impl Scene {
             let t_changed = iced::time::Instant::now();
             let overlay = self.interaction_overlay_changed_index(base_epoch, &changes, Some(&wires));
             let changed_index = &overlay.index;
+            #[cfg(not(target_arch = "wasm32"))]
+            if snap.is_some() && allow_pending_empty && !changed_index.snap_screen_ready()
+                && (overlay.wires.len() >= Self::INTERACTION_INDEX_MIN_WIRES
+                    || InteractionIndex::estimated_work(&overlay.wires) >= Self::INTERACTION_INDEX_MIN_WORK)
+            {
+                changed_index.prepare_screen_in_background();
+                return InteractionCandidates::pending(wires);
+            }
             let changed_ms = t_changed.elapsed().as_secs_f64() * 1000.0;
             let changed_parts = snap.map(|category| {
                 changed_index.snap_candidate_parts_screen(
@@ -12952,6 +12986,11 @@ impl Scene {
         }
         let t_query = crate::perf::enabled().then(iced::time::Instant::now);
         let (path, result) = if let Some(index) = self.cached_interaction_index(&wires) {
+            #[cfg(not(target_arch = "wasm32"))]
+            if snap.is_some() && allow_pending_empty && !index.snap_screen_ready() {
+                index.prepare_screen_in_background();
+                return InteractionCandidates::pending(wires);
+            }
             ("indexed", direct(&index, wires))
         } else {
             ("unindexed", self.unindexed_interaction_candidates(wires, allow_pending_empty, snap, None))
@@ -13322,6 +13361,26 @@ impl Scene {
             radius_px,
             false,
             false,
+            Some(SnapQueryCategory::Full),
+        )
+    }
+
+    /// A full preview query may defer while its projected index is built.
+    /// Clicks continue to use the authoritative, synchronous query above.
+    pub fn interaction_snap_hover_candidates_near(
+        &self,
+        wires: Arc<Vec<WireModel>>,
+        cursor: glam::DVec3,
+        view_rot: glam::Mat4,
+        eye: glam::DVec3,
+        bounds: iced::Rectangle,
+        radius_px: f32,
+        allow_pending: bool,
+    ) -> InteractionCandidates {
+        self.interaction_candidates_near_impl(
+            wires, cursor, view_rot, eye, bounds, radius_px,
+            false,
+            allow_pending,
             Some(SnapQueryCategory::Full),
         )
     }

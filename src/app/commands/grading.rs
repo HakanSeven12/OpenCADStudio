@@ -450,8 +450,8 @@ impl OpenCADStudio {
 
     /// The criteria picked in the tools is kept in the drawing (measured:
     /// written at once, the drawing is modified, and shown again when it
-    /// is opened). A drawing without the tools' settings keeps it in the
-    /// session only.
+    /// is opened). A drawing without the tools' settings gets them, as the
+    /// application makes them when the tools are first opened.
     fn grading_keep_criteria(&mut self) {
         let Some(record) = self.grading_doc().current().and_then(|c| c.record) else { return };
         let i = self.active_tab;
@@ -3411,6 +3411,11 @@ impl OpenCADStudio {
             Err(e) => {
                 self.discard_last_undo_entry(i);
                 self.command_line.push_error(&e);
+                // A graded site's line is refused before anything changes;
+                // the editor says why its rows stay as they were.
+                if e.contains("the site is graded") {
+                    self.elevation_notice("This feature line's site is graded: changing it would rebuild its gradings, which is not supported yet. The change was not made.");
+                }
             }
         }
     }

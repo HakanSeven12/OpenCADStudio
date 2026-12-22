@@ -4420,6 +4420,64 @@ mod prepare_save_tests {
         assert_eq!(drawing_properties_lost_on_save(&info, "", AC1014, true), 0);
     }
 
+    /// A shared *D picture is stored in the dimension's local XY plane.
+    /// Opening it puts the line in XZ exactly once, including the offset.
+    /// Saving must put only the copy back into local coordinates (#5433).
+    #[test]
+    fn shared_dimension_picture_round_trips_through_its_plane_once() {
+        use document::entities::Line;
+        use document::tables::BlockRecord;
+
+        let mut doc = Document::new();
+        let mut block = BlockRecord::new("*D1");
+        block.handle = doc.allocate_handle();
+        let mut line = Line::from_coords(10.0, 34.0, 0.0, 80.0, 34.0, 0.0);
+        line.common.owner_handle = block.handle;
+        doc.block_records.add(block).unwrap();
+        let handle = doc.add_entity(EntityType::Line(line)).unwrap();
+
+        let world = |x, z| Vector3::new(x, 0.0, z);
+        let mut dim = DimensionLinear::new(world(10.0, 20.0), world(80.0, 20.0));
+        dim.definition_point = world(80.0, 40.0);
+        dim.base.definition_point = dim.definition_point;
+        dim.base.normal = Vector3::new(0.0, -1.0, 0.0);
+        dim.base.insertion_point = Vector3::new(0.0, 6.0, 0.0);
+        dim.base.block_name = "*D1".into();
+        for _ in 0..2 {
+            doc.add_entity(EntityType::Dimension(Box::new(Dimension::Linear(dim.clone()))))
+                .unwrap();
+        }
+
+        let check = |drawing: &Document, start: Vector3, end: Vector3| {
+            let Some(EntityType::Line(line)) = drawing.get_entity(handle) else {
+                panic!("missing dimension line");
+            };
+            assert_eq!(line.start, start);
+            assert_eq!(line.end, end);
+            let mut owners = 0;
+            for entity in drawing.entities() {
+                if let EntityType::Dimension(d) = entity {
+                    assert_eq!(d.base().block_name, "*D1");
+                    assert_eq!(d.base().insertion_point, Vector3::ZERO);
+                    owners += 1;
+                }
+            }
+            assert_eq!(owners, 2);
+        };
+        normalize_block_origins(&mut doc);
+        check(&doc, world(10.0, 40.0), world(80.0, 40.0));
+
+        let mut saved = prepare_document_for_save(doc.clone(), document::DxfVersion::AC1032);
+        check(&doc, world(10.0, 40.0), world(80.0, 40.0));
+        check(
+            &saved,
+            Vector3::new(10.0, 40.0, 0.0),
+            Vector3::new(80.0, 40.0, 0.0),
+        );
+        normalize_block_origins(&mut saved);
+        check(&saved, world(10.0, 40.0), world(80.0, 40.0));
+    }
+
     #[test]
     fn save_to_bytes_equals_prepare_then_shared_serialize() {
         let mut doc = Document::new();

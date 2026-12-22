@@ -432,7 +432,9 @@ fn project(
             let grade = if rise > 0.0 { spec.cut_grade } else { spec.fill_grade };
             (rise, rise.abs() / (grade * scale))
         }
-        Aim::Relative(d) => (d, d.abs() / (spec.grade * scale)),
+        // Measured: it rises only for a rise and an up slope; a fall or a
+        // down slope (or both) falls.
+        Aim::Relative(d) => (if d > 0.0 && spec.grade > 0.0 { d } else { -d.abs() }, d.abs() / (spec.grade.abs() * scale)),
         // The plan distance square to the faces: along a bisector it is
         // longer, the fall the same.
         Aim::Distance(d) => (spec.grade * d, d / scale),
@@ -761,8 +763,8 @@ fn check(spec: &Spec) -> Result<(), String> {
             Err("the cut and fill slopes must be more than 0".into())
         }
         Target::Elevation(e) if !e.is_finite() => Err("the target elevation is not a number".into()),
-        Target::RelativeElevation(d) if !(d.is_finite() && positive(spec.grade)) => {
-            Err("the relative elevation must be a number and the slope more than 0".into())
+        Target::RelativeElevation(d) if !(d.is_finite() && spec.grade.is_finite() && spec.grade != 0.0) => {
+            Err("the relative elevation must be a number and the slope other than 0".into())
         }
         Target::Distance(d) if !(positive(d) && spec.grade.is_finite()) => {
             Err("the distance must be more than 0 and the slope a number".into())

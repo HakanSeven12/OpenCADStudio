@@ -795,7 +795,7 @@ fn proxy_preview_wires(
     sel: bool,
     display_options: crate::scene::cache::block_cache::DisplayOptions,
 ) -> Vec<WireModel> {
-    use crate::scene::convert::proxy_graphics::{ProxyColor, ProxyStyle, LT_BYBLOCK, LT_BYLAYER};
+    use crate::scene::convert::proxy_graphics::{MarkerSize, ProxyColor, ProxyStyle, LT_BYBLOCK, LT_BYLAYER, MARKER};
     use std::collections::BTreeMap;
     use std::sync::Arc;
     if dec.is_empty() {
@@ -980,6 +980,25 @@ fn proxy_preview_wires(
                 (buf.len() >= 2).then(|| wire(&style, &buf, Vec::new()))
             }
         }));
+    // Markers: a screen-sized one scales with the viewport about its point.
+    for m in &dec.markers {
+        let scale = match m.size {
+            MarkerSize::Screen(_) => 1.0,
+            MarkerSize::World(size) => size,
+        };
+        let buf: Vec<[f64; 3]> = MARKER.iter().map(|[x, y]| [m.at[0] + x * scale, m.at[1] + y * scale, m.at[2]]).collect();
+        let mut w = wire(&m.style, &buf, Vec::new());
+        if let MarkerSize::Screen(percent) = m.size {
+            w.point_marker = Some(Box::new(crate::display::wire_model::PointMarker {
+                origin: glam::DVec3::from_array(m.at),
+                normal: glam::DVec3::Z,
+                axis_x: glam::DVec3::X,
+                axis_y: glam::DVec3::Y,
+                viewport_percent: percent,
+            }));
+        }
+        wires.push(w);
+    }
     // Each wire a rank in the object's draw order slot, in that order, so a
     // later primitive lies over an earlier one where they cross (as the
     // underlay wires do).

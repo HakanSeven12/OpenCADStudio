@@ -1914,7 +1914,7 @@ impl OpenCADStudio {
                 // Open is not a palette op — it navigates to the file.
                 if op == crate::ui::window::xref_manager::XrefPaletteOp::Open {
                     self.xref_ui.xref_manager.right_click_select(&id);
-                    self.xref_ui.xref_manager.row_change_path_open = false;
+                    self.xref_ui.xref_manager.row_flyout = Default::default();
                     if let Some(index) = self.xref_ui.xref_manager.row_index(&id) {
                         if let Some(entry) = self.xref_ui.xref_manager.entries.get(index) {
                             if let Some(found) = entry.found_at.clone() {
@@ -1961,13 +1961,13 @@ impl OpenCADStudio {
                 // Attach prompts the file dialog to pick a drawing to attach.
                 if matches!(op, crate::ui::window::xref_manager::XrefPaletteOp::Attach) {
                     self.xref_ui.xref_manager.right_click_select(&id);
-                    self.xref_ui.xref_manager.row_change_path_open = false;
+                    self.xref_ui.xref_manager.row_flyout = Default::default();
                     self.command_line.push_output(crate::t!("XATTACH").as_ref());
                     return self.update(Message::AttachFile(AttachFileMsg::XAttachPick));
                 }
                 // Row-scoped op: select the row first, then run the op.
                 self.xref_ui.xref_manager.right_click_select(&id);
-                self.xref_ui.xref_manager.row_change_path_open = false;
+                self.xref_ui.xref_manager.row_flyout = Default::default();
                 #[cfg(not(target_arch = "wasm32"))]
                 if op == crate::ui::window::xref_manager::XrefPaletteOp::Reload {
                     if let Some(task) = self.start_ifc_menu_reload() {
@@ -1979,12 +1979,12 @@ impl OpenCADStudio {
             }
             XrefMsg::RowPathPick(id) => {
                 self.xref_ui.xref_manager.right_click_select(&id);
-                self.xref_ui.xref_manager.row_change_path_open = false;
+                self.xref_ui.xref_manager.row_flyout = Default::default();
                 self.update(Message::Xref(XrefMsg::PathPick))
             }
             XrefMsg::RowFindReplacePrompt(id) => {
                 self.xref_ui.xref_manager.right_click_select(&id);
-                self.xref_ui.xref_manager.row_change_path_open = false;
+                self.xref_ui.xref_manager.row_flyout = Default::default();
                 let prefill = if let Some(index) = self.xref_ui.xref_manager.row_index(&id) {
                     self.xref_ui.xref_manager.entries.get(index).map_or_else(
                         || "XREF Path Find ".to_string(),

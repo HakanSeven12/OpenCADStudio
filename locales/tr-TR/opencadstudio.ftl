@@ -13578,6 +13578,8 @@ grading-cmd =
     .gr-select-surface = Yüzey seçin:
     .gr-select-a-grading-criteria = Bir Derecelendirme Kriteri Seçin
     .gr-the-transition-s-end-takes-this-criteria-s-values = Geçişin sonu bu kriterin değerlerini alır.
+    .gr-cut-fill-turn-read-only = Kazı/dolgu geçişi (salt okunur)
+    .gr-rows-selected = __ocs_fmt_0__ satır seçili
 
 ui-text =
     .ucs-face-select-a-face-to-draw-on = UCS FACE  Select a face to draw on:

@@ -3926,6 +3926,28 @@ impl OpenCADStudio {
                 // Grading layer ("layer=", "layer_open"), Select a Criteria
                 // Set ("set="), Grading Criteria ("name=", "description="),
                 // Auto-Balance Volumes ("required="); "ok", "cancel".
+                // The creation pallet's style lists (0: style, 1: cut, 2:
+                // fill): "tool_style_menu=<k>" (empty closes), "tool_style=<k>=<name>",
+                // "tool_style_act=<k>=new|copy|edit|pick".
+                if let Some((k, act)) = string(req, "value")?.strip_prefix("tool_style_act=").and_then(|s| s.split_once('=')) {
+                    use crate::ui::window::grading_dialogs::StyleAct as A;
+                    let act = match act {
+                        "new" => A::New,
+                        "copy" => A::Copy,
+                        "edit" => A::Edit,
+                        "pick" => A::Pick,
+                        _ => return Err(failure("invalid_value", act)),
+                    };
+                    let k = k.parse().map_err(|_| failure("invalid_value", k))?;
+                    return Ok(self.update(Message::GradingDialog(crate::ui::window::grading_dialogs::GradingDialogMsg::ToolStyleAct(k, act))));
+                }
+                if let Some(k) = string(req, "value")?.strip_prefix("tool_style_menu=") {
+                    return Ok(self.update(Message::GradingDialog(crate::ui::window::grading_dialogs::GradingDialogMsg::ToolStyleMenu(k.parse().ok()))));
+                }
+                if let Some((k, name)) = string(req, "value")?.strip_prefix("tool_style=").and_then(|s| s.split_once('=')) {
+                    let k = k.parse().map_err(|_| failure("invalid_value", k))?;
+                    return Ok(self.update(Message::GradingDialog(crate::ui::window::grading_dialogs::GradingDialogMsg::ToolStyle(k, name.into()))));
+                }
                 if self.active_modal == Some(K::Grading) || self.focus_dialog(K::Grading) {
                     let spec = string(req, "value")?;
                     let (key, value) = spec.split_once('=').unwrap_or((spec, ""));

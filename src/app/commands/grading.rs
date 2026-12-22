@@ -69,10 +69,8 @@ pub struct GradingDialogs {
     points_from: Option<PointsFrom>,
     /// Change Grading Group's gradings.
     picked: Vec<Handle>,
-    /// The properties windows' open sections and the style menus' last
-    /// action, kept for the session.
+    /// The properties windows' open sections, kept for the session.
     folds: Folds,
-    style_last: Option<StyleAct>,
     /// Style Detail's list (`true`: the fill style).
     detail_fill: bool,
 }
@@ -280,6 +278,14 @@ fn grading_style_names(doc: &document::Document) -> Vec<String> {
         .collect()
 }
 
+/// The pallet's styles for the next gradings (the style, cut, fill): the
+/// ones chosen while the drawing has them, else the defaults.
+fn tool_styles(doc: &document::Document, chosen: &[Option<String>; 3]) -> [String; 3] {
+    let names = grading_style_names(doc);
+    let defaults = ["Residential Grading Display", "Cut Slope Display", "Fill Slope Display"];
+    std::array::from_fn(|k| chosen[k].clone().filter(|n| names.contains(n)).unwrap_or_else(|| grading_style(doc, defaults[k])))
+}
+
 /// The drawing's grading style named `name`, else its first one.
 fn grading_style(doc: &document::Document, name: &str) -> String {
     let styles = grading_style_names(doc);
@@ -413,6 +419,7 @@ fn fresh_doc(doc: &document::Document) -> GradingDoc {
         set: 0,
         criteria: 0,
         expanded: false,
+        styles: Default::default(),
         edits: Vec::new(),
         precision: usize::try_from(doc.header.linear_unit_precision).unwrap_or(3).min(8),
         unit: unit_of(doc),
@@ -652,7 +659,7 @@ impl OpenCADStudio {
             error: None,
             tab: 0,
             style_menu: false,
-            style_last: self.dialogs.grading_dialogs.style_last.unwrap_or(StyleAct::Edit),
+            style_last: StyleAct::Edit,
         }));
     }
 
@@ -757,12 +764,14 @@ impl OpenCADStudio {
         tools.menu = None;
         let expanded = self.grading_doc().expanded;
         let id = PanelId::GradingTools;
-        let h = if expanded { 470.0 } else { 110.0 };
+        // A first height; the content's measure then fits it.
+        let h = if expanded { 330.0 } else { 100.0 };
+        let left = self.grading_float_left();
         if !self.dock_ui.dock.is_placed(id) {
-            let left = self.grading_float_left();
             self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, left, 24.0, 760.0, h));
         } else if let Some(f) = self.dock_ui.dock.float_rect(id) {
-            self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, f.x, f.y, f.w, h));
+            // It does not cover the pallets docked on the left.
+            self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, f.x.max(left), f.y, f.w, f.h));
         }
         self.dock_ui.dock.raise_float(id);
         self.dock_reveal(id);
@@ -1075,10 +1084,12 @@ impl OpenCADStudio {
     /// The styles a new grading of `target` gets: cut and fill, or the
     /// one style twice.
     fn grading_styles(&self, cut_fill: bool) -> [String; 2] {
-        let doc = &self.tabs[self.active_tab].scene.session.document;
+        let tab = &self.tabs[self.active_tab];
+        let chosen = self.dialogs.grading_dialogs.docs.get(&tab.id).map(|d| d.styles.clone()).unwrap_or_default();
+        let [style, cut, fill] = tool_styles(&tab.scene.session.document, &chosen);
         match cut_fill {
-            true => [grading_style(doc, "Cut Slope Display"), grading_style(doc, "Fill Slope Display")],
-            false => [grading_style(doc, "Residential Grading Display"), grading_style(doc, "Residential Grading Display")],
+            true => [cut, fill],
+            false => [style.clone(), style],
         }
     }
 
@@ -1701,6 +1712,13 @@ impl OpenCADStudio {
         });
         let group = entity.and_then(group_of).map(|g| g.value());
         let surface = entity.and_then(arch_entity).filter(|a| a.dxf_name == "AECC_TIN_SURFACE").and(picked);
+        // The pallet's style list: the picked grading's cut (or fill) style.
+        if let Some(k) = self.dialogs.grading_dialogs.tools.style_pick.take().filter(|_| what == "cutstyle" || what == "fillstyle") {
+            if let Some(style) = entity.and_then(grading::link_of).map(|l| l.styles[usize::from(k == 2)].clone()) {
+                self.grading_doc().styles[usize::from(k.min(2))] = Some(style);
+            }
+            return;
+        }
         match self.dialogs.grading_dialogs.windows.last_mut() {
             Some(GradingWindow::SelectGroup(w)) => match what.as_str() {
                 "site" => {
@@ -1836,6 +1854,12 @@ impl OpenCADStudio {
                     "INSERT" => ElevationMsg::Insert,
                     "RELATIVE" => ElevationMsg::Relative(arg.into()),
                     "PICKRELATIVE" => ElevationMsg::PickRelative,
+                    // `GRADEAHEAD <row> <grade>` / `GRADEBACK <row> <grade>`: typed, then Enter.
+                    "GRADEAHEAD" | "GRADEBACK" => {
+                        let ahead = name == "GRADEAHEAD";
+                        self.on_elevation_editor(ElevationMsg::Grade(k, ahead, arg.split_once(' ').map_or("", |x| x.1).into()));
+                        ElevationMsg::GradeApply(k, ahead)
+                    }
                     _ => ElevationMsg::Unselect,
                 };
                 self.on_elevation_editor(m);
@@ -1863,14 +1887,10 @@ impl OpenCADStudio {
             "VOLUME" => self.open_grading_volume_tools(),
             "VSELECTION" => self.dialogs.grading_dialogs.volume.selection = true,
             "DETACHED" => self.start_detached_grading_surface(),
+            // The content's measure fits the height.
             "EXPAND" => {
                 let d = self.grading_doc();
                 d.expanded = !d.expanded;
-                let expanded = d.expanded;
-                let id = PanelId::GradingTools;
-                if let Some(f) = self.dock_ui.dock.float_rect(id) {
-                    self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, f.x, f.y, f.w, if expanded { 470.0 } else { 110.0 }));
-                }
             }
             "VEXPAND" => {
                 let v = &mut self.dialogs.grading_dialogs.volume;
@@ -1931,6 +1951,8 @@ impl OpenCADStudio {
                 if let Some(k) = d.sets.get(d.set).and_then(|s| s.1.iter().position(|c| c.name == name)) {
                     d.criteria = k;
                     d.edits.clear();
+                    // The cards' style lists are shown anew.
+                    self.dialogs.grading_dialogs.tools.style_last = Default::default();
                 }
             }
             G::Param(key, text) => {
@@ -2090,7 +2112,7 @@ impl OpenCADStudio {
                 match top {
                     Some(GradingWindow::GradingProps(w)) => {
                         w.style_menu = None;
-                        w.style_last = act;
+                        w.style_last[usize::from(fill)] = act;
                     }
                     Some(GradingWindow::CreateGroup(w)) => {
                         w.style_menu = false;
@@ -2098,7 +2120,6 @@ impl OpenCADStudio {
                     }
                     _ => {}
                 }
-                self.dialogs.grading_dialogs.style_last = Some(act);
                 self.refit_tool_window(ModalKind::Grading);
                 match (self.dialogs.grading_dialogs.windows.last(), act) {
                     (Some(GradingWindow::GradingProps(_)), StyleAct::Pick) => self.grading_pick_start(if fill { "fillstyle" } else { "cutstyle" }),
@@ -2109,6 +2130,43 @@ impl OpenCADStudio {
                 }
             }
             G::StyleDetail(fill) => self.open_grading_style_detail(fill),
+            G::ToolStyle(k, name) => {
+                self.dialogs.grading_dialogs.tools.style_menu = None;
+                self.grading_doc().styles[usize::from(k.min(2))] = Some(name);
+            }
+            G::ToolStyleMenu(k) => self.dialogs.grading_dialogs.tools.style_menu = k,
+            // Measured: the item run is checked and becomes the button's face.
+            G::ToolStyleAct(k, act) => {
+                let tools = &mut self.dialogs.grading_dialogs.tools;
+                tools.style_menu = None;
+                tools.style_last[usize::from(k.min(2))] = act;
+                match act {
+                    StyleAct::Pick => {
+                        self.dialogs.grading_dialogs.tools.style_pick = Some(k);
+                        self.grading_pick_start(if k == 2 { "fillstyle" } else { "cutstyle" });
+                    }
+                    _ => {
+                        let tab = &self.tabs[self.active_tab];
+                        let chosen = self.dialogs.grading_dialogs.docs.get(&tab.id).map(|d| d.styles.clone()).unwrap_or_default();
+                        let current = tool_styles(&tab.scene.session.document, &chosen)[usize::from(k.min(2))].clone();
+                        self.open_grading_style_of(current, k == 2, Some(k), act);
+                    }
+                }
+            }
+            // The pallet fits its content (and the floating bar's inset).
+            G::ToolsMeasured(room, h) => {
+                let fit = &mut self.dialogs.grading_dialogs.tools.fit;
+                if room {
+                    fit.1 = h;
+                } else {
+                    fit.0 = h;
+                }
+                let (content, room) = *fit;
+                let id = PanelId::GradingTools;
+                if let Some(f) = self.dock_ui.dock.float_rect(id).filter(|_| room > 0.0 && content > 0.0 && (content - room).abs() > 0.5) {
+                    self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, f.x, f.y, f.w, f.h + content - room));
+                }
+            }
             G::GradingStyle(m) => self.grading_style_msg(m),
             G::SelectGrading => {
                 self.active_modal = None;
@@ -2285,6 +2343,7 @@ impl OpenCADStudio {
                     d.set = w.set.min(d.sets.len().saturating_sub(1));
                     d.criteria = 0;
                     d.edits.clear();
+                    self.dialogs.grading_dialogs.tools.style_last = Default::default();
                 }
                 self.grading_pop();
             }
@@ -2542,7 +2601,7 @@ impl OpenCADStudio {
             error: None,
             folds: self.dialogs.grading_dialogs.folds,
             style_menu: None,
-            style_last: self.dialogs.grading_dialogs.style_last.unwrap_or(StyleAct::Edit),
+            style_last: Default::default(),
         };
         self.dialogs.grading_dialogs.then = Some(Then::Resume(AtFor::Properties));
         self.grading_window(GradingWindow::GradingProps(w));
@@ -2591,11 +2650,17 @@ impl OpenCADStudio {
     /// settings as "New Grading Style" made by the user; Copy is "<name>
     /// [Copy]" keeping the creator).
     fn open_grading_style(&mut self, fill: bool, act: StyleAct) {
-        let i = self.active_tab;
         let Some(GradingWindow::GradingProps(w)) = self.dialogs.grading_dialogs.windows.last() else { return };
         let current = w.styles.get(if fill { w.fill_style } else { w.cut_style }).cloned().unwrap_or_default();
-        let taken = w.styles.clone();
+        self.open_grading_style_of(current, fill, None, act);
+    }
+
+    /// The Grading Style window for `current` (`act`: new from it, a copy
+    /// or itself); `tools`: opened from the pallet's style list.
+    fn open_grading_style_of(&mut self, current: String, fill: bool, tools: Option<u8>, act: StyleAct) {
+        let i = self.active_tab;
         let doc = &self.tabs[i].scene.session.document;
+        let taken = grading_style_names(doc);
         let Some(source) = grading_style_record(doc, &current) else { return };
         let (Some(mut st), Some(info)) = (c3d::grading_style_settings(doc, source), c3d::parcel_style_info(doc, source)) else {
             if let Some(GradingWindow::GradingProps(w)) = self.dialogs.grading_dialogs.windows.last_mut() {
@@ -2626,6 +2691,7 @@ impl OpenCADStudio {
             source: source.value(),
             act,
             fill,
+            tools,
             title: name.clone(),
             tab: 0,
             name,
@@ -2832,6 +2898,17 @@ impl OpenCADStudio {
                     p.fill_style = at(fill, p.fill_style);
                     if let Some(k) = p.styles.iter().position(|s| *s == name) {
                         if w.fill { p.fill_style = k } else { p.cut_style = k }
+                    }
+                }
+                // The pallet's list it came from takes the style written; a
+                // style renamed keeps its place in the others.
+                let id = self.tabs[i].id;
+                if let Some(t) = self.dialogs.grading_dialogs.docs.get_mut(&id) {
+                    for s in t.styles.iter_mut().filter(|s| editing && s.as_deref() == Some(w.title.as_str())) {
+                        *s = Some(name.clone());
+                    }
+                    if let Some(k) = w.tools {
+                        t.styles[usize::from(k)] = Some(name.clone());
                     }
                 }
                 self.reset_modal_geometry();
@@ -3256,6 +3333,9 @@ impl OpenCADStudio {
                 relative: relative.get(k).copied().flatten().map(|s| format!("{:.p$}{unit}", v[k].1.point.z - s)).unwrap_or_default(),
                 elevation_point: v[k].1.elevation_point,
                 vertex: v[k].2,
+                s: v[k].0,
+                z: v[k].1.point.z,
+                surface: relative.get(k).copied().flatten(),
             })
             .collect()
     }
@@ -3336,6 +3416,8 @@ impl OpenCADStudio {
             }
             // Measured: "Select Surface:".
             ElevationMsg::PickRelative => return self.grading_pick_start("relsurface"),
+            ElevationMsg::Grade(row, ahead, text) => return e.grade_edit = Some((row, ahead, text)),
+            ElevationMsg::GradeApply(row, ahead) => return self.elevation_grade(row, ahead),
             _ => {}
         }
         let Some((feature, v)) = self.elevation_vertices() else { return };
@@ -3435,6 +3517,40 @@ impl OpenCADStudio {
                 self.dialogs.grading_dialogs.elevations.selected.clear();
             }
             _ => return,
+        }
+        self.elevation_write(feature, &vertices);
+    }
+
+    /// A grade typed into row `row` (ahead, else back): the next (previous)
+    /// point that takes an elevation gets the one the grade gives from the
+    /// row; with that row among two or more picked, each picked row's in
+    /// turn, each from the elevation the one before gave it (measured).
+    fn elevation_grade(&mut self, row: usize, ahead: bool) {
+        let typed = self.dialogs.grading_dialogs.elevations.grade_edit.take().filter(|g| g.0 == row && g.1 == ahead);
+        let Some(g) = typed.and_then(|g| g.2.trim().trim_end_matches('%').trim().parse::<f64>().ok()) else { return };
+        let Some((feature, v)) = self.elevation_vertices() else { return };
+        let stations = self.elevation_stations();
+        let selected = &self.dialogs.grading_dialogs.elevations.selected;
+        let chained = stations.get(row).and_then(|x| x.2).is_some_and(|k| selected.len() > 1 && selected.contains(&k));
+        let mut rows: Vec<usize> = match chained {
+            true => (0..stations.len()).filter(|j| stations[*j].2.is_some_and(|k| selected.contains(&k))).collect(),
+            false => vec![row],
+        };
+        if !ahead {
+            rows.reverse();
+        }
+        let mut z: Vec<f64> = stations.iter().map(|x| x.1.point.z).collect();
+        let mut vertices: Vec<c3d::FeatureLineVertex> = v.iter().map(|x| x.1.clone()).collect();
+        for r in rows {
+            let next = match ahead {
+                true => (r + 1..stations.len()).find(|j| stations[*j].2.is_some()),
+                false => (0..r).rev().find(|j| stations[*j].2.is_some()),
+            };
+            let Some(j) = next else { continue };
+            z[j] = z[r] + g / 100.0 * (stations[j].0 - stations[r].0).abs();
+            if let Some(k) = stations[j].2.filter(|k| *k < vertices.len()) {
+                vertices[k].point.z = z[j];
+            }
         }
         self.elevation_write(feature, &vertices);
     }
@@ -3589,12 +3705,14 @@ impl OpenCADStudio {
                 &fresh
             }
         };
+        let [style, cut_style, fill_style] = tool_styles(doc, &shown.styles);
         let names = ToolNames {
             group: group_name(doc, state.and_then(|s| s.group)),
             surface: surface_text(doc, state.and_then(|s| s.surface)),
-            style: grading_style(doc, "Residential Grading Display"),
-            cut_style: grading_style(doc, "Cut Slope Display"),
-            fill_style: grading_style(doc, "Fill Slope Display"),
+            style,
+            cut_style,
+            fill_style,
+            styles: grading_style_names(doc),
         };
         crate::ui::window::grading_dialogs::view_tools_panel(&self.dialogs.grading_dialogs.tools, shown, &names, width, chrome)
     }

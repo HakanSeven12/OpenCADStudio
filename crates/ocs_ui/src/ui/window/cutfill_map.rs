@@ -546,6 +546,7 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
             .push(tick(state.plus, "Plus sign for fill", M::Plus))
             .push(tick(state.levels, "Both levels as well", M::ShowLevels))
             .push(tick(state.map_colour, "Labels in the map's colors", M::MapColour))
+            .push(note(t!("On a colored surface these take a darker or lighter shade of the band.")))
             .push(line("Table file (.csv)", "", &state.csv, M::Csv));
     }
     let said = |line: String| text(line).size(11).width(360);

@@ -272,6 +272,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Plus sign for fill" => Some(("civil-cmd", "cutfill-plus-sign-for-fill")),
         "Both levels as well" => Some(("civil-cmd", "cutfill-both-levels-as-well")),
         "Labels in the map's colors" => Some(("civil-cmd", "cutfill-labels-in-the-map-s-colors")),
+        "On a colored surface these take a darker or lighter shade of the band." => Some(("civil-cmd", "cutfill-on-a-colored-surface-these-take-a-shade")),
         "Swap" => Some(("civil-cmd", "cutfill-swap")),
         "The two surfaces are the same one." => Some(("civil-cmd", "cutfill-the-two-surfaces-are-the-same-one")),
         "A source is not a surface." => Some(("civil-cmd", "cutfill-a-source-is-not-a-surface")),

@@ -12078,6 +12078,7 @@ civil-cmd =
     .cutfill-plus-sign-for-fill = Plus sign for fill
     .cutfill-both-levels-as-well = Both levels as well
     .cutfill-labels-in-the-map-s-colors = Labels in the map's colors
+    .cutfill-on-a-colored-surface-these-take-a-shade = On a colored surface these take a darker or lighter shade of the band.
     .cutfill-swap = Swap
     .cutfill-the-two-surfaces-are-the-same-one = The two surfaces are the same one.
     .cutfill-a-source-is-not-a-surface = A source is not a surface.

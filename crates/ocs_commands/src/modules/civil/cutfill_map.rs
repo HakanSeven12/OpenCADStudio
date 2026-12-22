@@ -96,6 +96,9 @@ pub enum Scheme {
     BlueYellow,
 }
 
+/// Where on the depth scale the cut nearest the zero takes its colour.
+const PALEST: f64 = 0.2;
+
 /// The tolerance band of the schemes that use green, or are read without it.
 const GREY_BAND: Colour = Colour { red: 200, green: 200, blue: 200 };
 
@@ -116,7 +119,9 @@ impl Scheme {
         let cut = side == Side::Cut;
         match self {
             Scheme::RedBlue => None,
-            Scheme::MountainDepth => color_schemes::side_color_at(MOUNTAIN_DEPTH, if cut { color_schemes::Side::Below } else { color_schemes::Side::Above }, away),
+            // The cut starts a little into the scale: its white would be lost
+            // on paper and under white labels.
+            Scheme::MountainDepth => color_schemes::side_color_at(MOUNTAIN_DEPTH, if cut { color_schemes::Side::Below } else { color_schemes::Side::Above }, if cut { PALEST + (1.0 - PALEST) * away } else { away }),
             Scheme::BlueYellow => Some(color_schemes::color_at("BLUEYELLOW", false, if cut { 0.5 - away / 2.0 } else { 0.5 + away / 2.0 })),
         }
     }
@@ -129,19 +134,38 @@ fn parts(c: Color) -> Colour {
     }
 }
 
-/// A scheme's colour as a label can be read in: white darkened and dark blue
-/// lightened, so that neither is lost on the background.
-fn readable(c: Colour) -> Colour {
-    let light = 0.299 * f64::from(c.red) + 0.587 * f64::from(c.green) + 0.114 * f64::from(c.blue);
-    let (to, share) = if light > 170.0 {
-        (0.0, 1.0 - 170.0 / light)
-    } else if light < 90.0 {
-        (255.0, (90.0 - light) / (255.0 - light))
-    } else {
-        return c;
+/// How bright a colour looks, 0 black to 1 white (the sRGB luminance).
+fn luminance(c: Colour) -> f64 {
+    let linear = |v: u8| {
+        let v = f64::from(v) / 255.0;
+        if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
     };
-    let mix = |v: u8| (f64::from(v) * (1.0 - share) + to * share).round() as u8;
-    Colour { red: mix(c.red), green: mix(c.green), blue: mix(c.blue) }
+    0.2126 * linear(c.red) + 0.7152 * linear(c.green) + 0.0722 * linear(c.blue)
+}
+
+/// How far two colours stand apart, 1 (the same) to 21 (black on white).
+fn contrast(a: Colour, b: Colour) -> f64 {
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// Black or white, whichever stands out more on the least readable of
+/// `bands`.
+fn ink_on(bands: &[Colour]) -> Colour {
+    let (black, white) = (Colour { red: 0, green: 0, blue: 0 }, Colour { red: 255, green: 255, blue: 255 });
+    let worst = |ink: Colour| bands.iter().map(|b| contrast(ink, *b)).fold(f64::INFINITY, f64::min);
+    if worst(black) >= worst(white) { black } else { white }
+}
+
+/// The band's own colour, darkened or lightened until it reads on the band.
+fn shade(band: Colour) -> Colour {
+    let ink = ink_on(&[band]);
+    let mix = |a: u8, b: u8, share: f64| (f64::from(a) * (1.0 - share) + f64::from(b) * share).round() as u8;
+    [0.6, 0.7, 0.8, 0.9]
+        .into_iter()
+        .map(|share| Colour { red: mix(band.red, ink.red, share), green: mix(band.green, ink.green, share), blue: mix(band.blue, ink.blue, share) })
+        .find(|c| contrast(*c, band) >= 4.5)
+        .unwrap_or(ink)
 }
 
 /// The labels beside an alignment.
@@ -764,6 +788,24 @@ pub fn draw(r: &Request, measured: &Measured, bands: &Bands, line: Option<&dyn A
     // Labels.
     let mut overlapping = 0;
     let difference = measured.difference.elevations();
+    // The colour of the band of a difference; none where the side is left
+    // uncoloured.
+    let band_of = |value: f64| -> Option<Colour> {
+        let class = &bands.classes()[bands.class_of(value)];
+        (!r.plain(class.side)).then_some(class.colour)
+    };
+    // Whether a difference lies on the edge of two bands of unlike colour.
+    let two_sided = |value: f64| {
+        let slack = value.abs().max(1.0) * 1e-9;
+        band_of(value - slack) != band_of(value + slack)
+    };
+    // Black or white for a text or mark at a difference: on the edge of two
+    // bands, the one that reads on both.
+    let ink = |value: f64| -> Option<Colour> {
+        let slack = value.abs().max(1.0) * 1e-9;
+        let beside = [band_of(value - slack), band_of(value + slack)];
+        beside.iter().any(Option::is_some).then(|| ink_on(&beside.into_iter().flatten().collect::<Vec<_>>()))
+    };
     for place in &places {
         let Some(value) = difference.at(place.east, place.north) else { continue };
         let rotation = place.rotation_deg.to_radians();
@@ -788,11 +830,21 @@ pub fn draw(r: &Request, measured: &Measured, bands: &Bands, line: Option<&dyn A
                 mine.push(EntityType::Text(text(level_text(from, &settings), at(height * 0.3, -height * 2.4), height * 0.8, rotation, false)));
             }
         }
-        let class = &bands.classes()[bands.class_of(value)];
-        if r.map_colour && !r.plain(class.side) {
-            let class = colour(if r.colors == Scheme::RedBlue { class.colour } else { readable(class.colour) });
-            for e in &mut mine {
-                e.common_mut().color = class;
+        // Each mark and text to be read on the band under its middle.
+        for e in &mut mine {
+            let middle = match e {
+                EntityType::Text(t) => room_of(t).centre(),
+                _ => [place.east, place.north],
+            };
+            let Some(value) = difference.at(middle[0], middle[1]) else { continue };
+            let written = match band_of(value) {
+                // A shade of one band only where there is only the one.
+                Some(band) if r.map_colour && two_sided(value) => ink(value),
+                Some(band) if r.map_colour => Some(shade(band)),
+                _ => ink(value),
+            };
+            if let Some(written) = written {
+                e.common_mut().color = colour(written);
             }
         }
         // The point's own texts are laid out clear of each other; only those
@@ -807,11 +859,15 @@ pub fn draw(r: &Request, measured: &Measured, bands: &Bands, line: Option<&dyn A
     }
 
     // Each contour's value on its own line, where there is room for it.
-    for (value, points) in &to_label {
-        let value = label_text(*value, &settings);
+    for (number, points) in &to_label {
+        let value = label_text(*number, &settings);
         if let Some((centre, rotation, room)) = along(points, value.chars().count(), height, &taken) {
             taken.add(room);
-            entities.push((LAYER_CONTOURS, EntityType::Text(text(value, centre, height, rotation, true))));
+            let mut written = EntityType::Text(text(value, centre, height, rotation, true));
+            if let Some(ink) = ink(*number) {
+                written.common_mut().color = colour(ink);
+            }
+            entities.push((LAYER_CONTOURS, written));
         }
     }
     entities.extend(key);
@@ -961,12 +1017,6 @@ fn legend(r: &Request, bands: &Bands, q: &Quantities, settings: &TextSettings, r
         if !note.is_empty() {
             texts.push(EntityType::Text(text(note.to_string(), [volumes + height, *y], height, 0.0, false)));
         }
-    }
-    if r.colors == Scheme::MountainDepth && !shown.is_empty() {
-        let mut edge = LwPolyline::new();
-        edge.vertices = [(0.0, top + row), (width, top + row), (width, floor), (0.0, floor)].iter().map(|&(x, y)| LwVertex::new(Vector2::new(at[0] + x, y))).collect();
-        edge.is_closed = true;
-        boxes.push(EntityType::LwPolyline(edge));
     }
     out.extend(boxes.into_iter().chain(texts).map(|e| (LAYER_LEGEND, e)));
 }

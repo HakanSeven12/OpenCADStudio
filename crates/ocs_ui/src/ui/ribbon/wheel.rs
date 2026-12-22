@@ -352,7 +352,14 @@ mod tests {
         let shown = ribbon.shown_tabs();
         // Neither the Layout module nor a contextual tab out of context has
         // a tab on the row.
-        for id in ["layout", "block_editor", "table_cell", "text_editor", "hatch_editor"] {
+        for id in [
+            "layout",
+            "block_editor",
+            "table_cell",
+            "text_editor",
+            "hatch_editor",
+            "image_tab",
+        ] {
             if let Some(index) = ribbon.modules.iter().position(|m| m.id() == id) {
                 assert!(!shown.contains(&index), "{id} shows no tab");
             }

@@ -203,6 +203,10 @@ impl OpenCADStudio {
                 {
                     return Task::none();
                 }
+                if self.tab_cycles_selection() {
+                    self.cycle_selection_highlight(true);
+                    return self.focus_cmd_input();
+                }
                 let (cycled, moved) = self.cycle_object_snap();
                 if cycled {
                     return Task::batch([moved, self.focus_cmd_input()]);
@@ -227,6 +231,10 @@ impl OpenCADStudio {
                 }
                 if self.command_line.has_contextual_suggestions() {
                     self.command_line.autocomplete_prev();
+                    return self.focus_cmd_input();
+                }
+                if self.tab_cycles_selection() {
+                    self.cycle_selection_highlight(false);
                     return self.focus_cmd_input();
                 }
                 let moved = self.cycle_object_snap_back();

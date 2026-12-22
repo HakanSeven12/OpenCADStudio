@@ -3122,6 +3122,12 @@ impl OpenCADStudio {
         let Some((feature, vertices)) = self.elevation_vertices() else { return Vec::new() };
         let doc = &self.tabs[self.active_tab].scene.session.document;
         let mut v: Vec<(f64, c3d::FeatureLineVertex, Option<usize>)> = vertices.iter().enumerate().map(|(k, x)| (x.0, x.1.clone(), Some(k))).collect();
+        // Measured: a point a grading split the line at lists read-only,
+        // with an elevation point's mark.
+        for (x, _) in v.iter_mut().zip(c3d::feature_line_breaks(doc, feature).unwrap_or_default()).filter(|(_, b)| *b) {
+            x.1.elevation_point = true;
+            x.2 = None;
+        }
         for (station, z) in grading::cut_fill_points(doc, feature) {
             let Some(at) = v.iter().position(|x| x.0 > station) else { continue };
             if (v[at].0 - station).abs() < 1e-6 || at == 0 || (station - v[at - 1].0).abs() < 1e-6 {

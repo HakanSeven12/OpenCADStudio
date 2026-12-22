@@ -1075,6 +1075,12 @@ impl OpenCADStudio {
         if !pointer_motion {
             self.sync_text_editor_ribbon();
             self.sync_hatch_ribbon();
+            // The Image tab follows a selection of raster images only.
+            let blocked = testing
+                || block_editing
+                || cells_picked
+                || crate::ui::ribbon::text_editor::open();
+            self.sync_image_tab(blocked);
         }
         // The ribbon light follows the pane that is actually rendered, so a
         // session ending, a clean screen or another tab closes the light with it.

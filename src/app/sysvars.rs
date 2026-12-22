@@ -1931,6 +1931,10 @@ pub(crate) const COMMAND_VARS: &[CommandVar] = &[
         run: setvar_osnapz,
     },
     CommandVar {
+        names: &["PROJMODE"],
+        run: setvar_projmode,
+    },
+    CommandVar {
         names: &["SELECTIONCYCLING"],
         run: setvar_selectioncycling,
     },
@@ -2831,6 +2835,42 @@ fn setvar_osnapz(
         }
         Some(None) => {
             let (min, max) = (0, 1);
+            app.command_line.push_rejection(&crate::tf!(
+                "Requires an integer between {min} and {max}."
+            ));
+            app.command_line.push_output(&prompt);
+            app.pending.pending_setvar = Some(name.clone());
+        }
+        None => {
+            app.command_line.push_output(&prompt);
+            app.pending.pending_setvar = Some(name.clone());
+        }
+    }
+    Some(app.finish_dispatch(cmd))
+}
+
+/// PROJMODE: 0 and 1 the current UCS, 2 the view (TRIM, EXTEND).
+fn setvar_projmode(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    let current = app.prefs.proj_mode;
+    let prompt = crate::ui::command_line::value_prompt("PROJMODE", &current);
+    match value
+        .as_deref()
+        .map(|v| v.trim().parse::<i16>().ok().filter(|v| (0..=2).contains(v)))
+    {
+        Some(Some(mode)) => {
+            if app.prefs.proj_mode != mode {
+                app.prefs.proj_mode = mode;
+                app.persist_settings_if_changed();
+            }
+        }
+        Some(None) => {
+            let (min, max) = (0, 2);
             app.command_line.push_rejection(&crate::tf!(
                 "Requires an integer between {min} and {max}."
             ));

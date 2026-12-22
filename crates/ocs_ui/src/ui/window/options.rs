@@ -1202,6 +1202,7 @@ pub fn view_window<'a>(
         };
         let selected_default = rgb8(crate::scene::model::wire_model::WireModel::SELECTED);
         let hover_default = rgb8(crate::scene::model::wire_model::WireModel::HOVER);
+        let trim_default = rgb8(crate::scene::model::wire_model::WireModel::REMOVE);
         let grip_default = [128, 128, 128];
         vec![
             Section::new(
@@ -1366,6 +1367,16 @@ pub fn view_window<'a>(
                             hover_default,
                             crate::ui::messages::UiColor::HoverHighlight,
                             |v| Message::Selection(SelectionMsg::HoverColorChanged(v)),
+                        ),
+                    ),
+                    Setting::new(
+                        crate::t!("Trim highlight color"),
+                        custom_pick(
+                            model_space.trim_highlight_color,
+                            model_space.trim_highlight_rgb,
+                            trim_default,
+                            crate::ui::messages::UiColor::TrimHighlight,
+                            |v| Message::Selection(SelectionMsg::TrimColorChanged(v)),
                         ),
                     ),
                     Setting::new(

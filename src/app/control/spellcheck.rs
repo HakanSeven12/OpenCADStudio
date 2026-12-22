@@ -940,6 +940,9 @@ mod tests {
     #[test]
     fn speller_survives_com_unload_reload_cycles() {
         const ROUNDS: usize = 64;
+        // The speller follows the Windows language, so a real word is right
+        // on one machine and wrong on another. This one is in no language.
+        const NOT_A_WORD: &str = "qzxvkjwq";
         let completed = Arc::new(AtomicUsize::new(0));
         for _ in 0..ROUNDS {
             let completed = Arc::clone(&completed);
@@ -948,8 +951,15 @@ mod tests {
                     let mut cell = cell.borrow_mut();
                     *cell = Some(SystemSpeller::new(None));
                     let speller = cell.as_ref().expect("speller just made");
-                    let (ok, _) = speller.check_word("house", false);
-                    assert!(ok, "'house' must be judged correct");
+                    // Only a checker that answered can flag a word: a failed
+                    // call, like no checker at all, takes any word as right.
+                    let (ok, _) = speller.check_word(NOT_A_WORD, false);
+                    assert_eq!(
+                        ok,
+                        !speller.is_available(),
+                        "{NOT_A_WORD:?} judged by the {} speller",
+                        speller.language()
+                    );
                     // Release the interface while its COM apartment is still
                     // initialized; TLS destructors run after Windows tears
                     // down the thread's COM state.

@@ -1030,7 +1030,7 @@ impl OpenCADStudio {
     /// Pallets whose open state only `DockState::reopen` keeps (#4738).
     /// The others have a setting of their own, need a drawing state to
     /// open (Block Editor, a walk, a section), or start a process.
-    pub(crate) const DOCK_REOPENED: [crate::ui::dock::PanelId; 11] = {
+    pub(crate) const DOCK_REOPENED: [crate::ui::dock::PanelId; 16] = {
         use crate::ui::dock::PanelId;
         [
             PanelId::Browser,
@@ -1044,6 +1044,11 @@ impl OpenCADStudio {
             PanelId::QuickCalc,
             PanelId::CreatePoints,
             PanelId::TraverseEditor,
+            PanelId::DesignCenter,
+            PanelId::GradingTools,
+            PanelId::GradingVolumeTools,
+            PanelId::GradingEditor,
+            PanelId::GradingElevationEditor,
         ]
     };
 
@@ -1084,6 +1089,13 @@ impl OpenCADStudio {
                 PanelId::QuickCalc => self.palettes.quick_calc.show = true,
                 PanelId::CreatePoints => self.palettes.points_menu.open = true,
                 PanelId::TraverseEditor => self.palettes.traverse.open = true,
+                PanelId::DesignCenter => self.open_design_center(),
+                PanelId::GradingTools => self.dialogs.grading_dialogs.tools.open = true,
+                PanelId::GradingVolumeTools => self.dialogs.grading_dialogs.volume.open = true,
+                PanelId::GradingEditor => self.dialogs.grading_dialogs.editor.open = true,
+                PanelId::GradingElevationEditor => {
+                    self.dialogs.grading_dialogs.elevations.open = true
+                }
                 _ => {}
             }
         }

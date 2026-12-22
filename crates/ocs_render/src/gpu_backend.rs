@@ -249,7 +249,16 @@ pub fn resolve_android() -> String {
 
 /// The backend decision for this run (default-empty before `resolve_gpu`).
 pub fn active_gpu() -> ActiveGpu {
-    ACTIVE.get().cloned().unwrap_or_default()
+    let mut active = ACTIVE.get().cloned().unwrap_or_default();
+    if active.adapter.is_none() {
+        if let Some((name, driver)) = crate::scene::pipeline::gpu_device_text() {
+            active.adapter = Some(name);
+            if active.driver.is_empty() {
+                active.driver = driver.trim().to_string();
+            }
+        }
+    }
+    active
 }
 
 /// Short `Adapter (backend), driver` text for the About dialog.

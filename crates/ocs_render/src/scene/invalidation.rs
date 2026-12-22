@@ -1457,6 +1457,10 @@ impl Scene {
             if !matches!(kind, ChangeKind::Modified) || self.raster_refresh.fresh_images.contains(handle) {
                 continue;
             }
+            #[cfg(not(target_arch = "wasm32"))]
+            if self.recut_image(*handle) {
+                continue;
+            }
             let seed = match self.session.document.get_entity(*handle) {
                 Some(
                     entity @ (EntityType::RasterImage(_)
@@ -1908,7 +1912,17 @@ impl Scene {
     /// viewport's GPU slot. The multiplier is odd, so scenes never map one
     /// viewport id to the same key.
     pub(in crate::scene) fn render_instance_id(&self, inst: &ViewportInstance) -> u64 {
-        self.instance_id_for(inst) ^ self.epochs.render_id.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        self.instance_key(self.instance_id_for(inst))
+    }
+
+    /// [`Self::render_instance_id`] of a floating viewport of the current
+    /// layout: the slot whose render a plot reads back.
+    pub fn paper_viewport_render_instance_id(&self, viewport: Handle) -> u64 {
+        self.instance_key(0x3000_0000_0000_0000 | viewport.value())
+    }
+
+    fn instance_key(&self, instance_id: u64) -> u64 {
+        instance_id ^ self.epochs.render_id.wrapping_mul(0x9E37_79B9_7F4A_7C15)
     }
 
     /// REDRAW core: resolve a scope to the concrete `instance_id`s it targets

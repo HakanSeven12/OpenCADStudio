@@ -30,7 +30,7 @@ fn point(wire: &WireModel, index: usize) -> [f64; 2] {
 /// The outlines of `handles`, empty when they draw nothing.
 pub fn selection_strokes(scene: &Scene, handles: &[Handle]) -> Vec<Stroke> {
     let wanted: rustc_hash::FxHashSet<Handle> = handles.iter().copied().collect();
-    let all = scene.entity_wires_arc().wires;
+    let crate::scene::WireSet { wires: all, points } = scene.entity_wires_arc();
     let mut out = Vec::new();
     let mut expanded = Vec::new();
     for wire in all.iter().filter(|wire| {
@@ -46,6 +46,12 @@ pub fn selection_strokes(scene: &Scene, handles: &[Handle]) -> Vec<Stroke> {
             out.extend(stroke(wire));
         }
     }
+    out.extend(
+        handles
+            .iter()
+            .filter_map(|handle| points.row(handle))
+            .filter_map(|row| stroke(&points.wire(row))),
+    );
     out
 }
 

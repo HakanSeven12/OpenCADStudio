@@ -316,6 +316,7 @@ fn main() {
     let parts = &mut retained;
     let wires = std::mem::take(&mut geometry.wires);
     drop_measured(parts, "wires", wires.wires);
+    drop_measured(parts, "point_table", wires.points);
     drop_measured(parts, "entity_index", geometry.entity_index.take());
     drop_measured(parts, "tess_memo", std::mem::take(&mut geometry.tess_memo));
     drop_measured(

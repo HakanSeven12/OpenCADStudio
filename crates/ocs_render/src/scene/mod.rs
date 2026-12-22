@@ -105,6 +105,8 @@ mod ole_resolution_tests;
 #[cfg(test)]
 mod reference_only_tests;
 #[cfg(test)]
+mod point_table_tests;
+#[cfg(test)]
 mod resident_patch_adds_tests;
 #[cfg(test)]
 mod resident_patch_shorter_runs_tests;
@@ -8251,7 +8253,7 @@ impl Scene {
     /// the previous per-call deep clone was a full copy of every wire buffer
     /// (hundreds of MB on large mesh imports, #358).
     pub fn entity_wires(&self) -> Arc<Vec<WireModel>> {
-        let wires = self.entity_wires_arc().wires;
+        let wires = self.entity_wires_arc().all();
         match crate::scene::model::instance_model::expand_stubs(&wires) {
             std::borrow::Cow::Borrowed(_) => wires,
             std::borrow::Cow::Owned(expanded) => Arc::new(expanded),
@@ -8345,7 +8347,7 @@ impl Scene {
         };
         if self.session.current_layout == "Model" {
             let mut wires =
-                crate::scene::model::instance_model::expand_stubs(&self.entity_wires_arc().wires)
+                crate::scene::model::instance_model::expand_stubs(&self.entity_wires_arc().all())
                     .into_owned();
             // Model space plots in plan, so solids show their top view.
             let mode = render_mode_override.unwrap_or_else(|| self.active_model_tile_render_mode());
@@ -8390,7 +8392,7 @@ impl Scene {
             model_wires.extend(wires);
         }
         let mut paper =
-            crate::scene::model::instance_model::expand_stubs(&self.paper_sheet_wires_arc().wires)
+            crate::scene::model::instance_model::expand_stubs(&self.paper_sheet_wires_arc().all())
                 .into_owned();
         // The sheet itself always displays and plots as a 2-D wireframe:
         // its 3-D faces are outlines, as on screen.
@@ -11663,9 +11665,7 @@ impl Scene {
         let wires = self.whole_hit_test_wires();
         let mut seen: HashSet<Handle> = HashSet::default();
         let handles: Vec<Handle> = wires
-            .wires
-            .iter()
-            .filter_map(|wire| Self::handle_from_wire_name(&wire.name))
+            .handles()
             .filter(|handle| seen.insert(*handle))
             .collect();
         // Cloned side by side: TRIM, OFFSET and the like copy every drawn

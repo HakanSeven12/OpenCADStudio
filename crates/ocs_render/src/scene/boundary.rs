@@ -1903,7 +1903,26 @@ impl Scene {
         let wanted = |wire: &WireModel| only.is_none_or(|handles| {
             Self::handle_from_wire_name(&wire.name).is_some_and(|handle| handles.contains(&handle))
         });
-        let all = all.wires;
+        let WireSet { wires: all, points } = all;
+        let points: Vec<WireModel> = match (only, near) {
+            (Some(handles), near) => {
+                let shown = near.map(|near| {
+                    let reach = points.stored_reach();
+                    [near[0] - reach, near[1] - reach, near[2] + reach, near[3] + reach]
+                });
+                handles
+                    .iter()
+                    .filter_map(|handle| points.row(handle))
+                    .filter(|row| {
+                        let [x, y, _] = row.location;
+                        shown.is_none_or(|r| r[0] <= x && x <= r[2] && r[1] <= y && y <= r[3])
+                    })
+                    .map(|row| points.wire(row))
+                    .collect()
+            }
+            (None, Some(near)) => points.wires_in(&near, points.stored_reach()),
+            (None, None) => points.wires(),
+        };
         let expanded;
         let wires: Vec<&WireModel> = match near {
             None => {
@@ -1914,7 +1933,7 @@ impl Scene {
                         std::borrow::Cow::Owned(expand_stubs(&selected).into_owned())
                     }
                 };
-                expanded.iter().collect()
+                expanded.iter().chain(&points).collect()
             }
             Some(near) => {
                 let meets = |aabb: [f32; 4]| {
@@ -1932,6 +1951,7 @@ impl Scene {
                 all.iter()
                     .filter(|wire| wire.stub().is_none() && wanted(wire) && meets(wire.aabb))
                     .chain(expanded.iter())
+                    .chain(&points)
                     .collect()
             }
         };

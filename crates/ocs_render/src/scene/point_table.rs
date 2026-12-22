@@ -1355,8 +1355,12 @@ impl Scene {
     }
 
     /// Whether the resident sets of `block` keep their plain points in a
-    /// table. None does yet: not every reader of a set asks for its points.
-    pub(super) fn packs_points_of(&self, _block: Handle) -> bool {
-        false
+    /// table: the model and the sheets do, a block open in the block editor
+    /// does not.
+    pub(super) fn packs_points_of(&self, block: Handle) -> bool {
+        !block.is_null()
+            && self.block_edit.block_edit_block != Some(block)
+            && (block == self.model_space_block_handle()
+                || self.session.layout_block_handles().contains(&block))
     }
 }

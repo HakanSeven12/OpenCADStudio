@@ -64,6 +64,8 @@ mod selection_halo_tests;
 mod text_highlight_depth_tests;
 pub mod point_cloud_gpu;
 pub mod point_gpu;
+#[cfg(test)]
+mod point_gpu_tests;
 pub mod text_gpu;
 pub mod text_set;
 pub mod uniforms;

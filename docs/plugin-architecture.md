@@ -401,6 +401,23 @@ Store domain data on entities as XDATA (under your `xdata_apps` ids), not in a
 side database, so it round-trips through DWG/DXF. `write_record` also registers
 the APPID. Document your schemas in the plugin's own `PLUGIN.md`.
 
+### Rows in Properties for the selection (API v86)
+
+A plugin can show what it knows about the selected objects without storing it
+in the drawing. The host does not ask, so a click never waits for a plugin:
+
+1. The selection changes: the plugin gets
+   `HostNotification::SelectionChangedDigest { tab_id, revision, count }`.
+2. It looks up its data and calls
+   `host.set_selection_properties(tab_id, revision, sections)` with
+   `PropertySection { title, rows: Vec<PropertyRow { label, value }> }`.
+
+The sections stand at the end of the Properties palette, read-only, until the
+selection changes. A call with an older `revision` returns `false`, so a late
+answer never lands on another object. They stay when a selected object is
+edited: a plugin that shows a value of the geometry sends its rows again. At
+most 200 rows per plugin. Data that belongs to the object goes in its XDATA instead, so it stays with the drawing.
+
 ### Entity class display labels (API v10)
 
 A plugin can give its XDATA-stamped entities human type names in the host UI.

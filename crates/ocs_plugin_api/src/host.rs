@@ -3642,6 +3642,57 @@ pub trait HostApi {
     ) -> Result<(), String> {
         Err("Draw order is not supported by this host".to_owned())
     }
+
+    /// Show read-only `sections` in the Properties palette, under the rows of
+    /// the objects selected in the drawing `tab_id` (API v86). `revision` is
+    /// the one [`HostNotification::SelectionChangedDigest`] gave: rows for an
+    /// older selection are refused, and the next change of the selection
+    /// takes them away. Calling again replaces the plugin's rows; no sections
+    /// removes them. Nothing goes into the drawing. `false` when refused:
+    /// also for nothing selected, more than [`MAX_SELECTION_PROPERTY_ROWS`]
+    /// rows or a text over [`MAX_SELECTION_PROPERTY_TEXT`] bytes.
+    fn set_selection_properties(
+        &mut self,
+        _tab_id: u64,
+        _revision: u64,
+        _sections: Vec<PropertySection>,
+    ) -> bool {
+        false
+    }
+
+    /// [`Self::set_selection_properties`] for the transport's authenticated
+    /// `plugin_id`.
+    fn set_selection_properties_for_plugin(
+        &mut self,
+        _plugin_id: &str,
+        tab_id: u64,
+        revision: u64,
+        sections: Vec<PropertySection>,
+    ) -> bool {
+        self.set_selection_properties(tab_id, revision, sections)
+    }
+}
+
+/// The most rows one plugin may show for a selection
+/// ([`HostApi::set_selection_properties`]).
+pub const MAX_SELECTION_PROPERTY_ROWS: usize = 200;
+
+/// The longest title, label or value in such a row, in bytes.
+pub const MAX_SELECTION_PROPERTY_TEXT: usize = 4096;
+
+/// A titled group of rows a plugin shows in the Properties palette
+/// ([`HostApi::set_selection_properties`], API v86).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PropertySection {
+    pub title: String,
+    pub rows: Vec<PropertyRow>,
+}
+
+/// One read-only row of a [`PropertySection`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PropertyRow {
+    pub label: String,
+    pub value: String,
 }
 
 /// The answer of a host without surface support: `InvalidSurface` for an

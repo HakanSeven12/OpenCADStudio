@@ -745,6 +745,29 @@ mod tests {
     }
 
     #[test]
+    fn selection_properties_request_tag_is_eighty_one() {
+        use crate::host::{PropertyRow, PropertySection};
+        use crate::ipc::protocol::PluginRequest;
+        let sent = vec![PropertySection {
+            title: "Manhole".into(),
+            rows: vec![PropertyRow { label: "Cover level".into(), value: "0.42 m".into() }],
+        }];
+        let request = PluginRequest::SetSelectionProperties {
+            tab_id: 3,
+            revision: 7,
+            sections: sent.clone(),
+        };
+        let bytes = bincode::serialize(&request).unwrap();
+        assert_eq!(bytes[0], 81);
+        match bincode::deserialize::<PluginRequest>(&bytes).unwrap() {
+            PluginRequest::SetSelectionProperties { tab_id: 3, revision: 7, sections } => {
+                assert_eq!(sections, sent);
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[test]
     fn panel_surface_event_notification_tag_is_sixteen() {
         let notification = crate::host::HostNotification::PanelSurfaceEvent {
             panel_id: "acme:graph".to_owned(),

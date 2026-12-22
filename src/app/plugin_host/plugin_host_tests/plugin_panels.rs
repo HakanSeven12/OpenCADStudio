@@ -333,6 +333,77 @@ fn plugin_panels_toggle_like_graphic_attributes_including_clean_screen() {
     assert!(host.app.tabs[0].history.pending.is_none());
 }
 
+/// A plugin's rows show for the selection they were given for, end with it,
+/// and never reach the drawing (API v86).
+#[test]
+fn a_plugin_shows_rows_in_properties_for_the_selection_it_was_told_about() {
+    use ocs_plugin_api::host::{PropertyRow, PropertySection};
+
+    fn rows(value: &str) -> Vec<PropertySection> {
+        vec![PropertySection {
+            title: "Manhole".into(),
+            rows: vec![PropertyRow { label: "Cover level".into(), value: value.into() }],
+        }]
+    }
+    fn shown(app: &OpenCADStudio) -> Vec<String> {
+        let sections = &app.tabs[0].properties.sections;
+        let manhole = sections.iter().filter(|section| section.title == "Manhole");
+        manhole
+            .flat_map(|section| &section.props)
+            .map(|row| match &row.value {
+                crate::scene::model::object::PropValue::ReadOnly(value) => value.clone(),
+                other => panic!("a plugin's row is read-only: {other:?}"),
+            })
+            .collect()
+    }
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let tab_id = app.tabs[0].id;
+    let mut line = || {
+        let line = document::entities::Line::from_points(
+            document::types::Vector3::new(0.0, 0.0, 0.0),
+            document::types::Vector3::new(1.0, 0.0, 0.0),
+        );
+        app.tabs[0].scene.add_entity(EntityType::Line(line))
+    };
+    let (first, second) = (line(), line());
+    let select = |app: &mut OpenCADStudio, handles: &[Handle]| {
+        app.tabs[0].scene.replace_selection_exact(handles);
+        app.refresh_properties();
+        app.notify_plugins_selection_changed();
+        app.selection_revision(tab_id)
+    };
+    let give = |app: &mut OpenCADStudio, plugin: &str, revision, sections| {
+        HostSession::new(app, 0).set_selection_properties_for_plugin(plugin, tab_id, revision, sections)
+    };
+
+    let revision = select(&mut app, &[first]);
+    assert!(give(&mut app, "acme", revision, rows("0.42")));
+    assert_eq!(shown(&app), ["0.42"]);
+    assert!(give(&mut app, "acme", revision, rows("0.43")));
+    assert!(give(&mut app, "other", revision, rows("1.00")));
+    assert_eq!(shown(&app), ["0.43", "1.00"], "each plugin's own rows, once");
+    app.refresh_properties();
+    assert_eq!(shown(&app), ["0.43", "1.00"], "a rebuild of the panel keeps them");
+
+    let next = select(&mut app, &[second]);
+    assert!(shown(&app).is_empty(), "another object, no rows of the last one");
+    assert!(!give(&mut app, "acme", revision, rows("0.42")), "too late");
+    assert!(shown(&app).is_empty());
+    let again = select(&mut app, &[first]);
+    assert!(again > next && shown(&app).is_empty(), "the same object again asks again");
+
+    let many = vec![PropertySection { rows: vec![rows("x")[0].rows[0].clone(); 201], ..rows("x")[0].clone() }];
+    assert!(!give(&mut app, "acme", again, many));
+    assert!(give(&mut app, "acme", again, rows("0.42")));
+    assert!(give(&mut app, "acme", again, Vec::new()), "no sections takes them away");
+    assert!(shown(&app).is_empty());
+    assert!(app.tabs[0].scene.session.document.get_entity(first).unwrap().common().extended_data.is_empty());
+
+    let none = select(&mut app, &[]);
+    assert!(!give(&mut app, "acme", none, rows("0.42")), "nothing is selected");
+}
+
 #[test]
 fn api17_update_panel_for_plugin_allows_owned_modal_dialog() {
     use ocs_plugin_api::dialog::{DialogControl, DialogDef, DialogValue};

@@ -5728,6 +5728,8 @@ fn bundled_lisp_plugin_discovers_spawns_and_evaluates() {
     );
 }
 
+mod panel_typing;
+
 mod plugin_panels;
 
 mod plugin_bindings;

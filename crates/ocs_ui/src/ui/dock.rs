@@ -1978,6 +1978,12 @@ impl iced::widget::canvas::Program<crate::ui::message::Message> for VerticalLabe
         _cursor: iced::advanced::mouse::Cursor,
     ) -> Vec<iced::widget::canvas::Geometry> {
         let mut frame = iced::widget::canvas::Frame::new(renderer, bounds.size());
+        // A title longer than the bar is left out rather than cut (the
+        // bar's icon names the pallet).
+        // ponytail: the width is estimated from the count of capitals; measure the paragraph if a font runs wider.
+        if self.text.chars().count() as f32 * STRIP_LABEL_SIZE * 0.66 > bounds.height {
+            return vec![frame.into_geometry()];
+        }
         frame.with_save(|frame| {
             frame.translate(iced::Vector::new(bounds.width / 2.0, bounds.height / 2.0));
             frame.rotate(iced::Radians(-std::f32::consts::FRAC_PI_2));

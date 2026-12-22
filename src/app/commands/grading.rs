@@ -2074,11 +2074,17 @@ impl OpenCADStudio {
                 }
             }
             // The pallet fits its content (and the floating bar's inset).
-            G::ToolsMeasured(h) => {
+            G::ToolsMeasured(room, h) => {
+                let fit = &mut self.dialogs.grading_dialogs.tools.fit;
+                if room {
+                    fit.1 = h;
+                } else {
+                    fit.0 = h;
+                }
+                let (content, room) = *fit;
                 let id = PanelId::GradingTools;
-                let h = h + crate::ui::style::kit_metrics::TOP_INSET - crate::ui::style::kit_metrics::TOOL_GAP;
-                if let Some(f) = self.dock_ui.dock.float_rect(id).filter(|f| (f.h - h).abs() > 0.5) {
-                    self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, f.x, f.y, f.w, h));
+                if let Some(f) = self.dock_ui.dock.float_rect(id).filter(|_| room > 0.0 && content > 0.0 && (content - room).abs() > 0.5) {
+                    self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, f.x, f.y, f.w, f.h + content - room));
                 }
             }
             G::GradingStyle(m) => self.grading_style_msg(m),

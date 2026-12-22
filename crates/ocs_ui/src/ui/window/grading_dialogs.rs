@@ -213,6 +213,8 @@ pub struct GradingTools {
     pub style_menu: Option<u8>,
     /// The style list a Pick from Drawing is for.
     pub style_pick: Option<u8>,
+    /// The content's height and the room it has, as last measured.
+    pub fit: (f32, f32),
 }
 
 /// The pallet's state of one drawing.
@@ -712,8 +714,9 @@ pub enum GradingDialogMsg {
     ToolStyle(u8, String),
     ToolStyleMenu(Option<u8>),
     ToolStyleAct(u8, StyleAct),
-    /// The pallet's content measured: its height fits it.
-    ToolsMeasured(f32),
+    /// The pallet's content (`false`) or its room (`true`) measured: the
+    /// pallet's height fits the content.
+    ToolsMeasured(bool, f32),
     /// A style list's Pick from Drawing (`true`: the fill style).
     PickStyle(bool),
     Apply,
@@ -1920,8 +1923,13 @@ fn criteria_cards<'a>(state: &GradingTools, doc: &GradingDoc, names: &ToolNames,
 /// measured so the pallet's height fits it.
 pub fn view_tools_panel<'a>(state: &'a GradingTools, doc: &GradingDoc, names: &ToolNames, width: f32, chrome: crate::ui::dock::Chrome) -> Element<'a, Message> {
     let title_bar = crate::ui::dock::title_bar(crate::ui::dock::PanelId::GradingTools, t!("Grading Creation Tools").into_owned(), chrome);
-    let measured = iced::widget::sensor(view_tools(state, doc, names)).on_resize(|s| msg(GradingDialogMsg::ToolsMeasured(s.height)));
-    crate::ui::kit::palette(title_bar, column![measured], width)
+    // The content is laid out unbounded (its own height) in the room the
+    // pallet gives it; both are measured.
+    let content = iced::widget::sensor(view_tools(state, doc, names)).on_resize(|s| msg(GradingDialogMsg::ToolsMeasured(false, s.height)));
+    let hidden = iced::widget::scrollable::Scrollbar::new().width(0.0).scroller_width(0.0);
+    let room = iced::widget::sensor(iced::widget::scrollable(content).direction(iced::widget::scrollable::Direction::Vertical(hidden)).height(Fill))
+        .on_resize(|s| msg(GradingDialogMsg::ToolsMeasured(true, s.height)));
+    crate::ui::kit::palette(title_bar, column![room], width)
 }
 
 /// The Grading Volume Tools pallet with its title bar.

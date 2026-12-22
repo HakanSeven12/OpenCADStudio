@@ -980,6 +980,7 @@ impl OpenCADStudio {
         });
         let list_before = self.panel_list_with_keys();
         let mut task = self.update_message(msg);
+        self.settle_tool_palette_layer();
         self.settle_panel_list_keys(list_before);
         // The 2D lock (PLANLOCK) checks the view once the message is handled.
         self.enforce_plan_lock();

@@ -99,23 +99,12 @@ fn start_layouttab_args(
             if maximized {
                 return app.dispatch_families("VPMIN", i);
             }
-            // VPMAX takes the viewport the cursor works in, else the layout's
-            // first: a selected one is entered for it.
             let scene = &tab.scene;
-            let picked = scene.session.active_viewport.is_none().then(|| {
-                scene
-                    .layout_viewport_handles()
-                    .into_iter()
-                    .find(|handle| scene.session.selection_set.selected.contains(handle))
-            });
-            let enter = match picked.flatten() {
-                Some(handle) => {
-                    app.update_space(crate::ui::messages::SpaceMsg::EnterViewport(handle))
-                }
-                None => Task::none(),
-            };
-            let maximize = app.dispatch_families("VPMAX", i).unwrap_or_else(Task::none);
-            Some(Task::batch([enter, maximize]))
+            let picked = scene
+                .layout_viewport_handles()
+                .into_iter()
+                .find(|handle| scene.session.selection_set.selected.contains(handle));
+            super::view::maximize_viewport(app, i, picked)
         }
         // MVIEW, answered with the option.
         option => {
@@ -334,7 +323,12 @@ mod tests {
         while viewports(&app).len() < 2 {
             click(&mut app, "_LAYOUTTAB VIEWPORT FIT");
         }
+        let entity = |app: &OpenCADStudio, handle| {
+            let scene = &app.tabs[app.active_tab].scene;
+            format!("{:?}", scene.session.document.get_entity(handle))
+        };
         for picked in viewports(&app) {
+            let before = entity(&app, picked);
             select(&mut app, &[picked]);
             click(&mut app, "_LAYOUTTAB MAXIMIZE");
             let i = app.active_tab;
@@ -342,6 +336,7 @@ mod tests {
             assert_eq!(saved.handle, picked);
             click(&mut app, "_LAYOUTTAB MAXIMIZE");
             assert!(app.tabs[i].vpmax_state.is_none());
+            assert_eq!(entity(&app, picked), before, "put back as it was");
         }
     }
 

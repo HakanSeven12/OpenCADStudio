@@ -19,7 +19,7 @@ use crate::modules::civil::grading_tools::{
 use crate::scene::grading;
 use crate::ui::dock::PanelId;
 use crate::ui::window::grading_dialogs::{
-    button_label, menu_items, set_lock, set_param, AutoBalanceWindow, CreateGroupWindow, CriteriaSetWindow, CriteriaWindow, ElevationEditor, ElevationMsg, ElevationRow, GradingDialogMsg as G, GradingDoc, GradingEditor, GradingMenu,
+    button_label, menu_items, set_lock, set_param, AutoBalanceWindow, CreateGroupWindow, CriteriaSetWindow, CriteriaWindow, ElevationEditor, EndCriteriaWindow, ElevationMsg, ElevationRow, GradingDialogMsg as G, GradingDoc, GradingEditor, GradingMenu,
     Folds, FromSurfaceWindow, GradingPropsWindow, GradingStyleDetailWindow, GradingStyleWindow, GradingTools, GradingWindow, GroupPropsWindow, InsertPointWindow, LayerWindow, ParamKey, SelectGroupWindow,
     SelectSurfaceWindow, StyleAct, StyleMsg, ToolNames, VolumeTools, GRADING_COMPONENTS, MARKER_SIZES,
 };
@@ -41,6 +41,9 @@ enum Then {
     ChangeGroup,
     /// Grading Group Properties of the group chosen.
     GroupProps,
+    /// Create Transition's end is asked again (`footprint`, the side's
+    /// point in millimetres) after Select a Grading Criteria.
+    EndCriteria(u64, [i64; 2]),
     /// A style list's Pick from Drawing asks again (its Site's window;
     /// `true`: the fill style).
     StylePick(bool),
@@ -84,6 +87,8 @@ struct PointsFrom {
     /// start's.
     previous: Option<(Handle, f64)>,
     following: Option<(Handle, f64)>,
+    /// The criteria chosen for the end (Criteria at the end's prompt).
+    end: Option<Criteria>,
 }
 
 /// The grading layer the pallet starts with (measured).
@@ -510,9 +515,14 @@ impl OpenCADStudio {
             d.picked.clear();
             // Measured: Site's window and Grading Properties give the
             // prompt back on Cancel too.
-            if let Some(Then::Resume(what)) = d.then.take() {
-                let i = self.active_tab;
-                self.run_grading_command(i, Box::new(GradingAtCommand::new(what)));
+            match d.then.take() {
+                Some(Then::Resume(what)) => {
+                    let i = self.active_tab;
+                    self.run_grading_command(i, Box::new(GradingAtCommand::new(what)));
+                }
+                // Measured: Cancel tells the criteria unchanged.
+                Some(Then::EndCriteria(footprint, side)) => self.grading_end_again(footprint, side),
+                _ => {}
             }
         }
         // The window under it takes its own size again.
@@ -547,6 +557,7 @@ impl OpenCADStudio {
             Some(Then::CopyGrading) => self.start_grading_at(AtFor::Copy),
             Some(Then::Transition) => self.start_grading_transition(),
             Some(Then::Resume(what)) => self.start_grading_at(what),
+            Some(Then::EndCriteria(footprint, side)) => self.grading_end_again(footprint, side),
             Some(Then::ChangeGroup) | Some(Then::GroupProps) | Some(Then::StylePick(_)) | None => {}
         }
     }
@@ -974,7 +985,9 @@ impl OpenCADStudio {
         let copying = self.dialogs.grading_dialogs.copying.is_some();
         let (transition, from) = (self.dialogs.grading_dialogs.transition, self.dialogs.grading_dialogs.points_from.clone());
         // Measured: the end's values start from the start's.
-        let criteria = from.as_ref().map_or(criteria, |f| f.criteria.clone());
+        // Measured: the end's values start from the start's, or from the
+        // criteria chosen for the end.
+        let criteria = from.as_ref().map_or(criteria, |f| f.end.clone().unwrap_or_else(|| f.criteria.clone()));
         let d = self.grading_doc();
         let c = CreateGradingCommand::new(criteria, d.precision, d.unit);
         let c = if copying { c.copying() } else { c };
@@ -1070,6 +1083,17 @@ impl OpenCADStudio {
     fn grading_create(&mut self, args: &str) {
         let i = self.active_tab;
         let Some(criteria) = self.grading_criteria() else { return };
+        // Create Transition's end takes the criteria chosen for it.
+        let end = self.dialogs.grading_dialogs.points_from.as_ref().and_then(|f| f.end.clone().map(|e| (f.criteria.target.cut_fill(), e)));
+        if let Some((start_kind, e)) = &end {
+            // Measured: a start and an end of different slopes (one slope
+            // against cut and fill slopes) make no piece, told nothing.
+            if *start_kind != e.target.cut_fill() && args.split_whitespace().nth(9) == Some("S") {
+                self.dialogs.grading_dialogs.points_from = None;
+                return self.grading_prompts(|c| c);
+            }
+        }
+        let criteria = end.map_or(criteria, |e| e.1);
         let (Some(group), surface) = (self.grading_group(), self.grading_surface()) else { return };
         let layer = self.grading_doc().layer.clone();
         let parts: Vec<&str> = args.split_whitespace().collect();
@@ -1374,7 +1398,7 @@ impl OpenCADStudio {
             (given.cut.ratio, given.fill.ratio, given.slope.ratio) = (typed[1], typed[2], typed[3]);
             (given.cut.grade, given.fill.grade, given.slope.grade) = (link.grades[0], link.grades[1], link.grades[2]);
             let footprint = link.footprint.value();
-            self.dialogs.grading_dialogs.points_from = Some(PointsFrom { link, criteria: given, previous, following });
+            self.dialogs.grading_dialogs.points_from = Some(PointsFrom { link, criteria: given, previous, following, end: None });
             self.command_line.push_output(&crate::tf!("Grading Criteria:  {}", criteria.name));
             return self.grading_prompts(|c| c.with_footprint(footprint).at_side(glam::DVec3::new(side[0], side[1], 0.0), true).at_end_point());
         }
@@ -1391,6 +1415,16 @@ impl OpenCADStudio {
             _ => Ok(Vec::new()),
         };
         self.make_transition(worked, kind == "P0");
+    }
+
+    /// Create Transition's end asked again after Select a Grading Criteria:
+    /// "Grading Criteria:  <the end's criteria>", then the end's prompt.
+    fn grading_end_again(&mut self, footprint: u64, side: [i64; 2]) {
+        let chosen = self.dialogs.grading_dialogs.points_from.as_ref().and_then(|f| f.end.as_ref().map(|c| c.name.clone()));
+        let name = chosen.unwrap_or_else(|| self.grading_doc().current().map(|c| c.name.clone()).unwrap_or_default());
+        self.command_line.push_output(&crate::tf!("Grading Criteria:  {}", name));
+        let side = glam::DVec3::new(side[0] as f64 / 1000.0, side[1] as f64 / 1000.0, 0.0);
+        self.grading_prompts(|c| c.with_footprint(footprint).at_side(side, true).at_end_point());
     }
 
     /// Create Transition's Next, Previous or Both (`TO <N|P|B> <footprint>
@@ -1492,6 +1526,19 @@ impl OpenCADStudio {
         }
         if kind == "TO" {
             return self.grading_transition_to(rest);
+        }
+        if kind == "CR" {
+            // Select a Grading Criteria, the current set and criteria chosen.
+            let parts: Vec<f64> = rest.split_whitespace().skip(1).filter_map(|v| v.parse().ok()).collect();
+            let (Some(footprint), [x, y]) = (rest.split_whitespace().next().and_then(|h| u64::from_str_radix(h, 16).ok()), parts[..] else { return };
+            let d = self.grading_doc();
+            let mut w = EndCriteriaWindow { sets: d.sets.iter().map(|s| (s.0.clone(), s.1.iter().map(|c| c.name.clone()).collect())).collect(), set: d.set, criteria: d.criteria };
+            // The criteria chosen before for this end shows chosen.
+            if let Some(name) = self.dialogs.grading_dialogs.points_from.as_ref().and_then(|f| f.end.as_ref()).map(|c| c.name.clone()) {
+                w.criteria = w.sets.get(w.set).and_then(|s| s.1.iter().position(|n| *n == name)).unwrap_or(w.criteria);
+            }
+            self.dialogs.grading_dialogs.then = Some(Then::EndCriteria(footprint, [(x * 1000.0).round() as i64, (y * 1000.0).round() as i64]));
+            return self.grading_window(GradingWindow::EndCriteria(w));
         }
         if kind == "F" {
             self.dialogs.grading_dialogs.transition = false;
@@ -2101,9 +2148,18 @@ impl OpenCADStudio {
                     self.reset_modal_geometry();
                 }
             }
-            G::Set(s) => {
-                if let Some(GradingWindow::CriteriaSet(w)) = top {
-                    w.set = w.sets.iter().position(|x| *x == s).unwrap_or(w.set);
+            G::Set(s) => match top {
+                Some(GradingWindow::CriteriaSet(w)) => w.set = w.sets.iter().position(|x| *x == s).unwrap_or(w.set),
+                Some(GradingWindow::EndCriteria(w)) => {
+                    if let Some(k) = w.sets.iter().position(|x| x.0 == s).filter(|k| *k != w.set) {
+                        (w.set, w.criteria) = (k, 0);
+                    }
+                }
+                _ => {}
+            },
+            G::EndCriteria(s) => {
+                if let Some(GradingWindow::EndCriteria(w)) = top {
+                    w.criteria = w.sets.get(w.set).and_then(|x| x.1.iter().position(|c| *c == s)).unwrap_or(w.criteria);
                 }
             }
             G::CriteriaName(s) => {
@@ -2201,6 +2257,16 @@ impl OpenCADStudio {
                     d.set = w.set.min(d.sets.len().saturating_sub(1));
                     d.criteria = 0;
                     d.edits.clear();
+                }
+                self.grading_pop();
+            }
+            // Measured: the pallet's criteria stays as it was.
+            GradingWindow::EndCriteria(w) => {
+                let d = self.grading_doc();
+                if let Some(c) = d.sets.get(w.set).and_then(|s| s.1.get(w.criteria)).cloned() {
+                    if let Some(f) = self.dialogs.grading_dialogs.points_from.as_mut() {
+                        f.end = Some(c);
+                    }
                 }
                 self.grading_pop();
             }
@@ -3556,6 +3622,8 @@ impl OpenCADStudio {
             (GradingWindow::Layer(_), "layer") => m(G::Layer(value.into())),
             (GradingWindow::Layer(_), "layer_open") => m(G::OpenLayer),
             (GradingWindow::CriteriaSet(_), "set") => m(G::Set(value.into())),
+            (GradingWindow::EndCriteria(_), "set") => m(G::Set(value.into())),
+            (GradingWindow::EndCriteria(_), "criteria") => m(G::EndCriteria(value.into())),
             (GradingWindow::Criteria(_), "name") => m(G::CriteriaName(value.into())),
             (GradingWindow::Criteria(_), "description") => m(G::CriteriaDescription(value.into())),
             // `<param>=<text>` / `lock_<param>=1|0`: a criteria's row

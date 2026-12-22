@@ -13661,6 +13661,8 @@ grading-cmd =
     .gr-slope-pattern-2 = Slope Pattern
     .gr-grading-style-2 = Grading Style
     .gr-select-surface = Select surface:
+    .gr-select-a-grading-criteria = Select a Grading Criteria
+    .gr-the-transition-s-end-takes-this-criteria-s-values = The transition's end takes this criteria's values.
 
 ui-text =
     .ucs-face-select-a-face-to-draw-on = UCS FACE  Select a face to draw on:

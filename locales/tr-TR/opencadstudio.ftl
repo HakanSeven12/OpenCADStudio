@@ -13573,6 +13573,8 @@ grading-cmd =
     .gr-slope-pattern-2 = Şev deseni
     .gr-grading-style-2 = Derecelendirme Stili
     .gr-select-surface = Yüzey seçin:
+    .gr-select-a-grading-criteria = Bir Derecelendirme Kriteri Seçin
+    .gr-the-transition-s-end-takes-this-criteria-s-values = Geçişin sonu bu kriterin değerlerini alır.
 
 ui-text =
     .ucs-face-select-a-face-to-draw-on = UCS FACE  Select a face to draw on:

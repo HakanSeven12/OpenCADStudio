@@ -260,7 +260,7 @@ pub(in crate::app) fn work_out(doc: &document::Document, r: &Request) -> Result<
     };
     let extended = match &road {
         Some(_) => grade::extend(&job),
-        None => grade::extend_along_start(&job, closed),
+        None => grade::extend_along_start(&job, closed, grade::Corners { longest: r.longest }),
     }
     .map_err(|e| e.message().to_string())?;
     let strips = extended.lines.iter().map(|l| grade::strip(&l.pieces)).collect();
@@ -305,6 +305,9 @@ pub(in crate::app) fn said(w: &Worked) -> Vec<String> {
         );
         for gap in &line.gaps {
             out.push(format!("  {}", crate::tf!("gap {} to {}: {}", f(gap.from), f(gap.to), gap.reason)));
+        }
+        for note in &line.notes {
+            out.push(format!("  {note}"));
         }
         if w.extended.checking_step.is_some() {
             let dv = line.deviation;

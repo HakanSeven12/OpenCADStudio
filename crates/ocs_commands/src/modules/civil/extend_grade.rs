@@ -5,7 +5,7 @@
 //! (DISTANCE <d> | TARGET "<string>" [PAST <d>] | FACE1 "<string>" FACE2
 //! "<string>" PAST <d> | GROUND "<surface>" REACH <d>) [SIDE
 //! LEFT|RIGHT|BOTH] [SQUARE ALIGNMENT|START] [FROM <ch>] [TO <ch>]
-//! [SPACING <d>] [GAP <d>] [CHECK <d>] [MOST <n>] [NAME "<name>"]
+//! [SPACING <d>] [GAP <d>] [CHECK <d>] [MOST <n>] [LONGEST <times>] [NAME "<name>"]
 //! [LEFTNAME "<name>"] [RIGHTNAME "<name>"] [LAYER "<layer>"] [STRIP YES]
 //! [BATTER "<surface>" CUT <1 in X> FILL <1 in X> BATTERREACH <d>] [FILE "<table.csv>"]
 //! [REPORT YES]`
@@ -13,7 +13,9 @@
 //! The start string is a feature line's or survey figure's name, or the
 //! handle of a 3D polyline or a polyline with levels. Without ALIGNMENT
 //! the start string is the baseline: chainage 0 at its start, left and
-//! right seen along it (REVERSE YES turns it round). Distances are in
+//! right seen along it (REVERSE YES turns it round); LONGEST is how far an
+//! outside corner of it may reach straight out, in times the distance out,
+//! before it is cut off square. Distances are in
 //! drawing units; there are no built-in distances or slopes: what is not
 //! typed is not used. REPORT YES works it out and says what it would make,
 //! and draws nothing.
@@ -109,6 +111,9 @@ pub struct Request {
     pub check: Option<f64>,
     /// The most chainages the job may have.
     pub most: Option<usize>,
+    /// Without an alignment: how far an outside corner may reach, in
+    /// times the distance out (1 or more); none is no limit.
+    pub longest: Option<f64>,
     /// The name of the new string (one side), or of both with L and R.
     pub name: Option<String>,
     pub left_name: Option<String>,
@@ -199,6 +204,13 @@ pub fn parse(command_text: &str) -> Result<Request, String> {
                 }
                 r.most = Some(v as usize);
             }
+            "LONGEST" => {
+                let v = number(&key, &value)?;
+                if !(v >= 1.0) {
+                    return Err(format!("{key} is 1 or more: times the distance out."));
+                }
+                r.longest = Some(v);
+            }
             "NAME" => r.name = Some(value),
             "LEFTNAME" => r.left_name = Some(value),
             "RIGHTNAME" => r.right_name = Some(value),
@@ -212,7 +224,7 @@ pub fn parse(command_text: &str) -> Result<Request, String> {
             "REPORT" => r.report_only = yes(&key, &value)?,
             _ => {
                 return Err(format!(
-                    "Unknown option \"{keyword}\": START, ALIGNMENT, REVERSE, GRADE, GRADEFROM, GRADETO, DISTANCE, TARGET, PAST, FACE1, FACE2, GROUND, REACH, SIDE, SQUARE, FROM, TO, SPACING, GAP, CHECK, MOST, NAME, LEFTNAME, RIGHTNAME, LAYER, STRIP, BATTER, CUT, FILL, BATTERREACH, FILE or REPORT."
+                    "Unknown option \"{keyword}\": START, ALIGNMENT, REVERSE, GRADE, GRADEFROM, GRADETO, DISTANCE, TARGET, PAST, FACE1, FACE2, GROUND, REACH, SIDE, SQUARE, FROM, TO, SPACING, GAP, CHECK, MOST, LONGEST, NAME, LEFTNAME, RIGHTNAME, LAYER, STRIP, BATTER, CUT, FILL, BATTERREACH, FILE or REPORT."
                 ))
             }
         }
@@ -315,7 +327,7 @@ pub fn command_line(r: &Request) -> String {
     };
     let text = |v: &Option<String>| v.as_ref().map(|s| quoted(s));
     let num = |v: Option<f64>| v.map(plain);
-    let fields: [(&str, Option<String>); 32] = [
+    let fields: [(&str, Option<String>); 33] = [
         ("START", text(&r.start)),
         ("ALIGNMENT", text(&r.alignment)),
         ("REVERSE", r.reverse.then(|| "YES".to_string())),
@@ -337,6 +349,7 @@ pub fn command_line(r: &Request) -> String {
         ("GAP", num(r.gap)),
         ("CHECK", num(r.check)),
         ("MOST", r.most.map(|m| m.to_string())),
+        ("LONGEST", num(r.longest)),
         ("NAME", text(&r.name)),
         ("LEFTNAME", text(&r.left_name)),
         ("RIGHTNAME", text(&r.right_name)),
@@ -384,6 +397,7 @@ mod tests {
             gap: Some(0.5),
             check: Some(1.0),
             most: Some(20000),
+            longest: Some(2.5),
             name: Some("SG EXT".into()),
             left_name: None,
             right_name: Some("SG EXT RIGHT".into()),
@@ -404,7 +418,7 @@ mod tests {
         let line = command_line(&r);
         assert_eq!(
             line,
-            r#"EXTENDGRADE START "SG EDGE" ALIGNMENT "MC01" GRADEFROM "CL" GRADETO "SG EDGE" TARGET "KB BACK" PAST 0.3 SIDE BOTH SQUARE START FROM 120 TO 480.5 SPACING 5 GAP 0.5 CHECK 1 MOST 20000 NAME "SG EXT" RIGHTNAME "SG EXT RIGHT" LAYER "SG-EXT" STRIP YES BATTER "Ground" CUT 2 FILL 4 BATTERREACH 30 FILE "C:\jobs\lot 1\sg.csv" REPORT YES"#
+            r#"EXTENDGRADE START "SG EDGE" ALIGNMENT "MC01" GRADEFROM "CL" GRADETO "SG EDGE" TARGET "KB BACK" PAST 0.3 SIDE BOTH SQUARE START FROM 120 TO 480.5 SPACING 5 GAP 0.5 CHECK 1 MOST 20000 LONGEST 2.5 NAME "SG EXT" RIGHTNAME "SG EXT RIGHT" LAYER "SG-EXT" STRIP YES BATTER "Ground" CUT 2 FILL 4 BATTERREACH 30 FILE "C:\jobs\lot 1\sg.csv" REPORT YES"#
         );
         assert_eq!(parse(&line), Ok(r));
     }
@@ -436,6 +450,7 @@ mod tests {
         assert!(r.batter_slopes().unwrap_err().contains("FILL"));
         assert_eq!(r.spacing, None);
         assert_eq!(r.gap, None);
+        assert_eq!(r.longest, None);
     }
 
     #[test]
@@ -455,6 +470,8 @@ mod tests {
         assert!(parse("EXTENDGRADE SIDE up").unwrap_err().contains("LEFT, RIGHT or BOTH"));
         assert!(parse("EXTENDGRADE FROM 50 TO 10").unwrap_err().contains("after FROM"));
         assert!(parse("EXTENDGRADE MOST 2.5").unwrap_err().contains("whole number"));
+        assert!(parse("EXTENDGRADE LONGEST 0.5").unwrap_err().contains("1 or more"));
+        assert_eq!(parse("EXTENDGRADE LONGEST 1").unwrap().longest, Some(1.0));
         assert!(parse("EXTENDGRADE COLOUR red").unwrap_err().contains("Unknown option"));
         let both = parse("EXTENDGRADE GRADE 1 GRADEFROM A GRADETO B DISTANCE 1 TARGET K").unwrap();
         assert!(both.grade_source().unwrap_err().contains("not both"));

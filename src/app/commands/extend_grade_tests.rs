@@ -146,6 +146,42 @@ fn without_an_alignment_the_start_string_is_the_baseline() {
     assert!(has(&turned.1, 38.0, 32.0), "{:?}", turned.1);
 }
 
+/// Without an alignment, at hard corners: a chamfer shorter than the
+/// distance is swallowed and said; 40 m inside the 30 m kerb there is
+/// nothing far enough, one gap says why; LONGEST cuts an outside corner
+/// off square and says so.
+#[test]
+fn hard_corners_without_an_alignment_are_said() {
+    let (mut app, i, [_, kb, _]) = app();
+    let chamfer = {
+        let doc = &mut app.tabs[i].scene.session.document;
+        let p = document::entities::Polyline3D::from_points(
+            [(200.0, -10.0), (200.0, 0.0), (200.5, 0.5), (210.0, 0.5)].iter().map(|&(x, y)| Vector3::new(E + x, N + y, 10.0)).collect(),
+        );
+        format!("{:X}", doc.add_entity(EntityType::Polyline3D(p)).unwrap().value())
+    };
+    let line = format!(r##"EXTENDGRADE START "#{chamfer}" GRADE -2 DISTANCE 3 SIDE RIGHT SPACING 1 NAME CHX"##);
+    let _ = app.dispatch_command(&line);
+    assert_eq!(app.command_line.last_error, None, "{}", log(&app));
+    let text = log(&app);
+    assert!(text.contains("is swallowed"), "{text}");
+    let lines = drawn(&app, i);
+    let chx: Vec<_> = lines.iter().filter(|l| l.0 == "CHX").collect();
+    assert_eq!(chx.len(), 1, "one piece");
+    assert!(chx[0].1.iter().any(|p| (p[0] - (E + 203.0)).abs() < 1e-6 && (p[1] - (N - 2.5)).abs() < 1e-6), "{:?}", chx[0].1);
+
+    let line = format!(r##"EXTENDGRADE START "#{kb}" GRADE -2 DISTANCE 40 SIDE BOTH SPACING 10 LONGEST 1.2 NAME KB40"##);
+    let _ = app.dispatch_command(&line);
+    assert_eq!(app.command_line.last_error, None, "{}", log(&app));
+    let text = log(&app);
+    assert!(text.contains("\"KB40 R\" (right): 0 point(s) in 0 piece(s)"), "{text}");
+    assert!(text.contains("distance out from the whole start line"), "{text}");
+    assert!(text.contains("the corner is cut off square 48.000 out from the corner"), "{text}");
+    let lines = drawn(&app, i);
+    assert!(lines.iter().any(|l| l.0 == "KB40 L"));
+    assert!(!lines.iter().any(|l| l.0 == "KB40 R"));
+}
+
 #[test]
 fn report_only_draws_nothing_and_says_the_gaps() {
     let (mut app, i, _) = app();

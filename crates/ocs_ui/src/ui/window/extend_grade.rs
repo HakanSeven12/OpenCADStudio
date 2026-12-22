@@ -139,6 +139,9 @@ pub struct State {
     pub spacing: String,
     pub gap: String,
     pub check: String,
+    /// Without an alignment: how far an outside corner may reach, in times
+    /// the distance out. Empty: no limit.
+    pub longest: String,
     pub name: String,
     pub layer: String,
     pub strip: bool,
@@ -178,6 +181,7 @@ pub enum ExtendGradeMsg {
     Spacing(String),
     Gap(String),
     Check(String),
+    Longest(String),
     Name(String),
     Layer(String),
     Strip(bool),
@@ -244,6 +248,7 @@ impl State {
             M::Spacing(v) => self.spacing = v,
             M::Gap(v) => self.gap = v,
             M::Check(v) => self.check = v,
+            M::Longest(v) => self.longest = v,
             M::Name(v) => self.name = v,
             M::Layer(v) => self.layer = v,
             M::Strip(v) => self.strip = v,
@@ -308,6 +313,10 @@ impl State {
         r.spacing = number(&self.spacing, "The spacing")?;
         r.gap = number(&self.gap, "The smallest gap")?;
         r.check = number(&self.check, "The checking step")?;
+        r.longest = if self.alignment.is_none() { number(&self.longest, "The longest corner")? } else { None };
+        if r.longest.is_some_and(|l| l < 1.0) {
+            return Err(t!("The longest corner is 1 or more times the distance.").into_owned());
+        }
         r.name = text(&self.name);
         r.layer = text(&self.layer);
         r.strip = self.strip;
@@ -379,6 +388,7 @@ impl State {
         self.spacing = s(r.spacing);
         self.gap = s(r.gap);
         self.check = s(r.check);
+        self.longest = s(r.longest);
         self.name = r.name.clone().unwrap_or_default();
         self.layer = r.layer.clone().unwrap_or_default();
         self.strip = r.strip;
@@ -517,7 +527,13 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
             .align_y(iced::Center),
         )
         ;
-    // Without an alignment the start string is the baseline: square to it.
+    // Without an alignment the start string is the baseline: square to it,
+    // and its outside corners carried on, as far as the longest corner.
+    if state.alignment.is_none() {
+        left = left
+            .push(line("Longest corner (times the distance)", &state.longest, M::Longest))
+            .push(note(t!("Past it an outside corner is cut off square; empty: no limit.").into_owned()));
+    }
     if state.alignment.is_some() {
         let square = Some(state.square.unwrap_or(Square::Alignment));
         left = left.push(

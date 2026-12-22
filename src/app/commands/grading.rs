@@ -1530,7 +1530,8 @@ impl OpenCADStudio {
         if kind == "CR" {
             // Select a Grading Criteria, the current set and criteria chosen.
             let parts: Vec<f64> = rest.split_whitespace().skip(1).filter_map(|v| v.parse().ok()).collect();
-            let (Some(footprint), [x, y]) = (rest.split_whitespace().next().and_then(|h| u64::from_str_radix(h, 16).ok()), parts[..] else { return };
+            let footprint = rest.split_whitespace().next().and_then(|h| u64::from_str_radix(h, 16).ok());
+            let (Some(footprint), &[x, y]) = (footprint, &parts[..]) else { return };
             let d = self.grading_doc();
             let mut w = EndCriteriaWindow { sets: d.sets.iter().map(|s| (s.0.clone(), s.1.iter().map(|c| c.name.clone()).collect())).collect(), set: d.set, criteria: d.criteria };
             // The criteria chosen before for this end shows chosen.

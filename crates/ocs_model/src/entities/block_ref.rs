@@ -11,6 +11,18 @@ use document::types::Matrix3;
 use document::types::Matrix4;
 use document::types::Transform;
 
+/// Whether a block child uses layer-0 inheritance semantics.
+///
+/// XREF merge keeps dependent layers distinct by namespacing them as
+/// `xref|layer`; its source layer `0` therefore becomes `xref|0` but must still
+/// inherit through the containing INSERT exactly like an unprefixed layer 0.
+pub fn is_effective_layer_zero(layer_name: &str) -> bool {
+    layer_name.eq_ignore_ascii_case("0")
+        || layer_name
+            .rsplit_once('|')
+            .is_some_and(|(_, dependent)| dependent.eq_ignore_ascii_case("0"))
+}
+
 pub fn layer_aci(document: &Document, layer: &str) -> u8 {
     document
         .layers

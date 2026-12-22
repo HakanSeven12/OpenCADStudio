@@ -135,6 +135,8 @@ mod geographic_location;
 mod sheet_publish;
 pub(crate) mod plugin_frame;
 pub(crate) mod plugin_run;
+#[cfg(not(target_arch = "wasm32"))]
+mod plugin_work;
 pub(crate) mod helpers;
 mod history;
 mod layer_filter_store;

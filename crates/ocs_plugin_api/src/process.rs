@@ -762,9 +762,7 @@ static WORK_ARRIVALS: (std::sync::Mutex<u64>, std::sync::Condvar) =
 
 pub(crate) fn note_background_work() {
     BACKGROUND_WORK.store(true, Ordering::Release);
-    let (count, arrived) = &WORK_ARRIVALS;
-    *count.lock().unwrap_or_else(|e| e.into_inner()) += 1;
-    arrived.notify_all();
+    wake_background_waiters();
 }
 
 /// How many times runner work has arrived so far: pass it to
@@ -781,9 +779,17 @@ pub fn wait_background_work(seen: u64, timeout: std::time::Duration) {
     let _ = arrived.wait_timeout_while(guard, timeout, |count| *count == seen);
 }
 
+/// End every [`wait_background_work`] without announcing work: a waiter that
+/// is no longer needed can stop.
+pub fn wake_background_waiters() {
+    let (count, arrived) = &WORK_ARRIVALS;
+    *count.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+    arrived.notify_all();
+}
+
 /// Take the signal that a runner has queued work or disconnected. The desktop
-/// timer calls this before scheduling the drain, so work arriving during that
-/// drain leaves a fresh signal for the next tick.
+/// calls this before scheduling the drain, so work arriving during that drain
+/// leaves a fresh signal for the next one.
 pub fn take_background_work() -> bool {
     BACKGROUND_WORK.swap(false, Ordering::AcqRel)
 }

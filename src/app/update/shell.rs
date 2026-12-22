@@ -964,6 +964,7 @@ impl OpenCADStudio {
             // user-generated message. Desktop only.
             #[cfg(not(target_arch = "wasm32"))]
             PlatformMsg::DrainPluginRequests => {
+                let turn = std::time::Instant::now();
                 // The active tab first: a request without a tab id is served
                 // by the first session, and it means the drawing in front
                 // (the one `DrawingOpen` just moved to, #4106).
@@ -1014,6 +1015,7 @@ impl OpenCADStudio {
                 // A language change waits here for open plugin commands and
                 // dialogs to finish.
                 self.restart_plugins_when_idle();
+                crate::app::plugin_work::turn_ended(turn.elapsed());
                 Task::none()
             }
             // Web: fetch every script queued by startup language selection or

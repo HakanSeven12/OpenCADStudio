@@ -571,6 +571,54 @@ fn the_batter_to_the_ground() {
     assert!((point.east - (E + 18.0 + 37.84)).abs() < 1e-6, "{point:?}");
 }
 
+/// The batter on sloping ground, once in cut and once in fill.
+///
+/// The new line is at E + 18, level 99.46, running north.
+///
+/// - Cut: the ground is 100.00 under the new line and rises 1 in 5 (0.2)
+///   outwards. Up at 1 in 2 (0.5): 99.46 + 0.5 s = 100.00 + 0.2 s, so
+///   s = 0.54 / 0.3 = 1.8 m out, at 100.36.
+/// - Fill: the ground is 91.80 under the new line and rises 1 in 10 (0.1)
+///   outwards. Down at 1 in 4 (0.25): 99.46 - 0.25 s = 91.80 + 0.1 s, so
+///   s = 7.66 / 0.35 = 21.885714 m out, at 93.988571.
+#[test]
+fn the_batter_in_cut_and_in_fill_on_sloping_ground() {
+    let road = Straight::new(0.0, 40.0);
+    let edge = string("edge", &[(E + 8.0, N, 99.76), (E + 8.0, N + 40.0, 99.76)]);
+    let strings = [edge.clone()];
+    let job = Job {
+        alignment: &road,
+        start: &edge,
+        strings: &strings,
+        grade: Grade::Percent(-3.0),
+        target: Target::Distance { distance: 10.0 },
+        stations: StationSettings { from: 0.0, to: 40.0, spacing: Some(20.0), smallest_gap: 1.0, max_stations: 10000, checking_step: None },
+        direction: Direction::Normal,
+        surface: None,
+        side: Side::Right,
+        left_name: None,
+        right_name: Some("edge extended".to_string()),
+        grade_settings: GradeSettings { min_offset_gap: 0.01 },
+    };
+    let result = extend(&job).unwrap();
+    let slopes = Batter { cut_grade: 0.5, fill_grade: 0.25, max_distance: 200.0 };
+    for (under, rise, out, level, cut) in [(100.0, 0.2, 1.8, 100.36, true), (91.8, 0.1, 7.66 / 0.35, 91.8 + 0.1 * 7.66 / 0.35, false)] {
+        let mut ground = flat(E, N + 20.0, 400.0, 20.0, 0.0);
+        for v in &mut ground.vertices {
+            v.z = under + rise * (v.x - (E + 18.0));
+        }
+        let battered = super::batter(&result.lines[0].pieces, &ground, &slopes).unwrap();
+        assert!(battered.gaps.is_empty(), "{:?}", battered.gaps);
+        assert_eq!(battered.pieces[0].points.len(), 3);
+        for point in &battered.pieces[0].points {
+            assert!((point.distance - out).abs() < 1e-6, "{point:?}");
+            assert!((point.level - level).abs() < 1e-6, "{point:?}");
+            assert!((point.east - (E + 18.0 + out)).abs() < 1e-6, "{point:?}");
+            assert_eq!(matches!(point.ground_side, ocs_tin::BatterSide::Cut), cut, "{point:?}");
+        }
+    }
+}
+
 /// The table of the work, as CSV.
 #[test]
 fn the_table_of_the_work() {

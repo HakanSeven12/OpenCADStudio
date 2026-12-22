@@ -4094,7 +4094,11 @@ mod svg_clipboard_format_tests {
             .iter()
             .map(|(format, _)| format.as_ref())
             .collect();
-        // No text format: text-only programs got the markup (#4974).
+        // No text format: text-only programs got the markup (#4974). On
+        // Windows the copy also goes on as a drawing (#5387).
+        #[cfg(target_os = "windows")]
+        assert_eq!(formats, ["image/svg+xml", crate::sys::clipboard_dwg::FORMAT]);
+        #[cfg(not(target_os = "windows"))]
         assert_eq!(formats, ["image/svg+xml"]);
         let (_, svg) = written[0]
             .iter()

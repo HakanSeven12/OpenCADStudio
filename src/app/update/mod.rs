@@ -1077,6 +1077,9 @@ impl OpenCADStudio {
         // The Text Editor tab follows the in-place text editor, the Hatch
         // tab the running hatch command.
         if !pointer_motion {
+            // The Layout tab comes first: the tabs a selection or an editor
+            // opens go over it.
+            self.sync_layout_tab(testing || block_editing);
             self.sync_text_editor_ribbon();
             self.sync_hatch_ribbon();
             // The Image tab follows a selection of raster images only.

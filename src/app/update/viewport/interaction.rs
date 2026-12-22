@@ -533,7 +533,7 @@ impl OpenCADStudio {
             .viewport_edit_frame(canvas_sz)
             .map(|(cam, _)| cam);
         let (_, _, wires) = self.pick_view(i, &edit_cam, bounds);
-        self.prepare_interaction_index_task(i, wires, bounds.height)
+        self.prepare_interaction_index_task(i, wires.wires, bounds.height)
             .unwrap_or_else(Task::none)
     }
 

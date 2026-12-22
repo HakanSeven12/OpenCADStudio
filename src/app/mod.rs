@@ -349,7 +349,7 @@ struct BoxPreviewCache {
     bounds: iced::Rectangle,
     view: glam::Mat4,
     eye: glam::DVec3,
-    wires: Arc<Vec<crate::scene::WireModel>>,
+    wires: crate::scene::WireSet,
     index: Arc<crate::scene::pick::interaction_index::InteractionIndex>,
     handles: rustc_hash::FxHashSet<document::Handle>,
     ordered_hits: Option<Vec<document::Handle>>,

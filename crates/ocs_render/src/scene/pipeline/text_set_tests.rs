@@ -42,8 +42,8 @@ fn drawn_and_whole(scene: &Scene) -> (Arc<TextSet>, Arc<TextSet>) {
     let content = scene.tessellation.last_model_wire_gen.get();
     let depths = scene.draw_depth_map();
     (
-        scene.gather_text_verts(&wires, content, 7, &depths),
-        TextSet::gather(&wires, None, &depths, None),
+        scene.gather_text_verts(&wires.wires, content, 7, &depths),
+        TextSet::gather(&wires.wires, None, &depths, None),
     )
 }
 

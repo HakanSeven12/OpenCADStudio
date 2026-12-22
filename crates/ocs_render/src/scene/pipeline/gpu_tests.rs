@@ -746,11 +746,11 @@ fn a_returning_layout_takes_the_full_size_targets_of_the_view_it_left() {
 }
 
 /// The side, in pixels, of the frames `draw_offscreen` draws.
-const OFFSCREEN_SIDE: u32 = 256;
+pub(super) const OFFSCREEN_SIDE: u32 = 256;
 
 /// Prepare and draw `frame` off screen, as the headless capture does, and
 /// read its pixels back (RGBA, `OFFSCREEN_SIDE` pixels square).
-fn draw_offscreen(
+pub(super) fn draw_offscreen(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     pipeline: &mut MultiPipeline,
@@ -1858,7 +1858,7 @@ const SHEET_OFF_CANVAS: u64 = 20;
 const SHEET_EPOCH: u64 = 1;
 
 /// A device, requested as the other GPU tests here request one.
-fn test_device() -> (wgpu::Device, wgpu::Queue) {
+pub(super) fn test_device() -> (wgpu::Device, wgpu::Queue) {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
         .expect("GPU adapter");

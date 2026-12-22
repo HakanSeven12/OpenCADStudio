@@ -11,6 +11,7 @@ use iced::{Rectangle, Size};
 
 use std::sync::Arc;
 
+use crate::scene::WireSet;
 use crate::scene::convert::tess_util;
 use crate::scene::model::visual_style_model::{resolve_visual_style_handle, MeshVisualStyle};
 use crate::scene::pipeline::viewcube::{hover_id, VIEWCUBE_PX};
@@ -236,6 +237,8 @@ pub struct ViewportData {
     /// the viewport was then left out of the frame and kept showing the
     /// image it had.
     pub(in crate::scene) _wires_copy: Option<Arc<Vec<WireModel>>>,
+    /// The plain points this viewport shows, which are in no wire set.
+    pub(in crate::scene) points: Arc<crate::scene::point_table::PointTable>,
     /// This content viewport's non-rectangular clip boundary (paper layouts
     /// only), as a polygon already projected into the viewport's render-target
     /// NDC. The GPU stamps it into the stencil so content is clipped to the
@@ -2292,6 +2295,15 @@ retained_contributors={}",
                     depth_generation: owner.wire_arena_depth_generation,
                 })
             });
+            let glyph_layout = inner.point_glyph_bgl.clone();
+            inner.points.prepare(
+                device,
+                queue,
+                &glyph_layout,
+                &mut pipeline.point_buffers,
+                &vp.points,
+                (&draw_depths, vp.draw_depth_generation),
+            );
             let (selected_annotation_changed, annotation_context_changed) =
                 self.prepare_wire_highlights(inner, device, queue, vp, &arena_wires, &draw_depths, lent, arena_content);
             inner.prepare_selection_hatches(device, queue, &vp.selection_hatches);
@@ -2360,6 +2372,7 @@ retained_contributors={}",
                 vp.uniforms.eye_high[1] as f64 + vp.uniforms.eye_low[1] as f64,
                 vp.uniforms.eye_high[2] as f64 + vp.uniforms.eye_low[2] as f64,
             );
+            inner.points.cull(&vp.points, view_rot, eye, [clip_size.width, clip_size.height]);
             let silhouette_enabled =
                 vp.display_silhouette && (vp.view_wireframe || vp.show_3d_edges);
             let silhouette_key = (
@@ -2705,6 +2718,7 @@ retained_contributors={}",
                 let _ = device.poll(iced::wgpu::PollType::Poll);
             }
         }
+        pipeline.point_buffers.prune();
         // The workers that built those viewports go idle holding what they
         // freed; once the building stops, they give it back.
         if built_any {
@@ -2890,6 +2904,27 @@ impl Primitive {
         lent: Option<crate::scene::pipeline::LentArena<'_>>,
         arena_content: u64,
     ) -> (bool, bool) {
+        {
+            use crate::scene::pipeline::point_gpu::HighlightSource;
+            inner.points.prepare_highlights(
+                device,
+                queue,
+                &vp.points,
+                (draw_depths, vp.draw_depth_generation),
+                HighlightSource {
+                    handles: &vp.selected_handles,
+                    except: None,
+                    generation: [vp.selection_generation, 0],
+                    color: self.selection_effect.then(|| opaque(self.selection_color)),
+                },
+                HighlightSource {
+                    handles: &vp.hover_handles,
+                    except: Some(&vp.selected_handles),
+                    generation: [vp.selection_generation, vp.hover_generation],
+                    color: Some(WireModel::hover()),
+                },
+            );
+        }
         // Selection xray overlay — split into two independently cached
         // halves. The committed-selection half re-emits only when the
         // selection (or the wires under it) changed: a pick bumps
@@ -3216,6 +3251,7 @@ fn render_signature(
     }
     vp.selected_sig.hash(&mut h);
     vp.wire_content_id.hash(&mut h);
+    vp.points.content_gen().hash(&mut h);
     // Over the shared base the view draws the base and its overlay, not its
     // own set: a base or overlay recoloured anew (another plot style, or the
     // style cache rebuilt) draws the view again even when its own set, left
@@ -5432,6 +5468,34 @@ impl Scene {
         (wires, gen)
     }
 
+    /// [`Scene::display_styled_wires`] for the plain points of a set.
+    fn display_styled_points(
+        &self,
+        points: Arc<crate::scene::point_table::PointTable>,
+    ) -> Arc<crate::scene::point_table::PointTable> {
+        let Some(style) = self.display_plot_style().filter(|_| !points.is_empty()) else {
+            return points;
+        };
+        let name = style.name.to_ascii_lowercase();
+        self.derived_points(points, ("plot style", name), |points| {
+            points.restyled(|template| {
+                self.display_style_wire(template, &style, &mut Default::default());
+            })
+        })
+    }
+
+    /// The points of a sheet that go under or over its content viewports.
+    fn split_points(
+        &self,
+        points: Arc<crate::scene::point_table::PointTable>,
+        split: &crate::scene::paper::SheetSplit,
+        over: bool,
+    ) -> Arc<crate::scene::point_table::PointTable> {
+        self.derived_points(points, ("sheet split", split.key, over), |points| {
+            points.without(|row| split.is_over(row.handle.value()) != over)
+        })
+    }
+
     /// [`Scene::display_styled_wires`] for wires no other view shares: a
     /// view's overlay, recoloured in place.
     fn display_styled_overlay(&self, mut wires: Vec<WireModel>) -> Vec<WireModel> {
@@ -6888,6 +6952,7 @@ impl Scene {
                 let empty_wires = Arc::new(Vec::new());
                 bg_sheet.wires = Arc::downgrade(&empty_wires);
                 bg_sheet._wires_copy = Some(empty_wires);
+                bg_sheet.points = Arc::default();
                 bg_sheet.face3d_wires = Arc::new(Vec::new());
                 bg_sheet.text_verts = Arc::default();
                 bg_sheet.annotation_context_wires = Arc::new(Vec::new());
@@ -7203,7 +7268,7 @@ impl Scene {
         // read-only low-memory mode a Model view can use a padded region
         // instead. Both stamp a stable generation while their contents
         // match, so the GPU upload, Face3D split and SDF gather can be reused.
-        let (base_arc, wire_source) = if let Some(tile_idx) = inst.tile_idx {
+        let (source, wire_source): (WireSet, &str) = if let Some(tile_idx) = inst.tile_idx {
             let aspect = if full.height > 0.0 {
                 full.width / full.height
             } else {
@@ -7211,6 +7276,7 @@ impl Scene {
             };
             (
                 self.bounded_model_wires(&inst.camera, aspect)
+                    .map(WireSet::from)
                     .unwrap_or_else(|| {
                         self.model_tile_wires_arc(tile_idx, &inst.camera, aspect, full.height)
                     }),
@@ -7229,6 +7295,7 @@ impl Scene {
                 "viewport",
             )
         };
+        let WireSet { wires: base_arc, points } = source;
         // Which source paid, and for how many wires: the four branches are
         // very different amounts of work and the cumulative stage line cannot
         // tell them apart.
@@ -7261,6 +7328,7 @@ impl Scene {
             self.display_styled_wires(base_arc, source_gen)
         };
         self.tessellation.last_model_wire_gen.set(styled_gen);
+        let points = self.display_styled_points(points);
         vp_mark("styled");
         // A sheet with entities after the first content viewport in draw order
         // draws in two passes, under and over the viewports.
@@ -7276,6 +7344,10 @@ impl Scene {
                 |w| split.is_over_name(&w.name),
             ),
             None => base_arc,
+        };
+        let points = match &sheet_split {
+            Some(split) => self.split_points(points, split, inst.sheet_over),
+            None => points,
         };
         // Wire-buffer content id for the upload gate. Preview / interim wires
         // are NOT part of this buffer anymore (they go in a separate per-frame
@@ -7941,6 +8013,7 @@ impl Scene {
             full_mesh_detail: false,
             wires: Arc::downgrade(&all_wires),
             _wires_copy: (!self.is_resident_wire_set(&all_wires)).then(|| Arc::clone(&all_wires)),
+            points,
             arena_base,
             clip_boundary_ndc,
             preview_wires,
@@ -9034,7 +9107,9 @@ impl Scene {
             return None;
         }
         // First: it rebuilds a dropped dependency index the hidden set needs.
-        let (base, gen, reached) = self.model_base_wires(None)?;
+        // The base's plain points stay out of it: a view draws the ones of its
+        // own set, which the frozen layers and overrides have been applied to.
+        let (WireSet { wires: base, .. }, gen, reached) = self.model_base_wires(None)?;
         // A view whose set is left unstyled is compared with the unstyled
         // base: a view that draws the base itself needs no overlay.
         if restyle_overlay && (gen == view_content || Arc::ptr_eq(&base, all_wires)) {

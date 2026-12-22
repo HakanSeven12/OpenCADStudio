@@ -763,7 +763,7 @@ fn the_handed_over_draw_depth_map_matches_a_recompute() {
     scene.bump_geometry();
     scene.install_prepared_open_geometry(PreparedOpenGeometry {
         dependency_index: None,
-        wires: Arc::new(Vec::new()),
+        wires: Default::default(),
         interaction_index: None,
         entity_index: None,
         tess_memo: Default::default(),
@@ -1028,6 +1028,7 @@ fn resident_set_incremental_matches_full_rebuild() {
         let cam = Camera::default();
         let arc = s.model_tile_wires_arc(0, &cam, 1.0, 1.0);
         let names: Vec<String> = arc
+            .wires
             .iter()
             .filter(|wire| Scene::handle_from_wire_name(&wire.name).is_some())
             .map(|wire| wire.name.to_string())

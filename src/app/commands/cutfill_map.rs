@@ -120,7 +120,7 @@ impl OpenCADStudio {
         }
         let (from, to) = (surface_named(doc, &request.from)?, surface_named(doc, &request.to)?);
         let measured = measure(doc, request)?;
-        let bands = map::bands(request, measured.range)?;
+        let bands = map::bands(request, measured.range, measured.difference.unit)?;
         let line = road_line(doc, request)?;
         let shown = |ch: f64| line.as_ref().map_or(ch, |l| l.shown(ch));
         let height = request.height.unwrap_or(doc.header.text_height);

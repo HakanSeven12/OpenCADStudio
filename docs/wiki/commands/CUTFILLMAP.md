@@ -16,7 +16,9 @@ The difference is always **To minus From**: positive means the final surface is 
 | **Name** | The name of the difference surface. Left empty, "To - From". |
 | **Milling depth** | Moves the zero: a difference of this much counts as nothing to do. |
 | **Tolerance (green)** | Differences within plus or minus this are green. |
-| **Color limits** | The bands on each side of the zero, such as `0.05, 0.1, 0.2`; **Fill limits** if the fill side differs. Without limits the colors fade from zero to the largest difference. |
+| **Stepped colors** | Off, the colors fade smoothly from zero to the largest difference. On, each band has one flat color, and the legend has a row for it with its area and volume. |
+| **Step every** | Bands this far apart, counted from zero to both sides as far as the differences go (the green tolerance stays in the middle and the limits stay round). The last band on each side is open. At most 10 bands a side: a smaller step is refused and the command line says which step will do. |
+| **Color limits** | Instead of a step, the bands on each side of the zero, such as `50, 100, 200`; **Fill limits** if the fill side differs. Typed limits win over the step. |
 | **Red is** | Red where the difference is low (cut), the start, or where it is high (fill). The other side is blue. |
 | **Contour every** / **Contours at** | Contour lines besides the zero line, labeled with their difference. |
 | **Labels** | **None**, **East/North grid** (spacing, one number or east and north; rotation; the points fall on whole multiples of the spacing) or **Along an alignment** (every so far in chainage; offsets typed as a list, or every so far out to a width; a chainage range). Left offsets are negative. |
@@ -24,12 +26,12 @@ The difference is always **To minus From**: positive means the final surface is 
 | **Both levels as well** | The final and the initial level under the difference. |
 | **Table file (.csv)** | Saves the label points: chainage and offset, or East and North, both levels and the difference. |
 
-**Milling depth**, **Tolerance**, **Color limits**, **Fill limits**, **Contour every** and **Contours at** are typed in the display units, shown beside each name; changing the display units converts what is typed. All other distances (spacing, offsets, chainage, text height) are in drawing units.
+**Milling depth**, **Tolerance**, **Step every**, **Color limits**, **Fill limits**, **Contour every** and **Contours at** are typed in the display units, shown beside each name; changing the display units converts what is typed. All other distances (spacing, offsets, chainage, text height) are in drawing units.
 
 **Apply** makes the map and keeps the panel open. Applying again with the same name makes it anew in place of the old one, and one UNDO takes it back.
 
 For scripts, the same as one line. Here every distance is in drawing units, also the differences: `UNIT` only sets how they are shown.
-`CUTFILLMAP FROM "<surface>" TO "<surface>" [NAME "<name>"] [BOUNDARY <handle>] [SHIFT <d>] [TOLERANCE <d>] [LIMITS <l,..>] [CUTLIMITS <l,..>] [FILLLIMITS <l,..>] [REDHIGH NO|YES] [CONTOUREVERY <d>] [CONTOURS <v,..>] [GRID <east>[,<north>]] [ROTATION <degrees>] [ALIGNMENT "<name>" CHAINAGE <d> OFFSETS <o,..> | OFFSETEVERY <d> WIDTH <d>] [START <ch>] [END <ch>] [UNIT M|MM] [DECIMALS <n>] [PLUS YES|NO] [LEVELS YES|NO] [MARK CROSS|TICK|DOT|NONE] [HEIGHT <h>] [LABELCOLOUR MAP|LAYER] [LEGEND YES|NO] [AT <x>,<y>] [CSV "<file>"]`
+`CUTFILLMAP FROM "<surface>" TO "<surface>" [NAME "<name>"] [BOUNDARY <handle>] [SHIFT <d>] [TOLERANCE <d>] [LIMITS <l,..>] [CUTLIMITS <l,..>] [FILLLIMITS <l,..>] [STEP <d>] [REDHIGH NO|YES] [CONTOUREVERY <d>] [CONTOURS <v,..>] [GRID <east>[,<north>]] [ROTATION <degrees>] [ALIGNMENT "<name>" CHAINAGE <d> OFFSETS <o,..> | OFFSETEVERY <d> WIDTH <d>] [START <ch>] [END <ch>] [UNIT M|MM] [DECIMALS <n>] [PLUS YES|NO] [LEVELS YES|NO] [MARK CROSS|TICK|DOT|NONE] [HEIGHT <h>] [LABELCOLOUR MAP|LAYER] [LEGEND YES|NO] [AT <x>,<y>] [CSV "<file>"]`
 
 ## Notes
 - The difference surface is a TIN volume surface: it stays in the drawing, and its volumes can be read like any other. It has its own surface style, **Cut and fill map**.

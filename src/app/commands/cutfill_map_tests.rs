@@ -178,6 +178,7 @@ fn a_changed_source_is_said_and_bad_requests_change_nothing() {
         r#"CUTFILLMAP FROM "Ground" TO "Design" NAME "Design""#,
         r#"CUTFILLMAP FROM "Ground" TO "Design" ALIGNMENT "Road" CHAINAGE 10 OFFSETS 0"#,
         r#"CUTFILLMAP FROM "Ground" TO "Design" GRID 0.001"#,
+        r#"CUTFILLMAP FROM "Ground" TO "Design" STEP 0.001 HEIGHT 1"#,
     ] {
         run(&mut app, line);
         assert_eq!(doc(&app).entities().count(), empty, "{line}");
@@ -205,7 +206,7 @@ fn the_panel_in_a_millimetre_drawing_is_typed_in_the_display_units() {
         c3d::add_tin_surface_from_triangles(doc_mut, name, &v, &[[0, 1, 2], [0, 2, 3]], &[false; 2], None).unwrap();
     }
     run(&mut app, "CUTFILLMAP");
-    for msg in [M::From("Ground".into()), M::To("Design".into()), M::Height("1000".into()), M::Millimetres(true), M::Limits("100, 200".into()), M::Millimetres(false)] {
+    for msg in [M::From("Ground".into()), M::To("Design".into()), M::Height("1000".into()), M::Millimetres(true), M::Stepped(true), M::Limits("100, 200".into()), M::Millimetres(false)] {
         let _ = app.update_cutfill_map(msg);
     }
     let state = app.dialogs.cutfill_map_dialog.as_ref().unwrap();

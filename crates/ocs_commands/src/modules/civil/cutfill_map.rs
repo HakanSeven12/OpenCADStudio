@@ -4,7 +4,7 @@
 //!
 //! `CUTFILLMAP FROM "<surface>" TO "<surface>" [NAME "<name>"]
 //! [BOUNDARY <handle>] [SHIFT <d>] [TOLERANCE <d>] [LIMITS <l,l,..>]
-//! [CUTLIMITS <l,..>] [FILLLIMITS <l,..>] [REDHIGH YES|NO]
+//! [CUTLIMITS <l,..>] [FILLLIMITS <l,..>] [STEP <d>] [REDHIGH YES|NO]
 //! [CONTOUREVERY <d>] [CONTOURS <v,v,..>]
 //! [GRID <east>[,<north>]] [ROTATION <degrees>]
 //! [ALIGNMENT "<name>" CHAINAGE <d> (OFFSETS <o,o,..> | OFFSETEVERY <d>
@@ -50,6 +50,10 @@ pub const MOST_LABELS: usize = 50_000;
 
 /// The colour steps of each side when no limits are typed.
 const FADE_STEPS: usize = 20;
+
+/// The most bands a step may give on one side: more can't be told apart, and
+/// the legend grows past reading.
+const MOST_STEPS: usize = 10;
 
 /// The most typed limits on one side (a surface holds 63 colour ranges).
 const MOST_LIMITS: usize = 30;
@@ -97,6 +101,8 @@ pub struct Request {
     pub tolerance: f64,
     pub cut_limits: Vec<f64>,
     pub fill_limits: Vec<f64>,
+    /// Flat bands this far apart, counted from the zero; typed limits win.
+    pub step: Option<f64>,
     /// Positive (final above initial) is red; else negative is (the start:
     /// cut red, fill blue).
     pub red_high: bool,
@@ -129,6 +135,7 @@ impl Default for Request {
             tolerance: 0.0,
             cut_limits: Vec::new(),
             fill_limits: Vec::new(),
+            step: None,
             red_high: false,
             contour_every: None,
             contour_values: Vec::new(),
@@ -150,6 +157,16 @@ impl Default for Request {
 }
 
 impl Request {
+    /// Whether limits are typed.
+    fn listed(&self) -> bool {
+        !self.cut_limits.is_empty() || !self.fill_limits.is_empty()
+    }
+
+    /// Whether the colours fade: no limits and no step.
+    fn fade(&self) -> bool {
+        !self.listed() && self.step.is_none()
+    }
+
     /// The map's name: the typed one, else "<to> - <from>".
     pub fn map_name(&self) -> String {
         match self.name.as_deref().map(str::trim) {
@@ -199,6 +216,7 @@ pub fn parse(command_text: &str) -> Result<Request, String> {
             }
             "CUTLIMITS" => r.cut_limits = list(&key, &value)?,
             "FILLLIMITS" => r.fill_limits = list(&key, &value)?,
+            "STEP" => r.step = Some(positive(&key, &value)?),
             "REDHIGH" => r.red_high = yes(&key, &value)?,
             "CONTOUREVERY" => r.contour_every = Some(positive(&key, &value)?),
             "CONTOURS" => r.contour_values = list(&key, &value)?,
@@ -334,10 +352,40 @@ pub fn cut_and_fill(tin: &Tin) -> (f64, f64) {
     (report.cut, report.fill)
 }
 
-/// The colour classes: the typed limits, or even steps to the largest
-/// difference on each side (a fade).
-pub fn bands(r: &Request, range: (f64, f64)) -> Result<Bands, String> {
-    let fade = r.cut_limits.is_empty() && r.fill_limits.is_empty();
+/// The limits `step` apart, counted from the zero, past the tolerance and short
+/// of `most`, the largest difference on one `side`. The last band is open.
+fn stepped(r: &Request, step: f64, most: f64, side: &str, unit: f64) -> Result<Vec<f64>, String> {
+    // A millionth of a step: 0.6 by 0.2 is three bands, not four.
+    let slack = step * 1e-6;
+    let first = ((r.tolerance + slack) / step).floor() + 1.0;
+    let last = ((most - slack) / step).ceil() - 1.0;
+    if !(last >= first) {
+        return Ok(Vec::new());
+    }
+    // The limits make one band more than there are of them.
+    let bands = last - first + 2.0;
+    if bands > MOST_STEPS as f64 {
+        // In the display units, as the panel has them.
+        let settings = r.text_settings(unit);
+        let shown = unit * if r.millimetres { 1000.0 } else { 1.0 };
+        let enough = most / MOST_STEPS as f64 * shown;
+        // Rounded up to two figures.
+        let figure = 10f64.powf(enough.log10().floor() - 1.0);
+        let tidy = |v: f64| format!("{v:.11e}").parse::<f64>().unwrap_or(v);
+        let enough = tidy((enough / figure - 1e-9).ceil() * figure);
+        let name = unit_name(&settings);
+        return Err(format!(
+            "A step of {} {name} gives {bands} bands on the {side} side; at most {MOST_STEPS} a side can be told apart. Use a step of {enough} {name} or more.",
+            tidy(step * shown)
+        ));
+    }
+    Ok((0..=(last - first) as usize).map(|k| (first + k as f64) * step).collect())
+}
+
+/// The colour classes: the typed limits, or bands a step apart, or (a fade)
+/// even steps to the largest difference on each side. `unit` is metres per
+/// drawing unit.
+pub fn bands(r: &Request, range: (f64, f64), unit: f64) -> Result<Bands, String> {
     let steps = |most: f64| -> Vec<f64> {
         let span = most - r.tolerance;
         if !(span > 0.0) {
@@ -345,7 +393,11 @@ pub fn bands(r: &Request, range: (f64, f64)) -> Result<Bands, String> {
         }
         (1..=FADE_STEPS).map(|k| r.tolerance + span * k as f64 / FADE_STEPS as f64).collect()
     };
-    let (cut, fill) = if fade { (steps(-range.0), steps(range.1)) } else { (r.cut_limits.clone(), r.fill_limits.clone()) };
+    let (cut, fill) = match r.step {
+        _ if r.listed() => (r.cut_limits.clone(), r.fill_limits.clone()),
+        Some(step) => (stepped(r, step, -range.0, "cut", unit)?, stepped(r, step, range.1, "fill", unit)?),
+        None => (steps(-range.0), steps(range.1)),
+    };
     // The library paints cut red and fill blue.
     let colours = if r.red_high { Colours::default().swapped() } else { Colours::default() };
     Bands::with_colours(&cut, &fill, r.tolerance, colours).map_err(|e| e.message().to_string())
@@ -639,7 +691,7 @@ fn in_metres(mut q: Quantities, unit: f64) -> Quantities {
 /// top left corner). A fade lists no quantity per step.
 #[allow(clippy::too_many_arguments)]
 fn legend(r: &Request, bands: &Bands, q: &Quantities, settings: &TextSettings, range: (f64, f64), at: [f64; 2], height: f64, out: &mut Vec<(&'static str, EntityType)>) {
-    let fade = r.cut_limits.is_empty() && r.fill_limits.is_empty();
+    let fade = r.fade();
     let row = if fade { height * 0.6 } else { height * 2.0 };
     let width = height * 3.0;
     let mut y = at[1];
@@ -656,7 +708,7 @@ fn legend(r: &Request, bands: &Bands, q: &Quantities, settings: &TextSettings, r
     let mut boxes = Vec::new();
     let classes = bands.classes();
     // The highest differences on top.
-    let shown: Vec<usize> = (0..classes.len()).rev().filter(|k| classes[*k].upper.min(range.1) > classes[*k].lower.max(range.0) || !fade).collect();
+    let shown: Vec<usize> = (0..classes.len()).rev().filter(|k| classes[*k].upper.min(range.1) > classes[*k].lower.max(range.0) || r.listed()).collect();
     let (top, floor) = (y - row, y - row * shown.len() as f64);
     for (n, k) in shown.iter().enumerate() {
         let class = &classes[*k];

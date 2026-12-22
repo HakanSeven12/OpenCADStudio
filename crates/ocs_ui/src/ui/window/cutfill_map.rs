@@ -41,6 +41,9 @@ pub struct State {
     pub name: String,
     pub shift: String,
     pub tolerance: String,
+    /// Flat colour bands rather than the fade.
+    pub stepped: bool,
+    pub step: String,
     pub limits: String,
     /// Empty: the same as `limits`.
     pub fill_limits: String,
@@ -89,6 +92,8 @@ impl Default for State {
             name: empty(),
             shift: empty(),
             tolerance: empty(),
+            stepped: false,
+            step: empty(),
             limits: empty(),
             fill_limits: empty(),
             red_high: false,
@@ -131,6 +136,8 @@ pub enum CutFillMsg {
     Name(String),
     Shift(String),
     Tolerance(String),
+    Stepped(bool),
+    Step(String),
     Limits(String),
     FillLimits(String),
     RedHigh(bool),
@@ -171,6 +178,8 @@ impl State {
             M::Name(v) => self.name = v,
             M::Shift(v) => self.shift = v,
             M::Tolerance(v) => self.tolerance = v,
+            M::Stepped(v) => self.stepped = v,
+            M::Step(v) => self.step = v,
             M::Limits(v) => self.limits = v,
             M::FillLimits(v) => self.fill_limits = v,
             M::RedHigh(v) => self.red_high = v,
@@ -207,9 +216,14 @@ impl State {
         }
         self.millimetres = millimetres;
         let factor = if millimetres { 1000.0 } else { 0.001 };
-        for field in [&mut self.shift, &mut self.tolerance, &mut self.limits, &mut self.fill_limits, &mut self.contour_every, &mut self.contour_values] {
+        for field in [&mut self.shift, &mut self.tolerance, &mut self.step, &mut self.limits, &mut self.fill_limits, &mut self.contour_every, &mut self.contour_values] {
             *field = scaled(field, factor, ", ");
         }
+    }
+
+    /// Whether color limits are typed; they win over the step.
+    fn listed(&self) -> bool {
+        !list_parts(&self.limits).is_empty() || !list_parts(&self.fill_limits).is_empty()
     }
 
     /// The command line the fields stand for.
@@ -232,15 +246,23 @@ impl State {
             add("BOUNDARY", &format!("{h:X}"));
         }
         // Lists may be typed with spaces between the numbers.
-        let list = |v: &str| v.split([',', ' ']).filter(|p| !p.is_empty()).collect::<Vec<_>>().join(",");
+        let list = |v: &str| list_parts(v).join(",");
         // The command takes drawing units.
         let factor = if self.millimetres { 0.001 } else { 1.0 } / self.metres_per_unit;
         let difference = |v: &str| scaled(v, factor, ",");
         add("SHIFT", &difference(&self.shift));
         add("TOLERANCE", &difference(&self.tolerance));
-        add("CUTLIMITS", &difference(&self.limits));
-        let fill = if self.fill_limits.trim().is_empty() { &self.limits } else { &self.fill_limits };
-        add("FILLLIMITS", &difference(fill));
+        if self.stepped {
+            if self.listed() {
+                add("CUTLIMITS", &difference(&self.limits));
+                let fill = if self.fill_limits.trim().is_empty() { &self.limits } else { &self.fill_limits };
+                add("FILLLIMITS", &difference(fill));
+            } else if self.step.trim().is_empty() {
+                return Err(t!("Give the step or the color limits.").into_owned());
+            } else {
+                add("STEP", &difference(&self.step));
+            }
+        }
         add("REDHIGH", yes(self.red_high));
         add("CONTOUREVERY", &difference(&self.contour_every));
         add("CONTOURS", &difference(&self.contour_values));
@@ -283,11 +305,16 @@ impl State {
     }
 }
 
+/// The items of a list typed with commas or spaces.
+fn list_parts(text: &str) -> Vec<&str> {
+    text.split([',', ' ']).filter(|p| !p.is_empty()).collect()
+}
+
 /// The numbers of `text` (with commas or spaces between them) times `factor`,
 /// joined by `between`. Text that is not all numbers, or has nothing to
 /// change, stays as typed for the command to judge.
 fn scaled(text: &str, factor: f64, between: &str) -> String {
-    let parts: Vec<&str> = text.split([',', ' ']).filter(|p| !p.is_empty()).collect();
+    let parts = list_parts(text);
     let numbers: Option<Vec<f64>> = parts.iter().map(|p| p.parse::<f64>().ok().filter(|v| v.is_finite())).collect();
     match numbers {
         // Twelve figures: 0.05 is 50, not 50.000000000000007.
@@ -330,6 +357,16 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
         };
         row![text(name).size(12).width(130), field(placeholder, value, on)].spacing(8).align_y(iced::Center)
     };
+    // A color field, greyed out while the colors fade.
+    let color = |name: &'static str, placeholder: &str, value: &str, on: fn(String) -> CutFillMsg| {
+        let input = text_input(placeholder, value).on_input_maybe(state.stepped.then_some(move |v| msg(on(v)))).padding([4, 8]).size(12).width(220);
+        row![text(format!("{} ({unit})", t!(name))).size(12).width(130), input].spacing(8).align_y(iced::Center)
+    };
+    let bands_note = match (state.stepped, state.listed() && !state.step.trim().is_empty()) {
+        (false, _) => t!("The colors fade from zero to the largest difference."),
+        (true, false) => t!("One color for each band, counted from zero. Give the step or the limits."),
+        (true, true) => t!("The typed limits are used, not the step."),
+    };
     let units = row![
         label("Display units"),
         form_radio(t!("Metres"), false, Some(state.millimetres), |v| msg(M::Millimetres(v))),
@@ -360,9 +397,11 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
         line("Name", "", &state.name, M::Name),
         difference("Milling depth", "", &state.shift, M::Shift),
         difference("Tolerance (green)", "", &state.tolerance, M::Tolerance),
-        difference("Color limits", if state.millimetres { "50, 100, 200" } else { "0.05, 0.1, 0.2" }, &state.limits, M::Limits),
-        difference("Fill limits, if other", "", &state.fill_limits, M::FillLimits),
-        note(t!("Without limits the colors fade from zero to the largest difference.")),
+        tick(state.stepped, "Stepped colors", M::Stepped),
+        color("Step every", if state.millimetres { "100" } else { "0.1" }, &state.step, M::Step),
+        color("Color limits", if state.millimetres { "50, 100, 200" } else { "0.05, 0.1, 0.2" }, &state.limits, M::Limits),
+        color("Fill limits, if other", "", &state.fill_limits, M::FillLimits),
+        note(bands_note),
         row![
             label("Red is"),
             form_radio(t!("Low (cut)"), false, Some(state.red_high), |v| msg(M::RedHigh(v))),
@@ -472,7 +511,18 @@ mod tests {
         assert_eq!((r.from.as_str(), r.to.as_str(), r.grid, r.road, r.cut_limits.len()), ("Ground", "Design", None, None, 0));
         s.update(CutFillMsg::Swap);
         assert_eq!(s.request().unwrap().from, "Design");
+        s.update(CutFillMsg::Stepped(true));
+        assert!(s.request().unwrap_err().contains("step or the color limits"));
+        s.update(CutFillMsg::Step("0.1".into()));
+        assert_eq!(s.request().unwrap().step, Some(0.1));
+        // Typed limits win over the step, and fading uses neither.
         s.update(CutFillMsg::Limits("0.05 0.1".into()));
+        let r = s.request().unwrap();
+        assert_eq!((r.step, r.cut_limits.len()), (None, 2));
+        s.update(CutFillMsg::Stepped(false));
+        let r = s.request().unwrap();
+        assert_eq!((r.step, r.cut_limits.len(), r.fill_limits.len(), s.limits.as_str()), (None, 0, 0, "0.05 0.1"));
+        s.update(CutFillMsg::Stepped(true));
         s.update(CutFillMsg::Labels(Labels::Grid));
         assert!(s.request().is_err(), "no spacing yet");
         s.update(CutFillMsg::Grid("5, 10".into()));
@@ -491,6 +541,8 @@ mod tests {
     fn typed() -> State {
         let mut s = State { from: Some("Ground".into()), to: Some("Design".into()), ..panel() };
         for msg in [
+            CutFillMsg::Stepped(true),
+            CutFillMsg::Step("0.2".into()),
             CutFillMsg::Shift("0.05".into()),
             CutFillMsg::Tolerance("0.007".into()),
             CutFillMsg::Limits("0.05, 0.1 0.35".into()),
@@ -516,6 +568,7 @@ mod tests {
         let metres = s.request().unwrap();
         s.update(CutFillMsg::Millimetres(true));
         assert_eq!(fields(&s), ["50", "7", "50, 100, 350", "1001", "100", "-300, 300", "5", "0.5"]);
+        assert_eq!(s.step, "200");
         // Choosing the same units again changes nothing.
         s.update(CutFillMsg::Millimetres(true));
         assert_eq!(s.shift, "50");

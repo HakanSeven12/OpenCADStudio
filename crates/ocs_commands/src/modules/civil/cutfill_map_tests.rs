@@ -1,4 +1,5 @@
 use super::*;
+use crate::modules::civil::cutfill::bands::Side;
 
 #[test]
 fn a_line_is_read() {
@@ -41,17 +42,17 @@ fn bad_lines_are_refused() {
 #[test]
 fn a_fade_fits_the_colour_ranges_of_a_surface_and_cut_is_red() {
     let mut r = parse("CUTFILLMAP FROM a TO b TOLERANCE 0.01").unwrap();
-    let classes = bands(&r, (-0.4, 0.4)).unwrap();
+    let classes = bands(&r, (-0.4, 0.4), 1.0).unwrap();
     assert!(classes.classes().len() <= 63);
     let low = classes.classes()[classes.class_of(-0.39)].colour;
     assert!(low.red > 200 - 1 && low.blue < 80, "{low:?}");
     let high = classes.classes()[classes.class_of(0.39)].colour;
     assert!(high.blue > 190 && high.red < 80, "{high:?}");
     r.red_high = true;
-    let swapped = bands(&r, (-0.4, 0.4)).unwrap();
+    let swapped = bands(&r, (-0.4, 0.4), 1.0).unwrap();
     assert!(swapped.classes()[swapped.class_of(0.39)].colour.red > 190);
     // One side only.
-    assert!(bands(&r, (0.0, 0.4)).is_ok() && bands(&r, (0.0, 0.0)).is_ok());
+    assert!(bands(&r, (0.0, 0.4), 1.0).is_ok() && bands(&r, (0.0, 0.0), 1.0).is_ok());
 }
 
 /// Due north along x = 10.
@@ -92,7 +93,7 @@ fn no_text_of_a_map_lies_on_another() {
     ] {
         let r = parse(line).unwrap();
         let measured = Measured::new(square(&slope), square(&|_, _| 10.0), square(&|x, y| 10.0 + slope(x, y)), 1.0, 0.0).unwrap();
-        let classes = bands(&r, measured.range).unwrap();
+        let classes = bands(&r, measured.range, measured.difference.unit).unwrap();
         let road = r.road.is_some().then_some(&North as &dyn Alignment);
         let drawn = draw(&r, &measured, &classes, road, &|c| c, r.height.unwrap()).unwrap();
         let texts: Vec<_> = drawn.entities.iter().filter_map(|(_, e)| if let EntityType::Text(t) = e { Some(t) } else { None }).collect();
@@ -119,7 +120,7 @@ fn drawn(line: &str, unit: f64) -> Drawn {
     let slope = |x: f64| 0.02 * (x - 20.0);
     let r = parse(line).unwrap();
     let measured = Measured::new(square(&slope), square(&|_| 10.0), square(&|x| 10.0 + slope(x)), unit, r.shift).unwrap();
-    let classes = bands(&r, measured.range).unwrap();
+    let classes = bands(&r, measured.range, measured.difference.unit).unwrap();
     draw(&r, &measured, &classes, None, &|c| c, r.height.unwrap()).unwrap()
 }
 
@@ -175,4 +176,63 @@ fn without_decimals_millimetres_have_none_and_metres_three() {
         let map = drawn(&format!("CUTFILLMAP FROM a TO b GRID 10 HEIGHT 1 {line}"), 1.0);
         assert!(written(&map, LAYER_LABELS).contains(&shown.to_string()), "{line}: {:?}", written(&map, LAYER_LABELS));
     }
+}
+
+fn edges(line: &str, range: (f64, f64), unit: f64) -> Result<(Vec<f64>, Vec<f64>), String> {
+    let classes = bands(&parse(line).unwrap(), range, unit)?;
+    let mut cut = Vec::new();
+    let mut fill = Vec::new();
+    for c in classes.classes() {
+        if c.side == Side::Cut && c.lower.is_finite() {
+            cut.push((-c.lower * 1e6).round() / 1e6);
+        }
+        if c.side == Side::Fill && c.upper.is_finite() {
+            fill.push((c.upper * 1e6).round() / 1e6);
+        }
+    }
+    cut.reverse();
+    Ok((cut, fill))
+}
+
+#[test]
+fn a_step_counts_from_zero_as_far_as_the_differences_go() {
+    let step = "CUTFILLMAP FROM a TO b STEP 0.2";
+    // 0.6 by 0.2 is three bands a side: two limits and the open band.
+    assert_eq!(edges(step, (-0.6, 0.6), 1.0).unwrap(), (vec![0.2, 0.4], vec![0.2, 0.4]));
+    assert_eq!(edges(step, (-0.3, 0.61), 1.0).unwrap(), (vec![0.2], vec![0.2, 0.4, 0.6]));
+    // The tolerance stays in the middle and the limits stay round.
+    assert_eq!(edges(&format!("{step} TOLERANCE 0.25"), (-0.7, 0.2), 1.0).unwrap(), (vec![0.4, 0.6], vec![]));
+    // Typed limits win.
+    assert_eq!(edges(&format!("{step} LIMITS 0.1"), (-0.6, 0.6), 1.0).unwrap(), (vec![0.1], vec![0.1]));
+    // Ten bands a side and no more.
+    assert!(edges("CUTFILLMAP FROM a TO b STEP 0.048", (-0.48, 0.48), 1.0).is_ok());
+    let refused = edges("CUTFILLMAP FROM a TO b STEP 0.01 UNIT MM", (-0.1, 0.48), 1.0).unwrap_err();
+    assert_eq!(refused, "A step of 10 mm gives 48 bands on the fill side; at most 10 a side can be told apart. Use a step of 48 mm or more.");
+    // A drawing in millimetres, shown in metres.
+    let refused = edges("CUTFILLMAP FROM a TO b STEP 10", (-480.0, 100.0), 0.001).unwrap_err();
+    assert!(refused.contains("A step of 0.01 m") && refused.contains("cut side") && refused.contains("0.048 m or more"), "{refused}");
+    assert!(parse("CUTFILLMAP FROM a TO b STEP 0").is_err());
+}
+
+#[test]
+fn a_step_gives_flat_bands_with_a_row_each_and_straight_edges() {
+    let map = drawn("CUTFILLMAP FROM a TO b STEP 0.1 HEIGHT 1 UNIT MM", 1.0);
+    let rows: Vec<String> = written(&map, LAYER_LEGEND).into_iter().filter(|l| l.contains(" m2 ")).collect();
+    let limits: Vec<&str> = rows.iter().map(|r| r.split("   ").next().unwrap()).collect();
+    // The differences run from -400 to +400; no empty "0 .. 0" row.
+    assert_eq!(limits, ["> +300", "+200 .. +300", "+100 .. +200", "0 .. +100", "-100 .. 0", "-200 .. -100", "-300 .. -200", "< -300"]);
+    assert!(rows.iter().all(|r| r.contains("200.0 m2")), "{rows:?}");
+    // Each row's colour is its own.
+    let colours: Vec<Color> = map.entities.iter().filter_map(|(_, e)| if let EntityType::Solid(s) = e { Some(s.common.color) } else { None }).collect();
+    assert_eq!(colours.len(), 8);
+    assert!(colours.iter().enumerate().all(|(k, c)| !colours[k + 1..].contains(c)), "{colours:?}");
+    // The surface is coloured by the same ranges, edge to edge.
+    let r = parse("CUTFILLMAP FROM a TO b STEP 0.1 SHIFT 0.05").unwrap();
+    let flat = |z: f64| ocs_tin::Tin { vertices: [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)].iter().map(|&(x, y)| ocs_tin::Vector3::new(x, y, z)).collect(), triangles: vec![[0, 1, 2]], drawn: vec![true] };
+    let mut measured = Measured::new(flat(0.0), flat(0.0), flat(0.0), 1.0, 0.05).unwrap();
+    measured.range = (-0.25, 0.25);
+    let ranges = colour_ranges(&r, &measured, &bands(&r, measured.range, 1.0).unwrap());
+    // The shifted zero moves the bands with it.
+    let lows: Vec<f64> = ranges.iter().filter(|g| g.2 - g.1 > 1e-3).map(|g| (g.1 * 1e3).round() / 1e3).collect();
+    assert_eq!(lows, [-0.2, -0.15, -0.05, 0.05, 0.15, 0.25]);
 }

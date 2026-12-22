@@ -313,6 +313,8 @@ pub(super) struct DocumentTab {
     pub(super) plugin_dirty_entities: rustc_hash::FxHashSet<document::Handle>,
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(super) plugin_dirty_records: rustc_hash::FxHashSet<(document::Handle, String)>,
+    /// Plugin records that undo or redo changed since the last boundary.
+    pub(super) history_records: Vec<document::Handle>,
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(super) plugin_dirty_overflow: bool,
     /// Geometry epoch the last region set was published at; a plugin write
@@ -705,7 +707,15 @@ impl DocumentTab {
         // these are the changes since the last published boundary.
         let anchor = self.plugin_dirty_epoch;
         let replay = self.scene.changes_since(anchor);
-        let (legacy_entities, records) = self.take_plugin_dirty();
+        let (legacy_entities, legacy_records) = self.take_plugin_dirty();
+        let mut records = legacy_records.clone();
+        records.extend(
+            std::mem::take(&mut self.history_records)
+                .into_iter()
+                .map(|handle| (handle, "NOD".to_string())),
+        );
+        records.sort_unstable();
+        records.dedup();
         let (mut added, mut modified, mut deleted) = (Vec::new(), Vec::new(), Vec::new());
         let mut full_refresh_required = snapshot_failed;
         match replay {
@@ -737,6 +747,7 @@ impl DocumentTab {
             deleted,
             records,
             legacy_entities,
+            legacy_records,
             snapshot: if snapshot_failed { None } else { snapshot },
             full_refresh_required,
         }
@@ -1167,6 +1178,7 @@ impl DocumentTab {
             plugin_overlays: Default::default(),
             plugin_dirty_entities: Default::default(),
             plugin_dirty_records: Default::default(),
+            history_records: Vec::new(),
             plugin_dirty_overflow: false,
             plugin_dirty_epoch: 0,
             plugin_undo_marks: Default::default(),
@@ -1694,6 +1706,14 @@ pub(super) enum StructureSnapshot {
     Combined(Vec<StructureSnapshot>),
     /// Compatibility fallback for genuinely broad structural commands.
     Full(Document),
+    /// The whole structure too, from a plugin's undo step. `written` names
+    /// the records and dictionaries the plugin wrote in it, each with the
+    /// object it belongs to (null for the drawing): undo and redo skip the
+    /// full rebuild when nothing else differs (`history::record_changes`).
+    Plugin {
+        document: Document,
+        written: rustc_hash::FxHashMap<Handle, Handle>,
+    },
     /// Exact layer-table entries touched by one command.
     Layers(Vec<TableEntryDelta<document::tables::Layer>>),
     /// The applications registered by the first extended data written for
@@ -1721,7 +1741,9 @@ impl StructureSnapshot {
     pub(super) fn estimated_bytes(&self) -> usize {
         match self {
             Self::Combined(parts) => parts.iter().map(Self::estimated_bytes).sum(),
-            Self::Full(doc) => doc.objects.len().saturating_mul(192),
+            Self::Full(doc) | Self::Plugin { document: doc, .. } => {
+                doc.objects.len().saturating_mul(192)
+            }
             Self::Layers(entries) => entries.len().saturating_mul(256),
             Self::Applications(entries) => entries.len().saturating_mul(192),
             Self::TextStyles(entries) => entries.len().saturating_mul(320),
@@ -1734,7 +1756,7 @@ impl StructureSnapshot {
     }
 
     pub(super) fn is_full(&self) -> bool {
-        matches!(self, Self::Full(_))
+        matches!(self, Self::Full(_) | Self::Plugin { .. })
             || matches!(self,Self::Combined(parts) if parts.iter().any(Self::is_full))
     }
 }
@@ -1874,6 +1896,9 @@ pub(super) struct PendingHistorySnapshot {
     /// (see `note_entities_added`): the recorder sees only edits made
     /// through the document, so the step records these as added.
     pub(super) added_by_replacement: Vec<Handle>,
+    /// The XRecords a plugin wrote in this step, and the dictionaries it
+    /// changed for them, each with the object it belongs to.
+    pub(super) written_records: rustc_hash::FxHashMap<Handle, Handle>,
 }
 
 #[cfg(test)]

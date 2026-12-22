@@ -1035,7 +1035,8 @@ pub enum HostNotification {
     /// The lists are deterministic (ascending handle order) and deduplicated.
     ///
     /// `records` carries the same (entity, app-name) XDATA/XRecord touch pairs
-    /// the v13 Regions notification would have carried.
+    /// the v13 Regions notification would have carried, and `(record, "NOD")`
+    /// for each XRecord that undo or redo added, changed or removed.
     ///
     /// `snapshot` correlates the boundary with the V4 snapshot store:
     /// `Some` when a snapshot was actually published for this boundary (the

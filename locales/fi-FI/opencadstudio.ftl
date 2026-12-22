@@ -342,6 +342,7 @@ options =
     .start-tutorials = Tutorials on the Start page
     .start-discussions = Discussions on the Start page
     .default-save-format-help = Käytetään uuden piirustuksen ensimmäiseen tallennukseen. Olemassa olevat piirustukset säilyttävät tiedostotyyppinsä ja versionsa.
+    .default-save-format-plugin = Laajennus { $plugin } pyytää tätä muotoa. Tässä valitsemasi muoto on etusijalla. Olemassa olevat piirustukset säilyttävät tiedostotyyppinsä ja versionsa.
     .theme-section = Teema
     .theme-label = Sovelluksen teema:
     .theme-help = Perusvärin muuttaminen vaihtaa mukautettuun teemaan. Teema muodostaa kaikkien osien sävyt näistä kuudesta väristä.

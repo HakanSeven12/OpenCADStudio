@@ -342,6 +342,7 @@ options =
     .start-tutorials = Tutorials on the Start page
     .start-discussions = Discussions on the Start page
     .default-save-format-help = Wird beim ersten Speichern einer neuen Zeichnung verwendet. Vorhandene Zeichnungen behalten Dateityp und Version bei.
+    .default-save-format-plugin = Dieses Format fordert das Plugin { $plugin } an. Ein hier gewähltes Format hat Vorrang. Vorhandene Zeichnungen behalten Dateityp und Version bei.
     .theme-section = Motiv
     .theme-label = Anwendungsdesign:
     .theme-help = Das Ändern einer Grundfarbe aktiviert das benutzerdefinierte Design. Alle Komponentenfarben werden aus diesen sechs Farben erzeugt.

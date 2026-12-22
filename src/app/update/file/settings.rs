@@ -367,6 +367,9 @@ impl OpenCADStudio {
         self.prefs.constraint_bar_mode = s.constraint_bar_mode.clamp(0, 4095);
         self.prefs.default_save_format =
             crate::io::canonical_save_format(&s.default_save_format).to_string();
+        // Profiles from before the flag: any format but the standard one was picked.
+        self.prefs.default_save_format_chosen = s.default_save_format_chosen
+            || self.prefs.default_save_format != crate::io::DEFAULT_SAVE_FORMAT;
         self.prefs.pick_add_retains = s.pick_add && s.pick_add_retains;
         let pick_drag_mode = s.pick_drag_mode.filter(|&mode| mode <= 2);
         self.pick_drag_mode = pick_drag_mode.unwrap_or(2);

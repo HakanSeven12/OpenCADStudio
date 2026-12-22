@@ -342,6 +342,7 @@ options =
     .start-tutorials = Tutorials on the Start page
     .start-discussions = Discussions on the Start page
     .default-save-format-help = Được dùng cho lần lưu đầu tiên của bản vẽ mới. Các bản vẽ hiện có giữ nguyên kiểu tệp và phiên bản.
+    .default-save-format-plugin = Plugin { $plugin } yêu cầu định dạng này. Định dạng bạn chọn ở đây được ưu tiên. Các bản vẽ hiện có giữ nguyên kiểu tệp và phiên bản.
     .theme-section = Chủ đề
     .theme-label = Chủ đề ứng dụng:
     .theme-help = Thay đổi màu cơ bản sẽ chuyển sang Tùy chỉnh. Chủ đề tạo ra mọi sắc thái thành phần từ sáu màu này.

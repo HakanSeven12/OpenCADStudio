@@ -1355,28 +1355,37 @@ pub const SAVE_FORMAT_OPTIONS: &[&str] = &[
     "DXF 2013", "DXF 2010", "DXF 2007", "DXF 2004", "DXF 2000", "DXF R14", "DWT 2018",
 ];
 
-/// The Save As format list: the DWG/DXF targets, then each listed converter.
-pub fn save_format_options() -> Vec<String> {
+fn save_formats() -> impl Iterator<Item = &'static str> {
     let converters = ocs_save::external_formats()
         .iter()
         .map(|format| ocs_save::external_format_label(*format));
-    SAVE_FORMAT_OPTIONS
-        .iter()
-        .copied()
-        .chain(converters)
-        .map(str::to_string)
-        .collect()
+    SAVE_FORMAT_OPTIONS.iter().copied().chain(converters)
+}
+
+/// The Save As format list: the DWG/DXF targets, then each listed converter.
+pub fn save_format_options() -> Vec<String> {
+    save_formats().map(str::to_string).collect()
+}
+
+/// The formats a new drawing can be saved in by default: the Save As list
+/// without the template.
+pub fn drawing_save_formats() -> Vec<&'static str> {
+    save_formats().filter(|format| !format.starts_with("DWT")).collect()
 }
 
 pub fn canonical_save_format(format: &str) -> &'static str {
+    known_save_format(format).unwrap_or(DEFAULT_SAVE_FORMAT)
+}
+
+/// The format of this name as the lists write it; none when no format has it.
+pub fn known_save_format(format: &str) -> Option<&'static str> {
     if let Some(converter) = ocs_save::external_format_by_label(format) {
-        return ocs_save::external_format_label(converter);
+        return Some(ocs_save::external_format_label(converter));
     }
     SAVE_FORMAT_OPTIONS
         .iter()
         .copied()
         .find(|candidate| candidate.eq_ignore_ascii_case(format))
-        .unwrap_or(DEFAULT_SAVE_FORMAT)
 }
 
 pub fn source_is_dxf(path: Option<&Path>, document: &Document) -> bool {

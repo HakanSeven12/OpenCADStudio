@@ -342,6 +342,7 @@ options =
     .start-tutorials = Tutorials on the Start page
     .start-discussions = Discussions on the Start page
     .default-save-format-help = 새 도면을 처음 저장할 때 사용됩니다. 기존 도면은 파일 형식과 버전을 유지합니다.
+    .default-save-format-plugin = { $plugin } 플러그인이 이 형식을 요청합니다. 여기에서 선택한 형식이 우선합니다. 기존 도면은 파일 형식과 버전을 유지합니다.
     .theme-section = 테마
     .theme-label = 애플리케이션 테마:
     .theme-help = 기본 색상을 변경하면 사용자 지정 테마로 전환됩니다. 모든 구성 요소의 색조는 이 여섯 가지 색상으로 생성됩니다.

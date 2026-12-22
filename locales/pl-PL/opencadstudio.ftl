@@ -342,6 +342,7 @@ options =
     .start-tutorials = Tutorials on the Start page
     .start-discussions = Discussions on the Start page
     .default-save-format-help = Używany przy pierwszym zapisie nowego rysunku. Istniejące rysunki zachowują typ i wersję pliku.
+    .default-save-format-plugin = O ten format prosi wtyczka { $plugin }. Format wybrany tutaj ma pierwszeństwo. Istniejące rysunki zachowują typ i wersję pliku.
     .theme-section = Motyw
     .theme-label = Motyw aplikacji:
     .theme-help = Zmiana koloru bazowego przełącza na motyw niestandardowy. Motyw tworzy odcienie wszystkich elementów z tych sześciu kolorów.

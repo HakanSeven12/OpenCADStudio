@@ -346,6 +346,7 @@ options =
     .start-tutorials = Tutorials on the Start page
     .start-discussions = Discussions on the Start page
     .default-save-format-help = Used for the first save of a new drawing. Existing drawings keep their file type and version.
+    .default-save-format-plugin = The plugin { $plugin } asks for this format. A format you pick here comes first. Existing drawings keep their file type and version.
     .theme-section = Theme
     .theme-label = Application theme:
     .theme-help = Changing a base colour switches to Custom. The theme generates every component shade from these six colours.

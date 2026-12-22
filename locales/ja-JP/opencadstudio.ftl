@@ -342,6 +342,7 @@ options =
     .start-tutorials = Tutorials on the Start page
     .start-discussions = Discussions on the Start page
     .default-save-format-help = 新しい図面を初めて保存するときに使用します。既存の図面はファイルの種類とバージョンを維持します。
+    .default-save-format-plugin = プラグイン { $plugin } がこの形式を要求しています。ここで選択した形式が優先されます。既存の図面はファイルの種類とバージョンを維持します。
     .theme-section = テーマ
     .theme-label = アプリケーションのテーマ:
     .theme-help = 基本色を変更するとカスタムテーマに切り替わります。すべての部品の色調は、この6色から生成されます。

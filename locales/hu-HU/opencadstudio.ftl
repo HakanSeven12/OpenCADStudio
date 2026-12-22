@@ -336,6 +336,7 @@ options =
     .start-tutorials = Tutorials on the Start page
     .start-discussions = Discussions on the Start page
     .default-save-format-help = Új rajz első mentésekor használatos. A meglévő rajzok megtartják fájltípusukat és verziójukat.
+    .default-save-format-plugin = Ezt a formátumot a(z) { $plugin } bővítmény kéri. Az itt választott formátum elsőbbséget élvez. A meglévő rajzok megtartják fájltípusukat és verziójukat.
     .theme-section = Téma
     .theme-label = Alkalmazás témája:
     .theme-help = Egy alapszín módosítása Egyéni témára vált. A téma minden összetevő árnyalatát ebből a hat színből hozza létre.

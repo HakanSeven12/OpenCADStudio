@@ -277,6 +277,10 @@ api_version = 14
 ribbon_order = 50
 command_prefixes = ["EX_"]
 xdata_apps = []
+# Optional: the Save As format new drawings are first saved in, for a plugin
+# whose work belongs in one format. Options names the plugin that asked; a
+# format the user picks there comes first, and existing drawings keep theirs.
+# default_save_format = "IFCCAD"
 ```
 
 (API v4 to v13 plugins also declare `rustc_version` and `acadrust_source`,

@@ -342,6 +342,7 @@ options =
     .start-tutorials = Tutorials on the Start page
     .start-discussions = Discussions on the Start page
     .default-save-format-help = Wordt gebruikt wanneer een nieuwe tekening voor het eerst wordt opgeslagen. Bestaande tekeningen behouden hun bestandstype en versie.
+    .default-save-format-plugin = De plug-in { $plugin } vraagt om deze indeling. Een indeling die u hier kiest, gaat voor. Bestaande tekeningen behouden hun bestandstype en versie.
     .theme-section = Thema
     .theme-label = Toepassingsthema:
     .theme-help = Als u een basiskleur wijzigt, wordt het aangepaste thema geactiveerd. Het thema maakt alle componenttinten op basis van deze zes kleuren.

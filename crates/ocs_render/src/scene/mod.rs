@@ -14138,6 +14138,56 @@ impl Scene {
         )
     }
 
+    /// Every solid under the cursor for selection cycling, in the order normal
+    /// selection tries them: those with an edge in the aperture, nearest
+    /// first, then with `faces` those whose shaded body is under the cursor,
+    /// front-most first. A solid can repeat.
+    pub fn solid_hits_all(
+        &self,
+        cursor: iced::Point,
+        view_rot: glam::Mat4,
+        eye: glam::DVec3,
+        bounds: iced::Rectangle,
+        candidate_handles: Option<&HashSet<Handle>>,
+        tolerance_px: f32,
+        faces: bool,
+    ) -> Vec<Handle> {
+        let meshes = self.interaction_meshes_arc();
+        let mut hits = pick::hit_test::mesh_edge_hits_all(
+            cursor,
+            meshes.iter().filter_map(|set| {
+                let handle = set.entity_handle()?;
+                if candidate_handles.is_some_and(|handles| !handles.contains(&handle)) {
+                    return None;
+                }
+                let (edges, edges_low) = set.geometry_edges();
+                (!edges.is_empty()).then_some((handle, edges, edges_low, set.instance_transform))
+            }),
+            view_rot,
+            eye,
+            bounds,
+            tolerance_px,
+        );
+        if faces {
+            hits.extend(pick::hit_test::mesh_hits_all(
+                cursor,
+                meshes.iter().filter_map(|set| {
+                    Some((
+                        set.entity_handle()?,
+                        set.geometry_lods().first()?,
+                        set.geometry_triangle_bvh(0),
+                        set.instance_transform,
+                        mesh_interaction_aabb(set)?,
+                    ))
+                }),
+                view_rot,
+                eye,
+                bounds,
+            ));
+        }
+        hits
+    }
+
     pub fn solid_click_point_for(
         &self,
         cursor: iced::Point,

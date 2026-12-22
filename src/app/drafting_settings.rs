@@ -188,8 +188,8 @@ impl OpenCADStudio {
         self.prefs.quick_properties = state.quick_props_on;
         self.prefs.quick_properties_float = state.quick_props_float;
         self.toggle_selection_cycling(state.selection_cycling_on);
-        // SELECTIONCYCLING 2 shows the list box, 1 only the badge (and
-        // Shift+Space); a negative mode keeps its kind while off.
+        // SELECTIONCYCLING 2 shows the list box, 1 only the badge (with Tab
+        // and Shift+Space); a negative mode keeps its kind while off.
         let mode = self.selection_ui.selection_cycling;
         if mode != 0 {
             let kind = if state.selection_cycling_list { 2 } else { 1 };

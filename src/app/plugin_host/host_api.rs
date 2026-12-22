@@ -314,6 +314,15 @@ impl HostApi for HostSession<'_> {
     ) -> Result<(), String> {
         self.set_draw_order(handles, placement)
     }
+    fn set_selection_properties_for_plugin(
+        &mut self,
+        plugin_id: &str,
+        tab_id: u64,
+        revision: u64,
+        sections: Vec<ocs_plugin_api::host::PropertySection>,
+    ) -> bool {
+        self.set_selection_properties_for_plugin(plugin_id, tab_id, revision, sections)
+    }
     fn entities_batch(
         &self,
         handles: &[Handle],

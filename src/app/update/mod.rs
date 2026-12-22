@@ -804,6 +804,12 @@ impl OpenCADStudio {
         self.control_record_selection_event(&handles);
     }
 
+    /// The revision the selection of `tab_id` was last announced with.
+    pub(super) fn selection_revision(&self, tab_id: u64) -> u64 {
+        let revisions = &self.selection_ui.selection_revision_by_tab;
+        revisions.get(&tab_id).copied().unwrap_or(0)
+    }
+
     /// Next monotonic selection revision for `tab_id`, used by the v22
     /// `SelectionChangedDigest` so workers can order/dedup results.
     #[cfg(not(target_arch = "wasm32"))]

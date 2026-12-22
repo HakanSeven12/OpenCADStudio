@@ -54,6 +54,7 @@ pub mod clip_boundary;
 pub mod section_cull;
 pub mod sub_select;
 pub mod composite_surface;
+pub mod surface_explorer;
 pub mod surface_intersect;
 pub mod grading;
 pub mod surface_tie;

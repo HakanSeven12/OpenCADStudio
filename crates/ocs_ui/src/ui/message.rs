@@ -416,6 +416,7 @@ pub enum Message {
     /// The Geometry Cleanup palette.
     GeometryCleanup(crate::ui::window::geometry_cleanup::GeometryCleanupMsg),
     QuickProfile(crate::ui::window::quick_profile::QuickProfileMsg),
+    SurfaceExplorer(crate::ui::window::surface_explorer::SurfaceExplorerMsg),
     /// The Selection Sets palette (NAMEDSELOPEN).
     NamedSelections(crate::ui::window::named_selections::NamedSelectionsMsg),
     /// The Visibility States palette of a BricsCAD parametric block.

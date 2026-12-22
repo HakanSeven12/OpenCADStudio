@@ -760,6 +760,9 @@ impl OpenCADStudio {
                 width,
                 chrome,
             ),
+            crate::ui::dock::PanelId::SurfaceExplorer => {
+                crate::ui::window::surface_explorer::view(&self.palettes.surface_explorer, tab.id, width, chrome)
+            }
             crate::ui::dock::PanelId::QuickProfile => {
                 crate::ui::window::quick_profile::view(&self.palettes.quick_profile, tab.id, width, chrome)
             }

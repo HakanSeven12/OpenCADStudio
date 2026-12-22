@@ -418,7 +418,10 @@ fn snapshot_rejects_missing_values_invalid_choices_and_stale_state_keys() {
 fn form_and_palette_styles_render_controls_and_preserve_snapshots() {
     const TEST_PANEL_W: f32 = 280.0;
     let controls = vec![
-        text_control("name", "Beam"),
+        DialogControl::sized(
+            ocs_plugin_api::dialog::ControlWidth::Fill(1),
+            vec![text_control("name", "Beam")],
+        ),
         number_control("len", 10.0),
         choice_control("kind", &["Line", "Circle"]),
         DialogControl::Checkbox {
@@ -658,4 +661,44 @@ fn popups_open_one_at_a_time_and_snapshot_their_content() {
     assert_eq!(snapshot.values.get("layers"), Some(&DialogValue::Bool(true)));
     assert!(snapshot.values.contains_key("object"));
     assert!(snapshot.values.contains_key("layer"));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn sized_columns_share_only_the_width_left_after_fixed_controls_and_gaps() {
+    use iced::advanced::{layout::Limits, renderer::Headless, widget::Tree};
+    use ocs_plugin_api::dialog::ControlWidth;
+
+    let _guard = crate::ui::headless_ui_lock();
+    let renderer = iced::futures::executor::block_on(iced::Renderer::new(
+        Default::default(),
+        std::env::var("ICED_TEST_BACKEND").ok().as_deref(),
+    ))
+    .expect("headless renderer");
+    let widths = |fixed, weight| {
+        let state = panel_state(vec![DialogControl::row(vec![
+            DialogControl::sized(ControlWidth::Fixed(fixed), vec![text_control("a", "A")]),
+            DialogControl::sized(ControlWidth::Fill(weight), vec![text_control("b", "B")]),
+            DialogControl::sized(ControlWidth::Fill(2), vec![text_control("c", "C")]),
+        ])]);
+        let snapshot = state.snapshot(1);
+        assert!(snapshot.errors.is_empty());
+        assert_eq!(snapshot.values.len(), 3);
+        let mut row = state.view_control_inner(&state.def.controls[0], false);
+        let mut tree = Tree::empty();
+        tree.diff(row.as_widget_mut());
+        let size = iced::Size::new(480.0 + 2.0 * km::TOOL_GAP, 100.0);
+        let node = row.as_widget_mut().layout(
+            &mut tree,
+            &renderer,
+            &Limits::new(iced::Size::ZERO, size),
+        );
+        node.children()
+            .iter()
+            .map(|n| n.size().width)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(widths(180.0, 1), [180.0, 100.0, 200.0]);
+    assert_eq!(widths(120.0, 1), [120.0, 120.0, 240.0]);
+    assert_eq!(widths(120.0, 0), widths(120.0, 1));
 }

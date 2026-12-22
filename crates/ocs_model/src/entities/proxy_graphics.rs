@@ -94,6 +94,27 @@ pub struct ProxyPolyline {
     pub style: ProxyStyle,
 }
 
+/// A marker drawn at a size of its own: [`MARKER`] around `at`,
+/// scaled to `size`.
+pub struct ProxyMarker {
+    pub at: [f64; 3],
+    pub size: MarkerSize,
+    pub style: ProxyStyle,
+}
+
+/// How big a marker draws.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MarkerSize {
+    /// Across, in percent of the viewport's height, whatever the zoom.
+    Screen(f32),
+    /// Across, in drawing units.
+    World(f64),
+}
+
+/// The marker's line, one unit across, centred on the origin: a square
+/// with its diagonals, in one stroke.
+pub const MARKER: [[f64; 2]; 8] = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5], [-0.5, -0.5], [0.5, 0.5], [0.5, -0.5], [-0.5, 0.5]];
+
 /// A filled area (fill trait on), as world-space triangles (3 points each).
 pub struct ProxyFill {
     pub tris: Vec<[f64; 3]>,
@@ -121,11 +142,12 @@ pub struct Decoded {
     pub polylines: Vec<ProxyPolyline>,
     pub fills: Vec<ProxyFill>,
     pub texts: Vec<ProxyText>,
+    pub markers: Vec<ProxyMarker>,
 }
 
 impl Decoded {
     pub fn is_empty(&self) -> bool {
-        self.polylines.is_empty() && self.fills.is_empty() && self.texts.is_empty()
+        self.polylines.is_empty() && self.fills.is_empty() && self.texts.is_empty() && self.markers.is_empty()
     }
 }
 

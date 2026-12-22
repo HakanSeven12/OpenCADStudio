@@ -1188,6 +1188,11 @@ pub fn register(env: &mut Env) {
 
         match crate::catching(|| crate::eval::apply(func, &arg_list, env_rc)) {
             Ok(val) => Ok(val),
+            Err(LispError::ExitWithValue) => {
+                let val = crate::error::take_exit_value();
+                crate::error::clear_unwind_state();
+                Ok(val)
+            }
             Err(e) => {
                 crate::error::clear_unwind_state();
                 Ok(Value::CatchError(e.reference_message()))
@@ -1237,6 +1242,327 @@ pub fn register(env: &mut Env) {
     env.def_subr("VL-LOAD-COM", |_args, _| {
         // Initializes object model support
         Ok(Value::T)
+    });
+
+    env.def_subr("VL-LOAD-REACTORS", |_args, _| {
+        // Reactors are built in; kept for compatibility with routines that call (vl-load-reactors).
+        Ok(Value::Nil)
+    });
+
+    env.def_subr("VL-EXIT-WITH-ERROR", |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1 (msg)", actual: args.len() });
+        }
+        let msg = match &args[0] {
+            Value::Str(s) => s.clone(),
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "string",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        Err(LispError::Eval(msg))
+    });
+
+    env.def_subr("VL-EXIT-WITH-VALUE", |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1 (retvalue)", actual: args.len() });
+        }
+        crate::error::set_exit_value(args[0].clone());
+        Err(LispError::ExitWithValue)
+    });
+
+    // `(vlax-add-cmd global-name func-sym [local-name [cmd-flags]])`: registers `func-sym` as
+    // `C:<global-name>` (and `C:<local-name>` when a distinct localized alias is supplied).
+    {
+        use std::sync::{Mutex, OnceLock};
+        static CMD_LOCAL_ALIASES: OnceLock<Mutex<std::collections::HashMap<String, String>>> =
+            OnceLock::new();
+
+        env.def_subr("VLAX-ADD-CMD", |args, env_rc| {
+            if args.len() < 2 || args.len() > 4 {
+                return Err(LispError::WrongArgCount {
+                    expected: "2 to 4 (global-name func-sym [local-name cmd-flags])",
+                    actual: args.len(),
+                });
+            }
+            let global_name = match &args[0] {
+                Value::Str(s) if !s.trim().is_empty() => s.trim().to_string(),
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "non-empty command name string",
+                        actual: other.to_string(),
+                    })
+                }
+            };
+            let func_val = match &args[1] {
+                Value::Sym(sym) => {
+                    let bound = env_rc
+                        .borrow()
+                        .get(sym)
+                        .ok_or_else(|| LispError::Eval(format!("vlax-add-cmd: unbound function symbol {sym}")))?;
+                    if !crate::eval::is_callable_value(&bound) {
+                        return Err(LispError::TypeError {
+                            expected: "function",
+                            actual: bound.to_string(),
+                        });
+                    }
+                    bound
+                }
+                other if crate::eval::is_callable_value(other) => other.clone(),
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "function symbol",
+                        actual: other.to_string(),
+                    })
+                }
+            };
+            let local_name: Option<String> = match args.get(2) {
+                None | Some(Value::Nil) => None,
+                Some(Value::Str(s)) if !s.trim().is_empty() => Some(s.trim().to_string()),
+                Some(other) => {
+                    return Err(LispError::TypeError {
+                        expected: "non-empty local command name string",
+                        actual: other.to_string(),
+                    })
+                }
+            };
+            if let Some(flags) = args.get(3) {
+                if !matches!(flags, Value::Int(_) | Value::Nil) {
+                    return Err(LispError::TypeError {
+                        expected: "integer command flags",
+                        actual: flags.to_string(),
+                    });
+                }
+            }
+
+            let global_upper = global_name.to_ascii_uppercase();
+            let cmd_sym = Symbol::new(&format!("C:{global_upper}"));
+            Env::setq(env_rc, cmd_sym, func_val.clone());
+
+            let aliases = CMD_LOCAL_ALIASES.get_or_init(|| Mutex::new(std::collections::HashMap::new()));
+            if let Some(loc) = local_name {
+                let loc_upper = loc.to_ascii_uppercase();
+                if loc_upper != global_upper {
+                    let loc_sym = Symbol::new(&format!("C:{loc_upper}"));
+                    Env::setq(env_rc, loc_sym, func_val);
+                    if let Ok(mut guard) = aliases.lock() {
+                        guard.insert(global_upper, loc_upper);
+                    }
+                }
+            }
+            Ok(Value::Str(global_name))
+        });
+
+        // `(vlax-remove-cmd global-name)`: unregisters `C:<global-name>` (and any paired local alias).
+        env.def_subr("VLAX-REMOVE-CMD", |args, env_rc| {
+            if args.len() != 1 {
+                return Err(LispError::WrongArgCount { expected: "1 (global-name)", actual: args.len() });
+            }
+            let global_name = match &args[0] {
+                Value::Str(s) if !s.trim().is_empty() => s.trim(),
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "non-empty command name string",
+                        actual: other.to_string(),
+                    })
+                }
+            };
+            let global_upper = global_name.to_ascii_uppercase();
+            let cmd_sym = Symbol::new(&format!("C:{global_upper}"));
+            let existed = env_rc
+                .borrow()
+                .get(&cmd_sym)
+                .is_some_and(|v| !v.is_nil());
+            if existed {
+                Env::setq(env_rc, cmd_sym, Value::Nil);
+            }
+            let aliases = CMD_LOCAL_ALIASES.get_or_init(|| Mutex::new(std::collections::HashMap::new()));
+            if let Some(loc_upper) = aliases.lock().ok().and_then(|mut g| g.remove(&global_upper)) {
+                let loc_sym = Symbol::new(&format!("C:{loc_upper}"));
+                if env_rc.borrow().get(&loc_sym).is_some_and(|v| !v.is_nil()) {
+                    Env::setq(env_rc, loc_sym, Value::Nil);
+                }
+            }
+            Ok(if existed { Value::T } else { Value::Nil })
+        });
+    }
+
+    env.def_subr("VL-ACAD-DEFUN", |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1 (symbol)", actual: args.len() });
+        }
+        match &args[0] {
+            Value::Sym(_) => Ok(args[0].clone()),
+            other => Err(LispError::TypeError { expected: "symbol", actual: other.to_string() }),
+        }
+    });
+
+    env.def_subr("VL-ACAD-UNDEFUN", |args, env_rc| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1 (symbol)", actual: args.len() });
+        }
+        let Value::Sym(sym) = &args[0] else {
+            return Err(LispError::TypeError { expected: "symbol", actual: args[0].to_string() });
+        };
+        let existed = env_rc.borrow().get(sym).is_some_and(|v| !v.is_nil());
+        if existed {
+            Env::setq(env_rc, *sym, Value::Nil);
+            Ok(Value::T)
+        } else {
+            Ok(Value::Nil)
+        }
+    });
+
+    // Unsupported separate-namespace / VLX / VBA / external help functions: fail explicitly
+    // rather than silently returning nil and masking missing functionality.
+    env.def_subr("VL-DOC-EXPORT", |_args, _| {
+        Err(LispError::Eval(
+            "vl-doc-export is not supported in OpenCAD Studio: separate VLX namespaces are unavailable".to_string(),
+        ))
+    });
+    env.def_subr("VL-DOC-IMPORT", |_args, _| {
+        Err(LispError::Eval(
+            "vl-doc-import is not supported in OpenCAD Studio: separate VLX namespaces are unavailable".to_string(),
+        ))
+    });
+    env.def_subr("VL-ARX-IMPORT", |_args, _| {
+        Err(LispError::Eval(
+            "vl-arx-import is not supported in OpenCAD Studio: native ARX modules are unavailable".to_string(),
+        ))
+    });
+    env.def_subr("VL-UNLOAD-VLX", |_args, _| {
+        Err(LispError::Eval(
+            "vl-unload-vlx is not supported in OpenCAD Studio: compiled VLX applications are unavailable".to_string(),
+        ))
+    });
+    env.def_subr("VL-VBALOAD", |_args, _| {
+        Err(LispError::Eval(
+            "vl-vbaload is not supported in OpenCAD Studio: VBA runtime is unavailable".to_string(),
+        ))
+    });
+    env.def_subr("VL-VBARUN", |_args, _| {
+        Err(LispError::Eval(
+            "vl-vbarun is not supported in OpenCAD Studio: VBA runtime is unavailable".to_string(),
+        ))
+    });
+
+    // `(setfunhelp "C:CMD" [helpfile [topic [command]]])`: stores help registration for C: commands.
+    env.def_subr("SETFUNHELP", |args, _| {
+        use std::sync::{Mutex, OnceLock};
+        static FUNHELP: OnceLock<Mutex<std::collections::HashMap<String, (String, String, String)>>> =
+            OnceLock::new();
+        if args.is_empty() || args.len() > 4 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 to 4 (c:fname [helpfile [topic [command]]])",
+                actual: args.len(),
+            });
+        }
+        let cmd = match &args[0] {
+            Value::Str(s) => s.clone(),
+            other => return Err(LispError::TypeError { expected: "string", actual: other.to_string() }),
+        };
+        if !cmd.to_ascii_uppercase().starts_with("C:") {
+            return Ok(Value::Nil);
+        }
+        let map = FUNHELP.get_or_init(|| Mutex::new(std::collections::HashMap::new()));
+        if let Ok(mut guard) = map.lock() {
+            let key = cmd.to_ascii_uppercase();
+            if args.len() == 1 || args.get(1).is_some_and(Value::is_nil) {
+                guard.remove(&key);
+            } else {
+                let helpfile = args.get(1).and_then(|v| match v { Value::Str(s) => Some(s.clone()), _ => None }).unwrap_or_default();
+                let topic = args.get(2).and_then(|v| match v { Value::Str(s) => Some(s.clone()), _ => None }).unwrap_or_default();
+                let hcmd = args.get(3).and_then(|v| match v { Value::Str(s) => Some(s.clone()), _ => None }).unwrap_or_default();
+                guard.insert(key, (helpfile, topic, hcmd));
+            }
+        }
+        Ok(Value::Str(cmd))
+    });
+    env.def_subr("HELP", |_args, _| {
+        Err(LispError::Eval(
+            "help is not supported in OpenCAD Studio: external Windows help files (.chm/.hlp) are unavailable".to_string(),
+        ))
+    });
+    env.def_subr("ACAD_HELPDLG", |_args, _| {
+        Err(LispError::Eval(
+            "acad_helpdlg is not supported in OpenCAD Studio: external Windows help dialogs are unavailable".to_string(),
+        ))
+    });
+
+    // Legacy memory functions (deprecated no-ops in standard CAD; `alloc` returns previous segment size).
+    env.def_subr("ALLOC", |args, _| {
+        use std::sync::atomic::{AtomicI64, Ordering};
+        static SEG_SIZE: AtomicI64 = AtomicI64::new(512);
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1 (int)", actual: args.len() });
+        }
+        match &args[0] {
+            Value::Int(n) => Ok(Value::Int(SEG_SIZE.swap((*n).max(1), Ordering::Relaxed))),
+            other => Err(LispError::TypeError { expected: "integer", actual: other.to_string() }),
+        }
+    });
+    env.def_subr("EXPAND", |args, _| {
+        if args.len() > 1 {
+            return Err(LispError::WrongArgCount { expected: "0 or 1 (int)", actual: args.len() });
+        }
+        match args.first() {
+            None => Ok(Value::Int(1)),
+            Some(Value::Int(n)) => Ok(Value::Int((*n).max(0))),
+            Some(other) => Err(LispError::TypeError { expected: "integer", actual: other.to_string() }),
+        }
+    });
+    env.def_subr("MEM", |args, _| {
+        if !args.is_empty() {
+            return Err(LispError::WrongArgCount { expected: "0", actual: args.len() });
+        }
+        crate::write_output("OpenCAD LISP: dynamic memory management active.\n");
+        Ok(Value::Nil)
+    });
+    env.def_subr("VMON", |args, _| {
+        if !args.is_empty() {
+            return Err(LispError::WrongArgCount { expected: "0", actual: args.len() });
+        }
+        Ok(Value::Nil)
+    });
+    env.def_subr("ADS", |args, _| {
+        if !args.is_empty() {
+            return Err(LispError::WrongArgCount { expected: "0", actual: args.len() });
+        }
+        Ok(Value::Nil)
+    });
+    env.def_subr("ARXLOAD", |args, _| {
+        if args.is_empty() || args.len() > 2 {
+            return Err(LispError::WrongArgCount { expected: "1 or 2 (application [onfailure])", actual: args.len() });
+        }
+        let app = match &args[0] {
+            Value::Str(s) => s.as_str(),
+            other => return Err(LispError::TypeError { expected: "string", actual: other.to_string() }),
+        };
+        if let Some(fallback) = args.get(1) {
+            Ok(fallback.clone())
+        } else {
+            Err(LispError::Eval(format!(
+                "arxload is not supported in OpenCAD Studio: native ARX modules cannot be loaded ('{app}')"
+            )))
+        }
+    });
+    env.def_subr("ARXUNLOAD", |args, _| {
+        if args.is_empty() || args.len() > 2 {
+            return Err(LispError::WrongArgCount { expected: "1 or 2 (application [onfailure])", actual: args.len() });
+        }
+        let app = match &args[0] {
+            Value::Str(s) => s.as_str(),
+            other => return Err(LispError::TypeError { expected: "string", actual: other.to_string() }),
+        };
+        if let Some(fallback) = args.get(1) {
+            Ok(fallback.clone())
+        } else {
+            Err(LispError::Eval(format!(
+                "arxunload is not supported in OpenCAD Studio: native ARX modules are unavailable ('{app}')"
+            )))
+        }
     });
 
     // `(gc)`: memory is freed as values go out of use, so there is nothing to collect.

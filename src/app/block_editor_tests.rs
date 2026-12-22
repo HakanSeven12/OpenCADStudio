@@ -1612,6 +1612,7 @@ fn visibility_mode_dims_the_hidden_members_it_reveals() {
                 1.0,
                 800.0,
             )
+            .wires
             .iter()
             .find(|wire| crate::scene::Scene::handle_from_wire_name(&wire.name) == Some(member))
             .map(|wire| wire.color)

@@ -2703,23 +2703,34 @@ bg={bg_ms:.1}ms n={view_count}"
             } else {
                 None
             };
+            let on_screen = |world| {
+                let (vw, vh) = tab.scene.selection.borrow().view.vp_size;
+                let (camera, bounds) =
+                    tab.scene.viewport_edit_frame((vw, vh)).unwrap_or_else(|| {
+                        (
+                            tab.scene.view_state.camera.borrow().clone(),
+                            tab.scene.active_model_tile_bounds(vw, vh),
+                        )
+                    });
+                camera.project(world, bounds).and_then(|point| {
+                    (point.x.is_finite() && point.y.is_finite())
+                        .then(|| iced::Point::new(bounds.x + point.x, bounds.y + point.y))
+                })
+            };
             let label_screen = tab
                 .active_cmd
                 .as_ref()
                 .and_then(|command| command.dynamic_input().and_then(|c| c.dyn_label_point(w)))
-                .and_then(|world| {
-                    let (vw, vh) = tab.scene.selection.borrow().view.vp_size;
-                    let (camera, bounds) =
-                        tab.scene.viewport_edit_frame((vw, vh)).unwrap_or_else(|| {
-                            (
-                                tab.scene.view_state.camera.borrow().clone(),
-                                tab.scene.active_model_tile_bounds(vw, vh),
-                            )
-                        });
-                    camera.project(world, bounds).and_then(|point| {
-                        (point.x.is_finite() && point.y.is_finite())
-                            .then(|| iced::Point::new(bounds.x + point.x, bounds.y + point.y))
-                    })
+                .and_then(on_screen);
+            // The length of a stretched arc reads outside its middle.
+            let arc_length_screen = self
+                .grip_arc_middle(i)
+                .and_then(on_screen)
+                .zip(tab.last_point_screen)
+                .map(|(middle, centre)| {
+                    let out = middle - centre;
+                    let length = out.x.hypot(out.y).max(1.0);
+                    middle + out * (28.0 / length)
                 });
             // A command may drive a typed scalar by mouse (e.g. a
             // perpendicular distance to a picked object); show that live
@@ -2812,25 +2823,16 @@ bg={bg_ms:.1}ms n={view_count}"
                         offset_from_center(project(height_center)?, 18.0),
                     ))
                 });
-            let length_change = tab
-                .active_grip
-                .as_ref()
-                .zip(tab.dyn_anchor)
-                .map(|(grip, fixed)| w.distance(fixed) - grip.origin_world.distance(fixed));
             let boxes: Vec<crate::ui::overlay::DynBox> = tab
                 .dyn_fields
                 .iter()
                 .enumerate()
+                .filter(|(idx, _)| self.dyn_box_visible(i, *idx))
                 .map(|(idx, f)| {
+                    let grip_text = self.grip_dimension_text(i, f.role, w);
                     let value = match (&f.buffer, live) {
                         (Some(b), _) => b.clone(),
-                        (None, _) if f.role == crate::command::DynRole::LengthChange => {
-                            let change = length_change.unwrap_or(0.0);
-                            // Rounding left over at the original length is 0.
-                            crate::entities::common::format_length(
-                                if change.abs() < 1e-9 { 0.0 } else { change },
-                            )
-                        }
+                        (None, _) if grip_text.is_some() => grip_text.unwrap_or_default(),
                         (None, _) if rectangle_values.is_some() => {
                             let (width, height) = rectangle_values.unwrap();
                             match f.role {
@@ -2890,7 +2892,9 @@ bg={bg_ms:.1}ms n={view_count}"
                             crate::command::DynRole::Width => Some(width),
                             crate::command::DynRole::Height => Some(height),
                             _ => None,
-                        }),
+                        })
+                        .or(arc_length_screen
+                            .filter(|_| f.role == crate::command::DynRole::Distance)),
                     }
                 })
                 .collect();
@@ -3569,7 +3573,7 @@ bg={bg_ms:.1}ms n={view_count}"
             };
             if let Some(tb) = selection_tools {
                 viewport_stack = viewport_stack.push(tb);
-            } else if is_paper && !tab.is_start {
+            } else if is_paper && !tab.is_start && self.paper_toolbar_shown() {
                 if let Some(tb) =
                     crate::ui::side_toolbar::view(&crate::modules::layout::paper_space_tools())
                 {
@@ -3788,10 +3792,15 @@ bg={bg_ms:.1}ms n={view_count}"
             }
 
             if self.selection_ui.selection_cycling > 0 && self.selection_ui.cycle_candidates.is_none() {
-                if let Some((_, point)) = self.status_ui.cycle_badge.filter(|&(id, point)| {
-                    id == tab.id
-                        && tab.scene.selection.borrow().input.last_move_pos == Some(point)
-                        && !tab.scene.selection.borrow().input.pointer_away
+                let cursor = {
+                    let selection = tab.scene.selection.borrow();
+                    (!selection.input.pointer_away)
+                        .then_some(selection.input.last_move_pos)
+                        .flatten()
+                };
+                if let Some(point) = cursor.filter(|&cursor| {
+                    self.status_ui.cycle_badge == Some((tab.id, cursor))
+                        || self.selection_cycle_holds(i, cursor)
                 }) {
                     let icon = iced::widget::svg::<Theme>(iced::widget::svg::Handle::from_memory(
                         include_bytes!("../../../assets/icons/status/selcycle.svg").as_slice(),
@@ -4015,7 +4024,11 @@ bg={bg_ms:.1}ms n={view_count}"
 
         if self.panels_shown.show_node_graph && !tab.is_start {
             let sections = self.graph_all_sections(i);
-            viewport_stack = viewport_stack.push(tab.graph.view(sections, self.prefs.node_graph_links));
+            viewport_stack = viewport_stack.push(tab.graph.view(
+                sections,
+                self.prefs.node_graph_links,
+                tab.active_cmd.is_some(),
+            ));
         }
 
         viewport_stack
@@ -5261,7 +5274,9 @@ impl OpenCADStudio {
         // the one full-quality frame that re-renders hatches — this tick does,
         // then the scene-render cache holds it and the subscription auto-stops.
         // Underlay rasters follow the zoom once it settles; tick until then.
-        let nav_settle = if self.tabs[self.active_tab].scene.underlay_resolution_stale() {
+        let nav_settle = if self.tabs[self.active_tab].scene.underlay_resolution_stale()
+            || self.tabs[self.active_tab].scene.reseed_waits()
+        {
             // A still view requests no frames; a timer lets the rasters catch up.
             every(std::time::Duration::from_millis(50))
                 .map(|_| Message::Tick(iced::time::Instant::now()))

@@ -95,9 +95,12 @@ fn viewports_freezing_the_same_layers_draw_one_text_set() {
     assert_eq!(views.len(), 4, "every model viewport draws from the base");
     let text = |index: usize| {
         let base = views[index].arena_base.as_ref().unwrap();
-        let mut glyphs = views[index].text_verts.as_ref().clone();
-        glyphs.extend_from_slice(&base.overlay_text);
-        glyphs
+        views[index]
+            .text_verts
+            .vertices()
+            .chain(base.overlay_text.vertices())
+            .copied()
+            .collect::<Vec<_>>()
     };
     assert_eq!(
         notes_drawn(&text(0)),

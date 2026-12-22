@@ -25,8 +25,8 @@ use crate::ui::window::plugin_dialog::{
     TableSorts, TextAreas, apply_control_value_updates, collect_svg_handles, column_width,
     current_cad_color, display_order, fill_table_column, find_choice_option_in_controls,
     format_slider_value, header_title, host_color_field, host_name_field, is_listbox_multi_select,
-    search_field, sketch_view, sort_message, sortable, styled_text, svg_image, text_area_field,
-    typed_table_cell,
+    list_row_content, search_field, sized_width, sketch_view, sort_message, sortable, styled_text,
+    svg_image, text_area_field, typed_table_cell,
 };
 
 /// Height cap of a table's scroll box in a dock panel.
@@ -72,6 +72,8 @@ pub struct PluginPanelState {
     pub kpis: Vec<ocs_plugin_api::dialog::PanelKpi>,
     pub collapsed_sections: HashSet<String>,
     pub disabled_controls: HashSet<String>,
+    /// Current list row accents, independent of selection and enabled state.
+    pub row_colors: HashMap<String, [u8; 3]>,
     pub hidden_controls: HashSet<String>,
     pub dynamic_choice_options: HashMap<String, Vec<String>>,
     /// The typed filter and list of each searchable dropdown (api v60).
@@ -232,6 +234,10 @@ impl PluginPanelState {
                     controls: sub_ctrls,
                     ..
                 }
+                | DialogControl::Sized {
+                    controls: sub_ctrls,
+                    ..
+                }
                 | DialogControl::Tabs {
                     pages: sub_ctrls, ..
                 }
@@ -279,6 +285,7 @@ impl PluginPanelState {
         let mut svg_handles = HashMap::new();
         collect_svg_handles(&def.controls, &mut svg_handles);
         let disabled_controls = def.disabled.iter().cloned().collect();
+        let row_colors = def.row_colors.clone();
         let search_choices =
             SearchChoices::build([def.controls.as_slice()], &def.searchable, &HashMap::new());
         let text_areas = TextAreas::build([def.controls.as_slice()], &text_values);
@@ -299,6 +306,7 @@ impl PluginPanelState {
             kpis: Vec::new(),
             collapsed_sections,
             disabled_controls,
+            row_colors,
             hidden_controls: HashSet::new(),
             dynamic_choice_options: HashMap::new(),
             search_choices,
@@ -340,6 +348,7 @@ impl PluginPanelState {
             &mut self.file_values,
             &mut self.table_values,
             &mut self.disabled_controls,
+            &mut self.row_colors,
             &mut self.hidden_controls,
             &mut self.dynamic_choice_options,
         );
@@ -667,6 +676,7 @@ impl PluginPanelState {
                     }
                     DialogControl::Row { controls, .. }
                     | DialogControl::Column { controls, .. }
+                    | DialogControl::Sized { controls, .. }
                     | DialogControl::Tabs {
                         pages: controls, ..
                     }
@@ -851,6 +861,7 @@ impl PluginPanelState {
                 table_values: &self.table_values,
                 collapsed_sections: &self.collapsed_sections,
                 disabled_controls: &self.disabled_controls,
+                row_colors: &self.row_colors,
                 placeholders: &self.def.placeholders,
                 tooltips: &self.def.tooltips,
                 hidden_controls: &self.hidden_controls,
@@ -1320,8 +1331,13 @@ impl PluginPanelState {
                     };
                     let pid = panel_id.clone();
                     let cid = id.clone();
+                    let row_id = ocs_plugin_api::dialog::list_row_id(id, idx);
+                    let content = list_row_content(
+                        text(opt.as_str()).size(ui_text::UI).line_height(ui_text::line()),
+                        self.row_colors.get(&row_id),
+                    );
                     let mut item_btn = button(
-                        container(text(opt.as_str()).size(ui_text::UI).line_height(ui_text::line()))
+                        container(content)
                             .center_y(Fill)
                             .width(Fill),
                     )
@@ -1329,9 +1345,7 @@ impl PluginPanelState {
                     .height(Length::Fixed(km::ROW_H))
                     .padding([0.0, km::CELL_PAD_X])
                     .width(Fill);
-                    let row_disabled = self
-                        .disabled_controls
-                        .contains(&ocs_plugin_api::dialog::list_row_id(id, idx));
+                    let row_disabled = self.disabled_controls.contains(&row_id);
                     if !is_disabled && !row_disabled {
                         item_btn = item_btn.on_press(Message::PluginPanel(
                             PluginPanelMsg::ListSelect(pid, cid, idx),
@@ -1404,6 +1418,16 @@ impl PluginPanelState {
                         .into(),
                     None => row_el.width(Fill).into(),
                 }
+            }
+            DialogControl::Sized { controls, width } => {
+                let mut col_el = column![].spacing(km::TOOL_GAP);
+                for c in controls {
+                    if c.id().is_some_and(|id| self.hidden_controls.contains(id)) {
+                        continue;
+                    }
+                    col_el = col_el.push(self.view_control_inner(c, is_disabled));
+                }
+                col_el.width(sized_width(*width)).into()
             }
             DialogControl::Column {
                 controls,
@@ -2120,6 +2144,7 @@ fn declares_control_id(controls: &[DialogControl], id: &str) -> bool {
             || match control {
                 DialogControl::Row { controls, .. }
                 | DialogControl::Column { controls, .. }
+                | DialogControl::Sized { controls, .. }
                 | DialogControl::Fields { controls, .. }
                 | DialogControl::Tabs {
                     pages: controls, ..
@@ -2148,8 +2173,7 @@ pub enum PluginPanelMsg {
     /// control.
     Date(String, String, crate::ui::window::date_field::DateMsg),
     TableCellChange(String, String, usize, usize, String),
-    /// Set every row of a table column to one cell's value (right-click on
-    /// the cell): panel, table, row, column.
+    /// Copy a cell to its whole column from the context menu: panel, table, row, column.
     TableFillColumn(String, String, usize, usize),
     TableAddRow(String, String),
     TableRemoveRow(String, String, usize),
@@ -2466,6 +2490,7 @@ fn table_columns(controls: &[DialogControl], target: &str) -> Option<usize> {
         DialogControl::Fields { controls, .. }
         | DialogControl::Row { controls, .. }
         | DialogControl::Column { controls, .. }
+        | DialogControl::Sized { controls, .. }
         | DialogControl::Tabs {
             pages: controls, ..
         }

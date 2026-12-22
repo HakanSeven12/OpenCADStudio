@@ -386,6 +386,7 @@ async fn parse_web_document(name: &str, bytes: &[u8]) -> Result<Document, String
         .map_err(|error| error.message)?;
     let mut doc = outcome.document;
     normalize_block_origins(&mut doc);
+    ocs_session::annotative::sync_hatch_scales_to_default_context(&mut doc);
     crate::entities::center_native::import(&mut doc);
     if name.to_ascii_lowercase().ends_with(".dxf") {
         fix_dxf_layout_plot_settings(&mut doc);
@@ -525,6 +526,7 @@ pub fn load_bytes_finalized(path: &Path, bytes: Vec<u8>) -> Result<Document, Str
         .unwrap_or_else(|| path.to_string_lossy().into_owned());
     let mut doc = load_bytes(&name, bytes)?;
     normalize_block_origins(&mut doc);
+    ocs_session::annotative::sync_hatch_scales_to_default_context(&mut doc);
     crate::entities::center_native::import(&mut doc);
     resolve_raster_image_paths(&mut doc, path.parent());
     doc.source_path = Some(path.to_string_lossy().into_owned());
@@ -830,6 +832,25 @@ fn read_file_attempt(
     }
 }
 
+/// What the app does to a drawing's records it keeps in a form of its own:
+/// the first hook after a DWG drawing is read (the drawing's records back to
+/// the app's form), the second in the copy a DWG save writes (the app's form
+/// to the drawing's records). Set once, at start.
+static RECORD_HOOKS: std::sync::OnceLock<(fn(&mut Document), fn(&mut Document))> = std::sync::OnceLock::new();
+
+/// Sets the hooks of [`RECORD_HOOKS`]: `load` after a DWG read, `save` before
+/// a DWG write.
+pub fn set_record_hooks(load: fn(&mut Document), save: fn(&mut Document)) {
+    let _ = RECORD_HOOKS.set((load, save));
+}
+
+/// Runs the save hook of [`RECORD_HOOKS`] on a copy a DWG save writes.
+fn save_records(doc: &mut Document) {
+    if let Some((_, save)) = RECORD_HOOKS.get() {
+        save(doc);
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub fn finalize_loaded_outcome(
     path: &Path,
@@ -837,6 +858,7 @@ pub fn finalize_loaded_outcome(
 ) -> Result<document::ReadOutcome, String> {
     let doc = &mut outcome.document;
     normalize_block_origins(doc);
+    ocs_session::annotative::sync_hatch_scales_to_default_context(doc);
     crate::entities::center_native::import(doc);
     materialize_missing_block_markers(doc);
     if outcome.stats.source_format == Some(document::SourceFormat::Dxf) {
@@ -852,6 +874,11 @@ pub fn finalize_loaded_outcome(
     resolve_raster_image_paths(doc, path.parent());
     doc.source_path = Some(path.to_string_lossy().into_owned());
     crate::entities::civil::load_file_grids(doc, path);
+    if outcome.stats.source_format == Some(document::SourceFormat::Dwg) {
+        if let Some((load, _)) = RECORD_HOOKS.get() {
+            load(doc);
+        }
+    }
     crate::text::sysfont::load_drawing_fonts(path.parent(), doc);
     // Opening is a field evaluation event (FIELDEVAL bit 1).
     crate::entities::field::update_fields(doc, 1, None);
@@ -1133,6 +1160,7 @@ pub fn normalize_block_origins(doc: &mut Document) {
         }
         shift_reference_clips(doc, &name, offset);
     }
+    place_dimension_pictures_in_world(doc);
 }
 
 /// An XCLIP boundary ends in its block's coordinates, so it follows the
@@ -1351,28 +1379,37 @@ pub const SAVE_FORMAT_OPTIONS: &[&str] = &[
     "DXF 2013", "DXF 2010", "DXF 2007", "DXF 2004", "DXF 2000", "DXF R14", "DWT 2018",
 ];
 
-/// The Save As format list: the DWG/DXF targets, then each listed converter.
-pub fn save_format_options() -> Vec<String> {
+fn save_formats() -> impl Iterator<Item = &'static str> {
     let converters = ocs_save::external_formats()
         .iter()
         .map(|format| ocs_save::external_format_label(*format));
-    SAVE_FORMAT_OPTIONS
-        .iter()
-        .copied()
-        .chain(converters)
-        .map(str::to_string)
-        .collect()
+    SAVE_FORMAT_OPTIONS.iter().copied().chain(converters)
+}
+
+/// The Save As format list: the DWG/DXF targets, then each listed converter.
+pub fn save_format_options() -> Vec<String> {
+    save_formats().map(str::to_string).collect()
+}
+
+/// The formats a new drawing can be saved in by default: the Save As list
+/// without the template.
+pub fn drawing_save_formats() -> Vec<&'static str> {
+    save_formats().filter(|format| !format.starts_with("DWT")).collect()
 }
 
 pub fn canonical_save_format(format: &str) -> &'static str {
+    known_save_format(format).unwrap_or(DEFAULT_SAVE_FORMAT)
+}
+
+/// The format of this name as the lists write it; none when no format has it.
+pub fn known_save_format(format: &str) -> Option<&'static str> {
     if let Some(converter) = ocs_save::external_format_by_label(format) {
-        return ocs_save::external_format_label(converter);
+        return Some(ocs_save::external_format_label(converter));
     }
     SAVE_FORMAT_OPTIONS
         .iter()
         .copied()
         .find(|candidate| candidate.eq_ignore_ascii_case(format))
-        .unwrap_or(DEFAULT_SAVE_FORMAT)
 }
 
 pub fn source_is_dxf(path: Option<&Path>, document: &Document) -> bool {
@@ -2520,6 +2557,7 @@ where
     let styles_ms = styles_started.elapsed().as_secs_f64() * 1000.0;
     let dimensions_started = iced_core::time::Instant::now();
     crate::entities::dimension::bake_dimension_blocks(&mut doc);
+    place_dimension_pictures_in_ocs(&mut doc);
     let dimensions_ms = dimensions_started.elapsed().as_secs_f64() * 1000.0;
     fill_justified_insertions(&mut doc);
     let temp_path = save_temp_path(path);
@@ -2544,6 +2582,7 @@ where
         crate::entities::spline::complete_nurbs_for_dxf(&mut doc);
         ocs_save::prune_omitted_dxf_records(&mut doc);
     } else if ocs_save::external_format(&ext).is_none() {
+        save_records(&mut doc);
         // Records with no DWG bytes of this version cannot be written; the
         // Save As warning already told the user they are dropped (#4379).
         ocs_save::prune_unwritable_dwg_records(&mut doc, version);
@@ -2960,7 +2999,10 @@ pub fn save_to_bytes(
 ) -> Result<Vec<u8>, String> {
     let perf = crate::perf::enabled();
     let total_started = iced_core::time::Instant::now();
-    let doc = prepare_document_for_save(doc.clone(), version);
+    let mut doc = prepare_document_for_save(doc.clone(), version);
+    if ext.eq_ignore_ascii_case("dwg") {
+        save_records(&mut doc);
+    }
     let write_started = iced_core::time::Instant::now();
     let result = ocs_save::serialize_document(&doc, ext);
     if perf {
@@ -3034,6 +3076,7 @@ pub fn prepare_document_for_save(mut doc: Document, version: document::DxfVersio
     let styles_ms = crate::perf::elapsed_ms(styles_started);
     let dimensions_started = perf.then(iced_core::time::Instant::now);
     crate::entities::dimension::bake_dimension_blocks(&mut doc);
+    place_dimension_pictures_in_ocs(&mut doc);
     let dimensions_ms = crate::perf::elapsed_ms(dimensions_started);
     let attributes_started = perf.then(iced_core::time::Instant::now);
     // The "block has attribute definitions" marker a DXF file writes for a
@@ -3621,6 +3664,82 @@ pub fn repair_drawing(doc: &mut Document) {
             document::notification::NotificationType::Warning,
             format!("Recovery left unresolved: {}", issue.message),
         );
+    }
+}
+
+/// The picture block of a dimension whose normal is not +Z is stored in the
+/// dimension's OCS and drawn through that plane (with the dimension's
+/// insertion point, rotation and scale). Pictures are kept in world
+/// coordinates with no placement once open, so each such picture gets its
+/// placement folded into its members. A picture several dimensions share is
+/// moved once.
+pub fn place_dimension_pictures_in_world(doc: &mut Document) {
+    move_tilted_dimension_pictures(doc, |base| {
+        let mut insert = crate::entities::block_ref::dimension_picture_insert(base, String::new());
+        insert.insert_point = base.insertion_point;
+        insert.normal = base.normal;
+        insert.get_transform()
+    });
+}
+
+/// The inverse of [`place_dimension_pictures_in_world`] for a save copy: the
+/// picture of a dimension whose normal is not +Z goes back into the
+/// dimension's OCS, as the file formats keep it.
+pub fn place_dimension_pictures_in_ocs(doc: &mut Document) {
+    move_tilted_dimension_pictures(doc, |base| {
+        let ((xx, xy, xz), (yx, yy, yz)) =
+            crate::entities::transform::ocs_axes((base.normal.x, base.normal.y, base.normal.z));
+        let plane = crate::entities::transform::WorkingPlane::new(
+            glam::DVec3::ZERO,
+            glam::DVec3::new(xx, xy, xz),
+            glam::DVec3::new(yx, yy, yz),
+        );
+        crate::entities::block_ref::dimension_picture_insert(base, String::new())
+            .get_transform()
+            .then(&plane.to_local_transform())
+    });
+}
+
+/// Moves the members of each picture block of a dimension whose normal is
+/// not +Z by `placement(dimension)`, and clears those dimensions' picture
+/// placements.
+fn move_tilted_dimension_pictures(
+    doc: &mut Document,
+    placement: impl Fn(&document::entities::dimension::DimensionBase) -> document::types::Transform,
+) {
+    let mut dimensions = Vec::new();
+    let mut pictures: Vec<(String, document::types::Transform)> = Vec::new();
+    for entity in doc.entities() {
+        let EntityType::Dimension(dimension) = entity else {
+            continue;
+        };
+        let base = dimension.base();
+        let normal = base.normal;
+        let name = base.block_name.trim();
+        if name.is_empty() || (normal.x.abs() < 1e-12 && normal.y.abs() < 1e-12 && normal.z > 0.0) {
+            continue;
+        }
+        dimensions.push(base.common.handle);
+        if !pictures.iter().any(|(seen, _)| seen.eq_ignore_ascii_case(name)) {
+            pictures.push((name.to_string(), placement(base)));
+        }
+    }
+    for (name, transform) in pictures {
+        let Some(record) = doc.block_records.get(&name) else {
+            continue;
+        };
+        let members = record.entity_handles.clone();
+        let transform = crate::entities::transform::EntityTransform::Affine(transform);
+        for handle in members {
+            if let Some(member) = doc.get_entity_mut(handle) {
+                crate::entities::dispatch::apply_transform(member, &transform);
+            }
+        }
+    }
+    for handle in dimensions {
+        if let Some(entity) = doc.get_entity_mut(handle) {
+            crate::entities::dimension::clear_dim_picture_placement(entity);
+        }
     }
 }
 
@@ -4336,6 +4455,64 @@ mod prepare_save_tests {
             1
         );
         assert_eq!(drawing_properties_lost_on_save(&info, "", AC1014, true), 0);
+    }
+
+    /// A shared *D picture is stored in the dimension's local XY plane.
+    /// Opening it puts the line in XZ exactly once, including the offset.
+    /// Saving must put only the copy back into local coordinates (#5433).
+    #[test]
+    fn shared_dimension_picture_round_trips_through_its_plane_once() {
+        use document::entities::Line;
+        use document::tables::BlockRecord;
+
+        let mut doc = Document::new();
+        let mut block = BlockRecord::new("*D1");
+        block.handle = doc.allocate_handle();
+        let mut line = Line::from_coords(10.0, 34.0, 0.0, 80.0, 34.0, 0.0);
+        line.common.owner_handle = block.handle;
+        doc.block_records.add(block).unwrap();
+        let handle = doc.add_entity(EntityType::Line(line)).unwrap();
+
+        let world = |x, z| Vector3::new(x, 0.0, z);
+        let mut dim = DimensionLinear::new(world(10.0, 20.0), world(80.0, 20.0));
+        dim.definition_point = world(80.0, 40.0);
+        dim.base.definition_point = dim.definition_point;
+        dim.base.normal = Vector3::new(0.0, -1.0, 0.0);
+        dim.base.insertion_point = Vector3::new(0.0, 6.0, 0.0);
+        dim.base.block_name = "*D1".into();
+        for _ in 0..2 {
+            doc.add_entity(EntityType::Dimension(Box::new(Dimension::Linear(dim.clone()))))
+                .unwrap();
+        }
+
+        let check = |drawing: &Document, start: Vector3, end: Vector3| {
+            let Some(EntityType::Line(line)) = drawing.get_entity(handle) else {
+                panic!("missing dimension line");
+            };
+            assert_eq!(line.start, start);
+            assert_eq!(line.end, end);
+            let mut owners = 0;
+            for entity in drawing.entities() {
+                if let EntityType::Dimension(d) = entity {
+                    assert_eq!(d.base().block_name, "*D1");
+                    assert_eq!(d.base().insertion_point, Vector3::ZERO);
+                    owners += 1;
+                }
+            }
+            assert_eq!(owners, 2);
+        };
+        normalize_block_origins(&mut doc);
+        check(&doc, world(10.0, 40.0), world(80.0, 40.0));
+
+        let mut saved = prepare_document_for_save(doc.clone(), document::DxfVersion::AC1032);
+        check(&doc, world(10.0, 40.0), world(80.0, 40.0));
+        check(
+            &saved,
+            Vector3::new(10.0, 40.0, 0.0),
+            Vector3::new(80.0, 40.0, 0.0),
+        );
+        normalize_block_origins(&mut saved);
+        check(&saved, world(10.0, 40.0), world(80.0, 40.0));
     }
 
     #[test]

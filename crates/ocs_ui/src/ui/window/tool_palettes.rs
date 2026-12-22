@@ -41,6 +41,12 @@ pub struct BlockTool {
     pub rotation_deg: f64,
     /// Whether to explode the block reference upon insertion.
     pub explode: bool,
+    /// The layer the tool draws on; empty for the current layer. The current
+    /// layer is set back once the tool's command ends.
+    pub layer: String,
+    /// The command a tool made from a drawn object runs (`LINE`,
+    /// `DIMLINEAR`, `HATCH`…); empty for a block tool.
+    pub command: String,
     /// Self-contained snapshot of the block definition, nested blocks,
     /// dynamic `BlockGraph` (parameters/actions), and table dependencies so the
     /// tool can be inserted into any drawing tab and across sessions.
@@ -63,6 +69,8 @@ impl Default for BlockTool {
             scale_xyz: None,
             rotation_deg: 0.0,
             explode: false,
+            layer: String::new(),
+            command: String::new(),
             captured: None,
             preview: Rc::new(BlockPreview::default()),
         }
@@ -81,6 +89,8 @@ impl PartialEq for BlockTool {
             && self.scale_xyz == other.scale_xyz
             && self.rotation_deg == other.rotation_deg
             && self.explode == other.explode
+            && self.layer == other.layer
+            && self.command == other.command
             && self.captured == other.captured
     }
 }
@@ -132,6 +142,27 @@ pub struct ToolPalettesState {
     pub options: BlockInsertOptions,
     /// Name of the block tool currently being placed interactively, if any.
     pub placing: Option<String>,
+    /// The tool of the active palette whose properties show below the list.
+    pub selected_tool: Option<usize>,
+    /// The current layer a running tool replaced, set back when its
+    /// command ends.
+    pub layer_restore: Option<ToolLayerRestore>,
+}
+
+/// The current layer a tool with a layer of its own replaced while its
+/// command runs.
+#[derive(Debug, Clone)]
+pub struct ToolLayerRestore {
+    /// The drawing's tab id.
+    pub tab: u64,
+    /// The layer that was current before the tool.
+    pub layer: String,
+    /// The tool's layer: set back only while it is still the current one.
+    pub tool_layer: String,
+    /// Whether the tool's command has been seen running.
+    pub started: bool,
+    /// Messages handled since the tool started without its command running.
+    pub idle: u8,
 }
 
 impl Default for ToolPalettesState {
@@ -145,6 +176,8 @@ impl Default for ToolPalettesState {
             new_palette_name: String::new(),
             options: data.options,
             placing: None,
+            selected_tool: None,
+            layer_restore: None,
         }
     }
 }
@@ -205,6 +238,8 @@ pub enum ToolPalettesMsg {
     MoveToolDown(usize),
     TogglePromptInsertionPoint(bool),
     ToggleExplode(bool),
+    /// Set the layer of tool `idx`; empty for the current layer.
+    SetToolLayer(usize, String),
 }
 
 fn tm(msg: ToolPalettesMsg) -> Message {
@@ -242,9 +277,7 @@ pub fn view<'a>(
     width: f32,
     chrome: Chrome,
 ) -> Element<'a, Message> {
-    let has_selected_insert = selected
-        .iter()
-        .any(|h| matches!(doc.get_entity(*h), Some(document::EntityType::Insert(_))));
+    let has_selection = !selected.is_empty();
 
     let available_blocks = user_block_names(doc);
     let chosen_block = state
@@ -264,11 +297,11 @@ pub fn view<'a>(
     let add_selected_btn = kit::tooltip(
         container(kit::text_button(
             crate::tr!("tool-palettes", "add-selected"),
-            has_selected_insert.then_some(tm(ToolPalettesMsg::AddFromSelection)),
+            has_selection.then_some(tm(ToolPalettesMsg::AddFromSelection)),
             false,
         ))
         .id("tool-palettes-add-selected"),
-        crate::tr!("tool-palettes", "add-selected-hint"),
+        crate::tr!("tool-palettes", "add-selected-objects-hint"),
         kit::TipPosition::Bottom,
     );
 
@@ -354,10 +387,14 @@ pub fn view<'a>(
         if tool.annotative {
             badges.push(crate::tr!("tool-palettes", "annotative-badge"));
         }
+        if !tool.layer.is_empty() {
+            badges.push(tool.layer.clone());
+        }
+        let kind = if tool.command.is_empty() { &tool.name } else { &tool.command };
         let subtitle = if badges.is_empty() {
-            tool.name.clone()
+            kind.clone()
         } else {
-            format!("{} ({})", tool.name, badges.join(", "))
+            format!("{kind} ({})", badges.join(", "))
         };
 
         let main_btn = button(
@@ -460,7 +497,39 @@ pub fn view<'a>(
             None,
         )
     };
+    // The selected tool's layer: the current one, or one of the drawing's.
+    let tool_section: Element<'a, Message> = match state
+        .selected_tool
+        .and_then(|idx| active_tab.tools.get(idx).map(|tool| (idx, tool)))
+    {
+        Some((idx, tool)) => {
+            let current = crate::tr!("tool-palettes", "use-current");
+            let mut layers: Vec<String> = doc.layers.iter().map(|layer| layer.name.clone()).collect();
+            layers.sort_by_key(|name| name.to_ascii_lowercase());
+            if !tool.layer.is_empty() && !layers.iter().any(|name| name.eq_ignore_ascii_case(&tool.layer)) {
+                layers.push(tool.layer.clone());
+            }
+            let chosen = if tool.layer.is_empty() { current.clone() } else { tool.layer.clone() };
+            let options: Vec<String> = std::iter::once(current.clone()).chain(layers).collect();
+            let picker = pick_list(Some(chosen), options, |name: &String| name.clone())
+                .on_select(move |name| {
+                    tm(ToolPalettesMsg::SetToolLayer(idx, if name == current { String::new() } else { name }))
+                })
+                .text_size(crate::ui::style::text::UI)
+                .padding(kit::BOX_PAD)
+                .style(kit::pick_list_style)
+                .menu_style(kit::pick_menu_style)
+                .width(Fill);
+            column![
+                kit::section_bar(tool.label.clone(), Vec::new()),
+                kit::row_view(kit::name_text(crate::t!("Layer").into_owned()), picker.into(), false, None),
+            ]
+            .into()
+        }
+        None => Space::new().height(0).into(),
+    };
     let options_footer = container(column![
+        tool_section,
         kit::section_bar(crate::t!("Options").into_owned(), Vec::new()),
         option(
             crate::t!("Insertion point").into_owned(),
@@ -526,6 +595,7 @@ impl ToolPalettesState {
             ToolPalettesMsg::SelectPalette(idx) => {
                 if idx < self.palettes.len() {
                     self.active_palette = idx;
+                    self.selected_tool = None;
                     return Effect::Save;
                 }
                 Effect::None
@@ -556,6 +626,7 @@ impl ToolPalettesState {
             ToolPalettesMsg::DeletePalette(idx) => {
                 if self.palettes.len() > 1 && idx < self.palettes.len() {
                     self.palettes.remove(idx);
+                    self.selected_tool = None;
                     if idx < self.active_palette {
                         self.active_palette -= 1;
                     }
@@ -574,12 +645,16 @@ impl ToolPalettesState {
             }
             ToolPalettesMsg::AddDrawingBlock(name) => Effect::AddDrawingBlock(name),
             ToolPalettesMsg::AddFromSelection => Effect::AddFromSelection,
-            ToolPalettesMsg::InsertTool(idx) => Effect::Insert(idx, None),
+            ToolPalettesMsg::InsertTool(idx) => {
+                self.selected_tool = Some(idx);
+                Effect::Insert(idx, None)
+            }
             ToolPalettesMsg::DropTool(idx, pt) => Effect::Insert(idx, Some(pt)),
             ToolPalettesMsg::RemoveTool(idx) => {
                 let active = self.active_tab_mut();
                 if idx < active.tools.len() {
                     active.tools.remove(idx);
+                    self.selected_tool = None;
                     return Effect::Save;
                 }
                 Effect::None
@@ -588,6 +663,7 @@ impl ToolPalettesState {
                 let active = self.active_tab_mut();
                 if idx > 0 && idx < active.tools.len() {
                     active.tools.swap(idx - 1, idx);
+                    self.selected_tool = self.selected_tool.map(|s| swapped(s, idx - 1, idx));
                     return Effect::Save;
                 }
                 Effect::None
@@ -596,9 +672,19 @@ impl ToolPalettesState {
                 let active = self.active_tab_mut();
                 if idx + 1 < active.tools.len() {
                     active.tools.swap(idx, idx + 1);
+                    self.selected_tool = self.selected_tool.map(|s| swapped(s, idx, idx + 1));
                     return Effect::Save;
                 }
                 Effect::None
+            }
+            ToolPalettesMsg::SetToolLayer(idx, layer) => {
+                match self.active_tab_mut().tools.get_mut(idx) {
+                    Some(tool) => {
+                        tool.layer = layer;
+                        Effect::Save
+                    }
+                    None => Effect::None,
+                }
             }
             ToolPalettesMsg::TogglePromptInsertionPoint(on) => {
                 self.options.insertion_point = on;
@@ -609,5 +695,16 @@ impl ToolPalettesState {
                 Effect::Save
             }
         }
+    }
+}
+
+/// Index `at` after the tools at `a` and `b` swapped places.
+fn swapped(at: usize, a: usize, b: usize) -> usize {
+    if at == a {
+        b
+    } else if at == b {
+        a
+    } else {
+        at
     }
 }

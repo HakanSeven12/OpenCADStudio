@@ -191,7 +191,7 @@ impl Pipeline {
             0,
             bytemuck::cast_slice(&[1.0_f32, 0.0, 0.0, 0.0]),
         );
-        let mesh_depth_texture = create_mesh_depth_texture(device, Size::new(1, 1));
+        let mesh_depth_texture = create_mesh_depth_texture(device, Size::new(1, 1), false);
         let mesh_depth_view =
             mesh_depth_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let mut frame_views = FrameViews {
@@ -388,6 +388,75 @@ impl Pipeline {
         // The selection pass draws highlighted lines a pixel in front of
         // where they lie (`SELECTION_PULL`).
         let wire_selection_pipeline = make_wire_pipeline("wire.selection.pipeline", SELECTION_PULL);
+
+        // The plain points: the wires' packed shader, whichever one the wires
+        // themselves use, with a vertex stage that takes a point.
+        let point_glyph_bgl = super::point_gpu::PointPass::glyph_bind_group_layout(device);
+        let point_layout = crate::scene::pipeline::shared_pipeline_layout(device, &wgpu::PipelineLayoutDescriptor {
+            label: Some("points.pipeline_layout"),
+            bind_group_layouts: &[Some(&frame_bgl), Some(&point_glyph_bgl)],
+            immediate_size: 0,
+        });
+        let point_shader = crate::scene::pipeline::shared_shader_module(device, wgpu::ShaderModuleDescriptor {
+            label: Some("points.shader"),
+            source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(draw_order_shader!("wire.wgsl"))),
+        });
+        let make_point_pipeline = |label: &'static str, selection_pull: f64, on_top: bool| {
+            crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&point_layout),
+                vertex: wgpu::VertexState {
+                    module: &point_shader,
+                    entry_point: Some("vs_point"),
+                    buffers: &[super::point_gpu::PointInstance::layout()],
+                    compilation_options: wgpu::PipelineCompilationOptions {
+                        constants: &[("selection_pull", selection_pull)],
+                        ..Default::default()
+                    },
+                },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth24PlusStencil8,
+                    depth_write_enabled: Some(!on_top),
+                    depth_compare: Some(if on_top {
+                        wgpu::CompareFunction::Always
+                    } else {
+                        wgpu::CompareFunction::LessEqual
+                    }),
+                    stencil: content_stencil.clone(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState {
+                    count: msaa_samples(),
+                    mask: !0,
+                    alpha_to_coverage_enabled: false,
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &point_shader,
+                    entry_point: Some("fs_main"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: if on_top {
+                        over_meshes_options()
+                    } else {
+                        wgpu::PipelineCompilationOptions::default()
+                    },
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let point_pipeline = make_point_pipeline("points.pipeline", 0.0, false);
+        let point_selection_pipeline =
+            make_point_pipeline("points.selection.pipeline", SELECTION_PULL, false);
+        let point_xray_pipeline = make_point_pipeline("points.xray.pipeline", 0.0, true);
 
         // ── Clip-mask pipeline ─────────────────────────────────────────────
         // Stamps a viewport / XCLIP boundary polygon into the stencil buffer:
@@ -2211,6 +2280,11 @@ impl Pipeline {
             shadow_plain_pipeline,
             wire_pipeline,
             wire_selection_pipeline,
+            point_glyph_bgl,
+            point_pipeline,
+            point_selection_pipeline,
+            point_xray_pipeline,
+            points: Default::default(),
             block_wire_pipeline,
             block_wire_selection_pipeline,
             clip_mask_pipeline,
@@ -2286,6 +2360,7 @@ impl Pipeline {
             mesh_depth_texture,
             mesh_depth_view,
             meshes_hide_2d: true,
+            mesh_depth_copy: false,
             mesh_occluder_pipeline,
             mesh_plain_occluder_pipeline,
             background_texture,
@@ -2403,6 +2478,7 @@ impl Pipeline {
             cached_image_source: None,
             cached_point_cloud_source: None,
             cached_text_source: None,
+            cached_block_text_key: (0, 0),
             cached_annotation_highlight_source: None,
             cached_selected_annotation_source: None,
             cached_selected_extra: None,
@@ -2436,7 +2512,7 @@ impl Pipeline {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         wires: &[wire_gpu::BlockRef<'_>],
-        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
         block_geometry: &mut wire_gpu::BlockGeometryCache,
     ) -> Vec<BlockWireGpu> {
         BlockWireGpu::from_wires(
@@ -2459,7 +2535,7 @@ impl Pipeline {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         wires: &[WireModel],
-        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
     ) -> Vec<CircleGpu> {
         let mut instances: Vec<CircleInstance> = Vec::new();
         let mut unused_ellipses = Vec::new();
@@ -2513,7 +2589,7 @@ impl Pipeline {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         wires: &[WireModel],
-        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
     ) -> Vec<EllipseGpu> {
         let mut instances: Vec<EllipseInstance> = Vec::new();
         let mut unused_circles = Vec::new();
@@ -2565,7 +2641,7 @@ impl Pipeline {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         wires: &[wire_gpu::BlockRef<'_>],
-        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
         block_geometry: &mut wire_gpu::BlockGeometryCache,
     ) -> (Vec<BlockWireGpu>, Option<wire_gpu::BlockTracking>) {
         BlockWireGpu::from_wires_tracked(

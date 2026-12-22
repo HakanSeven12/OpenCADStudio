@@ -305,19 +305,20 @@ pub fn nesting_depths(input: &[Vec<[f64; 2]>]) -> Vec<usize> {
 /// A ring that crosses itself is split into the faces it covers an odd
 /// number of times (see [`split_self_crossing`]), and simple rings whose
 /// boundaries cross each other fill their even-odd region (see [`uncross`]).
-/// A ring that still cannot be filled, and what it touches, is omitted.
+/// A ring that still crosses another or itself, and every ring it touches,
+/// is filled by the even-odd rule directly (see [`even_odd_slabs`]).
 pub fn rings(input: &[Vec<[f64; 2]>]) -> (Vec<[f64; 2]>, Vec<[usize; 3]>) {
-    rings_from(uncross(&split_self_crossing(input)))
+    rings_from(uncross(&split_self_crossing(input)), true)
 }
 
 /// [`rings`] without splitting self-crossing rings: such a ring, and what it
 /// touches, is omitted. Boundary recovery uses it to tell a crossed sample
 /// ring, which it can resample, from one that fills as it is.
 pub fn simple_rings(input: &[Vec<[f64; 2]>]) -> (Vec<[f64; 2]>, Vec<[usize; 3]>) {
-    rings_from(uncross(input))
+    rings_from(uncross(input), false)
 }
 
-fn rings_from(input: Vec<Vec<[f64; 2]>>) -> (Vec<[f64; 2]>, Vec<[usize; 3]>) {
+fn rings_from(input: Vec<Vec<[f64; 2]>>, fill_bad: bool) -> (Vec<[f64; 2]>, Vec<[usize; 3]>) {
     let mut rings = Vec::new();
     let mut invalid = Vec::new();
     for raw in &input {
@@ -390,11 +391,28 @@ fn rings_from(input: Vec<Vec<[f64; 2]>>) -> (Vec<[f64; 2]>, Vec<[usize; 3]>) {
         }
     }
 
-    let valid: Vec<CheckedRing> = rings
-        .into_iter()
-        .zip(bad)
-        .filter_map(|(ring, bad)| (!bad).then_some(ring))
-        .collect();
+    // The rings left out below, and the invalid ones, touch no ring that is
+    // kept, so they form components of their own. Edges that still cross
+    // after `uncross` are mostly rounding: two outlines sharing an edge whose
+    // ends were rounded apart (OpenCADStudio#5339). Leaving them out dropped
+    // every ring they touched, often the whole fill.
+    let mut leftover: Vec<Vec<[f64; 2]>> = Vec::new();
+    let mut valid: Vec<CheckedRing> = Vec::with_capacity(rings.len());
+    for (ring, bad) in rings.into_iter().zip(bad) {
+        if !bad {
+            valid.push(ring);
+        } else if fill_bad {
+            leftover.push(ring.points);
+        }
+    }
+    if fill_bad {
+        leftover.extend(
+            invalid
+                .into_iter()
+                .filter(|ring| ring.area.is_finite())
+                .map(|ring| ring.points),
+        );
+    }
     let mut parent = vec![None; valid.len()];
     {
         let bounds: Vec<Option<RingBounds>> = valid.iter().map(|ring| Some(ring.bounds)).collect();
@@ -493,6 +511,20 @@ fn rings_from(input: Vec<Vec<[f64; 2]>>) -> (Vec<[f64; 2]>, Vec<[usize; 3]>) {
                     .map(|triangle| [triangle[0] + base, triangle[1] + base, triangle[2] + base]),
             );
         }
+    }
+    if !leftover.is_empty() {
+        // ponytail: slabs pair edges by their mid height, so edges crossing
+        // inside a slab make a twisted pair there; fine for rounding-sized
+        // crossings, split the slabs at crossings if real ones reach here.
+        let rings: Vec<&[[f64; 2]]> = leftover.iter().map(Vec::as_slice).collect();
+        let (slab_points, slab_triangles) = even_odd_slabs(&rings);
+        let base = points.len();
+        points.extend(slab_points);
+        triangles.extend(
+            slab_triangles
+                .into_iter()
+                .map(|triangle| [triangle[0] + base, triangle[1] + base, triangle[2] + base]),
+        );
     }
     (points, triangles)
 }
@@ -2362,6 +2394,84 @@ mod tests {
         let (points, triangles) = rings(&[ring]);
         let filled = area(&points, &triangles);
         assert!((filled - 27.5).abs() < 1e-6, "{filled}");
+    }
+
+    #[test]
+    fn outlines_sharing_edges_rounded_apart_are_all_filled() {
+        // OpenCADStudio#5339, the hatch's own f32 outline: a slab, two bays
+        // that share its edges and a third bay. After `uncross` the shared
+        // edges' copies, rounded a hair apart, still cross, and every ring
+        // they touched was left out: the hatch drew nothing. Its area is
+        // 37.1634.
+        let rings_in = vec![
+            vec![
+                [-2.2600555419921875, -0.3862757086753845],
+                [-2.4311981201171875, -0.38488274812698364],
+                [-2.4311981201171875, -0.3850574493408203],
+                [-4.509967803955078, -0.3681620657444],
+                [-4.509967803955078, -0.3679634630680084],
+                [-4.68110990524292, -0.36657050251960754],
+                [-4.68110990524292, -0.36677107214927673],
+                [-6.646458625793457, -0.35079753398895264],
+                [-6.646458625793457, -0.3505743741989136],
+                [-7.166764736175537, -0.34633952379226685],
+                [-7.194958686828613, -0.34633952379226685],
+                [-7.194958686828613, -0.34611421823501587],
+                [-13.679598808288574, -0.29333096742630005],
+                [-13.679598808288574, 1.5285234451293945],
+                [-13.680757522583008, 1.5285439491271973],
+                [-13.680757522583008, -0.2932809293270111],
+                [-15.496387481689453, -0.27854394912719727],
+                [-16.538503646850586, -0.27854394912719727],
+                [-16.538503646850586, -1.5285439491271973],
+                [16.538503646850586, -1.5285439491271973],
+                [16.538503646850586, -0.5392789244651794],
+                [12.869043350219727, -0.5094128251075745],
+                [12.869043350219727, -0.9141366481781006],
+                [4.43875789642334, -0.9141366481781006],
+                [4.43875789642334, -0.44089367985725403],
+                [3.7397096157073975, -0.43521207571029663],
+                [3.7397096157073975, -0.43510833382606506],
+                [3.5685670375823975, -0.4337154030799866],
+                [3.5685670375823975, -0.4338211119174957],
+                [1.489797592163086, -0.41692572832107544],
+                [1.489797592163086, -0.41679608821868896],
+                [1.3198139667510986, -0.415412575006485],
+                [1.318655014038086, -0.4154030382633209],
+                [1.318655014038086, -0.41553473472595215],
+                [1.1547746658325195, -0.4142027795314789],
+                [1.067079782485962, -0.4142027795314789],
+                [1.063831090927124, -0.8133423924446106],
+                [-1.6884734630584717, -0.7909411191940308],
+                [-1.6852192878723145, -0.39112046360969543],
+                [-2.2600555419921875, -0.3864484429359436],
+                [-2.2600555419921875, -0.3862757086753845],
+            ],
+            vec![
+                [0.2223081737756729, -0.4064798951148987],
+                [-1.6852178573608398, -0.3909543454647064],
+                [-1.6884734630584717, -0.7909411191940308],
+                [0.21905264258384705, -0.8064666390419006],
+                [0.2223081737756729, -0.4064798951148987],
+            ],
+            vec![
+                [1.0670866966247559, -0.41335561871528625],
+                [0.2223081737756729, -0.4064798951148987],
+                [0.21905264258384705, -0.8064666390419006],
+                [1.063831090927124, -0.8133423924446106],
+                [1.0670866966247559, -0.41335561871528625],
+            ],
+            vec![
+                [4.454372406005859, -0.4409250319004059],
+                [4.454372406005859, -0.9141366481781006],
+                [12.869043350219727, -0.9141366481781006],
+                [12.869043350219727, -0.5094128251075745],
+                [4.454372406005859, -0.4409250319004059],
+            ],
+        ];
+        let (points, triangles) = rings(&rings_in);
+        let filled = area(&points, &triangles);
+        assert!((filled - 37.1634).abs() < 1e-3, "{filled}");
     }
 
     #[test]

@@ -100,6 +100,16 @@ fn selected_lines_with_profile(
             selection,
         })
         .map_err(|e| format!("{}: {}", e.code, e.message))?;
+    project_prepared(model, &plan, profile, retain_comparison, model.anchor)
+}
+
+pub(super) fn project_prepared(
+    model: &PlanModel,
+    plan: &bim_drawing_ifc::PreparedPlan<'_>,
+    profile: ProjectionProfile,
+    retain_comparison: bool,
+    origin: [f64; 3],
+) -> Result<ProjectedLines, String> {
     let selection_report = plan.selection_report();
     log::info!(
         "IFC selection: {}/{} objects, {} triangles",
@@ -190,13 +200,7 @@ fn selected_lines_with_profile(
                 segment_bindings[i].push(segment_index);
             }
             if i == lines.len() {
-                let mm = |p: [f64; 2]| {
-                    [
-                        (p[0] + model.anchor[0]) * 1000.,
-                        (p[1] + model.anchor[1]) * 1000.,
-                        0.,
-                    ]
-                };
+                let mm = |p: [f64; 2]| [(p[0] + origin[0]) * 1000., (p[1] + origin[1]) * 1000., 0.];
                 lines.push(PlanLine {
                     start: mm(from),
                     end: mm(to),

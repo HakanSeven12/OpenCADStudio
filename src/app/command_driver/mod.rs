@@ -133,8 +133,8 @@ impl OpenCADStudio {
         let dialog_cmd_running = |app: &Self| {
             app.dialog_open(crate::app::ModalKind::PluginDialog)
                 && app
-                    .tabs
-                    .get(app.dialog_target_tab_index())
+                    .dialog_target_tab_index()
+                    .and_then(|i| app.tabs.get(i))
                     .is_some_and(|t| t.active_cmd.is_some())
         };
         let dialog_tab_had_cmd = dialog_cmd_running(self);

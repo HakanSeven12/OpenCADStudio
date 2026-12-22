@@ -830,6 +830,11 @@ fn get_entity_property(
         "LINETYPE" => Ok(Value::Str(
             dxf_str(&records, 6).unwrap_or("ByLayer").to_string(),
         )),
+        "LINETYPESCALE" => Ok(Value::Real(dxf_f64(&records, 48).unwrap_or(1.0))),
+        "LINEWEIGHT" => Ok(Value::Int(dxf_i64(&records, 370).unwrap_or(-1))),
+        "THICKNESS" => Ok(Value::Real(dxf_f64(&records, 39).unwrap_or(0.0))),
+        "VISIBLE" => Ok(vlax_bool(dxf_i64(&records, 60).unwrap_or(0) == 0)),
+        "NORMAL" => Ok(pt_to_lisp(dxf_pt(&records, 210).unwrap_or([0.0, 0.0, 1.0]))),
         "TEXTSTRING" if matches!(etype.as_str(), "TEXT" | "MTEXT" | "ATTRIB" | "DIMENSION" | "ARC_DIMENSION" | "LARGE_RADIAL_DIMENSION") => {
             Ok(Value::Str(dxf_str(&records, 1).unwrap_or("").to_string()))
         }
@@ -1161,6 +1166,25 @@ pub fn vlax_put_property(
                 other => other.to_string(),
             };
             set_dxf_code(&mut records, 6, DxfValue::Str(lt));
+        }
+        "LINETYPESCALE" => {
+            let s = val_to_f64(val)?;
+            if s <= 0.0 {
+                return Err(LispError::Cad("LinetypeScale must be positive".into()));
+            }
+            set_dxf_code(&mut records, 48, DxfValue::Real(s));
+        }
+        "LINEWEIGHT" => {
+            set_dxf_code(&mut records, 370, DxfValue::Int(val_to_f64(val)? as i64));
+        }
+        "THICKNESS" => {
+            set_dxf_code(&mut records, 39, DxfValue::Real(val_to_f64(val)?));
+        }
+        "VISIBLE" => {
+            set_dxf_code(&mut records, 60, DxfValue::Int(if val_to_bool(val) { 0 } else { 1 }));
+        }
+        "NORMAL" => {
+            set_dxf_code(&mut records, 210, DxfValue::Point(val_to_point(val)?));
         }
         "TEXTSTRING" if matches!(etype.as_str(), "TEXT" | "MTEXT" | "ATTRIB" | "DIMENSION") => {
             let text = match val {
@@ -2641,7 +2665,10 @@ pub fn vlax_property_available_p(
                 prop_upper,
                 "OBJECTNAME" | "ENTITYNAME" | "HANDLE" | "DOCUMENT" | "APPLICATION" | "OBJECTID" | "OBJECTID32"
             );
-            let common_rw = matches!(prop_upper, "LAYER" | "COLOR" | "LINETYPE");
+            let common_rw = matches!(
+                prop_upper,
+                "LAYER" | "COLOR" | "LINETYPE" | "LINETYPESCALE" | "LINEWEIGHT" | "THICKNESS" | "VISIBLE" | "NORMAL"
+            );
             let type_rw = match etype.as_str() {
                 "LINE" => matches!(prop_upper, "STARTPOINT" | "ENDPOINT"),
                 "CIRCLE" => matches!(prop_upper, "CENTER" | "RADIUS" | "DIAMETER"),
@@ -2799,6 +2826,123 @@ pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &
             )
         }
     }
+}
+
+/// Formats a human-readable dump of all available properties (and optionally methods)
+/// on a VLA object or entity handle, matching standard `vlax-dump-object` / `dumpallproperties`.
+pub fn vlax_dump_object(
+    br: &mut dyn CadBridge,
+    handle: u64,
+    include_methods: bool,
+) -> Result<String, LispError> {
+    if crate::reactors::is_reactor(handle) {
+        return Err(LispError::TypeError {
+            expected: "vla-object",
+            actual: format!("#<VLR-REACTOR {:X}>", handle),
+        });
+    }
+    if is_vla_released(handle) {
+        return Err(LispError::Cad("ActiveX object has been released".to_string()));
+    }
+    if !is_synthetic_vla_handle(handle) && br.ent_get(handle, None).is_err() {
+        return Err(LispError::Cad("ActiveX object has been erased".to_string()));
+    }
+    const KNOWN_PROPS: &[&str] = &[
+        // Identity & container
+        "ObjectName", "EntityName", "Handle", "ObjectID", "Name", "EffectiveName", "FullName",
+        // Common entity properties
+        "Layer", "Color", "Linetype", "LinetypeScale", "Lineweight", "Thickness", "Visible", "Normal",
+        // Curve & geometry properties
+        "Length", "Area", "Circumference", "Radius", "Diameter", "Center", "StartPoint", "EndPoint",
+        "StartAngle", "EndAngle", "TotalAngle", "ArcLength", "MajorRadius", "MinorRadius", "Closed",
+        "Elevation", "ConstantWidth", "Coordinates", "BasePoint", "Origin",
+        // Text, MText, Attribute & AttDef properties
+        "TextString", "TagString", "PromptString", "Height", "Rotation", "InsertionPoint",
+        "StyleName", "ScaleFactor", "ObliqueAngle", "Alignment", "TextAlignmentPoint",
+        "AttachmentPoint", "Width", "BackgroundFill", "LockPosition", "Invisible", "Constant",
+        "Verify", "Preset", "MTextAttribute", "MTextAttributeContent", "MTextBoundaryWidth",
+        // Block & Insert properties
+        "HasAttributes", "XScaleFactor", "YScaleFactor", "ZScaleFactor", "ColumnSpacing",
+        "RowSpacing", "IsDynamicBlock", "IsLayout", "IsXRef", "HasExtensionDictionary",
+        "Units", "Comments", "Explodable", "BlockScaling",
+        // Dimension & Multileader properties
+        "Measurement", "TextOverride", "TextRotation", "TextHeight", "ExtLine1Point",
+        "ExtLine2Point", "ContentType", "ContentBlockName",
+        // Hatch properties
+        "PatternName", "PatternType", "PatternScale", "PatternAngle", "AssociativeHatch",
+        "HatchStyle", "HatchObjectType", "NumberOfLoops",
+        // Table properties
+        "Rows", "Columns", "HorzCellMargin", "VertCellMargin", "RegenerateTableSuppressed",
+        // Layer & Layout & Plot properties
+        "LayerOn", "Freeze", "Lock", "Plottable", "Description", "TabOrder", "ModelType",
+        "Block", "ConfigName", "CanonicalMediaName", "PlotRotation", "PlotType", "CenterPlot",
+        "PlotOrigin", "StyleSheet", "PaperUnits",
+        // Dynamic Block Property & Preferences
+        "PropertyName", "Value", "ReadOnly", "Show", "AllowedValues", "UnitsType",
+        "Drafting", "AlignmentPointAcquisition", "AutoSnapAperture", "AutoSnapApertureSize",
+        "AutoSnapMagnet", "AutoSnapMarker", "AutoSnapMarkerColor", "AutoSnapMarkerSize",
+        "AutoSnapTooltip", "AutoTrackTooltip", "FullScreenTrackingVector", "PolarTrackingVector",
+        // Application & Document collections
+        "Count", "Version", "Preferences", "ActiveDocument", "ActiveLayer", "ModelSpace",
+        "PaperSpace", "Layers", "Linetypes", "Blocks", "Layouts", "Groups", "Utility",
+        "SummaryInfo", "Document", "Application",
+    ];
+    const KNOWN_METHODS: &[&str] = &[
+        // Common entity methods
+        "Copy", "Delete", "Erase", "GetBoundingBox", "GetExtensionDictionary", "Highlight",
+        "Mirror", "Move", "Rotate", "ScaleEntity", "TransformBy", "Update",
+        // Insert, Polyline, Hatch, Multileader & Table methods
+        "GetAttributes", "GetDynamicBlockProperties", "GetBulge", "SetBulge", "GetWidth", "SetWidth",
+        "AppendOuterLoop", "AppendInnerLoop", "Evaluate", "SetPattern",
+        "GetBlockAttributeValue", "GetBlockAttributeValue32", "SetBlockAttributeValue", "SetBlockAttributeValue32",
+        "HitTest", "SetText", "GetText", "SetRowHeight", "GetRowHeight", "SetColumnWidth",
+        "GetColumnWidth", "SetCellTextHeight", "SetCellTextStyle", "SetCellAlignment",
+        "GetCellAlignment", "MergeCells", "UnmergeCells", "SetTextStyle", "GetTextStyle",
+        "SetTextHeight", "GetTextHeight", "RecomputeTableBlock",
+        // Collection, Document, Group, Layout & SummaryInfo methods
+        "Item", "Add", "AppendItems", "RemoveItems", "AddLine", "AddCircle", "AddArc", "AddText",
+        "AddMText", "AddPoint", "AddLightWeightPolyline", "AddTable", "AddHatch", "AddDimAligned",
+        "AddDimArc", "AddDimRotated", "InsertBlock", "StartUndoMark", "EndUndoMark", "Regen",
+        "CopyObjects", "SaveAs", "CopyFrom", "GetPaperSize", "GetPaperMargins",
+        "GetCanonicalMediaNames", "NumCustomInfo", "GetCustomByKey", "GetCustomByIndex",
+        "SetCustomByKey", "SetCustomByIndex", "AddCustomInfo", "RemoveCustomByKey",
+        "RemoveCustomByIndex",
+    ];
+
+    let obj_name = vlax_get_property(br, handle, "OBJECTNAME")
+        .ok()
+        .and_then(|v| match v {
+            Value::Str(s) => Some(s),
+            _ => None,
+        })
+        .unwrap_or_else(|| format!("VLA-OBJECT #{handle:X}"));
+
+    let mut out = format!("; {obj_name}:\n; Property values:\n");
+    for &prop in KNOWN_PROPS {
+        let upper = prop.to_ascii_uppercase();
+        if vlax_property_available_p(br, handle, &upper, false) {
+            let ro = if vlax_property_available_p(br, handle, &upper, true) {
+                ""
+            } else {
+                " (RO)"
+            };
+            let val_str = match vlax_get_property(br, handle, &upper) {
+                Ok(v) => v.to_string(),
+                Err(_) => "<unavailable>".to_string(),
+            };
+            out.push_str(&format!(";   {prop}{ro} = {val_str}\n"));
+        }
+    }
+    if include_methods {
+        out.push_str("; Methods supported:\n");
+        for &m in KNOWN_METHODS {
+            let upper = m.to_ascii_uppercase();
+            if vlax_method_applicable_p(br, handle, &upper) {
+                out.push_str(&format!(";   {m}\n"));
+            }
+        }
+    }
+    Ok(out)
 }
 
 pub(crate) fn collection_index(val: &Value) -> Result<usize, LispError> {

@@ -79,8 +79,11 @@ impl<'a> ResourceCounter<'a> {
             .sum()
     }
 
-    pub(super) fn text(&mut self, text: &'a [super::text_gpu::TextGpu]) -> u64 {
-        text.iter()
+    pub(super) fn text(
+        &mut self,
+        text: impl IntoIterator<Item = &'a super::text_gpu::TextGpu>,
+    ) -> u64 {
+        text.into_iter()
             .map(|text| self.buffer(&text.vertex_buffer))
             .sum()
     }

@@ -1830,15 +1830,16 @@ fn a_shaded_viewport_plots_as_its_raster_instead_of_vector_triangles() {
         scene,
         false,
         None,
-        vec![(
-            shaded,
-            crate::scene::PlotImage {
+        vec![crate::app::control::ShadedViewportPlot {
+            handle: shaded,
+            image: crate::scene::PlotImage {
                 image,
                 clips: Vec::new(),
                 raster_fade: 0,
                 region_adjustments: None,
             },
-        )],
+            edges: Vec::new(),
+        }],
     );
     assert_eq!(raster.images.len(), vector.images.len() + 1, "the raster joins the images");
     assert!(solid_wires(&raster) > 0, "the wireframe viewport still plots the solid");
@@ -1887,4 +1888,206 @@ fn the_raster_edge_band_is_painted_and_the_inside_kept() {
     assert_eq!(at(8, 4), 255);
     assert_eq!(at(2, 2), 0);
     assert_eq!(at(7, 5), 0);
+}
+
+/// A layout with a 20 × 20 × 10 box seen at an angle through one
+/// shaded-with-edges viewport, and that viewport.
+fn shaded_box_sheet(mode: document::entities::ViewportRenderMode) -> (OpenCADStudio, document::Handle) {
+    use document::entities::Solid3D;
+    use document::EntityType;
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    let body = crate::scene::model::solid_model::box_solid([0.0, 0.0, 5.0], 20.0, 20.0, 10.0)
+        .expect("kernel box");
+    let sat = crate::scene::convert::acis_export::solid_to_sat(&body).expect("sat");
+    let mut solid = Solid3D::new();
+    solid.set_sat_document(&sat);
+    app.tabs[i].scene.add_entity(EntityType::Solid3D(solid));
+    let _ = app.update(Message::Layout(LayoutMsg::Switch("Layout1".into())));
+    let scene = &mut app.tabs[i].scene;
+    let mut viewport = document::entities::Viewport::new();
+    viewport.center = document::types::Vector3::new(150.0, 105.0, 0.0);
+    viewport.width = 100.0;
+    viewport.height = 80.0;
+    viewport.id = 2;
+    viewport.status = document::entities::ViewportStatusFlags::default_on();
+    viewport.view_target = document::types::Vector3::new(0.0, 0.0, 5.0);
+    // Not an isometric: there the hidden corner falls on the near one.
+    let (dx, dy, dz) = (1.0f64, -2.0, 1.5);
+    let length = (dx * dx + dy * dy + dz * dz).sqrt();
+    viewport.view_direction = document::types::Vector3::new(dx / length, dy / length, dz / length);
+    viewport.view_height = 60.0;
+    viewport.render_mode = mode;
+    viewport.shade_plot_mode = 0;
+    let handle = scene
+        .session
+        .document
+        .add_entity_to_layout(EntityType::Viewport(Box::new(viewport)), "Layout1")
+        .unwrap();
+    scene.notify_viewport_changed(handle);
+    scene.bump_entities(&[(handle, crate::scene::ChangeKind::Added)]);
+    (app, handle)
+}
+
+/// Distance on the sheet from `point` to the nearest segment of `wires`.
+fn nearest_edge(wires: &[crate::scene::WireModel], point: [f64; 2]) -> f64 {
+    let mut best = f64::INFINITY;
+    for wire in wires {
+        let points: Vec<[f64; 2]> = (0..wire.points.len())
+            .map(|i| {
+                let low = wire.points_low.get(i).unwrap_or([0.0; 3]);
+                [
+                    f64::from(wire.points[i][0]) + f64::from(low[0]),
+                    f64::from(wire.points[i][1]) + f64::from(low[1]),
+                ]
+            })
+            .collect();
+        for pair in points.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            if !(a[0].is_finite() && b[0].is_finite()) {
+                continue;
+            }
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let length2 = dx * dx + dy * dy;
+            let t = if length2 > 0.0 {
+                (((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) / length2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            best = best.min((point[0] - a[0] - t * dx).hypot(point[1] - a[1] - t * dy));
+        }
+    }
+    best
+}
+
+/// The midpoints of the box's twelve edges on the sheet, the three that
+/// meet at its far bottom corner (hidden from this view) last.
+fn box_edge_midpoints(app: &OpenCADStudio, viewport: document::Handle) -> Vec<[f64; 2]> {
+    let scene = &app.tabs[app.active_tab].scene;
+    let found = scene.shaded_plot_edges(viewport).expect("viewport edges");
+    let rect = [100.0, 65.0, 200.0, 145.0];
+    let projection = crate::scene::plot_edges::EdgeProjection::new(&found.camera, rect, 1.0, rect[3]);
+    let corner = |x: f64, y: f64, z: f64| glam::DVec3::new(x, y, z);
+    // The view looks from +x, -y, +z: the corner (-10, 10, 0) is hidden.
+    let visible = [
+        (corner(-10.0, -10.0, 10.0), corner(10.0, -10.0, 10.0)),
+        (corner(10.0, -10.0, 10.0), corner(10.0, 10.0, 10.0)),
+        (corner(10.0, 10.0, 10.0), corner(-10.0, 10.0, 10.0)),
+        (corner(-10.0, 10.0, 10.0), corner(-10.0, -10.0, 10.0)),
+        (corner(-10.0, -10.0, 0.0), corner(-10.0, -10.0, 10.0)),
+        (corner(10.0, -10.0, 0.0), corner(10.0, -10.0, 10.0)),
+        (corner(10.0, 10.0, 0.0), corner(10.0, 10.0, 10.0)),
+        (corner(-10.0, -10.0, 0.0), corner(10.0, -10.0, 0.0)),
+        (corner(10.0, -10.0, 0.0), corner(10.0, 10.0, 0.0)),
+    ];
+    let hidden = [
+        (corner(-10.0, 10.0, 0.0), corner(10.0, 10.0, 0.0)),
+        (corner(-10.0, 10.0, 0.0), corner(-10.0, -10.0, 0.0)),
+        (corner(-10.0, 10.0, 0.0), corner(-10.0, 10.0, 10.0)),
+    ];
+    visible
+        .iter()
+        .chain(&hidden)
+        .map(|(a, b)| {
+            let at = projection.project((*a + *b) * 0.5).expect("in the viewport");
+            projection.paper(at.x, at.y)
+        })
+        .collect()
+}
+
+/// A shaded box plots its visible edges as vectors over its raster, and
+/// the edges behind its faces stay out: the depth of the render that drew
+/// the image hides them. Needs a GPU (a software one will do).
+#[test]
+fn a_shaded_box_plots_its_visible_edges_as_vectors_and_not_the_hidden_ones() {
+    use document::entities::ViewportRenderMode;
+    let (app, viewport) = shaded_box_sheet(ViewportRenderMode::GouraudShadedWithEdges);
+    let scene = &app.tabs[app.active_tab].scene;
+    let rasters = crate::app::control::shaded_viewport_rasters(scene, None, false, 150.0, true);
+    if rasters.is_empty() {
+        eprintln!("no GPU: the shaded viewport is not rasterized, nothing to check");
+        return;
+    }
+    assert_eq!(rasters.len(), 1);
+    let edges = &rasters[0].edges;
+    if !crate::app::control::gpu_reads_mesh_depth() {
+        assert!(edges.is_empty(), "no depth to hide the edges by, the raster plots alone");
+        eprintln!("the GPU does not read back depth (GL): no vector edges to check");
+        return;
+    }
+    assert!(!edges.is_empty(), "the box plots vector edges over its raster");
+    let midpoints = box_edge_midpoints(&app, viewport);
+    let (visible, hidden) = midpoints.split_at(9);
+    for (k, point) in visible.iter().enumerate() {
+        let distance = nearest_edge(edges, *point);
+        assert!(distance < 0.3, "visible edge {k} at {point:?} is {distance} mm from any vector");
+    }
+    for (k, point) in hidden.iter().enumerate() {
+        let distance = nearest_edge(edges, *point);
+        assert!(distance > 1.0, "hidden edge {k} at {point:?} plotted ({distance} mm away)");
+    }
+    // The edges lie over the image in the plot.
+    let content = super::plot_scene_content_with_rasters(scene, false, None, rasters);
+    let image_depth = content.images.last().expect("the raster").image.draw_depth;
+    assert!(content
+        .wires
+        .iter()
+        .filter(|wire| wire.wire.points.len() >= 2 && wire.draw_depth == image_depth)
+        .count()
+        >= 1);
+
+    // With the option off the raster plots alone, as before.
+    let alone = crate::app::control::shaded_viewport_rasters(scene, None, false, 150.0, false);
+    assert!(alone[0].edges.is_empty());
+}
+
+/// Where no depth can hide the edges, as in the X-Ray style with its
+/// see-through faces, the image keeps its own edges: it is the one plotted
+/// with the option off.
+#[test]
+fn a_see_through_shaded_viewport_keeps_the_edges_of_its_image() {
+    use document::entities::ViewportRenderMode;
+    use document::objects::ObjectType;
+    let (mut app, viewport) = shaded_box_sheet(ViewportRenderMode::GouraudShadedWithEdges);
+    let i = app.active_tab;
+    let scene = &mut app.tabs[i].scene;
+    let x_ray = scene
+        .session
+        .document
+        .objects
+        .iter()
+        .find_map(|(handle, object)| match object {
+            ObjectType::VisualStyle(style) if style.description == "X-Ray" => Some(*handle),
+            _ => None,
+        })
+        .expect("the X-Ray style of a new drawing");
+    if let Some(document::EntityType::Viewport(value)) = scene.session.document.get_entity_mut(viewport) {
+        value.visual_style_handle = x_ray;
+    }
+    scene.notify_viewport_changed(viewport);
+    let scene = &app.tabs[i].scene;
+    let asked = crate::app::control::shaded_viewport_rasters(scene, None, false, 150.0, true);
+    if asked.is_empty() {
+        eprintln!("no GPU: the shaded viewport is not rasterized, nothing to check");
+        return;
+    }
+    assert!(asked[0].edges.is_empty(), "see-through faces hide no edges");
+    let off = crate::app::control::shaded_viewport_rasters(scene, None, false, 150.0, false);
+    assert!(
+        asked[0].image.image.pixels == off[0].image.image.pixels,
+        "the image lost its own edges"
+    );
+}
+
+/// A shaded style without edges plots none: the edges follow the screen.
+#[test]
+fn a_shaded_viewport_without_edges_plots_no_vector_edges() {
+    use document::entities::ViewportRenderMode;
+    let (app, _) = shaded_box_sheet(ViewportRenderMode::GouraudShaded);
+    let scene = &app.tabs[app.active_tab].scene;
+    let rasters = crate::app::control::shaded_viewport_rasters(scene, None, false, 150.0, true);
+    if let Some(raster) = rasters.first() {
+        assert!(raster.edges.is_empty());
+    }
 }

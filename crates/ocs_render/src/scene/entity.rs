@@ -2018,7 +2018,7 @@ impl Scene {
         annotation_scale_handle: Option<Handle>,
         viewport: Option<Handle>,
         hatch_bg: [f32; 4],
-        depth_map: &HashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
         tint_selected: bool,
     ) -> (Option<HatchModel>, HatchModel) {
         let contextual = self.session.document.get_entity(handle).map(|entity| {
@@ -4465,6 +4465,7 @@ impl Scene {
     /// What a blank document gets on top of the codec's defaults: the
     /// standard linetypes and a compatible page setup on every paper layout.
     pub fn populate_new_drawing_defaults(&mut self) {
+        self.session.document.header.fingerprint_guid = crate::scene::block_authoring::new_guid();
         // Metric before the linetypes go in: they take the drawing's sizes.
         self.session.document.header.measurement = 1;
         crate::catalog::linetypes::populate_document(&mut self.session.document);

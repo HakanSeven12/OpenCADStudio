@@ -163,13 +163,28 @@ fn record<'a>(entity: &'a EntityType, kind: &str) -> Option<Reader<'a>> {
     let EntityType::Insert(_) = entity else {
         return None;
     };
+    kept(entity, kind)
+}
+
+/// `entity`'s record of these tools (a reference's or a drawing record's
+/// that keeps one), its kind checked, ready to read past the kind.
+fn kept<'a>(entity: &'a EntityType, kind: &str) -> Option<Reader<'a>> {
     let mut r = Reader(values_of(entity)?.iter());
     (r.string()? == kind).then_some(r)
 }
 
 /// The link a grading reference keeps (`None` when `entity` is not one).
 pub fn link_of(entity: &EntityType) -> Option<Link> {
-    let mut r = record(entity, GRADING)?;
+    link_in(record(entity, GRADING)?)
+}
+
+/// The link a grading record keeps (see [`write_real_gradings`]).
+fn record_link_of(entity: &EntityType) -> Option<Link> {
+    tie::arch(entity).filter(|a| a.dxf_name == "AECC_GRADING")?;
+    link_in(kept(entity, GRADING)?)
+}
+
+fn link_in(mut r: Reader<'_>) -> Option<Link> {
     let (footprint, group, criteria) = (r.handle()?, r.handle()?, r.string()?);
     let (kind, surface, value) = (r.integer()?, r.handle()?, r.real()?);
     let (cut_grade, fill_grade, grade) = (r.real()?, r.real()?, r.real()?);
@@ -1625,8 +1640,7 @@ pub fn write_real_gradings(document: &mut Document) {
 pub fn adopt_real_gradings(document: &mut Document) {
     let records: Vec<(Handle, Link, String)> = document
         .entities()
-        .filter(|e| tie::arch(e).is_some_and(|a| a.dxf_name == "AECC_GRADING"))
-        .filter_map(|e| link_of(e).map(|l| (e.common().handle, l, e.common().layer.clone())))
+        .filter_map(|e| record_link_of(e).map(|l| (e.common().handle, l, e.common().layer.clone())))
         .collect();
     for (real, link, layer) in records {
         let Some(record) = distance_record(document, &link, &layer) else { continue };

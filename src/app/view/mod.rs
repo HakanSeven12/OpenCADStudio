@@ -1811,6 +1811,22 @@ bg={bg_ms:.1}ms n={view_count}"
                 }
                 grips
             };
+            // The vertex Tab lit, whose object need not be selected: a click
+            // there takes it, so it shows as a hot grip.
+            let mut grips = grips;
+            if let Some(vertex) = self.lit_cycle_vertex(i).filter(|_| show_grips) {
+                grips.push(crate::ui::overlay::GripMarker {
+                    pos: vertex.screen,
+                    shape: crate::scene::model::object::GripShape::Square,
+                    is_hot: true,
+                    is_hovered: false,
+                    dir: None,
+                    is_plugin: false,
+                    is_authoring: false,
+                    is_dynamic: false,
+                    is_filled: false,
+                });
+            }
             // The frame of every selected CV spline and spline-fit 2D or 3D
             // polyline: its frame-vertex grips joined in order.
             let mut framed: Vec<document::Handle> = Vec::new();
@@ -3799,8 +3815,9 @@ bg={bg_ms:.1}ms n={view_count}"
                         .flatten()
                 };
                 if let Some(point) = cursor.filter(|&cursor| {
-                    self.status_ui.cycle_badge == Some((tab.id, cursor))
-                        || self.selection_cycle_holds(i, cursor)
+                    self.status_ui.cycle_hits.len() >= 2
+                        && (self.status_ui.cycle_point == Some((tab.id, cursor))
+                            || self.selection_cycle_holds(i, cursor))
                 }) {
                     let icon = iced::widget::svg::<Theme>(iced::widget::svg::Handle::from_memory(
                         include_bytes!("../../../assets/icons/status/selcycle.svg").as_slice(),

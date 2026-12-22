@@ -13649,6 +13649,8 @@ grading-cmd =
     .gr-slope-pattern-2 = 坡度型樣
     .gr-grading-style-2 = 整地型式
     .gr-select-surface = 選取曲面：
+    .gr-cut-fill-turn-read-only = Cut/fill turn (read only)
+    .gr-rows-selected = __ocs_fmt_0__ rows selected
 
 ui-text =
     .ucs-face-select-a-face-to-draw-on = UCS FACE  選取要繪製的面:

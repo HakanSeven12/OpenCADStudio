@@ -13642,6 +13642,8 @@ grading-cmd =
     .gr-slope-pattern-2 = Slope Pattern
     .gr-grading-style-2 = Grading Style
     .gr-select-surface = Select surface:
+    .gr-cut-fill-turn-read-only = Cut/fill turn (read only)
+    .gr-rows-selected = __ocs_fmt_0__ rows selected
 
 ui-text =
     .ucs-face-select-a-face-to-draw-on = UCS FACE  Select a face to draw on:

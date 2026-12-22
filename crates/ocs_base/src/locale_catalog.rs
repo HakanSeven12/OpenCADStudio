@@ -10351,6 +10351,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Slope Pattern" => Some(("grading-cmd", "gr-slope-pattern-2")),
         "Grading Style" => Some(("grading-cmd", "gr-grading-style-2")),
         "Select surface:" => Some(("grading-cmd", "gr-select-surface")),
+        "Cut/fill turn (read only)" => Some(("grading-cmd", "gr-cut-fill-turn-read-only")),
+        "{} rows selected" => Some(("grading-cmd", "gr-rows-selected")),
         "UCS FACE  Select a face to draw on:" => Some(("ui-text", "ucs-face-select-a-face-to-draw-on")),
         "UCS OBJECT  Select object to align UCS:" => Some(("ui-text", "ucs-object-select-object-to-align-ucs")),
         "Specify temporary OTRACK point:" => Some(("ui-text", "specify-temporary-otrack-point")),

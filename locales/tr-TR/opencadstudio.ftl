@@ -13576,6 +13576,8 @@ grading-cmd =
     .gr-slope-pattern-2 = Şev deseni
     .gr-grading-style-2 = Derecelendirme Stili
     .gr-select-surface = Yüzey seçin:
+    .gr-cut-fill-turn-read-only = Kazı/dolgu geçişi (salt okunur)
+    .gr-rows-selected = __ocs_fmt_0__ satır seçili
 
 ui-text =
     .ucs-face-select-a-face-to-draw-on = UCS FACE  Select a face to draw on:

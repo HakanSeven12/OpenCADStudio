@@ -1761,6 +1761,12 @@ impl OpenCADStudio {
                     "INSERT" => ElevationMsg::Insert,
                     "RELATIVE" => ElevationMsg::Relative(arg.into()),
                     "PICKRELATIVE" => ElevationMsg::PickRelative,
+                    // `GRADEAHEAD <row> <grade>` / `GRADEBACK <row> <grade>`: typed, then Enter.
+                    "GRADEAHEAD" | "GRADEBACK" => {
+                        let ahead = name == "GRADEAHEAD";
+                        self.on_elevation_editor(ElevationMsg::Grade(k, ahead, arg.split_once(' ').map_or("", |x| x.1).into()));
+                        ElevationMsg::GradeApply(k, ahead)
+                    }
                     _ => ElevationMsg::Unselect,
                 };
                 self.on_elevation_editor(m);
@@ -3157,6 +3163,9 @@ impl OpenCADStudio {
                 relative: relative.get(k).copied().flatten().map(|s| format!("{:.p$}{unit}", v[k].1.point.z - s)).unwrap_or_default(),
                 elevation_point: v[k].1.elevation_point,
                 vertex: v[k].2,
+                s: v[k].0,
+                z: v[k].1.point.z,
+                surface: relative.get(k).copied().flatten(),
             })
             .collect()
     }
@@ -3237,6 +3246,8 @@ impl OpenCADStudio {
             }
             // Measured: "Select Surface:".
             ElevationMsg::PickRelative => return self.grading_pick_start("relsurface"),
+            ElevationMsg::Grade(row, ahead, text) => return e.grade_edit = Some((row, ahead, text)),
+            ElevationMsg::GradeApply(row, ahead) => return self.elevation_grade(row, ahead),
             _ => {}
         }
         let Some((feature, v)) = self.elevation_vertices() else { return };
@@ -3336,6 +3347,40 @@ impl OpenCADStudio {
                 self.dialogs.grading_dialogs.elevations.selected.clear();
             }
             _ => return,
+        }
+        self.elevation_write(feature, &vertices);
+    }
+
+    /// A grade typed into row `row` (ahead, else back): the next (previous)
+    /// point that takes an elevation gets the one the grade gives from the
+    /// row; with that row among two or more picked, each picked row's in
+    /// turn, each from the elevation the one before gave it (measured).
+    fn elevation_grade(&mut self, row: usize, ahead: bool) {
+        let typed = self.dialogs.grading_dialogs.elevations.grade_edit.take().filter(|g| g.0 == row && g.1 == ahead);
+        let Some(g) = typed.and_then(|g| g.2.trim().trim_end_matches('%').trim().parse::<f64>().ok()) else { return };
+        let Some((feature, v)) = self.elevation_vertices() else { return };
+        let stations = self.elevation_stations();
+        let selected = &self.dialogs.grading_dialogs.elevations.selected;
+        let chained = stations.get(row).and_then(|x| x.2).is_some_and(|k| selected.len() > 1 && selected.contains(&k));
+        let mut rows: Vec<usize> = match chained {
+            true => (0..stations.len()).filter(|j| stations[*j].2.is_some_and(|k| selected.contains(&k))).collect(),
+            false => vec![row],
+        };
+        if !ahead {
+            rows.reverse();
+        }
+        let mut z: Vec<f64> = stations.iter().map(|x| x.1.point.z).collect();
+        let mut vertices: Vec<c3d::FeatureLineVertex> = v.iter().map(|x| x.1.clone()).collect();
+        for r in rows {
+            let next = match ahead {
+                true => (r + 1..stations.len()).find(|j| stations[*j].2.is_some()),
+                false => (0..r).rev().find(|j| stations[*j].2.is_some()),
+            };
+            let Some(j) = next else { continue };
+            z[j] = z[r] + g / 100.0 * (stations[j].0 - stations[r].0).abs();
+            if let Some(k) = stations[j].2.filter(|k| *k < vertices.len()) {
+                vertices[k].point.z = z[j];
+            }
         }
         self.elevation_write(feature, &vertices);
     }

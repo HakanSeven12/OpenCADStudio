@@ -63,7 +63,7 @@ A number box in a plugin's dialog, panel or table takes arithmetic (`=3/2`), but
 
 ### LISP
 
-The bundled OpenCAD LISP plugin loads and runs LISP routines (`.lsp` files) in the open drawing. Its commands are also on the **OpenCAD LISP** ribbon tab. It comes with the Windows installer (`.msi`), the Linux AppImage and the macOS app; the single-file Windows portable `.exe` carries no plugins, so LISP needs the installer there.
+The bundled OpenCAD LISP plugin loads and runs LISP routines (`.lsp` files) in the open drawing. Its commands are also on the **OpenCAD LISP** ribbon tab. It comes with the Windows installer (`.msi`), the Linux AppImage and the macOS app. On Windows you can also [make a portable copy with LISP](Installation#portable-windows-with-opencad-lisp) from the MSI without installing it.
 
 | Command | What it does |
 |---|---|

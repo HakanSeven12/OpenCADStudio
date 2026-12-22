@@ -431,25 +431,66 @@ impl OpenCADStudio {
         true
     }
 
-    /// A typed coordinate in world coordinates: read in the current UCS unless
-    /// it is starred, and added to `base` when it is relative (absolute when
-    /// there is no base).
+    /// The world point a typed coordinate stands for: read in the current UCS
+    /// unless it is starred, and added to `base` when it is relative (absolute
+    /// when there is no base). `None` when the text is no coordinate.
+    ///
+    /// Without a height of its own (`x,y`, `distance<angle`) the point lands
+    /// at ELEVATION, as a click does. Where the step asks for a displacement
+    /// the coordinate is a vector: it turns with the UCS axes, and neither
+    /// the UCS origin nor ELEVATION is added.
     pub(in crate::app) fn typed_coordinate_wcs(
         &self,
         i: usize,
-        coord: glam::DVec3,
-        kind: CoordKind,
+        text: &str,
         base: Option<glam::DVec3>,
-    ) -> glam::DVec3 {
+    ) -> Option<glam::DVec3> {
+        let (mut coord, kind) = parse_coord(text)?;
         let ucs = self.tabs[i]
             .active_ucs
             .as_ref()
             .filter(|_| !kind.is_world());
-        match (kind.is_relative(), base) {
-            // The offset turns with the UCS axes; the origin does not move it.
-            (true, Some(base)) => base + ucs.map_or(coord, |u| ucs_rotate_vec(coord, u)),
-            _ => ucs.map_or(coord, |u| ucs_to_wcs(coord, u)),
+        let vector = |v: glam::DVec3| ucs.map_or(v, |u| ucs_rotate_vec(v, u));
+        if let (true, Some(base)) = (kind.is_relative(), base) {
+            return Some(base + vector(coord));
         }
+        let displacement = self.tabs[i]
+            .active_cmd
+            .as_ref()
+            .and_then(|c| c.point_step_details())
+            .is_some_and(|c| c.takes_displacement());
+        if displacement {
+            return Some(vector(coord));
+        }
+        // ELEVATION is a height above the current UCS: a point along the
+        // world axes under another UCS has none.
+        let in_current_ucs = !kind.is_world() || self.tabs[i].active_ucs.is_none();
+        if in_current_ucs && crate::entities::entry::coord_leaves_height_open(text) {
+            coord.z = self.drafting_elevation(i);
+        }
+        Some(ucs.map_or(coord, |u| ucs_to_wcs(coord, u)))
+    }
+
+    /// Enter at the second point of an edit whose first point then is the
+    /// displacement: the second point that gives it. The first point counts by
+    /// its coordinates in the current UCS, without the height ELEVATION gave
+    /// it. `None` when that is the point itself, which the command handles.
+    pub(in crate::app) fn first_point_displacement(&self, i: usize) -> Option<glam::DVec3> {
+        let base = self.tabs[i]
+            .active_cmd
+            .as_ref()?
+            .point_step_details()?
+            .first_point_as_displacement()?;
+        let elevation = self.drafting_elevation(i);
+        if self.tabs[i].active_ucs.is_none() && elevation == 0.0 {
+            return None;
+        }
+        let ucs = self.tabs[i].ucs_xform();
+        let mut vector = ucs.to_ucs(base);
+        if (vector.z - elevation).abs() < 1e-9 {
+            vector.z = 0.0;
+        }
+        Some(base + ucs.vec_to_wcs(vector))
     }
 
     pub(in crate::app) fn try_direct_distance_entry(

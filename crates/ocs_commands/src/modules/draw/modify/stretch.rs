@@ -1379,6 +1379,15 @@ impl crate::command::PointStepDetails for StretchCommand {
     fn picks_base_point(&self) -> bool {
         matches!(self.step, Step::Base)
     }
+    fn takes_displacement(&self) -> bool {
+        matches!(self.step, Step::Displacement)
+    }
+    fn first_point_as_displacement(&self) -> Option<DVec3> {
+        match self.step {
+            Step::Target { base } => Some(base),
+            _ => None,
+        }
+    }
 }
 
 impl crate::command::ModifierKeys for StretchCommand {

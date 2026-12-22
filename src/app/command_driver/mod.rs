@@ -96,6 +96,8 @@ mod property_match;
 mod solid3d;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod typed_coordinate_tests;
 mod text_edit;
 mod transform;
 mod utilities;

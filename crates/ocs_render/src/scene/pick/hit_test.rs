@@ -2948,7 +2948,7 @@ pub fn hatch_hits_all(
     eye: glam::DVec3,
     bounds: Rectangle,
     aperture_px: f32,
-    draw_depth: &HashMap<u64, [f32; 2]>,
+    draw_depth: &crate::scene::slot_table::DrawDepthMap,
 ) -> Vec<Handle> {
     let mut hits: Vec<Handle> = hatches
         .iter()
@@ -2968,7 +2968,7 @@ pub fn insert_hatch_hits_all(
     eye: glam::DVec3,
     bounds: Rectangle,
     aperture_px: f32,
-    draw_depth: &HashMap<u64, [f32; 2]>,
+    draw_depth: &crate::scene::slot_table::DrawDepthMap,
     candidate_handles: Option<&HashSet<Handle>>,
 ) -> Vec<Handle> {
     let mut hits: Vec<Handle> = insert_hatches
@@ -3033,7 +3033,7 @@ fn front_most(
 }
 
 /// The fill drawn later is the greater one.
-fn draw_order(a: Handle, b: Handle, draw_depth: &HashMap<u64, [f32; 2]>) -> std::cmp::Ordering {
+fn draw_order(a: Handle, b: Handle, draw_depth: &crate::scene::slot_table::DrawDepthMap) -> std::cmp::Ordering {
     let depth = |handle: Handle| draw_depth.get(&handle.value()).copied().unwrap_or([0.0; 2]);
     let (da, db) = (depth(a), depth(b));
     da[0]

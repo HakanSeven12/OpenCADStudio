@@ -214,7 +214,7 @@ impl<K: SlotKey, V> SlotTable<K, V> {
             let mut left = page.mask;
             let mut mask = page.mask;
             page.values.retain_mut(|value| {
-                let bit = left.isolate_lowest_one();
+                let bit = left & left.wrapping_neg();
                 left &= !bit;
                 let slot = (index << PAGE_BITS) | u64::from(bit.trailing_zeros());
                 let kept = keep(&K::from_slot(slot), value);

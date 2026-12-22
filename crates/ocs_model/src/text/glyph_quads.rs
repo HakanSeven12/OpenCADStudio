@@ -159,17 +159,13 @@ fn layout_with(
     let mut decos: Vec<(f32, f32, f32)> = Vec::new(); // (start_x, end_x, y)
 
     // Same token walk as `tessellate_text_run` (LFF branch): DXF `%%` specials
-    // resolve to glyphs, spaces/missing advance the pen, decoration toggles
+    // resolve to glyphs, spaces advance the pen, decoration toggles
     // open/close underline / overline / strikethrough runs.
     for tok in tokenize_run(text) {
         let ch = match tok {
             Tok::Glyph(c) => c,
             Tok::Space => {
                 cursor_x += face.word_spacing();
-                continue;
-            }
-            Tok::Missing => {
-                cursor_x += 6.0 + face.letter_spacing() * tracking;
                 continue;
             }
             Tok::Deco(deco, op) => {

@@ -19,6 +19,8 @@
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use std::sync::{Mutex, OnceLock};
 
+use crate::text::signs::{Sign, Signs};
+
 // ── Embedded fonts ─────────────────────────────────────────────────────────
 
 /// Every LibreCAD LFF font, keyed by its file stem (lower-case). Registered
@@ -582,7 +584,7 @@ pub fn get_font(name: &str) -> &'static Font {
 // ── Run tokenizer ────────────────────────────────────────────────────────────
 
 /// Decoration line a token toggles.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Deco {
     Under,
     Over,
@@ -590,7 +592,7 @@ pub enum Deco {
 }
 
 /// How a decoration token changes state. `\L`/`\O`/`\K` turn on (idempotent),
-/// `\l`/`\o`/`\k` turn off; `%%u`/`%%o` flip.
+/// `\l`/`\o`/`\k` turn off; `%%u`/`%%o`/`%%k` flip.
 #[derive(Clone, Copy)]
 pub enum Op {
     On,
@@ -600,120 +602,48 @@ pub enum Op {
 
 /// One unit of a text run after inline-code resolution. Shared by the stroke
 /// (LFF) and shaped (TTF) renderers so both interpret the DXF inline grammar
-/// — `\L…\l` decorations and `%%` specials — identically.
+/// — `\L…\l` decorations and `%%` signs — identically.
 pub enum Tok {
-    /// A renderable character (DXF `%%d`/`%%p`/`%%c`/`%%nnn` already resolved).
+    /// A renderable character, that of a `%%` sign included.
     Glyph(char),
     /// A literal space.
     Space,
-    /// A `%%nnn` escape with fewer than three digits — advances like a missing
-    /// glyph without drawing anything.
-    Missing,
     /// A decoration toggle.
     Deco(Deco, Op),
 }
 
-/// Resolve a run's inline codes into a flat token stream. Mirrors the original
-/// inline parser in `tessellate_text_run` exactly (verified by the golden test).
+/// Resolve a run's inline codes into a flat token stream.
 pub fn tokenize_run(text: &str) -> Vec<Tok> {
-    let mut toks = Vec::new();
-    let mut chars = text.chars().peekable();
-    while let Some(ch) = chars.next() {
-        // A direction mark only steers shaping; it draws nothing.
-        if ch == crate::text::ttf_glyph::LRM {
+    let mut toks = Vec::with_capacity(text.len());
+    let mut rest = Signs(text);
+    loop {
+        if let Some((deco, op)) = decoration_code(rest.0) {
+            rest.0 = &rest.0[2..];
+            toks.push(Tok::Deco(deco, op));
             continue;
         }
-        if ch == '\\' {
-            match chars.peek().copied() {
-                Some('L') => {
-                    chars.next();
-                    toks.push(Tok::Deco(Deco::Under, Op::On));
-                    continue;
-                }
-                Some('l') => {
-                    chars.next();
-                    toks.push(Tok::Deco(Deco::Under, Op::Off));
-                    continue;
-                }
-                Some('O') => {
-                    chars.next();
-                    toks.push(Tok::Deco(Deco::Over, Op::On));
-                    continue;
-                }
-                Some('o') => {
-                    chars.next();
-                    toks.push(Tok::Deco(Deco::Over, Op::Off));
-                    continue;
-                }
-                Some('K') => {
-                    chars.next();
-                    toks.push(Tok::Deco(Deco::Strike, Op::On));
-                    continue;
-                }
-                Some('k') => {
-                    chars.next();
-                    toks.push(Tok::Deco(Deco::Strike, Op::Off));
-                    continue;
-                }
-                _ => {}
-            }
-        }
-
-        if ch == '%' && chars.peek() == Some(&'%') {
-            chars.next();
-            match chars.peek().map(|c| c.to_ascii_lowercase()) {
-                Some('d') => {
-                    chars.next();
-                    toks.push(Tok::Glyph('°'));
-                }
-                Some('p') => {
-                    chars.next();
-                    toks.push(Tok::Glyph('±'));
-                }
-                Some('c') => {
-                    chars.next();
-                    toks.push(Tok::Glyph('⌀'));
-                }
-                Some('%') => {
-                    chars.next();
-                    toks.push(Tok::Glyph('%'));
-                }
-                Some('u') => {
-                    chars.next();
-                    toks.push(Tok::Deco(Deco::Under, Op::Toggle));
-                }
-                Some('o') => {
-                    chars.next();
-                    toks.push(Tok::Deco(Deco::Over, Op::Toggle));
-                }
-                Some(d) if d.is_ascii_digit() => {
-                    let mut digits = String::with_capacity(3);
-                    for _ in 0..3 {
-                        match chars.peek() {
-                            Some(&c) if c.is_ascii_digit() => digits.push(chars.next().unwrap()),
-                            _ => break,
-                        }
-                    }
-                    if digits.len() == 3 {
-                        if let Some(c) = digits.parse::<u32>().ok().and_then(char::from_u32) {
-                            toks.push(Tok::Glyph(c));
-                        }
-                    } else {
-                        toks.push(Tok::Missing);
-                    }
-                }
-                _ => {}
-            }
-            continue;
-        }
-
-        toks.push(if ch == ' ' {
-            Tok::Space
-        } else {
-            Tok::Glyph(ch)
+        toks.push(match rest.next() {
+            None => return toks,
+            Some(Sign::Line(deco)) => Tok::Deco(deco, Op::Toggle),
+            // A direction mark only steers shaping; it draws nothing.
+            Some(Sign::Char(crate::text::ttf_glyph::LRM)) => continue,
+            Some(Sign::Char(' ')) => Tok::Space,
+            Some(Sign::Char(ch)) => Tok::Glyph(ch),
         });
     }
-    toks
+}
+
+/// The `\L`, `\l`, `\O`, `\o`, `\K` or `\k` that `text` starts with.
+fn decoration_code(text: &str) -> Option<(Deco, Op)> {
+    Some(match text.as_bytes() {
+        [b'\\', b'L', ..] => (Deco::Under, Op::On),
+        [b'\\', b'l', ..] => (Deco::Under, Op::Off),
+        [b'\\', b'O', ..] => (Deco::Over, Op::On),
+        [b'\\', b'o', ..] => (Deco::Over, Op::Off),
+        [b'\\', b'K', ..] => (Deco::Strike, Op::On),
+        [b'\\', b'k', ..] => (Deco::Strike, Op::Off),
+        _ => return None,
+    })
 }
 
 // ── Text tessellation ───────────────────────────────────────────────────────
@@ -882,8 +812,8 @@ pub fn tessellate_text_run(
 
     let mut seg = String::new();
     for tok in &toks {
-        // TTF shaping batches consecutive glyphs; any break (space, missing,
-        // decoration toggle, end of run) flushes the buffer first so pen
+        // TTF shaping batches consecutive glyphs; any break (decoration
+        // toggle, end of run) flushes the buffer first so pen
         // positions stay correct for decorations.
         if shaping_family.is_some() && !matches!(tok, Tok::Glyph(_) | Tok::Space) {
             flush_ttf(&mut seg, &mut cursor_x, &mut out, &mut fill_tris);
@@ -908,7 +838,6 @@ pub fn tessellate_text_run(
             }
             Tok::Space if shaping_family.is_some() => seg.push(' '),
             Tok::Space => cursor_x += face.word_spacing(),
-            Tok::Missing => cursor_x += 6.0 + face.letter_spacing() * tracking,
             Tok::Deco(deco, op) => {
                 let (slot, y) = match deco {
                     Deco::Under => (&mut underline, UNDER_Y),

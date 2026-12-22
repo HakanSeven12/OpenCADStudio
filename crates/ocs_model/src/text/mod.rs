@@ -10,6 +10,7 @@ pub mod lff;
 pub mod sdf_atlas;
 pub mod shape_files;
 pub mod shx;
+pub mod signs;
 pub mod sysfont;
 pub mod ttf_glyph;
 pub mod web_font;

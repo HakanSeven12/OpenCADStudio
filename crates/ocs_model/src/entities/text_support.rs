@@ -4,6 +4,7 @@ use document::Document;
 use crate::display::render_entity::{GlyphRun, TextStroke};
 use crate::text::font_face::Face;
 use crate::text::lff;
+use crate::text::signs::{Sign, Signs};
 
 /// A font reference a drawing holds — a style's font file, or an inline `\f`
 /// code — turned into an installed family.
@@ -379,75 +380,14 @@ pub fn text_char_cells(
         .collect()
 }
 
-/// Expand DXF `%%x` special-character sequences that appear in both TEXT and MTEXT values:
-/// - `%%d` / `%%D` → `°`
-/// - `%%p` / `%%P` → `±`
-/// - `%%c` / `%%C` → `∅` (U+2205, the native diameter sign)
-/// - `%%u` / `%%U` → underline toggle (stripped — not renderable with stroke fonts)
-/// - `%%o` / `%%O` → overline toggle (stripped)
-/// - `%%%%` → `%`
-/// - `%%nnn` (3 decimal digits) → Unicode scalar `nnn`
-/// Any unrecognised `%%x` is passed through unchanged.
+/// The characters a TEXT value spells, its `%%` signs read and the lines along
+/// them left out.
 pub fn resolve_dxf_special_chars(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut chars = s.chars().peekable();
-
-    while let Some(c) = chars.next() {
-        if c != '%' || chars.peek() != Some(&'%') {
-            out.push(c);
-            continue;
-        }
-        chars.next(); // consume second '%'
-        match chars.peek().map(|c| c.to_ascii_lowercase()) {
-            Some('d') => {
-                chars.next();
-                out.push('°');
-            }
-            Some('p') => {
-                chars.next();
-                out.push('±');
-            }
-            Some('c') => {
-                chars.next();
-                out.push('∅');
-            }
-            Some('u') | Some('o') => {
-                chars.next();
-            } // toggle codes — strip silently
-            Some('%') => {
-                chars.next();
-                out.push('%');
-            }
-            Some(d) if d.is_ascii_digit() => {
-                let mut digits = String::with_capacity(3);
-                for _ in 0..3 {
-                    match chars.peek() {
-                        Some(&ch) if ch.is_ascii_digit() => {
-                            digits.push(chars.next().unwrap());
-                        }
-                        _ => break,
-                    }
-                }
-                if digits.len() == 3 {
-                    if let Ok(n) = digits.parse::<u32>() {
-                        if let Some(ch) = char::from_u32(n) {
-                            out.push(ch);
-                            continue;
-                        }
-                    }
-                }
-                out.push('%');
-                out.push('%');
-                out.push_str(&digits);
-            }
-            _ => {
-                out.push('%');
-                out.push('%');
-            }
-        }
-    }
-
-    out
+    let shown = |sign| match sign {
+        Sign::Char(ch) => Some(ch),
+        Sign::Line(_) => None,
+    };
+    Signs(s).filter_map(shown).collect()
 }
 
 // ──────────────────────────────────────────────────────────────────────────

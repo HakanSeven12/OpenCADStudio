@@ -728,6 +728,7 @@ common =
     .menu-edit-spline = Edytuj splajn
     .menu-edit-polyline = Edytuj polilinię
     .menu-edit-hatch = Edytuj kreskowanie
+    .menu-generate-hatch-boundary = Utwórz granicę kreskowania
     .menu-edit-block-in-place = Edytuj blok w miejscu
     .menu-edit-xref-in-place = Edytuj odnośnik zewnętrzny w miejscu
     .menu-open-xref = Otwórz odnośnik zewnętrzny

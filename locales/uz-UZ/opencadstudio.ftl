@@ -728,6 +728,7 @@ common =
     .menu-edit-spline = Splaynni tahrirlaş
     .menu-edit-polyline = Poliçiziqni tahrirlaş
     .menu-edit-hatch = Ştrixni tahrirlaş
+    .menu-generate-hatch-boundary = Ştrix çegarasini yaratiş
     .menu-edit-block-in-place = Blokni joyida tahrirlaş
     .menu-edit-xref-in-place = Tashqi havolani joyida tahrirlash
     .menu-open-xref = Tashqi havolani ochish

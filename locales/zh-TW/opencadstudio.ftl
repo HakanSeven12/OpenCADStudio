@@ -728,6 +728,7 @@ common =
     .menu-edit-spline = 編輯雲形線
     .menu-edit-polyline = 編輯聚合線
     .menu-edit-hatch = 編輯填充線
+    .menu-generate-hatch-boundary = 產生填充線邊界
     .menu-edit-block-in-place = 在位編輯圖塊
     .menu-edit-xref-in-place = 在位編輯外部參考
     .menu-open-xref = 開啟外部參考

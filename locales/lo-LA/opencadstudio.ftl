@@ -728,6 +728,7 @@ common =
     .menu-edit-spline = ແກ້ໄຂ Spline
     .menu-edit-polyline = ແກ້ໄຂເສັ້ນຫຼາຍທ່ອນ
     .menu-edit-hatch = ແກ້ໄຂການຂີດລາຍ
+    .menu-generate-hatch-boundary = ສ້າງຂອບເຂດການຂີດລາຍ
     .menu-edit-block-in-place = ແກ້ໄຂບລັອກໃນທີ່
     .menu-edit-xref-in-place = ແກ້ໄຂການອ້າງອີງພາຍນອກໃນທີ່
     .menu-open-xref = ເປີດການອ້າງອີງພາຍນອກ

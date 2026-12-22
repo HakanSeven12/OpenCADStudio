@@ -710,6 +710,7 @@ common =
     .menu-edit-spline = Eğriyi Düzenle
     .menu-edit-polyline = Çoklu Çizgiyi Düzenle
     .menu-edit-hatch = Taramayı Düzenle
+    .menu-generate-hatch-boundary = Tarama Sınırı Oluştur
     .menu-edit-block-in-place = Bloğu Yerinde Düzenle
     .menu-edit-xref-in-place = Dış Referansı Yerinde Düzenle
     .menu-open-xref = Dış Referansı Aç

@@ -734,6 +734,7 @@ common =
     .menu-edit-spline = Upravit spline
     .menu-edit-polyline = Upravit křivku
     .menu-edit-hatch = Upravit šrafy
+    .menu-generate-hatch-boundary = Vytvořit hranici šraf
     .menu-edit-block-in-place = Upravit blok na místě
     .menu-edit-xref-in-place = Upravit externí referenci na místě
     .menu-open-xref = Otevřít externí referenci

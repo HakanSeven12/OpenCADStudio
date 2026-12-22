@@ -728,6 +728,7 @@ common =
     .menu-edit-spline = Sửa Spline
     .menu-edit-polyline = Sửa Polyline
     .menu-edit-hatch = Sửa Hatch
+    .menu-generate-hatch-boundary = Tạo đường biên Hatch
     .menu-edit-block-in-place = Sửa khối tại chỗ
     .menu-edit-xref-in-place = Sửa tham chiếu ngoài tại chỗ
     .menu-open-xref = Mở tham chiếu ngoài

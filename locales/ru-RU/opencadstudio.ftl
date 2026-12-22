@@ -733,6 +733,7 @@ common =
     .menu-edit-spline = Редактировать сплайн
     .menu-edit-polyline = Редактировать полилинию
     .menu-edit-hatch = Редактировать штриховку
+    .menu-generate-hatch-boundary = Создать границу штриховки
     .menu-edit-block-in-place = Редактировать блок на месте
     .menu-edit-xref-in-place = Редактировать внешнюю ссылку на месте
     .menu-open-xref = Открыть внешнюю ссылку

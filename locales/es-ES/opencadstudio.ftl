@@ -729,6 +729,7 @@ common =
     .menu-edit-spline = Editar spline
     .menu-edit-polyline = Editar polilínea
     .menu-edit-hatch = Editar sombreado
+    .menu-generate-hatch-boundary = Generar contorno de sombreado
     .menu-edit-block-in-place = Editar bloque in situ
     .menu-edit-xref-in-place = Editar refX in situ
     .menu-open-xref = Abrir refX

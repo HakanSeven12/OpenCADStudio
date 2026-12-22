@@ -6398,6 +6398,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Edit Xref In-place" => Some(("common", "menu-edit-xref-in-place")),
         "Open Xref" => Some(("common", "menu-open-xref")),
         "Edit Hatch" => Some(("common", "menu-edit-hatch")),
+        "Generate Hatch Boundary" => Some(("common", "menu-generate-hatch-boundary")),
         "Edit Polyline" => Some(("common", "menu-edit-polyline")),
         "Edit Spline" => Some(("common", "menu-edit-spline")),
         "Explode Text" => Some(("common", "menu-explode-text")),

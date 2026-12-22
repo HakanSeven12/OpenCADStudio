@@ -10351,6 +10351,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Slope Pattern" => Some(("grading-cmd", "gr-slope-pattern-2")),
         "Grading Style" => Some(("grading-cmd", "gr-grading-style-2")),
         "Select surface:" => Some(("grading-cmd", "gr-select-surface")),
+        "Select a Grading Criteria" => Some(("grading-cmd", "gr-select-a-grading-criteria")),
+        "The transition's end takes this criteria's values." => Some(("grading-cmd", "gr-the-transition-s-end-takes-this-criteria-s-values")),
         "UCS FACE  Select a face to draw on:" => Some(("ui-text", "ucs-face-select-a-face-to-draw-on")),
         "UCS OBJECT  Select object to align UCS:" => Some(("ui-text", "ucs-object-select-object-to-align-ucs")),
         "Specify temporary OTRACK point:" => Some(("ui-text", "specify-temporary-otrack-point")),

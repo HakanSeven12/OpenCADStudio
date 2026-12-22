@@ -612,9 +612,12 @@ impl CadCommand for CreateGradingCommand {
                         false => CmdResult::ReportError(crate::t!("Invalid option keyword.").into_owned()),
                     })
                 }
-                // ponytail: Criteria (another criteria for the end) is not
-                // written; its prompts are not measured.
-                "C" | "CRITERIA" if matches!(self.mode, Mode::Points(_)) => Some(CmdResult::ReportError(crate::tf!("{}: not yet implemented.", crate::t!("Criteria")).into_owned())),
+                // Measured: Criteria opens Select a Grading Criteria; OK or
+                // Cancel tells the criteria and asks the end again, the
+                // end's values then the criteria's own prompts.
+                "C" | "CRITERIA" if matches!(self.mode, Mode::Points(_)) => {
+                    Some(CmdResult::Dispatch(format!("{GRADING_TRANSITION} CR {:X} {} {}", self.footprint, self.side.x, self.side.y)))
+                }
                 _ => Some(CmdResult::ReportError(crate::t!("Point or option keyword required.").into_owned())),
             },
             Step::Length => match length(&typed).filter(|v| *v > 0.0) {

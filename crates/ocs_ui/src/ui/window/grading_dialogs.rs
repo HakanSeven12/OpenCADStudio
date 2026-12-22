@@ -328,6 +328,15 @@ pub struct CriteriaSetWindow {
     pub set: usize,
 }
 
+/// Select a Grading Criteria: Create Transition's criteria for the end
+/// (the sets with their criteria's names, the set and criteria chosen).
+#[derive(Debug, Clone)]
+pub struct EndCriteriaWindow {
+    pub sets: Vec<(String, Vec<String>)>,
+    pub set: usize,
+    pub criteria: usize,
+}
+
 /// Grading Criteria - <name>: a working copy of the criteria.
 #[derive(Debug, Clone)]
 pub struct CriteriaWindow {
@@ -553,6 +562,7 @@ pub enum GradingWindow {
     SelectSurface(SelectSurfaceWindow),
     Layer(LayerWindow),
     CriteriaSet(CriteriaSetWindow),
+    EndCriteria(EndCriteriaWindow),
     Criteria(CriteriaWindow),
     AutoBalance(AutoBalanceWindow),
     GradingProps(GradingPropsWindow),
@@ -601,6 +611,7 @@ impl GradingWindow {
             GradingWindow::Layer(w) if w.step.is_some() => t!("Object Layer").into_owned(),
             GradingWindow::Layer(_) => t!("Grading layer").into_owned(),
             GradingWindow::CriteriaSet(_) => t!("Select a Criteria Set").into_owned(),
+            GradingWindow::EndCriteria(_) => t!("Select a Grading Criteria").into_owned(),
             GradingWindow::Criteria(w) => crate::tf!("Grading Criteria - {}", w.criteria.name).into_owned(),
             GradingWindow::AutoBalance(_) => t!("Auto-Balance Volumes").into_owned(),
             GradingWindow::GradingProps(_) => t!("Grading Properties").into_owned(),
@@ -628,6 +639,7 @@ impl GradingWindow {
             GradingWindow::SelectGroup(_) => (420, 400),
             GradingWindow::SelectSurface(_) => (400, 330),
             GradingWindow::CriteriaSet(_) => (380, 260),
+            GradingWindow::EndCriteria(_) => (380, 320),
             GradingWindow::Criteria(_) => (560, 640),
             GradingWindow::AutoBalance(_) => (380, 230),
             GradingWindow::Flatten(_) => (380, 260),
@@ -678,6 +690,8 @@ pub enum GradingDialogMsg {
     OpenLayer,
     // Select a Criteria Set
     Set(String),
+    // Select a Grading Criteria (the set is `Set`)
+    EndCriteria(String),
     // Grading Criteria
     CriteriaName(String),
     CriteriaDescription(String),
@@ -871,6 +885,7 @@ pub fn view_window<'a>(w: &'a GradingWindow, sizing: crate::ui::modal::ModalSizi
             view_layer(w, sizing.height)
         }
         GradingWindow::CriteriaSet(w) => view_set(w, sizing.height),
+        GradingWindow::EndCriteria(w) => view_end_criteria(w, sizing.height),
         GradingWindow::Criteria(w) => view_criteria(w, sizing.height),
         GradingWindow::AutoBalance(w) => view_balance(w, sizing.height),
         GradingWindow::GradingProps(w) => view_grading_props(w, sizing.height),
@@ -1417,6 +1432,18 @@ fn view_set(w: &CriteriaSetWindow, h: Length) -> Element<'_, Message> {
     ]
     .spacing(10);
     column![body, Space::new().height(h), footer("set", Some(msg(GradingDialogMsg::Ok)))].spacing(10).into()
+}
+
+fn view_end_criteria(w: &EndCriteriaWindow, h: Length) -> Element<'_, Message> {
+    let sets: Vec<String> = w.sets.iter().map(|s| s.0.clone()).collect();
+    let names = w.sets.get(w.set).map(|s| s.1.clone()).unwrap_or_default();
+    let body = column![
+        heading(SET_ICON, t!("Select a Grading Criteria").into_owned(), t!("The transition's end takes this criteria's values.").into_owned()),
+        card(t!("Criteria set").into_owned(), choice(sets.get(w.set).cloned().unwrap_or_default(), sets, Some(GradingDialogMsg::Set))),
+        card(t!("Criteria").into_owned(), choice(names.get(w.criteria).cloned().unwrap_or_default(), names, Some(GradingDialogMsg::EndCriteria))),
+    ]
+    .spacing(10);
+    column![body, Space::new().height(h), footer("end_criteria", Some(msg(GradingDialogMsg::Ok)))].spacing(10).into()
 }
 
 fn view_balance(w: &AutoBalanceWindow, h: Length) -> Element<'_, Message> {

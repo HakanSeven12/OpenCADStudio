@@ -13649,6 +13649,8 @@ grading-cmd =
     .gr-slope-pattern-2 = 坡度型樣
     .gr-grading-style-2 = 整地型式
     .gr-select-surface = 選取曲面：
+    .gr-select-a-grading-criteria = Select a Grading Criteria
+    .gr-the-transition-s-end-takes-this-criteria-s-values = The transition's end takes this criteria's values.
 
 ui-text =
     .ucs-face-select-a-face-to-draw-on = UCS FACE  選取要繪製的面:

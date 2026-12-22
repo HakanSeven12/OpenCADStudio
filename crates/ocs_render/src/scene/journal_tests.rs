@@ -270,6 +270,36 @@ fn adding_an_entity_leaves_existing_draw_depths_alone() {
     );
 }
 
+/// A batch of additions (a paste, a plugin's import) goes to the end of the
+/// draw order one after another, like single additions, and moves no depth.
+#[test]
+fn a_batch_of_additions_leaves_existing_draw_depths_alone() {
+    use document::entities::Line;
+    use document::types::Vector3;
+
+    let lines = |count: i32| -> Vec<EntityType> {
+        (0..count)
+            .map(|x| {
+                let x = f64::from(x);
+                EntityType::Line(Line::from_points(Vector3::new(x, 0.0, 0.0), Vector3::new(x, 1.0, 0.0)))
+            })
+            .collect()
+    };
+    for count in [300, 500, 1_000] {
+        let mut scene = Scene::new();
+        scene.add_entities(lines(4));
+        scene.bump_geometry_no_blocks();
+        scene.draw_depth_map();
+        let generation = scene.draw_depth_generation();
+
+        let added = scene.add_entities(lines(count));
+        let depths = scene.draw_depth_map();
+        assert_eq!(scene.draw_depth_generation(), generation, "{count} additions spread the order again");
+        let depth = |handle: Handle| depths.get(&handle.value()).unwrap()[0];
+        assert!(added.windows(2).all(|pair| depth(pair[0]) < depth(pair[1])));
+    }
+}
+
 /// Additions that find no room left at the end of the draw order spread every
 /// depth again. The gathered fills, masks and pictures follow, or a picture
 /// put under a line covers it from then on.
@@ -318,7 +348,7 @@ fn fills_masks_and_pictures_follow_a_respread_draw_order() {
     };
     drawn(&scene);
     let generation = scene.draw_depth_generation();
-    scene.add_entities((0..2_000).map(|x| line(f64::from(x))).collect());
+    scene.add_entities((0..3_000).map(|x| line(f64::from(x))).collect());
     let after = drawn(&scene);
     let _ = std::fs::remove_dir_all(&folder);
 

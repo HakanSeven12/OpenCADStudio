@@ -8437,7 +8437,12 @@ impl Scene {
         let handed_out = stale_cache.is_some() || self.epochs.draw_depth_generation.get() != 0;
         let mut fallback = if stale_cache.is_some() { "journal" } else { "no-cache" };
         if let Some(mut cache) = stale_cache {
-            if let Some(deltas) = self.replay_spatial_changes_since(cache.epoch) {
+            if let Some(mut deltas) = self.replay_spatial_changes_since(cache.epoch) {
+                // The replay hands its changes over in no order. Taken out of
+                // order, a batch lands in the middle of itself: each addition
+                // halves the room left there, and a few hundred used it up
+                // and spread every depth again.
+                deltas.sort_unstable_by_key(|(handle, _)| handle.value());
                 if deltas
                     .iter()
                     .all(|(_, kind)| matches!(kind, ChangeKind::Modified))

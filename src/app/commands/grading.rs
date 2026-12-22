@@ -450,8 +450,8 @@ impl OpenCADStudio {
 
     /// The criteria picked in the tools is kept in the drawing (measured:
     /// written at once, the drawing is modified, and shown again when it
-    /// is opened). A drawing without the tools' settings keeps it in the
-    /// session only.
+    /// is opened). A drawing without the tools' settings gets them, as the
+    /// application makes them when the tools are first opened.
     fn grading_keep_criteria(&mut self) {
         let Some(record) = self.grading_doc().current().and_then(|c| c.record) else { return };
         let i = self.active_tab;
@@ -3102,8 +3102,13 @@ impl OpenCADStudio {
     /// Floats grading pallet `id` at `rect` (x, y, w, h) when no other
     /// floating pallet shown is under it; else below them while the
     /// workspace has room, else exactly over the first it meets: no part of
-    /// one is left peeking out behind another.
+    /// one is left peeking out behind another. It stays over the drawing:
+    /// right of the pallets docked on the left and left of those on the
+    /// right, whatever place it was last left at (a place kept from a
+    /// session whose left column was narrower would cover the column).
     fn grading_float(&mut self, id: PanelId, (x, mut y, mut w, mut h): (f32, f32, f32, f32)) {
+        let right = self.dock_workspace_size().0 - crate::ui::dock::DOCK_STRIP_W - self.dock_column_width(crate::app::config::DockSide::Right) - 12.0;
+        let x = x.min(right - w).max(self.grading_float_left());
         let others: Vec<crate::ui::dock::FloatPanel> = self.dock_ui.dock.floating.iter().filter(|f| f.id != id && self.dock_panel_visible(f.id)).copied().collect();
         let meets = |x: f32, y: f32, w: f32, h: f32| others.iter().find(|f| f.x < x + w && x < f.x + f.w && f.y < y + h && y < f.y + f.h).copied();
         let mut x = x;
@@ -3411,6 +3416,11 @@ impl OpenCADStudio {
             Err(e) => {
                 self.discard_last_undo_entry(i);
                 self.command_line.push_error(&e);
+                // A graded site's line is refused before anything changes;
+                // the editor says why its rows stay as they were.
+                if e.contains("the site is graded") {
+                    self.elevation_notice("This feature line's site is graded: changing it would rebuild its gradings, which is not supported yet. The change was not made.");
+                }
             }
         }
     }

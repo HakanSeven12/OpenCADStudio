@@ -20,13 +20,13 @@ use crate::ui::command_line::CommandLineMsg;
 
 /// The dynamic input angle box: an angular size in radians, in the drawing's
 /// angle unit unless the text names one (`45d30'`, `50g`, `0.5rad`).
-fn eval_dynamic_angle(text: &str) -> Option<f64> {
+pub(super) fn eval_dynamic_angle(text: &str) -> Option<f64> {
     crate::entities::common::parse_typed_angle(text)
 }
 
 /// A dynamic input length box (distance, X, Y, Z, width, height): a length
 /// in drawing units, unit names and arithmetic included (`2m`, `6'`).
-fn eval_dynamic_length(text: &str) -> Option<f64> {
+pub(super) fn eval_dynamic_length(text: &str) -> Option<f64> {
     crate::entities::common::parse_typed_length(text)
 }
 
@@ -69,99 +69,6 @@ impl OpenCADStudio {
         // direction is simply the way from one to the other.
         let dir = snap.world - origin;
         Some((origin, dir.try_normalize()?))
-    }
-    /// The fixed end of a LINE whose end grip is the only one being
-    /// stretched, or `None` for any other grip (middle grip, several hot
-    /// grips, centre lines and centre marks, whose grips sit elsewhere) and
-    /// for a line that leaves the UCS plane, where a length and an angle in
-    /// the plane don't describe it.
-    pub(in crate::app) fn line_end_grip_anchor(&self, i: usize) -> Option<glam::DVec3> {
-        let grip = self.tabs[i].active_grip.as_ref()?;
-        if grip.mode != crate::scene::pick::grip::GripEditMode::Stretch
-            || grip.rectangle_frame.is_some()
-            || grip.targets.len() != 1
-            || grip.grip_id > 1
-        {
-            return None;
-        }
-        let document::EntityType::Line(line) =
-            self.tabs[i].scene.session.document.get_entity(grip.handle)?
-        else {
-            return None;
-        };
-        let xdata = &line.common.extended_data;
-        if document::entities::CenterLineAssociation::read(xdata).is_some()
-            || document::entities::CenterMarkAssociation::read(xdata).is_some()
-        {
-            return None;
-        }
-        // The grabbed end follows the cursor during the drag; the other end
-        // has not moved.
-        let fixed = if grip.grip_id == 0 { line.end } else { line.start };
-        let fixed = glam::DVec3::new(fixed.x, fixed.y, fixed.z);
-        let along = self.tabs[i].ucs_xform().vec_to_ucs(grip.origin_world - fixed);
-        let length = along.length();
-        (length > 1e-12 && along.z.abs() <= length * 1e-9).then_some(fixed)
-    }
-
-    /// Where the hot end of a line goes for what is typed in its boxes
-    /// (length change, length, angle). A typed length alone keeps the line's
-    /// own direction: the cursor drifts a little after the click that picked
-    /// the grip up. A typed angle alone keeps the cursor's length.
-    fn line_end_grip_point(&self, i: usize) -> Option<glam::DVec3> {
-        use crate::command::DynRole;
-        let fixed = self.line_end_grip_anchor(i)?;
-        let origin = self.tabs[i].active_grip.as_ref()?.origin_world;
-        let typed = |role: DynRole| {
-            self.tabs[i]
-                .dyn_fields
-                .iter()
-                .find(|field| field.role == role)
-                .and_then(|field| field.buffer.as_deref())
-        };
-        let cursor = self.tabs[i].last_cursor_world;
-        let length = typed(DynRole::LengthChange)
-            .and_then(eval_dynamic_length)
-            .map(|change| fixed.distance(origin) + change)
-            .or_else(|| typed(DynRole::Distance).and_then(eval_dynamic_length));
-        let xf = self.tabs[i].ucs_xform();
-        let angle = typed(DynRole::Angle).and_then(|text| {
-            let value = eval_dynamic_angle(text)?;
-            let text = text.trim();
-            // As for every polar entry: a bare angle takes the cursor's side.
-            Some(if text.starts_with(['-', '+']) {
-                value
-            } else {
-                value.abs().copysign(xf.vec_to_ucs(cursor - fixed).y)
-            })
-        });
-        match (length, angle) {
-            (None, None) => Some(cursor),
-            (Some(length), None) => {
-                Some(fixed + (origin - fixed).try_normalize()? * length)
-            }
-            (length, Some(angle)) => {
-                let length = length.unwrap_or_else(|| fixed.distance(cursor));
-                let (sin, cos) = angle.sin_cos();
-                Some(fixed + xf.vec_to_wcs(glam::DVec3::new(cos, sin, 0.0) * length))
-            }
-        }
-    }
-
-    /// The length change and the length say the same thing: typing one
-    /// frees the other.
-    pub(in crate::app) fn release_other_length_field(&mut self, i: usize, typed: usize) {
-        use crate::command::DynRole;
-        let other = match self.tabs[i].dyn_fields[typed].role {
-            DynRole::LengthChange => DynRole::Distance,
-            DynRole::Distance => DynRole::LengthChange,
-            _ => return,
-        };
-        for field in &mut self.tabs[i].dyn_fields {
-            if field.role == other {
-                field.buffer = None;
-            }
-        }
     }
 
     /// Rebuild the active tab's dynamic-input field set to match what the
@@ -230,16 +137,11 @@ impl OpenCADStudio {
         });
 
         if let Some((origin, scalar_role)) = grip_input {
-            let line_anchor = self.line_end_grip_anchor(i);
-            let wanted_roles: Vec<crate::command::DynRole> = if line_anchor.is_some() {
-                // How much is added first, as the box at the cursor; then
-                // the line's whole length and its angle.
-                vec![
-                    crate::command::DynRole::LengthChange,
-                    crate::command::DynRole::Distance,
-                    crate::command::DynRole::Angle,
-                ]
-            } else if rectangle_frame.is_some() {
+            // The end of a line, a polyline's vertex: DYNDIGRIP's dimensions.
+            if self.sync_grip_dimensions(i) {
+                return;
+            }
+            let wanted_roles: Vec<crate::command::DynRole> = if rectangle_frame.is_some() {
                 vec![
                     crate::command::DynRole::Width,
                     crate::command::DynRole::Height,
@@ -270,9 +172,7 @@ impl OpenCADStudio {
                 self.tabs[i].dyn_active = 0;
             }
 
-            self.tabs[i].dyn_guide = if line_anchor.is_some() {
-                crate::command::DynGuide::PolarDim
-            } else if rectangle_frame.is_some() {
+            self.tabs[i].dyn_guide = if rectangle_frame.is_some() {
                 crate::command::DynGuide::RectSides
             } else if scalar_role.is_some() {
                 crate::command::DynGuide::Radius
@@ -281,7 +181,6 @@ impl OpenCADStudio {
             };
             self.tabs[i].dyn_anchor = rectangle_frame
                 .map(|frame| frame.0)
-                .or(line_anchor)
                 .or(Some(origin));
             self.tabs[i].dyn_ref = None;
             return;
@@ -501,11 +400,8 @@ impl OpenCADStudio {
         if fields.is_empty() {
             return None;
         }
-        if fields
-            .iter()
-            .any(|field| field.role == crate::command::DynRole::LengthChange)
-        {
-            return self.line_end_grip_point(i);
+        if self.grip_dimensions_shown(i) {
+            return self.grip_dimension_point(i);
         }
         let w = self.tabs[i].last_cursor_world;
         let base = self.tabs[i]
@@ -685,6 +581,9 @@ impl OpenCADStudio {
         let active = self.tabs[i]
             .dyn_active
             .min(self.tabs[i].dyn_fields.len() - 1);
+        if self.grip_dimension_comma(i, active) {
+            return;
+        }
         let comps: Vec<DynComponent> = self.tabs[i]
             .dyn_fields
             .iter()
@@ -699,16 +598,6 @@ impl OpenCADStudio {
                 x_field.buffer = cur_buf;
                 self.tabs[i].dyn_fields = vec![x_field, DynFieldEntry::new(DynComponent::Y)];
                 self.tabs[i].dyn_active = 1;
-            }
-            // A line's hot end: the same, with the offset measured from the
-            // grip, not from the line's other end.
-            ([DynComponent::Distance, DynComponent::Distance, DynComponent::Angle], 0 | 1) => {
-                let mut x_field = DynFieldEntry::new(DynComponent::X);
-                x_field.buffer = cur_buf;
-                self.tabs[i].dyn_fields = vec![x_field, DynFieldEntry::new(DynComponent::Y)];
-                self.tabs[i].dyn_active = 1;
-                self.tabs[i].dyn_anchor =
-                    self.tabs[i].active_grip.as_ref().map(|grip| grip.origin_world);
             }
             // Already cartesian X (first field) — just advance to Y.
             ([DynComponent::X, DynComponent::Y], 0)
@@ -808,11 +697,8 @@ impl OpenCADStudio {
                 component,
                 DynComponent::X | DynComponent::Y | DynComponent::Z
             )
-        }) || matches!(
-            comps.as_slice(),
-            [DynComponent::Distance, DynComponent::Angle]
-                | [DynComponent::Distance, DynComponent::Distance, DynComponent::Angle]
-        )
+        }) || comps == [DynComponent::Distance, DynComponent::Angle]
+            || self.grip_dimensions_shown(i)
     }
 
     /// Switch the current dynamic point entry between relative (`@`) and

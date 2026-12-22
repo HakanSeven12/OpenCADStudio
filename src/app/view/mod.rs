@@ -2812,25 +2812,16 @@ bg={bg_ms:.1}ms n={view_count}"
                         offset_from_center(project(height_center)?, 18.0),
                     ))
                 });
-            let length_change = tab
-                .active_grip
-                .as_ref()
-                .zip(tab.dyn_anchor)
-                .map(|(grip, fixed)| w.distance(fixed) - grip.origin_world.distance(fixed));
             let boxes: Vec<crate::ui::overlay::DynBox> = tab
                 .dyn_fields
                 .iter()
                 .enumerate()
+                .filter(|(idx, _)| self.dyn_box_visible(i, *idx))
                 .map(|(idx, f)| {
+                    let grip_change = self.grip_change_text(i, f.role, w);
                     let value = match (&f.buffer, live) {
                         (Some(b), _) => b.clone(),
-                        (None, _) if f.role == crate::command::DynRole::LengthChange => {
-                            let change = length_change.unwrap_or(0.0);
-                            // Rounding left over at the original length is 0.
-                            crate::entities::common::format_length(
-                                if change.abs() < 1e-9 { 0.0 } else { change },
-                            )
-                        }
+                        (None, _) if grip_change.is_some() => grip_change.unwrap_or_default(),
                         (None, _) if rectangle_values.is_some() => {
                             let (width, height) = rectangle_values.unwrap();
                             match f.role {

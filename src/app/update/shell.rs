@@ -960,10 +960,16 @@ impl OpenCADStudio {
                     .take(self.tabs.len())
                     .collect::<Vec<_>>();
                 for tab in order {
+                    let mut started = Vec::new();
                     let mut host = crate::app::plugin_host::HostSession::new(self, tab);
                     crate::plugin::external::with_manager(|mgr| {
-                        mgr.drain_requests(&mut host, &mut |_| {});
+                        mgr.drain_requests(&mut host, &mut |process, id| {
+                            started.push((std::sync::Arc::clone(process), id));
+                        });
                     });
+                    for (process, id) in started {
+                        self.start_requested_command(tab, &process, id);
+                    }
                 }
                 // API v13: process queued ChannelReady attach acks on the
                 // main thread — the manager lock is free here (the reader

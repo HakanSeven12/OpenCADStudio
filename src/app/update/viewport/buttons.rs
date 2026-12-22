@@ -105,6 +105,18 @@ impl OpenCADStudio {
         if self.review_note_card_press(i, p) {
             return Task::none();
         }
+        // While a command runs in a layout viewport, a click in another
+        // viewport makes that one current and keeps the command going, as
+        // Ctrl+R does (#5461).
+        if let Some(target) = self.viewport_to_switch_mid_command(i, p, (vw, vh)) {
+            self.tabs[i]
+                .scene
+                .selection
+                .borrow_mut()
+                .clear_left_selection_gesture();
+            self.viewport_switch_keeps_command = true;
+            return Task::done(Message::Space(SpaceMsg::EnterViewport(target)));
+        }
 
         if self.tabs[i].active_cmd.is_none() {
             if let Some((kind, references)) = self.constraint_glyph_under(i, p) {
@@ -844,6 +856,35 @@ impl OpenCADStudio {
     /// declares it there to give that point its own drag, such as moving one
     /// end of a block that stands for a straight element, where the entity
     /// grip would move the whole block.
+    /// The layout viewport a click at `p` (canvas pixels) moves to while a
+    /// command runs in model space through another one: none when the
+    /// click lands on the current viewport, or a selection window is open.
+    pub(in crate::app) fn viewport_to_switch_mid_command(
+        &self,
+        i: usize,
+        p: Point,
+        canvas: (f32, f32),
+    ) -> Option<document::Handle> {
+        let tab = &self.tabs[i];
+        if tab.active_cmd.is_none() || tab.scene.session.current_layout == "Model" {
+            return None;
+        }
+        let current = tab.scene.session.active_viewport?;
+        if tab.scene.selection.borrow().gesture.box_anchor.is_some() {
+            return None;
+        }
+        let inside_current = tab
+            .scene
+            .viewport_screen_rect(current, canvas)
+            .is_some_and(|r| p.x >= r.x && p.x <= r.x + r.width && p.y >= r.y && p.y <= r.y + r.height);
+        if inside_current {
+            return None;
+        }
+        tab.scene
+            .viewport_at_screen_point(p.x, p.y, canvas)
+            .filter(|target| *target != current)
+    }
+
     fn plugin_grip_under(&self, i: usize, p: Point) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
         {

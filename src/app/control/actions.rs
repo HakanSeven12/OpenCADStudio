@@ -6460,7 +6460,10 @@ impl OpenCADStudio {
                         "plan" => None,
                         "section" | "elevation" => Some(crate::ifc_plan::preview::Vertical {
                             angle: req.get("angle").and_then(Value::as_f64).unwrap_or(0.0),
-                            reversed: req.get("reversed").and_then(Value::as_bool).unwrap_or(false),
+                            reversed: req
+                                .get("reversed")
+                                .and_then(Value::as_bool)
+                                .unwrap_or(false),
                             elevation: kind == "elevation",
                         }),
                         _ => return Err(failure("bad_argument", "Unknown IFC view")),

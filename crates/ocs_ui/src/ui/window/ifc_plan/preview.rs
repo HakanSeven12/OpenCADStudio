@@ -1026,7 +1026,11 @@ mod tests {
         d.height = "1.35".into();
         d.depth = "2.75".into();
         let original = d.elevations().unwrap();
-        let v = Vertical { angle: 62.5, reversed: true, elevation: false };
+        let v = Vertical {
+            angle: 62.5,
+            reversed: true,
+            elevation: false,
+        };
         d.direction(Some(v));
         d.height = "-0.25".into();
         d.depth = "4.20".into();

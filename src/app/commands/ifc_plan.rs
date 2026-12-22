@@ -363,7 +363,7 @@ impl OpenCADStudio {
                     return Task::none();
                 }
                 if state.vertical.is_some() && state.options.output == Output::Xref {
-                    state.error=Some(crate::tr!("ifc2plan","vertical-origin"));
+                    state.error = Some(crate::tr!("ifc2plan", "vertical-origin"));
                     return Task::none();
                 }
                 if state.options.output == Output::Xref && tab.ifccad_session.is_some() {
@@ -462,7 +462,9 @@ impl OpenCADStudio {
                             return full.into_plan(&model, &filename, elevation, depth)
                                 .map(std::sync::Arc::new);
                         }
-                        if vertical {return Err(crate::tr!("ifc2plan","failed"));}
+                        if vertical {
+                            return Err(crate::tr!("ifc2plan", "failed"));
+                        }
                         ifc_plan::cad_plan(&model, &filename, elevation, depth)
                             .map(std::sync::Arc::new)
                     },

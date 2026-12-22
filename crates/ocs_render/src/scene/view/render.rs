@@ -11,6 +11,7 @@ use iced::{Rectangle, Size};
 
 use std::sync::Arc;
 
+use crate::scene::WireSet;
 use crate::scene::convert::tess_util;
 use crate::scene::model::visual_style_model::{resolve_visual_style_handle, MeshVisualStyle};
 use crate::scene::pipeline::viewcube::{hover_id, VIEWCUBE_PX};
@@ -7203,7 +7204,7 @@ impl Scene {
         // read-only low-memory mode a Model view can use a padded region
         // instead. Both stamp a stable generation while their contents
         // match, so the GPU upload, Face3D split and SDF gather can be reused.
-        let (base_arc, wire_source) = if let Some(tile_idx) = inst.tile_idx {
+        let (source, wire_source): (WireSet, &str) = if let Some(tile_idx) = inst.tile_idx {
             let aspect = if full.height > 0.0 {
                 full.width / full.height
             } else {
@@ -7211,6 +7212,7 @@ impl Scene {
             };
             (
                 self.bounded_model_wires(&inst.camera, aspect)
+                    .map(WireSet::from)
                     .unwrap_or_else(|| {
                         self.model_tile_wires_arc(tile_idx, &inst.camera, aspect, full.height)
                     }),
@@ -7229,6 +7231,7 @@ impl Scene {
                 "viewport",
             )
         };
+        let WireSet { wires: base_arc, .. } = source;
         // Which source paid, and for how many wires: the four branches are
         // very different amounts of work and the cumulative stage line cannot
         // tell them apart.
@@ -9034,7 +9037,7 @@ impl Scene {
             return None;
         }
         // First: it rebuilds a dropped dependency index the hidden set needs.
-        let (base, gen, reached) = self.model_base_wires(None)?;
+        let (WireSet { wires: base, .. }, gen, reached) = self.model_base_wires(None)?;
         // A view whose set is left unstyled is compared with the unstyled
         // base: a view that draws the base itself needs no overlay.
         if restyle_overlay && (gen == view_content || Arc::ptr_eq(&base, all_wires)) {

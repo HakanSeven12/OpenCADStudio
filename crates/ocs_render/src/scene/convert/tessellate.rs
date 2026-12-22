@@ -1167,6 +1167,49 @@ pub fn tessellate(
     wires
 }
 
+/// The wire of a plain point ([`crate::entities::point::is_plain`]), all but
+/// its name and colours. Both the entity tessellation and the point table
+/// ([`crate::scene::point_table`]) take a point's shape from here, so there is
+/// one description of it.
+pub fn plain_point_wire(
+    location: [f64; 3],
+    dot: bool,
+    glyph: crate::entities::point::PointGlyph,
+    line_weight_px: f32,
+    world_per_pixel: Option<f32>,
+) -> WireModel {
+    let (render, marker) = crate::entities::point::plain_render(location, dot, glyph);
+    let points = match render.object {
+        RenderObject::Dot(position) => {
+            return dot_wire_model(
+                Default::default(),
+                WireModel::WHITE,
+                false,
+                position,
+                world_per_pixel,
+            );
+        }
+        RenderObject::Lines(points) => points,
+        _ => Vec::new(),
+    };
+    let (points, points_low) = points_to_ds(points);
+    WireModel {
+        point_marker: marker.map(Box::new),
+        line_weight_px,
+        geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
+            points: points.into(),
+            points_low: points_low.into(),
+            extras: crate::display::wire_model::WireExtras {
+                snap_pts: render.snap_pts,
+                ..Default::default()
+            }
+            .into_optional(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+}
+
 fn dot_wire_model(
     name: crate::display::wire_model::WireName,
     color: [f32; 4],
@@ -1231,6 +1274,19 @@ fn tessellate_wires(
     };
     let name = crate::display::wire_model::WireName::from_handle(handle);
     if let EntityType::Point(pt) = entity {
+        if crate::entities::point::is_plain(pt) {
+            let mut wire = plain_point_wire(
+                [pt.location.x, pt.location.y, pt.location.z],
+                crate::entities::point::always_dot(pt),
+                crate::entities::point::PointGlyph::of(document),
+                line_weight_px,
+                world_per_pixel,
+            );
+            wire.name = name;
+            wire.color = color;
+            wire.selected = selected;
+            return vec![wire];
+        }
         if let Some(position) = crate::entities::point::dot_location(pt, document) {
             return vec![dot_wire_model(name, color, selected, position, world_per_pixel)];
         }

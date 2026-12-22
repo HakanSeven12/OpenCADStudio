@@ -1949,7 +1949,7 @@ impl OpenCADStudio {
                 let wires = self.tabs[i].scene.hit_test_wires();
                 self.snapper.note_unsampled_move(
                     p,
-                    wires.as_slice(),
+                    wires.wires.as_slice(),
                     view_rot,
                     eye,
                     bounds,

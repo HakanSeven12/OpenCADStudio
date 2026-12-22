@@ -1903,6 +1903,7 @@ impl Scene {
         let wanted = |wire: &WireModel| only.is_none_or(|handles| {
             Self::handle_from_wire_name(&wire.name).is_some_and(|handle| handles.contains(&handle))
         });
+        let all = all.wires;
         let expanded;
         let wires: Vec<&WireModel> = match near {
             None => {

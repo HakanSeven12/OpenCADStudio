@@ -1102,6 +1102,7 @@ mod mission_m058_tests {
     fn drawn_outline(app: &OpenCADStudio, viewport: document::Handle) -> [f64; 4] {
         let wires = app.tabs[app.active_tab].scene.entity_wires_arc();
         let outline = wires
+            .wires
             .iter()
             .find(|wire| wire.name == viewport.value().to_string())
             .expect("the sheet outlines the viewport");

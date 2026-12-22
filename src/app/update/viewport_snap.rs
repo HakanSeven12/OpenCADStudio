@@ -185,6 +185,7 @@ impl OpenCADStudio {
             let wires: Vec<_> = self.tabs[i]
                 .scene
                 .whole_hit_test_wires()
+                .wires
                 .iter()
                 .filter(|wire| {
                     crate::scene::Scene::handle_from_wire_name(&wire.name) == Some(owner)

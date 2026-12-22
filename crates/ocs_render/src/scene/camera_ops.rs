@@ -2205,7 +2205,7 @@ impl Scene {
         } else {
             let wires = self.resident_wires_for(&self.view_spec(block, None, scale, None, None));
             let mut extents = WireExtents::default();
-            extents.add_wires(&self.session.document, None, &wires, &mut StubBounds::new());
+            extents.add_wires(&self.session.document, None, &wires.wires, &mut StubBounds::new());
             extents.total()
         };
         fold!(wire_bounds);
@@ -2381,7 +2381,7 @@ impl Scene {
         let built = allow_build.then(|| self.resident_wires_for(&self.view_spec(block, None, scale, None, None)));
         let sets = self.tessellation.resident_wire_sets.borrow();
         let set = match &built {
-            Some(wires) => sets.values().find(|set| Arc::ptr_eq(&set.wires, wires)),
+            Some(built) => sets.values().find(|set| Arc::ptr_eq(&set.wires, &built.wires)),
             None => sets
                 .values()
                 .filter(|set| set.block == block && set.unfiltered && set.epoch == epoch)
@@ -2389,7 +2389,7 @@ impl Scene {
         };
         let (wires, layout) = match (set, &built) {
             (Some(set), _) => (&set.wires, set.layout.as_ref()),
-            (None, Some(wires)) => (wires, None),
+            (None, Some(built)) => (&built.wires, None),
             (None, None) => return None,
         };
         let mut cache = self.caches.model_wire_extents.borrow_mut();

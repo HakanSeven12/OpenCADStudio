@@ -2662,6 +2662,7 @@ impl OpenCADStudio {
             let handle = self.tabs[i]
                 .scene
                 .whole_hit_test_wires()
+                .wires
                 .iter()
                 .filter_map(|w| crate::scene::Scene::handle_from_wire_name(&w.name))
                 .max_by_key(|h| h.value())

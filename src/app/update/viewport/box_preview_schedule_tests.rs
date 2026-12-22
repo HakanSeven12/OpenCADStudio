@@ -84,10 +84,10 @@ fn incremental_box_hits_match_full_pick_when_growing_shrinking_and_switching_mod
         .add_entity(document::EntityType::Hatch(Box::new(hatch)));
     let scene = &app.tabs[i].scene;
     let wires = scene.hit_test_wires();
-    let (epoch, source) = scene.interaction_index_build_key(&wires, 600.0).unwrap();
+    let (epoch, source) = scene.interaction_index_build_key(&wires.wires, 600.0).unwrap();
     scene.mark_interaction_index_pending(epoch, source);
-    let index = Arc::new(crate::scene::pick::interaction_index::InteractionIndex::build(&wires));
-    assert!(scene.install_prepared_interaction_index(epoch, source, Arc::downgrade(&wires), index));
+    let index = Arc::new(crate::scene::pick::interaction_index::InteractionIndex::build(&wires.wires));
+    assert!(scene.install_prepared_interaction_index(epoch, source, Arc::downgrade(&wires.wires), index));
 
     let anchor = Point::new(650.0, 480.0);
     app.tabs[i].scene.selection.borrow_mut().gesture.box_anchor = Some(anchor);

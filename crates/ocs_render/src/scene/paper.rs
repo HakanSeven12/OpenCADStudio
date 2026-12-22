@@ -294,14 +294,14 @@ impl Scene {
         let wires = self.paper_sheet_wires_arc();
         let (hatches, wipeouts, images) = self.paper_sheet_render_models_for_view(tint_selected);
         let sources = key
-            ^ (Arc::as_ptr(&wires) as usize as u64).rotate_left(11)
+            ^ (Arc::as_ptr(&wires.wires) as usize as u64).rotate_left(11)
             ^ (Arc::as_ptr(&hatches) as usize as u64).rotate_left(23)
             ^ (Arc::as_ptr(&wipeouts) as usize as u64).rotate_left(37)
             ^ (Arc::as_ptr(&images) as usize as u64).rotate_left(51);
         let known = self.caches.paper_sheet_split_cache.borrow().any_over.filter(|(k, _)| *k == sources);
         let any_over = known.map(|(_, any)| any).unwrap_or_else(|| {
             let entity_over = |e: &Option<Handle>| e.is_some_and(|h| split.is_over(h.value()));
-            let any = wires.iter().any(|w| split.is_over_name(&w.name))
+            let any = wires.wires.iter().any(|w| split.is_over_name(&w.name))
                 || hatches.iter().any(|h| entity_over(&h.entity))
                 || wipeouts.iter().any(|h| entity_over(&h.entity))
                 || images.iter().any(|i| entity_over(&i.entity));
@@ -1161,7 +1161,7 @@ impl Scene {
         &self,
         vp_handle: Handle,
         _screen_height_px: f32,
-    ) -> Arc<Vec<WireModel>> {
+    ) -> WireSet {
         use rustc_hash::FxHashSet as HSet;
 
         // The viewport's live zoom is camera magnification, not CANNOSCALE:
@@ -1180,7 +1180,7 @@ impl Scene {
         let scale_handle = self.viewport_scale_handle(vp_handle);
         self.tessellation.viewport_complex_lt
             .set(self.viewport_complex_lt(vp_handle, false));
-        let wires = self.resident_wires_for(&self.view_spec(
+        let WireSet { wires, points } = self.resident_wires_for(&self.view_spec(
             self.model_space_block_handle(),
             Some(self.viewport_annotation_multiplier(vp_handle)),
             scale_handle,
@@ -1201,7 +1201,7 @@ impl Scene {
             // leaves layers out must not be taken for one that shows them.
             self.tessellation.last_model_wire_gen.set(frozen_content_id(gen, sig));
         }
-        shown
+        WireSet::new(shown, points)
     }
 
     /// The edit that led the viewport's source set to `gen`, made fit for its
@@ -1621,7 +1621,7 @@ impl Scene {
         &self,
         vp_handle: Handle,
         screen_height_px: f32,
-    ) -> Arc<Vec<WireModel>> {
+    ) -> WireSet {
         self.model_wires_for_viewport(vp_handle, screen_height_px)
     }
 }

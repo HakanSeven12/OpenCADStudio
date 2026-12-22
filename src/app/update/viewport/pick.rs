@@ -839,7 +839,7 @@ impl OpenCADStudio {
             .then(|| {
                 self.tabs[i]
                     .scene
-                    .box_preview_interaction_index(&wires, bounds.height)
+                    .box_preview_interaction_index(&wires.wires, bounds.height)
             })
             .flatten();
         let cache = self.pointer_pulses.box_preview_cache.take();
@@ -858,7 +858,7 @@ impl OpenCADStudio {
                 && cache.bounds == bounds
                 && cache.view == view
                 && cache.eye == eye
-                && Arc::ptr_eq(&cache.wires, &wires)
+                && cache.wires.ptr_eq(&wires)
                 && Arc::ptr_eq(&cache.index, index);
             if let Some(old_rect) = same_source
                 .then(|| box_preview_rect(cache.anchor, cache.cursor, bounds))
@@ -969,7 +969,7 @@ impl OpenCADStudio {
         bands: &[(Point, Point)],
         view: glam::Mat4,
         eye: glam::DVec3,
-        wires: &Arc<Vec<crate::scene::WireModel>>,
+        wires: &crate::scene::WireSet,
     ) -> Option<rustc_hash::FxHashSet<Handle>> {
         let scene = &self.tabs[i].scene;
         let mut affected = scene.box_preview_non_wire_handles();
@@ -995,7 +995,7 @@ impl OpenCADStudio {
                 );
             let rect = [a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y)];
             let candidates = scene.interaction_box_candidates(
-                Arc::clone(wires),
+                Arc::clone(&wires.wires),
                 world_aabb,
                 rect,
                 view,
@@ -1058,8 +1058,8 @@ impl OpenCADStudio {
             let (view, eye, wires) = self.pick_view(i, edit_cam, bounds);
             if view == cache.view
                 && eye == cache.eye
-                && Arc::ptr_eq(&wires, &cache.wires)
-                && tab.scene.box_preview_interaction_index(&wires, bounds.height)
+                && wires.ptr_eq(&cache.wires)
+                && tab.scene.box_preview_interaction_index(&wires.wires, bounds.height)
                     .is_some_and(|index| Arc::ptr_eq(&index, &cache.index))
             {
                 if let Some(handles) = &cache.ordered_hits {
@@ -1083,7 +1083,8 @@ impl OpenCADStudio {
         crossing: bool,
         only: Option<&rustc_hash::FxHashSet<Handle>>,
     ) -> Option<(Vec<Handle>, BoxSelectTiming)> {
-        let (view_rot, eye, all_wires) = self.pick_view(i, edit_cam, bounds);
+        let (view_rot, eye, crate::scene::WireSet { wires: all_wires, .. }) =
+            self.pick_view(i, edit_cam, bounds);
         let world_aabb = [a, iced::Point::new(a.x, p.y), p, iced::Point::new(p.x, a.y)]
             .map(|point| self.cursor_model_point(i, edit_cam, point, bounds))
             .into_iter()
@@ -1221,7 +1222,7 @@ impl OpenCADStudio {
     ) -> (
         glam::Mat4,
         glam::DVec3,
-        std::sync::Arc<Vec<crate::scene::WireModel>>,
+        crate::scene::WireSet,
     ) {
         match edit_cam {
             Some(cam) => {

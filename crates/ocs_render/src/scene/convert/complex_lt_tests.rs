@@ -1167,7 +1167,7 @@ fn fence_line_document() -> Document {
 
 fn viewport_stations(scene: &crate::scene::Scene, viewport: Handle, reach: f64) -> Vec<f64> {
     glyph_stations(
-        &scene.model_wires_for_viewport_arc(viewport, 0.0),
+        &scene.model_wires_for_viewport_arc(viewport, 0.0).wires,
         [0.0, 0.0],
         reach,
     )
@@ -1318,8 +1318,8 @@ fn a_pattern_under_a_pixel_of_the_sheet_is_drawn_plain_until_the_sheet_is_zoomed
     look_at_sheet(&mut scene, -2000.0, -2000.0, 2000.0, 2000.0);
     settle_view(&scene);
     let wires = scene.model_wires_for_viewport_arc(viewport, 0.0);
-    assert!(glyph_centres(&wires).is_empty(), "no glyph under a pixel");
-    assert!(a_stroke_spans(&wires, 1.0, 99.0), "the line is drawn plain");
+    assert!(glyph_centres(&wires.wires).is_empty(), "no glyph under a pixel");
+    assert!(a_stroke_spans(&wires.wires, 1.0, 99.0), "the line is drawn plain");
 
     look_at_sheet(&mut scene, -60.0, -60.0, 60.0, 60.0);
     settle_view(&scene);
@@ -1332,7 +1332,7 @@ fn a_plot_walks_a_pattern_the_screen_leaves_under_a_pixel() {
     look_at_sheet(&mut scene, -2000.0, -2000.0, 2000.0, 2000.0);
     settle_view(&scene);
     let shown = scene.model_wires_for_viewport_arc(viewport, 0.0);
-    assert!(glyph_centres(&shown).is_empty(), "under a pixel on the screen");
+    assert!(glyph_centres(&shown.wires).is_empty(), "under a pixel on the screen");
 
     let paper = scene.current_layout_block_handle();
     let plotted = scene.viewport_content_wires(paper, Some(viewport), None, true, None);

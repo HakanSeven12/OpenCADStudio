@@ -1,4 +1,5 @@
 use super::*;
+use super::point_table::{PointPacker, PointTable};
 
 /// How many new entities a patch looks at to tell whether it has to decline,
 /// before it stops asking and goes on.
@@ -47,7 +48,7 @@ impl Scene {
     fn wire_cache_bytes(&self) -> usize {
         let t = &self.tessellation;
         let resident: usize = t.resident_wire_sets.borrow().values().map(|set| {
-            set.estimated_bytes + set.layout.as_ref().map_or(0, |layout| {
+            set.bytes() + set.layout.as_ref().map_or(0, |layout| {
                 layout.order.capacity() * std::mem::size_of::<Handle>()
                     + layout.ranges.heap_bytes()
                     + layout.vacant.heap_bytes()
@@ -132,6 +133,7 @@ impl Scene {
         let mut bytes = 0;
         for set in sets.values().filter(|set| !kept(set)) {
             bytes += charge(&set.wires)
+                + set.points.heap_bytes()
                 + set.layout.as_ref().map_or(0, |layout| {
                     layout.order.capacity() * std::mem::size_of::<Handle>()
                         + layout.ranges.heap_bytes()
@@ -461,7 +463,7 @@ impl Scene {
             .any(|set| Arc::ptr_eq(&set.wires, wires))
     }
 
-    pub fn resident_wires_for(&self, spec: &ViewSpec) -> Arc<Vec<WireModel>> {
+    pub fn resident_wires_for(&self, spec: &ViewSpec) -> WireSet {
         let spec = &self.wire_view_spec(spec);
         let ViewSpec {
             block,
@@ -482,7 +484,7 @@ impl Scene {
                 if set.epoch == self.epochs.geometry_epoch {
                     set.used.set(resident_touch());
                     self.tessellation.last_model_wire_gen.set(set.gen);
-                    return Arc::clone(&set.wires);
+                    return set.view();
                 }
             }
         }
@@ -495,7 +497,7 @@ impl Scene {
                     set.epoch = self.epochs.geometry_epoch;
                     set.used.set(resident_touch());
                     self.tessellation.last_model_wire_gen.set(set.gen);
-                    return Arc::clone(&set.wires);
+                    return set.view();
                 }
             }
         }
@@ -530,7 +532,9 @@ impl Scene {
         let t_tess = iced::time::Instant::now();
         let mut atlas_gen = crate::scene::text::sdf_atlas::generation();
         self.tessellation.building_resident_set.set(true);
-        let mut wires = self.wires_for_block_culled(
+        let mut points = PointTable::default();
+        let pack = self.packs_points_of(block);
+        let mut wires = self.block_wires_and_points(
             block,
             None,
             None,
@@ -540,6 +544,7 @@ impl Scene {
             all_visible,
             style_viewport,
             None,
+            pack.then_some(&mut points),
         );
         // Baking a drawing's glyphs for the first time can grow the SDF atlas
         // part-way through this pass (a CJK sheet set bakes thousands of
@@ -567,7 +572,7 @@ impl Scene {
                     self.bind_memo_to_set(&previous, &layout.ranges);
                 }
             }
-            wires = self.wires_for_block_culled(
+            wires = self.block_wires_and_points(
                 block,
                 None,
                 None,
@@ -577,6 +582,7 @@ impl Scene {
                 all_visible,
                 style_viewport,
                 None,
+                pack.then_some(&mut points),
             );
         }
         self.tessellation.building_resident_set.set(false);
@@ -627,6 +633,7 @@ impl Scene {
         self.tessellation.resident_full_builds
             .set(self.tessellation.resident_full_builds.get() + 1);
         let arc = Arc::new(wires);
+        let points = Arc::new(points);
         // The memo keeps one copy of what this set holds; read before the
         // previous set is evicted below, which may hold runs it still needs.
         let t_memo = perf.then(iced::time::Instant::now);
@@ -682,6 +689,7 @@ impl Scene {
                 gen,
                 used: std::cell::Cell::new(resident_touch()),
                 wires: Arc::clone(&arc),
+                points: Arc::clone(&points),
                 layout,
                 block,
                 unfiltered,
@@ -694,7 +702,7 @@ impl Scene {
         if let Some(evicted) = evicted {
             reaper::retire_wires(evicted);
         }
-        arc
+        WireSet::new(arc, points)
     }
 
     pub fn low_memory_viewing() -> bool {
@@ -815,7 +823,7 @@ impl Scene {
         {
             return;
         }
-        let mut bytes: usize = sets.values().map(|set| set.estimated_bytes).sum();
+        let mut bytes: usize = sets.values().map(ResidentWireSet::bytes).sum();
         let index_bytes: usize = self.caches.interaction_index_cache
             .borrow()
             .iter()
@@ -834,7 +842,7 @@ impl Scene {
             .min_by_key(|(_, set)| (set.epoch >= floor, set.used.get()))
         {
             if let Some(evicted) = sets.remove(&key) {
-                bytes = bytes.saturating_sub(evicted.estimated_bytes);
+                bytes = bytes.saturating_sub(evicted.bytes());
                 let source = Arc::as_ptr(&evicted.wires) as usize;
                 self.caches.interaction_index_cache.borrow_mut().retain(|(_, ptr, _, _)| *ptr != source);
                 reaper::retire_wires(evicted);
@@ -870,7 +878,7 @@ impl Scene {
     pub fn model_base_wires(
         &self,
         style_viewport: Option<Handle>,
-    ) -> Option<(Arc<Vec<WireModel>>, u64, Arc<HashSet<Handle>>)> {
+    ) -> Option<(WireSet, u64, Arc<HashSet<Handle>>)> {
         // An edit of a reference or block member drops the index; the base
         // needs it, else every view builds an arena of its own set.
         if self.caches.dependency_index_cache.borrow().is_none() {
@@ -1288,6 +1296,7 @@ impl Scene {
             gen: sibling.gen,
             used: std::cell::Cell::new(resident_touch()),
             wires: Arc::clone(&sibling.wires),
+            points: Arc::clone(&sibling.points),
             layout: sibling.layout.clone(),
             block,
             unfiltered: sibling.unfiltered,
@@ -1360,7 +1369,7 @@ impl Scene {
         key: u64,
         spec: &ViewSpec,
         derived: Option<Vec<(Handle, ChangeKind)>>,
-    ) -> Option<Arc<Vec<WireModel>>> {
+    ) -> Option<WireSet> {
         let ViewSpec {
             block,
             bg,
@@ -1372,7 +1381,7 @@ impl Scene {
         } = *spec;
         let perf = crate::perf::enabled();
         // Each early exit here costs a full wire assembly, so say which one.
-        let declined = |reason: &str| -> Option<Arc<Vec<WireModel>>> {
+        let declined = |reason: &str| -> Option<WireSet> {
             if perf {
                 crate::perf_record!("[perf] resident-patch-skip reason={reason}");
             }
@@ -1394,7 +1403,7 @@ impl Scene {
         }
         // Work from one compatible stale assembly. Geometry is shared by
         // the wire headers, so a small edit can survive a concurrent reader.
-        let (cached_epoch, backed_here, shared_header_bytes, cached_wires) = {
+        let (cached_epoch, backed_here, shared_header_bytes, cached_objects) = {
             let sets = self.tessellation.resident_wire_sets.borrow();
             let Some(entry) = sets.get(&key) else {
                 drop(sets);
@@ -1421,7 +1430,7 @@ impl Scene {
                     .borrow()
                     .set
                     .ptr_eq(&Arc::downgrade(&entry.wires));
-            (entry.epoch, backed_here, shared_header_bytes, entry.wires.len())
+            (entry.epoch, backed_here, shared_header_bytes, entry.wires.len() + entry.points.len())
         };
         let layer_walk = self.render_space_layer_walk(block, style_viewport);
         let Some(mut deltas) = self.replay_since(cached_epoch) else {
@@ -1464,7 +1473,7 @@ impl Scene {
                 if perf {
                     crate::perf_record!("[perf] resident-patch untouched changes={}", deltas.len());
                 }
-                return Some(Arc::clone(&entry.wires));
+                return Some(entry.view());
             }
         }
         // More objects added than the set holds (a DGN import of 180k objects
@@ -1475,9 +1484,29 @@ impl Scene {
         const BULK_CHANGE: usize = 4096;
         if !deriving && deltas.len() > BULK_CHANGE {
             let added = deltas.iter().filter(|(_, kind)| *kind == ChangeKind::Added).count();
-            if added > BULK_CHANGE && added > cached_wires {
+            if added > BULK_CHANGE && added > cached_objects {
                 return declined("bulk-change");
             }
+        }
+        // The plain points among the changes go to the set's table, and only
+        // what draws wires is left to patch.
+        let points = self.patch_points(key, spec, layer_walk, &mut deltas)?;
+        if deltas.is_empty() {
+            let mut sets = self.tessellation.resident_wire_sets.borrow_mut();
+            let entry = sets.get_mut(&key)?;
+            entry.epoch = self.epochs.geometry_epoch;
+            entry.used.set(resident_touch());
+            entry.points = points;
+            self.tessellation.last_model_wire_gen.set(entry.gen);
+            self.tessellation.resident_patch_hits
+                .set(self.tessellation.resident_patch_hits.get() + 1);
+            if perf {
+                crate::perf_record!(
+                    "[perf] resident-patch points only {:.1}ms",
+                    t_patch.elapsed().as_secs_f64() * 1000.0
+                );
+            }
+            return Some(entry.view());
         }
         let visibility_only = self.visibility_changes_only_since(cached_epoch);
         let preserve_hidden = visibility_only && !Self::low_memory_viewing();
@@ -1717,6 +1746,10 @@ impl Scene {
             decorated.into_iter().map(|(_, _, handle, kind)| (handle, kind)).collect();
         for (h, kind) in &tess_order {
             if matches!(kind, ChangeKind::Removed) {
+                continue;
+            }
+            // Drawn from the table now: the run it had goes.
+            if points.contains(h) {
                 continue;
             }
             let Some(e) = self.session.document.get_entity(*h) else {
@@ -2362,6 +2395,7 @@ impl Scene {
                 gen,
                 used: std::cell::Cell::new(resident_touch()),
                 wires: Arc::clone(&arc),
+                points: Arc::clone(&points),
                 layout: Some(layout),
                 block,
                 unfiltered,
@@ -2389,7 +2423,87 @@ impl Scene {
                 arc.capacity(),
             );
         }
-        Some(arc)
+        Some(WireSet::new(arc, points))
+    }
+
+    /// Brings the point table of the set `key` up to date with the plain
+    /// points among `deltas`, and takes out of `deltas` what concerns no wire.
+    /// `None` when there is no such set.
+    fn patch_points(
+        &self,
+        key: u64,
+        spec: &ViewSpec,
+        layer_walk: Option<&HashSet<Handle>>,
+        deltas: &mut Vec<(Handle, ChangeKind)>,
+    ) -> Option<Arc<PointTable>> {
+        let sets = self.tessellation.resident_wire_sets.borrow();
+        let set = sets.get(&key)?;
+        let held = Arc::clone(&set.points);
+        let document = &self.session.document;
+        let point = |handle: Handle| matches!(document.get_entity(handle), Some(EntityType::Point(_)));
+        if !self.packs_points_of(spec.block)
+            || !deltas.iter().any(|&(handle, _)| held.contains(&handle) || point(handle))
+        {
+            return Some(held);
+        }
+        let layout = set.layout.as_ref()?;
+        let anno = self.effective_anno(spec.anno_override);
+        let avp = self.model_style_viewport(spec.style_viewport);
+        let viewport_lt = self.viewport_lt_for(spec.anno_override);
+        let nothing_selected = HashSet::default();
+        let tessellate = |entity: &EntityType| {
+            crate::scene::tessellate_entity_in(
+                document,
+                &nothing_selected,
+                avp,
+                spec.bg,
+                anno,
+                spec.annotation_scale,
+                entity,
+                None,
+                None,
+                None,
+                viewport_lt.as_ref(),
+                self.session.visibility.reference_only.handles(),
+                self.display_settings.display_options,
+            )
+        };
+        let mut packer = PointPacker::new(self, &tessellate, spec.bg, avp);
+        let mut table = (*held).clone();
+        table.set_glyph(packer.glyph());
+        let mut finder = table.finder(deltas.iter().map(|&(handle, _)| handle));
+        let mut changes = Vec::new();
+        deltas.retain(|&(handle, kind)| {
+            let in_table = held.contains(&handle);
+            if !in_table && !point(handle) {
+                return true;
+            }
+            let shown = (kind != ChangeKind::Removed)
+                .then(|| document.get_entity(handle))
+                .flatten()
+                .filter(|entity| {
+                    self.resident_entity_visible_for_walk(
+                        entity,
+                        spec.block,
+                        spec.frozen,
+                        spec.annotation_scale,
+                        spec.all_visible,
+                        layer_walk,
+                    )
+                });
+            let entry = shown.and_then(|entity| packer.entry(&mut table, &mut finder, entity));
+            let draws_wires = shown.is_some() && entry.is_none();
+            if in_table || entry.is_some() {
+                changes.push((handle, entry));
+            }
+            draws_wires
+                || layout.ranges.contains_key(&handle)
+                || (entry.is_none() && layout.vacant.contains_key(&handle))
+        });
+        table.patch(changes);
+        #[cfg(test)]
+        table.check();
+        Some(Arc::new(table))
     }
 }
 

@@ -615,6 +615,7 @@ impl Scene {
         // the stubs need not be expanded into a copy of every wire.
         let all: Vec<Handle> = self
             .whole_hit_test_wires()
+            .wires
             .iter()
             .filter_map(|w| Self::handle_from_wire_name(&w.name))
             .collect();

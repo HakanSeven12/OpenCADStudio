@@ -245,6 +245,54 @@ impl OpenCADStudio {
         Task::none()
     }
 
+    /// CVREBUILD of splines: each one refitted with the number of control
+    /// vertices and the degree asked for, in its place or beside it; the
+    /// values become REBUILD2DCV, REBUILD2DDEGREE and REBUILD2DOPTION.
+    fn rebuild_splines(&mut self, i: usize, req: &SurfaceRequest) -> Result<String, String> {
+        let count = req.value("cv_count", 6.0).round().clamp(2.0, 1000.0) as usize;
+        let degree = req.value("degree", 3.0).round().clamp(1.0, 11.0) as usize;
+        let delete = req.value("delete", 1.0) >= 0.5;
+        if count <= degree {
+            return Err(format!("a degree {degree} spline needs at least {} control vertices", degree + 1));
+        }
+        let document = &self.tabs[i].scene.session.document;
+        let mut made = Vec::new();
+        let mut worst = 0.0_f64;
+        for handle in &req.objects[0] {
+            let Some(EntityType::Spline(spline)) = document.get_entity(*handle) else {
+                continue;
+            };
+            let curve = crate::entities::spline::nurbs3(spline).ok_or("a spline could not be read")?;
+            let (rebuilt, moved) = curve.rebuilt(degree, count).ok_or("a spline could not be rebuilt")?;
+            worst = worst.max(moved);
+            let mut new = spline.clone();
+            crate::entities::spline::replace_with_nurbs(&mut new, &rebuilt);
+            new.fit_points.clear();
+            new.weights.clear();
+            new.flags.rational = false;
+            made.push(new);
+        }
+        self.prefs.rebuild_2d_cv = count as i16;
+        self.prefs.rebuild_2d_degree = degree as i16;
+        self.prefs.rebuild_2d_option = i16::from(delete);
+        self.save_config();
+        self.push_undo_snapshot(i, req.command);
+        for mut spline in made {
+            if delete {
+                self.tabs[i].scene.update_entity(EntityType::Spline(spline));
+            } else {
+                let common = &mut spline.common;
+                common.handle = Handle::NULL;
+                common.reactors.clear();
+                common.xdictionary_handle = None;
+                common.extended_data = Default::default();
+                self.commit_entity_handle_preserve_style(EntityType::Spline(spline));
+            }
+        }
+        self.tabs[i].dirty = true;
+        Ok(crate::tf!("Rebuilt; the curve moved at most {}.", crate::entities::common::format_length(worst)).into_owned())
+    }
+
     fn surfacing(&mut self, i: usize, req: &SurfaceRequest) -> Result<String, String> {
         let name = req.command;
         let picked = |slot: usize| req.picks[slot].first().copied();
@@ -469,12 +517,22 @@ impl OpenCADStudio {
                 }
                 Ok(String::new())
             }
+            "CVREBUILD" if req.objects[0].iter().all(|h| {
+                matches!(self.tabs[i].scene.session.document.get_entity(*h), Some(EntityType::Spline(_)))
+            }) =>
+            {
+                self.rebuild_splines(i, req)
+            }
             "CVREBUILD" => {
                 let counts = [req.value("u_count", 8.0), req.value("v_count", 8.0)].map(|c| c.round().max(2.0) as usize);
                 let degrees = [req.value("u_degree", 3.0), req.value("v_degree", 3.0)].map(|d| d.round().clamp(1.0, 7.0) as usize);
                 let spans = [0, 1].map(|k| counts[k].saturating_sub(degrees[k]).max(1));
                 let mut made = Vec::new();
-                for handle in &req.objects[0] {
+                let document = &self.tabs[i].scene.session.document;
+                let surfaces: Vec<Handle> = (req.objects[0].iter().copied())
+                    .filter(|h| !matches!(document.get_entity(*h), Some(EntityType::Spline(_))))
+                    .collect();
+                for handle in &surfaces {
                     let body = self.surfacing_body(i, *handle).ok_or("an object is no surface")?;
                     // Rebuilt to the net asked for however far that moves it; how far is said.
                     let (rebuilt, moved) = surfacing::rebuild(&body, degrees, spans, 1e3).map_err(refused)?;
@@ -633,6 +691,12 @@ impl OpenCADStudio {
             .map(|(handle, entity)| (handle, entity.clone()))
             .collect();
         let mut command = crate::modules::surface::command::SurfaceCommand::new(name, steps, selected).with_value("project", project);
+        if name == "CVREBUILD" {
+            command = command
+                .with_value("cv_count", f64::from(self.prefs.rebuild_2d_cv))
+                .with_value("degree", f64::from(self.prefs.rebuild_2d_degree))
+                .with_value("delete", f64::from(self.prefs.rebuild_2d_option));
+        }
         if command.ready() {
             return Some(self.handle_surfacing(command.take_request()));
         }
@@ -647,3 +711,80 @@ inventory::submit!(crate::app::commands::AppCommandFamily {
     order: 280,
     dispatch: |app, cmd, i| app.dispatch_surface(cmd, i),
 });
+
+#[cfg(test)]
+mod curve_rebuild_tests {
+    use crate::app::OpenCADStudio;
+    use document::entities::Spline;
+    use document::types::Vector3;
+    use document::{EntityType, Handle};
+
+    /// A degree-3 spline on 21 control vertices along a quarter circle.
+    fn dense_spline() -> Spline {
+        let mut spline = Spline::new();
+        spline.degree = 3;
+        spline.control_points = (0..=20)
+            .map(|k| {
+                let a = k as f64 / 20.0 * std::f64::consts::FRAC_PI_2;
+                Vector3::new(100.0 * a.cos(), 100.0 * a.sin(), 0.0)
+            })
+            .collect();
+        let n = spline.control_points.len();
+        spline.knots = (0..n + 4)
+            .map(|k| (k.saturating_sub(3).min(n - 3)) as f64)
+            .collect();
+        spline
+    }
+
+    fn splines(app: &OpenCADStudio, i: usize) -> Vec<Spline> {
+        (app.tabs[i].scene.session.document.entities())
+            .filter_map(|e| match e {
+                EntityType::Spline(s) => Some(s.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn cvrebuild_refits_a_spline_with_the_count_and_degree_asked_for() {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let handle: Handle = app.tabs[i].scene.add_entity(EntityType::Spline(dense_spline()));
+        app.tabs[i].scene.replace_selection_exact(&[handle]);
+
+        // Splines alone: the command asks a curve's count and degree.
+        let _ = app.dispatch_surface("CVREBUILD", i);
+        let prompt = app.tabs[i].active_cmd.as_ref().map(|c| c.prompt()).unwrap_or_default();
+        assert_eq!(prompt, "Number of control vertices <6>:");
+        app.tabs[i].active_cmd = None;
+
+        let mut request = crate::modules::surface::command::SurfaceRequest {
+            command: "CVREBUILD",
+            ..Default::default()
+        };
+        request.objects[0] = vec![handle];
+        request.values.insert("cv_count", 5.0);
+        request.values.insert("degree", 2.0);
+        request.values.insert("delete", 0.0);
+        let _ = app.handle_surfacing(request.clone());
+        let all = splines(&app, i);
+        assert_eq!(all.len(), 2, "the original stays");
+        let rebuilt = all.iter().find(|s| s.common.handle != handle).unwrap();
+        assert_eq!((rebuilt.degree, rebuilt.control_points.len()), (2, 5));
+        assert_eq!(rebuilt.control_points[0], Vector3::new(100.0, 0.0, 0.0));
+        assert_eq!(
+            (app.prefs.rebuild_2d_cv, app.prefs.rebuild_2d_degree, app.prefs.rebuild_2d_option),
+            (5, 2, 0)
+        );
+
+        // Deleting the input rebuilds it in its place.
+        request.values.insert("delete", 1.0);
+        request.values.insert("degree", 1.0);
+        let _ = app.handle_surfacing(request);
+        let all = splines(&app, i);
+        assert_eq!(all.len(), 2);
+        let same = all.iter().find(|s| s.common.handle == handle).unwrap();
+        assert_eq!((same.degree, same.control_points.len()), (1, 5));
+    }
+}

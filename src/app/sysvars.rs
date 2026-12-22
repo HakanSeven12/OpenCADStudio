@@ -45,6 +45,10 @@ pub(crate) const APP_VARS: &[AppVar] = &[
         run: setvar_linetype_3d_pline,
     },
     AppVar {
+        names: &["REBUILD2DCV", "REBUILD2DDEGREE", "REBUILD2DOPTION"],
+        run: setvar_rebuild_2d,
+    },
+    AppVar {
         names: &["MBUTTONPAN"],
         run: setvar_mbuttonpan,
     },
@@ -458,6 +462,35 @@ fn setvar_planlock(
             None => Err("SETVAR: 0 or 1 required.".into()),
         },
         None => Ok((format!("PLANLOCK = {}", app.plan_lock_on(i) as i32), false)),
+    }
+}
+
+/// REBUILD2DCV (2–32767), REBUILD2DDEGREE (1–11) and REBUILD2DOPTION (0/1):
+/// what CVREBUILD offers for a spline.
+fn setvar_rebuild_2d(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    let (slot, range) = match name.as_str() {
+        "REBUILD2DCV" => (&mut app.prefs.rebuild_2d_cv, 2..=i16::MAX),
+        "REBUILD2DDEGREE" => (&mut app.prefs.rebuild_2d_degree, 1..=11),
+        _ => (&mut app.prefs.rebuild_2d_option, 0..=1),
+    };
+    match value {
+        Some(v) => match v.trim().parse::<i16>().ok().filter(|v| range.contains(v)) {
+            Some(v) => {
+                *slot = v;
+                Ok((format!("{name} = {v}"), true))
+            }
+            None => Err(format!(
+                "SETVAR: {name} requires an integer between {} and {}.",
+                range.start(),
+                range.end()
+            )),
+        },
+        None => Ok((format!("{name} = {}", *slot), false)),
     }
 }
 

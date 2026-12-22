@@ -485,7 +485,12 @@
 /// v83 appends `TableOperation::CivilAlignmentCreateWithEquations` (an
 /// alignment with station equations, #5341). A v82 host cannot decode it,
 /// so a plugin that sends it declares v83.
-pub const API_VERSION: u32 = 83;
+///
+/// v84 appends `DialogControl::Sized` (wire tag 31) with `ControlWidth`: a
+/// column of controls at a fixed width or a share of the width its row has
+/// left (#5418). A v83 host cannot decode it, so a plugin that sends it
+/// declares v84.
+pub const API_VERSION: u32 = 84;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

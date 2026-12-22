@@ -615,6 +615,16 @@ impl<'a> FormControlView<'a> {
                     None => row_el.width(Fill).into(),
                 }
             }
+            DialogControl::Sized { controls, width } => {
+                let mut col_el = column![].spacing(8);
+                for c in controls {
+                    if c.id().is_some_and(|id| self.hidden_controls.contains(id)) {
+                        continue;
+                    }
+                    col_el = col_el.push(self.view_control_inner(c, is_disabled));
+                }
+                col_el.width(sized_width(*width)).into()
+            }
             DialogControl::Column {
                 controls,
                 align_h,

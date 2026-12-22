@@ -25,8 +25,8 @@ use crate::ui::window::plugin_dialog::{
     TableSorts, TextAreas, apply_control_value_updates, collect_svg_handles, column_width,
     current_cad_color, display_order, fill_table_column, find_choice_option_in_controls,
     format_slider_value, header_title, host_color_field, host_name_field, is_listbox_multi_select,
-    search_field, sketch_view, sort_message, sortable, styled_text, svg_image, text_area_field,
-    typed_table_cell,
+    search_field, sized_width, sketch_view, sort_message, sortable, styled_text, svg_image,
+    text_area_field, typed_table_cell,
 };
 
 /// Height cap of a table's scroll box in a dock panel.
@@ -229,6 +229,10 @@ impl PluginPanelState {
                     ..
                 }
                 | DialogControl::Column {
+                    controls: sub_ctrls,
+                    ..
+                }
+                | DialogControl::Sized {
                     controls: sub_ctrls,
                     ..
                 }
@@ -667,6 +671,7 @@ impl PluginPanelState {
                     }
                     DialogControl::Row { controls, .. }
                     | DialogControl::Column { controls, .. }
+                    | DialogControl::Sized { controls, .. }
                     | DialogControl::Tabs {
                         pages: controls, ..
                     }
@@ -1405,6 +1410,16 @@ impl PluginPanelState {
                     None => row_el.width(Fill).into(),
                 }
             }
+            DialogControl::Sized { controls, width } => {
+                let mut col_el = column![].spacing(km::TOOL_GAP);
+                for c in controls {
+                    if c.id().is_some_and(|id| self.hidden_controls.contains(id)) {
+                        continue;
+                    }
+                    col_el = col_el.push(self.view_control_inner(c, is_disabled));
+                }
+                col_el.width(sized_width(*width)).into()
+            }
             DialogControl::Column {
                 controls,
                 align_h,
@@ -2120,6 +2135,7 @@ fn declares_control_id(controls: &[DialogControl], id: &str) -> bool {
             || match control {
                 DialogControl::Row { controls, .. }
                 | DialogControl::Column { controls, .. }
+                | DialogControl::Sized { controls, .. }
                 | DialogControl::Fields { controls, .. }
                 | DialogControl::Tabs {
                     pages: controls, ..
@@ -2466,6 +2482,7 @@ fn table_columns(controls: &[DialogControl], target: &str) -> Option<usize> {
         DialogControl::Fields { controls, .. }
         | DialogControl::Row { controls, .. }
         | DialogControl::Column { controls, .. }
+        | DialogControl::Sized { controls, .. }
         | DialogControl::Tabs {
             pages: controls, ..
         }

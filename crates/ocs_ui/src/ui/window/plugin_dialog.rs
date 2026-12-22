@@ -191,6 +191,7 @@ impl PluginDialogState {
                 // tab is picked, like a choice the user has not touched.
                 DialogControl::Row { controls, .. }
                 | DialogControl::Column { controls, .. }
+                | DialogControl::Sized { controls, .. }
                 | DialogControl::Tabs {
                     pages: controls, ..
                 }
@@ -374,7 +375,8 @@ impl PluginDialogState {
             | DialogControl::Button { .. }
             | DialogControl::StyledButton { .. }
             | DialogControl::Row { .. }
-            | DialogControl::Column { .. } => None,
+            | DialogControl::Column { .. }
+            | DialogControl::Sized { .. } => None,
             DialogControl::Text { id, default, .. }
             | DialogControl::Password { id, default, .. }
             | DialogControl::Date { id, default, .. } => {
@@ -537,6 +539,7 @@ impl PluginDialogState {
             match control {
                 DialogControl::Row { controls, .. }
                 | DialogControl::Column { controls, .. }
+                | DialogControl::Sized { controls, .. }
                 | DialogControl::Popup { controls, .. } => {
                     self.collect_controls_into(controls, map);
                 }
@@ -579,6 +582,7 @@ impl PluginDialogState {
                     DialogControl::Fields { controls, .. }
                     | DialogControl::Row { controls, .. }
                     | DialogControl::Column { controls, .. }
+                    | DialogControl::Sized { controls, .. }
                     | DialogControl::Tabs {
                         pages: controls, ..
                     }
@@ -607,6 +611,7 @@ impl PluginDialogState {
                 DialogControl::Fields { controls, .. }
                 | DialogControl::Row { controls, .. }
                 | DialogControl::Column { controls, .. }
+                | DialogControl::Sized { controls, .. }
                 | DialogControl::Tabs {
                     pages: controls, ..
                 }
@@ -812,6 +817,14 @@ pub enum PluginDialogMsg {
 /// A number typed into a plugin's number box: a plain number with
 /// arithmetic (`=3/2`). The control carries no unit, so a unit name is
 /// refused; a plugin's label names its own unit.
+/// The iced width of a [`DialogControl::Sized`], for dialogs and panels.
+pub(crate) fn sized_width(width: ocs_plugin_api::dialog::ControlWidth) -> Length {
+    match width {
+        ocs_plugin_api::dialog::ControlWidth::Fixed(w) => Length::Fixed(w.max(0.0)),
+        ocs_plugin_api::dialog::ControlWidth::Fill(share) => Length::FillPortion(share.max(1)),
+    }
+}
+
 pub(crate) fn plugin_number(text: &str) -> Option<f64> {
     crate::entities::entry::parse_entry(text, crate::entities::entry::EntryKind::Scalar)
         .ok()

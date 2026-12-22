@@ -1,6 +1,6 @@
 ---
 summary: Makes one TIN surface from several: pasted in order (the newest data wins where it exists), or the lowest or highest of them everywhere. It follows its sources when they change.
-related: CREATESURFACE, SURFACEINTERSECT, SURFACETIE, CREATECROPSURFACE
+related: CREATESURFACE, SURFACEEXPLORER, SURFACEINTERSECT, SURFACETIE, CREATECROPSURFACE
 ---
 
 ## Usage
@@ -20,7 +20,9 @@ With one composite surface selected the palette opens on it. Right-click it and 
 **Apply** makes the composite (or makes it again) and the palette stays on it, so you can change the list and apply again. **Close** leaves.
 
 For scripts, the same as one line:
-`CREATECOMPOSITESURFACE [EDIT "<composite>"] [NAME "<name>"] [DESCRIPTION "<text>"] [LAYER "<layer>"] [COLOR <1-255|BYLAYER>] [METHOD PASTE|LOWEST|HIGHEST] SOURCE "<surface>" [SOURCE "<surface>" ...]`
+`CREATECOMPOSITESURFACE [EDIT "<composite>"] [NAME "<name>"] [DESCRIPTION "<text>"] [LAYER "<layer>"] [COLOR <1-255|BYLAYER>] [METHOD PASTE|LOWEST|HIGHEST] SOURCE "<surface>" [SOURCE|OFF "<surface>" ...]`
+
+`OFF` in place of `SOURCE` keeps a source in its place in the list but switched off: the composite is made without it (at least one source stays on). The palette marks it *(off)*; the `SURFACEEXPLORER` panel switches sources off and on with a tick. With `EDIT` and no `LAYER`, the composite keeps its layer and colour.
 
 ## Methods
 - **Paste in order**: a surface lower in the list is pasted later and wins wherever it has triangles; the surfaces above it are kept everywhere else, in its holes too. Where a pasted surface ends, the step to the surface below is a wall 1 mm wide outside its edge. Use it for the surface you set out from: existing ground, then the design, then each day's as-built.
@@ -39,4 +41,5 @@ Outside a source's area the others carry on; where no source is, the composite h
 ## Notes
 - **Paste in order** is stored as the drawing format's own composite: a TIN surface with one paste definition per source and automatic rebuild.
 - **Lowest** and **Highest** are stored as a plain TIN surface of their own triangles; the method and the sources are kept with it, so it stays live in Open CAD Studio. Other applications see a plain surface.
+- A switched-off source has no place in the drawing format's composite. A **Paste in order** composite stores only the sources that are on as its paste definitions, so other applications see the surface as it is; the full list with the switched-off ones is kept beside it the same way as for **Lowest** and **Highest**. Other applications do not show a switched-off source, and if the paste list is changed in another application, Open CAD Studio forgets which sources were off. Before this version, Open CAD Studio read a switched-off **Lowest** or **Highest** source as on.
 - Two very detailed surfaces (a few hundred thousand triangles each) take a minute or more, with the program waiting, and again each time a source changes. A surface made from strings alone fills in the gaps around them with long triangles, and those take much of that time: give the sources an outer boundary.

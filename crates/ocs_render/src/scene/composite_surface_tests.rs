@@ -154,7 +154,8 @@ fn paste_in_order_the_later_surface_wins() {
         composite_of(&doc, new),
         Some(Composite {
             method: Method::PasteInOrder,
-            sources: vec![ground, pickup]
+            sources: vec![ground, pickup],
+            off: vec![]
         })
     );
     assert!(
@@ -237,7 +238,8 @@ fn paste_definitions_round_trip_through_dwg() {
         composite_of(&read, h),
         Some(Composite {
             method: Method::PasteInOrder,
-            sources: vec![ground, pickup]
+            sources: vec![ground, pickup],
+            off: vec![]
         })
     );
 }
@@ -306,7 +308,8 @@ fn lowest_and_highest_keep_their_link_through_dwg() {
         composite_of(&doc, low),
         Some(Composite {
             method: Method::Lowest,
-            sources: vec![a, b, c]
+            sources: vec![a, b, c],
+            off: vec![]
         })
     );
     let read = round_trip(&doc);
@@ -314,14 +317,16 @@ fn lowest_and_highest_keep_their_link_through_dwg() {
         composite_of(&read, low),
         Some(Composite {
             method: Method::Lowest,
-            sources: vec![a, b, c]
+            sources: vec![a, b, c],
+            off: vec![]
         })
     );
     assert_eq!(
         composite_of(&read, high),
         Some(Composite {
             method: Method::Highest,
-            sources: vec![c, b, a]
+            sources: vec![c, b, a],
+            off: vec![]
         })
     );
     assert_eq!(drawn(&read, low).len(), drawn(&doc, low).len());
@@ -385,7 +390,8 @@ fn a_lowest_is_rebuilt_in_place() {
             low,
             Composite {
                 method: Method::Lowest,
-                sources: vec![ground, dig]
+                sources: vec![ground, dig],
+                off: vec![],
             }
         )]
     );
@@ -468,7 +474,8 @@ fn nested_composites_rebuild_in_order_and_drop_a_deleted_source() {
             low,
             Composite {
                 method: Method::Lowest,
-                sources: vec![design]
+                sources: vec![design],
+                off: vec![],
             }
         )
     );
@@ -674,4 +681,85 @@ fn elevation_colors_follow_an_updated_composite() {
         let got = tin_record(&doc, h).unwrap().tin_elevation_ranges().unwrap();
         assert!((got[0].area_2d - 300.0).abs() < 1e-6 && got[1].area_2d == 0.0, "{method:?}: {got:?}");
     }
+}
+
+/// Switches `off` off in the composite `h`, the rest of its list on.
+fn switch(doc: &mut Document, h: Handle, off: &[Handle]) -> Result<(), String> {
+    let c = composite_of(doc, h).unwrap();
+    update_switched(doc, h, c.method, &c.sources, off)
+}
+
+/// A lowest with the dig switched off is the ground alone; the dig keeps
+/// its place in the list, through DWG, and comes back when switched on.
+/// The last source on cannot be switched off.
+#[test]
+fn a_source_switched_off_keeps_its_place() {
+    let mut doc = drawing();
+    let ground = surface(&mut doc, "Ground", (0.0, 0.0), (20.0, 20.0), level(10.0), no_hole);
+    let dig = surface(&mut doc, "Dig", (4.0, 4.0), (12.0, 12.0), level(9.0), no_hole);
+    let low = create(&mut doc, &props("Bottom"), Method::Lowest, &[ground, dig]).unwrap();
+    assert!(near(at(&doc, low, 8.0, 8.0), 9.0));
+    switch(&mut doc, low, &[dig]).unwrap();
+    assert!(near(at(&doc, low, 8.0, 8.0), 10.0), "the dig is off");
+    let read = round_trip(&doc);
+    for d in [&doc, &read] {
+        let c = composite_of(d, low).unwrap();
+        assert_eq!((c.sources, c.off), (vec![ground, dig], vec![dig]));
+    }
+    assert!(switch(&mut doc, low, &[ground, dig]).is_err(), "one source stays on");
+    assert!(near(at(&doc, low, 8.0, 8.0), 10.0), "a refusal changes nothing");
+    switch(&mut doc, low, &[]).unwrap();
+    assert!(near(at(&doc, low, 8.0, 8.0), 9.0), "the dig is on again");
+    assert_eq!(composite_of(&doc, low).unwrap().off, Vec::<Handle>::new());
+}
+
+/// Pasted in order, a switched-off source is left out of the paste
+/// definitions, so another application reads the surface it holds; the
+/// full list is kept beside them. When the definitions are changed
+/// elsewhere, they win and the switched-off source is forgotten.
+#[test]
+fn a_paste_composite_keeps_only_the_sources_on_in_its_definitions() {
+    let mut doc = drawing();
+    let ground = surface(&mut doc, "Ground", (0.0, 0.0), (20.0, 20.0), level(10.0), no_hole);
+    let old = surface(&mut doc, "Old", (2.0, 2.0), (18.0, 18.0), level(10.5), no_hole);
+    let pickup = surface(&mut doc, "Pickup", (6.0, 6.0), (14.0, 14.0), level(11.0), no_hole);
+    let top = create(&mut doc, &props("Top"), Method::PasteInOrder, &[ground, old, pickup]).unwrap();
+    switch(&mut doc, top, &[old]).unwrap();
+    assert!(near(at(&doc, top, 4.0, 4.0), 10.0) && near(at(&doc, top, 8.0, 8.0), 11.0));
+    let pasted = |d: &Document| -> Vec<u64> {
+        let (defs, auto) = tin_record(d, top).unwrap().tin_definitions().unwrap();
+        assert!(auto);
+        defs.iter().map(|d| d.sources[0]).collect()
+    };
+    let read = round_trip(&doc);
+    for d in [&doc, &read] {
+        assert_eq!(pasted(d), vec![ground.value(), pickup.value()]);
+        let c = composite_of(d, top).unwrap();
+        assert_eq!((c.method, c.sources, c.off), (Method::PasteInOrder, vec![ground, old, pickup], vec![old]));
+    }
+    // Switched on again: back in the definitions, in its place.
+    switch(&mut doc, top, &[]).unwrap();
+    assert_eq!(pasted(&doc), vec![ground.value(), old.value(), pickup.value()]);
+    assert!(near(at(&doc, top, 4.0, 4.0), 10.5));
+    // Off again, then the definitions changed by another application.
+    switch(&mut doc, top, &[old]).unwrap();
+    let defs = paste_definitions(&doc, &[pickup, ground]).unwrap();
+    c3d::set_tin_surface_definitions(&mut doc, top, &defs, true).unwrap();
+    let c = composite_of(&doc, top).unwrap();
+    assert_eq!((c.sources, c.off), (vec![pickup, ground], vec![]));
+}
+
+/// A switched-off source changed or deleted rebuilds nothing; the others
+/// still do.
+#[test]
+fn a_source_switched_off_does_not_rebuild_the_composite() {
+    let mut doc = drawing();
+    let ground = surface(&mut doc, "Ground", (0.0, 0.0), (20.0, 20.0), level(10.0), no_hole);
+    let dig = surface(&mut doc, "Dig", (4.0, 4.0), (12.0, 12.0), level(9.0), no_hole);
+    let low = create(&mut doc, &props("Bottom"), Method::Lowest, &[ground, dig]).unwrap();
+    switch(&mut doc, low, &[dig]).unwrap();
+    assert!(rebuild_order(&doc, &[dig], &[]).is_empty());
+    assert_eq!(rebuild_order(&doc, &[ground], &[]).len(), 1);
+    doc.remove_entity(dig);
+    assert!(rebuild_order(&doc, &[], &[dig]).is_empty());
 }

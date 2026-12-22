@@ -90,7 +90,8 @@ fn a_typed_line_makes_a_lowest_as_one_undo_step() {
         composite::composite_of(doc, low),
         Some(Composite {
             method: Method::Lowest,
-            sources: vec![ground, design, dig]
+            sources: vec![ground, design, dig],
+            off: vec![],
         })
     );
     let _ = app.update(crate::app::Message::History(

@@ -410,15 +410,22 @@ fn member_at(doc: &document::Document, p: [f64; 2], reach: f64) -> Option<Handle
 
 /// A drawing's pallet state before its first use: no group and no target
 /// surface (measured on an opened drawing: both empty, the first grading
-/// asks for a group), the measured layer and the first criteria.
+/// asks for a group), the measured layer and the criteria the drawing
+/// keeps for the tools (measured: the one last picked, saved with the
+/// drawing), else the first.
 fn fresh_doc(doc: &document::Document) -> GradingDoc {
+    let sets = criteria_sets(doc);
+    let kept = c3d::create::grading_tools_criteria(doc).and_then(|(_, c)| {
+        sets.iter().enumerate().find_map(|(k, s)| s.1.iter().position(|x| x.record == Some(c.value())).map(|n| (k, n)))
+    });
+    let (set, criteria) = kept.unwrap_or((0, 0));
     GradingDoc {
         group: None,
         surface: None,
         layer: GRADING_LAYER.into(),
-        sets: criteria_sets(doc),
-        set: 0,
-        criteria: 0,
+        sets,
+        set,
+        criteria,
         expanded: false,
         styles: Default::default(),
         edits: Vec::new(),
@@ -439,6 +446,22 @@ impl OpenCADStudio {
         d.precision = precision;
         d.unit = unit;
         d
+    }
+
+    /// The criteria picked in the tools is kept in the drawing (measured:
+    /// written at once, the drawing is modified, and shown again when it
+    /// is opened). A drawing without the tools' settings keeps it in the
+    /// session only.
+    fn grading_keep_criteria(&mut self) {
+        let Some(record) = self.grading_doc().current().and_then(|c| c.record) else { return };
+        let i = self.active_tab;
+        let doc = &mut self.tabs[i].scene.session.document;
+        if c3d::create::grading_tools_criteria(doc).is_some_and(|(_, c)| c.value() == record) {
+            return;
+        }
+        if c3d::create::set_grading_tools_criteria(doc, Handle::new(record)).is_ok() {
+            self.tabs[i].dirty = true;
+        }
     }
 
     /// The current group, when its record is still in the drawing.
@@ -1703,6 +1726,7 @@ impl OpenCADStudio {
                 if let Some(k) = d.sets.get(d.set).and_then(|s| s.1.iter().position(|c| c.name == name)) {
                     d.criteria = k;
                     d.edits.clear();
+                    self.grading_keep_criteria();
                 }
             }
             return;
@@ -1954,6 +1978,7 @@ impl OpenCADStudio {
                     d.edits.clear();
                     // The cards' style lists are shown anew.
                     self.dialogs.grading_dialogs.tools.style_last = Default::default();
+                    self.grading_keep_criteria();
                 }
             }
             G::Param(key, text) => {
@@ -2345,6 +2370,7 @@ impl OpenCADStudio {
                     d.criteria = 0;
                     d.edits.clear();
                     self.dialogs.grading_dialogs.tools.style_last = Default::default();
+                    self.grading_keep_criteria();
                 }
                 self.grading_pop();
             }

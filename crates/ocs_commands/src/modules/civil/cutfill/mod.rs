@@ -13,6 +13,7 @@ pub mod error;
 pub mod geom;
 pub mod label_text;
 pub mod labels;
+pub mod place;
 pub mod quantities;
 pub mod surface;
 pub mod table;

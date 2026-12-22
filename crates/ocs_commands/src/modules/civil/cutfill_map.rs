@@ -22,13 +22,14 @@ use super::cutfill::alignment::Alignment;
 use super::cutfill::bands::{Bands, Colour, Colours, Side};
 use super::cutfill::contours::contours;
 use super::cutfill::label_text::{label_text, level_text, LengthUnit, TextSettings};
+use super::cutfill::place::{along, Room, Taken};
 use super::cutfill::labels::{labels_grid, labels_road, GridSettings, Label, Offsets, RoadSettings};
 use super::cutfill::quantities::{quantities, Quantities};
 use super::cutfill::table::{table, LabelKind};
 use super::cutfill::Difference;
 use crate::command::{CadCommand, CmdResult, InputKind, SelectionEntity};
-use document::entities::{Circle, Line, Polyline3D, Solid, Text, TextHorizontalAlignment, TextVerticalAlignment, Vertex3DPolyline};
-use document::types::{Color, Vector3};
+use document::entities::{Circle, Line, LwPolyline, LwVertex, Polyline3D, Solid, Text, TextHorizontalAlignment, TextVerticalAlignment, Vertex3DPolyline};
+use document::types::{Color, Vector2, Vector3};
 use document::{EntityType, Handle};
 use ocs_tin::Tin;
 
@@ -95,7 +96,8 @@ pub struct Request {
     pub tolerance: f64,
     pub cut_limits: Vec<f64>,
     pub fill_limits: Vec<f64>,
-    /// Positive (final above initial) is red; else negative is.
+    /// Positive (final above initial) is red; else negative is (the start:
+    /// cut red, fill blue).
     pub red_high: bool,
     pub contour_every: Option<f64>,
     pub contour_values: Vec<f64>,
@@ -126,7 +128,7 @@ impl Default for Request {
             tolerance: 0.0,
             cut_limits: Vec::new(),
             fill_limits: Vec::new(),
-            red_high: true,
+            red_high: false,
             contour_every: None,
             contour_values: Vec::new(),
             grid: None,
@@ -379,6 +381,8 @@ pub struct Drawn {
     pub crossed_over: usize,
     /// Areas lying exactly at the zero, outlined rather than lined.
     pub flat_areas: usize,
+    /// Point labels written over one drawn before them.
+    pub overlapping: usize,
     /// The label points as CSV, when asked for.
     pub table: Option<String>,
 }
@@ -400,6 +404,26 @@ fn polyline(points: &[[f64; 3]], closed: bool) -> EntityType {
     line.vertices = points.iter().map(|p| Vertex3DPolyline::new(Vector3::new(p[0], p[1], p[2]))).collect();
     line.flags.closed = closed;
     EntityType::Polyline3D(line)
+}
+
+/// The zero line's width in text heights: a band that shows heavier than any
+/// contour, on screen and in print, whatever the lineweight display is set to.
+const ZERO_WIDTH: f64 = 0.25;
+
+/// The wide line drawn under the zero line `points`, at their highest level.
+fn band(points: &[[f64; 3]], closed: bool, height: f64) -> EntityType {
+    let mut line = LwPolyline::new();
+    line.vertices = points.iter().map(|p| LwVertex::new(Vector2::new(p[0], p[1]))).collect();
+    line.is_closed = closed;
+    line.constant_width = height * ZERO_WIDTH;
+    line.elevation = points.iter().map(|p| p[2]).fold(f64::NEG_INFINITY, f64::max);
+    EntityType::LwPolyline(line)
+}
+
+/// The room a text of the drawing takes.
+pub fn room_of(t: &Text) -> Room {
+    let centred = t.alignment_point.is_some();
+    Room::text(t.value.chars().count(), t.height, [t.insertion_point.x, t.insertion_point.y], t.rotation, centred)
 }
 
 /// The contour values to draw besides the zero line.
@@ -476,6 +500,7 @@ pub fn draw(r: &Request, measured: &Measured, bands: &Bands, line: Option<&dyn A
     let mut values = contour_values(r, measured.range)?;
     values.insert(0, 0.0);
     let lines = contours(&measured.difference, &values);
+    let mut to_label = Vec::new();
     for contour in &lines.lines {
         let zero = contour.value == 0.0;
         let points = draped(&contour.points);
@@ -483,17 +508,14 @@ pub fn draw(r: &Request, measured: &Measured, bands: &Bands, line: Option<&dyn A
             continue;
         }
         let mut drawn = polyline(&points, false);
-        if !zero {
+        if zero {
+            entities.push((LAYER_ZERO, band(&points, false, height)));
+        } else {
             drawn.common_mut().color = if (contour.value > 0.0) == r.red_high { colour(Colours::default().cut) } else { colour(Colours::default().fill) };
         }
         entities.push((if zero { LAYER_ZERO } else { LAYER_CONTOURS }, drawn));
         if !zero {
-            // The value, on the middle segment of the line.
-            let k = (points.len() - 1) / 2;
-            let (a, b) = (points[k], points[k + 1]);
-            let rotation = super::cutfill::labels::text_rotation([b[0] - a[0], b[1] - a[1]]).to_radians();
-            let value = label_text(contour.value, &settings);
-            entities.push((LAYER_CONTOURS, EntityType::Text(text(value, [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0], height, rotation, true))));
+            to_label.push((contour.value, points));
         }
     }
     let mut flat_areas = 0;
@@ -502,12 +524,34 @@ pub fn draw(r: &Request, measured: &Measured, bands: &Bands, line: Option<&dyn A
             flat_areas += usize::from(flat.value == 0.0);
             let layer = if flat.value == 0.0 { LAYER_ZERO } else { LAYER_CONTOURS };
             for ring in std::iter::once(&area.outer).chain(&area.holes) {
-                entities.push((layer, polyline(&draped(ring), true)));
+                let points = draped(ring);
+                if flat.value == 0.0 {
+                    entities.push((layer, band(&points, true, height)));
+                }
+                entities.push((layer, polyline(&points, true)));
             }
         }
     }
 
+    // The legend first: the labels keep clear of it.
+    let quantities = quantities(&measured.difference, bands);
+    let mut key: Vec<(&'static str, EntityType)> = Vec::new();
+    if r.legend {
+        let at = r.legend_at.unwrap_or_else(|| {
+            let b = measured.difference.bounds().unwrap_or([0.0; 4]);
+            [b[2] + height * 6.0, b[3]]
+        });
+        legend(r, bands, &quantities, &settings, measured.range, at, height, &mut key);
+    }
+    let mut taken = Taken::new(height);
+    for (_, e) in &key {
+        if let EntityType::Text(t) = e {
+            taken.add(room_of(t));
+        }
+    }
+
     // Labels.
+    let mut overlapping = 0;
     let difference = measured.difference.elevations();
     for place in &places {
         let Some(value) = difference.at(place.east, place.north) else { continue };
@@ -539,17 +583,26 @@ pub fn draw(r: &Request, measured: &Measured, bands: &Bands, line: Option<&dyn A
                 e.common_mut().color = class;
             }
         }
+        // The point's own texts are laid out clear of each other; only those
+        // of other points count.
+        let rooms: Vec<Room> = mine.iter().filter_map(|e| if let EntityType::Text(t) = e { Some(room_of(t)) } else { None }).collect();
+        overlapping += usize::from(!rooms.iter().all(|room| taken.is_free(room)));
+        rooms.into_iter().for_each(|room| taken.add(room));
+        if r.mark != Mark::None {
+            taken.add(Room::new([place.east, place.north], rotation, (-arm, arm), (-arm, arm)));
+        }
         entities.extend(mine.into_iter().map(|e| (LAYER_LABELS, e)));
     }
 
-    let quantities = quantities(&measured.difference, bands);
-    if r.legend {
-        let at = r.legend_at.unwrap_or_else(|| {
-            let b = measured.difference.bounds().unwrap_or([0.0; 4]);
-            [b[2] + height * 6.0, b[3]]
-        });
-        legend(r, bands, &quantities, &settings, measured.range, at, height, &mut entities);
+    // Each contour's value on its own line, where there is room for it.
+    for (value, points) in &to_label {
+        let value = label_text(*value, &settings);
+        if let Some((centre, rotation, room)) = along(points, value.chars().count(), height, &taken) {
+            taken.add(room);
+            entities.push((LAYER_CONTOURS, EntityType::Text(text(value, centre, height, rotation, true))));
+        }
     }
+    entities.extend(key);
 
     let table = r.csv.as_ref().map(|_| {
         let kind = if r.road.is_some() { LabelKind::Road } else { LabelKind::Grid };
@@ -561,7 +614,7 @@ pub fn draw(r: &Request, measured: &Measured, bands: &Bands, line: Option<&dyn A
         // the levels' difference itself.
         table(&written, kind, &measured.initial, &measured.final_surface, r.shift, &settings)
     });
-    Ok(Drawn { entities, quantities, labels: places.len(), crossed_over, flat_areas, table })
+    Ok(Drawn { entities, quantities, labels: places.len(), crossed_over, flat_areas, overlapping, table })
 }
 
 /// The colour bar with its limits, and the areas and volumes, at `at` (its
@@ -584,6 +637,7 @@ fn legend(r: &Request, bands: &Bands, q: &Quantities, settings: &TextSettings, r
     let classes = bands.classes();
     // The highest differences on top.
     let shown: Vec<usize> = (0..classes.len()).rev().filter(|k| classes[*k].upper.min(range.1) > classes[*k].lower.max(range.0) || !fade).collect();
+    let (top, floor) = (y - row, y - row * shown.len() as f64);
     for (n, k) in shown.iter().enumerate() {
         let class = &classes[*k];
         let bottom = y - row;
@@ -606,7 +660,7 @@ fn legend(r: &Request, bands: &Bands, q: &Quantities, settings: &TextSettings, r
                 Some(range.1)
             } else if n + 1 == shown.len() {
                 Some(range.0)
-            } else if class.side == Side::Within {
+            } else if class.side == Side::Within && top - bottom >= height * 1.2 && bottom - floor >= height * 1.2 {
                 Some(0.0)
             } else {
                 None

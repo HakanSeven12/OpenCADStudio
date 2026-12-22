@@ -87,7 +87,7 @@ impl Default for State {
             tolerance: empty(),
             limits: empty(),
             fill_limits: empty(),
-            red_high: true,
+            red_high: false,
             contour_every: empty(),
             contour_values: empty(),
             labels: Labels::None,
@@ -312,8 +312,8 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
         note(t!("Without limits the colors fade from zero to the largest difference.")),
         row![
             label("Red is"),
-            form_radio(t!("High (fill)"), true, Some(state.red_high), |v| msg(M::RedHigh(v))),
             form_radio(t!("Low (cut)"), false, Some(state.red_high), |v| msg(M::RedHigh(v))),
+            form_radio(t!("High (fill)"), true, Some(state.red_high), |v| msg(M::RedHigh(v))),
         ]
         .spacing(8)
         .align_y(iced::Center),

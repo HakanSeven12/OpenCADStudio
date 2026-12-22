@@ -257,6 +257,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Cut/fill map \"{}\": cut {} over {}, fill {} over {}, net {} (cubic and square drawing units); {} labels." => Some(("civil-cmd", "cutfill-cut-fill-map-cut-over-fill-over-net-cubi")),
         "{} area(s) lie exactly at zero; they are outlined, not lined." => Some(("civil-cmd", "cutfill-area-s-lie-exactly-at-zero-they-are-outl")),
         "{} label(s) left out on the inside of a tight curve." => Some(("civil-cmd", "cutfill-label-s-left-out-on-the-inside-of-a-tigh")),
+        "{} label(s) overlap another: use a smaller text height or a wider spacing." => Some(("civil-cmd", "cutfill-labels-overlap-another")),
         "The surface could not be coloured: {}." => Some(("civil-cmd", "cutfill-the-surface-could-not-be-coloured")),
         "Table saved: {}" => Some(("civil-cmd", "cutfill-table-saved")),
         "{}: the drawing needs two surfaces." => Some(("civil-cmd", "cutfill-the-drawing-needs-two-surfaces")),

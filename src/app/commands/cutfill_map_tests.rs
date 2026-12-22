@@ -68,7 +68,12 @@ fn the_map_has_the_volumes_the_zero_line_and_the_labels_by_hand() {
     assert!(ranges.len() > 10 && ranges.len() <= 63, "{}", ranges.len());
 
     // One zero line, along x = 20 for 40 m, at the level of the ground.
-    let zero: Vec<_> = on_layer(&app, LAYER_ZERO).collect();
+    // Drawn wide, and as a named string to set out.
+    let width = on_layer(&app, LAYER_ZERO).find_map(|e| if let EntityType::LwPolyline(l) = e { Some(l.constant_width) } else { None });
+    assert_eq!(width, Some(0.25));
+    let zero: Vec<_> = on_layer(&app, LAYER_ZERO).filter(|e| matches!(e, EntityType::Polyline3D(_))).collect();
+    let name = crate::app::commands::string_name::of(&zero[0].common().extended_data).map(str::to_string);
+    assert_eq!(name.as_deref(), Some("Design - Ground zero"));
     let [EntityType::Polyline3D(line)] = zero.as_slice() else { panic!("{} zero objects", zero.len()) };
     let length: f64 = line.vertices.windows(2).map(|w| (w[1].position.x - w[0].position.x).hypot(w[1].position.y - w[0].position.y)).sum();
     assert!((length - 40.0).abs() < 1e-6, "{length}");
@@ -132,7 +137,7 @@ fn a_tolerance_a_milling_depth_and_contours_move_what_is_drawn() {
     let mut app = app();
     run(&mut app, r#"CUTFILLMAP FROM "Ground" TO "Design" SHIFT 0.2 TOLERANCE 0.05 LIMITS 0.1,0.3 CONTOURS -0.4,0.1 HEIGHT 1"#);
     // Nothing to do where the difference is 0.2: x = 30.
-    let zero: Vec<_> = on_layer(&app, LAYER_ZERO).collect();
+    let zero: Vec<_> = on_layer(&app, LAYER_ZERO).filter(|e| matches!(e, EntityType::Polyline3D(_))).collect();
     let [EntityType::Polyline3D(line)] = zero.as_slice() else { panic!("{} zero objects", zero.len()) };
     assert!(line.vertices.iter().all(|v| (v.position.x - E - 30.0).abs() < 1e-6 && (v.position.z - 10.2).abs() < 1e-6));
     // -0.4 from the new zero is x = 10, +0.1 is x = 35.

@@ -12031,6 +12031,7 @@ civil-cmd =
     .cutfill-cut-fill-map-cut-over-fill-over-net-cubi = Cut/fill map "__ocs_fmt_0__": cut __ocs_fmt_1__ over __ocs_fmt_2__, fill __ocs_fmt_3__ over __ocs_fmt_4__, net __ocs_fmt_5__ (cubic and square drawing units); __ocs_fmt_6__ labels.
     .cutfill-area-s-lie-exactly-at-zero-they-are-outl = __ocs_fmt_0__ area(s) lie exactly at zero; they are outlined, not lined.
     .cutfill-label-s-left-out-on-the-inside-of-a-tigh = __ocs_fmt_0__ label(s) left out on the inside of a tight curve.
+    .cutfill-labels-overlap-another = __ocs_fmt_0__ label(s) overlap another: use a smaller text height or a wider spacing.
     .cutfill-the-surface-could-not-be-coloured = The surface could not be coloured: __ocs_fmt_0__.
     .cutfill-table-saved = Table saved: __ocs_fmt_0__
     .cutfill-the-drawing-needs-two-surfaces = __ocs_fmt_0__: the drawing needs two surfaces.

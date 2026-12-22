@@ -9,7 +9,7 @@
 
 use document::classes::civil as c3d;
 use document::types::Color;
-use document::xdata::XDataValue;
+use document::xdata::{ExtendedDataRecord, XDataValue};
 use document::{EntityType, Handle};
 use iced::Task;
 
@@ -159,11 +159,28 @@ impl OpenCADStudio {
                 }
             }
         }
+        // The zero lines are named strings, so they can be set out by name.
+        let tag = Some(self.prefs.mc_name_tag.trim()).filter(|t| t.to_ascii_lowercase().ends_with("name")).unwrap_or("StringName").to_string();
+        let doc = &mut self.tabs[i].scene.session.document;
+        let named = drawn.entities.iter().filter(|(l, e)| *l == map::LAYER_ZERO && matches!(e, EntityType::Polyline3D(_))).count();
+        let registered = doc.app_ids.get(&tag).is_some() || {
+            let mut app = document::tables::AppId::new(&tag);
+            app.handle = doc.allocate_handle();
+            doc.app_ids.add(app).is_ok()
+        };
+        let mut number = 0;
         let entities: Vec<EntityType> = drawn
             .entities
             .into_iter()
             .map(|(layer, mut e)| {
                 e.common_mut().layer = layer.to_string();
+                if registered && layer == map::LAYER_ZERO && matches!(e, EntityType::Polyline3D(_)) {
+                    number += 1;
+                    let string = if named == 1 { format!("{name} zero") } else { format!("{name} zero {number}") };
+                    let mut record = ExtendedDataRecord::new(&tag);
+                    record.add_value(XDataValue::String(string));
+                    e.common_mut().extended_data.add_record(record);
+                }
                 e
             })
             .collect();
@@ -191,6 +208,9 @@ impl OpenCADStudio {
         }
         if drawn.crossed_over > 0 {
             said.push(crate::tf!("{} label(s) left out on the inside of a tight curve.", drawn.crossed_over).into_owned());
+        }
+        if drawn.overlapping > 0 {
+            said.push(crate::tf!("{} label(s) overlap another: use a smaller text height or a wider spacing.", drawn.overlapping).into_owned());
         }
         if let Err(e) = coloured {
             said.push(crate::tf!("The surface could not be coloured: {}.", e).into_owned());

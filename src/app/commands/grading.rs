@@ -88,6 +88,9 @@ struct PointsFrom {
 
 /// The grading layer the pallet starts with (measured).
 const GRADING_LAYER: &str = "C-TOPO-GRAD";
+/// Grading Volume Tools' height collapsed: its toolbar, the group's cut,
+/// fill and net, and the group line under them.
+const VOLUME_COLLAPSED_HEIGHT: f32 = 124.0;
 /// The surface style a group's surface starts with, when the drawing has it.
 const GROUP_SURFACE_STYLE: &str = "Contours 1m and 5m (Design)";
 
@@ -782,7 +785,7 @@ impl OpenCADStudio {
         }
         let expanded = v.expanded;
         let id = PanelId::GradingVolumeTools;
-        let h = if expanded { 330.0 } else { 100.0 };
+        let h = if expanded { 330.0 } else { VOLUME_COLLAPSED_HEIGHT };
         if !self.dock_ui.dock.is_placed(id) {
             let left = self.grading_float_left();
             self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, left, 150.0, 560.0, h));
@@ -1803,7 +1806,7 @@ impl OpenCADStudio {
                 let expanded = v.expanded;
                 let id = PanelId::GradingVolumeTools;
                 if let Some(f) = self.dock_ui.dock.float_rect(id) {
-                    self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, f.x, f.y, f.w, if expanded { 330.0 } else { 100.0 }));
+                    self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, f.x, f.y, f.w, if expanded { 330.0 } else { VOLUME_COLLAPSED_HEIGHT }));
                 }
             }
             "RAISE" => self.grading_raise(true),

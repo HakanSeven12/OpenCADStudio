@@ -20,7 +20,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use std::cell::RefCell;
 use crate::ui::messages::ColorWindowMsg;
 
-type DrawDepth = FxHashMap<u64, [f32; 2]>;
+type DrawDepth = crate::scene::slot_table::DrawDepthMap;
 
 const PALETTE_CONTROL_ICON_SIZE: f32 = km::ROW_ICON;
 const COMPACT_BUTTON_HEIGHT: f32 = km::TOOL_H;

@@ -238,7 +238,7 @@ fn scan_segment_chunk<'a, W: WireSource + ?Sized>(
     bounds: Rectangle,
     lw_display: bool,
     base_radius_px: f32,
-    draw_depth: &HashMap<u64, [f32; 2]>,
+    draw_depth: &crate::scene::slot_table::DrawDepthMap,
 ) -> Option<(f32, &'a str)> {
     let front = |name: &str| {
         crate::scene::Scene::handle_from_wire_name(name)
@@ -303,7 +303,7 @@ pub fn click_hit<'a, W: WireSource + Sync + ?Sized>(
     bounds: Rectangle,
     lw_display: bool,
     base_radius_px: f32,
-    draw_depth: &HashMap<u64, [f32; 2]>,
+    draw_depth: &crate::scene::slot_table::DrawDepthMap,
 ) -> Option<&'a str> {
     let front = |name: &str| {
         crate::scene::Scene::handle_from_wire_name(name)
@@ -2876,7 +2876,7 @@ pub fn click_hit_hatch(
     eye: glam::DVec3,
     bounds: Rectangle,
     aperture_px: f32,
-    draw_depth: &HashMap<u64, [f32; 2]>,
+    draw_depth: &crate::scene::slot_table::DrawDepthMap,
     candidate_handles: Option<&HashSet<Handle>>,
 ) -> Option<Handle> {
     front_most(
@@ -2900,7 +2900,7 @@ pub fn click_hit_insert_hatch(
     eye: glam::DVec3,
     bounds: Rectangle,
     aperture_px: f32,
-    draw_depth: &HashMap<u64, [f32; 2]>,
+    draw_depth: &crate::scene::slot_table::DrawDepthMap,
     candidate_handles: Option<&HashSet<Handle>>,
 ) -> Option<Handle> {
     let picked = |hatches: &Vec<HatchModel>| {
@@ -2931,7 +2931,7 @@ pub fn click_hit_insert_hatch(
 /// first does not tell.
 fn front_most(
     hits: impl Iterator<Item = Handle>,
-    draw_depth: &HashMap<u64, [f32; 2]>,
+    draw_depth: &crate::scene::slot_table::DrawDepthMap,
 ) -> Option<Handle> {
     let depth = |handle: Handle| draw_depth.get(&handle.value()).copied().unwrap_or([0.0; 2]);
     hits.max_by(|&a, &b| {
@@ -3407,7 +3407,7 @@ mod aabb_reject_tests {
                 bounds,
                 true,
                 8.0,
-                &HashMap::default()
+                &crate::scene::slot_table::DrawDepthMap::default()
             ),
             Some("5")
         );
@@ -3420,7 +3420,7 @@ mod aabb_reject_tests {
                 bounds,
                 true,
                 8.0,
-                &HashMap::default()
+                &crate::scene::slot_table::DrawDepthMap::default()
             ),
             None
         );
@@ -3434,7 +3434,7 @@ mod aabb_reject_tests {
                 bounds,
                 true,
                 8.0,
-                &HashMap::default()
+                &crate::scene::slot_table::DrawDepthMap::default()
             ),
             Some("5")
         );
@@ -3792,7 +3792,7 @@ mod behind_eye_tests {
                 bounds,
                 false,
                 8.0,
-                &HashMap::default(),
+                &crate::scene::slot_table::DrawDepthMap::default(),
             ),
             Some("10")
         );
@@ -3806,7 +3806,7 @@ mod behind_eye_tests {
                 bounds,
                 false,
                 8.0,
-                &HashMap::default(),
+                &crate::scene::slot_table::DrawDepthMap::default(),
             ),
             None,
             "a behind-eye wire wraps its segment onto the cursor"

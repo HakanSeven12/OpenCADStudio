@@ -2912,7 +2912,7 @@ fn custom_arrow_from_block_where(
         return None;
     }
 
-    let depths = rustc_hash::FxHashMap::default();
+    let depths = crate::scene::slot_table::DrawDepthMap::default();
     let graph = crate::scene::render_graph::RenderSceneGraph::new(doc, None, None, true, &depths);
     let block_use = crate::scene::render_graph::block_use_from_handle(
         doc,

@@ -249,6 +249,11 @@ iced_winit = { git = "https://github.com/HakanSeven12/iced.git", rev = "8c1edda4
 # mouse (hover, every button, the wheel) instead of as a finger (#4331); on
 # Wayland drag and drop and xdg-toplevel-drag-v1. The iced fork names the
 # same revision, so both resolve to one winit.
+# The Grade to Distance grading record writer and its inverse
+# (hakanaktt/acadrust#1649); drop once the document pin includes it.
+[patch."https://github.com/hakanaktt/acadrust.git"]
+acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "6ea38e469bd796a1494cfb133d48c412c1a7bb42" }
+
 [patch."https://github.com/iced-rs/winit.git"]
 winit = { git = "https://github.com/HakanSeven12/winit.git", rev = "48d1aeecf3676a714404ce52f548bf4be821ddc4" }
 

@@ -8502,6 +8502,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "One at a time" => Some(("common", "one-at-a-time")),
         "Two at a time" => Some(("common", "two-at-a-time")),
         "All at once" => Some(("common", "all-at-once")),
+        "Arc Radius" => Some(("common", "grip-arc-radius")),
+        "No arc fits the typed value." => Some(("common", "no-arc-fits-the-typed-value")),
         "Enter a body editing option [Shell/eXit]:" => Some(("common", "enter-a-body-editing-option-shell-exit")),
         "Enter a solid editing option [Body/eXit]:" => Some(("common", "enter-a-solid-editing-option-body-exit")),
         "Entire sheet" => Some(("common", "entire-sheet")),

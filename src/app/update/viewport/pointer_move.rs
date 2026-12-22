@@ -1118,8 +1118,12 @@ impl OpenCADStudio {
             // Project the grip's original position into full-canvas coordinates.
             // Dynamic Input uses this as the polar Distance/Angle anchor; a
             // line's end grip measures from the line's other end, a polyline's
-            // vertex from the one before or after it.
-            let anchor = self.grip_dimension_anchor(i).unwrap_or(grip.origin_world);
+            // vertex from the one before or after it, an arc's grip from its centre.
+            let measured = self.grip_dimension_anchor(i);
+            if measured.is_some() {
+                self.tabs[i].dyn_anchor = measured;
+            }
+            let anchor = measured.unwrap_or(grip.origin_world);
             let anchor_ndc = view_rot.project_point3((anchor - eye).as_vec3());
 
             self.tabs[i].last_point_screen = Some(Point::new(
@@ -1305,22 +1309,7 @@ impl OpenCADStudio {
             }
             let mut rebuilt_arcs = rustc_hash::FxHashSet::default();
             for (handle, edits) in arc_grip_edits {
-                // Borrow the drag-start original: the refit only reads it,
-                // so cloning it per handle per move was pure waste.
-                let original = self
-                    .grip_edit.grip_originals
-                    .iter()
-                    .find(|(original_handle, _)| *original_handle == handle)
-                    .map(|(_, entity)| entity);
-                let Some(original) = original else {
-                    continue;
-                };
-                let Some(current) = self.tabs[i].scene.session.document.get_entity_mut(handle) else {
-                    continue;
-                };
-                if crate::scene::view::dispatch::refit_arc_grips(current, original, &edits)
-                    .is_some()
-                {
+                if self.refit_picked_arc(i, handle, edits) {
                     rebuilt_arcs.insert(handle);
                 }
             }

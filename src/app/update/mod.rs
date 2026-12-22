@@ -233,6 +233,7 @@ mod dynamic;
 pub(in crate::app) mod file;
 pub(super) mod files_palette;
 mod graphic_attributes;
+mod grip_arc_dims;
 mod grip_dims;
 mod interface_settings;
 mod layout_list_keys;
@@ -258,6 +259,8 @@ pub(in crate::app) use plugin_grips::SETTLE_WATCHDOG;
 mod document_delta_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod selection_cycle_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod grip_arc_dims_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod grip_dims_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]

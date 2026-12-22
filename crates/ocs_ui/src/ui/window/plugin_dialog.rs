@@ -62,6 +62,8 @@ pub struct PluginDialogState {
     pub table_values: HashMap<String, Vec<Vec<String>>>,
     pub collapsed_sections: HashSet<String>,
     pub disabled_controls: HashSet<String>,
+    /// Current list row accents, independent of selection and enabled state.
+    pub row_colors: HashMap<String, [u8; 3]>,
     pub hidden_controls: HashSet<String>,
     pub dynamic_choice_options: HashMap<String, Vec<String>>,
     /// The typed filter and list of each searchable dropdown (api v60).
@@ -257,6 +259,7 @@ impl PluginDialogState {
             collect_svg_handles(&row.controls, &mut svg_handles);
         }
         let disabled_controls = def.disabled.iter().cloned().collect();
+        let row_colors = def.row_colors.clone();
         let search_choices = SearchChoices::build(
             def.rows.iter().map(|r| r.controls.as_slice()),
             &def.searchable,
@@ -279,6 +282,7 @@ impl PluginDialogState {
             table_values,
             collapsed_sections,
             disabled_controls,
+            row_colors,
             hidden_controls: HashSet::new(),
             dynamic_choice_options: HashMap::new(),
             search_choices,
@@ -341,6 +345,7 @@ impl PluginDialogState {
             &mut self.file_values,
             &mut self.table_values,
             &mut self.disabled_controls,
+            &mut self.row_colors,
             &mut self.hidden_controls,
             &mut self.dynamic_choice_options,
         );
@@ -738,6 +743,7 @@ impl PluginDialogState {
             table_values: &self.table_values,
             collapsed_sections: &self.collapsed_sections,
             disabled_controls: &self.disabled_controls,
+            row_colors: &self.row_colors,
             placeholders: &self.def.placeholders,
             tooltips: &self.def.tooltips,
             hidden_controls: &self.hidden_controls,

@@ -67,6 +67,30 @@ its automatic sizing. Declare API v84 or later when sending `Sized`.
   an idempotent UI draft write — records and geometry never change
   implicitly.
 
+## List row accents (API v85)
+
+Use `list_row_id` with a zero-based option index to give a `ListBox` row
+an RGB accent. For example, a plugin can mark the category header above a
+group of objects while keeping the header selectable.
+
+```rust
+use ocs_plugin_api::dialog::{DialogValue, list_row_id};
+
+let header = list_row_id("objects", 0);
+let panel = panel.with_row_color(&header, [36, 155, 210]);
+let dialog = dialog.row_color(&header, [36, 155, 210]);
+
+// Send either update in the usual control update map.
+let change = (header.clone(), DialogValue::RowAccent(Some([223, 142, 41])));
+let clear = (header, DialogValue::RowAccent(None));
+```
+
+The builders populate `row_colors` on `PanelDef` or `DialogDef`. Omit an
+entry for the normal appearance. Selection and disabled state work as
+before. Accents follow row indices, so when filtering or reordering the
+options, clear obsolete accents and set the ones for the new positions.
+Declare API v85 or later when sending accents.
+
 ## Icons
 
 - `PanelId::Plugin(_)` uses a generic built-in asset (`PLUGIN_PANEL`, a

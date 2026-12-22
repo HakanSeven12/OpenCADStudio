@@ -89,6 +89,7 @@ pub fn apply_control_value_updates(
     file_values: &mut HashMap<String, String>,
     table_values: &mut HashMap<String, Vec<Vec<String>>>,
     disabled_controls: &mut HashSet<String>,
+    row_colors: &mut HashMap<String, [u8; 3]>,
     hidden_controls: &mut HashSet<String>,
     dynamic_choice_options: &mut HashMap<String, Vec<String>>,
 ) {
@@ -147,6 +148,12 @@ pub fn apply_control_value_updates(
             DialogValue::Table(rows) => {
                 table_values.insert(k, rows);
             }
+            DialogValue::RowAccent(Some(rgb)) => {
+                row_colors.insert(k, rgb);
+            }
+            DialogValue::RowAccent(None) => {
+                row_colors.remove(&k);
+            }
             DialogValue::Enabled(en) => {
                 let id = k.strip_suffix(":enabled").unwrap_or(&k);
                 if en {
@@ -174,6 +181,7 @@ pub fn apply_control_value_updates(
                     file_values,
                     table_values,
                     disabled_controls,
+                    row_colors,
                     hidden_controls,
                     dynamic_choice_options,
                 );

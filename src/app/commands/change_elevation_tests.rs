@@ -532,3 +532,22 @@ fn a_drawing_edited_meanwhile_is_not_written() {
     assert_eq!(levels(&app, points[0]), [1.0]);
     assert!(app.dialogs.change_elevation_dialog.as_ref().unwrap().error.is_some());
 }
+
+/// Writing many COGO points takes a while however fast they were worked out,
+/// so the window says so at once.
+#[test]
+fn a_long_write_is_announced_at_once() {
+    use crate::ui::window::change_elevation::ChangeElevationMsg as M;
+    let mut app = app();
+    let i = app.active_tab;
+    let new: Vec<_> = (0..BACKGROUND_FROM).map(|k| (None, v((k % 90) as f64 + 0.5, (k / 90) as f64 + 0.5, 1.0), None)).collect();
+    let points = c3d::create::add_cogo_points(&mut app.tabs[i].scene.session.document, &new, None).unwrap();
+    let request = Request { way: Way::Level(8.0), objects: points, copy: None, report_only: false, file: None, crossings: false };
+    run(&mut app, "CHANGEELEVATION");
+    app.dialogs.change_elevation_dialog = Some(Default::default());
+    let (id, work) = app.elevation_apply(i, request).unwrap().unwrap();
+    work();
+    send(&mut app, M::Planned(id));
+    let running = app.dialogs.change_elevation_dialog.as_ref().unwrap().running.as_ref().unwrap();
+    assert!(running.shown(running.started));
+}

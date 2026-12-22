@@ -153,7 +153,7 @@ impl OpenCADStudio {
         let (stop, result, percent, counted) = (job.stop.clone(), job.result.clone(), job.percent.clone(), done.clone());
         self.dialogs.change_elevation_job = Some(job);
         if let Some(state) = &mut self.dialogs.change_elevation_dialog {
-            state.running = Some(Running { done, total, started: iced::time::Instant::now(), writing: false });
+            state.running = Some(Running { done, total, started: iced::time::Instant::now(), writing: false, long_write: false });
         }
         let work = move || {
             // The status bar's percent follows the count.
@@ -540,9 +540,13 @@ impl OpenCADStudio {
         match msg {
             M::Cancel => self.change_elevation_cancel(),
             M::Planned(id) => {
-                if self.dialogs.change_elevation_job.as_ref().is_some_and(|job| job.id == id) {
+                if let Some(job) = self.dialogs.change_elevation_job.as_ref().filter(|job| job.id == id) {
+                    // COGO points are slow to write: a couple of hundred
+                    // already take a second or more.
+                    let cogo = job.result.lock().unwrap_or_else(|p| p.into_inner()).as_ref().and_then(|found| found.as_ref().ok()).map_or(0, |items| items.iter().filter(|i| matches!(i.change, Change::Cogo(_))).count());
                     if let Some(running) = self.dialogs.change_elevation_dialog.as_mut().and_then(|s| s.running.as_mut()) {
                         running.writing = true;
+                        running.long_write = cogo >= 200;
                     }
                     // A moment, so that the window shows it is writing.
                     return crate::app::update::background_task(NAME, || std::thread::sleep(std::time::Duration::from_millis(60)), move |()| Message::ChangeElevation(M::Write(id)));

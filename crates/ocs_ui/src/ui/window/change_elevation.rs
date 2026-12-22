@@ -56,12 +56,15 @@ pub struct Running {
     pub started: iced::time::Instant,
     /// Worked out; the drawing is being written.
     pub writing: bool,
+    /// The writing alone takes a while (many COGO points).
+    pub long_write: bool,
 }
 
 impl Running {
-    /// Whether the bar shows: not for work that ends at once.
+    /// Whether the bar shows: not for work that ends at once, and at once
+    /// before a write that blocks the window for long.
     pub fn shown(&self, now: iced::time::Instant) -> bool {
-        now.saturating_duration_since(self.started) >= iced::time::Duration::from_millis(400)
+        (self.writing && self.long_write) || now.saturating_duration_since(self.started) >= iced::time::Duration::from_millis(400)
     }
 }
 
@@ -319,7 +322,7 @@ mod tests {
     #[test]
     fn a_short_job_shows_no_bar() {
         let started = iced::time::Instant::now();
-        let running = Running { done: Default::default(), total: 1_000, started, writing: false };
+        let running = Running { done: Default::default(), total: 1_000, started, writing: false, long_write: true };
         assert!(!running.shown(started + iced::time::Duration::from_millis(399)));
         assert!(running.shown(started + iced::time::Duration::from_millis(400)));
     }

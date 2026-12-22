@@ -723,34 +723,55 @@ impl OpenCADStudio {
                 open
             }
             UpdateMsg::NoticeInstall => {
-                self.close_active_modal();
+                if self.lifecycle.update_progress.is_some() {
+                    return Task::none();
+                }
                 let Some(url) = self.lifecycle.update_notice_asset.clone() else {
                     return Task::none();
                 };
                 let version = self.lifecycle.update_notice_version.clone().unwrap_or_default();
-                self.command_line
-                    .push_info(&crate::tr!("view", "downloading-update", version = version));
-                Task::perform(crate::io::update_check::install_update(url), |r| {
-                    Message::Update(UpdateMsg::Installed(r))
-                })
+                let line = crate::tr!("view", "downloading-update", version = version);
+                self.command_line.push_info(&line);
+                // The notice stays up with the progress; closed with Later,
+                // the status bar goes on showing it.
+                let progress = std::sync::Arc::new(std::sync::atomic::AtomicU16::new(0));
+                let job = crate::app::background_jobs::register(line.clone(), Some(progress.clone()));
+                self.lifecycle.update_status = Some(line);
+                self.lifecycle.update_progress = Some(progress.clone());
+                self.refit_tool_window(super::super::ModalKind::UpdateNotice);
+                Task::perform(
+                    async move {
+                        let result = crate::io::update_check::install_update(url, progress).await;
+                        drop(job);
+                        result
+                    },
+                    |r| Message::Update(UpdateMsg::Installed(r)),
+                )
             }
             UpdateMsg::Installed(result) => {
                 let version = self.lifecycle.update_notice_version.clone().unwrap_or_default();
-                match result {
-                    Ok(true) => self.command_line.push_output(&crate::tr!(
-                        "view",
-                        "update-installer-started",
-                        version = version
-                    )),
-                    Ok(false) => self.command_line.push_output(&crate::tr!(
-                        "view",
-                        "update-installed",
-                        version = version
-                    )),
-                    Err(error) => self
-                        .command_line
-                        .push_warning(&crate::tr!("view", "update-failed", error = error)),
-                }
+                self.lifecycle.update_progress = None;
+                let line = match result {
+                    Ok(true) => {
+                        let line = crate::tr!("view", "update-installer-started", version = version);
+                        self.command_line.push_output(&line);
+                        line
+                    }
+                    Ok(false) => {
+                        // In place already: nothing left to install.
+                        self.lifecycle.update_notice_asset = None;
+                        let line = crate::tr!("view", "update-installed", version = version);
+                        self.command_line.push_output(&line);
+                        line
+                    }
+                    Err(error) => {
+                        let line = crate::tr!("view", "update-failed", error = error);
+                        self.command_line.push_warning(&line);
+                        line
+                    }
+                };
+                self.lifecycle.update_status = Some(line);
+                self.refit_tool_window(super::super::ModalKind::UpdateNotice);
                 Task::none()
             }
         }

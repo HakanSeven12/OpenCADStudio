@@ -34,7 +34,7 @@ fn donut_polyline_tessellates_to_analytical_arcs() {
         .iter()
         .all(|g| matches!(g, crate::scene::model::wire_model::TangentGeom::Arc { .. })));
 
-    let depth_map = rustc_hash::FxHashMap::default();
+    let depth_map = crate::scene::slot_table::DrawDepthMap::default();
     let partitioned = crate::scene::pipeline::wire_arena::partition_wires(&wires, &depth_map);
     assert_eq!(partitioned.circle_instances.len(), 2);
     assert_eq!(partitioned.regular.len(), 0);

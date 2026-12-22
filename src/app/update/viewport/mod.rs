@@ -468,6 +468,7 @@ mod pointer_move;
 mod preview;
 mod navigation;
 mod panes;
+mod selection_cycle;
 mod buttons;
 mod double_click;
 mod input;
@@ -518,6 +519,9 @@ mod snap_elevation_tests;
 
 #[cfg(test)]
 mod selection_preview_tests;
+
+#[cfg(test)]
+mod selection_cycle_hover_tests;
 
 #[cfg(test)]
 mod behind_eye_snap_tests;

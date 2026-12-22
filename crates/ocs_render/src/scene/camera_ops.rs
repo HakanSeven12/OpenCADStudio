@@ -2434,7 +2434,7 @@ impl Scene {
                     // first frame of a layout) took 200 ms on one thread.
                     use crate::par::prelude::*;
                     let runs: Vec<(Handle, (u32, u32))> =
-                        layout.ranges.iter().map(|(&handle, &range)| (handle, range)).collect();
+                        layout.ranges.iter().map(|(handle, &range)| (handle, range)).collect();
                     let parts: Vec<WireExtents> = runs
                         .par_chunks(2048)
                         .map(|chunk| {

@@ -50,8 +50,8 @@ impl Scene {
         let resident: usize = t.resident_wire_sets.borrow().values().map(|set| {
             set.estimated_bytes + set.layout.as_ref().map_or(0, |layout| {
                 layout.order.capacity() * std::mem::size_of::<Handle>()
-                    + (layout.ranges.capacity() + layout.vacant.capacity())
-                        * std::mem::size_of::<(Handle, (u32, u32))>()
+                    + layout.ranges.heap_bytes()
+                    + layout.vacant.heap_bytes()
             })
         }).sum();
         resident + t.model_view_wires.borrow().as_ref().map_or(0, |view| view.bytes)
@@ -66,7 +66,7 @@ impl Scene {
         let memo_tables = [&*resident, &*culled].into_iter()
             .chain(parked.iter().map(|memo| &memo.memo));
         let memo_bytes = memo_tables.map(|table| {
-            table.capacity() * std::mem::size_of::<(Handle, MemoRun)>()
+            table.heap_bytes()
                 + table.values().map(|run| match run {
                     MemoRun::Owned(wires) => Self::resident_wire_bytes(wires),
                     _ => 0,
@@ -135,8 +135,8 @@ impl Scene {
             bytes += charge(&set.wires)
                 + set.layout.as_ref().map_or(0, |layout| {
                     layout.order.capacity() * std::mem::size_of::<Handle>()
-                        + (layout.ranges.capacity() + layout.vacant.capacity())
-                            * std::mem::size_of::<(Handle, (u32, u32))>()
+                        + layout.ranges.heap_bytes()
+                        + layout.vacant.heap_bytes()
                 });
         }
         drop(sets);
@@ -147,7 +147,7 @@ impl Scene {
         let parked = t.parked_resident_memo.borrow();
         let resident = (!keep_memo).then_some(&*resident);
         for table in resident.into_iter().chain([&*culled]).chain(parked.iter().map(|memo| &memo.memo)) {
-            bytes += table.capacity() * std::mem::size_of::<(Handle, MemoRun)>();
+            bytes += table.heap_bytes();
             for run in table.values() {
                 if let MemoRun::Owned(wires) = run {
                     bytes += charge(wires);
@@ -215,11 +215,11 @@ impl Scene {
             t.walk_plain_geoms.get_mut().clear();
         }
         if !keep_memo {
-            *t.resident_tess_memo.get_mut() = HashMap::default();
+            *t.resident_tess_memo.get_mut() = Default::default();
             *t.resident_memo_backing.get_mut() = MemoBacking::default();
         }
         t.parked_resident_memo.get_mut().take();
-        *t.tess_memo.get_mut() = HashMap::default();
+        *t.tess_memo.get_mut() = Default::default();
         t.model_view_wires.get_mut().take();
         t.wire_cache.get_mut().take();
         t.last_sdf_text.get_mut().clear();
@@ -605,7 +605,7 @@ impl Scene {
         // is, and packing leaves a shared geometry alone.
         let layout = Self::resident_wire_layout(&wires);
         if let Some(layout) = &layout {
-            for (&handle, &(start, len)) in &layout.ranges {
+            for (handle, &(start, len)) in layout.ranges.iter() {
                 let run = &mut wires[start as usize..(start + len) as usize];
                 if run.iter().any(WireModel::follows_scale) {
                     self.share_plain_geometry(handle, run);
@@ -1122,7 +1122,7 @@ impl Scene {
     pub fn bind_memo_to_set(
         &self,
         set: &Arc<Vec<WireModel>>,
-        ranges: &HashMap<Handle, (u32, u32)>,
+        ranges: &crate::scene::slot_table::RunRanges,
     ) {
         let old = std::mem::take(&mut *self.tessellation.resident_memo_backing.borrow_mut());
         let old_set = old.set.upgrade();
@@ -1176,7 +1176,7 @@ impl Scene {
 
     pub fn resident_wire_layout(wires: &[WireModel]) -> Option<ResidentWireLayout> {
         let mut order = Vec::new();
-        let mut ranges = HashMap::default();
+        let mut ranges = crate::scene::slot_table::RunRanges::default();
         let mut current: Option<(Handle, usize)> = None;
         let mut marker_start = wires.len();
 
@@ -1224,7 +1224,7 @@ impl Scene {
         Some(ResidentWireLayout {
             order,
             ranges,
-            vacant: HashMap::default(),
+            vacant: Default::default(),
             tombstoned_wires: 0,
             marker_start,
         })
@@ -2298,13 +2298,11 @@ impl Scene {
             let mut backing = self.tessellation.resident_memo_backing.borrow_mut();
             for &(handle, _) in &deltas {
                 if let Some(&range) = layout.ranges.get(&handle) {
-                    if let std::collections::hash_map::Entry::Occupied(mut run) = memo.entry(handle) {
+                    if let Some(run) = memo.get_mut(&handle) {
                         match MemoRun::in_set((range.0 as usize, range.1 as usize)) {
-                            Some(in_set) => {
-                                run.insert(in_set);
-                            }
+                            Some(in_set) => *run = in_set,
                             None => {
-                                run.remove();
+                                memo.remove(&handle);
                             }
                         }
                     }

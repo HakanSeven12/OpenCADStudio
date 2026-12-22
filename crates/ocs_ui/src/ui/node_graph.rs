@@ -1558,6 +1558,7 @@ impl Graph {
         &self,
         sections: Vec<Vec<NodeSection>>,
         links: LinkDisplay,
+        passive: bool,
     ) -> Element<'_, Message> {
         let fields = self.tab_order(&sections);
         let drafts = self.drafts.keys().cloned().collect();
@@ -1656,7 +1657,13 @@ impl Graph {
             // to the left of the pointer.
             layers = layers.push(pin(view).x((at.x - PICKER_W).max(0.0)).y(at.y + 4.0));
         }
-        let area = mouse_area(layers.width(Length::Fill).height(Length::Fill))
+        let layers = layers.width(Length::Fill).height(Length::Fill);
+        if passive {
+            // A drawing command is running: the cards stay usable, but the
+            // empty space between them lets the picks reach the drawing (#5401).
+            return layers.into();
+        }
+        let area = mouse_area(layers)
             .on_move(|p| msg(GraphMsg::Moved(p)))
             .on_press(msg(GraphMsg::Pressed))
             .on_release(msg(GraphMsg::Released))

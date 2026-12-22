@@ -130,7 +130,7 @@ pub fn read() -> Option<SourceLink> {
 }
 
 #[cfg(target_os = "windows")]
-mod windows {
+pub(super) mod windows {
     use windows_sys::Win32::Globalization::{MultiByteToWideChar, CP_ACP};
     use windows_sys::Win32::System::DataExchange::{
         CloseClipboard, GetClipboardData, OpenClipboard, RegisterClipboardFormatW,
@@ -155,14 +155,13 @@ mod windows {
             None
         }
 
-        /// The data of a registered text format, with its NULs: these
-        /// formats hold a list of strings in the system's code page.
-        pub fn text(&self, format: &str) -> Option<String> {
+        /// The bytes of a registered format.
+        pub fn bytes(&self, format: &str) -> Option<Vec<u8>> {
             let name: Vec<u16> = format.encode_utf16().chain([0]).collect();
             // SAFETY: the clipboard is open; the handle it returns stays
             // valid until the clipboard is closed, and its bytes are copied
             // while it is locked.
-            let bytes = unsafe {
+            unsafe {
                 let handle = GetClipboardData(RegisterClipboardFormatW(name.as_ptr()));
                 if handle.is_null() {
                     return None;
@@ -173,8 +172,14 @@ mod windows {
                 }
                 let bytes = std::slice::from_raw_parts(data, GlobalSize(handle)).to_vec();
                 GlobalUnlock(handle);
-                bytes
-            };
+                Some(bytes)
+            }
+        }
+
+        /// The data of a registered text format, with its NULs: these
+        /// formats hold a list of strings in the system's code page.
+        pub fn text(&self, format: &str) -> Option<String> {
+            let bytes = self.bytes(format)?;
             let length = i32::try_from(bytes.len())
                 .ok()
                 .filter(|length| *length > 0)?;

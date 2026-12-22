@@ -321,7 +321,7 @@ fn generated_tool_name(plugin_id: &str, command_id: &str) -> String {
 /// `layout_create` gained `viewport`; `save_verified` became a batch step; `layout` reaches `blocks`;
 /// `response_detail: summary` counts a single operation's changes (#5332, #5335).
 #[cfg(test)]
-pub(crate) const TOOL_SCHEMA_DIGEST: &str = "5d7620b8da6fcdafffe39a5b57de710c4d2f6a0d980edead5055a62a3e2abff4";
+pub(crate) const TOOL_SCHEMA_DIGEST: &str = "b00000fb445fbca547a615deddef2081f24ccdc18f00cf6fa5414a982596c1bc";
 
 
 pub const INSTRUCTIONS: &str = "Prefer intent tools: ocs_inspect, ocs_query, ocs_run, ocs_new/open/save, ocs_render. Inspect and drive plugin panel surfaces with ocs_panels and ocs_panel_action. Use ocs_read/ocs_execute for advanced work and explicit envelopes. ocs_session_id is optional with one session. Intent calls need no request_id, but reuse one to retry a mutation; after an uncertain outcome query the operation, and never replay a mutation with a new id. Read capabilities and record_schema before unfamiliar ops; use entity_schema for creation, validate for preflight. Preserve document_id and revision from state. running/waiting_input are not completion: follow state.command.accepts, options, input_example. Let the geometry kernel do the math. Before delivery audit the target format/version, then save_verified or ocs_save_verified to an absolute path. Announce the bridge build on connection and change. For batches use response_detail: summary; bindings reuse earlier results. Read guides via cad://guides/{name} or ocs_read op: guide, parameters.name: workflow, architecture, capture, plugin-panels, batch-bindings. Read architecture before floorplan vectorization; capture before visual verification.";
@@ -766,7 +766,7 @@ mod tests {
         // The declared-command run `plugin_command` (api v47, S07) joined the
         // execute facade, so the budget follows it.
         assert!(
-            json_str.len() < 57_500,
+            json_str.len() < 58_000,
             "schema size is {} bytes",
             json_str.len()
         );

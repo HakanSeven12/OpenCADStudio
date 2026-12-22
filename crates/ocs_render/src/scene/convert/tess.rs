@@ -398,7 +398,7 @@ pub fn expand_block_object(
     display_options: crate::scene::cache::block_cache::DisplayOptions,
 ) -> ExpandedBlockObject {
     let style = block_object_style(document, insert, active_viewport, bg_color);
-    let fallback_depths = rustc_hash::FxHashMap::default();
+    let fallback_depths = crate::scene::slot_table::DrawDepthMap::default();
     let mut fallback_cache = None;
     let resolved = block_cache.and_then(|cache| cache.defn(&insert.block_name).map(|d| (cache, d)));
     let (cache, defn) = match resolved {

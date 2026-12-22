@@ -54,7 +54,7 @@ fn click_at(point: [f64; 3], view: &WorldAsScreen, wires: &[WireModel]) -> Optio
         view.bounds,
         false,
         8.0,
-        &rustc_hash::FxHashMap::default(),
+        &crate::scene::slot_table::DrawDepthMap::default(),
     )
     .and_then(Scene::handle_from_wire_name)
 }

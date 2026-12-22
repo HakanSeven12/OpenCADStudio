@@ -23,7 +23,7 @@ fn pline_arc_switch_preview_and_render() {
     }))
     .expect("GPU device");
     let mut pipeline = Pipeline::new(&device, &queue, wgpu::TextureFormat::Bgra8UnormSrgb);
-    let depth = rustc_hash::FxHashMap::default();
+    let depth = crate::scene::slot_table::DrawDepthMap::default();
     use crate::command::CadCommand;
 
     let mut cmd = crate::modules::draw::draw::polyline::PlineCommand::new();

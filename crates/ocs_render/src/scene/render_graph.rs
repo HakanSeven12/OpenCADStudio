@@ -9,7 +9,7 @@
 use document::entities::Insert;
 use document::types::{Color, Transform, Vector3};
 use document::{Document, EntityType, Handle};
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 
 use crate::scene::view::render::{
     has_resolved_book_color, has_resolved_book_color_common, is_effective_layer_zero,
@@ -294,7 +294,7 @@ impl InstanceContext {
             .unwrap_or_else(|| render_style_for_viewport(document, entity, self.viewport))
     }
 
-    pub fn draw_depth(&self, handle: Handle, depths: &FxHashMap<u64, [f32; 2]>) -> f32 {
+    pub fn draw_depth(&self, handle: Handle, depths: &crate::scene::slot_table::DrawDepthMap) -> f32 {
         if self.is_instanced() {
             self.depth_base
                 + depths.get(&handle.value()).map_or(0.0, |depth| depth[0]) * self.depth_scale
@@ -316,7 +316,7 @@ pub struct RenderSceneGraph<'a> {
     annotation_scale_handle: Option<Handle>,
     annotation_scale: f32,
     all_visible: bool,
-    depths: &'a FxHashMap<u64, [f32; 2]>,
+    depths: &'a crate::scene::slot_table::DrawDepthMap,
     viewport: Option<Handle>,
     visibility_reveal: Option<&'a FxHashSet<Handle>>,
     /// The Selection Sets palette's revealed objects: neither their invisible
@@ -333,7 +333,7 @@ impl<'a> RenderSceneGraph<'a> {
         frozen_layers: Option<&'a FxHashSet<Handle>>,
         annotation_scale_handle: Option<Handle>,
         all_visible: bool,
-        depths: &'a FxHashMap<u64, [f32; 2]>,
+        depths: &'a crate::scene::slot_table::DrawDepthMap,
     ) -> Self {
         Self {
             document,
@@ -1063,7 +1063,7 @@ mod tests {
         line.common.owner_handle = block;
         document.add_entity(EntityType::Line(line)).unwrap();
         let leaves = |document: &Document| {
-            let depths = rustc_hash::FxHashMap::default();
+            let depths = crate::scene::slot_table::DrawDepthMap::default();
             let graph = RenderSceneGraph::new(document, None, None, true, &depths);
             let arrow = block_use_from_handle(document, block, BlockRole::ArrowHead, Vector3::ZERO)
                 .unwrap();
@@ -1115,7 +1115,7 @@ mod tests {
         document.layers.get_mut("0").unwrap().flags.frozen = true;
         let model = document.header.model_space_block_handle;
 
-        let depths = FxHashMap::default();
+        let depths = crate::scene::slot_table::DrawDepthMap::default();
         let graph = RenderSceneGraph::new(&document, None, None, true, &depths);
         let mut lines = 0;
         graph.walk_root(
@@ -1168,7 +1168,7 @@ mod tests {
         let leaves = |frozen_layer: &str| {
             let frozen: FxHashSet<Handle> =
                 std::iter::once(document.layers.get(frozen_layer).unwrap().handle).collect();
-            let depths = FxHashMap::default();
+            let depths = crate::scene::slot_table::DrawDepthMap::default();
             let graph = RenderSceneGraph::new(&document, Some(&frozen), None, true, &depths);
             let mut count = 0;
             graph.walk_root(

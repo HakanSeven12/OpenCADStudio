@@ -7310,20 +7310,36 @@ impl Scene {
                     self.caches.split_cache
                         .borrow()
                         .get(base)
-                        .filter(|(_, others)| others.is_none())
+                        .filter(|(_, others, _)| others.is_none())
                         .cloned()
                 }
             } else {
                 None
             };
-            let (fa, oa) = cached.or(inherited_empty).unwrap_or_else(|| {
+            let incremental = if cached.is_none() && inherited_empty.is_none() {
+                wire_patch.as_ref().and_then(|(base, patch)| {
+                    if patch.face_pass_changed || patch.rebuild_handle_index || patch.changes.len() != 1
+                        || patch.index_edits.len() != 1
+                    {
+                        return None;
+                    }
+                    let previous = self.caches.split_cache.borrow_mut().remove(base)?;
+                    patch_face3d_split(previous, &base_arc, patch)
+                })
+            } else {
+                None
+            };
+            if incremental.is_some() && crate::perf::enabled() {
+                crate::perf_record!("[perf] face3d-split-patch hit=true");
+            }
+            let (fa, oa, face_slots) = cached.or(inherited_empty).or(incremental).unwrap_or_else(|| {
                 // No Face3D wire at all (pure 2-D drawings, mesh imports):
                 // "others" would be a wire-for-wire copy of the base set —
                 // mark it `None` and use the base set directly instead of
                 // duplicating it (#358). The base Arc itself must not be
                 // stored in the cache (see the `split_cache` field docs).
-                let (fa, oa) = if !self.has_face3d() {
-                    (Arc::new(Vec::new()), None)
+                let (fa, oa, face_slots) = if !self.has_face3d() {
+                    (Arc::new(Vec::new()), None, Arc::new(Vec::new()))
                 } else {
                     let face3d_handles: rustc_hash::FxHashSet<u64> = self
                         .session.document
@@ -7334,37 +7350,29 @@ impl Scene {
                         })
                         .collect();
                     if face3d_handles.is_empty() {
-                        (Arc::new(Vec::new()), None)
+                        (Arc::new(Vec::new()), None, Arc::new(Vec::new()))
                     } else if base_arc.iter().any(|w| {
                         w.name
                             .parse::<u64>()
                             .ok()
                             .is_some_and(|v| face3d_handles.contains(&v))
                     }) {
-                        let (f, o) = split_face3d_wires_with_handles(&base_arc, &face3d_handles);
-                        (Arc::new(f), Some(Arc::new(o)))
+                        let (f, o, slots) = split_face3d_wires_with_slots(&base_arc, &face3d_handles);
+                        (Arc::new(f), Some(Arc::new(o)), Arc::new(slots))
                     } else {
-                        (Arc::new(Vec::new()), None)
+                        (Arc::new(Vec::new()), None, Arc::new(Vec::new()))
                     }
                 };
-                // Ids change on rebuild, so old keys die naturally; the cap
-                // just bounds pathological churn. It stays above what one
-                // frame draws: below it, the cache emptied on every frame.
-                // Each entry splits a whole set, so no fixed floor beyond
-                // that: other layouts' splits held memory until it ran out
-                // (#3260).
-                let cap = self.frame_wire_set_count() + 1;
-                let mut c = self.caches.split_cache.borrow_mut();
-                if c.len() > cap {
-                    c.clear();
-                }
-                c.insert(wire_content_id, (fa.clone(), oa.clone()));
-                (fa, oa)
+                (fa, oa, face_slots)
             });
-            self.caches.split_cache
-                .borrow_mut()
-                .entry(wire_content_id)
-                .or_insert_with(|| (fa.clone(), oa.clone()));
+            // Keep enough entries for one frame, while bounding whole-set copies.
+            let cap = self.frame_wire_set_count() + 1;
+            let mut cache = self.caches.split_cache.borrow_mut();
+            if !cache.contains_key(&wire_content_id) && cache.len() > cap {
+                cache.clear();
+            }
+            cache.entry(wire_content_id)
+                .or_insert_with(|| (fa.clone(), oa.clone(), face_slots));
             (fa, oa.unwrap_or_else(|| Arc::clone(&base_arc)))
         };
         // Without its 3D faces the set drawn is a copy of the source set, and
@@ -8148,9 +8156,18 @@ pub(in crate::scene) fn split_face3d_wires_with_handles(
     wires: &[WireModel],
     face3d_handles: &rustc_hash::FxHashSet<u64>,
 ) -> (Vec<WireModel>, Vec<WireModel>) {
+    let (faces, others, _) = split_face3d_wires_with_slots(wires, face3d_handles);
+    (faces, others)
+}
+
+fn split_face3d_wires_with_slots(
+    wires: &[WireModel],
+    face3d_handles: &rustc_hash::FxHashSet<u64>,
+) -> (Vec<WireModel>, Vec<WireModel>, Vec<usize>) {
     let mut face3d = Vec::new();
-    let mut others = Vec::new();
-    for w in wires {
+    let mut others = Vec::with_capacity(wires.len());
+    let mut face_slots = Vec::new();
+    for (index, w) in wires.iter().enumerate() {
         let is_face = if face3d_handles.is_empty() {
             false
         } else {
@@ -8160,12 +8177,56 @@ pub(in crate::scene) fn split_face3d_wires_with_handles(
                 .is_some_and(|v| face3d_handles.contains(&v))
         };
         if is_face {
+            face_slots.push(index);
             face3d.push(w.clone());
         } else {
             others.push(w.clone());
         }
     }
-    (face3d, others)
+    (face3d, others, face_slots)
+}
+
+/// Apply a single resident edit to the cached non-face partition. The source
+/// range determines the exact splice; its face positions give the corresponding
+/// offset without scanning either the document or the complete wire set.
+fn patch_face3d_split(
+    previous: crate::scene::FaceWireSplit,
+    source: &[WireModel],
+    patch: &crate::scene::WireGpuPatch,
+) -> Option<crate::scene::FaceWireSplit> {
+    if patch.face_pass_changed || patch.rebuild_handle_index || patch.changes.len() != 1 {
+        return None;
+    }
+    let [edit] = patch.index_edits.as_slice() else {
+        return None;
+    };
+    let (faces, others, mut slots) = previous;
+    let mut updated = others?;
+    let old_end = edit.start.checked_add(edit.old_len)?;
+    let new_end = edit.start.checked_add(edit.new_len)?;
+    let previous_len = updated.len().checked_add(slots.len())?;
+    if previous_len.checked_sub(edit.old_len)?.checked_add(edit.new_len)? != source.len()
+        || old_end > previous_len
+        || slots.partition_point(|&slot| slot < old_end) != slots.partition_point(|&slot| slot < edit.start)
+    {
+        return None;
+    }
+    let before = slots.partition_point(|&slot| slot < edit.start);
+    let drawn_start = edit.start.checked_sub(before)?;
+    let drawn_end = drawn_start.checked_add(edit.old_len)?;
+    let new_run = source.get(edit.start..new_end)?;
+    if drawn_end > updated.len() {
+        return None;
+    }
+    // The old Arc may still be referenced by another viewport. Existing wire
+    // geometry remains shared, while only the changed run is replaced.
+    Arc::make_mut(&mut updated).splice(drawn_start..drawn_end, new_run.iter().cloned());
+    if edit.old_len != edit.new_len && before < slots.len() {
+        for slot in &mut Arc::make_mut(&mut slots)[before..] {
+            *slot = (*slot - edit.old_len) + edit.new_len;
+        }
+    }
+    Some((faces, Some(updated), slots))
 }
 
 // ── Layer-0 block inheritance (#221) ──────────────────────────────────────
@@ -8592,6 +8653,38 @@ mod layer0_inherit_tests {
     }
 
     #[test]
+    fn face3d_split_patch_matches_full_partition_after_line_insert() {
+        use crate::scene::{ChangeKind, WireGpuPatch, WireIndexEdit};
+        let make_wire = |name: &str| WireModel { name: name.to_string().into(), ..Default::default() };
+        let mut source = vec![make_wire("1"), make_wire("2"), make_wire("grid")];
+        let face_handles = rustc_hash::FxHashSet::from_iter([2]);
+        let (faces, others, slots) = split_face3d_wires_with_slots(&source, &face_handles);
+        let previous = (Arc::new(faces), Some(Arc::new(others)), Arc::new(slots));
+        let old_faces = Arc::clone(&previous.0);
+        source.insert(1, make_wire("3"));
+        let handle = Handle::new(3);
+        let patch = WireGpuPatch {
+            preserve_hidden: false,
+            changes: Arc::new(vec![(handle, ChangeKind::Added)]),
+            runs: Arc::new(Default::default()),
+            index_edits: Arc::new(vec![WireIndexEdit {
+                handle, start: 1, old_len: 0, new_len: 1, visible: true,
+            }]),
+            new_handles_are_suffix: true,
+            face_pass_changed: false,
+            text_pass_changed: false,
+            rebuild_handle_index: false,
+        };
+        let (faces, others, slots) = patch_face3d_split(previous, &source, &patch).unwrap();
+        let (full_faces, full_others, full_slots) = split_face3d_wires_with_slots(&source, &face_handles);
+        let names = |wires: &[WireModel]| wires.iter().map(|w| w.name.to_string()).collect::<Vec<_>>();
+        assert!(Arc::ptr_eq(&faces, &old_faces));
+        assert_eq!(names(&faces), names(&full_faces));
+        assert_eq!(names(&others.unwrap()), names(&full_others));
+        assert_eq!(*slots, full_slots);
+    }
+
+    #[test]
     fn backgrounds_and_light_files_on_a_server_wait_until_it_is_allowed() {
         let folder = tempfile::tempdir().unwrap();
         let picture = image::RgbaImage::from_pixel(2, 2, image::Rgba([1, 2, 3, 255]));
@@ -8971,7 +9064,7 @@ impl Scene {
         let (base, face_split) = if self.has_face3d() {
             let cached = self.caches.split_cache.borrow().get(&gen).cloned();
             let others = match cached {
-                Some((_, others)) => others,
+                Some((_, others, _)) => others,
                 None => {
                     let face3d_handles: rustc_hash::FxHashSet<u64> = self
                         .session
@@ -8985,17 +9078,17 @@ impl Scene {
                     let split = base.iter().any(|wire| {
                         wire.name.parse::<u64>().ok().is_some_and(|value| face3d_handles.contains(&value))
                     });
-                    let (faces, others) = if split {
-                        let (faces, others) = split_face3d_wires_with_handles(&base, &face3d_handles);
-                        (Arc::new(faces), Some(Arc::new(others)))
+                    let (faces, others, slots) = if split {
+                        let (faces, others, slots) = split_face3d_wires_with_slots(&base, &face3d_handles);
+                        (Arc::new(faces), Some(Arc::new(others)), Arc::new(slots))
                     } else {
-                        (Arc::new(Vec::new()), None)
+                        (Arc::new(Vec::new()), None, Arc::new(Vec::new()))
                     };
                     let mut cache = self.caches.split_cache.borrow_mut();
                     if cache.len() > self.frame_wire_set_count() + 1 {
                         cache.clear();
                     }
-                    cache.insert(gen, (faces, others.clone()));
+                    cache.insert(gen, (faces, others.clone(), slots));
                     others
                 }
             };

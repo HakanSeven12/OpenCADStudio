@@ -4465,6 +4465,7 @@ impl Scene {
     /// What a blank document gets on top of the codec's defaults: the
     /// standard linetypes and a compatible page setup on every paper layout.
     pub fn populate_new_drawing_defaults(&mut self) {
+        self.session.document.header.fingerprint_guid = crate::scene::block_authoring::new_guid();
         // Metric before the linetypes go in: they take the drawing's sizes.
         self.session.document.header.measurement = 1;
         crate::catalog::linetypes::populate_document(&mut self.session.document);

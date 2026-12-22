@@ -1813,13 +1813,14 @@ impl OpenCADStudio {
                     let near_candidates = nearest_wires
                         .filter(|_| !intersections_ready)
                         .map(|wires| {
-                            self.tabs[i].scene.interaction_candidates_near(
+                            self.tabs[i].scene.interaction_snap_hover_candidates_near(
                                 wires,
                                 cursor_world,
                                 view_rot,
                                 eye,
                                 bounds,
                                 self.snapper.osnap_radius_px,
+                                true,
                             )
                         });
                     let near = self.snapper.snap_nearest_preview(
@@ -2120,10 +2121,23 @@ impl OpenCADStudio {
             let snap_candidates = if skip_entity_hover {
                 scene::pick::interaction_index::InteractionCandidates::pending(all_wires)
             } else {
-                self.tabs[i].scene.interaction_candidates_near(
-                    all_wires, snap_cursor, view_rot, eye, bounds, self.snapper.osnap_radius_px,
+                self.tabs[i].scene.interaction_snap_hover_candidates_near(
+                    all_wires,
+                    snap_cursor,
+                    view_rot,
+                    eye,
+                    bounds,
+                    self.snapper.osnap_radius_px,
+                    fast_point,
                 )
             };
+            // A pick that skips hover deliberately has no candidates. It
+            // must not keep scheduling more passes for a pending index.
+            let snap_pending = !skip_entity_hover
+                && snap_candidates.is_indexed()
+                && snap_candidates.len() == 0
+                && snap_candidates.query_aabb().is_none()
+                && snap_candidates.screen_query().is_none();
             let candidate_ms = crate::perf::elapsed_ms(candidate_started);
             if perf_move && (hit_test_ms >= 1.0 || candidate_ms >= 1.0) {
                 crate::perf_record!(
@@ -3231,7 +3245,7 @@ impl OpenCADStudio {
                 // Stationary OTRACK acquisition needs repeated observations,
                 // not just the first resolved snap. Keep ticks alive only
                 // until that candidate has acquired (or disappeared).
-                snap_resolved: !(self.snapper.tracking_active()
+                snap_resolved: !snap_pending && !(self.snapper.tracking_active()
                     && self.snapper.last_snap_world.is_some()
                     && !self.snapper.dwell_acquired),
                 full_snap_due: Instant::now()

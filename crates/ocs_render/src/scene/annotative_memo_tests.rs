@@ -89,7 +89,7 @@ fn drawn_length(wires: &[crate::scene::WireModel], insert: Handle) -> f64 {
 }
 
 fn length_in(scene: &Scene, viewport: Handle, insert: Handle) -> f64 {
-    drawn_length(&scene.model_wires_for_viewport_arc(viewport, 0.0), insert)
+    drawn_length(&scene.model_wires_for_viewport_arc(viewport, 0.0).wires, insert)
 }
 
 fn assert_length(got: f64, expected: f64, what: &str) {
@@ -105,7 +105,7 @@ fn a_viewport_set_built_after_one_of_another_scale_draws_an_annotative_block_at_
     assert_length(length_in(&scene, one, insert), 2.0, "at 1:1");
     // Derived from the 1:1 set, and still drawn while the 1:1 set is built again.
     let held = scene.model_wires_for_viewport_arc(fifty, 0.0);
-    assert_length(drawn_length(&held, insert), 100.0, "at 1:50");
+    assert_length(drawn_length(&held.wires, insert), 100.0, "at 1:50");
 
     scene.tessellation.resident_wire_sets.borrow_mut().clear();
     assert_length(length_in(&scene, one, insert), 2.0, "at 1:1, built again");
@@ -116,7 +116,7 @@ fn a_viewport_set_built_after_one_of_another_scale_draws_an_annotative_block_at_
 fn a_viewport_set_derived_again_from_another_scale_draws_an_annotative_block_at_its_scale() {
     let (scene, one, fifty, insert) = sheet_at_two_scales();
     let first = scene.model_wires_for_viewport_arc(one, 0.0);
-    assert_length(drawn_length(&first, insert), 2.0, "at 1:1");
+    assert_length(drawn_length(&first.wires, insert), 2.0, "at 1:1");
     assert_length(length_in(&scene, fifty, insert), 100.0, "at 1:50");
 
     // The 1:1 set leaves the cache; the 1:50 one is its family's last.
@@ -124,7 +124,7 @@ fn a_viewport_set_derived_again_from_another_scale_draws_an_annotative_block_at_
         .tessellation
         .resident_wire_sets
         .borrow_mut()
-        .retain(|_, set| !Arc::ptr_eq(&set.wires, &first));
+        .retain(|_, set| !Arc::ptr_eq(&set.wires, &first.wires));
     drop(first);
     assert_length(length_in(&scene, one, insert), 2.0, "at 1:1, derived again");
 }

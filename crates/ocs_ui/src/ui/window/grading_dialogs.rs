@@ -53,7 +53,9 @@ static FOLD_SHUT_ICON: &[u8] = icon!("ui/tri_right");
 static COPY_ICON: &[u8] = icon!("ui/copy");
 static RAISE_LOWER_ICON: &[u8] = icon!("ui/resize");
 static INCREMENT_ICON: &[u8] = icon!("ui/pencil");
-static LOCK_ICON: &[u8] = icon!("ui/lock");
+static LOCK_ICON: &[u8] = icon!("ui/view_lock");
+static UNLOCK_ICON: &[u8] = icon!("ui/view_unlock");
+static CARET_ICON: &[u8] = icon!("ui/tri_down");
 static DETAIL_ICON: &[u8] = icon!("ui/search");
 
 /// Which slope a criteria row is of.
@@ -144,10 +146,11 @@ impl Folds {
 /// What a style list's edit menu does (measured: Create New, Copy Current
 /// Selection, Edit Current Selection, Pick from Drawing); its button shows
 /// the last one used.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum StyleAct {
     New,
     Copy,
+    #[default]
     Edit,
     Pick,
 }
@@ -208,6 +211,15 @@ pub struct GradingTools {
     pub create: usize,
     pub edit: usize,
     pub more: usize,
+    /// The style list whose menu is open (0: the style, 1: cut, 2: fill).
+    pub style_menu: Option<u8>,
+    /// The style list a Pick from Drawing is for.
+    pub style_pick: Option<u8>,
+    /// The content's height and the room it has, as last measured.
+    pub fit: (f32, f32),
+    /// Each style list's last action, its button's face (measured: per
+    /// list, Edit again when the lists are shown anew).
+    pub style_last: [StyleAct; 3],
 }
 
 /// The pallet's state of one drawing.
@@ -222,6 +234,9 @@ pub struct GradingDoc {
     pub set: usize,
     pub criteria: usize,
     pub expanded: bool,
+    /// The styles chosen for the next gradings (the style, cut, fill);
+    /// `None`: the drawing's defaults.
+    pub styles: [Option<String>; 3],
     /// Values typed in the grid that do not read yet.
     pub edits: Vec<(ParamKey, String)>,
     /// The drawing's linear precision and unit mark.
@@ -248,6 +263,8 @@ pub struct ToolNames {
     pub style: String,
     pub cut_style: String,
     pub fill_style: String,
+    /// The drawing's grading styles.
+    pub styles: Vec<String>,
 }
 
 /// The Grading Volume Tools pallet.
@@ -372,9 +389,9 @@ pub struct GradingPropsWindow {
     pub error: Option<String>,
     pub folds: Folds,
     /// The style list whose edit menu is open (`true`: the fill style) and
-    /// the menus' last action.
+    /// each list's last action (cut, fill).
     pub style_menu: Option<bool>,
-    pub style_last: StyleAct,
+    pub style_last: [StyleAct; 2],
 }
 
 /// The center marker's size types, by their stored number.
@@ -392,6 +409,9 @@ pub struct GradingStyleWindow {
     pub act: StyleAct,
     /// The list the window came from (`true`: the fill style).
     pub fill: bool,
+    /// Opened from the pallet's style list `k` (0: the style, 1: cut, 2:
+    /// fill): OK makes it that list's style.
+    pub tools: Option<u8>,
     /// The name the title shows: the one the window opened with.
     pub title: String,
     pub tab: usize,
@@ -524,6 +544,11 @@ pub struct ElevationRow {
     /// The feature line's vertex the row is; `None` where a grading turns
     /// between cut and fill (measured: listed read only).
     pub vertex: Option<usize>,
+    /// Its station and elevation, and the Relative to surface's elevation
+    /// under it (the profile's values).
+    pub s: f64,
+    pub z: f64,
+    pub surface: Option<f64>,
 }
 
 /// The Grading Elevation Editor pallet: the feature line shown, the rows
@@ -552,6 +577,8 @@ pub struct ElevationEditor {
     /// Flatten's last choice (measured: kept): constant grade, else
     /// constant elevation.
     pub flatten_grade: bool,
+    /// The grade being typed: its row, ahead (else back) and the text.
+    pub grade_edit: Option<(usize, bool, String)>,
 }
 
 /// The window shown (the one over another closes back to it).
@@ -706,6 +733,14 @@ pub enum GradingDialogMsg {
     FillStyle(String),
     /// Grading Properties' Select a Grading.
     SelectGrading,
+    /// The pallet's style lists (0: the style, 1: cut, 2: fill): a style
+    /// chosen, the menu opened or shut, a menu action.
+    ToolStyle(u8, String),
+    ToolStyleMenu(Option<u8>),
+    ToolStyleAct(u8, StyleAct),
+    /// The pallet's content (`false`) or its room (`true`) measured: the
+    /// pallet's height fits the content.
+    ToolsMeasured(bool, f32),
     /// A style list's Pick from Drawing (`true`: the fill style).
     PickStyle(bool),
     Apply,
@@ -766,6 +801,11 @@ pub enum ElevationMsg {
     /// Relative to surface chosen by name (`<none>` for none).
     Relative(String),
     PickRelative,
+    /// A row's grade typed (ahead, else back), then applied (Enter):
+    /// measured, the point ahead (behind) takes the elevation the grade
+    /// gives; with rows picked, each picked row's in turn.
+    Grade(usize, bool, String),
+    GradeApply(usize, bool),
 }
 
 fn msg(m: GradingDialogMsg) -> Message {
@@ -774,6 +814,22 @@ fn msg(m: GradingDialogMsg) -> Message {
 
 fn small<'a>(s: impl Into<String>) -> iced::widget::Text<'a> {
     text(s.into()).size(11)
+}
+
+/// A list's arrow (split buttons, chips): centred in its button.
+fn caret<'a>() -> Element<'a, Message> {
+    container(crate::ui::icons::themed(CARET_ICON, 8.0)).center_y(Length::Fixed(14.0)).into()
+}
+
+/// A value's lock: open while unlocked, closed and accented while locked;
+/// `on` is None where the lock is only shown.
+fn lock_button<'a>(locked: bool, on: Option<GradingDialogMsg>) -> Element<'a, Message> {
+    tooltip(
+        button(crate::ui::icons::themed(if locked { LOCK_ICON } else { UNLOCK_ICON }, 12.0)).on_press_maybe(on.map(msg)).style(button_style(locked)).padding([4, 6]),
+        container(small(t!("Lock").into_owned())).padding(4).style(container::rounded_box),
+        tooltip::Position::Bottom,
+    )
+    .into()
 }
 
 fn labelled<'a>(label: String, content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
@@ -933,7 +989,8 @@ fn view_create_group(w: &CreateGroupWindow, h: Length) -> Element<'_, Message> {
             // Measured: only Copy Current Selection is written for a
             // surface style here; the other items wait for a surface style
             // window.
-            let menu = style_menu_button(w.style_last, auto.then(|| GradingDialogMsg::StyleMenu(if w.style_menu { None } else { Some(false) })));
+            let enabled = [StyleAct::Copy, StyleAct::Pick];
+            let menu = style_split(w.style_last, &enabled, |a| GradingDialogMsg::StyleAct(false, a), auto.then(|| GradingDialogMsg::StyleMenu(if w.style_menu { None } else { Some(false) })), w.style_menu);
             let mut surface = column![
                 crate::ui::kit::form::check(t!("Create").into_owned(), auto, Some(msg(GradingDialogMsg::AutoSurface(!auto)))),
                 crate::ui::kit::form::check(t!("Use the group name").into_owned(), w.use_group_name, auto.then(|| msg(GradingDialogMsg::UseGroupName(!w.use_group_name)))),
@@ -944,7 +1001,7 @@ fn view_create_group(w: &CreateGroupWindow, h: Length) -> Element<'_, Message> {
             ]
             .spacing(8);
             if w.style_menu && auto {
-                surface = surface.push(style_menu(false, &[StyleAct::Copy, StyleAct::Pick]));
+                surface = surface.push(style_menu(&enabled, w.style_last, |a| GradingDialogMsg::StyleAct(false, a)));
             }
             let surface = surface.push(
                 row![
@@ -1012,19 +1069,34 @@ fn fold<'a>(title: String, summary: String, f: Fold, folds: Folds, content: impl
     container(col).padding([10, 12]).width(Fill).style(crate::ui::window::pdf_dialogs::card_style).into()
 }
 
-/// A style list's edit button: the last action's icon and a menu mark.
-fn style_menu_button<'a>(last: StyleAct, on: Option<GradingDialogMsg>) -> Element<'a, Message> {
-    button(row![crate::ui::icons::themed(last.icon(), 12.0), text("▾").size(9)].spacing(3).align_y(iced::Center)).on_press_maybe(on.map(msg)).style(button_style(false)).padding([3, 7]).into()
+/// A style list's split button (every style list uses it): the face
+/// runs the last action used and shows its icon (measured: Edit Current
+/// Selection at first), the arrow opens the menu.
+fn style_split<'a>(last: StyleAct, enabled: &[StyleAct], act: impl Fn(StyleAct) -> GradingDialogMsg, arrow: Option<GradingDialogMsg>, open: bool) -> Element<'a, Message> {
+    let face = (arrow.is_some() && enabled.contains(&last)).then(|| msg(act(last)));
+    row![
+        tooltip(
+            button(crate::ui::icons::themed(last.icon(), 12.0)).on_press_maybe(face).style(button_style(false)).padding([4, 6]),
+            container(small(t!(last.label()).into_owned())).padding(4).style(container::rounded_box),
+            tooltip::Position::Bottom,
+        ),
+        button(caret()).on_press_maybe(arrow.map(msg)).style(button_style(open)).padding([4, 4]),
+    ]
+    .spacing(1)
+    .align_y(iced::Center)
+    .into()
 }
 
-/// A style list's edit menu; the actions not in `enabled` are shown off.
-fn style_menu<'a>(fill: bool, enabled: &[StyleAct]) -> Element<'a, Message> {
+/// A style list's menu: the actions not in `enabled` shown off, the last
+/// one used checked (measured).
+fn style_menu<'a>(enabled: &[StyleAct], last: StyleAct, act: impl Fn(StyleAct) -> GradingDialogMsg) -> Element<'a, Message> {
     let items = StyleAct::ALL.iter().map(|a| {
         let on = enabled.contains(a);
+        let mark = if *a == last { "✓ " } else { "   " };
         // An item it cannot do yet is greyed out.
-        let label = small(t!(a.label()).into_owned());
+        let label = small(format!("{mark}{}", t!(a.label())));
         button(if on { label } else { label.style(muted_style) })
-            .on_press_maybe(on.then(|| msg(GradingDialogMsg::StyleAct(fill, *a))))
+            .on_press_maybe(on.then(|| msg(act(*a))))
             .style(button_style(false))
             .width(Fill)
             .padding([4, 10])
@@ -1529,7 +1601,7 @@ pub fn set_param(c: &mut Criteria, key: ParamKey, text: &str) -> bool {
                 Which::Cut => &mut c.cut,
                 Which::Fill => &mut c.fill,
             };
-            match Slope::read(text, s.grade) {
+            match Slope::read(text, s.grade, false) {
                 Some(r) => {
                     s.ratio = r;
                     true
@@ -1610,9 +1682,9 @@ fn criteria_grid<'a>(
                     }
                 };
                 let lock_cell: Element<'a, Message> = match (key, locked, lock) {
-                    (Some(k), Some(on), Some(lock)) => container(crate::ui::kit::form::tri_check(Some(on), msg(lock(k, !on)))).width(Length::Fixed(36.0)).center_x(Length::Fixed(36.0)).into(),
+                    (Some(k), Some(on), Some(lock)) => container(lock_button(on, Some(lock(k, !on)))).width(Length::Fixed(36.0)).center_x(Length::Fixed(36.0)).into(),
                     // A grading's values: the criteria's locks shown only.
-                    (Some(_), Some(true), None) => container(crate::ui::icons::themed(LOCK_ICON, 12.0)).width(Length::Fixed(36.0)).center_x(Length::Fixed(36.0)).into(),
+                    (Some(_), Some(on), None) => container(lock_button(on, None)).width(Length::Fixed(36.0)).center_x(Length::Fixed(36.0)).into(),
                     _ => Space::new().width(Length::Fixed(36.0)).into(),
                 };
                 grid = grid.push(
@@ -1671,7 +1743,7 @@ fn split<'a>(open: Option<GradingMenu>, menu: GradingMenu, current: usize, icon:
     let (id, tip) = menu_items(menu)[current.min(menu_items(menu).len() - 1)];
     row![
         tool_button(icon, t!(tip).into_owned(), Some(GradingDialogMsg::Button(id)), false),
-        button(text("▾").size(10)).on_press(msg(GradingDialogMsg::Menu(menu))).style(button_style(open == Some(menu))).padding([4, 3]),
+        button(caret()).on_press(msg(GradingDialogMsg::Menu(menu))).style(button_style(open == Some(menu))).padding([4, 3]),
     ]
     .spacing(0)
     .into()
@@ -1699,8 +1771,96 @@ fn menu_list<'a>(menu: GradingMenu, picked: Option<usize>) -> Element<'a, Messag
     container(iced::widget::Column::with_children(items).spacing(1)).padding(3).width(Length::Fixed(260.0)).style(crate::ui::window::pdf_dialogs::well_style).into()
 }
 
-/// The pallet: the tools, the open list, the status line and (expanded)
-/// the criteria grid with its styles.
+/// A chip of the pallet's top line: its icon, a muted label, the value
+/// and a menu mark; it opens what the button `id` opens.
+fn chip<'a>(icon: &'static [u8], label: String, value: String, id: &'static str) -> Element<'a, Message> {
+    let bold = iced::Font { weight: iced::font::Weight::Bold, ..iced::Font::DEFAULT };
+    tooltip(
+        button(row![crate::ui::icons::themed(icon, 14.0), small(label).style(muted_style), text(value).size(11).font(bold), caret()].spacing(6).align_y(iced::Center))
+            .on_press(msg(GradingDialogMsg::Button(id)))
+            .style(button_style(false))
+            .padding([5, 10]),
+        container(small(button_label(id))).padding(4).style(container::rounded_box),
+        tooltip::Position::Bottom,
+    )
+    .into()
+}
+
+/// The pallet's main split button: the face names and runs its current
+/// item (accented), the arrow opens the list.
+fn main_split<'a>(menu: GradingMenu, current: usize, icon: &'static [u8]) -> Element<'a, Message> {
+    let bold = iced::Font { weight: iced::font::Weight::Bold, ..iced::Font::DEFAULT };
+    let (id, label) = menu_items(menu)[current.min(menu_items(menu).len() - 1)];
+    row![
+        button(row![crate::ui::icons::themed(icon, 16.0), text(t!(label).into_owned()).size(12).font(bold)].spacing(6).align_y(iced::Center))
+            .on_press(msg(GradingDialogMsg::Button(id)))
+            .style(button_style(true))
+            .padding([4, 10]),
+        button(caret()).on_press(msg(GradingDialogMsg::Menu(menu))).style(button_style(true)).padding([4, 5]),
+    ]
+    .spacing(1)
+    .into()
+}
+
+/// One of the expanded pallet's cards: a heading (and a coloured top edge
+/// for cut and fill) over its rows.
+fn tool_card<'a>(title: String, edge: Option<iced::Color>, portion: u16, rows: Vec<Element<'a, Message>>) -> Element<'a, Message> {
+    let bold = iced::Font { weight: iced::font::Weight::Bold, ..iced::Font::DEFAULT };
+    let body = container(column![text(title.to_uppercase()).size(11).font(bold).style(|th: &Theme| iced::widget::text::Style { color: Some(th.palette().primary.base.color) })].extend(rows).spacing(6))
+        .padding(8)
+        .width(Fill)
+        .style(crate::ui::window::pdf_dialogs::well_style);
+    match edge {
+        Some(color) => column![container(Space::new().height(2)).width(Fill).style(move |_: &Theme| container::Style { background: Some(Background::Color(color)), ..Default::default() }), body].width(Length::FillPortion(portion)).into(),
+        None => container(body).width(Length::FillPortion(portion)).into(),
+    }
+}
+
+/// A card row: its label, its value (a field, a list or text) and a lock
+/// button when the value can be locked (accented while locked).
+fn tool_row<'a>(label: &'static str, label_w: f32, key: Option<ParamKey>, shown: String, choices: &[&'static str], locked: Option<bool>, edits: &[(ParamKey, String)]) -> Element<'a, Message> {
+    let value: Element<'a, Message> = match key {
+        None => small(t!(shown.as_str()).into_owned()).width(Fill).into(),
+        Some(k) if !choices.is_empty() => pick_list(Some(t!(shown.as_str()).into_owned()), choices.iter().map(|o| t!(*o).into_owned()).collect::<Vec<_>>(), |s: &String| s.clone())
+            .on_select(move |s| msg(GradingDialogMsg::Param(k, s)))
+            .text_size(11)
+            .padding([3, 6])
+            .width(Fill)
+            .into(),
+        Some(k) => {
+            let typed = edits.iter().find(|(e, _)| *e == k).map_or(shown, |(_, t)| t.clone());
+            text_input("", &typed).on_input(move |s| msg(GradingDialogMsg::Param(k, s))).size(11).padding([3, 6]).width(Fill).style(field_style).into()
+        }
+    };
+    let lock: Element<'a, Message> = match (key, locked) {
+        (Some(k), Some(on)) => lock_button(on, Some(GradingDialogMsg::Lock(k, !on))),
+        _ => Space::new().width(Length::Fixed(26.0)).into(),
+    };
+    row![small(t!(label).into_owned()).style(muted_style).width(Length::Fixed(label_w)), value, lock].spacing(6).align_y(iced::Center).into()
+}
+
+/// A card's style row: the list and its split button (0: the style, 1:
+/// cut, 2: fill).
+fn tool_style_row<'a>(state: &GradingTools, names: &ToolNames, k: u8, current: String, label_w: f32) -> Element<'a, Message> {
+    let open = state.style_menu == Some(k);
+    let list = pick_list(Some(current), names.styles.clone(), |s: &String| s.clone()).on_select(move |s| msg(GradingDialogMsg::ToolStyle(k, s))).text_size(11).padding([3, 6]).width(Fill);
+    let mut c = column![row![
+        small(t!("Style").into_owned()).style(muted_style).width(Length::Fixed(label_w)),
+        list,
+        style_split(state.style_last[usize::from(k.min(2))], &StyleAct::ALL, move |a| GradingDialogMsg::ToolStyleAct(k, a), Some(GradingDialogMsg::ToolStyleMenu(if open { None } else { Some(k) })), open),
+    ]
+    .spacing(6)
+    .align_y(iced::Center)]
+    .spacing(4);
+    if open {
+        c = c.push(style_menu(&StyleAct::ALL, state.style_last[usize::from(k.min(2))], move |a| GradingDialogMsg::ToolStyleAct(k, a)));
+    }
+    c.into()
+}
+
+/// The pallet: a line of chips (group, surface, layer), the tools and,
+/// expanded, the criteria's cards (method, then cut and fill, or the one
+/// slope) with their styles.
 pub fn view_tools<'a>(state: &'a GradingTools, doc: &GradingDoc, names: &ToolNames) -> Element<'a, Message> {
     let create_icon = if state.create == 3 { INFILL_ICON } else { GRADING_ICON };
     let edit_icon = match state.edit {
@@ -1712,34 +1872,46 @@ pub fn view_tools<'a>(state: &'a GradingTools, doc: &GradingDoc, names: &ToolNam
     let criteria: Vec<String> = doc.sets.get(doc.set).map(|s| s.1.iter().map(|c| c.name.clone()).collect()).unwrap_or_default();
     let current = doc.current().map(|c| c.name.clone()).unwrap_or_default();
     let tip = |id: &str| button_label(id);
-    let tools = row![
-        tool_button(GROUP_ICON, tip("GROUP"), Some(GradingDialogMsg::Button("GROUP")), false),
-        tool_button(SURFACE_ICON, tip("SURFACE"), Some(GradingDialogMsg::Button("SURFACE")), false),
-        tool_button(LAYER_ICON, tip("LAYER"), Some(GradingDialogMsg::Button("LAYER")), false),
-        bar(),
+    let chips = row![
+        chip(GROUP_ICON, t!("Group").into_owned(), names.group.clone(), "GROUP"),
+        chip(SURFACE_ICON, t!("Surface").into_owned(), names.surface.clone(), "SURFACE"),
+        chip(LAYER_ICON, t!("Layer").into_owned(), doc.layer.clone(), "LAYER"),
+    ]
+    .spacing(6)
+    .wrap()
+    .vertical_spacing(6);
+    let expand = tool_button(
+        if doc.expanded { COLLAPSE_ICON } else { EXPAND_ICON },
+        if doc.expanded { t!("Collapse the toolbar").into_owned() } else { t!("Expand the toolbar").into_owned() },
+        Some(GradingDialogMsg::Button("EXPAND")),
+        doc.expanded,
+    );
+    let top = row![container(chips).width(Fill), expand].spacing(6).align_y(iced::alignment::Vertical::Top);
+    // Groups that stay whole when the line wraps.
+    let criteria_tools = row![
         tool_button(SET_ICON, tip("SET"), Some(GradingDialogMsg::Button("SET")), false),
-        container(pick_list(Some(current), criteria, |s: &String| s.clone()).on_select(|s| msg(GradingDialogMsg::PickCriteria(s))).text_size(11).padding([3, 6]).width(Fill)).width(Length::Fixed(190.0)),
+        container(pick_list(Some(current), criteria, |s: &String| s.clone()).on_select(|s| msg(GradingDialogMsg::PickCriteria(s))).text_size(11).padding([4, 6]).width(Fill)).width(Length::Fixed(210.0)),
         split(state.menu, GradingMenu::Criteria, 2, EDIT_ICON),
-        bar(),
-        split(state.menu, GradingMenu::Create, state.create, create_icon),
+    ]
+    .spacing(3)
+    .align_y(iced::Center);
+    let grading_tools = row![
+        main_split(GradingMenu::Create, state.create, create_icon),
         split(state.menu, GradingMenu::Edit, state.edit, edit_icon),
         split(state.menu, GradingMenu::More, state.more, more_icon),
-        bar(),
+    ]
+    .spacing(3)
+    .align_y(iced::Center);
+    let windows = row![
         tool_button(EDITOR_ICON, tip("EDITOR"), Some(GradingDialogMsg::Button("EDITOR")), false),
         tool_button(ELEVATION_ICON, tip("ELEVEDITOR"), Some(GradingDialogMsg::Button("ELEVEDITOR")), false),
         tool_button(GROUP_PROPS_ICON, tip("GROUPPROPS"), Some(GradingDialogMsg::Button("GROUPPROPS")), false),
         tool_button(PROPS_ICON, tip("PROPS"), Some(GradingDialogMsg::Button("PROPS")), false),
-        bar(),
-        tool_button(
-            if doc.expanded { COLLAPSE_ICON } else { EXPAND_ICON },
-            if doc.expanded { t!("Collapse the toolbar").into_owned() } else { t!("Expand the toolbar").into_owned() },
-            Some(GradingDialogMsg::Button("EXPAND")),
-            false,
-        ),
     ]
     .spacing(3)
     .align_y(iced::Center);
-    let mut col: iced::widget::Column<'a, Message> = column![tools].spacing(6);
+    let tools = row![criteria_tools, bar(), grading_tools, bar(), windows].spacing(8).align_y(iced::Center).wrap().vertical_spacing(6);
+    let mut col: iced::widget::Column<'a, Message> = column![top, tools].spacing(8);
     if let Some(menu) = state.menu {
         let picked = match menu {
             GradingMenu::Criteria => None,
@@ -1749,33 +1921,85 @@ pub fn view_tools<'a>(state: &'a GradingTools, doc: &GradingDoc, names: &ToolNam
         };
         col = col.push(menu_list(menu, picked));
     }
-    let status = row![
-        small(crate::tf!("Group: {}", names.group).into_owned()).style(muted_style).width(Fill),
-        small(crate::tf!("Surface: {}", names.surface).into_owned()).style(muted_style).width(Fill),
-    ]
-    .spacing(12);
-    if doc.expanded {
-        if let Some(c) = doc.current() {
-            let styles = match c.target {
-                CriteriaTarget::Surface | CriteriaTarget::Elevation => column![
-                    labelled(t!("Cut style").into_owned(), read_only(names.cut_style.clone())),
-                    labelled(t!("Fill style").into_owned(), read_only(names.fill_style.clone())),
-                ],
-                _ => column![labelled(t!("Style").into_owned(), read_only(names.style.clone()))],
-            }
-            .spacing(4);
-            let grid = criteria_grid(c, &doc.edits, doc.precision, doc.unit, GradingDialogMsg::Param, Some(GradingDialogMsg::Lock), None);
-            col = col.push(container(column![grid, styles].spacing(8)).padding(6).width(Fill).style(crate::ui::window::pdf_dialogs::well_style));
-        }
+    if let Some(c) = doc.current().filter(|_| doc.expanded) {
+        col = col.push(criteria_cards(state, doc, names, c));
     }
-    col = col.push(container(status).padding([2, 4]).width(Fill));
-    container(col).padding(6).width(Fill).into()
+    container(col).padding(iced::Padding { top: 6.0, right: 8.0, bottom: 8.0, left: 6.0 }).width(Fill).into()
 }
 
-/// The Grading Creation Tools pallet with its title bar.
+/// The expanded pallet's cards (every row of the criteria's grid).
+fn criteria_cards<'a>(state: &GradingTools, doc: &GradingDoc, names: &ToolNames, c: &Criteria) -> Element<'a, Message> {
+    let mut method = Vec::new();
+    let mut slopes: Vec<(String, Option<iced::Color>, Vec<Element<'a, Message>>)> = Vec::new();
+    let rows = grid_rows(c, doc.precision, doc.unit);
+    let is_slope = |g: Option<&str>| matches!(g, Some("Cut Slope Projection (up)" | "Fill Slope Projection (down)" | "Slope Projection"));
+    // A card's labels take its longest one's width (the slope cards share
+    // one, so cut and fill line up).
+    let (mut method_w, mut slope_w) = (0, t!("Style").chars().count());
+    let mut heading: Option<&'static str> = None;
+    for r in &rows {
+        match r {
+            GridRow::Group(g) => heading = Some(*g),
+            GridRow::Item { label, .. } if is_slope(heading) => slope_w = slope_w.max(t!(*label).chars().count()),
+            GridRow::Item { label, .. } => method_w = method_w.max(t!(*label).chars().count()),
+        }
+    }
+    let px = |n: usize| n as f32 * 6.0 + 8.0;
+    let (method_w, slope_w) = (px(method_w), px(slope_w));
+    heading = None;
+    for r in rows {
+        match r {
+            GridRow::Group(g) => heading = Some(g),
+            GridRow::Item { label, key, value, choices, locked } => {
+                let row = tool_row(label, if is_slope(heading) { slope_w } else { method_w }, key, value, &choices, locked, &doc.edits);
+                match heading {
+                    Some(g @ ("Cut Slope Projection (up)" | "Fill Slope Projection (down)" | "Slope Projection")) => {
+                        if slopes.last().is_none_or(|s| s.0 != t!(g).as_ref()) {
+                            let edge = match g {
+                                "Cut Slope Projection (up)" => Some(iced::Color::from_rgb8(0xE0, 0x55, 0x55)),
+                                "Fill Slope Projection (down)" => Some(iced::Color::from_rgb8(0x4C, 0xAF, 0x50)),
+                                _ => None,
+                            };
+                            slopes.push((t!(g).into_owned(), edge, Vec::new()));
+                        }
+                        if let Some(s) = slopes.last_mut() {
+                            s.2.push(row);
+                        }
+                    }
+                    _ => method.push(row),
+                }
+            }
+        }
+    }
+    // Each slope card ends with its style list.
+    let style = |k: u8| match k {
+        1 => names.cut_style.clone(),
+        2 => names.fill_style.clone(),
+        _ => names.style.clone(),
+    };
+    let ks: &[u8] = if slopes.len() == 2 { &[1, 2] } else { &[0] };
+    // The method card's values are the longest (its lists' items).
+    let mut cards = vec![tool_card(t!("Grading Method").into_owned(), None, 4, method)];
+    for (s, k) in slopes.into_iter().zip(ks) {
+        let (title, edge, mut rows) = s;
+        rows.push(tool_style_row(state, names, *k, style(*k), slope_w));
+        cards.push(tool_card(title, edge, 3, rows));
+    }
+    iced::widget::Row::with_children(cards).spacing(8).align_y(iced::alignment::Vertical::Top).into()
+}
+
+/// The Grading Creation Tools pallet with its title bar; its content is
+/// measured so the pallet's height fits it.
 pub fn view_tools_panel<'a>(state: &'a GradingTools, doc: &GradingDoc, names: &ToolNames, width: f32, chrome: crate::ui::dock::Chrome) -> Element<'a, Message> {
     let title_bar = crate::ui::dock::title_bar(crate::ui::dock::PanelId::GradingTools, t!("Grading Creation Tools").into_owned(), chrome);
-    crate::ui::kit::palette(title_bar, scrollable(view_tools(state, doc, names)).height(Fill), width)
+    // The content is laid out unbounded (its own height) in the room the
+    // pallet gives it; both are measured.
+    let content = iced::widget::sensor(view_tools(state, doc, names)).on_resize(|s| msg(GradingDialogMsg::ToolsMeasured(false, s.height)));
+    let hidden = iced::widget::scrollable::Scrollbar::new().width(0.0).scroller_width(0.0);
+    // (In a column: the scrollable's room is a floor for its child.)
+    let room = iced::widget::sensor(iced::widget::scrollable(column![content]).direction(iced::widget::scrollable::Direction::Vertical(hidden)).height(Fill))
+        .on_resize(|s| msg(GradingDialogMsg::ToolsMeasured(true, s.height)));
+    crate::ui::kit::palette(title_bar, column![room], width)
 }
 
 /// The Grading Volume Tools pallet with its title bar.
@@ -1852,7 +2076,7 @@ fn view_grading_props(w: &GradingPropsWindow, h: Length) -> Element<'_, Message>
             label,
             row![
                 choice(w.styles.get(current).cloned().unwrap_or_default(), styles.clone(), Some(on)),
-                style_menu_button(w.style_last, Some(GradingDialogMsg::StyleMenu(if open { None } else { Some(fill) }))),
+                style_split(w.style_last[usize::from(fill)], &StyleAct::ALL, move |a| GradingDialogMsg::StyleAct(fill, a), Some(GradingDialogMsg::StyleMenu(if open { None } else { Some(fill) })), open),
                 crate::ui::kit::tooltip(icon_button(DETAIL_ICON, Some(GradingDialogMsg::StyleDetail(fill))), t!("Style Detail").into_owned(), crate::ui::kit::TipPosition::Bottom),
             ]
             .spacing(6)
@@ -1860,7 +2084,7 @@ fn view_grading_props(w: &GradingPropsWindow, h: Length) -> Element<'_, Message>
         )]
         .spacing(4);
         if open {
-            c = c.push(style_menu(fill, &StyleAct::ALL));
+            c = c.push(style_menu(&StyleAct::ALL, w.style_last[usize::from(fill)], move |a| GradingDialogMsg::StyleAct(fill, a)));
         }
         c.into()
     };
@@ -2022,14 +2246,307 @@ fn relative_msg(s: String) -> GradingDialogMsg {
     GradingDialogMsg::Elevation(ElevationMsg::Relative(s))
 }
 
+/// A row's kind: a PI, an elevation point, or a point the line is cut
+/// at (a cut/fill turn or a grading's split; read only).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum PointKind {
+    Corner,
+    Point,
+    Turn,
+}
+
+fn point_kind(r: &ElevationRow) -> PointKind {
+    match (r.vertex, r.elevation_point) {
+        (None, _) => PointKind::Turn,
+        (Some(_), true) => PointKind::Point,
+        (Some(_), false) => PointKind::Corner,
+    }
+}
+
+const CORNER_COLOR: iced::Color = iced::Color::from_rgb(0.30, 0.78, 0.42);
+const POINT_COLOR: iced::Color = iced::Color::from_rgb(0.36, 0.70, 0.95);
+const RISE_COLOR: iced::Color = iced::Color::from_rgb(0.42, 0.80, 0.50);
+const FALL_COLOR: iced::Color = iced::Color::from_rgb(0.95, 0.52, 0.45);
+
+/// A kind's mark at `c` (radius `r`): a diamond for a PI, a ring for an
+/// elevation point, a faint ring for a turn; filled when `on`.
+fn draw_mark(frame: &mut iced::widget::canvas::Frame, kind: PointKind, c: iced::Point, r: f32, on: bool, faint: iced::Color) {
+    use iced::widget::canvas::{Path, Stroke};
+    let (path, color) = match kind {
+        PointKind::Corner => (
+            Path::new(|p| {
+                p.move_to(iced::Point::new(c.x, c.y - r));
+                p.line_to(iced::Point::new(c.x + r, c.y));
+                p.line_to(iced::Point::new(c.x, c.y + r));
+                p.line_to(iced::Point::new(c.x - r, c.y));
+                p.close();
+            }),
+            CORNER_COLOR,
+        ),
+        PointKind::Point => (Path::circle(c, r * 0.8), POINT_COLOR),
+        PointKind::Turn => (Path::circle(c, r * 0.7), faint),
+    };
+    if on {
+        frame.fill(&path, color.scale_alpha(0.45));
+    }
+    frame.stroke(&path, Stroke::default().with_color(color).with_width(1.5));
+}
+
+/// A table row's kind mark.
+struct MarkCanvas(PointKind);
+
+impl iced::widget::canvas::Program<Message> for MarkCanvas {
+    type State = ();
+
+    fn draw(&self, _: &(), renderer: &iced::Renderer, theme: &Theme, bounds: iced::Rectangle, _: iced::mouse::Cursor) -> Vec<iced::widget::canvas::Geometry> {
+        let mut frame = iced::widget::canvas::Frame::new(renderer, bounds.size());
+        let faint = theme.palette().background.base.text.scale_alpha(0.45);
+        let c = frame.center();
+        draw_mark(&mut frame, self.0, c, 5.0, false, faint);
+        vec![frame.into_geometry()]
+    }
+}
+
+fn mark<'a>(kind: PointKind) -> Element<'a, Message> {
+    iced::widget::canvas(MarkCanvas(kind)).width(Length::Fixed(14.0)).height(Length::Fixed(14.0)).into()
+}
+
+/// A step of about a quarter of `range` (1, 2 or 5 times a power of ten).
+fn nice_step(range: f64) -> f64 {
+    let raw = (range / 4.0).max(1e-9);
+    let p = 10f64.powf(raw.log10().floor());
+    [1.0, 2.0, 5.0, 10.0].iter().map(|m| m * p).find(|s| *s >= raw).unwrap_or(10.0 * p)
+}
+
+/// The profile: station across, elevation up; each row's mark, the picked
+/// ones marked, and the Relative to surface faint under it.
+struct ProfileChart {
+    /// Station, elevation, kind, picked, vertex.
+    points: Vec<(f64, f64, PointKind, bool, Option<usize>)>,
+    surface: Vec<(f64, f64)>,
+}
+
+/// The chart's inner margins: left (elevations), right, top, bottom
+/// (stations).
+const CHART_PAD: (f32, f32, f32, f32) = (52.0, 28.0, 10.0, 20.0);
+
+impl ProfileChart {
+    /// The station and elevation ranges drawn (a flat or single run keeps
+    /// a sane height).
+    fn ranges(&self) -> Option<((f64, f64), (f64, f64))> {
+        let s0 = self.points.iter().map(|p| p.0).fold(f64::INFINITY, f64::min);
+        let s1 = self.points.iter().map(|p| p.0).fold(f64::NEG_INFINITY, f64::max);
+        let zs = self.points.iter().map(|p| p.1).chain(self.surface.iter().map(|p| p.1));
+        let (z0, z1) = zs.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), z| (a.min(z), b.max(z)));
+        if !s0.is_finite() || !z0.is_finite() {
+            return None;
+        }
+        let pad = ((z1 - z0) * 0.12).max(0.5);
+        Some(((s0, if s1 - s0 < 1e-9 { s0 + 1.0 } else { s1 }), (z0 - pad, z1 + pad)))
+    }
+
+    fn to_screen(&self, b: iced::Size, s: f64, z: f64) -> Option<iced::Point> {
+        let ((s0, s1), (z0, z1)) = self.ranges()?;
+        let (l, r, t, bt) = CHART_PAD;
+        let w = (b.width - l - r).max(1.0);
+        let h = (b.height - t - bt).max(1.0);
+        Some(iced::Point::new(l + ((s - s0) / (s1 - s0)) as f32 * w, t + ((z1 - z) / (z1 - z0)) as f32 * h))
+    }
+}
+
+/// A station as the editor writes it (0+040, 0+043.57).
+fn chart_station(s: f64) -> String {
+    let km = (s / 1000.0).floor();
+    let text = format!("{km:.0}+{:06.2}", s - km * 1000.0);
+    text.strip_suffix(".00").map(str::to_string).unwrap_or(text)
+}
+
+impl iced::widget::canvas::Program<Message> for ProfileChart {
+    type State = ();
+
+    fn update(&self, _: &mut (), event: &iced::widget::canvas::Event, bounds: iced::Rectangle, cursor: iced::mouse::Cursor) -> Option<iced::widget::Action<Message>> {
+        let iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)) = event else { return None };
+        let at = cursor.position_in(bounds)?;
+        // A click on a point picks its row.
+        let k = self
+            .points
+            .iter()
+            .filter_map(|p| Some((p.4?, self.to_screen(bounds.size(), p.0, p.1)?)))
+            .map(|(k, q)| (k, q.distance(at)))
+            .filter(|x| x.1 <= 9.0)
+            .min_by(|a, b| a.1.total_cmp(&b.1))?
+            .0;
+        Some(iced::widget::Action::publish(msg(GradingDialogMsg::Elevation(ElevationMsg::Row(k)))).and_capture())
+    }
+
+    fn draw(&self, _: &(), renderer: &iced::Renderer, theme: &Theme, bounds: iced::Rectangle, _: iced::mouse::Cursor) -> Vec<iced::widget::canvas::Geometry> {
+        use iced::widget::canvas::{Frame, LineDash, Path, Stroke, Text};
+        let mut frame = Frame::new(renderer, bounds.size());
+        let ink = theme.palette().background.base.text;
+        let faint = ink.scale_alpha(0.45);
+        let accent = theme.palette().primary.base.color;
+        let size = bounds.size();
+        let Some(((s0, _), (z0, z1))) = self.ranges() else { return vec![frame.into_geometry()] };
+        let (l, r, t, bt) = CHART_PAD;
+        let at = |s: f64, z: f64| self.to_screen(size, s, z).unwrap_or(iced::Point::ORIGIN);
+        let label = |frame: &mut Frame, content: String, position: iced::Point, align_x: iced::alignment::Horizontal| {
+            frame.fill_text(Text { content, position, color: faint, size: 10.0.into(), align_x: align_x.into(), align_y: iced::alignment::Vertical::Center, ..Text::default() });
+        };
+        // The elevation grid.
+        let step = nice_step(z1 - z0);
+        let digits = if step < 1.0 { (-step.log10().floor()) as usize } else { 0 };
+        let mut z = (z0 / step).ceil() * step;
+        while z <= z1 + 1e-9 {
+            let y = at(s0, z).y;
+            frame.stroke(&Path::line(iced::Point::new(l, y), iced::Point::new(size.width - r, y)), Stroke::default().with_color(ink.scale_alpha(0.10)).with_width(1.0));
+            label(&mut frame, format!("{z:.digits$}"), iced::Point::new(l - 12.0, y), iced::alignment::Horizontal::Right);
+            z += step;
+        }
+        // The PIs' stations under them, where they fit.
+        let mut last = f32::NEG_INFINITY;
+        for p in self.points.iter().filter(|p| p.2 == PointKind::Corner) {
+            let x = at(p.0, z0).x;
+            if x - last >= 50.0 {
+                label(&mut frame, chart_station(p.0), iced::Point::new(x, size.height - bt * 0.5), iced::alignment::Horizontal::Center);
+                last = x;
+            }
+        }
+        let polyline = |pts: &[(f64, f64)]| {
+            Path::new(|b| {
+                if let Some(first) = pts.first() {
+                    b.move_to(at(first.0, first.1));
+                }
+                for q in pts.iter().skip(1) {
+                    b.line_to(at(q.0, q.1));
+                }
+            })
+        };
+        // The surface, faint and dashed.
+        if self.surface.len() > 1 {
+            frame.stroke(&polyline(&self.surface), Stroke { line_dash: LineDash { segments: &[4.0, 3.0], offset: 0 }, ..Stroke::default().with_color(faint).with_width(1.0) });
+        }
+        // The picked rows' stations.
+        for p in self.points.iter().filter(|p| p.3) {
+            let x = at(p.0, z0).x;
+            frame.stroke(&Path::line(iced::Point::new(x, t), iced::Point::new(x, size.height - bt)), Stroke { line_dash: LineDash { segments: &[3.0, 3.0], offset: 0 }, ..Stroke::default().with_color(accent).with_width(1.0) });
+        }
+        let line: Vec<(f64, f64)> = self.points.iter().map(|p| (p.0, p.1)).collect();
+        if line.len() > 1 {
+            frame.stroke(&polyline(&line), Stroke::default().with_color(ink.scale_alpha(0.85)).with_width(1.5));
+        }
+        for p in &self.points {
+            draw_mark(&mut frame, p.2, at(p.0, p.1), if p.2 == PointKind::Corner { 5.5 } else { 4.5 }, p.3, faint);
+        }
+        vec![frame.into_geometry()]
+    }
+}
+
+/// A grade cell: typed (Enter applies), its direction shown by an arrow
+/// and a colour (neither at 0.00%).
+fn grade_cell<'a>(state: &ElevationEditor, row: usize, ahead: bool, shown: String) -> Element<'a, Message> {
+    if shown.is_empty() {
+        return Space::new().width(Length::FillPortion(3)).into();
+    }
+    let typed = state.grade_edit.as_ref().filter(|g| g.0 == row && g.1 == ahead).map_or(shown.clone(), |g| g.2.clone());
+    let value: f64 = shown.trim_end_matches('%').trim().parse().unwrap_or(0.0);
+    let color = if value > 1e-9 {
+        Some(RISE_COLOR)
+    } else if value < -1e-9 {
+        Some(FALL_COLOR)
+    } else {
+        None
+    };
+    let arrow: Element<'a, Message> = match color {
+        Some(c) => crate::ui::icons::tinted(if value > 0.0 { RAISE_ICON } else { LOWER_ICON }, 10.0, move |_: &Theme| c),
+        None => Space::new().width(Length::Fixed(10.0)).into(),
+    };
+    let input = text_input("", &typed)
+        .on_input(move |s| msg(GradingDialogMsg::Elevation(ElevationMsg::Grade(row, ahead, s))))
+        .on_submit(msg(GradingDialogMsg::Elevation(ElevationMsg::GradeApply(row, ahead))))
+        .size(11)
+        .padding([2, 6])
+        .width(Fill)
+        .style(move |theme: &Theme, status| {
+            let mut style = field_style(theme, status);
+            if let Some(c) = color {
+                style.value = c;
+            }
+            style
+        });
+    row![arrow, input].spacing(4).align_y(iced::Center).width(Length::FillPortion(3)).into()
+}
+
 /// The Grading Elevation Editor pallet over the feature's `rows`;
 /// `surfaces` are the drawing's TIN surfaces for Relative to surface,
-/// `relative` the one chosen (`<none>`).
+/// `relative` the one chosen (`<none>`): the tabs and the line's tools,
+/// the profile, the elevation tools, the rows and a legend.
 pub fn view_elevations_panel<'a>(state: &'a ElevationEditor, both: bool, rows: Vec<ElevationRow>, surfaces: Vec<String>, relative: String, width: f32, chrome: crate::ui::dock::Chrome) -> Element<'a, Message> {
     use ElevationMsg as E;
     let title_bar = crate::ui::dock::title_bar(crate::ui::dock::PanelId::GradingElevationEditor, t!("Grading Elevation Editor").into_owned(), chrome);
     let e = |m: ElevationMsg| GradingDialogMsg::Elevation(m);
     // Measured: every control works with no row picked (on every row).
+    let shown = state.feature.is_some();
+    let on = |m: ElevationMsg| shown.then(|| e(m));
+    let mut options = vec![t!("<none>").into_owned()];
+    options.extend(surfaces);
+    let tabs: Element<'a, Message> = match editor_tabs(both, false) {
+        Some(tabs) => container(tabs).width(Length::Fixed(320.0)).into(),
+        None => Space::new().into(),
+    };
+    let top = row![
+        tabs,
+        Space::new().width(Fill),
+        tool_button(PICK_ICON, t!("Select a feature line, lot line or survey figure").into_owned(), Some(e(E::Select)), false),
+        tool_button(ZOOM_ICON, t!("Zoom to").into_owned(), on(E::Zoom), false),
+        tool_button(PROFILE_ICON, t!("Quick Profile").into_owned(), on(E::QuickProfile), false),
+        bar(),
+        small(t!("Relative to surface").into_owned()).style(muted_style),
+        container(choice(relative, options, Some(relative_msg as fn(String) -> GradingDialogMsg))).width(Length::Fixed(170.0)),
+        icon_button(PICK_ICON, Some(e(E::PickRelative))),
+    ]
+    .spacing(4)
+    .align_y(iced::Center);
+    // The rest is laid out for the room it has: the profile takes a part
+    // of it (less when the pallet is short), the rows scroll in the rest.
+    let body = iced::widget::responsive(move |size| elevation_body(state, rows.clone(), size.height));
+    let col = column![top, body].spacing(6);
+    crate::ui::kit::palette(title_bar, container(col).padding(6).width(Fill).height(Fill), width)
+}
+
+/// The heights of the Grading Elevation Editor's parts around its rows,
+/// and of a row. A row is its elevation box (11-point text, 1.3 line, 2
+/// above and below) in a button with 2 above and below: its natural height.
+const ELEVATION_TOOLS_H: f32 = 24.0;
+const ELEVATION_LEGEND_H: f32 = 18.0;
+const ELEVATION_HEADER_H: f32 = 19.0;
+const ELEVATION_ROW_H: f32 = 22.3;
+/// Room kept right of the rows for the list's scroll bar.
+const ELEVATION_SCROLL_PAD: f32 = crate::ui::style::kit_metrics::SCROLLBAR_W + 4.0;
+
+/// The profile's height in the Grading Elevation Editor's body `height`
+/// high over `rows` rows: its share of the body, less what the rows need
+/// to show whole (down to its least); when they cannot all show, the part
+/// row left over goes to it, so the list ends on a whole row.
+fn elevation_chart_height(height: f32, rows: usize) -> f32 {
+    let fixed = ELEVATION_TOOLS_H + ELEVATION_LEGEND_H + 3.0 * 6.0 + 2.0 * 4.0 + ELEVATION_HEADER_H + 4.0;
+    let pitch = ELEVATION_ROW_H + 1.0;
+    let need = rows as f32 * pitch - 1.0;
+    let chart = ((height - 150.0) * 0.45).clamp(60.0, 180.0);
+    if height - chart - fixed >= need {
+        return chart;
+    }
+    if height - 60.0 - fixed >= need {
+        return height - fixed - need;
+    }
+    let table = height - 60.0 - fixed;
+    let fit = ((table + 1.0) / pitch).floor();
+    if fit >= 1.0 { 60.0 + table + 1.0 - fit * pitch } else { 60.0 }
+}
+
+/// The Grading Elevation Editor under its top line, `height` high.
+fn elevation_body<'a>(state: &'a ElevationEditor, rows: Vec<ElevationRow>, height: f32) -> Element<'a, Message> {
+    use ElevationMsg as E;
+    let e = |m: ElevationMsg| GradingDialogMsg::Elevation(m);
     let shown = state.feature.is_some();
     let on = |m: ElevationMsg| shown.then(|| e(m));
     // The box: the new elevation under Raise/Lower, else the increment
@@ -2045,68 +2562,87 @@ pub fn view_elevations_panel<'a>(state: &'a ElevationEditor, both: bool, rows: V
         }
     };
     let tools = row![
-        tool_button(PICK_ICON, t!("Select a feature line, lot line or survey figure").into_owned(), Some(e(E::Select)), false),
-        tool_button(ZOOM_ICON, t!("Zoom to").into_owned(), on(E::Zoom), false),
-        tool_button(PROFILE_ICON, t!("Quick Profile").into_owned(), on(E::QuickProfile), false),
-        bar(),
         tool_button(RAISE_LOWER_ICON, t!("Raise/Lower").into_owned(), on(E::RaiseLower), state.raise_lower.is_some()),
-        tool_button(RAISE_ICON, t!("Raise incrementally").into_owned(), on(E::Step(true)), false),
         tool_button(LOWER_ICON, t!("Lower incrementally").into_owned(), on(E::Step(false)), false),
-        tool_button(INCREMENT_ICON, t!("Set Increment").into_owned(), on(E::SetIncrement), state.increment_on),
         boxed,
+        tool_button(RAISE_ICON, t!("Raise incrementally").into_owned(), on(E::Step(true)), false),
+        tool_button(INCREMENT_ICON, t!("Set Increment").into_owned(), on(E::SetIncrement), state.increment_on),
         tool_button(FLATTEN_ICON, t!("Flatten grade or elevations").into_owned(), on(E::Flatten), false),
         bar(),
         tool_button(NEW_ICON, t!("Insert elevation point").into_owned(), on(E::Insert), false),
         tool_button(DELETE_ICON, t!("Delete elevation point").into_owned(), on(E::Delete), false),
         tool_button(SURFACE_ICON, t!("Elevations from surface").into_owned(), on(E::FromSurface), false),
         tool_button(REVERSE_ICON, t!("Reverse the direction").into_owned(), on(E::Reverse), false),
-        bar(),
+        Space::new().width(Fill),
         tool_button(BREAKS_ICON, t!("Show grade breaks only").into_owned(), Some(e(E::Breaks(!state.breaks_only))), state.breaks_only),
         tool_button(UNSELECT_ICON, t!("Unselect all rows").into_owned(), Some(e(E::Unselect)), false),
     ]
     .spacing(3)
     .align_y(iced::Center);
-    let mut options = vec![t!("<none>").into_owned()];
-    options.extend(surfaces);
-    let relative_row = row![
-        small(t!("Relative to surface").into_owned()).style(muted_style),
-        container(choice(relative, options, Some(relative_msg as fn(String) -> GradingDialogMsg))).width(Length::Fixed(200.0)),
-        icon_button(PICK_ICON, Some(e(E::PickRelative))),
-    ]
-    .spacing(6)
-    .align_y(iced::Center);
+    let tools = container(tools).height(Length::Fixed(ELEVATION_TOOLS_H)).align_y(iced::Center);
+    let shown_rows = rows.iter().enumerate().filter(|(n, r)| !(state.breaks_only && !r.elevation_point && r.grade_back == r.grade_ahead && *n != 0)).count();
+    let picked = |r: &ElevationRow| r.vertex.is_some_and(|k| state.selected.contains(&k));
+    let chart = ProfileChart {
+        points: rows.iter().map(|r| (r.s, r.z, point_kind(r), picked(r), r.vertex)).collect(),
+        surface: rows.iter().filter_map(|r| Some((r.s, r.surface?))).collect(),
+    };
+    let chart_h = elevation_chart_height(height, shown_rows);
+    let chart = container(iced::widget::canvas(chart).width(Fill).height(Fill)).height(Length::Fixed(chart_h)).padding(4).style(crate::ui::window::pdf_dialogs::well_style);
     let with_relative = state.relative.is_some();
-    let head = |s: &'static str| small(t!(s).into_owned()).style(muted_style).width(Length::FillPortion(2));
-    let mut header = row![head("Station"), head("Elevation (actual)")].spacing(8);
+    let head = |s: &'static str, p: u16| small(t!(s).into_owned()).style(muted_style).width(Length::FillPortion(p));
+    let mut header = row![Space::new().width(Length::Fixed(14.0)), head("Station", 3), head("Elevation (actual)", 3)].spacing(8);
     if with_relative {
-        header = header.push(head("Elevation (relative)"));
+        header = header.push(head("Elevation (relative)", 3));
     }
-    let mut table = column![header.push(head("Length")).push(head("Grade back")).push(head("Grade ahead"))].spacing(2);
+    let header = header.push(head("Length", 2)).push(head("Grade back", 3)).push(head("Grade ahead", 3));
+    let mut table = column![].spacing(1).padding(iced::Padding { right: ELEVATION_SCROLL_PAD, ..iced::Padding::ZERO });
+    let count = rows.iter().filter(|r| picked(r)).count();
     for (n, r) in rows.into_iter().enumerate() {
         if state.breaks_only && !r.elevation_point && r.grade_back == r.grade_ahead && n != 0 {
             continue;
         }
-        let cell = |s: String| small(s).width(Length::FillPortion(2));
-        let mut line = match r.vertex {
+        let kind = point_kind(&r);
+        let on_row = picked(&r);
+        let elevation: Element<'a, Message> = match r.vertex {
             Some(k) => {
                 let typed = state.edits.iter().find(|x| x.0 == k).map_or(r.elevation.clone(), |x| x.1.clone());
-                let station = button(small(r.station.clone())).on_press(msg(e(E::Row(k)))).style(button_style(state.selected.contains(&k))).padding([1, 4]).width(Length::FillPortion(2));
-                row![station, text_input("", &typed).on_input(move |s| msg(e(E::Value(k, s)))).size(11).padding([1, 4]).width(Length::FillPortion(2)).style(field_style)]
+                text_input("", &typed).on_input(move |s| msg(e(E::Value(k, s)))).size(11).padding([2, 6]).width(Length::FillPortion(3)).style(field_style).into()
             }
-            // A grading's cut/fill turn: shown, neither picked nor typed.
-            None => row![
-                container(small(r.station.clone())).padding([1, 4]).width(Length::FillPortion(2)),
-                container(small(r.elevation.clone()).style(muted_style)).padding([1, 4]).width(Length::FillPortion(2)),
-            ],
-        }
-        .spacing(8)
-        .align_y(iced::Center);
+            // A cut/fill turn: its elevation read only (measured).
+            None => container(small(r.elevation.clone()).style(muted_style)).padding([2, 6]).width(Length::FillPortion(3)).into(),
+        };
+        let station = small(r.station.clone()).width(Length::FillPortion(3));
+        let station = if kind == PointKind::Turn { station.style(muted_style) } else { station };
+        let mut line = row![mark(kind), station, elevation].spacing(8).align_y(iced::Center);
         if with_relative {
-            line = line.push(cell(r.relative));
+            line = line.push(small(r.relative.clone()).width(Length::FillPortion(3)));
         }
-        table = table.push(line.push(cell(r.length)).push(cell(r.grade_back)).push(cell(r.grade_ahead)));
+        let line = line
+            .push(small(r.length.clone()).style(muted_style).width(Length::FillPortion(2)))
+            .push(grade_cell(state, n, false, r.grade_back.clone()))
+            .push(grade_cell(state, n, true, r.grade_ahead.clone()));
+        // A click on a row picks it (a turn is not picked).
+        let line: Element<'a, Message> = match r.vertex {
+            Some(k) => button(line).on_press(msg(e(E::Row(k)))).style(move |_: &Theme, st| crate::ui::style::panel_look::row_style(on_row, st)).padding([2, 6]).width(Fill).height(Length::Fixed(ELEVATION_ROW_H)).into(),
+            None => container(line).padding([2, 6]).width(Fill).height(Length::Fixed(ELEVATION_ROW_H)).align_y(iced::Center).into(),
+        };
+        table = table.push(line);
     }
-    let col = column![].push(editor_tabs(both, false)).push(tools).push(relative_row).push(scrollable(table).height(Fill)).spacing(6);
-    crate::ui::kit::palette(title_bar, container(col).padding(6).width(Fill).height(Fill), width)
+    let legend = row![
+        mark(PointKind::Corner),
+        small(t!("Corner").into_owned()),
+        mark(PointKind::Point),
+        small(t!("Elevation point").into_owned()),
+        mark(PointKind::Turn),
+        small(t!("Cut/fill turn (elevation read only)").into_owned()).style(muted_style),
+        Space::new().width(Fill),
+        small(crate::tf!("{} rows selected", count).into_owned()).style(muted_style),
+    ]
+    .spacing(6)
+    .align_y(iced::Center);
+    let legend = container(legend).height(Length::Fixed(ELEVATION_LEGEND_H)).align_y(iced::Center);
+    let rows_card = container(column![container(header).padding(iced::Padding { top: 2.0, bottom: 2.0, left: 6.0, right: 6.0 + ELEVATION_SCROLL_PAD }).height(Length::Fixed(ELEVATION_HEADER_H)).align_y(iced::Center), scrollable(table).height(Fill)].spacing(4)).height(Fill).padding(4).style(crate::ui::window::pdf_dialogs::well_style);
+    column![chart, tools, rows_card, legend].spacing(6).into()
 }
+
 

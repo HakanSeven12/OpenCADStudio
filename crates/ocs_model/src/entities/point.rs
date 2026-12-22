@@ -29,6 +29,70 @@ pub fn dot_location(pt: &Point, document: &document::Document) -> Option<[f64; 3
         .then_some([pt.location.x, pt.location.y, pt.location.z])
 }
 
+/// How a drawing shows its points: `PDMODE` and `PDSIZE` as its header holds
+/// them. A relative size (zero or below) stays relative: each view resolves it
+/// against its own height.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PointGlyph {
+    pub mode: i16,
+    pub size: f64,
+}
+
+impl PointGlyph {
+    pub fn of(document: &document::Document) -> Self {
+        Self {
+            mode: document.header.point_display_mode,
+            size: document.header.point_display_size,
+        }
+    }
+
+    /// The glyph of a point always shown as the dot ([`always_dot`]) or not.
+    fn for_point(self, dot: bool) -> Self {
+        Self {
+            mode: if dot { 0 } else { self.mode },
+            size: self.size,
+        }
+    }
+}
+
+/// Whether nothing but its position, its style and the drawing's
+/// [`PointGlyph`] sets how a point looks: no thickness, seen along +Z, its
+/// glyph not turned.
+pub fn is_plain(pt: &Point) -> bool {
+    pt.thickness == 0.0
+        && pt.normal.x == 0.0
+        && pt.normal.y == 0.0
+        && pt.normal.z > 0.0
+        && pt.x_axis_angle == 0.0
+        && [pt.location.x, pt.location.y, pt.location.z].iter().all(|v| v.is_finite())
+}
+
+/// Whether a point keeps the dot whatever `PDMODE` says: a definition point.
+pub fn always_dot(pt: &Point) -> bool {
+    is_defpoints_layer(&pt.common.layer)
+}
+
+/// What a plain point ([`is_plain`]) at `location` draws under `glyph`, and
+/// the marker its glyph scales by when the size is relative.
+pub fn plain_render(
+    location: [f64; 3],
+    dot: bool,
+    glyph: PointGlyph,
+) -> (RenderEntity, Option<PointMarker>) {
+    let glyph = glyph.for_point(dot);
+    let mut pt = Point::new();
+    pt.location = document::types::Vector3::new(location[0], location[1], location[2]);
+    let relative = glyph.size <= 0.0 && glyph.mode != 0;
+    let half = if relative {
+        RELATIVE_HALF_SIZE
+    } else {
+        pdsize_world(glyph.size) * 0.5
+    };
+    let render = point_render(&pt, glyph.mode, half);
+    let drawn = matches!(&render.object, RenderObject::Lines(points) if !points.is_empty());
+    (render, (relative && drawn).then(|| marker_spec(&pt, glyph.size)))
+}
+
 /// Build the render entity for a point given the glyph half-size `s` in world
 /// units. Shared by the header-driven path ([`to_render`]) and the
 /// viewport-aware relative path ([`relative_render`]).
@@ -119,6 +183,9 @@ pub fn relative_marker_spec(
     entity: &EntityType,
     document: &document::Document,
 ) -> Option<PointMarker> {
+    if let EntityType::Polyline3D(p) = entity {
+        return screen_marker(p);
+    }
     let EntityType::Point(pt) = entity else {
         return None;
     };
@@ -126,14 +193,41 @@ pub fn relative_marker_spec(
     if size > 0.0 || effective_pdmode(pt, document.header.point_display_mode) == 0 {
         return None;
     }
+    Some(marker_spec(pt, size))
+}
+
+fn marker_spec(pt: &Point, size: f64) -> PointMarker {
     let plane = point_plane(pt);
     let normal = Vec3::from(plane.normal().unwrap_or([0.0, 0.0, 1.0]));
-    Some(PointMarker {
+    PointMarker {
         origin: glam::DVec3::new(pt.location.x, pt.location.y, pt.location.z),
         normal: glam::DVec3::new(normal.x, normal.y, normal.z),
         axis_x: glam::DVec3::from_array(plane.x_axis),
         axis_y: glam::DVec3::from_array(plane.y_axis),
         viewport_percent: if size == 0.0 { 5.0 } else { -size as f32 },
+    }
+}
+
+/// XDATA application of a 3D polyline drawn as a marker at a screen size:
+/// its one real is the size across, in percent of the viewport's height;
+/// its vertices stand one unit across around the marker's point.
+pub const SCREEN_MARKER_APP: &str = "OCS_SCREEN_MARKER";
+
+fn screen_marker(p: &document::entities::Polyline3D) -> Option<PointMarker> {
+    let percent = p.common.extended_data.records().iter().find(|r| r.application_name == SCREEN_MARKER_APP)?.values.iter().find_map(|v| match v {
+        document::xdata::XDataValue::Real(r) => Some(*r),
+        _ => None,
+    })?;
+    let (lo, hi) = p.vertices.iter().fold((glam::DVec3::splat(f64::INFINITY), glam::DVec3::splat(f64::NEG_INFINITY)), |(lo, hi), v| {
+        let q = glam::DVec3::new(v.position.x, v.position.y, v.position.z);
+        (lo.min(q), hi.max(q))
+    });
+    lo.is_finite().then(|| PointMarker {
+        origin: (lo + hi) * 0.5,
+        normal: glam::DVec3::Z,
+        axis_x: glam::DVec3::X,
+        axis_y: glam::DVec3::Y,
+        viewport_percent: percent as f32,
     })
 }
 

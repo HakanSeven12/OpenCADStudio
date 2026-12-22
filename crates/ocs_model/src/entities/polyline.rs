@@ -1503,6 +1503,13 @@ impl PropertyEditable for Polyline3D {
                             PropValue::ReadOnly("No".to_string())
                         },
                     },
+                    Property {
+                        label: t!("Linetype generation").into_owned(),
+                        field: "pl3_ltype_gen",
+                        value: crate::entities::common::enabled_choice(
+                            self.flags.linetype_continuous,
+                        ),
+                    },
                 ],
             },
         ]
@@ -1510,6 +1517,13 @@ impl PropertyEditable for Polyline3D {
 
     fn apply_geom_prop(&mut self, field: &str, value: &str) {
         match field {
+            "pl3_ltype_gen" => {
+                self.flags.linetype_continuous = if value == "toggle" {
+                    !self.flags.linetype_continuous
+                } else {
+                    crate::entities::common::enabled_value(value)
+                };
+            }
             "pl3_closed" => {
                 let closed = if value == "toggle" {
                     !self.is_closed()

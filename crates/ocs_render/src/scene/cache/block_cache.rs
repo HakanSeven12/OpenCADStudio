@@ -3005,11 +3005,14 @@ pub struct DisplayOptions {
     /// IMAGEFRAME of the user profile: the image frame a drawing without its
     /// own image variables shows (`frame::mode`).
     pub image_frame: i16,
+    /// LINETYPE3DPLINE: 3D polylines draw their linetype; off, they stay
+    /// continuous.
+    pub linetype_3d_pline: bool,
 }
 
 impl Default for DisplayOptions {
     fn default() -> Self {
-        Self { layer_lock: 50, xref: 70, refedit: 70, field_display: true, ole_hide: 0, image_frame: crate::scene::frame::DEFAULT_PROFILE_IMAGE_FRAME }
+        Self { layer_lock: 50, xref: 70, refedit: 70, field_display: true, ole_hide: 0, image_frame: crate::scene::frame::DEFAULT_PROFILE_IMAGE_FRAME, linetype_3d_pline: false }
     }
 }
 

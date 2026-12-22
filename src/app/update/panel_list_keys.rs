@@ -23,7 +23,7 @@ use crate::ui::window::sheet_set::{self, SheetSetMsg, SsmTab};
 
 /// Every panel whose list takes Up and Down after a click in it. The first
 /// three have their own functions for the keys.
-const PANELS: [PanelId; 8] = [
+const PANELS: [PanelId; 9] = [
     PanelId::Layers,
     PanelId::Files,
     PanelId::ExternalReferences,
@@ -32,6 +32,7 @@ const PANELS: [PanelId; 8] = [
     PanelId::GeometryCleanup,
     PanelId::TraverseEditor,
     PanelId::DesignCenter,
+    PanelId::SurfaceExplorer,
 ];
 
 impl OpenCADStudio {
@@ -76,6 +77,7 @@ impl OpenCADStudio {
             PanelId::SheetSetManager => self.sheet_sets.sheet_set.list_keys.active,
             PanelId::PointCloudManager => palettes.pc_manager.list_keys.active,
             PanelId::GeometryCleanup => palettes.geometry_cleanup.keys_active,
+            PanelId::SurfaceExplorer => palettes.surface_explorer.keys_active,
             PanelId::TraverseEditor => std::iter::once(&palettes.traverse)
                 .chain(palettes.traverse_docs.values())
                 .any(|editor| editor.list_keys.active),
@@ -103,6 +105,7 @@ impl OpenCADStudio {
             PanelId::SheetSetManager => self.sheet_sets.sheet_set.list_keys.active = false,
             PanelId::PointCloudManager => palettes.pc_manager.list_keys.active = false,
             PanelId::GeometryCleanup => palettes.geometry_cleanup.keys_active = false,
+            PanelId::SurfaceExplorer => palettes.surface_explorer.keys_active = false,
             PanelId::TraverseEditor => {
                 palettes.traverse.list_keys.active = false;
                 for editor in palettes.traverse_docs.values_mut() {

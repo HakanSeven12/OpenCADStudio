@@ -1094,6 +1094,8 @@ impl OpenCADStudio {
         let mut document = crate::io::load_bytes_finalized(&load_path, bytes)
             .map_err(|e| failure("template_failed", e))?;
         document.source_path = Some(path.to_string_lossy().into_owned());
+        // The template keeps its identity; the drawing started from it is new.
+        document.header.fingerprint_guid = crate::scene::block_authoring::new_guid();
         let i = self.active_tab;
         {
             let scene = &mut self.tabs[i].scene;

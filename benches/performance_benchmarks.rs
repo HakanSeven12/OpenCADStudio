@@ -273,7 +273,7 @@ fn bench_analytical_tessellation_zoom(runner: &mut BenchmarkRunner) {
     let mut part_samples = Vec::with_capacity(part_runs);
     for _ in 0..part_runs {
         let t0 = Instant::now();
-        let p = partition_wires(&wires, &depths);
+        let p = partition_wires(&wires.wires, &depths);
         part_samples.push(t0.elapsed().as_secs_f64() * 1000.0);
         black_box(p);
     }
@@ -340,7 +340,7 @@ fn bench_spatial_index_construction(runner: &mut BenchmarkRunner) {
 
     for _ in 0..runs {
         let t0 = Instant::now();
-        let index = InteractionIndex::build(&wires);
+        let index = InteractionIndex::build(&wires.wires);
         index.prepare_screen();
         samples.push(t0.elapsed().as_secs_f64() * 1000.0);
         black_box(index);
@@ -379,7 +379,7 @@ fn bench_hit_test_picking(runner: &mut BenchmarkRunner) {
 
     let cam = Camera::default();
     let wires = scene.model_tile_wires_arc(0, &cam, 1.0, 1000.0);
-    let index = InteractionIndex::build(&wires);
+    let index = InteractionIndex::build(&wires.wires);
     index.prepare_screen();
 
     let view_rot = Mat4::IDENTITY;
@@ -402,7 +402,7 @@ fn bench_hit_test_picking(runner: &mut BenchmarkRunner) {
             let cy = ((q * 53) % 1080) as f32;
             let hit = click_hit(
                 Point::new(cx, cy),
-                wires.as_slice(),
+                wires.wires.as_slice(),
                 view_rot,
                 eye,
                 bounds,
@@ -434,7 +434,7 @@ fn bench_hit_test_picking(runner: &mut BenchmarkRunner) {
             let cy = ((q * 47) % 800) as f32;
             let p1 = Point::new(cx, cy);
             let p2 = Point::new(cx + 150.0, cy + 150.0);
-            let hits = box_hit(p1, p2, false, wires.as_slice(), view_rot, eye, bounds);
+            let hits = box_hit(p1, p2, false, wires.wires.as_slice(), view_rot, eye, bounds);
             black_box(hits);
         }
         let per_query_us = (t0.elapsed().as_secs_f64() * 1_000_000.0) / (n_queries as f64);
@@ -458,7 +458,7 @@ fn bench_hit_test_picking(runner: &mut BenchmarkRunner) {
             let cy = ((q * 47) % 800) as f32;
             let p1 = Point::new(cx, cy);
             let p2 = Point::new(cx + 150.0, cy + 150.0);
-            let hits = box_hit(p1, p2, true, wires.as_slice(), view_rot, eye, bounds);
+            let hits = box_hit(p1, p2, true, wires.wires.as_slice(), view_rot, eye, bounds);
             black_box(hits);
         }
         let per_query_us = (t0.elapsed().as_secs_f64() * 1_000_000.0) / (n_queries as f64);
@@ -496,7 +496,7 @@ fn bench_osnap_evaluation(runner: &mut BenchmarkRunner) {
 
     let cam = Camera::default();
     let wires = scene.model_tile_wires_arc(0, &cam, 1.0, 1000.0);
-    let index = InteractionIndex::build(&wires);
+    let index = InteractionIndex::build(&wires.wires);
     index.prepare_screen();
 
     let mut snapper = Snapper::default();
@@ -528,7 +528,7 @@ fn bench_osnap_evaluation(runner: &mut BenchmarkRunner) {
             let hit = snapper.snap(
                 cursor_world,
                 cursor_screen,
-                wires.as_slice(),
+                wires.wires.as_slice(),
                 view_rot,
                 eye,
                 bounds,
@@ -1881,7 +1881,7 @@ fn bench_batch_entity_mutation(runner: &mut BenchmarkRunner) {
     }
     let cam = Camera::default();
     let wires = scene.model_tile_wires_arc(0, &cam, 1.0, 1000.0);
-    let index = InteractionIndex::build(&wires);
+    let index = InteractionIndex::build(&wires.wires);
     index.prepare_screen();
 
     let runs = if runner.quick_mode { 5 } else { 10 };
@@ -1902,7 +1902,7 @@ fn bench_batch_entity_mutation(runner: &mut BenchmarkRunner) {
         let t0 = Instant::now();
         scene.bump_entities(&modified);
         let wires = scene.model_tile_wires_arc(0, &cam, 1.0, 1000.0);
-        let idx = InteractionIndex::build(&wires);
+        let idx = InteractionIndex::build(&wires.wires);
         idx.prepare_screen();
         let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
         black_box(idx);

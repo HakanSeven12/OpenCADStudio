@@ -1376,6 +1376,15 @@ impl WireModel {
                 .is_some_and(|stub| stub.prototype.iter().any(Self::has_text_geometry))
     }
 
+    /// Whether this wire places the text of a block, which is drawn by
+    /// instance: neither a text of its own nor one of the drawing's.
+    pub fn has_block_text(&self) -> bool {
+        (self.render_instance.is_some() && !self.text_verts.is_empty())
+            || self
+                .stub()
+                .is_some_and(|stub| stub.prototype.iter().any(Self::has_block_text))
+    }
+
     #[inline]
     pub fn effective_layer(&self) -> Option<&std::sync::Arc<str>> {
         self.style.as_deref().and_then(|s| s.effective_layer.as_ref())

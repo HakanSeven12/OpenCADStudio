@@ -756,6 +756,7 @@ impl OpenCADStudio {
                     PanelId::Count => self.set_count_palette(true),
                     PanelId::GeometryCleanup => self.palettes.geometry_cleanup.show = true,
                     PanelId::QuickProfile => self.palettes.quick_profile.show = true,
+                    PanelId::SurfaceExplorer => self.palettes.surface_explorer.show = true,
                     PanelId::NamedSelections => {
                         if !self.palettes.named_selections.show {
                             self.palettes.named_selections.show_hidden = false;
@@ -876,6 +877,7 @@ impl OpenCADStudio {
             }
             PanelId::GeometryCleanup => self.palettes.geometry_cleanup.show = false,
             PanelId::QuickProfile => self.quick_profile_closed(),
+            PanelId::SurfaceExplorer => self.palettes.surface_explorer.show = false,
             PanelId::NamedSelections => {
                 self.palettes.named_selections.show = false;
                 self.palettes.named_selections.close_boxes();
@@ -952,8 +954,8 @@ impl OpenCADStudio {
         task
     }
 
-    /// Show `id` where the layout has it, first docking it on the right edge
-    /// when it has no place yet (opened for the first time, or never moved).
+    /// Show `id` where the layout has it, first docking it on its
+    /// `default_side` when it has no place yet (opened for the first time).
     pub(crate) fn dock_open_at_default(&mut self, id: crate::ui::dock::PanelId) {
         self.dock_open_at(id, usize::MAX);
     }
@@ -966,8 +968,8 @@ impl OpenCADStudio {
 
     fn dock_open_at(&mut self, id: crate::ui::dock::PanelId, index: usize) {
         if !self.dock_ui.dock.is_placed(id) {
-            self.dock_ui.dock
-                .dock(id, crate::app::config::DockSide::Right, index);
+            let side = self.dock_ui.dock.default_side(id);
+            self.dock_ui.dock.dock(id, side, index);
         }
         self.dock_reveal(id);
     }
@@ -1029,8 +1031,10 @@ impl OpenCADStudio {
 
     /// Pallets whose open state only `DockState::reopen` keeps (#4738).
     /// The others have a setting of their own, need a drawing state to
-    /// open (Block Editor, a walk, a section), or start a process.
-    pub(crate) const DOCK_REOPENED: [crate::ui::dock::PanelId; 16] = {
+    /// open (Block Editor, a walk, a section, the grading editors' picked
+    /// grading or feature line, Volume Tools' group with its surfaces), or
+    /// start a process.
+    pub(crate) const DOCK_REOPENED: [crate::ui::dock::PanelId; 13] = {
         use crate::ui::dock::PanelId;
         [
             PanelId::Browser,
@@ -1046,9 +1050,6 @@ impl OpenCADStudio {
             PanelId::TraverseEditor,
             PanelId::DesignCenter,
             PanelId::GradingTools,
-            PanelId::GradingVolumeTools,
-            PanelId::GradingEditor,
-            PanelId::GradingElevationEditor,
         ]
     };
 
@@ -1091,11 +1092,6 @@ impl OpenCADStudio {
                 PanelId::TraverseEditor => self.palettes.traverse.open = true,
                 PanelId::DesignCenter => self.open_design_center(),
                 PanelId::GradingTools => self.dialogs.grading_dialogs.tools.open = true,
-                PanelId::GradingVolumeTools => self.dialogs.grading_dialogs.volume.open = true,
-                PanelId::GradingEditor => self.dialogs.grading_dialogs.editor.open = true,
-                PanelId::GradingElevationEditor => {
-                    self.dialogs.grading_dialogs.elevations.open = true
-                }
                 _ => {}
             }
         }
@@ -1129,6 +1125,7 @@ impl OpenCADStudio {
             PanelId::Count => self.palettes.count_palette.show,
             PanelId::GeometryCleanup => self.palettes.geometry_cleanup.show,
             PanelId::QuickProfile => self.palettes.quick_profile.show,
+            PanelId::SurfaceExplorer => self.palettes.surface_explorer.show,
             PanelId::NamedSelections => self.palettes.named_selections.show,
             PanelId::BricscadVisibility => self.palettes.bricscad_visibility.show,
             PanelId::SheetSetManager => self.sheet_sets.sheet_set.show,
@@ -1436,7 +1433,11 @@ impl OpenCADStudio {
         let shift = ((left - was_left) - (right - was_right)) * 0.5;
         let rise = (bottom - was_bottom) * 0.5;
         tab.scene.view_state.camera.borrow_mut().pan_screen(-shift, rise, vh);
+        let was = tab.scene.epochs.camera_generation;
         tab.scene.epochs.camera_generation += 1;
+        if was == tab.last_synced_camera_gen || Some(was) == tab.docked_camera_gen {
+            tab.docked_camera_gen = Some(tab.scene.epochs.camera_generation);
+        }
     }
 
     /// Size a panel takes when floated: its current floating size, or its

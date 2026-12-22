@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 
 use super::external;
 use super::external::{RegistryEntry, ReleaseInfo};
+use crate::io::update_check::{AddonRelease, AddonUpdate};
+use crate::ui::window::plugin_manager::newest_release;
 
 /// The curated registry, read from the OpenCADStudio repo's `main` branch.
 pub(crate) const REGISTRY_URL: &str =
@@ -401,6 +403,7 @@ pub fn fetch_release_info(repo: &str) -> Result<Vec<ReleaseInfo>, String> {
                 rustc_version,
                 rustc_declared,
                 rustc_compatible,
+                wire_schema: manifest.wire_schema,
                 wire_schema_compatible,
             })
         })();
@@ -415,6 +418,58 @@ pub fn fetch_release_info(repo: &str) -> Result<Vec<ReleaseInfo>, String> {
     match last_error {
         Some(error) if info.is_empty() => Err(error),
         _ => Ok(info),
+    }
+}
+
+/// The installed add-ons a host of wire schema `schema` will not load, each
+/// with whether its repository has a release for that host. `disabled` ones
+/// are left out: nobody waits for them.
+pub fn addons_left_behind(
+    schema: &str,
+    disabled: &rustc_hash::FxHashSet<String>,
+) -> Vec<AddonUpdate> {
+    let mut fetched = std::collections::BTreeMap::new();
+    external::discover()
+        .into_iter()
+        .filter(|plugin| {
+            !plugin.bundled
+                && plugin.lib_present
+                && !disabled.contains(&plugin.id)
+                && !crate::plugin_catalog::wire_schema_compatible_with(
+                    plugin.api_version,
+                    plugin.wire_schema.as_deref(),
+                    schema,
+                )
+        })
+        .map(|plugin| {
+            let releases = plugin.repository.as_ref().and_then(|repo| {
+                fetched
+                    .entry(repo.clone())
+                    .or_insert_with(|| fetch_release_info(repo).ok())
+                    .as_deref()
+            });
+            AddonUpdate {
+                release: addon_release(&plugin.version, releases, schema),
+                name: if plugin.name.is_empty() { plugin.id } else { plugin.name },
+            }
+        })
+        .collect()
+}
+
+/// Whether one of `releases` updates the `installed` version for a host of
+/// wire schema `schema`; `None` when they could not be read.
+fn addon_release(installed: &str, releases: Option<&[ReleaseInfo]>, schema: &str) -> AddonRelease {
+    let fits = |release: &ReleaseInfo| {
+        crate::plugin_catalog::wire_schema_compatible_with(
+            release.api_version,
+            release.wire_schema.as_deref(),
+            schema,
+        )
+    };
+    match releases {
+        None => AddonRelease::Unknown,
+        Some(releases) if newest_release(installed, releases, fits).is_some() => AddonRelease::Ready,
+        Some(_) => AddonRelease::NotYet,
     }
 }
 
@@ -1026,6 +1081,33 @@ mod tests {
         dir
     }
 
+    fn release(tag: &str, wire_schema: Option<&str>) -> ReleaseInfo {
+        ReleaseInfo {
+            tag: tag.into(),
+            api_version: ocs_plugin_api::API_VERSION,
+            acadrust_source: None,
+            acadrust_declared: false,
+            acadrust_compatible: true,
+            rustc_version: None,
+            rustc_declared: false,
+            rustc_compatible: true,
+            wire_schema: wire_schema.map(str::to_string),
+            wire_schema_compatible: false,
+        }
+    }
+
+    #[test]
+    fn an_addon_is_ready_for_a_new_host_only_with_a_newer_release_that_names_its_schema() {
+        let next = "0123456789abcdef";
+        let ready = |releases: &[ReleaseInfo]| addon_release("1.1.0", Some(releases), next);
+        assert_eq!(ready(&[release("v1.1.0", None), release("v1.2.0", Some(next))]), AddonRelease::Ready);
+        assert_eq!(ready(&[release("v1.2.0", Some("fedcba9876543210"))]), AddonRelease::NotYet);
+        assert_eq!(ready(&[release("v1.2.0", None)]), AddonRelease::NotYet);
+        assert_eq!(ready(&[release("v1.0.0", Some(next))]), AddonRelease::NotYet);
+        assert_eq!(ready(&[]), AddonRelease::NotYet);
+        assert_eq!(addon_release("1.1.0", None, next), AddonRelease::Unknown);
+    }
+
     /// Happy path: the new library lands under its name, the old one is stashed,
     /// and a second upgrade sweeps the (now-unlocked) stash instead of piling up.
     #[test]
@@ -1265,6 +1347,7 @@ mod tests {
             wire_schema: None,
             ribbon_order: 0,
             command_prefixes: Vec::new(),
+            default_save_format: None,
             dir: plugins_root.join("opencad.lockdemo"),
             bundled: false,
             lib_present: true,

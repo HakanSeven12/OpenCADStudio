@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use crate::display::render_entity::{RenderEntity, RenderObject};
 use crate::entities::proxy_graphics::{
-    Decoded, LT_BYBLOCK, LT_BYLAYER, ProxyColor, ProxyFill, ProxyPolyline, ProxyStyle, ProxyText,
+    Decoded, LT_BYBLOCK, LT_BYLAYER, MarkerSize, ProxyColor, ProxyFill, ProxyMarker, ProxyPolyline, ProxyStyle, ProxyText,
 };
 use document::types::Vector2;
 
@@ -1316,6 +1316,7 @@ pub fn decoded(data: &ArchEntityData, handle: u64, document: &document::Document
         CivilKind::Other if data.dxf_name == "AECC_PRESSUREPIPE" => pressure_pipe(data, &mut out)?,
         CivilKind::Other if matches!(data.dxf_name.as_str(), "AECC_FITTING" | "AECC_APPURTENANCE") => pressure_part(data, &mut out)?,
         CivilKind::Other if data.dxf_name == "AECC_FEATURE_LINE" => feature_line(data, handle, document, &mut out)?,
+        CivilKind::Other if data.dxf_name == "AECC_GRADING" => grading(handle, document, &mut out)?,
         CivilKind::Other if data.dxf_name == "AECC_COGO_POINT" => cogo_point(data, document, &mut out)?,
         CivilKind::Other if data.dxf_name == "AECC_GRAPH_SECTION_VIEW" => section_view(data, &mut out)?,
         CivilKind::Parcel => parcel(data, handle, document, &mut out)?,
@@ -2904,6 +2905,40 @@ fn feature_line(data: &ArchEntityData, handle: u64, document: &document::Documen
     styled(out, component(document, components.as_deref(), FEATURE_LINE), points);
     Some(())
 }
+
+/// A grading draws its center marker where the record keeps its anchor,
+/// with its cut style's Center Marker component, at the style's marker size
+/// (measured: the cut style's marker, 2% of the screen across).
+fn grading(handle: u64, document: &document::Document, out: &mut Decoded) -> Option<()> {
+    let at = c3d::create::grading_anchor(document, Handle::new(handle))?;
+    // ponytail: the site's container is found by a scan of the containers;
+    // keep a grading → container index if drawings with many sites slow down.
+    let g = document.objects.iter().find_map(|(h, o)| match o {
+        ObjectType::Arch(a) if a.dxf_name.eq_ignore_ascii_case("AECC_FEATURE_STYLE") && a.decode().handles.contains(&handle) => {
+            c3d::site_gradings(document, *h).into_iter().find(|g| g.grading.value() == handle)
+        }
+        _ => None,
+    })?;
+    let components = style_components(document, &[g.cut_style.value()], "AECC_GRADING_STYLE");
+    let style = component(document, components.as_deref(), GRADING_MARKER)?;
+    let size = grading_marker_size(document, g.cut_style)?;
+    out.markers.push(ProxyMarker { at, size, style });
+    Some(())
+}
+
+/// The size grading style `style` draws its center marker at: a percentage
+/// of the screen, a plotted size at the drawing's scale, or a fixed size.
+pub fn grading_marker_size(document: &document::Document, style: Handle) -> Option<MarkerSize> {
+    let s = c3d::grading_style_settings(document, style)?;
+    Some(match s.size_type {
+        0 => MarkerSize::Screen((s.percent * 100.0) as f32),
+        1 => MarkerSize::World(s.plotted * drawing_scale(document)),
+        _ => MarkerSize::World(s.fixed),
+    })
+}
+
+/// Plan component of a grading style that draws its center marker.
+const GRADING_MARKER: usize = 0;
 
 /// Plan components of a grading style that draw its daylight line and its
 /// projection lines.

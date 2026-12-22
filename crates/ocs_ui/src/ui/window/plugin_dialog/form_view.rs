@@ -8,6 +8,27 @@ use iced::widget::{
 
 use super::*;
 
+/// Keep the stripe inside the button so its full width remains clickable.
+/// Unmarked rows keep the original label and the theme's text colour.
+pub(crate) fn list_row_content<'a>(
+    label: impl Into<Element<'a, Message>>,
+    accent: Option<&[u8; 3]>,
+) -> Element<'a, Message> {
+    let label: Element<'a, Message> = label.into();
+    let Some(&[r, g, b]) = accent else {
+        return label;
+    };
+    let stripe = container(Space::new().width(4).height(12))
+        .style(move |_| container::Style {
+            background: Some(iced::Background::Color(iced::Color::from_rgb8(r, g, b))),
+            ..Default::default()
+        });
+    row![stripe, label]
+        .spacing(5)
+        .align_y(iced::Alignment::Center)
+        .into()
+}
+
 /// Height cap of a long table's scroll box in a plugin dialog.
 const TABLE_MAX_HEIGHT_PX: f32 = 420.0;
 /// Tables up to this many rows take their natural height.
@@ -46,7 +67,7 @@ fn table_cell_change(
     }
 }
 
-/// The message a right-click on a table cell sends: fill its column.
+/// The message sent when the user chooses to copy a cell to its column.
 fn table_fill_column(panel_id: &Option<String>, id: &str, row: usize, col: usize) -> Message {
     match panel_id {
         Some(p) => Message::PluginPanel(PluginPanelMsg::TableFillColumn(
@@ -97,8 +118,7 @@ pub(crate) fn fill_table_column(rows: &mut [Vec<String>], row: usize, col: usize
 
 /// One body cell of a plugin table by its column kind (API v55): `field`,
 /// the renderer's text input, for a text column; the value alone for a
-/// read-only one; a dropdown for a choice. A right-click on an editable cell
-/// sends `fill`.
+/// read-only one; a dropdown for a choice. Only the menu action sends `fill`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn typed_table_cell<'a>(
     kind: Option<&'a TableColumnKind>,
@@ -131,7 +151,14 @@ pub(crate) fn typed_table_cell<'a>(
     if is_disabled {
         cell
     } else {
-        mouse_area(cell).on_right_press(fill).into()
+        use crate::ui::kit::menu;
+        iced_aw::ContextMenu::new(cell, move || {
+            menu::view(vec![menu::Item::new(
+                crate::t!("Copy to the whole column").into_owned(),
+                fill.clone(),
+            )])
+        })
+        .into()
     }
 }
 
@@ -148,6 +175,7 @@ pub struct FormControlView<'a> {
     pub table_values: &'a HashMap<String, Vec<Vec<String>>>,
     pub collapsed_sections: &'a HashSet<String>,
     pub disabled_controls: &'a HashSet<String>,
+    pub row_colors: &'a HashMap<String, [u8; 3]>,
     /// The hint each empty text-entry control shows, by id (api v56).
     pub placeholders: &'a HashMap<String, String>,
     /// The tooltip of each control, by id (api v59).
@@ -615,6 +643,16 @@ impl<'a> FormControlView<'a> {
                     None => row_el.width(Fill).into(),
                 }
             }
+            DialogControl::Sized { controls, width } => {
+                let mut col_el = column![].spacing(8);
+                for c in controls {
+                    if c.id().is_some_and(|id| self.hidden_controls.contains(id)) {
+                        continue;
+                    }
+                    col_el = col_el.push(self.view_control_inner(c, is_disabled));
+                }
+                col_el.width(sized_width(*width)).into()
+            }
             DialogControl::Column {
                 controls,
                 align_h,
@@ -897,7 +935,12 @@ impl<'a> FormControlView<'a> {
                     };
                     let cid = id.clone();
                     let pid = panel_id.clone();
-                    let mut item_btn = button(text(opt.as_str()).size(12))
+                    let row_id = ocs_plugin_api::dialog::list_row_id(id, idx);
+                    let content = list_row_content(
+                        text(opt.as_str()).size(12),
+                        self.row_colors.get(&row_id),
+                    );
+                    let mut item_btn = button(content)
                         .width(Fill)
                         .padding([4, 8])
                         .style(move |theme: &Theme, status| {
@@ -923,9 +966,7 @@ impl<'a> FormControlView<'a> {
                                 ..Default::default()
                             }
                         });
-                    let row_disabled = self
-                        .disabled_controls
-                        .contains(&ocs_plugin_api::dialog::list_row_id(id, idx));
+                    let row_disabled = self.disabled_controls.contains(&row_id);
                     if !is_disabled && !row_disabled {
                         let msg = if let Some(p) = pid {
                             Message::PluginPanel(PluginPanelMsg::ListSelect(p, cid, idx))

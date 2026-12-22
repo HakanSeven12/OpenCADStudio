@@ -385,7 +385,7 @@ impl OpenCADStudio {
                 let close_confirm = self.options_dialog.options_restore_confirm;
                 sized_flow(ex, 1100, 760, |flow| {
                     crate::ui::window::options::view_window(
-                        &self.prefs.default_save_format,
+                        self.new_drawing_format(),
                         self.prefs.file_assoc_enabled,
                         self.prefs.show_constraint_values,
                         &self.theme.ui_theme,
@@ -420,6 +420,7 @@ impl OpenCADStudio {
                             textfill: self.prefs.textfill,
                             cliprompt_lines: self.prefs.cliprompt_lines,
                             commandline_fade_ms: self.prefs.commandline_fade_ms,
+                            xref_fade: self.ribbon.xref_fade,
                             autocomplete: self.prefs.autocomplete,
                             command_descriptions: self.prefs.command_descriptions,
                             command_line_opacity: self.command_line.opacity_percent(),
@@ -525,8 +526,10 @@ impl OpenCADStudio {
                                     fonts_moved: crate::io::font_repo::fonts_folder().is_some(),
                                     plot_styles_moved: crate::io::plot_style::plot_styles_folder()
                                         .is_some(),
-                                    support: crate::io::font_repo::support_folder()
-                                        .map(|p| p.display().to_string()),
+                                    support: crate::io::font_repo::support_folders()
+                                        .iter()
+                                        .map(|p| p.display().to_string())
+                                        .collect(),
                                     templates: crate::config::templates_dir()
                                         .map(|p| p.display().to_string()),
                                 }
@@ -701,6 +704,7 @@ impl OpenCADStudio {
                         body,
                         self.lifecycle.update_notice_asset.is_some()
                             && self.lifecycle.update_progress.is_none(),
+                        self.lifecycle.update_notice_wait,
                         self.lifecycle.update_status.as_deref().map(|line| {
                             let percent = self.lifecycle.update_progress.as_ref();
                             (line, percent.map(|p| p.load(std::sync::atomic::Ordering::Relaxed) as u8))

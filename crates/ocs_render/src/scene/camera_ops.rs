@@ -1,6 +1,7 @@
 // Camera / view operations on `Scene`: zoom, fit-all, named-view restore,
 // camera<->document sync, and per-tile grid/snap. (The actual screen-space
 // hit-testing lives in `scene::pick::hit_test`.)
+use super::point_table::PointTable;
 use super::*;
 
 fn rendered_wire_bounds(
@@ -25,9 +26,21 @@ pub(crate) struct WireExtents {
     infinite: HashMap<Handle, Vec<glam::DVec3>>,
     /// Wires that name no entity (synthesized markers).
     loose: Option<(glam::DVec3, glam::DVec3)>,
+    /// The block's plain points and the table they were measured from.
+    points: (u64, Option<(glam::DVec3, glam::DVec3)>),
 }
 
 impl WireExtents {
+    /// Measure the plain points, unless they are the ones measured last.
+    fn add_points(&mut self, points: &PointTable) {
+        if self.points.0 == points.content_gen() {
+            return;
+        }
+        let mut bounds = None;
+        points.for_each_box(|lo, hi| fold_sane_bounds(&mut bounds, Some((lo, hi))));
+        self.points = (points.content_gen(), bounds);
+    }
+
     /// Measure `wires`: all drawn by `owner` when given, else each keyed by
     /// the entity its name carries.
     fn add_wires(
@@ -82,6 +95,7 @@ impl WireExtents {
     /// Bounds of everything measured, and the infinite lines' base points.
     fn total(&self) -> (Option<(glam::DVec3, glam::DVec3)>, Vec<glam::DVec3>) {
         let mut bounds = self.loose;
+        fold_sane_bounds(&mut bounds, self.points.1);
         for &pair in self.per_handle.values() {
             fold_sane_bounds(&mut bounds, Some(pair));
         }
@@ -2205,7 +2219,8 @@ impl Scene {
         } else {
             let wires = self.resident_wires_for(&self.view_spec(block, None, scale, None, None));
             let mut extents = WireExtents::default();
-            extents.add_wires(&self.session.document, None, &wires, &mut StubBounds::new());
+            extents.add_wires(&self.session.document, None, &wires.wires, &mut StubBounds::new());
+            extents.add_points(&wires.points);
             extents.total()
         };
         fold!(wire_bounds);
@@ -2381,15 +2396,15 @@ impl Scene {
         let built = allow_build.then(|| self.resident_wires_for(&self.view_spec(block, None, scale, None, None)));
         let sets = self.tessellation.resident_wire_sets.borrow();
         let set = match &built {
-            Some(wires) => sets.values().find(|set| Arc::ptr_eq(&set.wires, wires)),
+            Some(built) => sets.values().find(|set| Arc::ptr_eq(&set.wires, &built.wires)),
             None => sets
                 .values()
                 .filter(|set| set.block == block && set.unfiltered && set.epoch == epoch)
                 .max_by_key(|set| set.used.get()),
         };
-        let (wires, layout) = match (set, &built) {
-            (Some(set), _) => (&set.wires, set.layout.as_ref()),
-            (None, Some(wires)) => (wires, None),
+        let (wires, points, layout) = match (set, &built) {
+            (Some(set), _) => (&set.wires, &set.points, set.layout.as_ref()),
+            (None, Some(built)) => (&built.wires, &built.points, None),
             (None, None) => return None,
         };
         let mut cache = self.caches.model_wire_extents.borrow_mut();
@@ -2465,6 +2480,9 @@ impl Scene {
                 None => fresh.add_wires(document, None, wires, &mut stub_bounds),
             }
             *cache = Some(fresh);
+        }
+        if let Some(extents) = cache.as_mut() {
+            extents.add_points(points);
         }
         cache.as_ref().map(WireExtents::total)
     }

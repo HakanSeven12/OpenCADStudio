@@ -494,6 +494,9 @@ pub struct UserSettings {
     pub file_dia: bool,
     /// OLEHIDE: which OLE objects show (0 all, 1 paper space, 2 model space, 3 none).
     pub ole_hide: i16,
+    /// LINETYPE3DPLINE: 3D polylines draw their linetype (on) or stay
+    /// continuous (off, the default).
+    pub linetype_3d_pline: bool,
     /// OLEQUALITY: the plot quality of new OLE objects (3 automatic).
     pub ole_quality: i16,
     /// MTEXTTOOLBAR: the in-place text editor's floating toolbar (0 never,
@@ -1172,6 +1175,7 @@ impl Default for UserSettings {
             layer_lock_fade: 50,
             file_dia: true,
             ole_hide: 0,
+            linetype_3d_pline: false,
             ole_quality: 3,
             mtext_toolbar: 2,
             mtext_editor: Default::default(),

@@ -41,6 +41,10 @@ pub(crate) const APP_VARS: &[AppVar] = &[
         run: setvar_planlock,
     },
     AppVar {
+        names: &["LINETYPE3DPLINE"],
+        run: setvar_linetype_3d_pline,
+    },
+    AppVar {
         names: &["MBUTTONPAN"],
         run: setvar_mbuttonpan,
     },
@@ -456,6 +460,66 @@ fn setvar_planlock(
         None => Ok((format!("PLANLOCK = {}", app.plan_lock_on(i) as i32), false)),
     }
 }
+
+/// LINETYPE3DPLINE.
+fn setvar_linetype_3d_pline(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    match &value {
+        Some(v) => match parse_bool(v) {
+            Some(on) => {
+                app.set_linetype_3d_pline(on);
+                Ok((format!("LINETYPE3DPLINE = {}", on as i32), true))
+            }
+            None => Err("SETVAR: 0 or 1 required.".into()),
+        },
+        None => Ok((
+            format!("LINETYPE3DPLINE = {}", app.prefs.linetype_3d_pline as i32),
+            false,
+        )),
+    }
+}
+
+impl OpenCADStudio {
+    /// LINETYPE3DPLINE, a profile setting: 3D polylines draw their linetype,
+    /// or stay continuous. Every drawing is drawn again.
+    pub(crate) fn set_linetype_3d_pline(&mut self, on: bool) {
+        if self.prefs.linetype_3d_pline == on {
+            return;
+        }
+        self.prefs.linetype_3d_pline = on;
+        self.sync_display_options();
+        for tab in &mut self.tabs {
+            tab.scene.bump_geometry();
+        }
+        self.save_config();
+    }
+}
+
+/// LINETYPE3DPLINEON / LINETYPE3DPLINEOFF.
+fn start_linetype_3d_pline(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
+    let on = !command_text
+        .trim()
+        .trim_start_matches(['_', '.'])
+        .to_ascii_uppercase()
+        .starts_with("LINETYPE3DPLINEOFF");
+    app.set_linetype_3d_pline(on);
+    app.command_line
+        .push_output(&format!("LINETYPE3DPLINE = {}", on as i32));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["LINETYPE3DPLINEON", "LINETYPE3DPLINEOFF"],
+    start_linetype_3d_pline
+));
 
 fn setvar_mbuttonpan(
     app: &mut OpenCADStudio,

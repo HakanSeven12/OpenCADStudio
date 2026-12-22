@@ -2125,6 +2125,7 @@ common =
     .crossing-selection-color = Màu vùng chọn Crossing
     .selection-highlight-color = Màu tô sáng vùng chọn
     .hover-highlight-color = Màu tô sáng khi rê chuột
+    .trim-highlight-color = { modify.trim }: { common.highlight }: { common.color }
     .selection-highlight-opacity = Độ mờ tô sáng vùng chọn
     .selection-highlight-extra-width = Độ rộng bổ sung tô sáng vùng chọn
     .selection-halo-width = Selection halo width

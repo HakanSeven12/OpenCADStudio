@@ -2124,6 +2124,7 @@ common =
     .crossing-selection-color = { common.selection }: { common.crossing }: { common.color }
     .selection-highlight-color = { common.selection }: { common.highlight }: { common.color }
     .hover-highlight-color = { common.hover }: { common.highlight }: { common.color }
+    .trim-highlight-color = { modify.trim }: { common.highlight }: { common.color }
     .selection-highlight-opacity = Opacidad del resaltado de selección
     .selection-highlight-extra-width = Ancho adicional del resaltado de selección
     .selection-halo-width = Ancho del halo de selección

@@ -2123,6 +2123,7 @@ common =
     .crossing-selection-color = Kesişuvçi tanlov rangi
     .selection-highlight-color = Tanlov ajratuv rangi
     .hover-highlight-color = Kursor ostidagi ajratuv rangi
+    .trim-highlight-color = { modify.trim }: { common.highlight }: { common.color }
     .selection-highlight-opacity = Tanlov ajratuvi şaffofligi
     .selection-highlight-extra-width = Tanlov ajratuvi qöşimça kengligi
     .selection-halo-width = Tanlaş oreoli kengligi

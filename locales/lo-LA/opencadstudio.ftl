@@ -2129,6 +2129,7 @@ common =
     .crossing-selection-color = ສີການເລືອກແບບ Crossing
     .selection-highlight-color = ສີການເນັ້ນການເລືອກ
     .hover-highlight-color = ສີການເນັ້ນເມື່ອຊີ້
+    .trim-highlight-color = { modify.trim }: { common.highlight }: { common.color }
     .selection-highlight-opacity = Selection highlight opacity
     .selection-highlight-extra-width = Selection highlight extra width
     .selection-halo-width = Selection halo width

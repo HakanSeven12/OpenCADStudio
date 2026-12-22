@@ -2101,6 +2101,7 @@ common =
     .crossing-selection-color = { common.selection }: { common.crossing }: { common.color }
     .selection-highlight-color = { common.selection }: { common.highlight }: { common.color }
     .hover-highlight-color = { common.hover }: { common.highlight }: { common.color }
+    .trim-highlight-color = { modify.trim }: { common.highlight }: { common.color }
     .selection-highlight-opacity = 选择集高亮不透明度
     .selection-highlight-extra-width = 选择集高亮额外宽度
     .selection-halo-width = Selection halo width

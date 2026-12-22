@@ -2123,6 +2123,7 @@ common =
     .crossing-selection-color = Crossing selection color
     .selection-highlight-color = Selection highlight color
     .hover-highlight-color = Hover highlight color
+    .trim-highlight-color = Trim highlight color
     .selection-highlight-opacity = Selection highlight opacity
     .selection-highlight-extra-width = Selection highlight extra width
     .selection-halo-width = Selection halo width

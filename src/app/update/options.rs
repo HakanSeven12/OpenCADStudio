@@ -491,8 +491,10 @@ impl OpenCADStudio {
                 self.theme.model_space.selection_crossing_color = 0;
                 self.theme.model_space.selection_highlight_color = 0;
                 self.theme.model_space.hover_highlight_color = 0;
+                self.theme.model_space.trim_highlight_color = 0;
                 self.theme.model_space.selection_highlight_rgb = None;
                 self.theme.model_space.hover_highlight_rgb = None;
+                self.theme.model_space.trim_highlight_rgb = None;
                 self.theme.model_space.grip_rgb = None;
                 self.theme.model_space.grip_hot_rgb = None;
                 self.theme.model_space.grip_hover_rgb = None;

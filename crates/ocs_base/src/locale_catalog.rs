@@ -4514,6 +4514,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Ribbon panels, your commands, keyboard shortcuts and command aliases" => Some(("options", "customize-ui-desc")),
         "Plot and page setup" => Some(("options", "plot-page-setup")),
         "Hover highlight color" => Some(("common", "hover-highlight-color")),
+        "Trim highlight color" => Some(("common", "trim-highlight-color")),
         "Change..." => Some(("import-3ds", "change")),
         "Language, applications and plotting." => Some(("options", "page-general-desc")),
         "Where the application keeps its own files." => Some(("options", "page-files-desc")),

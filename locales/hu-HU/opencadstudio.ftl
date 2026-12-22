@@ -2122,6 +2122,7 @@ common =
     .crossing-selection-color = Metsző kijelölés színe
     .selection-highlight-color = Kijelölés kiemelőszíne
     .hover-highlight-color = Rámutatási kiemelőszín
+    .trim-highlight-color = { modify.trim }: { common.highlight }: { common.color }
     .selection-highlight-opacity = Kijelöléskiemelés átlátszatlansága
     .selection-highlight-extra-width = Kijelöléskiemelés többletvastagsága
     .selection-halo-width = Selection halo width

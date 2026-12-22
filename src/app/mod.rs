@@ -923,6 +923,10 @@ pub(crate) struct Lifecycle {
     update_notice_body: Option<String>,
     /// The release file this install can update itself from, when it can.
     update_notice_asset: Option<String>,
+    /// Percent of the update downloaded; `None` when no install runs.
+    update_progress: Option<std::sync::Arc<std::sync::atomic::AtomicU16>>,
+    /// How the last install goes or ended, as the notice shows it.
+    update_status: Option<String>,
     /// Panics that `update_guarded` caught in this session
     /// (`update/panic_guard.rs`).
     #[cfg(not(target_arch = "wasm32"))]
@@ -3049,6 +3053,8 @@ impl OpenCADStudio {
                 update_notice_version: None,
                 update_notice_body: None,
                 update_notice_asset: None,
+                update_progress: None,
+                update_status: None,
                 exit_requested: false,
                 #[cfg(not(target_arch = "wasm32"))]
                 terminating: false,

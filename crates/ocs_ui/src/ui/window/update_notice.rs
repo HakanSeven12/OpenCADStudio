@@ -127,11 +127,13 @@ fn strip_inline_md(s: &str) -> String {
 }
 
 /// The notice: the newer release `latest`, or, without one, the answer
-/// to Check for Updates that this version is the latest.
+/// to Check for Updates that this version is the latest. `status` is how the
+/// install goes, with the percent while it downloads.
 pub fn view_window<'a>(
     latest: Option<&'a str>,
     body: &'a str,
     can_install: bool,
+    status: Option<(&'a str, Option<u8>)>,
     sizing: crate::ui::modal::ModalSizing,
 ) -> Element<'a, Message> {
     let Some(latest) = latest else {
@@ -249,8 +251,26 @@ pub fn view_window<'a>(
         .width(sizing.width)
         .height(sizing.height);
 
+    // Above the buttons, so Install Update is answered where it was pressed.
+    let mut install = column![].spacing(4);
+    if let Some((line, percent)) = status {
+        let line = match percent {
+            Some(percent) => format!("{line} {percent}%"),
+            None => line.to_string(),
+        };
+        install = install
+            .push(Space::new().height(iced::Length::Fixed(8.0)))
+            .push(text(line).size(12).style(primary_style));
+        if let Some(percent) = percent {
+            install = install.push(
+                iced::widget::progress_bar(0.0..=100.0, f32::from(percent))
+                    .girth(iced::Length::Fixed(6.0)),
+            );
+        }
+    }
+
     container(
-        column![header, info_block, notes_heading, notes_fill, footer]
+        column![header, info_block, notes_heading, notes_fill, install, footer]
             .spacing(0)
             .height(sizing.height)
             .padding(iced::Padding {

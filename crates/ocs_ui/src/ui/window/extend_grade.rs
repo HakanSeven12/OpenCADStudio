@@ -405,6 +405,46 @@ fn msg(m: ExtendGradeMsg) -> Message {
     Message::ExtendGrade(m)
 }
 
+/// The height of a label on the section, and about how wide a letter is.
+const LABEL_HEIGHT: f32 = 13.0;
+const LETTER: f32 = 6.2;
+
+fn label_width(text: &str) -> f32 {
+    text.chars().count() as f32 * LETTER
+}
+
+/// Where each label of the section goes (its top left), so that no two
+/// overlap, none covers the title or the note, and each stays in the
+/// picture: beside its point if there is room, else stacked above or
+/// below it. `labels` are each point and its label's width.
+pub fn place_labels(labels: &[(Point, f32)], w: f32, h: f32) -> Vec<Point> {
+    let (top, bottom) = (22.0f32, h - 20.0);
+    let mut taken: Vec<(f32, f32, f32, f32)> = Vec::new();
+    let overlaps = |a: &(f32, f32, f32, f32), b: &(f32, f32, f32, f32)| a.0 < b.2 && b.0 < a.2 && a.1 < b.3 && b.1 < a.3;
+    let mut out = Vec::with_capacity(labels.len());
+    for &(p, width) in labels {
+        let right = (p.x + 6.0).min(w - width - 2.0).max(2.0);
+        let left = (p.x - 6.0 - width).max(2.0);
+        let mut tries: Vec<Point> = Vec::new();
+        for step in 0..12 {
+            let dy = step as f32 * LABEL_HEIGHT;
+            for x in [right, left] {
+                tries.push(Point::new(x, p.y - LABEL_HEIGHT - 3.0 - dy));
+                tries.push(Point::new(x, p.y + 3.0 + dy));
+            }
+        }
+        let fits = |q: &Point| q.y >= top && q.y + LABEL_HEIGHT <= bottom;
+        let chosen = tries
+            .iter()
+            .copied()
+            .find(|q| fits(q) && !taken.iter().any(|t| overlaps(t, &(q.x, q.y, q.x + width, q.y + LABEL_HEIGHT))))
+            .unwrap_or_else(|| Point::new(right, (p.y + 3.0).clamp(top, (bottom - LABEL_HEIGHT).max(top))));
+        taken.push((chosen.x, chosen.y, chosen.x + width, chosen.y + LABEL_HEIGHT));
+        out.push(chosen);
+    }
+    out
+}
+
 /// The cross section preview.
 pub struct SectionCanvas<'a>(pub &'a SectionPicture);
 
@@ -462,11 +502,20 @@ impl canvas::Program<Message> for SectionCanvas<'_> {
             let (p, q) = (&s.nodes[a], &s.nodes[b]);
             frame.stroke(&Path::line(at(p.offset, p.level), at(q.offset, q.level)), Stroke::default().with_color(colour(NodeKind::Result)).with_width(2.5));
         }
+        let points: Vec<Point> = s.nodes.iter().map(|n| at(n.offset, n.level)).collect();
+        let words: Vec<String> = s.nodes.iter().map(|n| format!("{} {:.3}", n.name, n.level)).collect();
+        let boxes: Vec<(Point, f32)> = points.iter().zip(&words).map(|(p, t)| (*p, label_width(t))).collect();
+        let places = place_labels(&boxes, w, h);
         for (k, n) in s.nodes.iter().enumerate() {
-            let p = at(n.offset, n.level);
+            let p = points[k];
             frame.fill(&Path::circle(p, 4.0), colour(n.kind));
-            let up = if k % 2 == 0 { -16.0 } else { 6.0 };
-            frame.fill_text(Text { content: format!("{} {:.3}", n.name, n.level), position: Point::new(p.x + 5.0, p.y + up), color: ink, size: 11.0.into(), ..Text::default() });
+            let at = places[k];
+            // A label moved away from its point is tied to it.
+            let near = Point::new(p.x.clamp(at.x, at.x + boxes[k].1), p.y.clamp(at.y, at.y + LABEL_HEIGHT));
+            if ((near.x - p.x).powi(2) + (near.y - p.y).powi(2)).sqrt() > 10.0 {
+                frame.stroke(&Path::line(p, near), Stroke::default().with_color(faint).with_width(1.0));
+            }
+            frame.fill_text(Text { content: words[k].clone(), position: at, color: ink, size: 11.0.into(), ..Text::default() });
         }
         let mut title = crate::tf!("Chainage {}", format!("{:.3}", s.chainage)).into_owned();
         if exaggeration > 1.0 {
@@ -643,6 +692,30 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// "SG L EXT 100.120" and "SG L 100.120" a hair apart, and a crowd:
+    /// no two labels overlap, and all stay in the picture clear of the
+    /// title and the note.
+    #[test]
+    fn section_labels_keep_apart() {
+        let (w, h) = (800.0, 190.0);
+        let close = [(Point::new(400.0, 95.0), label_width("SG L EXT 100.120")), (Point::new(401.0, 95.5), label_width("SG L 100.120"))];
+        let mut crowd: Vec<(Point, f32)> = close.to_vec();
+        for k in 0..8 {
+            crowd.push((Point::new(380.0 + 6.0 * k as f32, 90.0 + 2.0 * k as f32), label_width("BAR TOE 99.818")));
+        }
+        crowd.push((Point::new(795.0, 25.0), label_width("NS 98.597")));
+        for labels in [&close[..], &crowd[..]] {
+            let at = place_labels(labels, w, h);
+            let boxes: Vec<(f32, f32, f32, f32)> = at.iter().zip(labels).map(|(p, (_, width))| (p.x, p.y, p.x + width, p.y + LABEL_HEIGHT)).collect();
+            for (i, a) in boxes.iter().enumerate() {
+                assert!(a.0 >= 0.0 && a.2 <= w && a.1 >= 22.0 && a.3 <= h - 20.0, "{a:?}");
+                for b in &boxes[i + 1..] {
+                    assert!(!(a.0 < b.2 && b.0 < a.2 && a.1 < b.3 && b.1 < a.3), "{a:?} {b:?}");
+                }
+            }
+        }
+    }
 
     fn panel() -> State {
         State {

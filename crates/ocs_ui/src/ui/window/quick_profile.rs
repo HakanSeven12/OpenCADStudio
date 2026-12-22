@@ -895,10 +895,21 @@ pub fn chart_marks(palette: &QuickProfilePalette, profile: &Profile, f: &Frame, 
             }
         }
     }
-    // Measurements: an arrow and its values.
-    let arrow = |marks: &mut Vec<Mark>, m: &Measure, color: [f32; 4]| {
+    // Measurements: arrows first, then their values where they keep clear
+    // of the lines and of other text.
+    let mut measures: Vec<Measure> = if profile.keep { profile.measures.clone() } else { Vec::new() };
+    if let Some(from) = profile.first {
+        let at = f.point(from.chainage, from.elevation);
+        if inside(at) {
+            marks.push(Mark::Dot { at: [at.x, at.y], radius: 3.0, color: MEASURE_COLOR });
+        }
+        if let Some(to) = hover {
+            measures.push(Measure { from, to });
+        }
+    }
+    for m in &measures {
         let (a, b) = (f.point(m.from.chainage, m.from.elevation), f.point(m.to.chainage, m.to.elevation));
-        marks.extend(cut(&[[m.from.chainage, m.from.elevation], [m.to.chainage, m.to.elevation]], color, 1.2));
+        marks.extend(cut(&[[m.from.chainage, m.from.elevation], [m.to.chainage, m.to.elevation]], MEASURE_COLOR, 1.2));
         let d = b - a;
         let long = (d.x * d.x + d.y * d.y).sqrt();
         if long > 1.0 && inside(b) {
@@ -906,31 +917,22 @@ pub fn chart_marks(palette: &QuickProfilePalette, profile: &Profile, f: &Frame, 
             for side in [-1.0f32, 1.0] {
                 let (c, sn) = (0.906f32, 0.423f32 * side);
                 let tip = Point::new(b.x - 8.0 * (ux * c - uy * sn), b.y - 8.0 * (uy * c + ux * sn));
-                marks.push(line(b, tip, color, 1.2));
+                marks.push(line(b, tip, MEASURE_COLOR, 1.2));
             }
-        }
-        let mid = Point::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
-        if inside(mid) {
-            let mut text = format!("{:.3}  {:+.3}", m.horizontal(), m.vertical() + 0.0);
-            if let Some(g) = m.grade() {
-                text += &format!("  {:+.2}%", g * 100.0 + 0.0);
-            }
-            marks.push(label(text, Point::new(mid.x, mid.y - 10.0), color, Align::Center));
-        }
-    };
-    if profile.keep {
-        for m in &profile.measures {
-            arrow(&mut marks, m, MEASURE_COLOR);
         }
     }
-    if let Some(from) = profile.first {
-        let at = f.point(from.chainage, from.elevation);
-        if inside(at) {
-            marks.push(Mark::Dot { at: [at.x, at.y], radius: 3.0, color: MEASURE_COLOR });
+    for m in &measures {
+        let (a, b) = (f.point(m.from.chainage, m.from.elevation), f.point(m.to.chainage, m.to.elevation));
+        let mid = Point::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+        if !inside(mid) {
+            continue;
         }
-        if let Some(to) = hover {
-            arrow(&mut marks, &Measure { from, to }, MEASURE_COLOR);
+        let mut text = format!("{:.3}  {:+.3}", m.horizontal(), m.vertical() + 0.0);
+        if let Some(g) = m.grade() {
+            text += &format!("  {:+.2}%", g * 100.0 + 0.0);
         }
+        let at = clear_place(&marks, &text, 10.0, mid, plot);
+        marks.push(label(text, at, MEASURE_COLOR, Align::Center));
     }
     // The point a click would pick: a ring on a surface, a cross off them.
     if let Some(h) = hover {
@@ -948,6 +950,41 @@ pub fn chart_marks(palette: &QuickProfilePalette, profile: &Profile, f: &Frame, 
         }
     }
     marks
+}
+
+/// The box a centred text of `size` at `at` takes.
+fn text_box(text: &str, size: f32, at: [f32; 2], align: Align) -> Rectangle {
+    let wide = crate::output::profile_print::text_width(text, size);
+    let left = match align {
+        Align::Left => at[0],
+        Align::Center => at[0] - wide / 2.0,
+        Align::Right => at[0] - wide,
+    };
+    Rectangle::new(Point::new(left, at[1] - 0.6 * size), iced::Size::new(wide, 1.2 * size))
+}
+
+/// Where a centred text near `mid` keeps clear of the drawn lines (the
+/// surfaces and the measurements, not the grid) and of the other texts:
+/// the first free place beside, above or below, stepping away, inside
+/// `plot`.
+/// Above when nothing is free.
+fn clear_place(marks: &[Mark], text: &str, size: f32, mid: Point, plot: Rectangle) -> Point {
+    let texts: Vec<Rectangle> = marks.iter().filter_map(|m| if let Mark::Text { at, text, size, align, .. } = m { Some(text_box(text, *size, *at, *align)) } else { None }).collect();
+    let lines: Vec<&Vec<[f32; 2]>> = marks.iter().filter_map(|m| if let Mark::Line { points, width, .. } = m { (*width > 1.1).then_some(points) } else { None }).collect();
+    let free = |r: &Rectangle| {
+        let inside = r.x >= plot.x && r.y >= plot.y && r.x + r.width <= plot.x + plot.width && r.y + r.height <= plot.y + plot.height;
+        inside && !texts.iter().any(|t| t.intersects(r)) && !lines.iter().any(|l| !clip(l.iter().map(|p| [p[0] as f64, p[1] as f64]), *r).is_empty())
+    };
+    let first = Point::new(mid.x, mid.y - 10.0);
+    // Beside the middle first (a steep or vertical arrow), then above and
+    // below, each straight over the middle or to either side.
+    let side = crate::output::profile_print::text_width(text, size) / 2.0 + 6.0;
+    let dys = std::iter::once(0.0).chain((1..=5).flat_map(|k| [-(12.0 * k as f32 - 2.0), 12.0 * k as f32]));
+    dys.flat_map(|dy| [0.0, side, -side].map(move |dx| (dx, dy)))
+        .filter(|&(dx, dy)| dx != 0.0 || dy != 0.0)
+        .map(|(dx, dy)| Point::new(mid.x + dx, mid.y + dy))
+        .find(|at| free(&text_box(text, size, [at.x, at.y], Align::Center)))
+        .unwrap_or(first)
 }
 
 /// How the chart on paper, `size` big, maps the profile: the part shown on
@@ -1600,5 +1637,35 @@ mod tests {
         assert!(pc.0 <= sc.0 + 1e-6 && pc.1 >= sc.1 - 1e-6 && pz.0 <= sz.0 + 1e-6 && pz.1 >= sz.1 - 1e-6);
         assert!(near(pc.0, sc.0) || near(pz.0, sz.0));
         assert_eq!(page.exaggeration, 5.0);
+    }
+
+    /// A measurement's values keep clear of the surfaces and of the grades
+    /// (as on the chart where a vertical measurement sat on "5.00%").
+    #[test]
+    fn measure_values_keep_clear_of_lines_and_other_text() {
+        let mut p = QuickProfilePalette::default();
+        p.open(1, section());
+        for (c, z, h) in [(10.0, 11.0, 0x10), (10.0, 10.75, 0x11), (30.0, 12.0, 0x10), (70.0, 8.0, 0x10)] {
+            p.update(1, QuickProfileMsg::Measure(Spot { chainage: c, elevation: z, surface: Some(h) }));
+        }
+        let size = iced::Size::new(560.0, 480.0);
+        let pr = p.profile(1).unwrap();
+        let f = pr.frame(size).unwrap();
+        let marks = chart_marks(&p, pr, &f, size, [1.0, 1.0, 1.0, 1.0], None);
+        let boxes: Vec<(Rectangle, bool)> = marks.iter().filter_map(|m| if let Mark::Text { at, text, size, align, color } = m { Some((text_box(text, *size, *at, *align), *color == MEASURE_COLOR)) } else { None }).collect();
+        let values: Vec<Rectangle> = boxes.iter().filter(|b| b.1).map(|b| b.0).collect();
+        assert_eq!(values.len(), 2);
+        for v in &values {
+            for (other, _) in boxes.iter().filter(|b| b.0 != *v) {
+                assert!(!other.intersects(v), "{v:?} on {other:?}");
+            }
+            for m in &marks {
+                if let Mark::Line { points, width, .. } = m {
+                    if *width > 1.1 {
+                        assert!(clip(points.iter().map(|q| [q[0] as f64, q[1] as f64]), *v).is_empty(), "{v:?} crossed by {points:?}");
+                    }
+                }
+            }
+        }
     }
 }

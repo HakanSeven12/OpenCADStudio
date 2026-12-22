@@ -1811,3 +1811,45 @@ fn dimension_on_solid_corners_follows_the_solid() {
         aligned.second_point
     );
 }
+
+/// A click in another layout viewport while a command runs makes that one
+/// current and keeps the command (#5461).
+#[test]
+fn a_click_in_another_viewport_mid_command_switches_and_keeps_the_command() {
+    let (mut app, _line, frame) = fixture();
+    let i = app.active_tab;
+    let mut other = Viewport::new();
+    other.id = 3;
+    other.center = Vector3::new(200.0, 50.0, 0.0);
+    other.width = 100.0;
+    other.height = 100.0;
+    other.view_height = 1000.0;
+    other.view_direction = Vector3::UNIT_Z;
+    other.turn_on();
+    let other = app.tabs[i].scene.add_entity(EntityType::Viewport(Box::new(other)));
+    let canvas = (1000.0, 1000.0);
+    {
+        let scene = &mut app.tabs[i].scene;
+        scene.selection.borrow_mut().view.vp_size = canvas;
+        scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
+            DVec3::new(-10.0, -10.0, 0.0),
+            DVec3::new(260.0, 110.0, 0.0),
+            1.0,
+        );
+    }
+    let _ = app.update(crate::app::Message::Space(SpaceMsg::EnterViewport(frame.viewport)));
+    let centre = |app: &OpenCADStudio, handle| {
+        let r = app.tabs[i].scene.viewport_screen_rect(handle, canvas).unwrap();
+        iced::Point::new(r.x + r.width / 2.0, r.y + r.height / 2.0)
+    };
+    let (here, there) = (centre(&app, frame.viewport), centre(&app, other));
+    assert_eq!(app.viewport_to_switch_mid_command(i, there, canvas), None, "no command");
+    let _ = app.dispatch_command("LINE");
+    assert!(app.tabs[i].active_cmd.is_some());
+    assert_eq!(app.viewport_to_switch_mid_command(i, here, canvas), None);
+    assert_eq!(app.viewport_to_switch_mid_command(i, there, canvas), Some(other));
+    app.viewport_switch_keeps_command = true;
+    let _ = app.update(crate::app::Message::Space(SpaceMsg::EnterViewport(other)));
+    assert_eq!(app.tabs[i].scene.session.active_viewport, Some(other));
+    assert!(app.tabs[i].active_cmd.is_some(), "the command goes on");
+}

@@ -2345,9 +2345,16 @@ fn append_pdf_page(
                     p: Point::new(Mm((p.x + ox) as f32), Mm((p.y + oy) as f32)),
                     bezier,
                 };
+                // A polyline's pieces each start a line of their own.
                 let mut curve = vec![mm(spans[0][0], false)];
-                for [_, c1, c2, end] in spans {
+                let mut last = spans[0][0];
+                for [start, c1, c2, end] in spans {
+                    if start != last {
+                        flush_line(&mut ops, &curve, None, line_step);
+                        curve = vec![mm(start, false)];
+                    }
                     curve.extend([mm(c1, true), mm(c2, true), mm(end, false)]);
+                    last = end;
                 }
                 flush_line(&mut ops, &curve, None, line_step);
                 continue;

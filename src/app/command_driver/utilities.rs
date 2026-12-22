@@ -1685,6 +1685,21 @@ impl OpenCADStudio {
         chain: bool,
         script_restricted: bool,
     ) -> Task<Message> {
+        // A word alone is a command typed or clicked, unless a script sent it.
+        let fed = u32::from(!finish || script_restricted || quoted_words(cmd).len() > 1);
+        self.fed_lines += fed;
+        let task = self.run_command_line_words(cmd, finish, chain, script_restricted);
+        self.fed_lines -= fed;
+        task
+    }
+
+    fn run_command_line_words(
+        &mut self,
+        cmd: &str,
+        finish: bool,
+        chain: bool,
+        script_restricted: bool,
+    ) -> Task<Message> {
         // A script or a user command row starts a command as typed; the
         // command line uppercases the verb on Enter, so do the same here.
         // An answer to a running command keeps its case.

@@ -200,13 +200,7 @@ impl OpenCADStudio {
     /// waiting in the active drawing now (the ones being lifted are waited for,
     /// not lifted again).
     pub(in crate::app) fn finish_deferred_meshes_before(&mut self, cmd: &str) {
-        let name = cmd
-            .trim()
-            .trim_start_matches(['_', '.', '-', '+'])
-            .split_whitespace()
-            .next()
-            .unwrap_or_default()
-            .to_ascii_uppercase();
+        let name = crate::app::commands::command_word(cmd);
         if !NEEDS_EVERY_SOLID.contains(&name.as_str()) {
             return;
         }

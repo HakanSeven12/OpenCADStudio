@@ -75,6 +75,7 @@ impl OpenCADStudio {
         command_id: Option<u64>,
     ) {
         if let Some(id) = command_id {
+            self.reset_command_start_state(tab);
             self.set_active_command(
                 tab,
                 Box::new(PluginProcessInteractiveAdapter::new(
@@ -97,7 +98,7 @@ impl OpenCADStudio {
     ) {
         let reason = if self.tabs[tab].is_start {
             "no drawing is open"
-        } else if self.tabs[tab].active_cmd.is_some() {
+        } else if self.tabs[tab].active_cmd.is_some() || self.tabs[tab].suspended_cmd.is_some() {
             "another command is running"
         } else {
             self.start_hook_command(tab, process, Some(command_id));

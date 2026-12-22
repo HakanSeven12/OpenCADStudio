@@ -258,6 +258,8 @@ mod command_name_table_tests;
 mod update;
 #[cfg(test)]
 mod table_content_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod plugin_dialog_owner_tests;
 mod view;
 #[cfg(test)]
 mod view_spacing_tests;
@@ -4159,14 +4161,21 @@ impl OpenCADStudio {
         self.active_modal = Some(ModalKind::PluginDialog);
     }
 
-    /// Resolve the tab index that owns the currently open plugin dialog, falling back to `active_tab`.
-    pub(crate) fn dialog_target_tab_index(&self) -> usize {
-        if let Some(tid) = self.plugins.plugin_dialog_state.as_ref().and_then(|s| s.tab_id) {
-            if let Some(idx) = self.tabs.iter().position(|t| t.id == tid) {
-                return idx;
-            }
+    /// Only ownerless dialogs follow the active tab. A late reply for a
+    /// closed drawing must never be delivered to another drawing (#5441).
+    pub(crate) fn dialog_target_tab_index(&self) -> Option<usize> {
+        match self.plugins.plugin_dialog_state.as_ref()?.tab_id {
+            Some(id) => self.tabs.iter().position(|tab| tab.id == id),
+            None => Some(self.active_tab),
         }
-        self.active_tab
+    }
+
+    fn dialog_response_tab(&mut self) -> Option<usize> {
+        let target = self.dialog_target_tab_index();
+        if target.is_none() && self.active_modal == Some(ModalKind::PluginDialog) {
+            self.close_active_modal();
+        }
+        target
     }
 
     /// Apply queued `(panel_or_dialog_id, values)` updates from `take_pending_panel_updates`
@@ -4232,7 +4241,7 @@ impl OpenCADStudio {
         action: String,
         value: Option<ocs_plugin_api::dialog::DialogValue>,
     ) -> Task<Message> {
-        let tab_idx = self.dialog_target_tab_index();
+        let Some(tab_idx) = self.dialog_target_tab_index() else { return Task::none() };
         let (action_resp, panel_updates, fallback_notify) =
             if let Some(state) = &self.plugins.plugin_dialog_state {
                 let current_values = state.collect_response_map();
@@ -4318,7 +4327,7 @@ impl OpenCADStudio {
     }
 
     pub(crate) fn on_plugin_dialog_submit(&mut self) -> Task<Message> {
-        let tab_idx = self.dialog_target_tab_index();
+        let Some(tab_idx) = self.dialog_response_tab() else { return Task::none() };
         let owner_plugin_id = self
             .plugins.plugin_dialog_state
             .as_ref()
@@ -4385,7 +4394,7 @@ impl OpenCADStudio {
     }
 
     pub(crate) fn on_plugin_dialog_cancel(&mut self) -> Task<Message> {
-        let tab_idx = self.dialog_target_tab_index();
+        let Some(tab_idx) = self.dialog_response_tab() else { return Task::none() };
         let owner_plugin_id = self
             .plugins.plugin_dialog_state
             .as_ref()

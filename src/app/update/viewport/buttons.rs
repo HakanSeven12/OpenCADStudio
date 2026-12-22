@@ -14,7 +14,7 @@ impl OpenCADStudio {
         // drawing must not feed that command a point or cancel it. The dialog
         // is a tool window: by the time the drawing is clicked it is parked.
         if self.dialog_open(ModalKind::PluginDialog)
-            && self.dialog_target_tab_index() == i
+            && self.dialog_target_tab_index() == Some(i)
             && self.tabs[i].active_cmd.is_some()
         {
             return Task::none();

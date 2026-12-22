@@ -763,7 +763,7 @@ impl OpenCADStudio {
                 }
             }
             PluginDialogMsg::ButtonClick(id, action) => {
-                let tab_idx = self.dialog_target_tab_index();
+                let Some(tab_idx) = self.dialog_response_tab() else { return Task::none() };
                 let action_for_event = action.clone().unwrap_or_else(|| "click".to_string());
                 let (action_resp, panel_updates, dialog_meta) =
                     if let Some(state) = &self.plugins.plugin_dialog_state {
@@ -911,7 +911,7 @@ impl OpenCADStudio {
                 self.dispatch_plugin_dialog_action(id, action, val)
             }
             PluginDialogMsg::Submit => {
-                let tab_idx = self.dialog_target_tab_index();
+                let Some(tab_idx) = self.dialog_response_tab() else { return Task::none() };
                 let has_dialog_cmd = self
                     .tabs
                     .get(tab_idx)

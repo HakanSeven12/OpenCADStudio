@@ -3154,7 +3154,16 @@ impl OpenCADStudio {
             Some(r) if self.grading_editors_both() => {
                 self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, r.0, r.1, r.2, r.3));
             }
-            Some(r) => self.grading_float(id, r),
+            Some(r) => {
+                let first = !self.dock_ui.dock.is_placed(id);
+                self.grading_float(id, r);
+                // The first opening takes the drawing's height down to the
+                // command line, so the rows of a usual line show whole.
+                if let (true, Some(f)) = (first, self.dock_ui.dock.float_rect(id)) {
+                    let h = (self.dock_workspace_size().1 - self.command_line_band() - 16.0 - f.y).max(f.h);
+                    self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, f.x, f.y, f.w, h));
+                }
+            }
             None => {
                 if let Some(f) = self.dock_ui.dock.float_rect(id) {
                     self.grading_float(id, (f.x, f.y, f.w, f.h));

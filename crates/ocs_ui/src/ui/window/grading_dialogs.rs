@@ -1760,7 +1760,7 @@ fn tool_card<'a>(title: String, edge: Option<iced::Color>, rows: Vec<Element<'a,
 
 /// A card row: its label, its value (a field, a list or text) and a lock
 /// button when the value can be locked (accented while locked).
-fn tool_row<'a>(label: &'static str, key: Option<ParamKey>, shown: String, choices: &[&'static str], locked: Option<bool>, edits: &[(ParamKey, String)]) -> Element<'a, Message> {
+fn tool_row<'a>(label: &'static str, label_w: f32, key: Option<ParamKey>, shown: String, choices: &[&'static str], locked: Option<bool>, edits: &[(ParamKey, String)]) -> Element<'a, Message> {
     let value: Element<'a, Message> = match key {
         None => small(t!(shown.as_str()).into_owned()).width(Fill).into(),
         Some(k) if !choices.is_empty() => pick_list(Some(t!(shown.as_str()).into_owned()), choices.iter().map(|o| t!(*o).into_owned()).collect::<Vec<_>>(), |s: &String| s.clone())
@@ -1783,16 +1783,16 @@ fn tool_row<'a>(label: &'static str, key: Option<ParamKey>, shown: String, choic
         .into(),
         _ => Space::new().width(Length::Fixed(26.0)).into(),
     };
-    row![small(t!(label).into_owned()).style(muted_style).width(Length::Fixed(118.0)), value, lock].spacing(6).align_y(iced::Center).into()
+    row![small(t!(label).into_owned()).style(muted_style).width(Length::Fixed(label_w)), value, lock].spacing(6).align_y(iced::Center).into()
 }
 
 /// A card's style row: the list and its split button (0: the style, 1:
 /// cut, 2: fill).
-fn tool_style_row<'a>(state: &GradingTools, names: &ToolNames, k: u8, current: String) -> Element<'a, Message> {
+fn tool_style_row<'a>(state: &GradingTools, names: &ToolNames, k: u8, current: String, label_w: f32) -> Element<'a, Message> {
     let open = state.style_menu == Some(k);
     let list = pick_list(Some(current), names.styles.clone(), |s: &String| s.clone()).on_select(move |s| msg(GradingDialogMsg::ToolStyle(k, s))).text_size(11).padding([3, 6]).width(Fill);
     let mut c = column![row![
-        small(t!("Style").into_owned()).style(muted_style).width(Length::Fixed(118.0)),
+        small(t!("Style").into_owned()).style(muted_style).width(Length::Fixed(label_w)),
         list,
         style_split(names.style_last, &StyleAct::ALL, move |a| GradingDialogMsg::ToolStyleAct(k, a), Some(GradingDialogMsg::ToolStyleMenu(if open { None } else { Some(k) })), open),
     ]
@@ -1878,12 +1878,27 @@ pub fn view_tools<'a>(state: &'a GradingTools, doc: &GradingDoc, names: &ToolNam
 fn criteria_cards<'a>(state: &GradingTools, doc: &GradingDoc, names: &ToolNames, c: &Criteria) -> Element<'a, Message> {
     let mut method = Vec::new();
     let mut slopes: Vec<(String, Option<iced::Color>, Vec<Element<'a, Message>>)> = Vec::new();
+    let rows = grid_rows(c, doc.precision, doc.unit);
+    let is_slope = |g: Option<&str>| matches!(g, Some("Cut Slope Projection (up)" | "Fill Slope Projection (down)" | "Slope Projection"));
+    // A card's labels take its longest one's width (the slope cards share
+    // one, so cut and fill line up).
+    let (mut method_w, mut slope_w) = (0, t!("Style").chars().count());
     let mut heading: Option<&'static str> = None;
-    for r in grid_rows(c, doc.precision, doc.unit) {
+    for r in &rows {
+        match r {
+            GridRow::Group(g) => heading = Some(*g),
+            GridRow::Item { label, .. } if is_slope(heading) => slope_w = slope_w.max(t!(*label).chars().count()),
+            GridRow::Item { label, .. } => method_w = method_w.max(t!(*label).chars().count()),
+        }
+    }
+    let px = |n: usize| n as f32 * 6.0 + 8.0;
+    let (method_w, slope_w) = (px(method_w), px(slope_w));
+    heading = None;
+    for r in rows {
         match r {
             GridRow::Group(g) => heading = Some(g),
             GridRow::Item { label, key, value, choices, locked } => {
-                let row = tool_row(label, key, value, &choices, locked, &doc.edits);
+                let row = tool_row(label, if is_slope(heading) { slope_w } else { method_w }, key, value, &choices, locked, &doc.edits);
                 match heading {
                     Some(g @ ("Cut Slope Projection (up)" | "Fill Slope Projection (down)" | "Slope Projection")) => {
                         if slopes.last().is_none_or(|s| s.0 != t!(g).as_ref()) {
@@ -1913,7 +1928,7 @@ fn criteria_cards<'a>(state: &GradingTools, doc: &GradingDoc, names: &ToolNames,
     let mut cards = vec![tool_card(t!("Grading Method").into_owned(), None, method)];
     for (s, k) in slopes.into_iter().zip(ks) {
         let (title, edge, mut rows) = s;
-        rows.push(tool_style_row(state, names, *k, style(*k)));
+        rows.push(tool_style_row(state, names, *k, style(*k), slope_w));
         cards.push(tool_card(title, edge, rows));
     }
     iced::widget::Row::with_children(cards).spacing(8).align_y(iced::alignment::Vertical::Top).into()

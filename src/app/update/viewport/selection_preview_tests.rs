@@ -739,6 +739,262 @@ fn a_point_step_takes_the_point_where_the_button_went_down() {
     );
 }
 
+const SURVEY_GRIP_CENTRE: glam::DVec3 = glam::DVec3::new(6_517_637.1566, 6_568_363.3497, 0.);
+
+fn survey_grip_view(app: &mut OpenCADStudio, size: (f32, f32)) {
+    let i = app.active_tab;
+    app.tabs[i].scene.selection.borrow_mut().view.vp_size = size;
+    {
+        let mut cam = app.tabs[i].scene.view_state.camera.borrow_mut();
+        cam.target = SURVEY_GRIP_CENTRE;
+        cam.yaw = 0.;
+        cam.pitch = std::f32::consts::FRAC_PI_2;
+        cam.rotation = crate::scene::view::camera::yaw_pitch_to_quat(cam.yaw, cam.pitch, 0.);
+        cam.projection = crate::scene::view::camera::Projection::Orthographic;
+        cam.distance = 1. / (cam.fov_y * 0.5).tan();
+    }
+}
+
+fn move_grip_cursor(app: &mut OpenCADStudio, world: glam::DVec3) {
+    let scene = &app.tabs[app.active_tab].scene;
+    let (w, h) = scene.selection.borrow().view.vp_size;
+    let bounds = iced::Rectangle::with_size(iced::Size::new(w, h));
+    let p = scene
+        .view_state
+        .camera
+        .borrow()
+        .project(world, bounds)
+        .unwrap();
+    let _ = app.on_viewport_move(iced::Point::new(p.x, p.y));
+}
+
+#[test]
+fn grip_osnap_does_not_jump_to_the_centre_from_the_original_rim() {
+    use document::entities::{Arc, Circle, Ellipse};
+    use document::{EntityType, types::Vector3};
+    use glam::DVec3;
+
+    let centre = SURVEY_GRIP_CENTRE;
+    let circle = Circle::from_coords(centre.x, centre.y, 0., 0.4);
+    let mut arc = Arc::new();
+    arc.center = Vector3::new(centre.x, centre.y, 0.);
+    arc.radius = 0.53;
+    arc.start_angle = 198_f64.to_radians();
+    arc.end_angle = 105_f64.to_radians();
+    let mut ellipse = Ellipse::new();
+    ellipse.center = Vector3::new(centre.x, centre.y, 0.);
+    ellipse.major_axis = Vector3::new(0.8, 0., 0.);
+    ellipse.minor_axis_ratio = 0.625;
+    ellipse.end_parameter = std::f64::consts::TAU;
+
+    for entity in [
+        EntityType::Circle(circle),
+        EntityType::Arc(arc),
+        EntityType::Ellipse(ellipse),
+    ] {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        survey_grip_view(&mut app, (800., 600.));
+        app.snapper.snap_enabled = true;
+        app.snapper.enabled = [crate::snap::SnapType::Center].into_iter().collect();
+        app.snapper.grid_snap_on = false;
+        app.snapper.otrack_enabled = false;
+        app.prefs.polar = false;
+        app.drafting_settings.ortho_mode = false;
+        let handle = app.tabs[i].scene.add_entity(entity);
+        let other = centre + DVec3::new(0.97, 0.56, 0.);
+        app.tabs[i]
+            .scene
+            .add_entity(EntityType::Circle(Circle::from_coords(
+                other.x, other.y, 0., 0.12,
+            )));
+        app.tabs[i].scene.select_entities(&[handle]);
+        app.refresh_selected_grips();
+        let start = app.tabs[i]
+            .selected_grips
+            .iter()
+            .find(|g| g.id == 3)
+            .unwrap()
+            .world;
+        super::grip_mtp_tests::click(&mut app, start);
+        assert!(app.tabs[i].active_grip.is_some());
+        // Through a real guide's circumference, Center must still acquire it.
+        move_grip_cursor(&mut app, other + DVec3::new(0.072, 0.096, 0.));
+        assert!(app.tabs[i].snap_result.unwrap().world.distance(other) < 1e-7);
+
+        let near_rim = start + DVec3::new(0.055, 0.165, 0.);
+        move_grip_cursor(&mut app, near_rim);
+        assert!(app.tabs[i].snap_result.is_none(), "frozen rim at {start:?}");
+        assert!(
+            app.tabs[i]
+                .active_grip
+                .as_ref()
+                .unwrap()
+                .last_world
+                .distance(near_rim)
+                < 1e-6
+        );
+        move_grip_cursor(&mut app, centre + DVec3::X * 0.01);
+        assert!(app.tabs[i].snap_result.unwrap().world.distance(centre) < 1e-7);
+        app.snapper.set_override(crate::snap::SnapType::Center);
+        move_grip_cursor(&mut app, near_rim);
+        assert!(app.tabs[i].snap_result.unwrap().world.distance(centre) < 1e-7);
+        let _ = app.on_command_escape();
+        assert!(app.tabs[i].snap_result.is_none());
+        assert!(app.tabs[i].scene.previews.preview_wires.is_empty());
+    }
+}
+
+#[test]
+fn grip_osnap_keeps_intersections_with_the_original_edge() {
+    use document::{EntityType, entities::XLine, types::Vector3};
+    let (mut app, _) = super::grip_mtp_tests::hot_line_end();
+    let i = app.active_tab;
+    app.snapper.snap_enabled = true;
+    app.snapper.enabled = [crate::snap::SnapType::Intersection].into_iter().collect();
+    app.tabs[i].scene.add_entity(EntityType::XLine(XLine::new(
+        Vector3::new(25., -10., 0.),
+        Vector3::new(0., 1., 0.),
+    )));
+    // Only the frozen horizontal line crosses this XLINE (#3680).
+    move_grip_cursor(&mut app, glam::DVec3::new(26., 1., 0.));
+    let hit = app.tabs[i]
+        .snap_result
+        .expect("crossing of the original line and XLINE");
+    assert_eq!(hit.snap_type, crate::snap::SnapType::Intersection);
+    assert!(hit.world.distance(glam::DVec3::new(25., 0., 0.)) < 1e-7);
+    assert!(
+        app.tabs[i]
+            .active_grip
+            .as_ref()
+            .unwrap()
+            .last_world
+            .distance(hit.world)
+            < 1e-7
+    );
+}
+
+#[test]
+fn ellipse_minor_grip_keeps_the_original_axes_after_a_tracking_detour() {
+    use document::{entities::Ellipse, types::Vector3, EntityType};
+    use glam::DVec3;
+
+    let centre = SURVEY_GRIP_CENTRE;
+    for (id, y) in [(2, 0.62), (4, -0.38)] {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        survey_grip_view(&mut app, (800., 600.));
+        app.snapper.snap_enabled = true;
+        app.snapper.otrack_enabled = true;
+        app.snapper.enabled = [crate::snap::SnapType::Endpoint].into_iter().collect();
+        app.snapper.grid_snap_on = false;
+        app.prefs.polar = false;
+        app.drafting_settings.ortho_mode = false;
+        let mut ellipse = Ellipse::new();
+        ellipse.center = Vector3::new(centre.x, centre.y, 0.);
+        ellipse.major_axis = Vector3::new(0.8, 0., 0.);
+        ellipse.minor_axis_ratio = 0.625;
+        ellipse.end_parameter = std::f64::consts::TAU;
+        let handle = app.tabs[i].scene.add_entity(EntityType::Ellipse(ellipse));
+        app.tabs[i].scene.select_entities(&[handle]);
+        app.refresh_selected_grips();
+        let start = app.tabs[i]
+            .selected_grips
+            .iter()
+            .find(|g| g.id == id)
+            .unwrap()
+            .world;
+        super::grip_mtp_tests::click(&mut app, start);
+        assert_eq!(app.tabs[i].active_grip.as_ref().unwrap().grip_id, id);
+        let target = centre + DVec3::new(0.16, y, 0.);
+        // Move predominantly along the major axis, then past the major
+        // radius. Neither preview should change the next edit at target.
+        for via in [DVec3::new(0.16, 0.09, 0.), DVec3::new(0.12, 0.91, 0.)] {
+            move_grip_cursor(&mut app, centre + via);
+            move_grip_cursor(&mut app, target);
+            let Some(EntityType::Ellipse(e)) = app.tabs[i].scene.session.document.get_entity(handle)
+            else {
+                panic!("expected an ellipse");
+            };
+            assert!((e.major_axis.x - 0.8).abs() < 1e-6);
+            assert!(e.major_axis.y.abs() < 1e-6);
+            assert!((0.8 * e.minor_axis_ratio - y.abs()).abs() < 1e-6);
+        }
+    }
+}
+
+#[test]
+fn grip_otrack_acquires_stationary_osnaps_and_clears_both_guides() {
+    use crate::snap::SnapType;
+    use crate::ui::command_line::CommandLineMsg;
+    use crate::ui::messages::SnapMsg;
+    use document::{entities::Line, EntityType};
+    use glam::DVec3;
+
+    let (mut app, _) = super::grip_mtp_tests::hot_line_end();
+    let i = app.active_tab;
+    app.snapper.snap_enabled = true;
+    app.snapper.otrack_enabled = true;
+    app.snapper.grid_snap_on = false;
+    app.snapper.enabled = [SnapType::Endpoint].into_iter().collect();
+    app.prefs.polar = false;
+    app.drafting_settings.ortho_mode = false;
+    let a = DVec3::new(45., 60., 0.);
+    let b = DVec3::new(175., 120., 0.);
+    for p in [a, b] {
+        app.tabs[i].scene.add_entity(EntityType::Line(Line::from_coords(
+            p.x, p.y, 0., p.x + 30., p.y + 20., 0.,
+        )));
+    }
+    for p in [a, b] {
+        move_grip_cursor(&mut app, p + DVec3::X);
+        assert!(app.tabs[i].snap_result.unwrap().world.distance(p) < 1e-6);
+        assert!(!app.snapper.has_tracking_point(p));
+        // A stationary pointer emits no further move. Advance the clock
+        // past the acquisition delay and deliver only the dwell tick.
+        let now = iced::time::Instant::now();
+        app.snapper.dwell_since = Some(now);
+        assert!(app.grip_otrack_deadline().is_some());
+        let _ = app.update(Message::Snap(SnapMsg::DwellTick));
+        assert!(!app.snapper.has_tracking_point(p), "must not acquire on arrival");
+        app.snapper.dwell_since = Some(now - std::time::Duration::from_millis(300));
+        // A tick in flight must not replay the old position over a new move.
+        let queued = (iced::Point::new(280., 320.), i);
+        app.pointer_pulses.move_owed = Some(queued);
+        assert!(app.grip_otrack_deadline().is_none());
+        let _ = app.on_snap_dwell_tick();
+        assert_eq!(app.pointer_pulses.move_owed.take(), Some(queued));
+        assert!(!app.snapper.has_tracking_point(p));
+        let _ = app.update(Message::Snap(SnapMsg::DwellTick));
+        assert!(app.snapper.has_tracking_point(p), "stationary OSNAP at {p:?}");
+        assert!(app.grip_otrack_deadline().is_none());
+    }
+    let at = DVec3::new(b.x, a.y, 0.);
+    move_grip_cursor(&mut app, at + DVec3::new(1.0, -1.0, 0.));
+    assert!(app.otrack.otrack_active.is_some());
+    assert!(app.otrack.otrack_cross.is_some());
+    let grip = app.tabs[i].active_grip.as_ref().unwrap();
+    assert!(grip.last_world.distance(at) < 1e-6);
+    // Pause on the first point again to remove it. Only the vertical
+    // alignment should remain when returning to the former crossing.
+    move_grip_cursor(&mut app, a);
+    app.snapper.dwell_since =
+        Some(iced::time::Instant::now() - std::time::Duration::from_millis(300));
+    let _ = app.update(Message::Snap(SnapMsg::DwellTick));
+    assert!(!app.snapper.has_tracking_point(a));
+    assert!(app.snapper.has_tracking_point(b));
+    move_grip_cursor(&mut app, at + DVec3::new(1.0, -1.0, 0.));
+    assert!(app.otrack.otrack_active.is_some());
+    assert!(app.otrack.otrack_cross.is_none());
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
+    assert!(app.tabs[i].active_grip.is_none());
+    assert!(app.snapper.tracking_points.is_empty());
+    assert!(app.otrack.otrack_active.is_none());
+    assert!(app.otrack.otrack_cross.is_none());
+}
+
 #[test]
 fn xline_direction_grip_drag_changes_direction() {
     use document::{types::Vector3, EntityType};

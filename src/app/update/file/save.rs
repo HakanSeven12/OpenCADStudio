@@ -1767,6 +1767,9 @@ impl OpenCADStudio {
                     self.tabs[i].current_path = Some(outcome.path.clone());
                     self.persist_session_drawings();
                     self.tabs[i].scene.session.document.version = outcome.version;
+                    if path_changed {
+                        self.adopt_saved_path(i, &outcome.path);
+                    }
                     if matches!(
                         outcome.purpose,
                         crate::app::SavePurpose::SaveAs | crate::app::SavePurpose::SaveAsNew

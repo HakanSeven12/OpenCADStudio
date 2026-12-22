@@ -173,7 +173,7 @@ impl OpenCADStudio {
         Some(path)
     }
 
-    /// Objects another program copied as a drawing (`AutoCAD.r22`, #5387)
+    /// Objects another program copied as a drawing (`AutoCAD.rNN`, #5387, #5398)
     /// become the drawing's own copy, so a paste places them as objects:
     /// the model space of that drawing, based at its lower-left corner.
     /// `false` when the clipboard holds no such drawing, or one already
@@ -1287,6 +1287,9 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 /// (|v0, v1, v2| Message::Clipboard(ClipboardMsg::PasteSpecial(v0, v1, v2))), and the prompt that lists them is
 /// shown then.
 fn start_pastespec(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    // Objects another program copied as a drawing are offered as Objects
+    // (#5398).
+    app.adopt_foreign_dwg_clipboard();
     let command = crate::modules::draw::clipboard::pastespec::PasteSpecCommand::reading(
         !app.copied.clipboard.is_empty(),
     );

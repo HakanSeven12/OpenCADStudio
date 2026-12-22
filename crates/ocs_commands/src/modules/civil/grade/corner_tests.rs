@@ -411,6 +411,28 @@ fn a_join_on_two_levels_is_said() {
     assert!(said(&l, "apart in level; the mean is used"), "{:?}", l.notes);
 }
 
+/// A falling kerb return of radius 10 in 12 short chords, 0.6 m inside
+/// it: the new lines of every two chords meet a few mm apart in level.
+/// That is said once for the whole return, not once a chord.
+#[test]
+fn joins_on_two_levels_one_after_another_are_said_once() {
+    let mut points = vec![(0.0, -20.0, 0.0)];
+    for i in 0..=12 {
+        let a = PI - FRAC_PI_2 * i as f64 / 12.0;
+        points.push((10.0 + 10.0 * a.cos(), 10.0 * a.sin(), 0.0));
+    }
+    points.push((30.0, 10.0, 0.0));
+    let mut start = line(&points);
+    for (i, v) in start.vertices.iter_mut().enumerate() {
+        v.level = 100.0 - 0.1 * i as f64;
+    }
+    let l = run(&start, false, Side::Right, 0.6, 1.0, None);
+    assert_eq!(l.pieces.len(), 1);
+    let level: Vec<&String> = l.notes.iter().filter(|n| n.contains("apart in level")).collect();
+    assert_eq!(level.len(), 1, "{:?}", l.notes);
+    assert!(level[0].contains("13 joins where the two lines meet up to"), "{:?}", level);
+}
+
 /// A made-up start line, open: a walk of pieces long and short, corners
 /// both ways up to 150 degrees, arcs tighter than the distance, chamfers
 /// and steps. None if it crosses itself.

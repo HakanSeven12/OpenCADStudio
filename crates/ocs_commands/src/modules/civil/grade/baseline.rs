@@ -251,11 +251,7 @@ pub fn extend_along_start(job: &Job<'_>, closed: bool, corners: Corners) -> Resu
         let worked = (raw.first().map_or(range.0, |r| r.point.chainage), raw.last().map_or(range.1, |r| r.point.chainage));
         let gaps = gaps_between(&pieces, &gaps_of_runs, range, worked, whole, total, side);
         swallowed(&done, k, &pieces, &gaps_of_runs, &joins, total, &mut notes);
-        for j in &joins {
-            if (j.level_a - j.level_b).abs() > LEVEL_SAID {
-                notes.push(format!("chainage {:.3}: the two lines meet {:.3} apart in level; the mean is used", j.from, (j.level_a - j.level_b).abs()));
-            }
-        }
+        level_notes(&joins, &gaps, &mut notes);
         lines.push(ExtendedLine { name, side, pieces, gaps, deviation, notes });
     }
     Ok(Extended { lines, checking_step })
@@ -1075,6 +1071,35 @@ fn swallowed(done: &[(f64, f64, Extended)], k: usize, pieces: &[LinePiece], of_r
             format!("chainage {from:.3} - {to:.3}")
         };
         notes.push(format!("{stretch}: the start line there has no new line of its own (it is swallowed by the lines either side)"));
+    }
+}
+
+/// Says the joins where the two lines meet more than `LEVEL_SAID` apart
+/// in level. Joins one after another with no gap between them (every
+/// chord of a kerb return drawn in short chords) are said as one line.
+fn level_notes(joins: &[Join], gaps: &[Gap], notes: &mut Vec<String>) {
+    let mut said: Vec<(f64, f64)> = joins.iter().filter_map(|j| {
+        let d = (j.level_a - j.level_b).abs();
+        (d > LEVEL_SAID).then_some((j.from, d))
+    }).collect();
+    said.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut groups: Vec<(f64, f64, usize, f64)> = Vec::new();
+    for (at, d) in said {
+        match groups.last_mut() {
+            Some(g) if !gaps.iter().any(|gap| gap.to > g.1 && gap.from < at) => {
+                g.1 = at;
+                g.2 += 1;
+                g.3 = g.3.max(d);
+            }
+            _ => groups.push((at, at, 1, d)),
+        }
+    }
+    for (from, to, count, most) in groups {
+        if count == 1 {
+            notes.push(format!("chainage {from:.3}: the two lines meet {most:.3} apart in level; the mean is used"));
+        } else {
+            notes.push(format!("chainage {from:.3} - {to:.3}: {count} joins where the two lines meet up to {most:.3} apart in level; the mean is used"));
+        }
     }
 }
 

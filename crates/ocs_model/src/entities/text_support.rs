@@ -2,38 +2,16 @@ use document::types::aci_table::aci_to_rgb;
 use document::Document;
 
 use crate::display::render_entity::{GlyphRun, TextStroke};
-use crate::text::font_face::Face;
+use crate::text::font_face::{Face, BIG_FONT_SEP};
+use crate::text::font_name::FontFiles;
 use crate::text::lff;
 use crate::text::signs::{Sign, Signs};
 
-/// A font reference a drawing holds — a style's font file, or an inline `\f`
-/// code — turned into an installed family.
-///
-/// An embedded stroke font wins over anything installed, so `romans.shx` keeps
-/// rendering as it did even where a font of that name happens to be installed;
-/// only a name no stroke font answers to is looked up among the system faces,
-/// first by family and then by file name (see `sysfont::family_for_reference`).
-fn resolve_font_reference(reference: &str) -> Option<String> {
-    if lff::is_builtin(reference) {
-        return None;
-    }
-    crate::text::sysfont::family_for_reference(reference)
-}
-
-fn resolve_font_reference_at(reference: &str, document: &Document) -> Option<String> {
-    if lff::is_builtin(reference) {
-        return None;
-    }
-    let base = crate::entities::common::drawing_dir(document);
-    crate::text::sysfont::family_for_reference_at(reference, base)
-}
-
-/// `font_name` naming its own bold / italic face when it is a TrueType
-/// family that has one (see `sysfont::styled_family`); `None` for a stroke
-/// font, a big-font pairing, or a family without such a face — bold stroke
-/// text keeps its wider pen, italic its slant.
+/// `font_name` in bold / italic when it is a TrueType family (see
+/// `sysfont::styled_family`); `None` for a stroke font or a big-font pairing —
+/// bold stroke text keeps its wider pen, italic its slant.
 pub fn styled_font(font_name: &str, bold: bool, italic: bool) -> Option<String> {
-    if !(bold || italic) || font_name.contains(crate::text::font_face::BIG_FONT_SEP) {
+    if !(bold || italic) || font_name.contains(BIG_FONT_SEP) {
         return None;
     }
     match Face::resolve(font_name) {
@@ -56,6 +34,8 @@ pub struct ResolvedTextStyle {
     pub is_backward: bool,
     pub is_upside_down: bool,
     pub is_vertical: bool,
+    /// Where the fonts named inside a text are looked for.
+    pub files: FontFiles,
 }
 
 pub fn resolve_text_style(style_name: &str, document: &Document) -> ResolvedTextStyle {
@@ -81,145 +61,31 @@ fn resolve_style(
     style_name: &str,
     document: &Document,
 ) -> ResolvedTextStyle {
-    let mut font_name = if let Some(style) = style {
-        // A style names a font *file* — `GOST2304_TypeA_italic.ttf`,
-        // `romans.shx`, sometimes with a directory; `true_type_font` carries the
-        // same thing for the styles that set it.
-        let from_true_type = !style.true_type_font.trim().is_empty();
-        let file = if from_true_type {
-            style.true_type_font.trim()
-        } else {
-            style.font_file.trim()
-        };
-        if !file.is_empty() {
-            // A .shx font that resolves on disk (as stored, or next to the
-            // drawing) renders its REAL stroke glyphs — pass the absolute
-            // path through so `Face::resolve` picks the SHX face. Fonts fetched
-            // from the community repository live in the per-user fonts folder,
-            // so that is searched last, after the drawing folder. A bare name
-            // (`txt`) is looked up as its .shx file first, before any
-            // installed face (measured: `Txt` draws txt.shx, `swiss` swiss.ttf).
-            let explicit_shx = lff::is_shx_name(file);
-            let shx_file = if explicit_shx {
-                Some(file.to_string())
-            } else if !from_true_type && std::path::Path::new(file).extension().is_none() {
-                // Only a font *file* name: a bare TrueType family
-                // (`NLCS-ISO`) is that face even when an .shx of the same
-                // name sits in the support folder.
-                Some(format!("{file}.shx"))
-            } else {
-                None
-            };
-            let shx_path = shx_file.and_then(|shx_file| {
-                let base = document
-                    .source_path
-                    .as_deref()
-                    .map(std::path::Path::new)
-                    .and_then(|p| p.parent());
-                crate::text::font_repo::font_file_path(&shx_file, base)
-            });
-            if let Some(p) = shx_path {
-                p
-            } else if explicit_shx {
-                // A missing .shx file draws with the stroke substitute of its
-                // name, never with an installed TrueType face (measured).
-                file.rsplit(['/', '\\'])
-                    .next()
-                    .unwrap_or(file)
-                    .trim()
-                    .to_string()
-            } else if let Some(family) = resolve_font_reference_at(file, document) {
-                // The file is installed, so its family is the face to draw with.
-                // Substituting a stroke font instead drops every letter that
-                // font does not have — for a Cyrillic drawing, all of them.
-                family
-            } else {
-                let basename = file.rsplit(['/', '\\']).next().unwrap_or(file);
-                let stem = basename.split('.').next().unwrap_or(basename).trim();
-                if !stem.is_empty() {
-                    stem.to_string()
-                } else if !style.name.trim().is_empty() {
-                    style.name.trim().to_string()
-                } else {
-                    "Standard".to_string()
-                }
-            }
-        } else if !style.name.trim().is_empty() {
-            style.name.trim().to_string()
-        } else {
-            "Standard".to_string()
+    let files = FontFiles::of(document);
+    let font_name = match style {
+        // A TrueType style: its typeface in the bold and the italic its flags
+        // ask for. Its font file does not count then.
+        Some(style) if !style.true_type_font.trim().is_empty() => {
+            let font = files.typeface(&style.true_type_font);
+            let bold = style.true_type_font_flags & TTF_FLAG_BOLD != 0;
+            let italic = style.true_type_font_flags & TTF_FLAG_ITALIC != 0;
+            styled_font(&font, bold, italic).unwrap_or(font)
         }
-    } else if style_name.trim().is_empty() {
-        "Standard".to_string()
-    } else {
-        style_name.trim().to_string()
+        // Any other one a font *file*: `romans.shx`, `GOST2304_TypeA.ttf`,
+        // sometimes with a directory.
+        Some(style) if !style.font_file.trim().is_empty() => files.file(&style.font_file),
+        // The name of a style without a font, or of one that is not there,
+        // may be the name of a font.
+        _ => match style.map_or(style_name, |style| &style.name).trim() {
+            "" => "Standard".to_string(),
+            name if lff::is_builtin(name) => name.to_string(),
+            name => files.typeface(name),
+        },
     };
-
-    if !lff::is_builtin(&font_name) && !lff::is_shx_name(&font_name) {
-        if let Some(canonical) = crate::text::sysfont::canonical_family_name(&font_name) {
-            font_name = canonical;
-        }
-    }
-
-    // A TrueType style's font style (Bold / Italic) rides in its typeface
-    // flags.
-    if let Some(style) = style.filter(|s| !s.true_type_font.trim().is_empty()) {
-        let flags = style.true_type_font_flags;
-        if let Some(styled) = styled_font(
-            &font_name,
-            flags & TTF_FLAG_BOLD != 0,
-            flags & TTF_FLAG_ITALIC != 0,
-        ) {
-            font_name = styled;
-        }
-    }
-
-    // Legacy SHX glyphs are keyed in the drawing's code page, not necessarily
-    // by Unicode. Carry that page in the resolved font identity so every text
-    // renderer and the SDF cache uses the right shape; Unicode unifonts ignore
-    // it. Apply this before pairing a big font so its primary face keeps it.
-    if font_name.to_ascii_lowercase().ends_with(".shx")
-        && crate::text::shx::file_on_disk(&font_name)
-        && crate::text::shx::font_metrics(&font_name).is_some()
-    {
-        font_name = Face::with_code_page(&font_name, &document.header.code_page);
-    }
-
-    // A style's "Big Font" (`chineset.shx`, `hztxt.shx`, …) supplies the
-    // double-byte characters. Resolve it like the primary font (next to the
-    // drawing, then the per-user fonts folder) and pair it with the face; an
-    // unresolvable big font just leaves those characters to the fallback.
-    if let Some(big) =
-        style.and_then(|s| crate::text::font_repo::style_shx_file(&s.big_font_file))
-    {
-        let big = big.as_str();
-        let base = document
-            .source_path
-            .as_deref()
-            .map(std::path::Path::new)
-            .and_then(|p| p.parent());
-        let resolve_big = |name: &str| crate::text::font_repo::font_file_path(name, base);
-        let mut big_path = resolve_big(big);
-        // If the referenced big font is not a valid big font (e.g. legacy Chinese
-        // shape-only container `chinese.shx`), try the standard Big5 big font
-        // `chineset.shx`.
-        if big_path
-            .as_deref()
-            .map_or(true, |p| !crate::text::shx::is_bigfont(p))
-        {
-            let stem = big.rsplit(['/', '\\']).next().unwrap_or(big);
-            if stem.eq_ignore_ascii_case("chinese.shx") {
-                if let Some(alt) = resolve_big("chineset.shx") {
-                    if crate::text::shx::is_bigfont(&alt) {
-                        big_path = Some(alt);
-                    }
-                }
-            }
-        }
-        if let Some(big_path) = big_path {
-            font_name = Face::with_big_font(&font_name, &big_path);
-        }
-    }
+    let font_name = match style {
+        Some(style) => files.with_big_font(font_name, &style.big_font_file),
+        None => font_name,
+    };
 
     ResolvedTextStyle {
         font_name,
@@ -228,6 +94,7 @@ fn resolve_style(
         is_backward: style.map(|s| s.is_backward()).unwrap_or(false),
         is_upside_down: style.map(|s| s.is_upside_down()).unwrap_or(false),
         is_vertical: style.map(|s| s.is_vertical).unwrap_or(false),
+        files,
     }
 }
 
@@ -577,18 +444,6 @@ impl MTextLine {
     }
 }
 
-/// Font-name stem: drop any path and extension, so a `\F` font path like
-/// `C:\\fonts\\arial.ttf` and a plain `\f` name `arial` resolve to the same font.
-fn font_stem(name: &str) -> String {
-    name.rsplit(['/', '\\'])
-        .next()
-        .unwrap_or(name)
-        .split('.')
-        .next()
-        .unwrap_or(name)
-        .to_string()
-}
-
 /// The visible-character offset that follows the MTEXT string `s` — the
 /// `vis` index [`layout_mtext`]'s glyph boxes give the first character of
 /// whatever comes after `s` in a longer string: every laid-out character,
@@ -783,15 +638,13 @@ pub fn adapt_mtext_paragraphs(
         };
         for span in &para.spans {
             let p = &span.properties;
-            let font = p.font.as_ref().map(|f| font_stem(&f.name));
-            // A family with its own italic face draws it; the slant stands in
-            // for the rest.
-            let italic_face = p.font.as_ref().is_some_and(|f| f.italic)
-                && font
-                    .as_deref()
-                    .and_then(resolve_font_reference)
-                    .and_then(|family| styled_font(&family, false, true))
-                    .is_some();
+            let font = p.font.as_ref().map(|f| f.name.clone());
+            // A TrueType family draws its own italics; the slant stands in for
+            // those of a stroke font.
+            let italic_face = p.font.as_ref().is_some_and(|f| {
+                let font = f.italic.then(|| FontFiles::default().typeface(&f.name));
+                font.is_some_and(|font| styled_font(&font, false, true).is_some())
+            });
             let state = RunState {
                 // Relative `\H…x;` is a factor applied directly; absolute `\H…;`
                 // is a drawing-unit height resolved against the entity height.
@@ -1141,36 +994,19 @@ pub fn run_scale(state: &RunState, entity_h: f32, base_wf: f32) -> f32 {
     (state.height_mul * entity_h / 9.0) * (state.width_mul * base_wf.abs())
 }
 
-/// The font a run draws with: its `\f` override (else `base`), in the bold
-/// / italic face the run asks for when the family has one.
 /// A font that takes no letter tracking: no letter spacing (TrueType).
 fn tracking_free(font_name: &str) -> bool {
     Face::resolve(font_name).letter_spacing().abs() <= 1e-6
 }
 
+/// The font a run draws with: its own (else `base`), in the bold / italic
+/// face the run asks for when it is a TrueType family.
 pub fn resolve_font<'a>(state: &'a RunState, base: &'a str) -> std::borrow::Cow<'a, str> {
-    let font = run_font(state, base);
-    match styled_font(&font, state.bold, state.italic) {
+    let own = state.font.as_deref().map(str::trim).filter(|f| !f.is_empty());
+    let font = own.unwrap_or(base);
+    match styled_font(font, state.bold, state.italic) {
         Some(styled) => std::borrow::Cow::Owned(styled),
-        None => font,
-    }
-}
-
-fn run_font<'a>(state: &'a RunState, base: &'a str) -> std::borrow::Cow<'a, str> {
-    let Some(font) = state
-        .font
-        .as_deref()
-        .map(str::trim)
-        .filter(|f| !f.is_empty())
-    else {
-        return std::borrow::Cow::Borrowed(base);
-    };
-    if lff::is_builtin(font) {
-        return std::borrow::Cow::Borrowed(font);
-    }
-    match resolve_font_reference(font) {
-        Some(canonical) => std::borrow::Cow::Owned(canonical),
-        None => std::borrow::Cow::Borrowed(base),
+        None => std::borrow::Cow::Borrowed(font),
     }
 }
 
@@ -2017,7 +1853,13 @@ pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
     // ── 1. Parse ─────────────────────────────────────────────────────────
     // The editor (want_glyph_boxes) keeps blank edges so a freshly typed
     // trailing newline yields an empty paragraph the caret can sit on.
-    let paragraphs = adapt_mtext_paragraphs(opts.value, entity_h, !opts.want_glyph_boxes);
+    let mut paragraphs = adapt_mtext_paragraphs(opts.value, entity_h, !opts.want_glyph_boxes);
+    // The fonts it names draw by the same rules as those of a text style.
+    for run in paragraphs.iter_mut().flat_map(|line| &mut line.runs) {
+        if let Some(font) = run.state.font.as_mut().filter(|font| !font.trim().is_empty()) {
+            *font = opts.style.files.typeface(font);
+        }
+    }
 
     // ── 2. Atomise + wrap each paragraph into sub-lines ──────────────────
     struct SubLine {
@@ -3615,6 +3457,7 @@ mod tests {
             is_backward: false,
             is_upside_down: false,
             is_vertical: false,
+            files: Default::default(),
         }
     }
 
@@ -3700,23 +3543,19 @@ mod tests {
         assert!((two.v_offset - two.line_height - 10.0 / 3.0).abs() < 1e-3);
     }
 
+    /// Like the text of a style whose font is nowhere, not in the font of the
+    /// text about it.
     #[test]
-    fn unresolved_inline_font_falls_back_to_style_font() {
-        let base = "txt";
-        let mut state = RunState::default();
-        state.font = Some("__definitely_not_an_installed_font__".to_string());
-
-        assert_eq!(resolve_font(&state, base), base);
-
-        let layout = layout_mtext(&MTextRenderOpts {
+    fn an_inline_font_that_is_nowhere_draws_in_simplex() {
+        let layout = |value, font_name| layout_mtext(&MTextRenderOpts {
             layer_color: None,
             columns: Default::default(),
-            value: "{\\f__definitely_not_an_installed_font__|b0|i0|c0|p34;Storage Units}",
+            value,
             insertion: [0.0, 0.0, 0.0],
             height: 2.5,
             rect_w: 0.0,
             rotation: 0.0,
-            style: &style(base),
+            style: &style(font_name),
             attach_h_anchor: 0.0,
             v_anchor: MTextVAnchor::Top,
             line_spacing_factor: 1.0,
@@ -3726,11 +3565,11 @@ mod tests {
             want_glyph_boxes: false,
             break_long_words: false,
         });
-
-        assert!(
-            stroke_point_count(&layout) > 0,
-            "unresolvable inline \\f should render through the style font"
-        );
+        let named = "{\\f__definitely_not_an_installed_font__|b0|i0|c0|p34;Storage Units}";
+        let points = stroke_point_count(&layout(named, "txt"));
+        assert!(points > 0);
+        assert_eq!(points, stroke_point_count(&layout("Storage Units", "simplex")));
+        assert_ne!(points, stroke_point_count(&layout("Storage Units", "txt")));
     }
 
     #[test]
@@ -3970,6 +3809,7 @@ mod v_anchor_tests {
             is_backward: false,
             is_upside_down: false,
             is_vertical: false,
+            files: Default::default(),
         };
         layout_mtext(&MTextRenderOpts {
             layer_color: None,
@@ -4037,6 +3877,7 @@ mod v_anchor_tests {
             is_backward: false,
             is_upside_down: false,
             is_vertical: true,
+            files: Default::default(),
         };
         let layout = layout_mtext(&MTextRenderOpts {
             layer_color: None,
@@ -4285,6 +4126,7 @@ mod v_anchor_tests {
             is_backward: false,
             is_upside_down: false,
             is_vertical: false,
+            files: Default::default(),
         };
         let lines = |height: f32, rect_w: f32| {
             layout_mtext(&MTextRenderOpts {
@@ -4340,6 +4182,7 @@ mod v_anchor_tests {
             is_backward: false,
             is_upside_down: false,
             is_vertical: false,
+            files: Default::default(),
         };
         let layout = |rect_w: f32| {
             layout_mtext(&MTextRenderOpts {
@@ -4383,6 +4226,7 @@ mod v_anchor_tests {
             is_backward: false,
             is_upside_down: false,
             is_vertical: false,
+            files: Default::default(),
         };
         let layout = |value: &str, rect_w: f32| -> MTextLayout {
             layout_mtext(&MTextRenderOpts {
@@ -4431,6 +4275,7 @@ mod v_anchor_tests {
             is_backward: false,
             is_upside_down: false,
             is_vertical: false,
+            files: Default::default(),
         };
         let layout = layout_mtext(&MTextRenderOpts {
             layer_color: None,
@@ -4517,6 +4362,7 @@ mod v_anchor_tests {
             is_backward: false,
             is_upside_down: false,
             is_vertical: false,
+            files: Default::default(),
         };
         layout_mtext(&MTextRenderOpts {
             layer_color: None,
@@ -4642,6 +4488,7 @@ mod v_anchor_tests {
             is_backward: false,
             is_upside_down: false,
             is_vertical: false,
+            files: Default::default(),
         };
         // 40 ideographs with no spaces in a column ~12 characters wide used
         // to stay one unbreakable word: a single line overshooting the box.
@@ -4691,6 +4538,7 @@ mod v_anchor_tests {
             is_backward: false,
             is_upside_down: false,
             is_vertical: false,
+            files: Default::default(),
         };
         let layout = layout_mtext(&MTextRenderOpts {
             layer_color: None,
@@ -4857,6 +4705,7 @@ mod v_anchor_tests {
             is_backward: false,
             is_upside_down: false,
             is_vertical: false,
+            files: Default::default(),
         };
         let layout = layout_mtext(&MTextRenderOpts {
             layer_color: None,
@@ -4904,6 +4753,7 @@ mod v_anchor_tests {
             is_backward: false,
             is_upside_down: false,
             is_vertical: false,
+            files: Default::default(),
         };
 
         let opts = MTextRenderOpts {

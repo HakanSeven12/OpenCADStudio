@@ -146,6 +146,7 @@ fn layout_with(
     const DECO_HALF: f32 = 0.35;
 
     let face = Face::resolve(font_name);
+    let family = face.drawn_name(font_name);
     let mut cursor_x = 0.0f32;
     let mut quads = Vec::new();
     // Open decoration runs (pen x where each turned on) and the spans to draw.
@@ -188,7 +189,7 @@ fn layout_with(
                 continue;
             }
         };
-        match entry(font_name, ch, bold) {
+        match entry(&family, ch, bold) {
             Some(e) => {
                 let (lo, hi) = (e.plane_min, e.plane_max);
                 quads.push(GlyphQuad {

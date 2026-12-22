@@ -5,14 +5,15 @@
 //
 // Dispatch rule: a name that matches an embedded LFF font wins (so DXF stroke
 // fonts like `txt`/`romans` keep rendering as before); otherwise, if it matches
-// an installed system family, the TrueType path is used; otherwise we fall back
-// to LFF's own `STANDARD` resolution.
+// an installed system family, the TrueType path is used; otherwise the text
+// draws in `simplex.shx`. `font_name` tells which name a drawing means.
 
+use std::borrow::Cow;
 use std::ops::Deref;
 use std::sync::Arc;
 
 use crate::text::lff::{self, Glyph};
-use crate::text::{shx, sysfont, ttf_glyph, web_font};
+use crate::text::{font_repo, shx, sysfont, ttf_glyph, web_font};
 
 /// A glyph borrowed from a static LFF font or owned (cached `Arc`) from a TTF
 /// face. Derefs to [`Glyph`] either way.
@@ -153,11 +154,12 @@ impl Face {
                 word,
             };
         }
-        let is_builtin = lff::is_builtin(font_name);
+        // An SHX file that does not load still has the stroke font of its name.
+        let stroke_name = font_name.rsplit(['/', '\\']).next().unwrap_or(font_name);
+        let is_builtin = lff::is_builtin(stroke_name);
         // A missing `.shx` file draws with a stroke substitute, never with a
         // TrueType face of a similar name (measured).
-        let has_sys = !lff::is_shx_name(font_name) && sysfont::has_family(font_name);
-        if !is_builtin && has_sys {
+        if !is_builtin && !lff::is_shx_name(font_name) && sysfont::has_family(font_name) {
             let canonical =
                 sysfont::canonical_family_name(font_name).unwrap_or_else(|| font_name.to_string());
             let word = ttf_glyph::space_advance(&canonical);
@@ -166,7 +168,51 @@ impl Face {
                 word,
             };
         }
-        Face::Lff(lff::get_font(font_name))
+        if is_builtin {
+            return Face::Lff(lff::get_font(stroke_name));
+        }
+        Face::missing()
+    }
+
+    /// The face of text whose font is nowhere: `simplex.shx`, or else the
+    /// built-in strokes of it (measured).
+    fn missing() -> Face {
+        match font_repo::font_file_path("simplex.shx", None) {
+            Some(path) if shx::font_metrics(&path).is_some() => Face::resolve(&path),
+            _ => Face::Lff(lff::get_font("simplex")),
+        }
+    }
+
+    /// Whether this face of `font_name` stands in for a font that is nowhere,
+    /// so that its letters may be wider or narrower. A free twin has the widths
+    /// of its original.
+    pub fn stands_in_for(&self, font_name: &str) -> bool {
+        match self {
+            Face::Ttf { .. } => false,
+            Face::Lff(_) => true,
+            Face::Shx { path, .. } => !font_name.starts_with(path.as_str()),
+            Face::WithBig { primary, .. } => primary.stands_in_for(font_name),
+        }
+    }
+
+    /// The name to keep this face's glyphs under when it draws for `font_name`:
+    /// its own when that font is nowhere, for another may stand in for it at
+    /// the next redraw.
+    pub fn drawn_name<'a>(&self, font_name: &'a str) -> Cow<'a, str> {
+        match self {
+            Face::Lff(font) if std::ptr::eq(*font, lff::get_font("simplex")) => "simplex".into(),
+            Face::Shx { path, code_page, .. } if self.stands_in_for(font_name) => {
+                Self::with_code_page(path, code_page).into()
+            }
+            Face::WithBig { primary, big } => {
+                let own = font_name.split(BIG_FONT_SEP).next().unwrap_or(font_name);
+                match primary.drawn_name(own) {
+                    name if name == own => font_name.into(),
+                    name => Self::with_big_font(&name, big).into(),
+                }
+            }
+            _ => font_name.into(),
+        }
     }
 
     /// Attach the drawing's legacy code page to an on-disk SHX face. Apply
@@ -424,6 +470,29 @@ mod tests {
         assert!(matches!(Face::resolve("romans.shx"), Face::Lff(_)));
     }
 
+    /// The letters of a font that is nowhere come from another and are kept
+    /// under that one's name, so that a font put in the folders later draws
+    /// its own.
+    #[test]
+    fn a_missing_font_goes_by_the_name_of_its_stand_in() {
+        let dir = std::env::temp_dir().join(format!("ocs-stand-in-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("stand-in.shx");
+        std::fs::write(&file, shx::tests::synthetic_shapes(&[0x41])).unwrap();
+        let there = file.to_string_lossy();
+        for (name, stands_in, drawn) in [
+            (&*there, false, &*there),
+            ("romans.shx", true, "romans.shx"),
+            ("nowhere.shx", true, "simplex"),
+            ("A Typeface That Is Nowhere", true, "simplex"),
+        ] {
+            let face = Face::resolve(name);
+            assert_eq!(face.stands_in_for(name), stands_in, "{name}");
+            assert_eq!(face.drawn_name(name), drawn, "{name}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     // `txt`/`monotxt` are the DXF *stroke* text fonts. An installed TrueType
     // face that happens to share the name (e.g. "Txt Regular") is not that
     // font and must never stand in for it, so the stroke substitute is drawn
@@ -506,17 +575,17 @@ mod tests {
                         "Resolved to unexpected family name: {family}"
                     );
                 }
-                Face::Lff(_) => {
+                Face::Lff(_) | Face::Shx { .. } => {
                     assert!(
                         expected.is_none(),
-                        "Font {test_name} resolved to Lff despite canonical family {expected:?}"
+                        "Font {test_name} resolved to strokes despite canonical family {expected:?}"
                     );
                     eprintln!(
-                        "Font {} resolved to Lff (no installed family or metric twin)",
+                        "Font {} resolved to strokes (no installed family or metric twin)",
                         test_name
                     );
                 }
-                Face::Shx { .. } | Face::WithBig { .. } => {
+                Face::WithBig { .. } => {
                     panic!("Font {test_name} resolved unexpectedly");
                 }
             }

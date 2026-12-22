@@ -4,6 +4,7 @@
 //! and glyph quad layout.
 
 pub mod font_face;
+pub mod font_name;
 pub mod font_repo;
 pub mod glyph_quads;
 pub mod lff;

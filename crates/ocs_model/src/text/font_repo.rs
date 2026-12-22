@@ -12,6 +12,8 @@ use std::path::{Path, PathBuf};
 
 use document::Document;
 
+use crate::text::font_name::{self, FontFiles};
+
 /// The community folder's GitHub contents API (lists name + download URL).
 #[cfg(not(target_arch = "wasm32"))]
 const REPO_API_URL: &str = "https://api.github.com/repos/HakanSeven12/OpenCADStudio/contents/fonts";
@@ -122,20 +124,16 @@ pub fn missing_shx_fonts(doc: &Document) -> Vec<String> {
         .as_deref()
         .map(Path::new)
         .and_then(|p| p.parent());
+    let files = FontFiles::of(doc);
     for style in doc.text_styles.iter() {
         // The primary font and the big font (Asian double-byte glyphs) are
         // both plain .shx files the style depends on. A bare primary name
-        // that is an installed TrueType family draws with that face.
+        // that is an installed TrueType font draws with that face.
         let primary = style.font_file.trim();
-        let primary = if !style.true_type_font.trim().is_empty()
-            || (Path::new(primary).extension().is_none()
-                && crate::text::sysfont::family_for_reference_at(primary, base)
-                    .is_some())
-        {
-            None
-        } else {
-            style_shx_file(primary)
-        };
+        let true_type = !style.true_type_font.trim().is_empty()
+            || (!crate::text::lff::is_shx_name(primary)
+                && files.true_type_file(primary).is_some());
+        let primary = (!true_type).then(|| style_shx_file(primary)).flatten();
         let big = style_shx_file(style.big_font_file.trim());
         for file in primary.iter().chain(big.iter()) {
             if !shx_file_missing(file, base) {
@@ -152,17 +150,24 @@ pub fn missing_shx_fonts(doc: &Document) -> Vec<String> {
 }
 
 /// The `.shx` file a style's font field names: as stored when it has that
-/// extension, `<name>.shx` for a bare name (`GBCBIG`), `None` otherwise.
+/// extension, `<name>.shx` for a bare name (`GBCBIG`, `GOST 2.304 A`) or one
+/// with an extension of no font (`romans.shp`), `None` for a TrueType or
+/// PostScript file.
 pub fn style_shx_file(file: &str) -> Option<String> {
     let file = file.trim();
-    if file.is_empty() {
+    if file.is_empty() || font_name::is_true_type(file) || font_name::is_postscript(file) {
         None
     } else if file.to_ascii_lowercase().ends_with(".shx") {
         Some(file.to_string())
-    } else if Path::new(file).extension().is_none() {
-        Some(format!("{file}.shx"))
     } else {
-        None
+        let name = file.rfind(['/', '\\']).map_or(0, |at| at + 1);
+        let stem = match file[name..].rsplit_once('.') {
+            Some((stem, end)) if end.chars().all(|ch| ch.is_ascii_alphabetic()) => {
+                &file[..name + stem.len()]
+            }
+            _ => file,
+        };
+        Some(format!("{stem}.shx"))
     }
 }
 
@@ -454,6 +459,21 @@ mod tests {
     fn font_keys_are_bare_trimmed_and_case_insensitive() {
         assert_eq!(font_key(r#" C:\Fonts\ROMANS.SHX "#), "romans.shx");
         assert_eq!(font_key("folder/simplex.shx"), "simplex.shx");
+    }
+
+    /// The dot of a name is not that of an extension.
+    #[test]
+    fn a_bare_font_name_is_an_shx_file() {
+        for (name, file) in [
+            ("GBCBIG", Some("GBCBIG.shx")),
+            (r"C:\CAD\GOST 2.304 A", Some(r"C:\CAD\GOST 2.304 A.shx")),
+            ("romans.shp", Some("romans.shx")),
+            ("romans.SHX", Some("romans.SHX")),
+            ("arial.ttf", None),
+            ("sasb____.pfb", None),
+        ] {
+            assert_eq!(style_shx_file(name).as_deref(), file);
+        }
     }
 
     #[test]

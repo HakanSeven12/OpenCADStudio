@@ -259,7 +259,8 @@ pub fn style_font(style: &document::tables::TextStyle) -> Option<FontChoice> {
 /// The fonts the drawing's text styles use, each once, and for a missing
 /// one the font drawn instead.
 fn drawing_fonts(doc: &Document) -> Vec<(FontChoice, Option<String>)> {
-    use crate::scene::text::sysfont;
+    use crate::scene::text::{font_face::Face, sysfont};
+    let files = crate::scene::text::font_name::FontFiles::of(doc);
     let base = doc
         .source_path
         .as_deref()
@@ -272,9 +273,13 @@ fn drawing_fonts(doc: &Document) -> Vec<(FontChoice, Option<String>)> {
             continue;
         };
         let missing = match &font {
-            FontChoice::TrueType(family) => {
+            // The file of a style that names its typeface is not asked for.
+            FontChoice::TrueType(family) if !style.true_type_font.trim().is_empty() => {
                 !sysfont::has_family(family)
-                    && sysfont::family_for_reference(&style.font_file).is_none()
+            }
+            FontChoice::TrueType(_) => {
+                let font = files.file(&style.font_file);
+                Face::resolve(&font).stands_in_for(&font)
             }
             _ => crate::io::font_repo::shx_file_missing(&style.font_file, base),
         };
@@ -289,21 +294,27 @@ fn drawing_fonts(doc: &Document) -> Vec<(FontChoice, Option<String>)> {
 
 /// The font the drawing draws in place of a missing `choice`, by the name the
 /// picker lists it under: a bundled stroke font of its name (a missing
-/// `ISOCPEUR` draws with the ISO strokes), else Standard.
+/// `ISOCPEUR` draws with the ISO strokes), else Simplex.
 pub fn drawn_with(choice: &FontChoice) -> String {
     use crate::scene::text::font_face::Face;
-    use crate::scene::text::lff;
-    let name = match choice {
+    use crate::scene::text::font_name::FontFiles;
+    use crate::scene::text::{lff, sysfont};
+    let files = FontFiles::default();
+    let (name, font) = match choice {
         FontChoice::StyleDefault => return String::new(),
-        FontChoice::Stroke(name) | FontChoice::TrueType(name) => name,
+        FontChoice::Stroke(name) => (name, files.file(name)),
+        FontChoice::TrueType(name) => (name, files.typeface(name)),
     };
-    match Face::resolve(name) {
+    match Face::resolve(&font) {
         Face::Lff(font) => STROKE_FONTS
             .iter()
             .find(|(label, _)| std::ptr::eq(lff::get_font(label), font))
             .map_or_else(|| font.name.clone(), |(label, _)| label.to_string()),
-        Face::Ttf { family, .. } => family,
-        Face::Shx { path, .. } => crate::io::font_repo::font_key(&path),
+        Face::Ttf { family, .. } => sysfont::split_style(&family).0.to_string(),
+        Face::Shx { path, .. } => {
+            let file = crate::io::font_repo::font_key(&path);
+            FontChoice::Stroke(file).label().into_owned()
+        }
         Face::WithBig { .. } => name.clone(),
     }
 }

@@ -554,6 +554,7 @@ pub fn text_box_geom(ml: &MultiLeader) -> ([f64; 2], [f64; 3]) {
             is_backward: false,
             is_upside_down: false,
             is_vertical: false,
+            files: Default::default(),
         };
         let layout = layout_mtext(&MTextRenderOpts {
             layer_color: None,

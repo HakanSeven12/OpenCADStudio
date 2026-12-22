@@ -277,6 +277,7 @@ fn build_attr_layout(
             is_backward: width_factor < 0.0,
             is_upside_down: false,
             is_vertical: false,
+            files: resolved.files.clone(),
         };
         let layout = layout_mtext(&MTextRenderOpts {
             layer_color: crate::entities::text_support::layer_inline_color(input.layer, document),

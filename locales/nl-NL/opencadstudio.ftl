@@ -973,7 +973,7 @@ common =
     .find-replace-replaced-1-occurrence-of-search = FIND/REPLACE: vervangen door 1 voorval van "__ocs_fmt_0__."
     .find-replace-replaced-replaced-occurrence-s-of = FIND/REPLACE: vervangen __ocs_fmt_0__ prevent(s) van "__ocs_fmt_1__"
     .flatshot-created-n-projected-edge-s-at-z-0 = FLATSHOT: aangemaakt __ocs_fmt_0__ geprojecteerde rand(s) bij Z=0.
-    .flatshot-select-a-solid-created-this-session = FLATSHOT: selecteer een vaste aangemaakte sessie.
+    .flatshot-nothing-to-project = FLATSHOT: geen volumemodel, oppervlak of regio om te projecteren.
     .fade = Transparantie
     .failed-to-create-layout-e = Aanmaken van layout is mislukt: __ocs_fmt_0__
     .feet = Voet

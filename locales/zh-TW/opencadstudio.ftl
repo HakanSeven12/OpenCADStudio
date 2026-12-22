@@ -974,7 +974,7 @@ common =
     .find-replace-replaced-1-occurrence-of-search = FIND/REPLACE：已取代 1 處 「__ocs_fmt_0__」。
     .find-replace-replaced-replaced-occurrence-s-of = FIND/REPLACE：已取代 __ocs_fmt_0__ 的 __ocs_fmt_1__ 處相符項。
     .flatshot-created-n-projected-edge-s-at-z-0 = FLATSHOT：在 Z=0 處建立了 __ocs_fmt_0__ 個投影邊。
-    .flatshot-select-a-solid-created-this-session = FLATSHOT：請選取本次工作階段中所建立的實體。
+    .flatshot-nothing-to-project = FLATSHOT：沒有可投影的實體、曲面或面域。
     .fade = 淡化
     .failed-to-create-layout-e = 建立配置失敗：__ocs_fmt_0__
     .feet = 英尺

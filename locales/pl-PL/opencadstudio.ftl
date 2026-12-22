@@ -974,7 +974,7 @@ common =
     .find-replace-replaced-1-occurrence-of-search = FIND/REPLACE: zastąpiono 1 wystąpienie „__ocs_fmt_0__”.
     .find-replace-replaced-replaced-occurrence-s-of = FIND/REPLACE: zastąpiono wystąpienie(a) __ocs_fmt_0__ „__ocs_fmt_1__”.
     .flatshot-created-n-projected-edge-s-at-z-0 =FLATSHOT: utworzono __ocs_fmt_0__ rzutowane krawędzie w Z=0.
-    .flatshot-select-a-solid-created-this-session = FLATSHOT: wybierz bryłę utworzoną w tej sesji.
+    .flatshot-nothing-to-project = FLATSHOT: brak bryły, powierzchni lub regionu do rzutowania.
     .fade = Zniknąć
     .failed-to-create-layout-e = Nie udało się utworzyć układu: __ocs_fmt_0__
     .feet = Stopy

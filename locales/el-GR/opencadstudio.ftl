@@ -975,7 +975,7 @@ common =
     .find-replace-replaced-1-occurrence-of-search = FIND/REPLACE: αντικαταστάθηκε 1 εμφάνιση του "__ocs_fmt_0__".
     .find-replace-replaced-replaced-occurrence-s-of = FIND/REPLACE: αντικαταστάθηκαν __ocs_fmt_0__ εμφάνιση(εις) του "__ocs_fmt_1__".
     .flatshot-created-n-projected-edge-s-at-z-0 = FLATSHOT: δημιουργήθηκαν __ocs_fmt_0__ προβαλλόμενη(ες) ακμή(ές) στο Z=0.
-    .flatshot-select-a-solid-created-this-session = FLATSHOT: επιλέξτε ένα στερεό που δημιουργήθηκε σε αυτή τη συνεδρία.
+    .flatshot-nothing-to-project = FLATSHOT: δεν υπάρχει στερεό, επιφάνεια ή περιοχή για προβολή.
     .fade = Ξεθώριασμα
     .failed-to-create-layout-e = Αποτυχία δημιουργίας διάταξης: __ocs_fmt_0__
     .feet = Πόδια

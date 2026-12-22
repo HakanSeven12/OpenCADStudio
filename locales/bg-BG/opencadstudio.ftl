@@ -974,7 +974,7 @@ common =
     .find-replace-replaced-1-occurrence-of-search = НАМЕРИ/ЗАМЕНИ: заменено 1 съвпадение на "__ocs_fmt_0__".
     .find-replace-replaced-replaced-occurrence-s-of = НАМЕРИ/ЗАМЕНИ: заменени __ocs_fmt_0__ съвпадение(я) на "__ocs_fmt_1__".
     .flatshot-created-n-projected-edge-s-at-z-0 = FLATSHOT: създадени __ocs_fmt_0__ проектиран(и) ръб(ове) при Z=0.
-    .flatshot-select-a-solid-created-this-session = FLATSHOT: избери тяло, създадено в тази сесия.
+    .flatshot-nothing-to-project = FLATSHOT: няма тяло, повърхнина или регион за проектиране.
     .fade = Заглушаване
     .failed-to-create-layout-e = Оформлението не можа да бъде създадено: __ocs_fmt_0__
     .feet = Фута

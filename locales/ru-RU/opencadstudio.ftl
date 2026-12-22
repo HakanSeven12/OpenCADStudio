@@ -979,7 +979,7 @@ common =
     .find-replace-replaced-1-occurrence-of-search = FIND/REPLACE: заменено 1 на "__ocs_fmt_0__".
     .find-replace-replaced-replaced-occurrence-s-of = FIND/REPLACE: заменено __ocs_fmt_0__ на "__ocs_fmt_1__".
     .flatshot-created-n-projected-edge-s-at-z-0 = FLATSHOT: созданный __ocs_fmt_0__ проектируемый край(и) при Z=0.
-    .flatshot-select-a-solid-created-this-session = FLATSHOT: выберите твердое решение, созданное в ходе этой сессии.
+    .flatshot-nothing-to-project = FLATSHOT: нет тела, поверхности или области для проецирования.
     .fade = Угасание
     .failed-to-create-layout-e = Не удалось создать лист: __ocs_fmt_0__
     .feet = Футы

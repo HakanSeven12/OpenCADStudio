@@ -975,7 +975,7 @@ common =
     .find-replace-replaced-1-occurrence-of-search = BUSCAR/REEMPLAZAR: se reemplazó 1 aparición de «__ocs_fmt_0__».
     .find-replace-replaced-replaced-occurrence-s-of = BUSCAR/REEMPLAZAR: se reemplazaron __ocs_fmt_0__ apariciones de «__ocs_fmt_1__».
     .flatshot-created-n-projected-edge-s-at-z-0 = FLATSHOT: se crearon __ocs_fmt_0__ aristas proyectadas en Z=0.
-    .flatshot-select-a-solid-created-this-session = FLATSHOT: seleccione un sólido creado en esta sesión.
+    .flatshot-nothing-to-project = FLATSHOT: no hay ningún sólido, superficie o región que proyectar.
     .fade = Desvanecimiento
     .failed-to-create-layout-e = No se pudo crear la presentación: __ocs_fmt_0__
     .feet = Pies

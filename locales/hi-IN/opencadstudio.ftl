@@ -959,7 +959,7 @@ common =
     .find-replace-replaced-1-occurrence-of-search = FIND/REPLACE: "__ocs_fmt_0__" की 1 घटना बदली।
     .find-replace-replaced-replaced-occurrence-s-of = FIND/REPLACE: प्रतिस्थापित __ocs_fmt_0__ "(s)" की घटना__ocs_fmt_1__".
     .flatshot-created-n-projected-edge-s-at-z-0 = FLATSHOT: Z=0 पर __ocs_fmt_0__ अनुमानित बढ़त (s) बनाया गया।
-    .flatshot-select-a-solid-created-this-session = FLATSHOT: इस सत्र को एक ठोस बनाया गया चयन करें।
+    .flatshot-nothing-to-project = FLATSHOT: प्रक्षेपित करने के लिए कोई ठोस, सतह या क्षेत्र नहीं है।
     .fade = फेड
     .failed-to-create-layout-e = लेआउट बनाने में विफल: __ocs_fmt_0__
     .feet = पैर

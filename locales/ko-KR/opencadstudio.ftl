@@ -974,7 +974,7 @@ common =
     .find-replace-replaced-1-occurrence-of-search = FIND/REPLACE: "__ocs_fmt_0__" 1개 항목을 대체했습니다.
     .find-replace-replaced-replaced-occurrence-s-of = FIND/REPLACE: "__ocs_fmt_1__"의 __ocs_fmt_0__ 항목을 대체했습니다.
     .flatshot-created-n-projected-edge-s-at-z-0 = FLATSHOT: Z=0에 __ocs_fmt_0__ 투영 모서리를 생성했습니다.
-    .flatshot-select-a-solid-created-this-session =FLATSHOT: 이 세션에서 생성된 솔리드를 선택합니다.
+    .flatshot-nothing-to-project = FLATSHOT: 투영할 솔리드, 표면 또는 영역이 없습니다.
     .fade = 페이드
     .failed-to-create-layout-e = 레이아웃 생성 실패: __ocs_fmt_0__
     .feet = 피트

@@ -974,7 +974,7 @@ common =
     .find-replace-replaced-1-occurrence-of-search = FIND/REPLACE: korvattu 1 esiintymän "__ocs_fmt_0__".
     .find-replace-replaced-replaced-occurrence-s-of = FIND/REPLACE: "__ocs_fmt_1__" korvattu __ocs_fmt_0__ -esiintymät.
     .flatshot-created-n-projected-edge-s-at-z-0 =FLATSHOT: luotu __ocs_fmt_0__ projisoidut reunat kohdassa Z=0.
-    .flatshot-select-a-solid-created-this-session = FLATSHOT: valitse tässä istunnossa luotu solid.
+    .flatshot-nothing-to-project = FLATSHOT: ei projisoitavaa solidia, pintaa tai aluetta.
     .fade = Häivyttää
     .failed-to-create-layout-e = Asettelun luominen epäonnistui: __ocs_fmt_0__
     .feet = Jalat

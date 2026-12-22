@@ -970,7 +970,7 @@ common =
     .find-replace-replaced-1-occurrence-of-search = FIND/REPLACE: "__ocs_fmt_0__" ning 1 ta uçraşi almaştirildi.
     .find-replace-replaced-replaced-occurrence-s-of = FIND/REPLACE: "__ocs_fmt_1__" ning __ocs_fmt_0__ ta uçraşi almaştirildi.
     .flatshot-created-n-projected-edge-s-at-z-0 = FLATSHOT: Z=0 tekisligida __ocs_fmt_0__ ta proyeksiyalangan qirra yaratildi.
-    .flatshot-select-a-solid-created-this-session = FLATSHOT: uşbu seansda yaratilgan qattiq jismni tanlang.
+    .flatshot-nothing-to-project = FLATSHOT: proyeksiyalash uchun jism, sirt yoki mintaqa yoʻq.
     .fade = Xiralaştiriş
     .failed-to-create-layout-e = Maketni yaratib bölmadi: __ocs_fmt_0__
     .feet = Fut

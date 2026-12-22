@@ -2491,15 +2491,29 @@ impl super::OpenCADStudio {
         Task::none()
     }
 
-    /// FLATSHOT — project the selected solid's edges onto the XY plane (Z=0) as
+    /// FLATSHOT — project the selected solids', surfaces' and regions' edges onto the XY plane (Z=0) as
     /// Line entities, giving a flattened 2D shot of the model. Reuses the cached
     /// solid's edge wires (the same source SECTION uses).
     pub(super) fn solid_flatshot(&mut self) -> Task<Message> {
         let i = self.active_tab;
-        let handles = self.selected_solid_handles();
+        // Solids, surfaces and regions are projected alike; with none of them
+        // selected, every one drawn in the current space is.
+        let projectable =
+            |e: &EntityType| matches!(e, EntityType::Solid3D(_) | EntityType::Surface(_) | EntityType::Region(_));
+        let scene = &self.tabs[i].scene;
+        let mut handles: Vec<Handle> = scene
+            .selected_handles_in_order()
+            .into_iter()
+            .filter(|h| scene.session.document.get_entity(*h).is_some_and(projectable))
+            .collect();
+        if handles.is_empty() {
+            handles = scene.visible_entities_for_edit(projectable).into_iter().map(|(h, _)| h).collect();
+        }
+        self.tabs[i].scene.restore_solid_models(&handles);
+        handles.retain(|h| self.tabs[i].scene.models.solid_models.contains_key(h));
         if handles.is_empty() {
             self.command_line
-                .push_error(crate::t!("FLATSHOT: select a solid created this session.").as_ref());
+                .push_error(crate::t!("FLATSHOT: no solid, surface or region to project.").as_ref());
             return Task::none();
         }
         // The current view: screen x and y, and the way it looks.

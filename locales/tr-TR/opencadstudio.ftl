@@ -955,7 +955,7 @@ common =
     .find-replace-replaced-1-occurrence-of-search = FIND/REPLACE: "__ocs_fmt_0__" ifadesinin 1 eşleşmesi değiştirildi.
     .find-replace-replaced-replaced-occurrence-s-of = FIND/REPLACE: "__ocs_fmt_1__" ifadesinin __ocs_fmt_0__ eşleşmesi değiştirildi.
     .flatshot-created-n-projected-edge-s-at-z-0 = FLATSHOT: Z=0 düzleminde __ocs_fmt_0__ izdüşüm kenarı oluşturuldu.
-    .flatshot-select-a-solid-created-this-session = FLATSHOT: Bu oturumda oluşturulan bir katıyı seçin.
+    .flatshot-nothing-to-project = FLATSHOT: yansıtılacak katı, yüzey ya da bölge yok.
     .fade = Solukluk
     .failed-to-create-layout-e = Yerleşim oluşturulamadı: __ocs_fmt_0__
     .feet = Fit

@@ -980,7 +980,7 @@ common =
     .find-replace-replaced-1-occurrence-of-search = FIND/REPLACE: nahrazen 1 výskyt „__ocs_fmt_0__“.
     .find-replace-replaced-replaced-occurrence-s-of = FIND/REPLACE: počet nahrazených výskytů „__ocs_fmt_1__“: __ocs_fmt_0__.
     .flatshot-created-n-projected-edge-s-at-z-0 = FLATSHOT: počet vytvořených promítnutých hran na Z=0: __ocs_fmt_0__.
-    .flatshot-select-a-solid-created-this-session = FLATSHOT: vyberte těleso vytvořené v této relaci.
+    .flatshot-nothing-to-project = FLATSHOT: není žádné těleso, plocha ani oblast k promítnutí.
     .fade = Zeslabení
     .failed-to-create-layout-e = Vytvoření rozvržení se nezdařilo: __ocs_fmt_0__
     .feet = Stopy

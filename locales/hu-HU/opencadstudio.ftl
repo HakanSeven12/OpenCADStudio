@@ -973,7 +973,7 @@ common =
     .find-replace-replaced-1-occurrence-of-search = FIND/REPLACE: „__ocs_fmt_0__” 1 előfordulása lecserélve.
     .find-replace-replaced-replaced-occurrence-s-of = FIND/REPLACE: „__ocs_fmt_1__” __ocs_fmt_0__ előfordulása lecserélve.
     .flatshot-created-n-projected-edge-s-at-z-0 = FLATSHOT: __ocs_fmt_0__ vetített él létrehozva a Z=0 síkon.
-    .flatshot-select-a-solid-created-this-session = FLATSHOT: jelöljön ki egy, ebben a munkamenetben létrehozott testet.
+    .flatshot-nothing-to-project = FLATSHOT: nincs vetíthető test, felület vagy régió.
     .fade = Halványítás
     .failed-to-create-layout-e = Nem sikerült létrehozni az elrendezést: __ocs_fmt_0__
     .feet = Láb

@@ -970,7 +970,7 @@ common =
     .find-replace-replaced-1-occurrence-of-search = FIND/REPLACE: đã thay thế 1 lần xuất hiện của "__ocs_fmt_0__".
     .find-replace-replaced-replaced-occurrence-s-of = FIND/REPLACE: đã thay thế __ocs_fmt_0__ lần xuất hiện của "__ocs_fmt_1__".
     .flatshot-created-n-projected-edge-s-at-z-0 = FLATSHOT: đã tạo __ocs_fmt_0__ (các) cạnh được chiếu tại Z=0.
-    .flatshot-select-a-solid-created-this-session = FLATSHOT: chọn một khối được tạo trong phiên này.
+    .flatshot-nothing-to-project = FLATSHOT: không có khối, bề mặt hoặc miền nào để chiếu.
     .fade = Phai dần
     .failed-to-create-layout-e = Không tạo được bố cục: __ocs_fmt_0__
     .feet = Feet

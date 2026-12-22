@@ -991,7 +991,7 @@ common =
     .find-replace-replaced-1-occurrence-of-search = FIND/REPLACE: استُبدل تكرار واحد لـ "__ocs_fmt_0__".
     .find-replace-replaced-replaced-occurrence-s-of = FIND/REPLACE: استُبدل __ocs_fmt_0__ تكرار لـ "__ocs_fmt_1__".
     .flatshot-created-n-projected-edge-s-at-z-0 = FLATSHOT: أُنشئت __ocs_fmt_0__ حافة مسقطة عند Z=0.
-    .flatshot-select-a-solid-created-this-session = FLATSHOT: حدد مجسمًا أُنشئ في هذه الجلسة.
+    .flatshot-nothing-to-project = FLATSHOT: لا يوجد مجسم أو سطح أو منطقة لإسقاطها.
     .fade = التلاشي
     .failed-to-create-layout-e = فشل إنشاء التخطيط: __ocs_fmt_0__
     .feet = أقدام

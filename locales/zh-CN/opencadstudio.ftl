@@ -952,7 +952,7 @@ common =
     .find-replace-replaced-1-occurrence-of-search = FIND/REPLACE:替换了 1 起"__ocs_fmt_0__"。
     .find-replace-replaced-replaced-occurrence-s-of = FIND/REPLACE: 替换了 __ocs_fmt_0__ 的出错 __ocs_fmt_1__ 。
     .flatshot-created-n-projected-edge-s-at-z-0 = FLATSHOT: 创建 __ocs_fmt_0__ 预测边以 Z=0.
-    .flatshot-select-a-solid-created-this-session = FLATSHOT:选择创建此会话的固件 。
+    .flatshot-nothing-to-project = FLATSHOT：没有可投影的实体、曲面或面域。
     .fade = 变暗
     .failed-to-create-layout-e = 创建布局失败 : __ocs_fmt_0__
     .feet = 英尺

@@ -962,7 +962,7 @@ common =
     .find-replace-replaced-1-occurrence-of-search = 検索/置換: "__ocs_fmt_0__" の 1 件を置換しました。
     .find-replace-replaced-replaced-occurrence-s-of = 検索/置換: "__ocs_fmt_1__" の __ocs_fmt_0__ 件を置換しました。
     .flatshot-created-n-projected-edge-s-at-z-0 = FLATSHOT: Z=0 に __ocs_fmt_0__ 本の投影エッジを作成しました。
-    .flatshot-select-a-solid-created-this-session = FLATSHOT: このセッションで作成したソリッドを選択してください。
+    .flatshot-nothing-to-project = FLATSHOT: 投影するソリッド、サーフェス、リージョンがありません。
     .fade = フェード
     .failed-to-create-layout-e = レイアウトの作成に失敗しました: __ocs_fmt_0__
     .feet = フィート

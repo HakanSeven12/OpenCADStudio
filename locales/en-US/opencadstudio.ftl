@@ -970,7 +970,7 @@ common =
     .find-replace-replaced-1-occurrence-of-search = FIND/REPLACE: replaced 1 occurrence of "__ocs_fmt_0__".
     .find-replace-replaced-replaced-occurrence-s-of = FIND/REPLACE: replaced __ocs_fmt_0__ occurrence(s) of "__ocs_fmt_1__".
     .flatshot-created-n-projected-edge-s-at-z-0 = FLATSHOT: created __ocs_fmt_0__ projected edge(s) at Z=0.
-    .flatshot-select-a-solid-created-this-session = FLATSHOT: select a solid created this session.
+    .flatshot-nothing-to-project = FLATSHOT: no solid, surface or region to project.
     .fade = Fade
     .failed-to-create-layout-e = Failed to create layout: __ocs_fmt_0__
     .feet = Feet

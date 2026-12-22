@@ -3631,7 +3631,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "FINDALL  text to find  (add REPLACE <text> by typing):" => Some(("inquiry", "findall-text-to-find-add-replace-text-by-typin")),
         "FINDNONPURGEABLE: named objects in use (not purgeable):" => Some(("styles", "findnonpurgeable-named-objects-in-use-not-purg")),
         "FLATSHOT: created {n} projected edge(s) at Z=0." => Some(("common", "flatshot-created-n-projected-edge-s-at-z-0")),
-        "FLATSHOT: select a solid created this session." => Some(("common", "flatshot-select-a-solid-created-this-session")),
+        "FLATSHOT: no solid, surface or region to project." => Some(("common", "flatshot-nothing-to-project")),
         "FLATTEN: no entities." => Some(("inquiry", "flatten-no-entities")),
         "FLATTEN: {} entity(ies) moved to Z=0." => Some(("inquiry", "flatten-entity-ies-moved-to-z-0")),
         "Face" => Some(("properties", "face")),

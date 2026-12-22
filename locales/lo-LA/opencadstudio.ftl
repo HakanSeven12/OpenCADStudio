@@ -977,7 +977,7 @@ common =
     .find-replace-replaced-1-occurrence-of-search = FIND/REPLACE: ແທນບ່ອນ 1 ຈຸດຂອງ "__ocs_fmt_0__".
     .find-replace-replaced-replaced-occurrence-s-of = FIND/REPLACE: ແທນບ່ອນ __ocs_fmt_0__ ຈຸດຂອງ "__ocs_fmt_1__".
     .flatshot-created-n-projected-edge-s-at-z-0 = FLATSHOT: ສ້າງ __ocs_fmt_0__ ຂອບສາຍແສງທີ່ Z=0.
-    .flatshot-select-a-solid-created-this-session = FLATSHOT: ເລືອກຮູບຊົງຕັນທີ່ສ້າງໃນເຊດຊັນນີ້.
+    .flatshot-nothing-to-project = FLATSHOT: ບໍ່ມີຮູບຊົງຕັນ, ພື້ນຜິວ ຫຼື ພາກພື້ນທີ່ຈະສາຍ.
     .fade = ຈາງ
     .failed-to-create-layout-e = ສ້າງເລເອົາຕ໌ຫຼົ້ມເຫຼວ: __ocs_fmt_0__
     .feet = ຟຸດ

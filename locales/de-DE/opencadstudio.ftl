@@ -975,7 +975,7 @@ common =
     .find-replace-replaced-1-occurrence-of-search = FIND/REPLACE: ersetzt 1 Vorkommen von "__ocs_fmt_0__".
     .find-replace-replaced-replaced-occurrence-s-of = FIND/REPLACE: ersetzt durch __ocs_fmt_0__ Vorkommen von "__ocs_fmt_1__".
     .flatshot-created-n-projected-edge-s-at-z-0 = FLATSHOT: erstellt __ocs_fmt_0__ projizierte Kante(n) bei Z=0.
-    .flatshot-select-a-solid-created-this-session = FLATSHOT: Wählen Sie einen erstellten Volumenkörper.
+    .flatshot-nothing-to-project = FLATSHOT: Kein Volumenkörper, keine Fläche und keine Region zum Projizieren.
     .fade = Abblendung
     .failed-to-create-layout-e = Fehler beim Erstellen des Layouts: __ocs_fmt_0__
     .feet = Fuß

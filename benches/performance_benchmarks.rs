@@ -268,7 +268,7 @@ fn bench_analytical_tessellation_zoom(runner: &mut BenchmarkRunner) {
         Some(120.0),
     );
 
-    let depths = rustc_hash::FxHashMap::default();
+    let depths = OpenCADStudio::scene::slot_table::DrawDepthMap::default();
     let part_runs = if runner.quick_mode { 20 } else { 50 };
     let mut part_samples = Vec::with_capacity(part_runs);
     for _ in 0..part_runs {
@@ -394,7 +394,7 @@ fn bench_hit_test_picking(runner: &mut BenchmarkRunner) {
     let n_queries = if runner.quick_mode { 200 } else { 1_000 };
     let mut click_samples = Vec::with_capacity(5);
 
-    let draw_depth = rustc_hash::FxHashMap::default();
+    let draw_depth = OpenCADStudio::scene::slot_table::DrawDepthMap::default();
     for _ in 0..5 {
         let t0 = Instant::now();
         for q in 0..n_queries {

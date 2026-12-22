@@ -110,7 +110,7 @@ impl View {
             .iter()
             .map(|(handle, fill)| (Handle::new(*handle), fill.clone()))
             .collect();
-        let draw_depth: FxHashMap<u64, [f32; 2]> = depths
+        let draw_depth: crate::scene::slot_table::DrawDepthMap = depths
             .iter()
             .map(|&(handle, depth)| (handle, [depth, 0.0]))
             .collect();
@@ -289,7 +289,7 @@ fn a_block_fill_is_picked_on_its_lines_too() {
             view.camera.eye(),
             view.bounds,
             APERTURE,
-            &FxHashMap::default(),
+            &crate::scene::slot_table::DrawDepthMap::default(),
             candidates,
         )
         .map(|handle| handle.value())

@@ -246,7 +246,7 @@ fn render_graph_leaves(scene: &Scene) -> Vec<(EntityType, Transform)> {
         .find(|record| record.is_model_space())
         .map(|record| record.handle)
         .expect("a model space block record");
-    let depths = rustc_hash::FxHashMap::default();
+    let depths = crate::scene::slot_table::DrawDepthMap::default();
     let graph = RenderSceneGraph::new(&scene.session.document, None, None, true, &depths);
     let mut leaves = Vec::new();
     graph.walk_root(
@@ -286,7 +286,7 @@ fn click_at(
     point: [f64; 3],
     view: &WorldAsScreen,
     wires: &[crate::scene::model::wire_model::WireModel],
-    depths: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+    depths: &crate::scene::slot_table::DrawDepthMap,
 ) -> Option<Handle> {
     crate::scene::pick::hit_test::click_hit(
         view.at(point),

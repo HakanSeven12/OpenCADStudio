@@ -717,47 +717,36 @@ impl OpenCADStudio {
         // skip the wire test rather than stall the UI thread (#3339). Click
         // picks keep their full sweep — a deliberate user action earns it.
         let over_candidate_cap = candidate_count > crate::app::HOVER_CANDIDATE_CAP;
-        self.status_ui.cycle_badge = if self.selection_ui.selection_cycling > 0
+        let can_cycle = self.selection_ui.selection_cycling > 0
             && !over_candidate_cap
-            && (is_gathering || (self.tabs[i].active_cmd.is_none() && self.prefs.pick_first))
-        {
-            let scene = &self.tabs[i].scene;
-            let mut seen = std::collections::HashSet::new();
-            let hits: Vec<_> = scene::pick::hit_test::click_hits_all(
-                p,
-                &hover_candidates,
-                view_rot,
-                eye,
-                bounds,
-                scene.lineweights_shown(),
-                crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
-            )
-            .into_iter()
-            .filter_map(Scene::handle_from_wire_name)
-            .filter(|&handle| {
-                scene.passes_selection_filter(handle) && !scene.session.is_reference_only(handle)
-            })
-            .filter(|handle| seen.insert(*handle))
-            .collect();
-            let badge = (hits.len() >= 2)
-                .then(|| cursor.map(|point| (self.tabs[i].id, point)))
-                .flatten();
-            self.status_ui.cycle_hits = if badge.is_some() { hits } else { Vec::new() };
-            badge
-        } else {
-            None
-        };
-        if self.status_ui.cycle_badge.is_none() {
-            self.status_ui.cycle_hits.clear();
+            && (is_gathering || (self.tabs[i].active_cmd.is_none() && self.prefs.pick_first));
+        // The object the cycle lit stays lit over a small move: the list under
+        // the cursor is the one the next step goes on with.
+        let held = cursor
+            .filter(|&cursor| can_cycle && self.selection_cycle_holds(i, cursor))
+            .and(self.selection_ui.lit_cycle)
+            .map(|lit| lit.handle);
+        if held.is_none() {
+            let hits = if can_cycle {
+                let context = crate::command::PointPickContext {
+                    view: view_rot,
+                    eye,
+                    bounds,
+                    aperture_px: crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
+                };
+                self.overlapping_objects(i, p, context, &hover_candidates, candidate_handles.as_ref())
+            } else {
+                Vec::new()
+            };
+            self.status_ui.cycle_badge = cursor
+                .filter(|_| hits.len() >= 2)
+                .map(|point| (self.tabs[i].id, point));
+            self.status_ui.cycle_hits = hits;
+            self.selection_ui.lit_cycle = None;
         }
-        if self
-            .selection_ui
-            .space_cycle
-            .is_some_and(|(tab, point, _)| Some((tab, point)) != self.status_ui.cycle_badge)
-        {
-            self.selection_ui.space_cycle = None;
-        }
-        let mut hovered = if over_candidate_cap {
+        let mut hovered = if held.is_some() {
+            held
+        } else if over_candidate_cap {
             None
         } else {
             scene::pick::hit_test::click_hit(
@@ -920,7 +909,10 @@ impl OpenCADStudio {
         if part.is_some() {
             hovered = None;
         }
-        if preview_enabled {
+        if held.is_some() {
+            // What the user stepped to shows with the rollover off too.
+            self.tabs[i].scene.set_hover_highlight(hovered);
+        } else if preview_enabled {
             let filter = self.theme.model_space.preview_filter;
             let lit = hovered.filter(|&h| !preview_filtered(&self.tabs[i].scene, h, filter));
             self.tabs[i].scene.set_hover_highlight(lit);

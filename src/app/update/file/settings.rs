@@ -591,6 +591,7 @@ impl OpenCADStudio {
         tab.scene.display_settings.lineweights_always = self.prefs.lineweights_always;
         tab.scene.display_settings.selection_color = self.theme.model_space.resolve_selection_color();
         ocs_render::scene::WireModel::set_hover(self.theme.model_space.resolve_hover_rgb());
+        ocs_render::scene::WireModel::set_remove(self.theme.model_space.resolve_trim_rgb());
         tab.scene.display_settings.selection_effect = self.theme.model_space.selection_effect;
         tab.scene.display_settings.selection_widen = f32::from(self.theme.model_space.selection_highlight_widen.min(6));
         tab.scene.display_settings.selection_halo = f32::from(self.theme.model_space.selection_halo_width.min(14));
@@ -1043,6 +1044,7 @@ impl OpenCADStudio {
         let desk_bg = self.theme.model_space.resolve_desk_bg();
         let sel_color = self.theme.model_space.resolve_selection_color();
         ocs_render::scene::WireModel::set_hover(self.theme.model_space.resolve_hover_rgb());
+        ocs_render::scene::WireModel::set_remove(self.theme.model_space.resolve_trim_rgb());
         let sel_effect = self.theme.model_space.selection_effect;
         let sel_widen = f32::from(self.theme.model_space.selection_highlight_widen.min(6));
         let sel_halo = f32::from(self.theme.model_space.selection_halo_width.min(14));

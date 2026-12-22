@@ -147,6 +147,74 @@ impl OpenCADStudio {
         self.dock_open_at_default(crate::ui::dock::PanelId::DesignCenter);
     }
 
+    /// The open drawings listed follow the tabs: a drawing opened or closed
+    /// since the Design Center opened (or a restart reopened it over the
+    /// Start page) shows up or goes (#5400).
+    pub(in crate::app) fn design_center_sync_tabs(&mut self) {
+        let Some(state) = self.dialogs.design_center.as_ref() else {
+            return;
+        };
+        let tabs: Vec<(String, u64)> = self
+            .tabs
+            .iter()
+            .filter(|t| !t.is_start)
+            .map(|t| (t.tab_display_name(), t.id))
+            .collect();
+        let listed: Vec<(&str, u64)> = state
+            .sources
+            .iter()
+            .filter_map(|(name, s)| match s {
+                Source::Tab(id) => Some((name.as_str(), *id)),
+                Source::File(_) => None,
+            })
+            .collect();
+        let same = listed.len() == tabs.len()
+            && listed.iter().zip(&tabs).all(|(a, b)| a.0 == b.0 && a.1 == b.1);
+        let listed = listed.len();
+        if same {
+            return;
+        }
+        let Some(mut state) = self.dialogs.design_center.take() else {
+            return;
+        };
+        // What was shown: a drawing by its tab, or a file by its place
+        // among the files.
+        let shown_tab = match state.sources.get(state.source) {
+            Some((_, Source::Tab(id))) => Some(*id),
+            _ => None,
+        };
+        let shown_file = state.source.checked_sub(listed);
+        let files: Vec<(String, Source)> = std::mem::take(&mut state.sources)
+            .into_iter()
+            .filter(|(_, s)| matches!(s, Source::File(_)))
+            .collect();
+        let active = self.tabs[self.active_tab].id;
+        let tab_count = tabs.len();
+        state.sources = tabs
+            .into_iter()
+            .map(|(name, id)| (name, Source::Tab(id)))
+            .collect();
+        state.sources.extend(files);
+        let tab_at = |id: u64| {
+            state
+                .sources
+                .iter()
+                .position(|(_, s)| matches!(s, Source::Tab(t) if *t == id))
+        };
+        let kept = match shown_tab {
+            Some(id) => tab_at(id),
+            None => shown_file
+                .map(|k| tab_count + k)
+                .filter(|i| *i < state.sources.len()),
+        };
+        if kept.is_none() {
+            state.picked.clear();
+        }
+        state.source = kept.or_else(|| tab_at(active)).unwrap_or(0);
+        state.items = self.design_center_items(&state);
+        self.dialogs.design_center = Some(state);
+    }
+
     fn design_center_doc<'a>(&'a self, state: &'a State) -> Option<&'a document::Document> {
         match &state.sources.get(state.source)?.1 {
             Source::Tab(id) => self

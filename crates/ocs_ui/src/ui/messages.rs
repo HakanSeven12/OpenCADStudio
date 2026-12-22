@@ -35,6 +35,7 @@ pub enum UiColor {
     /// keep an ACI index when one is picked, else the true colour.
     SelectionHighlight,
     HoverHighlight,
+    TrimHighlight,
     Grip,
     GripHot,
     GripHover,
@@ -1297,6 +1298,8 @@ pub enum SelectionMsg {
     HighlightColorChanged(u8),
     /// Change the hover (rollover) highlight color ACI index (0 = default orange).
     HoverColorChanged(u8),
+    /// Change the TRIM removal highlight color ACI index (0 = default red).
+    TrimColorChanged(u8),
     /// Toggle the solid selection highlight (SELECTIONEFFECT).
     EffectToggled(bool),
     /// Toggle rollover preview while no command is running (SELECTIONPREVIEW bit 1).

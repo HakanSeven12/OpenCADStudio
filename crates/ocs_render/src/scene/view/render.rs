@@ -272,10 +272,10 @@ pub struct ViewportData {
     /// See `Scene::draw_depth_generation`. Cached uploads that bake a depth are
     /// only reusable while this is unchanged.
     pub(in crate::scene) draw_depth_generation: u64,
-    pub(in crate::scene) draw_depths: std::sync::Weak<rustc_hash::FxHashMap<u64, [f32; 2]>>,
+    pub(in crate::scene) draw_depths: std::sync::Weak<crate::scene::slot_table::DrawDepthMap>,
     /// Keeps `draw_depths` alive for off-screen async captures even if the
     /// live scene mutates or closes before the worker thread prepares.
-    pub(in crate::scene) _draw_depths_copy: Option<Arc<rustc_hash::FxHashMap<u64, [f32; 2]>>>,
+    pub(in crate::scene) _draw_depths_copy: Option<Arc<crate::scene::slot_table::DrawDepthMap>>,
     pub(in crate::scene) hatches: Arc<Vec<HatchModel>>,
     /// Wipeout fills — rendered in a separate pass AFTER wires.
     pub(in crate::scene) wipeout_hatches: Arc<Vec<HatchModel>>,
@@ -308,6 +308,10 @@ pub struct ViewportData {
     /// viewport this frame — bypasses the scene-render cache even if the
     /// signature is unchanged. Consumed (reset) in `prepare`.
     pub(in crate::scene) force_rasterize: bool,
+    /// Draw every mesh at its full level of detail, whatever its size on
+    /// the target: a plot's raster under vector edges taken from the exact
+    /// geometry.
+    pub(in crate::scene) full_mesh_detail: bool,
     /// Header.fill_mode (FILLMODE): when false, hatch / wipeout / face3d-fill
     /// uploads short-circuit so the renderer draws only wireframe.
     pub(in crate::scene) fill_mode: bool,
@@ -590,6 +594,21 @@ impl Primitive {
             vp.draw_depth_generation.hash(&mut h);
         }
         h.finish().max(1)
+    }
+
+    /// Prepare the viewport drawn as render instance `instance_id` for a
+    /// plot that draws its solids' edges as vectors over its raster: every
+    /// mesh at full detail, so faces and edges meet, and without the edges
+    /// and silhouettes the visual style would rasterize under the vectors.
+    /// False when the frame has no such viewport.
+    pub fn plot_with_vector_edges(&mut self, instance_id: u64) -> bool {
+        let Some(vp) = self.viewports.iter_mut().find(|vp| vp.instance_id == instance_id) else {
+            return false;
+        };
+        vp.full_mesh_detail = true;
+        vp.show_3d_edges = false;
+        vp.display_silhouette = false;
+        true
     }
 
     /// Headless off-screen equivalent of [`shader::Primitive::prepare`] that
@@ -2289,6 +2308,9 @@ retained_contributors={}",
             }
             inner.cached_mesh_content_id = vp.wire_content_id;
             inner.select_mesh_lods();
+            if vp.full_mesh_detail {
+                inner.draw_full_mesh_detail();
+            }
             // Selection / hover highlight overlay — tinted copies of just the
             // picked solids, rebuilt only when the highlight set (or geometry)
             // changes. Drawn over the static batch so the base never re-packs.
@@ -2851,7 +2873,7 @@ impl Primitive {
         queue: &iced::wgpu::Queue,
         vp: &ViewportData,
         wires: &[WireModel],
-        draw_depths: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        draw_depths: &crate::scene::slot_table::DrawDepthMap,
         lent: Option<crate::scene::pipeline::LentArena<'_>>,
         arena_content: u64,
     ) -> (bool, bool) {
@@ -3463,6 +3485,11 @@ pub(in crate::scene) struct PhysicalViewport {
 }
 
 impl PhysicalViewport {
+    /// The target pixel the viewport's own textures start at.
+    pub(in crate::scene) fn surface_origin(&self) -> [u32; 2] {
+        [self.surface.x, self.surface.y]
+    }
+
     /// The fraction of a pixel the frame is drawn at, as bits.
     fn origin_bits(&self) -> [u32; 2] {
         [self.raster.x.to_bits(), self.raster.y.to_bits()]
@@ -6218,7 +6245,7 @@ impl Scene {
         wires: &[WireModel],
         wire_content_id: u64,
         source_key: u64,
-        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
     ) -> std::sync::Arc<Vec<crate::scene::pipeline::text_gpu::TextVertex>> {
         self.gather_shown_text_verts(wires, wire_content_id, source_key, None, depth_map)
     }
@@ -6239,7 +6266,7 @@ impl Scene {
         wire_content_id: u64,
         source_key: u64,
         hidden: Option<&rustc_hash::FxHashSet<Handle>>,
-        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
     ) -> std::sync::Arc<Vec<crate::scene::pipeline::text_gpu::TextVertex>> {
         use std::sync::Arc;
         let limit = self.text_cache_limit();
@@ -7919,6 +7946,7 @@ impl Scene {
         Some(ViewportData {
             instance_id,
             force_rasterize,
+            full_mesh_detail: false,
             wires: Arc::downgrade(&all_wires),
             _wires_copy: (!self.is_resident_wire_set(&all_wires)).then(|| Arc::clone(&all_wires)),
             arena_base,

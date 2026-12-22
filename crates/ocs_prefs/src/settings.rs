@@ -615,6 +615,9 @@ pub struct UserSettings {
     /// OSNAPZ: object snaps take the current elevation instead of the
     /// snapped object's Z.
     pub osnap_z: bool,
+    /// PROJMODE: the plane TRIM and EXTEND work in (0 and 1 the current
+    /// UCS, 2 the view).
+    pub proj_mode: i16,
     /// SELECTSIMILARMODE: the properties besides the type that Select
     /// Similar matches (1 colour, 2 layer, 4 linetype, 8 linetype scale,
     /// 16 lineweight, 32 plot style, 64 object style, 128 name).
@@ -1096,6 +1099,7 @@ impl Default for UserSettings {
             selection_cycling: false,
             selection_cycling_mode: None,
             osnap_z: false,
+            proj_mode: 1,
             select_similar_mode: crate::scene::SELECT_SIMILAR_DEFAULT,
             double_click_block_refedit: false,
             double_click_block_attedit: true,

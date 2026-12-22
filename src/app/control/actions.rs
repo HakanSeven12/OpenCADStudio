@@ -801,6 +801,7 @@ impl OpenCADStudio {
             ("scale_lineweights", 5),
             ("paperspace_last", 6),
             ("apply_plot_styles", 7),
+            ("vector_edges", 8),
         ] {
             if let Some(flag) = req[key].as_bool() {
                 match field {
@@ -811,7 +812,8 @@ impl OpenCADStudio {
                     4 => request.non_scaling_stroke = flag,
                     5 => request.scale_lw = flag,
                     6 => request.paperspace_last = flag,
-                    _ => request.apply_plot_styles = flag,
+                    7 => request.apply_plot_styles = flag,
+                    _ => request.vector_edges = flag,
                 }
             }
         }
@@ -959,6 +961,9 @@ impl OpenCADStudio {
                     }
                     if req["paperspace_last"].is_boolean() {
                         page_dialog.paperspace_last = request.paperspace_last;
+                    }
+                    if req["vector_edges"].is_boolean() {
+                        page_dialog.vector_edges = request.vector_edges;
                     }
                     if req["apply_plot_styles"].is_boolean() {
                         page_dialog.apply_plot_styles = request.apply_plot_styles;

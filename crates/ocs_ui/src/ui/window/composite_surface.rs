@@ -24,6 +24,8 @@ pub struct Existing {
     /// One of [`METHODS`].
     pub method: String,
     pub sources: Vec<String>,
+    /// The sources switched off (in the Surface Explorer).
+    pub off: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -46,6 +48,8 @@ pub struct State {
     pub pick: Option<String>,
     /// The sources in paste order.
     pub sources: Vec<String>,
+    /// The sources switched off, which the palette keeps off.
+    pub off: Vec<String>,
     /// The selected row of the source list.
     pub selected: Option<usize>,
     /// The name a new composite starts with.
@@ -134,6 +138,7 @@ impl State {
         self.color = color_text(existing.color);
         self.method = existing.method.clone();
         self.sources = existing.sources.clone();
+        self.off = existing.off.clone();
         self.selected = None;
     }
 
@@ -148,6 +153,7 @@ impl State {
                     self.name = self.new_name.clone();
                     self.description.clear();
                     self.sources.clear();
+                    self.off.clear();
                     self.selected = None;
                 }
             },
@@ -165,7 +171,8 @@ impl State {
             }
             M::Remove => {
                 if let Some(k) = self.selected.filter(|k| *k < self.sources.len()) {
-                    self.sources.remove(k);
+                    let gone = self.sources.remove(k);
+                    self.off.retain(|o| *o != gone);
                     self.selected =
                         (!self.sources.is_empty()).then(|| k.min(self.sources.len() - 1));
                 }
@@ -181,7 +188,8 @@ impl State {
                         .enumerate()
                         .any(|(j, s)| j != k && *s == pick)
                     {
-                        self.sources[k] = pick;
+                        let old = std::mem::replace(&mut self.sources[k], pick);
+                        self.off.retain(|o| *o != old);
                     }
                 }
             }
@@ -238,6 +246,7 @@ impl State {
             color,
             method: Some(self.method.clone()),
             sources: self.sources.clone(),
+            off: self.off.clone(),
         }))
     }
 }
@@ -286,7 +295,12 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
         list = list.push(
             button(row![
                 text(format!("{}.", k + 1)).size(12).width(26),
-                text(name.as_str()).size(12)
+                text(if state.off.contains(name) {
+                    crate::tf!("{} (off)", name).into_owned()
+                } else {
+                    name.clone()
+                })
+                .size(12)
             ])
             .on_press(msg(M::Select(k)))
             .style(button_style(chosen == Some(k)))
@@ -443,6 +457,28 @@ mod tests {
         }
     }
 
+    /// A source switched off in the Explorer stays off when the palette
+    /// applies; removed, it is gone from both lists.
+    #[test]
+    fn a_source_switched_off_stays_off() {
+        let mut s = palette();
+        s.edit(&Existing {
+            name: "Top".into(),
+            layer: "0".into(),
+            method: "PASTE".into(),
+            sources: vec!["Ground".into(), "Design".into()],
+            off: vec!["Design".into()],
+            ..Existing::default()
+        });
+        assert_eq!(
+            s.command().unwrap(),
+            r#"CREATECOMPOSITESURFACE EDIT "Top" LAYER "0" METHOD PASTE SOURCE "Ground" OFF "Design""#
+        );
+        s.update(CompositeSurfaceMsg::Select(1));
+        s.update(CompositeSurfaceMsg::Remove);
+        assert!(s.off.is_empty());
+    }
+
     #[test]
     fn add_reorder_replace_and_remove() {
         let mut s = palette();
@@ -500,6 +536,7 @@ mod tests {
             color: None,
             method: "PASTE".into(),
             sources: vec!["Ground".into(), "Pickup".into()],
+            off: Vec::new(),
         };
         let mut s = palette();
         s.composites.push(existing);

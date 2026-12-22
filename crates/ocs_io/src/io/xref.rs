@@ -2298,6 +2298,8 @@ struct XrefSymbolMaps {
     /// name: their members are not merged in.
     kept_blocks: HashSet<Handle>,
     image_defs: HashMap<Handle, Handle>,
+    /// A display copy keeps the path resolved relative to its source DWG.
+    keep_image_paths: bool,
     underlay_defs: HashMap<Handle, Handle>,
     /// New layer name → the plot style it has in the source drawing.
     layer_plot_styles: HashMap<String, String>,
@@ -2338,7 +2340,10 @@ fn import_xref_symbols(
     xref_doc: &Document,
     naming: &mut SymbolNaming,
 ) -> XrefSymbolMaps {
-    let mut maps = XrefSymbolMaps::default();
+    let mut maps = XrefSymbolMaps {
+        keep_image_paths: matches!(naming, SymbolNaming::MergePipe { .. }),
+        ..Default::default()
+    };
 
     // A layer's plot style and material point at objects of the file it came
     // from; carried over verbatim they point at whatever the host keeps under
@@ -2691,11 +2696,14 @@ fn remap_xref_entity(host: &Document, entity: &mut EntityType, maps: &XrefSymbol
             if let Some(old) = img.definition_handle {
                 if let Some(&new) = maps.image_defs.get(&old) {
                     img.definition_handle = Some(new);
-                    // Keep the entity path in sync with its definition (bind
-                    // COLLECT retargets the definition before merging).
-                    use document::objects::ObjectType;
-                    if let Some(ObjectType::ImageDefinition(def)) = host.objects.get(&new) {
-                        img.file_path = def.file_name.clone();
+                    // The saved definition can be relative to a nested DWG.
+                    // Only binding (including COLLECT) retargets its images.
+                    if !maps.keep_image_paths || img.file_path.is_empty() {
+                        if let Some(document::objects::ObjectType::ImageDefinition(def)) =
+                            host.objects.get(&new)
+                        {
+                            img.file_path = def.file_name.clone();
+                        }
                     }
                 }
             }
@@ -5444,6 +5452,53 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn display_keeps_the_source_image_path_but_binding_uses_the_new_definition() {
+        use super::{import_xref_symbols, remap_xref_entity, BindTaken, SymbolNaming};
+        use document::entities::RasterImage;
+        use document::objects::{ImageDefinition, ObjectType};
+        use document::types::Vector3;
+        use document::{Document, EntityType};
+
+        let mut source = Document::new();
+        let handle = source.allocate_handle();
+        let mut def = ImageDefinition::with_dimensions("tile.tif", 8, 8);
+        def.handle = handle;
+        source
+            .objects
+            .insert(handle, ObjectType::ImageDefinition(def));
+        let path = "references/child/tile.tif";
+        let mut image = RasterImage::new(path, Vector3::ZERO, 8.0, 8.0);
+        image.definition_handle = Some(handle);
+        let mut entity = EntityType::RasterImage(image);
+        for prefix in ["CHILD", "PARENT"] {
+            let mut host = Document::new();
+            let mut naming = SymbolNaming::MergePipe {
+                prefix: prefix.into(),
+            };
+            let maps = import_xref_symbols(&mut host, &source, &mut naming);
+            remap_xref_entity(&host, &mut entity, &maps);
+            let EntityType::RasterImage(img) = &entity else {
+                unreachable!()
+            };
+            assert_eq!(img.file_path, path);
+            let def = host.objects.get(&img.definition_handle.unwrap()).unwrap();
+            assert!(matches!(def, ObjectType::ImageDefinition(d) if d.file_name == "tile.tif"));
+            source = host;
+        }
+
+        let mut host = Document::new();
+        let mut naming = SymbolNaming::BindInsert {
+            taken: BindTaken::default(),
+        };
+        let maps = import_xref_symbols(&mut host, &source, &mut naming);
+        remap_xref_entity(&host, &mut entity, &maps);
+        let EntityType::RasterImage(img) = entity else {
+            unreachable!()
+        };
+        assert_eq!(img.file_path, "tile.tif");
     }
 
     fn write_nested_fixture(dir: &std::path::Path) -> (std::path::PathBuf, std::path::PathBuf) {

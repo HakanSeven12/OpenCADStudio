@@ -10,6 +10,12 @@ Hatches with long edge lists could take extra time to prepare. The renderer now 
 
 An attachment could appear in the reference list without its geometry when more than one FileDepList entry identified the same drawing. Matching valid fingerprints are now accepted. Tests with a generated DWG verify loading and reloading, the warning for a different drawing, and preservation of existing geometry when a duplicate has a conflicting, missing or malformed fingerprint.
 
+## Image detail in model space and on sheets
+
+Each visible plan viewport can now show its own sharp area of a large image, including images in nested drawing references. On desktop, the image follows the placement of each insert and the physical scale of the visible part of the sheet. Zooming in on one detail leaves other viewports free to show different parts of the picture. Displaying an XREF keeps the image path resolved from its source drawing. Binding still uses the destination definition.
+
+Verified on Windows with a large local drawing, nested references and 11 tiled TIFFs. The region reader recognized all 11 automatically. For comparison, the baseline (`56a37e58`) needed the same files linked in memory. After the view settled, both test viewports had separate detail crops, up from zero. On a repeat run, the six sheet refresh calls and result handling took 46.45 ms before and 47.42 ms after. Worker time rose from 6.80 ms to 64.50 ms to supply the extra detail. A small pan within the retained area and a stationary view triggered no new reads. Selection, snapping, grip previews, cancellation and completion passed in the model, on a sheet and inside an active viewport.
+
 ## External References
 
 Editing a drawing with the palette open could trigger a reread of every referenced drawing after the scan cache reached 64 entries. OCS now evicts individual old scans and rechecks file stamps before reuse. With 65 synthetic DWG references, median list refresh time fell from 95.69 ms to 2.79 ms and repeat reads fell from 65 to zero. Changing one file caused one reread. Tests also cover missing and reappearing nested drawings.

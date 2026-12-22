@@ -77,6 +77,8 @@ impl RasterInput {
 #[derive(Clone, Debug, Default)]
 pub struct ReseedJob {
     items: Vec<(Handle, RasterInput)>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) viewports: Vec<viewport_rasters::ViewportJob>,
 }
 
 /// One object of a finished job: its handle, the input it was drawn from,
@@ -87,12 +89,20 @@ type DrawnRaster = (Handle, RasterInput, Option<(ImageModel, bool)>);
 #[derive(Clone, Debug)]
 pub struct ReseedDone {
     items: Vec<DrawnRaster>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) viewports: Vec<viewport_rasters::ViewportDone>,
 }
 
 impl ReseedJob {
     /// Draws the rasters; runs on a worker.
     pub fn render(self) -> ReseedDone {
         ReseedDone {
+            #[cfg(not(target_arch = "wasm32"))]
+            viewports: self
+                .viewports
+                .into_iter()
+                .filter_map(viewport_rasters::ViewportJob::render)
+                .collect(),
             items: self
                 .items
                 .into_iter()
@@ -105,7 +115,10 @@ impl ReseedJob {
     }
 
     pub fn len(&self) -> usize {
-        self.items.len()
+        let count = self.items.len();
+        #[cfg(not(target_arch = "wasm32"))]
+        let count = count + self.viewports.len();
+        count
     }
 }
 
@@ -434,6 +447,8 @@ impl Scene {
             changes.push((handle, ChangeKind::Modified));
         }
         let taken = changes.len();
+        #[cfg(not(target_arch = "wasm32"))]
+        let accepted = self.apply_viewport_rasters(done.viewports);
         if taken > 0 {
             // A re-delivered raster is derived data: the entity, its draw
             // order and every wire are untouched, so this takes no geometry
@@ -443,9 +458,14 @@ impl Scene {
             // fresh pixels go into the cached gathered lists directly, and
             // the GPU re-uploads them off the pixel-buffer identity.
             let handles: Vec<Handle> = changes.iter().map(|(handle, _)| *handle).collect();
+            #[cfg(not(target_arch = "wasm32"))]
+            self.patch_reseed_images(&handles);
+            #[cfg(target_arch = "wasm32")]
             self.patch_image_caches(self.epochs.geometry_epoch, &handles);
         }
         self.raster_refresh.fresh_images.clear();
+        #[cfg(not(target_arch = "wasm32"))]
+        let taken = taken + accepted;
         taken
     }
 }

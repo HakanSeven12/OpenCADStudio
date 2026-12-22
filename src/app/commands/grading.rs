@@ -408,11 +408,12 @@ fn member_at(doc: &document::Document, p: [f64; 2], reach: f64) -> Option<Handle
     None
 }
 
-/// A drawing's pallet state before its first use: the group made last,
-/// no target surface, the measured layer and the first criteria.
+/// A drawing's pallet state before its first use: no group and no target
+/// surface (measured on an opened drawing: both empty, the first grading
+/// asks for a group), the measured layer and the first criteria.
 fn fresh_doc(doc: &document::Document) -> GradingDoc {
     GradingDoc {
-        group: groups(doc).into_iter().map(|g| g.1).max(),
+        group: None,
         surface: None,
         layer: GRADING_LAYER.into(),
         sets: criteria_sets(doc),
@@ -768,10 +769,10 @@ impl OpenCADStudio {
         let h = if expanded { 330.0 } else { 100.0 };
         let left = self.grading_float_left();
         if !self.dock_ui.dock.is_placed(id) {
-            self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, left, 24.0, 760.0, h));
+            self.grading_float(id, (left, 24.0, 760.0, h));
         } else if let Some(f) = self.dock_ui.dock.float_rect(id) {
             // It does not cover the pallets docked on the left.
-            self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, f.x.max(left), f.y, f.w, f.h));
+            self.grading_float(id, (f.x.max(left), f.y, f.w, f.h));
         }
         self.dock_ui.dock.raise_float(id);
         self.dock_reveal(id);
@@ -808,9 +809,9 @@ impl OpenCADStudio {
         let h = if expanded { 330.0 } else { VOLUME_COLLAPSED_HEIGHT };
         if !self.dock_ui.dock.is_placed(id) {
             let left = self.grading_float_left();
-            self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, left, 150.0, 560.0, h));
+            self.grading_float(id, (left, 150.0, 560.0, h));
         } else if let Some(f) = self.dock_ui.dock.float_rect(id) {
-            self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, f.x, f.y, f.w, h));
+            self.grading_float(id, (f.x, f.y, f.w, h));
         }
         self.dock_ui.dock.raise_float(id);
         self.dock_reveal(id);
@@ -3072,6 +3073,27 @@ impl OpenCADStudio {
         self.show_grading_editor(PanelId::GradingEditor);
     }
 
+    /// Floats grading pallet `id` at `rect` (x, y, w, h) when no other
+    /// floating pallet shown is under it; else below them while the
+    /// workspace has room, else exactly over the first it meets: no part of
+    /// one is left peeking out behind another.
+    fn grading_float(&mut self, id: PanelId, (x, mut y, mut w, mut h): (f32, f32, f32, f32)) {
+        let others: Vec<crate::ui::dock::FloatPanel> = self.dock_ui.dock.floating.iter().filter(|f| f.id != id && self.dock_panel_visible(f.id)).copied().collect();
+        let meets = |x: f32, y: f32, w: f32, h: f32| others.iter().find(|f| f.x < x + w && x < f.x + f.w && f.y < y + h && y < f.y + f.h).copied();
+        let mut x = x;
+        let first = meets(x, y, w, h);
+        let room = self.dock_workspace_size().1;
+        while let Some(f) = meets(x, y, w, h) {
+            y = f.y + f.h + 8.0;
+            if y + h > room {
+                let f = first.unwrap_or(f);
+                (x, y, w, h) = (f.x, f.y, f.w, f.h.max(h));
+                break;
+            }
+        }
+        self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, x, y, w, h));
+    }
+
     /// Where a grading pallet first floats: right of the pallets docked on
     /// the left, so it covers none of them.
     fn grading_float_left(&self) -> f32 {
@@ -3097,8 +3119,16 @@ impl OpenCADStudio {
             _ if !dock.is_placed(id) => Some((self.grading_float_left(), 160.0, 760.0, 380.0)),
             _ => None,
         };
-        if let Some((x, y, w, h)) = rect {
-            self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, x, y, w, h));
+        match rect {
+            Some(r) if self.grading_editors_both() => {
+                self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, r.0, r.1, r.2, r.3));
+            }
+            Some(r) => self.grading_float(id, r),
+            None => {
+                if let Some(f) = self.dock_ui.dock.float_rect(id) {
+                    self.grading_float(id, (f.x, f.y, f.w, f.h));
+                }
+            }
         }
         self.dock_ui.dock.raise_float(id);
         self.dock_reveal(id);

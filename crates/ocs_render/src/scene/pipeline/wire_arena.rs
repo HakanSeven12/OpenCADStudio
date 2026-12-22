@@ -250,7 +250,7 @@ pub fn feeds_analytical_uploads(wire: &WireModel) -> bool {
 /// and upload_ellipses.
 pub fn partition_wires<'a>(
     wires: &'a [WireModel],
-    depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+    depth_map: &crate::scene::slot_table::DrawDepthMap,
 ) -> PartitionedWires<'a> {
     // Wires are independent, so partition fixed runs of them in parallel and
     // join the results in order, which keeps every list in submission order.
@@ -284,7 +284,7 @@ pub fn partition_wires<'a>(
 
 pub fn partition_run<'a>(
     wires: &'a [WireModel],
-    depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+    depth_map: &crate::scene::slot_table::DrawDepthMap,
 ) -> PartitionedWires<'a> {
     let cap = wires.len();
     let mut regular = Vec::with_capacity(cap);
@@ -391,7 +391,7 @@ pub fn split_wires(wires: &[WireModel]) -> (Vec<&WireModel>, Vec<&WireModel>) {
 ///     Surface) are excluded from `draw_depth_map`, so their fallback edge wires
 ///     get draw_depth 0.0. Two coincident opaque such wires share a z-bias and
 ///     resolve by submission order, which a tail relocation would flip.
-fn order_sensitive(wires: &[&WireModel], depth_map: &FxHashMap<u64, [f32; 2]>) -> bool {
+fn order_sensitive(wires: &[&WireModel], depth_map: &crate::scene::slot_table::DrawDepthMap) -> bool {
     wires.iter().any(|w| {
         w.color[3] < 0.999 || handle_of(w).is_none_or(|h| !depth_map.contains_key(&h.value()))
     })
@@ -797,7 +797,7 @@ impl WireArena {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         wires: &[&WireModel],
-        depth_map: &FxHashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
         const_bgl: &wgpu::BindGroupLayout,
         mesh_edge: bool,
     ) -> Option<Self> {
@@ -1043,7 +1043,7 @@ impl WireArena {
         runs: &FxHashMap<Handle, Vec<&WireModel>>,
         new_handles_are_suffix: bool,
         preserve_hidden: bool,
-        depth_map: &FxHashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
         reuse_cull: &mut Option<WireCullView>,
     ) -> bool {
         // Any slab may move, appear or go: the cull regroups them next time,
@@ -2061,7 +2061,7 @@ impl PackedWireArena {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         wires: &[&WireModel],
-        depth_map: &FxHashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
         mesh_edge: bool,
     ) -> Option<Self> {
         let packed_limit =
@@ -2171,7 +2171,7 @@ impl PackedWireArena {
         runs: &FxHashMap<Handle, Vec<&WireModel>>,
         new_handles_are_suffix: bool,
         preserve_hidden: bool,
-        depth_map: &FxHashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
         reuse_cull: &mut Option<WireCullView>,
     ) -> bool {
         // Any slab may move, appear or go: the cull regroups them next time.
@@ -2443,7 +2443,7 @@ impl PersistentWireArena {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         wires: &[&WireModel],
-        depth_map: &FxHashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
         const_bgl: Option<&wgpu::BindGroupLayout>,
         mesh_edge: bool,
     ) -> Option<Self> {
@@ -2491,7 +2491,7 @@ impl PersistentWireArena {
         runs: &FxHashMap<Handle, Vec<&WireModel>>,
         new_handles_are_suffix: bool,
         preserve_hidden: bool,
-        depth_map: &FxHashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
         reuse_cull: &mut Option<WireCullView>,
     ) -> bool {
         match &mut self.inner {
@@ -3209,7 +3209,7 @@ mod tests {
         regular_line.points.push([1.0, 1.0, 1.0]);
 
         let wires = vec![circle_preview, arc_preview, ellipse_preview, regular_line];
-        let depth_map = rustc_hash::FxHashMap::default();
+        let depth_map = crate::scene::slot_table::DrawDepthMap::default();
         let partitioned = partition_wires(&wires, &depth_map);
 
         assert_eq!(partitioned.circle_instances.len(), 2);
@@ -3279,7 +3279,7 @@ mod tests {
         arc.set_dash_pattern(1.0, [0.5, -0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
 
         let wires = vec![circle, arc];
-        let depth_map = rustc_hash::FxHashMap::default();
+        let depth_map = crate::scene::slot_table::DrawDepthMap::default();
         let partitioned = partition_wires(&wires, &depth_map);
 
         assert_eq!(
@@ -3326,7 +3326,7 @@ mod tests {
         tapered_arc.taper_widths = vec![2.0, 10.0];
 
         let wires = vec![wide_arc, tapered_arc];
-        let depth_map = rustc_hash::FxHashMap::default();
+        let depth_map = crate::scene::slot_table::DrawDepthMap::default();
         let partitioned = partition_wires(&wires, &depth_map);
 
         assert_eq!(partitioned.circle_instances.len(), 2);

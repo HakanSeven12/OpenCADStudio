@@ -844,6 +844,77 @@ fn finish_interactive_or_eval(
     }
 }
 
+static SESSION_LOAD_ALL: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+thread_local! {
+    static IN_LISP_WORKER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static REPLAYING_LOAD_ALL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static PENDING_LOAD_ALL: std::cell::RefCell<Vec<(u64, String)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+struct ReplayLoadAllGuard(bool);
+
+impl ReplayLoadAllGuard {
+    fn enter() -> Self {
+        let prev = REPLAYING_LOAD_ALL.with(|c| {
+            let p = c.get();
+            c.set(true);
+            p
+        });
+        Self(prev)
+    }
+}
+
+impl Drop for ReplayLoadAllGuard {
+    fn drop(&mut self) {
+        REPLAYING_LOAD_ALL.with(|c| c.set(self.0));
+    }
+}
+
+fn replay_load_all_file(
+    tab_id: u64,
+    key: &str,
+    env: &mut std::rc::Rc<std::cell::RefCell<Env>>,
+    bridge: &Arc<Mutex<OpenCadRustBridge>>,
+) {
+    let _guard = ReplayLoadAllGuard::enter();
+    let prev_tab = crate::context::get_active_tab_id();
+    crate::context::set_thread_tab_id(Some(tab_id));
+    lisp_cad::reactors::set_scope(tab_id);
+    lisp_cad::activex::set_scope(tab_id);
+
+    let direct = Path::new(key);
+    let code_opt = if direct.is_file() {
+        read_lsp_text(direct).ok()
+    } else {
+        resolve_lisp_script_path_for_env(key, bridge)
+            .and_then(|p| read_lsp_text(&p).ok())
+            .or_else(|| get_loaded_script(key))
+    };
+    if let Some(code) = code_opt {
+        let _ = eval_str(&code, env);
+    }
+
+    crate::context::set_thread_tab_id(Some(prev_tab));
+    lisp_cad::reactors::set_scope(prev_tab);
+    lisp_cad::activex::set_scope(prev_tab);
+}
+
+fn replay_session_load_all(
+    tab_id: u64,
+    env: &mut std::rc::Rc<std::cell::RefCell<Env>>,
+    bridge: &Arc<Mutex<OpenCadRustBridge>>,
+) {
+    let files = SESSION_LOAD_ALL
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_default();
+    for key in files {
+        replay_load_all_file(tab_id, &key, env, bridge);
+    }
+}
+
 fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
     LISP_TASK_TX.get_or_init(|| {
         let (tx, rx) = std::sync::mpsc::channel::<LispTask>();
@@ -851,10 +922,11 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
             .name("opencad-lisp-worker".into())
             .stack_size(8 * 1024 * 1024)
             .spawn(move || {
+                IN_LISP_WORKER.with(|c| c.set(true));
                 let mut tab_envs: HashMap<u64, std::rc::Rc<std::cell::RefCell<Env>>> = HashMap::new();
 
                 lisp_core::set_output_sink(Some(Box::new(|text: &str| {
-                    if !text.is_empty() {
+                    if !text.is_empty() && !REPLAYING_LOAD_ALL.with(|c| c.get()) {
                         emit_interactive_output(text);
                     }
                 })));
@@ -942,8 +1014,9 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                         let mut env = tab_envs
                             .entry(active_tab)
                             .or_insert_with(|| {
-                                let new_env = create_cad_env(tab_bridge.clone());
+                                let mut new_env = create_cad_env(tab_bridge.clone());
                                 register_cad_reflection_builtins(&mut new_env.borrow_mut(), tab_bridge.clone());
+                                replay_session_load_all(active_tab, &mut new_env, &tab_bridge);
                                 new_env
                             })
                             .clone();
@@ -1079,6 +1152,7 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                             }
                         }
                     }));
+                    let pending_loads = PENDING_LOAD_ALL.with(|q| std::mem::take(&mut *q.borrow_mut()));
                     if task_outcome.is_err() {
                         crate::context::set_worker_tx(None);
                         lisp_core::set_debug_step_mode(lisp_core::DebugStepMode::None);
@@ -1094,6 +1168,18 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                             .lock()
                             .unwrap_or_else(|e| e.into_inner())
                             .reset_stream();
+                    } else if !pending_loads.is_empty() {
+                        for (origin_tab, key) in pending_loads {
+                            for (&other_tab, other_env_rc) in &tab_envs {
+                                if other_tab != origin_tab {
+                                    let other_bridge = bridge_for_tab(other_tab);
+                                    let mut other_env = other_env_rc.clone();
+                                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                        replay_load_all_file(other_tab, &key, &mut other_env, &other_bridge);
+                                    }));
+                                }
+                            }
+                        }
                     }
                 }
             })
@@ -1308,6 +1394,56 @@ fn register_cad_reflection_builtins(env: &mut Env, bridge: Arc<Mutex<OpenCadRust
         } else {
             Err(LispError::Io(format!("Cannot load file '{}': No such file", filename)))
         }
+    });
+
+    // Host-aware VL-LOAD-ALL: loads the script into the active tab via LOAD, and propagates it to
+    // every other open tab and every future tab opened during this session.
+    let b_vl_load = bridge.clone();
+    env.def_subr("VL-LOAD-ALL", move |args, env_rc| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 (filename)",
+                actual: args.len(),
+            });
+        }
+        let filename = match &args[0] {
+            Value::Str(s) => s.clone(),
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "filename string",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        let resolved_key = resolve_lisp_script_path_for_env(&filename, &b_vl_load)
+            .map(|p| {
+                std::path::absolute(&p)
+                    .unwrap_or(p)
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .unwrap_or_else(|| filename.clone());
+
+        let load_fn = env_rc.borrow().get(&lisp_core::ast::Symbol::new("LOAD"));
+        if let Some(f) = load_fn {
+            lisp_core::eval::apply(&f, &[Value::Str(resolved_key.clone())], env_rc)?;
+        }
+
+        if IN_LISP_WORKER.with(|c| c.get()) && !REPLAYING_LOAD_ALL.with(|c| c.get()) {
+            let origin_tab = crate::context::get_active_tab_id();
+            if let Ok(mut list) = SESSION_LOAD_ALL.lock() {
+                list.retain(|x| x != &resolved_key);
+                list.push(resolved_key.clone());
+            }
+            PENDING_LOAD_ALL.with(|q| {
+                let mut q = q.borrow_mut();
+                let entry = (origin_tab, resolved_key);
+                if !q.contains(&entry) {
+                    q.push(entry);
+                }
+            });
+        }
+        Ok(Value::Nil)
     });
 }
 
@@ -4463,6 +4599,11 @@ fn apply_elist_to_entity(
                             line.end = Vector3::new(pt[0], pt[1], pt[2]);
                         }
                     }
+                    39 => {
+                        if let Some(t) = dxf_to_f64(val) {
+                            line.thickness = t;
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -4476,6 +4617,11 @@ fn apply_elist_to_entity(
                     10 => {
                         if let DxfValue::Point(pt) = val {
                             circle.center = Vector3::new(pt[0], pt[1], pt[2]);
+                        }
+                    }
+                    39 => {
+                        if let Some(t) = dxf_to_f64(val) {
+                            circle.thickness = t;
                         }
                     }
                     40 => {
@@ -4496,6 +4642,11 @@ fn apply_elist_to_entity(
                     10 => {
                         if let DxfValue::Point(pt) = val {
                             arc.center = Vector3::new(pt[0], pt[1], pt[2]);
+                        }
+                    }
+                    39 => {
+                        if let Some(t) = dxf_to_f64(val) {
+                            arc.thickness = t;
                         }
                     }
                     40 => {
@@ -4526,6 +4677,11 @@ fn apply_elist_to_entity(
                     10 => {
                         if let DxfValue::Point(pt) = val {
                             pt_ent.location = Vector3::new(pt[0], pt[1], pt[2]);
+                        }
+                    }
+                    39 => {
+                        if let Some(t) = dxf_to_f64(val) {
+                            pt_ent.thickness = t;
                         }
                     }
                     50 => {
@@ -4602,6 +4758,11 @@ fn apply_elist_to_entity(
                     38 => {
                         if let Some(elev) = dxf_to_f64(val) {
                             poly.elevation = elev;
+                        }
+                    }
+                    39 => {
+                        if let Some(t) = dxf_to_f64(val) {
+                            poly.thickness = t;
                         }
                     }
                     10 => {
@@ -8597,6 +8758,26 @@ impl CadBridge for OpenCadRustBridge {
         Some(Ok(scanner.finish()))
     }
 
+    fn active_vports(&self) -> Option<Vec<([f64; 2], [f64; 2])>> {
+        self.flush_host_writes_now();
+        with_document(|doc| {
+            doc.vports
+                .iter()
+                .filter(|vp| vp.name.eq_ignore_ascii_case("*ACTIVE"))
+                .map(|vp| {
+                    let ll = [vp.lower_left.x, vp.lower_left.y];
+                    let ur = [vp.upper_right.x, vp.upper_right.y];
+                    if (ur[0] - ll[0]).abs() < 1e-9 || (ur[1] - ll[1]).abs() < 1e-9 {
+                        ([0.0, 0.0], [1.0, 1.0])
+                    } else {
+                        (ll, ur)
+                    }
+                })
+                .collect()
+        })
+        .ok()
+    }
+
     fn tbl_search(&self, table: &str, symbol: &str) -> Option<Vec<(i16, DxfValue)>> {
         self.flush_host_writes_now();
         if table.eq_ignore_ascii_case("BLOCK") && is_layout_block(symbol) {
@@ -10054,10 +10235,18 @@ fn dxf_to_entity_shape(
         })
         .or(default_color);
 
+    let thickness39 = elist
+        .iter()
+        .rev()
+        .find_map(|(c, v)| if *c == 39 { dxf_to_f64(v) } else { None });
+
     if etype.eq_ignore_ascii_case("LINE") {
         let start = p10.unwrap_or([0.0, 0.0, 0.0]);
         let end = p11.unwrap_or([0.0, 0.0, 0.0]);
         let mut line = Line::from_coords(start[0], start[1], start[2], end[0], end[1], end[2]);
+        if let Some(t) = thickness39 {
+            line.thickness = t;
+        }
         if let Some(norm) = normalize_dxf_normal(elist) {
             line.normal = norm;
         }
@@ -10069,6 +10258,9 @@ fn dxf_to_entity_shape(
     } else if etype.eq_ignore_ascii_case("CIRCLE") {
         let center = p10.unwrap_or([0.0, 0.0, 0.0]);
         let mut circle = Circle::from_coords(center[0], center[1], center[2], radius);
+        if let Some(t) = thickness39 {
+            circle.thickness = t;
+        }
         if let Some(norm) = normalize_dxf_normal(elist) {
             circle.normal = norm;
         }
@@ -10081,6 +10273,9 @@ fn dxf_to_entity_shape(
         let pt = p10.unwrap_or([0.0, 0.0, 0.0]);
         let mut point = Point::from_coords(pt[0], pt[1], pt[2]);
         point.x_axis_angle = rotation_rad;
+        if let Some(t) = thickness39 {
+            point.thickness = t;
+        }
         if let Some(n) = elist.iter().find_map(|(c, v)| match v {
             DxfValue::Point(p) if *c == 210 => Some(*p),
             _ => None,
@@ -10103,6 +10298,9 @@ fn dxf_to_entity_shape(
             start_ang,
             end_ang,
         );
+        if let Some(t) = thickness39 {
+            arc.thickness = t;
+        }
         if let Some(norm) = normalize_dxf_normal(elist) {
             arc.normal = norm;
         }
@@ -10115,6 +10313,9 @@ fn dxf_to_entity_shape(
         let mut poly = LwPolyline::new();
         poly.is_closed = (poly_flags & 1) != 0;
         poly.elevation = elevation;
+        if let Some(t) = thickness39 {
+            poly.thickness = t;
+        }
         for (i, pt) in lw_points.iter().enumerate() {
             let mut v = LwVertex::new(Vector2::new(pt[0], pt[1]));
             if let Some(&sw) = lw_start_widths.get(i) {
@@ -10689,18 +10890,27 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
             list.insert(0, (0, DxfValue::Str("LINE".into())));
             list.push((10, DxfValue::Point([l.start.x, l.start.y, l.start.z])));
             list.push((11, DxfValue::Point([l.end.x, l.end.y, l.end.z])));
+            if l.thickness.abs() > 1e-12 {
+                list.push((39, DxfValue::Real(l.thickness)));
+            }
             list.push((210, DxfValue::Point([l.normal.x, l.normal.y, l.normal.z])));
         }
         EntityType::Circle(c) => {
             list.insert(0, (0, DxfValue::Str("CIRCLE".into())));
             list.push((10, DxfValue::Point([c.center.x, c.center.y, c.center.z])));
             list.push((40, DxfValue::Real(c.radius)));
+            if c.thickness.abs() > 1e-12 {
+                list.push((39, DxfValue::Real(c.thickness)));
+            }
             list.push((210, DxfValue::Point([c.normal.x, c.normal.y, c.normal.z])));
         }
         EntityType::Point(p) => {
             let tau = std::f64::consts::TAU;
             list.insert(0, (0, DxfValue::Str("POINT".into())));
             list.push((10, DxfValue::Point([p.location.x, p.location.y, p.location.z])));
+            if p.thickness.abs() > 1e-12 {
+                list.push((39, DxfValue::Real(p.thickness)));
+            }
             list.push((210, DxfValue::Point([p.normal.x, p.normal.y, p.normal.z])));
             list.push((50, DxfValue::Real(p.x_axis_angle.rem_euclid(tau))));
         }
@@ -10709,6 +10919,9 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
             list.insert(0, (0, DxfValue::Str("ARC".into())));
             list.push((10, DxfValue::Point([a.center.x, a.center.y, a.center.z])));
             list.push((40, DxfValue::Real(a.radius)));
+            if a.thickness.abs() > 1e-12 {
+                list.push((39, DxfValue::Real(a.thickness)));
+            }
             list.push((210, DxfValue::Point([a.normal.x, a.normal.y, a.normal.z])));
             list.push((50, DxfValue::Real(a.start_angle.rem_euclid(tau))));
             list.push((51, DxfValue::Real(a.end_angle.rem_euclid(tau))));
@@ -10720,6 +10933,9 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
                 list.push((43, DxfValue::Real(w)));
             }
             list.push((38, DxfValue::Real(p.elevation)));
+            if p.thickness.abs() > 1e-12 {
+                list.push((39, DxfValue::Real(p.thickness)));
+            }
             list.push((90, DxfValue::Int(p.vertices.len() as i64)));
             for (v, (start, end)) in p.vertices.iter().zip(polyline_width::widths(p)) {
                 list.push((10, DxfValue::Point([v.location.x, v.location.y, 0.0])));
@@ -10743,6 +10959,9 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
             list.push((72, DxfValue::Int(t.horizontal_alignment as i64)));
             let at = t.alignment_point.unwrap_or(Vector3::new(0.0, 0.0, 0.0));
             list.push((11, DxfValue::Point([at.x, at.y, at.z])));
+            if t.thickness.abs() > 1e-12 {
+                list.push((39, DxfValue::Real(t.thickness)));
+            }
             list.push((210, DxfValue::Point([t.normal.x, t.normal.y, t.normal.z])));
             list.push((73, DxfValue::Int(t.vertical_alignment as i64)));
         }
@@ -13540,7 +13759,7 @@ mod tests {
         }
     }
 
-    fn eval_on_tab(tab_id: u64, code: &str) -> Option<String> {
+    pub(super) fn eval_on_tab(tab_id: u64, code: &str) -> Option<String> {
         let (resp, rx) = std::sync::mpsc::channel();
         let (worker_tx, _) = std::sync::mpsc::channel();
         let _ = get_task_tx().send(LispTask::WithTab {
@@ -17014,6 +17233,96 @@ mod ssget_early_filter_tests {
         assert!(ok, "eval failed: {out}");
         assert!(
             out.contains("HITS=0 WALKED=1000 AFTER_DEL=999 SUBS=(\"VERTEX\" \"VERTEX\" \"SEQEND\")"),
+            "unexpected output: {out}"
+        );
+    }
+
+    #[test]
+    fn test_vl_load_all_propagates_to_open_and_future_tabs() {
+        let tab_a = 9411;
+        let tab_b = 9412;
+        let tab_c = 9413;
+        use super::tests::eval_on_tab;
+        clean_tab_state(tab_a);
+        clean_tab_state(tab_b);
+        clean_tab_state(tab_c);
+
+        // Open tab A and tab B before calling vl-load-all; leave tab C unopened until afterwards.
+        assert_eq!(eval_on_tab(tab_a, "(setq _only_tab_a 10)").as_deref(), Some("10"));
+        assert_eq!(eval_on_tab(tab_b, "(setq _only_tab_b 20)").as_deref(), Some("20"));
+
+        let path = std::env::temp_dir().join(format!(
+            "ocs_multi_tab_vl_load_all_{}.lsp",
+            std::process::id()
+        ));
+        std::fs::write(
+            &path,
+            "(setq *multi_tab_shared* 4242)\n(defun _multi_tab_add1 (n) (1+ n))\n",
+        )
+        .unwrap();
+        let abs_key = std::path::absolute(&path)
+            .unwrap_or_else(|_| path.clone())
+            .to_string_lossy()
+            .into_owned();
+        let escaped = path.to_string_lossy().replace('\\', "\\\\");
+
+        // vl-load-all returns nil (none output when quiet/nil -> "nil") and loads into tab A + already-open tab B.
+        assert_eq!(
+            eval_on_tab(tab_a, &format!(r#"(vl-load-all "{escaped}")"#)).as_deref(),
+            Some("nil")
+        );
+        assert_eq!(
+            eval_on_tab(tab_a, "(_multi_tab_add1 *multi_tab_shared*)").as_deref(),
+            Some("4243")
+        );
+        assert_eq!(
+            eval_on_tab(tab_b, "(_multi_tab_add1 *multi_tab_shared*)").as_deref(),
+            Some("4243")
+        );
+        // Tab-local variables remain isolated across tabs.
+        assert_eq!(eval_on_tab(tab_b, "_only_tab_a").as_deref(), Some("nil"));
+
+        // Opening tab C AFTER vl-load-all automatically replays the session load-all list!
+        assert_eq!(
+            eval_on_tab(tab_c, "(_multi_tab_add1 *multi_tab_shared*)").as_deref(),
+            Some("4243")
+        );
+
+        // Clean up session state and temporary file so other tests on the worker thread stay pristine.
+        if let Ok(mut list) = SESSION_LOAD_ALL.lock() {
+            list.retain(|x| x != &abs_key);
+        }
+        let _ = std::fs::remove_file(&path);
+        clean_tab_state(tab_a);
+        clean_tab_state(tab_b);
+        clean_tab_state(tab_c);
+    }
+
+    #[test]
+    fn test_common_entity_properties_roundtrip_on_real_host_line() {
+        let mut host = crate::context::DebugHost::new(None);
+        let ok = eval_lisp_expr(
+            r#"
+            (progn
+              (setq ln (entmakex '((0 . "LINE") (8 . "0") (10 0.0 0.0 0.0) (11 10.0 0.0 0.0))))
+              (setpropertyvalue ln "LinetypeScale" 2.5)
+              (setpropertyvalue ln "Lineweight" 35)
+              (setpropertyvalue ln "Thickness" 4.0)
+              (setq nrm (getpropertyvalue ln "Normal"))
+              (princ (strcat
+                "LTS=" (rtos (getpropertyvalue ln "LinetypeScale") 2 2)
+                " LW=" (itoa (getpropertyvalue ln "Lineweight"))
+                " THK=" (rtos (getpropertyvalue ln "Thickness") 2 2)
+                " VIS=" (itoa (getpropertyvalue ln "Visible"))
+                " NRM=" (itoa (length nrm)))))
+            "#,
+            &mut host,
+        );
+        let out = host.captured_output.lock().unwrap().join("");
+        assert!(ok, "eval failed: {out}");
+        assert!(
+            out.contains("LTS=2.5 LW=35 THK=4 VIS=1 NRM=3")
+                || out.contains("LTS=2.50 LW=35 THK=4.00 VIS=1 NRM=3"),
             "unexpected output: {out}"
         );
     }

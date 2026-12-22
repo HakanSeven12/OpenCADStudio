@@ -3788,10 +3788,15 @@ bg={bg_ms:.1}ms n={view_count}"
             }
 
             if self.selection_ui.selection_cycling > 0 && self.selection_ui.cycle_candidates.is_none() {
-                if let Some((_, point)) = self.status_ui.cycle_badge.filter(|&(id, point)| {
-                    id == tab.id
-                        && tab.scene.selection.borrow().input.last_move_pos == Some(point)
-                        && !tab.scene.selection.borrow().input.pointer_away
+                let cursor = {
+                    let selection = tab.scene.selection.borrow();
+                    (!selection.input.pointer_away)
+                        .then_some(selection.input.last_move_pos)
+                        .flatten()
+                };
+                if let Some(point) = cursor.filter(|&cursor| {
+                    self.status_ui.cycle_badge == Some((tab.id, cursor))
+                        || self.selection_cycle_holds(i, cursor)
                 }) {
                     let icon = iced::widget::svg::<Theme>(iced::widget::svg::Handle::from_memory(
                         include_bytes!("../../../assets/icons/status/selcycle.svg").as_slice(),
@@ -4015,7 +4020,11 @@ bg={bg_ms:.1}ms n={view_count}"
 
         if self.panels_shown.show_node_graph && !tab.is_start {
             let sections = self.graph_all_sections(i);
-            viewport_stack = viewport_stack.push(tab.graph.view(sections, self.prefs.node_graph_links));
+            viewport_stack = viewport_stack.push(tab.graph.view(
+                sections,
+                self.prefs.node_graph_links,
+                tab.active_cmd.is_some(),
+            ));
         }
 
         viewport_stack
@@ -5259,7 +5268,9 @@ impl OpenCADStudio {
         // the one full-quality frame that re-renders hatches — this tick does,
         // then the scene-render cache holds it and the subscription auto-stops.
         // Underlay rasters follow the zoom once it settles; tick until then.
-        let nav_settle = if self.tabs[self.active_tab].scene.underlay_resolution_stale() {
+        let nav_settle = if self.tabs[self.active_tab].scene.underlay_resolution_stale()
+            || self.tabs[self.active_tab].scene.reseed_waits()
+        {
             // A still view requests no frames; a timer lets the rasters catch up.
             every(std::time::Duration::from_millis(50))
                 .map(|_| Message::Tick(iced::time::Instant::now()))

@@ -3047,7 +3047,7 @@ fn trim_preview_marks_only_the_removed_part() {
     let marked = trim_removed_only(wires);
     assert_eq!(marked.len(), 1);
     assert_eq!(&*marked[0].name, "halo:trim_rm_0");
-    assert_eq!(marked[0].color, WireModel::REMOVE);
+    assert_eq!(marked[0].color, WireModel::remove());
 }
 
 /// #5359: the mark ends at the cuts, not at the last sample before them,

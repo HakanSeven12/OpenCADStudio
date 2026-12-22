@@ -144,8 +144,10 @@ self.addEventListener("fetch", (event) => {
       }
       const cached = await cache.match(request);
       const network = fetch(request)
-        .then(async (fresh) => {
-          await put(cache, request, fresh);
+        .then((fresh) => {
+          // Cached beside the page's own read, not before it: the page shows
+          // how much of the wasm has arrived.
+          event.waitUntil(put(cache, request, fresh));
           return fresh;
         })
         .catch(() => undefined);

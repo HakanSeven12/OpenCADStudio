@@ -64,6 +64,10 @@ impl OpenCADStudio {
             Some(K::GeometryCleanupSettings) => crate::t!("Geometry Cleanup Settings").into_owned(),
             Some(K::PluginManager) => crate::tr!("modal", "plugin-manager"),
             Some(K::PluginConsent) => crate::t!("Approve Native Plugins").into_owned(),
+            // Asked for with nothing newer out, it is the check's own window (#5391).
+            Some(K::UpdateNotice) if self.lifecycle.update_notice_version.is_none() => {
+                crate::tr!("modal", "check-for-updates")
+            }
             Some(K::UpdateNotice) => crate::tr!("modal", "update-available"),
             Some(K::DonationPrompt) => crate::tr!("donation", "title"),
             Some(K::LayerStateManager) => crate::tr!("modal", "layer-state-manager"),
@@ -695,7 +699,12 @@ impl OpenCADStudio {
                     crate::ui::window::update_notice::view_window(
                         latest,
                         body,
-                        self.lifecycle.update_notice_asset.is_some(),
+                        self.lifecycle.update_notice_asset.is_some()
+                            && self.lifecycle.update_progress.is_none(),
+                        self.lifecycle.update_status.as_deref().map(|line| {
+                            let percent = self.lifecycle.update_progress.as_ref();
+                            (line, percent.map(|p| p.load(std::sync::atomic::Ordering::Relaxed) as u8))
+                        }),
                         flow,
                     )
                 })

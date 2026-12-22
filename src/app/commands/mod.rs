@@ -107,6 +107,7 @@ mod fileops;
 mod group_display;
 mod hatch_dialogs;
 mod hatch_tab;
+mod image_tab;
 mod hatch_vars;
 mod modemacro;
 pub(in crate::app) use modemacro::diesel;
@@ -1688,6 +1689,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "SELECTIONCYCLING",
         "VPCONTROL",
         "OSNAPZ",
+        "PROJMODE",
         "SELECTSIMILARMODE",
         "UCSDETECT",
         "SURFACEASSOCIATIVITY",

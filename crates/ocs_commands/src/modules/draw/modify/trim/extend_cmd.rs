@@ -24,6 +24,8 @@ pub struct ExtendCommand {
     pub implied_edges: bool,
     /// Live Shift state — Shift+click trims instead of extends (#336).
     pub shift: bool,
+    /// The plane the command cuts in (PROJMODE); world XY when plain.
+    pub frame: ProjectionFrame,
     /// Cached live box preview; rebuilding extensions on every raw pointer
     /// event can stall large drawings. Final commit always recalculates.
     pub box_preview_wires: Vec<WireModel>,
@@ -93,6 +95,7 @@ impl ExtendCommand {
             selection_previous_quick: None,
             implied_edges: false,
             shift: false,
+            frame: ProjectionFrame::default(),
             box_preview_wires: Vec::new(),
             box_preview_at: None,
         };
@@ -221,43 +224,8 @@ impl CadCommand for ExtendCommand {
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
-        if let Some(result) = self.choose_mode(text) {
-            return Some(result);
-        }
-        let pick = matches!(self.mode, TrimMode::Pick);
-        match text.trim().to_uppercase().as_str() {
-            // Consumed in every step so they are never read as hex handles.
-            "B" | "BOUNDARY" | "T" | "CUTTING" | "F" | "FENCE" | "C" | "CROSSING" | "E"
-            | "EDGE"
-                if !pick =>
-            {
-                Some(CmdResult::NeedPoint)
-            }
-            "E" | "EDGE" if self.quick => Some(CmdResult::ReportError(
-                "Invalid option keyword.".to_string(),
-            )),
-            "B" | "BOUNDARY" | "T" | "CUTTING" => {
-                self.selection_previous_quick = Some(self.quick);
-                self.quick = false;
-                self.edge_set.clear();
-                self.mode = TrimMode::SelectEdges;
-                Some(CmdResult::NeedPoint)
-            }
-            "F" | "FENCE" => {
-                self.mode = TrimMode::Fence(FencePick::fence());
-                Some(CmdResult::NeedPoint)
-            }
-            "C" | "CROSSING" => {
-                self.mode = TrimMode::CrossFirst;
-                Some(CmdResult::NeedPoint)
-            }
-            "E" | "EDGE" => {
-                self.implied_edges = !self.implied_edges;
-                self.rebuild_geos();
-                Some(CmdResult::NeedPoint)
-            }
-            _ => None,
-        }
+        let result = self.local_text_input(text)?;
+        Some(self.frame.result(result))
     }
 
     fn needs_entity_pick(&self) -> bool {
@@ -265,129 +233,26 @@ impl CadCommand for ExtendCommand {
     }
 
     fn on_entity_pick(&mut self, handle: Handle, pt: DVec3) -> CmdResult {
-        if handle.is_null() {
-            return CmdResult::NeedPoint;
-        }
-        match self.mode {
-            TrimMode::SelectEdges => {
-                if let Some(pos) = self.edge_set.iter().position(|h| *h == handle) {
-                    self.edge_set.remove(pos);
-                } else {
-                    self.edge_set.push(handle);
-                }
-                CmdResult::NeedPoint
-            }
-            _ => {
-                let (px, py) = (pt.x, pt.y);
-                let new_entities = if self.shift {
-                    // Shift+click swaps to Trim for this pick (#336).
-                    if self.quick {
-                        quick_trim_at(&self.all_entities, &self.geos, handle, px, py)
-                    } else {
-                        pick_trim_at(&self.all_entities, &self.geos, handle, px, py)
-                    }
-                } else {
-                    pick_extend_at(&self.all_entities, &self.geos, handle, px, py).map(|e| vec![e])
-                };
-                if let Some(new_entities) = new_entities {
-                    // Same snapshot bookkeeping as TRIM.
-                    self.pending = vec![(handle, new_entities.clone())];
-                    CmdResult::Edit(DocumentEdit::ReplaceEntity(handle, new_entities))
-                } else {
-                    CmdResult::NeedPoint
-                }
-            }
-        }
+        let pt = self.frame.point(pt);
+        let result = self.local_entity_pick(handle, pt);
+        self.frame.result(result)
     }
 
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
-        match &mut self.mode {
-            TrimMode::Fence(pick) => {
-                pick.push([pt.x, pt.y]);
-                CmdResult::NeedPoint
-            }
-            TrimMode::QuickFence(pick) => {
-                pick.push([pt.x, pt.y]);
-                let path = pick.path();
-                self.mode = TrimMode::Pick;
-                self.fence_run(&path, None)
-            }
-            TrimMode::CrossFirst => {
-                self.mode = TrimMode::CrossSecond([pt.x, pt.y]);
-                CmdResult::NeedPoint
-            }
-            TrimMode::CrossSecond(p1) => {
-                let p1 = *p1;
-                let p2 = [pt.x, pt.y];
-                self.mode = TrimMode::Pick;
-                let rect = [p1, [p1[0], p2[1]], p2, [p2[0], p1[1]], p1];
-                let window = CrossingWindow {
-                    min: [p1[0].min(p2[0]), p1[1].min(p2[1])],
-                    max: [p1[0].max(p2[0]), p1[1].max(p2[1])],
-                };
-                self.fence_run(&rect, Some(window))
-            }
-            _ => CmdResult::NeedPoint,
-        }
+        let pt = self.frame.point(pt);
+        let result = self.local_point(pt);
+        self.frame.result(result)
     }
 
     fn on_preview_wires(&mut self, pt: DVec3) -> Vec<WireModel> {
-        match &self.mode {
-            TrimMode::Fence(pick) | TrimMode::QuickFence(pick) if !pick.is_empty() => {
-                let mut out = vec![pick.preview([pt.x, pt.y], "extend_fence")];
-                let mut fpts = pick.path();
-                fpts.push([pt.x, pt.y]);
-                out.extend(fence_result_preview(
-                    &self.all_entities,
-                    &self.entity_index,
-                    &self.geos,
-                    &fpts,
-                    None,
-                    !self.shift,
-                    self.implied_edges,
-                ));
-                out
-            }
-            TrimMode::CrossSecond(p1) => {
-                let p1 = *p1;
-                let p2 = [pt.x, pt.y];
-                let mut out = vec![crossing_box_preview(p1, p2, "extend_cross")];
-                let rect = [p1, [p1[0], p2[1]], p2, [p2[0], p1[1]], p1];
-                let window = CrossingWindow {
-                    min: [p1[0].min(p2[0]), p1[1].min(p2[1])],
-                    max: [p1[0].max(p2[0]), p1[1].max(p2[1])],
-                };
-                out.extend(fence_result_preview(
-                    &self.all_entities,
-                    &self.entity_index,
-                    &self.geos,
-                    &rect,
-                    Some(window),
-                    !self.shift,
-                    self.implied_edges,
-                ));
-                out
-            }
-            _ => Vec::new(),
-        }
+        let pt = self.frame.point(pt);
+        let wires = self.local_preview_wires(pt);
+        self.frame.wires(wires)
     }
 
     fn on_enter(&mut self) -> CmdResult {
-        match std::mem::replace(&mut self.mode, TrimMode::Pick) {
-            TrimMode::SelectEdges => {
-                self.selection_previous_quick = None;
-                self.rebuild_geos();
-                CmdResult::NeedPoint
-            }
-            TrimMode::Fence(pick) if pick.is_usable() => self.fence_run(&pick.path(), None),
-            TrimMode::Fence(_)
-            | TrimMode::QuickFence(_)
-            | TrimMode::CrossFirst
-            | TrimMode::CrossSecond(_)
-            | TrimMode::Erase
-            | TrimMode::ChooseMode => CmdResult::NeedPoint,
-            TrimMode::Pick => CmdResult::Cancel,
-        }
+        let result = self.local_enter();
+        self.frame.result(result)
     }
     fn on_escape(&mut self) -> CmdResult {
         match std::mem::replace(&mut self.mode, TrimMode::Pick) {
@@ -442,6 +307,16 @@ impl CadCommand for ExtendCommand {
     fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
         Some(self)
     }
+
+    fn cursor_constraint(&self) -> Option<&dyn crate::command::CursorConstraint> {
+        (!self.frame.is_world()).then_some(self as &dyn crate::command::CursorConstraint)
+    }
+}
+
+impl crate::command::CursorConstraint for ExtendCommand {
+    fn cursor_plane(&self) -> Option<(DVec3, DVec3)> {
+        self.frame.plane()
+    }
 }
 
 impl crate::command::PointStepDetails for ExtendCommand {
@@ -458,14 +333,7 @@ impl crate::command::ModifierKeys for ExtendCommand {
 
 impl crate::command::PreviewExtras for ExtendCommand {
     fn persistent_preview_wires(&self) -> Vec<WireModel> {
-        if !matches!(self.mode, TrimMode::SelectEdges) {
-            return Vec::new();
-        }
-        self.edge_set
-            .iter()
-            .filter_map(|handle| self.entity_index.get(&self.all_entities, *handle))
-            .flat_map(|entity| trim_edge_glow(entity, false))
-            .collect()
+        self.frame.wires(self.local_persistent_preview_wires())
     }
 }
 
@@ -493,6 +361,321 @@ impl crate::command::DocumentFeedback for ExtendCommand {
 
 impl crate::command::HoverEntity for ExtendCommand {
     fn on_hover_entity(&mut self, handle: Handle, pt: DVec3) -> Vec<WireModel> {
+        let pt = self.frame.point(pt);
+        let wires = self.local_hover_entity(handle, pt);
+        self.frame.wires(wires)
+    }
+}
+
+impl crate::command::DragSelection for ExtendCommand {
+    fn drag_selection_preview_enabled(&self) -> bool {
+        matches!(self.mode, TrimMode::Pick) && !self.shift
+    }
+    fn on_drag_selection_preview(
+        &mut self,
+        fence: &[[f64; 2]],
+        window: Option<([f64; 2], [f64; 2])>,
+        crossing: bool,
+        candidate_handles: &[Handle],
+    ) -> Option<Vec<WireModel>> {
+        // The host's live box is in world XY; a projected run shows its
+        // result on release instead.
+        if !matches!(self.mode, TrimMode::Pick)
+            || self.shift
+            || fence.len() < 2
+            || !self.frame.is_world()
+        {
+            return None;
+        }
+        // A 20 Hz geometric update keeps the live box responsive without
+        // intersecting every visible edge on each raw mouse move.
+        if self
+            .box_preview_at
+            .is_some_and(|at| at.elapsed() < std::time::Duration::from_millis(50))
+        {
+            return Some(self.box_preview_wires.clone());
+        }
+        let window = window.map(|(min, max)| CrossingWindow { min, max });
+        // The scene's interaction index has already narrowed this list to
+        // the box. A bounded preview is important with survey-size DWGs;
+        // the final commit has no such limit and processes all targets.
+        let entities: Vec<EntityType> = candidate_handles
+            .iter()
+            .take(1_000)
+            .filter_map(|&handle| self.entity_index.get(&self.all_entities, handle).cloned())
+            .collect();
+        let replacements = extend_box_pass(
+            &entities,
+            &self.entity_index,
+            &self.geos,
+            &self.edge_set,
+            fence,
+            window,
+            crossing,
+        );
+        let mut preview = Vec::new();
+        for (handle, extended) in replacements {
+            let Some(original) = self.entity_index.get(&self.all_entities, handle) else {
+                continue;
+            };
+            for entity in extended {
+                preview.extend(extend_hover_wires(
+                    original,
+                    &entity,
+                    &self.all_entities,
+                    handle,
+                    self.implied_edges,
+                ));
+            }
+        }
+        self.box_preview_wires = preview;
+        self.box_preview_at = Some(iced::time::Instant::now());
+        Some(self.box_preview_wires.clone())
+    }
+    fn on_drag_selection(
+        &mut self,
+        fence: &[[f64; 2]],
+        window: Option<([f64; 2], [f64; 2])>,
+        crossing: bool,
+    ) -> Option<CmdResult> {
+        // Never reuse throttled preview geometry for the final edit.
+        self.box_preview_wires.clear();
+        self.box_preview_at = None;
+        if fence.len() < 2 {
+            return None;
+        }
+        let window = window.map(|(min, max)| CrossingWindow { min, max });
+        match self.mode {
+            TrimMode::SelectEdges => {
+                let handles = drag_selected_handles(
+                    &self.all_entities,
+                    &self.entity_index,
+                    fence,
+                    window,
+                    crossing,
+                );
+                update_trim_edge_set(&mut self.edge_set, handles, self.shift);
+                Some(CmdResult::NeedPoint)
+            }
+            TrimMode::Pick => {
+                // Shift retains EXTEND's usual inverse TRIM gesture.
+                if self.shift {
+                    return Some(self.fence_run(fence, window));
+                }
+                let replacements = extend_box_pass(
+                    &self.all_entities,
+                    &self.entity_index,
+                    &self.geos,
+                    &self.edge_set,
+                    fence,
+                    window,
+                    crossing,
+                );
+                if replacements.is_empty() {
+                    return Some(CmdResult::NeedPoint);
+                }
+                self.pending = replacements.clone();
+                Some(CmdResult::Edit(DocumentEdit::ReplaceManyContinue(replacements)))
+            }
+            _ => None,
+        }
+    }
+    fn on_empty_pick(&mut self, pt: DVec3) -> Option<CmdResult> {
+        quick_fence_start(&mut self.mode, self.quick, self.frame.point(pt))
+    }
+    fn on_drag_selection_3d(
+        &mut self,
+        fence: &[DVec3],
+        window: Option<(DVec3, DVec3)>,
+        crossing: bool,
+        plane: crate::entities::transform::WorkingPlane,
+    ) -> Option<CmdResult> {
+        let flat: Vec<[f64; 2]> = fence
+            .iter()
+            .map(|point| self.frame.flat(*point, &plane))
+            .collect();
+        let window =
+            window.map(|(a, b)| (self.frame.flat(a, &plane), self.frame.flat(b, &plane)));
+        let result = self.on_drag_selection(&flat, window, crossing)?;
+        Some(self.frame.result(result))
+    }
+    fn accepts_drag_selection(&self) -> bool {
+        matches!(self.mode, TrimMode::Pick | TrimMode::SelectEdges)
+    }
+}
+
+// ── Autocomplete registry ─────────────────────────────────
+inventory::submit!(crate::command::CommandRegistration { names: &["EXTEND"] }); // ExtendCommand
+inventory::submit!(crate::command::CommandRegistration { names: &["TRIM"] }); // TrimCommand
+
+impl ExtendCommand {
+    fn local_entity_pick(&mut self, handle: Handle, pt: DVec3) -> CmdResult {
+        if handle.is_null() {
+            return CmdResult::NeedPoint;
+        }
+        match self.mode {
+            TrimMode::SelectEdges => {
+                if let Some(pos) = self.edge_set.iter().position(|h| *h == handle) {
+                    self.edge_set.remove(pos);
+                } else {
+                    self.edge_set.push(handle);
+                }
+                CmdResult::NeedPoint
+            }
+            _ => {
+                let (px, py) = (pt.x, pt.y);
+                let new_entities = if self.shift {
+                    // Shift+click swaps to Trim for this pick (#336).
+                    if self.quick {
+                        quick_trim_at(&self.all_entities, &self.geos, handle, px, py)
+                    } else {
+                        pick_trim_at(&self.all_entities, &self.geos, handle, px, py)
+                    }
+                } else {
+                    pick_extend_at(&self.all_entities, &self.geos, handle, px, py).map(|e| vec![e])
+                };
+                if let Some(new_entities) = new_entities {
+                    // Same snapshot bookkeeping as TRIM.
+                    self.pending = vec![(handle, new_entities.clone())];
+                    CmdResult::Edit(DocumentEdit::ReplaceEntity(handle, new_entities))
+                } else {
+                    CmdResult::NeedPoint
+                }
+            }
+        }
+    }
+
+    fn local_point(&mut self, pt: DVec3) -> CmdResult {
+        match &mut self.mode {
+            TrimMode::Fence(pick) => {
+                pick.push([pt.x, pt.y]);
+                CmdResult::NeedPoint
+            }
+            TrimMode::QuickFence(pick) => {
+                pick.push([pt.x, pt.y]);
+                let path = pick.path();
+                self.mode = TrimMode::Pick;
+                self.fence_run(&path, None)
+            }
+            TrimMode::CrossFirst => {
+                self.mode = TrimMode::CrossSecond([pt.x, pt.y]);
+                CmdResult::NeedPoint
+            }
+            TrimMode::CrossSecond(p1) => {
+                let p1 = *p1;
+                let p2 = [pt.x, pt.y];
+                self.mode = TrimMode::Pick;
+                let rect = [p1, [p1[0], p2[1]], p2, [p2[0], p1[1]], p1];
+                let window = CrossingWindow {
+                    min: [p1[0].min(p2[0]), p1[1].min(p2[1])],
+                    max: [p1[0].max(p2[0]), p1[1].max(p2[1])],
+                };
+                self.fence_run(&rect, Some(window))
+            }
+            _ => CmdResult::NeedPoint,
+        }
+    }
+
+    fn local_preview_wires(&mut self, pt: DVec3) -> Vec<WireModel> {
+        match &self.mode {
+            TrimMode::Fence(pick) | TrimMode::QuickFence(pick) if !pick.is_empty() => {
+                let mut out = vec![pick.preview([pt.x, pt.y], "extend_fence")];
+                let mut fpts = pick.path();
+                fpts.push([pt.x, pt.y]);
+                out.extend(fence_result_preview(
+                    &self.all_entities,
+                    &self.entity_index,
+                    &self.geos,
+                    &fpts,
+                    None,
+                    !self.shift,
+                    self.implied_edges,
+                ));
+                out
+            }
+            TrimMode::CrossSecond(p1) => {
+                let p1 = *p1;
+                let p2 = [pt.x, pt.y];
+                let mut out = vec![crossing_box_preview(p1, p2, "extend_cross")];
+                let rect = [p1, [p1[0], p2[1]], p2, [p2[0], p1[1]], p1];
+                let window = CrossingWindow {
+                    min: [p1[0].min(p2[0]), p1[1].min(p2[1])],
+                    max: [p1[0].max(p2[0]), p1[1].max(p2[1])],
+                };
+                out.extend(fence_result_preview(
+                    &self.all_entities,
+                    &self.entity_index,
+                    &self.geos,
+                    &rect,
+                    Some(window),
+                    !self.shift,
+                    self.implied_edges,
+                ));
+                out
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    fn local_enter(&mut self) -> CmdResult {
+        match std::mem::replace(&mut self.mode, TrimMode::Pick) {
+            TrimMode::SelectEdges => {
+                self.selection_previous_quick = None;
+                self.rebuild_geos();
+                CmdResult::NeedPoint
+            }
+            TrimMode::Fence(pick) if pick.is_usable() => self.fence_run(&pick.path(), None),
+            TrimMode::Fence(_)
+            | TrimMode::QuickFence(_)
+            | TrimMode::CrossFirst
+            | TrimMode::CrossSecond(_)
+            | TrimMode::Erase
+            | TrimMode::ChooseMode => CmdResult::NeedPoint,
+            TrimMode::Pick => CmdResult::Cancel,
+        }
+    }
+
+    fn local_text_input(&mut self, text: &str) -> Option<CmdResult> {
+        if let Some(result) = self.choose_mode(text) {
+            return Some(result);
+        }
+        let pick = matches!(self.mode, TrimMode::Pick);
+        match text.trim().to_uppercase().as_str() {
+            // Consumed in every step so they are never read as hex handles.
+            "B" | "BOUNDARY" | "T" | "CUTTING" | "F" | "FENCE" | "C" | "CROSSING" | "E"
+            | "EDGE"
+                if !pick =>
+            {
+                Some(CmdResult::NeedPoint)
+            }
+            "E" | "EDGE" if self.quick => Some(CmdResult::ReportError(
+                "Invalid option keyword.".to_string(),
+            )),
+            "B" | "BOUNDARY" | "T" | "CUTTING" => {
+                self.selection_previous_quick = Some(self.quick);
+                self.quick = false;
+                self.edge_set.clear();
+                self.mode = TrimMode::SelectEdges;
+                Some(CmdResult::NeedPoint)
+            }
+            "F" | "FENCE" => {
+                self.mode = TrimMode::Fence(FencePick::fence());
+                Some(CmdResult::NeedPoint)
+            }
+            "C" | "CROSSING" => {
+                self.mode = TrimMode::CrossFirst;
+                Some(CmdResult::NeedPoint)
+            }
+            "E" | "EDGE" => {
+                self.implied_edges = !self.implied_edges;
+                self.rebuild_geos();
+                Some(CmdResult::NeedPoint)
+            }
+            _ => None,
+        }
+    }
+
+    fn local_hover_entity(&mut self, handle: Handle, pt: DVec3) -> Vec<WireModel> {
         match self.mode {
             TrimMode::SelectEdges => {
                 let mut out: Vec<WireModel> = self
@@ -658,123 +841,15 @@ impl crate::command::HoverEntity for ExtendCommand {
         }
         vec![]
     }
-}
 
-impl crate::command::DragSelection for ExtendCommand {
-    fn drag_selection_preview_enabled(&self) -> bool {
-        matches!(self.mode, TrimMode::Pick) && !self.shift
-    }
-    fn on_drag_selection_preview(
-        &mut self,
-        fence: &[[f64; 2]],
-        window: Option<([f64; 2], [f64; 2])>,
-        crossing: bool,
-        candidate_handles: &[Handle],
-    ) -> Option<Vec<WireModel>> {
-        if !matches!(self.mode, TrimMode::Pick) || self.shift || fence.len() < 2 {
-            return None;
+    fn local_persistent_preview_wires(&self) -> Vec<WireModel> {
+        if !matches!(self.mode, TrimMode::SelectEdges) {
+            return Vec::new();
         }
-        // A 20 Hz geometric update keeps the live box responsive without
-        // intersecting every visible edge on each raw mouse move.
-        if self
-            .box_preview_at
-            .is_some_and(|at| at.elapsed() < std::time::Duration::from_millis(50))
-        {
-            return Some(self.box_preview_wires.clone());
-        }
-        let window = window.map(|(min, max)| CrossingWindow { min, max });
-        // The scene's interaction index has already narrowed this list to
-        // the box. A bounded preview is important with survey-size DWGs;
-        // the final commit has no such limit and processes all targets.
-        let entities: Vec<EntityType> = candidate_handles
+        self.edge_set
             .iter()
-            .take(1_000)
-            .filter_map(|&handle| self.entity_index.get(&self.all_entities, handle).cloned())
-            .collect();
-        let replacements = extend_box_pass(
-            &entities,
-            &self.entity_index,
-            &self.geos,
-            &self.edge_set,
-            fence,
-            window,
-            crossing,
-        );
-        let mut preview = Vec::new();
-        for (handle, extended) in replacements {
-            let Some(original) = self.entity_index.get(&self.all_entities, handle) else {
-                continue;
-            };
-            for entity in extended {
-                preview.extend(extend_hover_wires(
-                    original,
-                    &entity,
-                    &self.all_entities,
-                    handle,
-                    self.implied_edges,
-                ));
-            }
-        }
-        self.box_preview_wires = preview;
-        self.box_preview_at = Some(iced::time::Instant::now());
-        Some(self.box_preview_wires.clone())
-    }
-    fn on_drag_selection(
-        &mut self,
-        fence: &[[f64; 2]],
-        window: Option<([f64; 2], [f64; 2])>,
-        crossing: bool,
-    ) -> Option<CmdResult> {
-        // Never reuse throttled preview geometry for the final edit.
-        self.box_preview_wires.clear();
-        self.box_preview_at = None;
-        if fence.len() < 2 {
-            return None;
-        }
-        let window = window.map(|(min, max)| CrossingWindow { min, max });
-        match self.mode {
-            TrimMode::SelectEdges => {
-                let handles = drag_selected_handles(
-                    &self.all_entities,
-                    &self.entity_index,
-                    fence,
-                    window,
-                    crossing,
-                );
-                update_trim_edge_set(&mut self.edge_set, handles, self.shift);
-                Some(CmdResult::NeedPoint)
-            }
-            TrimMode::Pick => {
-                // Shift retains EXTEND's usual inverse TRIM gesture.
-                if self.shift {
-                    return Some(self.fence_run(fence, window));
-                }
-                let replacements = extend_box_pass(
-                    &self.all_entities,
-                    &self.entity_index,
-                    &self.geos,
-                    &self.edge_set,
-                    fence,
-                    window,
-                    crossing,
-                );
-                if replacements.is_empty() {
-                    return Some(CmdResult::NeedPoint);
-                }
-                self.pending = replacements.clone();
-                Some(CmdResult::Edit(DocumentEdit::ReplaceManyContinue(replacements)))
-            }
-            _ => None,
-        }
-    }
-    fn on_empty_pick(&mut self, pt: DVec3) -> Option<CmdResult> {
-        quick_fence_start(&mut self.mode, self.quick, pt)
-    }
-    fn accepts_drag_selection(&self) -> bool {
-        matches!(self.mode, TrimMode::Pick | TrimMode::SelectEdges)
+            .filter_map(|handle| self.entity_index.get(&self.all_entities, *handle))
+            .flat_map(|entity| trim_edge_glow(entity, false))
+            .collect()
     }
 }
-
-// ── Autocomplete registry ─────────────────────────────────
-inventory::submit!(crate::command::CommandRegistration { names: &["EXTEND"] }); // ExtendCommand
-inventory::submit!(crate::command::CommandRegistration { names: &["TRIM"] }); // TrimCommand

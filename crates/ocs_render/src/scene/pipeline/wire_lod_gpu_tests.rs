@@ -104,7 +104,7 @@ fn a_dense_arena_draws_its_level_with_the_arenas_constants() {
     let layout = WireConst::bind_group_layout(&device);
     let wires = std::sync::Arc::new(dense_circles(0.0));
     let refs: Vec<&WireModel> = wires.iter().collect();
-    let depths = rustc_hash::FxHashMap::default();
+    let depths = crate::scene::slot_table::DrawDepthMap::default();
     let mut arena =
         PersistentWireArena::build(&device, &queue, &refs, &depths, Some(&layout), false).unwrap();
     let (view_rot, eye) = view();
@@ -150,7 +150,7 @@ fn an_edited_object_is_drawn_from_the_arena_until_its_level_is_built_again() {
     let refs: Vec<&WireModel> = wires.iter().collect();
     // Each object has its place in the draw order: drawn from the level or
     // from the arena, the circles keep their order by depth.
-    let depths: rustc_hash::FxHashMap<u64, [f32; 2]> = (0..300u64)
+    let depths: crate::scene::slot_table::DrawDepthMap = (0..300u64)
         .map(|k| (1000 + k, [k as f32 * 1e-4, 0.0]))
         .collect();
     let mut arena =
@@ -230,7 +230,7 @@ fn a_level_built_before_an_edit_blanks_what_the_edit_changed() {
     let layout = WireConst::bind_group_layout(&device);
     let mut wires = std::sync::Arc::new(dense_circles(0.0));
     let refs: Vec<&WireModel> = wires.iter().collect();
-    let depths: rustc_hash::FxHashMap<u64, [f32; 2]> = (0..300u64)
+    let depths: crate::scene::slot_table::DrawDepthMap = (0..300u64)
         .map(|k| (1000 + k, [k as f32 * 1e-4, 0.0]))
         .collect();
     let mut arena =
@@ -328,7 +328,7 @@ fn a_level_built_before_an_object_moved_and_went_draws_none_of_it() {
     let layout = WireConst::bind_group_layout(&device);
     let mut wires = std::sync::Arc::new(dense_circles(0.0));
     let refs: Vec<&WireModel> = wires.iter().collect();
-    let depths: rustc_hash::FxHashMap<u64, [f32; 2]> = (0..300u64)
+    let depths: crate::scene::slot_table::DrawDepthMap = (0..300u64)
         .map(|k| (1000 + k, [k as f32 * 1e-4, 0.0]))
         .collect();
     let mut arena =

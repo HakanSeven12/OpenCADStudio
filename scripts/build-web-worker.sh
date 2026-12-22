@@ -14,6 +14,14 @@ wasm-bindgen \
   --out-name ocs_web_worker \
   "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/release/ocs_web_worker.wasm"
 
+# Trunk writes the wasm's size from before wasm-opt; the loading screen's
+# percent is measured against it, so give it the size that is served.
+for wasm in "$staging"/OpenCADStudio-*_bg.wasm; do
+  size=$(($(wc -c < "$wasm")))
+  sed -i.bak "s|\($(basename "$wasm")', \)[0-9]*,|\1$size,|" "$staging/index.html"
+  rm "$staging/index.html.bak"
+done
+
 # Stamp the SHA-256 hash of Trunk's generated inline module bootstrapper into
 # the app shell's Content-Security-Policy meta tag.
 if command -v python3 >/dev/null 2>&1; then

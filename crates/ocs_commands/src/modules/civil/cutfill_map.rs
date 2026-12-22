@@ -964,7 +964,7 @@ fn legend(r: &Request, bands: &Bands, q: &Quantities, settings: &TextSettings, r
     }
     if r.colors == Scheme::MountainDepth && !shown.is_empty() {
         let mut edge = LwPolyline::new();
-        edge.vertices = [(0.0, top + row), (width, top + row), (width, floor + row), (0.0, floor + row)].iter().map(|&(x, y)| LwVertex::new(Vector2::new(at[0] + x, y))).collect();
+        edge.vertices = [(0.0, top + row), (width, top + row), (width, floor), (0.0, floor)].iter().map(|&(x, y)| LwVertex::new(Vector2::new(at[0] + x, y))).collect();
         edge.is_closed = true;
         boxes.push(EntityType::LwPolyline(edge));
     }

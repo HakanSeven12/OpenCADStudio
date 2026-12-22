@@ -411,8 +411,15 @@ fn the_legend_and_labels_follow_the_colours() {
     let map = drawn(line, 1.0);
     let swatches: Vec<Color> = map.entities.iter().filter_map(|(_, e)| if let EntityType::Solid(s) = e { Some(s.common.color) } else { None }).collect();
     assert!(swatches.contains(&Color::Rgb { r: 255, g: 255, b: 255 }) && swatches.contains(&Color::Rgb { r: 200, g: 200, b: 200 }), "{swatches:?}");
-    // The white swatch has an edge round the bar.
-    assert_eq!(map.entities.iter().filter(|(l, e)| *l == LAYER_LEGEND && matches!(e, EntityType::LwPolyline(_))).count(), 1);
+    // The white swatch has an edge round the whole bar.
+    let edges: Vec<&LwPolyline> = map.entities.iter().filter_map(|(l, e)| match e {
+        EntityType::LwPolyline(p) if *l == LAYER_LEGEND => Some(p),
+        _ => None,
+    }).collect();
+    let [edge] = edges.as_slice() else { panic!("{} edges", edges.len()) };
+    let corners: Vec<f64> = map.entities.iter().filter_map(|(_, e)| if let EntityType::Solid(s) = e { Some([s.first_corner.y, s.third_corner.y]) } else { None }).flatten().collect();
+    let (low, high) = (corners.iter().copied().fold(f64::INFINITY, f64::min), corners.iter().copied().fold(f64::NEG_INFINITY, f64::max));
+    assert!(edge.vertices.iter().all(|v| (v.location.y - low).abs() < 1e-9 || (v.location.y - high).abs() < 1e-9), "{low} {high}");
     // No label is white or too dark to read.
     for (_, e) in map.entities.iter().filter(|(l, _)| *l == LAYER_LABELS) {
         let Color::Rgb { r, g, b } = e.common().color else { panic!("{:?}", e.common().color) };

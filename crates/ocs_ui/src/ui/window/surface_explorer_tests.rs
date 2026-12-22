@@ -122,7 +122,7 @@ fn the_list_and_its_menu_draw() {
     p.set_rows(7, 3, rows, p.surfaces.clone());
     let mut ui = Simulator::with_size(iced::Settings::default(), (360.0, 900.0), view(&p, 7, 360.0, chrome()));
     assert!(ui.find("Pickup (off)").is_ok());
-    assert!(ui.find(crate::t!("Composite: Lowest").as_ref()).is_ok());
+    assert!(ui.find(kind_text(Some(Kind::Composite(Method::Lowest)))).is_ok());
     assert!(ui.find("200 triangles, area 400.0, levels 9.000 to 10.000 · Up to date").is_ok());
     assert!(ui.find(crate::t!("Zoom to").as_ref()).is_err());
     drop(ui);

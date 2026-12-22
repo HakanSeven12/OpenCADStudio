@@ -8535,6 +8535,14 @@ dgn-import =
     .nothing-to-import = The DGN model has nothing that can be imported.
 
 ifc2plan =
+    .section = Leikkaus
+    .elevation = Julkisivu
+    .offset-label = Etäisyys keskeltä
+    .orientation = Katselusuunta
+    .reverse = Käännä suunta
+    .looking = Suunta
+    .top-view = Ylänäkymä · kierrä vetämällä nuolia
+    .vertical-origin = Lisäyspiste on keskiakselilla tasolla Z = 0. XREF on käytettävissä vain pohjapiirroksissa.
     .rotation-hint = Positiivinen kulma kiertää vastapäivään lisäyspisteen ympäri.
     .invalid-rotation = Anna kelvollinen kiertokulma asteina.
     .block-label = Lohko
@@ -8570,7 +8578,7 @@ ifc2plan =
     .geometry-warning = Geometry warning. You can still create a plan. Check the geometry; details are in the command history.
     .reference-files = CAD and IFC files
     .web-source-registered = IFC-lähde "{ $name }" annettu. Päivitä sen viittaukset suorittamalla XRELOAD.
-    .title = IFC-pohjapiirros
+    .title = Lisää IFC
     .choose-file = Valitse toinen IFC-tiedosto…
     .choose-storey = Valitse viitetaso
     .storey = Viitetaso

@@ -8537,6 +8537,14 @@ dgn-import =
     .nothing-to-import = The DGN model has nothing that can be imported.
 
 ifc2plan =
+    .section = 단면도
+    .elevation = 입면도
+    .offset-label = 중심에서의 거리
+    .orientation = 보기 방향
+    .reverse = 방향 반전
+    .looking = 시선 방향
+    .top-view = 평면 보기 · 화살표를 끌어 회전
+    .vertical-origin = 삽입점은 중심축의 Z = 0 위치에 있습니다. XREF는 평면도에서만 사용할 수 있습니다.
     .rotation-hint = 양의 각도는 삽입점을 중심으로 시계 반대 방향으로 회전합니다.
     .invalid-rotation = 유효한 회전 각도를 도 단위로 입력하세요.
     .block-label = 블록
@@ -8572,7 +8580,7 @@ ifc2plan =
     .geometry-warning = Geometry warning. You can still create a plan. Check the geometry; details are in the command history.
     .reference-files = CAD and IFC files
     .web-source-registered = IFC 원본 "{ $name }"이(가) 제공되었습니다. 참조를 업데이트하려면 XRELOAD를 실행하십시오.
-    .title = IFC 평면도
+    .title = IFC 삽입
     .choose-file = 다른 IFC 파일 선택…
     .choose-storey = 기준 레벨을 선택하세요
     .storey = 기준 레벨

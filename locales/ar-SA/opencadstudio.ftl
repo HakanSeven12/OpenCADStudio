@@ -8554,6 +8554,14 @@ dgn-import =
     .nothing-to-import = The DGN model has nothing that can be imported.
 
 ifc2plan =
+    .section = قطاع
+    .elevation = واجهة
+    .offset-label = الإزاحة عن المركز
+    .orientation = اتجاه النظر
+    .reverse = عكس
+    .looking = النظر باتجاه
+    .top-view = مسقط علوي · اسحب الأسهم للتدوير
+    .vertical-origin = نقطة الإدراج على المحور الأوسط عند Z = 0. يتوفر XREF للمساقط الأفقية فقط.
     .rotation-hint = تدور الزوايا الموجبة عكس عقارب الساعة حول نقطة الإدراج.
     .invalid-rotation = أدخل زاوية دوران صالحة بالدرجات.
     .block-label = كتلة
@@ -8589,7 +8597,7 @@ ifc2plan =
     .geometry-warning = Geometry warning. You can still create a plan. Check the geometry; details are in the command history.
     .reference-files = CAD and IFC files
     .web-source-registered = تم توفير مصدر IFC "{ $name }". شغّل XRELOAD لتحديث مراجعه.
-    .title = مخطط طابق IFC
+    .title = إدراج IFC
     .choose-file = اختيار ملف IFC آخر…
     .choose-storey = اختر منسوبًا مرجعيًا
     .storey = المنسوب المرجعي

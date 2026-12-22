@@ -8457,6 +8457,14 @@ dgn-import =
     .nothing-to-import = DGN modelinde içe aktarılabilecek bir şey yok.
 
 ifc2plan =
+    .section = Kesit
+    .elevation = Cephe
+    .offset-label = Merkezden uzaklık
+    .orientation = Bakış yönü
+    .reverse = Ters çevir
+    .looking = Bakış doğrultusu
+    .top-view = Üst görünüş · döndürmek için okları sürükleyin
+    .vertical-origin = Ekleme noktası orta eksende Z = 0 konumundadır. XREF yalnızca kat planlarında kullanılabilir.
     .rotation-hint = Pozitif açılar, ekleme noktası etrafında saat yönünün tersine döndürür.
     .invalid-rotation = Derece cinsinden geçerli bir döndürme açısı girin.
     .block-label = Blok
@@ -8492,7 +8500,7 @@ ifc2plan =
     .geometry-warning = Geometri uyarısı. Planı yine de oluşturabilirsiniz. Geometriyi kontrol edin; ayrıntılar komut geçmişinde.
     .reference-files = CAD and IFC files
     .web-source-registered = IFC kaynağı "{ $name }" sağlandı. Referanslarını güncellemek için XRELOAD komutunu çalıştırın.
-    .title = IFC Kat Planı
+    .title = IFC ekle
     .choose-file = Başka bir IFC dosyası seç…
     .choose-storey = Bir referans seviyesi seçin
     .storey = Referans seviyesi

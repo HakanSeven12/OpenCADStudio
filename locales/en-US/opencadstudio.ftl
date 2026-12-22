@@ -8539,6 +8539,14 @@ dgn-import =
     .nothing-to-import = The DGN model has nothing that can be imported.
 
 ifc2plan =
+    .section = Section
+    .elevation = Elevation
+    .offset-label = Offset from centre
+    .orientation = View direction
+    .reverse = Reverse
+    .looking = Looking along
+    .top-view = Top view · drag arrows to rotate
+    .vertical-origin = Insertion on the centre axis at Z = 0. XREF is available for floor plans only.
     .rotation-hint = Positive angles rotate counterclockwise about the insertion point.
     .invalid-rotation = Enter a valid rotation angle in degrees.
     .block-label = Block
@@ -8572,7 +8580,7 @@ ifc2plan =
     .loose = Loose objects
     .check-values = Check the lengths and insertion point.
     .geometry-warning = Geometry warning. You can still create a plan. Check the geometry; details are in the command history.
-    .title = IFC Floor Plan
+    .title = Insert IFC
     .reference-files = CAD and IFC files
     .web-source-registered = IFC source "{ $name }" supplied. Run XRELOAD to update its references.
     .choose-file = Choose Another IFC…

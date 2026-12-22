@@ -8536,6 +8536,14 @@ dgn-import =
     .nothing-to-import = The DGN model has nothing that can be imported.
 
 ifc2plan =
+    .section = Schnitt
+    .elevation = Ansicht
+    .offset-label = Abstand von der Mitte
+    .orientation = Blickrichtung
+    .reverse = Umkehren
+    .looking = Blick entlang
+    .top-view = Draufsicht · zum Drehen Pfeile ziehen
+    .vertical-origin = Einfügepunkt auf der Mittelachse bei Z = 0. XREF ist nur für Grundrisse verfügbar.
     .rotation-hint = Positive Winkel drehen gegen den Uhrzeigersinn um den Einfügepunkt.
     .invalid-rotation = Geben Sie einen gültigen Drehwinkel in Grad ein.
     .block-label = Block
@@ -8571,7 +8579,7 @@ ifc2plan =
     .geometry-warning = Geometry warning. You can still create a plan. Check the geometry; details are in the command history.
     .reference-files = CAD and IFC files
     .web-source-registered = IFC-Quelle "{ $name }" bereitgestellt. Führen Sie XRELOAD aus, um ihre Referenzen zu aktualisieren.
-    .title = IFC-Grundriss
+    .title = IFC einfügen
     .choose-file = Andere IFC-Datei auswählen…
     .choose-storey = Bezugsebene auswählen
     .storey = Bezugsebene

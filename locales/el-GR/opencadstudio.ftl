@@ -8538,6 +8538,14 @@ dgn-import =
     .nothing-to-import = The DGN model has nothing that can be imported.
 
 ifc2plan =
+    .section = Τομή
+    .elevation = Όψη
+    .offset-label = Απόσταση από το κέντρο
+    .orientation = Κατεύθυνση θέασης
+    .reverse = Αντιστροφή
+    .looking = Θέαση προς
+    .top-view = Κάτοψη · σύρετε τα βέλη για περιστροφή
+    .vertical-origin = Το σημείο εισαγωγής βρίσκεται στον κεντρικό άξονα στο Z = 0. Το XREF διατίθεται μόνο για κατόψεις.
     .rotation-hint = Οι θετικές γωνίες περιστρέφουν αριστερόστροφα γύρω από το σημείο εισαγωγής.
     .invalid-rotation = Εισαγάγετε έγκυρη γωνία περιστροφής σε μοίρες.
     .block-label = Μπλοκ
@@ -8573,7 +8581,7 @@ ifc2plan =
     .geometry-warning = Geometry warning. You can still create a plan. Check the geometry; details are in the command history.
     .reference-files = CAD and IFC files
     .web-source-registered = Η πηγή IFC "{ $name }" παρέχεται. Εκτελέστε XRELOAD για να ενημερώσετε τις αναφορές της.
-    .title = Κάτοψη IFC
+    .title = Εισαγωγή IFC
     .choose-file = Επιλογή άλλου αρχείου IFC…
     .choose-storey = Επιλέξτε στάθμη αναφοράς
     .storey = Στάθμη αναφοράς

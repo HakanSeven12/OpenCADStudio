@@ -8539,6 +8539,14 @@ dgn-import =
     .nothing-to-import = The DGN model has nothing that can be imported.
 
 ifc2plan =
+    .section = ຮູບຕັດ
+    .elevation = ຮູບດ້ານ
+    .offset-label = ໄລຍະຈາກຈຸດກາງ
+    .orientation = ທິດທາງການເບິ່ງ
+    .reverse = ກັບທິດ
+    .looking = ເບິ່ງໄປທາງ
+    .top-view = ມຸມເບິ່ງຈາກເທິງ · ລາກລູກສອນເພື່ອໝຸນ
+    .vertical-origin = ຈຸດແຊກຢູ່ເທິງແກນກາງທີ່ Z = 0. XREF ໃຊ້ໄດ້ສະເພາະກັບແຜນຜັງຊັ້ນ.
     .rotation-hint = ມຸມບວກໝຸນທວນເຂັມໂມງອ້ອມຈຸດແຊກ.
     .invalid-rotation = ປ້ອນມຸມໝຸນທີ່ຖືກຕ້ອງເປັນອົງສາ.
     .block-label = ບລັອກ
@@ -8574,7 +8582,7 @@ ifc2plan =
     .geometry-warning = Geometry warning. You can still create a plan. Check the geometry; details are in the command history.
     .reference-files = CAD and IFC files
     .web-source-registered = ໄດ້ສະໜອງແຫຼ່ງ IFC "{ $name }" ແລ້ວ. ເອີ້ນໃຊ້ XRELOAD ເພື່ອອັບເດດການອ້າງອີງຂອງມັນ.
-    .title = ແຜນຜັງຊັ້ນ IFC
+    .title = ແຊກ IFC
     .choose-file = ເລືອກໄຟລ໌ IFC ອື່ນ…
     .choose-storey = ເລືອກລະດັບອ້າງອີງ
     .storey = ລະດັບອ້າງອີງ

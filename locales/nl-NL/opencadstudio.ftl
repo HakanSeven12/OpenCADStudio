@@ -8536,6 +8536,14 @@ dgn-import =
     .nothing-to-import = The DGN model has nothing that can be imported.
 
 ifc2plan =
+    .section = Doorsnede
+    .elevation = Gevel
+    .offset-label = Snijlijn vanaf midden
+    .orientation = Kijkrichting
+    .reverse = Omkeren
+    .looking = Kijkt naar
+    .top-view = Bovenaanzicht · sleep de pijlen
+    .vertical-origin = Invoegpunt op de middenas bij Z = 0. XREF is alleen beschikbaar voor plattegronden.
     .rotation-hint = Positief draait linksom rond het invoegpunt.
     .invalid-rotation = Vul een geldige rotatiehoek in graden in.
     .block-label = Blok
@@ -8569,7 +8577,7 @@ ifc2plan =
     .loose = Losse CAD-objecten
     .check-values = Controleer de lengtes en het invoegpunt.
     .geometry-warning = Geometriewaarschuwing. Je kunt een plattegrond maken. Controleer de geometrie; details staan in de commandogeschiedenis.
-    .title = IFC-plattegrond
+    .title = IFC invoegen
     .reference-files = CAD- en IFC-bestanden
     .web-source-registered = IFC-bronbestand "{ $name }" beschikbaar. Voer XRELOAD uit om de verwijzingen bij te werken.
     .choose-file = Ander IFC-bestand…

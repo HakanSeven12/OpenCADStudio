@@ -8541,6 +8541,14 @@ dgn-import =
     .nothing-to-import = Model DGN neobsahuje nic, co by bylo možné importovat.
 
 ifc2plan =
+    .section = Řez
+    .elevation = Pohled
+    .offset-label = Odsazení od středu
+    .orientation = Směr pohledu
+    .reverse = Obrátit
+    .looking = Pohled ve směru
+    .top-view = Pohled shora · tažením šipek otočíte směr
+    .vertical-origin = Bod vložení leží na středové ose v Z = 0. XREF je k dispozici pouze pro půdorysy.
     .rotation-hint = Kladný úhel otáčí kolem bodu vložení proti směru hodinových ručiček.
     .invalid-rotation = Zadejte platný úhel otočení ve stupních.
     .block-label = Blok
@@ -8576,7 +8584,7 @@ ifc2plan =
     .geometry-warning = Geometry warning. You can still create a plan. Check the geometry; details are in the command history.
     .reference-files = CAD and IFC files
     .web-source-registered = Zdroj IFC "{ $name }" byl dodán. Spusťte XRELOAD pro aktualizaci jeho referencí.
-    .title = Půdorys z IFC
+    .title = Vložit IFC
     .choose-file = Vybrat jiný soubor IFC…
     .choose-storey = Vyberte referenční úroveň
     .storey = Referenční úroveň

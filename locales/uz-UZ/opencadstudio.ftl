@@ -8539,6 +8539,14 @@ dgn-import =
     .nothing-to-import = DGN modelida import qilinadigan heç narsa yöq.
 
 ifc2plan =
+    .section = Kesim
+    .elevation = Fasad
+    .offset-label = Markazdan siljish
+    .orientation = Qarash yo‘nalishi
+    .reverse = Teskariga o‘girish
+    .looking = Qarash vektori
+    .top-view = Yuqoridan ko‘rinish · burish uchun strelkalarni torting
+    .vertical-origin = Kiritish nuqtasi markaziy o‘qda Z = 0 da joylashgan. XREF faqat qavat rejalari uchun mavjud.
     .rotation-hint = Musbat burchak kiritish nuqtasi atrofida soat miliga teskari yo‘nalishda aylantiradi.
     .invalid-rotation = Yaroqli burilish burchagini darajalarda kiriting.
     .block-label = Blok
@@ -8574,7 +8582,7 @@ ifc2plan =
     .geometry-warning = Geometriya ogohlantirişi. Şunda ham reja yaratişingiz mumkin. Geometriyani tekşiring; tafsilotlar buyruqlar tarixida.
     .reference-files = CAD va IFC fayllari
     .web-source-registered = "{ $name }" IFC manbasi taqdim etildi. Uning havolalarini yangilash uchun XRELOAD ni ishga tushiring.
-    .title = IFC qavat rejasi
+    .title = IFC kiritish
     .choose-file = Boşqa IFC tanlaş…
     .choose-storey = Tayanch sathini tanlang
     .storey = Tayanch sathi

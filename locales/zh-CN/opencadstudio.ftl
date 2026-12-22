@@ -8510,6 +8510,14 @@ dgn-import =
     .nothing-to-import = 该 DGN 模型没有可导入的内容。
 
 ifc2plan =
+    .section = 剖面图
+    .elevation = 立面图
+    .offset-label = 距中心的偏移量
+    .orientation = 观察方向
+    .reverse = 反向
+    .looking = 视线方向
+    .top-view = 俯视图 · 拖动箭头旋转
+    .vertical-origin = 插入点位于中心轴上，Z = 0。仅平面图支持 XREF。
     .rotation-hint = 正角度以插入点为中心逆时针旋转。
     .invalid-rotation = 请输入有效的旋转角度（度）。
     .block-label = 块
@@ -8545,7 +8553,7 @@ ifc2plan =
     .geometry-warning = Geometry warning. You can still create a plan. Check the geometry; details are in the command history.
     .reference-files = CAD 和 IFC 文件
     .web-source-registered = 已提供 IFC 源“{ $name }”。运行 XRELOAD 以更新其参照。
-    .title = IFC 楼层平面图
+    .title = 插入 IFC
     .choose-file = 选择其他 IFC 文件…
     .choose-storey = 选择参照标高
     .storey = 参照标高

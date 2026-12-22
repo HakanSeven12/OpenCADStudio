@@ -201,9 +201,17 @@ impl TextSet {
                 return Arc::clone(previous);
             }
         }
-        let chunks: Vec<(Range<usize>, Option<Arc<TextChunk>>)> = ranges(&starts, wires.len())
-            .zip(kept.into_iter().chain(std::iter::repeat(None)))
-            .collect();
+        let mut chunks: Vec<(Range<usize>, Option<Arc<TextChunk>>)> = Vec::new();
+        let held = kept.len();
+        let kept = kept.into_iter().chain(std::iter::repeat(None));
+        for (index, (range, kept)) in ranges(&starts, wires.len()).zip(kept).enumerate() {
+            if index < held && kept.is_none() {
+                chunks.extend(cut_grown(range, &shown).into_iter().map(|part| (part, None)));
+            } else {
+                chunks.push((range, kept));
+            }
+        }
+        let starts = chunks.iter().map(|(range, _)| range.start).collect();
         let chunks = chunks
             .into_par_iter()
             .map(|(range, kept)| {
@@ -252,6 +260,21 @@ fn ranges(starts: &[usize], end: usize) -> impl Iterator<Item = Range<usize>> + 
         .copied()
         .zip(ends)
         .map(|(start, end)| start..end)
+}
+
+/// The wires of a chunk that is made again, cut anew when texts edited in
+/// place have grown it to twice its size.
+fn cut_grown<'a, W: Iterator<Item = &'a WireModel>>(
+    range: Range<usize>,
+    shown: &(impl Fn(Range<usize>) -> W + Sync),
+) -> Vec<Range<usize>> {
+    let corners: usize = shown(range.clone()).map(|wire| wire.text_verts.len()).sum();
+    if corners < 2 * CHUNK_CORNERS {
+        return vec![range];
+    }
+    let mut starts = Vec::new();
+    cut(&mut starts, range.start, range.end, shown);
+    ranges(&starts, range.end).collect()
 }
 
 /// Cut the wires from `start` to `end` into chunks.

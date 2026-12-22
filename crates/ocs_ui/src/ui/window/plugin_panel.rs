@@ -2173,8 +2173,7 @@ pub enum PluginPanelMsg {
     /// control.
     Date(String, String, crate::ui::window::date_field::DateMsg),
     TableCellChange(String, String, usize, usize, String),
-    /// Set every row of a table column to one cell's value (right-click on
-    /// the cell): panel, table, row, column.
+    /// Copy a cell to its whole column from the context menu: panel, table, row, column.
     TableFillColumn(String, String, usize, usize),
     TableAddRow(String, String),
     TableRemoveRow(String, String, usize),

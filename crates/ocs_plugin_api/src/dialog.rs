@@ -502,8 +502,8 @@ pub enum DialogControl {
     },
     /// A [`DialogControl::Table`] whose columns each have a kind (API v55):
     /// free text, read-only, or one of a fixed list of values picked from a
-    /// dropdown. Right-clicking an editable cell sets every row of its
-    /// column to that cell's value. Appended at the wire tail (tag 24): a
+    /// dropdown. Right-click an editable cell and choose "Copy to the whole
+    /// column" to fill it with that value. Appended at the wire tail (tag 24): a
     /// v54 host cannot decode it, so a plugin that sends it declares v55.
     /// Its value is a [`DialogValue::Table`], as for a `Table`; a read-only
     /// cell comes back as it was sent. Its rows report presses as a

@@ -131,17 +131,17 @@ impl OpenCADStudio {
                 let checked = self.pallet_menu_entries(side, tab);
                 let (_, plus_top) = self.dock_strip_layout(side);
                 let items = dock_edge_menu_items(side, &checked, self.dock_ui.dock.strip_names);
-                let menu_w = crate::ui::kit::menu::width(&items);
+                let (ww, wh) = self.dock_workspace_size();
+                let menu_w = crate::ui::kit::menu::popup_width(&items, wh);
                 let strip = crate::ui::dock::DOCK_STRIP_W;
                 let gap = crate::ui::style::kit_metrics::TOOL_GAP;
                 let x = match side {
                     crate::app::config::DockSide::Left => strip + gap,
                     crate::app::config::DockSide::Right => {
-                        self.dock_workspace_size().0 - strip - menu_w - gap
+                        ww - strip - menu_w - gap
                     }
                 };
                 let menu_h = crate::ui::kit::menu::height(&items);
-                let (ww, wh) = self.dock_workspace_size();
                 let y = crate::ui::dock::strip_menu_top(
                     self.dock_ui.dock_edge_menu_y.unwrap_or(plus_top),
                     menu_h,

@@ -2602,7 +2602,7 @@ fn elevation_body<'a>(state: &'a ElevationEditor, rows: Vec<ElevationRow>, heigh
         mark(PointKind::Point),
         small(t!("Elevation point").into_owned()),
         mark(PointKind::Turn),
-        small(t!("Cut/fill turn (read only)").into_owned()).style(muted_style),
+        small(t!("Cut/fill turn (elevation read only)").into_owned()).style(muted_style),
         Space::new().width(Fill),
         small(crate::tf!("{} rows selected", count).into_owned()).style(muted_style),
     ]

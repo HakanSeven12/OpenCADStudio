@@ -13641,7 +13641,7 @@ grading-cmd =
     .gr-select-surface = Select surface:
     .gr-select-a-grading-criteria = Select a Grading Criteria
     .gr-the-transition-s-end-takes-this-criteria-s-values = The transition's end takes this criteria's values.
-    .gr-cut-fill-turn-read-only = Cut/fill turn (read only)
+    .gr-cut-fill-turn-elevation-read-only = Cut/fill turn (elevation read only)
     .gr-rows-selected = __ocs_fmt_0__ rows selected
 
 ui-text =

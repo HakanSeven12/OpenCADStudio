@@ -253,6 +253,12 @@ impl OpenCADStudio {
             self.push_undo_snapshot(i, "SYSVAR");
             let mut applied = serde_json::Map::new();
             for (name, value) in set {
+                if name.eq_ignore_ascii_case("layoutcreateviewport") {
+                    // A profile switch, as the command sets it: not drawing state.
+                    self.set_layout_create_viewport(switch_value(value).unwrap_or(true));
+                    applied.insert(name.to_ascii_lowercase(), value.clone());
+                    continue;
+                }
                 if name.eq_ignore_ascii_case("clayer") {
                     let layer = value
                         .as_str()
@@ -309,7 +315,9 @@ impl OpenCADStudio {
         Ok(Task::none())
     }
 
-    /// `layout_create` — add a layout with the default A4 page setup.
+    /// `layout_create` — add a layout with the default A4 page setup and,
+    /// unless `viewport` is false (default: LAYOUTCREATEVIEWPORT), its
+    /// first viewport onto the model.
     pub(super) fn control_layout_create(&mut self, req: &Value) -> Result<Task<Message>, Value> {
         let name = validated_layout_name(string(req, "name")?)?;
         let i = self.active_tab;
@@ -352,7 +360,11 @@ impl OpenCADStudio {
             }
         }
         self.tabs[i].scene.ensure_sheet_viewport(&name);
-        self.tabs[i].scene.initialize_layout_default_viewport(&name);
+        let scene = &mut self.tabs[i].scene;
+        let create_viewport = scene.layout_setup.create_viewport;
+        scene.layout_setup.create_viewport = req["viewport"].as_bool().unwrap_or(create_viewport);
+        scene.initialize_layout_default_viewport(&name);
+        scene.layout_setup.create_viewport = create_viewport;
         self.tabs[i].dirty = true;
         let layouts = self.tabs[i].scene.layout_names();
         self.set_control_result(json!({ "layout": name, "layouts": layouts }));
@@ -1093,7 +1105,7 @@ impl OpenCADStudio {
             scene.rebuild_derived_caches();
         }
         crate::app::style_ops::ensure_standard_styles(&mut self.tabs[i].scene.session.document);
-        self.tabs[i].adopt_active_ucs_from_header();
+        self.tabs[i].adopt_saved_ucs_on_open();
         // The template's saved view and its grid/snap state, as an opened
         // drawing gets them (#2198).
         self.tabs[i].scene.restore_saved_camera();
@@ -1219,6 +1231,7 @@ const READABLE_SYSVARS: &[&str] = &[
     "extmin",
     "filletrad",
     "insunits",
+    "layoutcreateviewport",
     "orthomode",
     "attdia",
     "attreq",
@@ -1271,6 +1284,7 @@ fn read_sysvar(scene: &crate::scene::Scene, name: &str, selection_cycling: i16) 
         "dimscale" => json!(header.dim_scale),
         "psltscale" => json!(i16::from(header.paper_space_linetype_scaling)),
         "selectioncycling" => json!(selection_cycling),
+        "layoutcreateviewport" => json!(i16::from(scene.layout_setup.create_viewport)),
         "msltscale" => json!(i16::from(scene.model_linetype_scaling())),
         "osmode" => json!(header.object_snap_mode),
         "clayer" => json!(header.current_layer_name),
@@ -1319,6 +1333,9 @@ fn read_sysvar(scene: &crate::scene::Scene, name: &str, selection_cycling: i16) 
 fn validate_sysvar(document: &document::Document, name: &str, value: &Value) -> Result<(), Value> {
     let failure = |message: &str| crate::app::control::failure("invalid_sysvar_value", message);
     match name.to_ascii_lowercase().as_str() {
+        "layoutcreateviewport" => {
+            switch_value(value).ok_or_else(|| failure("layoutcreateviewport needs 0 or 1"))?;
+        }
         "ltscale" => {
             positive(value, "ltscale", failure)?;
         }
@@ -1379,7 +1396,7 @@ fn validate_sysvar(document: &document::Document, name: &str, value: &Value) -> 
                 "unknown_sysvar",
                 format!(
                     "System variable '{other}' is read-only or unknown. Writable: {}",
-                    "celtscale, clayer, ctextstyle, filletrad, insunits, ltscale, mirrtext, osmode, pdmode, pdsize, textsize"
+                    "celtscale, clayer, ctextstyle, filletrad, insunits, layoutcreateviewport, ltscale, mirrtext, osmode, pdmode, pdsize, textsize"
                 ),
             ))
         }
@@ -1463,12 +1480,21 @@ fn set_sysvar(document: &mut document::Document, name: &str, value: &Value) -> R
                 "unknown_sysvar",
                 format!(
                     "System variable '{other}' is read-only or unknown. Writable: {}",
-                    "celtscale, clayer, ctextstyle, filletrad, insunits, ltscale, mirrtext, osmode, pdmode, pdsize, textsize"
+                    "celtscale, clayer, ctextstyle, filletrad, insunits, layoutcreateviewport, ltscale, mirrtext, osmode, pdmode, pdsize, textsize"
                 ),
             ))
         }
     }
     Ok(())
+}
+
+/// An ON/OFF variable: 0 or 1, or a JSON boolean.
+fn switch_value(value: &Value) -> Option<bool> {
+    value.as_bool().or_else(|| match value.as_i64() {
+        Some(0) => Some(false),
+        Some(1) => Some(true),
+        _ => None,
+    })
 }
 
 fn positive(value: &Value, name: &str, failure: impl Fn(&str) -> Value) -> Result<f64, Value> {

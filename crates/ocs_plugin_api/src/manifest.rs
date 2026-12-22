@@ -466,7 +466,26 @@
 /// v79 appends `DialogControl::Popup` (wire tag 30): a trigger control that
 /// opens a popup of controls over the panel (#5262). A v78 host cannot
 /// decode it, so a plugin that sends it declares v79.
-pub const API_VERSION: u32 = 79;
+///
+/// v80 appends `TableOperation::CivilStyleDuplicate` (a copy of a civil
+/// style under a new name, #4133). A v79 host cannot decode it, so a plugin
+/// that sends it declares v80.
+///
+/// v81 appends `PluginRequest::SetDrawOrder` (request tag 80) with the
+/// `HostApi` default `set_draw_order`, the enum `DrawOrderPlacement` and
+/// `PluginResponse::SetDrawOrderResult`: a plugin puts its entities in front
+/// of, behind, above or under others, as the draw order command does. A v80
+/// host cannot decode it, so a plugin that sends it declares v81.
+///
+/// v82 adds the operation `solid.boundary@1` (`ops::OP_SOLID_BOUNDARY`): the
+/// faces of a solid with their surfaces and the edges between them, read
+/// only. It is a registry entry, with no wire change. A v81 host refuses it
+/// by name, so a plugin that needs it declares v82.
+///
+/// v83 appends `TableOperation::CivilAlignmentCreateWithEquations` (an
+/// alignment with station equations, #5341). A v82 host cannot decode it,
+/// so a plugin that sends it declares v83.
+pub const API_VERSION: u32 = 83;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

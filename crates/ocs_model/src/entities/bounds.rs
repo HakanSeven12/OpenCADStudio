@@ -28,8 +28,19 @@ pub fn entities_lower_left_by_bbox(
         let bb = match e {
             document::EntityType::Insert(insert) => insert_bounds(doc, insert, &mut blocks, 0)
                 .unwrap_or_else(|| e.as_entity().bounding_box()),
-            _ => e.as_entity().bounding_box(),
+            _ => {
+                let (lo, hi) = entity_bounds(e);
+                document::types::BoundingBox3D::new(
+                    document::types::Vector3::new(lo[0], lo[1], lo[2]),
+                    document::types::Vector3::new(hi[0], hi[1], hi[2]),
+                )
+            }
         };
+        // A region with an empty body (and any entity that does not measure
+        // itself) reports the all-zero default box, not a place.
+        if is_default_box(&bb) {
+            continue;
+        }
         let lo = glam::DVec3::new(bb.min.x, bb.min.y, bb.min.z);
         if lo.x.is_finite() && lo.y.is_finite() && lo.z.is_finite() {
             min = min.min(lo);
@@ -175,7 +186,7 @@ fn block_bounds(
                     None => continue,
                 }
             }
-            _ => e.as_entity().bounding_box(),
+            _ => acis_entity_bounds(e).unwrap_or_else(|| e.as_entity().bounding_box()),
         };
         if is_default_box(&bb) {
             continue;
@@ -218,7 +229,114 @@ fn box_corners(bb: &document::types::BoundingBox3D) -> [document::types::Vector3
     ]
 }
 
+/// Box of an object drawn from ACIS modeler data (3DSOLID, SURFACE), measured on
+/// its B-rep. Their `bounding_box()` is the all-zero default, so without this a
+/// solid, or a block holding solids, has no extents: zoom, measure and capture
+/// framing lose it. The B-rep is read once per distinct modeler data (cached by
+/// a hash of the data), since reading it is far dearer than a box lookup.
+pub fn acis_entity_bounds(e: &document::EntityType) -> Option<document::types::BoundingBox3D> {
+    let acis = match e {
+        document::EntityType::Solid3D(solid) => &solid.acis_data,
+        document::EntityType::Surface(surface) => &surface.acis_data,
+        _ => return None,
+    };
+    let (min, max) = cached_acis_box(acis)?;
+    let mut bb = document::types::BoundingBox3D::from_point(document::types::Vector3::new(
+        min[0], min[1], min[2],
+    ));
+    bb.expand_to_include(document::types::Vector3::new(max[0], max[1], max[2]));
+    Some(bb)
+}
+
+type AcisBox = ([f64; 3], [f64; 3]);
+
+/// Distinct modeler data whose box is kept; the table is emptied when it fills.
+const ACIS_BOX_CAPACITY: usize = 4096;
+
+fn acis_box_cache() -> &'static std::sync::Mutex<rustc_hash::FxHashMap<u64, Option<AcisBox>>> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<rustc_hash::FxHashMap<u64, Option<AcisBox>>>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
+
+fn acis_key(acis: &document::entities::AcisData) -> u64 {
+    crate::entities::solid3d::acis_data_key(acis)
+}
+
+/// Modeler data whose mesh is still being built off the UI thread: until it is,
+/// its extents are the quick vertex box, so nothing waits for its lift.
+fn deferred_acis() -> &'static std::sync::Mutex<rustc_hash::FxHashSet<u64>> {
+    static DEFERRED: std::sync::OnceLock<std::sync::Mutex<rustc_hash::FxHashSet<u64>>> =
+        std::sync::OnceLock::new();
+    DEFERRED.get_or_init(Default::default)
+}
+
+/// Mark modeler data whose mesh is built later, off the UI thread: its extents
+/// stand on its vertices until [`remember_acis_box`] records the mesh's box.
+pub fn defer_acis_box(acis: &document::entities::AcisData) {
+    if acis.sat_data.is_empty() && acis.sab_data.is_empty() {
+        return;
+    }
+    deferred_acis()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .insert(acis_key(acis));
+}
+
+fn store_acis_box(key: u64, value: Option<AcisBox>) {
+    // A poisoned lock only means another thread panicked mid-insert; the map
+    // itself is still a valid cache.
+    let mut map = acis_box_cache().lock().unwrap_or_else(|p| p.into_inner());
+    if map.len() >= ACIS_BOX_CAPACITY {
+        map.clear();
+    }
+    map.insert(key, value);
+}
+
+/// Record the box of modeler data measured elsewhere, from the mesh the open
+/// built for it: the extents then need no B-rep read of their own.
+pub fn remember_acis_box(acis: &document::entities::AcisData, min: [f64; 3], max: [f64; 3]) {
+    if acis.sat_data.is_empty() && acis.sab_data.is_empty() {
+        return;
+    }
+    let key = acis_key(acis);
+    deferred_acis()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .remove(&key);
+    if min.iter().chain(&max).all(|v| v.is_finite()) && (0..3).all(|k| min[k] <= max[k]) {
+        store_acis_box(key, Some((min, max)));
+    }
+}
+
+fn cached_acis_box(acis: &document::entities::AcisData) -> Option<AcisBox> {
+    if acis.sat_data.is_empty() && acis.sab_data.is_empty() {
+        return None;
+    }
+    let key = acis_key(acis);
+    if let Some(known) = acis_box_cache().lock().unwrap_or_else(|p| p.into_inner()).get(&key) {
+        return *known;
+    }
+    if deferred_acis()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .contains(&key)
+    {
+        // Its mesh is on its way: the vertex box stands in, kept out of the cache.
+        return crate::entities::solid3d::rough_acis_box(acis);
+    }
+    let measured = crate::entities::solid3d::acis_record(acis)
+        .and_then(|body| ocs_solid::model::aabb(&body))
+        .filter(|bb| bb.min.iter().chain(&bb.max).all(|v| v.is_finite()))
+        .map(|bb| (bb.min, bb.max));
+    store_acis_box(key, measured);
+    measured
+}
+
 pub fn entity_bounds(e: &document::EntityType) -> ([f64; 3], [f64; 3]) {
+    if let Some(bb) = acis_entity_bounds(e) {
+        return ([bb.min.x, bb.min.y, bb.min.z], [bb.max.x, bb.max.y, bb.max.z]);
+    }
     if let document::EntityType::Region(region) = e {
         if region.wires.is_empty() {
             if let Some(bounds) = crate::entities::solid3d::region_record(region)
@@ -330,6 +448,25 @@ pub fn entity_bounds_in(
             );
         }
     }
+    if let document::EntityType::MultiLeader(ml) = e {
+        // The stored box ends at the landing; the text is laid out (#5330).
+        let (mut min, mut max) = entity_bounds(e);
+        if let Some(drawn) = crate::entities::multileader::to_render(ml, document) {
+            let lines = match &drawn.object {
+                crate::display::render_entity::RenderObject::Lines(points) => points.as_slice(),
+                _ => &[],
+            };
+            for p in lines.iter().chain(&drawn.fill_tris) {
+                if p.iter().all(|v| v.is_finite()) {
+                    for k in 0..3 {
+                        min[k] = min[k].min(p[k]);
+                        max[k] = max[k].max(p[k]);
+                    }
+                }
+            }
+        }
+        return (min, max);
+    }
     entity_bounds(e)
 }
 
@@ -363,4 +500,99 @@ pub fn entity_aabb(e: &document::EntityType) -> [f32; 4] {
 pub fn civil_drawn_cache(blob: &[u8]) -> bool {
     // An 8-byte header, then records of `u32 size, u32 type, payload`.
     blob.get(12..16).is_some_and(|t| u32::from_le_bytes([t[0], t[1], t[2], t[3]]) != 36)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A closed box from `lo` to `hi` as a 3DSOLID.
+    fn box_solid(lo: [f64; 3], hi: [f64; 3]) -> document::EntityType {
+        let v = |x: f64, y: f64, z: f64| [x, y, z];
+        let vertices = [
+            v(lo[0], lo[1], lo[2]),
+            v(hi[0], lo[1], lo[2]),
+            v(hi[0], hi[1], lo[2]),
+            v(lo[0], hi[1], lo[2]),
+            v(lo[0], lo[1], hi[2]),
+            v(hi[0], lo[1], hi[2]),
+            v(hi[0], hi[1], hi[2]),
+            v(lo[0], hi[1], hi[2]),
+        ];
+        let faces = [
+            vec![0, 3, 2, 1],
+            vec![4, 5, 6, 7],
+            vec![0, 1, 5, 4],
+            vec![2, 3, 7, 6],
+            vec![0, 4, 7, 3],
+            vec![1, 2, 6, 5],
+        ];
+        let body = ocs_solid::model::faceted_solid(&vertices, &faces).expect("box solid");
+        crate::entities::acis_import::painted_body_entity(&body, None, &[], false).expect("box entity")
+    }
+
+    fn close(a: [f64; 3], b: [f64; 3]) -> bool {
+        a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-6)
+    }
+
+    /// A 3DSOLID measures itself on its B-rep, not as the all-zero default box.
+    #[test]
+    fn solid_bounds_come_from_its_brep() {
+        let solid = box_solid([10.0, 20.0, 30.0], [40.0, 60.0, 90.0]);
+        assert!(matches!(solid, document::EntityType::Solid3D(_)));
+        let (min, max) = entity_bounds(&solid);
+        assert!(close(min, [10.0, 20.0, 30.0]), "{min:?}");
+        assert!(close(max, [40.0, 60.0, 90.0]), "{max:?}");
+        // The second read comes from the cache and agrees.
+        assert_eq!(entity_bounds(&solid), (min, max));
+    }
+
+    /// A box remembered from the open's mesh answers for the solid: no B-rep is
+    /// read for its extents.
+    #[test]
+    fn a_remembered_box_answers_for_the_solid() {
+        let solid = box_solid([7.0, 8.0, 9.0], [17.0, 18.0, 19.0]);
+        let document::EntityType::Solid3D(record) = &solid else {
+            panic!("a 3DSOLID")
+        };
+        remember_acis_box(&record.acis_data, [7.0, 8.0, 9.0], [17.5, 18.0, 19.0]);
+        let (min, max) = entity_bounds(&solid);
+        assert!(close(min, [7.0, 8.0, 9.0]), "{min:?}");
+        // The remembered box, not one measured again on the B-rep.
+        assert!(close(max, [17.5, 18.0, 19.0]), "{max:?}");
+    }
+
+    /// The same modeler data is lifted once: every later ask shares that lift.
+    #[test]
+    fn the_same_modeler_data_is_lifted_once() {
+        let solid = box_solid([1.0, 2.0, 3.0], [4.0, 5.0, 6.0]);
+        let document::EntityType::Solid3D(record) = &solid else {
+            panic!("a 3DSOLID")
+        };
+        let first = crate::entities::solid3d::lifted_acis(&record.acis_data, None).expect("lifted");
+        let again = crate::entities::solid3d::lifted_acis(&record.acis_data, None).expect("lifted");
+        assert!(std::sync::Arc::ptr_eq(&first, &again));
+        assert_eq!(first.0.len(), 1);
+        assert!(first.1.is_empty());
+    }
+
+    /// A block holding only a solid has extents, carried by its reference (as a
+    /// STEP import builds them: one block per part, inserted at the origin).
+    #[test]
+    fn block_of_a_solid_is_measured_through_its_reference() {
+        let mut doc = document::Document::new();
+        let solid = box_solid([0.0, 0.0, 0.0], [100.0, 50.0, 25.0]);
+        crate::entities::doc_edit::define_block_raw_doc(
+            &mut doc,
+            "PART",
+            document::types::Vector3::ZERO,
+            &[solid],
+        );
+        let definition = block_definition_bounds(&doc, "PART").expect("block bounds");
+        assert!(close([definition.max.x, definition.max.y, definition.max.z], [100.0, 50.0, 25.0]));
+        let insert = document::entities::Insert::new("PART", document::types::Vector3::new(1000.0, 0.0, 0.0));
+        let world = insert_world_bounds(&doc, &insert).expect("insert bounds");
+        assert!(close([world.min.x, world.min.y, world.min.z], [1000.0, 0.0, 0.0]));
+        assert!(close([world.max.x, world.max.y, world.max.z], [1100.0, 50.0, 25.0]));
+    }
 }

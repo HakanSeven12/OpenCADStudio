@@ -479,7 +479,9 @@ impl iced::widget::canvas::Program<Message> for MTextPreview {
             });
             frame.fill(
                 &outline,
-                if self.inplace && self.background {
+                if let Some(fill) = cell.fill {
+                    fill
+                } else if self.inplace && self.background {
                     // Show Background: the box is filled, the drawing behind
                     // it hidden.
                     theme.palette().background.weak.color
@@ -494,9 +496,15 @@ impl iced::widget::canvas::Program<Message> for MTextPreview {
             );
             frame.stroke(
                 &outline,
-                Stroke::default()
+                Stroke {
+                    line_dash: iced::widget::canvas::LineDash {
+                        segments: if cell.fill.is_some() { &[4.0, 3.0] } else { &[] },
+                        offset: 0,
+                    },
+                    ..Stroke::default()
+                }
                     .with_color(theme.palette().primary.base.color)
-                    .with_width(2.0),
+                    .with_width(if cell.fill.is_some() { 1.0 } else { 2.0 }),
             );
         }
         if self.inplace {
@@ -2345,7 +2353,9 @@ pub(super) fn viewport_context_menu_overlay(
 /// hiding it (submenu entries listed under their submenu, icons in one
 /// column and labels in another, as in every row); the user's own
 /// commands with up / down / remove; a field to add a command by name or
-/// alias. As wide as its widest row.
+/// alias, `--` for a line or `>Name` for a group, with the ribbon commands
+/// it matches listed under it to add with a click. As wide as its widest
+/// row.
 pub(super) fn context_menu_editor_overlay(
     pos: iced::Point,
     bottom_inset: f32,
@@ -2354,7 +2364,9 @@ pub(super) fn context_menu_editor_overlay(
     draft: &str,
 ) -> Element<'static, Message> {
     use crate::app::ContextMenuEditMsg as E;
-    use crate::ui::popup::context_menu::{editor_width, row_key, user_rows, MENU_SEPARATOR};
+    use crate::ui::popup::context_menu::{
+        command_suggestions, editor_width, row_key, user_entry_icon, MENU_GROUP, MENU_SEPARATOR,
+    };
     let edit = |msg: E| Message::ContextMenuEdit(msg);
     let shown = |key: &str| !custom.hidden.iter().any(|hidden| hidden == key);
     let sep = || crate::ui::kit::menu::entry(crate::ui::kit::menu::Item::Separator);
@@ -2456,21 +2468,18 @@ pub(super) fn context_menu_editor_overlay(
             .padding(0)
             .style(crate::ui::kit::flat_button_style(false))
     };
-    let icons = user_rows(custom);
     for (index, (label, command)) in custom.custom.iter().enumerate() {
-        let icon = match icons.get(index) {
-            Some(MenuRow::Item(item)) => item.icon,
-            _ => None,
-        };
+        let group = command == MENU_GROUP;
         let mut content = row![
-            context_menu_gutter(icon, true),
-            label_text(label.clone(), false),
+            context_menu_gutter(user_entry_icon(command), true),
+            label_text(if group { format!("{label} ▸") } else { label.clone() }, false),
             iced::widget::Space::new().width(Fill),
         ]
         .spacing(km::TOOL_GAP)
         .align_y(iced::Center);
-        // The command the row runs, muted as a hint, unless it is a line.
-        if command != MENU_SEPARATOR {
+        // The command the row runs, muted as a hint, unless it is a line
+        // or a group.
+        if command != MENU_SEPARATOR && !group {
             content = content.push(label_text(command.clone(), true));
         }
         content = content.push(row![
@@ -2521,6 +2530,31 @@ pub(super) fn context_menu_editor_overlay(
         .padding(pad)
         .into(),
     );
+    // What the field matches, as the ribbon's search shows it: a click adds it.
+    for (command, label) in command_suggestions(draft, 8) {
+        let content = row![
+            context_menu_gutter(user_entry_icon(&command), true),
+            label_text(label.clone(), false),
+            iced::widget::Space::new().width(Fill),
+            label_text(command.clone(), true),
+        ]
+        .spacing(km::TOOL_GAP)
+        .align_y(iced::Center);
+        items.push(
+            button(content)
+                .padding(iced::Padding {
+                    top: 0.0,
+                    right: km::MENU_PAD_X,
+                    bottom: 0.0,
+                    left: km::TOOL_GAP,
+                })
+                .width(Fill)
+                .height(Length::Fixed(MENU_ROW_H))
+                .style(|theme: &Theme, status| context_menu_row_style(theme, status, false))
+                .on_press(edit(E::AddCommand(command, label)))
+                .into(),
+        );
+    }
     items.push(sep());
     items.push(
         container(row![
@@ -3773,6 +3807,7 @@ mod cell_editor_wheel_tests {
                 p(100.0, 160.0),
             ],
             height: 60.0,
+            fill: None,
         };
         let editor = MTextPreview {
             segments: Vec::new(),

@@ -507,6 +507,7 @@ impl OpenCADStudio {
                 self.windows.keyboard_tool = Some(kind);
                 self.raise_tool(kind)
             }
+            ToolWindowFrameMsg::Fitted(kind, size) => self.on_tool_window_fitted(kind, size),
         }
     }
 }
@@ -1493,7 +1494,11 @@ impl OpenCADStudio {
                 self.report_plot_result(result, reopen_plot);
                 Task::none()
             }
-            BackgroundMsg::JobsPulse => Task::none(),
+            BackgroundMsg::JobsPulse => {
+                #[cfg(not(target_arch = "wasm32"))]
+                self.pump_deferred_meshes();
+                Task::none()
+            }
             BackgroundMsg::BackgroundTaskFailed { context, detail } => {
                 self.command_line
                     .push_error(crate::tf!("{context} failed: {detail}").as_ref());

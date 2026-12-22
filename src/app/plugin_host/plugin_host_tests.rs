@@ -832,6 +832,21 @@ mod host_tables;
 
 mod staged_entity_lifecycle;
 
+/// Whether a digest matches the expected one, field by field (separated by
+/// spaces). An expected field `name*` matches any field that starts with
+/// `name`: a value the reader measures with the fonts the machine has.
+fn digest_matches(actual: &str, expected: &str) -> bool {
+    let (actual, expected): (Vec<&str>, Vec<&str>) =
+        (actual.split(' ').collect(), expected.split(' ').collect());
+    actual.len() == expected.len()
+        && actual.iter().zip(&expected).all(|(actual, expected)| {
+            actual == expected
+                || expected
+                    .strip_suffix('*')
+                    .is_some_and(|name| actual.starts_with(name))
+        })
+}
+
 /// One scripted lifecycle shared by the mesh kinds: create, edit,
 /// reject, save/reopen both formats, re-edit, delete, undo/redo.
 struct MeshCase {
@@ -846,6 +861,7 @@ struct MeshCase {
     expect_reedited: &'static str,
     /// Digest a DXF reopen yields when the engine loses a field (empty:
     /// same as DWG). A canary that fails once the engine round-trips it.
+    /// A field written `name*` matches any value (see [`digest_matches`]).
     expect_edited_dxf: &'static str,
     expect_reedited_dxf: &'static str,
     /// Same idea for DWG (empty: same as the in-session digest).
@@ -1118,7 +1134,7 @@ fn run_mesh_lifecycle(case: &MeshCase) {
             case.expect_edited
         };
         match document.get_entity(handle) {
-            Some(entity) if (case.digest)(entity) == expected_digest => {}
+            Some(entity) if digest_matches(&(case.digest)(entity), expected_digest) => {}
             Some(entity) => gaps.push(format!("{format}: {}", (case.digest)(entity))),
             None => gaps.push(format!("{format}: entity missing")),
         }
@@ -1150,10 +1166,10 @@ fn run_mesh_lifecycle(case: &MeshCase) {
         } else {
             case.expect_reedited
         };
-        assert_eq!(
-            (case.digest)(reopened.get_entity(handle).unwrap()),
-            expected_digest,
-            "{name}"
+        let digest = (case.digest)(reopened.get_entity(handle).unwrap());
+        assert!(
+            digest_matches(&digest, expected_digest),
+            "{name}: {digest} != {expected_digest}"
         );
     }
 

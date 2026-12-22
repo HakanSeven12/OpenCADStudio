@@ -921,7 +921,9 @@ impl OpenCADStudio {
             hovered = None;
         }
         if preview_enabled {
-            self.tabs[i].scene.set_hover_highlight(hovered);
+            let filter = self.theme.model_space.preview_filter;
+            let lit = hovered.filter(|&h| !preview_filtered(&self.tabs[i].scene, h, filter));
+            self.tabs[i].scene.set_hover_highlight(lit);
         } else {
             self.tabs[i].scene.set_hover_highlight(None);
         }
@@ -1088,4 +1090,30 @@ impl OpenCADStudio {
         ))
     }
 
+}
+
+/// Whether PREVIEWFILTER `filter` keeps the rollover off object `handle`: a
+/// reference (2), a table (4), multiline text (8), a hatch (16) or a group
+/// member (32) (#5346). Locked layers (1) follow PICKLOCKED, as picking does.
+fn preview_filtered(scene: &crate::scene::Scene, handle: document::Handle, filter: u8) -> bool {
+    use document::EntityType;
+    if filter == 0 {
+        return false;
+    }
+    let document = &scene.session.document;
+    let Some(entity) = document.get_entity(handle) else {
+        return false;
+    };
+    let reference = || match entity {
+        EntityType::Insert(insert) => document
+            .block_records
+            .get(&insert.block_name)
+            .is_some_and(|record| record.flags.is_xref || record.flags.is_xref_overlay),
+        _ => false,
+    };
+    (filter & 2 != 0 && reference())
+        || (filter & 4 != 0 && matches!(entity, EntityType::Table(_)))
+        || (filter & 8 != 0 && matches!(entity, EntityType::MText(_)))
+        || (filter & 16 != 0 && matches!(entity, EntityType::Hatch(_)))
+        || (filter & 32 != 0 && scene.handles_expanded_for_selectable_groups(&[handle]).len() > 1)
 }

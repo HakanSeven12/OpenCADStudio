@@ -496,4 +496,18 @@ mod clipboard_base_tests {
             "base {base:?}"
         );
     }
+    /// A region with an empty body measures as the all-zero default box,
+    /// which says nothing about where it is: the base stays on the line
+    /// instead of jumping to the origin.
+    #[test]
+    fn empty_region_does_not_pull_the_base_to_the_origin() {
+        let mut doc = doc("", &line((1000.0, 500.0), (1010.0, 500.0)));
+        doc.add_entity(document::EntityType::Region(document::entities::Region::new()))
+            .unwrap();
+        let base = base_of_all(&doc);
+        assert!(
+            base.distance(glam::DVec3::new(1000.0, 500.0, 0.0)) < 1e-6,
+            "base {base:?}"
+        );
+    }
 }

@@ -10,5 +10,5 @@ publish = false
 workspace = true
 
 [dependencies]
-solidcore = { git = "https://github.com/tangency-labs/solidcore.git", rev = "f607981467a73a0d2858946322e35db7d9c547e5" }
-solidcore-record = { git = "https://github.com/tangency-labs/solidcore.git", rev = "f607981467a73a0d2858946322e35db7d9c547e5" }
+solidcore = { git = "https://github.com/tangency-labs/solidcore.git", rev = "8d13606427d8f54d4acb41d01ad6aee88579283a" }
+solidcore-record = { git = "https://github.com/tangency-labs/solidcore.git", rev = "8d13606427d8f54d4acb41d01ad6aee88579283a" }

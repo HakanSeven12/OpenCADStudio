@@ -126,12 +126,33 @@ use device_capabilities::DeviceCapabilities;
 /// `Depth24PlusStencil8`; 2 and 8 need `TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES`,
 /// which the device is not requested with.
 pub fn msaa_samples() -> u32 {
-    static SAMPLES: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
-    *SAMPLES.get_or_init(|| {
-        let n = msaa_samples_from(std::env::var("OCS_MSAA").ok().as_deref());
-        crate::perf_record!("[perf] msaa samples={n}");
-        n
-    })
+    *MSAA_SAMPLES.get_or_init(|| msaa_samples_for(None))
+}
+
+static MSAA_SAMPLES: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+
+/// Fix [`msaa_samples`] from the GPU, before the first pipeline is built.
+pub fn init_msaa_samples(device: &wgpu::Device) {
+    let info = device.adapter_info();
+    MSAA_SAMPLES.get_or_init(|| msaa_samples_for(Some(&info)));
+}
+
+fn msaa_samples_for(info: Option<&wgpu::AdapterInfo>) -> u32 {
+    let n = match std::env::var("OCS_MSAA").ok() {
+        Some(value) => msaa_samples_from(Some(&value)),
+        None if info.is_some_and(skips_empty_resolve) => 1,
+        None => 4,
+    };
+    crate::perf_record!("[perf] msaa samples={n}");
+    n
+}
+
+/// Qualcomm's Vulkan driver (Adreno) skips the resolve of a render pass that
+/// has no draw calls, and the scene and the ViewCube resolve in one: their
+/// drawing never reached the screen (#5022). They draw single-sampled there.
+fn skips_empty_resolve(info: &wgpu::AdapterInfo) -> bool {
+    info.backend == wgpu::Backend::Vulkan
+        && (info.vendor == 0x5143 || info.name.to_ascii_lowercase().contains("adreno"))
 }
 
 /// The sample count an `OCS_MSAA` value asks for: 1 or 4, and 4 for any
@@ -536,7 +557,8 @@ pub struct Pipeline {
     pub(in crate::scene) overlay_block_text_gpu: Vec<text_gpu::BlockTextGpu>,
     /// Wipeout masks — solid fills rendered after wires in a separate pass via
     /// the legacy per-primitive `WipeoutGpu` renderer.
-    gpu_wipeouts: Vec<WipeoutGpu>,
+    /// Shared with the other slots of a sheet that show the same wipeouts.
+    gpu_wipeouts: std::sync::Arc<Vec<WipeoutGpu>>,
     /// Per-wipeout draw-time skip flag (Phase 2.3 frustum cull). `true`
     /// when the wipeout's projected AABB sits entirely outside the
     /// viewport rect. Recomputed by `compute_wipeout_lod`.
@@ -606,7 +628,7 @@ pub struct Pipeline {
     )>,
     pub cached_mesh_source: Option<std::sync::Arc<Vec<MeshLodSet>>>,
     pub cached_face3d_source: Option<std::sync::Arc<Vec<WireModel>>>,
-    pub cached_face3d_depth_source: Option<std::sync::Weak<rustc_hash::FxHashMap<u64, [f32; 2]>>>,
+    pub cached_face3d_depth_source: Option<std::sync::Weak<crate::scene::slot_table::DrawDepthMap>>,
     pub cached_fill_mode: bool,
     /// Last `(geometry_epoch, camera_generation)` value for which GPU buffers
     /// were uploaded. We re-upload when either side changes — pan/zoom bumps
@@ -720,6 +742,13 @@ fn frame_bind_group(
 }
 
 mod builder;
+
+/// Whether a selected or hovered wire is drawn highlighted. An unseen pick hull
+/// (a point cloud's extents box) or a hidden frame (IMAGEFRAME 0 and its kin)
+/// shows then, as it already does inside a block; hidden snap geometry never.
+fn shows_highlighted(wire: &WireModel) -> bool {
+    wire.display_visible || !wire.snap_only
+}
 
 impl Pipeline {
     /// Remember where every reference's analytical instances landed in the
@@ -880,7 +909,7 @@ impl Pipeline {
         &mut self,
         queue: &wgpu::Queue,
         patch: &crate::scene::WireGpuPatch,
-        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
         depth_generation: u64,
     ) -> Result<usize, &'static str> {
         let Some(slots) = self.analytic_slots.as_ref() else {
@@ -929,7 +958,7 @@ impl Pipeline {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         wires: &[WireModel],
-        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
         block_geometry: &mut wire_gpu::BlockGeometryCache,
     ) -> (
         std::sync::Arc<Vec<WireGpu>>,
@@ -1043,7 +1072,7 @@ impl Pipeline {
     fn classify_highlight_wires<'a>(
         wires: &[&'a WireModel],
         color: Option<[f32; 4]>,
-        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
     ) -> (
         Vec<CircleInstance>,
         Vec<EllipseInstance>,
@@ -1158,7 +1187,7 @@ impl Pipeline {
         queue: &wgpu::Queue,
         wires: &[&WireModel],
         color: [f32; 4],
-        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
         transient: &rustc_hash::FxHashSet<usize>,
     ) -> Vec<WireGpu> {
         const BUCKETS: usize = 32;
@@ -1247,7 +1276,7 @@ impl Pipeline {
         queue: &wgpu::Queue,
         wires: &[&WireModel],
         color: [f32; 4],
-        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
         annotation_context_wires: &[WireModel],
         lent: Option<LentArena<'_>>,
     ) -> Vec<WireGpu> {
@@ -1403,7 +1432,7 @@ impl Pipeline {
         hovered: &rustc_hash::FxHashSet<document::Handle>,
         selected_annotation: &std::sync::Arc<Vec<WireModel>>,
         hover_annotation: &[WireModel],
-        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
         selected_tint: Option<[f32; 4]>,
         wire_id: u64,
         depth_generation: u64,
@@ -1539,7 +1568,7 @@ impl Pipeline {
         selected: &rustc_hash::FxHashSet<document::Handle>,
         hovered: &rustc_hash::FxHashSet<document::Handle>,
         annotation_context_wires: &[WireModel],
-        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
         selected_tint: Option<[f32; 4]>,
         lent: Option<LentArena<'_>>,
     ) {
@@ -1570,7 +1599,7 @@ impl Pipeline {
         hovered: &rustc_hash::FxHashSet<document::Handle>,
         hover_exclude: &rustc_hash::FxHashSet<document::Handle>,
         annotation_context_wires: &[WireModel],
-        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
         selected_tint: Option<[f32; 4]>,
         lent: Option<LentArena<'_>>,
     ) {
@@ -1594,9 +1623,7 @@ impl Pipeline {
                 );
                 for &i in idxs {
                     if let Some(w) = wires.get(i as usize) {
-                        // An unseen pick hull (a point cloud's extents box) shows while
-                        // highlighted, as the reference does.
-                        if !w.display_visible && (w.pick_tris.is_empty() || w.snap_only) {
+                        if !shows_highlighted(w) {
                             continue;
                         }
                         selected_wires.push(w);
@@ -1608,9 +1635,7 @@ impl Pipeline {
             if let Some(idxs) = self.wire_handle_index.get(&h.value()) {
                 for &i in idxs {
                     if let Some(w) = wires.get(i as usize) {
-                        // An unseen pick hull (a point cloud's extents box) shows while
-                        // highlighted, as the reference does.
-                        if !w.display_visible && (w.pick_tris.is_empty() || w.snap_only) {
+                        if !shows_highlighted(w) {
                             continue;
                         }
                         hover_wires.push(w);
@@ -1755,7 +1780,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         selected: &rustc_hash::FxHashSet<document::Handle>,
         hovered: &rustc_hash::FxHashSet<document::Handle>,
         annotation_context_wires: &[WireModel],
-        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
         selected_tint: Option<[f32; 4]>,
     ) {
         self.upload_text_highlight_inner(
@@ -1783,7 +1808,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         hovered: &rustc_hash::FxHashSet<document::Handle>,
         hover_exclude: &rustc_hash::FxHashSet<document::Handle>,
         annotation_context_wires: &[WireModel],
-        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
         selected_tint: Option<[f32; 4]>,
     ) {
         let perf_started = crate::perf::enabled().then(iced::time::Instant::now);
@@ -1801,7 +1826,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         fn push_text(
             w: &WireModel,
             tint: [f32; 4],
-            depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+            depth_map: &crate::scene::slot_table::DrawDepthMap,
             out: &mut Vec<text_gpu::TextVertex>,
         ) {
             let d = wire_gpu::wire_draw_depth(w, depth_map);
@@ -1818,7 +1843,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             handle_val: u64,
             tint: [f32; 4],
             wires: &'a [WireModel],
-            depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+            depth_map: &crate::scene::slot_table::DrawDepthMap,
             out: &mut Vec<text_gpu::TextVertex>,
             blocks: &mut Vec<&'a WireModel>,
         ) {
@@ -1924,7 +1949,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         wires: &[WireModel],
-        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
         upload_analytical: bool,
     ) {
         let preview = (
@@ -1947,7 +1972,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         wires: &[WireModel],
-        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
         upload_analytical: bool,
     ) -> SharedOverlayGpu {
         let preview = (
@@ -1988,7 +2013,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         queue: &wgpu::Queue,
         verts: &[text_gpu::TextVertex],
         wires: &[WireModel],
-        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
     ) {
         self.overlay_text_gpu = if verts.is_empty() {
             Vec::new()
@@ -2007,7 +2032,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         wires: &[WireModel],
-        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
     ) {
         self.upload_preview_wire_parts(device, queue, wires, depth_map, true);
     }
@@ -2017,7 +2042,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         wires: &[WireModel],
-        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
         upload_analytical: bool,
     ) {
         if wires.is_empty() {
@@ -2236,8 +2261,20 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                         sources.push(generator.source.clone());
                     }
                 }
+                // The outline is drawn as an edge, so it takes the colour the
+                // feature edges get (the edge colour adapted to the background,
+                // through the visual style); the face colour left a light
+                // body's outline white on a white sheet.
+                let edge_base = source
+                    .edge_color
+                    .or_else(|| source.display_color())
+                    .unwrap_or([0.0, 0.0, 0.0, 1.0]);
+                let color = source
+                    .visual_style
+                    .as_ref()
+                    .map_or(edge_base, |style| style.edge_color(edge_base));
                 Some(SilhouetteSourceGroup {
-                    color: source.display_color().unwrap_or([0.0, 0.0, 0.0, 1.0]),
+                    color,
                     sources,
                     instance_buffers,
                 })
@@ -2460,7 +2497,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         wireframe_only: bool,
         show_2d_solid_fills: bool,
         view_dir: glam::Vec3,
-        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
     ) {
         let perf_started = crate::perf::enabled().then(iced::time::Instant::now);
         // Edge buffer is always built from `face3d_wires`, so 3DFACE
@@ -3040,7 +3077,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         wires: &std::sync::Arc<Vec<WireModel>>,
-        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
     ) -> bool {
         let unchanged = self.cached_halo_source.as_ref().is_some_and(|source| {
             std::sync::Arc::ptr_eq(source, wires) || (source.is_empty() && wires.is_empty())
@@ -3122,7 +3159,20 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             .filter(|h| h.boundary.len() >= 3)
             .cloned()
             .collect();
-        self.gpu_wipeouts = WipeoutGpu::from_models(device, queue, &renderable, &self.wipeout_bgl1);
+        self.gpu_wipeouts = std::sync::Arc::new(WipeoutGpu::from_models(device, queue, &renderable, &self.wipeout_bgl1));
+    }
+
+    /// The wipeout buffers this slot draws, for another slot showing the
+    /// same wipeouts (see [`Self::share_wipeouts`]).
+    pub(in crate::scene) fn wipeout_buffers(&self) -> std::sync::Arc<Vec<WipeoutGpu>> {
+        std::sync::Arc::clone(&self.gpu_wipeouts)
+    }
+
+    /// Draw the wipeouts another slot uploaded: each wipeout keeps a large
+    /// boundary record, so a sheet's viewports uploading their own copies of
+    /// one set took tens of megabytes apiece.
+    pub(in crate::scene) fn share_wipeouts(&mut self, shared: std::sync::Arc<Vec<WipeoutGpu>>) {
+        self.gpu_wipeouts = shared;
     }
 
     pub fn upload_images(
@@ -3208,7 +3258,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         verts: &[text_gpu::TextVertex],
         wires: &[WireModel],
         hidden: Option<&rustc_hash::FxHashSet<document::Handle>>,
-        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
     ) {
         let perf_started = crate::perf::enabled().then(iced::time::Instant::now);
         self.sync_text_atlas(device, queue);
@@ -5185,7 +5235,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.cached_halo_source = None;
         self.hatch_gpu.clear();
         self.hatch_translucent_gpu.clear();
-        self.gpu_wipeouts.clear();
+        self.gpu_wipeouts = std::sync::Arc::default();
         self.wipeout_skip_flags.clear();
         self.gpu_images.clear();
         self.gpu_point_clouds.clear();
@@ -5325,6 +5375,38 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             self.resolve_view = resolve_view;
             self.alloc_size = alloc;
         }
+    }
+
+    /// The size [`Self::ensure_depth_texture`] allocates for a `size` request.
+    pub(in crate::scene) fn target_alloc_size(device: &wgpu::Device, size: Size<u32>) -> Size<u32> {
+        let max_dim = device.limits().max_texture_dimension_2d.max(1);
+        Size::new(
+            round_up_tex(size.width.clamp(1, max_dim), max_dim),
+            round_up_tex(size.height.clamp(1, max_dim), max_dim),
+        )
+    }
+
+    /// Take over `donor`'s render targets, which have the size this slot is
+    /// about to allocate, and give `donor` back the smallest ones. The
+    /// resolve texture holds the donor's last frame, so this slot draws
+    /// again instead of blitting it; the donor does too, should it draw again.
+    fn adopt_render_targets(&mut self, donor: &mut Pipeline, device: &wgpu::Device) {
+        std::mem::swap(&mut self.depth_view, &mut donor.depth_view);
+        std::mem::swap(&mut self.mesh_depth_texture, &mut donor.mesh_depth_texture);
+        std::mem::swap(&mut self.mesh_depth_view, &mut donor.mesh_depth_view);
+        std::mem::swap(&mut self.msaa_view, &mut donor.msaa_view);
+        std::mem::swap(&mut self.resolve_view, &mut donor.resolve_view);
+        std::mem::swap(&mut self.alloc_size, &mut donor.alloc_size);
+        self.wire_highlight_target = None;
+        self.targets_released = false;
+        self.render_sig = u64::MAX;
+        self.rebuild_frame_bind_group(device);
+        self.blit_bind_group = self.resolve_blit_bind_group(device, &self.resolve_view, &self.blit_sampler);
+        // The donor's bind groups still name the views it handed over: point
+        // them at what it holds now before it gives that back.
+        donor.rebuild_frame_bind_group(device);
+        donor.blit_bind_group = donor.resolve_blit_bind_group(device, &donor.resolve_view, &donor.blit_sampler);
+        donor.release_render_targets(device);
     }
 
     pub(in crate::scene) fn prepare_wire_highlight_overlay(
@@ -5915,7 +5997,7 @@ impl Pipeline {
         bytes.point_clouds += self.gpu_point_clouds.gpu_bytes(counter);
         bytes.hatches +=
             self.hatch_gpu.gpu_bytes(counter) + self.hatch_translucent_gpu.gpu_bytes(counter);
-        for wipeout in &self.gpu_wipeouts {
+        for wipeout in self.gpu_wipeouts.iter() {
             bytes.hatches +=
                 counter.buffer(&wipeout.vertex_buffer) + counter.buffer(&wipeout.instance_buffer)
                 + counter.buffer(&wipeout.uniform_buffers[0])
@@ -6016,6 +6098,14 @@ fn gpu_view_budget() -> u64 {
 }
 /// The same under memory pressure.
 const URGENT_IDLE_FRAMES: u64 = 2;
+/// Rendered frames a slot nobody draws keeps its render targets, which are
+/// sized to its viewport and quick to make again (a few milliseconds): only
+/// the frame they hold for a blit is lost, and the slot draws once more on
+/// its way back. The window draws only when something changes, so the
+/// [`SLOT_IDLE_FRAMES`] a slot keeps its uploads can take minutes, and the
+/// targets of a layout left behind (~150 MiB for a full-window slot) would
+/// stay all that time.
+const TARGETS_IDLE_FRAMES: u64 = URGENT_IDLE_FRAMES;
 
 /// What an idle slot gives back ([`idle_release`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -6034,7 +6124,8 @@ enum IdleRelease {
 /// took 0.56-0.77 s a viewport on a sheet of nine. While the device is healthy
 /// it gives back only its render targets; under memory pressure, or once no
 /// layout on screen has left it off the canvas for [`SLOT_IDLE_FRAMES`], it
-/// goes like any other slot.
+/// goes like any other slot. Until then, any idle slot that still holds
+/// render targets gives them back after [`TARGETS_IDLE_FRAMES`].
 fn idle_release(
     idle: u64,
     urgent: bool,
@@ -6048,7 +6139,11 @@ fn idle_release(
         SLOT_IDLE_FRAMES
     };
     if idle < after {
-        IdleRelease::Keep
+        if !urgent && holds_targets && idle >= TARGETS_IDLE_FRAMES {
+            IdleRelease::Targets
+        } else {
+            IdleRelease::Keep
+        }
     } else if off_canvas && !urgent {
         if holds_targets {
             IdleRelease::Targets
@@ -6126,6 +6221,7 @@ impl MultiPipeline {
         self.shared_overlays.clear();
         self.text_atlas = None;
         self.analytic_base = None;
+        self.analytic_base_unshared = None;
         self.hidden_placements.clear();
         self.mesh_batch_cache.clear();
         self.block_geometry.clear();
@@ -6197,6 +6293,7 @@ impl MultiPipeline {
         self.hidden_placements.retain(|_, copy| copy.upgrade().is_some());
         if self.inners.iter().all(|inner| inner.slot_id == u64::MAX) {
             self.analytic_base = None;
+            self.analytic_base_unshared = None;
         }
     }
 
@@ -6309,11 +6406,10 @@ impl MultiPipeline {
             let inner = &self.inners[index];
             let holds_targets = inner.alloc_size != Size::new(0, 0) || inner.shadow_full.is_some();
             let idle = now.saturating_sub(self.slot_last_used[index]);
-            if let Some(&(_, whole)) = kept_arenas.iter().find(|&&(kept, _)| kept == index) {
-                // Past the first seats, a kept slot holds on to its uploads;
-                // its render targets, sized to the window, are quick to make
-                // again.
-                if !whole && holds_targets && idle >= SLOT_IDLE_FRAMES {
+            if kept_arenas.iter().any(|&(kept, _)| kept == index) {
+                // A kept slot holds on to its uploads; its render targets,
+                // sized to the window, are quick to make again.
+                if holds_targets && idle >= TARGETS_IDLE_FRAMES {
                     self.inners[index].release_render_targets(device);
                     parked += 1;
                 }
@@ -6701,6 +6797,12 @@ pub struct MultiPipeline {
     /// placements, keyed like a slot's `analytic_key`: views freezing layers
     /// each draw a copy of the placements (`Pipeline::hide_analytic`).
     pub(in crate::scene) analytic_base: Option<(u64, AnalyticCopy)>,
+    /// The `analytic_base` key whose uploads could not be shared: their
+    /// placements were not recorded (more than one arena, or curve uploads
+    /// split), so no slot can copy them. Views freezing layers over that base
+    /// build their own uploads instead of building the base's again every
+    /// frame.
+    pub(in crate::scene) analytic_base_unshared: Option<u64>,
     /// Those copies, keyed like a slot's `analytic_key`: one copy depends only
     /// on the base and the objects hidden, so views hiding the same objects
     /// draw the copy the first of them made, whatever their scale. Only the
@@ -6741,7 +6843,7 @@ pub struct ArenaPrewarmRequest {
     pub content_id: u64,
     pub depth_generation: u64,
     pub wires: std::sync::Arc<Vec<crate::scene::WireModel>>,
-    pub depths: std::sync::Arc<rustc_hash::FxHashMap<u64, [f32; 2]>>,
+    pub depths: std::sync::Arc<crate::scene::slot_table::DrawDepthMap>,
     /// The drawing's 3D faces, drawn apart from these wires (as the view
     /// splits them off before building the arena).
     pub face3d: std::sync::Arc<rustc_hash::FxHashSet<u64>>,
@@ -7139,6 +7241,45 @@ impl MultiPipeline {
         shed
     }
 
+    /// Before `slot` allocates render targets for `size`, hand it those of a
+    /// slot of the same scene that holds them at that size and that no
+    /// widget has drawn this frame: the layout just left. Its slot would give
+    /// them back two frames later ([`TARGETS_IDLE_FRAMES`]); until then a
+    /// return to a sheet held a full-window set twice (~160 MiB each).
+    pub(in crate::scene) fn adopt_idle_targets(
+        &mut self,
+        device: &wgpu::Device,
+        slot: usize,
+        size: Size<u32>,
+        owner: &std::sync::Weak<()>,
+    ) {
+        let want = Pipeline::target_alloc_size(device, size);
+        let recipient = &self.inners[slot];
+        // Only sizes worth moving: the smallest are what a parked slot holds.
+        if recipient.alloc_size == want || want.width.max(want.height) <= 128 {
+            return;
+        }
+        let now = self.slot_clock;
+        let format = recipient.surface_format;
+        let donor = self.inners.iter().enumerate().position(|(index, inner)| {
+            index != slot
+                && self.slot_last_used[index] < now
+                && inner.alloc_size == want
+                && inner.surface_format == format
+                && inner.slot_owner.ptr_eq(owner)
+        });
+        if let Some(donor) = donor {
+            let (recipient, donor) = if slot < donor {
+                let (low, high) = self.inners.split_at_mut(donor);
+                (&mut low[slot], &mut high[0])
+            } else {
+                let (low, high) = self.inners.split_at_mut(slot);
+                (&mut high[0], &mut low[donor])
+            };
+            recipient.adopt_render_targets(donor, device);
+        }
+    }
+
     /// Preserve viewport slots across frames; recycle only cold slots above the limit.
     pub fn resolve_slots(
         &mut self,
@@ -7362,6 +7503,14 @@ impl GpuStatus {
 /// The adapter of the most recently created device.
 static GPU_ADAPTER: std::sync::Mutex<Option<GpuAdapter>> = std::sync::Mutex::new(None);
 
+/// The drawing device's adapter name and driver, for Options › Graphics
+/// where no start-up probe named them (Android runs none).
+static GPU_DEVICE_TEXT: std::sync::Mutex<Option<(String, String)>> = std::sync::Mutex::new(None);
+
+pub fn gpu_device_text() -> Option<(String, String)> {
+    GPU_DEVICE_TEXT.lock().ok().and_then(|slot| slot.clone())
+}
+
 /// Check without constructing the drawing pipeline on an empty Start tab.
 pub fn viewport_pipeline_initialized() -> bool {
     GPU_ADAPTER.lock().is_ok_and(|slot| slot.is_some())
@@ -7424,6 +7573,9 @@ fn record_gpu_adapter(device: &wgpu::Device) {
         "[gpu] adapter: {} ({:?}, {:?}, driver: {} {})",
         info.name, info.backend, info.device_type, info.driver, info.driver_info
     ));
+    if let Ok(mut slot) = GPU_DEVICE_TEXT.lock() {
+        *slot = Some((info.name.clone(), format!("{} {}", info.driver, info.driver_info)));
+    }
     let adapter = GpuAdapter {
         name: info.name,
         backend: info.backend,
@@ -7501,6 +7653,7 @@ impl MultiPipeline {
             hidden_placements: rustc_hash::FxHashMap::default(),
             text_atlas: None,
             analytic_base: None,
+            analytic_base_unshared: None,
             arena_pool: ArenaPool::default(),
             wire_lod: wire_lod::LevelPool::default(),
             mesh_depth_copy: false,
@@ -7511,6 +7664,7 @@ impl MultiPipeline {
 impl iced::widget::shader::Pipeline for MultiPipeline {
     fn new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
         install_gpu_error_handler(device);
+        init_msaa_samples(device);
         record_gpu_adapter(device);
         Self {
             block_geometry: Default::default(),
@@ -7534,6 +7688,7 @@ impl iced::widget::shader::Pipeline for MultiPipeline {
             hidden_placements: rustc_hash::FxHashMap::default(),
             text_atlas: None,
             analytic_base: None,
+            analytic_base_unshared: None,
             arena_pool: ArenaPool::default(),
             wire_lod: wire_lod::LevelPool::default(),
             mesh_depth_copy: false,

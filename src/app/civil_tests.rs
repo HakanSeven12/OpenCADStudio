@@ -821,3 +821,24 @@ fn triangles_border_and_contours_are_shown_and_hidden() {
     }
     assert_eq!(contours_of(&app, a), 0);
 }
+
+/// A plugin copies a surface style under a new name (API v80, #4133).
+#[test]
+fn a_plugin_duplicates_a_civil_style_under_a_new_name() {
+    use ocs_plugin_api::host::TableOperation;
+    let (mut app, i) = app();
+    let (a, _) = styled_surfaces(&mut app);
+    let style = c3d::surface_style(&app.tabs[i].scene.session.document, a).unwrap();
+    let names = |app: &OpenCADStudio| cv::surface_style_choices(&app.tabs[i].scene.session.document);
+    let before = names(&app).len();
+    let mut host = crate::app::plugin_host::HostSession::new(&mut app, i);
+    let copy = host
+        .table_operation(TableOperation::CivilStyleDuplicate { style, name: "Contours 1m".into() })
+        .expect("the style is copied");
+    let refused = host.table_operation(TableOperation::CivilStyleDuplicate { style, name: "Contours 1m".into() });
+    assert!(refused.is_err(), "a name the collection has is refused");
+    let styles = names(&app);
+    assert_eq!(styles.len(), before + 1);
+    assert!(styles.iter().any(|s| s.0 == "Contours 1m" && s.1 == copy));
+    assert_eq!(c3d::surface_style(&app.tabs[i].scene.session.document, a), Some(style), "the surface keeps its style");
+}

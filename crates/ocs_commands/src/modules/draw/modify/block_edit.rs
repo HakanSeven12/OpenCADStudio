@@ -40,6 +40,12 @@ pub fn block_edit_tools() -> Vec<ToolDef> {
             event: ModuleEvent::Command("BSAVEAS".to_string()),
         },
         ToolDef {
+            id: "BSAVEFILE",
+            label: "Save Block to File",
+            icon: IconKind::Svg(include_bytes!("../../../../../../assets/icons/blocks/insert.svg")),
+            event: ModuleEvent::Command("BSAVEFILE".to_string()),
+        },
+        ToolDef {
             id: "BCLOSE",
             label: "Close Block Editor",
             icon: IconKind::Svg(include_bytes!("../../../../../../assets/icons/mt_cancel.svg")),
@@ -129,7 +135,7 @@ inventory::submit!(crate::command::CommandRegistration {
     names: &["BEDIT_DISCARD"]
 });
 inventory::submit!(crate::command::CommandRegistration {
-    names: &["BSAVE", "BSAVEAS", "BCLOSE"]
+    names: &["BSAVE", "BSAVEAS", "BSAVEFILE", "BCLOSE"]
 });
 inventory::submit!(crate::command::CommandRegistration {
     names: &["BTESTBLOCK", "BCLOSETESTBLOCK"]

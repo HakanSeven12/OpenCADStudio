@@ -40,6 +40,8 @@ const OPTION_HEIGHT: f32 = 22.0;
 const OPTIONS_W: f32 = 190.0;
 /// The least width of a slide-out with a layer list.
 const LIST_MIN_W: f32 = 180.0;
+/// Width of the extra tools of a docked toolbar.
+const DOCKED_W: f32 = 220.0;
 /// How long an unpinned slide-out stays after the pointer leaves it and its
 /// panel, so the pointer can cross the gap between them.
 const CLOSE_DELAY: Duration = Duration::from_millis(300);
@@ -167,6 +169,14 @@ impl SlideState {
             self.closing = None;
         }
     }
+
+    /// Forget the pointer over the panels of a minimized ribbon's popup
+    /// that closed: they go without sending an exit either.
+    pub(super) fn panels_gone(&mut self) {
+        self.over_panel = None;
+        self.footer = None;
+        self.closed(true);
+    }
 }
 
 impl Ribbon {
@@ -184,10 +194,16 @@ impl Ribbon {
         }
     }
 
+    /// Whether the slide-out of panel `key` shows pinned. A docked toolbar
+    /// has no panel to pin its extra tools under.
+    pub(super) fn slide_out_pinned(&self, key: &str) -> bool {
+        self.layout.pinned_slideouts.contains(key) && !self.is_docked(key)
+    }
+
     /// The open slide-out that is not pinned, if any.
-    fn open_slide_out(&self) -> Option<&'static PanelExtras> {
+    pub(super) fn open_slide_out(&self) -> Option<&'static PanelExtras> {
         let panel = self.open_dropdown.as_deref().and_then(panel_for_dropdown)?;
-        (!self.layout.pinned_slideouts.contains(panel.key)).then_some(panel)
+        (!self.slide_out_pinned(panel.key)).then_some(panel)
     }
 
     /// Apply a slide-out message. Returns whether the pins changed and
@@ -428,6 +444,8 @@ fn launcher_of_height<'a>(panel: &PanelExtras, height: f32) -> Option<Element<'a
 /// Where the slide-out of `panel` shows, as (left, top, width): under the
 /// panel's body, over its title strip (or the thin strip without panel
 /// titles), as wide as the panel, and wide enough for a layer list.
+///
+/// Not for a docked toolbar's extra tools: those open at its last arrow.
 fn slide_out_place(ribbon: &Ribbon, panel: &PanelExtras) -> Option<(f32, f32, f32)> {
     let id = panel_box_id(panel.key);
     let body = recent_bounds(&id).or_else(|| dropdown_bounds(&id))?;
@@ -477,7 +495,11 @@ fn slide_out<'a>(
 ) -> Element<'a, Message> {
     let body = column![
         extra_tools(ribbon, panel, width),
-        footer(ribbon.slide.footer == Some(panel.key), panel, pinned),
+        if ribbon.is_docked(panel.key) {
+            peek_footer(panel)
+        } else {
+            footer(ribbon.slide.footer == Some(panel.key), panel, pinned)
+        },
     ];
     // Outlined in the colour of the lines between panels, on the sides and
     // the bottom: at the top it continues the panel.
@@ -737,7 +759,7 @@ fn slide_out_button(
         .width(cell)
         .height(cell)
         .padding((cell - CELL_ICON) / 2.0);
-    let tip = super::widgets::tool_tip_text(&t!(tool.tool.label), command);
+    let tip = super::widgets::tool_tip_text(&crate::ui::popup::view_direction_popup::tool_label(tool.tool.id, tool.tool.label), command);
     let face: Element<'static, Message> =
         crate::ui::kit::tooltip(face, tip, tooltip::Position::Bottom);
     let face = keytips::anchor_with(|| keytips::item_anchor(panel_id, command), face);
@@ -916,6 +938,10 @@ fn options_list<'a>(
             .on_enter(Message::RibbonSlideOut(SlideOutMsg::OverSubmenu(true)))
             .on_exit(Message::RibbonSlideOut(SlideOutMsg::OverSubmenu(false))),
     );
+    let docked = panel_for_dropdown(command).is_some_and(|panel| ribbon.is_docked(panel.key));
+    if let Some(anchor) = dropdown_bounds(command).filter(|_| docked) {
+        return super::docked::place_at_arrow(list, anchor, OPTIONS_W, win);
+    }
     let (align_right, h_pad, top) = ribbon.dd_anchor(command, OPTIONS_W, win.0);
     position_ribbon_dropdown(list, align_right, h_pad, top)
 }
@@ -927,7 +953,16 @@ pub(super) fn overlay<'a>(ribbon: &Ribbon, id: &str, win: (f32, f32)) -> Element
     let mut layers: Vec<Element<'a, Message>> = Vec::new();
     // A pinned slide-out shows on its own layer, and a peek shows the
     // extra tools inside itself.
-    if !ribbon.layout.pinned_slideouts.contains(panel.key) && ribbon.collapsed_open.is_none() {
+    if ribbon.is_docked(panel.key) {
+        if let Some(anchor) = dropdown_bounds(&super::docked::more_id(panel.key)) {
+            layers.push(super::docked::place_at_arrow(
+                slide_out(ribbon, panel, DOCKED_W, false),
+                anchor,
+                DOCKED_W,
+                win,
+            ));
+        }
+    } else if !ribbon.slide_out_pinned(panel.key) && ribbon.collapsed_open.is_none() {
         if let Some((left, top, width)) = slide_out_place(ribbon, panel) {
             layers.push(placed(
                 slide_out(ribbon, panel, width, false),

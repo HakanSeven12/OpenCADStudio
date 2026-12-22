@@ -1457,6 +1457,10 @@ impl Scene {
             if !matches!(kind, ChangeKind::Modified) || self.raster_refresh.fresh_images.contains(handle) {
                 continue;
             }
+            #[cfg(not(target_arch = "wasm32"))]
+            if self.recut_image(*handle) {
+                continue;
+            }
             let seed = match self.session.document.get_entity(*handle) {
                 Some(
                     entity @ (EntityType::RasterImage(_)

@@ -863,7 +863,8 @@ mod tests {
         // The insertion point is the first row's centreline: row 0 straddles
         // y = 0 and the frame only ever grows downward from it, so the anchor
         // does not drift with the number of rows.
-        let h = tol.text_height as f32;
+        // The entity stores no height, so the Standard style's DIMTXT sets it.
+        let h = resolve_dim_style(&tol, &doc).expect("Standard style").dimtxt as f32;
         let top = rects
             .iter()
             .flat_map(|r| r.iter())

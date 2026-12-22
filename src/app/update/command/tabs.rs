@@ -2,6 +2,17 @@ use super::*;
 use super::super::util::*;
 
 impl OpenCADStudio {
+    /// A drawing closed while its save is writing closes once the save
+    /// ends, instead of asking to save what is being saved (#5320).
+    #[cfg(not(target_arch = "wasm32"))]
+    fn close_when_saving(&mut self, tab_id: u64) {
+        if self.file_jobs.close_when_saved.insert(tab_id) {
+            self.command_line.push_info(
+                crate::t!("The drawing closes when its save finishes.").as_ref(),
+            );
+        }
+    }
+
     pub(in crate::app) fn begin_tab_close_queue(&mut self, tab_ids: Vec<u64>) -> Task<Message> {
         self.pending.pending_tab_closes.clear();
         self.pending.pending_tab_closes.extend(tab_ids);
@@ -25,6 +36,11 @@ impl OpenCADStudio {
                 if self.pending.pending_block_close.is_some() || self.pending.pending_close.is_some() {
                     break;
                 }
+                continue;
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            if self.tabs[idx].dirty && self.manual_save_running(tab_id) {
+                self.close_when_saving(tab_id);
                 continue;
             }
             if self.tabs[idx].dirty {
@@ -223,6 +239,13 @@ impl OpenCADStudio {
         if self.focus_dialog(crate::app::ModalKind::InsertAttributes) {
             self.cancel_insert_attr_dialog();
             self.close_active_modal();
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(id) = tab_id.filter(|&id| {
+            self.tabs[idx].dirty && test_return_id.is_none() && self.manual_save_running(id)
+        }) {
+            self.close_when_saving(id);
+            return Task::none();
         }
         if self.tabs.get(idx).is_some_and(|t| t.dirty) {
             self.pending.pending_close = Some(crate::app::PendingClose::Tab(self.tabs[idx].id));

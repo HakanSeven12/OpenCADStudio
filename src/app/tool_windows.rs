@@ -61,6 +61,9 @@ pub(crate) struct ToolWindow {
     /// Desktop: the size its window of its own had before a page shown over
     /// the dialog grew it (see [`OpenCADStudio::fit_tool_window_page`]).
     pub page_restore: Option<Size>,
+    /// Desktop: its content changed size (a section opened or shut); its
+    /// window is measured again and fitted to it.
+    pub refit: bool,
 }
 
 impl ToolWindow {
@@ -268,6 +271,45 @@ impl OpenCADStudio {
             let _ = (kind, page);
             Task::none()
         }
+    }
+
+    /// Fit tool `kind`'s window of its own to its content again, which
+    /// changed size (a section opened or shut, a page switched): it is
+    /// measured off screen first (see [`Self::with_tool_windows`]). On the
+    /// web the dialog sizes itself.
+    pub(crate) fn refit_tool_window(&mut self, kind: ModalKind) {
+        if let Some(tool) = self.tool_ui.tool_windows.iter_mut().find(|tool| tool.kind == kind) {
+            tool.refit = true;
+        }
+    }
+
+    /// The measurement [`Self::refit_tool_window`] asked for: the window
+    /// takes the content's size.
+    pub(crate) fn on_tool_window_fitted(&mut self, kind: ModalKind, size: Size) -> Task<Message> {
+        if !(size.width.is_finite() && size.height.is_finite() && size.width > 0.0 && size.height > 0.0) {
+            return Task::none();
+        }
+        let Some(tool) = self.tool_ui.tool_windows.iter_mut().find(|tool| tool.kind == kind) else { return Task::none() };
+        if !std::mem::take(&mut tool.refit) {
+            return Task::none();
+        }
+        tool.content_size = Some(size);
+        tool.resize = Vector::ZERO;
+        if self.active_modal == Some(kind) {
+            self.modal_frame.modal_content_size = Some(size);
+            self.modal_frame.modal_resize = Vector::ZERO;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let Some(window) = self.windows.os_windows.iter_mut().find(|window| window.content == Detached::Tool(kind)) else { return Task::none() };
+            let frame = window_frame(kind);
+            let target = Size::new(size.width.ceil() + frame, size.height.ceil() + frame);
+            window.placement.w = target.width;
+            window.placement.h = target.height;
+            return iced::window::resize(window.id, target);
+        }
+        #[allow(unreachable_code)]
+        Task::none()
     }
 
     /// How many desktop windows tools and pallets have open (none on the
@@ -481,6 +523,7 @@ impl OpenCADStudio {
                     #[cfg(not(target_arch = "wasm32"))]
                     opener,
                     page_restore: None,
+                    refit: false,
                 });
             }
         }
@@ -561,8 +604,14 @@ impl OpenCADStudio {
         }
         // What the message starts (a file read, a save, a pick) answers to
         // the same dialog, as it did while that dialog was modal.
-        self.update(inner)
-            .map(move |msg| Message::ToolWindowTask(kind, Box::new(msg)))
+        self.update(inner).map(move |msg| match msg {
+            // Some jobs (IFC file reads and previews) already address their
+            // own tool, since they can also start outside its window. Wrapping
+            // that route again would add one nested update and task stream
+            // for every successive frame of a continuous drag.
+            Message::ToolWindowTask(target, _) if target == kind => msg,
+            _ => Message::ToolWindowTask(kind, Box::new(msg)),
+        })
     }
 
     /// The answer of a task tool `kind` started: it runs with the tool swapped
@@ -806,6 +855,19 @@ impl OpenCADStudio {
                     .y(-(wh + 1000.0))
                     .into(),
             );
+        }
+        // A dialog whose content changed size is laid out again off screen,
+        // so its window can be fitted to it.
+        #[cfg(not(target_arch = "wasm32"))]
+        for tool in self.tool_ui.tool_windows.iter().filter(|tool| tool.refit && tool.window.is_some()) {
+            let kind = tool.kind;
+            let Some(content) = self.modal_content_for(kind, Vector::ZERO) else {
+                continue;
+            };
+            let (ww, wh) = self.win_size;
+            let measured = iced::widget::sensor(content.map(move |msg| Message::ToolWindow(kind, Box::new(msg))))
+                .on_resize(move |size| Message::ToolWindowFrame(ToolWindowFrameMsg::Fitted(kind, size)));
+            layers.push(iced::widget::pin(iced::widget::pin(measured).width(ww).height(wh)).x(-(ww + 1000.0)).y(-(wh + 1000.0)).into());
         }
         if let Some(drag) = self.tool_ui.tool_drag {
             layers.push(

@@ -1075,6 +1075,12 @@ impl OpenCADStudio {
         if !pointer_motion {
             self.sync_text_editor_ribbon();
             self.sync_hatch_ribbon();
+            // The Image tab follows a selection of raster images only.
+            let blocked = testing
+                || block_editing
+                || cells_picked
+                || crate::ui::ribbon::text_editor::open();
+            self.sync_image_tab(blocked);
         }
         // The ribbon light follows the pane that is actually rendered, so a
         // session ending, a clean screen or another tab closes the light with it.
@@ -1342,7 +1348,13 @@ impl OpenCADStudio {
                     Message::Shortcut(ShortcutMsg::Pressed(key)) if key == "ENTER" => Some('S'),
                     _ => None,
                 };
+                // In the quit list Enter applies the ticks as they are.
+                let enter = matches!(&msg, Message::CommandLine(CommandLineMsg::Submit))
+                    || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key == "ENTER");
                 let answer = match letter {
+                    Some('S') if enter && self.quit_list_shown() => {
+                        Some(Message::UnsavedDialog(UnsavedDialogMsg::Apply))
+                    }
                     Some('S') => Some(Message::UnsavedDialog(UnsavedDialogMsg::Save)),
                     Some('N') => Some(Message::UnsavedDialog(UnsavedDialogMsg::Discard)),
                     Some('C') => Some(Message::UnsavedDialog(UnsavedDialogMsg::Cancel)),

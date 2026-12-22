@@ -1176,6 +1176,11 @@ impl Plan {
             instance::reference_evaluation_draft(doc, insert, def)
         };
         let mut frames = self.load_canonical(doc, &mut staged, insert, testing)?;
+        // Parameters a Rotate action carries evaluate unturned and are turned
+        // back by the evaluated rotation after, as without a Flip (#5309).
+        let carriers = super::carry::carriers(doc, def, &self.parameters);
+        let carried_shown = frames.clone();
+        instance::unwind_carried(doc, &carriers, &self.parameters, &mut staged, &mut frames)?;
         let states = self.states(|p| super::value(&staged, p))?;
         let anchor = if testing {
             None
@@ -1195,6 +1200,20 @@ impl Plan {
         } else {
             self.input(parameter, input, &states, &axes)?
         };
+        if super::carry::is_carried(&carriers, parameter) {
+            let unwind = |point| {
+                super::carry::unwind_point(doc, &carriers, &carried_shown, parameter, point)
+            };
+            let point = self.parameters.iter().any(|p| p.handle == parameter && p.point);
+            input = match input {
+                Value::Frame { base, end } => Value::Frame {
+                    base: if point { base } else { unwind(base)? },
+                    end: unwind(end)?,
+                },
+                Value::Point(end) => Value::Point(unwind(end)?),
+                input => input,
+            };
+        }
         let previous = frames.clone();
         let mut base_changed = false;
         if let Value::Frame { base, end } = input {
@@ -1255,6 +1274,11 @@ impl Plan {
             .ok_or(FRAME_ERROR)?;
         if let Value::Point(end) = super::value(&staged, selected)? {
             frames.get_mut(&parameter).ok_or(FRAME_ERROR)?.end = end;
+        }
+        let evaluated = frames.clone();
+        let shown = super::carry::wind(doc, &carriers, |p| evaluated.get(&p.handle).copied())?;
+        for (p, frame) in shown {
+            frames.insert(p.handle, frame);
         }
         let states = self.states(|p| super::value(&staged, p))?;
         let visible = if let Some((handle, origin)) = anchor {

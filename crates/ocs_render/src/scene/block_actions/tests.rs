@@ -5483,3 +5483,47 @@ fn block_constraint_parameter_evaluates_constraints_and_preserves_size_across_fl
         "flipped end={e:?}"
     );
 }
+
+/// A Stretch whose selection holds a second parameter carries it, and the
+/// actions of that parameter follow (#5344).
+#[test]
+fn a_stretch_carries_a_selected_parameter_and_its_actions_follow() {
+    let mut scene = Scene::new();
+    scene.define_block_raw(
+        "CHAIN",
+        Vector3::ZERO,
+        vec![
+            EntityType::Line(document::entities::Line::from_points(Vector3::ZERO, Vector3::new(10., 0., 0.))),
+            EntityType::Line(document::entities::Line::from_points(Vector3::new(40., 5., 0.), Vector3::new(41., 5., 0.))),
+        ],
+    );
+    let mut doc = scene.session.document;
+    let block = doc.block_records.get("CHAIN").unwrap();
+    let (def, lines) = (block.handle, block.entity_handles.clone());
+    let first = distance::create(&mut doc, def, distance::Kind::Linear, Vector3::ZERO, Vector3::new(10., 0., 0.), Vector3::new(5., 2., 0.)).unwrap();
+    let second = distance::create(&mut doc, def, distance::Kind::Linear, Vector3::new(10., 0., 0.), Vector3::new(15., 0., 0.), Vector3::new(12., 2., 0.)).unwrap();
+    create(&mut doc, def, Kind::Move, second, &lines[1..], DVec3::new(40., 8., 0.)).unwrap();
+    let frame = Some([DVec3::new(9., -1., 0.), DVec3::new(16., 4., 0.)]);
+    let stretch = create_with_frame(&mut doc, def, Kind::Stretch, first, &[lines[0], second], DVec3::new(5., 4., 0.), frame).unwrap();
+    let Some(ObjectType::DynamicBlock(object)) = doc.objects.get(&stretch) else { panic!() };
+    let DynamicBlockData::StretchAction(action) = &object.data else { panic!() };
+    assert!(action.action.dependencies.contains(&second));
+    assert_eq!(action.codes.len(), 1, "{:?}", action.codes);
+    assert_eq!(action.codes[0].indexes, [0, 1]);
+    let insert = doc.add_entity(EntityType::Insert(document::entities::Insert::new("CHAIN", Vector3::ZERO))).unwrap();
+    let far_line = |doc: &Document| {
+        let result = instance::evaluate(doc, insert, first, DVec3::new(13., 0., 0.)).unwrap().unwrap();
+        let EntityType::Insert(reference) = result.get_entity(insert).unwrap() else { panic!() };
+        let members = &result.block_records.get(&reference.block_name).unwrap().entity_handles;
+        members
+            .iter()
+            .filter_map(|h| match result.get_entity(*h) {
+                Some(EntityType::Line(line)) if line.start.y == 5. => Some(line.start.x),
+                _ => None,
+            })
+            .collect::<Vec<f64>>()
+    };
+    assert_eq!(far_line(&doc), [40.], "without Chain Actions the carried parameter's Move stays");
+    mark_chained(&mut doc, second);
+    assert_eq!(far_line(&doc), [43.], "with Chain Actions it follows the Stretch");
+}

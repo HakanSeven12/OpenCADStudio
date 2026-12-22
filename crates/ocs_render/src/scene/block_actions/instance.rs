@@ -174,12 +174,17 @@ pub struct ParameterFrame {
 }
 
 impl ParameterFrame {
-    fn validate(self, p: &Parameter) -> Result<Self, &'static str> {
+    fn validate(mut self, p: &Parameter) -> Result<Self, &'static str> {
+        // A Point parameter has its position only; the base an action took
+        // along with it in its plane (a Flip reflects both ends) is not its
+        // own (#5309).
+        if p.point && (self.base.z - p.base.z).abs() <= 1e-8 {
+            self.base = p.base;
+        }
         if !self.base.is_finite()
             || !self.end.is_finite()
             || (self.base.z - p.base.z).abs() > 1e-8
             || (self.end.z - p.end.z).abs() > 1e-8
-            || (p.point && self.base.distance(p.base) > 1e-8)
         {
             return Err(
                 "The reference parameter frame must be finite and in its definition plane.",
@@ -261,12 +266,11 @@ fn cached_frame(
         }
     };
     let result = result.validate(p)?;
-    if p.rotation
-        && points.get(3).is_none_or(|reference| {
-            !reference.is_finite() || reference.distance(p.reference + result.base - p.base) > 1e-8
-        })
-    {
-        return Err("The rotation reference point is unavailable or has been relocated.");
+    // The angle comes from the frame alone. A reference point somewhere
+    // else is kept as it was saved (#5309: a rotated, unflipped reference
+    // saved it at another angle); the next edit writes the definition's.
+    if p.rotation && points.get(3).is_none_or(|reference| !reference.is_finite()) {
+        return Err("The rotation reference point is unavailable.");
     }
     Ok(result)
 }
@@ -1646,7 +1650,7 @@ fn evaluate_input(
 }
 
 /// Carried parameters evaluate in their unrotated frame (see `carry`).
-fn unwind_carried(
+pub(super) fn unwind_carried(
     doc: &Document,
     carriers: &[super::carry::Carrier],
     parameters: &[Parameter],

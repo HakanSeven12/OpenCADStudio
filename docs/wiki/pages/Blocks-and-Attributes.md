@@ -58,7 +58,7 @@ When you insert a block with attributes, its prompts ask for the values, either 
 
 ## The Block Editor
 
-`BEDIT` opens a block definition in its own editing space with the **Block Editor** tab and the authoring palettes. Draw and edit as usual, then <img src="images/icons/mt_ok.svg" width="20" alt=""> **Close Block Editor** (`BCLOSE`) and save. `BSAVE` and `BSAVEAS` save without closing.
+`BEDIT` opens a block definition in its own editing space with the **Block Editor** tab and the authoring palettes. Draw and edit as usual, then <img src="images/icons/mt_ok.svg" width="20" alt=""> **Close Block Editor** (`BCLOSE`) and save. `BSAVE` and `BSAVEAS` save without closing; `BSAVEFILE` writes the block to a drawing file of its own.
 
 ### Dynamic blocks
 

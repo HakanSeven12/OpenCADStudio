@@ -200,6 +200,8 @@ impl OpenCADStudio {
                                         | "CROSSINGAREACOLOR"
                                         | "SELECTIONPREVIEW"
                                         | "SELECTIONPREVIEWLIMIT"
+                                        | "PREVIEWFILTER"
+                                        | "BINDTYPE"
                                         | "GRIPSIZE"
                                         | "GRIPCOLOR"
                                         | "GRIPHOT"

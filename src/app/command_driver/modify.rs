@@ -431,6 +431,7 @@ impl OpenCADStudio {
                     } else {
                         command
                     };
+                    let command = if pick.is_some() { command.adding() } else { command };
                     self.tabs[i].scene.session.deselect_all();
                     self.command_line.push_info(&command.prompt());
                     self.tabs[i].active_cmd = Some(Box::new(command));
@@ -628,7 +629,9 @@ impl OpenCADStudio {
                 HatchEditOperation::RemovePathsAt(points) => {
                     let removed = match self.tabs[i].scene.session.document.get_entity_mut(handle) {
                         Some(document::EntityType::Hatch(hatch)) => {
-                            remove_hatch_paths_near(hatch, &points)
+                            crate::modules::draw::draw::hatchedit::remove_hatch_paths_near(
+                                hatch, &points,
+                            )
                         }
                         _ => 0,
                     };
@@ -643,6 +646,13 @@ impl OpenCADStudio {
                     self.tabs[i]
                         .scene
                         .bump_entities(&[(handle, crate::scene::ChangeKind::Modified)]);
+                }
+                HatchEditOperation::AddPaths(paths) => {
+                    if paths.is_empty() {
+                        self.discard_last_undo_entry(i);
+                        return Some(Task::none());
+                    }
+                    self.tabs[i].scene.add_hatch_paths(handle, paths);
                 }
                 HatchEditOperation::AssociatePaths(paths) => {
                     if paths.is_empty()
@@ -821,6 +831,8 @@ impl OpenCADStudio {
             self.tabs[i].dirty = true;
             self.command_line
                 .push_output(crate::t!("HATCHEDIT: hatch updated.").as_ref());
+            // The hatch can stay selected: its area and loops changed.
+            self.refresh_properties();
         }
         self.tabs[i].active_cmd = None;
         self.tabs[i].snap_result = None;
@@ -1193,48 +1205,4 @@ fn apply_hatch_panel_props(
             None => document::types::Transparency::ByLayer,
         };
     }
-}
-
-/// Takes away, for each WCS point, the hatch loop whose edges pass nearest
-/// it, keeping at least one loop; returns how many went (#5071).
-fn remove_hatch_paths_near(hatch: &mut document::entities::Hatch, points: &[[f64; 3]]) -> usize {
-    let plane = crate::entities::curve::ocs_plane(hatch.normal, hatch.elevation);
-    let local = |p: &[f64; 3]| {
-        let d = glam::DVec3::from_array(*p) - glam::DVec3::from_array(plane.origin);
-        [
-            d.dot(glam::DVec3::from_array(plane.x_axis)),
-            d.dot(glam::DVec3::from_array(plane.y_axis)),
-        ]
-    };
-    let mut removed = 0;
-    for point in points {
-        if hatch.paths.len() < 2 {
-            break;
-        }
-        let at = local(point);
-        let nearest = hatch
-            .paths
-            .iter()
-            .enumerate()
-            .map(|(index, path)| {
-                let distance = path
-                    .edges
-                    .iter()
-                    .filter_map(crate::entities::hatch::edge_curve)
-                    .map(|curve| ocs_geom::geom2d::distance_to(&curve, at))
-                    .fold(f64::INFINITY, f64::min);
-                (index, distance)
-            })
-            .filter(|(_, distance)| distance.is_finite())
-            .min_by(|a, b| a.1.total_cmp(&b.1));
-        if let Some((index, _)) = nearest {
-            hatch.paths.remove(index);
-            removed += 1;
-        }
-    }
-    hatch.is_associative = hatch
-        .paths
-        .iter()
-        .any(|path| !path.boundary_handles.is_empty());
-    removed
 }

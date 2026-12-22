@@ -18,6 +18,14 @@ use OpenCADStudio::{cli, io, mcp, mcp_http};
 
 fn main() -> iced::Result {
     #[cfg(not(target_arch = "wasm32"))]
+    tune_allocator();
+    // Idle rayon workers keep what they freed in their own heaps; after a
+    // drawing is read or a sheet built, each gives it back once.
+    #[cfg(not(target_arch = "wasm32"))]
+    ocs_base::memory_trim::set_collector(collect_thread_heap);
+    #[cfg(windows)]
+    OpenCADStudio::ifc_plan::worker::init_desktop();
+    #[cfg(not(target_arch = "wasm32"))]
     OpenCADStudio::sys::startup_times::mark("main entry");
     // Before any picker, drop or drawing load asks `image` about a .jp2.
     OpenCADStudio::media::image_source::register_jpeg2000();
@@ -305,6 +313,47 @@ fn main() -> iced::Result {
             result
         } else {
             app::run()
+        }
+    }
+}
+
+/// mimalloc hands the calling thread's freed memory back to the system.
+#[cfg(not(target_arch = "wasm32"))]
+fn collect_thread_heap() {
+    // The `mimalloc` crate links the C library but wraps no collect.
+    unsafe extern "C" {
+        fn mi_collect(force: bool);
+    }
+    // SAFETY: mimalloc's thread-safe collection entry point; it only touches
+    // the calling thread's heap and the shared arenas.
+    unsafe { mi_collect(true) };
+}
+
+/// mimalloc 3 commits the whole of a page, up to several MiB for the larger
+/// size classes, when it hands the page to a thread. A drawing is built by
+/// every worker thread at once, each with partly used pages of its own, so
+/// a sheet's commit ran ~0.5 GiB above what it used while it was built.
+/// Pages are committed as they fill instead, and memory freed back to them
+/// is decommitted after 0.1 s rather than 1 s, which keeps a sheet's peak
+/// close to what it holds without costing time.
+#[cfg(not(target_arch = "wasm32"))]
+fn tune_allocator() {
+    use std::ffi::{c_int, c_long};
+    unsafe extern "C" {
+        fn mi_version() -> c_int;
+        fn mi_option_set(option: c_int, value: c_long);
+    }
+    // `mi_option_e` in mimalloc 3's mimalloc.h: `mi_option_purge_delay` and
+    // `mi_option_page_commit_on_demand`. Other major versions number them
+    // differently, so they are left alone.
+    const PURGE_DELAY: c_int = 15;
+    const PAGE_COMMIT_ON_DEMAND: c_int = 40;
+    // SAFETY: mimalloc's own option setters, called before any other thread
+    // starts (they are not thread safe).
+    unsafe {
+        if (30_000..40_000).contains(&mi_version()) {
+            mi_option_set(PAGE_COMMIT_ON_DEMAND, 1);
+            mi_option_set(PURGE_DELAY, 100);
         }
     }
 }

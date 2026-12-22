@@ -158,7 +158,8 @@ impl OpenCADStudio {
             return menu;
         }
         if self.tabs[self.active_tab].scene.selection.borrow().menu.user {
-            let mut rows = crate::ui::popup::context_menu::user_rows(&self.menus.context_menu_custom);
+            let mut rows =
+                crate::ui::popup::context_menu::user_rows(&self.menus.context_menu_custom, open);
             crate::ui::popup::context_menu::give_mnemonics(&mut rows);
             return ContextMenu::from_rows(rows);
         }
@@ -174,6 +175,7 @@ impl OpenCADStudio {
             let mut rows = crate::ui::popup::context_menu::customize_rows(
                 menu.rows,
                 &self.menus.context_menu_custom,
+                open,
             );
             #[cfg(not(target_arch = "wasm32"))]
             rows.extend(self.plugin_context_menu_rows());
@@ -220,12 +222,24 @@ impl OpenCADStudio {
                 return Task::none();
             }
             M::Add => {
-                // "--" adds a separator line between the user's commands.
-                if typed == crate::ui::popup::context_menu::MENU_SEPARATOR {
+                use crate::ui::popup::context_menu::{MENU_GROUP, MENU_SEPARATOR};
+                let draft = self.menus.context_menu_editing.as_deref().unwrap_or("").trim();
+                // "--" adds a separator line between the user's commands;
+                // ">Name" starts a group of the commands after it.
+                if typed == MENU_SEPARATOR {
                     custom.custom.push(("──────".into(), typed));
+                } else if let Some(name) = draft.strip_prefix(MENU_GROUP) {
+                    let name = name.trim();
+                    if !name.is_empty() {
+                        custom.custom.push((name.to_string(), MENU_GROUP.into()));
+                    }
                 } else if !typed.is_empty() {
                     custom.custom.push((label, typed));
                 }
+                self.menus.context_menu_editing = Some(String::new());
+            }
+            M::AddCommand(command, label) => {
+                custom.custom.push((label, command));
                 self.menus.context_menu_editing = Some(String::new());
             }
             M::Remove(index) => {

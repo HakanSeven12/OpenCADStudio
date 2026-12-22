@@ -66,6 +66,11 @@ impl CadModule for BlockEditorModule {
                                 "Save Block As",
                                 IconKind::Svg(include_bytes!("../../../../../assets/icons/ui/save.svg")),
                             ),
+                            (
+                                "BSAVEFILE",
+                                "Save Block to File",
+                                IconKind::Svg(include_bytes!("../../../../../assets/icons/blocks/insert.svg")),
+                            ),
                         ],
                         default: "BSAVE",
                     },

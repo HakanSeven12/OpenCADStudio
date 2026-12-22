@@ -205,7 +205,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          INFO=$(ls -t target/release/build/ocs_plugin_api-*/out/version_info.json | head -1)
+          # Ask cargo where the build script wrote it: the build directory's
+          # layout changes between cargo versions. The build above is fresh,
+          # so this compiles nothing.
+          OUT_DIR=$(cargo build --locked --release --message-format=json \
+            | jq -r 'select(.reason == "build-script-executed" and (.package_id | contains("ocs_plugin_api"))) | .out_dir' \
+            | head -1)
+          INFO="$OUT_DIR/version_info.json"
+          test -f "$INFO"
           ASSET="OpenCADStudio-${RELEASE_TAG}-plugin-compat.json"
           cp "$INFO" "$ASSET"
           gh release upload "$RELEASE_TAG" "$ASSET" --clobber --repo "$GITHUB_REPOSITORY"
@@ -292,7 +299,7 @@ jobs:
           release: edge
 
   build-windows:
-    if: (github.event_name == 'release' || inputs.tag != '' || inputs.target == 'all') && inputs.target != 'macos' && inputs.target != 'android'
+    if: (github.event_name == 'release' || inputs.tag != '' || inputs.target == 'all') && inputs.target != 'macos' && inputs.target != 'android' && inputs.target != 'snap'
     # ARM64 is cross-built on the x64 runner, which carries the MSVC ARM64
     # tools, clang and WiX.
     strategy:
@@ -583,7 +590,7 @@ jobs:
             --clobber --repo $env:GITHUB_REPOSITORY
 
   build-macos:
-    if: (github.event_name == 'release' || inputs.tag != '' || inputs.target == 'all' || inputs.target == 'macos') && inputs.target != 'windows' && inputs.target != 'android'
+    if: (github.event_name == 'release' || inputs.tag != '' || inputs.target == 'all' || inputs.target == 'macos') && inputs.target != 'windows' && inputs.target != 'android' && inputs.target != 'snap'
     # Both builds run on the Apple Silicon runner; Intel is cross-built and
     # checked under Rosetta.
     strategy:

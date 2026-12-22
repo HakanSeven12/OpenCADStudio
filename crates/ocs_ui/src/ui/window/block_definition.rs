@@ -697,11 +697,16 @@ pub fn view_window<'a>(
     .style(crate::ui::window::pdf_dialogs::card_style);
 
     // ── Error Banner ──────────────────────────────────────────────────────────
-    let mut main_column = column![name_section];
-    if state.empty_prompt {
-        main_column = main_column.push(empty_band());
-    }
-    let mut main_column = main_column
+    // The optional bands keep a slot of their own when hidden: a child list
+    // that changes length moves the fields after it to other widget-tree
+    // indices, and the field being typed in loses its focus (#5364).
+    let empty_slot: Element<'a, Message> = if state.empty_prompt {
+        empty_band()
+    } else {
+        Space::new().into()
+    };
+    let name_rows = column![name_section, empty_slot].spacing(if state.empty_prompt { 6 } else { 0 });
+    let main_column = column![name_rows]
         .push(main_body)
         .push(editor_card)
         .push(actions)
@@ -709,7 +714,7 @@ pub fn view_window<'a>(
         .padding([8, 10])
         .width(sizing.width);
 
-    if let Some(err) = &state.error_message {
+    let err_slot: Element<'a, Message> = if let Some(err) = &state.error_message {
         let err_banner = container(
             row![
                 crate::ui::icons::semantic(ICON_WARN, 16.0),
@@ -740,13 +745,19 @@ pub fn view_window<'a>(
             ..Default::default()
         });
 
-        main_column = column![err_banner, main_column]
-            .spacing(8)
-            .width(sizing.width)
-            .padding(12);
-    }
+        container(err_banner)
+            .padding(iced::Padding {
+                top: 12.0,
+                right: 12.0,
+                bottom: 2.0,
+                left: 12.0,
+            })
+            .into()
+    } else {
+        Space::new().into()
+    };
 
-    let main_content = main_column.into();
+    let main_content = column![err_slot, main_column].width(sizing.width).into();
 
     // ── Confirm Redefinition Guard ────────────────────────────────────────────
     if let Some(name) = &state.confirm_redefine {

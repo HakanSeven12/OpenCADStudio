@@ -2,7 +2,7 @@
 summary: Sets how much external references fade toward the background, in percent.
 type: Integer
 saved: Program settings
-default: 50
+default: 70
 related: XFADECTL, XREF, XATTACH
 ---
 

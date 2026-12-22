@@ -597,12 +597,15 @@ impl OpenCADStudio {
     /// Installs the caches built off the UI thread beside the document tab
     /// `i` now holds (an open's, or a DGN import's into a new drawing):
     /// fills, images, meshes, object data and, when prepared, the first
-    /// view's wires and indexes.
+    /// view's wires and indexes. Returns the solids the open left unmeshed,
+    /// for [`Self::start_deferred_meshes`] once the tab's document generation
+    /// has settled: a job started before it moves is dropped (#5352).
+    #[must_use]
     pub(in crate::app) fn install_derived_caches(
         &mut self,
         i: usize,
         mut caches: crate::scene::DerivedCaches,
-    ) {
+    ) -> Vec<document::Handle> {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let tab = &mut self.tabs[i];
@@ -615,6 +618,10 @@ impl OpenCADStudio {
         self.tabs[i].scene.models.images = caches.images;
         self.tabs[i].scene.models.meshes = caches.meshes;
         self.tabs[i].scene.models.block_meshes = caches.block_meshes;
+        // Before the edge angle below can rebuild meshes: the solids the open
+        // left are not meshed on this thread.
+        let deferred = std::mem::take(&mut caches.deferred_meshes);
+        self.tabs[i].scene.models.pending_meshes = deferred.iter().copied().collect();
         // The caches hold the meshes at the default VSEDGESMOOTH.
         self.tabs[i].scene.display_settings.edge_smooth = crate::entities::mesh::DEFAULT_EDGE_SMOOTH;
         self.tabs[i].scene.set_edge_smooth(self.theme.model_space.edge_smooth);
@@ -632,6 +639,13 @@ impl OpenCADStudio {
                 scene.install_prepared_sheet(*ready, epoch, block_epoch);
             }
         }
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.tabs[i].scene.finish_pending_meshes();
+            return Vec::new();
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        deferred
     }
 
     pub(in crate::app) fn on_file_opened(
@@ -897,7 +911,7 @@ impl OpenCADStudio {
             &mut self.tabs[i].scene.session.document,
         );
         // Follow the file's saved current UCS from the moment it opens.
-        self.tabs[i].adopt_active_ucs_from_header();
+        self.tabs[i].adopt_saved_ucs_on_open();
         // Adopt the drawing's own Ortho ($ORTHOMODE) and running OSNAP
         // ($OSMODE) so each file keeps its own state.
         self.adopt_header_sysvars(i);
@@ -930,7 +944,7 @@ impl OpenCADStudio {
         );
 
         // Caches were built on the background thread inside open_path().
-        self.install_derived_caches(i, caches);
+        let deferred_meshes = self.install_derived_caches(i, caches);
         self.tabs[i]
             .scene
             .replace_selection(rustc_hash::FxHashSet::default());
@@ -1046,6 +1060,10 @@ impl OpenCADStudio {
         // boundary announces `DocumentOpened` to native plugins exactly once
         // for this load (API v9).
         self.tabs[i].note_document_loaded(ifccad_session);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.start_deferred_meshes(i, &deferred_meshes);
+        #[cfg(target_arch = "wasm32")]
+        let _ = deferred_meshes;
         self.check_servers_of_opened(i);
         // Create Cropped Surface waiting for this drawing.
         self.crop_into_opened(i);

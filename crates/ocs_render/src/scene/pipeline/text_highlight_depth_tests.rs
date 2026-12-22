@@ -40,7 +40,7 @@ fn render(device: &wgpu::Device, queue: &wgpu::Queue, hover: bool) -> Vec<u8> {
     pipeline.upload_uniforms(device, queue, &uniforms);
 
     let verts = text_quad(-0.6, 0.6, -0.2, 0.2, 0.05);
-    pipeline.upload_text(device, queue, &verts, &[], None, &rustc_hash::FxHashMap::default());
+    pipeline.upload_text(device, queue, &verts, &[], None, &crate::scene::slot_table::DrawDepthMap::default());
 
     let mut scene = crate::scene::Scene::new();
     scene.add_entity(EntityType::Wipeout(Wipeout::polygonal(
@@ -63,7 +63,7 @@ fn render(device: &wgpu::Device, queue: &wgpu::Queue, hover: bool) -> Vec<u8> {
     let handle = document::Handle::new(100);
     let mut text = WireModel::solid(handle.value().to_string(), Vec::new(), [1.0; 4], false);
     text.text_verts = text_quad(-0.6, 0.6, -0.2, 0.2, 0.0).into();
-    let depths = rustc_hash::FxHashMap::from_iter([(handle.value(), [0.05, 0.0])]);
+    let depths = crate::scene::slot_table::DrawDepthMap::from_iter([(handle.value(), [0.05, 0.0])]);
     pipeline.wire_handle_index = std::sync::Arc::new(rustc_hash::FxHashMap::from_iter([(
         handle.value(),
         vec![0],

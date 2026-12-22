@@ -496,12 +496,14 @@ pub fn view_window<'a>(
     .align_y(iced::Center);
 
     // ── Error Banner ──────────────────────────────────────────────────────────
-    let mut main_column = column![source_group, destination_group, actions,]
+    let main_column = column![source_group, destination_group, actions,]
         .spacing(8)
         .padding([8, 10])
         .width(sizing.width);
 
-    if let Some(err) = &state.error_message {
+    // The banner keeps its slot when hidden, so the fields keep their
+    // widget-tree indices and the one being typed in its focus (#5364).
+    let err_slot: Element<'a, Message> = if let Some(err) = &state.error_message {
         let err_banner = container(
             row![
                 crate::ui::icons::semantic(ICON_WARN, 16.0),
@@ -532,13 +534,19 @@ pub fn view_window<'a>(
             ..Default::default()
         });
 
-        main_column = column![err_banner, main_column]
-            .spacing(6)
-            .width(sizing.width)
-            .padding(10);
-    }
+        container(err_banner)
+            .padding(iced::Padding {
+                top: 10.0,
+                right: 10.0,
+                bottom: 0.0,
+                left: 10.0,
+            })
+            .into()
+    } else {
+        Space::new().into()
+    };
 
-    main_column.into()
+    column![err_slot, main_column].width(sizing.width).into()
 }
 
 
@@ -563,6 +571,9 @@ pub enum WblockMsg {
     Apply,
     DismissError,
     Help,
+    /// BSAVEFILE: the file picked for the block (`1`) open in the editor of
+    /// the drawing (`0`).
+    EditedBlockFile(u64, String, Option<std::path::PathBuf>),
     /// Trigger the WBLOCK save dialog for `block_name` (or `*` = selection).
     Save(String),
     /// Result of the WBLOCK save path dialog.

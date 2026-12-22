@@ -12,6 +12,7 @@ pub mod multileader_tess;
 pub mod dgn_linestyle;
 pub use crate::entities::proxy_graphics;
 pub mod solid3d_tess;
+mod table_picture_snaps;
 pub mod tess;
 pub use crate::display::tess_util;
 pub mod tessellate;

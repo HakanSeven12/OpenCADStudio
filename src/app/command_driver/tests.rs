@@ -4084,6 +4084,64 @@ mod refclose_command_tests {
             .len();
         assert_eq!(after, before + 1, "the drawn circle was saved to the definition");
     }
+
+    /// #5389: a COPY of a working-set object goes into the definition on
+    /// save and leaves no standalone copy behind in the host space.
+    #[test]
+    fn refclose_moves_a_copied_working_object_into_the_definition() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        app.tabs[i].scene.define_block_raw(
+            "PANEL",
+            Vector3::ZERO,
+            vec![EntityType::Line(Line::from_points(
+                Vector3::ZERO,
+                Vector3::new(10.0, 0.0, 0.0),
+            ))],
+        );
+        let reference = app.tabs[i]
+            .scene
+            .session.document
+            .add_entity(EntityType::Insert(Insert::new("PANEL", Vector3::ZERO)))
+            .unwrap();
+        app.tabs[i].scene.select_entity(reference, true);
+        let _ = app.run_command_line("-REFEDIT");
+        let _ = app.feed_command(StepInput::Text("O".into()));
+        let _ = app.feed_command(StepInput::Enter);
+        let _ = app.feed_command(StepInput::Enter);
+        let working = app.tabs[i].refedit_session.as_ref().unwrap().temp_handles.clone();
+        assert_eq!(working.len(), 1);
+
+        app.tabs[i].scene.select_entity(working[0], true);
+        let result = app.automation_op(r#"{"op":"run","cmd":"COPY 0,0 20,0"}"#);
+        assert_eq!(result["ok"], true, "{result}");
+        app.finish_pending_history(i);
+        let copy = app.tabs[i]
+            .scene
+            .session.document
+            .entities()
+            .map(|e| e.common().handle)
+            .max_by_key(|h| h.value())
+            .unwrap();
+        assert_ne!(copy, working[0]);
+        assert!(
+            !app.tabs[i].scene.is_layer_locked(copy),
+            "the copy is in the working set, so it can be edited"
+        );
+        let _ = app.run_command_line("REFCLOSE");
+        let _ = app.feed_command(StepInput::Enter);
+
+        assert!(app.tabs[i].refedit_session.is_none(), "the session closed");
+        let document = &app.tabs[i].scene.session.document;
+        let in_block = document.block_records.get("PANEL").unwrap().entity_handles.len();
+        assert_eq!(in_block, 2, "the copy was saved to the definition");
+        let model: Vec<_> = document
+            .model_space_entities()
+            .map(|e| crate::entities::traits::entity_type_name(e).to_string())
+            .collect();
+        assert_eq!(model, ["Insert"], "nothing but the reference stays in model space");
+    }
 }
 
 

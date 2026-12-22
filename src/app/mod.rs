@@ -118,6 +118,8 @@ mod find_replace;
 pub(crate) use crate::text_match;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) mod background_jobs;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod deferred_meshes;
 mod geographic_location;
 #[cfg(not(target_arch = "wasm32"))]
 mod sheet_publish;
@@ -1434,12 +1436,23 @@ pub(crate) struct FileJobs {
     /// tab id. It starts when the autosave ends.
     #[cfg(not(target_arch = "wasm32"))]
     saves_after_autosave: std::collections::HashMap<u64, PendingNativeThumbnailSave>,
+    /// Drawings closed while their save was still writing, by stable tab
+    /// id: they close once it ends instead of asking to save (#5320).
+    #[cfg(not(target_arch = "wasm32"))]
+    close_when_saved: std::collections::HashSet<u64>,
+    /// Quit asked for while a save was still writing: it goes on once every
+    /// save has ended (#5320).
+    #[cfg(not(target_arch = "wasm32"))]
+    quit_when_saved: bool,
     /// The number of the newest read of an import window (3D Studio
     /// Import, DGN Import, Import PDF); see `ReadTicket`.
     import_window_read: u64,
     /// In-flight background image reads/decodes (`IMAGEATTACH`, `ATTACH`,
     /// `IMAGEEMBED`, or dropped image), so `script_busy()` waits for them.
     pub(super) pending_image_reads: usize,
+    /// Solids whose meshes are being built after their drawing opened.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) deferred_meshes: Vec<deferred_meshes::DeferredMeshFeed>,
 }
 
 
@@ -1963,6 +1976,8 @@ pub(crate) struct PendingWork {
     // ── Unsaved-changes dialog ────────────────────────────────────────────
     /// Set when the user tries to close a tab or quit while there are unsaved changes.
     pending_close: Option<PendingClose>,
+    /// The choices and progress of the list of drawings shown at quit.
+    pub(super) quit_list: QuitList,
     pending_block_close: Option<(u64, block_editor::BlockEditContinuation, usize)>,
     /// Stable document ids waiting to be closed by "Close All" or
     /// "Close All Other Drawings". Dirty drawings pause this queue at the
@@ -2155,6 +2170,9 @@ pub(crate) struct SnapUi {
 pub(crate) struct PlotUi {
     /// The picture the Plot Preview window shows.
     plot_preview: Option<iced::widget::image::Handle>,
+    /// Raised by the Plot Preview's Fit button: the sheet fits back to the
+    /// window after the user zoomed or panned it.
+    plot_preview_fit: u64,
     /// Pending model-space plot window (x0, y0, x1, y1) in world XY, or None.
     plot_window: Option<(f64, f64, f64, f64)>,
     /// Sheet the Plot dialog opens with when the layout has no page setup;
@@ -2853,6 +2871,22 @@ pub(super) struct PendingPluginEmbedPicture {
 }
 
 
+/// The list of open drawings shown when the application quits
+/// (`crate::ui::window::close_drawings`). Every drawing with changes starts
+/// ticked; Apply saves the ticked ones one after the other and drops the
+/// changes of the rest, then quits.
+#[derive(Debug, Clone, Default)]
+pub(super) struct QuitList {
+    /// Drawings the user unticked: Apply drops their changes.
+    pub(super) unticked: std::collections::HashSet<u64>,
+    /// Apply is running.
+    pub(super) applying: bool,
+    /// The drawing whose save Apply started last.
+    pub(super) current: Option<u64>,
+    /// Drawings whose save did not go through during Apply.
+    pub(super) failed: std::collections::HashSet<u64>,
+}
+
 /// What triggered the "unsaved changes" dialog.
 #[derive(Debug, Clone)]
 pub(super) enum PendingClose {
@@ -3244,8 +3278,14 @@ impl OpenCADStudio {
                 autosave_jobs: std::collections::HashSet::new(),
                 #[cfg(not(target_arch = "wasm32"))]
                 saves_after_autosave: std::collections::HashMap::new(),
+                #[cfg(not(target_arch = "wasm32"))]
+                close_when_saved: std::collections::HashSet::new(),
+                #[cfg(not(target_arch = "wasm32"))]
+                quit_when_saved: false,
                 import_window_read: 0,
                 pending_image_reads: 0,
+                #[cfg(not(target_arch = "wasm32"))]
+                deferred_meshes: Vec::new(),
             }),
             theme: ThemeState {
                 default_bg_color: None,
@@ -3471,6 +3511,7 @@ impl OpenCADStudio {
                 pending_opens: std::collections::VecDeque::new(),
                 pending_startup_script_lines: Vec::new(),
                 pending_close: None,
+                quit_list: QuitList::default(),
                 pending_tab_closes: std::collections::VecDeque::new(),
                 pending_block_close: None,
                 #[cfg(not(target_arch = "wasm32"))]
@@ -3584,6 +3625,7 @@ impl OpenCADStudio {
             },
             plot_ui: Box::new(PlotUi {
                 plot_preview: None,
+                plot_preview_fit: 0,
                 plot_window: None,
                 plot_paper: crate::io::paper_catalog::default_paper().clone(),
                 plot_orientation: crate::io::paper_catalog::Orientation::Landscape,
@@ -3892,7 +3934,7 @@ impl OpenCADStudio {
             tab_counter: 0,
             ribbon: Box::new(Ribbon::with_modules(crate::plugin::all_ribbon_modules())),
             recent_thumbs: std::collections::HashMap::new(),
-            command_line: CommandLine::new().with_command_names(commands::command_names()),
+            command_line: CommandLine::new().with_command_names(commands::command_line_names()),
             collapsed_property_sections: rustc_hash::FxHashSet::default(),
             status_bar: StatusBar::new(),
             cursor_pos: Point::ORIGIN,

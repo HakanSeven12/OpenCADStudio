@@ -293,6 +293,15 @@ impl<'a> HostSession<'a> {
                     document::classes::civil::set_surface_style_shown(doc, style, &shown, &user, now)
                 })
             }
+            TableOperation::CivilStyleDuplicate { style, name } => {
+                let (user, now) = style_modifier();
+                let mut copy = Handle::NULL;
+                self.civil_surface_style_edit(style, "Duplicate style", |doc| {
+                    copy = document::classes::civil::duplicate_style(doc, style, name.trim(), &user, now)?;
+                    Ok(())
+                })
+                .map(|_| copy)
+            }
             TableOperation::CivilTinSurfaceCreate {
                 name,
                 layer,
@@ -307,7 +316,16 @@ impl<'a> HostSession<'a> {
                 vertices,
                 first_arc,
                 curves,
-            } => self.civil_alignment_create(name, &layer, start_station, vertices, first_arc, &curves),
+            } => self.civil_alignment_create(name, &layer, start_station, vertices, first_arc, &curves, &[]),
+            TableOperation::CivilAlignmentCreateWithEquations {
+                name,
+                layer,
+                start_station,
+                vertices,
+                first_arc,
+                curves,
+                equations,
+            } => self.civil_alignment_create(name, &layer, start_station, vertices, first_arc, &curves, &equations),
             TableOperation::CivilProfileCreate {
                 alignment,
                 name,
@@ -1241,9 +1259,10 @@ impl<'a> HostSession<'a> {
         vertices: Vec<[f64; 2]>,
         first_arc: Option<[f64; 2]>,
         curves: &[ocs_plugin_api::host::CivilAlignmentCurve],
+        equations: &[ocs_plugin_api::host::CivilStationEquation],
     ) -> Result<Handle, String> {
         use ocs_plugin_api::host::CivilAlignmentCurve as Curve;
-        use ocs_survey::alignment_in::{Alignment, Corner};
+        use ocs_survey::alignment_in::{Alignment, Corner, StationEquation};
         let name = name.trim().to_owned();
         if name.is_empty() {
             return Err("an alignment needs a name".to_owned());
@@ -1298,10 +1317,21 @@ impl<'a> HostSession<'a> {
                 }
             });
         }
+        for (i, e) in equations.iter().enumerate() {
+            if !(e.along.is_finite() && e.along > 0.0 && e.ahead.is_finite()) {
+                return Err(format!("equation {i}: along must be greater than 0 and ahead a finite number"));
+            }
+            if i > 0 && e.along <= equations[i - 1].along {
+                return Err(format!("equation {i}: along must be greater than the one before"));
+            }
+        }
         let alignment = Alignment {
             name,
             start_chainage: start_station,
-            equations: Vec::new(),
+            equations: equations
+                .iter()
+                .map(|e| StationEquation { along: e.along, ahead: e.ahead, increasing: e.increasing })
+                .collect(),
             vertices,
             first_arc,
             corners,
@@ -1327,6 +1357,19 @@ impl<'a> HostSession<'a> {
                 errors.join("; ")
             });
         };
+        if !errors.is_empty() {
+            // An equation the codec refused: take the alignment back rather
+            // than leave it without its stationing (#5341). Inside the
+            // plugin's own undo group, the group holds it.
+            if own_scope {
+                let visible = std::mem::replace(&mut self.app.active_tab, self.tab);
+                self.app.undo_entries_reported(1, false);
+                drop(self.app.tabs[self.tab].history.take_redo());
+                self.app.active_tab = visible;
+                self.publish_document_view();
+            }
+            return Err(errors.join("; "));
+        }
         self.app.tabs[self.tab].dirty = true;
         self.app.tabs[self.tab]
             .scene

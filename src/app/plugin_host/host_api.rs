@@ -307,6 +307,13 @@ impl HostApi for HostSession<'_> {
     ) -> Result<(), String> {
         self.set_plugin_grips_based(plugin_id, grips)
     }
+    fn set_draw_order(
+        &mut self,
+        handles: &[Handle],
+        placement: ocs_plugin_api::host::DrawOrderPlacement,
+    ) -> Result<(), String> {
+        self.set_draw_order(handles, placement)
+    }
     fn entities_batch(
         &self,
         handles: &[Handle],
@@ -998,6 +1005,20 @@ impl<'a> HostSession<'a> {
             &mut tab.read_grants,
             tab.document_generation,
         )
+    }
+
+    /// The body of a solid or surface, as the scene holds it or read from
+    /// the entity; `None` for another entity and for one without a body.
+    pub(crate) fn solid_body(&self, handle: Handle) -> Option<ocs_solid::model::Brep> {
+        use crate::scene::convert::solid3d_tess::{solid_record, surface_record};
+        let scene = &self.app.tabs[self.tab].scene;
+        let entity = scene.session.document.get_entity(handle)?;
+        let stored = || scene.models.solid_models.get(&handle).cloned();
+        match entity {
+            EntityType::Solid3D(solid) => stored().or_else(|| solid_record(solid)),
+            EntityType::Surface(surface) => stored().or_else(|| surface_record(surface)),
+            _ => None,
+        }
     }
 
     /// The read-grant op's surfaces: the tab's grant ledger and the tab's

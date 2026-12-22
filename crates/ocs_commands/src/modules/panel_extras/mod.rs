@@ -364,6 +364,13 @@ fn build() -> Vec<(&'static str, PanelExtras)> {
             include_bytes!("../../../../../assets/icons/base_point.svg"),
         )
     };
+    let wblock = || {
+        tool(
+            "WBLOCK",
+            "Write Block",
+            include_bytes!("../../../../../assets/icons/blocks/insert.svg"),
+        )
+    };
     vec![
         (
             "draw/Draw",
@@ -380,7 +387,7 @@ fn build() -> Vec<(&'static str, PanelExtras)> {
                 "home_block_extension",
                 Layout::Grid,
                 None,
-                vec![attdef(), attman(), attsync(), base()],
+                vec![wblock(), attdef(), attman(), attsync(), base()],
             ),
         ),
         (

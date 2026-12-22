@@ -806,7 +806,7 @@ impl BlockCache {
         viewport: Option<Handle>,
         // Scene draw-depth map ([depth, half] per handle) — source of each
         // block child's in-block rank, shared by cached wires and graph leaves.
-        depth_map: &HashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
         display_options: crate::scene::cache::block_cache::DisplayOptions,
     ) -> Self {
         Self::build_with_solid_snaps(
@@ -832,7 +832,7 @@ impl BlockCache {
         all_visible: bool,
         bg_color: [f32; 4],
         viewport: Option<Handle>,
-        depth_map: &HashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
         solid_snaps: &HashMap<Handle, Vec<(glam::DVec3, SnapHint)>>,
         display_options: crate::scene::cache::block_cache::DisplayOptions,
     ) -> Self {
@@ -916,7 +916,7 @@ impl BlockCache {
         all_visible: bool,
         bg_color: [f32; 4],
         viewport: Option<Handle>,
-        depth_map: &HashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
         display_options: crate::scene::cache::block_cache::DisplayOptions,
     ) -> Self {
         Self::build_for_block_excluding(
@@ -947,7 +947,7 @@ impl BlockCache {
         all_visible: bool,
         bg_color: [f32; 4],
         viewport: Option<Handle>,
-        depth_map: &HashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
         solid_snaps: &HashMap<Handle, Vec<(glam::DVec3, SnapHint)>>,
         display_options: crate::scene::cache::block_cache::DisplayOptions,
     ) -> Self {
@@ -1092,7 +1092,7 @@ impl BlockCache {
         all_visible: bool,
         bg_color: [f32; 4],
         viewport: Option<Handle>,
-        depth_map: &HashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
         excluded: &HashSet<Handle>,
         display_options: crate::scene::cache::block_cache::DisplayOptions,
     ) -> Self {
@@ -1451,7 +1451,7 @@ fn build_defn(
     all_visible: bool,
     bg_color: [f32; 4],
     viewport: Option<Handle>,
-    depth_map: &HashMap<u64, [f32; 2]>,
+    depth_map: &crate::scene::slot_table::DrawDepthMap,
     solid_snaps: &HashMap<Handle, Vec<(glam::DVec3, SnapHint)>>,
     excluded: &HashSet<Handle>,
     complex_possible: bool,
@@ -1487,7 +1487,7 @@ fn build_defn_from_record(
     all_visible: bool,
     bg_color: [f32; 4],
     viewport: Option<Handle>,
-    depth_map: &HashMap<u64, [f32; 2]>,
+    depth_map: &crate::scene::slot_table::DrawDepthMap,
     solid_snaps: &HashMap<Handle, Vec<(glam::DVec3, SnapHint)>>,
     excluded: &HashSet<Handle>,
     complex_possible: bool,
@@ -1513,48 +1513,11 @@ fn build_defn_from_record(
     let xref_override = (br.flags.is_xref || br.flags.is_xref_overlay || br.name.contains('|'))
         && doc.drawing_variable("XREFOVERRIDE").is_some_and(|value| value.trim() == "1");
 
-    let cap = br.entity_handles.len();
-    let mut subs: Vec<LocalSub> = Vec::with_capacity(cap);
-    // How many subs each member contributed, in member order.
-    let mut produced: Vec<u32> = Vec::with_capacity(cap);
-    if cap >= 128 {
-        let chunks: Vec<(Vec<LocalSub>, Vec<u32>)> = br
-            .entity_handles
-            .par_chunks(64)
-            .map(|chunk| {
-                let mut local = Vec::with_capacity(chunk.len());
-                let mut counts = Vec::with_capacity(chunk.len());
-                for &eh in chunk {
-                    let before = local.len();
-                    append_defn_entity(
-                        doc,
-                        eh,
-                        excluded,
-                        annotation_scale_handle,
-                        all_visible,
-                        anno_scale,
-                        member_scale,
-                        bg_color,
-                        viewport,
-                        depth_map,
-                        solid_snaps,
-                        complex_possible,
-                        &mut local,
-                        display_options,
-                        xref_override,
-                    );
-                    counts.push((local.len() - before) as u32);
-                }
-                (local, counts)
-            })
-            .collect();
-        for (chunk, counts) in chunks {
-            subs.extend(chunk);
-            produced.extend(counts);
-        }
-    } else {
-        for &eh in &br.entity_handles {
-            let before = subs.len();
+    // The picture of a table: its texts are cells', where a word wider than
+    // the cell breaks inside, as it does in a table drawn from its cells.
+    let cells = br.name.get(..2).is_some_and(|start| start.eq_ignore_ascii_case("*T"));
+    let append = |eh: Handle, subs: &mut Vec<LocalSub>| {
+        crate::entities::mtext::laid_out_as_cell_text(cells, || {
             append_defn_entity(
                 doc,
                 eh,
@@ -1568,10 +1531,40 @@ fn build_defn_from_record(
                 depth_map,
                 solid_snaps,
                 complex_possible,
-                &mut subs,
+                subs,
                 display_options,
                 xref_override,
-            );
+            )
+        })
+    };
+
+    let cap = br.entity_handles.len();
+    let mut subs: Vec<LocalSub> = Vec::with_capacity(cap);
+    // How many subs each member contributed, in member order.
+    let mut produced: Vec<u32> = Vec::with_capacity(cap);
+    if cap >= 128 {
+        let chunks: Vec<(Vec<LocalSub>, Vec<u32>)> = br
+            .entity_handles
+            .par_chunks(64)
+            .map(|chunk| {
+                let mut local = Vec::with_capacity(chunk.len());
+                let mut counts = Vec::with_capacity(chunk.len());
+                for &eh in chunk {
+                    let before = local.len();
+                    append(eh, &mut local);
+                    counts.push((local.len() - before) as u32);
+                }
+                (local, counts)
+            })
+            .collect();
+        for (chunk, counts) in chunks {
+            subs.extend(chunk);
+            produced.extend(counts);
+        }
+    } else {
+        for &eh in &br.entity_handles {
+            let before = subs.len();
+            append(eh, &mut subs);
             produced.push((subs.len() - before) as u32);
         }
     }
@@ -1658,7 +1651,7 @@ fn mark_stroke_runs(
     subs: &mut [LocalSub],
     members: &[Handle],
     produced: &[u32],
-    depth_map: &HashMap<u64, [f32; 2]>,
+    depth_map: &crate::scene::slot_table::DrawDepthMap,
 ) {
     // `+ 0.0` folds a negative zero into the positive one.
     let rank_of = |member: &Handle| depth_map.get(&member.value()).map_or(0.0, |d| d[0]) + 0.0;
@@ -1717,7 +1710,7 @@ fn append_defn_entity(
     member_scale: Option<f32>,
     bg_color: [f32; 4],
     viewport: Option<Handle>,
-    depth_map: &HashMap<u64, [f32; 2]>,
+    depth_map: &crate::scene::slot_table::DrawDepthMap,
     solid_snaps: &HashMap<Handle, Vec<(glam::DVec3, SnapHint)>>,
     complex_possible: bool,
     subs: &mut Vec<LocalSub>,
@@ -1902,7 +1895,7 @@ fn build_nested_ref(
     annotation_scale_handle: Option<Handle>,
     bg_color: [f32; 4],
     viewport: Option<Handle>,
-    depth_map: &HashMap<u64, [f32; 2]>,
+    depth_map: &crate::scene::slot_table::DrawDepthMap,
     complex_possible: bool,
     display_options: crate::scene::cache::block_cache::DisplayOptions,
 ) -> NestedRef {
@@ -1937,6 +1930,12 @@ fn build_nested_ref(
                 doc, &attribute, 1.0, None, bg_color, viewport, depth_map, false,
                 display_options,
             )
+        })
+        .map(|mut wire| {
+            // Over every member of the nested block, its masks included, as
+            // a top-level insert's attributes are (`insert_tess`).
+            wire.local_rank = crate::scene::INSERT_ATTRIBUTE_RANK;
+            wire
         })
         .collect()
     };
@@ -1980,7 +1979,7 @@ fn tessellate_sub_local(
     annotation_scale_handle: Option<Handle>,
     bg_color: [f32; 4],
     viewport: Option<Handle>,
-    depth_map: &HashMap<u64, [f32; 2]>,
+    depth_map: &crate::scene::slot_table::DrawDepthMap,
     complex_possible: bool,
     display_options: crate::scene::cache::block_cache::DisplayOptions,
 ) -> Vec<LocalWire> {
@@ -3010,7 +3009,7 @@ pub struct DisplayOptions {
 
 impl Default for DisplayOptions {
     fn default() -> Self {
-        Self { layer_lock: 50, xref: 50, refedit: 70, field_display: true, ole_hide: 0, image_frame: crate::scene::frame::DEFAULT_PROFILE_IMAGE_FRAME }
+        Self { layer_lock: 50, xref: 70, refedit: 70, field_display: true, ole_hide: 0, image_frame: crate::scene::frame::DEFAULT_PROFILE_IMAGE_FRAME }
     }
 }
 
@@ -3566,7 +3565,22 @@ fn expand_defn(
                     layer0: ctx.l0,
                     layer0_aci: ctx.l0_aci,
                 };
-                let nested_style = nref.style.resolve(parent_style);
+                let mut nested_style = nref.style.resolve(parent_style);
+                // A reference on a locked layer, or inside one, fades the
+                // colours its members inherit (ByBlock, layer 0), as the outer
+                // reference's are faded: once, so not what it takes from a
+                // holder already faded.
+                if !ctx.selected && (ctx.insert_layer_locked || nref.layer_locked) {
+                    let fade = |color: [f32; 4]| {
+                        fade_toward_bg(crate::scene::view::render::adapt_to_bg(color, ctx.bg_color), ctx.bg_color)
+                    };
+                    if !(ctx.insert_layer_locked && nref.style.inherits_color()) {
+                        nested_style.insert.0 = fade(nested_style.insert.0);
+                    }
+                    if !(ctx.insert_layer_locked && nref.style.inherits_layer0()) {
+                        nested_style.layer0.color = fade(nested_style.layer0.color);
+                    }
+                }
                 let (ins_complex, l0_complex) = nref
                     .complex_style
                     .resolve(&ctx.ins_complex, &ctx.l0_complex);
@@ -3613,6 +3627,16 @@ fn expand_defn(
                     l0_complex,
                     complex_lt_anno: ctx.complex_lt_anno,
                 };
+                // The attributes sit in the nested insert's own slot, at their
+                // rank over its members: in the outer block's range at rank 0
+                // a solid mask of the nested block covered them (#4793).
+                let attachment_range = (
+                    d_range.0 + nref.local_rank * d_range.1,
+                    d_range.1
+                        / (ctx.cache.defn(&nref.block_name).map_or(1, |defn| defn.child_count.max(1))
+                            as f32
+                            + 1.0),
+                );
                 for offset in &nref.instance_offsets {
                     let attachment_transform =
                         nested_attachment_transform(nref, *offset).then(accum_xform);
@@ -3622,7 +3646,7 @@ fn expand_defn(
                             &attachment_transform,
                             &inner_ctx,
                             out,
-                            d_range,
+                            attachment_range,
                             None,
                         );
                     }
@@ -3641,6 +3665,12 @@ fn expand_defn(
                 }
                 let Some(nested_defn) = ctx.cache.defn(&nref.block_name) else {
                     continue;
+                };
+                // A reference attached inside a block fades as a reference,
+                // under the block as at the top (#4793).
+                let inner_ctx = ExpandCtx {
+                    is_xref: inner_ctx.is_xref || nested_defn.is_xref,
+                    ..inner_ctx
                 };
                 let world = nref
                     .instance_offsets
@@ -3874,6 +3904,23 @@ fn resolve_color(lw: &LocalWire, ctx: &ExpandCtx, byblock: bool, l0: bool) -> [f
     // needs the current INSERT-layer fade applied here.
     let inherited_color = byblock || l0;
     if !ctx.selected && (lw.layer_locked || (ctx.insert_layer_locked && !inherited_color)) {
+        color = fade_toward_bg(color, ctx.bg_color);
+    }
+    color
+}
+
+/// The fades `resolve_color` gives a wire's own colour, for a glyph that keeps
+/// a colour of its own (an inline `\C` run): XDWGFADECTL in a reference,
+/// LAYLOCKFADECTL on a locked layer or under a reference on one.
+fn fade_own_glyph_color(color: [f32; 4], lw: &LocalWire, ctx: &ExpandCtx) -> [f32; 4] {
+    if ctx.selected {
+        return color;
+    }
+    let mut color = color;
+    if ctx.is_xref {
+        color = xref_fade(color, ctx.bg_color, ctx.display_options);
+    }
+    if lw.layer_locked || ctx.insert_layer_locked {
         color = fade_toward_bg(color, ctx.bg_color);
     }
     color
@@ -5201,7 +5248,10 @@ fn emit_wire(
         {
             [final_color[0], final_color[1], final_color[2]]
         } else {
-            [tv.color[0], tv.color[1], tv.color[2]]
+            // Its own colour, faded as the base colour is: a run of a
+            // reference or on a locked layer fades with the rest of it.
+            let color = fade_own_glyph_color(tv.color, lw, ctx);
+            [color[0], color[1], color[2]]
         };
         entry
             .text_verts
@@ -5581,7 +5631,7 @@ mod compact_nested_tests {
             true,
             [0.0, 0.0, 0.0, 1.0],
             None,
-            &HashMap::default(),
+            &crate::scene::slot_table::DrawDepthMap::default(),
             Default::default(),
         );
         let wires = expand_insert(
@@ -5650,7 +5700,7 @@ mod compact_nested_tests {
             .add_entity(EntityType::Insert(Insert::new("XR", Vector3::new(5.0, 0.0, 0.0))))
             .unwrap();
         let black = [0.0, 0.0, 0.0, 1.0];
-        let cache = BlockCache::build(&document, 1.0, None, true, black, None, &HashMap::default(), Default::default());
+        let cache = BlockCache::build(&document, 1.0, None, true, black, None, &crate::scene::slot_table::DrawDepthMap::default(), Default::default());
         let color_at = |xref_fade: i32| {
             let display_options = DisplayOptions { xref: xref_fade, ..Default::default() };
             let wires = expand_insert(
@@ -5724,7 +5774,7 @@ mod compact_nested_tests {
             true,
             [0.0, 0.0, 0.0, 1.0],
             None,
-            &HashMap::default(),
+            &crate::scene::slot_table::DrawDepthMap::default(),
             Default::default(),
         );
         let wires = expand_insert(
@@ -5914,7 +5964,7 @@ mod metrics_depth_tests {
             true,
             [0.0, 0.0, 0.0, 1.0],
             None,
-            &HashMap::default(),
+            &crate::scene::slot_table::DrawDepthMap::default(),
             Default::default(),
         );
         assert_eq!(cache.defns.len(), DEPTH + 1);
@@ -5961,7 +6011,7 @@ mod metrics_depth_tests {
             true,
             [0.0, 0.0, 0.0, 1.0],
             None,
-            &HashMap::default(),
+            &crate::scene::slot_table::DrawDepthMap::default(),
             Default::default(),
         );
         let root = cache.defns.get("B0").expect("root block built");
@@ -6014,7 +6064,7 @@ mod metrics_depth_tests {
             true,
             [0.0, 0.0, 0.0, 1.0],
             None,
-            &HashMap::default(),
+            &crate::scene::slot_table::DrawDepthMap::default(),
             Default::default(),
         );
 
@@ -6121,7 +6171,7 @@ mod picture_preview_tests {
             true,
             [0.0, 0.0, 0.0, 1.0],
             None,
-            &HashMap::default(),
+            &crate::scene::slot_table::DrawDepthMap::default(),
             &[handles[0]].into_iter().collect(),
             Default::default(),
         );
@@ -6134,7 +6184,7 @@ mod picture_preview_tests {
             true,
             [0.0, 0.0, 0.0, 1.0],
             None,
-            &HashMap::default(),
+            &crate::scene::slot_table::DrawDepthMap::default(),
             Default::default(),
         );
         assert_eq!(complete.defn("CELL_PREVIEW").unwrap().subs.len(), 2);
@@ -6195,7 +6245,7 @@ mod stroke_run_tests {
     }
 
     /// Ranks in member order.
-    fn ranks(members: &[Handle]) -> HashMap<u64, [f32; 2]> {
+    fn ranks(members: &[Handle]) -> crate::scene::slot_table::DrawDepthMap {
         members
             .iter()
             .enumerate()
@@ -6207,7 +6257,7 @@ mod stroke_run_tests {
     /// `(lines, depth)` sorted by depth.
     fn expand(
         members: Vec<EntityType>,
-        ranks: impl Fn(&[Handle]) -> HashMap<u64, [f32; 2]>,
+        ranks: impl Fn(&[Handle]) -> crate::scene::slot_table::DrawDepthMap,
     ) -> Vec<(usize, f32)> {
         let mut document = Document::new();
         let block = add_block(&mut document, "B");
@@ -6382,7 +6432,7 @@ mod stroke_run_tests {
     fn lines_level_with_another_member_keep_their_own_ranks() {
         // No ranks at all: every member sits at 0, level with the others.
         let strokes = expand((0..3).map(|y| line(y, RED)).collect(), |_| {
-            HashMap::default()
+            crate::scene::slot_table::DrawDepthMap::default()
         });
         assert_eq!(strokes, vec![(3, 0.0)]);
         // A rank shared with a band: the line may not leave it for another.

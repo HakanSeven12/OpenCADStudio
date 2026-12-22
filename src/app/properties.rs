@@ -120,7 +120,7 @@ impl OpenCADStudio {
                 let props = declaration
                     .rows_of(&strings)
                     .into_iter()
-                    .map(|(label, value)| crate::entities::common::ro_prop(&label, "xdata_value", value))
+                    .map(|(label, value)| crate::entities::common::ro_prop(&label, "plugin_xdata_value", value))
                     .collect();
                 out.push((
                     rec.application_name.clone(),
@@ -2579,7 +2579,12 @@ impl OpenCADStudio {
             crate::entities::common::set_fixed_text_heights(&self.tabs[i].scene.session.document);
         }
 
-        let layer_names = property_layer_names(&self.tabs[i].scene.session.document);
+        // Listed in the Layer manager's order (the ribbon's dropdown reads
+        // the same list), so a sort chosen there carries over.
+        let layer_names = property_layer_names_ordered(
+            &self.tabs[i].scene.session.document,
+            self.tabs[i].layers.layers.iter().map(|l| l.name.as_str()),
+        );
         let linetype_items = property_linetype_items(&self.tabs[i].scene.session.document);
         let text_style_names: Vec<String> = self.tabs[i]
             .scene
@@ -5631,6 +5636,9 @@ fn retain_compact_solid_sections(sections: &mut Vec<crate::scene::model::object:
                     | "transparency"
                     | "hyperlink"
                     | "material"
+                    // A plugin's declared XDATA rows stay on a compact
+                    // solid too (#4962); the raw Extended Data row does not.
+                    | "plugin_xdata_value"
             ) || (!internal_surface_section
                 && crate::scene::model::solid_history::is_specialized_property(property.field))
         });
@@ -7540,11 +7548,31 @@ mod custom_class_title_tests {
 /// The layers a Layer row offers: the reference's hidden system layers
 /// (`*ADSK_CONSTRAINTS`) stay out.
 pub(crate) fn property_layer_names(doc: &document::Document) -> Vec<String> {
-    doc.layers
+    property_layer_names_ordered(doc, std::iter::empty())
+}
+
+/// The drawing's layers in `order` (the Layer manager's rows), with any the
+/// manager has not listed yet appended by name, as the manager sorts them by
+/// default. Hidden system layers (`*…`) stay out.
+pub(crate) fn property_layer_names_ordered<'a>(
+    doc: &document::Document,
+    order: impl IntoIterator<Item = &'a str>,
+) -> Vec<String> {
+    let mut rest: Vec<String> = doc
+        .layers
         .iter()
         .map(|l| l.name.clone())
         .filter(|name| !name.starts_with('*'))
-        .collect()
+        .collect();
+    let mut out = Vec::with_capacity(rest.len());
+    for name in order {
+        if let Some(pos) = rest.iter().position(|n| n == name) {
+            out.push(rest.swap_remove(pos));
+        }
+    }
+    rest.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()).then_with(|| a.cmp(b)));
+    out.extend(rest);
+    out
 }
 
 /// The linetypes a Linetype row offers: the drawing's, then the catalog's.
@@ -7622,5 +7650,44 @@ mod polyline_total_tests {
         let sections = aggregate_sections(&selected, &[]);
         assert_eq!(row(&sections, "total_area"), Some(crate::entities::common::format_area(13.0)));
         assert_eq!(row(&sections, "total_length"), Some(crate::entities::common::format_length(20.0)));
+    }
+}
+
+#[cfg(test)]
+mod layer_order_tests {
+    use super::property_layer_names_ordered;
+
+    fn doc_with(names: &[&str]) -> document::Document {
+        let mut doc = document::Document::new();
+        for name in names {
+            doc.layers.add(document::tables::Layer::new(*name)).unwrap();
+        }
+        doc
+    }
+
+    #[test]
+    fn sidebar_layers_follow_the_layer_manager_then_name() {
+        let doc = doc_with(&["walls", "Doors", "*ADSK_SYSTEM", "1-Grid", "dims"]);
+        // Without the manager's rows: by name, case-insensitive, no `*` layers.
+        let by_name = property_layer_names_ordered(&doc, std::iter::empty());
+        let mut expected: Vec<String> = doc
+            .layers
+            .iter()
+            .map(|l| l.name.clone())
+            .filter(|n| !n.starts_with('*'))
+            .collect();
+        expected.sort_by_key(|n| n.to_lowercase());
+        assert_eq!(by_name, expected);
+        assert!(by_name.iter().position(|n| n == "1-Grid") < by_name.iter().position(|n| n == "Doors"));
+        assert!(by_name.iter().position(|n| n == "dims") < by_name.iter().position(|n| n == "Doors"));
+
+        // The manager's order wins; layers it has not listed follow by name.
+        let ordered = property_layer_names_ordered(&doc, ["walls", "gone", "1-Grid"]);
+        assert_eq!(&ordered[..2], ["walls", "1-Grid"]);
+        let tail = &ordered[2..];
+        let mut tail_sorted = tail.to_vec();
+        tail_sorted.sort_by_key(|n| n.to_lowercase());
+        assert_eq!(tail, tail_sorted.as_slice());
+        assert!(!ordered.iter().any(|n| n.starts_with('*') || n == "gone"));
     }
 }

@@ -1000,3 +1000,115 @@ fn the_reference_list_reads_a_changed_drawing_again() {
     assert!(nested(&host).is_empty(), "the changed file is read again");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// A palette refresh visits every drawing in the same order. Flushing all
+/// scans at 64 made every visit to a 65-drawing project a cache miss.
+#[test]
+fn the_reference_list_reuses_more_than_64_drawings() {
+    use crate::io::xref_model::RefStatus;
+
+    let dir = tempfile::tempdir().unwrap();
+    let names: Vec<_> = (0..65).map(|i| format!("part-{i}.dwg")).collect();
+    let children: Vec<_> = names.iter().map(|name| (name.as_str(), false)).collect();
+    let host = source(&children);
+    let bytes = document::Format::write(&document::Dwg, &source(&[]).document)
+        .unwrap()
+        .0;
+    for name in &names {
+        std::fs::write(dir.path().join(name), &bytes).unwrap();
+    }
+    let list = || collect_entries(&host.document, dir.path(), &Default::default());
+    let first = list();
+    assert_eq!(first.len(), names.len());
+    let cached = || {
+        first
+            .iter()
+            .map(|row| {
+                assert_eq!(row.status, RefStatus::Loaded);
+                nested_scans()
+                    .lock()
+                    .unwrap()
+                    .get(&NestedScanKey {
+                        path: row.found_at.clone().unwrap(),
+                        root_key: row.key,
+                        locator: row.saved_path.clone(),
+                        host: host.document.source_path.clone(),
+                    })
+                    .expect("all 65 scans should fit")
+            })
+            .collect::<Vec<_>>()
+    };
+    let before = cached();
+    assert_eq!(list(), first);
+    for (previous, current) in before.iter().zip(cached()) {
+        assert!(Arc::ptr_eq(previous, &current));
+    }
+
+    // A changed root must be reread without discarding the other 64 walks.
+    let changed = 32;
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .open(first[changed].found_at.as_ref().unwrap())
+        .unwrap();
+    file.set_modified(std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(86400))
+        .unwrap();
+    drop(file);
+    assert_eq!(list().len(), first.len());
+    for (i, (old, new)) in before.iter().zip(cached()).enumerate() {
+        assert_eq!(Arc::ptr_eq(old, &new), i != changed);
+    }
+}
+
+#[test]
+fn nested_scans_evict_only_the_least_recently_used_branch() {
+    let key = |root_key| NestedScanKey {
+        path: format!("{root_key}.dwg"),
+        root_key,
+        locator: format!("{root_key}.dwg"),
+        host: None,
+    };
+    let scan = || {
+        Arc::new(NestedScan {
+            stamps: Vec::new(),
+            circular_root: false,
+            diagnostic: None,
+            rows: Vec::new(),
+        })
+    };
+    let mut cache = NestedScanCache::new(2);
+    cache.insert(key(1), scan());
+    cache.insert(key(2), scan());
+    cache.insert(key(2), scan());
+    let first = cache.get(&key(1)).expect("replacement should fit");
+    cache.insert(key(3), scan());
+    assert!(Arc::ptr_eq(&first, &cache.get(&key(1)).unwrap()));
+    assert!(cache.get(&key(2)).is_none());
+    assert!(cache.get(&key(3)).is_some());
+}
+
+#[test]
+fn the_reference_list_notices_a_missing_child_appearing_and_disappearing() {
+    use crate::io::xref_model::RefStatus;
+
+    let dir = tempfile::tempdir().unwrap();
+    let host = source(&[("cache-parent.dwg", false)]);
+    let parent = source(&[("cache-child.dwg", false)]);
+    let write = |name: &str, doc: &Document| {
+        let bytes = document::Format::write(&document::Dwg, doc).unwrap().0;
+        std::fs::write(dir.path().join(name), bytes).unwrap();
+    };
+    write("cache-parent.dwg", &parent.document);
+    let status = || {
+        collect_entries(&host.document, dir.path(), &Default::default())
+            .into_iter()
+            .find(|row| row.parent_key.is_some())
+            .unwrap()
+            .status
+    };
+    assert_eq!(status(), RefStatus::NotFound);
+    write("cache-child.dwg", &source(&[]).document);
+    assert_eq!(status(), RefStatus::Loaded);
+    assert_eq!(status(), RefStatus::Loaded);
+    std::fs::remove_file(dir.path().join("cache-child.dwg")).unwrap();
+    assert_eq!(status(), RefStatus::NotFound);
+}

@@ -1,28 +1,47 @@
-# OpenCADStudio - Unreleased (2026-12-14 to Present)
+# OpenCADStudio - Unreleased (2026-12-21 to Present)
 
-> **Summary:** Added **`CLIPBOUNDARY`** (including the `clip` automation op and cutting lines, polylines, arcs, circles, splines, polyline arc segments, surfaces, meshes and 3D solids in any convex or concave boundary), **`SURVEYSYMBOLS`**, **`SURVEYLABEL`**, **`TOPOGRID`**, **`ADDLEGEND`**, and the **Civil Feature Line** creation suite (`DRAWFEATURELINE`, `OFFSETFEATURE`, `CREATEFEATURELINEFROMALIGN`); added **25+ `BACTION` stretch fixes** and associative dimensions on 3D solid B-rep features; converted **Design Center** (`ADCENTER`) to a dockable pallet with source-drawing **Block palette** library previews; shipped native **IFCCAD** IFC XREF save/reload, `ifc_elements`, **Plugin API v67** (`plot_media_names`), `wire_schema` plugin compatibility checks, and `LISP` `VIEWPORT` entity parity; offloaded remaining interactive file reads and slimmed `WireModel`/`WireGeom`, `PointResiduals`, and slab pools (`#4837`, `#4849`); and updated `serde_json` past security advisories (`#4858`) while moving weekly releases to Monday `00:05 UTC`.
+> **Summary:** Faster chaining of hatch boundary edges while preserving join order; DWG references load when duplicate dependency rows carry the same valid fingerprint; Faster repeat refreshes of the External References palette on large drawing sets; Ctrl+PageUp/PageDown from the numeric keypad with NumLock off switch layouts again; MCP commands and scripts are one undo step each, with fixes for templates, paragraph breaks, paper-space blocks and managed-mode files; multileader bounds include their text; XREF attributes keep their text style; plugin panels no longer drop after many scene updates; Plugin API v83 creates alignments with station equations; dynamic block Stretch actions carry other parameters and fire their chained actions; XREF fading reaches hatches and references inside blocks; a minimized ribbon's tool area stays open under a panel slide-out; the ribbon and menu name the orthographic views with their view names; the MTEXT editor pastes a copied line any number of times; menus stay put when a submenu opens; text style lists leave out shape files; recent documents without a preview show their file type; surface edits work on imported surfaces.
 
-### 🌟 Notable Release Notes
+## Hatch boundaries
 
-* **`CLIPBOUNDARY`, Survey Tools & Solid-Feature Dimensions:** Added `CLIPBOUNDARY` (and the `clip` automation op) cutting lines, polylines, arcs, circles, splines, polyline arc segments, meshes, surfaces, regions, and 3D solids inside/outside any convex or concave boundary (distinguishing cut solids by volume) with a per-category report in one undo step; `SURVEYSYMBOLS` adding 10 unit survey point blocks (`PROCESSLINEWORK` falls back to them automatically); `SURVEYLABEL` (numbered vertex elevations, side dimensions, and area), `TOPOGRID` (framed Easting/Northing grid), `ADDLEGEND` (linetype and block legend with descriptions), and survey linetypes in `OpenCADStudio.lin`; plus associative dimensions locked to B-rep snap features (corners, edge midpoints, circular edge centres/quadrants, face centres) on 3D solids, bodies, and surfaces. *(@HakanSeven12)*
-* **Civil Feature Lines:** Added the **Civil Feature Line** menu with five creation commands (`DRAWFEATURELINE`, `OFFSETFEATURE`, `CREATEFEATURELINEFROMALIGN`, and companion tools), siteless feature lines, drawing-site assignment, closed lines and crossings, `Slope` vs `Grade` separation, alphanumeric/numeric profile sorting, and values formatted with the drawing's precisions. *(@ramox81 and @HakanSeven12)*
-* **Dynamic Block Stretch (`BACTION`) Overhaul:** Fixed block stretch bindings across 25+ entity types: leaders, 3D polylines, multilines, 3D faces, rays/xlines, multileaders, subdivision/polygon/polyface meshes, tables, regions/3D solids, ordinate/angular/radial/arc-length/jogged-radius dimensions, shapes, geometric tolerance frames, raster images, helixes, circular/elliptical hatch loops, elevated targets projected into the block frame, fit splines, and invalid target filtering. *(@KarimJerbi)*
-* **Design Center Pallet, IFC XREFs & Plugin API v67:** Converted `ADCENTER` into a dockable/auto-hiding pallet and rendered Block palette library previews from the source drawing; saved and reloaded IFC XREFs inside native `IFCCAD` drawings (`#4718`) and added the `ifc_elements` query (`#4839`); added **Plugin API v67** (`plot_media_names` for `vla-GetCanonicalMediaNames`), `wire_schema` plugin compatibility checks with `-plugin-compat.json`, read-only-folder plugin loading without temp copies, single start/end command events (`#4659`), and `LISP` `VIEWPORT` support (`entget`, `ssget`, `vlax-for`, `vla-Move`). *(@BjornFidder and @HakanSeven12)*
+Hatches with long edge lists could take extra time to prepare. The renderer now skips edges that cannot improve the current match and stops at the first exact join. On a synthetic 4,096-edge boundary, median chaining time fell from 14.27 ms to 0.14 ms in order and from 14.68 ms to 5.51 ms after shuffling. The resulting points and directions matched on 1,000 generated inputs. Regression tests cover ties, reversals, gaps and empty edges.
 
-### 🚀 New Features
+## DWG references
 
-* **Drafting & Geometry:** `CLIPBOUNDARY`, `SURVEYSYMBOLS`, `SURVEYLABEL`, `TOPOGRID`, `ADDLEGEND`, associative dimensions on 3D solid/body/surface B-rep features, `Perpendicular` foot on hovered line extensions (`#4878`), `DIMUPT` text placement at last picked point (`#4880`), `FRONT`/`RIGHT` side-plane hatches and solid fills (`#4896`), `MOVE _ALL` on layouts with saved layout plot offsets (`#4895`), and `WBLOCK` preserving source draw order (`#4891`). *(@HakanSeven12)*
-* **UI, Palettes & Plugins:** `Design Center` pallet (`#4887`), `Block palette` library previews (`#4888`), scrolling tall menus (`#4893`), `Layer list` prefix filtering (`#4875`), `Traverse Editor`, `Node Graph` and `Visibility States` reopening after restart (`#4892`), `Command line` upper-half prompt placement (`#4902`) and dynamic prompt match icons (`#4897`), `Drag & drop` LISP loading (`#4882`), `Menus` `Ctrl+F4`/`Cmd+W` Close labels, `Plugin API v67`, `wire_schema` compatibility checks, and `ifc_elements` query. *(@HakanSeven12)*
+An attachment could appear in the reference list without its geometry when more than one FileDepList entry identified the same drawing. Matching valid fingerprints are now accepted. Tests with a generated DWG verify loading and reloading, the warning for a different drawing, and preservation of existing geometry when a duplicate has a conflicting, missing or malformed fingerprint.
 
-### ⚡ Performance
+## External References
 
-* **Wire Model & Background File Reads (`#4837`, `#4849`):** Slimmed `WireModel`/`WireGeom`, inlined `PointResiduals`, and pooled slabs (`#4429`); offloaded remaining interactive file reads (Block palette libraries, Design Center, table cell dialogs, layer import) to background workers with localized status labels. *(@yunusdede9-cyber and @HakanSeven12)*
+Editing a drawing with the palette open could trigger a reread of every referenced drawing after the scan cache reached 64 entries. OCS now evicts individual old scans and rechecks file stamps before reuse. With 65 synthetic DWG references, median list refresh time fell from 95.69 ms to 2.79 ms and repeat reads fell from 65 to zero. Changing one file caused one reread. Tests also cover missing and reappearing nested drawings.
 
-### 🐛 Bug Fixes
+## Keyboard shortcuts
 
-* **Geometry, Text & Solids:** `ACIS` spindle torus reading with negative major radius (`#4850`), `TRIM`/`EXTEND` keeping dimension text on the dimension line (`#3434`), `LEADER` using the dimension style's `$7` member (`#4880`), and `MTEXT` wrapping `\S` stacks with adjacent words (`#4889`). *(@HakanSeven12)*
-* **UI, Shortcuts & Stability:** `Ctrl+9` under non-ASCII input methods (`Bopomofo`, `#4904`), `Middle button` double-click requiring the same spot (`#4877`), `UCS icon` moving to the corner when clipped at the origin (`#4873`), `Quit` Don't save advancing to the next edited drawing and skipping block test tabs (`#4876`), `Quad menu` Tab cycling drawn tabs (`#4884`), and `Start page` clipping recent previews inside their frame (`#4886`). *(@HakanSeven12)*
+With NumLock off, the keypad 9 and 3 keys are PageUp and PageDown again, so Ctrl with them switches to the previous or next layout (#5327). With NumLock on, Ctrl with a keypad digit is still the digit's shortcut (#5046).
 
-### 🧪 Testing, CI & Build
+## Automation (MCP)
 
-* **Dependencies, Releases & Docs:** Updated `serde_json 1.0.157` (`RUSTSEC-2026-0649/0650/0659`) and moved `serde`/`pin-project-lite`/`owned_ttf_parser`/`ab_glyph` off yanked crates (`#4858`), moved weekly releases to Monday `00:05 UTC` (`62e94c1d3`), and updated Windows/LISP plugin build docs (`#4883`). *(@travisjhughes and @HakanSeven12)*
+A `command` call with handles is one undo step again: when nothing was selected beforehand, undo used to take back nothing and then the operation before (#5328). `script_run` keeps all of its lines in its one step. `new` with a template opens a drawing of its own instead of replacing the open file and keeping its edit lock (#5329). A newline or `\P` in a `text_replace` replacement is a paragraph break (#5331). `blocks` takes `layout` and lists paper-space inserts (#5332). Managed mode reads `entities_file` and `records_file` from the work folder and checks them like inline definitions (#5333). `records` warns about an unknown path, batch steps report what `entities_create` added, the bridge no longer logs a `plugin_commands` error after `new`, and a document's title follows its opened file (#5334). `sysvar` reads and sets `LAYOUTCREATEVIEWPORT`, `layout_create` takes `viewport`, `response_detail: summary` works for single operations, `block_import` runs on a background document, `save_verified` can be a batch step and `entities_create` takes `linetype_scale` (#5335).
+
+## Drawing data
+
+A multileader's bounds include its text, so block `local_bounds` cover leader text (#5330). Attributes of a block reference inside an attached drawing keep their text style, layer and linetype, and a dimension style's text style is renamed with the reference (#5338).
+
+## Plugins
+
+A panel plugin that republishes its scene no longer gets disconnected after about 10,000 scene elements in all: the decode budget is per message again (#5336). Plugin API v83 adds `CivilAlignmentCreateWithEquations`, an alignment with station equations in one undo step (#5341).
+
+## Dynamic blocks
+
+A Stretch action's selection can now take other parameters (point, linear and flip), by their markers, the selection window or `Parameter "name"`, as chained-action tutorials do. A carried parameter with Chain Actions set runs its own actions with the movement the Stretch gave it (#5344).
+
+## References and interface
+
+XDWGFADECTL now fades the hatches of an attached drawing and a reference attached inside a block of the host drawing, as it fades the reference's lines (#4793). With the ribbon minimized to tabs, a panel's slide-out keeps the tool area it opens from (#5324). The ribbon's Top, Front and Right tools and the menu bar's 3D Views entries take the view names, so a language can word them apart from margins and buttons (PR #5342).
+
+## Text, menus and Start page
+
+Text copied in the MTEXT editor and pasted back at the end of the text, a line with its break, no longer goes one formatting group deeper with every paste; the ninth paste was refused at the nesting limit (#5354). A submenu opened near the bottom of a long right-click menu no longer moves the whole menu up to stay on screen (#5355). The MTEXT editor's Style list and the table and dimension style dialogs no longer list the unnamed shape-file style loaded for complex linetypes (#5356). A recent document without a preview shows a larger icon with a badge naming its file type (#5353).
+
+## Surfaces
+
+SURFACEADDPOINT, SURFACEDELETEPOINT, SURFACESWAPEDGE and SURFACERAISE work on a surface imported from LandXML, made from stored triangles or copied: the rebuild starts from its stored triangles and applies the edits on top (#5340).

@@ -643,6 +643,9 @@ impl OpenCADStudio {
         }
         self.stamp_plot_fields();
         let i = self.active_tab;
+        // The solids an interactive open left to the background job print
+        // too, as they do for the PLOT command.
+        self.tabs[i].scene.finish_pending_meshes();
         let names = self.tabs[i].scene.layout_names();
         let targets: Vec<String> = if let Some(raw_list) = req.get("layouts").filter(|v| !v.is_null())
         {
@@ -6482,7 +6485,13 @@ impl OpenCADStudio {
                         _ => {}
                     }
                 }
-                return Ok(Task::none());
+                use crate::ui::window::ifc_plan::preview::{Change, Event};
+                let change = if req.get("dragging").and_then(Value::as_bool) == Some(true) {
+                    Change::Drag
+                } else {
+                    Change::Release
+                };
+                return Ok(self.refresh_ifc_preview(Event::Refresh(change)));
             }
             // Read what an open native dialog shows (#4839): `dialog` names it
             // as `state` lists it (`modal`, `tool_windows`), else the

@@ -1288,14 +1288,14 @@ fn tessellate_wires(
     // MultiLeader is handled by scene/mod.rs since it emits multiple WireModels
     // (leader, text, frame, fill) with distinct colors.
     if let EntityType::Leader(leader) = entity {
-        return vec![leader.tessellate(
+        return leader.tessellate(
             document,
             handle,
             selected,
             entity_color,
             line_weight_px,
             anno_scale,
-        )];
+        );
     }
 
     // MLINE emits one WireModel per style element so each parallel line keeps
@@ -2838,11 +2838,70 @@ pub fn arrow_from_block_with_deferred_hatch(
         .unwrap_or_else(|| arrow_from_block_name(None, dimasz))
 }
 
+/// A custom arrow block split by colour: the arrow its ByLayer and ByBlock
+/// members make (drawn in the dimension line's colour, `None` when it has
+/// none), and one arrow per explicit colour its members carry, which keep that
+/// colour as they do on a plotted sheet. A built-in arrow has no parts.
+pub fn arrow_from_block_by_colour(
+    doc: &Document,
+    handle: document::types::Handle,
+    dimasz: f32,
+) -> (ArrowKind, Vec<(document::types::Color, ArrowKind)>) {
+    let explicit = |colour: &document::types::Color| {
+        matches!(
+            colour,
+            document::types::Color::Index(1..=255) | document::types::Color::Rgb { .. }
+        )
+    };
+    let custom = doc
+        .block_records
+        .iter()
+        .find(|b| b.handle == handle && !handle.is_null())
+        .filter(|record| builtin_arrow_from_block_name(&record.name, dimasz).is_none());
+    let Some(record) = custom else {
+        return (arrow_from_block(doc, handle, dimasz), Vec::new());
+    };
+    let mut colours: Vec<document::types::Color> = Vec::new();
+    for member in doc.entities_in_block(&record.name) {
+        let colour = member.common().color;
+        if explicit(&colour) && !colours.contains(&colour) {
+            colours.push(colour);
+        }
+    }
+    if colours.is_empty() {
+        return (arrow_from_block(doc, handle, dimasz), Vec::new());
+    }
+    let base = custom_arrow_from_block_where(doc, record, dimasz, false, &|entity| {
+        !explicit(&entity.common().color)
+    })
+    .unwrap_or(ArrowKind::None);
+    let parts = colours
+        .into_iter()
+        .filter_map(|colour| {
+            custom_arrow_from_block_where(doc, record, dimasz, false, &|entity| {
+                entity.common().color == colour
+            })
+            .map(|arrow| (colour, arrow))
+        })
+        .collect();
+    (base, parts)
+}
+
 fn custom_arrow_from_block(
     doc: &Document,
     record: &document::tables::BlockRecord,
     dimasz: f32,
     defer_hatch: bool,
+) -> Option<ArrowKind> {
+    custom_arrow_from_block_where(doc, record, dimasz, defer_hatch, &|_| true)
+}
+
+fn custom_arrow_from_block_where(
+    doc: &Document,
+    record: &document::tables::BlockRecord,
+    dimasz: f32,
+    defer_hatch: bool,
+    keep: &dyn Fn(&EntityType) -> bool,
 ) -> Option<ArrowKind> {
     if record.is_layout()
         || record.is_model_space()
@@ -2853,7 +2912,7 @@ fn custom_arrow_from_block(
         return None;
     }
 
-    let depths = rustc_hash::FxHashMap::default();
+    let depths = crate::scene::slot_table::DrawDepthMap::default();
     let graph = crate::scene::render_graph::RenderSceneGraph::new(doc, None, None, true, &depths);
     let block_use = crate::scene::render_graph::block_use_from_handle(
         doc,
@@ -2869,6 +2928,9 @@ fn custom_arrow_from_block(
         record.handle,
         |_, _| true,
         |entity, context| {
+            if !keep(entity) {
+                return;
+            }
             if defer_hatch && matches!(entity, EntityType::Hatch(_)) {
                 deferred_hatch = true;
                 return;

@@ -51,10 +51,23 @@ pub fn project_cad_slice(
     profile: ProjectionProfile,
     scope: &str,
 ) -> Result<ProjectedCadSlice, String> {
+    project_cad_slice_with_preview(model, file, cut, depth, profile, scope, None)
+}
+
+pub fn project_cad_slice_with_preview(
+    model: &PlanModel,
+    file: &str,
+    cut: f64,
+    depth: f64,
+    profile: ProjectionProfile,
+    scope: &str,
+    preview: Option<std::sync::Arc<crate::preview::Full>>,
+) -> Result<ProjectedCadSlice, String> {
     if scope.trim().is_empty() {
         return Err("A persistent IFC XREF source scope is required".into());
     }
-    let (cad, evidence) = crate::materialize_plan(model, file, cut, depth, profile, true)?;
+    let (cad, evidence) =
+        crate::materialize_with_preview(model, file, cut, depth, profile, true, preview)?;
     let evidence = evidence.ok_or("Comparison evidence was not retained")?;
     let comparison = build_view(model, &cad, evidence, cut, scope)?;
     let source_fingerprints = cad
@@ -62,6 +75,12 @@ pub fn project_cad_slice(
         .iter()
         .map(source_fingerprint)
         .collect::<Result<_, _>>()?;
+    #[cfg(target_arch = "wasm32")]
+    let mut features = model.prepared.evidence(
+        comparison.result_id.clone(),
+        comparison.sources[0].identity.clone(),
+    )?;
+    #[cfg(not(target_arch = "wasm32"))]
     let mut features = model.prepared.feature_evidence(
         comparison.result_id.clone(),
         comparison.sources[0].identity.clone(),

@@ -44,6 +44,7 @@ const FLATSHOT_ICON: &[u8] = include_bytes!("../../../../../assets/icons/model/f
 const VIEWBASE_ICON: &[u8] = include_bytes!("../../../../../assets/icons/model/viewbase.svg");
 const VIEWPROJ_ICON: &[u8] = include_bytes!("../../../../../assets/icons/model/viewproj.svg");
 const VIEWSECTION_ICON: &[u8] = include_bytes!("../../../../../assets/icons/model/viewsection.svg");
+const VIEWDETAIL_ICON: &[u8] = include_bytes!("../../../../../assets/icons/model/viewdetail.svg");
 const VIEWUPDATE_ICON: &[u8] = include_bytes!("../../../../../assets/icons/model/viewupdate.svg");
 const EXTRACT_EDGES_ICON: &[u8] = include_bytes!("../../../../../assets/icons/model/extract_edges.svg");
 const IMPRINT_ICON: &[u8] = include_bytes!("../../../../../assets/icons/model/imprint.svg");
@@ -196,6 +197,7 @@ impl CadModule for ModelModule {
                         RibbonItem::LargeTool(tool("VIEWBASE", "Base View", VIEWBASE_ICON)),
                         RibbonItem::LabeledTool(tool("VIEWPROJ", "Projected", VIEWPROJ_ICON)),
                         RibbonItem::LabeledTool(tool("VIEWSECTION", "Section View", VIEWSECTION_ICON)),
+                        RibbonItem::LabeledTool(tool("VIEWDETAIL", "Detail View", VIEWDETAIL_ICON)),
                         RibbonItem::LabeledTool(tool("VIEWUPDATE", "Update Views", VIEWUPDATE_ICON)),
                     ],
                 },

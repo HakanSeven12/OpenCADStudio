@@ -70,7 +70,7 @@ fn block_edits_preserve_cache_coordinates_and_arena_partition() {
     };
     let first = block(1, 10.0);
     let second = block(2, 20.0);
-    let depth = rustc_hash::FxHashMap::from_iter([(1, [0.1, 0.01]), (2, [0.2, 0.01])]);
+    let depth = crate::scene::slot_table::DrawDepthMap::from_iter([(1, [0.1, 0.01]), (2, [0.2, 0.01])]);
     let original = pipeline.upload_block_wires(
         &device,
         &queue,
@@ -234,7 +234,7 @@ fn a_wire_patch_of_many_scattered_objects_asks_for_the_rebuild() {
     };
     let (drawn, moved) = (lines_at(0.0), lines_at(0.5));
     let drawn: Vec<&WireModel> = drawn.iter().collect();
-    let depth = rustc_hash::FxHashMap::default();
+    let depth = crate::scene::slot_table::DrawDepthMap::default();
     for layout in [pipeline.wire_const_bgl.as_ref(), None] {
         // Move every `step`-th line of a freshly built arena.
         let patch = |step: usize| {
@@ -688,6 +688,63 @@ fn urgent_release_preserves_visible_panes_and_frees_cold_slots() {
     assert_eq!(pipeline.inners[second].alloc_size, Size::new(512, 512));
 }
 
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_returning_layout_takes_the_full_size_targets_of_the_view_it_left() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter =
+        block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).unwrap();
+    let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        required_limits: adapter.limits(),
+        ..Default::default()
+    }))
+    .unwrap();
+    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let mut pipeline = <MultiPipeline as iced::widget::shader::Pipeline>::new(
+        &device,
+        &queue,
+        wgpu::TextureFormat::Bgra8UnormSrgb,
+    );
+    let scene = std::sync::Arc::new(());
+    let other_scene = std::sync::Arc::new(());
+    let window = Size::new(1000, 700);
+    // Frame 1: the model view of this scene, and a view of another scene,
+    // both at the window's size.
+    let slots = pipeline.resolve_slots(&device, &queue, &[10, 30]);
+    let (model, foreign) = (slots[0], slots[1]);
+    for (slot, id, owner) in [(model, 10, &scene), (foreign, 30, &other_scene)] {
+        pipeline.inners[slot].slot_id = id;
+        pipeline.inners[slot].slot_owner = std::sync::Arc::downgrade(owner);
+        pipeline.inners[slot].ensure_depth_texture(&device, window);
+    }
+    let full = pipeline.inners[model].alloc_size;
+
+    // A view drawn this frame keeps its targets.
+    let sheet = pipeline.resolve_slots(&device, &queue, &[20])[0];
+    pipeline.inners[sheet].slot_id = 20;
+    pipeline.inners[sheet].slot_owner = std::sync::Arc::downgrade(&scene);
+    pipeline.adopt_idle_targets(&device, sheet, window, &std::sync::Arc::downgrade(&scene));
+    assert_eq!(pipeline.inners[model].alloc_size, full, "the model view drew this frame");
+
+    // Frame 2: back on the sheet. It takes the model view's targets, not
+    // those of the other scene's view.
+    pipeline.frame_rendered.store(true, Relaxed);
+    let sheet = pipeline.resolve_slots(&device, &queue, &[20])[0];
+    pipeline.adopt_idle_targets(&device, sheet, window, &std::sync::Arc::downgrade(&scene));
+    assert_eq!(pipeline.inners[sheet].alloc_size, full);
+    assert_eq!(pipeline.inners[model].alloc_size, Size::new(0, 0));
+    assert!(pipeline.inners[model].targets_released);
+    assert_eq!(pipeline.inners[sheet].render_sig, u64::MAX, "the sheet draws, not blits");
+    assert_eq!(pipeline.inners[foreign].alloc_size, full, "another scene's view is not taken");
+    // What the sheet now holds is what it would have allocated.
+    pipeline.inners[sheet].ensure_depth_texture(&device, window);
+    assert_eq!(pipeline.inners[sheet].alloc_size, full);
+
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    assert!(block_on(validation.pop()).is_none(), "GPU validation failed");
+}
+
 /// The side, in pixels, of the frames `draw_offscreen` draws.
 const OFFSCREEN_SIDE: u32 = 256;
 
@@ -1062,7 +1119,7 @@ fn selected_circle_arc_ellipse_highlight_overlay() {
     }))
     .expect("GPU device");
     let mut pipeline = Pipeline::new(&device, &queue, wgpu::TextureFormat::Bgra8UnormSrgb);
-    let depth = rustc_hash::FxHashMap::default();
+    let depth = crate::scene::slot_table::DrawDepthMap::default();
 
     let mut circle_wire = WireModel::default();
     circle_wire.name = "circle_wire".into();
@@ -1227,7 +1284,7 @@ fn thick_and_tapered_arc_gpu_rendering() {
     tapered_arc.color = [0.2, 0.8, 1.0, 1.0];
 
     let wires = vec![wide_arc, tapered_arc];
-    let depth_map = rustc_hash::FxHashMap::default();
+    let depth_map = crate::scene::slot_table::DrawDepthMap::default();
     let circles = pipeline.upload_circles(&device, &queue, &wires, &depth_map);
 
     // Both curves must be routed to GPU analytical circle instances!
@@ -1331,7 +1388,7 @@ fn tilted_3d_donut_and_thick_arc_gpu_rendering() {
     donut.color = [0.2, 0.9, 0.3, 1.0];
 
     let wires = vec![donut];
-    let depth_map = rustc_hash::FxHashMap::default();
+    let depth_map = crate::scene::slot_table::DrawDepthMap::default();
     let circles = pipeline.upload_circles(&device, &queue, &wires, &depth_map);
 
     assert_eq!(circles.len(), 1);
@@ -1413,7 +1470,7 @@ fn selected_ellipse_overlay() {
     }))
     .expect("GPU device");
     let mut pipeline = Pipeline::new(&device, &queue, wgpu::TextureFormat::Bgra8UnormSrgb);
-    let depth = rustc_hash::FxHashMap::default();
+    let depth = crate::scene::slot_table::DrawDepthMap::default();
 
     let mut ellipse_wire = WireModel::default();
     ellipse_wire.name = "ellipse_wire".into();
@@ -1553,7 +1610,7 @@ fn highlight_chunks_reuse_unchanged_buckets_and_invalidate_on_geometry_change() 
     }).collect();
     let color = [0.1, 0.4, 1.0, 1.0];
     let key = color.map(f32::to_bits);
-    let depth = rustc_hash::FxHashMap::default();
+    let depth = crate::scene::slot_table::DrawDepthMap::default();
     let transient = rustc_hash::FxHashSet::default();
     let refs: Vec<_> = wires.iter().collect();
     let _ = pipeline.highlight_small_wire_chunks(&device, &queue, &refs, color, &depth, &transient);
@@ -1610,7 +1667,7 @@ fn split_highlight_reuses_selection_when_hover_changes() {
     let (device, queue, mut p, wires) = split_highlight_test_setup();
     let selected = handles(&[1]);
     let annotation = std::sync::Arc::new(Vec::new());
-    let depth = rustc_hash::FxHashMap::default();
+    let depth = crate::scene::slot_table::DrawDepthMap::default();
     let upload = |p: &mut Pipeline, hovered: u64| {
         p.upload_split_highlights(
             &device,
@@ -1644,7 +1701,7 @@ fn split_highlight_reuses_selection_when_hover_changes() {
 fn split_highlight_rebuilds_when_selection_changes() {
     let (device, queue, mut p, wires) = split_highlight_test_setup();
     let annotation = std::sync::Arc::new(Vec::new());
-    let depth = rustc_hash::FxHashMap::default();
+    let depth = crate::scene::slot_table::DrawDepthMap::default();
     let empty = rustc_hash::FxHashSet::default();
     for selected in [1, 2] {
         p.upload_split_highlights(
@@ -1674,7 +1731,7 @@ fn split_highlight_rebuilds_when_selection_changes() {
 fn split_highlight_rebuilds_when_depth_changes() {
     let (device, queue, mut p, wires) = split_highlight_test_setup();
     let annotation = std::sync::Arc::new(Vec::new());
-    let depth = rustc_hash::FxHashMap::default();
+    let depth = crate::scene::slot_table::DrawDepthMap::default();
     let selected = handles(&[1]);
     let empty = rustc_hash::FxHashSet::default();
     for generation in [1, 2] {
@@ -1748,7 +1805,7 @@ fn block_fills_share_their_gpu_buffers() {
         true,
         true,
         glam::Vec3::Z,
-        &rustc_hash::FxHashMap::default(),
+        &crate::scene::slot_table::DrawDepthMap::default(),
     );
     assert!(gpu.block_chunks_3d.is_empty());
     let chunks = &gpu.block_chunks_2d;
@@ -1895,7 +1952,7 @@ impl SheetViewports {
         }
         let (on_canvas, off_canvas) = (slots[0], slots[1]);
 
-        let depth: rustc_hash::FxHashMap<u64, [f32; 2]> = rustc_hash::FxHashMap::default();
+        let depth: crate::scene::slot_table::DrawDepthMap = crate::scene::slot_table::DrawDepthMap::default();
         let line = WireModel::solid(
             "1".to_string(),
             vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]],
@@ -2222,7 +2279,7 @@ fn off_canvas_owners_have_kept_arena_seats_of_their_own() {
         [1.0; 4],
         false,
     );
-    let depth: rustc_hash::FxHashMap<u64, [f32; 2]> = rustc_hash::FxHashMap::default();
+    let depth: crate::scene::slot_table::DrawDepthMap = crate::scene::slot_table::DrawDepthMap::default();
     for &slot in [lender, oldest].iter().chain(&owners) {
         let arena =
             wire_arena::PersistentWireArena::build(&device, &queue, &[&line], &depth, None, false);
@@ -2385,6 +2442,7 @@ fn headless_captures_in_a_row_keep_nothing_between_them() {
             .to_vec(),
         pixelated: false,
         use_alpha: false,
+        atlas: None,
     };
 
     let mut first_draws = Vec::new();

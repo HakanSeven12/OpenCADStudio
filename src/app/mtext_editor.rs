@@ -991,7 +991,8 @@ impl super::OpenCADStudio {
         // background it keeps its light grey.
         let bg = self.tabs[i].scene.current_bg();
         let ink = preview_ink(bg);
-        let mut wires: Vec<WireModel> = crate::entities::mtext::laid_out_for_editor(|| tessellate::tessellate(
+        let as_cell = self.table_edit_ui.table_cell_editor.is_some();
+        let mut wires: Vec<WireModel> = crate::entities::mtext::laid_out_as_cell_text(as_cell, || crate::entities::mtext::laid_out_for_editor(|| tessellate::tessellate(
             &self.tabs[i].scene.session.document,
             ed.editing.unwrap_or(Handle::new(1)),
             &entity,
@@ -1008,14 +1009,16 @@ impl super::OpenCADStudio {
             // glyph outline strokes so the text is visible (#308).
             true,
             self.tabs[i].scene.display_settings.display_options,
-        ));
+        )));
         // Inline colour 7 (pure white or black) swaps like it does on the
         // drawing; other colours stay as authored.
         for wire in &mut wires {
             wire.color = crate::scene::view::render::adapt_to_bg(wire.color, bg);
         }
         // Per-character boxes share the preview wires' absolute coordinate frame.
-        let boxes = crate::entities::mtext::glyph_boxes(&mt, &self.tabs[i].scene.session.document);
+        let boxes = crate::entities::mtext::laid_out_as_cell_text(as_cell, || {
+            crate::entities::mtext::glyph_boxes(&mt, &self.tabs[i].scene.session.document)
+        });
         if let Some(ed) = self.mtext_editor.as_mut() {
             ed.preview_wires = wires;
             ed.glyph_boxes = boxes;
@@ -1438,6 +1441,8 @@ mod list_tests;
 mod mleader_inline_height_tests;
 #[cfg(test)]
 mod options_tests;
+#[cfg(test)]
+mod ribbon_tests;
 #[cfg(test)]
 mod rotation_tests;
 #[cfg(test)]

@@ -9,6 +9,7 @@ use super::extras;
 use super::layout::{DockedToolbar, ToolbarEdge};
 use super::Ribbon;
 use crate::ui::message::Message;
+use crate::ui::messages::PanelsMsg;
 use crate::modules::{ModuleEvent, RibbonGroup, RibbonItem, ToolDef};
 
 /// How near the window's side a floating panel is dropped to dock there.
@@ -23,17 +24,49 @@ fn docked_id(key: &str) -> String {
     format!("ribbon-docked:{key}")
 }
 
+/// The id the arrow that opens a docked toolbar's extra tools reports its
+/// bounds under.
+pub(super) fn more_id(key: &str) -> String {
+    format!("ribbon-docked-more:{key}")
+}
+
+/// Thickness of the arrow of a dropdown and of the extra tools.
+const ARROW: f32 = 12.0;
+
+/// An arrow that opens the dropdown or slide-out `open`, reporting its
+/// bounds as `anchor`: beside its button in a row, under it in a column.
+fn arrow_button<'a>(
+    anchor: String,
+    open: &'static str,
+    label: String,
+    across: bool,
+    tip: tooltip::Position,
+) -> Element<'a, Message> {
+    let (width, height) = if across { (ARROW, 28.0) } else { (28.0, ARROW) };
+    let arrow = button(container(crate::ui::icons::dropdown_arrow()).center(Length::Fill))
+        .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(
+            open.to_string(),
+        )))
+        .style(|theme: &Theme, status| super::widgets::tool_btn_style(theme, false, status))
+        .width(width)
+        .height(height)
+        .padding(1);
+    let arrow = crate::ui::wrap_bar::PosReport::owned(anchor, arrow);
+    crate::ui::kit::tooltip(arrow, label, tip)
+}
+
 /// The buttons of `group` in one column: its tools, a dropdown as its
-/// current item, without the combos that need a ribbon's width.
+/// current item with the dropdown's id, without the combos that need a
+/// ribbon's width.
 fn column_tools(
     group: &RibbonGroup,
     last_cmd: &rustc_hash::FxHashMap<&'static str, &'static str>,
-) -> Vec<ToolDef> {
+) -> Vec<(ToolDef, Option<&'static str>)> {
     let mut tools = Vec::new();
     for item in &group.tools {
         match item {
             RibbonItem::Tool(t) | RibbonItem::LabeledTool(t) | RibbonItem::LargeTool(t) => {
-                tools.push(t.clone())
+                tools.push((t.clone(), None))
             }
             RibbonItem::Dropdown {
                 id, items, default, ..
@@ -50,21 +83,26 @@ fn column_tools(
                     .find(|(cmd, ..)| *cmd == face)
                     .or(items.first())
                 {
-                    tools.push(ToolDef {
-                        id: cmd,
-                        label,
-                        icon,
-                        event: ModuleEvent::Command(cmd.to_string()),
-                    });
+                    tools.push((
+                        ToolDef {
+                            id: cmd,
+                            label,
+                            icon,
+                            event: ModuleEvent::Command(cmd.to_string()),
+                        },
+                        (items.len() > 1).then_some(*id),
+                    ));
                 }
             }
             RibbonItem::ToolGrid { columns } | RibbonItem::StyleComboGroup { rows: columns, .. } => {
-                tools.extend(columns.iter().flatten().cloned())
+                tools.extend(columns.iter().flatten().map(|t| (t.clone(), None)))
             }
             RibbonItem::LayerComboGroup { row2, row3 } => {
-                tools.extend(row2.iter().chain(row3).cloned())
+                tools.extend(row2.iter().chain(row3).map(|t| (t.clone(), None)))
             }
-            RibbonItem::PropertiesGroup { match_prop } => tools.push(match_prop.clone()),
+            RibbonItem::PropertiesGroup { match_prop } => {
+                tools.push((match_prop.clone(), None))
+            }
         }
     }
     tools
@@ -73,7 +111,7 @@ fn column_tools(
 impl Ribbon {
     /// The docked toolbars with their group, in `layout.docked` order. One
     /// whose tab or group is gone is left out.
-    fn docked_groups(&self) -> Vec<(&RibbonGroup, &DockedToolbar)> {
+    pub(super) fn docked_groups(&self) -> Vec<(&RibbonGroup, &DockedToolbar)> {
         self.layout
             .docked
             .iter()
@@ -88,6 +126,22 @@ impl Ribbon {
                 Some((group, toolbar))
             })
             .collect()
+    }
+
+    /// Whether the panel `key` shows as a docked toolbar.
+    pub(super) fn is_docked(&self, key: &str) -> bool {
+        self.docked_groups()
+            .iter()
+            .any(|(_, toolbar)| toolbar.key == key)
+    }
+
+    /// Whether the dropdown `id` belongs to a docked toolbar.
+    pub(super) fn docked_dropdown(&self, id: &str) -> bool {
+        self.docked_groups().iter().any(|(group, _)| {
+            column_tools(group, &self.last_cmd)
+                .iter()
+                .any(|(_, dropdown)| *dropdown == Some(id))
+        })
     }
 
     /// Dock panel `title` of tab `module` at `edge`, out of its ribbon row
@@ -218,9 +272,32 @@ impl Ribbon {
                         .style(container::bordered_box),
                     tip,
                 );
-                let buttons = column_tools(group, &self.last_cmd)
-                    .into_iter()
-                    .map(|tool| crate::ui::side_toolbar::compact_button(&tool, tip));
+                let mut buttons: Vec<Element<'_, Message>> = Vec::new();
+                for (tool, dropdown) in column_tools(group, &self.last_cmd) {
+                    let face = crate::ui::side_toolbar::compact_button(&tool, tip);
+                    buttons.push(match dropdown {
+                        None => face,
+                        Some(id) => {
+                            let label = crate::ui::popup::view_direction_popup::tool_label(tool.id, tool.label).into_owned();
+                            let arrow = arrow_button(id.to_string(), id, label, across, tip);
+                            if across {
+                                row![face, arrow].into()
+                            } else {
+                                column![face, arrow].into()
+                            }
+                        }
+                    });
+                }
+                // The tools the ribbon has under the panel's title.
+                if let Some(panel) = super::draw_panel::panel_for_group(&toolbar.key) {
+                    buttons.push(arrow_button(
+                        more_id(&toolbar.key),
+                        panel.id,
+                        crate::t!(group.title).into_owned(),
+                        across,
+                        tip,
+                    ));
+                }
                 let bar: Element<'_, Message> = if across {
                     row![grip].extend(buttons).spacing(2).height(32.0).into()
                 } else {
@@ -232,10 +309,10 @@ impl Ribbon {
         if bars.is_empty() {
             return None;
         }
-        // ponytail: a column taller than the window (a row wider than it) is
-        // cut off; wrap into a second one if long panels get docked.
+        // Toolbars that do not fit beside each other go on a second row.
+        // ponytail: a column taller than the window is cut off.
         let band: Element<'_, Message> = if across {
-            iced::widget::row(bars).spacing(6).into()
+            iced::widget::row(bars).spacing(6).wrap().into()
         } else {
             iced::widget::column(bars).spacing(6).into()
         };
@@ -256,5 +333,150 @@ impl Ribbon {
                 })
                 .into(),
         )
+    }
+}
+
+/// `content` (`width` wide) beside the arrow at `anchor`: under it, or over
+/// it in the lower part of the window, and inside the window's sides.
+pub(super) fn place_at_arrow<'a>(
+    content: Element<'a, Message>,
+    anchor: iced::Rectangle,
+    width: f32,
+    win: (f32, f32),
+) -> Element<'a, Message> {
+    let over = anchor.center_y() > win.1 * 2.0 / 3.0;
+    let left = anchor.x.min(win.0 - width - 2.0).max(0.0);
+    let content = container(content)
+        .width(Length::Fill)
+        .height(Length::Fill);
+    if over {
+        content
+            .align_bottom(Length::Fill)
+            .padding(iced::Padding {
+                left,
+                bottom: (win.1 - anchor.y).max(0.0),
+                ..iced::Padding::ZERO
+            })
+            .into()
+    } else {
+        content
+            .padding(iced::Padding {
+                left,
+                top: anchor.y + anchor.height,
+                ..iced::Padding::ZERO
+            })
+            .into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced_test::Simulator;
+
+    fn docked(edge: ToolbarEdge) -> Ribbon {
+        let mut ribbon = Ribbon::new();
+        assert!(ribbon.dock_toolbar("draw", "Modify", edge));
+        ribbon
+    }
+
+    #[test]
+    fn a_docked_dropdown_keeps_its_other_tools() {
+        let ribbon = docked(ToolbarEdge::Top);
+        let groups = ribbon.docked_groups();
+        let dropdowns: Vec<_> = column_tools(groups[0].0, &ribbon.last_cmd)
+            .into_iter()
+            .filter_map(|(_, dropdown)| dropdown)
+            .collect();
+        assert_eq!(dropdowns.len(), 3, "trim, fillet and array: {dropdowns:?}");
+
+        // Each has an arrow on screen, and so have the panel's extra tools.
+        let mut ui = Simulator::new(ribbon.docked_toolbars(ToolbarEdge::Top).unwrap());
+        for x in (0..700).step_by(4) {
+            ui.point_at(Point::new(x as f32, 18.0));
+            ui.simulate(iced_test::simulator::click());
+        }
+        let toggled: std::collections::HashSet<String> = ui
+            .into_messages()
+            .filter_map(|message| match message {
+                Message::Panels(PanelsMsg::ToggleRibbonDropdown(id)) => Some(id),
+                _ => None,
+            })
+            .collect();
+        for id in dropdowns.iter().copied().chain([extras::MODIFY_ID]) {
+            assert!(toggled.contains(id), "no arrow opens {id}: {toggled:?}");
+        }
+    }
+
+    fn overlay<'a>(ribbon: &'a Ribbon) -> Simulator<'a, Message> {
+        Simulator::with_size(
+            Default::default(),
+            (1024.0, 768.0),
+            ribbon
+                .dropdown_overlay(&[], &[], (1024., 768.), false, &[], &[], 0, &[])
+                .expect("the list is on screen"),
+        )
+    }
+
+    fn arrow_at(id: &str, y: f32) {
+        crate::ui::wrap_bar::set_drawn_bounds(
+            id,
+            iced::Rectangle::new(Point::new(300.0, y), iced::Size::new(12.0, 28.0)),
+        );
+    }
+
+    #[test]
+    fn a_docked_list_opens_at_its_arrow_from_any_tab() {
+        let mut ribbon = docked(ToolbarEdge::Top);
+        ribbon.active = ribbon
+            .modules
+            .iter()
+            .position(|module| module.id() == "insert")
+            .unwrap();
+        let id = ribbon
+            .docked_groups()
+            .iter()
+            .flat_map(|(group, _)| column_tools(group, &ribbon.last_cmd))
+            .find(|(tool, _)| tool.id == "TRIM")
+            .and_then(|(_, dropdown)| dropdown)
+            .unwrap();
+        ribbon.toggle_dropdown(id);
+        for (y, over) in [(100.0, false), (700.0, true)] {
+            arrow_at(id, y);
+            let mut ui = overlay(&ribbon);
+            let label = crate::t!("Extend").into_owned();
+            let row = ui.find(label.as_str()).unwrap().bounds();
+            assert_eq!(row.y < y, over, "row at {row:?} for an arrow at {y}");
+            ui.click(label.as_str()).unwrap();
+            assert!(ui.into_messages().any(|message| matches!(
+                message,
+                Message::DropdownSelectItem { cmd: "EXTEND", .. }
+            )));
+        }
+    }
+
+    #[test]
+    fn a_docked_toolbar_opens_its_extra_tools_even_when_pinned_before() {
+        let mut ribbon = docked(ToolbarEdge::Top);
+        ribbon.layout.pinned_slideouts.insert("draw/Modify".into());
+        ribbon.toggle_dropdown(extras::MODIFY_ID);
+        arrow_at(&more_id("draw/Modify"), 100.0);
+        let mut ui = overlay(&ribbon);
+        for y in (128..260).step_by(6) {
+            for x in (300..520).step_by(6) {
+                ui.point_at(Point::new(x as f32, y as f32));
+                ui.simulate(iced_test::simulator::click());
+            }
+        }
+        let picked: std::collections::HashSet<&str> = ui
+            .into_messages()
+            .filter_map(|message| match message {
+                Message::DropdownSelectItem { cmd, .. } => Some(cmd),
+                _ => None,
+            })
+            .collect();
+        for command in ["LENGTHEN", "PEDIT", "BREAK", "JOIN", "REVERSE", "DRAWORDER_FRONT"] {
+            assert!(picked.contains(command), "{command} is missing: {picked:?}");
+        }
     }
 }

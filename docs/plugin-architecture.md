@@ -969,6 +969,7 @@ the host answers each request under the caps the entry declares.
 | `entity.read_grant@1` | Control | Open, extend or drop a read grant | `plugin_command` |
 | `entity.stage@1` | Stage | Stage a provisional preview overlay | `plugin_command` |
 | `entity.stage_discard@1` | Stage | Discard a staged overlay | `plugin_command` |
+| `solid.boundary@1` | Read | A solid's faces with their surfaces, the edges round each and the faces each edge joins, under a read grant (API v82) | `plugin_command` |
 
 Frame caps apply to every op (an op may be tighter): 256 items per request,
 64 KiB of JSON per item, 256 KiB per request, 1 MiB per response; reads that
@@ -1113,8 +1114,9 @@ carries out itself — is handed to the host's command dispatch, while kind
 
 ### Reads: grants, tokens and the page cache
 
-Five reads take the budget (`entity.get@1`, `entity.page@1`,
-`entity.aggregate@1`, `entity.dependents@1`, `entity.list@1`);
+Six reads take the budget (`entity.get@1`, `entity.page@1`,
+`entity.aggregate@1`, `entity.dependents@1`, `entity.list@1`,
+`solid.boundary@1`);
 `entity.resolve@1`, `entity.describe@1`, `ops.catalog@1` and `ops.commands@1`
 do not. `entity.read_grant@1` opens a grant per drawing tab and plugin; a
 request above the maxima (1,000,000 rows, 64 MiB, one hour) is cut to the

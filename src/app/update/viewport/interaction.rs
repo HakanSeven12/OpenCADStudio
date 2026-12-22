@@ -30,12 +30,22 @@ impl OpenCADStudio {
             );
         }
 
+        // The Grading Elevation Editor's marks follow an edit made elsewhere
+        // (undo, redo, a grip).
+        let e = &self.dialogs.grading_dialogs.elevations;
+        if e.marked && e.marks_epoch != self.tabs[i].scene.epochs.geometry_epoch {
+            self.elevation_marks();
+        }
+
         // If the camera moved since we last synced, write it back to
         // the document and mark the file dirty.
         let gen = self.tabs[i].scene.epochs.camera_generation;
         if gen != self.tabs[i].last_synced_camera_gen {
             self.tabs[i].last_synced_camera_gen = gen;
             self.traverse_rescaled(i);
+            if self.dialogs.grading_dialogs.elevations.marked {
+                self.elevation_marks();
+            }
             if self.tabs[i].active_block_edit.is_some() {
                 let camera = self.tabs[i].scene.view_state.camera.borrow().clone();
                 if let Some(session) = self.tabs[i].active_block_edit_session_mut() {

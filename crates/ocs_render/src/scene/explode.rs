@@ -56,6 +56,55 @@ pub fn explode_polyline_segments(entity: &EntityType) -> Vec<EntityType> {
     }
 }
 
+/// The codec's pieces of `entity`, each carrying the entity's object data.
+fn codec_pieces(entity: &EntityType) -> Vec<EntityType> {
+    entity
+        .explode()
+        .into_iter()
+        .map(|mut piece| {
+            piece.common_mut().extended_data = entity.common().extended_data.clone();
+            piece
+        })
+        .collect()
+}
+
+/// The pattern strokes of a level pattern hatch as LINEs (a dot as a POINT)
+/// on the hatch plane, exactly as the fill draws them; `None` for a solid or
+/// gradient fill, a tilted plane, or a boundary the fill cannot build.
+fn explode_pattern_hatch(hatch: &document::entities::Hatch) -> Option<Vec<EntityType>> {
+    let level = hatch.normal.x.abs() < 1e-9
+        && hatch.normal.y.abs() < 1e-9
+        && (hatch.normal.z - 1.0).abs() < 1e-9;
+    if hatch.is_solid || hatch.gradient_color.enabled || hatch.pattern.lines.is_empty() || !level {
+        return None;
+    }
+    let model = crate::scene::Scene::hatch_model_from_dxf(hatch, [1.0; 4])?;
+    let mut common = hatch.common.clone();
+    common.handle = Handle::NULL;
+    common.reactors.clear();
+    common.xdictionary_handle = None;
+    common.graphic_data = None;
+    let z = hatch.elevation;
+    Some(
+        model
+            .pattern_segments_for_plot()
+            .into_iter()
+            .map(|[a, b]| {
+                let (start, end) = (Vector3::new(a[0], a[1], z), Vector3::new(b[0], b[1], z));
+                if (a[0] - b[0]).hypot(a[1] - b[1]) <= 1e-12 {
+                    EntityType::Point(document::entities::Point {
+                        common: common.clone(),
+                        location: start,
+                        ..document::entities::Point::new()
+                    })
+                } else {
+                    EntityType::Line(LineEnt { common: common.clone(), start, end, ..LineEnt::new() })
+                }
+            })
+            .collect(),
+    )
+}
+
 /// Decompose an entity into its constituent simple entities.
 /// Returns an empty vec if the entity cannot be exploded.
 pub fn explode_entity(entity: &EntityType, document: &Document) -> Vec<EntityType> {
@@ -101,17 +150,15 @@ fn explode_entity_in_context(
         }
         // The codec's pieces match ours for these (and keep an LWPOLYLINE's
         // own extrusion); the object data rides along as with every piece.
-        EntityType::LwPolyline(_)
-        | EntityType::Polyline2D(_)
-        | EntityType::Polyline3D(_)
-        | EntityType::Hatch(_) => entity
-            .explode()
-            .into_iter()
-            .map(|mut piece| {
-                piece.common_mut().extended_data = entity.common().extended_data.clone();
-                piece
-            })
-            .collect(),
+        // A pattern fill explodes into the strokes it draws on screen. The
+        // codec nests side-by-side loops whose corners touch as islands of
+        // one another and drops their pattern.
+        EntityType::Hatch(hatch) => {
+            explode_pattern_hatch(hatch).unwrap_or_else(|| codec_pieces(entity))
+        }
+        EntityType::LwPolyline(_) | EntityType::Polyline2D(_) | EntityType::Polyline3D(_) => {
+            codec_pieces(entity)
+        }
         EntityType::Polyline(p) => explode_polyline(p),
         // A MINSERT expands to one copy of the block per cell; leave arrays
         // too large to materialize intact instead of exhausting memory.
@@ -630,10 +677,29 @@ fn explode_leader(leader: &document::entities::Leader, doc: &Document) -> Vec<En
     common.reactors.clear();
     // Reuse the live path (including spline leaders), hook and all arrow kinds.
     // The document-only explode API bakes at annotation scale 1.
-    let model = crate::display::dim_geom::with_lines_to_tip(|| {
+    let wires = crate::display::dim_geom::with_lines_to_tip(|| {
         leader.tessellate(doc, Handle::NULL, false, [1.0; 4], 1.0, 1.0)
     });
-    explode_leader_wire(&model, common)
+    // After the leader come the members of its arrow block that keep a
+    // colour of their own.
+    let mut out = Vec::new();
+    for (i, wire) in wires.iter().enumerate() {
+        let mut common = common.clone();
+        if i > 0 {
+            let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+            common.color = if wire.aci != 0 {
+                document::types::Color::Index(wire.aci)
+            } else {
+                document::types::Color::Rgb {
+                    r: byte(wire.color[0]),
+                    g: byte(wire.color[1]),
+                    b: byte(wire.color[2]),
+                }
+            };
+        }
+        out.extend(explode_leader_wire(wire, common));
+    }
+    out
 }
 
 fn explode_multileader(
@@ -2392,6 +2458,51 @@ mod tests {
                 assert!((-1e-6..=10.0 + 1e-6).contains(&p.y));
             }
         }
+    }
+
+    /// Two loops side by side, the second starting on the first one's edge
+    /// (an outer-style fill split along a shared edge): both halves keep
+    /// their pattern lines.
+    #[test]
+    fn pattern_hatch_of_touching_loops_explodes_both_loops() {
+        use document::entities::hatch::{
+            BoundaryEdge, BoundaryPath, HatchPatternLine, HatchStyleType, LineEdge,
+        };
+        use document::types::Vector2;
+        let square = |y0: f64| {
+            let mut path = BoundaryPath::new();
+            let corners = [(0.0, y0), (10.0, y0), (10.0, y0 + 10.0), (0.0, y0 + 10.0)];
+            for i in 0..4 {
+                let (s, e) = (corners[i], corners[(i + 1) % 4]);
+                path.edges.push(BoundaryEdge::Line(LineEdge {
+                    start: Vector2::new(s.0, s.1),
+                    end: Vector2::new(e.0, e.1),
+                }));
+            }
+            path
+        };
+        let mut hatch = document::entities::Hatch::new();
+        hatch.paths = vec![square(0.0), square(10.0)];
+        hatch.style = HatchStyleType::Outer;
+        hatch.is_solid = false;
+        hatch.pattern.name = "LINES".into();
+        hatch.pattern.lines = vec![HatchPatternLine {
+            angle: 0.0,
+            base_point: Vector2::new(0.0, 0.5),
+            offset: Vector2::new(0.0, 1.0),
+            dash_lengths: vec![],
+        }];
+        let pieces = explode_entity(&EntityType::Hatch(Box::new(hatch)), &Document::new());
+        let ys: Vec<f64> = pieces
+            .iter()
+            .map(|piece| match piece {
+                EntityType::Line(line) => line.start.y,
+                _ => panic!("hatch exploded into a non-line"),
+            })
+            .collect();
+        let upper = ys.iter().filter(|y| **y > 10.0).count();
+        let lower = ys.iter().filter(|y| **y < 10.0).count();
+        assert_eq!((lower, upper), (10, 10), "{ys:?}");
     }
 
     /// EXPLODE resolves ByBlock transparency and linetype on the children it

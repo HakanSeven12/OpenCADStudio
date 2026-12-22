@@ -1368,6 +1368,27 @@ impl Scene {
         hatch.is_associative = true;
         self.caches.associative_hatch_source_cache.borrow_mut().take();
         self.refresh_fill_model(handle);
+        self.bump_entities(&[(handle, ChangeKind::Modified)]);
+    }
+
+    /// HATCHEDIT Add boundaries (#5376): `paths` join the hatch's own loops.
+    /// A hatch that is not associative keeps none of their source handles.
+    pub fn add_hatch_paths(&mut self, handle: Handle, paths: Vec<document::entities::BoundaryPath>) {
+        let Some(EntityType::Hatch(hatch)) = self.session.document.get_entity_mut(handle) else {
+            return;
+        };
+        for mut path in paths {
+            if !hatch.is_associative {
+                path.boundary_handles.clear();
+                path.flags.set_external(false);
+            }
+            if !hatch.paths.contains(&path) {
+                hatch.paths.push(path);
+            }
+        }
+        self.caches.associative_hatch_source_cache.borrow_mut().take();
+        self.refresh_fill_model(handle);
+        self.bump_entities(&[(handle, ChangeKind::Modified)]);
     }
 
     /// COPY's half of [`remap_hatch_associations`], plus the cache it feeds.

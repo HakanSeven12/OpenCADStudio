@@ -3,6 +3,7 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod crash_log;
+pub mod clipboard_dwg;
 pub mod clipboard_link;
 pub mod clipboard_svg;
 pub mod startup_times;

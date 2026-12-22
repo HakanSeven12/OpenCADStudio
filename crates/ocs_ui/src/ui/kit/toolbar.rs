@@ -7,9 +7,17 @@ use crate::ui::style::{chrome, kit_metrics as km};
 use iced::widget::{button, container, row};
 use iced::{Background, Border, Color, Element, Length, Theme};
 
-/// A row of toolbar buttons, 4 px apart, in a palette [`super::band`].
+/// A row of toolbar buttons, 4 px apart, in a palette [`super::band`]. A
+/// palette too narrow for them all (long translated captions) wraps the rest
+/// onto another row instead of squeezing them (#5314).
 pub fn toolbar<'a>(buttons: Vec<Element<'a, Message>>) -> Element<'a, Message> {
-    super::band(row(buttons).spacing(km::TOOL_GAP).align_y(iced::Center))
+    super::band(
+        row(buttons)
+            .spacing(km::TOOL_GAP)
+            .align_y(iced::Center)
+            .wrap()
+            .vertical_spacing(km::TOOL_GAP),
+    )
 }
 
 /// The look of a flat square button: nothing until hovered, then
@@ -109,14 +117,28 @@ pub fn bar_button<'a>(
     tip: impl Into<String>,
     message: Message,
 ) -> Element<'a, Message> {
-    let b = button(
-        container(crate::ui::icons::tinted(art, km::BAR_ICON, chrome::text)).center(Length::Fill),
-    )
-    .on_press(message)
-    .width(Length::Fixed(km::BAR_BUTTON))
-    .height(Length::Fixed(km::BAR_BUTTON))
-    .padding(0)
-    .style(flat_button_style(false));
+    bar_button_maybe(art, tip, Some(message))
+}
+
+/// [`bar_button`] that shows disabled, its glyph muted, when `message` is
+/// `None`: there is nothing for it to do.
+pub fn bar_button_maybe<'a>(
+    art: &'static [u8],
+    tip: impl Into<String>,
+    message: Option<Message>,
+) -> Element<'a, Message> {
+    let tint = if message.is_some() {
+        chrome::text
+    } else {
+        chrome::muted
+    };
+    let b =
+        button(container(crate::ui::icons::tinted(art, km::BAR_ICON, tint)).center(Length::Fill))
+            .on_press_maybe(message)
+            .width(Length::Fixed(km::BAR_BUTTON))
+            .height(Length::Fixed(km::BAR_BUTTON))
+            .padding(0)
+            .style(flat_button_style(false));
     tooltip(b, tip, TipPosition::Bottom)
 }
 
@@ -131,7 +153,9 @@ pub fn text_button<'a>(
         container(
             iced::widget::text(caption.into())
                 .size(crate::ui::style::text::UI)
-                .line_height(crate::ui::style::text::line()),
+                .line_height(crate::ui::style::text::line())
+                // One line: the button is one toolbar row tall (#5314).
+                .wrapping(iced::widget::text::Wrapping::None),
         )
         .center_y(Length::Fill),
     )

@@ -929,7 +929,12 @@ fn matches_filters(record: &Value, request: &Value) -> Result<bool, String> {
     Ok(true)
 }
 
-fn project_paths(mut record: Value, paths: Option<&Vec<Value>>) -> Result<Value, String> {
+/// `absent` gets the paths this record does not have.
+fn project_paths(
+    mut record: Value,
+    paths: Option<&Vec<Value>>,
+    absent: &mut Vec<String>,
+) -> Result<Value, String> {
     let Some(paths) = paths else {
         return Ok(record);
     };
@@ -946,6 +951,9 @@ fn project_paths(mut record: Value, paths: Option<&Vec<Value>>) -> Result<Value,
         } else {
             record["properties"].pointer(path)
         };
+        if value.is_none() {
+            absent.push(path.to_string());
+        }
         projected.insert(path.to_string(), value.cloned().unwrap_or(Value::Null));
     }
     let object = record.as_object_mut().expect("record object");
@@ -1948,13 +1956,32 @@ impl OpenCADStudio {
         let offset = request["offset"].as_u64().unwrap_or(0) as usize;
         let limit = request["limit"].as_u64().unwrap_or(1000).min(10_000) as usize;
         let mut returned = Vec::new();
+        // A path no returned record has is likely a misspelt field: its
+        // null would read as an empty value (#5334).
+        let paths: Vec<&str> = request["paths"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        let mut found = vec![false; paths.len()];
         for record in matched.into_iter().skip(offset).take(limit) {
-            match project_paths(record, request["paths"].as_array()) {
+            let mut missing = Vec::new();
+            match project_paths(record, request["paths"].as_array(), &mut missing) {
                 Ok(record) => returned.push(record),
                 Err(error) => return failure("invalid_projection", error),
             }
+            for (path, found) in paths.iter().zip(&mut found) {
+                *found |= !missing.iter().any(|m| m == path);
+            }
         }
-        json!({
+        let warnings: Vec<String> = paths
+            .iter()
+            .zip(&found)
+            .filter(|(_, found)| !returned.is_empty() && !**found)
+            .map(|(path, _)| format!("path '{path}' is not a field of any returned record"))
+            .collect();
+        let mut response = json!({
             "ok":true,
             "document_id":self.tabs[self.active_tab].id,
             "revision":self.tabs[self.active_tab].edit_revision,
@@ -1964,7 +1991,11 @@ impl OpenCADStudio {
             "returned":returned.len(),
             "next_offset":(offset + returned.len() < count).then_some(offset + returned.len()),
             "records":returned,
-        })
+        });
+        if !warnings.is_empty() {
+            response["warnings"] = json!(warnings);
+        }
+        response
     }
 
     pub(super) fn control_set_record_properties(

@@ -6,6 +6,9 @@ use super::*;
 /// 1200 DPI printer resolves.
 const PLOT_SAGITTA_OF_VIEWPORT: f64 = 1e-5;
 
+/// Share of a body's colour its edges keep when a shaded viewport plots them.
+const PLOT_EDGE_SHADE: f32 = 0.3;
+
 impl Scene {
     /// Collect model-space wires projected into paper space for all (or one specific)
     /// user viewports.  `only_vp = Some(h)` restricts output to that viewport.
@@ -936,7 +939,15 @@ impl Scene {
             if points.is_empty() {
                 continue;
             }
-            let color = set.display_color().unwrap_or([0.0, 0.0, 0.0, 1.0]);
+            let body = set.display_color().unwrap_or([0.0, 0.0, 0.0, 1.0]);
+            // Over shaded faces an edge in the body's own colour vanishes (a white insulator on
+            // white paper): draw it in a dark shade of that colour, as the screen does.
+            let color = if shaded {
+                let [r, g, b, a] = body;
+                [r * PLOT_EDGE_SHADE, g * PLOT_EDGE_SHADE, b * PLOT_EDGE_SHADE, a]
+            } else {
+                body
+            };
             let mut wire = WireModel::solid_f64(handle.value().to_string(), points, color, false);
             wire.set_effective_layer(set.effective_layer.clone());
             if let Some(entity) = self.session.document.get_entity(handle) {

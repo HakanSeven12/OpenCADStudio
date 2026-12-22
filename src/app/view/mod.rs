@@ -896,8 +896,11 @@ pub(crate) fn window_event_with_context(
                     physical().or_else(|| shortcut_key_name(&key, modifiers))
                 }
                 // A keypad digit names its digit whatever the key reports
-                // with Ctrl held (#5046).
-                _ if matches!(&physical_key, keyboard::key::Physical::Code(code) if format!("{code:?}").starts_with("Numpad")) => {
+                // with Ctrl held (#5046). With NumLock off the key is its
+                // navigation key (Ctrl+9 there is Ctrl+PageUp, #5327).
+                _ if !matches!(key, keyboard::Key::Named(_))
+                    && matches!(&physical_key, keyboard::key::Physical::Code(code) if format!("{code:?}").starts_with("Numpad")) =>
+                {
                     physical().or_else(|| shortcut_key_name(&key, modifiers))
                 }
                 _ => shortcut_key_name(&key, modifiers).or_else(physical),
@@ -1502,11 +1505,13 @@ bg={bg_ms:.1}ms n={view_count}"
                 .then(|| tab.snap_result.and_then(|s| s.extension_base2))
                 .flatten();
 
-            let show_grips = tab.active_cmd.is_none()
-                || tab
-                    .active_cmd
-                    .as_ref()
-                    .is_some_and(|cmd| cmd.name() == "STRETCH");
+            // The box a table cell is typed in has no grips on it.
+            let show_grips = tab.scene.table_edit.table_cell_editing.is_none()
+                && (tab.active_cmd.is_none()
+                    || tab
+                        .active_cmd
+                        .as_ref()
+                        .is_some_and(|cmd| cmd.name() == "STRETCH"));
 
             // Screen grips with the object they belong to, for the frames.
             let mut owned_grips: Vec<(
@@ -3916,6 +3921,8 @@ bg={bg_ms:.1}ms n={view_count}"
                         .session.document
                         .text_styles
                         .iter()
+                        // A shape file's style has no name of its own.
+                        .filter(|s| !s.is_shape_file && !s.name.is_empty())
                         .map(|s| s.name.clone())
                         .collect();
                     let (camera, bounds) =
@@ -3968,6 +3975,7 @@ bg={bg_ms:.1}ms n={view_count}"
                             x,
                             y,
                             height: ed.height_value() as f32,
+                            fill: None,
                             corners: [
                                 point(left, top),
                                 point(left + width, top),
@@ -4830,6 +4838,15 @@ bg={bg_ms:.1}ms n={view_count}"
             iced::widget::Space::new().width(0).height(0).into()
         };
 
+        // A save the user asked for shows while it writes (#5320).
+        #[cfg(not(target_arch = "wasm32"))]
+        let saving_layer: Element<'_, Message> = match self.manual_saves_running() {
+            names if names.is_empty() => iced::widget::Space::new().width(0).height(0).into(),
+            names => crate::ui::window::open_progress::saving_view(&names, iced::time::Instant::now()),
+        };
+        #[cfg(target_arch = "wasm32")]
+        let saving_layer: Element<'_, Message> = iced::widget::Space::new().width(0).height(0).into();
+
         // A minimized ribbon's popup lies over the drawing, under dropdowns.
         let ribbon_popup_layer: Element<'_, Message> = if self.clean_screen_saved.clean_screen || self.prefs.ribbon_closed {
             None
@@ -4897,6 +4914,7 @@ bg={bg_ms:.1}ms n={view_count}"
             search_layer,
             ribbon_menu_layer,
             snap_override_layer,
+            saving_layer,
             open_progress_layer,
             keytip_layer,
         ];
@@ -5123,21 +5141,34 @@ impl OpenCADStudio {
         // (currently just the open-progress indicator). Without this gate the
         // app burned 2-3% CPU continuously redrawing an unchanged view.
         // See #18.
-        let needs_frames = self
-            .file_jobs.opening
-            .as_ref()
-            .is_some_and(|progress| progress.recovery_error.is_none());
+        #[cfg(not(target_arch = "wasm32"))]
+        let saving = self.tabs.iter().any(|tab| self.manual_save_running(tab.id));
+        #[cfg(target_arch = "wasm32")]
+        let saving = false;
+        let needs_frames = saving
+            || self
+                .file_jobs
+                .opening
+                .as_ref()
+                .is_some_and(|progress| progress.recovery_error.is_none());
         let frames = if needs_frames {
             crate::app::tool_windows::main_window_frames().map(Message::Tick)
         } else {
             Subscription::none()
         };
-        // While the command-line overlay is still displaying any
-        // recently-pushed history entry that is expiring, re-render every frame so the
-        // entry disappears at the moment its visible window expires.
-        // The subscription auto-stops once no entry is expiring.
-        let history_tick = if self.command_line.has_expiring_history() || self.input_search_pending() {
+        // A history line above the command line shows whole until its fade
+        // time is up and then goes: one wake just after that moment redraws
+        // it. Asking for every frame of the wait kept a core busy for
+        // COMMANDLINEFADETIME after each command, a layout switch or an open.
+        // The wait is rounded up to whole 100 ms, so the timer is not made
+        // anew on every message (the web's is an interval of its own). The
+        // suggestions still follow a pause in the typing frame by frame.
+        let history_tick = if self.input_search_pending() {
             crate::app::tool_windows::main_window_frames().map(Message::Tick)
+        } else if let Some(left) = self.command_line.next_history_expiry() {
+            let steps = u64::try_from(left.as_millis() / 100).unwrap_or(u64::MAX - 1) + 1;
+            every(std::time::Duration::from_millis(steps.saturating_mul(100)))
+                .map(|_| Message::Tick(iced::time::Instant::now()))
         } else {
             Subscription::none()
         };
@@ -5228,7 +5259,9 @@ impl OpenCADStudio {
         // the one full-quality frame that re-renders hatches — this tick does,
         // then the scene-render cache holds it and the subscription auto-stops.
         // Underlay rasters follow the zoom once it settles; tick until then.
-        let nav_settle = if self.tabs[self.active_tab].scene.underlay_resolution_stale() {
+        let nav_settle = if self.tabs[self.active_tab].scene.underlay_resolution_stale()
+            || self.tabs[self.active_tab].scene.reseed_waits()
+        {
             // A still view requests no frames; a timer lets the rasters catch up.
             every(std::time::Duration::from_millis(50))
                 .map(|_| Message::Tick(iced::time::Instant::now()))
@@ -6557,8 +6590,7 @@ fn start_page_content<'a>(
         Space::new().height(iced::Length::Fixed(52.0)),
     ]
     .spacing(0)
-    .width(Fill)
-    .height(Fill);
+    .width(Fill);
 
     // Collapse side panels one at a time as width shrinks: Tutorials first,
     // then Discussions, Supporters, and Recent Documents last. Without room
@@ -6624,7 +6656,9 @@ fn start_page_content<'a>(
         )
     });
     // With Recent Documents in the middle, New/Open is a narrow column.
-    let welcome = container(content)
+    // Scrolls when a small screen or a large UI scale leaves it too short
+    // (#5312).
+    let welcome = container(scrollable(content).height(Fill))
         .width(if centre && !compact {
             iced::Length::Fixed(welcome_wide_min)
         } else {
@@ -7134,6 +7168,23 @@ fn recent_pin_button<'a>(path: &std::path::Path, pinned: bool) -> Element<'a, Me
     .into()
 }
 
+/// Right-click actions for a recent file (#5357): open it, pin or unpin
+/// it, or take it off the list (the file itself stays on disk).
+fn recent_context_menu(path: std::path::PathBuf, pinned: bool) -> Element<'static, Message> {
+    use crate::ui::kit::menu::Item;
+    let pin = if pinned {
+        crate::tr!("start", "unpin")
+    } else {
+        crate::tr!("start", "pin")
+    };
+    crate::ui::kit::menu::view(vec![
+        Item::new(t!("Open"), Message::FileOpen(FileOpenMsg::OpenRecent(path.clone()))),
+        Item::new(pin, Message::Recent(RecentMsg::TogglePin(path.clone()))),
+        Item::Separator,
+        Item::new(t!("Remove from List"), Message::Recent(RecentMsg::Remove(path))),
+    ])
+}
+
 /// Takes one file off the recent list.
 fn recent_remove_button<'a>(path: &std::path::Path) -> Element<'a, Message> {
     button(crate::ui::icons::themed_secondary(crate::ui::icons::CLOSE, 11.0))
@@ -7195,7 +7246,36 @@ fn recent_tiles<'a>(
                 .width(Fill)
                 .height(Fill)
                 .into(),
-            None => crate::ui::icons::themed_secondary(crate::ui::icons::DOC, 28.0),
+            // No preview yet: the document icon over a badge naming the
+            // file type, in the theme's colours; the preview replaces it
+            // once it loads.
+            None => {
+                let kind = path
+                    .extension()
+                    .map(|e| e.to_string_lossy().to_uppercase())
+                    .unwrap_or_default();
+                let icon = crate::ui::icons::themed_secondary(crate::ui::icons::DOC, if large { 44.0 } else { 24.0 });
+                if kind.is_empty() {
+                    icon
+                } else {
+                    let badge = container(text(kind).size(crate::ui::style::text::UI_SMALL))
+                        .padding([1.0, 6.0])
+                        .style(|theme: &Theme| container::Style {
+                            background: Some(Background::Color(crate::ui::style::chrome::surface(theme))),
+                            text_color: Some(crate::ui::style::chrome::text(theme)),
+                            border: Border {
+                                color: crate::ui::style::chrome::border(theme),
+                                width: crate::ui::style::kit_metrics::line(),
+                                radius: 3.0.into(),
+                            },
+                            ..Default::default()
+                        });
+                    column![icon, badge]
+                        .spacing(crate::ui::style::start_metrics::GAP_XS)
+                        .align_x(iced::Center)
+                        .into()
+                }
+            }
         };
         // The padding keeps the picture inside the frame's border line, which
         // a full-size thumbnail otherwise covers (#4886).
@@ -7234,7 +7314,7 @@ fn recent_tiles<'a>(
                     .style(start_muted_style),
             );
         }
-        button(
+        let card = button(
             column![
                 picture,
                 label.spacing(crate::ui::style::start_metrics::GAP_XS)
@@ -7253,8 +7333,9 @@ fn recent_tiles<'a>(
                 ..Default::default()
             },
             ..Default::default()
-        })
-        .into()
+        });
+        let menu_path = path.clone();
+        ContextMenu::new(card, move || recent_context_menu(menu_path.clone(), i < pinned)).into()
     };
     let gap = if large {
         crate::ui::style::start_metrics::GAP
@@ -7430,11 +7511,14 @@ pub(super) fn recent_files_panel<'a>(
                 ..Default::default()
             });
 
-            col = col.push(
-                row![open_btn, recent_pin_button(path, i < pinned), recent_remove_button(path)]
+            let menu_path = path.clone();
+            let is_pinned = i < pinned;
+            col = col.push(ContextMenu::new(
+                row![open_btn, recent_pin_button(path, is_pinned), recent_remove_button(path)]
                     .spacing(0)
                     .align_y(iced::Center),
-            );
+                move || recent_context_menu(menu_path.clone(), is_pinned),
+            ));
         }
         iced::widget::scrollable(col).height(Fill).into()
     };

@@ -308,6 +308,59 @@ fn an_erased_model_entity_gets_its_depth_back_without_an_owner_entry() {
     assert!(scene.caches.draw_depth_cache.borrow().as_ref().unwrap().owners.is_empty());
 }
 
+/// A drawing laid out on a sheet holds nearly all of its entities there: the
+/// sheet's entities keep no owner entry then, and the few in model space do
+/// (#4429). An erased sheet entity still gets its own depth back on Undo.
+#[test]
+fn a_sheet_holding_most_entities_keeps_no_owner_entries_for_them() {
+    use document::entities::Line;
+    use document::types::Vector3;
+
+    fn line(x: f64) -> EntityType {
+        EntityType::Line(Line::from_points(
+            Vector3::new(x, 0.0, 0.0),
+            Vector3::new(x + 1.0, 0.0, 0.0),
+        ))
+    }
+    let mut scene = Scene::new();
+    let model = scene.add_entity(line(-1.0));
+    scene.session.document.add_layout("Sheet").expect("unique layout");
+    scene.set_current_layout("Sheet".to_string());
+    let sheet = [0.0, 1.0, 2.0].map(|x| scene.add_entity(line(x)));
+    let layout = scene.current_layout_block_handle();
+    assert_ne!(layout, scene.model_space_block_handle());
+    for handle in sheet {
+        let owner = scene.session.document.get_entity(handle).unwrap().common().owner_handle;
+        assert_eq!(owner, layout, "the line is on the sheet");
+    }
+
+    scene.caches.draw_depth_cache.borrow_mut().take();
+    let before = scene.draw_depth_map();
+    {
+        let cache = scene.caches.draw_depth_cache.borrow();
+        let cache = cache.as_ref().unwrap();
+        assert_eq!(cache.home, layout, "the sheet holds the most entities");
+        assert_eq!(
+            cache.owners.keys().collect::<Vec<_>>(),
+            [model.value()],
+            "only the model-space line needs an owner entry",
+        );
+    }
+
+    let middle = sheet[1];
+    let image = scene.session.document.get_entity_arc(middle).unwrap();
+    scene.erase_entities(&[middle]);
+    assert_eq!(scene.draw_depth_map().get(&middle.value()), None);
+
+    let restored = scene.apply_entity_delta(&[(middle, Some(image), None)], true);
+    for &(handle, _) in &restored {
+        scene.reseed_derived_caches(handle);
+    }
+    scene.bump_entities(&restored);
+    assert_eq!(*scene.draw_depth_map(), *before, "Undo must restore the erased entity's own depth");
+    assert_eq!(scene.caches.draw_depth_cache.borrow().as_ref().unwrap().owners.len(), 1);
+}
+
 /// An entity that renders itself is held once, as a render and a source
 /// handle together, whatever order its two roles arrive in (#4429).
 #[test]
@@ -624,7 +677,7 @@ fn the_handed_over_draw_depth_map_matches_a_recompute() {
         wires: Arc::new(Vec::new()),
         interaction_index: None,
         entity_index: None,
-        tess_memo: HashMap::default(),
+        tess_memo: Default::default(),
         tess_memo_backing: MemoBacking::default(),
         tess_guard: 0,
         tess_guard_parts: None,
@@ -666,7 +719,7 @@ fn prepared_open_geometry_keeps_layout_for_the_first_edit_patch() {
 
     let mut document = Document::new();
     document.add_entity(line(0.0)).unwrap();
-    let mut caches = build_derived_caches_impl(&document, None, None);
+    let mut caches = build_derived_caches_impl(&document, None, None, false);
     let model_bg = [0.0, 0.0, 0.0, 1.0];
     let (document, prepared) = prepare_open_geometry(document, &mut caches, model_bg);
     assert!(prepared.resident_layout.is_some());
@@ -732,7 +785,7 @@ fn the_prepared_dependency_index_is_the_scenes() {
     };
     assert!(expected.layers.len() >= 3 && !expected.block_roots.is_empty());
 
-    let mut caches = build_derived_caches_impl(&document, None, None);
+    let mut caches = build_derived_caches_impl(&document, None, None, false);
     let (_, prepared) = prepare_open_geometry(document, &mut caches, [0.0, 0.0, 0.0, 1.0]);
     let prepared = prepared.dependency_index.expect("an index");
     assert!(*prepared == expected, "the same index");
@@ -1112,7 +1165,7 @@ fn undoing_an_erase_gives_every_entity_its_draw_depth_back() {
             )))
         })
         .collect();
-    let before: HashMap<u64, [f32; 2]> = (*scene.draw_depth_map()).clone();
+    let before: crate::scene::slot_table::DrawDepthMap = (*scene.draw_depth_map()).clone();
     assert_eq!(before.len(), handles.len());
 
     // Every entity but each seventh goes, then comes back.
@@ -1502,7 +1555,7 @@ fn erasing_resolvable_raster_keeps_text_cache_warm() {
 /// whenever `text_unchanged` says the text is untouched.
 #[test]
 fn erasing_broken_raster_reference_drops_its_glyphs_from_the_text_buffer() {
-    let depth_map = rustc_hash::FxHashMap::default();
+    let depth_map = crate::scene::slot_table::DrawDepthMap::default();
     let mut s = Scene::new();
     let image = s.add_entity(EntityType::RasterImage(broken_raster("gather")));
 

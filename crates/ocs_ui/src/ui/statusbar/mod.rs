@@ -456,7 +456,11 @@ impl StatusBar {
         // Work running off the UI thread: sits next to the plugin pill, has
         // no Cancel of its own.
         if let Some(jobs) = jobs_busy {
-            pills.push(tip(busy_pill(jobs.pill_text()), jobs.tip_text().into()));
+            let pill = match jobs.percent {
+                Some(percent) => busy_progress_pill(jobs.pill_text(), percent),
+                None => busy_pill(jobs.pill_text()),
+            };
+            pills.push(tip(pill, jobs.tip_text().into()));
         }
         for line in plugin_status {
             pills.push(status_pill(crate::ui::text_util::elide(line, BUSY_LINE_CHARS)));
@@ -787,7 +791,7 @@ impl StatusBar {
         if let (true, Some(current)) = (vis(StatusPill::ViewDirection), view_direction) {
             pills.push(status_menu::menu_bar(
                 menu_tip(
-                    popup_pill(t!(current).into_owned()),
+                    popup_pill(crate::ui::popup::view_direction_popup::view_name(current)),
                     format!("{}\n{} -VIEW", t!("View Direction"), t!("Command:")).into(),
                     tooltip_hidden,
                 ),
@@ -1485,6 +1489,63 @@ fn busy_pill(label: impl Into<String>) -> Element<'static, Message> {
             }
         })
         .padding([4, 8])
+        .into()
+}
+
+/// Width of the bar under a busy pill's label.
+const BUSY_BAR_WIDTH: f32 = 120.0;
+/// Thickness of that bar.
+const BUSY_BAR_HEIGHT: f32 = 3.0;
+
+/// [`busy_pill`] with a bar under its label: how far the lone running job has
+/// got, readable at a glance without the figure.
+fn busy_progress_pill(label: impl Into<String>, percent: u8) -> Element<'static, Message> {
+    use iced::widget::{column, stack, Space};
+    let fill = BUSY_BAR_WIDTH * f32::from(percent.min(100)) / 100.0;
+    let track = container(
+        Space::new()
+            .width(Length::Fixed(BUSY_BAR_WIDTH))
+            .height(Length::Fixed(BUSY_BAR_HEIGHT)),
+    )
+    .style(|theme: &Theme| container::Style {
+        background: Some(Background::Color(theme.palette().background.strong.color)),
+        border: Border {
+            radius: 1.5.into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    let done = container(
+        Space::new()
+            .width(Length::Fixed(fill))
+            .height(Length::Fixed(BUSY_BAR_HEIGHT)),
+    )
+    .style(|theme: &Theme| container::Style {
+        background: Some(Background::Color(theme.palette().primary.base.color)),
+        border: Border {
+            radius: 1.5.into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    let bar = stack![track, done]
+        .width(Length::Fixed(BUSY_BAR_WIDTH))
+        .height(Length::Fixed(BUSY_BAR_HEIGHT));
+    container(column![text(label.into()).size(12), bar].spacing(2))
+        .style(|theme: &Theme| {
+            let palette = theme.palette();
+            container::Style {
+                background: Some(Background::Color(palette.primary.weak.color)),
+                text_color: Some(palette.primary.weak.text),
+                border: Border {
+                    color: palette.primary.base.color,
+                    width: 1.0,
+                    radius: 4.0.into(),
+                },
+                ..Default::default()
+            }
+        })
+        .padding([2, 8])
         .into()
 }
 

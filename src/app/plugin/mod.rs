@@ -42,6 +42,11 @@ pub mod kinds;
 /// it either.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod reads;
+/// The boundary of a solid (API v82): `solid.boundary@1`, the faces, their
+/// surfaces and the edges between them. Host data over the scene's bodies, so
+/// the web build has no use for it.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod solid_boundary;
 /// The read grants (S03d): `entity.read_grant@1` and the per-plugin,
 /// per-document budget the object-data reads spend against. Host state
 /// over the tab, so the web build has no use for it.

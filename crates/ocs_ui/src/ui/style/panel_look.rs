@@ -1200,17 +1200,28 @@ pub fn field_button(_: &Theme, st: button::Status) -> button::Style {
 
 /// Small grey tag with the system variable behind a setting.
 pub fn sysvar_tag<'a, M: 'a>(name: impl IntoFragment<'a>) -> Element<'a, M> {
-    container(text(name).size(10).font(iced::Font::MONOSPACE).color(MUTED()))
-        .padding([1, 6])
-        .style(|_: &Theme| container::Style {
-            border: Border {
-                color: BORDER(),
-                width: 1.0,
-                radius: 4.0.into(),
-            },
-            ..fill(SURFACE())
-        })
-        .into()
+    container(
+        text(name)
+            .size(10)
+            .line_height(1.2)
+            .font(iced::Font::MONOSPACE)
+            .color(MUTED()),
+    )
+    .padding(iced::Padding {
+        top: 3.0,
+        right: 6.0,
+        bottom: 1.0,
+        left: 6.0,
+    })
+    .style(|_: &Theme| container::Style {
+        border: Border {
+            color: BORDER(),
+            width: 1.0,
+            radius: 4.0.into(),
+        },
+        ..fill(SURFACE())
+    })
+    .into()
 }
 
 /// One setting: name (+ sysvar tag, + grey description) on the left, control on the right.

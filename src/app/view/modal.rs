@@ -64,6 +64,10 @@ impl OpenCADStudio {
             Some(K::GeometryCleanupSettings) => crate::t!("Geometry Cleanup Settings").into_owned(),
             Some(K::PluginManager) => crate::tr!("modal", "plugin-manager"),
             Some(K::PluginConsent) => crate::t!("Approve Native Plugins").into_owned(),
+            // Asked for with nothing newer out, it is the check's own window (#5391).
+            Some(K::UpdateNotice) if self.lifecycle.update_notice_version.is_none() => {
+                crate::tr!("modal", "check-for-updates")
+            }
             Some(K::UpdateNotice) => crate::tr!("modal", "update-available"),
             Some(K::DonationPrompt) => crate::tr!("donation", "title"),
             Some(K::LayerStateManager) => crate::tr!("modal", "layer-state-manager"),
@@ -1238,7 +1242,7 @@ impl OpenCADStudio {
                 let state = self.dialogs.import_dialogs.ifc_plan.as_ref()?;
                 sized_flow(
                     ex,
-                    780,
+                    1140,
                     674,
                     |flow| crate::ui::window::ifc_plan::view(state, flow),
                 )
@@ -1387,7 +1391,7 @@ impl OpenCADStudio {
             super::super::ModalKind::PlotPreview => {
                 let page = self.plot_ui.plot_preview.as_ref()?;
                 sized_flow(ex, 900, 680, |flow| {
-                    crate::ui::window::plot::view_preview(page, flow)
+                    crate::ui::window::plot::view_preview(page, self.plot_ui.plot_preview_fit, flow)
                 })
             }
             super::super::ModalKind::PrintAll => sized_flow(ex, 760, 480, |flow| {
@@ -1976,6 +1980,7 @@ impl OpenCADStudio {
                                 .session.document
                                 .text_styles
                                 .iter()
+                                .filter(|style| !style.is_shape_file && !style.name.is_empty())
                                 .map(|style| (style.name.clone(), style.handle))
                                 .collect(),
                             linetypes: tab
@@ -2201,6 +2206,13 @@ impl OpenCADStudio {
                     .clone()
                     .unwrap_or_else(|| (Vec::new(), 0));
                 automatic_flow(ex, |flow| layer_delete_warning_window(&names, count, flow))
+            }
+            super::super::ModalKind::Unsaved if self.quit_list_shown() => {
+                let lines = self.quit_list_lines();
+                let busy = self.pending.quit_list.applying;
+                sized_flow(ex, 640, 720, |flow| {
+                    crate::ui::window::close_drawings::view(&lines, busy, flow)
+                })
             }
             super::super::ModalKind::Unsaved => {
                 let tab_name = match &self.pending.pending_close {

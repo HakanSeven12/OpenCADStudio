@@ -4599,6 +4599,11 @@ fn apply_elist_to_entity(
                             line.end = Vector3::new(pt[0], pt[1], pt[2]);
                         }
                     }
+                    39 => {
+                        if let Some(t) = dxf_to_f64(val) {
+                            line.thickness = t;
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -4612,6 +4617,11 @@ fn apply_elist_to_entity(
                     10 => {
                         if let DxfValue::Point(pt) = val {
                             circle.center = Vector3::new(pt[0], pt[1], pt[2]);
+                        }
+                    }
+                    39 => {
+                        if let Some(t) = dxf_to_f64(val) {
+                            circle.thickness = t;
                         }
                     }
                     40 => {
@@ -4632,6 +4642,11 @@ fn apply_elist_to_entity(
                     10 => {
                         if let DxfValue::Point(pt) = val {
                             arc.center = Vector3::new(pt[0], pt[1], pt[2]);
+                        }
+                    }
+                    39 => {
+                        if let Some(t) = dxf_to_f64(val) {
+                            arc.thickness = t;
                         }
                     }
                     40 => {
@@ -4662,6 +4677,11 @@ fn apply_elist_to_entity(
                     10 => {
                         if let DxfValue::Point(pt) = val {
                             pt_ent.location = Vector3::new(pt[0], pt[1], pt[2]);
+                        }
+                    }
+                    39 => {
+                        if let Some(t) = dxf_to_f64(val) {
+                            pt_ent.thickness = t;
                         }
                     }
                     50 => {
@@ -4738,6 +4758,11 @@ fn apply_elist_to_entity(
                     38 => {
                         if let Some(elev) = dxf_to_f64(val) {
                             poly.elevation = elev;
+                        }
+                    }
+                    39 => {
+                        if let Some(t) = dxf_to_f64(val) {
+                            poly.thickness = t;
                         }
                     }
                     10 => {
@@ -10210,10 +10235,18 @@ fn dxf_to_entity_shape(
         })
         .or(default_color);
 
+    let thickness39 = elist
+        .iter()
+        .rev()
+        .find_map(|(c, v)| if *c == 39 { dxf_to_f64(v) } else { None });
+
     if etype.eq_ignore_ascii_case("LINE") {
         let start = p10.unwrap_or([0.0, 0.0, 0.0]);
         let end = p11.unwrap_or([0.0, 0.0, 0.0]);
         let mut line = Line::from_coords(start[0], start[1], start[2], end[0], end[1], end[2]);
+        if let Some(t) = thickness39 {
+            line.thickness = t;
+        }
         if let Some(norm) = normalize_dxf_normal(elist) {
             line.normal = norm;
         }
@@ -10225,6 +10258,9 @@ fn dxf_to_entity_shape(
     } else if etype.eq_ignore_ascii_case("CIRCLE") {
         let center = p10.unwrap_or([0.0, 0.0, 0.0]);
         let mut circle = Circle::from_coords(center[0], center[1], center[2], radius);
+        if let Some(t) = thickness39 {
+            circle.thickness = t;
+        }
         if let Some(norm) = normalize_dxf_normal(elist) {
             circle.normal = norm;
         }
@@ -10237,6 +10273,9 @@ fn dxf_to_entity_shape(
         let pt = p10.unwrap_or([0.0, 0.0, 0.0]);
         let mut point = Point::from_coords(pt[0], pt[1], pt[2]);
         point.x_axis_angle = rotation_rad;
+        if let Some(t) = thickness39 {
+            point.thickness = t;
+        }
         if let Some(n) = elist.iter().find_map(|(c, v)| match v {
             DxfValue::Point(p) if *c == 210 => Some(*p),
             _ => None,
@@ -10259,6 +10298,9 @@ fn dxf_to_entity_shape(
             start_ang,
             end_ang,
         );
+        if let Some(t) = thickness39 {
+            arc.thickness = t;
+        }
         if let Some(norm) = normalize_dxf_normal(elist) {
             arc.normal = norm;
         }
@@ -10271,6 +10313,9 @@ fn dxf_to_entity_shape(
         let mut poly = LwPolyline::new();
         poly.is_closed = (poly_flags & 1) != 0;
         poly.elevation = elevation;
+        if let Some(t) = thickness39 {
+            poly.thickness = t;
+        }
         for (i, pt) in lw_points.iter().enumerate() {
             let mut v = LwVertex::new(Vector2::new(pt[0], pt[1]));
             if let Some(&sw) = lw_start_widths.get(i) {
@@ -10845,18 +10890,27 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
             list.insert(0, (0, DxfValue::Str("LINE".into())));
             list.push((10, DxfValue::Point([l.start.x, l.start.y, l.start.z])));
             list.push((11, DxfValue::Point([l.end.x, l.end.y, l.end.z])));
+            if l.thickness.abs() > 1e-12 {
+                list.push((39, DxfValue::Real(l.thickness)));
+            }
             list.push((210, DxfValue::Point([l.normal.x, l.normal.y, l.normal.z])));
         }
         EntityType::Circle(c) => {
             list.insert(0, (0, DxfValue::Str("CIRCLE".into())));
             list.push((10, DxfValue::Point([c.center.x, c.center.y, c.center.z])));
             list.push((40, DxfValue::Real(c.radius)));
+            if c.thickness.abs() > 1e-12 {
+                list.push((39, DxfValue::Real(c.thickness)));
+            }
             list.push((210, DxfValue::Point([c.normal.x, c.normal.y, c.normal.z])));
         }
         EntityType::Point(p) => {
             let tau = std::f64::consts::TAU;
             list.insert(0, (0, DxfValue::Str("POINT".into())));
             list.push((10, DxfValue::Point([p.location.x, p.location.y, p.location.z])));
+            if p.thickness.abs() > 1e-12 {
+                list.push((39, DxfValue::Real(p.thickness)));
+            }
             list.push((210, DxfValue::Point([p.normal.x, p.normal.y, p.normal.z])));
             list.push((50, DxfValue::Real(p.x_axis_angle.rem_euclid(tau))));
         }
@@ -10865,6 +10919,9 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
             list.insert(0, (0, DxfValue::Str("ARC".into())));
             list.push((10, DxfValue::Point([a.center.x, a.center.y, a.center.z])));
             list.push((40, DxfValue::Real(a.radius)));
+            if a.thickness.abs() > 1e-12 {
+                list.push((39, DxfValue::Real(a.thickness)));
+            }
             list.push((210, DxfValue::Point([a.normal.x, a.normal.y, a.normal.z])));
             list.push((50, DxfValue::Real(a.start_angle.rem_euclid(tau))));
             list.push((51, DxfValue::Real(a.end_angle.rem_euclid(tau))));
@@ -10876,6 +10933,9 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
                 list.push((43, DxfValue::Real(w)));
             }
             list.push((38, DxfValue::Real(p.elevation)));
+            if p.thickness.abs() > 1e-12 {
+                list.push((39, DxfValue::Real(p.thickness)));
+            }
             list.push((90, DxfValue::Int(p.vertices.len() as i64)));
             for (v, (start, end)) in p.vertices.iter().zip(polyline_width::widths(p)) {
                 list.push((10, DxfValue::Point([v.location.x, v.location.y, 0.0])));
@@ -10899,6 +10959,9 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
             list.push((72, DxfValue::Int(t.horizontal_alignment as i64)));
             let at = t.alignment_point.unwrap_or(Vector3::new(0.0, 0.0, 0.0));
             list.push((11, DxfValue::Point([at.x, at.y, at.z])));
+            if t.thickness.abs() > 1e-12 {
+                list.push((39, DxfValue::Real(t.thickness)));
+            }
             list.push((210, DxfValue::Point([t.normal.x, t.normal.y, t.normal.z])));
             list.push((73, DxfValue::Int(t.vertical_alignment as i64)));
         }
@@ -17233,5 +17296,34 @@ mod ssget_early_filter_tests {
         clean_tab_state(tab_a);
         clean_tab_state(tab_b);
         clean_tab_state(tab_c);
+    }
+
+    #[test]
+    fn test_common_entity_properties_roundtrip_on_real_host_line() {
+        let mut host = crate::context::DebugHost::new(None);
+        let ok = eval_lisp_expr(
+            r#"
+            (progn
+              (setq ln (entmakex '((0 . "LINE") (8 . "0") (10 0.0 0.0 0.0) (11 10.0 0.0 0.0))))
+              (setpropertyvalue ln "LinetypeScale" 2.5)
+              (setpropertyvalue ln "Lineweight" 35)
+              (setpropertyvalue ln "Thickness" 4.0)
+              (setq nrm (getpropertyvalue ln "Normal"))
+              (princ (strcat
+                "LTS=" (rtos (getpropertyvalue ln "LinetypeScale") 2 2)
+                " LW=" (itoa (getpropertyvalue ln "Lineweight"))
+                " THK=" (rtos (getpropertyvalue ln "Thickness") 2 2)
+                " VIS=" (itoa (getpropertyvalue ln "Visible"))
+                " NRM=" (itoa (length nrm)))))
+            "#,
+            &mut host,
+        );
+        let out = host.captured_output.lock().unwrap().join("");
+        assert!(ok, "eval failed: {out}");
+        assert!(
+            out.contains("LTS=2.5 LW=35 THK=4 VIS=1 NRM=3")
+                || out.contains("LTS=2.50 LW=35 THK=4.00 VIS=1 NRM=3"),
+            "unexpected output: {out}"
+        );
     }
 }

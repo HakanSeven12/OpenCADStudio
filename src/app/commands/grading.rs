@@ -66,10 +66,8 @@ pub struct GradingDialogs {
     points_from: Option<PointsFrom>,
     /// Change Grading Group's gradings.
     picked: Vec<Handle>,
-    /// The properties windows' open sections and the style menus' last
-    /// action, kept for the session.
+    /// The properties windows' open sections, kept for the session.
     folds: Folds,
-    style_last: Option<StyleAct>,
     /// Style Detail's list (`true`: the fill style).
     detail_fill: bool,
 }
@@ -647,7 +645,7 @@ impl OpenCADStudio {
             error: None,
             tab: 0,
             style_menu: false,
-            style_last: self.dialogs.grading_dialogs.style_last.unwrap_or(StyleAct::Edit),
+            style_last: StyleAct::Edit,
         }));
     }
 
@@ -1872,6 +1870,8 @@ impl OpenCADStudio {
                 if let Some(k) = d.sets.get(d.set).and_then(|s| s.1.iter().position(|c| c.name == name)) {
                     d.criteria = k;
                     d.edits.clear();
+                    // The cards' style lists are shown anew.
+                    self.dialogs.grading_dialogs.tools.style_last = Default::default();
                 }
             }
             G::Param(key, text) => {
@@ -2031,7 +2031,7 @@ impl OpenCADStudio {
                 match top {
                     Some(GradingWindow::GradingProps(w)) => {
                         w.style_menu = None;
-                        w.style_last = act;
+                        w.style_last[usize::from(fill)] = act;
                     }
                     Some(GradingWindow::CreateGroup(w)) => {
                         w.style_menu = false;
@@ -2039,7 +2039,6 @@ impl OpenCADStudio {
                     }
                     _ => {}
                 }
-                self.dialogs.grading_dialogs.style_last = Some(act);
                 self.refit_tool_window(ModalKind::Grading);
                 match (self.dialogs.grading_dialogs.windows.last(), act) {
                     (Some(GradingWindow::GradingProps(_)), StyleAct::Pick) => self.grading_pick_start(if fill { "fillstyle" } else { "cutstyle" }),
@@ -2059,7 +2058,7 @@ impl OpenCADStudio {
             G::ToolStyleAct(k, act) => {
                 let tools = &mut self.dialogs.grading_dialogs.tools;
                 tools.style_menu = None;
-                self.dialogs.grading_dialogs.style_last = Some(act);
+                tools.style_last[usize::from(k.min(2))] = act;
                 match act {
                     StyleAct::Pick => {
                         self.dialogs.grading_dialogs.tools.style_pick = Some(k);
@@ -2254,6 +2253,7 @@ impl OpenCADStudio {
                     d.set = w.set.min(d.sets.len().saturating_sub(1));
                     d.criteria = 0;
                     d.edits.clear();
+                    self.dialogs.grading_dialogs.tools.style_last = Default::default();
                 }
                 self.grading_pop();
             }
@@ -2496,7 +2496,7 @@ impl OpenCADStudio {
             error: None,
             folds: self.dialogs.grading_dialogs.folds,
             style_menu: None,
-            style_last: self.dialogs.grading_dialogs.style_last.unwrap_or(StyleAct::Edit),
+            style_last: Default::default(),
         };
         self.dialogs.grading_dialogs.then = Some(Then::Resume(AtFor::Properties));
         self.grading_window(GradingWindow::GradingProps(w));
@@ -3569,7 +3569,6 @@ impl OpenCADStudio {
             cut_style,
             fill_style,
             styles: grading_style_names(doc),
-            style_last: self.dialogs.grading_dialogs.style_last.unwrap_or(StyleAct::Edit),
         };
         crate::ui::window::grading_dialogs::view_tools_panel(&self.dialogs.grading_dialogs.tools, shown, &names, width, chrome)
     }

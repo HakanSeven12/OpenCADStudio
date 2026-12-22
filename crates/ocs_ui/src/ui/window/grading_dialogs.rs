@@ -217,6 +217,9 @@ pub struct GradingTools {
     pub style_pick: Option<u8>,
     /// The content's height and the room it has, as last measured.
     pub fit: (f32, f32),
+    /// Each style list's last action, its button's face (measured: per
+    /// list, Edit again when the lists are shown anew).
+    pub style_last: [StyleAct; 3],
 }
 
 /// The pallet's state of one drawing.
@@ -262,8 +265,6 @@ pub struct ToolNames {
     pub fill_style: String,
     /// The drawing's grading styles.
     pub styles: Vec<String>,
-    /// The last style action used (its button's face).
-    pub style_last: StyleAct,
 }
 
 /// The Grading Volume Tools pallet.
@@ -379,9 +380,9 @@ pub struct GradingPropsWindow {
     pub error: Option<String>,
     pub folds: Folds,
     /// The style list whose edit menu is open (`true`: the fill style) and
-    /// the menus' last action.
+    /// each list's last action (cut, fill).
     pub style_menu: Option<bool>,
-    pub style_last: StyleAct,
+    pub style_last: [StyleAct; 2],
 }
 
 /// The center marker's size types, by their stored number.
@@ -1807,13 +1808,13 @@ fn tool_style_row<'a>(state: &GradingTools, names: &ToolNames, k: u8, current: S
     let mut c = column![row![
         small(t!("Style").into_owned()).style(muted_style).width(Length::Fixed(label_w)),
         list,
-        style_split(names.style_last, &StyleAct::ALL, move |a| GradingDialogMsg::ToolStyleAct(k, a), Some(GradingDialogMsg::ToolStyleMenu(if open { None } else { Some(k) })), open),
+        style_split(state.style_last[usize::from(k.min(2))], &StyleAct::ALL, move |a| GradingDialogMsg::ToolStyleAct(k, a), Some(GradingDialogMsg::ToolStyleMenu(if open { None } else { Some(k) })), open),
     ]
     .spacing(6)
     .align_y(iced::Center)]
     .spacing(4);
     if open {
-        c = c.push(style_menu(&StyleAct::ALL, names.style_last, move |a| GradingDialogMsg::ToolStyleAct(k, a)));
+        c = c.push(style_menu(&StyleAct::ALL, state.style_last[usize::from(k.min(2))], move |a| GradingDialogMsg::ToolStyleAct(k, a)));
     }
     c.into()
 }
@@ -2036,7 +2037,7 @@ fn view_grading_props(w: &GradingPropsWindow, h: Length) -> Element<'_, Message>
             label,
             row![
                 choice(w.styles.get(current).cloned().unwrap_or_default(), styles.clone(), Some(on)),
-                style_split(w.style_last, &StyleAct::ALL, move |a| GradingDialogMsg::StyleAct(fill, a), Some(GradingDialogMsg::StyleMenu(if open { None } else { Some(fill) })), open),
+                style_split(w.style_last[usize::from(fill)], &StyleAct::ALL, move |a| GradingDialogMsg::StyleAct(fill, a), Some(GradingDialogMsg::StyleMenu(if open { None } else { Some(fill) })), open),
                 crate::ui::kit::tooltip(icon_button(DETAIL_ICON, Some(GradingDialogMsg::StyleDetail(fill))), t!("Style Detail").into_owned(), crate::ui::kit::TipPosition::Bottom),
             ]
             .spacing(6)
@@ -2044,7 +2045,7 @@ fn view_grading_props(w: &GradingPropsWindow, h: Length) -> Element<'_, Message>
         )]
         .spacing(4);
         if open {
-            c = c.push(style_menu(&StyleAct::ALL, w.style_last, move |a| GradingDialogMsg::StyleAct(fill, a)));
+            c = c.push(style_menu(&StyleAct::ALL, w.style_last[usize::from(fill)], move |a| GradingDialogMsg::StyleAct(fill, a)));
         }
         c.into()
     };

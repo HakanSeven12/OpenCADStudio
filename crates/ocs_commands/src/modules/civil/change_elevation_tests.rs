@@ -69,7 +69,8 @@ fn a_line_across_the_ridge_becomes_a_3d_polyline_with_a_vertex_there() {
     assert_eq!(new.common().handle, h);
     assert_eq!(new.common().color, document::types::Color::Index(3));
     assert_eq!(new.common().extended_data.records().len(), 1);
-    assert_eq!(item.rows.len(), 2);
+    // Its two vertices, with the places it crosses the triangles between.
+    assert_eq!(item.rows.iter().map(|r| r.crossing).collect::<Vec<_>>(), [false, true, true, false]);
     assert_eq!((item.rows[0].level, item.rows[0].other), (Some(0.0), Some(10.5)));
 }
 

@@ -38,6 +38,7 @@ pub struct State {
     pub copy: bool,
     pub report_only: bool,
     pub save_report: bool,
+    pub crossings: bool,
     pub file: String,
     /// Why the last Apply changed nothing.
     pub error: Option<String>,
@@ -56,6 +57,7 @@ pub enum ChangeElevationMsg {
     Layer(String),
     ReportOnly(bool),
     SaveReport(bool),
+    Crossings(bool),
     File(String),
     Apply,
 }
@@ -81,9 +83,15 @@ impl State {
             M::Layer(v) => self.layer = v,
             M::ReportOnly(v) => self.report_only = v,
             M::SaveReport(v) => self.save_report = v,
+            M::Crossings(v) => self.crossings = v,
             M::File(v) => self.file = v,
             M::Apply => {}
         }
+    }
+
+    /// Crossing points are listed in a report of a surface's differences.
+    pub fn crossings_usable(&self) -> bool {
+        self.mode == Mode::Surface && (self.report_only || self.save_report)
     }
 
     /// What Apply does; none while something is missing or not a number.
@@ -104,7 +112,7 @@ impl State {
         if copy.as_ref().is_some_and(String::is_empty) || file.as_ref().is_some_and(String::is_empty) || self.objects == 0 {
             return None;
         }
-        Some(Request { way, objects: Vec::new(), copy, report_only: self.report_only, file })
+        Some(Request { way, objects: Vec::new(), copy, report_only: self.report_only, file, crossings: self.crossings && self.crossings_usable() })
     }
 }
 
@@ -190,6 +198,8 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
     if state.report_only || state.save_report {
         page = page.push(line("Report file", field("report.txt", &state.file, Some(M::File))));
     }
+    let usable = state.crossings_usable();
+    page = page.push(tick(state.crossings && usable, "List crossing points in the report", usable.then_some(M::Crossings)));
     if let Some(error) = &state.error {
         page = page.push(text(error.as_str()).size(11).style(text::danger).width(match sizing.width {
             Fill => Fill,
@@ -247,5 +257,23 @@ mod tests {
         assert_eq!((r.copy, r.report_only, r.file.as_deref()), (None, true, Some("r.txt")));
         s.objects = 0;
         assert!(s.request().is_none());
+    }
+
+    #[test]
+    fn crossing_points_go_only_with_a_report_from_a_surface() {
+        use ChangeElevationMsg as M;
+        let mut s = window();
+        let listed = |s: &State| s.request().unwrap().crossings;
+        s.update(M::Crossings(true));
+        assert!(!s.crossings_usable() && !listed(&s), "no report is made");
+        s.update(M::SaveReport(true));
+        s.update(M::File("r.txt".into()));
+        assert!(s.crossings_usable() && listed(&s));
+        s.update(M::SaveReport(false));
+        s.update(M::ReportOnly(true));
+        assert!(s.crossings_usable() && listed(&s));
+        s.update(M::Mode(Mode::Level));
+        s.update(M::Level("8".into()));
+        assert!(!s.crossings_usable() && !listed(&s), "not from a surface");
     }
 }

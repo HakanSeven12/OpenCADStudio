@@ -305,7 +305,7 @@ fn many_points_are_quick() {
     let mut app = app();
     let points: Vec<Handle> = (0..5_000).map(|k| add(&mut app, EntityType::Point(Point::at(v((k % 100) as f64 * 0.9 + 0.3, (k / 100) as f64 + 0.5, 0.0))))).collect();
     let start = std::time::Instant::now();
-    let request = Request { way: Way::Surface { surface: "Top".into(), height: 0.0, vertices: true, tolerance: TOLERANCE }, objects: points.clone(), copy: None, report_only: false, file: None };
+    let request = Request { way: Way::Surface { surface: "Top".into(), height: 0.0, vertices: true, tolerance: TOLERANCE }, objects: points.clone(), copy: None, report_only: false, file: None, crossings: false };
     let i = app.active_tab;
     app.change_elevation(i, &request).unwrap();
     println!("5 000 points: {:?}", start.elapsed());
@@ -345,4 +345,83 @@ fn vertices_follow_their_polylines_layer() {
     run(&mut app, &format!("CHANGEELEVATION LEVEL 9 COPY Flat OBJECT {:X}", l.value()));
     assert_eq!(layers(&app, "Flat"), ["Flat"]);
     assert_eq!(layers(&app, "Kerb"), ["Kerb"]);
+}
+
+/// Runs `options` on `handles` with a report; its CSV rows, cell by cell.
+fn report(app: &mut OpenCADStudio, handles: &[Handle], options: &str, name: &str) -> Vec<Vec<String>> {
+    let file = report_file(name);
+    let csv = file.with_extension("csv");
+    let _ = std::fs::remove_file(&csv);
+    select(app, handles);
+    run(app, &format!("CHANGEELEVATION {options} FILE \"{}\"", file.display()));
+    let rows = std::fs::read_to_string(&csv).unwrap_or_default();
+    let _ = (std::fs::remove_file(&file), std::fs::remove_file(&csv));
+    rows.lines().map(|l| l.split(',').map(str::to_string).collect()).collect()
+}
+
+/// The rows whose Vertex cell is `what`, as E, level, surface level and
+/// difference.
+fn found(rows: &[Vec<String>], what: &str) -> Vec<[f64; 4]> {
+    let number = |cell: &str| (cell.parse::<f64>().unwrap_or(f64::NAN) * 1e3).round() / 1e3;
+    rows.iter().filter(|r| r.get(3).is_some_and(|c| c == what)).map(|r| [number(&r[4]) - E, number(&r[6]), number(&r[7]), number(&r[8])]).collect()
+}
+
+fn order(rows: &[Vec<String>]) -> Vec<&str> {
+    rows.iter().skip(1).filter(|r| r.first().is_some_and(|c| c == "Line")).map(|r| r[3].as_str()).collect()
+}
+
+/// Across the ridge (x = 40) and the east square's diagonal (x = 52), where
+/// the line is farthest from the surface.
+fn crossing_line(app: &mut OpenCADStudio) -> Handle {
+    line(app, (10.0, 20.0, 10.4), (60.0, 20.0, 10.3))
+}
+
+#[test]
+fn crossing_points_are_listed_in_order_when_asked() {
+    let mut app = app();
+    let l = crossing_line(&mut app);
+    let before = everything(&app);
+    for (k, vertices) in ["ON", "OFF"].iter().enumerate() {
+        let rows = report(&mut app, &[l], &format!("SURFACE Top VERTICES {vertices} CROSSINGS ON REPORT ONLY"), &format!("on{k}"));
+        assert_eq!(order(&rows), ["1", "crossing", "crossing", "2", "lowest", "highest", "mean"], "{rows:?}");
+        assert_eq!(found(&rows, "crossing"), [[40.0, 10.34, 12.0, -1.66], [52.0, 10.316, 10.8, -0.484]]);
+        // The crossings are among the lowest, highest and mean.
+        assert_eq!(found(&rows, "lowest")[0][3], -1.66);
+        assert!(found(&rows, "greatest").is_empty());
+        assert_eq!(everything(&app), before);
+    }
+}
+
+#[test]
+fn without_the_tick_a_worse_crossing_still_shows_as_one_line() {
+    let mut app = app();
+    let l = crossing_line(&mut app);
+    let before = everything(&app);
+    let rows = report(&mut app, &[l], "SURFACE Top REPORT ONLY", "off");
+    assert_eq!(order(&rows), ["1", "2", "lowest", "highest", "mean", "greatest"], "{rows:?}");
+    assert_eq!(found(&rows, "lowest")[0][3], -0.1);
+    let greatest = found(&rows, "greatest")[0];
+    assert_eq!((greatest[0], greatest[3]), (40.0, -1.66));
+    assert_eq!(everything(&app), before);
+    // Nothing added when a vertex is the farthest.
+    let high = line(&mut app, (10.0, 20.0, 20.0), (60.0, 20.0, 20.0));
+    let rows = report(&mut app, &[high], "SURFACE Top REPORT ONLY", "high");
+    assert_eq!(order(&rows), ["1", "2", "lowest", "highest", "mean"], "{rows:?}");
+}
+
+#[test]
+fn the_crossing_points_of_a_change_and_what_the_option_needs() {
+    let mut app = app();
+    let l = crossing_line(&mut app);
+    // Without a report, or without a surface, it is refused.
+    let (before, steps) = (everything(&app), undo_steps(&app));
+    select(&mut app, &[l]);
+    run(&mut app, "CHANGEELEVATION SURFACE Top CROSSINGS ON");
+    select(&mut app, &[l]);
+    run(&mut app, "CHANGEELEVATION LEVEL 9 CROSSINGS ON REPORT ONLY");
+    assert_eq!((everything(&app), undo_steps(&app)), (before, steps));
+    // With a change the levels listed are those before it.
+    let rows = report(&mut app, &[l], "SURFACE Top CROSSINGS ON", "change");
+    assert_eq!(found(&rows, "crossing")[0], [40.0, 10.34, 12.0, -1.66]);
+    assert_eq!(levels(&app, l), [10.5, 12.0, 10.8, 10.0]);
 }

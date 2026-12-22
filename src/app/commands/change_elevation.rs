@@ -11,7 +11,7 @@ use ocs_survey::conform::{self, signed, Align, Column, Report};
 use super::conform_surface::{safe, today, units};
 use crate::app::{Message, OpenCADStudio};
 use crate::entities::transform::EntityTransform;
-use crate::modules::civil::change_elevation::{building, parse, plan, Change, Item, Request, Status, Way, NAME, TOLERANCE};
+use crate::modules::civil::change_elevation::{building, parse, plan, Change, Item, Request, Row, Status, Way, NAME, TOLERANCE};
 use crate::scene::ChangeKind;
 use crate::ui::window::change_elevation::{ChangeElevationMsg, State};
 
@@ -318,6 +318,8 @@ impl OpenCADStudio {
 
         let mut rows = Vec::new();
         let mut all = Vec::new();
+        // Differences smaller than the last decimal are one difference.
+        let close = 0.5 / 10f64.powi(decimals as i32);
         for item in items {
             let name = match doc.get_entity(item.handle).and_then(|e| super::string_name::of(&e.common().extended_data)) {
                 Some(string) => string.to_string(),
@@ -343,11 +345,21 @@ impl OpenCADStudio {
                 rows.push(line(String::new(), Default::default(), note));
                 continue;
             }
+            let difference_of = |r: &Row| r.level.zip(r.other).map(|(a, b)| a - b);
+            let listed: Vec<&Row> = item.rows.iter().filter(|r| request.crossings || !r.crossing).collect();
+            let vertices = item.rows.iter().filter(|r| !r.crossing).count();
             let mut own = Vec::new();
-            for (k, r) in item.rows.iter().enumerate() {
-                let difference = r.level.zip(r.other).map(|(a, b)| a - b);
+            let mut number = 0;
+            for r in &listed {
+                let difference = difference_of(r);
                 own.extend(difference);
-                let vertex = if item.rows.len() > 1 { (k + 1).to_string() } else { String::new() };
+                let vertex = match r.crossing {
+                    true => "crossing".to_string(),
+                    false => {
+                        number += 1;
+                        if vertices > 1 { number.to_string() } else { String::new() }
+                    }
+                };
                 let cells = [r.at.map(|p| fixed(p[0])).unwrap_or_default(), r.at.map(|p| fixed(p[1])).unwrap_or_default(), level(r.level), level(r.other), difference.map(|d| signed(d, decimals)).unwrap_or_default()];
                 let note = match (r.other, item.status) {
                     (None, Status::Changed | Status::Partly) => "off the surface",
@@ -355,10 +367,16 @@ impl OpenCADStudio {
                 };
                 rows.push(line(vertex, cells, note));
             }
-            if compared && item.rows.len() > 1 {
+            if compared && listed.len() > 1 {
                 for (what, v) in summary(&own) {
                     rows.push(line(what.to_string(), [String::new(), String::new(), String::new(), String::new(), signed(v, decimals)], ""));
                 }
+            }
+            // A crossing left out must not hide the worst difference.
+            let listed_worst = own.iter().fold(0.0_f64, |m, d| m.max(d.abs()));
+            let worst = item.rows.iter().filter(|r| r.crossing && !request.crossings).filter_map(|r| Some((r.at?, difference_of(r)?))).max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()));
+            if let Some((at, d)) = worst.filter(|(_, d)| d.abs() > listed_worst + close) {
+                rows.push(line("greatest".to_string(), [fixed(at[0]), fixed(at[1]), String::new(), String::new(), signed(d, decimals)], "at a crossing"));
             }
             all.extend(own);
         }
@@ -387,7 +405,7 @@ impl OpenCADStudio {
         let layer = self.tabs[i].active_layer.clone();
         let file = self.elevation_report_file(i).unwrap_or_default();
         // The ticks are off again each time.
-        self.dialogs.change_elevation_dialog = Some(State { objects: handles.len(), surfaces, building, surface, layers, layer, copy: false, report_only: false, save_report: false, file, error: None, ..kept });
+        self.dialogs.change_elevation_dialog = Some(State { objects: handles.len(), surfaces, building, surface, layers, layer, copy: false, report_only: false, save_report: false, crossings: false, file, error: None, ..kept });
         self.active_modal = Some(crate::app::ModalKind::ChangeElevation);
     }
 

@@ -20,9 +20,10 @@ Select any mix of objects and run `CHANGEELEVATION` (**Change Elevation** in the
 | **Make a new copy** | Off: the objects themselves change. On: they stay, and changed copies go on **Layer of the copies** (an existing layer or a new name). |
 | **Report only** | Nothing changes; a report of the differences is saved. |
 | **Save a report** | Also saves the report when the objects are changed (the levels before the change). |
+| **List crossing points in the report** | Off. Only with **From surface** and a report. On: the report also has a row for every place a line crosses a triangle edge. It can add hundreds of rows. |
 
 For scripts, the same as one line:
-`CHANGEELEVATION SURFACE "<surface>" [HEIGHT <h>] [VERTICES ON|OFF] [TOLERANCE <t>]` or `LEVEL <z>` or `RAISE <d>`, then `[OBJECT <handle> ...] [COPY "<layer>"] [REPORT ONLY] [FILE "<report.txt>"]`. Without `OBJECT` it works on the selection.
+`CHANGEELEVATION SURFACE "<surface>" [HEIGHT <h>] [VERTICES ON|OFF] [TOLERANCE <t>] [CROSSINGS ON|OFF]` or `LEVEL <z>` or `RAISE <d>`, then `[OBJECT <handle> ...] [COPY "<layer>"] [REPORT ONLY] [FILE "<report.txt>"]`. Without `OBJECT` it works on the selection.
 
 ## What each object does
 - **Points, blocks, COGO points, text**: stay where they are in plan and get the new level. Block attributes move with the block.
@@ -34,6 +35,6 @@ For scripts, the same as one line:
 ## Notes
 - Levels are always true (world) levels, whatever the plane or current UCS.
 - If selected objects are part of the chosen surface (its breaklines or points), a warning says so: the surface changes when it is rebuilt.
-- The report is text with a CSV beside it: per vertex E, N, level, surface level and the difference (object minus surface: plus is above), then lowest, highest and mean. By default it is `<drawing> elevation report.txt` beside the drawing.
+- The report is text with a CSV beside it: per vertex E, N, level, surface level and the difference (object minus surface: plus is above), then lowest, highest and mean. With **List crossing points in the report**, the crossings are listed in order along the line, marked `crossing` in the Vertex column, and count in the lowest, highest and mean. Without it, when a crossing differs more than every vertex, one line `greatest` gives that difference and its E, N. By default it is `<drawing> elevation report.txt` beside the drawing.
 - A copy of a COGO point gets a new point number. A copy of a feature line goes on a site of its own.
 - One UNDO reverses everything.

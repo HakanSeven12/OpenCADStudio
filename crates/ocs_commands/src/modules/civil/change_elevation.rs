@@ -4,9 +4,10 @@
 //! carries it out. Bare, the command opens its window.
 //!
 //! `CHANGEELEVATION SURFACE "<surface>" [HEIGHT <h>] [VERTICES ON|OFF]
-//! [TOLERANCE <t>] | LEVEL <z> | RAISE <d> [OBJECT <handle> ...]
-//! [COPY "<layer>"] [REPORT ONLY] [FILE "<report.txt>"]`. Without OBJECT it
-//! works on the selection. Levels are world Z throughout.
+//! [TOLERANCE <t>] [CROSSINGS ON|OFF] | LEVEL <z> | RAISE <d>
+//! [OBJECT <handle> ...] [COPY "<layer>"] [REPORT ONLY]
+//! [FILE "<report.txt>"]`. Without OBJECT it works on the selection. Levels
+//! are world Z throughout.
 
 use super::conform::{number, words};
 use crate::entities::civil::engine_tin_of;
@@ -50,6 +51,8 @@ pub struct Request {
     pub report_only: bool,
     /// Save a report here.
     pub file: Option<String>,
+    /// List in the report where lines cross the surface's triangles.
+    pub crossings: bool,
 }
 
 /// Reads a CHANGEELEVATION line (its first word the command).
@@ -58,6 +61,7 @@ pub fn parse(command_text: &str) -> Result<Request, String> {
     let (mut surface, mut height, mut vertices, mut tolerance) = (None, None, None, None);
     let (mut level, mut raise) = (None, None);
     let (mut objects, mut copy, mut report_only, mut file) = (Vec::new(), None, false, None);
+    let mut crossings = None;
     while let Some(keyword) = rest.next() {
         let key = keyword.to_ascii_uppercase();
         let Some(value) = rest.next() else {
@@ -66,13 +70,8 @@ pub fn parse(command_text: &str) -> Result<Request, String> {
         match key.as_str() {
             "SURFACE" => surface = Some(value),
             "HEIGHT" => height = Some(number(&key, &value)?),
-            "VERTICES" => {
-                vertices = Some(match value.to_ascii_uppercase().as_str() {
-                    "ON" => true,
-                    "OFF" => false,
-                    _ => return Err(format!("VERTICES is ON or OFF, not \"{value}\".")),
-                })
-            }
+            "VERTICES" => vertices = Some(on_off(&key, &value)?),
+            "CROSSINGS" => crossings = Some(on_off(&key, &value)?),
             "TOLERANCE" => {
                 let t = number(&key, &value)?;
                 if t <= 0.0 {
@@ -86,17 +85,29 @@ pub fn parse(command_text: &str) -> Result<Request, String> {
             "COPY" => copy = Some(value.trim().to_string()).filter(|l| !l.is_empty()),
             "REPORT" if value.eq_ignore_ascii_case("ONLY") => report_only = true,
             "FILE" => file = Some(value),
-            _ => return Err(format!("Unknown option \"{keyword}\": SURFACE, HEIGHT, VERTICES, TOLERANCE, LEVEL, RAISE, OBJECT, COPY, REPORT ONLY or FILE.")),
+            _ => return Err(format!("Unknown option \"{keyword}\": SURFACE, HEIGHT, VERTICES, TOLERANCE, CROSSINGS, LEVEL, RAISE, OBJECT, COPY, REPORT ONLY or FILE.")),
         }
     }
-    let of_surface = height.is_some() || vertices.is_some() || tolerance.is_some();
+    let of_surface = height.is_some() || vertices.is_some() || tolerance.is_some() || crossings.is_some();
     let way = match (surface, level, raise) {
         (Some(surface), None, None) => Way::Surface { surface, height: height.unwrap_or(0.0), vertices: vertices.unwrap_or(true), tolerance: tolerance.unwrap_or(TOLERANCE) },
         (None, Some(z), None) if !of_surface => Way::Level(z),
         (None, None, Some(d)) if !of_surface => Way::Raise(d),
-        _ => return Err("Give one of SURFACE, LEVEL or RAISE (HEIGHT, VERTICES and TOLERANCE go with SURFACE).".to_string()),
+        _ => return Err("Give one of SURFACE, LEVEL or RAISE (HEIGHT, VERTICES, TOLERANCE and CROSSINGS go with SURFACE).".to_string()),
     };
-    Ok(Request { way, objects, copy, report_only, file })
+    let crossings = crossings.unwrap_or(false);
+    if crossings && !report_only && file.is_none() {
+        return Err("CROSSINGS needs a report (FILE or REPORT ONLY).".to_string());
+    }
+    Ok(Request { way, objects, copy, report_only, file, crossings })
+}
+
+fn on_off(key: &str, value: &str) -> Result<bool, String> {
+    match value.to_ascii_uppercase().as_str() {
+        "ON" => Ok(true),
+        "OFF" => Ok(false),
+        _ => Err(format!("{key} is ON or OFF, not \"{value}\".")),
+    }
 }
 
 /// What an object is changed to.
@@ -155,12 +166,15 @@ pub enum Status {
 }
 
 /// One point of an object in the report: where it is, its level now, and
-/// the level it is compared with or gets (`None` off the surface).
+/// the level it is compared with or gets (`None` off the surface). The point
+/// is one of its own, or (`crossing`) a place it crosses the surface's
+/// triangles.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Row {
     pub at: Option<[f64; 2]>,
     pub level: Option<f64>,
     pub other: Option<f64>,
+    pub crossing: bool,
 }
 
 #[derive(Debug)]
@@ -340,6 +354,8 @@ fn levels(path: &Path, target: &Target) -> Result<Levels, String> {
     let mut rows = Vec::with_capacity(n);
     let mut vertex = Vec::with_capacity(n);
     let (mut crossings, mut chords) = (Vec::new(), Vec::new());
+    // Every crossing, for the report: the line gets them only when asked.
+    let mut passed: Vec<Insert> = Vec::new();
     let (mut on, mut off) = (0, 0);
     // Levels the surface gives at a segment's ends, for a vertex the point
     // lookup misses by rounding (on the surface's very edge).
@@ -349,7 +365,7 @@ fn levels(path: &Path, target: &Target) -> Result<Levels, String> {
         _ => TOLERANCE,
     };
     let mut hole = false;
-    if let Target::Surface { ground, height, vertices: true, .. } = target {
+    if let Target::Surface { ground, height, vertices: add, .. } = target {
         for k in 0..path.segments() {
             let pieces = path.chords(k, tolerance);
             let mut found = Vec::new();
@@ -375,8 +391,12 @@ fn levels(path: &Path, target: &Target) -> Result<Levels, String> {
             for (t, z) in found {
                 let p = path.at(k, t);
                 let level = ground.at.at(p[0], p[1]).unwrap_or(z) + height;
-                crossings.push(Insert { k, t, at: [p[0], p[1], level] });
+                passed.push(Insert { k, t, at: [p[0], p[1], level] });
             }
+            if !add {
+                continue;
+            }
+            crossings.extend(passed.iter().filter(|i| i.k == k).copied());
             // Off the surface between two points it crosses at: a hole, or
             // past the boundary.
             let mut marks: Vec<f64> = crossings.iter().filter(|i| i.k == k).map(|i| i.t).chain([0.0, 1.0]).collect();
@@ -395,7 +415,16 @@ fn levels(path: &Path, target: &Target) -> Result<Levels, String> {
             None => off += 1,
         }
         vertex.push(new.unwrap_or(p[2]));
-        rows.push(Row { at: Some([p[0], p[1]]), level: Some(p[2]), other: new });
+        rows.push(Row { at: Some([p[0], p[1]]), level: Some(p[2]), other: new, crossing: false });
+        let mut inside: Vec<&Insert> = passed.iter().filter(|i| i.k == k).collect();
+        inside.sort_by(|a, b| a.t.total_cmp(&b.t));
+        let mut last = [p[0], p[1]];
+        for i in inside {
+            if (last[0] - i.at[0]).hypot(last[1] - i.at[1]) > 1e-6 {
+                last = [i.at[0], i.at[1]];
+                rows.push(Row { at: Some(last), level: Some(path.at(k, i.t)[2]), other: Some(i.at[2]), crossing: true });
+            }
+        }
     }
     // Arcs as chords, between the ends' new levels where the surface gives
     // none.
@@ -442,7 +471,7 @@ fn upright(normal: Vector3) -> bool {
 fn planar(entity: &EntityType, path: Path, normal: Vector3, target: &Target) -> Result<(Status, Change, Vec<Row>), Why> {
     // Raising moves the plane, whatever way it faces.
     if let Target::Raise(by) = target {
-        let rows = (0..path.xy.len()).map(|k| path.vertex(k)).map(|p| Row { at: Some([p[0], p[1]]), level: Some(p[2]), other: Some(p[2] + by) }).collect();
+        let rows = (0..path.xy.len()).map(|k| path.vertex(k)).map(|p| Row { at: Some([p[0], p[1]]), level: Some(p[2]), other: Some(p[2] + by), crossing: false }).collect();
         return Ok((Status::Changed, Change::Move(*by), rows));
     }
     let found = levels(&path, target).map_err(|_| Why::Unsupported)?;
@@ -509,7 +538,7 @@ fn planar_path(entity: &EntityType) -> Option<(Path, Vector3)> {
 /// gives at `at`.
 fn single(at: [f64; 3], target: &Target) -> (Status, Change, Vec<Row>) {
     let new = target.of(at[0], at[1], at[2]);
-    let row = Row { at: Some([at[0], at[1]]), level: Some(at[2]), other: new };
+    let row = Row { at: Some([at[0], at[1]]), level: Some(at[2]), other: new, crossing: false };
     match new {
         None => (Status::Off, Change::None, vec![row]),
         Some(z) if z == at[2] => (Status::Changed, Change::None, vec![row]),
@@ -573,7 +602,7 @@ fn entity_change(entity: &EntityType, target: &Target) -> Result<(Status, Change
             let ends = [[l.start.x, l.start.y, l.start.z], [l.end.x, l.end.y, l.end.z]];
             let path = line_path(&ends, false);
             if let Target::Raise(by) = target {
-                let rows = ends.map(|p| Row { at: Some([p[0], p[1]]), level: Some(p[2]), other: Some(p[2] + by) });
+                let rows = ends.map(|p| Row { at: Some([p[0], p[1]]), level: Some(p[2]), other: Some(p[2] + by), crossing: false });
                 return Ok((Status::Changed, Change::Move(*by), rows.to_vec()));
             }
             let found = levels(&path, target).map_err(|_| Why::Unsupported)?;
@@ -596,7 +625,7 @@ fn entity_change(entity: &EntityType, target: &Target) -> Result<(Status, Change
                 return Err(Why::Unsupported);
             }
             if let Target::Raise(by) = target {
-                let rows = points.iter().map(|p| Row { at: Some([p[0], p[1]]), level: Some(p[2]), other: Some(p[2] + by) }).collect();
+                let rows = points.iter().map(|p| Row { at: Some([p[0], p[1]]), level: Some(p[2]), other: Some(p[2] + by), crossing: false }).collect();
                 return Ok((Status::Changed, Change::Move(*by), rows));
             }
             if p.flags.spline_fit || p.smooth_type != Default::default() {
@@ -638,7 +667,7 @@ fn entity_change(entity: &EntityType, target: &Target) -> Result<(Status, Change
         }
         E::Spline(s) if matches!(target, Target::Level(_)) => {
             let Target::Level(z) = target else { return Err(Why::Unsupported) };
-            let rows = s.control_points.iter().map(|p| Row { at: Some([p.x, p.y]), level: Some(p.z), other: Some(*z) }).collect();
+            let rows = s.control_points.iter().map(|p| Row { at: Some([p.x, p.y]), level: Some(p.z), other: Some(*z), crossing: false }).collect();
             let mut new = s.clone();
             new.control_points.iter_mut().chain(new.fit_points.iter_mut()).for_each(|p| p.z = *z);
             (new.begin_tangent.z, new.end_tangent.z) = (0.0, 0.0);
@@ -660,7 +689,7 @@ fn entity_change(entity: &EntityType, target: &Target) -> Result<(Status, Change
                 if moved == *entity && !solid && *by != 0.0 {
                     return Err(Why::Unsupported);
                 }
-                Ok((Status::Changed, Change::Move(*by), vec![Row { at: None, level: None, other: None }]))
+                Ok((Status::Changed, Change::Move(*by), vec![Row { at: None, level: None, other: None, crossing: false }]))
             }
             _ => Err(Why::Unsupported),
         },
@@ -756,7 +785,7 @@ fn cogo(p: &c3d::CogoPoint, target: &Target) -> Result<(Status, Change, Vec<Row>
         return Err(Why::NoLevel);
     }
     let new = target.of(at[0], at[1], level.unwrap_or(0.0));
-    let row = Row { at: Some(at), level, other: new };
+    let row = Row { at: Some(at), level, other: new, crossing: false };
     Ok(match new {
         None => (Status::Off, Change::None, vec![row]),
         Some(z) if Some(z) == level => (Status::Changed, Change::None, vec![row]),

@@ -12139,6 +12139,7 @@ civil-cmd =
     .chgelev-copy-layer = Layer of the copies
     .chgelev-new-layer = New layer
     .chgelev-report-only = Report only
+    .chgelev-crossings = List crossing points in the report
     .chgelev-save-report = Save a report
     .chgelev-report-file = Report file
     .chgelev-none-selected = no objects selected.

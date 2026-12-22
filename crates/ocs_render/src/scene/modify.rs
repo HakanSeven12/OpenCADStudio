@@ -897,6 +897,10 @@ impl Scene {
         if handles.is_empty() {
             return;
         }
+        // Copies made during REFEDIT join the working set, as drawn objects do.
+        if let Some(keep) = self.session.visibility.refedit_keep.as_mut() {
+            keep.extend(handles.iter().copied());
+        }
         let changes: Vec<_> = handles.iter().map(|&handle| (handle, ChangeKind::Added)).collect();
         self.bump_entities(&changes);
     }

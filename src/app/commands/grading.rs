@@ -278,7 +278,6 @@ fn grading_style_names(doc: &document::Document) -> Vec<String> {
         .collect()
 }
 
-/// The drawing's grading style named `name`, else its first one.
 /// The pallet's styles for the next gradings (the style, cut, fill): the
 /// ones chosen while the drawing has them, else the defaults.
 fn tool_styles(doc: &document::Document, chosen: &[Option<String>; 3]) -> [String; 3] {
@@ -287,6 +286,7 @@ fn tool_styles(doc: &document::Document, chosen: &[Option<String>; 3]) -> [Strin
     std::array::from_fn(|k| chosen[k].clone().filter(|n| names.contains(n)).unwrap_or_else(|| grading_style(doc, defaults[k])))
 }
 
+/// The drawing's grading style named `name`, else its first one.
 fn grading_style(doc: &document::Document, name: &str) -> String {
     let styles = grading_style_names(doc);
     styles.iter().find(|s| *s == name).or(styles.first()).cloned().unwrap_or_default()

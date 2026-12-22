@@ -450,8 +450,8 @@ impl OpenCADStudio {
 
     /// The criteria picked in the tools is kept in the drawing (measured:
     /// written at once, the drawing is modified, and shown again when it
-    /// is opened). A drawing without the tools' settings keeps it in the
-    /// session only.
+    /// is opened). A drawing without the tools' settings gets them, as the
+    /// application makes them when the tools are first opened.
     fn grading_keep_criteria(&mut self) {
         let Some(record) = self.grading_doc().current().and_then(|c| c.record) else { return };
         let i = self.active_tab;

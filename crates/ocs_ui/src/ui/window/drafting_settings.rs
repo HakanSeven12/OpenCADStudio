@@ -22,7 +22,8 @@ pub enum DraftingSettingsTab {
 
 /// Dynamic Input options: the pointer and dimension input switches
 /// (DYNMODE bits 1 and 2), the pointer format for second points
-/// (DYNPIFORMAT, DYNPICOORDS) and when pointer tooltips show (DYNPIVIS).
+/// (DYNPIFORMAT, DYNPICOORDS), when pointer tooltips show (DYNPIVIS) and the
+/// dimensions of a hot grip (DYNDIGRIP, DYNDIVIS).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DynInputPrefs {
     pub pointer: bool,
@@ -32,6 +33,10 @@ pub struct DynInputPrefs {
     pub on_type: bool,
     /// Command prompts and typed input at the crosshairs (DYNPROMPT).
     pub prompt: bool,
+    /// DYNDIGRIP: one bit for each dimension a hot grip shows.
+    pub grip_dimensions: u8,
+    /// DYNDIVIS: 0 one at a time, 1 two, 2 all.
+    pub grip_visible: u8,
 }
 
 /// Working buffer of drafting settings edited in the dialog.
@@ -663,16 +668,47 @@ pub fn view_window<'a>(
             .spacing(6),
         );
 
-        let dimension_group = group(
-            crate::t!("Dimension Input"),
-            column![choice(
-                prefs.dimension,
-                "Enable Dimension Input where possible",
+        let grip_dimension = |bit: u8, label: &'static str| {
+            choice(
+                prefs.grip_dimensions & bit != 0,
+                label,
                 DynInputPrefs {
-                    dimension: !prefs.dimension,
+                    grip_dimensions: prefs.grip_dimensions ^ bit,
                     ..prefs
                 },
-            )]
+            )
+        };
+        let grip_visible = |count: u8, label: &'static str| {
+            choice(
+                prefs.grip_visible == count,
+                label,
+                DynInputPrefs {
+                    grip_visible: count,
+                    ..prefs
+                },
+            )
+        };
+        let dimension_group = group(
+            crate::t!("Dimension Input"),
+            column![
+                choice(
+                    prefs.dimension,
+                    "Enable Dimension Input where possible",
+                    DynInputPrefs {
+                        dimension: !prefs.dimension,
+                        ..prefs
+                    },
+                ),
+                text(crate::t!("When a grip is stretched, show")).size(11),
+                grip_dimension(1, "Resulting Dimension"),
+                grip_dimension(2, "Length Change"),
+                grip_dimension(4, "Absolute Angle"),
+                grip_dimension(8, "Angle Change"),
+                text(crate::t!("Dimensions shown")).size(11),
+                grip_visible(0, "One at a time"),
+                grip_visible(1, "Two at a time"),
+                grip_visible(2, "All at once"),
+            ]
             .spacing(6),
         );
 

@@ -1693,6 +1693,8 @@ inventory::submit!(crate::command::CommandRegistration {
         "VPCONTROL",
         "OSNAPZ",
         "PROJMODE",
+        "DYNDIGRIP",
+        "DYNDIVIS",
         "SELECTSIMILARMODE",
         "UCSDETECT",
         "SURFACEASSOCIATIVITY",

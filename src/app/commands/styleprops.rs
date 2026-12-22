@@ -218,6 +218,8 @@ impl OpenCADStudio {
                                         | "DYNPICOORDS"
                                         | "DYNPIVIS"
                                         | "DYNPROMPT"
+                                        | "DYNDIGRIP"
+                                        | "DYNDIVIS"
                                 ) {
                                     self.persist_settings_if_changed();
                                 } else {

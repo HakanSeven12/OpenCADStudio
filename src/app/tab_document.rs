@@ -71,6 +71,8 @@ pub(super) struct DynFieldEntry {
     /// Semantic role — drives the label and value scaling (e.g. diameter).
     /// Defaults to the role matching `component` on the legacy path.
     pub(super) role: crate::command::DynRole,
+    /// The segment it measures, of those that end at a hot grip.
+    pub(super) segment: usize,
     pub(super) buffer: Option<String>,
 }
 
@@ -79,6 +81,7 @@ impl DynFieldEntry {
         Self {
             component,
             role: default_role_for(component),
+            segment: 0,
             buffer: None,
         }
     }
@@ -88,6 +91,7 @@ impl DynFieldEntry {
         Self {
             component: component_for_role(role),
             role,
+            segment: 0,
             buffer: None,
         }
     }
@@ -107,7 +111,7 @@ pub(super) fn component_for_role(role: crate::command::DynRole) -> DynComponent 
         DynRole::Distance | DynRole::LengthChange | DynRole::Radius | DynRole::Diameter => {
             DynComponent::Distance
         }
-        DynRole::Angle => DynComponent::Angle,
+        DynRole::Angle | DynRole::AngleChange => DynComponent::Angle,
         DynRole::Factor | DynRole::Count => DynComponent::Scalar,
     }
 }

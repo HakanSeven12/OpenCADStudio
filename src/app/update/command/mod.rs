@@ -135,7 +135,7 @@ impl OpenCADStudio {
                     .buffer
                     .get_or_insert_with(String::new)
                     .push_str(&s);
-                self.release_other_length_field(i, a);
+                self.release_rival_dimensions(i, a);
                 if self.tabs[i]
                     .active_grip
                     .as_ref()
@@ -148,7 +148,7 @@ impl OpenCADStudio {
                     .buffer
                     .get_or_insert_with(String::new)
                     .push_str(&s);
-                self.release_other_length_field(i, a);
+                self.release_rival_dimensions(i, a);
                 if self.tabs[i]
                     .active_grip
                     .as_ref()
@@ -245,7 +245,7 @@ impl OpenCADStudio {
         let field = &self.tabs[i].dyn_fields[a];
         let typed = format!("{}{s}", field.buffer.as_deref()?);
         let kind = match field.role {
-            DynRole::Angle => EntryKind::Angle,
+            DynRole::Angle | DynRole::AngleChange => EntryKind::Angle,
             DynRole::Factor | DynRole::Count => EntryKind::Scalar,
             _ => LENGTH,
         };

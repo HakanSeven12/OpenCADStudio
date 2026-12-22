@@ -1570,12 +1570,23 @@ fn distance_record(document: &Document, link: &Link, layer: &str) -> Option<c3d:
         left: link.spec.side == Side::Left,
         distance,
         slope: link.spec.grade,
+        daylight: daylight(document, link)?,
         layer: layer.to_string(),
         user: std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_default(),
         now,
         utc_offset: (crate::entities::field::utc_offset_days_at(now.floor() as i64) * 86_400.0).round() as i32,
         product: WRITER.into(),
     })
+}
+
+/// The daylight's ends of the grading `link` describes, across from its
+/// footprint's start and end: its first and last projections.
+fn daylight(document: &Document, link: &Link) -> Option<[[f64; 3]; 2]> {
+    let graded = work_out(document, link).ok()?;
+    let ends = || graded.runs.iter().flat_map(|r| r.points.iter()).filter_map(|(f, p)| f.map(|f| (f.chainage, *p)));
+    let first = ends().min_by(|a, b| a.0.total_cmp(&b.0))?.1;
+    let last = ends().max_by(|a, b| a.0.total_cmp(&b.0))?.1;
+    Some([[first.x, first.y, first.z], [last.x, last.y, last.z]])
 }
 
 /// Writes, in the copy of a drawing a DWG save writes, each grading the

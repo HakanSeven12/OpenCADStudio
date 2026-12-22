@@ -415,6 +415,7 @@ pub struct BlockCache {
     /// Uppercase index matching `defns` for O(1) case-insensitive lookup.
     defns_upper: HashMap<String, Arc<BlockDefn>>,
     prototypes_enabled: bool,
+    grip_window: Option<[f32; 4]>,
     clip_prototypes: std::sync::Mutex<lru::LruCache<(u64, Vec<i64>), u64>>,
     cycle_warnings: std::sync::Mutex<HashSet<String>>,
     /// [`crate::catalog::linetypes::defines_complex_lt`] at build time. Drawings with
@@ -725,6 +726,21 @@ impl BlockCache {
         }
     }
 
+    /// Share the definitions but keep placement-specific snap geometry
+    /// out of the rendering caches, including the clip prototype table.
+    pub(in crate::scene) fn for_grip(&self, window: [f32; 4]) -> Self {
+        Self {
+            defns: self.defns.clone(),
+            defns_upper: self.defns_upper.clone(),
+            prototypes_enabled: false,
+            grip_window: Some(window),
+            complex_possible: self.complex_possible,
+            viewport: self.viewport,
+            scale_handle: self.scale_handle,
+            ..Self::new()
+        }
+    }
+
     pub fn disable_prototypes(&mut self) {
         self.prototypes_enabled = false;
     }
@@ -755,6 +771,7 @@ impl BlockCache {
             defns: HashMap::default(),
             defns_upper: HashMap::default(),
             prototypes_enabled: true,
+            grip_window: None,
             clip_prototypes: std::sync::Mutex::new(lru::LruCache::new(
                 std::num::NonZeroUsize::new(MAX_CLIP_PROTOTYPES).unwrap_or(std::num::NonZeroUsize::MIN),
             )),
@@ -2693,7 +2710,9 @@ pub fn expand_insert_with_defn(
         plot_visible: ins_layer_plottable,
         selected,
         pslt_factor,
-        view_aabb: None,
+        // An array translates its first expansion into the other cells.
+        // Keep that source complete even if only a later cell is near.
+        view_aabb: cache.grip_window.filter(|_| offsets.len() == 1),
         world_per_pixel: None,
         is_xref,
         bg_color,
@@ -2939,6 +2958,14 @@ fn nested_prototype_key(
         matrix[2][2].to_bits(),
     ];
     let mut style = Vec::with_capacity(32);
+    // Two translated instances need not have the same members inside
+    // the aperture. The cache for this expansion lives for one walk.
+    if ctx.view_aabb.is_some() {
+        for component in transform_translation(transform) {
+            let bits = component.to_bits();
+            style.extend([bits as u32, (bits >> 32) as u32]);
+        }
+    }
     style.extend(ctx.ins_color.map(f32::to_bits));
     style.push(ctx.ins_pat_len.to_bits());
     style.extend(ctx.ins_pat.map(f32::to_bits));
@@ -3500,6 +3527,63 @@ fn style_key(
     }
 }
 
+/// A display box alone omits snap-only points and the centres of arcs.
+/// Be conservative with inclined insertions and analytical curves.
+fn outside_grip_window(wire: &LocalWire, transform: &Transform, view: [f32; 4]) -> bool {
+    let m = &transform.matrix.m;
+    if m[0][2] != 0.0
+        || m[1][2] != 0.0
+        || m[2][0] != 0.0
+        || m[2][1] != 0.0
+        || wire.follows_scale
+        || wire.point_marker.is_some()
+    {
+        return false;
+    }
+    let mut bounds = wire.aabb_local;
+    let mut include = |[x, y, _]: [f64; 3]| {
+        bounds[0] = bounds[0].min(x as f32);
+        bounds[1] = bounds[1].min(y as f32);
+        bounds[2] = bounds[2].max(x as f32);
+        bounds[3] = bounds[3].max(y as f32);
+    };
+    for &p in &wire.key_vertices {
+        include(p);
+    }
+    for (p, _) in &wire.snap_pts {
+        include(p.to_array());
+    }
+    for geom in &wire.tangent_geoms {
+        let (center, r) = match *geom {
+            TangentGeom::Line { p1, p2 } => {
+                include(p1.map(f64::from));
+                include(p2.map(f64::from));
+                continue;
+            }
+            TangentGeom::Circle { center, radius } => (center.map(f64::from), radius as f64),
+            TangentGeom::Arc { center, radius, .. }
+            | TangentGeom::PlanarCircle { center, radius, .. } => (center, radius),
+            TangentGeom::PlanarEllipse {
+                center,
+                major_axis,
+                minor_axis_ratio,
+                ..
+            } => (
+                center,
+                glam::DVec3::from_array(major_axis).length() * minor_axis_ratio.abs().max(1.0),
+            ),
+        };
+        include([center[0] - r, center[1] - r, 0.0]);
+        include([center[0] + r, center[1] + r, 0.0]);
+    }
+    let [a, b, c, d] = bounds;
+    let bounds = transform_aabb_xy(
+        [a.next_down(), b.next_down(), c.next_up(), d.next_up()],
+        transform,
+    );
+    bounds.iter().all(|v| v.is_finite()) && aabb_disjoint_xy(bounds, view)
+}
+
 fn expand_defn(
     defn: &BlockDefn,
     accum_xform: &Transform,
@@ -3536,7 +3620,7 @@ fn expand_defn(
                     world[3] as f32,
                 ];
                 if let Some(view) = ctx.view_aabb {
-                    if aabb_disjoint_xy(local, view) {
+                    if aabb_disjoint_xy(local, view) && outside_grip_window(lw, accum_xform, view) {
                         continue;
                     }
                 }
@@ -3620,7 +3704,7 @@ fn expand_defn(
                     plot_visible: ctx.plot_visible && nested_layer_plottable,
                     selected: ctx.selected,
                     pslt_factor: ctx.pslt_factor,
-                    view_aabb: ctx.view_aabb,
+                    view_aabb: ctx.view_aabb.filter(|_| nref.instance_offsets.len() == 1),
                     world_per_pixel: ctx.world_per_pixel,
                     is_xref: ctx.is_xref,
                     bg_color: ctx.bg_color,
@@ -3686,11 +3770,8 @@ fn expand_defn(
                         )
                     });
                 let local = [world[0], world[1], world[2], world[3]];
-                if let Some(view) = ctx.view_aabb {
-                    if aabb_disjoint_xy(local, view) {
-                        continue;
-                    }
-                }
+                // A definition's visual bounds need not contain an arc
+                // centre or all its snap points. Test the leaves instead.
                 if let Some(wpp) = ctx.world_per_pixel {
                     if aabb_pixel_size(local, wpp) < MIN_PIXEL_SIZE {
                         continue;

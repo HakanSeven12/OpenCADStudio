@@ -72,7 +72,9 @@ impl Scene {
             .filter(|index| seen.insert(Arc::as_ptr(index)))
             .map(|index| index.estimated_bytes())
             .sum();
-        shared + self.caches.interaction_handle_index_cache.borrow().iter()
+        let grip = self.tessellation.grip_snap.borrow();
+        let extra = grip.as_ref().map_or(0, |window| window.bytes);
+        shared + extra + self.caches.interaction_handle_index_cache.borrow().iter()
             .map(|(_, _, index)| index.estimated_bytes())
             .sum::<usize>()
     }
@@ -265,6 +267,7 @@ impl Scene {
         t.parked_resident_memo.get_mut().take();
         *t.tess_memo.get_mut() = Default::default();
         t.model_view_wires.get_mut().take();
+        t.grip_snap.get_mut().take();
         t.wire_cache.get_mut().take();
         t.last_sdf_text.get_mut().clear();
         t.interaction_index_pending_key.set(None);
@@ -589,6 +592,7 @@ impl Scene {
             style_viewport,
             None,
             pack.then_some(&mut points),
+            None,
         );
         // Baking a drawing's glyphs for the first time can grow the SDF atlas
         // part-way through this pass (a CJK sheet set bakes thousands of
@@ -627,6 +631,7 @@ impl Scene {
                 style_viewport,
                 None,
                 pack.then_some(&mut points),
+                None,
             );
         }
         self.tessellation.building_resident_set.set(false);

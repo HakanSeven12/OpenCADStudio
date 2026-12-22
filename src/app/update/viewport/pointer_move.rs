@@ -844,21 +844,13 @@ impl OpenCADStudio {
             // The edited entity is hidden, so it's already absent from
             // `hit_test_wires` — snap against the set directly, no clone
             // and no self-snap.
-            let all_wires =
-                if let (Some(_), Some(h)) = (&edit_cam, self.tabs[i].scene.session.active_viewport) {
-                    self.tabs[i]
-                        .scene
-                        .model_wires_for_viewport_arc(h, bounds.height)
-                } else {
-                    self.tabs[i].scene.hit_test_wires()
-                };
-            let mut snap_candidates = self.tabs[i].scene.interaction_candidates_near(
-                all_wires,
+            let mut snap_candidates = self.tabs[i].scene.grip_snap_candidates_near(
                 raw,
                 view_rot,
                 eye,
                 bounds,
                 self.snapper.osnap_radius_px,
+                &self.grip_edit.grip_preview_handles,
             );
             // A solid stays drawn while its grip moves, so its own edges are
             // still in the set: the grip would snap back onto the shape it is

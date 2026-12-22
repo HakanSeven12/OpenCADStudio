@@ -4182,6 +4182,7 @@ pub struct Tessellation {
     /// set holds any more is not kept for this.
     walk_plain_geoms: RefCell<HashMap<Handle, Vec<std::sync::Weak<WireGeom>>>>,
     model_view_wires: RefCell<Option<resident_wires::ModelViewWires>>,
+    grip_snap: RefCell<Option<grip_snap::GripWindow>>,
     /// Cached `selected ∪ hover` handle set for the GPU xray overlay, keyed by
     /// `selection_generation`. Rebuilt only when the selection changes so
     /// `build_primitive` doesn't clone the set every frame.
@@ -4314,6 +4315,7 @@ impl Tessellation {
             resident_wire_sets: RefCell::new(HashMap::default()),
             walk_plain_geoms: RefCell::new(HashMap::default()),
             model_view_wires: RefCell::new(None),
+            grip_snap: RefCell::new(None),
             tess_memo: RefCell::new(Default::default()),
             tess_memo_guard: std::cell::Cell::new(0),
             resident_tess_memo: RefCell::new(Default::default()),
@@ -8137,6 +8139,7 @@ impl Scene {
     }
 }
 
+mod grip_snap;
 mod resident_wires;
 pub use resident_wires::IDLE_CPU_VIEW_BUDGET;
 
@@ -14979,6 +14982,7 @@ impl Scene {
             style_viewport,
             only,
             None,
+            None,
         )
     }
 
@@ -15007,6 +15011,9 @@ impl Scene {
         // Takes the block's plain points as a table; the wires then leave
         // them out.
         points: Option<&mut point_table::PointTable>,
+        // Interaction-only expansion. Never enter a clipped run into a
+        // display memo or a prototype shared by translated references.
+        grip_window: Option<[f32; 4]>,
     ) -> Vec<WireModel> {
         use document::objects::ObjectType;
 
@@ -15353,10 +15360,18 @@ impl Scene {
         let paper = self.viewport_lt_for(anno_scale_override);
         let paper = paper.as_ref();
         let t_blk = perf.then(iced::time::Instant::now);
-        let blk_cache =
-            self.block_cache_arc_for(annotation_scale_handle, all_visible, style_viewport);
+        // A first paper-space grip can be the first query at this sheet's
+        // scale. Match the patch path: a sheet with only linework and
+        // viewport borders does not need the model's block definitions.
+        let needs_blocks = is_model_block || visible.iter().any(|e| entity_uses_block_cache(e));
+        let blk_cache = needs_blocks.then(|| {
+            self.block_cache_arc_for(annotation_scale_handle, all_visible, style_viewport)
+        });
+        let local = grip_window
+            .zip(blk_cache.as_deref())
+            .map(|(window, cache)| cache.for_grip(window));
         let blk_ms = crate::perf::elapsed_ms(t_blk);
-        let blk_ref: &cache::block_cache::BlockCache = &blk_cache;
+        let blk_ref = local.as_ref().or(blk_cache.as_deref());
         if let Some(points) = points {
             let tessellate = |e: &EntityType| {
                 tessellate_entity_in(
@@ -15367,7 +15382,7 @@ impl Scene {
                     anno,
                     annotation_scale_handle,
                     e,
-                    Some(blk_ref),
+                    blk_ref,
                     None,
                     None,
                     paper,
@@ -15399,7 +15414,7 @@ impl Scene {
         // than corrupts. Only a NON-empty frozen set (entity subset changes)
         // bypasses the memo.
         let frozen_empty = frozen_layers.map(|f| f.is_empty()).unwrap_or(true);
-        let base_ok = is_model_block && frozen_empty;
+        let base_ok = is_model_block && frozen_empty && grip_window.is_none();
         let resident = base_ok && view_aabb.is_none() && resident_memo_enabled();
         let memo_active = base_ok && (view_aabb.is_some() || resident);
         if memo_active {
@@ -15566,7 +15581,7 @@ impl Scene {
                                 anno,
                                 annotation_scale_handle,
                                 e,
-                                Some(blk_ref),
+                                blk_ref,
                                 view_aabb,
                                 wpp,
                                 paper,
@@ -15630,7 +15645,7 @@ impl Scene {
                             anno,
                             annotation_scale_handle,
                             e,
-                            Some(blk_ref),
+                            blk_ref,
                             view_aabb,
                             wpp,
                             paper,
@@ -15674,7 +15689,7 @@ impl Scene {
                         anno,
                         annotation_scale_handle,
                         e,
-                        Some(blk_ref),
+                        blk_ref,
                         view_aabb,
                         wpp,
                         paper,
@@ -15715,7 +15730,7 @@ impl Scene {
                         anno,
                         annotation_scale_handle,
                         &entity,
-                        Some(blk_ref),
+                        blk_ref,
                         view_aabb,
                         wpp,
                         paper,

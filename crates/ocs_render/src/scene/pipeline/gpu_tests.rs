@@ -2565,6 +2565,36 @@ fn stubbed_block_text_uploads_one_geometry_for_two_placements() {
     assert!(block_on(validation.pop()).is_none());
 }
 
+/// A large buffer is written page by page: whole pages and a last one that is
+/// not full arrive as they were given.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_buffer_written_page_by_page_arrives_whole() {
+    let (device, queue) = test_device();
+    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let expected: Vec<u8> = (0..5 * 4096 + 60).map(|at| (at / 7 + at / 4096) as u8).collect();
+    let buffer = gpu_upload::upload_bytes(
+        &device, &queue, "pages", &expected, 4,
+        wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_SRC,
+    );
+
+    let readback = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("pages readback"),
+        size: buffer.size(),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    encoder.copy_buffer_to_buffer(&buffer, 0, &readback, 0, buffer.size());
+    queue.submit([encoder.finish()]);
+    let (tx, rx) = std::sync::mpsc::channel();
+    readback.slice(..).map_async(wgpu::MapMode::Read, move |result| tx.send(result).unwrap());
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    rx.recv().unwrap().unwrap();
+    assert!(readback.slice(..).get_mapped_range().to_vec() == expected);
+    assert!(block_on(validation.pop()).is_none());
+}
+
 /// Headless captures in a row, one per drawing that stays open (the layouts
 /// of a sheet set): the GUI frees a slot when its drawing closes or after it
 /// sits idle for some frames, and a capture has neither, so every capture

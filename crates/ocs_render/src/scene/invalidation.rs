@@ -302,7 +302,9 @@ impl Scene {
         if cached_epoch == self.epochs.geometry_epoch {
             return true;
         }
-        if cached_epoch < self.tessellation.geometry_journal_floor.get() {
+        if cached_epoch < self.tessellation.geometry_journal_floor.get()
+            || !self.draw_depths_kept_since(cached_epoch)
+        {
             return false;
         }
         let ring = self.tessellation.geometry_deltas.borrow();
@@ -328,6 +330,15 @@ impl Scene {
             }
         }
         true
+    }
+
+    /// Whether every depth handed out at `last_epoch` still holds. Additions
+    /// that find no room left in the draw order move the depths of objects the
+    /// journal does not name, so a list that bakes them (images, fills, masks)
+    /// has to ask.
+    pub(super) fn draw_depths_kept_since(&self, last_epoch: u64) -> bool {
+        self.draw_depth_map();
+        last_epoch >= self.epochs.draw_depths_moved_epoch.get()
     }
 
     /// Whether the per-entity draw-order labels can be replayed since

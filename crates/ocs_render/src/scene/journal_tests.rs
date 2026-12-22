@@ -270,6 +270,67 @@ fn adding_an_entity_leaves_existing_draw_depths_alone() {
     );
 }
 
+/// Additions that find no room left at the end of the draw order spread every
+/// depth again. The gathered fills, masks and pictures follow, or a picture
+/// put under a line covers it from then on.
+#[test]
+fn fills_masks_and_pictures_follow_a_respread_draw_order() {
+    use document::entities::{BoundaryEdge, BoundaryPath, Hatch, Line, PolylineEdge, RasterImage, Wipeout};
+    use document::types::{Vector2, Vector3};
+
+    let line = |x: f64| {
+        EntityType::Line(Line::from_points(Vector3::new(x, 0.0, 0.0), Vector3::new(x, 1.0, 0.0)))
+    };
+    let corners: Vec<Vector2> = [[0.0, 0.0], [4.0, 0.0], [4.0, 4.0], [0.0, 4.0]]
+        .into_iter()
+        .map(|p| Vector2::new(p[0], p[1]))
+        .collect();
+    let folder = std::env::temp_dir().join(format!("ocs-draw-order-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("picture.png");
+    image::RgbaImage::from_pixel(2, 2, image::Rgba([200, 40, 40, 255])).save(&file).unwrap();
+
+    let mut scene = Scene::new();
+    let picture = scene.add_entity(EntityType::RasterImage(RasterImage::with_size(
+        file.to_str().unwrap(),
+        Vector3::ZERO,
+        16.0,
+        16.0,
+        10.0,
+        10.0,
+    )));
+    let mut hatch = Hatch::new();
+    hatch.is_solid = true;
+    let mut path = BoundaryPath::new();
+    path.add_edge(BoundaryEdge::Polyline(PolylineEdge::new(corners.clone(), true)));
+    hatch.paths.push(path);
+    let fill = scene.add_entity(EntityType::Hatch(Box::new(hatch)));
+    let mask = scene.add_entity(EntityType::Wipeout(Wipeout::polygonal(&corners, 0.5)));
+    let own_line = scene.add_entity(line(0.0));
+    // As DRAWORDER leaves it: a few objects spread over the whole range.
+    scene.bump_geometry_no_blocks();
+
+    let drawn = |scene: &Scene| {
+        let (pictures, fills, masks) =
+            (scene.images_arc(), scene.hatch_models_arc(), scene.wipeout_models_arc());
+        assert_eq!((pictures.len(), fills.len(), masks.len()), (1, 1, 1));
+        [pictures[0].draw_depth, fills[0].draw_depth, masks[0].draw_depth]
+    };
+    drawn(&scene);
+    let generation = scene.draw_depth_generation();
+    for x in 0..2_000 {
+        scene.add_entity(line(f64::from(x)));
+    }
+    let after = drawn(&scene);
+    let _ = std::fs::remove_dir_all(&folder);
+
+    let depths = scene.draw_depth_map();
+    let depth = |handle: Handle| depths.get(&handle.value()).unwrap()[0];
+    assert_ne!(scene.draw_depth_generation(), generation, "the additions must spread the order again");
+    assert_eq!(after, [picture, fill, mask].map(depth), "a gathered list keeps an old depth");
+    assert!(after.iter().all(|&held| held < depth(own_line)), "a picture, fill or mask covers the line over it");
+}
+
 /// A model-space entity keeps no owner entry in the draw-depth cache (#4429),
 /// and an erased one still gets its own depth back on Undo, found from its
 /// tombstone in model space's order.

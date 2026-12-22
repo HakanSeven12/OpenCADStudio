@@ -565,20 +565,17 @@ mod tests {
     }
 }
 
-/// How near a segment's end (drawing units) a crossing counts as the end.
-const AT_END: f64 = 1e-6;
-
 impl TriangleCut {
     /// Where the plan segment `a`..`b` crosses a triangle edge, meets a
-    /// corner, or leaves and comes back to the surface: the fractions of the
-    /// way from `a`, ascending, the two ends not among them.
-    pub fn crossings(&self, a: Vector2, b: Vector2) -> Result<Vec<f64>, Error> {
+    /// corner, or leaves and comes back to the surface: the fraction of the
+    /// way from `a` and the surface's elevation there, ascending. An end of
+    /// the segment over the surface is among them (fraction 0 or 1).
+    pub fn crossings(&self, a: Vector2, b: Vector2) -> Result<Vec<(f64, f64)>, Error> {
         let length = (b.x - a.x).hypot(b.y - a.y);
-        let end = AT_END / length;
-        let mut t: Vec<f64> = self.cut(&[a, b])?.iter().flatten().map(|p| p.chainage / length).filter(|t| *t > end && *t < 1.0 - end).collect();
-        t.sort_by(f64::total_cmp);
-        t.dedup_by(|x, y| (*x - *y).abs() <= end);
-        Ok(t)
+        let mut out: Vec<(f64, f64)> = self.cut(&[a, b])?.iter().flatten().map(|p| ((p.chainage / length).clamp(0.0, 1.0), p.position.z)).collect();
+        out.sort_by(|x, y| x.0.total_cmp(&y.0));
+        out.dedup_by(|x, y| (x.0 - y.0).abs() * length <= 1e-6);
+        Ok(out)
     }
 }
 
@@ -610,7 +607,8 @@ mod crossing_tests {
     fn metres(cut: &TriangleCut, a: (f64, f64), b: (f64, f64)) -> Vec<f64> {
         let p = |q: (f64, f64)| Vector2::new(500_000.0 + q.0, 6_900_000.0 + q.1);
         let length = (b.0 - a.0).hypot(b.1 - a.1);
-        cut.crossings(p(a), p(b)).unwrap().into_iter().map(|t| (t * length * 1000.0).round() / 1000.0).collect()
+        let at = cut.crossings(p(a), p(b)).unwrap().into_iter().map(|c| (c.0 * length * 1000.0).round() / 1000.0);
+        at.filter(|d| *d > 0.0 && *d < (length * 1000.0).round() / 1000.0).collect()
     }
 
     #[test]
@@ -633,6 +631,14 @@ mod crossing_tests {
     fn a_hole_and_the_outer_boundary_are_crossed_where_left_and_entered() {
         // In from outside at 0, the hole from 0 to 10, out at 20.
         assert_eq!(metres(&grid(true), (-5.0, 5.0), (25.0, 5.0)), [15.0, 20.0, 25.0]);
+    }
+
+    /// The surface rises 1 m every 10 m east, from 100 at its west edge.
+    #[test]
+    fn a_crossing_has_the_surface_level_and_an_end_on_the_surface_is_listed() {
+        let p = |e: f64| Vector2::new(500_000.0 + e, 6_900_005.0);
+        let found: Vec<(f64, f64)> = grid(false).crossings(p(2.0), p(12.0)).unwrap().into_iter().map(|c| ((c.0 * 1e6).round() / 1e6, (c.1 * 1e6).round() / 1e6)).collect();
+        assert_eq!(found, [(0.0, 100.2), (0.3, 100.5), (0.8, 101.0), (1.0, 101.2)]);
     }
 
     #[test]

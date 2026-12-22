@@ -29,6 +29,7 @@ pub mod quick_profile;
 pub mod water_drop;
 pub mod surface_tools;
 pub mod composite;
+pub mod change_elevation;
 pub mod surface_elevations;
 pub mod surface_offset;
 pub mod conform;
@@ -597,6 +598,7 @@ impl CadModule for CivilModule {
                                 ("SURFACESLOPEARROWS", "Slope Arrows", icon!("surfaces/slopearrows")),
                                 ("SURFACEEXTRACT", "Extract Contours", icon!("surfaces/extract")),
                                 ("SURFACEDRAPE", "Drape Objects", icon!("surfaces/drape")),
+                                ("CHANGEELEVATION", "Change Elevation", icon!("surfaces/changeelevation")),
                                 ("SURFACEADDPOINT", "Add Point", icon!("surfaces/addpoint")),
                                 ("SURFACEDELETEPOINT", "Delete Point", icon!("surfaces/deletepoint")),
                                 ("SURFACESWAPEDGE", "Swap Edge", icon!("surfaces/swapedge")),

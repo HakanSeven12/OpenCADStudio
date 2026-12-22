@@ -1746,15 +1746,15 @@ fn main_split<'a>(menu: GradingMenu, current: usize, icon: &'static [u8]) -> Ele
 
 /// One of the expanded pallet's cards: a heading (and a coloured top edge
 /// for cut and fill) over its rows.
-fn tool_card<'a>(title: String, edge: Option<iced::Color>, rows: Vec<Element<'a, Message>>) -> Element<'a, Message> {
+fn tool_card<'a>(title: String, edge: Option<iced::Color>, portion: u16, rows: Vec<Element<'a, Message>>) -> Element<'a, Message> {
     let bold = iced::Font { weight: iced::font::Weight::Bold, ..iced::Font::DEFAULT };
     let body = container(column![text(title.to_uppercase()).size(11).font(bold).style(|th: &Theme| iced::widget::text::Style { color: Some(th.palette().primary.base.color) })].extend(rows).spacing(6))
         .padding(8)
         .width(Fill)
         .style(crate::ui::window::pdf_dialogs::well_style);
     match edge {
-        Some(color) => column![container(Space::new().height(2)).width(Fill).style(move |_: &Theme| container::Style { background: Some(Background::Color(color)), ..Default::default() }), body].width(Length::FillPortion(1)).into(),
-        None => container(body).width(Length::FillPortion(1)).into(),
+        Some(color) => column![container(Space::new().height(2)).width(Fill).style(move |_: &Theme| container::Style { background: Some(Background::Color(color)), ..Default::default() }), body].width(Length::FillPortion(portion)).into(),
+        None => container(body).width(Length::FillPortion(portion)).into(),
     }
 }
 
@@ -1925,11 +1925,12 @@ fn criteria_cards<'a>(state: &GradingTools, doc: &GradingDoc, names: &ToolNames,
         _ => names.style.clone(),
     };
     let ks: &[u8] = if slopes.len() == 2 { &[1, 2] } else { &[0] };
-    let mut cards = vec![tool_card(t!("Grading Method").into_owned(), None, method)];
+    // The method card's values are the longest (its lists' items).
+    let mut cards = vec![tool_card(t!("Grading Method").into_owned(), None, 4, method)];
     for (s, k) in slopes.into_iter().zip(ks) {
         let (title, edge, mut rows) = s;
         rows.push(tool_style_row(state, names, *k, style(*k), slope_w));
-        cards.push(tool_card(title, edge, rows));
+        cards.push(tool_card(title, edge, 3, rows));
     }
     iced::widget::Row::with_children(cards).spacing(8).align_y(iced::alignment::Vertical::Top).into()
 }

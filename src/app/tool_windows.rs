@@ -2530,6 +2530,21 @@ pub(in crate::app) mod tests {
     use crate::ui::messages::SpaceMouseMsg;
     use crate::ui::messages::OsWindowMsg;
 
+    #[test]
+    fn a_taller_dialog_at_a_shared_position_clears_the_taskbar() {
+        // #5442: measured outer heights on a 2560 x 1600 screen at 150%.
+        assert_eq!(fit_dialog_axis(1227, 296, 0, 1528), (1227, 296));
+        assert_eq!(fit_dialog_axis(1227, 1426, 0, 1528), (102, 1426));
+        assert_eq!(fit_dialog_axis(102, 1426, 0, 1528), (102, 1426));
+    }
+
+    #[test]
+    fn a_dialog_fits_an_offset_work_area_even_when_larger_than_it() {
+        assert_eq!(fit_dialog_axis(-300, 720, -1920, 0), (-720, 720));
+        assert_eq!(fit_dialog_axis(-1980, 720, -1920, 0), (-1920, 720));
+        assert_eq!(fit_dialog_axis(1200, 1800, 48, 1080), (48, 1032));
+    }
+
     /// A prompt opens over the main window on whichever monitor it is, not
     /// centred on the primary one; with the main window's place unknown the
     /// placement is left alone (centred by the system).

@@ -18,6 +18,7 @@ use document::types::Vector3;
 use document::{EntityType, Handle};
 use std::collections::{HashMap, HashSet};
 use std::f64::consts::TAU;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 pub const NAME: &str = "CHANGEELEVATION";
 
@@ -727,21 +728,67 @@ fn kind_of(entity: &EntityType) -> &'static str {
     }
 }
 
-/// What happens to each of the objects `handles`; `locked` says which lie on
-/// a locked layer. An error when the surface cannot be used.
-pub fn plan(doc: &document::Document, handles: &[Handle], way: &Way, locked: &dyn Fn(Handle) -> bool) -> Result<Vec<Item>, String> {
-    let ground = match way {
-        Way::Surface { surface, .. } => Some(Ground::new(&surface_named(doc, surface)?.1)?),
+/// What one object's new levels are worked out from.
+enum Job {
+    /// Known already: left alone.
+    Skip(Why),
+    Entity(Box<EntityType>),
+    Feature(Vec<c3d::FeatureLineVertex>),
+    Cogo(c3d::CogoPoint),
+}
+
+/// Everything the work needs, copied out of the drawing, so it can run away
+/// from it.
+pub struct Prepared {
+    way: Way,
+    surface: Option<ocs_tin::Tin>,
+    jobs: Vec<(Item, Job)>,
+}
+
+impl Prepared {
+    /// The objects there are to work out.
+    pub fn total(&self) -> usize {
+        self.jobs.len()
+    }
+
+    /// What happens to each object, `done` counting them; nothing once
+    /// `stop` is set. An error when the surface cannot be used.
+    pub fn run(self, done: &AtomicUsize, stop: &AtomicBool) -> Result<Vec<Item>, String> {
+        let ground = self.surface.as_ref().map(Ground::new).transpose()?;
+        let target = match self.way {
+            Way::Surface { height, vertices, tolerance, .. } => Target::Surface { ground: ground.as_ref().ok_or("no surface")?, height, vertices, tolerance },
+            Way::Level(z) => Target::Level(z),
+            Way::Raise(d) => Target::Raise(d),
+        };
+        let mut out = Vec::with_capacity(self.jobs.len());
+        for (mut item, job) in self.jobs {
+            if stop.load(Ordering::Relaxed) {
+                return Ok(Vec::new());
+            }
+            let found = match job {
+                Job::Skip(why) => Err(why),
+                Job::Entity(entity) => entity_change(&entity, &target),
+                Job::Feature(vertices) => feature_line(&vertices, &target),
+                Job::Cogo(point) => cogo(&point, &target),
+            };
+            (item.status, item.change, item.rows) = found.unwrap_or_else(|why| (Status::Skipped(why), Change::None, Vec::new()));
+            out.push(item);
+            done.fetch_add(1, Ordering::Relaxed);
+        }
+        Ok(out)
+    }
+}
+
+/// Copies out of the drawing what working out `handles` needs; `locked` says
+/// which lie on a locked layer. An error when there is no such surface.
+pub fn prepare(doc: &document::Document, handles: &[Handle], way: &Way, locked: &dyn Fn(Handle) -> bool) -> Result<Prepared, String> {
+    let surface = match way {
+        Way::Surface { surface, .. } => Some(surface_named(doc, surface)?.1),
         _ => None,
-    };
-    let target = match way {
-        Way::Surface { height, vertices, tolerance, .. } => Target::Surface { ground: ground.as_ref().ok_or("no surface")?, height: *height, vertices: *vertices, tolerance: *tolerance },
-        Way::Level(z) => Target::Level(*z),
-        Way::Raise(d) => Target::Raise(*d),
     };
     let points: HashMap<u32, c3d::CogoPoint> = c3d::cogo_points(doc).into_iter().map(|p| (p.number, p)).collect();
     let mut seen = HashSet::new();
-    let mut out = Vec::with_capacity(handles.len());
+    let mut jobs = Vec::with_capacity(handles.len());
     for &handle in handles {
         let Some(entity) = doc.get_entity(handle) else { continue };
         if !seen.insert(handle) {
@@ -751,31 +798,36 @@ pub fn plan(doc: &document::Document, handles: &[Handle], way: &Way, locked: &dy
             EntityType::Insert(i) => i.block_name.clone(),
             _ => String::new(),
         };
-        let done = if locked(handle) {
-            Err(Why::Locked)
+        let job = if locked(handle) {
+            Job::Skip(Why::Locked)
         } else if let Some(a) = arch(entity) {
             match a.dxf_name.as_str() {
                 "AECC_COGO_POINT" => match a.cogo_point_number().and_then(|n| points.get(&n)) {
                     Some(p) => {
                         name = p.name.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| p.number.to_string());
-                        cogo(p, &target)
+                        Job::Cogo(p.clone())
                     }
-                    None => Err(Why::Unsupported),
+                    None => Job::Skip(Why::Unsupported),
                 },
                 "AECC_FEATURE_LINE" => {
                     name = a.feature_line_name().map(|n| n.0).unwrap_or_default();
-                    c3d::feature_line_vertices(doc, handle).ok_or(Why::Unsupported).and_then(|v| feature_line(&v, &target))
+                    c3d::feature_line_vertices(doc, handle).map_or(Job::Skip(Why::Unsupported), Job::Feature)
                 }
-                "AECC_TIN_SURFACE" | "AECC_GRID_SURFACE" => Err(Why::Surface),
-                _ => Err(Why::Unsupported),
+                "AECC_TIN_SURFACE" | "AECC_GRID_SURFACE" => Job::Skip(Why::Surface),
+                _ => Job::Skip(Why::Unsupported),
             }
         } else {
-            entity_change(entity, &target)
+            Job::Entity(Box::new(entity.clone()))
         };
-        let (status, change, rows) = done.unwrap_or_else(|why| (Status::Skipped(why), Change::None, Vec::new()));
-        out.push(Item { handle, kind: kind_of(entity), name, layer: entity.common().layer.clone(), status, change, rows });
+        let item = Item { handle, kind: kind_of(entity), name, layer: entity.common().layer.clone(), status: Status::Off, change: Change::None, rows: Vec::new() };
+        jobs.push((item, job));
     }
-    Ok(out)
+    Ok(Prepared { way: way.clone(), surface, jobs })
+}
+
+/// What happens to each of the objects `handles`, in one go.
+pub fn plan(doc: &document::Document, handles: &[Handle], way: &Way, locked: &dyn Fn(Handle) -> bool) -> Result<Vec<Item>, String> {
+    prepare(doc, handles, way, locked)?.run(&AtomicUsize::new(0), &AtomicBool::new(false))
 }
 
 fn cogo(p: &c3d::CogoPoint, target: &Target) -> Result<(Status, Change, Vec<Row>), Why> {

@@ -252,3 +252,19 @@ fn ten_thousand_points_on_a_big_surface_are_quick() {
     println!("10 000 points on 100 000 triangles: {took:?}");
     assert!(took.as_secs() < 20, "{took:?}");
 }
+
+#[test]
+fn the_work_counts_its_objects_and_stops_when_told() {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    let mut doc = ridge();
+    let handles: Vec<Handle> = (0..5).map(|k| line(&mut doc, (10.0, f64::from(k), 0.0), (60.0, f64::from(k), 0.0))).collect();
+    let (done, stop) = (AtomicUsize::new(0), AtomicBool::new(false));
+    let prepared = prepare(&doc, &handles, &surface(0.0), &|_| false).unwrap();
+    assert_eq!(prepared.total(), 5);
+    assert_eq!(prepared.run(&done, &stop).unwrap().len(), 5);
+    assert_eq!(done.load(Ordering::Relaxed), 5);
+    done.store(0, Ordering::Relaxed);
+    stop.store(true, Ordering::Relaxed);
+    assert!(prepare(&doc, &handles, &surface(0.0), &|_| false).unwrap().run(&done, &stop).unwrap().is_empty());
+    assert_eq!(done.load(Ordering::Relaxed), 0);
+}

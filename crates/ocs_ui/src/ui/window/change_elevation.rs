@@ -7,8 +7,10 @@ use crate::t;
 use crate::ui::message::Message;
 use crate::ui::style::common::muted_style;
 use crate::ui::style::form::{dialog_button, dialog_button_styled_opt, form_radio};
-use iced::widget::{button, checkbox, column, pick_list, row, text, text_input};
+use iced::widget::{button, checkbox, column, container, pick_list, progress_bar, row, text, text_input};
 use iced::{Element, Fill};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
@@ -42,6 +44,25 @@ pub struct State {
     pub file: String,
     /// Why the last Apply changed nothing.
     pub error: Option<String>,
+    /// The work going on in the background.
+    pub running: Option<Running>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Running {
+    /// Objects worked out so far.
+    pub done: Arc<AtomicUsize>,
+    pub total: usize,
+    pub started: iced::time::Instant,
+    /// Worked out; the drawing is being written.
+    pub writing: bool,
+}
+
+impl Running {
+    /// Whether the bar shows: not for work that ends at once.
+    pub fn shown(&self, now: iced::time::Instant) -> bool {
+        now.saturating_duration_since(self.started) >= iced::time::Duration::from_millis(400)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -60,6 +81,12 @@ pub enum ChangeElevationMsg {
     Crossings(bool),
     File(String),
     Apply,
+    /// Stop the background work; nothing has been written.
+    Cancel,
+    /// The background job of this number has worked everything out.
+    Planned(u64),
+    /// Write what the job of this number worked out.
+    Write(u64),
 }
 
 /// A typed number; none for anything else.
@@ -85,7 +112,7 @@ impl State {
             M::SaveReport(v) => self.save_report = v,
             M::Crossings(v) => self.crossings = v,
             M::File(v) => self.file = v,
-            M::Apply => {}
+            M::Apply | M::Cancel | M::Planned(_) | M::Write(_) => {}
         }
     }
 
@@ -206,10 +233,22 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
             _ => iced::Length::Fixed(440.0),
         }));
     }
-    let ready = state.request().is_some();
+    if let Some(running) = state.running.as_ref().filter(|r| r.shown(iced::time::Instant::now())) {
+        let done = running.done.load(Ordering::Relaxed).min(running.total);
+        let line = match running.writing {
+            true => crate::tf!("Writing {} objects to the drawing…", running.total),
+            false => crate::tf!("Working out {} of {} objects…", done, running.total),
+        };
+        page = page.push(text(line.into_owned()).size(12)).push(container(progress_bar(0.0..=running.total.max(1) as f32, done as f32).girth(iced::Length::Fixed(6.0))).width(wide));
+    }
+    let busy = state.running.is_some();
+    let ready = !busy && state.request().is_some();
     page.push(
         row![
-            dialog_button(t!("Close"), Message::CloseModal, false),
+            match busy {
+                true => dialog_button(t!("Cancel"), msg(M::Cancel), false),
+                false => dialog_button(t!("Close"), Message::CloseModal, false),
+            },
             dialog_button_styled_opt(t!("Apply"), ready.then_some(msg(M::Apply)), button::primary),
         ]
         .spacing(8)
@@ -275,5 +314,13 @@ mod tests {
         s.update(M::Mode(Mode::Level));
         s.update(M::Level("8".into()));
         assert!(!s.crossings_usable() && !listed(&s), "not from a surface");
+    }
+
+    #[test]
+    fn a_short_job_shows_no_bar() {
+        let started = iced::time::Instant::now();
+        let running = Running { done: Default::default(), total: 1_000, started, writing: false };
+        assert!(!running.shown(started + iced::time::Duration::from_millis(399)));
+        assert!(running.shown(started + iced::time::Duration::from_millis(400)));
     }
 }

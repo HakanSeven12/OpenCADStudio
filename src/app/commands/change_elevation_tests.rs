@@ -425,3 +425,110 @@ fn the_crossing_points_of_a_change_and_what_the_option_needs() {
     assert_eq!(found(&rows, "crossing")[0], [40.0, 10.34, 12.0, -1.66]);
     assert_eq!(levels(&app, l), [10.5, 12.0, 10.8, 10.0]);
 }
+
+/// Enough points for the window to work in the background, and the request
+/// to set them to level 8.
+fn many(app: &mut OpenCADStudio) -> (Vec<Handle>, Request) {
+    let points: Vec<Handle> = (0..BACKGROUND_FROM + 1).map(|k| add(app, EntityType::Point(Point::at(v((k % 90) as f64 + 0.5, (k / 90) as f64 + 0.5, 1.0))))).collect();
+    select(app, &points);
+    run(app, "CHANGEELEVATION");
+    let request = Request { way: Way::Level(8.0), objects: Vec::new(), copy: None, report_only: false, file: None, crossings: false };
+    (points, request)
+}
+
+fn send(app: &mut OpenCADStudio, m: crate::ui::window::change_elevation::ChangeElevationMsg) {
+    drop(app.update(Message::ChangeElevation(m)));
+}
+
+fn running(app: &OpenCADStudio) -> bool {
+    app.dialogs.change_elevation_dialog.as_ref().is_some_and(|s| s.running.is_some())
+}
+
+#[test]
+fn a_big_job_changes_nothing_until_it_is_written_as_one_step() {
+    use crate::ui::window::change_elevation::ChangeElevationMsg as M;
+    let mut app = app();
+    let (points, request) = many(&mut app);
+    let (before, steps, i) = (everything(&app), undo_steps(&app), app.active_tab);
+    let (id, work) = app.elevation_apply(i, request.clone()).unwrap().expect("in the background");
+    assert!(running(&app));
+    // No second Apply while it runs.
+    assert!(app.elevation_apply(i, request).unwrap().is_none());
+    work();
+    assert_eq!(everything(&app), before, "working it out only reads");
+    send(&mut app, M::Planned(id));
+    assert_eq!(everything(&app), before, "the window says it is writing first");
+    send(&mut app, M::Write(id));
+    assert!(points.iter().all(|h| levels(&app, *h) == [8.0]));
+    assert_eq!((undo_steps(&app), app.active_modal), (steps + 1, None));
+    undo(&mut app);
+    assert_eq!(everything(&app), before);
+}
+
+#[test]
+fn a_cancelled_job_leaves_the_drawing_alone() {
+    use crate::ui::window::change_elevation::ChangeElevationMsg as M;
+    let mut app = app();
+    let (_, request) = many(&mut app);
+    let (before, i) = (everything(&app), app.active_tab);
+    for cancel_by_closing in [false, true] {
+        run(&mut app, "CHANGEELEVATION");
+        let (id, work) = app.elevation_apply(i, request.clone()).unwrap().unwrap();
+        match cancel_by_closing {
+            false => send(&mut app, M::Cancel),
+            true => drop(app.update(Message::CloseModal)),
+        }
+        assert!(!running(&app));
+        work();
+        send(&mut app, M::Planned(id));
+        send(&mut app, M::Write(id));
+        assert_eq!(everything(&app), before);
+    }
+}
+
+#[test]
+fn another_tab_or_a_closed_one_is_safe() {
+    use crate::ui::window::change_elevation::ChangeElevationMsg as M;
+    // Switched to another drawing: its own drawing is still the one changed.
+    let mut app = app();
+    let (points, request) = many(&mut app);
+    let first = app.active_tab;
+    let (id, work) = app.elevation_apply(first, request.clone()).unwrap().unwrap();
+    app.push_test_document();
+    app.active_tab = app.tabs.len() - 1;
+    assert_ne!(app.active_tab, first);
+    let other = everything(&app);
+    work();
+    send(&mut app, M::Planned(id));
+    send(&mut app, M::Write(id));
+    assert_eq!(everything(&app), other);
+    app.active_tab = first;
+    assert_eq!(levels(&app, points[0]), [8.0]);
+    // Closed: nothing happens.
+    run(&mut app, "CHANGEELEVATION");
+    select(&mut app, &points);
+    run(&mut app, "CHANGEELEVATION");
+    let (id, work) = app.elevation_apply(first, request).unwrap().unwrap();
+    app.close_tab_at(first, None, false);
+    work();
+    send(&mut app, M::Planned(id));
+    send(&mut app, M::Write(id));
+    assert!(!running(&app));
+}
+
+#[test]
+fn a_drawing_edited_meanwhile_is_not_written() {
+    use crate::ui::window::change_elevation::ChangeElevationMsg as M;
+    let mut app = app();
+    let (points, request) = many(&mut app);
+    let i = app.active_tab;
+    let (id, work) = app.elevation_apply(i, request).unwrap().unwrap();
+    add(&mut app, EntityType::Point(Point::at(v(1.0, 1.0, 1.0))));
+    let before = everything(&app);
+    work();
+    send(&mut app, M::Planned(id));
+    send(&mut app, M::Write(id));
+    assert_eq!(everything(&app), before);
+    assert_eq!(levels(&app, points[0]), [1.0]);
+    assert!(app.dialogs.change_elevation_dialog.as_ref().unwrap().error.is_some());
+}

@@ -2,6 +2,9 @@
 //! planned for each object is applied as one undo step, and the report is
 //! written as text with a CSV beside it. Bare, the command opens its window.
 
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
 use document::classes::civil as c3d;
 use document::entities::EntityCommon;
 use document::{EntityType, Handle};
@@ -11,9 +14,25 @@ use ocs_survey::conform::{self, signed, Align, Column, Report};
 use super::conform_surface::{safe, today, units};
 use crate::app::{Message, OpenCADStudio};
 use crate::entities::transform::EntityTransform;
-use crate::modules::civil::change_elevation::{building, parse, plan, Change, Item, Request, Row, Status, Way, NAME, TOLERANCE};
+use crate::modules::civil::change_elevation::{building, parse, prepare, Prepared, Change, Item, Request, Row, Status, Way, NAME, TOLERANCE};
 use crate::scene::ChangeKind;
-use crate::ui::window::change_elevation::{ChangeElevationMsg, State};
+use crate::ui::window::change_elevation::{ChangeElevationMsg, Running, State};
+
+/// From this many objects the window works them out in the background.
+pub(in crate::app) const BACKGROUND_FROM: usize = 500;
+
+/// A window's Apply being worked out in the background. Nothing is written
+/// until it is all worked out, so dropping it leaves the drawing alone.
+pub(crate) struct Job {
+    id: u64,
+    /// The drawing it was started on.
+    tab: u64,
+    epoch: u64,
+    request: Request,
+    stop: Arc<AtomicBool>,
+    result: Arc<Mutex<Option<Result<Vec<Item>, String>>>>,
+    percent: Arc<AtomicU16>,
+}
 
 /// Objects whose shape a plain move of their fields keeps whole, so many of
 /// them can be written back in one pass.
@@ -44,6 +63,13 @@ fn summary(values: &[f64]) -> Vec<(&'static str, f64)> {
 impl OpenCADStudio {
     /// Carries out `request` on its objects, or the selected ones.
     pub(in crate::app) fn change_elevation(&mut self, i: usize, request: &Request) -> Result<(), String> {
+        let prepared = self.change_elevation_prepare(i, request)?;
+        let items = prepared.run(&AtomicUsize::new(0), &AtomicBool::new(false))?;
+        self.change_elevation_finish(i, request, &items)
+    }
+
+    /// Copies out what working out `request` needs.
+    fn change_elevation_prepare(&mut self, i: usize, request: &Request) -> Result<Prepared, String> {
         let handles = match request.objects.is_empty() {
             false => request.objects.clone(),
             true => {
@@ -62,13 +88,18 @@ impl OpenCADStudio {
                 return Err(crate::tf!("layer \"{}\" is locked.", layer).into_owned());
             }
         }
-        let items = plan(doc, &handles, &request.way, &|h| scene.is_layer_locked(h))?;
+        let prepared = prepare(doc, &handles, &request.way, &|h| scene.is_layer_locked(h))?;
         if let Way::Surface { surface, .. } = &request.way {
             let built = building(doc, surface, &handles);
             if built > 0 {
                 self.command_line.push_info(&crate::tf!("Warning: {} of the objects build this surface; it changes when it is rebuilt.", built));
             }
         }
+        Ok(prepared)
+    }
+
+    /// Saves the report and changes the drawing.
+    fn change_elevation_finish(&mut self, i: usize, request: &Request, items: &[Item]) -> Result<(), String> {
         // Written first: a report that cannot be saved stops the change.
         let file = match (&request.file, request.report_only) {
             (Some(file), _) => Some(file.clone()),
@@ -76,7 +107,7 @@ impl OpenCADStudio {
             (None, false) => None,
         };
         if let Some(file) = &file {
-            let report = self.elevation_report(i, request, &items);
+            let report = self.elevation_report(i, request, items);
             let text = std::path::PathBuf::from(file);
             let csv = text.with_extension("csv");
             std::fs::write(&text, conform::text(&report))
@@ -86,10 +117,98 @@ impl OpenCADStudio {
         }
         let mut failed = Vec::new();
         if !request.report_only {
-            self.apply_elevations(i, &items, request.copy.as_deref(), &mut failed);
+            self.apply_elevations(i, items, request.copy.as_deref(), &mut failed);
         }
-        self.elevation_summary(request, &items, &failed);
+        self.elevation_summary(request, items, &failed);
         Ok(())
+    }
+
+    /// The window's Apply on tab `i`. A few objects are done here; many
+    /// start a job, returning its number and the work to run off the UI
+    /// thread.
+    pub(in crate::app) fn elevation_apply(&mut self, i: usize, request: Request) -> Result<Option<(u64, Box<dyn FnOnce() + Send>)>, String> {
+        if self.dialogs.change_elevation_job.is_some() {
+            return Ok(None);
+        }
+        let selected = self.tabs[i].scene.session.selection_set.selected.len();
+        if request.objects.len().max(selected) < BACKGROUND_FROM {
+            self.change_elevation(i, &request)?;
+            self.active_modal = None;
+            return Ok(None);
+        }
+        let prepared = self.change_elevation_prepare(i, &request)?;
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        let total = prepared.total();
+        let done = Arc::new(AtomicUsize::new(0));
+        let job = Job {
+            id,
+            tab: self.tabs[i].id,
+            epoch: self.tabs[i].scene.epochs.geometry_epoch,
+            request,
+            stop: Arc::default(),
+            result: Arc::default(),
+            percent: Arc::default(),
+        };
+        let (stop, result, percent, counted) = (job.stop.clone(), job.result.clone(), job.percent.clone(), done.clone());
+        self.dialogs.change_elevation_job = Some(job);
+        if let Some(state) = &mut self.dialogs.change_elevation_dialog {
+            state.running = Some(Running { done, total, started: iced::time::Instant::now(), writing: false });
+        }
+        let work = move || {
+            // The status bar's percent follows the count.
+            let working = AtomicBool::new(true);
+            let found = std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    while working.load(Ordering::Relaxed) {
+                        percent.store((counted.load(Ordering::Relaxed) * 100 / total.max(1)) as u16, Ordering::Relaxed);
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                    }
+                });
+                let found = prepared.run(&counted, &stop);
+                working.store(false, Ordering::Relaxed);
+                found
+            });
+            *result.lock().unwrap_or_else(|p| p.into_inner()) = Some(found);
+        };
+        Ok(Some((id, Box::new(work))))
+    }
+
+    /// Stops the background job, if any: nothing of it has been written.
+    pub(in crate::app) fn change_elevation_cancel(&mut self) {
+        let Some(job) = self.dialogs.change_elevation_job.take() else { return };
+        job.stop.store(true, Ordering::Relaxed);
+        if let Some(state) = &mut self.dialogs.change_elevation_dialog {
+            state.running = None;
+        }
+        self.command_line.push_info(&crate::tf!("{}: cancelled, nothing changed.", NAME));
+    }
+
+    /// The job `id` has worked everything out: write it into its drawing.
+    fn change_elevation_write(&mut self, id: u64) {
+        let Some(job) = self.dialogs.change_elevation_job.take_if(|job| job.id == id) else { return };
+        if let Some(state) = &mut self.dialogs.change_elevation_dialog {
+            state.running = None;
+        }
+        let found = job.result.lock().unwrap_or_else(|p| p.into_inner()).take();
+        let done = match (self.tabs.iter().position(|tab| tab.id == job.tab), found) {
+            (None, _) => Err(crate::t!("the drawing was closed; nothing changed.").into_owned()),
+            // Worked out from the drawing as it was: not written over edits.
+            (Some(i), Some(_)) if self.tabs[i].scene.epochs.geometry_epoch != job.epoch => Err(crate::t!("the drawing changed while it was being worked out; nothing changed.").into_owned()),
+            (Some(i), Some(found)) => found.and_then(|items| self.change_elevation_finish(i, &job.request, &items)),
+            (Some(_), None) => Err(crate::t!("the work stopped; nothing changed.").into_owned()),
+        };
+        let window = self.active_modal == Some(crate::app::ModalKind::ChangeElevation);
+        match done {
+            Ok(()) if window => self.active_modal = None,
+            Ok(()) => {}
+            Err(e) => {
+                self.command_line.push_error(&format!("{NAME}: {e}"));
+                if let Some(state) = &mut self.dialogs.change_elevation_dialog {
+                    state.error = Some(e);
+                }
+            }
+        }
     }
 
     /// Changes the drawing: one undo step, none when nothing changes. What
@@ -392,6 +511,11 @@ impl OpenCADStudio {
 
     /// Opens the window on the selected objects.
     fn open_change_elevation(&mut self, i: usize) {
+        // A job that runs keeps its window.
+        if self.dialogs.change_elevation_job.is_some() {
+            self.active_modal = Some(crate::app::ModalKind::ChangeElevation);
+            return;
+        }
         let mut handles: Vec<Handle> = self.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
         handles.sort_by_key(|h| h.value());
         let doc = &self.tabs[i].scene.session.document;
@@ -405,25 +529,48 @@ impl OpenCADStudio {
         let layer = self.tabs[i].active_layer.clone();
         let file = self.elevation_report_file(i).unwrap_or_default();
         // The ticks are off again each time.
-        self.dialogs.change_elevation_dialog = Some(State { objects: handles.len(), surfaces, building, surface, layers, layer, copy: false, report_only: false, save_report: false, crossings: false, file, error: None, ..kept });
+        self.dialogs.change_elevation_dialog = Some(State { objects: handles.len(), surfaces, building, surface, layers, layer, copy: false, report_only: false, save_report: false, crossings: false, file, error: None, running: None, ..kept });
         self.active_modal = Some(crate::app::ModalKind::ChangeElevation);
     }
 
-    /// A field or button of the window.
+    /// A field or button of the window, or a step of its job.
     pub(in crate::app) fn update_change_elevation(&mut self, msg: ChangeElevationMsg) -> Task<Message> {
+        use ChangeElevationMsg as M;
         let i = self.active_tab;
-        let Some(state) = &mut self.dialogs.change_elevation_dialog else { return Task::none() };
-        if !matches!(msg, ChangeElevationMsg::Apply) {
-            state.update(msg);
-            return Task::none();
-        }
-        let Some(request) = state.request() else { return Task::none() };
-        match self.change_elevation(i, &request) {
-            Ok(()) => self.active_modal = None,
-            Err(e) => {
-                self.command_line.push_error(&format!("{NAME}: {e}"));
+        match msg {
+            M::Cancel => self.change_elevation_cancel(),
+            M::Planned(id) => {
+                if self.dialogs.change_elevation_job.as_ref().is_some_and(|job| job.id == id) {
+                    if let Some(running) = self.dialogs.change_elevation_dialog.as_mut().and_then(|s| s.running.as_mut()) {
+                        running.writing = true;
+                    }
+                    // A moment, so that the window shows it is writing.
+                    return crate::app::update::background_task(NAME, || std::thread::sleep(std::time::Duration::from_millis(60)), move |()| Message::ChangeElevation(M::Write(id)));
+                }
+            }
+            M::Write(id) => self.change_elevation_write(id),
+            M::Apply => {
+                let Some(request) = self.dialogs.change_elevation_dialog.as_ref().and_then(State::request) else { return Task::none() };
+                match self.elevation_apply(i, request) {
+                    Ok(Some((id, work))) => {
+                        let percent = self.dialogs.change_elevation_job.as_ref().map(|job| job.percent.clone());
+                        return crate::app::update::background_task_with_progress(crate::t!("Change Elevation").into_owned(), percent, work, move |()| Message::ChangeElevation(M::Planned(id)));
+                    }
+                    Ok(None) => {}
+                    Err(e) => {
+                        self.command_line.push_error(&format!("{NAME}: {e}"));
+                        if let Some(state) = &mut self.dialogs.change_elevation_dialog {
+                            state.error = Some(e);
+                        }
+                    }
+                }
+            }
+            field => {
                 if let Some(state) = &mut self.dialogs.change_elevation_dialog {
-                    state.error = Some(e);
+                    // What a running job was asked stays as shown.
+                    if state.running.is_none() {
+                        state.update(field);
+                    }
                 }
             }
         }

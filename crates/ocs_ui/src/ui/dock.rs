@@ -728,6 +728,11 @@ pub struct DockState {
     /// settings were saved; they open again on the next start (#4738).
     #[serde(with = "panel_keyed")]
     pub reopen: BTreeMap<PanelId, bool>,
+    /// The number each plugin panel has in this layout, by panel id, so its
+    /// place is found again whatever order the panels register in. Empty in
+    /// settings from before it was stored: the numbers then go by order once
+    /// more.
+    pub plugin_panels: BTreeMap<String, u32>,
 }
 
 /// A map keyed by pallet, written with string keys: a plugin pallet's
@@ -826,6 +831,7 @@ impl Default for DockState {
             tool_windows: BTreeMap::new(),
             strip_names: StripNames::Icons,
             reopen: BTreeMap::new(),
+            plugin_panels: BTreeMap::new(),
         }
     }
 }
@@ -913,6 +919,52 @@ impl DockState {
         for id in legacy {
             self.set_docking(id, false);
         }
+        self.forget_unnamed_plugin_panels();
+    }
+
+    /// The number plugin panel `panel_id` gets when it registers: the one it
+    /// had, else the lowest that is neither `taken` nor another panel's.
+    pub fn plugin_panel_number(&self, panel_id: &str, taken: impl Fn(u32) -> bool) -> u32 {
+        if let Some(&number) = self.plugin_panels.get(panel_id) {
+            if !taken(number) {
+                return number;
+            }
+        }
+        (1..)
+            .find(|n| !taken(*n) && !self.plugin_panels.values().any(|used| used == n))
+            .expect("fewer panels than numbers")
+    }
+
+    /// Once the layout names its plugin panels, drop the places of the ones
+    /// it does not name: a new panel would open in another panel's place.
+    fn forget_unnamed_plugin_panels(&mut self) {
+        if self.plugin_panels.is_empty() {
+            return;
+        }
+        let named: std::collections::BTreeSet<u32> = self.plugin_panels.values().copied().collect();
+        let keep = |id: &PanelId| !matches!(id, PanelId::Plugin(n) if !named.contains(n));
+        let placed = self.left.iter().chain(&self.right).flat_map(|g| g.panels.iter().copied());
+        let unnamed: Vec<PanelId> = placed
+            .chain(self.floating.iter().map(|f| f.id))
+            .filter(|id| !keep(id))
+            .collect();
+        for id in unnamed {
+            self.detach(id);
+        }
+        self.panels.retain(|id, _| keep(id));
+        self.detached.retain(|id, _| keep(id));
+    }
+
+    /// The edge `id` docks on when it has no place yet: a plugin panel on
+    /// the one with Properties, everything else (and a plugin panel while
+    /// Properties is not docked) on the right.
+    pub fn default_side(&self, id: PanelId) -> DockSide {
+        match id {
+            PanelId::Plugin(_) => self
+                .location(PanelId::Properties)
+                .map_or(DockSide::Right, |(side, _)| side),
+            _ => DockSide::Right,
+        }
     }
 
     /// Stack `id` under Properties in its group (or dock it at the end of
@@ -952,7 +1004,7 @@ impl DockState {
     }
 
     /// Whether `id` has a place in the layout (docked or floating). A panel
-    /// without one is docked on the right when it is opened.
+    /// without one is docked on its [`Self::default_side`] when it is opened.
     pub fn is_placed(&self, id: PanelId) -> bool {
         self.location(id).is_some() || self.float_rect(id).is_some()
     }
@@ -2432,6 +2484,32 @@ mod tests {
         assert!(json.contains("\"plugin:7\"") && json.contains("\"count\""));
         let back: DockState = serde_json::from_str(&json).unwrap();
         assert!(back.panels.contains_key(&PanelId::Plugin(7)) && back.panels.contains_key(&PanelId::Count));
+    }
+
+    #[test]
+    fn a_plugin_panel_keeps_its_number_and_unnamed_places_go() {
+        let mut state = DockState::default();
+        state.dock(PanelId::Plugin(1), DockSide::Left, usize::MAX);
+        state.dock(PanelId::Plugin(2), DockSide::Right, usize::MAX);
+
+        // Settings without names: the order gives the numbers, and every
+        // place stays until the panels are named.
+        let mut old = serde_json::to_value(&state).unwrap();
+        old.as_object_mut().unwrap().remove("plugin_panels");
+        let mut old: DockState = serde_json::from_value(old).unwrap();
+        old.ensure_settings();
+        assert_eq!(old.plugin_panel_number("tree", |_| false), 1);
+        assert_eq!(old.plugin_panel_number("table", |n| n == 1), 2);
+        assert!(old.is_placed(PanelId::Plugin(1)) && old.is_placed(PanelId::Plugin(2)));
+
+        state.plugin_panels.insert("tree".into(), 2);
+        let mut back: DockState = serde_json::from_str(&serde_json::to_string(&state).unwrap()).unwrap();
+        back.ensure_settings();
+        assert_eq!(back.location(PanelId::Plugin(2)), Some((DockSide::Right, 1)));
+        assert_eq!(back.location(PanelId::Plugin(1)), None);
+        assert_eq!(back.plugin_panel_number("tree", |_| false), 2);
+        assert_eq!(back.plugin_panel_number("table", |_| false), 1);
+        assert_eq!(back.plugin_panel_number("list", |n| n == 1), 3);
     }
 
     #[test]

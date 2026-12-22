@@ -283,9 +283,9 @@ fn api17_explicit_plugin_panel_reopens_in_clean_screen_without_document_writes()
     assert!(
         matches!(
             host.app.dock_ui.dock.location(panel_id),
-            Some((crate::app::config::DockSide::Right, _))
+            Some((crate::app::config::DockSide::Left, _))
         ),
-        "an explicit show places a new panel into the default dock"
+        "an explicit show places a new panel on the edge with Properties"
     );
     assert!(host.app.dock_panel_on_screen(panel_id));
     assert!(!host.app.dock_panel_visible(other_id));
@@ -293,6 +293,109 @@ fn api17_explicit_plugin_panel_reopens_in_clean_screen_without_document_writes()
     assert!(!host.app.plugin_panels["cvifc.ifc_v_properties"].visible);
     assert_eq!(host.app.tabs[0].history.undo_stack.len(), 0);
     assert!(host.app.tabs[0].history.pending.is_none());
+}
+
+/// An app with the default layout and a drawing open.
+fn panel_place_app() -> OpenCADStudio {
+    let mut app = OpenCADStudio::new_for_test();
+    app.dock_ui.dock = Default::default();
+    app.dock_ui.dock.ensure_settings();
+    app.tabs[0].is_start = false;
+    app
+}
+
+fn register(app: &mut OpenCADStudio, panel: &str) {
+    use ocs_plugin_api::dialog::PanelDef;
+    let mut host = HostSession::new(app, 0);
+    assert!(host.register_panel_for_plugin("acme", PanelDef::new(panel, panel)));
+}
+
+fn open(app: &mut OpenCADStudio, panel: &str) {
+    let mut host = HostSession::new(app, 0);
+    assert!(host.toggle_panel_for_plugin("acme", panel, Some(true)));
+}
+
+fn place(app: &OpenCADStudio, panel: &str) -> Option<crate::app::config::DockSide> {
+    let id = crate::ui::dock::PanelId::Plugin(app.plugins.plugin_panel_ids[panel]);
+    app.dock_ui.dock.location(id).map(|(side, _)| side)
+}
+
+fn restarted(app: &OpenCADStudio, edit: impl FnOnce(&mut serde_json::Value)) -> OpenCADStudio {
+    let mut saved = serde_json::to_value(app.current_config()).unwrap();
+    edit(&mut saved);
+    let mut again = panel_place_app();
+    again.apply_config(serde_json::from_value(saved).unwrap());
+    again
+}
+
+#[test]
+fn a_plugin_panel_first_opens_on_the_edge_with_properties() {
+    use crate::app::config::DockSide;
+    use crate::ui::dock::{FloatPanel, PanelId};
+
+    let mut app = panel_place_app();
+    app.dock_ui.dock.set_folded(DockSide::Left, true);
+    let before = app.dock_ui.dock.clone();
+    register(&mut app, "tree");
+    assert_eq!(app.dock_ui.dock, before, "registering moves nothing");
+    open(&mut app, "tree");
+    assert_eq!(place(&app, "tree"), Some(DockSide::Left));
+    assert_eq!(app.dock_ui.dock.location(PanelId::Properties), Some((DockSide::Left, 0)));
+
+    let mut app = panel_place_app();
+    app.dock_ui.dock.dock(PanelId::Properties, DockSide::Right, 0);
+    register(&mut app, "tree");
+    open(&mut app, "tree");
+    assert_eq!(place(&app, "tree"), Some(DockSide::Right));
+
+    let mut app = panel_place_app();
+    app.dock_ui.dock.float(FloatPanel::new(PanelId::Properties, 100.0, 100.0, 300.0, 400.0));
+    register(&mut app, "tree");
+    open(&mut app, "tree");
+    assert_eq!(place(&app, "tree"), Some(DockSide::Right));
+}
+
+#[test]
+fn a_plugin_panel_comes_back_in_its_own_place() {
+    use crate::app::config::DockSide;
+    use crate::ui::dock::{FloatPanel, PanelId};
+
+    let mut app = panel_place_app();
+    for panel in ["tree", "table", "list"] {
+        register(&mut app, panel);
+        open(&mut app, panel);
+    }
+    let number = |app: &OpenCADStudio, panel: &str| PanelId::Plugin(app.plugins.plugin_panel_ids[panel]);
+    let table = number(&app, "table");
+    app.dock_ui.dock.dock(table, DockSide::Right, 0);
+    let list = number(&app, "list");
+    app.dock_ui.dock.float(FloatPanel::new(list, 200.0, 150.0, 320.0, 420.0));
+
+    // The next version of the plugin has one more panel, registered first.
+    let mut again = restarted(&app, |_| {});
+    for panel in ["new", "list", "table", "tree"] {
+        register(&mut again, panel);
+    }
+    assert_eq!(place(&again, "new"), None);
+    assert_eq!(place(&again, "table"), Some(DockSide::Right));
+    assert_eq!(place(&again, "tree"), Some(DockSide::Left));
+    open(&mut again, "list");
+    let float = again.dock_ui.dock.float_rect(number(&again, "list")).expect("still floats");
+    assert_eq!((float.x, float.y, float.w, float.h), (200.0, 150.0, 320.0, 420.0));
+
+    // A panel whose plugin did not load this time keeps its place too.
+    let third = restarted(&restarted(&app, |_| {}), |_| {});
+    assert_eq!(third.dock_ui.dock.location(table), Some((DockSide::Right, 0)));
+
+    // Settings from before the panels had names go by order one more time.
+    let mut older = restarted(&app, |saved| {
+        saved["dock"].as_object_mut().unwrap().remove("plugin_panels");
+    });
+    for panel in ["tree", "table", "list"] {
+        register(&mut older, panel);
+    }
+    assert_eq!(place(&older, "tree"), Some(DockSide::Left));
+    assert_eq!(place(&older, "table"), Some(DockSide::Right));
 }
 
 #[test]

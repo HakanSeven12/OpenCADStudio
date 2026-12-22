@@ -843,6 +843,8 @@ impl OpenCADStudio {
             statusbar: self.status_ui.statusbar_config.clone(),
             dock: {
                 let mut dock = self.dock_ui.dock.clone();
+                dock.plugin_panels
+                    .extend(self.plugins.plugin_panel_ids.iter().map(|(id, n)| (id.clone(), *n)));
                 dock.ensure_settings();
                 dock.reopen = self.dock_reopen_state();
                 dock

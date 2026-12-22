@@ -30,9 +30,13 @@ its automatic sizing. Declare API v84 or later when sending `Sized`.
 
 ## Registration
 
-- `HostApi::register_panel(PanelDef)` docks the panel (default right side,
-  new dock group), installs its control state, and registers BOTH its id and
-  its `command` string as dynamic command-line completions.
+- `HostApi::register_panel(PanelDef)` installs the panel's control state and
+  registers BOTH its id and its `command` string as dynamic command-line
+  completions. It leaves the edges as they are.
+- The first time a panel opens it docks in a new group on the edge with
+  Properties, or on the right while Properties is not docked. After that its
+  place is the user's: the settings keep it by panel id, whatever order the
+  panels register in.
 - Re-registration of an unchanged `PanelDef` is **idempotent** and keeps the
   panel's mid-edit values, focus, and layout (`register_panel_for_plugin`):
   safe to call at every plugin load.

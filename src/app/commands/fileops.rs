@@ -333,7 +333,7 @@ impl OpenCADStudio {
                 crate::io::set_dxf_save_options(&path, options);
             }
             if self.windows.main_window.is_none() {
-                match self.save_tab_synchronously_protected_as(i, path.clone(), version, true, false) {
+                match self.save_tab_unattended(i, path.clone(), version, true) {
                     Ok(()) => {
                         let filename = path.display().to_string();
                         self.command_line
@@ -447,9 +447,7 @@ impl OpenCADStudio {
             };
             let version = self.tabs[i].scene.session.document.version;
             if self.windows.main_window.is_none() {
-                if let Err(error) =
-                    self.save_tab_synchronously_protected_as(i, path, version, false, false)
-                {
+                if let Err(error) = self.save_tab_unattended(i, path, version, false) {
                     self.command_line.push_error(&error.to_string());
                     return Task::none();
                 }
@@ -752,7 +750,7 @@ impl OpenCADStudio {
         };
         // Saved here, before the package reads the file back.
         let version = self.tabs[i].scene.session.document.version;
-        if let Err(error) = self.save_tab_synchronously_protected_as(i, path, version, false, false) {
+        if let Err(error) = self.save_tab_unattended(i, path, version, false) {
             self.command_line.push_error(&error.to_string());
             return;
         }

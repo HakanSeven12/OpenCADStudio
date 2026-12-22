@@ -1484,7 +1484,7 @@ pub fn recovery_copy(
     }
     let dwg_loss = dwg_loss();
     if path.is_some() && source_is_dxf(path, document) {
-        let whole = ocs_save::dxf_holds_all(document);
+        let whole = ocs_save::records_lost_in_dxf(document).is_empty();
         if whole || dwg_loss.is_some() {
             let loss = (!whole).then(|| "objects that a DXF cannot store".to_string());
             return Ok(copy("dxf", loss));
@@ -1629,36 +1629,38 @@ pub fn dropped_on_save_count(
     target_version: document::DxfVersion,
     is_dxf: bool,
 ) -> usize {
-    let rebuilt_ole = doc
-        .entities()
-        .filter(
-            |e| matches!(e, document::EntityType::Ole2Frame(ole) if ole.rewrites_source_storage()),
-        )
-        .count();
-    if !is_dxf && doc.dwg_source_version == Some(target_version) {
+    if is_dxf {
+        return dropped_in_dxf(doc).count();
+    }
+    let rebuilt_ole = doc.entities().filter(|entity| is_rebuilt_ole(entity)).count();
+    if doc.dwg_source_version == Some(target_version) {
         return rebuilt_ole;
     }
+    let objects = doc.objects.values().filter(|object| ocs_save::dwg_skips_object(object, target_version));
+    let entities = doc.entities().filter(|entity| ocs_save::dwg_skips_entity(entity, target_version));
+    objects.count() + entities.count() + rebuilt_ole
+}
 
-    let mut n = doc
-        .objects
-        .values()
-        .filter(|object| match object {
-            document::objects::ObjectType::Unknown { raw_dxf_codes, .. } if is_dxf => {
-                raw_dxf_codes.is_none()
-            }
-            _ => !is_dxf && ocs_save::dwg_skips_object(object, target_version),
-        })
-        .count();
-    for e in doc.entities() {
-        let dropped = match e {
-            document::EntityType::Unknown(entity) if is_dxf => entity.raw_dxf_codes.is_none(),
-            _ => !is_dxf && ocs_save::dwg_skips_entity(e, target_version),
-        };
-        if dropped {
-            n += 1;
-        }
+fn is_rebuilt_ole(entity: &document::EntityType) -> bool {
+    matches!(entity, document::EntityType::Ole2Frame(ole) if ole.rewrites_source_storage())
+}
+
+fn dropped_in_dxf(doc: &document::Document) -> impl Iterator<Item = &str> {
+    let ole = doc.entities().filter(|entity| is_rebuilt_ole(entity)).map(|_| "OLE2FRAME");
+    ocs_save::records_lost_in_dxf(doc).into_iter().chain(ole)
+}
+
+/// What [`dropped_on_save_count`] counts for a save as DXF, one line per type
+/// of object: civil objects, for one, have no DXF form.
+pub fn dropped_on_dxf_save(doc: &document::Document) -> Vec<String> {
+    let mut types = std::collections::BTreeMap::<&str, usize>::new();
+    for name in dropped_in_dxf(doc) {
+        *types.entry(name).or_default() += 1;
     }
-    n + rebuilt_ole
+    types
+        .into_iter()
+        .map(|(name, count)| crate::tf!("{count} {name} object(s)").into_owned())
+        .collect()
 }
 
 /// MTEXT data the pinned codec's writer has no place for in an older target.

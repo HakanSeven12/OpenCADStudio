@@ -67,8 +67,8 @@ pub fn serve(read_only: bool) {
 
 /// Headless one-shot format conversion (`--export IN OUT`). Loads `input`,
 /// writes `output` (format chosen from `output`'s extension), and returns a
-/// process exit code (0 on success, 3 when MTEXT data would be lost without
-/// `allow_lossy`). No window is created.
+/// process exit code (0 on success, 3 when MTEXT data, or an object that a DXF
+/// cannot hold, would be lost without `allow_lossy`). No window is created.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn export_headless(
     input: &std::path::Path,
@@ -104,13 +104,15 @@ pub fn export_headless(
     let is_dxf = output
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("dxf"));
-    let losses = crate::io::mtext_losses_on_save(&doc, version, is_dxf);
-    for (loss, count) in &losses {
-        eprintln!(
-            "export: {} would lose {}",
-            output.display(),
-            loss.message(*count)
-        );
+    let mut losses: Vec<String> = crate::io::mtext_losses_on_save(&doc, version, is_dxf)
+        .into_iter()
+        .map(|(loss, count)| loss.message(count))
+        .collect();
+    if is_dxf {
+        losses.extend(crate::io::dropped_on_dxf_save(&doc));
+    }
+    for loss in &losses {
+        eprintln!("export: {} would lose {loss}", output.display());
     }
     if !losses.is_empty() && !allow_lossy {
         eprintln!("export: refused; pass --allow-lossy to write it anyway");

@@ -17,6 +17,7 @@ Tab(New)
 automation:new
 automation:open
 automation:save
+automation:run SAVEAS
 control:new
 control:save
 

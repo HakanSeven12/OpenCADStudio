@@ -57,6 +57,26 @@ fn app_with_drawing_saved_as(scratch: &Scratch, ext: &str) -> (OpenCADStudio, Pa
     (app, drawing)
 }
 
+fn add_alignment(app: &mut OpenCADStudio) {
+    let i = app.active_tab;
+    let line = app.tabs[i].scene.add_entity(document::EntityType::LwPolyline(
+        document::entities::LwPolyline::from_points(vec![
+            document::types::Vector2::new(0.0, 0.0),
+            document::types::Vector2::new(100.0, 0.0),
+            document::types::Vector2::new(100.0, 80.0),
+        ]),
+    ));
+    let request = crate::modules::surface::command::SurfaceRequest {
+        command: "CREATEALIGNMENT",
+        objects: [vec![line], Vec::new(), Vec::new()],
+        values: std::collections::HashMap::from([("radius", 20.0)]),
+        ..Default::default()
+    };
+    app.civil(i, &request).unwrap();
+    assert_eq!(alignments(app), 1);
+    app.tabs[i].dirty = true;
+}
+
 /// Runs the save worker of `task` and returns its result, not yet given to
 /// the app.
 fn finished(task: iced::Task<Message>) -> SaveOutcome {
@@ -170,6 +190,57 @@ fn alignments(app: &OpenCADStudio) -> usize {
         .count()
 }
 
+#[test]
+fn a_save_as_dxf_asks_before_it_drops_a_civil_object() {
+    let scratch = Scratch::new("dxf-alignment");
+    let (mut app, drawing) = app_with_saved_drawing(&scratch);
+    add_alignment(&mut app);
+    let i = app.active_tab;
+    let version = app.tabs[i].scene.session.document.version;
+    let before = std::fs::read(&drawing).unwrap();
+    let copy = scratch.0.join("copy.dxf");
+
+    for (path, purpose) in [
+        (drawing.clone(), SavePurpose::Manual),
+        (copy.clone(), SavePurpose::SaveAs),
+    ] {
+        let none = SaveContinuation::None;
+        let task = app.queue_native_save(i, path, version, purpose, none, true, false);
+        app.drive_headless_task(task).unwrap();
+        assert_eq!(app.active_modal, Some(ModalKind::ConversionLoss));
+        let losses = &app.save_warnings.conversion_losses;
+        assert!(losses.iter().any(|loss| loss.contains("AECC_ALIGNMENT")), "{losses:?}");
+        assert!(app.tabs[i].dirty);
+    }
+    assert_eq!(std::fs::read(&drawing).unwrap(), before);
+    assert!(!copy.exists());
+
+    let request = serde_json::json!({ "path": copy.to_string_lossy() });
+    let refused = app.save_verified_request(&request).unwrap_err();
+    assert_eq!(refused["code"], "lossy_conversion_not_acknowledged", "{refused}");
+    assert!(!copy.exists());
+
+    let task = app.on_conversion_loss_proceed();
+    app.drive_headless_task(task).unwrap();
+    assert!(copy.exists());
+
+    let scripted = scratch.0.join("scripted.dxf");
+    let line = format!("SAVEAS DXF {}", scripted.display());
+    app.automation_op(&serde_json::json!({ "op": "run", "cmd": line }).to_string());
+    assert!(scripted.exists());
+    let said = app.command_line.history_plain_text();
+    assert!(said.contains("scripted.dxf would lose 1 AECC_ALIGNMENT object(s)"), "{said}");
+
+    let source = scratch.0.join("source.dwg");
+    crate::io::save(&app.tabs[i].scene.session.document, &source).unwrap();
+    let exported = scratch.0.join("exported.dxf");
+    let export = |allow| crate::app::automation::export_headless(&source, &exported, None, allow);
+    assert_eq!(export(false), 3);
+    assert!(!exported.exists());
+    assert_eq!(export(true), 0);
+    assert!(exported.exists());
+}
+
 /// An alignment is a DWG object: neither IFCCAD nor DXF can store it.
 #[test]
 fn a_recovery_copy_keeps_what_the_format_of_the_drawing_cannot() {
@@ -183,22 +254,7 @@ fn a_recovery_copy_keeps_what_the_format_of_the_drawing_cannot() {
         app.drive_headless_task(task).unwrap();
         let i = app.active_tab;
         assert_eq!(app.tabs[i].current_path.as_deref(), Some(drawing.as_path()));
-        let line = app.tabs[i].scene.add_entity(document::EntityType::LwPolyline(
-            document::entities::LwPolyline::from_points(vec![
-                document::types::Vector2::new(0.0, 0.0),
-                document::types::Vector2::new(100.0, 0.0),
-                document::types::Vector2::new(100.0, 80.0),
-            ]),
-        ));
-        let request = crate::modules::surface::command::SurfaceRequest {
-            command: "CREATEALIGNMENT",
-            objects: [vec![line], Vec::new(), Vec::new()],
-            values: std::collections::HashMap::from([("radius", 20.0)]),
-            ..Default::default()
-        };
-        app.civil(i, &request).unwrap();
-        assert_eq!(alignments(&app), 1);
-        app.tabs[i].dirty = true;
+        add_alignment(&mut app);
 
         let copy = app.autosave_target(i);
         let autosaved = autosave(&mut app);

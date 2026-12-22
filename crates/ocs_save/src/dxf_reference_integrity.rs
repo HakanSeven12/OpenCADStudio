@@ -96,24 +96,26 @@ fn dxf_skips_object(object: &ObjectType, doc: &Document) -> bool {
     }
 }
 
-/// Whether a DXF file holds every record of `doc` as it is. One kept only as
-/// DWG bytes has no DXF groups: at most its picture is written.
-pub fn dxf_holds_all(doc: &Document) -> bool {
-    fn groups<T>(codes: &Option<Vec<T>>) -> bool {
-        codes.as_ref().is_some_and(|codes| !codes.is_empty())
+/// The type of every record of `doc` that a DXF file cannot hold: one kept
+/// only as DWG bytes has no DXF groups, so at most its picture is written.
+pub fn records_lost_in_dxf(doc: &Document) -> Vec<&str> {
+    fn lost<'a, T>(name: &'a str, codes: &Option<Vec<T>>) -> Option<&'a str> {
+        codes.as_ref().is_none_or(|codes| codes.is_empty()).then_some(name)
     }
-    doc.entities().all(|entity| match entity {
-        EntityType::Unknown(entity) => groups(&entity.raw_dxf_codes),
+    let entities = doc.entities().filter_map(|entity| match entity {
+        EntityType::Unknown(entity) => lost(&entity.dxf_name, &entity.raw_dxf_codes),
         EntityType::Extended(entity) => match &entity.data {
-            ExtendedEntityData::Arch(arch) => groups(&arch.raw_dxf_codes),
-            _ => true,
+            ExtendedEntityData::Arch(arch) => lost(&arch.dxf_name, &arch.raw_dxf_codes),
+            _ => None,
         },
-        _ => true,
-    }) && doc.objects.values().all(|object| match object {
-        ObjectType::Unknown { raw_dxf_codes, .. } => groups(raw_dxf_codes),
-        ObjectType::Arch(arch) => groups(&arch.raw_dxf_codes),
-        _ => true,
-    })
+        _ => None,
+    });
+    let objects = doc.objects.values().filter_map(|object| match object {
+        ObjectType::Unknown { type_name, raw_dxf_codes, .. } => lost(type_name, raw_dxf_codes),
+        ObjectType::Arch(arch) => lost(&arch.dxf_name, &arch.raw_dxf_codes),
+        _ => None,
+    });
+    entities.chain(objects).collect()
 }
 
 /// Whether a DWG file of `version` holds every record of `doc`.

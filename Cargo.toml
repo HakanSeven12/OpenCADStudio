@@ -252,6 +252,11 @@ iced_winit = { git = "https://github.com/HakanSeven12/iced.git", rev = "8c1edda4
 [patch."https://github.com/iced-rs/winit.git"]
 winit = { git = "https://github.com/HakanSeven12/winit.git", rev = "48d1aeecf3676a714404ce52f548bf4be821ddc4" }
 
+# Temporary: the codec commit that creates the grading tools settings
+# (hakanaktt/acadrust#1643); drop once the document pin includes it.
+[patch."https://github.com/hakanaktt/acadrust.git"]
+acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "04512bccf3aba61878600eb19504480a979e8d5b" }
+
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 mimalloc = { version = "0.1", default-features = false, features = ["no_thp"] }

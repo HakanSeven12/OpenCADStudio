@@ -707,6 +707,7 @@ pub fn is_lisp_builtin(ident: &str) -> bool {
     if lower.starts_with("vl-")
         || lower.starts_with("vlax-")
         || lower.starts_with("vla-")
+        || lower.starts_with("vlr-")
         || lower.starts_with("acet-")
         || lower.starts_with("cad:")
         || lower.starts_with("oc-")
@@ -742,7 +743,11 @@ pub fn is_lisp_builtin(ident: &str) -> bool {
             | "boole" | "logand" | "logior" | "lsh" | "boundp" | "type"
             | "cvunit" | "acad_colordlg" | "acad_strlsort" | "menucmd" | "graphscr" | "textscr"
             | "textpage" | "redraw" | "grread" | "grdraw" | "grvecs" | "grclear" | "grtext"
-            | "vports" | "ver" | "vl-version" | "get_clipboard" | "set_clipboard"
+            | "vports" | "setview" | "getcname" | "findtrustedfile"
+            | "getpropertyvalue" | "setpropertyvalue" | "ispropertyreadonly" | "dumpallproperties"
+            | "menugroup" | "setfunhelp" | "help" | "acad_helpdlg"
+            | "alloc" | "expand" | "mem" | "vmon" | "ads" | "arxload" | "arxunload"
+            | "ver" | "vl-version" | "get_clipboard" | "set_clipboard"
             | "msgbox"
     )
 }

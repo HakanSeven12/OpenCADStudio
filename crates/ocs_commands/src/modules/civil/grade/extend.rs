@@ -94,6 +94,9 @@ pub struct ExtendedLine {
     /// How far the straight line between two chainages is from the true
     /// place. Nothing when the work was not tried between the chainages.
     pub deviation: Deviation,
+    /// What the work has to say about the line besides its gaps: corners
+    /// cut off, runs swallowed, joins whose two levels differ.
+    pub notes: Vec<String>,
 }
 
 /// How far the straight line between two chainages is from the true place.
@@ -522,6 +525,7 @@ pub fn extend(job: &Job<'_>) -> Result<Extended, Error> {
             pieces: std::mem::take(&mut work.pieces),
             gaps: std::mem::take(&mut work.gaps),
             deviation,
+            notes: Vec::new(),
         });
     }
     Ok(Extended {

@@ -29,7 +29,7 @@ fn run(start: &String3d, closed: bool, side: Side, grade: f64, distance: f64, sp
         right_name: Some("R".into()),
         grade_settings: GradeSettings { min_offset_gap: 0.01 },
     };
-    extend_along_start(&job, closed).expect("the work is done")
+    extend_along_start(&job, closed, Corners::default()).expect("the work is done")
 }
 
 fn points(line: &ExtendedLine) -> Vec<GradePoint> {
@@ -299,3 +299,4 @@ fn made_up_lines_worked_out_a_second_way() {
     }
     assert!(corners_seen > 300);
 }
+

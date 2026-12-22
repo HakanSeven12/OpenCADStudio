@@ -30,7 +30,7 @@ pub mod strip;
 pub mod table;
 pub mod target;
 
-pub use baseline::{extend_along_start, turned_round, StringLine};
+pub use baseline::{extend_along_start, turned_round, Corners, StringLine};
 pub use batter::{batter, Battered, BatterPiece, BatterPoint};
 /// The surface and the batter slopes, as the batter takes them.
 pub use ocs_tin::{Batter as BatterSlopes, Tin};
@@ -64,6 +64,8 @@ mod test_common;
 mod baseline_tests;
 #[cfg(test)]
 mod checking_tests;
+#[cfg(test)]
+mod corner_tests;
 #[cfg(test)]
 mod edges_tests;
 #[cfg(test)]

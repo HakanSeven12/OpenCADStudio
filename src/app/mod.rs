@@ -4079,7 +4079,11 @@ impl OpenCADStudio {
             app.rebuild_ribbon_modules();
         }
         crate::sys::startup_times::mark("App::new: done");
-        app.lifecycle.last_saved_config = Some(app.current_config());
+        // Plugin panels numbered just now are not in the file yet: without
+        // them here, the next settings check writes them.
+        let mut on_disk = app.current_config();
+        on_disk.dock.plugin_panels = app.dock_ui.dock.plugin_panels.clone();
+        app.lifecycle.last_saved_config = Some(on_disk);
         app.sync_ribbon_layers();
         app
     }

@@ -869,7 +869,7 @@ impl OpenCADStudio {
 
     /// The layer `name` (made when missing, as the application makes the
     /// object layer); `false` when it cannot be made.
-    pub(super) fn ensure_layer(&mut self, i: usize, name: &str) -> bool {
+    pub(in crate::app) fn ensure_layer(&mut self, i: usize, name: &str) -> bool {
         let doc = &mut self.tabs[i].scene.session.document;
         if doc.layers.get(name).is_some() {
             return true;

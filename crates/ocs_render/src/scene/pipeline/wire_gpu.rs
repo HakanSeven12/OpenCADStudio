@@ -586,7 +586,7 @@ pub fn block_const_bind_group_layout(
 /// finite segment). Pulled out so both the single-wire and batched paths share
 /// the same emission logic, and so the batched path can `par_iter` across
 /// wires on cold open.
-fn pack_color(color: [f32; 4]) -> [u8; 4] {
+pub(super) fn pack_color(color: [f32; 4]) -> [u8; 4] {
     [
         (color[0].clamp(0.0, 1.0) * 255.0 + 0.5) as u8,
         (color[1].clamp(0.0, 1.0) * 255.0 + 0.5) as u8,

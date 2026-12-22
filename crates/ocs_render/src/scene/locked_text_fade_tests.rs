@@ -134,6 +134,7 @@ fn a_viewport_fades_the_text_of_a_reference_on_a_locked_layer_once() {
     scene.bump_geometry();
     let colours: Vec<[f32; 3]> = scene
         .model_wires_for_viewport_arc(viewport, 0.0)
+        .wires
         .iter()
         .flat_map(|wire| wire.text_verts.iter())
         .map(|vertex| [vertex.color[0], vertex.color[1], vertex.color[2]])

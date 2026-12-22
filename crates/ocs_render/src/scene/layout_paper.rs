@@ -319,7 +319,7 @@ impl Scene {
             original_block_edit: Option<Handle>,
             original_camera: Camera,
             original_camera_generation: u64,
-            original_wire_cache: Option<((u64, u64), u64, Arc<Vec<WireModel>>)>,
+            original_wire_cache: Option<((u64, u64), u64, WireSet)>,
             original_last_model_wire_gen: u64,
             original_prune_floor: usize,
             original_ps_linetype_scaling: bool,

@@ -233,6 +233,7 @@ mod dynamic;
 pub(in crate::app) mod file;
 pub(super) mod files_palette;
 mod graphic_attributes;
+mod grip_arc_dims;
 mod grip_dims;
 mod interface_settings;
 mod layout_list_keys;
@@ -258,6 +259,8 @@ pub(in crate::app) use plugin_grips::SETTLE_WATCHDOG;
 mod document_delta_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod selection_cycle_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod grip_arc_dims_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod grip_dims_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -808,6 +811,7 @@ impl OpenCADStudio {
     }
 
     /// The revision the selection of `tab_id` was last announced with.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn selection_revision(&self, tab_id: u64) -> u64 {
         let revisions = &self.selection_ui.selection_revision_by_tab;
         revisions.get(&tab_id).copied().unwrap_or(0)
@@ -976,6 +980,7 @@ impl OpenCADStudio {
         });
         let list_before = self.panel_list_with_keys();
         let mut task = self.update_message(msg);
+        self.settle_tool_palette_layer();
         self.settle_panel_list_keys(list_before);
         // The 2D lock (PLANLOCK) checks the view once the message is handled.
         self.enforce_plan_lock();
@@ -1083,6 +1088,9 @@ impl OpenCADStudio {
         // The Text Editor tab follows the in-place text editor, the Hatch
         // tab the running hatch command.
         if !pointer_motion {
+            // The Layout tab comes first: the tabs a selection or an editor
+            // opens go over it.
+            self.sync_layout_tab(testing || block_editing);
             self.sync_text_editor_ribbon();
             self.sync_hatch_ribbon();
             // The Image tab follows a selection of raster images only.

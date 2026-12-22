@@ -332,7 +332,7 @@ fn main() {
         let start = Instant::now();
         let wires = scene.model_tile_wires_arc(0, black_box(&cam), 1.0, 1.0);
         wires_samples.push(start.elapsed().as_nanos() as u64);
-        let stub_count = wires.iter().filter(|w| w.stub().is_some()).count();
+        let stub_count = wires.wires.iter().filter(|w| w.stub().is_some()).count();
         assert!(stub_count > 0, "expected instanced stubs in wires-build");
         if let Some(prev) = expected_total_wires {
             assert_eq!(wires.len(), prev);

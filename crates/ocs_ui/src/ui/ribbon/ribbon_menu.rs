@@ -249,7 +249,7 @@ impl Ribbon {
         let tabs: Vec<_> = self
             .modules
             .iter()
-            .filter(|module| !matches!(module.id(), "layout" | "block_editor"))
+            .filter(|module| module.id() != "block_editor")
             .map(|module| (module, !self.layout.hidden_tabs.contains(module.id())))
             .collect();
         let shown = tabs.iter().filter(|(_, shown)| *shown).count();

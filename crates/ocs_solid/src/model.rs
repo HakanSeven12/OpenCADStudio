@@ -474,6 +474,37 @@ mod tests {
     }
 
     #[test]
+    fn hidden_lines_are_the_same_on_one_thread_and_on_many() {
+        use solidcore_ops::hlr;
+        use solidcore_record::Vec3;
+        // A strip 100 wide and 4 thick wound once round a 600 column, in flat facets.
+        let steps = 48;
+        let ring = |k: usize| {
+            let turn = k as f64 / steps as f64;
+            let (sin, cos) = (turn * std::f64::consts::TAU).sin_cos();
+            [(300.0, -50.0), (300.0, 50.0), (296.0, 50.0), (296.0, -50.0)].map(|(r, w)| [r * cos, r * sin, 2600.0 * turn + w])
+        };
+        let vertices: Vec<[f64; 3]> = (0..=steps).flat_map(ring).collect();
+        let mut faces = vec![vec![3, 2, 1, 0], (0..4).map(|j| steps * 4 + j).collect()];
+        for k in 0..steps {
+            for j in 0..4 {
+                let (a, b) = (k * 4 + j, k * 4 + (j + 1) % 4);
+                faces.extend([vec![a, b, b + 4], vec![a, b + 4, a + 4]]);
+            }
+        }
+        let strip = faceted_solid(&vertices, &faces).unwrap();
+        let v = |x, y, z| Vec3 { x, y, z };
+        let opts = hlr::Options { threads: 4, ..hlr::Options::default() };
+        let defs = [hlr::prepare(&strip, &opts).unwrap()];
+        let scene = [hlr::Placement { body: 0, rotation: [v(1.0, 0.0, 0.0), v(0.0, 1.0, 0.0), v(0.0, 0.0, 1.0)], translation: v(0.0, 0.0, 0.0) }];
+        let view = hlr::View::new(v(1.0, 1.0, -1.0), v(0.0, 0.0, 1.0)).unwrap();
+        let one = hlr::hidden_lines(&defs, &scene, &view, &opts, &|| false).unwrap();
+        let many = hlr::hidden_lines_on(&defs, &scene, &view, &opts, &|| false, &HlrWorkers).unwrap();
+        assert!(one.lines.len() > 500);
+        assert_eq!(format!("{:?}", one.lines), format!("{:?}", many.lines));
+    }
+
+    #[test]
     fn a_projected_view_splits_seen_and_hidden_edges() {
         let front = ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]);
         // A plain box seen square on: every edge at the back lies under one at the front.
@@ -783,6 +814,34 @@ pub struct ProjectedView {
     pub hidden: Vec<(r::Curve, [f64; 2])>,
 }
 
+/// The threads the hidden-line kernel shares its visibility rays between: a faceted body of
+/// thousands of faces casts hundreds of thousands. The drawing is the same on any number.
+struct HlrWorkers;
+
+impl solidcore_ops::hlr::Workers for HlrWorkers {
+    #[cfg(not(target_arch = "wasm32"))]
+    fn run(&self, count: usize, work: &(dyn Fn() + Sync)) -> bool {
+        std::thread::scope(|scope| {
+            let started: Vec<_> = (0..count)
+                .filter_map(|_| std::thread::Builder::new().name("ocs-hidden-lines".into()).spawn_scoped(scope, work).ok())
+                .collect();
+            let ran = !started.is_empty();
+            // Joined here, so a panic in one is caught and not passed on: the kernel sees its
+            // missing results and fails the drawing.
+            for thread in started {
+                let _ = thread.join();
+            }
+            ran
+        })
+    }
+
+    /// The browser starts no threads: the kernel does the work on the calling one.
+    #[cfg(target_arch = "wasm32")]
+    fn run(&self, _count: usize, _work: &(dyn Fn() + Sync)) -> bool {
+        false
+    }
+}
+
 /// The edges and silhouettes of `breps` seen along `sight`, split into the visible and the
 /// hidden pieces, drawn flat on screen axes `x` and `y` (z = 0). A hidden piece that lies on a
 /// visible one is left out (hidden lines never show through visible ones).
@@ -796,7 +855,7 @@ pub fn projected_view(breps: &[Brep], x: [f64; 3], y: [f64; 3], sight: [f64; 3])
         .map(|body| hlr::Placement { body, rotation: [v([1.0, 0.0, 0.0]), v([0.0, 1.0, 0.0]), v([0.0, 0.0, 1.0])], translation: v([0.0; 3]) })
         .collect();
     let view = hlr::View { x: v(x), y: v(y), d: v(sight) };
-    let drawing = hlr::hidden_lines(&defs, &scene, &view, &opts, &|| false).map_err(|e| format!("{e:?}"))?;
+    let drawing = hlr::hidden_lines_on(&defs, &scene, &view, &opts, &|| false, &HlrWorkers).map_err(|e| format!("{e:?}"))?;
     let flat = |p: solidcore_record::Vec2| [p.x, p.y, 0.0];
     let ends = |n: usize| [vec![0.0; n + 1], vec![1.0; n + 1]].concat();
     let mut out = ProjectedView::default();

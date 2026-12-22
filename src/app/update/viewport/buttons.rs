@@ -357,10 +357,16 @@ impl OpenCADStudio {
                     (cam.view_proj_rte(bounds), cam.eye())
                 }
             };
-            let wires = self.tabs[i].scene.hit_test_wires();
+            let wires = self.tabs[i].scene.hit_test_wires().near(
+                self.cursor_model_point(i, &edit_cam, p, bounds),
+                crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box) * 2.0,
+                view_rot,
+                eye,
+                bounds,
+            );
             let hit = scene::pick::hit_test::click_hit(
                 p,
-                &*wires,
+                &wires,
                 view_rot,
                 eye,
                 bounds,
@@ -582,10 +588,16 @@ impl OpenCADStudio {
                 let cam = self.tabs[i].scene.view_state.camera.borrow();
                 (cam.view_proj_rte(bounds), cam.eye())
             };
-            let wires = self.tabs[i].scene.hit_test_wires();
+            let wires = self.tabs[i].scene.hit_test_wires().near(
+                self.cursor_model_point(i, &None, p, bounds),
+                crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box) * 2.0,
+                view_rot,
+                eye,
+                bounds,
+            );
             let url = scene::pick::hit_test::click_hit(
                 p,
-                &*wires,
+                &wires,
                 view_rot,
                 eye,
                 bounds,
@@ -618,10 +630,16 @@ impl OpenCADStudio {
                 let cam = self.tabs[i].scene.view_state.camera.borrow();
                 (cam.view_proj_rte(bounds), cam.eye())
             };
-            let wires = self.tabs[i].scene.hit_test_wires();
+            let wires = self.tabs[i].scene.hit_test_wires().near(
+                self.cursor_model_point(i, &None, p, bounds),
+                crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box) * 2.0,
+                view_rot,
+                eye,
+                bounds,
+            );
             let hit = scene::pick::hit_test::click_hit(
                 p,
-                &*wires,
+                &wires,
                 view_rot,
                 eye,
                 bounds,
@@ -1249,7 +1267,7 @@ impl OpenCADStudio {
                 let click_wire_count = all_wires.len();
                 let click_query_started = crate::perf::enabled().then(Instant::now);
                 let snap_candidates = if skips_snap {
-                    scene::pick::interaction_index::InteractionCandidates::pending(all_wires)
+                    scene::pick::interaction_index::InteractionCandidates::pending(all_wires.wires)
                 } else {
                     self.tabs[i].scene.interaction_candidates_near(
                         all_wires,

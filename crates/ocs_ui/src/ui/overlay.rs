@@ -6128,10 +6128,15 @@ impl DynInputCanvas {
 
         // ── Guide geometry ──
         match self.guide {
-            DynGuide::Polar | DynGuide::PolarDim => {
+            DynGuide::Polar | DynGuide::PolarDim | DynGuide::ArcDim => {
                 // A hot grip's guide draws what its boxes measure.
-                let dimensioned = self.guide == DynGuide::PolarDim;
-                if dimensioned && (self.shows(DynRole::Distance) || self.shows(DynRole::LengthChange))
+                let dimensioned = self.guide != DynGuide::Polar;
+                if self.guide == DynGuide::ArcDim && self.shows(DynRole::Radius) {
+                    let radius = canvas::Path::line(base, cursor);
+                    frame.stroke(&radius, Self::dotted(theme));
+                }
+                if self.guide == DynGuide::PolarDim
+                    && (self.shows(DynRole::Distance) || self.shows(DynRole::LengthChange))
                 {
                     let dim = canvas::Path::new(|p| {
                         p.move_to(base);

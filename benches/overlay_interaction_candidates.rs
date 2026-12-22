@@ -136,13 +136,13 @@ fn main() {
         "resident set carries every line"
     );
     let key = scene
-        .interaction_index_build_key(&wires, BOUNDS.height)
+        .interaction_index_build_key(&wires.wires, BOUNDS.height)
         .expect("a fresh large resident source needs its index");
-    let index = Arc::new(InteractionIndex::build(&wires));
+    let index = Arc::new(InteractionIndex::build(&wires.wires));
     assert!(scene.install_prepared_interaction_index(
         key.0,
         key.1,
-        Arc::downgrade(&wires),
+        Arc::downgrade(&wires.wires),
         Arc::clone(&index),
     ));
 
@@ -157,7 +157,7 @@ fn main() {
     let view_rot = Mat4::IDENTITY;
     let eye = DVec3::ZERO;
     let pre_edit = scene.interaction_hover_candidates_near(
-        Arc::clone(&wires),
+        Arc::clone(&wires.wires),
         cursor,
         view_rot,
         eye,
@@ -186,7 +186,7 @@ fn main() {
     let resident = scene.hit_test_wires();
     assert!(
         scene
-            .interaction_index_build_key(&resident, BOUNDS.height)
+            .interaction_index_build_key(&resident.wires, BOUNDS.height)
             .is_none(),
         "the post-edit steady state must keep scheduling no rebuild"
     );
@@ -197,7 +197,7 @@ fn main() {
     // count, so the digest cannot move.
     let resident = scene.hit_test_wires();
     let overlay = scene.interaction_hover_candidates_near(
-        Arc::clone(&resident),
+        Arc::clone(&resident.wires),
         cursor,
         view_rot,
         eye,
@@ -215,7 +215,7 @@ fn main() {
     let pick_median = measure("hover pick  ", || {
         let wires = scene.hit_test_wires();
         let candidates = scene.interaction_hover_candidates_near(
-            Arc::clone(&wires),
+            Arc::clone(&wires.wires),
             black_box(cursor),
             black_box(view_rot),
             black_box(eye),
@@ -227,7 +227,7 @@ fn main() {
     let snap_median = measure("snap (full) ", || {
         let wires = scene.hit_test_wires();
         let candidates = scene.interaction_candidates_near(
-            Arc::clone(&wires),
+            Arc::clone(&wires.wires),
             black_box(cursor),
             black_box(view_rot),
             black_box(eye),

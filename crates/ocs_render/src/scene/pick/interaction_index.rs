@@ -2402,6 +2402,42 @@ impl InteractionCandidates {
         }
     }
 
+    /// These candidates and `points`, the wires of plain points near the
+    /// query, after them. Block copies must be expanded already: the points
+    /// need not go through that.
+    pub fn with_points(mut self, points: Vec<WireModel>) -> Self {
+        if points.is_empty() {
+            return self;
+        }
+        let first = self.wires.slot_count() as u32;
+        if let Some(indices) = &mut self.wire_indices {
+            indices.extend(first..first + points.len() as u32);
+        }
+        for (slot, wire) in (first..).zip(&points) {
+            // A glyph of a relative size is tested whole, by its marker.
+            if let Some(segments) = self.segments.as_mut().filter(|_| wire.point_marker.is_none()) {
+                let drawn = |index: usize| wire.points[index][0].is_finite();
+                segments.extend(
+                    (1..wire.points.len())
+                        .filter(|&end| drawn(end - 1) && drawn(end))
+                        .map(|end| SegmentRef { wire: slot, start: end as u32 - 1 }),
+                );
+            }
+            if let Some(snap_points) = &mut self.snap_points {
+                snap_points.extend(
+                    (0..wire.snap_point_count() as u32)
+                        .map(|index| SnapPointRef { wire: slot, index }),
+                );
+            }
+        }
+        let points = Arc::new(points);
+        self.wires = CandidateWires::Shared(Arc::new(match &self.wires {
+            CandidateWires::Snapshot(wires) => SharedWireRuns::joined(Arc::clone(wires), points),
+            CandidateWires::Shared(runs) => runs.followed_by(points),
+        }));
+        self
+    }
+
     /// Like [`Self::all`], but records the region the caller is about to
     /// hit-test so the stub expansion can skip leaves outside it.
     ///
@@ -2441,6 +2477,13 @@ impl InteractionCandidates {
 
     pub fn is_indexed(&self) -> bool {
         self.wire_indices.is_some()
+    }
+
+    /// Whether these stand in for an index that is still being built. Every
+    /// answered query names its region; points found near the cursor may be
+    /// here already.
+    pub fn is_pending(&self) -> bool {
+        self.is_indexed() && self.query_aabb().is_none() && self.screen_query().is_none()
     }
 
     pub fn iter(&self) -> WireIter<'_> {

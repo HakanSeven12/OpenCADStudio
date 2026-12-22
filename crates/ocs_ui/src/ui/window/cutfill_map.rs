@@ -40,7 +40,10 @@ pub struct State {
     pub boundary: Option<u64>,
     pub name: String,
     pub shift: String,
+    /// The tolerance up (above the zero), and both ways when `same_both`.
     pub tolerance: String,
+    pub tolerance_down: String,
+    pub same_both: bool,
     /// Flat colour bands rather than the fade.
     pub stepped: bool,
     pub step: String,
@@ -97,6 +100,8 @@ impl Default for State {
             name: empty(),
             shift: empty(),
             tolerance: empty(),
+            tolerance_down: empty(),
+            same_both: true,
             stepped: false,
             step: empty(),
             limits: empty(),
@@ -144,6 +149,8 @@ pub enum CutFillMsg {
     Name(String),
     Shift(String),
     Tolerance(String),
+    ToleranceDown(String),
+    SameBoth(bool),
     Stepped(bool),
     Step(String),
     Limits(String),
@@ -189,6 +196,8 @@ impl State {
             M::Name(v) => self.name = v,
             M::Shift(v) => self.shift = v,
             M::Tolerance(v) => self.tolerance = v,
+            M::ToleranceDown(v) => self.tolerance_down = v,
+            M::SameBoth(v) => self.same_both = v,
             M::Stepped(v) => self.stepped = v,
             M::Step(v) => self.step = v,
             M::Limits(v) => self.limits = v,
@@ -230,7 +239,7 @@ impl State {
         }
         self.millimetres = millimetres;
         let factor = if millimetres { 1000.0 } else { 0.001 };
-        for field in [&mut self.shift, &mut self.tolerance, &mut self.step, &mut self.limits, &mut self.fill_limits, &mut self.contour_every, &mut self.contour_values] {
+        for field in [&mut self.shift, &mut self.tolerance, &mut self.tolerance_down, &mut self.step, &mut self.limits, &mut self.fill_limits, &mut self.contour_every, &mut self.contour_values] {
             *field = scaled(field, factor, ", ");
         }
     }
@@ -265,7 +274,12 @@ impl State {
         let factor = if self.millimetres { 0.001 } else { 1.0 } / self.metres_per_unit;
         let difference = |v: &str| scaled(v, factor, ",");
         add("SHIFT", &difference(&self.shift));
-        add("TOLERANCE", &difference(&self.tolerance));
+        if self.same_both {
+            add("TOLERANCE", &difference(&self.tolerance));
+        } else if !(self.tolerance.trim().is_empty() && self.tolerance_down.trim().is_empty()) {
+            let or_zero = |v: &str| if v.trim().is_empty() { "0".to_string() } else { difference(v) };
+            add("TOLERANCE", &format!("{},{}", or_zero(&self.tolerance), or_zero(&self.tolerance_down)));
+        }
         if self.stepped {
             if self.listed() {
                 if self.same_for_fill {
@@ -391,6 +405,11 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
         let input = text_input(placeholder, value).on_input_maybe(state.stepped.then_some(move |v| msg(on(v)))).padding([4, 8]).size(12).width(220);
         row![text(format!("{} ({unit})", t!(name))).size(12).width(130), input].spacing(8).align_y(iced::Center)
     };
+    // The tolerance down opens only when it is its own.
+    let tolerance_down = {
+        let input = text_input("", &state.tolerance_down).on_input_maybe((!state.same_both).then_some(|v| msg(M::ToleranceDown(v)))).padding([4, 8]).size(12).width(220);
+        row![text(format!("{} ({unit})", t!("Tolerance down"))).size(12).width(130), input].spacing(8).align_y(iced::Center)
+    };
     // The fill limits open only when they are their own.
     let fill_limits = {
         let open = state.stepped && !state.same_for_fill;
@@ -431,7 +450,9 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
         .align_y(iced::Center),
         line("Name", "", &state.name, M::Name),
         difference("Milling depth", "", &state.shift, M::Shift),
-        difference("Tolerance (green)", "", &state.tolerance, M::Tolerance),
+        difference("Tolerance up", "", &state.tolerance, M::Tolerance),
+        tolerance_down,
+        tick(state.same_both, "Same both ways", M::SameBoth),
         tick(state.stepped, "Stepped colors", M::Stepped),
         color("Step every", if state.millimetres { "100" } else { "0.1" }, &state.step, M::Step),
         color("Cut limits", if state.millimetres { "20, 50, 200" } else { "0.02, 0.05, 0.2" }, &state.limits, M::Limits),
@@ -624,6 +645,27 @@ mod tests {
     }
 
     #[test]
+    fn the_tolerance_has_one_value_or_one_up_and_one_down() {
+        let mut s = State { from: Some("Ground".into()), to: Some("Design".into()), ..panel() };
+        let of = |s: &State| s.request().map(|r| (r.tolerance_up, r.tolerance_down));
+        s.update(CutFillMsg::Millimetres(true));
+        s.update(CutFillMsg::Tolerance("10".into()));
+        s.update(CutFillMsg::ToleranceDown("-20".into()));
+        // Ticked, the one value counts both ways.
+        assert_eq!(of(&s).unwrap(), (0.01, 0.01));
+        s.update(CutFillMsg::SameBoth(false));
+        assert_eq!(of(&s).unwrap(), (0.01, 0.02));
+        s.update(CutFillMsg::Millimetres(false));
+        assert_eq!((s.tolerance.as_str(), s.tolerance_down.as_str()), ("0.01", "-0.02"));
+        s.update(CutFillMsg::Millimetres(true));
+        assert_eq!((s.tolerance.as_str(), s.tolerance_down.as_str()), ("10", "-20"));
+        s.update(CutFillMsg::Tolerance(String::new()));
+        assert_eq!(of(&s).unwrap(), (0.0, 0.02));
+        s.update(CutFillMsg::Tolerance("-10".into()));
+        assert!(of(&s).unwrap_err().contains("tolerance up"));
+    }
+
+    #[test]
     fn switching_the_display_units_converts_the_typed_differences() {
         let mut s = typed();
         let metres = s.request().unwrap();
@@ -647,7 +689,7 @@ mod tests {
         for millimetres in [false, true] {
             s.update(CutFillMsg::Millimetres(millimetres));
             let r = s.request().unwrap();
-            assert_eq!((r.shift, r.tolerance, r.cut_limits, r.contour_every), (50.0, 7.0, vec![50.0, 100.0, 350.0], Some(100.0)));
+            assert_eq!((r.shift, r.tolerance_down, r.cut_limits, r.contour_every), (50.0, 7.0, vec![50.0, 100.0, 350.0], Some(100.0)));
             assert_eq!((r.grid, r.height), (Some((5.0, 5.0)), Some(0.5)));
         }
         // What is not a number is left for the command to refuse.

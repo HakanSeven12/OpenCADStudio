@@ -17,7 +17,7 @@ fn a_line_is_read() {
 fn what_is_not_typed_is_not_drawn() {
     let r = parse("CUTFILLMAP FROM a TO b").unwrap();
     assert_eq!(r.map_name(), "b - a");
-    assert_eq!((r.grid, r.road.is_none(), r.contour_every, r.tolerance, r.shift), (None, true, None, 0.0, 0.0));
+    assert_eq!((r.grid, r.road.is_none(), r.contour_every, r.tolerance_up + r.tolerance_down, r.shift), (None, true, None, 0.0, 0.0));
     assert!(r.cut_limits.is_empty() && r.contour_values.is_empty());
 }
 
@@ -91,7 +91,7 @@ fn no_text_of_a_map_lies_on_another() {
         "CUTFILLMAP FROM a TO b ALIGNMENT r CHAINAGE 10 OFFSETS -5,0,5,15 HEIGHT 1 CONTOUREVERY 0.1 LEVELS YES",
         "CUTFILLMAP FROM a TO b HEIGHT 2 CONTOUREVERY 0.02 LIMITS 0.1,0.2",
         "CUTFILLMAP FROM a TO b GRID 10 HEIGHT 1 CONTOUREVERY 0.1 UNCOLOURED BOTH",
-        "CUTFILLMAP FROM a TO b HEIGHT 1 TOLERANCE 0.02 LIMITS 0.1 UNCOLOURED FILL",
+        "CUTFILLMAP FROM a TO b HEIGHT 1 CONTOUREVERY 0.1 TOLERANCE 0.02 LIMITS 0.1 UNCOLOURED FILL",
     ] {
         let r = parse(line).unwrap();
         let measured = Measured::new(square(&slope), square(&|_, _| 10.0), square(&|x, y| 10.0 + slope(x, y)), 1.0, 0.0).unwrap();
@@ -282,6 +282,58 @@ fn a_side_left_uncolored_keeps_its_rows_labels_and_volumes() {
         measured.range = (-0.4, 0.4);
         // No range of the surface reaches past the tolerance on the fill side.
         let ranges = colour_ranges(&r, &measured, &bands(&r, measured.range, 1.0).unwrap());
-        assert!(!ranges.is_empty() && ranges.iter().all(|g| g.2 <= r.tolerance + 1e-5), "{ranges:?}");
+        assert!(!ranges.is_empty() && ranges.iter().all(|g| g.2 <= r.tolerance_up + 1e-5), "{ranges:?}");
     }
+}
+
+#[test]
+fn the_tolerance_may_differ_up_and_down() {
+    let of = |text: &str| parse(&format!("CUTFILLMAP FROM a TO b TOLERANCE {text}")).map(|r| (r.tolerance_up, r.tolerance_down));
+    assert_eq!(of("0.02").unwrap(), (0.02, 0.02));
+    assert_eq!(of("0.01,-0.02").unwrap(), (0.01, 0.02));
+    assert_eq!(of("+0.01,0.02").unwrap(), (0.01, 0.02));
+    assert!(of("-0.01,0.02").unwrap_err().contains("tolerance up"));
+    assert!(of("1,2,3").is_err() && of("-1").is_err());
+    // A value on either end belongs to the tolerance; a zero side has no band.
+    let classes = bands(&parse("CUTFILLMAP FROM a TO b TOLERANCE 0.01,0.02 CUTLIMITS 0.2").unwrap(), (-0.4, 0.4), 1.0).unwrap();
+    assert_eq!((classes.class_of(-0.02), classes.class_of(0.01), classes.class_of(-0.0201), classes.class_of(0.0101)), (2, 2, 1, 3));
+    // Limits lie beyond their own side's value, and the refusal says which.
+    let refused = |line: &str| bands(&parse(&format!("CUTFILLMAP FROM a TO b TOLERANCE 0.01,0.02 UNIT MM {line}")).unwrap(), (-0.4, 0.4), 1.0).unwrap_err();
+    assert_eq!(refused("CUTLIMITS 0.015"), "Cut limits must be bigger than the tolerance down of 20 mm.");
+    assert_eq!(refused("CUTLIMITS 0.2 FILLLIMITS 0.005"), "Fill limits must be bigger than the tolerance up of 10 mm.");
+    // Steps count from zero and each side starts at its own tolerance.
+    assert_eq!(edges("CUTFILLMAP FROM a TO b TOLERANCE 0.1,0.3 STEP 0.2", (-0.7, 0.7), 1.0).unwrap(), (vec![0.4, 0.6], vec![0.2, 0.4, 0.6]));
+}
+
+/// The slope is 0.02 m a metre from x = 20 on 40 m by 40 m, so a strip
+/// between two differences is as wide as they are apart over 0.02, and its
+/// volume is its area times their mean.
+#[test]
+fn an_uneven_tolerance_by_hand_in_every_row() {
+    let rows = |line: &str, unit: f64| -> (Vec<String>, Drawn) {
+        let u = |metres: f64| metres / unit;
+        let map = drawn(&line.replace("{a}", &u(0.01).to_string()).replace("{b}", &u(0.02).to_string()).replace("{c}", &u(0.2).to_string()).replace("{h}", &u(1.0).to_string()), unit);
+        let rows = written(&map, LAYER_LEGEND).into_iter().filter(|l| l.contains(" m2 ")).collect();
+        (rows, map)
+    };
+    for unit in [1.0, 0.001] {
+        // +10 / -20: green from x = 19 to 20.5, mean -5 mm on 60 m2.
+        let (mm, map) = rows("CUTFILLMAP FROM a TO b TOLERANCE {a},{b} CUTLIMITS {c} HEIGHT {h} UNIT MM", unit);
+        assert_eq!(mm, ["> +10   780.0 m2   159.90 m3", "-20 .. +10   60.0 m2   -0.30 m3", "-200 .. -20   360.0 m2   39.60 m3", "< -200   400.0 m2   120.00 m3"]);
+        let (m, _) = rows("CUTFILLMAP FROM a TO b TOLERANCE {a},{b} CUTLIMITS {c} HEIGHT {h} UNIT M", unit);
+        assert_eq!(m[1], "-0.020 .. +0.010   60.0 m2   -0.30 m3");
+        // The rows add up to the net: 159.9 - 0.3 - 39.6 - 120 = 0.
+        let t = map.quantities.totals;
+        let signed: f64 = map.quantities.classes.iter().map(|c| c.volume).sum();
+        assert!((signed - t.net()).abs() < 1e-6 && (t.cut_volume - 160.0).abs() < 1e-6 && (t.fill_volume - 160.0).abs() < 1e-6, "{signed} {t:?}");
+        // Up 0: no green above the zero; down 0: none below.
+        let (up, _) = rows("CUTFILLMAP FROM a TO b TOLERANCE 0,{b} CUTLIMITS {c} HEIGHT {h} UNIT MM", unit);
+        assert_eq!(up[..2], ["> 0   800.0 m2   160.00 m3", "-20 .. 0   40.0 m2   -0.40 m3"]);
+        let (down, _) = rows("CUTFILLMAP FROM a TO b TOLERANCE {b},0 CUTLIMITS {c} HEIGHT {h} UNIT MM", unit);
+        assert_eq!(down[..2], ["> +20   760.0 m2   159.60 m3", "0 .. +20   40.0 m2   +0.40 m3"]);
+    }
+    // A milling depth of 50 mm moves both ends with the zero: green is now
+    // x = 21.5 to 23, the same 60 m2 and net.
+    let (milled, _) = rows("CUTFILLMAP FROM a TO b SHIFT 0.05 TOLERANCE {a},{b} CUTLIMITS {c} HEIGHT {h} UNIT MM", 1.0);
+    assert_eq!(milled[1], "-20 .. +10   60.0 m2   -0.30 m3");
 }

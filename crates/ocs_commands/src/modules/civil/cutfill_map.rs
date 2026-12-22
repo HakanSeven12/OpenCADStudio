@@ -3,7 +3,7 @@
 //! difference labels and the legend.
 //!
 //! `CUTFILLMAP FROM "<surface>" TO "<surface>" [NAME "<name>"]
-//! [BOUNDARY <handle>] [SHIFT <d>] [TOLERANCE <d>] [LIMITS <l,l,..>]
+//! [BOUNDARY <handle>] [SHIFT <d>] [TOLERANCE <d>|<up>,<down>] [LIMITS <l,l,..>]
 //! [CUTLIMITS <l,..>] [FILLLIMITS <l,..>] [STEP <d>] [REDHIGH YES|NO]
 //! [UNCOLOURED CUT|FILL|BOTH|NONE]
 //! [CONTOUREVERY <d>] [CONTOURS <v,v,..>]
@@ -99,7 +99,9 @@ pub struct Request {
     pub name: Option<String>,
     pub boundary: Option<Handle>,
     pub shift: f64,
-    pub tolerance: f64,
+    /// How far within the tolerance reaches above the zero, and below it.
+    pub tolerance_up: f64,
+    pub tolerance_down: f64,
     pub cut_limits: Vec<f64>,
     pub fill_limits: Vec<f64>,
     /// Flat bands this far apart, counted from the zero; typed limits win.
@@ -136,7 +138,8 @@ impl Default for Request {
             name: None,
             boundary: None,
             shift: 0.0,
-            tolerance: 0.0,
+            tolerance_up: 0.0,
+            tolerance_down: 0.0,
             cut_limits: Vec::new(),
             fill_limits: Vec::new(),
             step: None,
@@ -242,7 +245,16 @@ pub fn parse(command_text: &str) -> Result<Request, String> {
             "NAME" => r.name = Some(value),
             "BOUNDARY" => r.boundary = Some(u64::from_str_radix(value.trim(), 16).map(Handle::new).map_err(|_| format!("BOUNDARY is an object's handle, not \"{value}\"."))?),
             "SHIFT" => r.shift = number(&key, &value)?,
-            "TOLERANCE" => r.tolerance = Some(number(&key, &value)?).filter(|v| *v >= 0.0).ok_or("TOLERANCE is not negative.")?,
+            "TOLERANCE" => {
+                (r.tolerance_up, r.tolerance_down) = match list(&key, &value)?[..] {
+                    [both] if both >= 0.0 => (both, both),
+                    [_] => return Err("TOLERANCE is not negative.".into()),
+                    // Down is below the zero: its minus may be typed.
+                    [up, down] if up >= 0.0 => (up, down.abs()),
+                    [_, _] => return Err("The tolerance up is above the zero: it takes a plus or no sign, not a minus.".into()),
+                    _ => return Err("TOLERANCE is one value, or up,down.".into()),
+                }
+            }
             "LIMITS" => {
                 r.cut_limits = limits(&key, &value, None)?;
                 r.fill_limits = r.cut_limits.clone();
@@ -310,12 +322,12 @@ pub fn parse(command_text: &str) -> Result<Request, String> {
     if r.from.is_empty() || r.to.is_empty() {
         return Err("FROM and TO name the two surfaces.".into());
     }
-    // A limit on the tolerance is the edge of its band already.
-    let beyond = |l: &&f64| (**l - r.tolerance).abs() > 1e-9;
-    if r.cut_limits.iter().chain(&r.fill_limits).any(|l| beyond(&l)) {
-        let tolerance = r.tolerance;
-        r.cut_limits.retain(|l| (l - tolerance).abs() > 1e-9);
-        r.fill_limits.retain(|l| (l - tolerance).abs() > 1e-9);
+    // A limit on its side's tolerance is the edge of the band already.
+    let (down, up) = (r.tolerance_down, r.tolerance_up);
+    let beyond = |l: &f64, tolerance: f64| (l - tolerance).abs() > 1e-9;
+    if r.cut_limits.iter().any(|l| beyond(l, down)) || r.fill_limits.iter().any(|l| beyond(l, up)) {
+        r.cut_limits.retain(|l| beyond(l, down));
+        r.fill_limits.retain(|l| beyond(l, up));
     }
     if r.cut_limits.len() > MOST_LIMITS || r.fill_limits.len() > MOST_LIMITS {
         return Err(format!("At most {MOST_LIMITS} limits on a side."));
@@ -403,10 +415,10 @@ pub fn cut_and_fill(tin: &Tin) -> (f64, f64) {
 
 /// The limits `step` apart, counted from the zero, past the tolerance and short
 /// of `most`, the largest difference on one `side`. The last band is open.
-fn stepped(r: &Request, step: f64, most: f64, side: &str, unit: f64) -> Result<Vec<f64>, String> {
+fn stepped(r: &Request, step: f64, most: f64, side: &str, tolerance: f64, unit: f64) -> Result<Vec<f64>, String> {
     // A millionth of a step: 0.6 by 0.2 is three bands, not four.
     let slack = step * 1e-6;
-    let first = ((r.tolerance + slack) / step).floor() + 1.0;
+    let first = ((tolerance + slack) / step).floor() + 1.0;
     let last = ((most - slack) / step).ceil() - 1.0;
     if !(last >= first) {
         return Ok(Vec::new());
@@ -435,21 +447,30 @@ fn stepped(r: &Request, step: f64, most: f64, side: &str, unit: f64) -> Result<V
 /// even steps to the largest difference on each side. `unit` is metres per
 /// drawing unit.
 pub fn bands(r: &Request, range: (f64, f64), unit: f64) -> Result<Bands, String> {
-    let steps = |most: f64| -> Vec<f64> {
-        let span = most - r.tolerance;
+    // Typed limits lie beyond their side's tolerance; said in the display units.
+    for (limits, tolerance, side, way) in [(&r.cut_limits, r.tolerance_down, "Cut", "down"), (&r.fill_limits, r.tolerance_up, "Fill", "up")] {
+        if limits.iter().any(|l| *l <= tolerance) {
+            let settings = r.text_settings(unit);
+            let shown = tolerance * unit * if r.millimetres { 1000.0 } else { 1.0 };
+            let shown = format!("{shown:.11e}").parse::<f64>().unwrap_or(shown);
+            return Err(format!("{side} limits must be bigger than the tolerance {way} of {shown} {}.", unit_name(&settings)));
+        }
+    }
+    let steps = |most: f64, tolerance: f64| -> Vec<f64> {
+        let span = most - tolerance;
         if !(span > 0.0) {
             return Vec::new();
         }
-        (1..=FADE_STEPS).map(|k| r.tolerance + span * k as f64 / FADE_STEPS as f64).collect()
+        (1..=FADE_STEPS).map(|k| tolerance + span * k as f64 / FADE_STEPS as f64).collect()
     };
     let (cut, fill) = match r.step {
         _ if r.listed() => (r.cut_limits.clone(), r.fill_limits.clone()),
-        Some(step) => (stepped(r, step, -range.0, "cut", unit)?, stepped(r, step, range.1, "fill", unit)?),
-        None => (steps(-range.0), steps(range.1)),
+        Some(step) => (stepped(r, step, -range.0, "cut", r.tolerance_down, unit)?, stepped(r, step, range.1, "fill", r.tolerance_up, unit)?),
+        None => (steps(-range.0, r.tolerance_down), steps(range.1, r.tolerance_up)),
     };
     // The library paints cut red and fill blue.
     let colours = if r.red_high { Colours::default().swapped() } else { Colours::default() };
-    Bands::with_colours(&cut, &fill, r.tolerance, colours).map_err(|e| e.message().to_string())
+    Bands::with_tolerances(&cut, &fill, r.tolerance_down, r.tolerance_up, colours).map_err(|e| e.message().to_string())
 }
 
 fn colour(c: Colour) -> Color {
@@ -794,7 +815,10 @@ fn legend(r: &Request, bands: &Bands, q: &Quantities, settings: &TextSettings, r
             };
             let measured = &q.classes[*k];
             let note = if plain { "   not colored" } else { "" };
-            line(bottom + height * 0.5, tx, format!("{limits}   {:.1} m2   {:.2} m3{note}", measured.area, measured.volume.abs()));
+            // Within the tolerance cut and fill add up: the net keeps its sign.
+            let net = class.side == Side::Within && measured.volume.abs() >= 0.005;
+            let volume = if net { format!("{:+.2}", measured.volume) } else { format!("{:.2}", measured.volume.abs()) };
+            line(bottom + height * 0.5, tx, format!("{limits}   {:.1} m2   {volume} m3{note}", measured.area));
         } else {
             let edge = if n == 0 {
                 Some(range.1)

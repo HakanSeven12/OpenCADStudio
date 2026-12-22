@@ -80,7 +80,7 @@ pub struct Class {
 /// The limits are the magnitudes of the differences, one list for the cut side
 /// and one for the fill side, each rising: 0.02, 0.05, 0.10 for instance.
 /// The tolerance is the one class in the middle that covers everything from
-/// -tolerance to +tolerance.
+/// -down to +up, which may differ.
 ///
 /// The classes run from the open cut end to the open fill end: the cut side
 /// mirrors the fill side, so with three limits on each side there are nine
@@ -90,7 +90,9 @@ pub struct Bands {
     classes: Vec<Class>,
     cut_limits: Vec<f64>,
     fill_limits: Vec<f64>,
-    tolerance: f64,
+    /// How far the class within the tolerance reaches below the zero, and above.
+    down: f64,
+    up: f64,
 }
 
 /// How light the class nearest the zero is, as a share of white.
@@ -109,38 +111,51 @@ impl Bands {
         tolerance: f64,
         colours: Colours,
     ) -> Result<Bands, Error> {
-        if !tolerance.is_finite() || tolerance < 0.0 {
+        Bands::with_tolerances(cut_limits, fill_limits, tolerance, tolerance, colours)
+    }
+
+    /// As [`Bands::with_colours`], with a tolerance `down` below the zero and
+    /// one `up` above it.
+    pub fn with_tolerances(
+        cut_limits: &[f64],
+        fill_limits: &[f64],
+        down: f64,
+        up: f64,
+        colours: Colours,
+    ) -> Result<Bands, Error> {
+        if [down, up].iter().any(|t| !t.is_finite() || *t < 0.0) {
             return Err(Error::Settings("the tolerance must be a number of metres, not a negative one".into()));
         }
-        check_limits(cut_limits, tolerance, "cut")?;
-        check_limits(fill_limits, tolerance, "fill")?;
+        check_limits(cut_limits, down, "cut")?;
+        check_limits(fill_limits, up, "fill")?;
 
         let mut classes = Vec::new();
         // The cut side: the open end first, then the classes down to the
         // tolerance.
-        let cut_open = cut_limits.last().map_or(-tolerance, |l| -l);
+        let cut_open = cut_limits.last().map_or(-down, |l| -l);
         classes.push(Class { lower: f64::NEG_INFINITY, upper: cut_open, side: Side::Cut, colour: BLACK });
         for k in (0..cut_limits.len()).rev() {
             let lower = -cut_limits[k];
-            let upper = if k == 0 { -tolerance } else { -cut_limits[k - 1] };
+            let upper = if k == 0 { -down } else { -cut_limits[k - 1] };
             classes.push(Class { lower, upper, side: Side::Cut, colour: BLACK });
         }
         // The class within the tolerance takes the tie at its own two ends.
-        classes.push(Class { lower: -tolerance, upper: tolerance, side: Side::Within, colour: GREEN });
+        classes.push(Class { lower: -down, upper: up, side: Side::Within, colour: GREEN });
         // The fill side: from the tolerance out to the open end.
         for k in 0..fill_limits.len() {
-            let lower = if k == 0 { tolerance } else { fill_limits[k - 1] };
+            let lower = if k == 0 { up } else { fill_limits[k - 1] };
             let upper = fill_limits[k];
             classes.push(Class { lower, upper, side: Side::Fill, colour: BLACK });
         }
-        let fill_open = fill_limits.last().map_or(tolerance, |l| *l);
+        let fill_open = fill_limits.last().map_or(up, |l| *l);
         classes.push(Class { lower: fill_open, upper: f64::INFINITY, side: Side::Fill, colour: BLACK });
 
         let mut bands = Bands {
             classes,
             cut_limits: cut_limits.to_vec(),
             fill_limits: fill_limits.to_vec(),
-            tolerance,
+            down,
+            up,
         };
         bands.paint(colours);
         Ok(bands)
@@ -151,16 +166,11 @@ impl Bands {
         &self.classes
     }
 
-    /// The tolerance the middle class covers.
-    pub fn tolerance(&self) -> f64 {
-        self.tolerance
-    }
-
     /// The class a difference falls in.
     pub fn class_of(&self, difference: f64) -> usize {
         // The class within the tolerance sits after the cut classes.
         let within = self.cut_limits.len() + 1;
-        if difference >= -self.tolerance && difference <= self.tolerance {
+        if difference >= -self.down && difference <= self.up {
             return within;
         }
         let cut = difference < 0.0;

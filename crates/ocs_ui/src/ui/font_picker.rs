@@ -754,10 +754,7 @@ impl FaceStyle {
                         face.bold(),
                         face.italic(),
                     )
-                    .is_some_and(|name| {
-                        let (_, bold, italic) = crate::scene::text::sysfont::split_style(&name);
-                        (bold, italic) == (face.bold(), face.italic())
-                    })
+                    .is_some_and(|name| !crate::scene::text::sysfont::simulated(&name).any())
             })
             .collect()
     }

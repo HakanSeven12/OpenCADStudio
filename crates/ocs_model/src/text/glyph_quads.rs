@@ -142,21 +142,15 @@ fn layout_with(
 
     use crate::text::lff::{tokenize_run, Deco, Op, Tok};
 
-    // Decoration line positions (glyph units) and half-thickness — mirror the
-    // stroke tessellator's constants so SDF decorations align with strokes.
-    const UNDER_Y: f32 = -1.5;
-    const OVER_Y: f32 = 10.5;
-    const STRIKE_Y: f32 = 4.5;
+    // Half the thickness of a decoration line (glyph units).
     const DECO_HALF: f32 = 0.35;
 
     let face = Face::resolve(font_name);
     let mut cursor_x = 0.0f32;
     let mut quads = Vec::new();
     // Open decoration runs (pen x where each turned on) and the spans to draw.
-    let mut under: Option<f32> = None;
-    let mut over: Option<f32> = None;
-    let mut strike: Option<f32> = None;
-    let mut decos: Vec<(f32, f32, f32)> = Vec::new(); // (start_x, end_x, y)
+    let mut open: [Option<f32>; 3] = [None; 3];
+    let mut decos: Vec<(f32, f32, Deco)> = Vec::new(); // (start_x, end_x, line)
 
     // Same token walk as `tessellate_text_run` (LFF branch): DXF `%%` specials
     // resolve to glyphs, spaces advance the pen, decoration toggles
@@ -169,11 +163,7 @@ fn layout_with(
                 continue;
             }
             Tok::Deco(deco, op) => {
-                let (slot, y) = match deco {
-                    Deco::Under => (&mut under, UNDER_Y),
-                    Deco::Over => (&mut over, OVER_Y),
-                    Deco::Strike => (&mut strike, STRIKE_Y),
-                };
+                let slot = &mut open[deco as usize];
                 match op {
                     Op::On => {
                         if slot.is_none() {
@@ -182,13 +172,13 @@ fn layout_with(
                     }
                     Op::Off => {
                         if let Some(s) = slot.take() {
-                            decos.push((s, cursor_x, y));
+                            decos.push((s, cursor_x, deco));
                         }
                     }
                     Op::Toggle => {
                         *slot = match slot.take() {
                             Some(s) => {
-                                decos.push((s, cursor_x, y));
+                                decos.push((s, cursor_x, deco));
                                 None
                             }
                             None => Some(cursor_x),
@@ -226,14 +216,15 @@ fn layout_with(
 
     let pen_advance = (cursor_x * scale * wf).abs();
     // Any decoration still open at the end runs to the final pen position.
-    for (slot, y) in [(under, UNDER_Y), (over, OVER_Y), (strike, STRIKE_Y)] {
-        if let Some(s) = slot {
-            decos.push((s, cursor_x, y));
+    for deco in [Deco::Under, Deco::Over, Deco::Strike] {
+        if let Some(s) = open[deco as usize] {
+            decos.push((s, cursor_x, deco));
         }
     }
     // Decoration lines: thin quads sampling the atlas's solid texel so the SDF
     // shader fills them solid in the run colour.
-    for (s, e, y) in decos {
+    for (s, e, deco) in decos {
+        let y = face.decoration_rows()[deco as usize];
         quads.push(GlyphQuad {
             corners: [
                 xform(s, y - DECO_HALF, 0.0),

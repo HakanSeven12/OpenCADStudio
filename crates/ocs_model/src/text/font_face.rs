@@ -12,7 +12,7 @@ use std::ops::Deref;
 use std::sync::Arc;
 
 use crate::text::lff::{self, Glyph};
-use crate::text::{shx, sysfont, ttf_glyph};
+use crate::text::{shx, sysfont, ttf_glyph, web_font};
 
 /// A glyph borrowed from a static LFF font or owned (cached `Arc`) from a TTF
 /// face. Derefs to [`Glyph`] either way.
@@ -68,17 +68,25 @@ pub const BIG_FONT_SEP: char = '\u{1}';
 /// the same path under different drawing code pages apart.
 pub const CODE_PAGE_SEP: char = '\u{2}';
 
+/// Whether `ch` shows nothing in any font: a blank or an invisible mark.
+pub fn is_blank(ch: char) -> bool {
+    ch.is_whitespace() || ch.is_control() || is_mark(ch)
+}
+
+/// Whether `ch` is an invisible mark: a joiner, one of direction.
+pub fn is_mark(ch: char) -> bool {
+    matches!(ch, '\u{200B}'..='\u{200F}' | '\u{2029}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}')
+}
+
 /// What an SHX font shows for a character it has no glyph for: the system
 /// stand-in glyph, taking only the room of the font's own `?` (measured:
 /// `₺` in txt is drawn in full yet advances and measures 5 × 10 at height
 /// 10 like `?`, so the next character overlaps it). Without a stand-in the
 /// `?` itself is drawn. A full-width character keeps the stand-in as it is
-/// (a missing big font); spaces and invisible marks stay blank.
+/// (a missing big font); spaces stay blank in the room of the `?`, and
+/// invisible marks take none.
 fn shx_missing_glyph(path: &str, ch: char) -> Option<Arc<Glyph>> {
-    let invisible = ch.is_whitespace()
-        || ch.is_control()
-        || matches!(ch, '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}');
-    if invisible || ttf_glyph::is_full_width(ch) {
+    if ch.is_control() || is_mark(ch) || ttf_glyph::is_full_width(ch) {
         return None;
     }
     let mark = shx::font_glyph(path, '?' as u16)?;
@@ -88,6 +96,7 @@ fn shx_missing_glyph(path: &str, ch: char) -> Option<Arc<Glyph>> {
             advance: mark.advance,
             fill_tris: stand_in.fill_tris.clone(),
         }),
+        None if is_blank(ch) => return None,
         None => mark,
     })
 }
@@ -151,11 +160,7 @@ impl Face {
         if !is_builtin && has_sys {
             let canonical =
                 sysfont::canonical_family_name(font_name).unwrap_or_else(|| font_name.to_string());
-            let word = ttf_glyph::glyph(&canonical, ' ')
-                .map(|g| g.advance)
-                // Fall back to a sensible blank-width if the font has no space.
-                .filter(|w| *w > 0.0)
-                .unwrap_or(4.5);
+            let word = ttf_glyph::space_advance(&canonical);
             return Face::Ttf {
                 family: canonical,
                 word,
@@ -235,10 +240,7 @@ impl Face {
             },
             Face::Ttf { family, .. } => match ttf_glyph::glyph(family, ch) {
                 Some(_) => ttf_glyph::glyph_source(family, ch),
-                None => ttf_glyph::fallback_source(ch).map(|mut source| {
-                    source.k *= ttf_glyph::ttf_fallback_factor(family, ch);
-                    source
-                }),
+                None => ttf_glyph::ttf_fallback_source(family, ch),
             },
             Face::Shx {
                 path, code_page, ..
@@ -294,6 +296,17 @@ impl Face {
         }
     }
 
+    /// Where this face's underline, overline and strikethrough run (9-unit):
+    /// a fifth of the text height outside a stroke font's letters, along the
+    /// line box of a TrueType one, and through the middle (measured).
+    pub fn decoration_rows(&self) -> [f32; 3] {
+        let [under, over] = self
+            .ttf_family()
+            .and_then(ttf_glyph::line_metrics)
+            .map_or([-1.8, 10.8], |metrics| [-metrics.descent, metrics.ascent]);
+        [under, over, 4.5]
+    }
+
     /// Width of a space (9-unit).
     pub fn word_spacing(&self) -> f32 {
         match self {
@@ -325,15 +338,20 @@ impl Face {
         }
     }
 
-    /// The TrueType family a run of `text` is shaped with: this face's own
-    /// when it is a TrueType face, the primary script's face when `text`
-    /// holds a script that needs shaping and this face does not draw it
-    /// itself ([`draws_unshaped`](Self::draws_unshaped)), else `None`.
+    /// Whether `text` goes through the shaper: only one that holds a script
+    /// that joins or reorders its letters does, and only when this face does
+    /// not draw it itself ([`draws_unshaped`](Self::draws_unshaped)).
+    pub fn needs_shaper(&self, text: &str) -> bool {
+        web_font::requires_shaping(text) && !self.draws_unshaped(text)
+    }
+
+    /// The TrueType family a run of `text` is shaped with, when it
+    /// [needs it](Self::needs_shaper): this face's own when it is a TrueType
+    /// face, else that of the primary script. Any other text is set letter by
+    /// letter, in a TrueType font too.
     pub fn shaping_family(&self, text: &str) -> Option<&str> {
-        self.ttf_family().or_else(|| {
-            (crate::text::web_font::requires_shaping(text) && !self.draws_unshaped(text))
-                .then(|| crate::text::web_font::primary_script().family())
-        })
+        let own = || self.ttf_family().unwrap_or_else(|| web_font::primary_script().family());
+        self.needs_shaper(text).then(own)
     }
 
     /// The system family name when this is a TrueType face, else `None`. Lets
@@ -350,14 +368,16 @@ impl Face {
     /// Depth of the descender below the baseline as a fraction of the text
     /// height (the cap height). Bottom-justified text sits this far above its
     /// alignment point whatever its characters: an SHX font's header
-    /// `below / above`, a TrueType face's descender over its cap height, and a
-    /// third (the stroke fonts' `2 / 6`) for the embedded stroke fonts.
+    /// `below / above`, the depth of a TrueType face's line box over its cap
+    /// height, and a third (the stroke fonts' `2 / 6`) for the embedded stroke
+    /// fonts.
     pub fn descent_ratio(&self) -> f32 {
         match self {
             Face::Shx { path, .. } => shx::font_metrics(path)
                 .map(|(above, below)| (below / above) as f32)
                 .unwrap_or(1.0 / 3.0),
-            Face::Ttf { family, .. } => ttf_glyph::descent_ratio(family).unwrap_or(1.0 / 3.0),
+            Face::Ttf { family, .. } => ttf_glyph::line_metrics(family)
+                .map_or(1.0 / 3.0, |metrics| metrics.descent / ttf_glyph::CAP_UNITS),
             Face::Lff(_) => 1.0 / 3.0,
             Face::WithBig { primary, .. } => primary.descent_ratio(),
         }

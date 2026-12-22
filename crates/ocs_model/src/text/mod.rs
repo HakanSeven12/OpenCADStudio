@@ -12,5 +12,8 @@ pub mod shape_files;
 pub mod shx;
 pub mod signs;
 pub mod sysfont;
+#[cfg(test)]
+pub(crate) mod test_font;
 pub mod ttf_glyph;
+mod variable_font;
 pub mod web_font;

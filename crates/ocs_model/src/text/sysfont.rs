@@ -13,7 +13,7 @@
 // office/CAD families (Arial, Cambria, …) onto that Noto set so styles naming
 // them resolve to filled TTF glyphs instead of falling back to LFF strokes.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
 
 #[derive(Clone)]
@@ -22,8 +22,21 @@ struct FileFace {
     family: String,
 }
 
+impl FileFace {
+    fn of(face: &fontdb::FaceInfo) -> Option<Self> {
+        let (family, _) = face.families.first()?;
+        Some(Self {
+            id: face.id,
+            family: face_family(face, family),
+        })
+    }
+}
+
 struct SysFonts {
     db: Mutex<fontdb::Database>,
+    /// Where each cut of a variable font sits on the font's axes, for the
+    /// faces [`list_named_cuts`] added. Locked after `db`.
+    axes: Mutex<HashMap<fontdb::ID, FontAxes>>,
     /// Sorted, de-duplicated family names for the picker and name resolution.
     /// `Arc`-shared so per-miss resolution snapshots bump a refcount instead
     /// of cloning every family String; replaced wholesale on font loads.
@@ -44,6 +57,9 @@ struct SysFonts {
     snapshot: Mutex<Option<std::sync::Arc<fontdb::Database>>>,
 }
 
+/// A place on the axes of a variable font.
+type FontAxes = std::sync::Arc<[(ttf_parser::Tag, f32)]>;
+
 static FONTS: OnceLock<SysFonts> = OnceLock::new();
 
 /// Loads the installed fonts into `db`. fontdb finds none on Android, whose
@@ -59,20 +75,208 @@ pub fn load_installed_fonts(db: &mut fontdb::Database) {
     }
     #[cfg(not(target_os = "android"))]
     db.load_system_fonts();
+    #[cfg(target_os = "windows")]
+    for file in registered_font_files() {
+        let _ = db.load_font_file(file);
+    }
 }
 
-/// A cosmic-text font system over the installed fonts.
+/// The font files Windows has registered from folders other than its own two,
+/// the only ones fontdb looks in: a font installed as a shortcut, or one a
+/// program brings along (Windows Terminal's Cascadia Code Italic).
+#[cfg(target_os = "windows")]
+fn registered_font_files() -> Vec<std::path::PathBuf> {
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    const FONTS: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts";
+    let mut files = Vec::new();
+    for root in [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER] {
+        let Some(key) = registry::Key::open(root, FONTS) else {
+            continue;
+        };
+        files.extend(key.strings());
+        // A packaged program has a key of its own under the user's.
+        for name in key.subkeys() {
+            files.extend(
+                registry::Key::open(root, &format!(r"{FONTS}\{name}"))
+                    .iter()
+                    .flat_map(registry::Key::strings),
+            );
+        }
+    }
+    let own: Vec<std::path::PathBuf> = [
+        ("SYSTEMROOT", "Fonts"),
+        ("USERPROFILE", r"AppData\Local\Microsoft\Windows\Fonts"),
+        ("USERPROFILE", r"AppData\Roaming\Microsoft\Windows\Fonts"),
+    ]
+    .into_iter()
+    .filter_map(|(var, dir)| Some(std::path::Path::new(&std::env::var_os(var)?).join(dir)))
+    .collect();
+    files_outside(&own, files)
+}
+
+/// The registered `files` that lie in none of the `own` font folders. One on a
+/// server, or on a drive that stands for one, is left out: it may not answer.
+#[cfg(target_os = "windows")]
+fn files_outside(own: &[std::path::PathBuf], files: Vec<String>) -> Vec<std::path::PathBuf> {
+    let same = |a: &std::path::Path, b: &std::path::Path| {
+        a.as_os_str().eq_ignore_ascii_case(b.as_os_str())
+    };
+    let mut files: Vec<std::path::PathBuf> = files
+        .into_iter()
+        // One in a font folder is named without its path.
+        .filter(|file| !file.starts_with(r"\\"))
+        .map(std::path::PathBuf::from)
+        .filter(|file| file.is_absolute())
+        .filter(|file| !file.ancestors().any(|dir| own.iter().any(|own| same(own, dir))))
+        .filter(|file| !is_on_a_server(file))
+        .collect();
+    files.sort();
+    files.dedup();
+    files
+}
+
+/// Whether the drive of `file` stands for a folder of a server.
+#[cfg(target_os = "windows")]
+fn is_on_a_server(file: &std::path::Path) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
+    const DRIVE_REMOTE: u32 = 4;
+    let root: Vec<u16> = (file.components().take(2).collect::<std::path::PathBuf>())
+        .as_os_str()
+        .encode_wide()
+        .chain([0])
+        .collect();
+    // SAFETY: `root` ends in a zero and outlives the call.
+    unsafe { GetDriveTypeW(root.as_ptr()) == DRIVE_REMOTE }
+}
+
+#[cfg(target_os = "windows")]
+mod registry {
+    use windows_sys::Win32::Foundation::{ERROR_MORE_DATA, ERROR_SUCCESS};
+    use windows_sys::Win32::System::Registry::{
+        RegCloseKey, RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW, HKEY, KEY_READ, REG_SZ,
+    };
+
+    /// A registry key open for reading.
+    pub struct Key(HKEY);
+
+    impl Drop for Key {
+        fn drop(&mut self) {
+            // SAFETY: `open` got the handle and nothing else closes it.
+            unsafe { RegCloseKey(self.0) };
+        }
+    }
+
+    impl Key {
+        pub fn open(root: HKEY, path: &str) -> Option<Self> {
+            let path: Vec<u16> = path.encode_utf16().chain([0]).collect();
+            let mut key: HKEY = std::ptr::null_mut();
+            // SAFETY: `path` ends in a zero and `key` outlives the call.
+            let status = unsafe { RegOpenKeyExW(root, path.as_ptr(), 0, KEY_READ, &mut key) };
+            (status == ERROR_SUCCESS).then(|| Self(key))
+        }
+
+        /// The text of every value of the key that is one.
+        pub fn strings(&self) -> Vec<String> {
+            let mut found = Vec::new();
+            // The longest name a value can have, and a path of any length a
+            // font file is opened by.
+            let (mut name, mut data) = (vec![0u16; 16_384], vec![0u16; 32_768]);
+            for index in 0.. {
+                let mut name_len = name.len() as u32;
+                let mut bytes = (data.len() * 2) as u32;
+                let mut kind = 0;
+                // SAFETY: both buffers are as long as the lengths passed say.
+                let status = unsafe {
+                    RegEnumValueW(
+                        self.0,
+                        index,
+                        name.as_mut_ptr(),
+                        &mut name_len,
+                        std::ptr::null(),
+                        &mut kind,
+                        data.as_mut_ptr().cast(),
+                        &mut bytes,
+                    )
+                };
+                if status == ERROR_MORE_DATA {
+                    continue;
+                }
+                if status != ERROR_SUCCESS {
+                    break;
+                }
+                if kind == REG_SZ {
+                    let text = &data[..bytes as usize / 2];
+                    let end = text.iter().position(|c| *c == 0).unwrap_or(text.len());
+                    found.push(String::from_utf16_lossy(&text[..end]));
+                }
+            }
+            found
+        }
+
+        pub fn subkeys(&self) -> Vec<String> {
+            let mut found = Vec::new();
+            // The longest name a key can have, and its zero.
+            let mut name = [0u16; 256];
+            for index in 0.. {
+                let mut len = name.len() as u32;
+                // SAFETY: the buffer is as long as the length passed says.
+                let status = unsafe {
+                    RegEnumKeyExW(
+                        self.0,
+                        index,
+                        name.as_mut_ptr(),
+                        &mut len,
+                        std::ptr::null(),
+                        std::ptr::null_mut(),
+                        std::ptr::null_mut(),
+                        std::ptr::null_mut(),
+                    )
+                };
+                if status != ERROR_SUCCESS {
+                    break;
+                }
+                found.push(String::from_utf16_lossy(&name[..len as usize]));
+            }
+            found
+        }
+    }
+}
+
+/// A cosmic-text font system over the fonts [`shaper_database`] lists.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn new_font_system() -> cosmic_text::FontSystem {
+    // ponytail: fixed fallback locale; read the device's when CJK fallback order matters.
     #[cfg(target_os = "android")]
-    {
-        let mut db = fontdb::Database::new();
-        load_installed_fonts(&mut db);
-        // ponytail: fixed fallback locale; read the device's when CJK fallback order matters.
-        cosmic_text::FontSystem::new_with_locale_and_db("en-US".into(), db)
-    }
+    let locale = None;
     #[cfg(not(target_os = "android"))]
-    cosmic_text::FontSystem::new()
+    let locale = sys_locale::get_locale();
+    cosmic_text::FontSystem::new_with_locale_and_db(
+        locale.unwrap_or_else(|| "en-US".into()),
+        shaper_database(),
+    )
+}
+
+/// This module's own fonts for a shaper: the same faces under the same ids
+/// and family names, so the face a text resolves to is the face it is shaped
+/// with. A second scan knew a face only by its typographic family and never
+/// saw the Fonts folder.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn shaper_database() -> fontdb::Database {
+    #[cfg_attr(target_os = "android", allow(unused_mut))]
+    let mut db = fonts()
+        .db
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    // The generic families cosmic-text itself starts from.
+    #[cfg(not(target_os = "android"))]
+    {
+        db.set_monospace_family("Noto Sans Mono");
+        db.set_sans_serif_family("Open Sans");
+        db.set_serif_family("DejaVu Serif");
+    }
+    db
 }
 
 fn fonts() -> &'static SysFonts {
@@ -80,7 +284,7 @@ fn fonts() -> &'static SysFonts {
         // No system fonts to scan on the web — the database is filled from the
         // fetched Noto subsets instead (see `register_web_font`).
         #[cfg(not(target_arch = "wasm32"))]
-        let db = {
+        let (db, cuts) = {
             let mut db = fontdb::Database::new();
             load_installed_fonts(&mut db);
             // TrueType files dropped into the Fonts folder resolve like
@@ -91,35 +295,34 @@ fn fonts() -> &'static SysFonts {
             {
                 db.load_fonts_dir(dir);
             }
-            let ids: Vec<fontdb::ID> = db.faces().map(|face| face.id).collect();
-            adopt_legacy_family_names(&mut db, &ids);
-            db
+            adopt_legacy_family_names(&mut db, &HashSet::new());
+            let cuts = list_named_cuts(&mut db, &HashSet::new());
+            (db, cuts)
         };
         #[cfg(target_arch = "wasm32")]
-        let db = fontdb::Database::new();
+        let (db, cuts) = (fontdb::Database::new(), NamedCuts::default());
 
+        // Remember every face file: a DWG style names the file, and the
+        // family inside it is usually a different string. A bold or italic
+        // file (`GOTHICB.TTF`) names that face of its family.
         let mut by_file: HashMap<String, FileFace> = HashMap::new();
         for face in db.faces() {
-            let Some((family, _)) = face.families.first() else {
+            let fontdb::Source::File(path) = &face.source else {
                 continue;
             };
-            // Remember every face file: a DWG style names the file, and the
-            // family inside it is usually a different string. A bold or italic
-            // file (`GOTHICB.TTF`) names that face of its family.
-            if let fontdb::Source::File(path) = &face.source {
-                if let Some(name) = path.file_name() {
-                    by_file
-                        .entry(name.to_string_lossy().to_ascii_lowercase())
-                        .or_insert_with(|| FileFace {
-                            id: face.id,
-                            family: face_family(face, family),
-                        });
+            if let (Some(name), Some(named)) = (path.file_name(), FileFace::of(face)) {
+                let name = name.to_string_lossy().to_ascii_lowercase();
+                if cuts.of_files.contains(&face.id) {
+                    by_file.insert(name, named);
+                } else {
+                    by_file.entry(name).or_insert(named);
                 }
             }
         }
         let families = family_names(&db);
         SysFonts {
             db: Mutex::new(db),
+            axes: Mutex::new(cuts.axes),
             families: Mutex::new(std::sync::Arc::new(families)),
             by_file: Mutex::new(by_file),
             #[cfg(not(target_arch = "wasm32"))]
@@ -154,16 +357,12 @@ pub fn fontdb_snapshot() -> std::sync::Arc<fontdb::Database> {
 /// `family` naming `face` itself: with the [`STYLE_SEP`] style of a bold or
 /// italic face.
 fn face_family(face: &fontdb::FaceInfo, family: &str) -> String {
-    let b = if face.weight.0 >= fontdb::Weight::SEMIBOLD.0 {
-        "b"
-    } else {
-        ""
+    let (bold_from, i) = match face.style {
+        fontdb::Style::Normal => (fontdb::Weight::SEMIBOLD.0, ""),
+        // The way [`drawn_face`] finds it.
+        _ => (BOLD_FROM, "i"),
     };
-    let i = if face.style != fontdb::Style::Normal {
-        "i"
-    } else {
-        ""
-    };
+    let b = if face.weight.0 >= bold_from { "b" } else { "" };
     if b.is_empty() && i.is_empty() {
         family.to_string()
     } else {
@@ -171,20 +370,161 @@ fn face_family(face: &fontdb::FaceInfo, family: &str) -> String {
     }
 }
 
-/// Give each face of `ids` that its typographic family (name 16) folds into
+/// What [`list_named_cuts`] found.
+#[derive(Default)]
+struct NamedCuts {
+    axes: HashMap<fontdb::ID, FontAxes>,
+    /// The face a style that names just the file draws, of each font.
+    of_files: HashSet<fontdb::ID>,
+}
+
+/// List every cut the variable fonts of `db` name as a face of its own, as
+/// Windows does (see [`variable_font`](super::variable_font)): the file alone
+/// is known by one family, and a style set in `Bahnschrift Light Condensed`
+/// drew in plain Bahnschrift, much wider. Faces in `known` are left alone.
+fn list_named_cuts(db: &mut fontdb::Database, known: &HashSet<fontdb::ID>) -> NamedCuts {
+    use super::variable_font::named_cuts;
+    let mut listed = NamedCuts::default();
+    for id in variable_faces(db, new_faces(db, known)) {
+        let (Some(cuts), Some(face)) = (db.with_face_data(id, named_cuts), db.face(id).cloned())
+        else {
+            continue;
+        };
+        for cut in cuts {
+            let mut info = face.clone();
+            if let Some(weight) = cut.axis(b"wght") {
+                info.weight = fontdb::Weight(weight as u16);
+            }
+            if let Some(width) = cut.axis(b"wdth") {
+                info.stretch = stretch_of(width);
+            }
+            if cut.axis(b"ital").is_some_and(|at| at >= 0.5) {
+                info.style = fontdb::Style::Italic;
+            } else if cut.axis(b"slnt").is_some_and(|at| at != 0.0) {
+                info.style = fontdb::Style::Oblique;
+            }
+            // Windows holds a family name to 31 characters, and so does a
+            // drawing made there; the whole one is found too.
+            let short: String = cut.family.chars().take(31).collect();
+            info.families = if cut.is_default {
+                db.remove_face(id);
+                face.families.clone()
+            } else {
+                Vec::new()
+            };
+            for name in [cut.family, short] {
+                if info.families.first().is_none_or(|(first, _)| *first != name) {
+                    info.families
+                        .insert(0, (name, fontdb::Language::English_UnitedStates));
+                }
+            }
+            let face = db.push_face_info(info);
+            if !cut.is_default {
+                let axes = cut.axes.iter();
+                let axes = axes.map(|(tag, at)| (ttf_parser::Tag::from_bytes(&tag.to_be_bytes()), *at));
+                listed.axes.insert(face, axes.collect());
+            }
+            if cut.names_file {
+                listed.of_files.insert(face);
+            }
+        }
+    }
+    listed
+}
+
+/// The faces among `ids` that come from a variable font. Every font file is
+/// opened for this, so threads of its own share the work. Not rayon's: one of
+/// those takes up other work while it waits, and that work may draw a text and
+/// ask for the locks held around this.
+fn variable_faces(db: &fontdb::Database, ids: Vec<fontdb::ID>) -> Vec<fontdb::ID> {
+    let of = |ids: &[fontdb::ID]| -> Vec<fontdb::ID> {
+        let variable = |id: &&fontdb::ID| {
+            db.with_face_data(**id, super::variable_font::is_variable) == Some(true)
+        };
+        ids.iter().filter(variable).copied().collect()
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let threads = std::thread::available_parallelism().map_or(1, usize::from);
+        let part = ids.len().div_ceil(threads.min(8)).max(32);
+        if ids.len() > part {
+            return std::thread::scope(|scope| {
+                let of = &of;
+                let parts: Vec<_> = ids.chunks(part).map(|ids| scope.spawn(move || of(ids))).collect();
+                parts.into_iter().flat_map(|part| part.join().unwrap_or_default()).collect()
+            });
+        }
+    }
+    of(&ids)
+}
+
+/// The faces of `db` that are not in `known`.
+fn new_faces(db: &fontdb::Database, known: &HashSet<fontdb::ID>) -> Vec<fontdb::ID> {
+    let faces = db.faces().map(|face| face.id);
+    faces.filter(|id| !known.contains(id)).collect()
+}
+
+/// The width class of a variable font's `wdth`, a percentage of normal.
+fn stretch_of(width: f32) -> fontdb::Stretch {
+    use fontdb::Stretch::*;
+    [
+        (50.0, UltraCondensed),
+        (62.5, ExtraCondensed),
+        (75.0, Condensed),
+        (87.5, SemiCondensed),
+        (100.0, Normal),
+        (112.5, SemiExpanded),
+        (125.0, Expanded),
+        (150.0, ExtraExpanded),
+        (200.0, UltraExpanded),
+    ]
+    .into_iter()
+    .min_by(|(a, _), (b, _)| (a - width).abs().total_cmp(&(b - width).abs()))
+    .map_or(Normal, |(_, stretch)| stretch)
+}
+
+/// Parse the font file of the face `id`, set to its cut of a variable font.
+pub(crate) fn parse_face(id: fontdb::ID, data: &[u8], index: u32) -> Option<ttf_parser::Face<'_>> {
+    let mut face = ttf_parser::Face::parse(data, index).ok()?;
+    if face.is_variable() {
+        let axes = fonts().axes.lock().unwrap_or_else(|e| e.into_inner());
+        for (axis, at) in axes.get(&id).into_iter().flat_map(|axes| axes.iter()) {
+            face.set_variation(*axis, *at);
+        }
+    }
+    Some(face)
+}
+
+/// Give each face of `db` that its typographic family (name 16) folds into
 /// a wider family the family name it has for Windows and for drawings too
 /// (name 1), first: Arial Narrow is condensed "Arial" by name 16 and "Arial
 /// Narrow" by name 1. A text style naming its file, or `\fArial Narrow`, then
 /// finds that face instead of the wider family's regular one; the
-/// typographic name stays, so the face is still one of that family's. Only a
-/// face of another width or weight than regular and bold can differ, so only
-/// those are read. A renamed face goes back into `db` under a new id.
-fn adopt_legacy_family_names(db: &mut fontdb::Database, ids: &[fontdb::ID]) {
-    for &id in ids {
+/// typographic name stays, in no language ([`is_family_of`]), so the face is
+/// still one of that family's — unless another face shares it in the same
+/// weight, width and slant, as Candara and Candara Light do: nothing but its
+/// own name tells such a face from the other. Only a face with such a twin, or
+/// of another width or weight than regular and bold, can differ, so only those
+/// are read. A renamed face goes back into `db` under a new id. Faces in
+/// `known` are left alone.
+fn adopt_legacy_family_names(db: &mut fontdb::Database, known: &HashSet<fontdb::ID>) {
+    let cut = |face: &fontdb::FaceInfo| {
+        let (family, _) = face.families.first()?;
+        Some((family.clone(), face.weight.0, face.stretch, face.style))
+    };
+    let mut alike: HashMap<_, usize> = HashMap::new();
+    for cut in db.faces().filter_map(cut) {
+        *alike.entry(cut).or_default() += 1;
+    }
+    for id in new_faces(db, known) {
         let Some(face) = db.face(id) else {
             continue;
         };
-        if face.stretch == fontdb::Stretch::Normal && matches!(face.weight.0, 400 | 700) {
+        let twin = cut(face).is_some_and(|cut| alike[&cut] > 1);
+        if !twin
+            && face.stretch == fontdb::Stretch::Normal
+            && matches!(face.weight.0, 400 | 700)
+        {
             continue;
         }
         let Some(Some(legacy)) = db.with_face_data(id, legacy_family_name) else {
@@ -201,11 +541,111 @@ fn adopt_legacy_family_names(db: &mut fontdb::Database, ids: &[fontdb::ID]) {
             continue;
         }
         let mut info = face.clone();
+        if twin {
+            info.families.clear();
+        }
+        for (_, language) in &mut info.families {
+            *language = fontdb::Language::Unknown;
+        }
         info.families
             .insert(0, (legacy, fontdb::Language::English_UnitedStates));
         db.remove_face(id);
         db.push_face_info(info);
     }
+}
+
+/// Whether `name`, in any language, is the family that a drawing calls `face`
+/// by, not a wider one it is a cut of: `Montserrat` is no family where only
+/// its extra bold is installed (measured).
+fn is_family_of(face: &fontdb::FaceInfo, name: &str) -> bool {
+    let named = |(family, _): &(String, _)| family == name;
+    face.families.first().is_some_and(named)
+        || face
+            .families
+            .iter()
+            .any(|family| named(family) && family.1 != fontdb::Language::Unknown)
+}
+
+/// The face of the family `name` in `weight` and `style`, or the nearest it
+/// has: one that names the family first before a cut of a wider family, then
+/// by slant, by weight as CSS ranks it, and by width last. fontdb puts width
+/// first, and drew Goudy Old Style in italics, its only face that does not
+/// declare itself wider than normal.
+fn pick_face(
+    db: &fontdb::Database,
+    name: &str,
+    weight: fontdb::Weight,
+    style: fontdb::Style,
+) -> Option<fontdb::ID> {
+    use fontdb::Style::{Italic, Normal, Oblique};
+    let slant = |face: fontdb::Style| match (style, face) {
+        (Normal, Normal) | (Italic, Italic) | (Oblique, Oblique) => 0,
+        (_, Oblique) | (Oblique, Italic) => 1,
+        _ => 2,
+    };
+    let heft = |fontdb::Weight(face): fontdb::Weight| {
+        let wanted = weight.0;
+        let rank = if (400..=500).contains(&wanted) && (wanted..=500).contains(&face) {
+            0
+        } else if (face < wanted) == (wanted <= 500) || face == wanted {
+            1
+        } else {
+            2
+        };
+        (rank, face.abs_diff(wanted))
+    };
+    db.faces()
+        .filter_map(|face| {
+            let place = face.families.iter().position(|(family, _)| family == name)?;
+            let width = face
+                .stretch
+                .to_number()
+                .abs_diff(fontdb::Stretch::Normal.to_number());
+            Some(((place > 0, slant(face.style), heft(face.weight), width), face.id))
+        })
+        .min_by_key(|(rank, _)| *rank)
+        .map(|(_, id)| id)
+}
+
+/// The face `family` draws in with the bold and the italic asked for, at
+/// `weight` when it is not bold (see [`pick_face`]). A font file heavier than
+/// regular is bold already: its italics are a bold italic, and italic text that
+/// is not bold leans its upright letters instead (measured). The `cuts` of a
+/// variable font share a file, which is regular.
+fn drawn_face(
+    db: &fontdb::Database,
+    cuts: &HashMap<fontdb::ID, FontAxes>,
+    family: &str,
+    weight: fontdb::Weight,
+    [bold, italic]: [bool; 2],
+) -> Option<fontdb::ID> {
+    let (styled, style) = cut(bold, italic);
+    let weight = if bold { styled } else { weight };
+    let id = pick_face(db, family, weight, style)?;
+    let is_bold = db.face(id).is_some_and(|face| face.weight.0 >= BOLD_FROM);
+    if italic && !bold && is_bold && !cuts.contains_key(&id) {
+        return pick_face(db, family, weight, fontdb::Style::Normal);
+    }
+    Some(id)
+}
+
+/// From this weight on, a face is no longer regular (measured).
+const BOLD_FROM: u16 = 450;
+
+/// The weight and slant to ask [`pick_face`] for.
+fn cut(bold: bool, italic: bool) -> (fontdb::Weight, fontdb::Style) {
+    (
+        if bold {
+            fontdb::Weight::BOLD
+        } else {
+            fontdb::Weight::NORMAL
+        },
+        if italic {
+            fontdb::Style::Italic
+        } else {
+            fontdb::Style::Normal
+        },
+    )
 }
 
 /// The family a face names for Windows (name 1), in US English when it has it.
@@ -223,23 +663,20 @@ fn legacy_family_name(data: &[u8], index: u32) -> Option<String> {
         .and_then(|name| name.to_string())
 }
 
-/// For a family name that a face carries ahead of its typographic family
-/// (see [`adopt_legacy_family_names`]): that typographic family with the
-/// face's width and weight, which is how a font system that knows the face
-/// only by its typographic family finds it (`Arial`, condensed, for `Arial
-/// Narrow`). `None` for any other family.
-pub fn typographic_face(family: &str) -> Option<(String, fontdb::Stretch, fontdb::Weight)> {
-    let canonical = canonical_family_name(family)?;
+/// The face `family` draws with (see [`face_id`]) as a shaper has to ask for
+/// it: its family name and its own width, weight and slant. A shaper takes a
+/// face only at its exact weight, so a family whose regular face is not of
+/// weight 400 (Arial Black, a light or a demibold cut) was shaped with
+/// another font.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn shaper_face(
+    family: &str,
+) -> Option<(String, fontdb::Stretch, fontdb::Weight, fontdb::Style)> {
+    let id = face_id(family)?;
     let db = fonts().db.lock().unwrap_or_else(|e| e.into_inner());
-    let face = db.face(db.query(&fontdb::Query {
-        families: &[fontdb::Family::Name(&canonical)],
-        ..Default::default()
-    })?)?;
-    let (first, _) = face.families.first()?;
-    let (typographic, _) = face.families.get(1)?;
-    first
-        .eq_ignore_ascii_case(&canonical)
-        .then(|| (typographic.clone(), face.stretch, face.weight))
+    let face = db.face(id)?;
+    let (name, _) = face.families.first()?;
+    Some((name.clone(), face.stretch, face.weight, face.style))
 }
 
 /// Sorted, de-duplicated family names of every face currently in `db`.
@@ -426,7 +863,7 @@ fn normalize_family_key(family_lower: &str) -> &str {
 /// The requested family itself is tried first so hosts that have it (Windows,
 /// macOS, or Linux with `ttf-ms-fonts`) always use the exact face; otherwise
 /// the closest installed metric-compatible free twin keeps line widths and
-/// avoids silently degrading TrueType styles to single-stroke `standard.lff`.
+/// avoids silently degrading TrueType styles to single strokes.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 fn desktop_metric_twins(key: &str) -> Option<&'static [&'static str]> {
     match key {
@@ -537,17 +974,14 @@ fn canonical_family_name_uncached(family: &str) -> Option<String> {
     // 1. Try exact match first. fontdb also matches a face's localized
     //    names (`宋体` for SimSun), while `families` lists each face by its
     //    first (English) name, so answer with that one (#4296).
-    let query = fontdb::Query {
-        families: &[fontdb::Family::Name(family)],
-        ..Default::default()
-    };
     let first_name = {
         let db = fonts().db.lock().unwrap_or_else(|e| e.into_inner());
-        db.query(&query).map(|id| {
-            db.face(id)
-                .and_then(|face| face.families.first())
-                .map_or_else(|| family.to_string(), |(name, _)| name.clone())
-        })
+        let (weight, style) = cut(false, false);
+        pick_face(&db, family, weight, style)
+            .and_then(|id| db.face(id))
+            .filter(|face| is_family_of(face, family))
+            .and_then(|face| face.families.first())
+            .map(|(name, _)| name.clone())
     };
     if let Some(first_name) = first_name {
         if let Some(canonical) = families
@@ -559,8 +993,16 @@ fn canonical_family_name_uncached(family: &str) -> Option<String> {
         return Some(first_name);
     }
 
-    // 2. Try case-insensitive match on the families we have
-    if let Some(matched) = families.iter().find(|&f| f.eq_ignore_ascii_case(family)) {
+    // 2. Try case-insensitive match on the families we have. Windows holds a
+    //    typeface name to 31 characters, and so does a drawing made there.
+    let held = |f: &&String| {
+        let mut rest = f.chars();
+        family.chars().all(|c| rest.next().is_some_and(|r| r.eq_ignore_ascii_case(&c)))
+    };
+    let same = |f: &&String| f.eq_ignore_ascii_case(family);
+    if let Some(matched) = families.iter().find(same).or_else(|| {
+        families.iter().find(held).filter(|_| family.chars().count() == 31)
+    }) {
         return Some(matched.clone());
     }
 
@@ -627,20 +1069,20 @@ fn canonical_family_name_uncached(family: &str) -> Option<String> {
     // 3c. Desktop: common Windows/macOS TrueType families (Arial, Times New
     //     Roman, Courier New, …) stand in via installed metric-compatible free
     //     clones (Liberation / Croscore / Nimbus / DejaVu / Noto) when the
-    //     proprietary face is absent, instead of falling back to single-stroke
-    //     `standard.lff`.
+    //     proprietary face is absent, instead of falling back to single
+    //     strokes.
     #[cfg(not(target_arch = "wasm32"))]
-    if let Some(target) = desktop_twin_resolution(&family_lower, |name| {
-        families.iter().any(|f| f.eq_ignore_ascii_case(name))
-    }) {
-        if let Some(matched) = families.iter().find(|&f| f.eq_ignore_ascii_case(target)) {
-            return Some(matched.clone());
+    {
+        let known = |name: &str| families.iter().any(|f| f.eq_ignore_ascii_case(name));
+        if let Some(target) = desktop_twin_resolution(&family_lower, known) {
+            if let Some(matched) = families.iter().find(|&f| f.eq_ignore_ascii_case(target)) {
+                return Some(matched.clone());
+            }
         }
     }
 
     // 4. Web: the common office/CAD families the client cannot have installed
-    //    stand in via the fetched Noto set (#141). Runs before the fuzzy prefix
-    //    match so "Arial" can never drift onto an arbitrary Noto name.
+    //    stand in via the fetched Noto set (#141).
     #[cfg(target_arch = "wasm32")]
     if let Some(target) = alias_resolution(normalized, |name| {
         families.iter().any(|f| f.eq_ignore_ascii_case(name))
@@ -650,23 +1092,9 @@ fn canonical_family_name_uncached(family: &str) -> Option<String> {
         }
     }
 
-    // 5. Try matching prefix/subset case-insensitively. Require at least 3
-    //    chars so a 1–2 letter request can't grab an arbitrary family by the
-    //    first iteration order. Iterating sorted keeps the pick deterministic.
-    if family_lower.len() >= 3 {
-        let mut candidates: Vec<&String> = families
-            .iter()
-            .filter(|&f| {
-                let f_low = f.to_lowercase();
-                f_low.starts_with(&family_lower) || family_lower.starts_with(&f_low)
-            })
-            .collect();
-        candidates.sort();
-        if let Some(matched) = candidates.first() {
-            return Some((*matched).clone());
-        }
-    }
-
+    // A family that only shares a part of the name is another font: text in
+    // `Montserrat` is not set in `Montserrat ExtraBold`, nor one in `Roman`
+    // in `RomanC`.
     None
 }
 
@@ -683,11 +1111,11 @@ pub fn split_style(name: &str) -> (&str, bool, bool) {
     }
 }
 
-/// The family name that draws `family`'s own bold and/or italic face — a
-/// separate face, often a separate file (`GOTHICB.TTF`) — wherever a family
-/// name goes (glyph outlines, shaping, PDF embedding). Only what the
-/// installed faces really have is asked for; `None` when they have neither,
-/// so the caller keeps the plain family.
+/// The family name that draws `family` in bold and/or italic — a separate
+/// face, often a separate file (`GOTHICB.TTF`) — wherever a family name goes
+/// (glyph outlines, shaping, PDF embedding). What no installed face of it has
+/// is drawn all the same (see [`simulated`]); `None` for a family that is not
+/// installed and for neither style.
 pub fn styled_family(family: &str, bold: bool, italic: bool) -> Option<String> {
     let (base, was_bold, was_italic) = split_style(family);
     let (bold, italic) = (bold || was_bold, italic || was_italic);
@@ -695,27 +1123,39 @@ pub fn styled_family(family: &str, bold: bool, italic: bool) -> Option<String> {
         return None;
     }
     let canonical = canonical_family_name(base)?;
+    let b = if bold { "b" } else { "" };
+    let i = if italic { "i" } else { "" };
+    Some(format!("{canonical}{STYLE_SEP}{b}{i}"))
+}
+
+/// What a [`styled_family`] name asks for and the face it draws with does
+/// not have, for its glyphs to take on themselves.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Simulated {
+    pub bold: bool,
+    pub italic: bool,
+}
+
+impl Simulated {
+    pub fn any(self) -> bool {
+        self.bold || self.italic
+    }
+}
+
+/// See [`Simulated`]. The reference adds weight to a face up to regular, not
+/// to one that is a little bolder already.
+pub fn simulated(family: &str) -> Simulated {
+    let (_, bold, italic) = split_style(family);
+    if !bold && !italic {
+        return Simulated::default();
+    }
+    let Some(id) = face_id(family) else {
+        return Simulated::default();
+    };
     let db = fonts().db.lock().unwrap_or_else(|e| e.into_inner());
-    let face = db.face(db.query(&fontdb::Query {
-        families: &[fontdb::Family::Name(&canonical)],
-        weight: if bold {
-            fontdb::Weight::BOLD
-        } else {
-            fontdb::Weight::NORMAL
-        },
-        style: if italic {
-            fontdb::Style::Italic
-        } else {
-            fontdb::Style::Normal
-        },
-        ..Default::default()
-    })?)?;
-    let bold = bold && face.weight.0 >= fontdb::Weight::SEMIBOLD.0;
-    let italic = italic && face.style != fontdb::Style::Normal;
-    (bold || italic).then(|| {
-        let b = if bold { "b" } else { "" };
-        let i = if italic { "i" } else { "" };
-        format!("{canonical}{STYLE_SEP}{b}{i}")
+    db.face(id).map_or_else(Simulated::default, |face| Simulated {
+        bold: bold && face.weight.0 < BOLD_FROM,
+        italic: italic && face.style == fontdb::Style::Normal,
     })
 }
 
@@ -726,46 +1166,22 @@ fn face_id(family: &str) -> Option<fontdb::ID> {
 }
 
 /// Resolve a family name to a concrete face id at the requested weight
-/// (e.g. bold runs). Falls back through fontdb's fuzzy matching, so a
-/// family without a bold face still resolves — to its regular face.
+/// (e.g. bold runs). A family without a bold face still resolves — to its
+/// regular face.
 fn face_id_weighted(family: &str, weight: fontdb::Weight) -> Option<fontdb::ID> {
     let (family, bold, italic) = split_style(family);
     let canonical = canonical_family_name(family)?;
-    let query = fontdb::Query {
-        families: &[fontdb::Family::Name(&canonical)],
-        weight: if bold { fontdb::Weight::BOLD } else { weight },
-        style: if italic {
-            fontdb::Style::Italic
-        } else {
-            fontdb::Style::Normal
-        },
-        ..Default::default()
-    };
-    fonts()
-        .db
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .query(&query)
+    let db = fonts().db.lock().unwrap_or_else(|e| e.into_inner());
+    let cuts = fonts().axes.lock().unwrap_or_else(|e| e.into_inner());
+    drawn_face(&db, &cuts, &canonical, weight, [bold, italic])
 }
 
 /// The file name (lower case) of the installed face of exactly `family` —
 /// no stand-in family — in the bold and italic asked for, or `None`.
 pub fn face_file(family: &str, bold: bool, italic: bool) -> Option<String> {
     let db = fonts().db.lock().unwrap_or_else(|e| e.into_inner());
-    let id = db.query(&fontdb::Query {
-        families: &[fontdb::Family::Name(family)],
-        weight: if bold {
-            fontdb::Weight::BOLD
-        } else {
-            fontdb::Weight::NORMAL
-        },
-        style: if italic {
-            fontdb::Style::Italic
-        } else {
-            fontdb::Style::Normal
-        },
-        ..Default::default()
-    })?;
+    let (weight, style) = cut(bold, italic);
+    let id = pick_face(&db, family, weight, style)?;
     match &db.face(id)?.source {
         fontdb::Source::File(path) => {
             Some(path.file_name()?.to_string_lossy().to_ascii_lowercase())
@@ -803,6 +1219,29 @@ pub fn with_face_data_weighted<T>(
         .with_face_data(id, f)
 }
 
+/// Run `f` over the face `family` draws with and its index in the font file.
+/// Unlike the bytes [`with_face_data`] lends, the face is set to its cut of a
+/// variable font.
+pub fn with_face<T>(
+    family: &str,
+    f: impl FnOnce(&ttf_parser::Face, u32) -> T,
+) -> Option<T> {
+    with_face_weighted(family, fontdb::Weight::NORMAL, f)
+}
+
+/// [`with_face`] at `weight` (see [`face_id_weighted`]).
+pub fn with_face_weighted<T>(
+    family: &str,
+    weight: fontdb::Weight,
+    f: impl FnOnce(&ttf_parser::Face, u32) -> T,
+) -> Option<T> {
+    let id = face_id_weighted(family, weight)?;
+    let db = fonts().db.lock().unwrap_or_else(|e| e.into_inner());
+    db.with_face_data(id, |data, index| {
+        Some(f(&parse_face(id, data, index)?, index))
+    })?
+}
+
 /// Original bytes and file name of an explicitly resolved TrueType/OpenType
 /// face for ETRANSMIT. A file-name reference is preferred; a family reference
 /// must match exactly, never one of the renderer's metric-compatible aliases.
@@ -832,24 +1271,10 @@ pub fn transmittal_face(
     } else {
         let family = family?;
         let (base, was_bold, was_italic) = split_style(&family);
-        fonts()
-            .db
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .query(&fontdb::Query {
-                families: &[fontdb::Family::Name(base)],
-                weight: if bold || was_bold {
-                    fontdb::Weight::BOLD
-                } else {
-                    fontdb::Weight::NORMAL
-                },
-                style: if italic || was_italic {
-                    fontdb::Style::Italic
-                } else {
-                    fontdb::Style::Normal
-                },
-                ..Default::default()
-            })?
+        let styled = [bold || was_bold, italic || was_italic];
+        let db = fonts().db.lock().unwrap_or_else(|e| e.into_inner());
+        let cuts = fonts().axes.lock().unwrap_or_else(|e| e.into_inner());
+        drawn_face(&db, &cuts, base, fontdb::Weight::NORMAL, styled)?
     };
     let db = fonts().db.lock().unwrap_or_else(|e| e.into_inner());
     let face = db.face(id)?;
@@ -903,9 +1328,9 @@ pub fn family_for_reference(reference: &str) -> Option<String> {
         let family = family_for_reference(face)?;
         return with_face_data(&family, covers_east_asian_code_page)?.then_some(family);
     }
-    // The file name is exact; the family lookup ends in a prefix/subset match
-    // that a longer file name loses to (`ISOCPEUI.TTF` would take `ISOCP`), so
-    // an installed face file answers first.
+    // The file name is exact, so an installed face file answers first; the
+    // family lookup knows the file names of common fonts too, but by the
+    // metric twins of those fonts.
     family_for_file(reference).or_else(|| canonical_family_name(reference))
 }
 
@@ -997,24 +1422,18 @@ pub fn register_font_file(file_name: &str, bytes: &[u8]) -> Option<(String, usiz
     let sys = fonts();
     let (id, family, faces, names) = {
         let mut db = sys.db.lock().unwrap_or_else(|e| e.into_inner());
-        let before: std::collections::HashSet<fontdb::ID> = db.faces().map(|f| f.id).collect();
+        let before: HashSet<fontdb::ID> = db.faces().map(|f| f.id).collect();
         db.load_font_data(bytes.to_vec());
-        let loaded: Vec<fontdb::ID> = db
-            .faces()
-            .map(|face| face.id)
-            .filter(|id| !before.contains(id))
-            .collect();
-        adopt_legacy_family_names(&mut db, &loaded);
-        let added: Vec<(fontdb::ID, String)> = db
-            .faces()
-            .filter(|face| !before.contains(&face.id))
-            .filter_map(|face| {
-                face.families
-                    .first()
-                    .map(|(name, _)| (face.id, name.clone()))
-            })
-            .collect();
-        let (id, family) = added.first()?.clone();
+        adopt_legacy_family_names(&mut db, &before);
+        let cuts = list_named_cuts(&mut db, &before);
+        let added = new_faces(&db, &before);
+        let named = added.iter().find(|id| cuts.of_files.contains(id));
+        let id = *named.or(added.first())?;
+        let (family, _) = db.face(id)?.families.first()?.clone();
+        sys.axes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .extend(cuts.axes);
         (id, family, added.len(), family_names(&db))
     };
     sys.by_file
@@ -1034,9 +1453,20 @@ pub fn register_font_file(file_name: &str, bytes: &[u8]) -> Option<(String, usiz
         .unwrap_or_else(|e| e.into_inner())
         .clear();
     #[cfg(not(target_arch = "wasm32"))]
-    crate::text::ttf_glyph::register_shaper_font_bytes(bytes.to_vec());
+    crate::text::ttf_glyph::refresh_shaper_fonts();
     crate::text::ttf_glyph::clear_fallback_cache();
     Some((family, faces))
+}
+
+/// Load a font folder (with its subfolders), or one font file: a drawing's
+/// own font is loaded alone, never the folder it sits in (#4852).
+#[cfg(not(target_arch = "wasm32"))]
+fn load_font_path(db: &mut fontdb::Database, path: &std::path::Path) {
+    if path.is_file() {
+        let _ = db.load_font_file(path);
+    } else {
+        db.load_fonts_dir(path);
+    }
 }
 
 /// Register TrueType/OpenType files referenced by a drawing, beside it, and in
@@ -1099,18 +1529,13 @@ pub fn load_drawing_fonts(base: Option<&std::path::Path>, doc: &document::Docume
     let sys = fonts();
     let (added, names) = {
         let mut db = sys.db.lock().unwrap_or_else(|e| e.into_inner());
-        let before: std::collections::HashSet<fontdb::ID> =
-            db.faces().map(|face| face.id).collect();
+        let before: HashSet<fontdb::ID> = db.faces().map(|face| face.id).collect();
         for dir in &dirs {
-            crate::text::ttf_glyph::load_font_path(&mut db, dir);
+            load_font_path(&mut db, dir);
         }
-        let loaded: Vec<fontdb::ID> = db
-            .faces()
-            .map(|face| face.id)
-            .filter(|id| !before.contains(id))
-            .collect();
-        adopt_legacy_family_names(&mut db, &loaded);
-        let added: Vec<(String, std::path::PathBuf, FileFace)> = db
+        adopt_legacy_family_names(&mut db, &before);
+        let cuts = list_named_cuts(&mut db, &before);
+        let mut added: Vec<(String, std::path::PathBuf, FileFace)> = db
             .faces()
             .filter(|face| !before.contains(&face.id))
             .filter_map(|face| {
@@ -1119,17 +1544,15 @@ pub fn load_drawing_fonts(base: Option<&std::path::Path>, doc: &document::Docume
                 };
                 let file = path.file_name()?.to_string_lossy().to_ascii_lowercase();
                 let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| path.clone());
-                let (family, _) = face.families.first()?;
-                Some((
-                    file,
-                    resolved,
-                    FileFace {
-                        id: face.id,
-                        family: face_family(face, family),
-                    },
-                ))
+                Some((file, resolved, FileFace::of(face)?))
             })
             .collect();
+        // The last face of a file is the one kept for it below.
+        added.sort_by_key(|(_, _, face)| cuts.of_files.contains(&face.id));
+        sys.axes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .extend(cuts.axes);
         (added, family_names(&db))
     };
     if added.is_empty() {
@@ -1154,7 +1577,7 @@ pub fn load_drawing_fonts(base: Option<&std::path::Path>, doc: &document::Docume
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clear();
-    crate::text::ttf_glyph::register_shaper_font_dirs(&dirs);
+    crate::text::ttf_glyph::refresh_shaper_fonts();
     crate::text::ttf_glyph::clear_fallback_cache();
 }
 
@@ -1212,6 +1635,93 @@ mod tests {
     fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
         static TESTS: Mutex<()> = Mutex::new(());
         TESTS.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn a_font_registered_from_elsewhere_is_found_by_its_path() {
+        let files = [
+            "Own-Test.ttf",
+            r"C:\WINDOWS\fonts\sub\Own-Test.ttf",
+            r"\\server\fonts\Server-Test.ttf",
+            r"D:\Program\Fonts\Other-Test.otf",
+            r"D:\Program\Fonts\Other-Test.otf",
+        ];
+        let own = [std::path::PathBuf::from(r"C:\Windows\Fonts")];
+        let found = files_outside(&own, files.map(String::from).to_vec());
+        assert_eq!(found, [std::path::PathBuf::from(files[4])]);
+    }
+
+    fn face(family: &str, weight: u16, style: fontdb::Style) -> fontdb::FaceInfo {
+        fontdb::FaceInfo {
+            id: fontdb::ID::dummy(),
+            source: fontdb::Source::Binary(std::sync::Arc::new(Vec::<u8>::new())),
+            index: 0,
+            families: vec![(family.into(), fontdb::Language::English_UnitedStates)],
+            post_script_name: String::new(),
+            style,
+            weight: fontdb::Weight(weight),
+            stretch: fontdb::Stretch::Normal,
+            monospaced: false,
+        }
+    }
+
+    /// Italics alone do not find the italic file of a typeface heavier than
+    /// regular, which goes by bold italic; a cut of a variable font is found.
+    #[test]
+    fn a_heavier_typeface_has_its_italics_under_bold() {
+        use fontdb::{Style, Weight};
+        let mut db = fontdb::Database::new();
+        let mut cuts = HashMap::new();
+        for (family, weight) in [("Light", 300), ("Medium", 500), ("Cut", 500)] {
+            let [upright, italic] = [Style::Normal, Style::Italic]
+                .map(|style| db.push_face_info(face(family, weight, style)));
+            if family == "Cut" {
+                cuts.insert(italic, FontAxes::from([]));
+            }
+            let alone = if family == "Medium" { upright } else { italic };
+            for (styled, want) in [
+                ([false, false], upright),
+                ([false, true], alone),
+                ([true, false], upright),
+                ([true, true], italic),
+            ] {
+                let drawn = drawn_face(&db, &cuts, family, Weight::NORMAL, styled);
+                assert_eq!(drawn, Some(want), "{family} {styled:?}");
+            }
+            // The file itself is found by the name it gives.
+            let named = face_family(db.face(italic).unwrap(), family);
+            let (_, bold, slanted) = split_style(&named);
+            let drawn = drawn_face(&db, &cuts, family, Weight::NORMAL, [bold, slanted]);
+            assert_eq!(drawn, Some(italic), "{family} by its file");
+        }
+    }
+
+    /// The slant counts first, then the weight, and the width last: a family
+    /// whose upright face calls itself wide is not drawn in italics for it.
+    #[test]
+    fn a_face_is_picked_by_its_slant_then_its_weight_then_its_width() {
+        use fontdb::{Stretch, Style, Weight};
+        let mut db = fontdb::Database::new();
+        let mut add = |weight, style, stretch| {
+            db.push_face_info(fontdb::FaceInfo { stretch, ..face("Pick Test", weight, style) })
+        };
+        let italic = add(400, Style::Italic, Stretch::Normal);
+        let widest = add(400, Style::Normal, Stretch::UltraExpanded);
+        let wide = add(400, Style::Normal, Stretch::Expanded);
+        let bold = add(700, Style::Normal, Stretch::Expanded);
+        let light = add(300, Style::Normal, Stretch::Normal);
+        for (weight, style, want) in [
+            (400, Style::Normal, wide),
+            (700, Style::Normal, bold),
+            (300, Style::Normal, light),
+            (400, Style::Italic, italic),
+            (700, Style::Italic, italic),
+        ] {
+            let face = pick_face(&db, "Pick Test", Weight(weight), style);
+            assert_eq!(face, Some(want), "{weight} {style:?}, not {widest:?}");
+        }
+        assert_eq!(pick_face(&db, "Other", Weight(400), Style::Normal), None);
     }
 
     /// A host-registered file resolves by its file name — any case, bare or
@@ -1300,7 +1810,8 @@ mod tests {
     /// A face its typographic family (name 16) folds into a wider family, as
     /// Arial Narrow is condensed "Arial" there, keeps the family name a
     /// drawing knows it by (name 1): a style naming its file, or that name,
-    /// draws in that face, not in the wider family's regular one.
+    /// draws in that face, not in the wider family's regular one. The wider
+    /// family, without a face of its own, is not there.
     #[test]
     fn a_condensed_face_resolves_by_its_own_family_name() {
         let _one = one_at_a_time();
@@ -1318,6 +1829,7 @@ mod tests {
             family_for_reference("Ocsfoldtest Narrow").as_deref(),
             Some("Ocsfoldtest Narrow")
         );
+        assert_eq!(family_for_reference("Ocsfoldtest"), None);
     }
 
     /// A DWG stores a style's TrueType font as a file name, so every installed

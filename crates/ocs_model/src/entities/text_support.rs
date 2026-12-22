@@ -268,7 +268,7 @@ pub fn text_local_bounds(
     let mut min_y = f32::INFINITY;
     let mut max_y = f32::NEG_INFINITY;
 
-    let shaping_family = face.shaping_family(text);
+    let shaping_family = face.ttf_family().or_else(|| face.shaping_family(text));
     if let Some(family) = shaping_family {
         if let Some(run) = crate::text::ttf_glyph::shape_run(family, text) {
             let advance = run.advance * scale * wf;
@@ -353,7 +353,7 @@ pub fn text_char_cells(
     let face = Face::resolve(font_name);
     let scale = height / 9.0;
     let wf = width_factor.abs().clamp(0.01, 100.0);
-    let shaping_family = face.shaping_family(text);
+    let shaping_family = face.ttf_family().or_else(|| face.shaping_family(text));
     if let Some(run) =
         shaping_family.and_then(|family| crate::text::ttf_glyph::shape_run(family, text))
     {

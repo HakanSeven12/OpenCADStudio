@@ -5119,6 +5119,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.1",
  "skrifa 0.50.0",
+ "sys-locale",
  "tiff",
  "tiny-skia",
  "ttf-parser",

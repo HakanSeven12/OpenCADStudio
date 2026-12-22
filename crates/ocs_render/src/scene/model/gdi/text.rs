@@ -9,22 +9,16 @@ use super::raster::Canvas;
 use super::{Dc, Font};
 use crate::text::{sysfont, ttf_glyph};
 
-/// Per-face metrics needed to place metafile text: cap-height and ascent as
-/// fractions of the em. Falls back to typical Latin ratios when the face (or
-/// the whole family) is unavailable.
+/// Per-face metrics needed to place metafile text: the height its glyphs are
+/// sized by and the ascent, as fractions of the em. Falls back to typical Latin
+/// ratios when the face (or the whole family) is unavailable.
 fn face_ratios(family: &str) -> (f32, f32) {
-    sysfont::with_face_data(family, |data, index| {
-        let face = ttf_parser::Face::parse(data, index).ok()?;
+    sysfont::with_face(family, |face, index| {
         let upem = face.units_per_em() as f32;
-        let cap = face
-            .capital_height()
-            .filter(|&c| c > 0)
-            .map(|c| c as f32 / upem)
-            .unwrap_or(0.7);
+        let cap = ttf_glyph::capital_units(face, index) / upem;
         let asc = face.ascender() as f32 / upem;
-        Some((cap, asc.max(0.5)))
+        (cap, asc.max(0.5))
     })
-    .flatten()
     .unwrap_or((0.7, 0.9))
 }
 

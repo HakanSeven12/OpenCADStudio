@@ -68,6 +68,7 @@ libc = "0.2"
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rayon = "1"
 getrandom = "0.4"
+sys-locale = "0.3"
 ocs_plugin_api = { path = "../ocs_plugin_api", features = ["host"] }
 proj4wkt = { version = "0.2", default-features = false }
 

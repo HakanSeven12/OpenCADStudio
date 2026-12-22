@@ -704,6 +704,7 @@ pub fn view_window<'a>(
                 grip_dimension(2, "Length Change"),
                 grip_dimension(4, "Absolute Angle"),
                 grip_dimension(8, "Angle Change"),
+                grip_dimension(16, "Arc Radius"),
                 text(crate::t!("Dimensions shown")).size(11),
                 grip_visible(0, "One at a time"),
                 grip_visible(1, "Two at a time"),

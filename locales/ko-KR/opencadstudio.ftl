@@ -894,6 +894,7 @@ common =
     .coordinates = 좌표
     .copied-path = 복사된 경로: __ocs_fmt_0__
     .copy = 복사
+    .copy-to-the-whole-column = 열 전체에 복사
     .could-not-open-file-location-error = 파일 위치를 열 수 없습니다: __ocs_fmt_0__
     .could-not-rename-block-orig = "__ocs_fmt_0__" 블록의 이름을 바꿀 수 없습니다.
     .could-not-set-default-app-err = 기본 앱을 설정할 수 없습니다: __ocs_fmt_0__

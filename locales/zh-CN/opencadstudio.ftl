@@ -872,6 +872,7 @@ common =
     .coordinates = 坐标
     .copied-path = 复制路径 : __ocs_fmt_0__
     .copy = 复制
+    .copy-to-the-whole-column = 复制到整列
     .could-not-open-file-location-error = 无法打开文件位置 : __ocs_fmt_0__
     .could-not-rename-block-orig = 无法重命名块“ __ocs_fmt_0__ ”
     .could-not-set-default-app-err = 无法设置默认应用程序 : __ocs_fmt_0__

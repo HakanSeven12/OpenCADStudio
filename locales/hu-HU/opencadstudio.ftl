@@ -893,6 +893,7 @@ common =
     .coordinates = Koordináták
     .copied-path = Másolt elérési út: __ocs_fmt_0__
     .copy = Másolás
+    .copy-to-the-whole-column = Másolás a teljes oszlopba
     .could-not-open-file-location-error = Nem sikerült megnyitni a fájl helyét: __ocs_fmt_0__
     .could-not-rename-block-orig = Nem sikerült átnevezni a "__ocs_fmt_0__" blokkot
     .could-not-set-default-app-err = Nem sikerült beállítani az alapértelmezett alkalmazást: __ocs_fmt_0__

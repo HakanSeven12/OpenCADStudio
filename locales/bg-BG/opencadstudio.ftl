@@ -894,6 +894,7 @@ common =
     .coordinates = Координати
     .copied-path = Копиран път: __ocs_fmt_0__
     .copy = Копирай
+    .copy-to-the-whole-column = Копирай в цялата колона
     .could-not-open-file-location-error = Местоположението на файла не можа да се отвори: __ocs_fmt_0__
     .could-not-rename-block-orig = Блок "__ocs_fmt_0__" не можа да бъде преименуван
     .could-not-set-default-app-err = Приложението по подразбиране не можа да се зададе: __ocs_fmt_0__

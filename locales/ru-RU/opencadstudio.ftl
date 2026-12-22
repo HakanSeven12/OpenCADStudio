@@ -899,6 +899,7 @@ common =
     .coordinates = Координаты
     .copied-path = Копирован путь: __ocs_fmt_0__
     .copy = Копировать
+    .copy-to-the-whole-column = Скопировать во весь столбец
     .could-not-open-file-location-error = Не удалось открыть файл: __ocs_fmt_0__
     .could-not-rename-block-orig = Не удалось переименовать блок «__ocs_fmt_0__»
     .could-not-set-default-app-err = Не удалось установить приложение по умолчанию: __ocs_fmt_0__

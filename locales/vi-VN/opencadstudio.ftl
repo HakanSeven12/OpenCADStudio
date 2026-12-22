@@ -890,6 +890,7 @@ common =
     .coordinates = Tọa độ
     .copied-path = Đường dẫn đã sao chép: __ocs_fmt_0__
     .copy = Sao chép
+    .copy-to-the-whole-column = Sao chép vào toàn bộ cột
     .could-not-open-file-location-error = Không thể mở vị trí tệp: __ocs_fmt_0__
     .could-not-rename-block-orig = Không thể đổi tên khối "__ocs_fmt_0__"
     .could-not-set-default-app-err = Không thể đặt ứng dụng mặc định: __ocs_fmt_0__

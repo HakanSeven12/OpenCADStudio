@@ -875,6 +875,7 @@ common =
     .coordinates = Koordinatlar
     .copied-path = Kopyalanan yol: __ocs_fmt_0__
     .copy = Kopyala
+    .copy-to-the-whole-column = Tüm sütuna kopyala
     .could-not-open-file-location-error = Dosya konumu açılamadı: __ocs_fmt_0__
     .could-not-rename-block-orig = "__ocs_fmt_0__" bloğu yeniden adlandırılamadı
     .could-not-set-default-app-err = Varsayılan uygulama ayarlanamadı: __ocs_fmt_0__

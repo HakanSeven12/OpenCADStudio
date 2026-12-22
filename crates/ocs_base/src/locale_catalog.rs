@@ -3214,6 +3214,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Copy Info" => Some(("ui", "copy-info")),
         "Copy details" => Some(("plugins", "copy-details")),
         "Copy to Clipboard" => Some(("clipboard", "copy-to-clipboard")),
+        "Copy to the whole column" => Some(("common", "copy-to-the-whole-column")),
         "Could not open file location: {error}" => Some(("common", "could-not-open-file-location-error")),
         "Could not rename block \"{orig}\"" => Some(("common", "could-not-rename-block-orig")),
         "Could not set default app: {err}" => Some(("common", "could-not-set-default-app-err")),

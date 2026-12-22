@@ -879,6 +879,7 @@ common =
     .coordinates = निर्देशांक
     .copied-path = पथ कॉपी किया गया: __ocs_fmt_0__
     .copy = कॉपी
+    .copy-to-the-whole-column = पूरे कॉलम में कॉपी करें
     .could-not-open-file-location-error = फ़ाइल स्थान नहीं खोल सकता: __ocs_fmt_0__
     .could-not-rename-block-orig = ब्लॉक का नाम नहीं बदल सकता "__ocs_fmt_0__"
     .could-not-set-default-app-err = डिफ़ॉल्ट ऐप सेट नहीं कर सका: __ocs_fmt_0__

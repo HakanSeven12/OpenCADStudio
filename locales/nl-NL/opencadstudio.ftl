@@ -893,6 +893,7 @@ common =
     .coordinates = Coördinaten
     .copied-path = Gekopiëerd pad: __ocs_fmt_0__
     .copy = Kopiëren
+    .copy-to-the-whole-column = Naar de hele kolom kopiëren
     .could-not-open-file-location-error = Kan locatie van bestand niet openen: __ocs_fmt_0__
     .could-not-rename-block-orig = Kon symbool "__ocs_fmt_0__" niet hernoemen
     .could-not-set-default-app-err = Kon standaardapp niet instellen: __ocs_fmt_0__

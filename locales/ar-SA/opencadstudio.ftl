@@ -911,6 +911,7 @@ common =
     .coordinates = الإحداثيات
     .copied-path = المسار المنسوخ: __ocs_fmt_0__
     .copy = نسخ
+    .copy-to-the-whole-column = نسخ إلى العمود بأكمله
     .could-not-open-file-location-error = تعذر فتح موقع الملف: __ocs_fmt_0__
     .could-not-rename-block-orig = تعذرت إعادة تسمية الكتلة "__ocs_fmt_0__"
     .could-not-set-default-app-err = تعذر تعيين التطبيق الافتراضي: __ocs_fmt_0__

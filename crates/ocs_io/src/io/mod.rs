@@ -1136,6 +1136,7 @@ pub fn normalize_block_origins(doc: &mut Document) {
         }
         shift_reference_clips(doc, &name, offset);
     }
+    place_dimension_pictures_in_world(doc);
 }
 
 /// An XCLIP boundary ends in its block's coordinates, so it follows the
@@ -2523,6 +2524,7 @@ where
     let styles_ms = styles_started.elapsed().as_secs_f64() * 1000.0;
     let dimensions_started = iced_core::time::Instant::now();
     crate::entities::dimension::bake_dimension_blocks(&mut doc);
+    place_dimension_pictures_in_ocs(&mut doc);
     let dimensions_ms = dimensions_started.elapsed().as_secs_f64() * 1000.0;
     fill_justified_insertions(&mut doc);
     let temp_path = save_temp_path(path);
@@ -3037,6 +3039,7 @@ pub fn prepare_document_for_save(mut doc: Document, version: document::DxfVersio
     let styles_ms = crate::perf::elapsed_ms(styles_started);
     let dimensions_started = perf.then(iced_core::time::Instant::now);
     crate::entities::dimension::bake_dimension_blocks(&mut doc);
+    place_dimension_pictures_in_ocs(&mut doc);
     let dimensions_ms = crate::perf::elapsed_ms(dimensions_started);
     let attributes_started = perf.then(iced_core::time::Instant::now);
     // The "block has attribute definitions" marker a DXF file writes for a
@@ -3624,6 +3627,82 @@ pub fn repair_drawing(doc: &mut Document) {
             document::notification::NotificationType::Warning,
             format!("Recovery left unresolved: {}", issue.message),
         );
+    }
+}
+
+/// The picture block of a dimension whose normal is not +Z is stored in the
+/// dimension's OCS and drawn through that plane (with the dimension's
+/// insertion point, rotation and scale). Pictures are kept in world
+/// coordinates with no placement once open, so each such picture gets its
+/// placement folded into its members. A picture several dimensions share is
+/// moved once.
+pub fn place_dimension_pictures_in_world(doc: &mut Document) {
+    move_tilted_dimension_pictures(doc, |base| {
+        let mut insert = crate::entities::block_ref::dimension_picture_insert(base, String::new());
+        insert.insert_point = base.insertion_point;
+        insert.normal = base.normal;
+        insert.get_transform()
+    });
+}
+
+/// The inverse of [`place_dimension_pictures_in_world`] for a save copy: the
+/// picture of a dimension whose normal is not +Z goes back into the
+/// dimension's OCS, as the file formats keep it.
+pub fn place_dimension_pictures_in_ocs(doc: &mut Document) {
+    move_tilted_dimension_pictures(doc, |base| {
+        let ((xx, xy, xz), (yx, yy, yz)) =
+            crate::entities::transform::ocs_axes((base.normal.x, base.normal.y, base.normal.z));
+        let plane = crate::entities::transform::WorkingPlane::new(
+            glam::DVec3::ZERO,
+            glam::DVec3::new(xx, xy, xz),
+            glam::DVec3::new(yx, yy, yz),
+        );
+        crate::entities::block_ref::dimension_picture_insert(base, String::new())
+            .get_transform()
+            .then(&plane.to_local_transform())
+    });
+}
+
+/// Moves the members of each picture block of a dimension whose normal is
+/// not +Z by `placement(dimension)`, and clears those dimensions' picture
+/// placements.
+fn move_tilted_dimension_pictures(
+    doc: &mut Document,
+    placement: impl Fn(&document::entities::dimension::DimensionBase) -> document::types::Transform,
+) {
+    let mut dimensions = Vec::new();
+    let mut pictures: Vec<(String, document::types::Transform)> = Vec::new();
+    for entity in doc.entities() {
+        let EntityType::Dimension(dimension) = entity else {
+            continue;
+        };
+        let base = dimension.base();
+        let normal = base.normal;
+        let name = base.block_name.trim();
+        if name.is_empty() || (normal.x.abs() < 1e-12 && normal.y.abs() < 1e-12 && normal.z > 0.0) {
+            continue;
+        }
+        dimensions.push(base.common.handle);
+        if !pictures.iter().any(|(seen, _)| seen.eq_ignore_ascii_case(name)) {
+            pictures.push((name.to_string(), placement(base)));
+        }
+    }
+    for (name, transform) in pictures {
+        let Some(record) = doc.block_records.get(&name) else {
+            continue;
+        };
+        let members = record.entity_handles.clone();
+        let transform = crate::entities::transform::EntityTransform::Affine(transform);
+        for handle in members {
+            if let Some(member) = doc.get_entity_mut(handle) {
+                crate::entities::dispatch::apply_transform(member, &transform);
+            }
+        }
+    }
+    for handle in dimensions {
+        if let Some(entity) = doc.get_entity_mut(handle) {
+            crate::entities::dimension::clear_dim_picture_placement(entity);
+        }
     }
 }
 

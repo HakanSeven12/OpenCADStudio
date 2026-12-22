@@ -63,8 +63,9 @@ pub enum Target {
     Elevation(f64),
     /// A height above (negative: below) the footprint, at `Spec::grade`.
     RelativeElevation(f64),
-    /// A plan distance, at `Spec::grade` — a positive grade falls away from
-    /// the footprint (measured: 1 m at 2.00:1 ends 0.5 m lower).
+    /// A plan distance, at `Spec::grade` — a positive grade rises away from
+    /// the footprint, a negative one falls (measured: 10 m at 2.00:1 ends
+    /// 5 m higher, at -2.00:1 5 m lower).
     Distance(f64),
     /// Between two gradings of the footprint's side (the one ending at the
     /// range's start, the one starting at its end): the projections' run
@@ -434,7 +435,7 @@ fn project(
         Aim::Relative(d) => (d, d.abs() / (spec.grade * scale)),
         // The plan distance square to the faces: along a bisector it is
         // longer, the fall the same.
-        Aim::Distance(d) => (-spec.grade * d, d / scale),
+        Aim::Distance(d) => (spec.grade * d, d / scale),
         Aim::Between(a, b) => {
             let t = if (b[0] - a[0]).abs() > SAME { ((chainage - a[0]) / (b[0] - a[0])).clamp(0.0, 1.0) } else { 0.0 };
             (a[2] + t * (b[2] - a[2]), (a[1] + t * (b[1] - a[1])) / scale)
@@ -1539,6 +1540,93 @@ pub fn delete(document: &mut Document, member: Handle) -> Result<(), String> {
         .ok_or("not a grading or an infill")?;
     remove_member(document, member);
     rebuild(document, group).map(|_| ())
+}
+
+/// The name the drawing's own grading records give as their writer.
+const WRITER: &str = "OpenCAD Studio";
+
+/// The drawing's own record of the grading `link` describes, when it is one
+/// the drawing's records can hold: Grade to Distance along a whole
+/// footprint, with one style. The criteria and style are found by name.
+fn distance_record(document: &Document, link: &Link, layer: &str) -> Option<c3d::create::GradeToDistance> {
+    let (Target::Distance(distance), None) = (link.spec.target, link.spec.range) else { return None };
+    if !link.styles[1].is_empty() && link.styles[1] != link.styles[0] {
+        return None;
+    }
+    // A grading's own criteria copy is named by a number, so the name finds
+    // the criteria of a set.
+    let named = |class: &str, name: &str| {
+        document.objects.iter().find_map(|(h, o)| match o {
+            document::objects::ObjectType::Arch(a) if a.dxf_name == class && a.decode().strings.first().is_some_and(|s| s == name) => Some(*h),
+            _ => None,
+        })
+    };
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
+    Some(c3d::create::GradeToDistance {
+        feature_line: link.footprint,
+        group: link.group,
+        criteria: named("AECC_GRADING_CRITERIA", &link.criteria)?,
+        style: named("AECC_GRADING_STYLE", &link.styles[0])?,
+        left: link.spec.side == Side::Left,
+        distance,
+        slope: link.spec.grade,
+        layer: layer.to_string(),
+        user: std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_default(),
+        now,
+        utc_offset: (crate::entities::field::utc_offset_days_at(now.floor() as i64) * 86_400.0).round() as i32,
+        product: WRITER.into(),
+    })
+}
+
+/// Writes, in the copy of a drawing a DWG save writes, each grading the
+/// drawing's own records can hold as such a record in place of its block
+/// reference (see [`distance_record`]); the record keeps the grading's
+/// link, so [`adopt_real_gradings`] makes it a grading of these tools again
+/// when the drawing is opened. A grading the records cannot hold (or that
+/// the record writer refuses) stays a block reference.
+pub fn write_real_gradings(document: &mut Document) {
+    let gradings: Vec<(Handle, Link, String)> = document
+        .entities()
+        .filter(|e| matches!(e, EntityType::Insert(_)))
+        .filter_map(|e| link_of(e).map(|l| (e.common().handle, l, e.common().layer.clone())))
+        .collect();
+    for (insert, link, layer) in gradings {
+        let Some(record) = distance_record(document, &link, &layer) else { continue };
+        // ponytail: one copy of the drawing per grading written, so a
+        // refusal half way leaves nothing behind; a writer that refuses
+        // before it changes anything would spare the copies.
+        let before = document.clone();
+        match c3d::create::add_grading_to_distance(document, &record) {
+            Ok(real) => {
+                remove_member(document, insert);
+                crate::entities::dispatch::set_entity_xdata(document, real, GRADING_APP, Some(xdata_of(&link)));
+            }
+            Err(_) => *document = before,
+        }
+    }
+}
+
+/// Makes each grading record of the drawing that keeps a link of these
+/// tools (written by [`write_real_gradings`]) a grading of these tools
+/// again: the record is taken back and the grading made from its link. A
+/// record that is no longer the one written (the grading was changed
+/// elsewhere) stays the drawing's record.
+pub fn adopt_real_gradings(document: &mut Document) {
+    let records: Vec<(Handle, Link, String)> = document
+        .entities()
+        .filter(|e| tie::arch(e).is_some_and(|a| a.dxf_name == "AECC_GRADING"))
+        .filter_map(|e| link_of(e).map(|l| (e.common().handle, l, e.common().layer.clone())))
+        .collect();
+    for (real, link, layer) in records {
+        let Some(record) = distance_record(document, &link, &layer) else { continue };
+        let before = document.clone();
+        let adopted = c3d::create::remove_grading_to_distance(document, real, &record)
+            .map_err(|e| e.to_string())
+            .and_then(|()| create(document, link, &layer));
+        if adopted.is_err() {
+            *document = before;
+        }
+    }
 }
 
 /// The group's tessellation spacing and angle (radians), kept with its

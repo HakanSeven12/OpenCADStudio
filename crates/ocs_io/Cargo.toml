@@ -30,7 +30,7 @@ iced_runtime = { git = "https://github.com/iced-rs/iced.git", rev = "23604ff22ab
 glam = { version = "0.34", features = ["bytemuck"] }
 log = "0.4"
 lru = { version = "0.19", default-features = false }
-document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "882e84dd4de97e712a62bd0875b5437012001cd1", features = ["serde", "mline-pilot"] }
+document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "0fc8c8facbcae1a9e91b4c7d31b23c7b95678602", features = ["serde", "mline-pilot"] }
 ocs_geom = { path = "../ocs_geom" }
 solidcore = { git = "https://github.com/tangency-labs/solidcore.git", rev = "8d13606427d8f54d4acb41d01ad6aee88579283a" }
 solidcore-convert = { git = "https://github.com/tangency-labs/solidcore.git", rev = "8d13606427d8f54d4acb41d01ad6aee88579283a" }

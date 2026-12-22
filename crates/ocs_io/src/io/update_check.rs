@@ -29,6 +29,26 @@ pub struct UpdateInfo {
     /// The plugin wire schema the release's host writes, from its
     /// `-plugin-compat.json` asset; none when the release has none.
     pub plugin_wire_schema: Option<String>,
+    /// The add-ons installed here that the release will not load as they are.
+    pub addons: Vec<AddonUpdate>,
+}
+
+/// An installed add-on that a newer release will not load as it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AddonUpdate {
+    pub name: String,
+    pub release: AddonRelease,
+}
+
+/// Whether the add-on has a release of its own for the newer version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AddonRelease {
+    /// Yes: it is installed at the first start of the newer version.
+    Ready,
+    /// Not yet.
+    NotYet,
+    /// Its releases could not be read.
+    Unknown,
 }
 
 /// How this install takes a newer release in.
@@ -293,6 +313,7 @@ fn fetch_latest_if_outdated() -> Option<UpdateInfo> {
         body: notes,
         asset_url,
         plugin_wire_schema,
+        addons: Vec::new(),
     })
 }
 

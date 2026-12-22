@@ -418,7 +418,10 @@ fn snapshot_rejects_missing_values_invalid_choices_and_stale_state_keys() {
 fn form_and_palette_styles_render_controls_and_preserve_snapshots() {
     const TEST_PANEL_W: f32 = 280.0;
     let controls = vec![
-        text_control("name", "Beam"),
+        DialogControl::sized(
+            ocs_plugin_api::dialog::ControlWidth::Fill(1),
+            vec![text_control("name", "Beam")],
+        ),
         number_control("len", 10.0),
         choice_control("kind", &["Line", "Circle"]),
         DialogControl::Checkbox {
@@ -658,4 +661,83 @@ fn popups_open_one_at_a_time_and_snapshot_their_content() {
     assert_eq!(snapshot.values.get("layers"), Some(&DialogValue::Bool(true)));
     assert!(snapshot.values.contains_key("object"));
     assert!(snapshot.values.contains_key("layer"));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn sized_columns_share_only_the_width_left_after_fixed_controls_and_gaps() {
+    use iced::advanced::{layout::Limits, renderer::Headless, widget::Tree};
+    use ocs_plugin_api::dialog::ControlWidth;
+
+    let _guard = crate::ui::headless_ui_lock();
+    let renderer = iced::futures::executor::block_on(iced::Renderer::new(
+        Default::default(),
+        std::env::var("ICED_TEST_BACKEND").ok().as_deref(),
+    ))
+    .expect("headless renderer");
+    let widths = |fixed, weight| {
+        let state = panel_state(vec![DialogControl::row(vec![
+            DialogControl::sized(ControlWidth::Fixed(fixed), vec![text_control("a", "A")]),
+            DialogControl::sized(ControlWidth::Fill(weight), vec![text_control("b", "B")]),
+            DialogControl::sized(ControlWidth::Fill(2), vec![text_control("c", "C")]),
+        ])]);
+        let snapshot = state.snapshot(1);
+        assert!(snapshot.errors.is_empty());
+        assert_eq!(snapshot.values.len(), 3);
+        let mut row = state.view_control_inner(&state.def.controls[0], false);
+        let mut tree = Tree::empty();
+        tree.diff(row.as_widget_mut());
+        let size = iced::Size::new(480.0 + 2.0 * km::TOOL_GAP, 100.0);
+        let node = row.as_widget_mut().layout(
+            &mut tree,
+            &renderer,
+            &Limits::new(iced::Size::ZERO, size),
+        );
+        node.children()
+            .iter()
+            .map(|n| n.size().width)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(widths(180.0, 1), [180.0, 100.0, 200.0]);
+    assert_eq!(widths(120.0, 1), [120.0, 120.0, 240.0]);
+    assert_eq!(widths(120.0, 0), widths(120.0, 1));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_table_menu_fills_only_the_requested_panel_column() {
+    use iced::{Event, mouse};
+    use iced_test::simulator::Simulator;
+    use ocs_plugin_api::dialog::TableColumnKind;
+
+    let _guard = crate::ui::headless_ui_lock();
+    for style in [PanelStyle::Palette, PanelStyle::Form] {
+        let table = DialogControl::TypedTable {
+            id: "pipes".into(),
+            label: Some("Pipe schedule".into()),
+            headers: vec!["Pipe".into(), "Diameter".into(), "Length (m)".into()],
+            rows: [["P-101", "DN50", "6.50"], ["P-102", "DN80", "4.25"], ["P-103", "DN100", "8.00"]]
+                .map(|r| r.map(String::from).to_vec()).to_vec(),
+            allow_add: false,
+            allow_delete: false,
+            columns: vec![TableColumnKind::ReadOnly, TableColumnKind::Text, TableColumnKind::Text],
+        };
+        let def = PanelDef::new("network", "Network").with_style(style).with_control(table);
+        let state = PluginPanelState::from_def(def);
+        let mut ui = Simulator::with_size(iced::Settings::default(), (500.0, 205.0),
+            state.view(1, 500.0, Chrome::default()));
+        let pos = ui.find("DN80").unwrap().visible_bounds().unwrap().center();
+        ui.point_at(pos);
+        ui.simulate([
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)),
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Right)),
+        ]);
+        ui.point_at(iced::Point::new(pos.x + 36.0, pos.y + 11.0));
+        ui.simulate(iced_test::simulator::click());
+        let messages: Vec<_> = ui.into_messages().collect();
+        assert!(matches!(messages.as_slice(),
+            [Message::PluginPanel(PluginPanelMsg::TableFillColumn(panel, table, 1, 1))]
+                if panel == "network" && table == "pipes"
+        ));
+    }
 }

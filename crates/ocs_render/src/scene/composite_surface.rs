@@ -36,6 +36,9 @@ pub const COMPOSITE_SURFACE_APP: &str = "OCS_COMPOSITESURFACE";
 /// The XDATA record's first value: what the surface is.
 const KIND: &str = "COMPOSITESURFACE";
 
+/// In the XDATA record, before the handle of a source switched off.
+const OFF: &str = "OFF";
+
 /// How a composite is made from its sources.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Method {
@@ -79,6 +82,15 @@ impl Method {
 pub struct Composite {
     pub method: Method,
     pub sources: Vec<Handle>,
+    /// The sources switched off: kept in the list, left out of the surface.
+    pub off: Vec<Handle>,
+}
+
+impl Composite {
+    /// The sources switched on, in order: the ones the surface is made of.
+    pub fn active(&self) -> Vec<Handle> {
+        self.sources.iter().copied().filter(|s| !self.off.contains(s)).collect()
+    }
 }
 
 /// What a new composite shows besides its geometry.
@@ -120,7 +132,8 @@ fn refused(e: document::error::DxfError) -> String {
     }
 }
 
-/// The lowest or highest composite a surface's XDATA describes.
+/// The composite a surface's XDATA describes: a lowest or highest one,
+/// or the full list of a paste composite with a source switched off.
 fn link_of(entity: &EntityType) -> Option<Composite> {
     let record = entity
         .common()
@@ -134,21 +147,23 @@ fn link_of(entity: &EntityType) -> Option<Composite> {
         _ => return None,
     }
     let method = match values.next()? {
-        XDataValue::String(word) => {
-            Method::from_keyword(word).filter(|m| *m != Method::PasteInOrder)?
-        }
+        XDataValue::String(word) => Method::from_keyword(word)?,
         _ => return None,
     };
-    let sources = values
-        .filter_map(|v| {
-            if let XDataValue::Handle(h) = v {
-                Some(*h)
-            } else {
-                None
+    let (mut sources, mut off, mut next_off) = (Vec::new(), Vec::new(), false);
+    for v in values {
+        match v {
+            XDataValue::String(word) if word == OFF => next_off = true,
+            XDataValue::Handle(h) => {
+                sources.push(*h);
+                if std::mem::take(&mut next_off) {
+                    off.push(*h);
+                }
             }
-        })
-        .collect();
-    Some(Composite { method, sources })
+            _ => {}
+        }
+    }
+    Some(Composite { method, sources, off })
 }
 
 fn xdata_of(composite: &Composite) -> Vec<XDataValue> {
@@ -156,7 +171,12 @@ fn xdata_of(composite: &Composite) -> Vec<XDataValue> {
         XDataValue::String(KIND.into()),
         XDataValue::String(composite.method.keyword().into()),
     ];
-    values.extend(composite.sources.iter().map(|h| XDataValue::Handle(*h)));
+    for h in &composite.sources {
+        if composite.off.contains(h) {
+            values.push(XDataValue::String(OFF.into()));
+        }
+        values.push(XDataValue::Handle(*h));
+    }
     values
 }
 
@@ -166,21 +186,31 @@ fn xdata_of(composite: &Composite) -> Vec<XDataValue> {
 pub fn composite_of(document: &Document, handle: Handle) -> Option<Composite> {
     let entity = document.get_entity(handle)?;
     let record = tin_record(document, handle)?;
-    if let Some(link) = link_of(entity) {
-        return Some(link);
+    let link = link_of(entity);
+    if let Some(link) = link.as_ref().filter(|l| l.method != Method::PasteInOrder) {
+        return Some(link.clone());
     }
     let (definitions, auto) = record.tin_definitions()?;
     let pastes_only = !definitions.is_empty()
         && definitions
             .iter()
             .all(|d| d.operation == c3d::TinOperation::PasteSurface);
-    (auto && pastes_only).then(|| Composite {
-        method: Method::PasteInOrder,
-        sources: definitions
-            .iter()
-            .filter_map(|d| d.sources.first().map(|h| Handle::new(*h)))
-            .collect(),
-    })
+    if !(auto && pastes_only) {
+        return None;
+    }
+    let pasted: Vec<Handle> = definitions
+        .iter()
+        .filter_map(|d| d.sources.first().map(|h| Handle::new(*h)))
+        .collect();
+    // The full list kept beside the definitions holds while its sources
+    // switched on are the ones pasted: an edit elsewhere wins.
+    Some(
+        link.filter(|l| l.active() == pasted).unwrap_or(Composite {
+            method: Method::PasteInOrder,
+            sources: pasted,
+            off: Vec::new(),
+        }),
+    )
 }
 
 /// Whether `target` is `from` or one of the surfaces it is made of,
@@ -201,15 +231,20 @@ fn reaches(document: &Document, from: Handle, target: Handle, seen: &mut Vec<Han
 }
 
 /// Refuses sources that cannot make a composite (of `target`, when it is
-/// one already): none, one given twice, one that is no surface with
-/// triangles, or one made from the composite itself.
+/// one already): none, every one switched off, one given twice, one
+/// switched on that is no surface with triangles, or one made from the
+/// composite itself.
 fn check_sources(
     document: &Document,
     target: Option<Handle>,
     sources: &[Handle],
+    off: &[Handle],
 ) -> Result<(), String> {
     if sources.is_empty() {
         return Err("a composite needs one or more source surfaces".into());
+    }
+    if sources.iter().all(|s| off.contains(s)) {
+        return Err("every source surface is switched off: one has to stay on".into());
     }
     for (k, s) in sources.iter().enumerate() {
         if sources[..k].contains(s) {
@@ -221,6 +256,12 @@ fn check_sources(
                     "the composite cannot be made from itself (a source is made from it)".into(),
                 );
             }
+        }
+        if off.contains(s) {
+            if document.get_entity(*s).is_none() {
+                return Err("a source surface switched off is gone".into());
+            }
+            continue;
         }
         engine_source(document, *s)
             .map_err(|_| "a source is not a surface with triangles".to_string())?;
@@ -359,22 +400,45 @@ pub fn prepare(
     method: Method,
     sources: &[Handle],
 ) -> Result<Prepared, String> {
+    prepare_switched(document, target, method, sources, &[])
+}
+
+/// [`prepare`] with the sources `off` (among `sources`) switched off: they
+/// keep their place in the list and are left out of the surface. Refused
+/// also when every source is switched off.
+pub fn prepare_switched(
+    document: &Document,
+    target: Option<Handle>,
+    method: Method,
+    sources: &[Handle],
+    off: &[Handle],
+) -> Result<Prepared, String> {
     if let Some(t) = target {
         composite_of(document, t).ok_or("not a composite surface")?;
     }
-    check_sources(document, target, sources)?;
+    check_sources(document, target, sources, off)?;
+    let composite = Composite {
+        method,
+        sources: sources.to_vec(),
+        off: off.iter().copied().filter(|h| sources.contains(h)).collect(),
+    };
+    let active = composite.active();
     let (definitions, tin) = match method.extreme() {
-        None => (paste_definitions(document, sources)?, None),
-        Some(extreme) => (Vec::new(), Some(work_out(document, extreme, sources)?)),
+        None => (paste_definitions(document, &active)?, None),
+        Some(extreme) => (Vec::new(), Some(work_out(document, extreme, &active)?)),
     };
     Ok(Prepared {
-        composite: Composite {
-            method,
-            sources: sources.to_vec(),
-        },
+        composite,
         definitions,
         tin,
     })
+}
+
+/// The XDATA a composite keeps: a lowest or highest one always, a paste
+/// composite only while a source is switched off.
+fn link_data(composite: &Composite) -> Option<Vec<XDataValue>> {
+    (composite.method != Method::PasteInOrder || !composite.off.is_empty())
+        .then(|| xdata_of(composite))
 }
 
 /// Adds the prepared composite with `props`. Returns its handle.
@@ -391,8 +455,22 @@ pub fn apply_create(
     };
     let handle = match &prepared.tin {
         None => {
-            c3d::add_tin_surface_with_properties(document, &surface, &prepared.definitions, true)
-                .map_err(refused)?
+            let handle = c3d::add_tin_surface_with_properties(
+                document,
+                &surface,
+                &prepared.definitions,
+                true,
+            )
+            .map_err(refused)?;
+            if let Some(data) = link_data(&prepared.composite) {
+                ocs_model::entities::dispatch::set_entity_xdata(
+                    document,
+                    handle,
+                    COMPOSITE_SURFACE_APP,
+                    Some(data),
+                );
+            }
+            handle
         }
         Some(tin) => {
             let handle = add_static(document, &surface, tin)?;
@@ -427,7 +505,7 @@ pub fn apply_update(
                 document,
                 handle,
                 COMPOSITE_SURFACE_APP,
-                None,
+                link_data(&prepared.composite),
             );
         }
         Some(tin) => {
@@ -473,6 +551,18 @@ pub fn update(
     sources: &[Handle],
 ) -> Result<(), String> {
     let prepared = prepare(document, Some(handle), method, sources)?;
+    apply_update(document, handle, &prepared)
+}
+
+/// [`update`] with the sources `off` switched off.
+pub fn update_switched(
+    document: &mut Document,
+    handle: Handle,
+    method: Method,
+    sources: &[Handle],
+    off: &[Handle],
+) -> Result<(), String> {
+    let prepared = prepare_switched(document, Some(handle), method, sources, off)?;
     apply_update(document, handle, &prepared)
 }
 
@@ -523,7 +613,7 @@ pub fn rebuild_order(
     let mut todo: Vec<Handle> = changed.iter().chain(removed).copied().collect();
     while let Some(h) = todo.pop() {
         for (c, composite) in &composites {
-            if composite.sources.contains(&h) && !reached.contains(c) && !changed.contains(c) {
+            if composite.active().contains(&h) && !reached.contains(c) && !changed.contains(c) {
                 reached.push(*c);
                 todo.push(*c);
             }
@@ -541,7 +631,7 @@ pub fn rebuild_order(
                 composites
                     .iter()
                     .find(|(h, _)| h == c)
-                    .is_some_and(|(_, k)| !k.sources.iter().any(|s| left.contains(s)))
+                    .is_some_and(|(_, k)| !k.active().iter().any(|s| left.contains(s)))
             })
             .collect();
         if ready.is_empty() {
@@ -554,9 +644,9 @@ pub fn rebuild_order(
         .into_iter()
         .filter_map(|c| {
             let (_, mut composite) = composites.iter().find(|(h, _)| *h == c)?.clone();
-            composite
-                .sources
-                .retain(|s| !removed.contains(s) && document.get_entity(*s).is_some());
+            let kept = |s: &Handle| !removed.contains(s) && document.get_entity(*s).is_some();
+            composite.sources.retain(kept);
+            composite.off.retain(kept);
             Some((c, composite))
         })
         .collect()
@@ -634,7 +724,8 @@ fn sources_state(document: &Document, handle: Handle) -> Option<u64> {
     let composite = composite_of(document, handle)?;
     let mut h = rustc_hash::FxHasher::default();
     composite.method.keyword().hash(&mut h);
-    for s in &composite.sources {
+    composite.off.hash(&mut h);
+    for s in &composite.active() {
         s.value().hash(&mut h);
         let record = document.get_entity(*s).and_then(arch);
         record
@@ -684,14 +775,11 @@ impl crate::scene::Scene {
                 return Some(Standing::Failed(reason.clone()));
             }
         }
-        if composite
-            .sources
-            .iter()
-            .any(|s| document.get_entity(*s).is_none())
-        {
+        let active = composite.active();
+        if active.iter().any(|s| document.get_entity(*s).is_none()) {
             return Some(Standing::SourceDeleted);
         }
-        for s in &composite.sources {
+        for s in &active {
             if !matches!(
                 self.standing(*s, seen),
                 None | Some(Standing::UpToDate | Standing::NotChecked)
@@ -743,18 +831,22 @@ impl crate::scene::Scene {
         }
         let mut rebuilt = Vec::new();
         for (handle, composite) in order {
-            let made = if composite.sources.is_empty() {
+            let made = if composite.active().is_empty() {
                 Err("every source surface was deleted".to_string())
             } else {
-                prepare(
+                prepare_switched(
                     &self.session.document,
                     Some(handle),
                     composite.method,
                     &composite.sources,
+                    &composite.off,
                 )
                 .and_then(|prepared| {
-                    // The surfaces are rebuilt outside the entity delta.
-                    self.session.poison_undo_recording();
+                    // The rebuild changes only the composite's own record:
+                    // its image before goes into the open undo step (ERASE
+                    // of a source), so one UNDO brings both back.
+                    let before = self.session.document.get_entity(handle).cloned().map(std::sync::Arc::new);
+                    self.session.record_undo_before(handle, before);
                     apply_update(&mut self.session.document, handle, &prepared)
                 })
             };

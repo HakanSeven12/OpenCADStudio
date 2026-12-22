@@ -7,6 +7,27 @@ pallet-menu extension; the v22 additions from `selection-panel-v22` are in
 Evidence: the `firetest-ocsgui` skill (native MCP bridge firetest,
 2026-11-14 session) plus host source references.
 
+## Column widths (API v84)
+
+In a palette, form panel or modal dialog, put sized columns in a row.
+For example, reserve 112 logical pixels for tools and give the rest to
+the search field and object list.
+
+```rust
+use ocs_plugin_api::dialog::{ControlWidth, DialogControl};
+
+let row = DialogControl::row(vec![
+    DialogControl::sized(ControlWidth::Fixed(112.0), tools),
+    DialogControl::sized(ControlWidth::Fill(1), vec![search, objects]),
+]);
+```
+
+With a fixed panel width, changing 112 to 88 gives the results another
+24 pixels. Two filling columns with weights 1 and 2 share the remaining
+space in a 1:2 ratio after gaps and fixed widths. A zero weight counts as
+one. Child controls retain their own sizing. The original `column` keeps
+its automatic sizing. Declare API v84 or later when sending `Sized`.
+
 ## Registration
 
 - `HostApi::register_panel(PanelDef)` docks the panel (default right side,
@@ -45,6 +66,30 @@ Evidence: the `firetest-ocsgui` skill (native MCP bridge firetest,
   control drafts in an open panel (or modal dialog state). Engine-side it is
   an idempotent UI draft write — records and geometry never change
   implicitly.
+
+## List row accents (API v85)
+
+Use `list_row_id` with a zero-based option index to give a `ListBox` row
+an RGB accent. For example, a plugin can mark the category header above a
+group of objects while keeping the header selectable.
+
+```rust
+use ocs_plugin_api::dialog::{DialogValue, list_row_id};
+
+let header = list_row_id("objects", 0);
+let panel = panel.with_row_color(&header, [36, 155, 210]);
+let dialog = dialog.row_color(&header, [36, 155, 210]);
+
+// Send either update in the usual control update map.
+let change = (header.clone(), DialogValue::RowAccent(Some([223, 142, 41])));
+let clear = (header, DialogValue::RowAccent(None));
+```
+
+The builders populate `row_colors` on `PanelDef` or `DialogDef`. Omit an
+entry for the normal appearance. Selection and disabled state work as
+before. Accents follow row indices, so when filtering or reordering the
+options, clear obsolete accents and set the ones for the new positions.
+Declare API v85 or later when sending accents.
 
 ## Icons
 

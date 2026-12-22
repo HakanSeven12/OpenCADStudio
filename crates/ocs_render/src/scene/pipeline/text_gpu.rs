@@ -7,6 +7,7 @@ pub use crate::display::text_vertex::{split_ds, TextVertex};
 use crate::scene::text::glyph_quads::GlyphQuad;
 use crate::scene::text::sdf_atlas::{GlyphAtlas, SEGMENT_TEXTURE_WIDTH};
 pub use crate::display::text_vertex::push_glyph_vertices;
+use super::text_set::{TextChunk, TextSet};
 
 // ── Vertex ────────────────────────────────────────────────────────────────
 
@@ -97,6 +98,19 @@ impl BlockTextInstance {
 pub struct TextGpu {
     pub vertex_buffer: wgpu::Buffer,
     pub vertex_count: u32,
+}
+
+/// One chunk of a [`TextSet`] on the GPU, with the glyphs its buffers hold.
+#[derive(Clone)]
+pub struct TextChunkGpu {
+    source: std::sync::Arc<TextChunk>,
+    pub buffers: Vec<TextGpu>,
+}
+
+impl TextChunkGpu {
+    pub fn same_glyphs(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.source, &other.source)
+    }
 }
 
 /// Block text for many block sources in one pair of GPU buffers. Each draw is
@@ -902,6 +916,26 @@ pub fn upload_vertices(
                 ),
                 vertex_count: chunk.len() as u32,
             }
+        })
+        .collect()
+}
+
+/// Upload `set`, keeping the buffers of `held` whose chunks it still has.
+pub fn upload_set(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    set: &TextSet,
+    held: &[TextChunkGpu],
+) -> Vec<TextChunkGpu> {
+    set.chunks
+        .iter()
+        .enumerate()
+        .map(|(index, chunk)| match held.get(index) {
+            Some(held) if std::sync::Arc::ptr_eq(&held.source, chunk) => held.clone(),
+            _ => TextChunkGpu {
+                source: std::sync::Arc::clone(chunk),
+                buffers: upload_vertices(device, queue, &chunk.vertices),
+            },
         })
         .collect()
 }

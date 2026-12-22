@@ -5,8 +5,10 @@
 //! [DESCRIPTION "<text>"] [LAYER "<layer>"] [COLOR <1-255|BYLAYER>]
 //! [METHOD PASTE|LOWEST|HIGHEST] SOURCE "<surface>" [SOURCE "<surface>" ...]`.
 //! The sources are in paste order: a later one wins where it has
-//! triangles. EDIT makes an existing composite again from the sources and
-//! method given (its name and description stay). Bare, the command opens
+//! triangles. `OFF "<surface>"` in place of `SOURCE` keeps a source in the
+//! list switched off: the surface is made without it. EDIT makes an existing composite again from the sources and
+//! method given (its name and description stay; without LAYER, its layer
+//! and colour too). Bare, the command opens
 //! its palette.
 
 use super::conform::{quoted, words};
@@ -30,6 +32,8 @@ pub struct Request {
     pub method: Option<String>,
     /// The source surfaces, in paste order.
     pub sources: Vec<String>,
+    /// The sources (among `sources`) switched off.
+    pub off: Vec<String>,
 }
 
 /// Reads a CREATECOMPOSITESURFACE line (its first word the command).
@@ -62,7 +66,11 @@ pub fn parse(command_text: &str) -> Result<Request, String> {
                 request.method = Some(method);
             }
             "SOURCE" => request.sources.push(value),
-            _ => return Err(format!("Unknown option \"{keyword}\": EDIT, NAME, DESCRIPTION, LAYER, COLOR, METHOD or SOURCE.")),
+            "OFF" => {
+                request.off.push(value.clone());
+                request.sources.push(value);
+            }
+            _ => return Err(format!("Unknown option \"{keyword}\": EDIT, NAME, DESCRIPTION, LAYER, COLOR, METHOD, SOURCE or OFF.")),
         }
     }
     Ok(request)
@@ -100,7 +108,7 @@ pub fn command_line(request: &Request) -> String {
         push("METHOD", m.clone());
     }
     for s in &request.sources {
-        push("SOURCE", quoted(s));
+        push(if request.off.contains(s) { "OFF" } else { "SOURCE" }, quoted(s));
     }
     line
 }
@@ -123,6 +131,7 @@ mod tests {
                 "Subgrade 1".into(),
                 "Pickup".into(),
             ],
+            off: Vec::new(),
         };
         let line = command_line(&request);
         assert_eq!(
@@ -137,6 +146,25 @@ mod tests {
             ..Request::default()
         };
         assert_eq!(parse(&command_line(&edit)), Ok(edit));
+    }
+
+    /// A source switched off keeps its place in the list: OFF in place of
+    /// SOURCE.
+    #[test]
+    fn a_source_switched_off_keeps_its_place() {
+        let request = Request {
+            edit: Some("Top".into()),
+            sources: vec!["Ground".into(), "Old pickup".into(), "Pickup".into()],
+            off: vec!["Old pickup".into()],
+            ..Request::default()
+        };
+        let line = command_line(&request);
+        assert_eq!(
+            line,
+            r#"CREATECOMPOSITESURFACE EDIT "Top" SOURCE "Ground" OFF "Old pickup" SOURCE "Pickup""#
+        );
+        assert_eq!(parse(&line), Ok(request));
+        assert!(parse("CREATECOMPOSITESURFACE OFF").is_err());
     }
 
     #[test]

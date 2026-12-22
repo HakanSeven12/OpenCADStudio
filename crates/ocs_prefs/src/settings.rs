@@ -222,6 +222,23 @@ where
     })
 }
 
+/// A folder list, or the one folder (or `null`) older settings files hold.
+fn deserialize_folders<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Folders {
+        Many(Vec<String>),
+        One(Option<String>),
+    }
+    Ok(match Folders::deserialize(deserializer)? {
+        Folders::Many(folders) => folders,
+        Folders::One(folder) => folder.into_iter().collect(),
+    })
+}
+
 fn deserialize_options_tab<'de, D>(
     deserializer: D,
 ) -> Result<crate::ui::window::options::OptionsTab, D::Error>
@@ -513,8 +530,11 @@ pub struct UserSettings {
     /// Fonts and plot styles kept in a chosen folder (`None`: the default).
     pub fonts_folder: Option<String>,
     pub plot_styles_folder: Option<String>,
-    /// The user's support files folder (patterns, linetypes, fonts).
-    pub support_folder: Option<String>,
+    /// The user's support files folders (patterns, linetypes, fonts),
+    /// searched in this order. Reads the single `support_folder` of older
+    /// settings files too.
+    #[serde(alias = "support_folder", deserialize_with = "deserialize_folders")]
+    pub support_folders: Vec<String>,
     /// MOVEBAK: the folder `.bak` files are written to (`None`: beside the
     /// drawing).
     pub backup_folder: Option<String>,
@@ -787,6 +807,9 @@ pub struct UserSettings {
     /// File type and version used when a new/unsaved drawing is first saved.
     /// Existing drawings keep their own type and version.
     pub default_save_format: String,
+    /// Whether the user picked `default_save_format`. Until then a plugin may
+    /// ask for another one (`default_save_format` in its `plugin.toml`).
+    pub default_save_format_chosen: bool,
     /// PICKADD (#226): `true` (default) = a plain click ADDS to the selection
     /// (Shift removes); `false` = OS-style — a click REPLACES the selection
     /// and Shift+click toggles membership.
@@ -1160,7 +1183,7 @@ impl Default for UserSettings {
             revcloud_grips: true,
             fonts_folder: None,
             plot_styles_folder: None,
-            support_folder: None,
+            support_folders: Vec::new(),
             backup_folder: None,
             linework_table: None,
             linework_output: None,
@@ -1258,6 +1281,7 @@ impl Default for UserSettings {
             savetime_min: 10,
             script_commands: true,
             default_save_format: crate::io::DEFAULT_SAVE_FORMAT.to_string(),
+            default_save_format_chosen: false,
             pick_add: true,
             pick_add_retains: true,
             pick_drag_rect: false,
@@ -1689,7 +1713,8 @@ impl UserSettings {
             M::QnewTemplateChanged(path) => self.qnew_template = path,
             M::TransmittalLayoutChanged(layout) => self.transmittal_layout = layout,
             M::DefaultSaveFormatChanged(format) => {
-                self.default_save_format = ocs_io::io::canonical_save_format(&format).to_string()
+                self.default_save_format = ocs_io::io::canonical_save_format(&format).to_string();
+                self.default_save_format_chosen = true;
             }
             M::AutoSnapMagnetChanged(on) => self.autosnap_magnet = on,
             M::ShiftToAddToggled(shift_to_add) => {

@@ -54,6 +54,7 @@ pub mod clip_boundary;
 pub mod section_cull;
 pub mod sub_select;
 pub mod composite_surface;
+pub mod surface_explorer;
 pub mod surface_intersect;
 pub mod grading;
 pub mod surface_tie;
@@ -3766,7 +3767,7 @@ pub struct DrawingMemos {
     /// sources (sheet + content viewports), each with its own stable content
     /// id — one slot would thrash between them every frame.
     sdf_text_cache:
-        RefCell<HashMap<u64, std::sync::Arc<Vec<crate::scene::pipeline::text_gpu::TextVertex>>>>,
+        RefCell<HashMap<u64, std::sync::Arc<crate::scene::pipeline::text_set::TextSet>>>,
     /// Layer visibility changes since a `block_epoch` (`from`, `to`, and the
     /// definitions they touched): a cache built at `from` is brought to `to`
     /// by rebuilding only those definitions, not all of them (#2696).
@@ -4054,7 +4055,7 @@ pub struct Tessellation {
     /// `outline_detail`). A view that is being zoomed keeps its step until
     /// it rests.
     outline_steps: RefCell<HashMap<(Handle, Option<usize>), Option<i32>>>,
-    /// Per wire-source `(geometry_epoch, gathered text)` of the most recent
+    /// Per wire-source `(geometry_epoch, draw_depth_generation, gathered text)` of the most recent
     /// SDF-text build. When a new content id misses the cache but the journal
     /// shows no text-bearing entity changed since that epoch, the same glyphs
     /// are reused instead of re-walking every wire — an edit on plain geometry
@@ -4067,7 +4068,8 @@ pub struct Tessellation {
             u64,
             (
                 u64,
-                std::sync::Arc<Vec<crate::scene::pipeline::text_gpu::TextVertex>>,
+                u64,
+                std::sync::Arc<crate::scene::pipeline::text_set::TextSet>,
             ),
         >,
     >,

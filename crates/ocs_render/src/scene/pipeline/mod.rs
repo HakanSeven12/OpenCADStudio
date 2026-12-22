@@ -64,6 +64,7 @@ mod selection_halo_tests;
 mod text_highlight_depth_tests;
 pub mod point_cloud_gpu;
 pub mod text_gpu;
+pub mod text_set;
 pub mod uniforms;
 pub mod viewcube;
 pub mod wipeout_gpu;
@@ -373,7 +374,7 @@ pub struct Pipeline {
     text_atlas_gpu: Option<std::sync::Arc<text_gpu::TextAtlasGpu>>,
     text_atlas_revision: u64,
     /// Glyph-quad vertices for the frame, split at whole glyph boundaries.
-    text_gpu: Vec<text_gpu::TextGpu>,
+    text_gpu: Vec<text_gpu::TextChunkGpu>,
     block_text_gpu: Vec<text_gpu::BlockTextGpu>,
     block_text_highlight_gpu: Vec<text_gpu::BlockTextGpu>,
     /// Tinted glyph quads of just the selected / hovered text, drawn over the
@@ -553,7 +554,7 @@ pub struct Pipeline {
     pub(in crate::scene) analytic_key: u64,
     pub(in crate::scene) analytic_own: bool,
     /// The overlay's glyphs and block glyphs, drawn with the text pass.
-    pub(in crate::scene) overlay_text_gpu: Vec<text_gpu::TextGpu>,
+    pub(in crate::scene) overlay_text_gpu: Vec<text_gpu::TextChunkGpu>,
     pub(in crate::scene) overlay_block_text_gpu: Vec<text_gpu::BlockTextGpu>,
     /// Wipeout masks — solid fills rendered after wires in a separate pass via
     /// the legacy per-primitive `WipeoutGpu` renderer.
@@ -613,7 +614,11 @@ pub struct Pipeline {
     pub cached_image_source: Option<std::sync::Arc<Vec<ImageModel>>>,
     pub cached_point_cloud_source:
         Option<std::sync::Arc<crate::scene::model::point_cloud::PointCloudSet>>,
-    pub cached_text_source: Option<std::sync::Arc<Vec<text_gpu::TextVertex>>>,
+    pub cached_text_source: Option<std::sync::Arc<text_set::TextSet>>,
+    /// What the block text was uploaded with besides the wires of
+    /// `cached_arena_id`: the objects left out (`ArenaBase::hidden_sig`) and
+    /// the draw depths (`Scene::draw_depth_generation`).
+    pub cached_block_text_key: (u64, u64),
     pub cached_annotation_highlight_source: Option<std::sync::Arc<Vec<WireModel>>>,
     pub cached_selected_annotation_source: Option<std::sync::Arc<Vec<WireModel>>>,
     /// The selected overlay wires of a view over a shared base, by (overlay,
@@ -2011,15 +2016,11 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        verts: &[text_gpu::TextVertex],
+        text: &text_set::TextSet,
         wires: &[WireModel],
         depth_map: &crate::scene::slot_table::DrawDepthMap,
     ) {
-        self.overlay_text_gpu = if verts.is_empty() {
-            Vec::new()
-        } else {
-            text_gpu::upload_vertices(device, queue, verts)
-        };
+        self.overlay_text_gpu = text_gpu::upload_set(device, queue, text, &self.overlay_text_gpu);
         self.overlay_block_text_gpu = if wires.is_empty() {
             Vec::new()
         } else {
@@ -3245,26 +3246,51 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         }
     }
 
-    /// Upload the frame's SDF text-quad vertices, and (re)build the GPU glyph
-    /// atlas from the shared CPU atlas when it grew (new glyphs baked by the
-    /// text collector). `verts` empty (flag off) leaves nothing to draw.
-    ///
-    /// `hidden`: objects of `wires` whose block text is not drawn (those a
-    /// viewport freezing layers hides of the shared base).
+    /// Upload the chunks of `text` this slot does not hold yet, and (re)build
+    /// the GPU glyph atlas from the shared CPU atlas when it grew (new glyphs
+    /// baked by the text collector).
     pub fn upload_text(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        verts: &[text_gpu::TextVertex],
+        text: &text_set::TextSet,
+    ) {
+        let perf_started = crate::perf::enabled().then(iced::time::Instant::now);
+        self.sync_text_atlas(device, queue);
+        let atlas_ms = crate::perf::elapsed_ms(perf_started);
+        let held = std::mem::take(&mut self.text_gpu);
+        self.text_gpu = text_gpu::upload_set(device, queue, text, &held);
+        let elapsed_ms = crate::perf::elapsed_ms(perf_started);
+        if elapsed_ms >= 1.0 {
+            crate::perf_record!(
+                "[perf] text-upload {elapsed_ms:>7.1}ms vertices={} chunks={} kept={} atlas={atlas_ms:.1}ms",
+                text.vertices().count(),
+                text.chunks.len(),
+                self.text_gpu.iter().zip(&held).filter(|(now, held)| now.same_glyphs(held)).count(),
+            );
+        }
+    }
+
+    #[cfg(test)]
+    pub(in crate::scene) fn block_text_instances(&self) -> Option<wgpu::Buffer> {
+        self.block_text_gpu
+            .first()
+            .map(|text| text.instance_buffer.clone())
+    }
+
+    /// Upload the text of the blocks `wires` place.
+    ///
+    /// `hidden`: objects of `wires` whose block text is not drawn (those a
+    /// viewport freezing layers hides of the shared base).
+    pub fn upload_block_text(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
         wires: &[WireModel],
         hidden: Option<&rustc_hash::FxHashSet<document::Handle>>,
         depth_map: &crate::scene::slot_table::DrawDepthMap,
     ) {
         let perf_started = crate::perf::enabled().then(iced::time::Instant::now);
-        self.sync_text_atlas(device, queue);
-        let atlas_ms = perf_started.map(|started| started.elapsed().as_secs_f64() * 1000.0);
-        self.text_gpu = text_gpu::upload_vertices(device, queue, verts);
-        let plain_ms = perf_started.map(|started| started.elapsed().as_secs_f64() * 1000.0);
         self.block_text_gpu = match hidden {
             Some(hidden) => {
                 let shown: Vec<&WireModel> = wires
@@ -3278,18 +3304,12 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             }
             None => text_gpu::upload_block_vertices(device, queue, wires, depth_map),
         };
-        if let Some(started) = perf_started {
-            let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
-            if elapsed_ms >= 1.0 {
-                crate::perf_record!(
-                    "[perf] text-upload {:>7.1}ms vertices={} atlas={:.1}ms plain={:.1}ms block-batches={}",
-                    elapsed_ms,
-                    verts.len(),
-                    atlas_ms.unwrap_or(0.0),
-                    plain_ms.unwrap_or(0.0),
-                    self.block_text_gpu.len(),
-                );
-            }
+        let elapsed_ms = crate::perf::elapsed_ms(perf_started);
+        if elapsed_ms >= 1.0 {
+            crate::perf_record!(
+                "[perf] block-text-upload {elapsed_ms:>7.1}ms batches={}",
+                self.block_text_gpu.len(),
+            );
         }
     }
 
@@ -4660,7 +4680,13 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             // Selection / rollover text is drawn later with the selected-wire xray
             // overlay, after wipeouts, so normal text cannot hide its own tint.
             if let Some(atlas) = &self.text_atlas_gpu {
-                let have_base = !self.text_gpu.is_empty() || !self.overlay_text_gpu.is_empty();
+                let mut base = self
+                    .text_gpu
+                    .iter()
+                    .chain(&self.overlay_text_gpu)
+                    .flat_map(|chunk| &chunk.buffers)
+                    .peekable();
+                let have_base = base.peek().is_some();
                 let have_blocks = !self.block_text_gpu.is_empty() || !self.overlay_block_text_gpu.is_empty();
                 if have_base || have_blocks {
                     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -4694,7 +4720,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                     pass.set_bind_group(0, &self.uniform_bind_group, &[]);
                     pass.set_stencil_reference(stencil_ref);
                     pass.set_bind_group(1, &atlas.bind_group, &[]);
-                    for text in self.text_gpu.iter().chain(&self.overlay_text_gpu) {
+                    for text in base {
                         pass.set_vertex_buffer(0, text.vertex_buffer.slice(..));
                         pass.draw(0..text.vertex_count, 0..1);
                     }
@@ -5144,6 +5170,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.cached_image_source = None;
         self.cached_point_cloud_source = None;
         self.cached_text_source = None;
+        self.cached_block_text_key = (0, 0);
         self.cached_selected_annotation_source = None;
         self.cached_selected_extra = None;
         self.cached_mesh_source = None;
@@ -5872,7 +5899,7 @@ fn aabb_below_pixel(
 pub(in crate::scene) struct SharedText {
     atlas: Option<std::sync::Arc<text_gpu::TextAtlasGpu>>,
     atlas_revision: u64,
-    text: Vec<text_gpu::TextGpu>,
+    text: Vec<text_gpu::TextChunkGpu>,
     block_text: Vec<text_gpu::BlockTextGpu>,
 }
 
@@ -5981,7 +6008,8 @@ impl Pipeline {
         }
         bytes.block_geometry += counter.blocks(&self.gpu_block_wires);
         bytes.wire_lod += counter.block_lods(&self.gpu_block_wires);
-        bytes.text += counter.text(&self.text_gpu) + counter.block_text(&self.block_text_gpu);
+        bytes.text += counter.text(self.text_gpu.iter().flat_map(|chunk| &chunk.buffers))
+            + counter.block_text(&self.block_text_gpu);
         for chunks in [
             self.gpu_mesh_batch.as_slice(),
             self.gpu_mesh_dynamic.as_slice(),
@@ -6018,7 +6046,11 @@ impl Pipeline {
             + counter.text(&self.text_preview_gpu)
             + counter.block_text(&self.block_text_highlight_gpu)
             + counter.wires(&self.gpu_overlay_wires)
-            + counter.text(&self.overlay_text_gpu)
+            + counter.text(
+                self.overlay_text_gpu
+                    .iter()
+                    .flat_map(|chunk| &chunk.buffers),
+            )
             + counter.block_text(&self.overlay_block_text_gpu);
         bytes.block_geometry += counter.blocks(&self.gpu_selected_block_wires)
             + counter.blocks(&self.gpu_preview_block_wires)

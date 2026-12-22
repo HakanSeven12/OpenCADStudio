@@ -408,16 +408,24 @@ fn member_at(doc: &document::Document, p: [f64; 2], reach: f64) -> Option<Handle
     None
 }
 
-/// A drawing's pallet state before its first use: the group made last,
-/// no target surface, the measured layer and the first criteria.
+/// A drawing's pallet state before its first use: no group and no target
+/// surface (measured on an opened drawing: both empty, the first grading
+/// asks for a group), the measured layer and the criteria the drawing
+/// keeps for the tools (measured: the one last picked, saved with the
+/// drawing), else the first.
 fn fresh_doc(doc: &document::Document) -> GradingDoc {
+    let sets = criteria_sets(doc);
+    let kept = c3d::create::grading_tools_criteria(doc).and_then(|(_, c)| {
+        sets.iter().enumerate().find_map(|(k, s)| s.1.iter().position(|x| x.record == Some(c.value())).map(|n| (k, n)))
+    });
+    let (set, criteria) = kept.unwrap_or((0, 0));
     GradingDoc {
-        group: groups(doc).into_iter().map(|g| g.1).max(),
+        group: None,
         surface: None,
         layer: GRADING_LAYER.into(),
-        sets: criteria_sets(doc),
-        set: 0,
-        criteria: 0,
+        sets,
+        set,
+        criteria,
         expanded: false,
         styles: Default::default(),
         edits: Vec::new(),
@@ -438,6 +446,22 @@ impl OpenCADStudio {
         d.precision = precision;
         d.unit = unit;
         d
+    }
+
+    /// The criteria picked in the tools is kept in the drawing (measured:
+    /// written at once, the drawing is modified, and shown again when it
+    /// is opened). A drawing without the tools' settings keeps it in the
+    /// session only.
+    fn grading_keep_criteria(&mut self) {
+        let Some(record) = self.grading_doc().current().and_then(|c| c.record) else { return };
+        let i = self.active_tab;
+        let doc = &mut self.tabs[i].scene.session.document;
+        if c3d::create::grading_tools_criteria(doc).is_some_and(|(_, c)| c.value() == record) {
+            return;
+        }
+        if c3d::create::set_grading_tools_criteria(doc, Handle::new(record)).is_ok() {
+            self.tabs[i].dirty = true;
+        }
     }
 
     /// The current group, when its record is still in the drawing.
@@ -768,10 +792,10 @@ impl OpenCADStudio {
         let h = if expanded { 330.0 } else { 100.0 };
         let left = self.grading_float_left();
         if !self.dock_ui.dock.is_placed(id) {
-            self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, left, 24.0, 760.0, h));
+            self.grading_float(id, (left, 24.0, 760.0, h));
         } else if let Some(f) = self.dock_ui.dock.float_rect(id) {
             // It does not cover the pallets docked on the left.
-            self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, f.x.max(left), f.y, f.w, f.h));
+            self.grading_float(id, (f.x.max(left), f.y, f.w, f.h));
         }
         self.dock_ui.dock.raise_float(id);
         self.dock_reveal(id);
@@ -808,9 +832,9 @@ impl OpenCADStudio {
         let h = if expanded { 330.0 } else { VOLUME_COLLAPSED_HEIGHT };
         if !self.dock_ui.dock.is_placed(id) {
             let left = self.grading_float_left();
-            self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, left, 150.0, 560.0, h));
+            self.grading_float(id, (left, 150.0, 560.0, h));
         } else if let Some(f) = self.dock_ui.dock.float_rect(id) {
-            self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, f.x, f.y, f.w, h));
+            self.grading_float(id, (f.x, f.y, f.w, h));
         }
         self.dock_ui.dock.raise_float(id);
         self.dock_reveal(id);
@@ -1120,6 +1144,9 @@ impl OpenCADStudio {
         if parts.get(8) == Some(&"M") {
             self.command_line.push_output(&crate::tf!("Grading Criteria:  {}", criteria.name));
         }
+        if self.dialogs.grading_dialogs.copying.is_none() {
+            self.keep_criteria_values(&criteria, value, [cut, fill, slope]);
+        }
         let doc = &self.tabs[i].scene.session.document;
         let range = match (parts.get(9).copied(), num(10), num(11)) {
             (Some("S"), Some(a), Some(b)) => Some((a.min(b), a.max(b))),
@@ -1169,8 +1196,29 @@ impl OpenCADStudio {
                 self.command_line.push_error(&e);
             }
         }
-        // The entered values stay with this grading; the criteria keeps its own.
         self.grading_prompts(|c| c);
+    }
+
+    /// Measured: the values entered become the criteria's defaults, in the
+    /// drawing too (the formats picked do not).
+    fn keep_criteria_values(&mut self, used: &Criteria, value: f64, [cut, fill, slope]: [f64; 3]) {
+        let Some(c) = self.grading_doc().sets.iter_mut().flat_map(|s| s.1.iter_mut()).find(|c| c.name == used.name && c.record == used.record) else {
+            return;
+        };
+        let before = (c.value, c.cut.ratio, c.fill.ratio, c.slope.ratio);
+        if c.target != CriteriaTarget::Surface {
+            c.value = value;
+        }
+        if c.target.cut_fill() {
+            (c.cut.ratio, c.fill.ratio) = (cut, fill);
+        } else {
+            c.slope.ratio = slope;
+        }
+        if before == (c.value, c.cut.ratio, c.fill.ratio, c.slope.ratio) {
+            return;
+        }
+        let c = c.clone();
+        self.write_criteria(&c, false);
     }
 
     /// The values grading `link` keeps, as a criteria (the pallet's of its
@@ -1678,6 +1726,7 @@ impl OpenCADStudio {
                 if let Some(k) = d.sets.get(d.set).and_then(|s| s.1.iter().position(|c| c.name == name)) {
                     d.criteria = k;
                     d.edits.clear();
+                    self.grading_keep_criteria();
                 }
             }
             return;
@@ -1929,6 +1978,7 @@ impl OpenCADStudio {
                     d.edits.clear();
                     // The cards' style lists are shown anew.
                     self.dialogs.grading_dialogs.tools.style_last = Default::default();
+                    self.grading_keep_criteria();
                 }
             }
             G::Param(key, text) => {
@@ -1940,7 +1990,7 @@ impl OpenCADStudio {
                 if read {
                     *d.current_mut().expect("current criteria") = edited.clone();
                     if edited.record.is_some() {
-                        self.write_criteria(&edited);
+                        self.write_criteria(&edited, true);
                     }
                 } else {
                     d.edits.push((key, text));
@@ -2320,6 +2370,7 @@ impl OpenCADStudio {
                     d.criteria = 0;
                     d.edits.clear();
                     self.dialogs.grading_dialogs.tools.style_last = Default::default();
+                    self.grading_keep_criteria();
                 }
                 self.grading_pop();
             }
@@ -2366,7 +2417,7 @@ impl OpenCADStudio {
                 }
                 d.edits.clear();
                 if c.record.is_some() {
-                    self.write_criteria(&c);
+                    self.write_criteria(&c, true);
                 }
                 self.grading_pop();
             }
@@ -2403,8 +2454,9 @@ impl OpenCADStudio {
     }
 
     /// A criteria of the drawing: its values written to its record (its
-    /// locks and formats are not: the codec keeps no writer for them).
-    fn write_criteria(&mut self, c: &Criteria) {
+    /// locks and formats are not: the codec keeps no writer for them), as
+    /// a step of its own when `undo`.
+    fn write_criteria(&mut self, c: &Criteria, undo: bool) {
         let Some(record) = c.record else { return };
         let i = self.active_tab;
         let values = c3d::create::GradingCriteriaValues {
@@ -2454,7 +2506,9 @@ impl OpenCADStudio {
             }
             flags.locks = locks.into_iter().filter_map(|(k, now, before)| k.filter(|_| now != before).map(|k| (k, now))).collect();
         }
-        self.push_undo_snapshot(i, "GRADINGTOOLS");
+        if undo {
+            self.push_undo_snapshot(i, "GRADINGTOOLS");
+        }
         let doc = &mut self.tabs[i].scene.session.document;
         let result = c3d::create::set_grading_criteria_values(doc, Handle::new(record), &values).and_then(|()| match flags == c3d::create::GradingCriteriaFlags::default() {
             true => Ok(()),
@@ -2463,7 +2517,9 @@ impl OpenCADStudio {
         match result {
             Ok(()) => self.tabs[i].dirty = true,
             Err(e) => {
-                self.discard_last_undo_entry(i);
+                if undo {
+                    self.discard_last_undo_entry(i);
+                }
                 self.command_line.push_error(&e.to_string());
             }
         }
@@ -3043,6 +3099,27 @@ impl OpenCADStudio {
         self.show_grading_editor(PanelId::GradingEditor);
     }
 
+    /// Floats grading pallet `id` at `rect` (x, y, w, h) when no other
+    /// floating pallet shown is under it; else below them while the
+    /// workspace has room, else exactly over the first it meets: no part of
+    /// one is left peeking out behind another.
+    fn grading_float(&mut self, id: PanelId, (x, mut y, mut w, mut h): (f32, f32, f32, f32)) {
+        let others: Vec<crate::ui::dock::FloatPanel> = self.dock_ui.dock.floating.iter().filter(|f| f.id != id && self.dock_panel_visible(f.id)).copied().collect();
+        let meets = |x: f32, y: f32, w: f32, h: f32| others.iter().find(|f| f.x < x + w && x < f.x + f.w && f.y < y + h && y < f.y + f.h).copied();
+        let mut x = x;
+        let first = meets(x, y, w, h);
+        let room = self.dock_workspace_size().1;
+        while let Some(f) = meets(x, y, w, h) {
+            y = f.y + f.h + 8.0;
+            if y + h > room {
+                let f = first.unwrap_or(f);
+                (x, y, w, h) = (f.x, f.y, f.w, f.h.max(h));
+                break;
+            }
+        }
+        self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, x, y, w, h));
+    }
+
     /// Where a grading pallet first floats: right of the pallets docked on
     /// the left, so it covers none of them.
     fn grading_float_left(&self) -> f32 {
@@ -3068,8 +3145,16 @@ impl OpenCADStudio {
             _ if !dock.is_placed(id) => Some((self.grading_float_left(), 160.0, 760.0, 380.0)),
             _ => None,
         };
-        if let Some((x, y, w, h)) = rect {
-            self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, x, y, w, h));
+        match rect {
+            Some(r) if self.grading_editors_both() => {
+                self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, r.0, r.1, r.2, r.3));
+            }
+            Some(r) => self.grading_float(id, r),
+            None => {
+                if let Some(f) = self.dock_ui.dock.float_rect(id) {
+                    self.grading_float(id, (f.x, f.y, f.w, f.h));
+                }
+            }
         }
         self.dock_ui.dock.raise_float(id);
         self.dock_reveal(id);

@@ -502,8 +502,8 @@ pub enum DialogControl {
     },
     /// A [`DialogControl::Table`] whose columns each have a kind (API v55):
     /// free text, read-only, or one of a fixed list of values picked from a
-    /// dropdown. Right-clicking an editable cell sets every row of its
-    /// column to that cell's value. Appended at the wire tail (tag 24): a
+    /// dropdown. Right-click an editable cell and choose "Copy to the whole
+    /// column" to fill it with that value. Appended at the wire tail (tag 24): a
     /// v54 host cannot decode it, so a plugin that sends it declares v55.
     /// Its value is a [`DialogValue::Table`], as for a `Table`; a read-only
     /// cell comes back as it was sent. Its rows report presses as a
@@ -961,7 +961,8 @@ pub fn check_host_paged_table(
 
 /// The id of row `row` of the `ListBox` `list` (API v78), for
 /// disabling that one row: in a def's `disabled` list, or as the key of a
-/// [`DialogValue::Enabled`] update. A row's id follows its index, so a
+/// [`DialogValue::Enabled`] update. It also keys `row_colors` and
+/// [`DialogValue::RowAccent`] (API v85). A row's id follows its index, so a
 /// [`DialogValue::ChoiceOptions`] update that moves rows needs new ones.
 pub fn list_row_id(list: &str, row: usize) -> String {
     format!("{list}#{row}")
@@ -1154,6 +1155,10 @@ pub struct DialogDef {
     /// its index in the rows the plugin sent, in each event and value.
     #[serde(default, deserialize_with = "deserialize_tail_default")]
     pub sortable_tables: Vec<String>,
+    /// Optional RGB accents for list rows, keyed by [`list_row_id`] (API v85).
+    /// A row keeps its selection and enabled state independently of the accent.
+    #[serde(default, deserialize_with = "deserialize_tail_default")]
+    pub row_colors: HashMap<String, [u8; 3]>,
 }
 
 impl DialogDef {
@@ -1171,6 +1176,7 @@ impl DialogDef {
             searchable: Vec::new(),
             column_widths: HashMap::new(),
             sortable_tables: Vec::new(),
+            row_colors: HashMap::new(),
         }
     }
 
@@ -1238,6 +1244,12 @@ impl DialogDef {
     /// display only (API v63).
     pub fn sortable_table(mut self, id: impl Into<String>) -> Self {
         self.sortable_tables.push(id.into());
+        self
+    }
+
+    /// Adds an RGB accent to the row identified by [`list_row_id`] (API v85).
+    pub fn row_color(mut self, id: impl Into<String>, rgb: [u8; 3]) -> Self {
+        self.row_colors.insert(id.into(), rgb);
         self
     }
 }
@@ -1316,6 +1328,10 @@ pub struct PanelDef {
     /// its index in the rows the plugin sent, in each event and value.
     #[serde(default, deserialize_with = "deserialize_tail_default")]
     pub sortable_tables: Vec<String>,
+    /// Optional RGB accents for list rows, keyed by [`list_row_id`] (API v85).
+    /// A row keeps its selection and enabled state independently of the accent.
+    #[serde(default, deserialize_with = "deserialize_tail_default")]
+    pub row_colors: HashMap<String, [u8; 3]>,
 }
 
 impl PanelDef {
@@ -1333,6 +1349,7 @@ impl PanelDef {
             searchable: Vec::new(),
             column_widths: HashMap::new(),
             sortable_tables: Vec::new(),
+            row_colors: HashMap::new(),
         }
     }
 
@@ -1390,6 +1407,12 @@ impl PanelDef {
     /// display only (API v63).
     pub fn with_sortable_table(mut self, id: impl Into<String>) -> Self {
         self.sortable_tables.push(id.into());
+        self
+    }
+
+    /// Adds an RGB accent to the row identified by [`list_row_id`] (API v85).
+    pub fn with_row_color(mut self, id: impl Into<String>, rgb: [u8; 3]) -> Self {
+        self.row_colors.insert(id.into(), rgb);
         self
     }
 }
@@ -1520,6 +1543,9 @@ pub enum DialogValue {
     /// A new drawing for a [`DialogControl::Sketch`] (API v64, wire tag
     /// 13), replacing the one it shows.
     Sketch(#[serde(deserialize_with = "budgeted_sketch_items")] Vec<SketchItem>),
+    /// Sets the RGB accent of a [`list_row_id`] or clears it with `None`
+    /// (API v85, wire tag 14). This is a display update only.
+    RowAccent(Option<[u8; 3]>),
 }
 
 // ── Panel values with the direct-edit fields (API v51, stage S08) ───────────
@@ -2453,6 +2479,39 @@ mod tests {
         let back: DialogControl = bincode::deserialize(&bytes).expect("deserialize control");
         assert_eq!(back, area);
         assert_eq!(back.id(), Some("note"));
+    }
+
+    #[cfg(feature = "host")]
+    #[test]
+    fn list_row_accents_trail_v84_definitions_and_updates() {
+        let id = list_row_id("objects", 1);
+        let rgb = [16, 128, 255];
+        let dialog = DialogDef::new("Objects").sortable_table("details");
+        let panel = PanelDef::new("browse", "Objects").with_sortable_table("details");
+
+        // A v84 payload ends after sortable_tables, before the new map.
+        let empty = bincode::serialize(&HashMap::<String, [u8; 3]>::new()).unwrap();
+        let dialog_bytes = bincode::serialize(&dialog).unwrap();
+        let panel_bytes = bincode::serialize(&panel).unwrap();
+        let old_dialog = dialog_bytes.strip_suffix(empty.as_slice()).unwrap();
+        let old_panel = panel_bytes.strip_suffix(empty.as_slice()).unwrap();
+        assert_eq!(bincode::deserialize::<DialogDef>(old_dialog).unwrap(), dialog);
+        assert_eq!(bincode::deserialize::<PanelDef>(old_panel).unwrap(), panel);
+
+        let dialog = dialog.row_color(&id, rgb);
+        let panel = panel.with_row_color(&id, rgb);
+        assert_eq!(dialog.row_colors[&id], rgb);
+        assert_eq!(panel.row_colors[&id], rgb);
+        let bytes = bincode::serialize(&dialog).unwrap();
+        assert_eq!(bincode::deserialize::<DialogDef>(&bytes).unwrap(), dialog);
+        let bytes = bincode::serialize(&panel).unwrap();
+        assert_eq!(bincode::deserialize::<PanelDef>(&bytes).unwrap(), panel);
+
+        for update in [DialogValue::RowAccent(Some(rgb)), DialogValue::RowAccent(None)] {
+            let bytes = bincode::serialize(&update).unwrap();
+            assert_eq!(bytes[..4], 14u32.to_le_bytes());
+            assert_eq!(bincode::deserialize::<DialogValue>(&bytes).unwrap(), update);
+        }
     }
 
     /// API v84: a sized column appends at the control wire tail (tag 31)

@@ -642,38 +642,72 @@ impl OpenCADStudio {
 // ── app_update ──
 // How the application handles `UpdateMsg`, the messages of `crate::ui::messages`.
 
-/// The release notes, led by the add-ons installed here that the new version
-/// will not load: their wire schema is not the one it writes (#3898).
-fn update_notice_body(info: &crate::io::update_check::UpdateInfo) -> String {
+/// The newer release, if there is one, with what it means for the add-ons
+/// installed here (#3898, #5337).
+pub(in crate::app) async fn check_for_update(
+    disabled: rustc_hash::FxHashSet<String>,
+) -> Option<crate::io::update_check::UpdateInfo> {
+    #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
+    let mut info = crate::io::update_check::check_for_update().await?;
     #[cfg(not(target_arch = "wasm32"))]
-    if let Some(schema) = info.plugin_wire_schema.as_deref() {
-        let names: Vec<String> = crate::plugin::external::discover()
-            .into_iter()
-            .filter(|plugin| {
-                !plugin.bundled
-                    && plugin.lib_present
-                    && !crate::plugin_catalog::wire_schema_compatible_with(
-                        plugin.api_version,
-                        plugin.wire_schema.as_deref(),
-                        schema,
-                    )
-            })
-            .map(|plugin| if plugin.name.is_empty() { plugin.id } else { plugin.name })
-            .collect();
-        if !names.is_empty() {
-            let warning = crate::tr!(
-                "view",
-                "update-plugins-need-update",
-                version = info.version.as_str(),
-                names = names.join(", ")
-            );
-            return format!("**{warning}**\n\n{}", info.body);
-        }
+    if let Some(schema) = info.plugin_wire_schema.clone() {
+        info.addons = super::file::on_worker_thread(move || {
+            crate::plugin::marketplace::addons_left_behind(&schema, &disabled)
+        })
+        .await
+        .unwrap_or_default();
     }
-    info.body.clone()
+    #[cfg(target_arch = "wasm32")]
+    let _ = disabled;
+    Some(info)
+}
+
+/// The release notes, led by the add-ons installed here that the new version
+/// will not load as they are.
+fn update_notice_body(info: &crate::io::update_check::UpdateInfo) -> String {
+    use crate::io::update_check::AddonRelease;
+    let names = |release: AddonRelease| {
+        let names: Vec<&str> = info
+            .addons
+            .iter()
+            .filter(|addon| addon.release == release)
+            .map(|addon| addon.name.as_str())
+            .collect();
+        (!names.is_empty()).then(|| names.join(", "))
+    };
+    let version = info.version.as_str();
+    let mut body = String::new();
+    if let Some(names) = names(AddonRelease::NotYet) {
+        let line = crate::tr!("view", "update-plugins-not-yet", version = version, names = names);
+        body += &format!("**{line}**\n\n");
+    }
+    if let Some(names) = names(AddonRelease::Unknown) {
+        let line = crate::tr!("view", "update-plugins-need-update", version = version, names = names);
+        body += &format!("**{line}**\n\n");
+    }
+    if let Some(names) = names(AddonRelease::Ready) {
+        let line = crate::tr!("view", "update-plugins-along", version = version, names = names);
+        body += &format!("**{line}**\n\n");
+    }
+    body + &info.body
 }
 
 impl OpenCADStudio {
+    /// The add-ons turned off, which no update waits for.
+    pub(in crate::app) fn disabled_addons(&self) -> rustc_hash::FxHashSet<String> {
+        self.plugin_ui.disabled_plugins.clone()
+    }
+
+    fn set_update_notice(&mut self, info: crate::io::update_check::UpdateInfo) {
+        self.lifecycle.update_notice_body = Some(update_notice_body(&info));
+        self.lifecycle.update_notice_wait = info
+            .addons
+            .iter()
+            .any(|addon| addon.release != crate::io::update_check::AddonRelease::Ready);
+        self.lifecycle.update_notice_version = Some(info.version);
+        self.lifecycle.update_notice_asset = info.asset_url;
+    }
+
     pub(super) fn update_app_update(&mut self, msg: UpdateMsg) -> Task<Message> {
         match msg {
             // ── Page Setup ────────────────────────────────────────────────
@@ -681,10 +715,7 @@ impl OpenCADStudio {
                 let Some(info) = latest else {
                     return Task::none();
                 };
-                let body = update_notice_body(&info);
-                self.lifecycle.update_notice_version = Some(info.version);
-                self.lifecycle.update_notice_body = Some(body);
-                self.lifecycle.update_notice_asset = info.asset_url;
+                self.set_update_notice(info);
                 self.pending.pending_startup_modals
                     .push_back(super::super::ModalKind::UpdateNotice);
                 Task::none()
@@ -704,10 +735,7 @@ impl OpenCADStudio {
                     self.reset_modal_geometry();
                     return Task::none();
                 };
-                let body = update_notice_body(&info);
-                self.lifecycle.update_notice_version = Some(info.version);
-                self.lifecycle.update_notice_body = Some(body);
-                self.lifecycle.update_notice_asset = info.asset_url;
+                self.set_update_notice(info);
                 self.active_modal = Some(super::super::ModalKind::UpdateNotice);
                 self.reset_modal_geometry();
                 Task::none()

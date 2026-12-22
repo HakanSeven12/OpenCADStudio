@@ -1091,7 +1091,7 @@ fn start_checkforupdates(app: &mut OpenCADStudio, _command_text: &str, _i: usize
     app.command_line
         .push_info(&crate::tr!("view", "checking-for-updates"));
     Some(Task::perform(
-        crate::io::update_check::check_for_update(),
+        crate::app::update::check_for_update(app.disabled_addons()),
         |v0| Message::Update(UpdateMsg::CheckManual(v0)),
     ))
 }

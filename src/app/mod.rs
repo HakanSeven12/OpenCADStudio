@@ -923,6 +923,9 @@ pub(crate) struct Lifecycle {
     update_notice_body: Option<String>,
     /// The release file this install can update itself from, when it can.
     update_notice_asset: Option<String>,
+    /// An add-on installed here has no release for the version above yet, so
+    /// the notice puts waiting first.
+    update_notice_wait: bool,
     /// Percent of the update downloaded; `None` when no install runs.
     update_progress: Option<std::sync::Arc<std::sync::atomic::AtomicU16>>,
     /// How the last install goes or ended, as the notice shows it.
@@ -2839,6 +2842,10 @@ pub(crate) struct PluginHost {
     plugin_readme_loading: rustc_hash::FxHashSet<String>,
     /// Repositories whose release list is being fetched.
     plugin_releases_loading: rustc_hash::FxHashSet<String>,
+    /// Repositories of the add-ons this host refused at startup for their wire
+    /// schema, until their releases are in: a matching one is installed.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    plugin_updates_due: rustc_hash::FxHashSet<String>,
     /// Repositories whose install or update is downloading.
     plugin_installing: rustc_hash::FxHashSet<String>,
     /// Repositories installed in this session and waiting for a restart:
@@ -3053,6 +3060,7 @@ impl OpenCADStudio {
                 update_notice_version: None,
                 update_notice_body: None,
                 update_notice_asset: None,
+                update_notice_wait: false,
                 update_progress: None,
                 update_status: None,
                 exit_requested: false,
@@ -3930,6 +3938,7 @@ impl OpenCADStudio {
                 plugin_readmes: rustc_hash::FxHashMap::default(),
                 plugin_readme_loading: rustc_hash::FxHashSet::default(),
                 plugin_releases_loading: rustc_hash::FxHashSet::default(),
+                plugin_updates_due: rustc_hash::FxHashSet::default(),
                 plugin_installing: rustc_hash::FxHashSet::default(),
                 plugin_installed_now: rustc_hash::FxHashMap::default(),
                 plugin_frame: None,
@@ -4531,7 +4540,7 @@ impl OpenCADStudio {
             Task::none()
         } else {
             Task::perform(
-                crate::io::update_check::check_for_update(),
+                update::check_for_update(s.disabled_addons()),
                 |v0| Message::Update(UpdateMsg::CheckResult(v0)),
             )
         };
@@ -4596,12 +4605,18 @@ impl OpenCADStudio {
                 .values()
                 .any(|e| !crate::plugin::external::is_consent_hold_error(e))
         {
+            // After an update of the program, whichever way it came, the
+            // add-ons it refuses get their release for it (#5337).
+            let updates = s.update_refused_plugins();
             if s.pending.pending_startup_modals.is_empty() {
-                Task::done(Message::Plugin(crate::ui::messages::PluginMsg::ManagerOpen))
+                Task::batch([
+                    updates,
+                    Task::done(Message::Plugin(crate::ui::messages::PluginMsg::ManagerOpen)),
+                ])
             } else {
                 // Behind the prompts already queued, one at a time.
                 s.pending.pending_startup_modals.push_back(ModalKind::PluginManager);
-                Task::none()
+                updates
             }
         } else {
             Task::none()

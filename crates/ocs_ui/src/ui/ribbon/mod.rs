@@ -1164,6 +1164,17 @@ impl Ribbon {
         }
     }
 
+    /// Whether the Layout tab's panels are in view: the tab is the current one
+    /// and the ribbon is not minimized.
+    pub fn layout_panels_shown(&self) -> bool {
+        self.layout_open.is_some()
+            && self.layout.minimize == RibbonMinimize::Off
+            && self
+                .modules
+                .get(self.active)
+                .is_some_and(|module| module.id() == crate::modules::layout::ID)
+    }
+
     /// Show the Layout tab while a layout is current, and return to the
     /// previous tab when the drawing goes back to Model.
     pub fn set_layout_context(&mut self, in_layout: bool) {

@@ -3560,7 +3560,7 @@ bg={bg_ms:.1}ms n={view_count}"
             };
             if let Some(tb) = selection_tools {
                 viewport_stack = viewport_stack.push(tb);
-            } else if is_paper && !tab.is_start {
+            } else if is_paper && !tab.is_start && self.paper_toolbar_shown() {
                 if let Some(tb) =
                     crate::ui::side_toolbar::view(&crate::modules::layout::paper_space_tools())
                 {

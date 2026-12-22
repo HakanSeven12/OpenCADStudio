@@ -29,6 +29,14 @@ impl OpenCADStudio {
         crate::ui::ribbon::layout_tab::set(state);
     }
 
+    /// The layout's side toolbar shows while the Layout tab's panels, which
+    /// hold the same tools, are out of view.
+    pub(in crate::app) fn paper_toolbar_shown(&self) -> bool {
+        self.prefs.ribbon_closed
+            || self.clean_screen_saved.clean_screen
+            || !self.ribbon.layout_panels_shown()
+    }
+
     /// The viewports the tab's Lock acts on: the one entered or the selected
     /// ones, else all of the layout's.
     fn tab_viewports(&self, i: usize) -> Vec<document::Handle> {
@@ -88,7 +96,26 @@ fn start_layouttab_args(
                 .vpmax_state
                 .as_ref()
                 .is_some_and(|saved| saved.is_live(&tab.scene.session.document));
-            app.dispatch_families(if maximized { "VPMIN" } else { "VPMAX" }, i)
+            if maximized {
+                return app.dispatch_families("VPMIN", i);
+            }
+            // VPMAX takes the viewport the cursor works in, else the layout's
+            // first: a selected one is entered for it.
+            let scene = &tab.scene;
+            let picked = scene.session.active_viewport.is_none().then(|| {
+                scene
+                    .layout_viewport_handles()
+                    .into_iter()
+                    .find(|handle| scene.session.selection_set.selected.contains(handle))
+            });
+            let enter = match picked.flatten() {
+                Some(handle) => {
+                    app.update_space(crate::ui::messages::SpaceMsg::EnterViewport(handle))
+                }
+                None => Task::none(),
+            };
+            let maximize = app.dispatch_families("VPMAX", i).unwrap_or_else(Task::none);
+            Some(Task::batch([enter, maximize]))
         }
         // MVIEW, answered with the option.
         option => {
@@ -216,6 +243,23 @@ mod tests {
     }
 
     #[test]
+    fn the_side_toolbar_shows_while_the_panels_do_not() {
+        let mut app = app();
+        go_to(&mut app, "Layout1");
+        assert!(!app.paper_toolbar_shown());
+        app.ribbon.select_by_id("annotate");
+        assert!(app.paper_toolbar_shown());
+        app.ribbon.select_by_id("layout");
+        assert!(!app.paper_toolbar_shown());
+        app.prefs.ribbon_closed = true;
+        assert!(app.paper_toolbar_shown());
+        app.prefs.ribbon_closed = false;
+        app.ribbon
+            .set_minimize_to(crate::ui::ribbon::MinimizePref::Tabs);
+        assert!(app.paper_toolbar_shown());
+    }
+
+    #[test]
     fn viewport_tools_start_mview_on_their_option() {
         let mut app = app();
         go_to(&mut app, "Layout1");
@@ -281,6 +325,24 @@ mod tests {
         assert!(lit("_LAYOUTTAB MAXIMIZE"));
         click(&mut app, "_LAYOUTTAB MAXIMIZE");
         assert!(!lit("_LAYOUTTAB MAXIMIZE"));
+    }
+
+    #[test]
+    fn maximize_takes_the_selected_viewport() {
+        let mut app = app();
+        go_to(&mut app, "Layout1");
+        while viewports(&app).len() < 2 {
+            click(&mut app, "_LAYOUTTAB VIEWPORT FIT");
+        }
+        for picked in viewports(&app) {
+            select(&mut app, &[picked]);
+            click(&mut app, "_LAYOUTTAB MAXIMIZE");
+            let i = app.active_tab;
+            let saved = app.tabs[i].vpmax_state.as_ref().expect("maximized");
+            assert_eq!(saved.handle, picked);
+            click(&mut app, "_LAYOUTTAB MAXIMIZE");
+            assert!(app.tabs[i].vpmax_state.is_none());
+        }
     }
 
     #[test]

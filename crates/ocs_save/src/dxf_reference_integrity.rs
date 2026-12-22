@@ -96,6 +96,32 @@ fn dxf_skips_object(object: &ObjectType, doc: &Document) -> bool {
     }
 }
 
+/// Whether a DXF file holds every record of `doc` as it is. One kept only as
+/// DWG bytes has no DXF groups: at most its picture is written.
+pub fn dxf_holds_all(doc: &Document) -> bool {
+    fn groups<T>(codes: &Option<Vec<T>>) -> bool {
+        codes.as_ref().is_some_and(|codes| !codes.is_empty())
+    }
+    doc.entities().all(|entity| match entity {
+        EntityType::Unknown(entity) => groups(&entity.raw_dxf_codes),
+        EntityType::Extended(entity) => match &entity.data {
+            ExtendedEntityData::Arch(arch) => groups(&arch.raw_dxf_codes),
+            _ => true,
+        },
+        _ => true,
+    }) && doc.objects.values().all(|object| match object {
+        ObjectType::Unknown { raw_dxf_codes, .. } => groups(raw_dxf_codes),
+        ObjectType::Arch(arch) => groups(&arch.raw_dxf_codes),
+        _ => true,
+    })
+}
+
+/// Whether a DWG file of `version` holds every record of `doc`.
+pub fn dwg_holds_all(doc: &Document, version: DxfVersion) -> bool {
+    !doc.entities().any(|entity| dwg_skips_entity(entity, version))
+        && !doc.objects.values().any(|object| dwg_skips_object(object, version))
+}
+
 /// A record the DWG writer refuses for `version`: kept only as raw bytes of
 /// another version (or none at all, read from DXF), so it has no encoding.
 fn raw_dwg_incompatible(raw: bool, source: Option<DxfVersion>, version: DxfVersion) -> bool {

@@ -47,22 +47,8 @@ impl OpenCADStudio {
         // document) — so Save-As round-trips the format instead of silently
         // re-targeting it. A new/unsaved drawing has no source format, so it
         // uses the application-wide default chosen in Options (#529).
-        let converter = self.tabs[tab_idx]
-            .current_path
-            .as_ref()
-            .and_then(|path| path.extension())
-            .and_then(|ext| ocs_save::external_format(&ext.to_string_lossy()));
-        self.save_dialog.save_dialog_format = if let Some(converter) = converter {
-            ocs_save::external_format_label(converter).to_string()
-        } else if let Some(path) = &self.tabs[tab_idx].current_path {
-            let document = &self.tabs[tab_idx].scene.session.document;
-            let is_dxf = crate::io::source_is_dxf(Some(path), document);
-            let version = if is_dxf {
-                document.version
-            } else {
-                document.dwg_source_version.unwrap_or(document.version)
-            };
-            crate::io::format_for_version(version, is_dxf)
+        self.save_dialog.save_dialog_format = if self.tabs[tab_idx].current_path.is_some() {
+            self.source_save_format(tab_idx)
         } else {
             self.new_drawing_format().0.to_string()
         };

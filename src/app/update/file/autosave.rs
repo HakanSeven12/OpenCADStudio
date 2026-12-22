@@ -224,9 +224,10 @@ impl OpenCADStudio {
     }
 
     /// Periodic autosave (SAVETIME): write a `.sv$` recovery copy for every
-    /// dirty tab — beside the file if it's saved, else under the temp dir — at
-    /// the document's own DWG version. Best-effort and non-destructive: it never
-    /// touches the original file or the dirty flag.
+    /// dirty tab — beside the file if it's saved, else under the temp dir — in
+    /// the drawing's own format and version, or as DWG when that format would
+    /// lose something. Best-effort and non-destructive: it never touches the
+    /// original file or the dirty flag.
     #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::app) fn on_autosave(&mut self) -> Task<Message> {
         if crate::cli::low_memory_viewing() {
@@ -236,12 +237,6 @@ impl OpenCADStudio {
         for i in 0..self.tabs.len() {
             if self.tabs[i].block_test.is_some()
                 || !self.tabs[i].dirty
-                || self.tabs[i]
-                    .ifccad_session
-                    .as_ref()
-                    .is_some_and(|session| {
-                        session.requires_ifccad_preservation(&self.tabs[i].scene.session.document)
-                    })
                 || self.file_jobs.active_save_jobs.contains_key(&self.tabs[i].id)
             {
                 continue;
@@ -278,15 +273,7 @@ impl OpenCADStudio {
         }
         let mut pending = Vec::new();
         for i in 0..self.tabs.len() {
-            if self.tabs[i].block_test.is_some()
-                || !self.tabs[i].dirty
-                || self.tabs[i]
-                    .ifccad_session
-                    .as_ref()
-                    .is_some_and(|session| {
-                        session.requires_ifccad_preservation(&self.tabs[i].scene.session.document)
-                    })
-            {
+            if self.tabs[i].block_test.is_some() || !self.tabs[i].dirty {
                 continue;
             }
             // Same pre-serialize state sync the web Save flow performs
@@ -302,10 +289,10 @@ impl OpenCADStudio {
             // the boot scan can compare the two; untitled tabs use the tab
             // title, which is what Save would download as.
             let name = Self::web_autosave_key(tab);
-            let is_dxf = crate::io::source_is_dxf(tab.current_path.as_deref(), &tab.scene.session.document);
-            let ext = if is_dxf { "dxf" } else { "dwg" }.to_string();
+            let session = tab.ifccad_session.clone();
+            let path = tab.current_path.clone();
             let version = tab.scene.session.document.version;
-            pending.push(((name, ext), tab.scene.session.document.clone(), version));
+            pending.push(((name, path, session), tab.scene.session.document.clone(), version));
         }
         if pending.is_empty() {
             return Task::none();
@@ -314,12 +301,17 @@ impl OpenCADStudio {
         Task::perform(
             async move {
                 let mut failure = None;
-                for ((name, ext), prepared) in crate::io::prepare_save_batch(pending) {
+                for ((name, path, session), prepared) in crate::io::prepare_save_batch(pending) {
                     // Autosave exists to recover geometry, not pretty recents:
                     // no thumbnail capture, just bytes into OPFS.
-                    match crate::io::serialize_prepared_document(&prepared, &ext, false, None).await
-                    {
-                        Ok(bytes) => {
+                    let copy = crate::io::serialize_recovery_copy(
+                        path.as_deref(),
+                        &prepared,
+                        session.as_ref(),
+                    );
+                    match copy.await {
+                        Ok((bytes, incomplete)) => {
+                            failure = incomplete.or(failure);
                             if let Err(error) =
                                 crate::io::web_autosave::snapshot(&name, &bytes, None).await
                             {

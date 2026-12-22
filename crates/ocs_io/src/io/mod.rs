@@ -1388,7 +1388,29 @@ pub fn known_save_format(format: &str) -> Option<&'static str> {
         .find(|candidate| candidate.eq_ignore_ascii_case(format))
 }
 
+/// The name of the drawing that a recovery copy was written for: `plan.dxf`
+/// for `plan.dxf.0a1b2c3d.ocs-recovered.sv$`, or without the number, as earlier
+/// versions named it. The copy itself can be a DWG.
+fn copied_drawing(path: &Path) -> Option<&Path> {
+    let name = path.file_name()?.to_str()?;
+    let name = name
+        .strip_suffix(".ocs-autosave.sv$")
+        .or_else(|| name.strip_suffix(".ocs-recovered.sv$"))?;
+    let drawing = match name.rsplit_once('.') {
+        Some((drawing, number))
+            if number.len() == 8 && number.bytes().all(|byte| byte.is_ascii_hexdigit()) =>
+        {
+            drawing
+        }
+        _ => name,
+    };
+    Some(Path::new(drawing)).filter(|drawing| drawing.extension().is_some())
+}
+
 pub fn source_is_dxf(path: Option<&Path>, document: &Document) -> bool {
+    if let Some(drawing) = path.and_then(copied_drawing) {
+        return source_is_dxf(Some(drawing), document);
+    }
     match path
         .and_then(Path::extension)
         .and_then(|extension| extension.to_str())
@@ -1401,6 +1423,79 @@ pub fn source_is_dxf(path: Option<&Path>, document: &Document) -> bool {
         Some(extension) if ocs_save::external_format(extension).is_some() => false,
         _ => document.dwg_source_version.is_none(),
     }
+}
+
+/// Whether the drawing opened from or saved to `path` is an IFCCAD drawing. A
+/// recovery copy names its drawing. A backup hides the format behind its
+/// extension; one read from IFCCAD has a session with what it was read from.
+pub fn source_is_ifccad(path: Option<&Path>, session: Option<&ocs_save::IfccadSession>) -> bool {
+    if let Some(drawing) = path.and_then(copied_drawing) {
+        return source_is_ifccad(Some(drawing), session);
+    }
+    match path.and_then(Path::extension).and_then(|extension| extension.to_str()) {
+        Some(extension)
+            if extension.eq_ignore_ascii_case("sv$") || extension.eq_ignore_ascii_case("bak") =>
+        {
+            session.is_some_and(ocs_save::IfccadSession::has_native_context)
+        }
+        Some(extension) => ocs_save::is_ifccad_extension(extension),
+        None => false,
+    }
+}
+
+/// How to write the recovery copy of a drawing.
+pub struct RecoveryCopy {
+    pub ext: &'static str,
+    /// The copy itself, when finding its format out already made it.
+    bytes: Option<Vec<u8>>,
+    /// What the copy misses, when no format holds the whole drawing.
+    pub incomplete: Option<String>,
+}
+
+/// The recovery copy of `document`, opened from or saved to `path`: in the
+/// format of that file, or as DWG when that format would lose something and a
+/// DWG does not. A drawing without a file goes as DWG. After a crash nobody can be asked what may go. IFCCAD goes in
+/// its binary form, which writes fastest.
+pub fn recovery_copy(
+    path: Option<&Path>,
+    document: &Document,
+    version: document::DxfVersion,
+    session: Option<&ocs_save::IfccadSession>,
+) -> Result<RecoveryCopy, String> {
+    let dwg_loss = || {
+        if let Some(Err(error)) = session.map(|session| session.check_destination(document, "dwg")) {
+            return Some(error);
+        }
+        (!ocs_save::dwg_holds_all(document, version))
+            .then(|| "objects that a DWG of this version cannot store".to_string())
+    };
+    let copy = |ext, incomplete| RecoveryCopy { ext, bytes: None, incomplete };
+    if source_is_ifccad(path, session) {
+        let format = ocs_save::external_format("cbor").ok_or("IFCCAD is unavailable")?;
+        let write = |allow_loss| {
+            ocs_save::write_external_for_edit(document, format, allow_loss, session)
+        };
+        let (bytes, incomplete) = match write(false) {
+            Ok(bytes) => (bytes, None),
+            Err(_) if dwg_loss().is_none() => return Ok(copy("dwg", None)),
+            Err(loss) => (write(true)?, Some(loss)),
+        };
+        return Ok(RecoveryCopy { ext: "cbor", bytes: Some(bytes), incomplete });
+    }
+    let dwg_loss = dwg_loss();
+    if path.is_some() && source_is_dxf(path, document) {
+        let whole = ocs_save::dxf_holds_all(document);
+        if whole || dwg_loss.is_some() {
+            let loss = (!whole).then(|| "objects that a DXF cannot store".to_string());
+            return Ok(copy("dxf", loss));
+        }
+    }
+    Ok(copy("dwg", dwg_loss))
+}
+
+/// The message for a recovery copy that misses something.
+fn incomplete_recovery_copy(loss: &str) -> String {
+    format!("the recovery copy is incomplete, save the drawing itself ({loss})")
 }
 
 /// Parse a format string like "DWG 2013" or "DXF 2007" into
@@ -2541,6 +2636,14 @@ where
         .extension()
         .map(|e| e.to_string_lossy().to_lowercase())
         .unwrap_or_default();
+    let mut recovery = (ext == "sv$")
+        .then(|| {
+            let source = doc.source_path.as_deref().map(Path::new);
+            recovery_copy(source, &doc, doc.version, ifccad_session)
+        })
+        .transpose()
+        .map_err(SaveFailure::other)?;
+    let ext = recovery.as_ref().map_or(ext, |copy| copy.ext.to_string());
     if let Some(session) = ifccad_session {
         session
             .check_destination(&doc, &ext)
@@ -2580,7 +2683,19 @@ where
         }
         other => match ocs_save::external_format(other) {
             Some(format) => {
-                ocs_save::write_external_for_edit(&doc, format, allow_loss, ifccad_session)
+                let converted = recovery.as_mut().and_then(|copy| copy.bytes.take());
+                converted
+                    .map_or_else(
+                        || {
+                            ocs_save::write_external_for_edit(
+                                &doc,
+                                format,
+                                allow_loss,
+                                ifccad_session,
+                            )
+                        },
+                        Ok,
+                    )
                     .and_then(|bytes| std::fs::write(&temp_path, bytes).map_err(|e| e.to_string()))
                     .map_err(SaveFailure::other)
             }
@@ -2607,7 +2722,7 @@ where
         return Err(SaveFailure::replacing(path, error));
     }
     remove_stale_save_temps(path);
-    if ext == "dwg" {
+    if ext == "dwg" && recovery.is_none() {
         crate::entities::civil::write_file_grids(&doc, path);
     }
     if perf {
@@ -2623,7 +2738,10 @@ where
             path.display(),
         );
     }
-    Ok(())
+    match recovery.and_then(|copy| copy.incomplete) {
+        Some(loss) => Err(SaveFailure::other(incomplete_recovery_copy(&loss))),
+        None => Ok(()),
+    }
 }
 
 pub fn save_temp_path(path: &Path) -> PathBuf {
@@ -3316,6 +3434,22 @@ pub fn prepare_save_batch<T>(
     snapshots
         .into_iter()
         .map(|(context, document, version)| (context, prepare_document_for_save(document, version)))
+}
+
+/// The bytes of a web autosave snapshot, and the warning for one that misses
+/// something.
+#[cfg(target_arch = "wasm32")]
+pub async fn serialize_recovery_copy(
+    path: Option<&Path>,
+    prepared: &Document,
+    ifccad_session: Option<&ocs_save::IfccadSession>,
+) -> Result<(Vec<u8>, Option<String>), String> {
+    let copy = recovery_copy(path, prepared, prepared.version, ifccad_session)?;
+    let bytes = match copy.bytes {
+        Some(bytes) => bytes,
+        None => serialize_prepared_document(prepared, copy.ext, false, ifccad_session).await?,
+    };
+    Ok((bytes, copy.incomplete.as_deref().map(incomplete_recovery_copy)))
 }
 
 /// Web SAVE/AUTOSAVE: offload the DWG/DXF writer pass to the browser worker.

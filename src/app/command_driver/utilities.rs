@@ -1889,6 +1889,8 @@ impl OpenCADStudio {
             // CREATECOMPOSITESURFACE takes its options and quoted names on one
             // line; a bare one opens the palette.
             || tokens[0].eq_ignore_ascii_case("CREATECOMPOSITESURFACE")
+            // EXTENDGRADE the same.
+            || tokens[0].eq_ignore_ascii_case("EXTENDGRADE")
             // SURFACEELEVATIONS the same.
             || tokens[0].eq_ignore_ascii_case("SURFACEELEVATIONS")
             // SHRINKWRAP the same.

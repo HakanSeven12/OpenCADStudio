@@ -636,6 +636,7 @@ impl OpenCADStudio {
             Message::SurfaceOffset(msg) => self.update_surface_offset(msg),
             Message::CutFillMap(msg) => self.update_cutfill_map(msg),
             Message::ConformString(msg) => self.update_conform_string(msg),
+            Message::ExtendGrade(msg) => self.update_extend_grade(msg),
             Message::ConformDrainage(msg) => self.update_conform_drainage(msg),
             Message::McExport(msg) => self.update_mc_export(msg),
             Message::ConformPoint(msg) => self.update_conform_point(msg),
@@ -776,6 +777,10 @@ impl OpenCADStudio {
                         ));
                         return Task::none();
                     }
+                }
+                // EXTENDGRADE's plan preview goes with its panel.
+                if self.active_modal == Some(super::super::ModalKind::ExtendGrade) {
+                    self.extend_grade_closed();
                 }
                 if self.active_modal == Some(super::super::ModalKind::BlockLookup) {
                     self.block_dialogs.block_lookup = None;

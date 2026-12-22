@@ -132,6 +132,7 @@ mod surface_offset;
 mod cutfill_map;
 mod conform_drainage;
 mod conform_string;
+pub(in crate::app) mod extend_grade;
 mod mc_export;
 mod review_notes;
 mod conform_point;

@@ -362,6 +362,8 @@ pub enum ModalKind {
     CutFillMap,
     /// CONFORMSTRING: the string conformance report's settings.
     ConformString,
+    /// EXTENDGRADE: carry an edge on at its grade.
+    ExtendGrade,
     /// CONFORMDRAINAGE: the drainage conformance report's settings.
     ConformDrainage,
     /// MCEXPORT: the machine-control export's settings.

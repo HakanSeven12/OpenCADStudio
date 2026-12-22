@@ -52,6 +52,8 @@ pub enum Message {
     CutFillMap(crate::ui::window::cutfill_map::CutFillMsg),
     /// The CONFORMSTRING dialog.
     ConformString(crate::ui::window::conform_string::ConformStringMsg),
+    /// The EXTENDGRADE panel.
+    ExtendGrade(crate::ui::window::extend_grade::ExtendGradeMsg),
     /// The CONFORMDRAINAGE dialog.
     ConformDrainage(crate::ui::window::conform_drainage::ConformDrainageMsg),
     /// The MCEXPORT dialog.

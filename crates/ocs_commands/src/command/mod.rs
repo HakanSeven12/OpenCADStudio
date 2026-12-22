@@ -2156,6 +2156,9 @@ pub enum DynGuide {
     /// As `Polar`, with the measured length drawn as a dimension offset off
     /// the line, on the side away from the arc (a line's hot end grip).
     PolarDim,
+    /// As `Polar`, from the centre of an arc to its hot end, with the radius
+    /// drawn between them.
+    ArcDim,
     /// Dotted projections from the cursor down to the anchor's X and Y axes.
     AxisDelta,
     /// A line from the anchor to the cursor (radius / single distance).

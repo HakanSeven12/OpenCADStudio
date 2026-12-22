@@ -1217,6 +1217,42 @@ fn a_pan_release_puts_the_drawing_feedback_back_under_the_cursor() {
 }
 
 #[test]
+fn line_and_pline_keep_the_snapped_first_vertex_during_preview() {
+    use crate::snap::SnapType;
+    use document::{entities::Line, types::Vector3, EntityType};
+
+    for command in ["LINE", "PLINE"] {
+        let mut app = drawing_app(command);
+        let i = app.active_tab;
+        app.tabs[i].scene.add_entity(EntityType::Line(Line::from_points(
+            Vector3::new(0.0, 30.0, 0.0),
+            Vector3::new(100.0, 30.0, 0.0),
+        )));
+        app.snapper.snap_enabled = true;
+        app.snapper.enabled = [SnapType::Endpoint, SnapType::Midpoint,
+            SnapType::Perpendicular, SnapType::Nearest].into_iter().collect();
+        app.snapper.osnap_radius_px = 8.0;
+
+        let start = glam::DVec3::new(35.0, 30.0, 0.0);
+        let at = screen(&app, start);
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(at)));
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
+        let fixed = app.point_input.last_point.expect("first point must be fixed");
+        assert!(fixed.distance(start) < 0.001, "{command}: {fixed:?}");
+
+        for target in [glam::DVec3::new(55.0, 50.0, 0.0), glam::DVec3::new(75.0, 70.0, 0.0)] {
+            let at = screen(&app, target);
+            move_to(&mut app, at);
+            let _ = app.on_snap_dwell_tick();
+            assert_eq!(app.point_input.last_point, Some(fixed), "{command}");
+            let preview = &app.tabs[i].scene.previews.preview_wires[0];
+            let actual = glam::DVec3::from_array(preview.points[0].map(f64::from));
+            assert!(actual.distance(fixed) < 0.001, "{command}: {actual:?}");
+        }
+    }
+}
+
+#[test]
 fn nearest_holds_on_the_live_pass_while_moving_along_a_line() {
     use document::{entities::Line, types::Vector3, EntityType};
     let mut app = drawing_app("LINE");

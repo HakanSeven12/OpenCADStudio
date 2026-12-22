@@ -95,7 +95,7 @@ fn main() {
 
     let cam = Camera::default();
     let wires = scene.model_tile_wires_arc(0, &cam, 1.0, 1000.0);
-    let index = InteractionIndex::build(&wires);
+    let index = InteractionIndex::build(&wires.wires);
 
     let mut snapper = Snapper::default();
     snapper.snap_enabled = true;
@@ -127,7 +127,7 @@ fn main() {
             cursor_world.x + radius_world,
             cursor_world.y + radius_world,
         ];
-        let candidates = index.query_xy(Arc::clone(&wires), aabb);
+        let candidates = index.query_xy(Arc::clone(&wires.wires), aabb);
         let hit = snapper.snap(
             cursor_world,
             cursor_screen,

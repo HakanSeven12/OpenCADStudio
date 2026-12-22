@@ -41,6 +41,14 @@ pub(crate) const APP_VARS: &[AppVar] = &[
         run: setvar_planlock,
     },
     AppVar {
+        names: &["LINETYPE3DPLINE"],
+        run: setvar_linetype_3d_pline,
+    },
+    AppVar {
+        names: &["REBUILD2DCV", "REBUILD2DDEGREE", "REBUILD2DOPTION"],
+        run: setvar_rebuild_2d,
+    },
+    AppVar {
         names: &["MBUTTONPAN"],
         run: setvar_mbuttonpan,
     },
@@ -456,6 +464,95 @@ fn setvar_planlock(
         None => Ok((format!("PLANLOCK = {}", app.plan_lock_on(i) as i32), false)),
     }
 }
+
+/// REBUILD2DCV (2–32767), REBUILD2DDEGREE (1–11) and REBUILD2DOPTION (0/1):
+/// what CVREBUILD offers for a spline.
+fn setvar_rebuild_2d(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    let (slot, range) = match name.as_str() {
+        "REBUILD2DCV" => (&mut app.prefs.rebuild_2d_cv, 2..=i16::MAX),
+        "REBUILD2DDEGREE" => (&mut app.prefs.rebuild_2d_degree, 1..=11),
+        _ => (&mut app.prefs.rebuild_2d_option, 0..=1),
+    };
+    match value {
+        Some(v) => match v.trim().parse::<i16>().ok().filter(|v| range.contains(v)) {
+            Some(v) => {
+                *slot = v;
+                Ok((format!("{name} = {v}"), true))
+            }
+            None => Err(format!(
+                "SETVAR: {name} requires an integer between {} and {}.",
+                range.start(),
+                range.end()
+            )),
+        },
+        None => Ok((format!("{name} = {}", *slot), false)),
+    }
+}
+
+/// LINETYPE3DPLINE.
+fn setvar_linetype_3d_pline(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    match &value {
+        Some(v) => match parse_bool(v) {
+            Some(on) => {
+                app.set_linetype_3d_pline(on);
+                Ok((format!("LINETYPE3DPLINE = {}", on as i32), true))
+            }
+            None => Err("SETVAR: 0 or 1 required.".into()),
+        },
+        None => Ok((
+            format!("LINETYPE3DPLINE = {}", app.prefs.linetype_3d_pline as i32),
+            false,
+        )),
+    }
+}
+
+impl OpenCADStudio {
+    /// LINETYPE3DPLINE, a profile setting: 3D polylines draw their linetype,
+    /// or stay continuous. Every drawing is drawn again.
+    pub(crate) fn set_linetype_3d_pline(&mut self, on: bool) {
+        if self.prefs.linetype_3d_pline == on {
+            return;
+        }
+        self.prefs.linetype_3d_pline = on;
+        self.sync_display_options();
+        for tab in &mut self.tabs {
+            tab.scene.bump_geometry();
+        }
+        self.save_config();
+    }
+}
+
+/// LINETYPE3DPLINEON / LINETYPE3DPLINEOFF.
+fn start_linetype_3d_pline(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
+    let on = !command_text
+        .trim()
+        .trim_start_matches(['_', '.'])
+        .to_ascii_uppercase()
+        .starts_with("LINETYPE3DPLINEOFF");
+    app.set_linetype_3d_pline(on);
+    app.command_line
+        .push_output(&format!("LINETYPE3DPLINE = {}", on as i32));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["LINETYPE3DPLINEON", "LINETYPE3DPLINEOFF"],
+    start_linetype_3d_pline
+));
 
 fn setvar_mbuttonpan(
     app: &mut OpenCADStudio,

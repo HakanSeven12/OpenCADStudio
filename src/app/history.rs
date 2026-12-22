@@ -631,7 +631,7 @@ impl OpenCADStudio {
                 .pending
                 .as_ref()
                 .is_some_and(|pending| pending.held);
-            if !self.joins_plugin_scope(i) && !grouping && !held {
+            if !self.joins_plugin_scope(i) && !grouping && !held && !self.grip_settle_writes(i) {
                 self.finish_pending_history(i);
             }
             // What one command changes is one undo step: its run closes at
@@ -640,6 +640,17 @@ impl OpenCADStudio {
                 self.tabs[i].history.end_command_run();
             }
         }
+    }
+
+    /// A plugin is settling a drag of its grip on tab `i` and has its undo
+    /// step open: its writes come in over several messages, and the end of
+    /// the settle closes the step.
+    fn grip_settle_writes(&self, i: usize) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        let settling = self.is_plugin_grip_settling() && self.tabs[i].active_plugin_grip.is_some();
+        #[cfg(target_arch = "wasm32")]
+        let settling = false;
+        settling && self.tabs[i].history.pending.as_ref().is_some_and(|pending| pending.plugin_owned)
     }
 
     /// A plugin request is running — or a plugin's interactive command is

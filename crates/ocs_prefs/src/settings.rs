@@ -494,6 +494,17 @@ pub struct UserSettings {
     pub file_dia: bool,
     /// OLEHIDE: which OLE objects show (0 all, 1 paper space, 2 model space, 3 none).
     pub ole_hide: i16,
+    /// LINETYPE3DPLINE: 3D polylines draw their linetype (on) or stay
+    /// continuous (off, the default).
+    pub linetype_3d_pline: bool,
+    /// REBUILD2DCV: the number of control vertices CVREBUILD offers for a
+    /// spline.
+    pub rebuild_2d_cv: i16,
+    /// REBUILD2DDEGREE: the degree CVREBUILD offers for a spline.
+    pub rebuild_2d_degree: i16,
+    /// REBUILD2DOPTION: CVREBUILD deletes the original spline (1) or keeps
+    /// it (0).
+    pub rebuild_2d_option: i16,
     /// OLEQUALITY: the plot quality of new OLE objects (3 automatic).
     pub ole_quality: i16,
     /// MTEXTTOOLBAR: the in-place text editor's floating toolbar (0 never,
@@ -1172,6 +1183,10 @@ impl Default for UserSettings {
             layer_lock_fade: 50,
             file_dia: true,
             ole_hide: 0,
+            linetype_3d_pline: false,
+            rebuild_2d_cv: 6,
+            rebuild_2d_degree: 3,
+            rebuild_2d_option: 1,
             ole_quality: 3,
             mtext_toolbar: 2,
             mtext_editor: Default::default(),

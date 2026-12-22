@@ -954,8 +954,8 @@ impl OpenCADStudio {
         task
     }
 
-    /// Show `id` where the layout has it, first docking it on the right edge
-    /// when it has no place yet (opened for the first time, or never moved).
+    /// Show `id` where the layout has it, first docking it on its
+    /// `default_side` when it has no place yet (opened for the first time).
     pub(crate) fn dock_open_at_default(&mut self, id: crate::ui::dock::PanelId) {
         self.dock_open_at(id, usize::MAX);
     }
@@ -968,8 +968,8 @@ impl OpenCADStudio {
 
     fn dock_open_at(&mut self, id: crate::ui::dock::PanelId, index: usize) {
         if !self.dock_ui.dock.is_placed(id) {
-            self.dock_ui.dock
-                .dock(id, crate::app::config::DockSide::Right, index);
+            let side = self.dock_ui.dock.default_side(id);
+            self.dock_ui.dock.dock(id, side, index);
         }
         self.dock_reveal(id);
     }
@@ -1433,7 +1433,11 @@ impl OpenCADStudio {
         let shift = ((left - was_left) - (right - was_right)) * 0.5;
         let rise = (bottom - was_bottom) * 0.5;
         tab.scene.view_state.camera.borrow_mut().pan_screen(-shift, rise, vh);
+        let was = tab.scene.epochs.camera_generation;
         tab.scene.epochs.camera_generation += 1;
+        if was == tab.last_synced_camera_gen || Some(was) == tab.docked_camera_gen {
+            tab.docked_camera_gen = Some(tab.scene.epochs.camera_generation);
+        }
     }
 
     /// Size a panel takes when floated: its current floating size, or its

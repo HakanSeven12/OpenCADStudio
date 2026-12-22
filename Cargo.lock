@@ -136,7 +136,7 @@ checksum = "366ffbaa4442f4684d91e2cd7c5ea7c4ed8add41959a31447066e279e432b618"
 [[package]]
 name = "acadrust"
 version = "0.6.9"
-source = "git+https://github.com/hakanaktt/acadrust.git?rev=9f4b71ed7234c51b7172f83f99f6ffeae1915ab4#9f4b71ed7234c51b7172f83f99f6ffeae1915ab4"
+source = "git+https://github.com/hakanaktt/acadrust.git?rev=e4a6d9afec2611dca04c84a41e3081393f1bae23#e4a6d9afec2611dca04c84a41e3081393f1bae23"
 dependencies = [
  "anyhow",
  "bitflags 2.13.2",
@@ -745,7 +745,7 @@ dependencies = [
 [[package]]
 name = "bim-drawing"
 version = "0.1.0"
-source = "git+https://github.com/OpenAEC-Foundation/open-bim-drawing.git?rev=4bdd900ace0f3343737cc404b84a00d73df44c16#4bdd900ace0f3343737cc404b84a00d73df44c16"
+source = "git+https://github.com/OpenAEC-Foundation/open-bim-drawing.git?rev=841851f55eeaba3d8bb0aa11f55c00ba58e85189#841851f55eeaba3d8bb0aa11f55c00ba58e85189"
 dependencies = [
  "rayon",
  "serde",
@@ -754,7 +754,7 @@ dependencies = [
 [[package]]
 name = "bim-drawing-ifc"
 version = "0.1.0"
-source = "git+https://github.com/OpenAEC-Foundation/open-bim-drawing.git?rev=4bdd900ace0f3343737cc404b84a00d73df44c16#4bdd900ace0f3343737cc404b84a00d73df44c16"
+source = "git+https://github.com/OpenAEC-Foundation/open-bim-drawing.git?rev=841851f55eeaba3d8bb0aa11f55c00ba58e85189#841851f55eeaba3d8bb0aa11f55c00ba58e85189"
 dependencies = [
  "bim-drawing",
  "ifc-lite-core",
@@ -5371,7 +5371,7 @@ dependencies = [
 [[package]]
 name = "opencaddocument"
 version = "0.1.0"
-source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=0fc8c8facbcae1a9e91b4c7d31b23c7b95678602#0fc8c8facbcae1a9e91b4c7d31b23c7b95678602"
+source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=7ead3ad6a8fe2e72d8c7e7413c49ca104c70ff76#7ead3ad6a8fe2e72d8c7e7413c49ca104c70ff76"
 dependencies = [
  "acadrust",
  "ifccad",

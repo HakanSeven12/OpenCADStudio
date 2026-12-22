@@ -747,6 +747,7 @@ impl OpenCADStudio {
                 if let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(popup.handle) {
                     entity.apply_grip_menu(popup.grip_id, item.action);
                 }
+                self.tabs[i].scene.note_clip_edit(popup.handle, popup.grip_id);
                 let inserted = self.tabs[i]
                     .scene
                     .session.document
@@ -853,6 +854,7 @@ impl OpenCADStudio {
         if let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(popup.handle) {
             entity.apply_grip_menu(popup.grip_id, item.action);
         }
+        self.tabs[i].scene.note_clip_edit(popup.handle, popup.grip_id);
         // Menu actions reshape dimensions too — drop a stale baked *D
         // block so the edit is visible (no-op for non-dims). (#398)
         self.tabs[i]

@@ -3937,6 +3937,10 @@ pub struct RasterRefresh {
     /// Rasters `apply_reseed` just took: the bump it makes does not draw them
     /// again.
     fresh_images: HashSet<Handle>,
+    /// Region-decoded images whose clip boundary alone was edited
+    /// (`Scene::note_clip_edit`): the next bump cuts the picture shown and
+    /// leaves reading the part now in view to a worker.
+    recut_images: HashSet<Handle>,
     /// Handles of the OLE frames and underlays, in `entities()` order, for
     /// the `geometry_epoch` they were found at (`raster_source_handles`).
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
@@ -3967,6 +3971,7 @@ impl RasterRefresh {
             ole_scale: raster_scale::RasterScale::default(),
             pending_reseed: None,
             fresh_images: HashSet::default(),
+            recut_images: HashSet::default(),
             raster_sources: std::cell::RefCell::new(None),
             ole_shares: std::cell::RefCell::new(HashMap::default()),
             surface_view_scale: None,
@@ -9279,25 +9284,24 @@ impl Scene {
             }
             match self.models.images.get(&entity) {
                 Some(fresh) => {
-                    if !Arc::ptr_eq(&model.pixels, &fresh.pixels) {
-                        model.file_path = fresh.file_path.clone();
-                        model.pixels = Arc::clone(&fresh.pixels);
-                        model.width = fresh.width;
-                        model.height = fresh.height;
-                        // The triangles go with the texture: they say
-                        // which part of it each one draws. A clone's are
-                        // placed as the gather placed its corners.
-                        let place = model
-                            .render_instance
-                            .is_some()
-                            .then(|| image_clone_placement(fresh, model))
-                            .flatten();
-                        model.verts.clone_from(&fresh.verts);
-                        if let Some(place) = place {
-                            for vertex in &mut model.verts {
-                                let point = place(split_sum(vertex.pos, vertex.pos_low));
-                                (vertex.pos, vertex.pos_low) = split_f64(point);
-                            }
+                    model.file_path = fresh.file_path.clone();
+                    model.pixels = Arc::clone(&fresh.pixels);
+                    model.width = fresh.width;
+                    model.height = fresh.height;
+                    model.atlas = fresh.atlas;
+                    // The triangles go with the texture: they say
+                    // which part of it each one draws. A clone's are
+                    // placed as the gather placed its corners.
+                    let place = model
+                        .render_instance
+                        .is_some()
+                        .then(|| image_clone_placement(fresh, model))
+                        .flatten();
+                    model.verts.clone_from(&fresh.verts);
+                    if let Some(place) = place {
+                        for vertex in &mut model.verts {
+                            let point = place(split_sum(vertex.pos, vertex.pos_low));
+                            (vertex.pos, vertex.pos_low) = split_f64(point);
                         }
                     }
                     touched = true;

@@ -2089,7 +2089,7 @@ struct ProfileChart {
 
 /// The chart's inner margins: left (elevations), right, top, bottom
 /// (stations).
-const CHART_PAD: (f32, f32, f32, f32) = (44.0, 12.0, 10.0, 20.0);
+const CHART_PAD: (f32, f32, f32, f32) = (52.0, 28.0, 10.0, 20.0);
 
 impl ProfileChart {
     /// The station and elevation ranges drawn (a flat or single run keeps
@@ -2160,7 +2160,7 @@ impl iced::widget::canvas::Program<Message> for ProfileChart {
         while z <= z1 + 1e-9 {
             let y = at(s0, z).y;
             frame.stroke(&Path::line(iced::Point::new(l, y), iced::Point::new(size.width - r, y)), Stroke::default().with_color(ink.scale_alpha(0.10)).with_width(1.0));
-            label(&mut frame, format!("{z:.digits$}"), iced::Point::new(l - 6.0, y), iced::alignment::Horizontal::Right);
+            label(&mut frame, format!("{z:.digits$}"), iced::Point::new(l - 12.0, y), iced::alignment::Horizontal::Right);
             z += step;
         }
         // The PIs' stations under them, where they fit.
@@ -2325,7 +2325,7 @@ fn elevation_body<'a>(state: &'a ElevationEditor, rows: Vec<ElevationRow>, heigh
     }
     let header = header.push(head("Length", 2)).push(head("Grade back", 3)).push(head("Grade ahead", 3));
     let mut table = column![].spacing(1);
-    let count = state.selected.len();
+    let count = rows.iter().filter(|r| picked(r)).count();
     for (n, r) in rows.into_iter().enumerate() {
         if state.breaks_only && !r.elevation_point && r.grade_back == r.grade_ahead && n != 0 {
             continue;

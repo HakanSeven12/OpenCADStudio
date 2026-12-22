@@ -350,7 +350,7 @@ struct BoxPreviewCache {
     bounds: iced::Rectangle,
     view: glam::Mat4,
     eye: glam::DVec3,
-    wires: Arc<Vec<crate::scene::WireModel>>,
+    wires: crate::scene::WireSet,
     index: Arc<crate::scene::pick::interaction_index::InteractionIndex>,
     handles: rustc_hash::FxHashSet<document::Handle>,
     ordered_hits: Option<Vec<document::Handle>>,
@@ -1595,6 +1595,17 @@ pub(crate) struct ClipboardState {
     table_cells: Option<table_cells_clipboard::CopiedTableCells>,
 }
 
+/// What one plugin shows in Properties for one selection
+/// (`HostApi::set_selection_properties`).
+#[cfg(not(target_arch = "wasm32"))]
+struct PluginSelectionProperties {
+    /// The selection it was given for: its revision and its fingerprint. A
+    /// new selection shows before its revision is counted, so one of them
+    /// alone would let old rows stand under other objects.
+    revision: u64,
+    fingerprint: u64,
+    sections: Vec<ocs_plugin_api::host::PropertySection>,
+}
 
 /// The plugin manager and plugin panels: repositories, releases, loaded plugins and the panels' surfaces.
 pub(crate) struct PluginUi {
@@ -1620,6 +1631,10 @@ pub(crate) struct PluginUi {
     /// keep their manifest listed but drop their ribbon tab and command
     /// dispatch. Persisted via [`settings::UserSettings::disabled_plugins`].
     disabled_plugins: rustc_hash::FxHashSet<String>,
+    /// The Properties rows plugins gave for a selection (API v86), by tab id
+    /// and plugin id. Session state: never saved with the drawing.
+    #[cfg(not(target_arch = "wasm32"))]
+    selection_properties: std::collections::BTreeMap<(u64, String), PluginSelectionProperties>,
     /// `(tab id, selection fingerprint)` last broadcast to V4 plugins, so
     /// `SelectionChangedV4` fires once per real change rather than per message.
     #[cfg(not(target_arch = "wasm32"))]
@@ -3387,6 +3402,8 @@ impl OpenCADStudio {
                 panel_table_ui: std::collections::BTreeMap::new(),
                 disabled_plugins: rustc_hash::FxHashSet::default(),
                 #[cfg(not(target_arch = "wasm32"))]
+                selection_properties: std::collections::BTreeMap::new(),
+                #[cfg(not(target_arch = "wasm32"))]
                 last_plugin_selection: None,
                 #[cfg(not(target_arch = "wasm32"))]
                 last_plugin_document: None,
@@ -4066,7 +4083,11 @@ impl OpenCADStudio {
             app.rebuild_ribbon_modules();
         }
         crate::sys::startup_times::mark("App::new: done");
-        app.lifecycle.last_saved_config = Some(app.current_config());
+        // Plugin panels numbered just now are not in the file yet: without
+        // them here, the next settings check writes them.
+        let mut on_disk = app.current_config();
+        on_disk.dock.plugin_panels = app.dock_ui.dock.plugin_panels.clone();
+        app.lifecycle.last_saved_config = Some(on_disk);
         app.sync_ribbon_layers();
         app
     }

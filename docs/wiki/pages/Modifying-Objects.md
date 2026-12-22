@@ -86,6 +86,8 @@ Arrays are **associative**: they stay one object that you can edit later. Select
 
 Select an object without a command running and small squares appear at its key points: these are **grips**. Click a grip and move the cursor to change the object there: move an endpoint, stretch a corner, resize a circle, move the whole object by its centre grip. Several grips can be made hot together by holding **Shift** while you click them.
 
+With **Dynamic Input** on (**F12**), the end of a line and the vertex of a polyline show the segment's length change, length, angle and angle change while you stretch them, two at a time. **Tab** moves to the next one, and at a polyline vertex on to the segment on its other side. The end of an arc shows its radius too, after the length and the angle along the arc, and its middle grip shows the radius alone. Type a value and press **Enter** to place the grip there. Drafting Settings, tab Dynamic Input, sets which of them show and how many at once (`DYNDIGRIP`, `DYNDIVIS`).
+
 Hover a grip to see a menu of what that grip can do, for example add or remove a vertex, turn a straight segment into an arc, or lengthen. A value the menu asks for, such as a new radius, can carry a unit name and arithmetic (`2m+45cm`, `50g`); see [Typing numbers](Precision-Drawing#typing-numbers). Dynamic blocks, arrays, tables and the UCS icon have grips of their own.
 
 ## Properties and matching

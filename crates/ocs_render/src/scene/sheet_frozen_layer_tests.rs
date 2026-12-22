@@ -29,7 +29,7 @@ fn line(y: f64, layer: &str) -> EntityType {
 
 fn named(scene: &Scene, handle: Handle) -> bool {
     let name = handle.value().to_string();
-    scene.whole_hit_test_wires().iter().any(|wire| wire.name == name)
+    scene.whole_hit_test_wires().wires.iter().any(|wire| wire.name == name)
 }
 
 /// The objects of the sheet `A`, whose sheet viewport freezes `HIDDEN`.

@@ -389,6 +389,75 @@ impl Pipeline {
         // where they lie (`SELECTION_PULL`).
         let wire_selection_pipeline = make_wire_pipeline("wire.selection.pipeline", SELECTION_PULL);
 
+        // The plain points: the wires' packed shader, whichever one the wires
+        // themselves use, with a vertex stage that takes a point.
+        let point_glyph_bgl = super::point_gpu::PointPass::glyph_bind_group_layout(device);
+        let point_layout = crate::scene::pipeline::shared_pipeline_layout(device, &wgpu::PipelineLayoutDescriptor {
+            label: Some("points.pipeline_layout"),
+            bind_group_layouts: &[Some(&frame_bgl), Some(&point_glyph_bgl)],
+            immediate_size: 0,
+        });
+        let point_shader = crate::scene::pipeline::shared_shader_module(device, wgpu::ShaderModuleDescriptor {
+            label: Some("points.shader"),
+            source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(draw_order_shader!("wire.wgsl"))),
+        });
+        let make_point_pipeline = |label: &'static str, selection_pull: f64, on_top: bool| {
+            crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&point_layout),
+                vertex: wgpu::VertexState {
+                    module: &point_shader,
+                    entry_point: Some("vs_point"),
+                    buffers: &[super::point_gpu::PointInstance::layout()],
+                    compilation_options: wgpu::PipelineCompilationOptions {
+                        constants: &[("selection_pull", selection_pull)],
+                        ..Default::default()
+                    },
+                },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth24PlusStencil8,
+                    depth_write_enabled: Some(!on_top),
+                    depth_compare: Some(if on_top {
+                        wgpu::CompareFunction::Always
+                    } else {
+                        wgpu::CompareFunction::LessEqual
+                    }),
+                    stencil: content_stencil.clone(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState {
+                    count: msaa_samples(),
+                    mask: !0,
+                    alpha_to_coverage_enabled: false,
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &point_shader,
+                    entry_point: Some("fs_main"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: if on_top {
+                        over_meshes_options()
+                    } else {
+                        wgpu::PipelineCompilationOptions::default()
+                    },
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let point_pipeline = make_point_pipeline("points.pipeline", 0.0, false);
+        let point_selection_pipeline =
+            make_point_pipeline("points.selection.pipeline", SELECTION_PULL, false);
+        let point_xray_pipeline = make_point_pipeline("points.xray.pipeline", 0.0, true);
+
         // ── Clip-mask pipeline ─────────────────────────────────────────────
         // Stamps a viewport / XCLIP boundary polygon into the stencil buffer:
         // no colour, no depth, stencil `Invert` (even-odd fill → interior marked
@@ -2211,6 +2280,11 @@ impl Pipeline {
             shadow_plain_pipeline,
             wire_pipeline,
             wire_selection_pipeline,
+            point_glyph_bgl,
+            point_pipeline,
+            point_selection_pipeline,
+            point_xray_pipeline,
+            points: Default::default(),
             block_wire_pipeline,
             block_wire_selection_pipeline,
             clip_mask_pipeline,

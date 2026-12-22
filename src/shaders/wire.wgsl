@@ -297,6 +297,58 @@ fn pulled_to_front(clip: vec4<f32>) -> vec4<f32> {
 }
 
 @vertex fn vs_main(@builtin(vertex_index) vid: u32, in: InstanceIn) -> VertexOut {
+    return expand(vid, in);
+}
+
+// The plain points of a drawing: one instance is one point, and the segments
+// of the glyph they all share are in `glyph`. Must match `PointInstance` and
+// `GlyphUniform` in point_gpu.rs.
+struct PointIn {
+    @location(0) pos:      vec3<f32>,
+    @location(1) pos_low:  vec3<f32>,
+    @location(2) color:    vec4<f32>,
+    // draw_depth, half_width (negative: always the dot), background rule
+    @location(3) look:     vec3<f32>,
+}
+
+struct Glyph {
+    // Segments of the dot, segments of the glyph, size as a percentage of the
+    // view's height (0: the segments are in world units).
+    params:   vec4<f32>,
+    // The dot's segments, then the glyph's: the XY of both ends.
+    segments: array<vec4<f32>, 96>,
+}
+@group(1) @binding(0) var<uniform> glyph: Glyph;
+
+@vertex fn vs_point(@builtin(vertex_index) vertex: u32, in: PointIn) -> VertexOut {
+    let dots = u32(glyph.params.x);
+    let is_dot = in.look.y < 0.0;
+    let count = select(u32(glyph.params.y), dots, is_dot);
+    let segment = vertex / 6u;
+    if segment >= count {
+        // The other shape has more segments than this one.
+        var none: VertexOut;
+        none.clip_pos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+        return none;
+    }
+    let ends = glyph.segments[select(dots, 0u, is_dot) + segment];
+    // The segment as the instance a wire has for it.
+    var wire: InstanceIn;
+    wire.pos_a = in.pos;
+    wire.pos_b = in.pos;
+    wire.pos_a_low = in.pos_low + vec3<f32>(ends.xy, 0.0);
+    wire.pos_b_low = in.pos_low + vec3<f32>(ends.zw, 0.0);
+    wire.color = in.color;
+    wire.dists = vec4<f32>(0.0, 0.0, abs(in.look.y), 0.0);
+    wire.misc = vec4<f32>(in.look.x, in.look.z, 0.0, 0.0);
+    wire.taper = vec2<f32>(-1.0, -1.0);
+    wire.marker_origin_high = vec4<f32>(in.pos, 0.0);
+    wire.marker_origin_low = vec4<f32>(in.pos_low, 0.0);
+    wire.marker_normal_scale = vec4<f32>(0.0, 0.0, 1.0, select(glyph.params.z, 0.0, is_dot));
+    return expand(vertex % 6u, wire);
+}
+
+fn expand(vid: u32, in: InstanceIn) -> VertexOut {
     var raw_depth = vec2<f32>(0.0, 1.0);
     // Two-triangle quad corner table:
     //   vid 0,1,2 = (A,-1) (B,-1) (B,+1)

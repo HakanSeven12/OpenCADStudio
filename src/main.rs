@@ -29,6 +29,11 @@ fn main() -> iced::Result {
     OpenCADStudio::sys::startup_times::mark("main entry");
     // Before any picker, drop or drawing load asks `image` about a .jp2.
     OpenCADStudio::media::image_source::register_jpeg2000();
+    // Gradings of the Grading Creation Tools the drawing's own grading
+    // records can hold are written as such, and made gradings of the tools
+    // again when the drawing is read.
+    #[cfg(not(target_arch = "wasm32"))]
+    OpenCADStudio::io::set_record_hooks(OpenCADStudio::scene::grading::adopt_real_gradings, OpenCADStudio::scene::grading::write_real_gradings);
     // Web (wasm) uses the single-window entry; native uses the multi-window
     // daemon. Trunk calls `main` from its generated JS bootstrap. The web build
     // takes no CLI args, so it skips parsing entirely.

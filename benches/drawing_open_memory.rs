@@ -297,7 +297,7 @@ fn main() {
         [33.0 / 255.0, 40.0 / 255.0, 48.0 / 255.0, 1.0],
     );
     record(&mut stages, "prepared_geometry", start);
-    let memory = wire_memory(&geometry.wires, geometry.wires.capacity());
+    let memory = wire_memory(&geometry.wires.wires, geometry.wires.wires.capacity());
     let atlas_bytes = {
         let atlas = OpenCADStudio::scene::text::sdf_atlas::text_atlas()
             .lock()
@@ -314,7 +314,9 @@ fn main() {
     let start = Instant::now();
     let mut geometry = geometry;
     let parts = &mut retained;
-    drop_measured(parts, "wires", std::mem::take(&mut geometry.wires));
+    let wires = std::mem::take(&mut geometry.wires);
+    drop_measured(parts, "wires", wires.wires);
+    drop_measured(parts, "point_table", wires.points);
     drop_measured(parts, "entity_index", geometry.entity_index.take());
     drop_measured(parts, "tess_memo", std::mem::take(&mut geometry.tess_memo));
     drop_measured(

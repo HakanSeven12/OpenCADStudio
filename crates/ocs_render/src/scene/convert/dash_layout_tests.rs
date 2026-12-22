@@ -269,21 +269,71 @@ fn a_heavy_polyline_without_plinegen_is_solid_when_its_vertices_crowd_the_patter
     }
 }
 
-#[test]
-fn a_three_d_polyline_stays_solid() {
+/// A dashed 3D polyline climbing 100 per segment, drawn with LINETYPE3DPLINE
+/// `on` and its linetype generation `continuous`.
+fn three_d_polyline_wires(on: bool, continuous: bool) -> Vec<WireModel> {
     let mut document = dashed_document();
     let mut polyline = Polyline3D::from_points(vec![
         Vector3::ZERO,
-        Vector3::new(100.0, 0.0, 0.0),
-        Vector3::new(100.0, 100.0, 0.0),
+        Vector3::new(100.0, 0.0, 100.0),
+        Vector3::new(100.0, 100.0, 200.0),
     ]);
     polyline.common.linetype = "D".to_string();
+    polyline.flags.linetype_continuous = continuous;
     let entity = EntityType::Polyline3D(polyline);
     let handle: Handle = document.add_entity(entity.clone()).unwrap();
     let entity = document.get_entity(handle).unwrap().clone();
-    assert!(tessellated(&document, entity)
+    let options = crate::scene::cache::block_cache::DisplayOptions {
+        linetype_3d_pline: on,
+        ..Default::default()
+    };
+    crate::scene::tessellate_entity(
+        &document,
+        &HashSet::default(),
+        None,
+        [0.0, 0.0, 0.0, 1.0],
+        1.0,
+        None,
+        &entity,
+        None,
+        None,
+        None,
+        None,
+        &HashSet::default(),
+        options,
+    )
+}
+
+#[test]
+fn a_three_d_polyline_stays_solid_with_linetype3dpline_off() {
+    assert!(three_d_polyline_wires(false, false)
         .iter()
         .all(|wire| wire.pattern_length() == 0.0));
+}
+
+#[test]
+fn a_three_d_polyline_draws_its_linetype_along_its_true_length() {
+    // Without linetype generation each segment is a run of its own, as long
+    // as the segment in 3D.
+    let wires = three_d_polyline_wires(true, false);
+    let wire = wires.iter().find(|wire| wire.pattern_length() > 0.0).expect("a dashed wire");
+    assert_eq!(wire.pattern_length(), 40.0);
+    let dashes = wire_distances(wire);
+    let segment = 2.0_f32.sqrt() * 100.0;
+    let finite = |i: usize| wire.points[i][0].is_finite();
+    assert!(wire.points.iter().any(|p| !p[0].is_finite()), "the runs break at the vertex");
+    for index in 0..wire.points.len() - 1 {
+        if finite(index) && finite(index + 1) {
+            assert!((dashes.run_totals[index] - segment).abs() < 1e-3);
+        }
+    }
+
+    // With it the pattern runs on through the vertex.
+    let wires = three_d_polyline_wires(true, true);
+    let wire = wires.iter().find(|wire| wire.pattern_length() > 0.0).expect("a dashed wire");
+    assert!(wire.points.iter().all(|p| p[0].is_finite()));
+    let dashes = wire_distances(wire);
+    assert!((dashes.dists.last().unwrap() - 2.0 * segment).abs() < 1e-3);
 }
 
 #[test]

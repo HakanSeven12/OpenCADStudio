@@ -112,6 +112,7 @@ mod group_display;
 mod hatch_dialogs;
 mod hatch_tab;
 mod image_tab;
+mod layout_tab;
 mod hatch_vars;
 mod modemacro;
 pub(in crate::app) use modemacro::diesel;
@@ -1588,6 +1589,10 @@ inventory::submit!(crate::command::CommandRegistration {
         "QPLOCATION",
         "ZOOMWHEEL",
         "PLANLOCK",
+        "LINETYPE3DPLINE",
+        "REBUILD2DCV",
+        "REBUILD2DDEGREE",
+        "REBUILD2DOPTION",
         "MBUTTONPAN",
         "ZOOMFACTOR",
         "SHORTCUTMENU",
@@ -1694,6 +1699,8 @@ inventory::submit!(crate::command::CommandRegistration {
         "VPCONTROL",
         "OSNAPZ",
         "PROJMODE",
+        "DYNDIGRIP",
+        "DYNDIVIS",
         "SELECTSIMILARMODE",
         "UCSDETECT",
         "SURFACEASSOCIATIVITY",

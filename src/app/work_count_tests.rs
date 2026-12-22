@@ -532,7 +532,7 @@ fn a_changed_setting_is_written_one_time_and_not_again() {
 fn shown(app: &OpenCADStudio) -> (usize, usize) {
     let scene = &app.tabs[app.active_tab].scene;
     let wires = scene.model_tile_wires_arc(0, &Camera::default(), 1.0, 1.0);
-    let shown = wires.iter().filter(|wire| wire.display_visible);
+    let shown = wires.wires.iter().filter(|wire| wire.display_visible);
     let red = shown
         .clone()
         .filter(|wire| wire.color[0] > 0.9 && wire.color[1] < 0.1)

@@ -1215,6 +1215,29 @@ impl HostApi for PluginHostApi {
         }
     }
 
+    fn set_selection_properties(
+        &mut self,
+        tab_id: u64,
+        revision: u64,
+        sections: Vec<crate::host::PropertySection>,
+    ) -> bool {
+        match self.client.request(PluginRequest::SetSelectionProperties {
+            tab_id,
+            revision,
+            sections,
+        }) {
+            Ok(PluginResponse::Bool(shown)) => shown,
+            Ok(other) => {
+                eprintln!("[plugin] unexpected SetSelectionProperties response: {other:?}");
+                false
+            }
+            Err(e) => {
+                eprintln!("[plugin] SetSelectionProperties request failed: {e}");
+                false
+            }
+        }
+    }
+
     fn plot_media_names(&mut self, device: &str) -> Result<Vec<String>, String> {
         match self.client.request(PluginRequest::PlotMediaNames { device: device.to_owned() }) {
             Ok(PluginResponse::PlotMediaNames(result)) => result,

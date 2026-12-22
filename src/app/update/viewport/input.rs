@@ -679,7 +679,7 @@ impl OpenCADStudio {
             .map(|(cam, _)| cam);
         let (view_rot, eye, all_wires) = self.pick_view(i, &edit_cam, bounds);
         if let Some(task) =
-            self.prepare_interaction_index_task(i, Arc::clone(&all_wires), bounds.height)
+            self.prepare_interaction_index_task(i, Arc::clone(&all_wires.wires), bounds.height)
         {
             // Keep the dwell armed. While the index is pending later timer
             // ticks return immediately; once installed, the next tick performs
@@ -688,7 +688,7 @@ impl OpenCADStudio {
         }
         // The same while a tilted view's projected search is still being
         // built: picking now would build it here (~350 ms on a large sheet).
-        if self.tabs[i].scene.projected_pick_pending(&all_wires) {
+        if self.tabs[i].scene.projected_pick_pending(&all_wires.wires) {
             return Task::none();
         }
         let hover_world = self.cursor_model_point(i, &edit_cam, p, bounds);

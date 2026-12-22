@@ -1117,8 +1117,13 @@ impl OpenCADStudio {
 
             // Project the grip's original position into full-canvas coordinates.
             // Dynamic Input uses this as the polar Distance/Angle anchor; a
-            // line's end grip measures from the line's other end.
-            let anchor = self.line_end_grip_anchor(i).unwrap_or(grip.origin_world);
+            // line's end grip measures from the line's other end, a polyline's
+            // vertex from the one before or after it, an arc's grip from its centre.
+            let measured = self.grip_dimension_anchor(i);
+            if measured.is_some() {
+                self.tabs[i].dyn_anchor = measured;
+            }
+            let anchor = measured.unwrap_or(grip.origin_world);
             let anchor_ndc = view_rot.project_point3((anchor - eye).as_vec3());
 
             self.tabs[i].last_point_screen = Some(Point::new(
@@ -1304,22 +1309,7 @@ impl OpenCADStudio {
             }
             let mut rebuilt_arcs = rustc_hash::FxHashSet::default();
             for (handle, edits) in arc_grip_edits {
-                // Borrow the drag-start original: the refit only reads it,
-                // so cloning it per handle per move was pure waste.
-                let original = self
-                    .grip_edit.grip_originals
-                    .iter()
-                    .find(|(original_handle, _)| *original_handle == handle)
-                    .map(|(_, entity)| entity);
-                let Some(original) = original else {
-                    continue;
-                };
-                let Some(current) = self.tabs[i].scene.session.document.get_entity_mut(handle) else {
-                    continue;
-                };
-                if crate::scene::view::dispatch::refit_arc_grips(current, original, &edits)
-                    .is_some()
-                {
+                if self.refit_picked_arc(i, handle, edits) {
                     rebuilt_arcs.insert(handle);
                 }
             }
@@ -1944,11 +1934,16 @@ impl OpenCADStudio {
             };
             let snap = crate::snap::merge_snap(snap, original_snap, p);
             // An unsampled move far off the dwelt point still ends that dwell.
-            if !run_live_preview && self.snapper.tracking_active() {
-                let wires = self.tabs[i].scene.hit_test_wires();
+            if let (false, true, Some(dwelt)) = (
+                run_live_preview,
+                self.snapper.tracking_active(),
+                self.snapper.last_snap_world,
+            ) {
+                let wires =
+                    self.tabs[i].scene.hit_test_wires().near(dwelt, 1.0, view_rot, eye, bounds);
                 self.snapper.note_unsampled_move(
                     p,
-                    wires.as_slice(),
+                    &wires,
                     view_rot,
                     eye,
                     bounds,
@@ -2107,7 +2102,7 @@ impl OpenCADStudio {
             });
             let hit_test_started = perf_move.then(Instant::now);
             let all_wires = if skip_entity_hover {
-                std::sync::Arc::new(Vec::new())
+                scene::WireSet::default()
             } else if let (Some(_), Some(h)) = (&edit_cam, self.tabs[i].scene.session.active_viewport) {
                 self.tabs[i]
                     .scene
@@ -2119,7 +2114,7 @@ impl OpenCADStudio {
             let all_wire_count = all_wires.len();
             let candidate_started = perf_move.then(Instant::now);
             let snap_candidates = if skip_entity_hover {
-                scene::pick::interaction_index::InteractionCandidates::pending(all_wires)
+                scene::pick::interaction_index::InteractionCandidates::pending(all_wires.wires)
             } else {
                 self.tabs[i].scene.interaction_snap_hover_candidates_near(
                     all_wires,
@@ -2133,11 +2128,7 @@ impl OpenCADStudio {
             };
             // A pick that skips hover deliberately has no candidates. It
             // must not keep scheduling more passes for a pending index.
-            let snap_pending = !skip_entity_hover
-                && snap_candidates.is_indexed()
-                && snap_candidates.len() == 0
-                && snap_candidates.query_aabb().is_none()
-                && snap_candidates.screen_query().is_none();
+            let snap_pending = !skip_entity_hover && snap_candidates.is_pending();
             let candidate_ms = crate::perf::elapsed_ms(candidate_started);
             if perf_move && (hit_test_ms >= 1.0 || candidate_ms >= 1.0) {
                 crate::perf_record!(

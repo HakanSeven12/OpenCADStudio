@@ -1348,6 +1348,16 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 /// whole view and its annotation scale and returns to the sheet. Both drop
 /// the selection, as a change of space does. Each drawing keeps its own.
 fn start_vpmax(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    maximize_viewport(app, i, None)
+}
+
+/// Maximizes the viewport the cursor works in, else `picked`, else the
+/// layout's first one.
+pub(in crate::app) fn maximize_viewport(
+    app: &mut OpenCADStudio,
+    i: usize,
+    picked: Option<document::Handle>,
+) -> Option<Task<Message>> {
     if app.tabs[i].scene.session.current_layout == "Model" {
         app.command_line
             .push_error(crate::t!("VPMAX: switch to a paper layout first.").as_ref());
@@ -1378,7 +1388,7 @@ fn start_vpmax(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option
         return Some(Task::none());
     };
     let active = scene.session.active_viewport;
-    let Some(handle) = active.or_else(|| scene.first_user_viewport()) else {
+    let Some(handle) = active.or(picked).or_else(|| scene.first_user_viewport()) else {
         app.command_line.push_error(
             crate::t!("VPMAX: this layout has no viewport to maximize.").as_ref(),
         );

@@ -5651,10 +5651,15 @@ impl DynInputCanvas {
         match b.role {
             // Formatted live values already carry their unit marker; typed
             // buffers stay unadorned while they are being edited.
-            DynRole::Angle => b.value.clone(),
+            DynRole::Angle | DynRole::AngleChange => b.value.clone(),
             _ if b.label.is_empty() => b.value.clone(),
             _ => format!("{}{}", b.label, b.value),
         }
+    }
+
+    /// Whether a box of this role shows.
+    fn shows(&self, role: DynRole) -> bool {
+        self.boxes.iter().any(|b| b.role == role)
     }
 
     fn box_width(b: &DynBox) -> f32 {
@@ -6123,8 +6128,16 @@ impl DynInputCanvas {
 
         // ── Guide geometry ──
         match self.guide {
-            DynGuide::Polar | DynGuide::PolarDim => {
-                if self.guide == DynGuide::PolarDim {
+            DynGuide::Polar | DynGuide::PolarDim | DynGuide::ArcDim => {
+                // A hot grip's guide draws what its boxes measure.
+                let dimensioned = self.guide != DynGuide::Polar;
+                if self.guide == DynGuide::ArcDim && self.shows(DynRole::Radius) {
+                    let radius = canvas::Path::line(base, cursor);
+                    frame.stroke(&radius, Self::dotted(theme));
+                }
+                if self.guide == DynGuide::PolarDim
+                    && (self.shows(DynRole::Distance) || self.shows(DynRole::LengthChange))
+                {
                     let dim = canvas::Path::new(|p| {
                         p.move_to(base);
                         p.line_to(Point { x: base.x + ox, y: base.y + oy });
@@ -6133,32 +6146,34 @@ impl DynInputCanvas {
                     });
                     frame.stroke(&dim, Self::dotted(theme));
                 }
-                // Reference line along `a_ref` (the +X axis, or the supplied
-                // reference direction), then the arc from it to the cursor.
-                let href = canvas::Path::new(|p| {
-                    p.move_to(base);
-                    p.line_to(Point {
-                        x: base.x + a_ref.cos() * len,
-                        y: base.y + a_ref.sin() * len,
+                if !dimensioned || self.shows(DynRole::Angle) {
+                    // Reference line along `a_ref` (the +X axis, or the supplied
+                    // reference direction), then the arc from it to the cursor.
+                    let href = canvas::Path::new(|p| {
+                        p.move_to(base);
+                        p.line_to(Point {
+                            x: base.x + a_ref.cos() * len,
+                            y: base.y + a_ref.sin() * len,
+                        });
                     });
-                });
-                frame.stroke(&href, Self::dotted(theme));
-                let arc = canvas::Path::new(|p| {
-                    let steps = 48;
-                    for k in 0..=steps {
-                        let a = a_ref + sweep * (k as f32 / steps as f32);
-                        let pt = Point {
-                            x: base.x + a.cos() * len,
-                            y: base.y + a.sin() * len,
-                        };
-                        if k == 0 {
-                            p.move_to(pt);
-                        } else {
-                            p.line_to(pt);
+                    frame.stroke(&href, Self::dotted(theme));
+                    let arc = canvas::Path::new(|p| {
+                        let steps = 48;
+                        for k in 0..=steps {
+                            let a = a_ref + sweep * (k as f32 / steps as f32);
+                            let pt = Point {
+                                x: base.x + a.cos() * len,
+                                y: base.y + a.sin() * len,
+                            };
+                            if k == 0 {
+                                p.move_to(pt);
+                            } else {
+                                p.line_to(pt);
+                            }
                         }
-                    }
-                });
-                frame.stroke(&arc, Self::dotted(theme));
+                    });
+                    frame.stroke(&arc, Self::dotted(theme));
+                }
             }
             DynGuide::Radius => {
                 let line = canvas::Path::new(|p| {
@@ -6224,6 +6239,15 @@ impl DynInputCanvas {
                 DynRole::LengthChange => Point {
                     x: cursor.x + 20.0 + Self::box_width(b) * 0.5,
                     y: cursor.y,
+                },
+                // Under it, or in its place when it does not show.
+                DynRole::AngleChange => Point {
+                    x: cursor.x + 20.0 + Self::box_width(b) * 0.5,
+                    y: if self.shows(DynRole::LengthChange) {
+                        cursor.y + DYN_BOX_H + DYN_GAP
+                    } else {
+                        cursor.y
+                    },
                 },
                 DynRole::Distance if self.guide == DynGuide::PolarDim => Point {
                     x: base.x + dx * len * 0.5 + ox,

@@ -29,6 +29,7 @@ fn circle(i: usize) -> EntityType {
 fn drawn(scene: &Scene) -> Vec<(String, usize, usize)> {
     let wires = scene.model_tile_wires_arc(0, &Camera::default(), 1.0, 1.0);
     let out = wires
+        .wires
         .iter()
         .filter(|wire| Scene::handle_from_wire_name(&wire.name).is_some())
         .map(|wire| {

@@ -785,11 +785,7 @@ pub fn tessellate_text_run(
     const OVER_Y: f32 = 10.5;
     const STRIKE_Y: f32 = 4.5;
 
-    let ttf_family = face.ttf_family();
-    let shaping_family = ttf_family.or_else(|| {
-        crate::text::web_font::requires_shaping(text)
-            .then(|| crate::text::web_font::primary_script().family())
-    });
+    let shaping_family = face.shaping_family(text);
 
     // Render a stroke directly (LFF glyph) or per shaped contour (TTF), applying
     // the run transform at the current pen position.

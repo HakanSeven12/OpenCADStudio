@@ -494,7 +494,14 @@
 /// v85 adds `row_colors` at the end of dialog and panel definitions and
 /// appends `DialogValue::RowAccent` (tag 14). Plugins sending list row
 /// accents declare v85 so older hosts never receive the new update.
-pub const API_VERSION: u32 = 85;
+///
+/// v86 appends `PluginRequest::SetSelectionProperties` (request tag 81) with
+/// the `HostApi` default `set_selection_properties` and the types
+/// `PropertySection` and `PropertyRow`: a plugin shows rows of its own in the
+/// Properties palette for the selected objects, without storing them in the
+/// drawing. A v85 host cannot decode it, so a plugin that sends it declares
+/// v86.
+pub const API_VERSION: u32 = 86;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

@@ -105,6 +105,18 @@ impl OpenCADStudio {
         if self.review_note_card_press(i, p) {
             return Task::none();
         }
+        // While a command runs in a layout viewport, a click in another
+        // viewport makes that one current and keeps the command going, as
+        // Ctrl+R does (#5461).
+        if let Some(target) = self.viewport_to_switch_mid_command(i, p, (vw, vh)) {
+            self.tabs[i]
+                .scene
+                .selection
+                .borrow_mut()
+                .clear_left_selection_gesture();
+            self.viewport_switch_keeps_command = true;
+            return Task::done(Message::Space(SpaceMsg::EnterViewport(target)));
+        }
 
         if self.tabs[i].active_cmd.is_none() {
             if let Some((kind, references)) = self.constraint_glyph_under(i, p) {
@@ -345,10 +357,16 @@ impl OpenCADStudio {
                     (cam.view_proj_rte(bounds), cam.eye())
                 }
             };
-            let wires = self.tabs[i].scene.hit_test_wires();
+            let wires = self.tabs[i].scene.hit_test_wires().near(
+                self.cursor_model_point(i, &edit_cam, p, bounds),
+                crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box) * 2.0,
+                view_rot,
+                eye,
+                bounds,
+            );
             let hit = scene::pick::hit_test::click_hit(
                 p,
-                &*wires,
+                &wires,
                 view_rot,
                 eye,
                 bounds,
@@ -570,10 +588,16 @@ impl OpenCADStudio {
                 let cam = self.tabs[i].scene.view_state.camera.borrow();
                 (cam.view_proj_rte(bounds), cam.eye())
             };
-            let wires = self.tabs[i].scene.hit_test_wires();
+            let wires = self.tabs[i].scene.hit_test_wires().near(
+                self.cursor_model_point(i, &None, p, bounds),
+                crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box) * 2.0,
+                view_rot,
+                eye,
+                bounds,
+            );
             let url = scene::pick::hit_test::click_hit(
                 p,
-                &*wires,
+                &wires,
                 view_rot,
                 eye,
                 bounds,
@@ -606,10 +630,16 @@ impl OpenCADStudio {
                 let cam = self.tabs[i].scene.view_state.camera.borrow();
                 (cam.view_proj_rte(bounds), cam.eye())
             };
-            let wires = self.tabs[i].scene.hit_test_wires();
+            let wires = self.tabs[i].scene.hit_test_wires().near(
+                self.cursor_model_point(i, &None, p, bounds),
+                crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box) * 2.0,
+                view_rot,
+                eye,
+                bounds,
+            );
             let hit = scene::pick::hit_test::click_hit(
                 p,
-                &*wires,
+                &wires,
                 view_rot,
                 eye,
                 bounds,
@@ -844,6 +874,35 @@ impl OpenCADStudio {
     /// declares it there to give that point its own drag, such as moving one
     /// end of a block that stands for a straight element, where the entity
     /// grip would move the whole block.
+    /// The layout viewport a click at `p` (canvas pixels) moves to while a
+    /// command runs in model space through another one: none when the
+    /// click lands on the current viewport, or a selection window is open.
+    pub(in crate::app) fn viewport_to_switch_mid_command(
+        &self,
+        i: usize,
+        p: Point,
+        canvas: (f32, f32),
+    ) -> Option<document::Handle> {
+        let tab = &self.tabs[i];
+        if tab.active_cmd.is_none() || tab.scene.session.current_layout == "Model" {
+            return None;
+        }
+        let current = tab.scene.session.active_viewport?;
+        if tab.scene.selection.borrow().gesture.box_anchor.is_some() {
+            return None;
+        }
+        let inside_current = tab
+            .scene
+            .viewport_screen_rect(current, canvas)
+            .is_some_and(|r| p.x >= r.x && p.x <= r.x + r.width && p.y >= r.y && p.y <= r.y + r.height);
+        if inside_current {
+            return None;
+        }
+        tab.scene
+            .viewport_at_screen_point(p.x, p.y, canvas)
+            .filter(|target| *target != current)
+    }
+
     fn plugin_grip_under(&self, i: usize, p: Point) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -1213,7 +1272,7 @@ impl OpenCADStudio {
                 let click_wire_count = all_wires.len();
                 let click_query_started = crate::perf::enabled().then(Instant::now);
                 let snap_candidates = if skips_snap {
-                    scene::pick::interaction_index::InteractionCandidates::pending(all_wires)
+                    scene::pick::interaction_index::InteractionCandidates::pending(all_wires.wires)
                 } else {
                     self.tabs[i].scene.interaction_candidates_near(
                         all_wires,

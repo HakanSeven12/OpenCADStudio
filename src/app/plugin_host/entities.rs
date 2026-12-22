@@ -635,6 +635,45 @@ impl<'a> HostSession<'a> {
         Ok(())
     }
 
+    /// Keep the Properties rows `plugin_id` gives for the selection it was
+    /// told about as `revision`, and show them (API v86). See
+    /// `HostApi::set_selection_properties` for what is refused.
+    pub fn set_selection_properties_for_plugin(
+        &mut self,
+        plugin_id: &str,
+        tab_id: u64,
+        revision: u64,
+        mut sections: Vec<ocs_plugin_api::host::PropertySection>,
+    ) -> bool {
+        use ocs_plugin_api::host::{MAX_SELECTION_PROPERTY_ROWS, MAX_SELECTION_PROPERTY_TEXT};
+        let Some(tab) = self.app.tabs.iter().position(|tab| tab.id == tab_id) else {
+            return false;
+        };
+        sections.retain(|section| !section.rows.is_empty());
+        let rows = sections.iter().map(|section| section.rows.len()).sum::<usize>();
+        let fits = |text: &String| text.len() <= MAX_SELECTION_PROPERTY_TEXT;
+        if revision != self.app.selection_revision(tab_id)
+            || self.app.tabs[tab].scene.selected_handles_in_order().is_empty()
+            || rows > MAX_SELECTION_PROPERTY_ROWS
+            || !sections.iter().all(|section| {
+                fits(&section.title) && section.rows.iter().all(|row| fits(&row.label) && fits(&row.value))
+            })
+        {
+            return false;
+        }
+        let given = crate::app::PluginSelectionProperties {
+            revision,
+            fingerprint: self.app.tabs[tab].scene.selection_fingerprint(),
+            sections,
+        };
+        let open: Vec<u64> = self.app.tabs.iter().map(|tab| tab.id).collect();
+        let kept = &mut self.app.plugin_ui.selection_properties;
+        kept.retain(|(tab, _), _| open.contains(tab));
+        kept.insert((tab_id, plugin_id.to_owned()), given);
+        self.app.show_plugin_selection_properties(tab);
+        true
+    }
+
     /// Erase through the plugin path while keeping reference-only designations
     /// undoable with the erase (API v9). The designation set is scene state,
     /// not a document write: erasing drops the set entry in

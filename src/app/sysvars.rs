@@ -29,6 +29,10 @@ pub(crate) const APP_VARS: &[AppVar] = &[
         run: setvar_dynpiformat,
     },
     AppVar {
+        names: &["DYNDIGRIP", "DYNDIVIS"],
+        run: setvar_dyndigrip,
+    },
+    AppVar {
         names: &["ZOOMWHEEL"],
         run: setvar_zoomwheel,
     },
@@ -385,6 +389,30 @@ fn setvar_dynpiformat(
                 Ok((format!("{name} = {}", (*flag != inverted) as i32), false))
             }
         }
+    }
+}
+
+/// The dimensions of a hot grip: which ones show (DYNDIGRIP) and how many at
+/// once (DYNDIVIS).
+fn setvar_dyndigrip(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    let (setting, max) = match name.as_str() {
+        "DYNDIGRIP" => (&mut app.prefs.dyn_grip_dimensions, 31),
+        _ => (&mut app.prefs.dyn_grip_visible, 2),
+    };
+    match &value {
+        Some(v) => match v.trim().parse::<u8>() {
+            Ok(v) if v <= max => {
+                *setting = v;
+                Ok((format!("{name} = {v}"), true))
+            }
+            _ => Err(format!("SETVAR: integer from 0 to {max} required.")),
+        },
+        None => Ok((format!("{name} = {setting}"), false)),
     }
 }
 

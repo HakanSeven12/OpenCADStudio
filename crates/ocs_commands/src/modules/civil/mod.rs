@@ -661,6 +661,7 @@ impl CadModule for CivilModule {
                                 ("GRADINGTOOLS", "Grading Creation Tools", icon!("grading")),
                                 ("CREATEGRADINGINFILL", "Create Grading Infill", icon!("gradinginfill")),
                                 ("CREATEGRADINGGROUP", "Create Grading Group", icon!("gradinggroup")),
+                                ("EXTENDGRADE", "Extend Grade", icon!("extendgrade")),
                             ],
                             default: "",
                         },

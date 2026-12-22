@@ -564,3 +564,79 @@ mod tests {
         }
     }
 }
+
+/// How near a segment's end (drawing units) a crossing counts as the end.
+const AT_END: f64 = 1e-6;
+
+impl TriangleCut {
+    /// Where the plan segment `a`..`b` crosses a triangle edge, meets a
+    /// corner, or leaves and comes back to the surface: the fractions of the
+    /// way from `a`, ascending, the two ends not among them.
+    pub fn crossings(&self, a: Vector2, b: Vector2) -> Result<Vec<f64>, Error> {
+        let length = (b.x - a.x).hypot(b.y - a.y);
+        let end = AT_END / length;
+        let mut t: Vec<f64> = self.cut(&[a, b])?.iter().flatten().map(|p| p.chainage / length).filter(|t| *t > end && *t < 1.0 - end).collect();
+        t.sort_by(f64::total_cmp);
+        t.dedup_by(|x, y| (*x - *y).abs() <= end);
+        Ok(t)
+    }
+}
+
+#[cfg(test)]
+mod crossing_tests {
+    use super::*;
+
+    /// A 2 x 2 grid of 10 m squares, each split along its rising diagonal,
+    /// near survey coordinates; with `hole` the lower left square is hidden.
+    fn grid(hole: bool) -> TriangleCut {
+        let (e, n) = (500_000.0, 6_900_000.0);
+        let vertices: Vec<Vector3> = (0..3).flat_map(|j| (0..3).map(move |i| Vector3::new(e + 10.0 * i as f64, n + 10.0 * j as f64, 100.0 + i as f64))).collect();
+        let mut triangles = Vec::new();
+        for j in 0..2 {
+            for i in 0..2 {
+                let p = j * 3 + i;
+                triangles.push([p, p + 1, p + 4]);
+                triangles.push([p, p + 4, p + 3]);
+            }
+        }
+        let mut drawn = vec![true; triangles.len()];
+        if hole {
+            drawn[0] = false;
+            drawn[1] = false;
+        }
+        TriangleCut::new(vertices, triangles, &drawn).unwrap()
+    }
+
+    fn metres(cut: &TriangleCut, a: (f64, f64), b: (f64, f64)) -> Vec<f64> {
+        let p = |q: (f64, f64)| Vector2::new(500_000.0 + q.0, 6_900_000.0 + q.1);
+        let length = (b.0 - a.0).hypot(b.1 - a.1);
+        cut.crossings(p(a), p(b)).unwrap().into_iter().map(|t| (t * length * 1000.0).round() / 1000.0).collect()
+    }
+
+    #[test]
+    fn a_line_across_the_edges_has_a_crossing_at_each() {
+        // Diagonal at 3, square side at 8, diagonal at 13, leaves at 18.
+        assert_eq!(metres(&grid(false), (2.0, 5.0), (25.0, 5.0)), [3.0, 8.0, 13.0, 18.0]);
+    }
+
+    #[test]
+    fn a_corner_touched_is_one_crossing() {
+        assert_eq!(metres(&grid(false), (5.0, 15.0), (15.0, 5.0)), [7.071]);
+    }
+
+    #[test]
+    fn along_an_edge_only_the_corners_count() {
+        assert_eq!(metres(&grid(false), (-5.0, 10.0), (25.0, 10.0)), [5.0, 15.0, 25.0]);
+    }
+
+    #[test]
+    fn a_hole_and_the_outer_boundary_are_crossed_where_left_and_entered() {
+        // In from outside at 0, the hole from 0 to 10, out at 20.
+        assert_eq!(metres(&grid(true), (-5.0, 5.0), (25.0, 5.0)), [15.0, 20.0, 25.0]);
+    }
+
+    #[test]
+    fn off_the_surface_there_is_nothing() {
+        assert!(metres(&grid(false), (50.0, 5.0), (80.0, 5.0)).is_empty());
+    }
+}

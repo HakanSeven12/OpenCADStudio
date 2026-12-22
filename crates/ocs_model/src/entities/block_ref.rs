@@ -101,6 +101,40 @@ pub fn picture_off_scale(
     }
 }
 
+/// A picture drawn away from its own dimension: neither the definition point
+/// nor the text position comes near the picture block's drawing. Some
+/// converters keep every dimension picture of a view in another frame than
+/// the dimension's points, which agree with the rest of the drawing (#5497);
+/// the dimension is then drawn from its points. A stored measurement that
+/// disagrees with the points is the opposite case, points left in another
+/// frame ([`rebuild_disagrees_with_picture`]), and keeps the picture.
+pub fn picture_away_from_definition(
+    document: &Document,
+    dimension: &document::entities::Dimension,
+    picture: &Insert,
+) -> bool {
+    let base = dimension.base();
+    if base.actual_measurement >= 0.0
+        && rebuild_disagrees_with_picture(document, base.common.handle)
+    {
+        return false;
+    }
+    let Some(bounds) = crate::entities::bounds::insert_world_bounds(document, picture) else {
+        return false;
+    };
+    let margin = (bounds.max - bounds.min).length() * 0.25 + 1e-6;
+    let near = |p: Vector3| {
+        p.x >= bounds.min.x - margin
+            && p.x <= bounds.max.x + margin
+            && p.y >= bounds.min.y - margin
+            && p.y <= bounds.max.y + margin
+            && p.z >= bounds.min.z - margin
+            && p.z <= bounds.max.z + margin
+    };
+    let text = Matrix3::arbitrary_axis(base.normal) * base.text_middle_point;
+    !near(base.definition_point) && !near(text)
+}
+
 /// The block reference that places a dimension's picture block: at the
 /// dimension's insertion point, with its insertion rotation and scale. The
 /// point is stored in the dimension's OCS; the picture's sub-entities are in
@@ -249,7 +283,8 @@ pub fn entity_owned_block_uses(
                 let picture = (!crate::entities::annotative::is_annotative(document, entity)
                     || single_scale_picture(document, base.common.handle, &record.name)
                     || rebuild_disagrees_with_picture(document, base.common.handle))
-                    && !picture_off_scale(document, dimension, record);
+                    && !picture_off_scale(document, dimension, record)
+                    && !picture_away_from_definition(document, dimension, &insert);
                 vec![block_use(
                     document,
                     insert,

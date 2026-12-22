@@ -327,10 +327,10 @@ API to **v2** — the added `HostApi` method changes the contract's vtable, so v
 binaries are refused at load.
 
 A plugin may also call `start_interactive` outside `dispatch`, say when its
-panel reports a button press (`HostNotification::PanelAction`). The host then
-starts the command on the drawing in front, unless another command is running
-or no drawing is open: the plugin's command is dropped and the command line
-says why.
+panel reports a button press (`HostNotification::PanelAction`) or from another
+`on_notification_with_host`. The host then starts the command on the drawing
+the notification is for, unless another command is running or no drawing is open: the plugin's
+command object is dropped and the command line says why.
 
 To reference **existing** geometry (e.g. connect a pipe between two structures),
 set `needs_object_pick() -> true`; the host then calls

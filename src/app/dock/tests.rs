@@ -714,6 +714,44 @@ fn docking_or_auto_hiding_keeps_the_drawing_in_place() {
 }
 
 #[test]
+fn opening_a_pallet_is_not_an_edit_of_the_drawing() {
+    use crate::ui::dock::{DockMsg, PanelId};
+    let mut app = dock_app();
+    let i = app.active_tab;
+    let settle = |app: &mut OpenCADStudio| {
+        let _ = app.on_tick(iced::time::Instant::now());
+    };
+    let pan = |app: &mut OpenCADStudio| {
+        app.tabs[i].scene.view_state.camera.borrow_mut().pan_screen(40.0, 0.0, 800.0);
+        app.tabs[i].scene.epochs.camera_generation += 1;
+    };
+    let toggle = |app: &mut OpenCADStudio| {
+        let before = app.tabs[i].scene.view_state.camera.borrow().target;
+        let _ = app.update(Message::Dock(DockMsg::AutoCollapseToggle(PanelId::Properties)));
+        assert_ne!(app.tabs[i].scene.view_state.camera.borrow().target, before);
+    };
+    let _ = app.update(Message::Dock(DockMsg::HoverExit));
+    settle(&mut app);
+    app.tabs[i].dirty = false;
+
+    toggle(&mut app);
+    toggle(&mut app);
+    settle(&mut app);
+    assert!(!app.tabs[i].dirty, "the docks moved the view");
+
+    pan(&mut app);
+    toggle(&mut app);
+    settle(&mut app);
+    assert!(app.tabs[i].dirty, "the user panned before the docks moved the view");
+
+    app.tabs[i].dirty = false;
+    toggle(&mut app);
+    pan(&mut app);
+    settle(&mut app);
+    assert!(app.tabs[i].dirty, "the user panned after it");
+}
+
+#[test]
 fn dock_edge_menu_adds_and_hides_pallets() {
     use crate::app::config::DockSide;
     use crate::ui::dock::{DockMsg, PanelId};

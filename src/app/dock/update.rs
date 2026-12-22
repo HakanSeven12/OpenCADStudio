@@ -1433,7 +1433,11 @@ impl OpenCADStudio {
         let shift = ((left - was_left) - (right - was_right)) * 0.5;
         let rise = (bottom - was_bottom) * 0.5;
         tab.scene.view_state.camera.borrow_mut().pan_screen(-shift, rise, vh);
+        let was = tab.scene.epochs.camera_generation;
         tab.scene.epochs.camera_generation += 1;
+        if was == tab.last_synced_camera_gen || Some(was) == tab.docked_camera_gen {
+            tab.docked_camera_gen = Some(tab.scene.epochs.camera_generation);
+        }
     }
 
     /// Size a panel takes when floated: its current floating size, or its

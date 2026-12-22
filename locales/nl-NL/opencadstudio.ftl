@@ -7051,6 +7051,7 @@ plot =
     .page-setups = Pagina-instellingen
     .paper-text-height = Papierteksthoogte:
     .paper-space-last = Papierruimte als laatste geplot
+    .vector-edges-on-shaded-viewports = Vectorranden op gearceerde weergavevensters
     .pick = Kies...
     .plot-area = Gebied van de perceel
     .plot-in-background = Op de achtergrond plotten

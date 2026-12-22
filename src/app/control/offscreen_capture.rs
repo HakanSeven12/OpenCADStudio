@@ -1240,6 +1240,8 @@ pub(in crate::app) fn shaded_viewport_rasters(
         if viewports.is_empty() || !super::offscreen_gpu::gpu_available() {
             return Vec::new();
         }
+        // Without the depth to hide them by, the image keeps its own edges.
+        let vector_edges = vector_edges && super::offscreen_gpu::gpu_reads_mesh_depth();
         let dpi = if dpi.is_finite() && dpi > 0.0 { dpi.clamp(50.0, 1200.0) } else { 300.0 };
         let mm_per_unit = 1.0 / scene.paper_space_unit_factor().max(1e-9);
         let original_camera = scene.view_state.camera.borrow().clone();

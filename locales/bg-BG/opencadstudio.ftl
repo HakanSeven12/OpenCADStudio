@@ -7053,6 +7053,7 @@ plot =
     .page-setups = Настройки на страница
     .paper-text-height = Височина на текст на хартия:
     .paper-space-last = Последно пространство на хартия
+    .vector-edges-on-shaded-viewports = Векторни ръбове в засенчените изгледи
     .pick = Избери…
     .plot-area = Област за плотиране
     .plot-in-background = Плотирай във фонов режим

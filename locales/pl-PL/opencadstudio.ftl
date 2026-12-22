@@ -7052,6 +7052,7 @@ plot =
     .page-setups = Ustawienia strony
     .paper-text-height = Wysokość tekstu na papierze:
     .paper-space-last = Ostatnie miejsce na papier
+    .vector-edges-on-shaded-viewports = Krawędzie wektorowe w cieniowanych rzutniach
     .pick = Wybierz…
     .plot-area = Powierzchnia działki
     .plot-in-background = Działka w tle

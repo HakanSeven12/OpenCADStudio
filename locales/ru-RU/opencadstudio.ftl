@@ -7055,6 +7055,7 @@ plot =
     .page-setups = Настройка страниц
     .paper-text-height = Высота текста на листе:
     .paper-space-last = Пространство листа печатать последним
+    .vector-edges-on-shaded-viewports = Векторные кромки на затенённых видовых экранах
     .pick = Выбери...
     .plot-area = Участок
     .plot-in-background = Сюжет в фоновом режиме

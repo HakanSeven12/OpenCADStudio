@@ -41,12 +41,15 @@ struct GpuJob {
 
 struct OffscreenGpuClient {
     tx: mpsc::Sender<GpuJob>,
+    /// The device reads back the mesh depth of a render.
+    reads_mesh_depth: bool,
 }
 
 struct HeadlessGpuContext {
     device: wgpu::Device,
     queue: wgpu::Queue,
     pipeline: MultiPipeline,
+    reads_mesh_depth: bool,
     adapter_name: String,
     software: bool,
 }
@@ -131,17 +134,18 @@ fn acquire_headless_context() -> Result<HeadlessGpuContext, String> {
                 // A plot reads back the mesh depth of a shaded viewport to
                 // hide the edges it draws over its raster; GL cannot copy a
                 // depth texture, and its plots keep the raster alone.
-                if adapter
+                let reads_mesh_depth = adapter
                     .get_downlevel_capabilities()
                     .flags
-                    .contains(wgpu::DownlevelFlags::DEPTH_TEXTURE_AND_BUFFER_COPIES)
-                {
+                    .contains(wgpu::DownlevelFlags::DEPTH_TEXTURE_AND_BUFFER_COPIES);
+                if reads_mesh_depth {
                     pipeline.enable_mesh_depth_copy();
                 }
                 return Ok(HeadlessGpuContext {
                     device,
                     queue,
                     pipeline,
+                    reads_mesh_depth,
                     adapter_name: format!("{} ({:?})", info.name, info.backend),
                     software,
                 });
@@ -420,13 +424,13 @@ fn execute_job(ctx: &mut HeadlessGpuContext, job: &GpuJob) -> Result<GpuRenderOu
 fn gpu_client() -> Result<&'static OffscreenGpuClient, String> {
     let res = GPU_CLIENT.get_or_init(|| {
         let (tx, rx) = mpsc::channel::<GpuJob>();
-        let (init_tx, init_rx) = mpsc::channel::<Result<(), String>>();
+        let (init_tx, init_rx) = mpsc::channel::<Result<bool, String>>();
         std::thread::Builder::new()
             .name("ocs-offscreen-wgpu".to_string())
             .spawn(move || {
                 let mut ctx = match acquire_headless_context() {
                     Ok(ctx) => {
-                        let _ = init_tx.send(Ok(()));
+                        let _ = init_tx.send(Ok(ctx.reads_mesh_depth));
                         ctx
                     }
                     Err(err) => {
@@ -460,16 +464,22 @@ fn gpu_client() -> Result<&'static OffscreenGpuClient, String> {
                 }
             })
             .map_err(|e| format!("Failed to spawn headless wgpu worker thread: {e}"))?;
-        init_rx
+        let reads_mesh_depth = init_rx
             .recv()
             .map_err(|e| format!("Headless wgpu worker exited before initialization: {e}"))??;
-        Ok(OffscreenGpuClient { tx })
+        Ok(OffscreenGpuClient { tx, reads_mesh_depth })
     });
     res.as_ref().map_err(|e| e.clone())
 }
 
 pub(super) fn gpu_available() -> bool {
     gpu_client().is_ok()
+}
+
+/// Whether a render's mesh depth can be read back, to hide the vector edges
+/// of a shaded viewport plot by. Not on GL.
+pub(in crate::app) fn gpu_reads_mesh_depth() -> bool {
+    gpu_client().is_ok_and(|client| client.reads_mesh_depth)
 }
 
 pub(super) fn gpu_unavailable_reason() -> String {

@@ -7048,6 +7048,7 @@ plot =
     .page-setups = 頁面設定
     .paper-text-height = 圖紙文字高度：
     .paper-space-last = 最後列印圖紙空間
+    .vector-edges-on-shaded-viewports = 著色視埠上的向量邊
     .pick = 拾取…
     .plot-area = 出圖區域
     .plot-in-background = 背景出圖

@@ -2011,6 +2011,11 @@ fn a_shaded_box_plots_its_visible_edges_as_vectors_and_not_the_hidden_ones() {
     }
     assert_eq!(rasters.len(), 1);
     let edges = &rasters[0].edges;
+    if !crate::app::control::gpu_reads_mesh_depth() {
+        assert!(edges.is_empty(), "no depth to hide the edges by, the raster plots alone");
+        eprintln!("the GPU does not read back depth (GL): no vector edges to check");
+        return;
+    }
     assert!(!edges.is_empty(), "the box plots vector edges over its raster");
     let midpoints = box_edge_midpoints(&app, viewport);
     let (visible, hidden) = midpoints.split_at(9);

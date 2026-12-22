@@ -7052,6 +7052,7 @@ plot =
     .page-setups = Sivun asetukset
     .paper-text-height = Paperin tekstin korkeus:
     .paper-space-last = Paperitilaa riittää
+    .vector-edges-on-shaded-viewports = Vektorireunat varjostetuissa näkymissä
     .pick = Valitse…
     .plot-area = Tontti-alue
     .plot-in-background = Juoni taustalla

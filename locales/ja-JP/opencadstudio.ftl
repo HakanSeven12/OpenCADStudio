@@ -7038,6 +7038,7 @@ plot =
     .page-setups = ページ設定
     .paper-text-height = 用紙上の文字高さ:
     .paper-space-last = ペーパー空間を最後に
+    .vector-edges-on-shaded-viewports = シェーディングビューポートのエッジをベクトルで印刷
     .pick = 選択…
     .plot-area = 印刷範囲
     .plot-in-background = バックグラウンド印刷

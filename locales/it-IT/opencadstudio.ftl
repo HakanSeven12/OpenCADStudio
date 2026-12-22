@@ -7052,6 +7052,7 @@ plot =
     .page-setups = Impostazioni di pagina
     .paper-text-height = Altezza testo carta:
     .paper-space-last = Spazio carta per ultimo
+    .vector-edges-on-shaded-viewports = Spigoli vettoriali sulle viste ombreggiate
     .pick = Scegli…
     .plot-area = Area del terreno
     .plot-in-background = Stampa in background

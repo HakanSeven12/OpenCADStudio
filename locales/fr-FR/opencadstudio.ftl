@@ -7054,6 +7054,7 @@ plot =
     .page-setups = Configurations des pages
     .paper-text-height = Hauteur du texte sur papier :
     .paper-space-last = Espace papier
+    .vector-edges-on-shaded-viewports = Arêtes vectorielles sur les fenêtres ombrées
     .pick = Choisissez...
     .plot-area = Zone de tracé
     .plot-in-background = Emplacement en arrière-plan

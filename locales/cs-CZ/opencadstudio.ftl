@@ -7056,6 +7056,7 @@ plot =
     .page-setups = Nastavení stránky
     .paper-text-height = Výška textu na papíře:
     .paper-space-last = Výkresový prostor jako poslední
+    .vector-edges-on-shaded-viewports = Vektorové hrany ve stínovaných výřezech
     .pick = Vybrat…
     .plot-area = Oblast vykreslení
     .plot-in-background = Vykreslovat na pozadí

@@ -6989,6 +6989,7 @@ plot =
     .page-setups = Sayfa ayarları
     .paper-text-height = Kağıt metin yüksekliği:
     .paper-space-last = Önce kağıt alanı
+    .vector-edges-on-shaded-viewports = Gölgelendirilmiş görünüm alanlarında vektör kenarlar
     .pick = Seç…
     .plot-area = Yazdırma alanı
     .plot-in-background = Arka planda yazdır

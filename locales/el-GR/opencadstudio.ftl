@@ -7053,6 +7053,7 @@ plot =
     .page-setups = Διαμορφώσεις σελίδας
     .paper-text-height = Ύψος κειμένου στο χαρτί:
     .paper-space-last = Χώρος χαρτιού τελευταίος
+    .vector-edges-on-shaded-viewports = Διανυσματικές ακμές σε σκιασμένες θύρες προβολής
     .pick = Επιλογή…
     .plot-area = Περιοχή εκτύπωσης
     .plot-in-background = Εκτύπωση στο παρασκήνιο

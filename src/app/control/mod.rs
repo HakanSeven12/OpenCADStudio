@@ -3652,6 +3652,8 @@ pub(in crate::app) use offscreen_capture::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 mod offscreen_gpu;
+#[cfg(test)]
+pub(in crate::app) use offscreen_gpu::gpu_reads_mesh_depth;
 mod plugins;
 pub(in crate::app) mod sheets;
 pub(crate) mod xrefs;

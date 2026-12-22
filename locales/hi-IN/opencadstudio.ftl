@@ -7037,6 +7037,7 @@ plot =
     .page-setups = पृष्ठ सेटअप
     .paper-text-height = पेपर टेक्स्ट ऊँचाई:
     .paper-space-last = पिछले कागज़ का स्थान
+    .vector-edges-on-shaded-viewports = छायांकित व्यूपोर्ट पर वेक्टर किनारे
     .pick = ...
     .plot-area = प्लॉट क्षेत्र
     .plot-in-background = पृष्ठभूमि में प्लॉट

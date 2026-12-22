@@ -4020,7 +4020,11 @@ bg={bg_ms:.1}ms n={view_count}"
 
         if self.panels_shown.show_node_graph && !tab.is_start {
             let sections = self.graph_all_sections(i);
-            viewport_stack = viewport_stack.push(tab.graph.view(sections, self.prefs.node_graph_links));
+            viewport_stack = viewport_stack.push(tab.graph.view(
+                sections,
+                self.prefs.node_graph_links,
+                tab.active_cmd.is_some(),
+            ));
         }
 
         viewport_stack

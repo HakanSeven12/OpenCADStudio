@@ -13603,6 +13603,7 @@ grading-cmd =
     .gr-the-transition-s-end-takes-this-criteria-s-values = Geçişin sonu bu kriterin değerlerini alır.
     .gr-cut-fill-turn-elevation-read-only = Kazı/dolgu geçişi (kotu salt okunur)
     .gr-rows-selected = __ocs_fmt_0__ satır seçili
+    .gr-this-feature-line-s-site-is-graded-changing-it-would-reb = Bu özellik çizgisinin sitesinde derecelendirme var: değiştirmek derecelendirmelerin yeniden kurulmasını gerektirir ve bu henüz desteklenmiyor. Değişiklik yapılmadı.
 
 ui-text =
     .ucs-face-select-a-face-to-draw-on = UCS FACE  Select a face to draw on:

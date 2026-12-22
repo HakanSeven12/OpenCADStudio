@@ -3411,6 +3411,11 @@ impl OpenCADStudio {
             Err(e) => {
                 self.discard_last_undo_entry(i);
                 self.command_line.push_error(&e);
+                // A graded site's line is refused before anything changes;
+                // the editor says why its rows stay as they were.
+                if e.contains("the site is graded") {
+                    self.elevation_notice("This feature line's site is graded: changing it would rebuild its gradings, which is not supported yet. The change was not made.");
+                }
             }
         }
     }

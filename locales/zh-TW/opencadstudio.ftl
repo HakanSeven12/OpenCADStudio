@@ -13676,6 +13676,7 @@ grading-cmd =
     .gr-the-transition-s-end-takes-this-criteria-s-values = 轉換的終點會採用此準則的值。
     .gr-cut-fill-turn-elevation-read-only = Cut/fill turn (elevation read only)
     .gr-rows-selected = __ocs_fmt_0__ rows selected
+    .gr-this-feature-line-s-site-is-graded-changing-it-would-reb = This feature line's site is graded: changing it would rebuild its gradings, which is not supported yet. The change was not made.
 
 ui-text =
     .ucs-face-select-a-face-to-draw-on = UCS FACE  選取要繪製的面:

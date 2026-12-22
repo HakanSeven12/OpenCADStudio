@@ -10373,6 +10373,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "The transition's end takes this criteria's values." => Some(("grading-cmd", "gr-the-transition-s-end-takes-this-criteria-s-values")),
         "Cut/fill turn (elevation read only)" => Some(("grading-cmd", "gr-cut-fill-turn-elevation-read-only")),
         "{} rows selected" => Some(("grading-cmd", "gr-rows-selected")),
+        "This feature line's site is graded: changing it would rebuild its gradings, which is not supported yet. The change was not made." => Some(("grading-cmd", "gr-this-feature-line-s-site-is-graded-changing-it-would-reb")),
         "UCS FACE  Select a face to draw on:" => Some(("ui-text", "ucs-face-select-a-face-to-draw-on")),
         "UCS OBJECT  Select object to align UCS:" => Some(("ui-text", "ucs-object-select-object-to-align-ucs")),
         "Specify temporary OTRACK point:" => Some(("ui-text", "specify-temporary-otrack-point")),

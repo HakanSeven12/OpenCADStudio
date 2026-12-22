@@ -38,6 +38,7 @@ pub mod conform_drainage;
 pub mod conform_string;
 pub mod mc_export;
 pub mod grade;
+pub mod extend_grade;
 pub mod conform_point;
 pub mod feature_line;
 mod typed;

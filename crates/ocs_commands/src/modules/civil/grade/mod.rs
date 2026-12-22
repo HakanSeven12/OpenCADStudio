@@ -32,6 +32,8 @@ pub mod target;
 
 pub use baseline::{extend_along_start, turned_round, StringLine};
 pub use batter::{batter, Battered, BatterPiece, BatterPoint};
+/// The surface and the batter slopes, as the batter takes them.
+pub use ocs_tin::{Batter as BatterSlopes, Tin};
 pub use error::Error;
 pub use extend::{
     extend, Deviation, Extended, ExtendedLine, Gap, GradePoint, Job, LinePiece,

@@ -1,7 +1,11 @@
 //! Upright drawings use local horizontal paper coordinates and IFC Z.
 //! An elevation starts outside the model. A section can cross the model.
-use super::{Full, PlanIndex, PlanModel, Unavailable};
+use super::PlanModel;
+#[cfg(not(target_arch = "wasm32"))]
+use super::{Full, PlanIndex, Unavailable};
+#[cfg(not(target_arch = "wasm32"))]
 use bim_drawing::input::{ProjectionProfile, ViewFrame};
+#[cfg(not(target_arch = "wasm32"))]
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -18,6 +22,7 @@ impl Vertical {
         [c * k, s * k].map(|x| if x.abs() < 1e-14 { 0. } else { x })
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn frame(self, model: &PlanModel, offset: f64) -> Result<ViewFrame, String> {
         let [x, y] = self.right();
         let [cx, cy] = center(model);
@@ -65,6 +70,7 @@ impl Vertical {
         [range[0] - 0.05, range[1] + 0.05]
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn index(self, model: &PlanModel) -> Result<PlanIndex, Unavailable> {
         let frame = self
             .frame(model, 0.)
@@ -72,6 +78,7 @@ impl Vertical {
         model.prepared.vertical_index(&frame)
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn project(self, model: &Arc<PlanModel>, offset: f64, depth: f64) -> Result<Full, String> {
         let plan = model
             .prepared

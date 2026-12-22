@@ -4324,6 +4324,13 @@ impl OpenCADStudio {
             ocs_plugin_api::dialog::DialogResponse::Cancelled
         };
         self.close_active_modal();
+        // The answer belongs to the dialog's drawing: bring it to the front so
+        // the step it returns runs there, not on the one in front (#5441).
+        let front = if tab_idx != self.active_tab {
+            self.update(Message::Tab(crate::ui::messages::TabMsg::Switch(tab_idx)))
+        } else {
+            Task::none()
+        };
 
         let (cmd_result, next_dialog, panel_updates) = if let Some(cmd) = self
             .tabs
@@ -4340,7 +4347,7 @@ impl OpenCADStudio {
                 res
             };
             let Some(cmd) = self.tabs.get_mut(tab_idx).and_then(|t| t.active_cmd.as_mut()) else {
-                return self.apply_cmd_result(res);
+                return Task::batch([front, self.apply_cmd_result(res)]);
             };
             let next = if matches!(
                 res,
@@ -4366,10 +4373,9 @@ impl OpenCADStudio {
             self.open_plugin_dialog_on_tab(tab_idx, def, owner_plugin_id);
         }
 
-        if let Some(res) = cmd_result {
-            self.apply_cmd_result(res)
-        } else {
-            Task::none()
+        match cmd_result {
+            Some(res) => Task::batch([front, self.apply_cmd_result(res)]),
+            None => front,
         }
     }
 
@@ -4380,6 +4386,13 @@ impl OpenCADStudio {
             .as_ref()
             .and_then(|s| s.plugin_id.clone());
         self.close_active_modal();
+        // The answer belongs to the dialog's drawing: bring it to the front so
+        // the step it returns runs there, not on the one in front (#5441).
+        let front = if tab_idx != self.active_tab {
+            self.update(Message::Tab(crate::ui::messages::TabMsg::Switch(tab_idx)))
+        } else {
+            Task::none()
+        };
 
         let (cmd_result, next_dialog, panel_updates) = if let Some(cmd) = self
             .tabs
@@ -4394,7 +4407,7 @@ impl OpenCADStudio {
                 res
             };
             let Some(cmd) = self.tabs.get_mut(tab_idx).and_then(|t| t.active_cmd.as_mut()) else {
-                return self.apply_cmd_result(res);
+                return Task::batch([front, self.apply_cmd_result(res)]);
             };
             let next = if matches!(
                 res,
@@ -4420,10 +4433,9 @@ impl OpenCADStudio {
             self.open_plugin_dialog_on_tab(tab_idx, def, owner_plugin_id);
         }
 
-        if let Some(res) = cmd_result {
-            self.apply_cmd_result(res)
-        } else {
-            Task::none()
+        match cmd_result {
+            Some(res) => Task::batch([front, self.apply_cmd_result(res)]),
+            None => front,
         }
     }
 

@@ -37,6 +37,7 @@ For scripts, the same as one line. Here every distance is in drawing units, also
 
 ## Notes
 - With two tolerance values the first is up (above the zero), the second down: `TOLERANCE 0.01,0.02` is +10 / -20 mm.
+- The legend writes areas and volumes in columns. Ground exactly at zero is neither cut nor fill: it has its own **At zero** line, shown only when there is some.
 - The tolerance row of the legend shows its net volume with its sign. The **Cut** and **Fill** lines count the tolerance band too, each on its own side of the zero, so all the rows together add up to **Net**, and the cut rows alone are less than **Cut** by the cut inside the band.
 - Bands meet exactly at the limits, and a difference of exactly the tolerance, on either end, is within it. For example `TOLERANCE 0.02 CUTLIMITS 0.2` gives four bands: below -200 mm, -200 to -20, within 20, and above +20.
 - A band alone on its side has a middle strength of its color.

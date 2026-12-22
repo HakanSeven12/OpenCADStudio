@@ -31,6 +31,8 @@ pub struct Totals {
     pub cut_volume: f64,
     /// The volume to fill in, a positive number.
     pub fill_volume: f64,
+    /// The plan area that lies exactly at zero: neither cut nor fill.
+    pub zero_area: f64,
 }
 
 impl Totals {
@@ -69,10 +71,20 @@ pub fn quantities(difference: &Difference, bands: &Bands) -> Quantities {
     let mut totals = Totals::default();
 
     for t in difference.triangles() {
+        // Two equal surfaces differ by rounding only.
+        let t = t.map(|mut p| {
+            if p.z.abs() < 1e-9 {
+                p.z = 0.0;
+            }
+            p
+        });
         let zmin = t.iter().map(|p| p.z).fold(f64::INFINITY, f64::min);
         let zmax = t.iter().map(|p| p.z).fold(f64::NEG_INFINITY, f64::max);
+        // A flat triangle on a limit lies in two classes by the clipping:
+        // it counts in the one its value belongs to, once.
+        let only = (zmin == zmax).then(|| bands.class_of(zmin));
         for (k, class) in bands.classes().iter().enumerate() {
-            if zmax < class.lower || zmin > class.upper {
+            if only.is_some_and(|c| c != k) || zmax < class.lower || zmin > class.upper {
                 continue;
             }
             // A triangle wholly inside the class needs no cutting.
@@ -91,6 +103,11 @@ pub fn quantities(difference: &Difference, bands: &Bands) -> Quantities {
             classes[k].area += area;
             classes[k].volume += volume;
         }
+        totals.area += triangle_area(t);
+        if zmin == 0.0 && zmax == 0.0 {
+            totals.zero_area += triangle_area(t);
+            continue;
+        }
         // The totals, split at the zero.
         let cut = clip_by_elevation(&t, f64::NEG_INFINITY, 0.0);
         if cut.len() >= 3 {
@@ -104,7 +121,6 @@ pub fn quantities(difference: &Difference, bands: &Bands) -> Quantities {
             totals.fill_area += area;
             totals.fill_volume += volume;
         }
-        totals.area += triangle_area(t);
     }
     Quantities { classes, totals }
 }
@@ -194,6 +210,20 @@ mod tests {
         let q = quantities(&difference, &bands);
         let within = q.classes.iter().find(|c| bands.classes()[c.class].side == crate::modules::civil::cutfill::bands::Side::Within).unwrap();
         assert!((within.area - 40.0).abs() < 1e-9, "within {within:?}");
+    }
+
+    #[test]
+    fn ground_exactly_at_zero_is_neither_cut_nor_fill_and_counts_once() {
+        let initial = flat_tin(EAST, NORTH, 2, 2, 10.0, 10.0, 100.0);
+        let difference = Difference::new(&initial, &initial, 1.0).unwrap();
+        for tolerance in [0.0, 0.02] {
+            let bands = Bands::new(&[0.1], &[0.1], tolerance).unwrap();
+            let q = quantities(&difference, &bands);
+            assert!((q.totals.zero_area - 400.0).abs() < 1e-9, "{:?}", q.totals);
+            assert_eq!((q.totals.cut_area, q.totals.fill_area), (0.0, 0.0));
+            let area: f64 = q.classes.iter().map(|c| c.area).sum();
+            assert!((area - 400.0).abs() < 1e-9, "{area}");
+        }
     }
 
     #[test]

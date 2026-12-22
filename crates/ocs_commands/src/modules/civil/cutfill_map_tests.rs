@@ -150,8 +150,8 @@ fn the_display_units_reach_everything_that_shows_a_difference() {
         let legend = written(&mm, LAYER_LEGEND);
         assert!(legend.contains(&"Difference in mm".to_string()), "{legend:?}");
         assert!(legend.contains(&"zero at +50".to_string()), "{legend:?}");
-        assert!(legend.iter().any(|l| l.starts_with("+100 .. +200 ")), "{legend:?}");
-        assert!(legend.iter().any(|l| l.starts_with("> +200 ")), "{legend:?}");
+        assert!(legend.iter().any(|l| l == "+100 .. +200"), "{legend:?}");
+        assert!(legend.iter().any(|l| l == "> +200"), "{legend:?}");
         assert_eq!(written(&mm, LAYER_CONTOURS), ["+150"]);
         let labels = written(&mm, LAYER_LABELS);
         assert!(labels.contains(&"-450".to_string()) && labels.contains(&"9.600".to_string()), "{labels:?}");
@@ -167,7 +167,7 @@ fn the_display_units_reach_everything_that_shows_a_difference() {
         for map in [&mm, &m] {
             let t = map.quantities.totals;
             assert!((t.area - 1600.0).abs() < 1e-6 && (t.cut_volume - 202.5).abs() < 1e-6 && (t.fill_volume - 122.5).abs() < 1e-6, "{t:?}");
-            assert!(written(map, LAYER_LEGEND).contains(&"Cut 202.50 m3 over 900.0 m2".to_string()), "{:?}", written(map, LAYER_LEGEND));
+            assert!(legend_rows(map).contains(&"Cut   900.0 m2   202.50 m3".to_string()), "{:?}", legend_rows(map));
         }
     }
 }
@@ -219,7 +219,7 @@ fn a_step_counts_from_zero_as_far_as_the_differences_go() {
 #[test]
 fn a_step_gives_flat_bands_with_a_row_each_and_straight_edges() {
     let map = drawn("CUTFILLMAP FROM a TO b STEP 0.1 HEIGHT 1 UNIT MM", 1.0);
-    let rows: Vec<String> = written(&map, LAYER_LEGEND).into_iter().filter(|l| l.contains(" m2 ")).collect();
+    let rows: Vec<String> = legend_rows(&map).into_iter().filter(|l| l.contains(" m2 ") && !l.starts_with("Cut ") && !l.starts_with("Fill ")).collect();
     let limits: Vec<&str> = rows.iter().map(|r| r.split("   ").next().unwrap()).collect();
     // The differences run from -400 to +400; no empty "0 .. 0" row.
     assert_eq!(limits, ["> +300", "+200 .. +300", "+100 .. +200", "0 .. +100", "-100 .. 0", "-200 .. -100", "-300 .. -200", "< -300"]);
@@ -313,7 +313,7 @@ fn an_uneven_tolerance_by_hand_in_every_row() {
     let rows = |line: &str, unit: f64| -> (Vec<String>, Drawn) {
         let u = |metres: f64| metres / unit;
         let map = drawn(&line.replace("{a}", &u(0.01).to_string()).replace("{b}", &u(0.02).to_string()).replace("{c}", &u(0.2).to_string()).replace("{h}", &u(1.0).to_string()), unit);
-        let rows = written(&map, LAYER_LEGEND).into_iter().filter(|l| l.contains(" m2 ")).collect();
+        let rows = legend_rows(&map).into_iter().filter(|l| l.contains(" m2 ") && !l.starts_with("Cut ") && !l.starts_with("Fill ")).collect();
         (rows, map)
     };
     for unit in [1.0, 0.001] {
@@ -336,4 +336,37 @@ fn an_uneven_tolerance_by_hand_in_every_row() {
     // x = 21.5 to 23, the same 60 m2 and net.
     let (milled, _) = rows("CUTFILLMAP FROM a TO b SHIFT 0.05 TOLERANCE {a},{b} CUTLIMITS {c} HEIGHT {h} UNIT MM", 1.0);
     assert_eq!(milled[1], "-20 .. +10   60.0 m2   -0.30 m3");
+}
+
+/// The legend's texts, one string a line, its columns left to right.
+fn legend_rows(map: &Drawn) -> Vec<String> {
+    let mut texts: Vec<&Text> = map.entities.iter().filter_map(|(l, e)| match e {
+        EntityType::Text(t) if *l == LAYER_LEGEND => Some(t),
+        _ => None,
+    }).collect();
+    // The order they were written in, row by row.
+    let mut rows: Vec<(f64, Vec<(f64, String)>)> = Vec::new();
+    for t in texts.drain(..) {
+        let (x, y) = (t.insertion_point.x, t.insertion_point.y);
+        match rows.iter_mut().find(|row| (row.0 - y).abs() < 1e-9) {
+            Some(row) => row.1.push((x, t.value.clone())),
+            None => rows.push((y, vec![(x, t.value.clone())])),
+        }
+    }
+    rows.into_iter().map(|(_, mut cells)| {
+        cells.sort_by(|a, b| a.0.total_cmp(&b.0));
+        cells.into_iter().map(|c| c.1).collect::<Vec<_>>().join("   ")
+    }).collect()
+}
+
+#[test]
+fn the_legend_columns_end_on_one_line_each() {
+    let map = drawn("CUTFILLMAP FROM a TO b STEP 0.1 TOLERANCE 0.02 HEIGHT 1", 1.0);
+    for unit in [" m2", " m3"] {
+        let edges: Vec<f64> = map.entities.iter().filter_map(|(l, e)| match e {
+            EntityType::Text(t) if *l == LAYER_LEGEND && t.value.ends_with(unit) => Some(t.alignment_point.unwrap().x),
+            _ => None,
+        }).collect();
+        assert!(edges.len() > 5 && edges.iter().all(|x| *x == edges[0]), "{unit}: {edges:?}");
+    }
 }

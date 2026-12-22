@@ -524,6 +524,14 @@ fn text(value: String, at: [f64; 2], height: f64, rotation: f64, centred: bool) 
     t
 }
 
+/// A level text that ends at `at`.
+fn ending(value: String, at: [f64; 2], height: f64) -> Text {
+    let mut t = text(value, at, height, 0.0, false);
+    t.horizontal_alignment = TextHorizontalAlignment::Right;
+    t.alignment_point = Some(t.insertion_point);
+    t
+}
+
 fn polyline(points: &[[f64; 3]], closed: bool) -> EntityType {
     let mut line = Polyline3D::new();
     line.vertices = points.iter().map(|p| Vertex3DPolyline::new(Vector3::new(p[0], p[1], p[2]))).collect();
@@ -547,6 +555,10 @@ fn band(points: &[[f64; 3]], closed: bool, height: f64) -> EntityType {
 
 /// The room a text of the drawing takes.
 pub fn room_of(t: &Text) -> Room {
+    if t.horizontal_alignment == TextHorizontalAlignment::Right {
+        let width = Room::width(t.value.chars().count(), t.height);
+        return Room::new([t.insertion_point.x, t.insertion_point.y], t.rotation, (-width, 0.0), (0.0, t.height));
+    }
     let centred = t.alignment_point.is_some();
     Room::text(t.value.chars().count(), t.height, [t.insertion_point.x, t.insertion_point.y], t.rotation, centred)
 }
@@ -757,6 +769,7 @@ fn in_metres(mut q: Quantities, unit: f64) -> Quantities {
     t.area *= area;
     t.cut_area *= area;
     t.fill_area *= area;
+    t.zero_area *= area;
     t.cut_volume *= volume;
     t.fill_volume *= volume;
     q
@@ -789,6 +802,9 @@ fn legend(r: &Request, bands: &Bands, q: &Quantities, settings: &TextSettings, r
         y -= height * 1.8;
     }
     let mut boxes = Vec::new();
+    // What each row and total says, written in columns once all are known:
+    // the height, the name and where it starts, the area, the volume, a note.
+    let mut table: Vec<(f64, String, f64, String, String, &str)> = Vec::new();
     let classes = bands.classes();
     // The highest differences on top.
     let shown: Vec<usize> = (0..classes.len()).rev().filter(|k| classes[*k].upper.min(range.1) > classes[*k].lower.max(range.0) || r.listed()).collect();
@@ -814,11 +830,11 @@ fn legend(r: &Request, bands: &Bands, q: &Quantities, settings: &TextSettings, r
                 _ => format!("> {}", label_text(lower, settings)),
             };
             let measured = &q.classes[*k];
-            let note = if plain { "   not colored" } else { "" };
+            let note = if plain { "not colored" } else { "" };
             // Within the tolerance cut and fill add up: the net keeps its sign.
             let net = class.side == Side::Within && measured.volume.abs() >= 0.005;
             let volume = if net { format!("{:+.2}", measured.volume) } else { format!("{:.2}", measured.volume.abs()) };
-            line(bottom + height * 0.5, tx, format!("{limits}   {:.1} m2   {volume} m3{note}", measured.area));
+            table.push((bottom + height * 0.5, limits, tx, format!("{:.1} m2", measured.area), format!("{volume} m3"), note));
         } else {
             let edge = if n == 0 {
                 Some(range.1)
@@ -848,13 +864,32 @@ fn legend(r: &Request, bands: &Bands, q: &Quantities, settings: &TextSettings, r
     }
     y -= height * 2.0;
     let t = q.totals;
-    for value in [
-        format!("Cut {:.2} m3 over {:.1} m2", t.cut_volume, t.cut_area),
-        format!("Fill {:.2} m3 over {:.1} m2", t.fill_volume, t.fill_area),
-        format!("Net {:+.2} m3", t.net()),
-    ] {
-        line(y, at[0], value);
+    let mut total = |name: &str, area: Option<f64>, volume: String| {
+        table.push((y, name.to_string(), at[0], area.map_or(String::new(), |a| format!("{a:.1} m2")), volume, ""));
         y -= height * 1.8;
+    };
+    total("Cut", Some(t.cut_area), format!("{:.2} m3", t.cut_volume));
+    total("Fill", Some(t.fill_area), format!("{:.2} m3", t.fill_volume));
+    if t.zero_area >= 0.05 {
+        total("At zero", Some(t.zero_area), String::new());
+    }
+    total("Net", None, format!("{:+.2} m3", t.net()));
+
+    // Names to the left; areas and volumes end on a line each.
+    let wide = |s: &str| Room::width(s.chars().count(), height);
+    let widest = |of: &dyn Fn(&(f64, String, f64, String, String, &str)) -> f64| table.iter().map(of).fold(0.0, f64::max);
+    let areas = widest(&|row| row.2 + wide(&row.1)) + height + widest(&|row| wide(&row.3));
+    let volumes = areas + height + widest(&|row| wide(&row.4));
+    for (y, name, x, area, volume, note) in &table {
+        texts.push(EntityType::Text(text(name.clone(), [*x, *y], height, 0.0, false)));
+        for (value, edge) in [(area, areas), (volume, volumes)] {
+            if !value.is_empty() {
+                texts.push(EntityType::Text(ending(value.clone(), [edge, *y], height)));
+            }
+        }
+        if !note.is_empty() {
+            texts.push(EntityType::Text(text(note.to_string(), [volumes + height, *y], height, 0.0, false)));
+        }
     }
     out.extend(boxes.into_iter().chain(texts).map(|e| (LAYER_LEGEND, e)));
 }

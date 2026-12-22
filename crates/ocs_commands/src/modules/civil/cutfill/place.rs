@@ -23,10 +23,15 @@ impl Room {
         Room { corners: [corner(u.0, v.0), corner(u.1, v.0), corner(u.1, v.1), corner(u.0, v.1)] }
     }
 
+    /// The room a text of `letters` letters takes along its line.
+    pub fn width(letters: usize, height: f64) -> f64 {
+        letters as f64 * height * LETTER
+    }
+
     /// A text of `letters` letters written from `at`, or about it when
     /// `centred`.
     pub fn text(letters: usize, height: f64, at: [f64; 2], rotation: f64, centred: bool) -> Room {
-        let width = letters as f64 * height * LETTER;
+        let width = Room::width(letters, height);
         let tall = height * TALL;
         if centred {
             Room::new(at, rotation, (-width / 2.0, width / 2.0), (-tall / 2.0, tall / 2.0))

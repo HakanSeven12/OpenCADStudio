@@ -3102,8 +3102,13 @@ impl OpenCADStudio {
     /// Floats grading pallet `id` at `rect` (x, y, w, h) when no other
     /// floating pallet shown is under it; else below them while the
     /// workspace has room, else exactly over the first it meets: no part of
-    /// one is left peeking out behind another.
+    /// one is left peeking out behind another. It stays over the drawing:
+    /// right of the pallets docked on the left and left of those on the
+    /// right, whatever place it was last left at (a place kept from a
+    /// session whose left column was narrower would cover the column).
     fn grading_float(&mut self, id: PanelId, (x, mut y, mut w, mut h): (f32, f32, f32, f32)) {
+        let right = self.dock_workspace_size().0 - crate::ui::dock::DOCK_STRIP_W - self.dock_column_width(crate::app::config::DockSide::Right) - 12.0;
+        let x = x.min(right - w).max(self.grading_float_left());
         let others: Vec<crate::ui::dock::FloatPanel> = self.dock_ui.dock.floating.iter().filter(|f| f.id != id && self.dock_panel_visible(f.id)).copied().collect();
         let meets = |x: f32, y: f32, w: f32, h: f32| others.iter().find(|f| f.x < x + w && x < f.x + f.w && f.y < y + h && y < f.y + f.h).copied();
         let mut x = x;

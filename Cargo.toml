@@ -922,3 +922,7 @@ rfd = "0.18"
 [target.'cfg(target_os = "android")'.dependencies]
 rfd_android = { path = "crates/rfd_android" }
 
+# Reading where a grading's center marker stands
+# (hakanaktt/acadrust#1653); drop once the document pin includes it.
+[patch."https://github.com/hakanaktt/acadrust.git"]
+acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "5b9663dbb5261eabbcb074fdb5572a8dbed03cb5" }

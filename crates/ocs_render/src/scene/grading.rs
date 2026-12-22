@@ -1073,13 +1073,120 @@ fn place(document: &mut Document, name: String, record: Handle, layer: &str, val
 /// `name`: shown, layer and colour (`None` when the style or its
 /// components do not read).
 fn style_looks(document: &Document, name: &str) -> Option<[c3d::ParcelStyleComponent; 2]> {
-    let style = document.objects.iter().find_map(|(h, o)| match o {
-        document::objects::ObjectType::Arch(a) if a.dxf_name == "AECC_GRADING_STYLE" && a.decode().strings.first().is_some_and(|s| s == name) => Some(*h),
-        _ => None,
-    })?;
-    let plan = c3d::grading_style_settings(document, style)?.lists.into_iter().next()?;
+    let plan = c3d::grading_style_settings(document, style_named(document, name)?)?.lists.into_iter().next()?;
     // Components: center marker, daylight line, projection lines, ...
     Some([plan.get(1)?.clone(), plan.get(2)?.clone()])
+}
+
+fn style_named(document: &Document, name: &str) -> Option<Handle> {
+    document.objects.iter().find_map(|(h, o)| match o {
+        document::objects::ObjectType::Arch(a) if a.dxf_name == "AECC_GRADING_STYLE" && a.decode().strings.first().is_some_and(|s| s == name) => Some(*h),
+        _ => None,
+    })
+}
+
+/// The center marker of grading style `name`: its plan component and its
+/// size (`None` when the style does not read).
+fn style_marker(document: &Document, name: &str) -> Option<(c3d::ParcelStyleComponent, ocs_model::entities::proxy_graphics::MarkerSize)> {
+    let style = style_named(document, name)?;
+    let plan = c3d::grading_style_settings(document, style)?.lists.into_iter().next()?;
+    Some((plan.first()?.clone(), ocs_model::entities::civil::grading_marker_size(document, style)?))
+}
+
+/// Where a grading's center marker stands: its first face's label point
+/// (measured: a face split into cut and fill keeps the marker in its
+/// first part), between the footprint's and the face's mean elevations.
+fn marker_point(run: &Run, segments: &[tie::Segment]) -> Option<Vector3> {
+    let feet: Vec<(usize, Foot)> = run.feet().collect();
+    let (first, _) = *feet.first()?;
+    // The first part ends where the target line comes back to its foot.
+    let end = feet.iter().skip(1).find(|(k, f)| {
+        let p = run.points[*k].1;
+        (f.base.x - p.x).hypot(f.base.y - p.y) <= SAME && (f.base.z - p.z).abs() <= SAME
+    });
+    let mut base = match (run.ring, end) {
+        (_, Some((_, f))) => path(segments, feet[0].1.chainage, f.chainage),
+        (true, None) => run.base(segments),
+        (false, None) => path(segments, feet[0].1.chainage, feet.last()?.1.chainage),
+    };
+    let last = end.map_or(run.points.len() - 1, |(k, _)| *k);
+    let target: Vec<Vector3> = run.points[first..=last].iter().map(|(_, p)| *p).collect();
+    let rings: Vec<Vec<[f64; 2]>> = if run.ring && end.is_none() {
+        base.pop();
+        vec![base.iter().map(|p| [p.x, p.y]).collect(), target.iter().map(|p| [p.x, p.y]).collect()]
+    } else {
+        vec![base.iter().chain(target.iter().rev()).map(|p| [p.x, p.y]).collect()]
+    };
+    let [x, y] = label_point(&rings)?;
+    let mean = |v: &mut dyn Iterator<Item = f64>| {
+        let (s, n) = v.fold((0.0, 0), |(s, n), z| (s + z, n + 1));
+        s / n.max(1) as f64
+    };
+    let foot = mean(&mut base.iter().map(|p| p.z));
+    let face = mean(&mut base.iter().chain(&target).map(|p| p.z));
+    Some(Vector3::new(x, y, (foot + face) / 2.0))
+}
+
+/// A face's label point: from the middle of its extents, slid along the
+/// vertical, then the horizontal line through it to the deepest point
+/// (farthest from the face's edges) nearest that middle; the horizontal
+/// one only when deeper (measured on graded faces: an L or a stepped
+/// strip takes the vertical line's point where both reach as deep).
+fn label_point(rings: &[Vec<[f64; 2]>]) -> Option<[f64; 2]> {
+    let edges = || rings.iter().flat_map(|r| (0..r.len()).map(move |i| (r[i], r[(i + 1) % r.len()])));
+    let depth = |p: [f64; 2]| {
+        let mut inside = false;
+        let mut near = f64::INFINITY;
+        for (a, b) in edges() {
+            if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0] + (p[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1]) {
+                inside = !inside;
+            }
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let len2 = dx * dx + dy * dy;
+            let t = if len2 > 0.0 { (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
+            near = near.min((a[0] + t * dx - p[0]).hypot(a[1] + t * dy - p[1]));
+        }
+        if inside { near } else { -1.0 }
+    };
+    let (lo, hi) = rings.iter().flatten().fold(([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]), |(lo, hi), p| ([lo[0].min(p[0]), lo[1].min(p[1])], [hi[0].max(p[0]), hi[1].max(p[1])]));
+    if !lo[0].is_finite() {
+        return None;
+    }
+    let c = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0];
+    let scale = (hi[0] - lo[0]).hypot(hi[1] - lo[1]).max(1.0);
+    let mut best: Option<(f64, [f64; 2])> = None;
+    for axis in [1, 0] {
+        let at = |t: f64| if axis == 0 { [c[0] + t, c[1]] } else { [c[0], c[1] + t] };
+        let (from, to) = (lo[axis] - c[axis], hi[axis] - c[axis]);
+        let n = 1024;
+        let step = (to - from) / n as f64;
+        let samples: Vec<(f64, f64)> = (0..=n).map(|i| from + step * i as f64).map(|t| (t, depth(at(t)))).collect();
+        let m = samples.iter().max_by(|x, y| x.1.total_cmp(&y.1)).map_or(0.0, |m| m.0);
+        let (mut a, mut b) = (m - step, m + step);
+        for _ in 0..100 {
+            let (m1, m2) = (a + (b - a) / 3.0, b - (b - a) / 3.0);
+            if depth(at(m1)) < depth(at(m2)) { a = m1 } else { b = m2 }
+        }
+        let peak = (a + b) / 2.0;
+        let top = depth(at(peak)).max(samples.iter().map(|s| s.1).fold(f64::NEG_INFINITY, f64::max));
+        if top <= 0.0 {
+            continue;
+        }
+        let tol = 1e-6 * scale;
+        let t = if depth(c) >= top - tol {
+            0.0
+        } else {
+            samples
+                .iter()
+                .filter(|s| s.1 >= top - tol)
+                .min_by(|x, y| (x.0.abs(), -x.0.signum()).partial_cmp(&(y.0.abs(), -y.0.signum())).unwrap())
+                .map_or(peak, |s| s.0)
+        };
+        if best.is_none_or(|b| top > b.0 + 1e-9 * scale) {
+            best = Some((top, at(t)));
+        }
+    }
+    best.map(|b| b.1)
 }
 
 /// The grading's lines in block `record`: its target lines and
@@ -1155,6 +1262,25 @@ fn draw(document: &mut Document, record: Handle, layer: &str, link: &Link, grade
             polyline.common.color = l.color;
         }
         document.add_entity(EntityType::Polyline3D(polyline)).map_err(|e| e.to_string())?;
+    }
+    // The center marker: the cut style's, at its size.
+    if let (Some(at), Some((look, size))) = (graded.runs.first().and_then(|r| marker_point(r, &graded.segments)), style_marker(document, &link.styles[0])) {
+        if look.visible {
+            use ocs_model::entities::proxy_graphics::{MarkerSize, MARKER};
+            let scale = match size {
+                MarkerSize::Screen(_) => 1.0,
+                MarkerSize::World(s) => s,
+            };
+            let mut polyline = Polyline3D::from_points(MARKER.iter().map(|[x, y]| Vector3::new(at.x + x * scale, at.y + y * scale, at.z)).collect());
+            polyline.common.owner_handle = record;
+            polyline.common.layer = document.layers.iter().find(|y| y.handle == look.layer).map_or_else(|| layer.to_string(), |y| y.name.clone());
+            polyline.common.color = look.color;
+            let handle = document.add_entity(EntityType::Polyline3D(polyline)).map_err(|e| e.to_string())?;
+            if let MarkerSize::Screen(percent) = size {
+                let app = ocs_model::entities::point::SCREEN_MARKER_APP;
+                crate::entities::dispatch::set_entity_xdata(document, handle, app, Some(vec![XDataValue::Real(f64::from(percent))]));
+            }
+        }
     }
     Ok(())
 }

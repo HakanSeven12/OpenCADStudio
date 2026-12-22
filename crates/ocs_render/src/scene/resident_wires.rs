@@ -39,9 +39,8 @@ impl Scene {
         let cache = self.memos.sdf_text_cache.borrow();
         let last = self.tessellation.last_sdf_text.borrow();
         let mut seen = HashSet::default();
-        cache.values().chain(last.values().map(|(_, vertices)| vertices))
-            .filter(|vertices| seen.insert(Arc::as_ptr(vertices)))
-            .map(|vertices| vertices.capacity() * std::mem::size_of::<crate::scene::pipeline::text_gpu::TextVertex>())
+        cache.values().chain(last.values().map(|(_, _, set)| set))
+            .map(|set| set.bytes_once(&mut |chunk| seen.insert(chunk)))
             .sum()
     }
 
@@ -777,8 +776,8 @@ impl Scene {
             }
         }
         let text = self.memos.sdf_text_cache.borrow();
-        for vertices in text.values() {
-            bytes += charge(&mut seen, vertices);
+        for set in text.values() {
+            bytes += set.bytes_once(&mut |chunk| seen.insert(chunk));
         }
         let regional = self.tessellation.model_view_wires.borrow();
         if let Some(view) = regional.as_ref() {
@@ -1839,7 +1838,7 @@ impl Scene {
                 if start + len <= layout.marker_start {
                     for wire in &owned[start..start + len] {
                         old_face_pass_changed |= !wire.fill_tris.is_empty();
-                        old_text_pass_changed |= wire.has_text_geometry();
+                        old_text_pass_changed |= wire.has_block_text();
                         if old_face_pass_changed && old_text_pass_changed {
                             break;
                         }
@@ -2237,7 +2236,7 @@ impl Scene {
         let text_pass_changed = old_text_pass_changed
             || gpu_runs
                 .values()
-                .any(|run| run.iter().any(WireModel::has_text_geometry));
+                .any(|run| run.iter().any(WireModel::has_block_text));
 
         let place_done = t_patch.elapsed();
         let arc = Arc::new(reclaim.wires.take().unwrap_or_default());

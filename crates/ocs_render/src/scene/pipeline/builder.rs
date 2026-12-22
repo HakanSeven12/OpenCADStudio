@@ -2404,6 +2404,7 @@ impl Pipeline {
             cached_image_source: None,
             cached_point_cloud_source: None,
             cached_text_source: None,
+            cached_block_text_key: (0, 0),
             cached_annotation_highlight_source: None,
             cached_selected_annotation_source: None,
             cached_selected_extra: None,

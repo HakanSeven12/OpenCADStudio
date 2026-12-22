@@ -1933,7 +1933,7 @@ struct SheetViewports {
     fallback: std::sync::Arc<Vec<WireGpu>>,
     /// Block uploads of its own.
     kept: std::sync::Arc<Vec<BlockWireGpu>>,
-    text: std::sync::Arc<Vec<text_gpu::TextVertex>>,
+    text: std::sync::Arc<text_set::TextSet>,
 }
 
 impl SheetViewports {
@@ -1991,7 +1991,7 @@ impl SheetViewports {
             &depth,
             &mut block_geometry,
         ));
-        let text: std::sync::Arc<Vec<text_gpu::TextVertex>> = std::sync::Arc::new(Vec::new());
+        let text: std::sync::Arc<text_set::TextSet> = std::sync::Arc::default();
         assert!(
             !lent.is_empty() && !kept.is_empty(),
             "real uploads to keep or give back"

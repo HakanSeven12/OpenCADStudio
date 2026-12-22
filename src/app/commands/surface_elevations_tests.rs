@@ -157,3 +157,23 @@ fn an_edge_of_given_triangles_is_swapped() {
     undo(&mut app);
     assert!(diagonal(&app, (0.0, 0.0), (40.0, 40.0)));
 }
+
+#[test]
+fn mountain_and_depth_divide_at_the_water_level_in_one_undo() {
+    let (mut app, top) = app();
+    // No level, or Reverse: refused, nothing changes.
+    run(&mut app, r#"SURFACEELEVATIONS SURFACE "Top" COLORS MOUNTAINDEPTH"#);
+    run(&mut app, r#"SURFACEELEVATIONS SURFACE "Top" COLORS MOUNTAINDEPTH ZERO 11.3 REVERSE YES"#);
+    assert!(ranges_of(&app, top).is_empty());
+    run(&mut app, r#"SURFACEELEVATIONS SURFACE "Top" COLORS MOUNTAINDEPTH ZERO 11.3 EVERY 0.5 FADE YES"#);
+    let got = ranges_of(&app, top);
+    assert!(got.len() <= 63 && got.len() > 8, "{}", got.len());
+    let cut = got.iter().position(|r| r.min_elevation == 11.3).expect("a range starts at the level");
+    assert_eq!(got[cut - 1].max_elevation, 11.3);
+    // White just under the level, green just over it.
+    let white = got[cut - 1].color();
+    assert_eq!(white, Some(document::types::Color::Rgb { r: 255, g: 255, b: 255 }), "{white:?}");
+    assert_ne!(got[cut].color(), white);
+    undo(&mut app);
+    assert!(ranges_of(&app, top).is_empty());
+}

@@ -894,6 +894,7 @@ common =
     .coordinates = Koordinaatit
     .copied-path = Kopioitu polku: __ocs_fmt_0__
     .copy = Kopioi
+    .copy-to-the-whole-column = Kopioi koko sarakkeeseen
     .could-not-open-file-location-error = Tiedoston sijaintia ei voitu avata: __ocs_fmt_0__
     .could-not-rename-block-orig = Ei voitu nimetä uudelleen lohkoa "__ocs_fmt_0__"
     .could-not-set-default-app-err = Oletussovellusta ei voitu asettaa: __ocs_fmt_0__

@@ -895,6 +895,7 @@ common =
     .coordinates = Coordonnées
     .copied-path = Chemin copié : __ocs_fmt_0__
     .copy = Copier
+    .copy-to-the-whole-column = Copier dans toute la colonne
     .could-not-open-file-location-error = Impossible d'ouvrir l'emplacement du fichier : __ocs_fmt_0__
     .could-not-rename-block-orig = Impossible de renommer le bloc "__ocs_fmt_0__"
     .could-not-set-default-app-err = Impossible de définir l'application par défaut : __ocs_fmt_0__

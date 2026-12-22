@@ -894,6 +894,7 @@ common =
     .coordinates = 座標
     .copied-path = 已複製路徑：__ocs_fmt_0__
     .copy = 複製
+    .copy-to-the-whole-column = 複製到整欄
     .could-not-open-file-location-error = 無法開啟檔案位置：__ocs_fmt_0__
     .could-not-rename-block-orig = 無法重新命名圖塊 「__ocs_fmt_0__」
     .could-not-set-default-app-err = 無法設定預設應用程式：__ocs_fmt_0__

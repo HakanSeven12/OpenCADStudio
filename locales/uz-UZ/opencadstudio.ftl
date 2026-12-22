@@ -890,6 +890,7 @@ common =
     .coordinates = Koordinatalar
     .copied-path = Nusxalangan yöl: __ocs_fmt_0__
     .copy = Nusxalaş
+    .copy-to-the-whole-column = Butun ustunga nusxalash
     .could-not-open-file-location-error = Fayl joylaşuvini oçib bölmadi: __ocs_fmt_0__
     .could-not-rename-block-orig = "__ocs_fmt_0__" bloki nomini özgartirib bölmadi
     .could-not-set-default-app-err = Standart dastur sifatida belgilab bölmadi: __ocs_fmt_0__

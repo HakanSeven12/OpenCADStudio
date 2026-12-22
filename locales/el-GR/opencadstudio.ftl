@@ -895,6 +895,7 @@ common =
     .coordinates = Συντεταγμένες
     .copied-path = Η διαδρομή αντιγράφηκε: __ocs_fmt_0__
     .copy = Αντιγραφή
+    .copy-to-the-whole-column = Αντιγραφή σε ολόκληρη τη στήλη
     .could-not-open-file-location-error = Δεν ήταν δυνατό το άνοιγμα της θέσης αρχείου: __ocs_fmt_0__
     .could-not-rename-block-orig = Δεν ήταν δυνατή η μετονομασία του μπλοκ "__ocs_fmt_0__"
     .could-not-set-default-app-err = Δεν ήταν δυνατός ο ορισμός προεπιλεγμένης εφαρμογής: __ocs_fmt_0__

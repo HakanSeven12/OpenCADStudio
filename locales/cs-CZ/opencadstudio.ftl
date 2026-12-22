@@ -900,6 +900,7 @@ common =
     .coordinates = Souřadnice
     .copied-path = Zkopírovaná cesta: __ocs_fmt_0__
     .copy = Kopírovat
+    .copy-to-the-whole-column = Kopírovat do celého sloupce
     .could-not-open-file-location-error = Nelze otevřít umístění souboru: __ocs_fmt_0__
     .could-not-rename-block-orig = Nelze přejmenovat blok „__ocs_fmt_0__“
     .could-not-set-default-app-err = Nelze nastavit výchozí aplikaci: __ocs_fmt_0__

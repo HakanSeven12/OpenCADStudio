@@ -882,6 +882,7 @@ common =
     .coordinates = 座標
     .copied-path = コピーしたパス: __ocs_fmt_0__
     .copy = コピー
+    .copy-to-the-whole-column = 列全体にコピー
     .could-not-open-file-location-error = ファイルの場所を開けませんでした: __ocs_fmt_0__
     .could-not-rename-block-orig = ブロック "__ocs_fmt_0__" の名前を変更できませんでした
     .could-not-set-default-app-err = 既定のアプリを設定できませんでした: __ocs_fmt_0__

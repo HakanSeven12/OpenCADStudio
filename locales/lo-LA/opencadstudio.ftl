@@ -897,6 +897,7 @@ common =
     .coordinates = ພິກັດ
     .copied-path = ຄັດລອກເສັ້ນທາງແລ້ວ: __ocs_fmt_0__
     .copy = ຄັດລອກ
+    .copy-to-the-whole-column = ສຳເນົາໃສ່ທັງຖັນ
     .could-not-open-file-location-error = ບໍ່ສາມາດເປີດທີ່ຕັ້ງໄຟລ໌ໄດ້: __ocs_fmt_0__
     .could-not-rename-block-orig = ບໍ່ສາມາດປ່ຽນຊື່ບລັອກ "__ocs_fmt_0__"
     .could-not-set-default-app-err = ບໍ່ສາມາດຕັ້ງເປັນແອັບເລີ່ມຕົ້ນໄດ້: __ocs_fmt_0__

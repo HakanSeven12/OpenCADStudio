@@ -67,7 +67,7 @@ fn table_cell_change(
     }
 }
 
-/// The message a right-click on a table cell sends: fill its column.
+/// The message sent when the user chooses to copy a cell to its column.
 fn table_fill_column(panel_id: &Option<String>, id: &str, row: usize, col: usize) -> Message {
     match panel_id {
         Some(p) => Message::PluginPanel(PluginPanelMsg::TableFillColumn(
@@ -118,8 +118,7 @@ pub(crate) fn fill_table_column(rows: &mut [Vec<String>], row: usize, col: usize
 
 /// One body cell of a plugin table by its column kind (API v55): `field`,
 /// the renderer's text input, for a text column; the value alone for a
-/// read-only one; a dropdown for a choice. A right-click on an editable cell
-/// sends `fill`.
+/// read-only one; a dropdown for a choice. Only the menu action sends `fill`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn typed_table_cell<'a>(
     kind: Option<&'a TableColumnKind>,
@@ -152,7 +151,14 @@ pub(crate) fn typed_table_cell<'a>(
     if is_disabled {
         cell
     } else {
-        mouse_area(cell).on_right_press(fill).into()
+        use crate::ui::kit::menu;
+        iced_aw::ContextMenu::new(cell, move || {
+            menu::view(vec![menu::Item::new(
+                crate::t!("Copy to the whole column").into_owned(),
+                fill.clone(),
+            )])
+        })
+        .into()
     }
 }
 

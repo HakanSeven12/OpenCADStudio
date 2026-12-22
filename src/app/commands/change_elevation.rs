@@ -3,6 +3,7 @@
 //! written as text with a CSV beside it. Bare, the command opens its window.
 
 use document::classes::civil as c3d;
+use document::entities::EntityCommon;
 use document::{EntityType, Handle};
 use iced::Task;
 use ocs_survey::conform::{self, signed, Align, Column, Report};
@@ -105,10 +106,18 @@ impl OpenCADStudio {
         let on_layer = |entity: &mut EntityType| {
             let Some(layer) = copy else { return };
             let old = entity.common().layer.clone();
-            if let EntityType::Insert(insert) = entity {
-                for a in insert.attributes.iter_mut().filter(|a| a.common.layer == old) {
-                    (a.common.layer, a.common.layer_handle) = (layer.to_string(), layer_handle);
+            // The parts with a layer of their own go along: attributes on
+            // the object's layer, and vertices, which must share it.
+            let put = |common: &mut EntityCommon| (common.layer, common.layer_handle) = (layer.to_string(), layer_handle);
+            match entity {
+                EntityType::Insert(insert) => insert.attributes.iter_mut().filter(|a| a.common.layer == old).for_each(|a| put(&mut a.common)),
+                EntityType::Polyline3D(p) => p.vertices.iter_mut().for_each(|v| v.layer = layer.to_string()),
+                EntityType::PolygonMesh(m) => m.vertices.iter_mut().for_each(|v| put(&mut v.common)),
+                EntityType::PolyfaceMesh(m) => {
+                    m.vertices.iter_mut().for_each(|v| put(&mut v.common));
+                    m.faces.iter_mut().filter(|f| f.common.layer == old).for_each(|f| put(&mut f.common));
                 }
+                _ => {}
             }
             let common = entity.common_mut();
             (common.layer, common.layer_handle) = (layer.to_string(), layer_handle);

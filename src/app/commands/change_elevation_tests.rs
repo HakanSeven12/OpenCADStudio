@@ -315,3 +315,34 @@ fn many_points_are_quick() {
     println!("300 COGO points: {:?}", start.elapsed());
     assert!(levels(&app, points[4_999])[0] > 0.0);
 }
+
+/// The vertices of a 3D polyline are on its layer, whether it came from a
+/// conversion or from a copy.
+#[test]
+fn vertices_follow_their_polylines_layer() {
+    let mut app = app();
+    let l = line(&mut app, (10.0, 20.0, 0.0), (60.0, 20.0, 0.0));
+    let i = app.active_tab;
+    app.tabs[i].scene.ensure_layer("Kerb");
+    app.tabs[i].scene.session.document.get_entity_mut(l).unwrap().common_mut().layer = "Kerb".into();
+    run(&mut app, &format!("CHANGEELEVATION SURFACE Top OBJECT {:X}", l.value()));
+    let layers = |app: &OpenCADStudio, layer: &str| {
+        let mut seen = Vec::new();
+        for e in app.tabs[app.active_tab].scene.session.document.entities() {
+            if let EntityType::Polyline3D(p) = e {
+                if p.common.layer == layer {
+                    seen.extend(p.vertices.iter().map(|v| v.layer.clone()));
+                }
+            }
+        }
+        seen.dedup();
+        seen
+    };
+    assert_eq!(layers(&app, "Kerb"), ["Kerb"]);
+    // Copies of it, made by moving (RAISE) and by new vertices.
+    run(&mut app, &format!("CHANGEELEVATION RAISE 1 COPY Up OBJECT {:X}", l.value()));
+    assert_eq!(layers(&app, "Up"), ["Up"]);
+    run(&mut app, &format!("CHANGEELEVATION LEVEL 9 COPY Flat OBJECT {:X}", l.value()));
+    assert_eq!(layers(&app, "Flat"), ["Flat"]);
+    assert_eq!(layers(&app, "Kerb"), ["Kerb"]);
+}

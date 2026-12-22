@@ -196,6 +196,8 @@ pub enum PanelId {
     GeometryCleanup,
     /// A temporary section along a line (QUICKPROFILE).
     QuickProfile,
+    /// Every surface, composites with their sources (SURFACEEXPLORER).
+    SurfaceExplorer,
     /// The selection sets saved by name (NAMEDSELOPEN).
     NamedSelections,
     /// Visibility states of a BricsCAD parametric block (VISIBILITYSTATESPANELOPEN).
@@ -238,7 +240,7 @@ pub enum PanelId {
 
 impl PanelId {
     /// Every panel, in the order the pallet menu lists them.
-    pub const ALL: [PanelId; 31] = [
+    pub const ALL: [PanelId; 32] = [
         PanelId::Properties,
         PanelId::GraphicAttributes,
         PanelId::BlockPalette,
@@ -253,6 +255,7 @@ impl PanelId {
         PanelId::Count,
         PanelId::GeometryCleanup,
         PanelId::QuickProfile,
+        PanelId::SurfaceExplorer,
         PanelId::NamedSelections,
         PanelId::BricscadVisibility,
         PanelId::SheetSetManager,
@@ -288,6 +291,7 @@ impl PanelId {
             PanelId::Count => "Count",
             PanelId::GeometryCleanup => "Geometry Cleanup",
             PanelId::QuickProfile => "Quick Profile",
+            PanelId::SurfaceExplorer => "Surface Explorer",
             PanelId::NamedSelections => "Selection Sets",
             PanelId::BricscadVisibility => "Visibility States",
             PanelId::SheetSetManager => "Sheet Set Manager",
@@ -328,6 +332,7 @@ impl PanelId {
             PanelId::Count => include_bytes!("../../../../assets/icons/data_extract.svg"),
             PanelId::GeometryCleanup => crate::ui::window::geometry_cleanup::ICON,
             PanelId::QuickProfile => crate::ui::window::quick_profile::ICON,
+            PanelId::SurfaceExplorer => crate::ui::window::surface_explorer::ICON,
             PanelId::NamedSelections => {
                 include_bytes!("../../../../assets/icons/blocks/select_objects.svg")
             }
@@ -368,6 +373,7 @@ impl PanelId {
             PanelId::Count => 280.0,
             PanelId::GeometryCleanup => 280.0,
             PanelId::QuickProfile => 420.0,
+            PanelId::SurfaceExplorer => 360.0,
             PanelId::NamedSelections => 280.0,
             PanelId::BricscadVisibility => 280.0,
             PanelId::SheetSetManager => 280.0,
@@ -1978,6 +1984,12 @@ impl iced::widget::canvas::Program<crate::ui::message::Message> for VerticalLabe
         _cursor: iced::advanced::mouse::Cursor,
     ) -> Vec<iced::widget::canvas::Geometry> {
         let mut frame = iced::widget::canvas::Frame::new(renderer, bounds.size());
+        // A title longer than the bar is left out rather than cut (the
+        // bar's icon names the pallet).
+        // ponytail: the width is estimated from the count of capitals; measure the paragraph if a font runs wider.
+        if self.text.chars().count() as f32 * STRIP_LABEL_SIZE * 0.66 > bounds.height {
+            return vec![frame.into_geometry()];
+        }
         frame.with_save(|frame| {
             frame.translate(iced::Vector::new(bounds.width / 2.0, bounds.height / 2.0));
             frame.rotate(iced::Radians(-std::f32::consts::FRAC_PI_2));

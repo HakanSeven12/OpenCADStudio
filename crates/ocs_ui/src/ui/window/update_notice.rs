@@ -127,11 +127,15 @@ fn strip_inline_md(s: &str) -> String {
 }
 
 /// The notice: the newer release `latest`, or, without one, the answer
-/// to Check for Updates that this version is the latest.
+/// to Check for Updates that this version is the latest. `status` is how the
+/// install goes, with the percent while it downloads. With `wait` an add-on
+/// has no release for `latest` yet: Later leads and the install is a choice.
 pub fn view_window<'a>(
     latest: Option<&'a str>,
     body: &'a str,
     can_install: bool,
+    wait: bool,
+    status: Option<(&'a str, Option<u8>)>,
     sizing: crate::ui::modal::ModalSizing,
 ) -> Element<'a, Message> {
     let Some(latest) = latest else {
@@ -185,20 +189,24 @@ pub fn view_window<'a>(
 
     let later_btn = button(text(t!("Later")).size(11))
         .on_press(Message::Update(UpdateMsg::NoticeClose))
-        .style(button::secondary)
+        .style(if wait { button::primary } else { button::secondary })
         .padding([6, 16]);
 
     let open_btn = button(text(t!("Open Release Page")).size(11))
         .on_press(Message::Update(UpdateMsg::NoticeOpenRelease))
-        .style(if can_install { button::secondary } else { button::primary })
+        .style(if can_install || wait { button::secondary } else { button::primary })
         .padding([6, 16]);
 
     let mut footer = row![Space::new().width(sizing.width), later_btn, open_btn];
     if can_install {
         footer = footer.push(
-            button(text(crate::tr!("view", "install-update")).size(11))
+            button(text(if wait {
+                crate::tr!("view", "install-update-anyway")
+            } else {
+                crate::tr!("view", "install-update")
+            }).size(11))
                 .on_press(Message::Update(UpdateMsg::NoticeInstall))
-                .style(button::primary)
+                .style(if wait { button::secondary } else { button::primary })
                 .padding([6, 16]),
         );
     }
@@ -249,8 +257,26 @@ pub fn view_window<'a>(
         .width(sizing.width)
         .height(sizing.height);
 
+    // Above the buttons, so Install Update is answered where it was pressed.
+    let mut install = column![].spacing(4);
+    if let Some((line, percent)) = status {
+        let line = match percent {
+            Some(percent) => format!("{line} {percent}%"),
+            None => line.to_string(),
+        };
+        install = install
+            .push(Space::new().height(iced::Length::Fixed(8.0)))
+            .push(text(line).size(12).style(primary_style));
+        if let Some(percent) = percent {
+            install = install.push(
+                iced::widget::progress_bar(0.0..=100.0, f32::from(percent))
+                    .girth(iced::Length::Fixed(6.0)),
+            );
+        }
+    }
+
     container(
-        column![header, info_block, notes_heading, notes_fill, footer]
+        column![header, info_block, notes_heading, notes_fill, install, footer]
             .spacing(0)
             .height(sizing.height)
             .padding(iced::Padding {

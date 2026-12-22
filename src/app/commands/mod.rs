@@ -65,6 +65,9 @@ mod dash_group;
 mod dgn_import;
 mod geometry_cleanup;
 mod quick_profile;
+mod surface_explorer;
+#[cfg(test)]
+mod surface_explorer_tests;
 #[cfg(test)]
 mod quick_profile_tests;
 #[cfg(test)]
@@ -108,6 +111,7 @@ mod fileops;
 mod group_display;
 mod hatch_dialogs;
 mod hatch_tab;
+mod image_tab;
 mod hatch_vars;
 mod modemacro;
 pub(in crate::app) use modemacro::diesel;
@@ -1689,6 +1693,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "SELECTIONCYCLING",
         "VPCONTROL",
         "OSNAPZ",
+        "PROJMODE",
         "SELECTSIMILARMODE",
         "UCSDETECT",
         "SURFACEASSOCIATIVITY",

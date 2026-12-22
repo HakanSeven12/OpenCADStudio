@@ -1445,12 +1445,12 @@ impl Scene {
         // `false` once there are more changes than `LIMIT`.
         let mut note = |handle: Handle, kind: ChangeKind, old: &[WireModel], new: &[WireModel]| {
             face_pass_changed |= old.iter().chain(new).any(|wire| !wire.fill_tris.is_empty());
-            text_pass_changed |= old.iter().chain(new).any(WireModel::has_text_geometry);
+            text_pass_changed |= old.iter().chain(new).any(WireModel::has_block_text);
             changes.push((handle, kind));
             runs.insert(handle, Arc::new(new.to_vec()));
             changes.len() <= LIMIT
         };
-        for (&handle, &(start, len)) in before_ranges {
+        for (handle, &(start, len)) in before_ranges.iter() {
             let (start, len) = (start as usize, len as usize);
             let old = &before[start..start + len];
             match layout.ranges.get(&handle) {
@@ -1467,7 +1467,7 @@ impl Scene {
                 }
             }
         }
-        for (&handle, &(start, len)) in &layout.ranges {
+        for (handle, &(start, len)) in layout.ranges.iter() {
             let (start, len) = (start as usize, len as usize);
             if !before_ranges.contains_key(&handle)
                 && !note(handle, ChangeKind::Added, &[], &kept[start..start + len])
@@ -1629,7 +1629,7 @@ impl Scene {
 /// The draw order a layout's sheet splits at (see
 /// [`Scene::paper_sheet_split`]).
 pub(super) struct SheetSplit {
-    depths: Arc<HashMap<u64, [f32; 2]>>,
+    depths: Arc<crate::scene::slot_table::DrawDepthMap>,
     first: [f32; 2],
     /// The content viewports, whose frames stay under.
     viewports: HashSet<u64>,

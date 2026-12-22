@@ -756,6 +756,7 @@ impl OpenCADStudio {
                     PanelId::Count => self.set_count_palette(true),
                     PanelId::GeometryCleanup => self.palettes.geometry_cleanup.show = true,
                     PanelId::QuickProfile => self.palettes.quick_profile.show = true,
+                    PanelId::SurfaceExplorer => self.palettes.surface_explorer.show = true,
                     PanelId::NamedSelections => {
                         if !self.palettes.named_selections.show {
                             self.palettes.named_selections.show_hidden = false;
@@ -876,6 +877,7 @@ impl OpenCADStudio {
             }
             PanelId::GeometryCleanup => self.palettes.geometry_cleanup.show = false,
             PanelId::QuickProfile => self.quick_profile_closed(),
+            PanelId::SurfaceExplorer => self.palettes.surface_explorer.show = false,
             PanelId::NamedSelections => {
                 self.palettes.named_selections.show = false;
                 self.palettes.named_selections.close_boxes();
@@ -1029,8 +1031,10 @@ impl OpenCADStudio {
 
     /// Pallets whose open state only `DockState::reopen` keeps (#4738).
     /// The others have a setting of their own, need a drawing state to
-    /// open (Block Editor, a walk, a section), or start a process.
-    pub(crate) const DOCK_REOPENED: [crate::ui::dock::PanelId; 11] = {
+    /// open (Block Editor, a walk, a section, the grading editors' picked
+    /// grading or feature line, Volume Tools' group with its surfaces), or
+    /// start a process.
+    pub(crate) const DOCK_REOPENED: [crate::ui::dock::PanelId; 13] = {
         use crate::ui::dock::PanelId;
         [
             PanelId::Browser,
@@ -1044,6 +1048,8 @@ impl OpenCADStudio {
             PanelId::QuickCalc,
             PanelId::CreatePoints,
             PanelId::TraverseEditor,
+            PanelId::DesignCenter,
+            PanelId::GradingTools,
         ]
     };
 
@@ -1084,6 +1090,8 @@ impl OpenCADStudio {
                 PanelId::QuickCalc => self.palettes.quick_calc.show = true,
                 PanelId::CreatePoints => self.palettes.points_menu.open = true,
                 PanelId::TraverseEditor => self.palettes.traverse.open = true,
+                PanelId::DesignCenter => self.open_design_center(),
+                PanelId::GradingTools => self.dialogs.grading_dialogs.tools.open = true,
                 _ => {}
             }
         }
@@ -1117,6 +1125,7 @@ impl OpenCADStudio {
             PanelId::Count => self.palettes.count_palette.show,
             PanelId::GeometryCleanup => self.palettes.geometry_cleanup.show,
             PanelId::QuickProfile => self.palettes.quick_profile.show,
+            PanelId::SurfaceExplorer => self.palettes.surface_explorer.show,
             PanelId::NamedSelections => self.palettes.named_selections.show,
             PanelId::BricscadVisibility => self.palettes.bricscad_visibility.show,
             PanelId::SheetSetManager => self.sheet_sets.sheet_set.show,

@@ -1,7 +1,5 @@
 //! Placement-specific layer attribution for cached block expansion.
 
-use std::collections::HashMap;
-
 use document::entities::{Insert, Line};
 use document::tables::{BlockRecord, Layer};
 use document::types::Vector3;
@@ -56,7 +54,7 @@ fn cache(document: &Document) -> BlockCache {
         true,
         [0.0, 0.0, 0.0, 1.0],
         None,
-        &HashMap::default(),
+        &crate::scene::slot_table::DrawDepthMap::default(),
         Default::default(),
     )
 }

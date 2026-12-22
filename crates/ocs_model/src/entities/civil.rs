@@ -2885,10 +2885,103 @@ fn feature_line(data: &ArchEntityData, handle: u64, document: &document::Documen
         }
         members.iter().position(|h| *h == handle)?
     };
+    let points: Vec<[f64; 3]> = topology.edge_points(index).into_iter().map(|p| [p.x, p.y, p.z]).collect();
+    // A grading's daylight or projection line draws with the grading's styles.
+    // A grading without projection lines has 0 for their edges: an edge with
+    // no id must not match them.
+    let edge = topology.edge_ids.get(index).copied().filter(|id| *id != 0);
+    let site = Handle::new(data.feature_line_container()?);
+    if let Some((g, edge)) = edge.and_then(|edge| {
+        c3d::site_gradings(document, site)
+            .into_iter()
+            .find(|g| [g.daylight_edge, g.start_edge, g.end_edge].contains(&edge))
+            .map(|g| (g, edge))
+    }) {
+        grading_edge(document, &topology, &g, (edge == g.daylight_edge).then(|| topology.edges[index].as_slice()), &points, out);
+        return Some(());
+    }
     let components = style_components(document, &data.decode().handles, "AECC_FEATURELINE_STYLE");
-    let points = topology.edge_points(index).into_iter().map(|p| [p.x, p.y, p.z]).collect();
     styled(out, component(document, components.as_deref(), FEATURE_LINE), points);
     Some(())
+}
+
+/// Plan components of a grading style that draw its daylight line and its
+/// projection lines.
+const GRADING_DAYLIGHT: usize = 1;
+const GRADING_PROJECTION: usize = 2;
+
+/// A grading's daylight line or projection line in its site, drawn by the
+/// grading's styles: each piece standing above the grading's footprint
+/// (cut) with the cut style's Daylight Line or Projection Lines component,
+/// each piece below it (fill) with the fill style's; a grading with one
+/// style draws both with it. A piece is a segment, classed by its two ends'
+/// heights over the footprint's nearest point in plan.
+///
+/// A daylight line (`daylight` holds its vertices) also draws the
+/// projection lines the site keeps no edge for: from each of its vertices
+/// that is not inside a run of arcs to the nearest point of the footprint,
+/// where the two are apart (measured: at a pad's corners, from the corner
+/// to both ends of the daylight's corner arc).
+fn grading_edge(document: &document::Document, topology: &c3d::Topology, g: &c3d::SiteGrading, daylight: Option<&[c3d::TopologyVertex]>, points: &[[f64; 3]], out: &mut Decoded) {
+    let footprint: Vec<[f64; 3]> = topology
+        .edge_ids
+        .iter()
+        .position(|id| *id == g.footprint_edge)
+        .map(|i| topology.edge_points(i).into_iter().map(|p| [p.x, p.y, p.z]).collect())
+        .unwrap_or_default();
+    // The footprint's point nearest `p` in plan, and its distance.
+    let nearest = |p: &[f64; 3]| -> Option<([f64; 3], f64)> {
+        footprint
+            .windows(2)
+            .map(|w| {
+                let (a, b) = (w[0], w[1]);
+                let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                let len = dx * dx + dy * dy;
+                let t = if len > 0.0 { (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len).clamp(0.0, 1.0) } else { 0.0 };
+                let q = [a[0] + t * dx, a[1] + t * dy, a[2] + t * (b[2] - a[2])];
+                (q, (p[0] - q[0]).hypot(p[1] - q[1]))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+    };
+    let rise = |p: &[f64; 3]| nearest(p).map_or(0.0, |(q, _)| p[2] - q[2]);
+    let look = |cut: bool, index: usize| {
+        let style = if cut || g.fill_style.value() == 0 { g.cut_style } else { g.fill_style };
+        let components = style_components(document, &[style.value()], "AECC_GRADING_STYLE");
+        component(document, components.as_deref(), index)
+    };
+    let line = if daylight.is_some() { GRADING_DAYLIGHT } else { GRADING_PROJECTION };
+    if let Some(vertices) = daylight {
+        let n = vertices.len();
+        for (k, v) in vertices.iter().enumerate() {
+            // The segment ending here is an arc, and so is the one starting here.
+            let inside = k > 0 && k + 1 < n && vertices[k - 1].bulge != 0.0 && v.bulge != 0.0;
+            // A closed line's last vertex is its first.
+            if k + 1 == n && k > 0 && vertices[0].point == v.point {
+                continue;
+            }
+            let p = [v.point.x, v.point.y, v.z];
+            match nearest(&p) {
+                Some((q, d)) if !inside && d > 1e-6 => styled(out, look(p[2] > q[2], GRADING_PROJECTION), vec![q, p]),
+                _ => {}
+            }
+        }
+    }
+    let mut run: Vec<[f64; 3]> = Vec::new();
+    let mut side = None;
+    for w in points.windows(2) {
+        let cut = rise(&w[0]) + rise(&w[1]) > 0.0;
+        if side != Some(cut) {
+            if let Some(s) = side {
+                styled(out, look(s, line), std::mem::take(&mut run));
+            }
+            run = vec![w[0]];
+            side = Some(cut);
+        }
+        run.push(w[1]);
+    }
+    if let Some(s) = side {
+        styled(out, look(s, line), run);
+    }
 }
 
 fn unit2(v: Vector2) -> Option<Vector2> {

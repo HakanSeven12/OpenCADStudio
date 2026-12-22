@@ -14,7 +14,7 @@ impl OpenCADStudio {
         // drawing must not feed that command a point or cancel it. The dialog
         // is a tool window: by the time the drawing is clicked it is parked.
         if self.dialog_open(ModalKind::PluginDialog)
-            && self.dialog_target_tab_index() == i
+            && self.dialog_target_tab_index() == Some(i)
             && self.tabs[i].active_cmd.is_some()
         {
             return Task::none();
@@ -2560,15 +2560,11 @@ properties={:.1}ms picked={}",
                         // Gated behind the toggle, so default picking is
                         // unchanged when off.
                         let mut handled_by_cycling = false;
-                        // Shift+Space lit one of the overlapping objects
-                        // under the cursor: the click picks that one.
-                        let space_lit = self
-                            .selection_ui
-                            .space_cycle
-                            .take()
-                            .filter(|&(tab, point, _)| tab == self.tabs[i].id && point == p_full)
-                            .map(|(_, _, handle)| handle);
-                        if let Some(handle) = space_lit {
+                        // Tab or Shift+Space lit one of the overlapping
+                        // objects under the cursor: the click picks that one.
+                        let holds = self.selection_cycle_holds(i, p_full);
+                        let lit = self.selection_ui.lit_cycle.take().filter(|_| holds);
+                        if let Some(crate::app::LitCycle { handle, .. }) = lit {
                             self.tabs[i].scene.set_hover_highlight(None);
                             selection_just_completed = self.commit_point_selection(
                                 i,
@@ -2579,25 +2575,19 @@ properties={:.1}ms picked={}",
                             handled_by_cycling = true;
                         }
                         if !handled_by_cycling && self.selection_ui.selection_cycling == 2 {
-                            let cands: Vec<Handle> = scene::pick::hit_test::click_hits_all(
-                                p,
-                                &click_candidates,
-                                view_rot,
+                            let context = crate::command::PointPickContext {
+                                view: view_rot,
                                 eye,
                                 bounds,
-                                self.tabs[i].scene.lineweights_shown(),
-                                pick_aperture,
-                            )
-                            .into_iter()
-                            .filter_map(Scene::handle_from_wire_name)
-                            .filter(|&h| self.tabs[i].scene.passes_selection_filter(h))
-                            .filter(|&h| !self.tabs[i].scene.session.is_reference_only(h))
-                            .collect();
-                            // An object drawn by several wires (a dimension's
-                            // lines, arrows and text) is one candidate.
-                            let mut seen = std::collections::HashSet::new();
-                            let cands: Vec<Handle> =
-                                cands.into_iter().filter(|h| seen.insert(*h)).collect();
+                                aperture_px: pick_aperture,
+                            };
+                            let cands = self.overlapping_objects(
+                                i,
+                                p,
+                                context,
+                                &click_candidates,
+                                candidate_handles.as_ref(),
+                            );
                             if cands.len() >= 2 {
                                 // Overlap: open the list box at the cursor.
                                 let first = cands[0];

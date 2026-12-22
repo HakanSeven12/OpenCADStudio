@@ -2044,6 +2044,7 @@ mod tests {
                 ],
                 pixelated: true,
                 use_alpha: true,
+                atlas: None,
             },
             clips: Vec::new(),
             raster_fade: 0,

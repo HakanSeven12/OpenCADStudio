@@ -468,19 +468,175 @@ fn try_all(aim: &Aim, spec: &Spec, settings: &TieSettings, stations: &[Station],
             }),
             Station::Fan { chainage, base, from, turn } => {
                 let count = ((turn.abs() / fan_step).ceil() as usize).max(1);
-                for k in 0..=count {
-                    let direction = tie::rotate(from, turn * k as f64 / count as f64);
-                    out.push(Tried {
-                        chainage,
-                        base,
-                        outcome: project(aim, spec, settings, chainage, base, direction, 1.0)?,
-                        valley: None,
-                    });
+                let shot = |t: f64| project(aim, spec, settings, chainage, base, tie::rotate(from, turn * t), 1.0);
+                let mut fan = (0..=count).map(|k| shot(k as f64 / count as f64).map(|o| (k as f64 / count as f64, o))).collect::<Result<Vec<_>, _>>()?;
+                if let Aim::Tin(ref cut, _) = *aim {
+                    let ray = |t: f64| tie::rotate(from, turn * t);
+                    fan = corner_elevations(cut, fan, &shot, (base.x, base.y), &ray, (turn.abs() / fan_step).max(1e-9))?;
                 }
+                out.extend(fan.into_iter().map(|(_, outcome)| Tried { chainage, base, outcome, valley: None }));
             }
         }
     }
     Ok(out)
+}
+
+/// A corner's fan reaching a surface the way the target line is kept
+/// (measured on a pad's corner arcs, and the volumes they give):
+/// - the fan's two ends, and a point where the target line crosses an
+///   edge of the surface's triangles, stay on the surface;
+/// - between two of those the target line is an arc through both, fitted
+///   to the projections in between; its points lie where rays spread
+///   evenly round the corner meet the arc, one fewer piece than the fan's
+///   angle step asks for (29 over a right angle at 3°, 14 over half);
+/// - their elevations lie on a straight grade between the two, by the
+///   length along the target line.
+/// `fan` holds each projection's share of the turn; `ray` turns a share
+/// into a direction from the corner `corner`, `pieces` is the turn over
+/// the fan's angle step.
+fn corner_elevations(
+    cut: &ocs_tin::TriangleCut,
+    fan: Vec<(f64, ocs_tin::BatterOutcome)>,
+    shot: &dyn Fn(f64) -> Result<ocs_tin::BatterOutcome, String>,
+    corner: (f64, f64),
+    ray: &dyn Fn(f64) -> Vector2,
+    pieces: f64,
+) -> Result<Vec<(f64, ocs_tin::BatterOutcome)>, String> {
+    let at = |o: &ocs_tin::BatterOutcome| match o {
+        ocs_tin::BatterOutcome::Daylight(d) => Some(d.position),
+        _ => None,
+    };
+    if fan.len() < 3 || fan.iter().any(|(_, o)| at(o).is_none()) {
+        return Ok(fan);
+    }
+    let plan = |p: ocs_tin::Vector3| ocs_tin::Vector2::new(p.x, p.y);
+    // Whether the plan segment a-b crosses a triangle edge between its ends.
+    let crosses = |a: ocs_tin::Vector3, b: ocs_tin::Vector3| -> bool {
+        let length = (b.x - a.x).hypot(b.y - a.y);
+        cut.cut(&[plan(a), plan(b)]).is_ok_and(|runs| runs.iter().flatten().any(|s| s.chainage > 1e-6 && s.chainage < length - 1e-6))
+    };
+    let p: Vec<ocs_tin::Vector3> = fan.iter().filter_map(|(_, o)| at(o)).collect();
+    let n = fan.len();
+    // The points kept on the surface: the ends, a projection on an edge,
+    // and where the target line crosses one between two projections.
+    let mut keys: Vec<(f64, ocs_tin::BatterOutcome)> = vec![fan[0].clone()];
+    for k in 0..n - 1 {
+        if k > 0 {
+            // A point on an edge: a short piece across it crosses the edge.
+            let (a, b) = (p[k - 1], p[k + 1]);
+            let l = (b.x - a.x).hypot(b.y - a.y).max(1e-12);
+            let (ux, uy) = ((b.x - a.x) / l * 1e-4, (b.y - a.y) / l * 1e-4);
+            if crosses(ocs_tin::Vector3::new(p[k].x - ux, p[k].y - uy, 0.0), ocs_tin::Vector3::new(p[k].x + ux, p[k].y + uy, 0.0)) {
+                keys.push(fan[k].clone());
+                continue;
+            }
+        }
+        if !crosses(p[k], p[k + 1]) {
+            continue;
+        }
+        // Where the target line meets the edge, to a fine share of the turn.
+        let (mut lo, mut hi) = (fan[k].0, fan[k + 1].0);
+        for _ in 0..40 {
+            let mid = 0.5 * (lo + hi);
+            match at(&shot(mid)?) {
+                Some(q) if crosses(p[k], q) => hi = mid,
+                Some(_) => lo = mid,
+                None => break,
+            }
+        }
+        let t = 0.5 * (lo + hi);
+        let o = shot(t)?;
+        if at(&o).is_some() {
+            keys.push((t, o));
+        }
+    }
+    keys.push(fan[n - 1].clone());
+    let mut out = vec![keys[0].clone()];
+    for w in keys.windows(2) {
+        let ((t0, o0), (t1, o1)) = (&w[0], &w[1]);
+        let (Some(a), Some(b)) = (at(o0), at(o1)) else { return Ok(fan) };
+        let count = (((t1 - t0) * pieces - 1e-9).ceil() as usize).saturating_sub(1).max(1);
+        let share = |j: usize| t0 + (t1 - t0) * j as f64 / count as f64;
+        let mut inner = Vec::new();
+        for j in 1..count {
+            match at(&shot(share(j))?) {
+                Some(q) => inner.push(q),
+                None => return Ok(fan),
+            }
+        }
+        let arc = fit_arc((a.x, a.y), (b.x, b.y), &inner.iter().map(|q| (q.x, q.y)).collect::<Vec<_>>());
+        let placed: Vec<(f64, f64)> = inner
+            .iter()
+            .enumerate()
+            .map(|(j, q)| {
+                let u = ray(share(j + 1));
+                arc.and_then(|(c, r)| ray_on_circle(corner, (u.x, u.y), c, r)).unwrap_or((q.x, q.y))
+            })
+            .collect();
+        // The length along the target line to each point, and in all.
+        let mut along = vec![0.0];
+        let mut last = (a.x, a.y);
+        for &p in placed.iter().chain(std::iter::once(&(b.x, b.y))) {
+            along.push(along[along.len() - 1] + (p.0 - last.0).hypot(p.1 - last.1));
+            last = p;
+        }
+        let total = along[along.len() - 1].max(1e-12);
+        let side = match o0 {
+            ocs_tin::BatterOutcome::Daylight(d) => d.side,
+            _ => return Ok(fan),
+        };
+        for (j, &(x, y)) in placed.iter().enumerate() {
+            let z = a.z + (b.z - a.z) * along[j + 1] / total;
+            let j = j + 1;
+            out.push((
+                share(j),
+                ocs_tin::BatterOutcome::Daylight(ocs_tin::Daylight {
+                    position: ocs_tin::Vector3::new(x, y, z),
+                    distance: (x - corner.0).hypot(y - corner.1),
+                    side,
+                }),
+            ));
+        }
+        out.push((*t1, o1.clone()));
+    }
+    Ok(out)
+}
+
+/// The circle through `a` and `b` lying closest to `points` (least squares
+/// of their distances from it): its centre and radius.
+fn fit_arc(a: (f64, f64), b: (f64, f64), points: &[(f64, f64)]) -> Option<((f64, f64), f64)> {
+    let l = (b.0 - a.0).hypot(b.1 - a.1);
+    if points.is_empty() || l < 1e-9 {
+        return None;
+    }
+    let m = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
+    let n = (-(b.1 - a.1) / l, (b.0 - a.0) / l);
+    let circle = |s: f64| ((m.0 + s * n.0, m.1 + s * n.1), (l * l / 4.0 + s * s).sqrt());
+    let cost = |s: f64| {
+        let (c, r) = circle(s);
+        points.iter().map(|p| ((p.0 - c.0).hypot(p.1 - c.1) - r).powi(2)).sum::<f64>()
+    };
+    // The centre lies on the chord's bisector; golden-section search along it.
+    let (mut lo, mut hi) = (-1e3 * l, 1e3 * l);
+    let g = 0.5 * (5f64.sqrt() - 1.0);
+    for _ in 0..200 {
+        let (x1, x2) = (hi - g * (hi - lo), lo + g * (hi - lo));
+        if cost(x1) < cost(x2) {
+            hi = x2;
+        } else {
+            lo = x1;
+        }
+    }
+    Some(circle(0.5 * (lo + hi)))
+}
+
+/// Where the ray from `from` along `u` leaves the circle (`c`, `r`).
+fn ray_on_circle(from: (f64, f64), u: (f64, f64), c: (f64, f64), r: f64) -> Option<(f64, f64)> {
+    let (fx, fy) = (from.0 - c.0, from.1 - c.1);
+    let k = fx * u.0 + fy * u.1;
+    let d = k * k - (fx * fx + fy * fy - r * r);
+    let t = -k + d.max(0.0).sqrt();
+    (d >= -1e-9 && t > 0.0).then(|| (from.0 + t * u.0, from.1 + t * u.1))
 }
 
 /// Where a projection starts.

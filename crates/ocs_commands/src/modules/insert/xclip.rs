@@ -21,7 +21,7 @@ use document::EntityType;
 use glam::DVec3;
 
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
-use crate::modules::insert::pdf_clip::PdfClipCommand;
+use crate::modules::insert::pdf_clip::{lwpolyline_world_points, PdfClipCommand};
 use crate::modules::layout::mview::MviewCommand;
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
@@ -327,13 +327,7 @@ impl CadCommand for XclipCommand {
     fn on_entity_pick(&mut self, _handle: Handle, _pt: DVec3) -> CmdResult {
         match self.picked.take() {
             Some(EntityType::LwPolyline(pl)) if pl.is_closed && pl.vertices.len() >= 3 => {
-                let z = pl.elevation;
-                self.new_boundary(
-                    pl.vertices
-                        .iter()
-                        .map(|v| DVec3::new(v.location.x, v.location.y, z))
-                        .collect(),
-                )
+                self.new_boundary(lwpolyline_world_points(&pl))
             }
             _ => CmdResult::ReportError("Invalid object selected.".to_string()),
         }

@@ -485,7 +485,16 @@
 /// v83 appends `TableOperation::CivilAlignmentCreateWithEquations` (an
 /// alignment with station equations, #5341). A v82 host cannot decode it,
 /// so a plugin that sends it declares v83.
-pub const API_VERSION: u32 = 83;
+///
+/// v84 appends `DialogControl::Sized` (wire tag 31) with `ControlWidth`: a
+/// column of controls at a fixed width or a share of the width its row has
+/// left (#5418). A v83 host cannot decode it, so a plugin that sends it
+/// declares v84.
+///
+/// v85 adds `row_colors` at the end of dialog and panel definitions and
+/// appends `DialogValue::RowAccent` (tag 14). Plugins sending list row
+/// accents declare v85 so older hosts never receive the new update.
+pub const API_VERSION: u32 = 85;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

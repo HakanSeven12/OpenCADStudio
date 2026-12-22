@@ -29,6 +29,8 @@ pub struct TrimCommand {
     pub implied_edges: bool,
     /// Live Shift state — Shift+click extends instead of trims (#336).
     pub shift: bool,
+    /// The plane the command cuts in (PROJMODE); world XY when plain.
+    pub frame: ProjectionFrame,
 }
 
 impl TrimCommand {
@@ -96,6 +98,7 @@ impl TrimCommand {
             selection_previous_quick: None,
             implied_edges: false,
             shift: false,
+            frame: ProjectionFrame::default(),
         };
 
         cmd.rebuild_geos();
@@ -387,50 +390,8 @@ impl CadCommand for TrimCommand {
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
-        // Consumed inputs return Some(NeedPoint) — None would be offered to
-        // the command a second time by the driver.
-        if let Some(result) = self.choose_mode(text) {
-            return Some(result);
-        }
-        let pick = matches!(self.mode, TrimMode::Pick);
-        match text.trim().to_uppercase().as_str() {
-            // Options apply at the main prompt only, but stay consumed in
-            // every step so "E"/"F"/"C" are never read as hex handles.
-            "T" | "CUTTING" | "B" | "BOUNDARY" | "F" | "FENCE" | "C" | "CROSSING" | "E"
-            | "EDGE" | "R" | "ERASE"
-                if !pick =>
-            {
-                Some(CmdResult::NeedPoint)
-            }
-            "E" | "EDGE" if self.quick => Some(CmdResult::ReportError(
-                "Invalid option keyword.".to_string(),
-            )),
-            "T" | "CUTTING" | "B" | "BOUNDARY" => {
-                self.selection_previous_quick = Some(self.quick);
-                self.quick = false;
-                self.edge_set.clear();
-                self.mode = TrimMode::SelectEdges;
-                Some(CmdResult::NeedPoint)
-            }
-            "F" | "FENCE" => {
-                self.mode = TrimMode::Fence(FencePick::fence());
-                Some(CmdResult::NeedPoint)
-            }
-            "C" | "CROSSING" => {
-                self.mode = TrimMode::CrossFirst;
-                Some(CmdResult::NeedPoint)
-            }
-            "E" | "EDGE" => {
-                self.implied_edges = !self.implied_edges;
-                self.rebuild_geos();
-                Some(CmdResult::NeedPoint)
-            }
-            "R" | "ERASE" => {
-                self.mode = TrimMode::Erase;
-                Some(CmdResult::NeedPoint)
-            }
-            _ => None,
-        }
+        let result = self.local_text_input(text)?;
+        Some(self.frame.result(result))
     }
 
     fn needs_entity_pick(&self) -> bool {
@@ -441,6 +402,230 @@ impl CadCommand for TrimCommand {
     }
 
     fn on_entity_pick(&mut self, handle: Handle, pt: DVec3) -> CmdResult {
+        let pt = self.frame.point(pt);
+        let result = self.local_entity_pick(handle, pt);
+        self.frame.result(result)
+    }
+
+    fn on_point(&mut self, pt: DVec3) -> CmdResult {
+        let pt = self.frame.point(pt);
+        let result = self.local_point(pt);
+        self.frame.result(result)
+    }
+
+    fn on_preview_wires(&mut self, pt: DVec3) -> Vec<WireModel> {
+        let pt = self.frame.point(pt);
+        let wires = self.local_preview_wires(pt);
+        self.frame.wires(wires)
+    }
+
+    fn on_enter(&mut self) -> CmdResult {
+        let result = self.local_enter();
+        self.frame.result(result)
+    }
+    fn on_escape(&mut self) -> CmdResult {
+        match std::mem::replace(&mut self.mode, TrimMode::Pick) {
+            TrimMode::Pick => CmdResult::Cancel,
+            TrimMode::SelectEdges => {
+                self.edge_set.clear();
+                if let Some(previous_quick) = self.selection_previous_quick.take() {
+                    self.quick = previous_quick;
+                }
+                self.rebuild_geos();
+                CmdResult::NeedPoint
+            }
+            _ => {
+                self.selection_previous_quick = None;
+                CmdResult::NeedPoint
+            }
+        }
+    }
+
+    fn drag_selection(&self) -> Option<&dyn crate::command::DragSelection> {
+        Some(self)
+    }
+
+    fn drag_selection_mut(&mut self) -> Option<&mut dyn crate::command::DragSelection> {
+        Some(self)
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn hover_entity(&self) -> Option<&dyn crate::command::HoverEntity> {
+        Some(self)
+    }
+
+    fn hover_entity_mut(&mut self) -> Option<&mut dyn crate::command::HoverEntity> {
+        Some(self)
+    }
+
+    fn document_feedback_mut(&mut self) -> Option<&mut dyn crate::command::DocumentFeedback> {
+        Some(self)
+    }
+
+    fn preview_extras(&self) -> Option<&dyn crate::command::PreviewExtras> {
+        Some(self)
+    }
+
+    fn preview_extras_mut(&mut self) -> Option<&mut dyn crate::command::PreviewExtras> {
+        Some(self)
+    }
+
+    fn modifier_keys_mut(&mut self) -> Option<&mut dyn crate::command::ModifierKeys> {
+        Some(self)
+    }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+
+    fn cursor_constraint(&self) -> Option<&dyn crate::command::CursorConstraint> {
+        (!self.frame.is_world()).then_some(self as &dyn crate::command::CursorConstraint)
+    }
+}
+
+impl crate::command::CursorConstraint for TrimCommand {
+    fn cursor_plane(&self) -> Option<(DVec3, DVec3)> {
+        self.frame.plane()
+    }
+}
+
+impl crate::command::PointStepDetails for TrimCommand {
+    fn wants_raw_point(&self) -> bool {
+        self.mode.picks_selection_path()
+    }
+}
+
+impl crate::command::ModifierKeys for TrimCommand {
+    fn set_shift(&mut self, shift: bool) {
+        self.shift = shift;
+    }
+}
+
+impl crate::command::PreviewExtras for TrimCommand {
+    fn persistent_preview_wires(&self) -> Vec<WireModel> {
+        self.frame.wires(self.local_persistent_preview_wires())
+    }
+}
+
+impl crate::command::DocumentFeedback for TrimCommand {
+    fn on_entity_replaced(&mut self, old: Handle, new_handles: &[document::Handle]) {
+        self.on_entities_replaced(&[(old, new_handles.to_vec())]);
+    }
+    fn on_entities_replaced(&mut self, replacements: &[(Handle, Vec<document::Handle>)]) {
+        if !replacements.is_empty() {
+            self.hover_cut_cache.clear();
+            self.hover_cut_order.clear();
+        }
+        let mut rebuild = false;
+        for (old, new_handles) in replacements {
+            let snapshot = Snapshot {
+                all: &mut self.all_entities,
+                index: &mut self.entity_index,
+                geos: &mut self.geos,
+                edge_set: &mut self.edge_set,
+                implied_edges: self.implied_edges,
+            };
+            rebuild |= apply_pending_replacement(snapshot, &mut self.pending, *old, new_handles);
+        }
+        if rebuild {
+            self.rebuild_geos();
+        } else if !replacements.is_empty() {
+            // Non-rebuilding replacement still mutates self.geos in place.
+            // The cached spatial indices must never point at old positions.
+            self.geo_spatial.get_mut().take();
+        }
+    }
+}
+
+impl crate::command::HoverEntity for TrimCommand {
+    fn on_hover_entity(&mut self, handle: Handle, pt: DVec3) -> Vec<WireModel> {
+        let pt = self.frame.point(pt);
+        let wires = self.local_hover_entity(handle, pt);
+        self.frame.wires(wires)
+    }
+}
+
+impl crate::command::EntityPickOptions for TrimCommand {
+    fn entity_pick_includes_fills(&self) -> bool {
+        matches!(self.mode, TrimMode::Pick)
+    }
+}
+
+impl crate::command::DragSelection for TrimCommand {
+    fn on_drag_selection(
+        &mut self,
+        fence: &[[f64; 2]],
+        window: Option<([f64; 2], [f64; 2])>,
+        crossing: bool,
+    ) -> Option<CmdResult> {
+        if fence.len() < 2 {
+            return None;
+        }
+        let window = window.map(|(min, max)| CrossingWindow { min, max });
+        if matches!(self.mode, TrimMode::SelectEdges) {
+            let handles = drag_selected_handles(
+                &self.all_entities,
+                &self.entity_index,
+                fence,
+                window,
+                crossing,
+            );
+            update_trim_edge_set(&mut self.edge_set, handles, self.shift);
+            return Some(CmdResult::NeedPoint);
+        }
+        if !matches!(self.mode, TrimMode::Pick) {
+            return None;
+        }
+        Some(self.fence_run(fence, window))
+    }
+    fn on_empty_pick(&mut self, pt: DVec3) -> Option<CmdResult> {
+        quick_fence_start(&mut self.mode, self.quick, self.frame.point(pt))
+    }
+    fn on_drag_selection_3d(
+        &mut self,
+        fence: &[DVec3],
+        window: Option<(DVec3, DVec3)>,
+        crossing: bool,
+        plane: crate::entities::transform::WorkingPlane,
+    ) -> Option<CmdResult> {
+        let flat: Vec<[f64; 2]> = fence
+            .iter()
+            .map(|point| self.frame.flat(*point, &plane))
+            .collect();
+        let window =
+            window.map(|(a, b)| (self.frame.flat(a, &plane), self.frame.flat(b, &plane)));
+        let result = self.on_drag_selection(&flat, window, crossing)?;
+        Some(self.frame.result(result))
+    }
+    fn accepts_drag_selection(&self) -> bool {
+        matches!(self.mode, TrimMode::Pick | TrimMode::SelectEdges)
+    }
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+
+/// The stretch of a ray or construction line that a pick at `t_click`
+/// removes (#5194): from the nearest cut below it (or `lower`, a ray's base)
+/// to the nearest cut above it. An end that runs to infinity is drawn as far
+/// as the line itself is (1e6 units), so the preview marks only that side.
+fn infinite_removed_span(ts: &[f64], t_click: f64, lower: f64, direction: Vector3) -> (f64, f64) {
+    let reach = 1.0e6 / direction.x.hypot(direction.y).hypot(direction.z).max(1e-12);
+    let below = ts.iter().copied().filter(|&t| t < t_click).fold(lower, f64::max);
+    let above = ts.iter().copied().filter(|&t| t > t_click).fold(f64::INFINITY, f64::min);
+    let low = if below.is_finite() { below } else { above.min(t_click) - reach };
+    let high = if above.is_finite() { above } else { low.max(t_click) + reach };
+    (low, high)
+}
+
+impl TrimCommand {
+    fn local_entity_pick(&mut self, handle: Handle, pt: DVec3) -> CmdResult {
         if handle.is_null() {
             return CmdResult::NeedPoint;
         }
@@ -539,7 +724,7 @@ impl CadCommand for TrimCommand {
         }
     }
 
-    fn on_point(&mut self, pt: DVec3) -> CmdResult {
+    fn local_point(&mut self, pt: DVec3) -> CmdResult {
         match &mut self.mode {
             TrimMode::Fence(pick) => {
                 pick.push([pt.x, pt.y]);
@@ -573,7 +758,7 @@ impl CadCommand for TrimCommand {
         }
     }
 
-    fn on_preview_wires(&mut self, pt: DVec3) -> Vec<WireModel> {
+    fn local_preview_wires(&mut self, pt: DVec3) -> Vec<WireModel> {
         match &self.mode {
             TrimMode::Fence(pick) | TrimMode::QuickFence(pick) if !pick.is_empty() => {
                 let mut out = vec![pick.preview([pt.x, pt.y], "trim_fence")];
@@ -614,7 +799,7 @@ impl CadCommand for TrimCommand {
         }
     }
 
-    fn on_enter(&mut self) -> CmdResult {
+    fn local_enter(&mut self) -> CmdResult {
         match std::mem::replace(&mut self.mode, TrimMode::Pick) {
             TrimMode::SelectEdges => {
                 self.selection_previous_quick = None;
@@ -631,126 +816,55 @@ impl CadCommand for TrimCommand {
             TrimMode::Pick => CmdResult::Cancel,
         }
     }
-    fn on_escape(&mut self) -> CmdResult {
-        match std::mem::replace(&mut self.mode, TrimMode::Pick) {
-            TrimMode::Pick => CmdResult::Cancel,
-            TrimMode::SelectEdges => {
+
+    fn local_text_input(&mut self, text: &str) -> Option<CmdResult> {
+        // Consumed inputs return Some(NeedPoint) — None would be offered to
+        // the command a second time by the driver.
+        if let Some(result) = self.choose_mode(text) {
+            return Some(result);
+        }
+        let pick = matches!(self.mode, TrimMode::Pick);
+        match text.trim().to_uppercase().as_str() {
+            // Options apply at the main prompt only, but stay consumed in
+            // every step so "E"/"F"/"C" are never read as hex handles.
+            "T" | "CUTTING" | "B" | "BOUNDARY" | "F" | "FENCE" | "C" | "CROSSING" | "E"
+            | "EDGE" | "R" | "ERASE"
+                if !pick =>
+            {
+                Some(CmdResult::NeedPoint)
+            }
+            "E" | "EDGE" if self.quick => Some(CmdResult::ReportError(
+                "Invalid option keyword.".to_string(),
+            )),
+            "T" | "CUTTING" | "B" | "BOUNDARY" => {
+                self.selection_previous_quick = Some(self.quick);
+                self.quick = false;
                 self.edge_set.clear();
-                if let Some(previous_quick) = self.selection_previous_quick.take() {
-                    self.quick = previous_quick;
-                }
+                self.mode = TrimMode::SelectEdges;
+                Some(CmdResult::NeedPoint)
+            }
+            "F" | "FENCE" => {
+                self.mode = TrimMode::Fence(FencePick::fence());
+                Some(CmdResult::NeedPoint)
+            }
+            "C" | "CROSSING" => {
+                self.mode = TrimMode::CrossFirst;
+                Some(CmdResult::NeedPoint)
+            }
+            "E" | "EDGE" => {
+                self.implied_edges = !self.implied_edges;
                 self.rebuild_geos();
-                CmdResult::NeedPoint
+                Some(CmdResult::NeedPoint)
             }
-            _ => {
-                self.selection_previous_quick = None;
-                CmdResult::NeedPoint
+            "R" | "ERASE" => {
+                self.mode = TrimMode::Erase;
+                Some(CmdResult::NeedPoint)
             }
+            _ => None,
         }
     }
 
-    fn drag_selection(&self) -> Option<&dyn crate::command::DragSelection> {
-        Some(self)
-    }
-
-    fn drag_selection_mut(&mut self) -> Option<&mut dyn crate::command::DragSelection> {
-        Some(self)
-    }
-
-    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
-        Some(self)
-    }
-
-    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
-        Some(self)
-    }
-
-    fn hover_entity(&self) -> Option<&dyn crate::command::HoverEntity> {
-        Some(self)
-    }
-
-    fn hover_entity_mut(&mut self) -> Option<&mut dyn crate::command::HoverEntity> {
-        Some(self)
-    }
-
-    fn document_feedback_mut(&mut self) -> Option<&mut dyn crate::command::DocumentFeedback> {
-        Some(self)
-    }
-
-    fn preview_extras(&self) -> Option<&dyn crate::command::PreviewExtras> {
-        Some(self)
-    }
-
-    fn preview_extras_mut(&mut self) -> Option<&mut dyn crate::command::PreviewExtras> {
-        Some(self)
-    }
-
-    fn modifier_keys_mut(&mut self) -> Option<&mut dyn crate::command::ModifierKeys> {
-        Some(self)
-    }
-
-    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
-        Some(self)
-    }
-}
-
-impl crate::command::PointStepDetails for TrimCommand {
-    fn wants_raw_point(&self) -> bool {
-        self.mode.picks_selection_path()
-    }
-}
-
-impl crate::command::ModifierKeys for TrimCommand {
-    fn set_shift(&mut self, shift: bool) {
-        self.shift = shift;
-    }
-}
-
-impl crate::command::PreviewExtras for TrimCommand {
-    fn persistent_preview_wires(&self) -> Vec<WireModel> {
-        if !matches!(self.mode, TrimMode::SelectEdges) {
-            return Vec::new();
-        }
-        self.edge_set
-            .iter()
-            .filter_map(|handle| self.entity_index.get(&self.all_entities, *handle))
-            .flat_map(|entity| trim_edge_glow(entity, false))
-            .collect()
-    }
-}
-
-impl crate::command::DocumentFeedback for TrimCommand {
-    fn on_entity_replaced(&mut self, old: Handle, new_handles: &[document::Handle]) {
-        self.on_entities_replaced(&[(old, new_handles.to_vec())]);
-    }
-    fn on_entities_replaced(&mut self, replacements: &[(Handle, Vec<document::Handle>)]) {
-        if !replacements.is_empty() {
-            self.hover_cut_cache.clear();
-            self.hover_cut_order.clear();
-        }
-        let mut rebuild = false;
-        for (old, new_handles) in replacements {
-            let snapshot = Snapshot {
-                all: &mut self.all_entities,
-                index: &mut self.entity_index,
-                geos: &mut self.geos,
-                edge_set: &mut self.edge_set,
-                implied_edges: self.implied_edges,
-            };
-            rebuild |= apply_pending_replacement(snapshot, &mut self.pending, *old, new_handles);
-        }
-        if rebuild {
-            self.rebuild_geos();
-        } else if !replacements.is_empty() {
-            // Non-rebuilding replacement still mutates self.geos in place.
-            // The cached spatial indices must never point at old positions.
-            self.geo_spatial.get_mut().take();
-        }
-    }
-}
-
-impl crate::command::HoverEntity for TrimCommand {
-    fn on_hover_entity(&mut self, handle: Handle, pt: DVec3) -> Vec<WireModel> {
+    fn local_hover_entity(&mut self, handle: Handle, pt: DVec3) -> Vec<WireModel> {
         match self.mode {
             TrimMode::SelectEdges => {
                 let mut out: Vec<WireModel> = self
@@ -1160,60 +1274,15 @@ impl crate::command::HoverEntity for TrimCommand {
         }
         hover_wires
     }
-}
 
-impl crate::command::EntityPickOptions for TrimCommand {
-    fn entity_pick_includes_fills(&self) -> bool {
-        matches!(self.mode, TrimMode::Pick)
-    }
-}
-
-impl crate::command::DragSelection for TrimCommand {
-    fn on_drag_selection(
-        &mut self,
-        fence: &[[f64; 2]],
-        window: Option<([f64; 2], [f64; 2])>,
-        crossing: bool,
-    ) -> Option<CmdResult> {
-        if fence.len() < 2 {
-            return None;
+    fn local_persistent_preview_wires(&self) -> Vec<WireModel> {
+        if !matches!(self.mode, TrimMode::SelectEdges) {
+            return Vec::new();
         }
-        let window = window.map(|(min, max)| CrossingWindow { min, max });
-        if matches!(self.mode, TrimMode::SelectEdges) {
-            let handles = drag_selected_handles(
-                &self.all_entities,
-                &self.entity_index,
-                fence,
-                window,
-                crossing,
-            );
-            update_trim_edge_set(&mut self.edge_set, handles, self.shift);
-            return Some(CmdResult::NeedPoint);
-        }
-        if !matches!(self.mode, TrimMode::Pick) {
-            return None;
-        }
-        Some(self.fence_run(fence, window))
+        self.edge_set
+            .iter()
+            .filter_map(|handle| self.entity_index.get(&self.all_entities, *handle))
+            .flat_map(|entity| trim_edge_glow(entity, false))
+            .collect()
     }
-    fn on_empty_pick(&mut self, pt: DVec3) -> Option<CmdResult> {
-        quick_fence_start(&mut self.mode, self.quick, pt)
-    }
-    fn accepts_drag_selection(&self) -> bool {
-        matches!(self.mode, TrimMode::Pick | TrimMode::SelectEdges)
-    }
-}
-
-// ══════════════════════════════════════════════════════════════════════════
-
-/// The stretch of a ray or construction line that a pick at `t_click`
-/// removes (#5194): from the nearest cut below it (or `lower`, a ray's base)
-/// to the nearest cut above it. An end that runs to infinity is drawn as far
-/// as the line itself is (1e6 units), so the preview marks only that side.
-fn infinite_removed_span(ts: &[f64], t_click: f64, lower: f64, direction: Vector3) -> (f64, f64) {
-    let reach = 1.0e6 / direction.x.hypot(direction.y).hypot(direction.z).max(1e-12);
-    let below = ts.iter().copied().filter(|&t| t < t_click).fold(lower, f64::max);
-    let above = ts.iter().copied().filter(|&t| t > t_click).fold(f64::INFINITY, f64::min);
-    let low = if below.is_finite() { below } else { above.min(t_click) - reach };
-    let high = if above.is_finite() { above } else { low.max(t_click) + reach };
-    (low, high)
 }

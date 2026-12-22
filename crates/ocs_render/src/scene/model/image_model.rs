@@ -127,6 +127,19 @@ pub struct ImageModel {
     /// Pixel alpha applies. A raster image whose transparency is off draws
     /// every pixel opaque in its stored colour.
     pub use_alpha: bool,
+    /// Where the texture of a zoomed-in raster image holds the whole picture
+    /// and the sharp region; `None` when the texture is the picture alone.
+    pub atlas: Option<AtlasLayout>,
+}
+
+/// The parts of a texture [`atlas_with_region`] makes: the whole picture on
+/// top, two padded edge rows, and the region below them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AtlasLayout {
+    /// The region in picture UV (min u, min v, max u, max v, y up).
+    r: [f64; 4],
+    whole: (usize, usize),
+    region: (usize, usize),
 }
 
 /// The colour adjustments an underlay's content is drawn with over
@@ -222,6 +235,7 @@ impl ImageModel {
             verts: quad_verts(&corners, &corners_low),
             pixelated: false,
             use_alpha: false,
+            atlas: None,
         })
     }
 
@@ -266,22 +280,6 @@ impl ImageModel {
         let corners_low = points.map(|(_, low)| low);
         let opacity = 1.0 - img.fade as f32 / 100.0;
 
-        // Visible region as textured triangles. When the entity carries a clip
-        // boundary this is the triangulated clip polygon (each pixel-space
-        // vertex mapped to world via u/v and to a texel UV), so the raster is
-        // painted only inside its boundary; otherwise it's the full quad.
-        let verts: Vec<ImageQuadVertex> = clip_triangles_px(img)
-            .iter()
-            .map(|&[px, py]| {
-                let (pos, pos_low) = point(px, py);
-                ImageQuadVertex {
-                    pos,
-                    uv: [(px / w) as f32, (1.0 - py / h) as f32],
-                    pos_low,
-                }
-            })
-            .collect();
-
         let decoded = resolve_image(&img.file_path)?;
         Some(Self {
             render_instance: None,
@@ -299,12 +297,53 @@ impl ImageModel {
             corners,
             corners_low,
             draw_depth: 0.0,
-            verts,
+            verts: Vec::new(),
             pixelated: true,
             use_alpha: img
                 .flags
                 .contains(document::entities::ImageDisplayFlags::TRANSPARENCY_ON),
-        })
+            atlas: None,
+        }
+        .reclipped(img))
+    }
+
+    /// This picture of `img` cut to the clip boundary `img` has now: the
+    /// visible region as textured triangles, the full quad when unclipped.
+    /// The pixels stay the shared ones, so a boundary being dragged reads no
+    /// file and uploads no texture. Only the clip may have changed since the
+    /// picture was drawn.
+    pub fn reclipped(&self, img: &document::entities::RasterImage) -> Self {
+        let (w, h) = (img.size.x, img.size.y);
+        let tris_uv: Vec<[f64; 2]> = clip_triangles_px(img)
+            .into_iter()
+            .map(|[px, py]| [px / w, py / h])
+            .collect();
+        let [o, c1, _, c3] =
+            std::array::from_fn(|i| super::super::split_sum(self.corners[i], self.corners_low[i]));
+        let (u, v) = (
+            [0, 1, 2].map(|i| c1[i] - o[i]),
+            [0, 1, 2].map(|i| c3[i] - o[i]),
+        );
+        let vertex = |[fu, fv]: [f64; 2], tex: [f32; 2]| {
+            let (pos, pos_low) =
+                super::super::split_f64([0, 1, 2].map(|i| o[i] + u[i] * fu + v[i] * fv));
+            ImageQuadVertex {
+                pos,
+                uv: tex,
+                pos_low,
+            }
+        };
+        let verts = match &self.atlas {
+            Some(layout) => layout.triangles(&tris_uv, &vertex),
+            None => tris_uv
+                .iter()
+                .map(|&p| vertex(p, [p[0] as f32, (1.0 - p[1]) as f32]))
+                .collect(),
+        };
+        Self {
+            verts,
+            ..self.clone()
+        }
     }
 }
 
@@ -494,41 +533,22 @@ impl ImageModel {
             base.height as usize,
             IMAGE_BACKDROP_SIDE,
         );
-        let (w, h) = (img.size.x, img.size.y);
-        let tris_uv: Vec<[f64; 2]> = clip_triangles_px(img)
-            .into_iter()
-            .map(|[px, py]| [px / w, py / h])
-            .collect();
-        // Placed as `from_raster_image` places its triangles.
-        let [o, c1, _, c3] =
-            std::array::from_fn(|i| super::super::split_sum(base.corners[i], base.corners_low[i]));
-        let (u, v) = (
-            [0, 1, 2].map(|i| c1[i] - o[i]),
-            [0, 1, 2].map(|i| c3[i] - o[i]),
-        );
-        let vertex = |[fu, fv]: [f64; 2], tex: [f32; 2]| {
-            let (pos, pos_low) =
-                super::super::split_f64([0, 1, 2].map(|i| o[i] + u[i] * fu + v[i] * fv));
-            ImageQuadVertex {
-                pos,
-                uv: tex,
-                pos_low,
-            }
-        };
-        let (pixels, width, height, verts) = atlas_with_region(
-            (&backdrop, bw, bh),
-            (&sharp_pixels, sharp.width as usize, sharp.height as usize),
+        let layout = AtlasLayout {
             r,
-            &tris_uv,
-            &vertex,
-        );
-        Some(Self {
-            pixels,
-            width,
-            height,
-            verts,
-            ..base.clone()
-        })
+            whole: (bw, bh),
+            region: (sharp.width as usize, sharp.height as usize),
+        };
+        let (pixels, width, height) = layout.texture(&backdrop, &sharp_pixels);
+        Some(
+            Self {
+                pixels,
+                width,
+                height,
+                atlas: Some(layout),
+                ..base.clone()
+            }
+            .reclipped(img),
+        )
     }
 }
 
@@ -868,6 +888,7 @@ impl ImageModel {
             verts,
             pixelated: false,
             use_alpha: true,
+            atlas: None,
         }, sharpened))
     }
 }
@@ -975,62 +996,92 @@ fn atlas_with_region(
 ) -> (Arc<Vec<u8>>, u32, u32, Vec<ImageQuadVertex>) {
     let (pixels, fw, fh) = whole_raster;
     let (sharp_pixels, rw, rh) = region_raster;
-    let (w, h) = (fw.max(rw), fh + 2 + rh);
-    let mut atlas = vec![0u8; w * h * 4];
-    let mut write_row = |row: usize, data: &[u8]| {
-        let padded = &mut atlas[row * w * 4..][..w * 4];
-        padded[..data.len()].copy_from_slice(data);
-        if data.len() < padded.len() {
-            padded[data.len()..][..4].copy_from_slice(&data[data.len() - 4..]);
-        }
+    let layout = AtlasLayout {
+        r,
+        whole: (fw, fh),
+        region: (rw, rh),
     };
-    for y in 0..=fh {
-        let src = y.min(fh - 1) * fw * 4;
-        write_row(y, &pixels[src..][..fw * 4]);
+    let (atlas, w, h) = layout.texture(pixels, sharp_pixels);
+    (atlas, w, h, layout.triangles(tris_uv, vertex))
+}
+
+impl AtlasLayout {
+    fn size(&self) -> (usize, usize) {
+        let ((fw, fh), (rw, rh)) = (self.whole, self.region);
+        (fw.max(rw), fh + 2 + rh)
     }
-    for y in 0..=rh {
-        let src = y.saturating_sub(1) * rw * 4;
-        write_row(fh + 1 + y, &sharp_pixels[src..][..rw * 4]);
-    }
-    let (wf, hf) = (w as f64, h as f64);
-    let whole = |p: [f64; 2]| {
-        [
-            (p[0] * fw as f64 / wf) as f32,
-            ((1.0 - p[1]) * fh as f64 / hf) as f32,
-        ]
-    };
-    let inside = |p: [f64; 2]| {
-        let x = (p[0] - r[0]) / (r[2] - r[0]);
-        let y = (p[1] - r[1]) / (r[3] - r[1]);
-        [
-            (x * rw as f64 / wf) as f32,
-            ((fh + 2) as f64 + (1.0 - y) * rh as f64) as f32 / hf as f32,
-        ]
-    };
-    let rect_ccw = |x0: f64, y0: f64, x1: f64, y1: f64| [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
-    let outside = [
-        rect_ccw(-1.0, -1.0, r[0], 2.0),
-        rect_ccw(r[2], -1.0, 2.0, 2.0),
-        rect_ccw(r[0], -1.0, r[2], r[1]),
-        rect_ccw(r[0], r[3], r[2], 2.0),
-    ];
-    let region_rect = rect_ccw(r[0], r[1], r[2], r[3]);
-    let mut verts = Vec::new();
-    for tri in tris_uv.chunks_exact(3) {
-        let mut fan = |clip: &[[f64; 2]], tex: &dyn Fn([f64; 2]) -> [f32; 2]| {
-            let poly = super::pdf_vector::clip_to_convex(tri, clip);
-            for k in 1..poly.len().saturating_sub(1) {
-                for p in [poly[0], poly[k], poly[k + 1]] {
-                    verts.push(vertex(p, tex(p)));
-                }
+
+    /// The texture and its size, from the pixels of the two parts.
+    fn texture(&self, pixels: &[u8], sharp_pixels: &[u8]) -> (Arc<Vec<u8>>, u32, u32) {
+        let ((fw, fh), (rw, rh)) = (self.whole, self.region);
+        let (w, h) = self.size();
+        let mut atlas = vec![0u8; w * h * 4];
+        let mut write_row = |row: usize, data: &[u8]| {
+            let padded = &mut atlas[row * w * 4..][..w * 4];
+            padded[..data.len()].copy_from_slice(data);
+            if data.len() < padded.len() {
+                padded[data.len()..][..4].copy_from_slice(&data[data.len() - 4..]);
             }
         };
-        for strip in &outside {
-            fan(strip, &whole);
+        for y in 0..=fh {
+            let src = y.min(fh - 1) * fw * 4;
+            write_row(y, &pixels[src..][..fw * 4]);
         }
-        fan(&region_rect, &inside);
+        for y in 0..=rh {
+            let src = y.saturating_sub(1) * rw * 4;
+            write_row(fh + 1 + y, &sharp_pixels[src..][..rw * 4]);
+        }
+        (Arc::new(atlas), w as u32, h as u32)
     }
-    (Arc::new(atlas), w as u32, h as u32, verts)
+
+    /// The triangles `tris_uv` cut so that each part draws only its own.
+    fn triangles(
+        &self,
+        tris_uv: &[[f64; 2]],
+        vertex: &dyn Fn([f64; 2], [f32; 2]) -> ImageQuadVertex,
+    ) -> Vec<ImageQuadVertex> {
+        let ((fw, fh), (rw, rh), r) = (self.whole, self.region, self.r);
+        let (w, h) = self.size();
+        let (wf, hf) = (w as f64, h as f64);
+        let whole = |p: [f64; 2]| {
+            [
+                (p[0] * fw as f64 / wf) as f32,
+                ((1.0 - p[1]) * fh as f64 / hf) as f32,
+            ]
+        };
+        let inside = |p: [f64; 2]| {
+            let x = (p[0] - r[0]) / (r[2] - r[0]);
+            let y = (p[1] - r[1]) / (r[3] - r[1]);
+            [
+                (x * rw as f64 / wf) as f32,
+                ((fh + 2) as f64 + (1.0 - y) * rh as f64) as f32 / hf as f32,
+            ]
+        };
+        let rect_ccw = |x0: f64, y0: f64, x1: f64, y1: f64| [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+        let outside = [
+            rect_ccw(-1.0, -1.0, r[0], 2.0),
+            rect_ccw(r[2], -1.0, 2.0, 2.0),
+            rect_ccw(r[0], -1.0, r[2], r[1]),
+            rect_ccw(r[0], r[3], r[2], 2.0),
+        ];
+        let region_rect = rect_ccw(r[0], r[1], r[2], r[3]);
+        let mut verts = Vec::new();
+        for tri in tris_uv.chunks_exact(3) {
+            let mut fan = |clip: &[[f64; 2]], tex: &dyn Fn([f64; 2]) -> [f32; 2]| {
+                let poly = super::pdf_vector::clip_to_convex(tri, clip);
+                for k in 1..poly.len().saturating_sub(1) {
+                    for p in [poly[0], poly[k], poly[k + 1]] {
+                        verts.push(vertex(p, tex(p)));
+                    }
+                }
+            };
+            for strip in &outside {
+                fan(strip, &whole);
+            }
+            fan(&region_rect, &inside);
+        }
+        verts
+    }
 }
 
 /// Visible region of an underlay page as triangles in page UV (0..1, y up):
@@ -1233,6 +1284,7 @@ impl ImageModel {
                 verts,
                 pixelated: false,
                 use_alpha: true,
+                atlas: None,
             },
             sharpened,
         ))

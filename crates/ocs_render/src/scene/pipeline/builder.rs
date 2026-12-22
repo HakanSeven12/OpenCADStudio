@@ -191,7 +191,7 @@ impl Pipeline {
             0,
             bytemuck::cast_slice(&[1.0_f32, 0.0, 0.0, 0.0]),
         );
-        let mesh_depth_texture = create_mesh_depth_texture(device, Size::new(1, 1));
+        let mesh_depth_texture = create_mesh_depth_texture(device, Size::new(1, 1), false);
         let mesh_depth_view =
             mesh_depth_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let mut frame_views = FrameViews {
@@ -2286,6 +2286,7 @@ impl Pipeline {
             mesh_depth_texture,
             mesh_depth_view,
             meshes_hide_2d: true,
+            mesh_depth_copy: false,
             mesh_occluder_pipeline,
             mesh_plain_occluder_pipeline,
             background_texture,
@@ -2403,6 +2404,7 @@ impl Pipeline {
             cached_image_source: None,
             cached_point_cloud_source: None,
             cached_text_source: None,
+            cached_block_text_key: (0, 0),
             cached_annotation_highlight_source: None,
             cached_selected_annotation_source: None,
             cached_selected_extra: None,
@@ -2436,7 +2438,7 @@ impl Pipeline {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         wires: &[wire_gpu::BlockRef<'_>],
-        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
         block_geometry: &mut wire_gpu::BlockGeometryCache,
     ) -> Vec<BlockWireGpu> {
         BlockWireGpu::from_wires(
@@ -2459,7 +2461,7 @@ impl Pipeline {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         wires: &[WireModel],
-        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
     ) -> Vec<CircleGpu> {
         let mut instances: Vec<CircleInstance> = Vec::new();
         let mut unused_ellipses = Vec::new();
@@ -2513,7 +2515,7 @@ impl Pipeline {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         wires: &[WireModel],
-        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
     ) -> Vec<EllipseGpu> {
         let mut instances: Vec<EllipseInstance> = Vec::new();
         let mut unused_circles = Vec::new();
@@ -2565,7 +2567,7 @@ impl Pipeline {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         wires: &[wire_gpu::BlockRef<'_>],
-        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
         block_geometry: &mut wire_gpu::BlockGeometryCache,
     ) -> (Vec<BlockWireGpu>, Option<wire_gpu::BlockTracking>) {
         BlockWireGpu::from_wires_tracked(

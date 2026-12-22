@@ -2018,7 +2018,7 @@ impl Scene {
         annotation_scale_handle: Option<Handle>,
         viewport: Option<Handle>,
         hatch_bg: [f32; 4],
-        depth_map: &HashMap<u64, [f32; 2]>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
         tint_selected: bool,
     ) -> (Option<HatchModel>, HatchModel) {
         let contextual = self.session.document.get_entity(handle).map(|entity| {

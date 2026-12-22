@@ -1399,24 +1399,42 @@ fn trailing_letter_gap(atom: &LayoutAtom, entity_h: f32, base_wf: f32, base_font
     })
 }
 
+/// Whether `atom` draws with an SHX stroke font file.
+fn draws_with_shx(atom: &LayoutAtom, base_font: &str) -> bool {
+    match Face::resolve(&resolve_font(&atom.state, base_font)) {
+        Face::Shx { .. } => true,
+        Face::WithBig { primary, .. } => matches!(*primary, Face::Shx { .. }),
+        _ => false,
+    }
+}
+
 /// The side bearings a TrueType line drops at its ends: the first glyph's
 /// left bearing and the last glyph's right bearing. An MTEXT line spans its
 /// ink (measured: the box of an `o` runs from bowl to bowl, and a centred or
 /// right-aligned line puts that ink on the anchor), so positive bearings are
 /// dropped; negative ones and stroke fonts keep their pen extent.
+///
+/// `shx_too` drops an SHX font's bearings as well, for the test of whether a
+/// word fits its line (see `wrap_paragraph`).
 fn side_bearing(
     atom: &LayoutAtom,
     entity_h: f32,
     base_wf: f32,
     base_font: &str,
     trailing: bool,
+    shx_too: bool,
 ) -> f32 {
     let AtomKind::Word(text) = &atom.kind else {
         return 0.0;
     };
     let font_name = resolve_font(&atom.state, base_font);
     let face = Face::resolve(&font_name);
-    if face.ttf_family().is_none() {
+    let shx = match &face {
+        Face::Shx { .. } => true,
+        Face::WithBig { primary, .. } => matches!(**primary, Face::Shx { .. }),
+        _ => false,
+    };
+    if face.ttf_family().is_none() && !(shx_too && shx) {
         return 0.0;
     }
     let mut chars = text.chars().filter(|c| *c != LRM);
@@ -1581,8 +1599,8 @@ pub fn wrap_paragraph(
     let ink = |atom: &LayoutAtom| {
         atom_width(atom, entity_h, base_wf, base_font)
             - trailing_letter_gap(atom, entity_h, base_wf, base_font)
-            - side_bearing(atom, entity_h, base_wf, base_font, false)
-            - side_bearing(atom, entity_h, base_wf, base_font, true)
+            - side_bearing(atom, entity_h, base_wf, base_font, false, true)
+            - side_bearing(atom, entity_h, base_wf, base_font, true, true)
     };
     let full_w = line_max_w(1);
     let atoms: Vec<LayoutAtom> = atoms
@@ -1640,13 +1658,23 @@ pub fn wrap_paragraph(
                 // A word fits when its ink does: the letter spacing after its
                 // last glyph may run past the edge, and so may the bearings a
                 // TrueType line drops at its ends (the line is laid out on its
-                // ink, see `side_bearing`).
+                // ink, see `side_bearing`). An SHX word counts its own ink
+                // from where its pen starts, the text before it at full
+                // advance (measured with romans.shx: CODE BOOK, COAL TAR and
+                // ABCD EFGH stay on one line down to 104 + 79, 99 + 51 and
+                // 102 + 72 font units, where their full advances are 190, 154
+                // and 182).
+                let leading = if draws_with_shx(&atom, base_font) {
+                    side_bearing(&atom, entity_h, base_wf, base_font, false, true)
+                } else {
+                    cur.first().map_or(0.0, |first| {
+                        side_bearing(first, entity_h, base_wf, base_font, false, false)
+                    })
+                };
                 let ink_w = w
                     - trailing_letter_gap(&atom, entity_h, base_wf, base_font)
-                    - side_bearing(&atom, entity_h, base_wf, base_font, true)
-                    - cur.first().map_or(0.0, |first| {
-                        side_bearing(first, entity_h, base_wf, base_font, false)
-                    });
+                    - side_bearing(&atom, entity_h, base_wf, base_font, true, true)
+                    - leading;
                 if has_content && cur_w + ink_w > max_w && !after_align_tab {
                     let word = cur.split_off(word_start);
                     while matches!(cur.last().map(|a| &a.kind), Some(AtomKind::Space)) {
@@ -2762,7 +2790,7 @@ pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
             let visible = &sub.atoms[..visible_atoms];
             let bearing = |atom: Option<&LayoutAtom>, trailing| {
                 atom.map_or(0.0, |atom| {
-                    side_bearing(atom, entity_h, base_wf, &base_font_name, trailing)
+                    side_bearing(atom, entity_h, base_wf, &base_font_name, trailing, false)
                 })
             };
             (
@@ -4211,6 +4239,82 @@ mod v_anchor_tests {
         assert_eq!(reorder("العرض 25 mm"), " 25 العرضmm");
         // Without right-to-left words nothing moves.
         assert_eq!(reorder("width 25 - 30 mm"), "width 25 - 30 mm");
+    }
+
+    /// An SHX word fits its line on its own ink, from where its pen starts:
+    /// the text before it counts at full advance, the word without its two
+    /// bearings. A synthetic font, cap height 8: `A` advances 8 and inks 2 to
+    /// 6, `B` advances 8 and inks 0 to 6, a space advances 6. At height 8 the
+    /// second word of `AAAA AAAA` starts at 38 and inks 28 (66 in all);
+    /// `BBBB AAAA` too (66, though its line inks 68); `AAAA BBBB` needs 38 +
+    /// 30 = 68 (though its line inks 66).
+    #[test]
+    fn an_shx_word_fits_its_line_on_its_own_ink() {
+        use crate::entities::text_support::{
+            layout_mtext, resolve_text_style, MTextRenderOpts, MTextVAnchor,
+        };
+        // AutoCAD-86 shapes 1.0: shape 0 holds the name and the cap height
+        // (above 8, below 2, horizontal); each glyph is a name byte, pen
+        // codes (1 down, 2 up), moves (high nibble length, low nibble
+        // direction, 0 = east) and 0.
+        let head: Vec<u8> = [b"BEAR\x00".as_slice(), &[8, 2, 0]].concat();
+        let space: &[u8] = &[0x00, 0x02, 0x60, 0x00];
+        let a: &[u8] = &[0x00, 0x02, 0x20, 0x01, 0x40, 0x02, 0x20, 0x00];
+        let b: &[u8] = &[0x00, 0x60, 0x02, 0x20, 0x00];
+        let shapes = [
+            (0u16, head.as_slice()),
+            (b' ' as u16, space),
+            (b'A' as u16, a),
+            (b'B' as u16, b),
+        ];
+        let mut font = b"AutoCAD-86 shapes 1.0\r\n\x1a".to_vec();
+        font.extend_from_slice(&0u16.to_le_bytes());
+        font.extend_from_slice(&(b'B' as u16).to_le_bytes());
+        font.extend_from_slice(&(shapes.len() as u16).to_le_bytes());
+        for (code, data) in shapes {
+            font.extend_from_slice(&code.to_le_bytes());
+            font.extend_from_slice(&(data.len() as u16).to_le_bytes());
+        }
+        for (_, data) in shapes {
+            font.extend_from_slice(data);
+        }
+        let dir = std::env::temp_dir().join(format!("ocs-shx-ink-wrap-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("bear.shx"), &font).unwrap();
+        let mut doc = document::Document::new();
+        doc.source_path = Some(dir.join("drawing.dwg").to_string_lossy().into_owned());
+        let mut style = document::tables::TextStyle::new("BEAR");
+        style.font_file = "bear.shx".into();
+        doc.text_styles.add(style).unwrap();
+        let style = resolve_text_style("BEAR", &doc);
+        assert!(style.font_name.contains("bear.shx"), "{}", style.font_name);
+        let lines = |value: &str, rect_w: f32| {
+            layout_mtext(&MTextRenderOpts {
+                layer_color: None,
+                columns: Default::default(),
+                value,
+                insertion: [0.0, 0.0, 0.0],
+                height: 8.0,
+                rect_w,
+                rotation: 0.0,
+                style: &style,
+                attach_h_anchor: 0.0,
+                v_anchor: MTextVAnchor::Top,
+                line_spacing_factor: 1.0,
+                exact_line_spacing: false,
+                rectangle_height: 0.0,
+                vertical_text: false,
+                want_glyph_boxes: false,
+                break_long_words: false,
+            })
+            .line_count
+        };
+        assert_eq!(lines("AAAA AAAA", 71.0), 1, "the full advances fit");
+        assert_eq!(lines("AAAA AAAA", 67.0), 1, "the word's ink fits");
+        assert_eq!(lines("AAAA AAAA", 65.0), 2, "the word's ink does not fit");
+        assert_eq!(lines("BBBB AAAA", 67.0), 1, "the first word keeps its bearing");
+        assert_eq!(lines("AAAA BBBB", 67.0), 2, "the second word inks from its pen");
+        assert_eq!(lines("AAAA BBBB", 68.5), 1);
     }
 
     /// A width up to a tenth of the text height does not wrap: the title

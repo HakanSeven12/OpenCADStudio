@@ -933,6 +933,7 @@ Type a name to read it and be prompted for a new value (`OSMODE <4133>`). A dash
 | `ORTHOMODE` | 0 (Off) | Boolean Read/Write | Constrains cursor movement strictly to horizontal and vertical axes (F8 toggle). Tip: Hold Shift temporarily while drawing to invert Ortho mode on the fly. |
 | `OSMODE` | 4133 | Bitmask Read/Write | Sets running Object Snap (Osnap) modes using bitcode sum (1=Endpoint, 2=Midpoint, 4=Center, 8=Node, 16=Quadrant, 32=Intersection, 64=Insertion, 128=Perpendicular, 256=Tangent, 512=Nearest, 1024=Apparent, 2048=Extension, 4096=Parallel). Tip: Add 16384 to suppress running osnaps without losing your configured bitmask. 0 turns all osnaps off. |
 | `OSNAPZ` | — | — | — |
+| `PROJMODE` | 1 | Integer Read/Write | The plane TRIM and EXTEND cut and extend in: 0 or 1=the current UCS, 2=the current view. With 2, or with a UCS aligned to the view (UCS View), objects at different depths are trimmed where they cross on screen. A UCS seen edge-on uses the view as with 2. |
 | `PDFFRAME` | 1 | Integer Read/Write | Controls underlay boundary frame display for attached PDF documents (0=hidden, 1=plotted, 2=visible but not plotted). Tip: Set to 2 to work with attached PDF underlays without visible rectangular plot borders. |
 | `PDFIMPORTFILTER` | — | — | — |
 | `PDFIMPORTIMAGEPATH` | — | — | — |

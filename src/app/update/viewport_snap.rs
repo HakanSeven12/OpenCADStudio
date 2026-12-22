@@ -520,7 +520,7 @@ impl OpenCADStudio {
     /// The object snap Tab and Shift+Tab step from, and the pointer (canvas
     /// pixels). `None` when they keep their dynamic-input job: a value or
     /// an option is typed, or no object snap shows.
-    fn snap_to_cycle(&self) -> Option<(SnapResult, Point)> {
+    pub(in crate::app) fn snap_to_cycle(&self) -> Option<(SnapResult, Point)> {
         let i = self.active_tab;
         let typed = !self.command_line.input.is_empty()
             || self.tabs[i].dyn_fields.iter().any(|field| field.locked());

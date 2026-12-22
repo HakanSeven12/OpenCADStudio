@@ -601,7 +601,8 @@ impl CadCommand for ExtrimCommand {
             out.push(preview_wire(boundary_pts, WireModel::SELECTED, "extrim_boundary").into_halo(WireModel::SELECTED));
         }
         if removed.len() >= 2 {
-            out.push(preview_wire(removed, WireModel::REMOVE, "extrim_remove").into_halo(WireModel::REMOVE));
+            let color = WireModel::remove();
+            out.push(preview_wire(removed, color, "extrim_remove").into_halo(color));
         }
         out
     }

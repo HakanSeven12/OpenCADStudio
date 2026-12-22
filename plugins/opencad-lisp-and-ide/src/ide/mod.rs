@@ -279,7 +279,11 @@ impl IdeSettings {
                 | "getint" | "getreal" | "getkword" | "initget" | "polar" | "inters" | "distance"
                 | "angle" | "trans" | "boole" | "logand" | "logior" | "lsh" | "boundp" | "type"
                 | "cvunit" | "acad_colordlg" | "acad_strlsort" | "menucmd" | "graphscr" | "textscr"
-                | "redraw" | "vports" | "ver" | "vl-version"
+                | "redraw" | "vports" | "setview" | "getcname" | "findtrustedfile"
+                | "getpropertyvalue" | "setpropertyvalue" | "ispropertyreadonly" | "dumpallproperties"
+                | "menugroup" | "setfunhelp" | "help" | "acad_helpdlg"
+                | "alloc" | "expand" | "mem" | "vmon" | "ads" | "arxload" | "arxunload"
+                | "ver" | "vl-version"
         ) {
             return true;
         }

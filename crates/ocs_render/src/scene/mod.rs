@@ -45,6 +45,7 @@ pub mod linetype_service;
 pub mod model;
 pub mod pick;
 pub mod pipeline;
+pub mod plot_edges;
 pub mod raster_reseed;
 pub mod raster_scale;
 pub mod reaper;
@@ -53,6 +54,7 @@ pub mod clip_boundary;
 pub mod section_cull;
 pub mod sub_select;
 pub mod composite_surface;
+pub mod surface_explorer;
 pub mod surface_intersect;
 pub mod grading;
 pub mod surface_tie;
@@ -138,6 +140,7 @@ pub use entity::CreateBlockOptions;
 mod group_layer;
 mod named_selections;
 mod reveal;
+pub mod slot_table;
 pub use named_selections::{NamedSelectionRecall, NamedSelectionVisibility};
 /// The one grip a whole picked group shows (GROUPDISPLAYMODE 1 and 2), at
 /// the centre of its extents: each member carries it, so dragging it moves
@@ -1065,7 +1068,7 @@ fn wire_bakes_background(wire: &WireModel) -> bool {
 /// drawing (#2164).
 fn drop_stale_text(
     scene: &Scene,
-    memo: &mut HashMap<Handle, MemoRun>,
+    memo: &mut slot_table::MemoRuns,
     cell: &std::cell::Cell<u64>,
 ) {
     let now = crate::scene::text::sdf_atlas::generation();
@@ -1084,7 +1087,7 @@ fn drop_stale_text(
 /// annotation geometry (complex-linetype users among them), not every entity.
 fn drop_stale_complex_lt(
     scene: &Scene,
-    memo: &mut HashMap<Handle, MemoRun>,
+    memo: &mut slot_table::MemoRuns,
     cell: &std::cell::Cell<u64>,
 ) {
     let now = scene.viewport_complex_lt_guard();
@@ -1121,9 +1124,9 @@ fn drop_stale_complex_lt(
 #[derive(Clone, Default)]
 #[cfg_attr(test, derive(PartialEq))]
 struct DependencyTargets {
-    own: HashSet<Handle>,
-    render_only: HashSet<Handle>,
-    source_only: HashSet<Handle>,
+    own: slot_table::SlotSet<Handle>,
+    render_only: slot_table::SlotSet<Handle>,
+    source_only: slot_table::SlotSet<Handle>,
     /// Render handles reached through a block definition (INSERTs and other
     /// block users), as opposed to entities that carry the name themselves.
     block_users: HashSet<Handle>,
@@ -1167,11 +1170,11 @@ impl DependencyTargets {
     }
 
     fn renders(&self) -> impl Iterator<Item = Handle> + '_ {
-        self.own.iter().chain(&self.render_only).copied()
+        self.own.iter().chain(self.render_only.iter())
     }
 
     fn sources(&self) -> impl Iterator<Item = Handle> + '_ {
-        self.own.iter().chain(&self.source_only).copied()
+        self.own.iter().chain(self.source_only.iter())
     }
 
     fn has_renders(&self) -> bool {
@@ -1192,13 +1195,13 @@ impl DependencyTargets {
     }
 
     fn extend_from(&mut self, other: &DependencyTargets) {
-        for &handle in &other.own {
+        for handle in other.own.iter() {
             self.insert_own(handle);
         }
-        for &handle in &other.render_only {
+        for handle in other.render_only.iter() {
             self.insert_render(handle);
         }
-        for &handle in &other.source_only {
+        for handle in other.source_only.iter() {
             self.insert_source(handle);
         }
         self.block_users.extend(other.block_users.iter().copied());
@@ -1284,7 +1287,7 @@ struct SceneDependencyIndex {
     ///
     /// [`WireStyle::follows_scale`]: crate::display::wire_model::WireStyle::follows_scale
     annotation_whole_wires: DependencyTargets,
-    signatures: HashMap<Handle, u64>,
+    signatures: slot_table::SlotTable<Handle, u64>,
     /// Block name (normalised) → the layout entities that draw it, nested
     /// references included.
     block_roots: HashMap<String, HashSet<Handle>>,
@@ -1549,10 +1552,10 @@ pub struct ResidentWireLayout {
     /// remains here with no range so grip commit can restore it in place.
     order: Vec<Handle>,
     /// Flat wire range `(start, len)` for each currently visible entity.
-    ranges: HashMap<Handle, (u32, u32)>,
+    ranges: slot_table::RunRanges,
     /// Blanked ranges retained in the flat Vec. Undo/Redo and grip hide/show can
     /// restore a same-shaped entity in place without shifting every later run.
-    vacant: HashMap<Handle, (u32, u32)>,
+    vacant: slot_table::RunRanges,
     /// Number of blank WireModel slots currently retained. Excessive waste
     /// triggers the normal full-build compaction fallback.
     tombstoned_wires: usize,
@@ -1609,7 +1612,7 @@ pub struct MemoBacking {
 /// sheet set) and re-tessellated them on the first build after it.
 #[derive(Clone)]
 pub struct ParkedMemo {
-    memo: HashMap<Handle, MemoRun>,
+    memo: slot_table::MemoRuns,
     backing: MemoBacking,
     /// The content generation of the backing set when parked; its `InSet`
     /// runs are read back only from that very content.
@@ -1732,7 +1735,7 @@ pub struct PreparedOpenGeometry {
     /// Loader-computed spatial entity index, re-stamped by the receiving scene.
     pub entity_index: Option<EntityIndex>,
     /// Loader tessellations and their guard; a state mismatch clears the memo.
-    pub tess_memo: HashMap<Handle, MemoRun>,
+    pub tess_memo: slot_table::MemoRuns,
     pub tess_memo_backing: MemoBacking,
     pub tess_guard: u64,
     pub tess_guard_parts: Option<(u64, u64, u64)>,
@@ -2262,40 +2265,54 @@ fn draw_depth_entry(order: &[DrawDepthEntry], handle: u64) -> Option<&DrawDepthE
 }
 
 /// The block whose order holds `handle`'s entry, removed entities' tombstones
-/// included: the one `owners` lists, or else model space when its order has
-/// the entity at its own key.
+/// included: the one `owners` lists, or else the cache's home block when its
+/// order has the entity at its own key.
 fn draw_depth_owner(
-    owners: &HashMap<u64, Handle>,
+    owners: &slot_table::DrawDepthOwners,
     blocks: &HashMap<Handle, Vec<DrawDepthEntry>>,
-    model: Handle,
+    home: Handle,
     handle: u64,
 ) -> Option<Handle> {
     owners.get(&handle).copied().or_else(|| {
         blocks
-            .get(&model)
+            .get(&home)
             .and_then(|order| draw_depth_entry_at_own_key(order, handle))
-            .map(|_| model)
+            .map(|_| home)
     })
 }
 
 /// Whether [`draw_depth_owner`] needs an `owners` entry to find `entry` in
 /// `block`'s order.
-fn draw_depth_owner_listed(block: Handle, model: Handle, entry: &DrawDepthEntry) -> bool {
-    block != model || entry.effective != entry.handle
+fn draw_depth_owner_listed(block: Handle, home: Handle, entry: &DrawDepthEntry) -> bool {
+    block != home || entry.effective != entry.handle
+}
+
+/// The block whose entities [`draw_depth_owner`] finds without an `owners`
+/// entry: the one with the most of them. That is model space in most
+/// drawings, but a drawing laid out on a sheet or in one large block holds
+/// nearly all of its entities there instead (#4429).
+fn draw_depth_home<V>(blocks: &HashMap<Handle, Vec<V>>, model: Handle) -> Handle {
+    blocks
+        .iter()
+        .max_by_key(|(block, order)| (order.len(), **block == model, block.value()))
+        .map_or(model, |(block, _)| *block)
 }
 
 #[derive(Clone)]
 pub struct DrawDepthCache {
     epoch: u64,
-    depths: Arc<HashMap<u64, [f32; 2]>>,
+    depths: Arc<crate::scene::slot_table::DrawDepthMap>,
     /// Per-block stable order labels, including deleted tombstones retained for
     /// symmetric Undo/Redo.
     blocks: HashMap<Handle, Vec<DrawDepthEntry>>,
     /// Reverse owner lookup retained across removal for tombstone restoration.
     /// Only the entries [`draw_depth_owner`] cannot find on their own are
-    /// listed: an entity of model space at its own key, nearly every entity
-    /// of a large drawing, costs no entry here (#4429).
-    owners: HashMap<u64, Handle>,
+    /// listed: an entity of `home` at its own key, nearly every entity of a
+    /// large drawing, costs no entry here (#4429).
+    owners: slot_table::DrawDepthOwners,
+    /// The block [`draw_depth_home`] chose when the cache was built. It stays
+    /// for the cache's life, so a tombstone is looked up where it was filed.
+    home: Handle,
 }
 
 struct PaperViewportCache {
@@ -3750,7 +3767,7 @@ pub struct DrawingMemos {
     /// sources (sheet + content viewports), each with its own stable content
     /// id — one slot would thrash between them every frame.
     sdf_text_cache:
-        RefCell<HashMap<u64, std::sync::Arc<Vec<crate::scene::pipeline::text_gpu::TextVertex>>>>,
+        RefCell<HashMap<u64, std::sync::Arc<crate::scene::pipeline::text_set::TextSet>>>,
     /// Layer visibility changes since a `block_epoch` (`from`, `to`, and the
     /// definitions they touched): a cache built at `from` is brought to `to`
     /// by rebuilding only those definitions, not all of them (#2696).
@@ -3937,6 +3954,10 @@ pub struct RasterRefresh {
     /// Rasters `apply_reseed` just took: the bump it makes does not draw them
     /// again.
     fresh_images: HashSet<Handle>,
+    /// Region-decoded images whose clip boundary alone was edited
+    /// (`Scene::note_clip_edit`): the next bump cuts the picture shown and
+    /// leaves reading the part now in view to a worker.
+    recut_images: HashSet<Handle>,
     /// Handles of the OLE frames and underlays, in `entities()` order, for
     /// the `geometry_epoch` they were found at (`raster_source_handles`).
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
@@ -3967,6 +3988,7 @@ impl RasterRefresh {
             ole_scale: raster_scale::RasterScale::default(),
             pending_reseed: None,
             fresh_images: HashSet::default(),
+            recut_images: HashSet::default(),
             raster_sources: std::cell::RefCell::new(None),
             ole_shares: std::cell::RefCell::new(HashMap::default()),
             surface_view_scale: None,
@@ -4033,7 +4055,7 @@ pub struct Tessellation {
     /// `outline_detail`). A view that is being zoomed keeps its step until
     /// it rests.
     outline_steps: RefCell<HashMap<(Handle, Option<usize>), Option<i32>>>,
-    /// Per wire-source `(geometry_epoch, gathered text)` of the most recent
+    /// Per wire-source `(geometry_epoch, draw_depth_generation, gathered text)` of the most recent
     /// SDF-text build. When a new content id misses the cache but the journal
     /// shows no text-bearing entity changed since that epoch, the same glyphs
     /// are reused instead of re-walking every wire — an edit on plain geometry
@@ -4046,7 +4068,8 @@ pub struct Tessellation {
             u64,
             (
                 u64,
-                std::sync::Arc<Vec<crate::scene::pipeline::text_gpu::TextVertex>>,
+                u64,
+                std::sync::Arc<crate::scene::pipeline::text_set::TextSet>,
             ),
         >,
     >,
@@ -4146,12 +4169,12 @@ pub struct Tessellation {
     /// `tess_memo_guard` (tol / view / anno / offset / bg); a guard mismatch
     /// (zoom, layout, …) clears it. `bump_geometry` clears it (structural
     /// change); `mark_entity_dirty` drops one handle (incremental edit).
-    tess_memo: RefCell<HashMap<Handle, MemoRun>>,
+    tess_memo: RefCell<slot_table::MemoRuns>,
     /// Hash of the tessellation parameters `tess_memo` was built under. When
     /// the current call's parameters differ, the memo is stale and cleared.
     tess_memo_guard: std::cell::Cell<u64>,
     /// Camera-independent model tessellation, separate from the culled memo.
-    resident_tess_memo: RefCell<HashMap<Handle, MemoRun>>,
+    resident_tess_memo: RefCell<slot_table::MemoRuns>,
     /// The resident set `resident_tess_memo`'s `InSet` runs read from.
     resident_memo_backing: RefCell<MemoBacking>,
     /// Set while `resident_wires_for` assembles a set that will become the
@@ -4268,9 +4291,9 @@ impl Tessellation {
             resident_wire_sets: RefCell::new(HashMap::default()),
             walk_plain_geoms: RefCell::new(HashMap::default()),
             model_view_wires: RefCell::new(None),
-            tess_memo: RefCell::new(HashMap::default()),
+            tess_memo: RefCell::new(Default::default()),
             tess_memo_guard: std::cell::Cell::new(0),
-            resident_tess_memo: RefCell::new(HashMap::default()),
+            resident_tess_memo: RefCell::new(Default::default()),
             resident_memo_backing: RefCell::new(MemoBacking::default()),
             building_resident_set: std::cell::Cell::new(false),
             viewport_complex_lt: std::cell::Cell::new(None),
@@ -5183,7 +5206,7 @@ struct ViewportFrozenWires {
 
 #[derive(Clone, Default)]
 struct FrozenWiresLayout {
-    ranges: HashMap<Handle, (u32, u32)>,
+    ranges: slot_table::RunRanges,
     marker_start: usize,
     blanks: usize,
 }
@@ -6889,8 +6912,26 @@ impl Scene {
     /// True when a top-level entity must be omitted for a session-only object
     /// visibility command or an interactive replacement preview.
     pub fn entity_temporarily_hidden(&self, handle: Handle) -> bool {
+        self.previews.preview_hidden.contains(&handle) || self.hidden_beside_grip_preview(handle)
+    }
+
+    /// The picture of a clipped image stays in view while a vertex of its
+    /// boundary is dragged: the boundary is placed by what the picture shows.
+    /// Its frame is drawn by the preview, as any dragged object's is.
+    fn picture_hidden(&self, entity: &EntityType) -> bool {
+        let handle = entity.common().handle;
+        let clipped = matches!(entity, EntityType::RasterImage(image)
+            if crate::entities::raster_image::image_clip_polygon(image).is_some());
+        if clipped {
+            self.hidden_beside_grip_preview(handle)
+        } else {
+            self.entity_temporarily_hidden(handle)
+        }
+    }
+
+    /// [`Self::entity_temporarily_hidden`] for every reason but a grip drag.
+    fn hidden_beside_grip_preview(&self, handle: Handle) -> bool {
         (self.session.visibility.object_isolation.hides(handle) && !self.session.is_revealed(handle))
-            || self.previews.preview_hidden.contains(&handle)
             || self.previews.command_preview_hidden.contains(&handle)
             || self.session.visibility.mtext_editor_hidden == Some(handle)
             || self.session.visibility.refedit_hidden == Some(handle)
@@ -8241,6 +8282,17 @@ impl Scene {
         out
     }
 
+    /// Whether a viewport's visual style draws the edges of its solids
+    /// (the shaded-with-edges styles and the wireframes).
+    pub fn viewport_shows_mesh_edges(&self, handle: Handle) -> bool {
+        match self.session.document.get_entity(handle) {
+            Some(EntityType::Viewport(viewport)) => {
+                view::render::render_mode_flags(viewport.render_mode).show_3d_edges
+            }
+            _ => false,
+        }
+    }
+
     /// [`Self::plot_wire_groups`] without the model content of the viewports
     /// in `skip`, which a plot draws as rasters.
     pub fn plot_wire_groups_skipping(
@@ -8359,7 +8411,7 @@ impl Scene {
     }
 
     #[doc(hidden)]
-    pub fn draw_depth_map(&self) -> Arc<HashMap<u64, [f32; 2]>> {
+    pub fn draw_depth_map(&self) -> Arc<crate::scene::slot_table::DrawDepthMap> {
         {
             let cache = self.caches.draw_depth_cache.borrow();
             if let Some(cache) = cache.as_ref() {
@@ -8404,7 +8456,7 @@ impl Scene {
                         }
                     }
                 };
-                let set_depth = |depths: &mut HashMap<u64, [f32; 2]>,
+                let set_depth = |depths: &mut crate::scene::slot_table::DrawDepthMap,
                                  prints: &mut [u64; 2],
                                  block: Handle,
                                  value: u64,
@@ -8419,7 +8471,7 @@ impl Scene {
                         ChangeKind::Modified => {}
                         ChangeKind::Removed => {
                             if let Some(old) = depths.remove(&handle.value()) {
-                                let block = draw_depth_owner(&cache.owners, &cache.blocks, ms, handle.value())
+                                let block = draw_depth_owner(&cache.owners, &cache.blocks, cache.home, handle.value())
                                     .unwrap_or(ms);
                                 account(&mut prints, block, draw_depth_entry_print(handle.value(), old), false);
                             }
@@ -8447,7 +8499,7 @@ impl Scene {
                                 common.owner_handle
                             };
                             let value = handle.value();
-                            if let Some(known_block) = draw_depth_owner(&cache.owners, &cache.blocks, ms, value) {
+                            if let Some(known_block) = draw_depth_owner(&cache.owners, &cache.blocks, cache.home, value) {
                                 if known_block != block {
                                     fallback = "owner-moved";
                                     incremental_ok = false;
@@ -8492,7 +8544,7 @@ impl Scene {
                                     half_label,
                                 },
                             );
-                            if block != ms {
+                            if block != cache.home {
                                 cache.owners.insert(value, block);
                             }
                             set_depth(depths, &mut prints, block, value, draw_depth_value(label, half_label));
@@ -8566,11 +8618,12 @@ impl Scene {
             by_block.entry(block).or_default().push((hv, eff));
         }
         let total_entries: usize = by_block.values().map(Vec::len).sum();
-        let mut depth_map: HashMap<u64, [f32; 2]> =
-            HashMap::with_capacity_and_hasher(total_entries, Default::default());
-        let mut owners: HashMap<u64, Handle> = HashMap::default();
+        let mut depth_map: crate::scene::slot_table::DrawDepthMap =
+            slot_table::DrawDepthMap::with_capacity(total_entries);
+        let mut owners = slot_table::DrawDepthOwners::new();
         let mut blocks: HashMap<Handle, Vec<DrawDepthEntry>> =
             HashMap::with_capacity_and_hasher(by_block.len(), Default::default());
+        let home = draw_depth_home(&by_block, ms);
         for (block, mut order) in by_block {
             order.sort_unstable_by_key(|(handle, effective)| (*effective, *handle));
             let entries = seed_draw_depth_entries(order);
@@ -8579,7 +8632,7 @@ impl Scene {
                     entry.handle,
                     draw_depth_value(entry.label, entry.half_label),
                 );
-                if draw_depth_owner_listed(block, ms, entry) {
+                if draw_depth_owner_listed(block, home, entry) {
                     owners.insert(entry.handle, block);
                 }
             }
@@ -8624,6 +8677,7 @@ impl Scene {
             depths: Arc::clone(&arc),
             blocks,
             owners,
+            home,
         });
         if perf {
             crate::perf_record!(
@@ -9261,25 +9315,24 @@ impl Scene {
             }
             match self.models.images.get(&entity) {
                 Some(fresh) => {
-                    if !Arc::ptr_eq(&model.pixels, &fresh.pixels) {
-                        model.file_path = fresh.file_path.clone();
-                        model.pixels = Arc::clone(&fresh.pixels);
-                        model.width = fresh.width;
-                        model.height = fresh.height;
-                        // The triangles go with the texture: they say
-                        // which part of it each one draws. A clone's are
-                        // placed as the gather placed its corners.
-                        let place = model
-                            .render_instance
-                            .is_some()
-                            .then(|| image_clone_placement(fresh, model))
-                            .flatten();
-                        model.verts.clone_from(&fresh.verts);
-                        if let Some(place) = place {
-                            for vertex in &mut model.verts {
-                                let point = place(split_sum(vertex.pos, vertex.pos_low));
-                                (vertex.pos, vertex.pos_low) = split_f64(point);
-                            }
+                    model.file_path = fresh.file_path.clone();
+                    model.pixels = Arc::clone(&fresh.pixels);
+                    model.width = fresh.width;
+                    model.height = fresh.height;
+                    model.atlas = fresh.atlas;
+                    // The triangles go with the texture: they say
+                    // which part of it each one draws. A clone's are
+                    // placed as the gather placed its corners.
+                    let place = model
+                        .render_instance
+                        .is_some()
+                        .then(|| image_clone_placement(fresh, model))
+                        .flatten();
+                    model.verts.clone_from(&fresh.verts);
+                    if let Some(place) = place {
+                        for vertex in &mut model.verts {
+                            let point = place(split_sum(vertex.pos, vertex.pos_low));
+                            (vertex.pos, vertex.pos_low) = split_f64(point);
                         }
                     }
                     touched = true;
@@ -9500,7 +9553,7 @@ impl Scene {
                         &is_image,
                     );
                 }
-                if self.entity_temporarily_hidden(entity.common().handle)
+                if self.picture_hidden(entity)
                     || (plotting
                         && self
                             .session
@@ -10864,7 +10917,7 @@ impl Scene {
             }
         }
         let arc = if self.has_point_cloud_definition() {
-            let depths = rustc_hash::FxHashMap::default();
+            let depths = crate::scene::slot_table::DrawDepthMap::default();
             let visibility_reveal = self.visibility_reveal_handles();
             let graph = render_graph::RenderSceneGraph::new(
                 &self.session.document,
@@ -13096,7 +13149,7 @@ impl Scene {
     /// Drop the memoized runs whose tessellation follows the annotation scale
     /// (annotative objects, hatches, complex linetypes, and the references
     /// placing them), as a CANNOSCALE change invalidates them.
-    fn drop_memo_runs_of_annotation(&self, memo: &mut HashMap<Handle, MemoRun>) {
+    fn drop_memo_runs_of_annotation(&self, memo: &mut slot_table::MemoRuns) {
         if memo.is_empty() {
             return;
         }
@@ -14097,6 +14150,56 @@ impl Scene {
             candidate_handles,
             tolerance_px,
         )
+    }
+
+    /// Every solid under the cursor for selection cycling, in the order normal
+    /// selection tries them: those with an edge in the aperture, nearest
+    /// first, then with `faces` those whose shaded body is under the cursor,
+    /// front-most first. A solid can repeat.
+    pub fn solid_hits_all(
+        &self,
+        cursor: iced::Point,
+        view_rot: glam::Mat4,
+        eye: glam::DVec3,
+        bounds: iced::Rectangle,
+        candidate_handles: Option<&HashSet<Handle>>,
+        tolerance_px: f32,
+        faces: bool,
+    ) -> Vec<Handle> {
+        let meshes = self.interaction_meshes_arc();
+        let mut hits = pick::hit_test::mesh_edge_hits_all(
+            cursor,
+            meshes.iter().filter_map(|set| {
+                let handle = set.entity_handle()?;
+                if candidate_handles.is_some_and(|handles| !handles.contains(&handle)) {
+                    return None;
+                }
+                let (edges, edges_low) = set.geometry_edges();
+                (!edges.is_empty()).then_some((handle, edges, edges_low, set.instance_transform))
+            }),
+            view_rot,
+            eye,
+            bounds,
+            tolerance_px,
+        );
+        if faces {
+            hits.extend(pick::hit_test::mesh_hits_all(
+                cursor,
+                meshes.iter().filter_map(|set| {
+                    Some((
+                        set.entity_handle()?,
+                        set.geometry_lods().first()?,
+                        set.geometry_triangle_bvh(0),
+                        set.instance_transform,
+                        mesh_interaction_aabb(set)?,
+                    ))
+                }),
+                view_rot,
+                eye,
+                bounds,
+            ));
+        }
+        hits
     }
 
     pub fn solid_click_point_for(

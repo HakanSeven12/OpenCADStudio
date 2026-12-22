@@ -7,6 +7,7 @@ pub use crate::display::text_vertex::{split_ds, TextVertex};
 use crate::scene::text::glyph_quads::GlyphQuad;
 use crate::scene::text::sdf_atlas::{GlyphAtlas, SEGMENT_TEXTURE_WIDTH};
 pub use crate::display::text_vertex::push_glyph_vertices;
+use super::text_set::{TextChunk, TextSet};
 
 // ── Vertex ────────────────────────────────────────────────────────────────
 
@@ -97,6 +98,19 @@ impl BlockTextInstance {
 pub struct TextGpu {
     pub vertex_buffer: wgpu::Buffer,
     pub vertex_count: u32,
+}
+
+/// One chunk of a [`TextSet`] on the GPU, with the glyphs its buffers hold.
+#[derive(Clone)]
+pub struct TextChunkGpu {
+    source: std::sync::Arc<TextChunk>,
+    pub buffers: Vec<TextGpu>,
+}
+
+impl TextChunkGpu {
+    pub fn same_glyphs(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.source, &other.source)
+    }
 }
 
 /// Block text for many block sources in one pair of GPU buffers. Each draw is
@@ -733,7 +747,7 @@ pub fn upload_block_vertices(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     wires: &[crate::scene::model::wire_model::WireModel],
-    depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+    depth_map: &crate::scene::slot_table::DrawDepthMap,
 ) -> Vec<BlockTextGpu> {
     let refs: Vec<&crate::scene::model::wire_model::WireModel> = wires.iter().collect();
     upload_block_vertex_refs(device, queue, &refs, depth_map, None)
@@ -743,7 +757,7 @@ pub fn upload_block_vertex_refs(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     wires: &[&crate::scene::model::wire_model::WireModel],
-    depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+    depth_map: &crate::scene::slot_table::DrawDepthMap,
     tint: Option<[f32; 4]>,
 ) -> Vec<BlockTextGpu> {
     let mut slots = rustc_hash::FxHashMap::default();
@@ -861,7 +875,7 @@ pub fn upload_block_vertex_refs(
 fn text_placement(
     leaf: super::wire_gpu::BlockRef<'_>,
     base: [f64; 3],
-    depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+    depth_map: &crate::scene::slot_table::DrawDepthMap,
 ) -> Option<BlockTextInstance> {
     let instance = leaf.wire.render_instance.as_deref()?;
     let delta = std::array::from_fn::<_, 3, _>(|i| instance.translation[i] - base[i] + leaf.delta[i]);
@@ -902,6 +916,26 @@ pub fn upload_vertices(
                 ),
                 vertex_count: chunk.len() as u32,
             }
+        })
+        .collect()
+}
+
+/// Upload `set`, keeping the buffers of `held` whose chunks it still has.
+pub fn upload_set(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    set: &TextSet,
+    held: &[TextChunkGpu],
+) -> Vec<TextChunkGpu> {
+    set.chunks
+        .iter()
+        .enumerate()
+        .map(|(index, chunk)| match held.get(index) {
+            Some(held) if std::sync::Arc::ptr_eq(&held.source, chunk) => held.clone(),
+            _ => TextChunkGpu {
+                source: std::sync::Arc::clone(chunk),
+                buffers: upload_vertices(device, queue, &chunk.vertices),
+            },
         })
         .collect()
 }

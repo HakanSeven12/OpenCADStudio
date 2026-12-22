@@ -42,6 +42,59 @@ impl OpenCADStudio {
         }
     }
 
+    /// Fetch the releases of the add-ons this host refused at startup for
+    /// their wire schema, so that a matching one is installed as soon as it
+    /// is known. Only add-ons the user approved and has not turned off.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::app) fn update_refused_plugins(&mut self) -> Task<Message> {
+        use crate::plugin::external::{PluginTrustState, evaluate_plugin_trust_on_disk};
+        let repos: rustc_hash::FxHashSet<String> = self
+            .refused_plugins()
+            .filter(|plugin| {
+                matches!(evaluate_plugin_trust_on_disk(plugin), PluginTrustState::Approved { .. })
+            })
+            .filter_map(|plugin| plugin.repository.clone())
+            .collect();
+        self.plugins.plugin_updates_due = repos.clone();
+        Task::batch(repos.into_iter().map(|repo| self.fetch_releases_task(repo)))
+    }
+
+    /// The installed add-ons that did not load because they were built for a
+    /// host of another wire schema.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn refused_plugins(&self) -> impl Iterator<Item = &crate::plugin::external::ExternalPlugin> {
+        self.plugin_ui.external_plugins.iter().filter(|plugin| {
+            !plugin.bundled
+                && !self.plugin_ui.disabled_plugins.contains(&plugin.id)
+                && self
+                    .plugins
+                    .plugin_load_errors
+                    .get(&plugin.id)
+                    .is_some_and(|e| ocs_plugin_api::version_info::is_wire_schema_mismatch(e))
+        })
+    }
+
+    /// Load an installed add-on into this session, in place of its running
+    /// copy if it has one.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn load_plugin_now(&mut self, id: &str) -> bool {
+        match crate::plugin::external::reload_plugin(id, self) {
+            Ok(loaded) => {
+                self.plugins.plugin_load_errors.remove(&loaded);
+                self.plugin_ui.loaded_plugin_ids.insert(loaded);
+                self.refresh_plugin_tools();
+                self.rebuild_ribbon_modules();
+                true
+            }
+            Err(e) => {
+                self.plugin_ui.marketplace_status =
+                    crate::tf!("Plugin '{id}' failed to load: {e}").into_owned();
+                self.plugins.plugin_load_errors.insert(id.to_string(), e);
+                false
+            }
+        }
+    }
+
     pub(super) fn update_plugin(&mut self, msg: PluginMsg) -> Task<Message> {
         match msg {
             PluginMsg::FileDialogResult { command, path } => {
@@ -319,6 +372,20 @@ impl OpenCADStudio {
                     )
                     .into_owned();
                 }
+                #[cfg(not(target_arch = "wasm32"))]
+                if self.plugins.plugin_updates_due.remove(&repo) {
+                    let update = self
+                        .refused_plugins()
+                        .filter(|plugin| plugin.repository.as_ref() == Some(&repo))
+                        .find_map(|plugin| {
+                            crate::ui::window::plugin_manager::newest_update(&plugin.version, &releases)
+                        });
+                    self.plugin_ui.repo_release_tags.insert(repo.clone(), releases);
+                    return match update {
+                        Some(tag) => self.update_plugin(PluginMsg::Update(repo, tag)),
+                        None => Task::none(),
+                    };
+                }
                 self.plugin_ui.repo_release_tags.insert(repo, releases);
                 Task::none()
             }
@@ -376,12 +443,54 @@ impl OpenCADStudio {
                 self.plugins.plugin_installing.remove(&repo);
                 self.plugin_ui.marketplace_status =
                     crate::tf!("Installed '{id}'. Restart to load it.").into_owned();
+                // An add-on refused for its wire schema has no copy running
+                // whose commands or dialogs a reload would cut off.
+                #[cfg(not(target_arch = "wasm32"))]
+                let refused: Vec<String> = self
+                    .refused_plugins()
+                    .map(|plugin| plugin.id.clone())
+                    .filter(|refused| id.split(", ").any(|id| id == refused))
+                    .collect();
                 for id in id.split(", ") {
                     self.plugins.plugin_load_errors.remove(id);
                 }
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     self.plugin_ui.external_plugins = crate::plugin::external::discover();
+                    let mut loaded = Vec::new();
+                    for id in &refused {
+                        if self.load_plugin_now(id) {
+                            loaded.extend(
+                                self.plugin_ui
+                                    .external_plugins
+                                    .iter()
+                                    .find(|plugin| &plugin.id == id)
+                                    .map(|plugin| format!("{} {}", plugin.name, plugin.version)),
+                            );
+                        }
+                    }
+                    if !loaded.is_empty() {
+                        let names = loaded.join(", ");
+                        self.command_line
+                            .push_info(&crate::tr!("view", "update-plugins-done", names = names));
+                    }
+                    if loaded.len() == id.split(", ").count() {
+                        self.plugins.plugin_installed_now.remove(&repo);
+                        self.plugin_ui.marketplace_status.clear();
+                    }
+                    // Nothing left to say at startup: the add-ons are back.
+                    if !loaded.is_empty()
+                        && self.active_modal != Some(super::super::ModalKind::PluginManager)
+                        && self
+                            .plugins
+                            .plugin_load_errors
+                            .values()
+                            .all(|e| crate::plugin::external::is_consent_hold_error(e))
+                    {
+                        self.pending
+                            .pending_startup_modals
+                            .retain(|kind| *kind != super::super::ModalKind::PluginManager);
+                    }
                     self.pending.pending_plugin_approvals =
                         crate::plugin::external::collect_pending_approvals(&self.plugin_ui.external_plugins);
                     self.plugins.plugin_lockfile_error =
@@ -455,20 +564,11 @@ impl OpenCADStudio {
                             }
                             // Load the approved library now (#5195): a rebuilt
                             // plugin replaces its running copy in place.
-                            Ok(_) => match crate::plugin::external::reload_plugin(&id, self) {
-                                Ok(loaded) => {
-                                    self.plugins.plugin_load_errors.remove(&loaded);
-                                    self.plugin_ui.loaded_plugin_ids.insert(loaded);
+                            Ok(_) => {
+                                if self.load_plugin_now(&id) {
                                     self.plugin_ui.marketplace_status.clear();
-                                    self.refresh_plugin_tools();
-                                    self.rebuild_ribbon_modules();
                                 }
-                                Err(e) => {
-                                    self.plugin_ui.marketplace_status =
-                                        crate::tf!("Plugin '{id}' failed to load: {e}").into_owned();
-                                    self.plugins.plugin_load_errors.insert(id.clone(), e);
-                                }
-                            },
+                            }
                             Err(err) => {
                                 self.plugin_ui.marketplace_status = crate::t!(
                                     "Approval failed for '%{id}': %{error}",
@@ -663,7 +763,7 @@ impl OpenCADStudio {
                 }
             }
             PluginDialogMsg::ButtonClick(id, action) => {
-                let tab_idx = self.dialog_target_tab_index();
+                let Some(tab_idx) = self.dialog_response_tab() else { return Task::none() };
                 let action_for_event = action.clone().unwrap_or_else(|| "click".to_string());
                 let (action_resp, panel_updates, dialog_meta) =
                     if let Some(state) = &self.plugins.plugin_dialog_state {
@@ -811,7 +911,7 @@ impl OpenCADStudio {
                 self.dispatch_plugin_dialog_action(id, action, val)
             }
             PluginDialogMsg::Submit => {
-                let tab_idx = self.dialog_target_tab_index();
+                let Some(tab_idx) = self.dialog_response_tab() else { return Task::none() };
                 let has_dialog_cmd = self
                     .tabs
                     .get(tab_idx)

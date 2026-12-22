@@ -382,7 +382,7 @@ pub fn popup_at<'a>(
     area: iced::Size,
     close: Message,
 ) -> Element<'a, Message> {
-    let (w, h) = (width(&items), height(&items));
+    let (w, h) = (popup_width(&items, area.height), height(&items));
     let x = if at.x + w <= area.width {
         at.x
     } else {
@@ -394,27 +394,51 @@ pub fn popup_at<'a>(
         .on_press(close.clone())
         .on_right_press(close);
     // Taller than the area (a high UI scale, a short window): it scrolls
-    // instead of running off the bottom (#4893).
-    let body: Element<'a, Message> = if h > area.height && area.height > 0.0 {
-        iced::widget::scrollable(view(items))
-            .direction(iced::widget::scrollable::Direction::Vertical(
-                iced::widget::scrollable::Scrollbar::new()
-                    .width(km::SCROLLBAR_W)
-                    .scroller_width(km::SCROLL_THUMB_W)
-                    .margin(0),
-            ))
+    // instead of running off the bottom (#4893). The bar has a gutter of
+    // its own inside the frame, beside the items rather than over them, so
+    // a lit row stops at the bar (#5394), and its thumb fills the gutter
+    // as the Layer Manager's does (#5393).
+    let body: Element<'a, Message> = if scrolls(&items, area.height) {
+        let list = iced::widget::scrollable(column(items.into_iter().map(entry)).width(Length::Fill))
+        .direction(iced::widget::scrollable::Direction::Vertical(
+            iced::widget::scrollable::Scrollbar::new()
+                .width(km::SCROLLBAR_W)
+                .scroller_width(km::SCROLLBAR_W)
+                .margin(0)
+                .spacing(0),
+        ))
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(super::scroll_style);
+        container(list)
             .width(Length::Fixed(w))
             .height(Length::Fixed(area.height))
-            .style(super::scroll_style)
+            .padding(inset(km::MENU_PAD_Y))
+            .style(frame_style)
             .into()
     } else {
         view(items)
     };
+    // The bar's gutter and the frame's edge name no cursor of their own;
+    // without one the drawing under the menu would hide the pointer there
+    // (#5393).
+    let body = mouse_area(body).interaction(iced::mouse::Interaction::Idle);
     let menu = container(body)
         .width(Length::Fill)
         .height(Length::Fill)
         .padding(iced::Padding::ZERO.top(y).left(x));
     iced::widget::stack![catcher, menu].into()
+}
+
+/// Whether a [`popup_at`] menu of `items` scrolls in an area `area_h` tall.
+fn scrolls(items: &[Item], area_h: f32) -> bool {
+    height(items) > area_h && area_h > 0.0
+}
+
+/// Width of a [`popup_at`] menu of `items` in an area `area_h` tall: its
+/// [`width`], plus the scrollbar's gutter when it scrolls.
+pub fn popup_width(items: &[Item], area_h: f32) -> f32 {
+    width(items) + if scrolls(items, area_h) { km::SCROLLBAR_W } else { 0.0 }
 }
 
 /// [`view`], at least `min_width` wide.

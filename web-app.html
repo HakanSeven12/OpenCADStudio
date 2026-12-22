@@ -48,6 +48,7 @@
       #loading .title { font-size: 22px; font-weight: 600; letter-spacing: 0.5px; }
       #loading .title span { color: #3399e6; }
       #loading .sub { font-size: 12px; color: #777; }
+      #loading progress { width: 220px; accent-color: #3399e6; }
       #loading .spinner {
         width: 46px;
         height: 46px;
@@ -100,7 +101,7 @@
         box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
       }
     </style>
-    <link data-trunk rel="rust" data-bin="OpenCADStudio" />
+    <link data-trunk rel="rust" data-bin="OpenCADStudio" data-initializer="web/load-progress.js" />
     <link data-trunk rel="copy-dir" href="web/fonts" />
     <link data-trunk rel="copy-file" href="site/analytics.js" />
     <link data-trunk rel="copy-file" href="web/app-boot.js" />
@@ -120,6 +121,8 @@
       <div class="spinner"></div>
       <div class="title">Open <span>CAD</span> Studio</div>
       <div class="sub">Loading…</div>
+      <progress max="100" value="0" aria-label="Loading"></progress>
+      <div class="percent sub">0%</div>
     </div>
     <script src="ocs-control.js" defer></script>
     <script src="app-boot.js" defer></script>

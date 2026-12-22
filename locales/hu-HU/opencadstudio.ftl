@@ -14519,3 +14519,11 @@ ui-text =
     .saving-count = __ocs_fmt_0__ mentése folyik
     .ticked-of-ticked = __ocs_fmt_0__ / __ocs_fmt_1__ bejelölve
     .open-drawings-have-unsaved-changes = __ocs_fmt_1__ nyitott rajzból __ocs_fmt_0__ nem mentett változásokat tartalmaz. A bejelölt rajzok mentésre kerülnek, a többiek elvesztik a változásaikat.
+
+xlayer =
+    .pick-prompt = Jelöljön ki egy objektumot egy külső hivatkozásban
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (beágyazott)
+    .report-nested-in = XREF = { $xref } (a következőbe ágyazva: { $parent })
+    .report-layer = {"  "}|  Fólia = { $layer }
+    .not-xref = A kijelölt objektum nem tartozik külső hivatkozáshoz.

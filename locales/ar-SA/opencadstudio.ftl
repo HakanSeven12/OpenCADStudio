@@ -14548,3 +14548,11 @@ ui-text =
     .saving-count = __ocs_fmt_0__ قيد الحفظ
     .ticked-of-ticked = __ocs_fmt_0__ من __ocs_fmt_1__ محدد
     .open-drawings-have-unsaved-changes = __ocs_fmt_0__ من __ocs_fmt_1__ رسومات مفتوحة بها تغييرات غير محفوظة. تُحفظ الرسومات المحددة، ويفقد الباقي تغييراته.
+
+xlayer =
+    .pick-prompt = حدد عنصراً في مرجع خارجي
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (متداخل)
+    .report-nested-in = XREF = { $xref } (متداخل في { $parent })
+    .report-layer = {"  "}|  الطبقة = { $layer }
+    .not-xref = العنصر المحدد لا ينتمي إلى مرجع خارجي.

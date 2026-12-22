@@ -14541,3 +14541,11 @@ ui-text =
     .saving-count = __ocs_fmt_0__ αποθηκεύονται
     .ticked-of-ticked = __ocs_fmt_0__ από __ocs_fmt_1__ επιλεγμένα
     .open-drawings-have-unsaved-changes = __ocs_fmt_0__ από __ocs_fmt_1__ ανοιχτά σχέδια έχουν μη αποθηκευμένες αλλαγές. Τα επιλεγμένα αποθηκεύονται, τα υπόλοιπα χάνουν τις αλλαγές τους.
+
+xlayer =
+    .pick-prompt = Επιλέξτε ένα αντικείμενο σε εξωτερική αναφορά
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (ένθετη)
+    .report-nested-in = XREF = { $xref } (ένθετη στην αναφορά { $parent })
+    .report-layer = {"  "}|  Στρώση = { $layer }
+    .not-xref = Το επιλεγμένο αντικείμενο δεν ανήκει σε εξωτερική αναφορά.

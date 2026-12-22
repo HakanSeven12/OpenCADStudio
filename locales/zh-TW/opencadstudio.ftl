@@ -14526,3 +14526,11 @@ ui-text =
     .saving-count = __ocs_fmt_0__ 個正在儲存
     .ticked-of-ticked = 已勾選 __ocs_fmt_0__/__ocs_fmt_1__
     .open-drawings-have-unsaved-changes = __ocs_fmt_1__ 個開啟的圖面中有 __ocs_fmt_0__ 個含有未儲存的變更。勾選的圖面會被儲存，其餘的變更將遺失。
+
+xlayer =
+    .pick-prompt = 選取外部參考中的物件
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (巢狀)
+    .report-nested-in = XREF = { $xref } (巢狀於 { $parent } 中)
+    .report-layer = {"  "}|  圖層 = { $layer }
+    .not-xref = 所選物件不屬於外部參考。

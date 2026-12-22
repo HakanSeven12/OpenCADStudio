@@ -14539,3 +14539,11 @@ ui-text =
     .saving-count = __ocs_fmt_0__ worden opgeslagen
     .ticked-of-ticked = __ocs_fmt_0__ van __ocs_fmt_1__ aangevinkt
     .open-drawings-have-unsaved-changes = __ocs_fmt_0__ van __ocs_fmt_1__ open tekeningen hebben niet-opgeslagen wijzigingen. Aangevinkte tekeningen worden opgeslagen, de rest verliest de wijzigingen.
+
+xlayer =
+    .pick-prompt = Selecteer een object in een externe verwijzing
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (genest)
+    .report-nested-in = XREF = { $xref } (genest in { $parent })
+    .report-layer = {"  "}|  Laag = { $layer }
+    .not-xref = Het geselecteerde object behoort niet tot een externe verwijzing.

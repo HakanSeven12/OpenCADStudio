@@ -14516,3 +14516,11 @@ ui-text =
     .saving-count = __ocs_fmt_0__ 件を保存中
     .ticked-of-ticked = __ocs_fmt_1__ 件中 __ocs_fmt_0__ 件をチェック
     .open-drawings-have-unsaved-changes = 開いている __ocs_fmt_1__ 件の図面のうち __ocs_fmt_0__ 件に未保存の変更があります。チェックした図面は保存され、それ以外の変更は失われます。
+
+xlayer =
+    .pick-prompt = 外部参照内のオブジェクトを選択
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (ネスト)
+    .report-nested-in = XREF = { $xref } ({ $parent } 内にネスト)
+    .report-layer = {"  "}|  画層 = { $layer }
+    .not-xref = 選択したオブジェクトは外部参照に属していません。

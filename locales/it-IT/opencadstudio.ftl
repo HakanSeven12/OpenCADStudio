@@ -14540,3 +14540,11 @@ ui-text =
     .saving-count = __ocs_fmt_0__ in salvataggio
     .ticked-of-ticked = __ocs_fmt_0__ di __ocs_fmt_1__ selezionati
     .open-drawings-have-unsaved-changes = __ocs_fmt_0__ di __ocs_fmt_1__ disegni aperti hanno modifiche non salvate. I disegni selezionati vengono salvati, gli altri perdono le modifiche.
+
+xlayer =
+    .pick-prompt = Selezionare un oggetto in un riferimento esterno
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (nidificato)
+    .report-nested-in = XREF = { $xref } (nidificato in { $parent })
+    .report-layer = {"  "}|  Layer = { $layer }
+    .not-xref = L’oggetto selezionato non appartiene a un riferimento esterno.

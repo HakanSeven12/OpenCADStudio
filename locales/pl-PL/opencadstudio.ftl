@@ -14543,3 +14543,11 @@ ui-text =
     .saving-count = __ocs_fmt_0__ w trakcie zapisu
     .ticked-of-ticked = __ocs_fmt_0__ z __ocs_fmt_1__ zaznaczonych
     .open-drawings-have-unsaved-changes = __ocs_fmt_0__ z __ocs_fmt_1__ otwartych rysunków ma niezapisane zmiany. Zaznaczone rysunki zostaną zapisane, pozostałe utracą zmiany.
+
+xlayer =
+    .pick-prompt = Wskaż obiekt w odnośniku zewnętrznym
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (zagnieżdżony)
+    .report-nested-in = XREF = { $xref } (zagnieżdżony w { $parent })
+    .report-layer = {"  "}|  Warstwa = { $layer }
+    .not-xref = Wskazany obiekt nie należy do odnośnika zewnętrznego.

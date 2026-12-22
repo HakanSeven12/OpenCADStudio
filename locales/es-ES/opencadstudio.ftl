@@ -14541,3 +14541,11 @@ ui-text =
     .saving-count = __ocs_fmt_0__ guardándose
     .ticked-of-ticked = __ocs_fmt_0__ de __ocs_fmt_1__ marcados
     .open-drawings-have-unsaved-changes = __ocs_fmt_0__ de __ocs_fmt_1__ dibujos abiertos tienen cambios sin guardar. Los dibujos marcados se guardan; los demás pierden sus cambios.
+
+xlayer =
+    .pick-prompt = Seleccione un objeto en una referencia externa
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (anidada)
+    .report-nested-in = XREF = { $xref } (anidada en { $parent })
+    .report-layer = {"  "}|  Capa = { $layer }
+    .not-xref = El objeto seleccionado no pertenece a una referencia externa.

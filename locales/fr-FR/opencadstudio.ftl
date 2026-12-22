@@ -14541,3 +14541,11 @@ ui-text =
     .saving-count = __ocs_fmt_0__ en cours d'enregistrement
     .ticked-of-ticked = __ocs_fmt_0__ sur __ocs_fmt_1__ coché(s)
     .open-drawings-have-unsaved-changes = __ocs_fmt_0__ des __ocs_fmt_1__ dessins ouverts ont des modifications non enregistrées. Les dessins cochés sont enregistrés, les autres perdent leurs modifications.
+
+xlayer =
+    .pick-prompt = Sélectionnez un objet dans une référence externe
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (imbriquée)
+    .report-nested-in = XREF = { $xref } (imbriquée dans { $parent })
+    .report-layer = {"  "}|  Calque = { $layer }
+    .not-xref = L’objet sélectionné n’appartient à aucune référence externe.

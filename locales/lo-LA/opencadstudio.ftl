@@ -14532,3 +14532,11 @@ ui-text =
     .saving-count = __ocs_fmt_0__ ກຳລັງບັນທຶກ
     .ticked-of-ticked = ໝາຍ __ocs_fmt_0__ ຈາກ __ocs_fmt_1__
     .open-drawings-have-unsaved-changes = __ocs_fmt_0__ ຈາກ __ocs_fmt_1__ ແບບແຕ້ມທີ່ເປີດຢູ່ມີການປ່ຽນແປງທີ່ຍັງບໍ່ໄດ້ບັນທຶກ. ແບບແຕ້ມທີ່ໝາຍໄວ້ຈະຖືກບັນທຶກ, ສ່ວນທີ່ເຫຼືອຈະສູນເສຍການປ່ຽນແປງ.
+
+xlayer =
+    .pick-prompt = ເລືອກວັດຖຸໃນການອ້າງອີງພາຍນອກ
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (ຊ້ອນກັນ)
+    .report-nested-in = XREF = { $xref } (ຊ້ອນຢູ່ໃນ { $parent })
+    .report-layer = {"  "}|  ຊັ້ນ = { $layer }
+    .not-xref = ວັດຖຸທີ່ເລືອກບໍ່ໄດ້ຢູ່ໃນການອ້າງອີງພາຍນອກ.

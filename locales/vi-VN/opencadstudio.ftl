@@ -14538,3 +14538,11 @@ ui-text =
     .saving-count = __ocs_fmt_0__ đang lưu
     .ticked-of-ticked = Đã chọn __ocs_fmt_0__/__ocs_fmt_1__
     .open-drawings-have-unsaved-changes = __ocs_fmt_0__ trong __ocs_fmt_1__ bản vẽ đang mở có thay đổi chưa lưu. Bản vẽ được chọn sẽ được lưu, số còn lại mất thay đổi.
+
+xlayer =
+    .pick-prompt = Chọn một đối tượng trong tham chiếu ngoài
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (lồng nhau)
+    .report-nested-in = XREF = { $xref } (lồng trong { $parent })
+    .report-layer = {"  "}|  Lớp = { $layer }
+    .not-xref = Đối tượng đã chọn không thuộc tham chiếu ngoài nào.

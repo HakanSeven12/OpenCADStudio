@@ -14453,3 +14453,11 @@ ui-text =
     .saving-count = __ocs_fmt_0__ kaydediliyor
     .ticked-of-ticked = __ocs_fmt_0__ / __ocs_fmt_1__ işaretli
     .open-drawings-have-unsaved-changes = Açık __ocs_fmt_1__ çizimin __ocs_fmt_0__ tanesinde kaydedilmemiş değişiklik var. İşaretli çizimler kaydedilir, diğerlerinin değişiklikleri kaybolur.
+
+xlayer =
+    .pick-prompt = Bir dış referanstaki nesneyi seçin
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (iç içe)
+    .report-nested-in = XREF = { $xref } ({ $parent } içinde)
+    .report-layer = {"  "}|  Katman = { $layer }
+    .not-xref = Seçilen nesne bir dış referansa ait değil.

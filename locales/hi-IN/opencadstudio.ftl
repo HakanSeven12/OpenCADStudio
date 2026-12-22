@@ -14525,3 +14525,11 @@ ui-text =
     .saving-count = __ocs_fmt_0__ सहेजे जा रहे हैं
     .ticked-of-ticked = __ocs_fmt_1__ में से __ocs_fmt_0__ चिह्नित
     .open-drawings-have-unsaved-changes = __ocs_fmt_1__ खुली ड्रॉइंग में से __ocs_fmt_0__ में बिना सहेजे बदलाव हैं। चिह्नित ड्रॉइंग सहेजी जाती हैं, बाकी के बदलाव खो जाते हैं।
+
+xlayer =
+    .pick-prompt = किसी बाहरी संदर्भ में एक ऑब्जेक्ट चुनें
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (नेस्टेड)
+    .report-nested-in = XREF = { $xref } ({ $parent } में नेस्टेड)
+    .report-layer = {"  "}|  परत = { $layer }
+    .not-xref = चुना गया ऑब्जेक्ट किसी बाहरी संदर्भ का हिस्सा नहीं है।

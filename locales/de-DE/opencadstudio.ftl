@@ -14539,3 +14539,11 @@ ui-text =
     .saving-count = __ocs_fmt_0__ werden gespeichert
     .ticked-of-ticked = __ocs_fmt_0__ von __ocs_fmt_1__ markiert
     .open-drawings-have-unsaved-changes = __ocs_fmt_0__ von __ocs_fmt_1__ offenen Zeichnungen haben ungespeicherte Änderungen. Markierte Zeichnungen werden gespeichert, die übrigen verlieren ihre Änderungen.
+
+xlayer =
+    .pick-prompt = Wählen Sie ein Objekt in einer externen Referenz aus
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (verschachtelt)
+    .report-nested-in = XREF = { $xref } (verschachtelt in { $parent })
+    .report-layer = {"  "}|  Layer = { $layer }
+    .not-xref = Das ausgewählte Objekt gehört zu keiner externen Referenz.

@@ -14541,3 +14541,11 @@ ui-text =
     .saving-count = __ocs_fmt_0__ се записват
     .ticked-of-ticked = Отметнати __ocs_fmt_0__ от __ocs_fmt_1__
     .open-drawings-have-unsaved-changes = __ocs_fmt_0__ от __ocs_fmt_1__ отворени чертежа имат незаписани промени. Отметнатите се записват, останалите губят промените си.
+
+xlayer =
+    .pick-prompt = Изберете обект във външна препратка
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (вложена)
+    .report-nested-in = XREF = { $xref } (вложена в { $parent })
+    .report-layer = {"  "}|  Слой = { $layer }
+    .not-xref = Избраният обект не принадлежи към външна препратка.

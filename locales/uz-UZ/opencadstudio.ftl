@@ -14540,3 +14540,11 @@ ui-text =
     .saving-count = __ocs_fmt_0__ saqlanmoqda
     .ticked-of-ticked = __ocs_fmt_1__ tadan __ocs_fmt_0__ tasi belgilangan
     .open-drawings-have-unsaved-changes = __ocs_fmt_1__ ta ochiq chizmadan __ocs_fmt_0__ tasida saqlanmagan o'zgarishlar bor. Belgilanganlari saqlanadi, qolganlarining o'zgarishlari yo'qoladi.
+
+xlayer =
+    .pick-prompt = Tashqi havoladagi obyektni tanlang
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (ichki havola)
+    .report-nested-in = XREF = { $xref } ({ $parent } ichida)
+    .report-layer = {"  "}|  Qatlam = { $layer }
+    .not-xref = Tanlangan obyekt tashqi havolaga tegishli emas.

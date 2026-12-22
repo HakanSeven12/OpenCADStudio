@@ -14548,3 +14548,11 @@ ui-text =
     .saving-count = __ocs_fmt_0__ se ukládá
     .ticked-of-ticked = __ocs_fmt_0__ z __ocs_fmt_1__ zaškrtnuto
     .open-drawings-have-unsaved-changes = __ocs_fmt_0__ z __ocs_fmt_1__ otevřených výkresů má neuložené změny. Zaškrtnuté výkresy se uloží, ostatní změny ztratí.
+
+xlayer =
+    .pick-prompt = Vyberte objekt v externí referenci
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (vnořená)
+    .report-nested-in = XREF = { $xref } (vnořená v { $parent })
+    .report-layer = {"  "}|  Hladina = { $layer }
+    .not-xref = Vybraný objekt nepatří do externí reference.

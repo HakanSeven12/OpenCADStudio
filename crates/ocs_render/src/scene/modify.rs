@@ -2582,7 +2582,22 @@ impl Scene {
             )
         });
 
-        if image_bearing {
+        // A vertex of an image's clip boundary changes only what is cut out
+        // of the picture shown: its pixels stay, so no move reads the file
+        // again, and the lists in view take the new cut as they are.
+        let reclipped = match self.session.document.get_entity(handle) {
+            Some(EntityType::RasterImage(img))
+                if grip_id >= crate::entities::raster_image::CLIP_GRIP_BASE =>
+            {
+                self.models.images.get(&handle).map(|shown| shown.reclipped(img))
+            }
+            _ => None,
+        };
+        if let Some(model) = reclipped {
+            self.models.images.insert(handle, model);
+            self.patch_image_caches(self.epochs.geometry_epoch, &[handle]);
+            self.note_clip_edit(handle, grip_id);
+        } else if image_bearing {
             let model = self
                 .session.document
                 .get_entity(handle)

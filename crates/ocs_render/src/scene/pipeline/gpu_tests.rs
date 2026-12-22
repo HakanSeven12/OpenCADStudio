@@ -2442,6 +2442,7 @@ fn headless_captures_in_a_row_keep_nothing_between_them() {
             .to_vec(),
         pixelated: false,
         use_alpha: false,
+        atlas: None,
     };
 
     let mut first_draws = Vec::new();

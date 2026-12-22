@@ -85,6 +85,8 @@ pub struct ReleaseInfo {
     pub rustc_declared: bool,
     /// Whether the release's rustc matches this host.
     pub rustc_compatible: bool,
+    /// The wire schema the release names in its `plugin.toml`.
+    pub wire_schema: Option<String>,
     /// Whether the release reads the codec types as this host writes them.
     pub wire_schema_compatible: bool,
 }

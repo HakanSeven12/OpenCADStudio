@@ -107,6 +107,15 @@ commits that do not change those shapes, which is most of them, leave a
 plugin working. Rebuild against a newer `ocs_plugin_api` when the message
 says so.
 
+Name the fingerprint in each release's `plugin.toml` (`[opencad] wire_schema`)
+and declare `repository`, and an update of the program takes the plugin along:
+
+- The update notice says which installed plugins have a release for the new
+  version and which have none yet, and then puts waiting first.
+- At the first start of the new version, however it was installed, a plugin
+  refused for its wire schema gets its newest matching release and is loaded
+  at once. Only plugins the user approved and has not turned off.
+
 The gates below apply to API v4 to v13 plugins only.
 
 ### Build-time ABI metadata (API v4 to v13)

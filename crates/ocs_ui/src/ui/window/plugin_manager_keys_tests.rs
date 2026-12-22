@@ -62,6 +62,7 @@ impl Store {
             rustc_version: None,
             rustc_declared: false,
             rustc_compatible: false,
+            wire_schema: None,
             wire_schema_compatible: false,
         };
         Store {

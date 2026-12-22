@@ -1855,6 +1855,7 @@ mod plugins;
 mod pointer;
 mod prop;
 mod shell;
+pub(in crate::app) use shell::check_for_update;
 mod small_dialogs;
 mod styles;
 mod tool_list_keys;

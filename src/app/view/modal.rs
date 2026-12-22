@@ -701,6 +701,7 @@ impl OpenCADStudio {
                         body,
                         self.lifecycle.update_notice_asset.is_some()
                             && self.lifecycle.update_progress.is_none(),
+                        self.lifecycle.update_notice_wait,
                         self.lifecycle.update_status.as_deref().map(|line| {
                             let percent = self.lifecycle.update_progress.as_ref();
                             (line, percent.map(|p| p.load(std::sync::atomic::Ordering::Relaxed) as u8))

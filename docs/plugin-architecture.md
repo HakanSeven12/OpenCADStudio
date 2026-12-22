@@ -408,8 +408,9 @@ in the drawing. The host does not ask, so a click never waits for a plugin:
 
 The sections stand at the end of the Properties palette, read-only, until the
 selection changes. A call with an older `revision` returns `false`, so a late
-answer never lands on another object. At most 200 rows per plugin. Data that
-belongs to the object goes in its XDATA instead, so it stays with the drawing.
+answer never lands on another object. They stay when a selected object is
+edited: a plugin that shows a value of the geometry sends its rows again. At
+most 200 rows per plugin. Data that belongs to the object goes in its XDATA instead, so it stays with the drawing.
 
 ### Entity class display labels (API v10)
 

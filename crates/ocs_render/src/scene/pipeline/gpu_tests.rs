@@ -539,19 +539,20 @@ fn bounded_gpu_uploads_preserve_geometry_and_instancing() {
 
     let vertices = vec![
         bytemuck::Zeroable::zeroed();
-        (gpu_budget::max_elements_grouped::<text_gpu::TextVertex>(&device, 6) / 6 + 1) * 4
+        (gpu_budget::max_elements_grouped::<text_gpu::TextVertex>(&device, 4) / 4 + 1) * 4
     ];
     let text = text_gpu::upload_vertices(&device, &queue, &vertices);
     assert_eq!(text.len(), 2);
     assert_eq!(
         text.iter()
-            .map(|chunk| chunk.vertex_count as usize)
+            .map(|chunk| chunk.quads as usize)
             .sum::<usize>(),
-        vertices.len() / 4 * 6
+        vertices.len() / 4
     );
     assert!(text
         .iter()
-        .all(|chunk| chunk.vertex_count % 6 == 0 && chunk.vertex_buffer.size() <= budget));
+        .all(|chunk| chunk.vertex_buffer.size() <= budget
+            && chunk.triangles.index_buffer.size() <= budget));
 
     let source = |triangles: usize| {
         let mut set = MeshLodSet::from_single(MeshModel {
@@ -2560,7 +2561,7 @@ fn stubbed_block_text_uploads_one_geometry_for_two_placements() {
         &device, &queue, &[first, second], &Default::default(),
     );
     assert_eq!(uploaded.len(), 1);
-    assert_eq!(uploaded[0].draws, [(0..6, 0..2)]);
+    assert_eq!(uploaded[0].draws, [(0..1, 0..2)]);
     assert!(block_on(validation.pop()).is_none());
 }
 

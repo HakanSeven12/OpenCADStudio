@@ -3837,8 +3837,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         pass.set_bind_group(1, &atlas.bind_group, &[]);
         for chunk in self.text_gpu.iter().chain(&self.overlay_text_gpu) {
             for text in &chunk.buffers {
-                pass.set_vertex_buffer(0, text.vertex_buffer.slice(..));
-                pass.draw(0..text.vertex_count, 0..1);
+                text.draw(pass);
             }
         }
         pass.set_pipeline(in_blocks);
@@ -4111,8 +4110,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                 pass.set_pipeline(&self.text_highlight_pipeline);
                 pass.set_bind_group(1, &atlas.bind_group, &[]);
                 for text in &self.text_highlight_gpu {
-                    pass.set_vertex_buffer(0, text.vertex_buffer.slice(..));
-                    pass.draw(0..text.vertex_count, 0..1);
+                    text.draw(&mut pass);
                 }
             }
         }
@@ -5096,8 +5094,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                         pass.set_pipeline(&self.text_highlight_pipeline);
                         pass.set_bind_group(1, &atlas.bind_group, &[]);
                         for text in &self.text_preview_gpu {
-                            pass.set_vertex_buffer(0, text.vertex_buffer.slice(..));
-                            pass.draw(0..text.vertex_count, 0..1);
+                            text.draw(&mut pass);
                         }
                     }
                 }
@@ -5321,8 +5318,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                     pass.set_pipeline(&self.text_preview_overlay_pipeline);
                     pass.set_bind_group(1, &atlas.bind_group, &[]);
                     for text in &self.text_preview_gpu {
-                        pass.set_vertex_buffer(0, text.vertex_buffer.slice(..));
-                        pass.draw(0..text.vertex_count, 0..1);
+                        text.draw(&mut pass);
                     }
                 }
             }

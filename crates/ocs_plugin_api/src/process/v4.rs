@@ -110,14 +110,15 @@ fn call_hard_budget(timeout: Duration) -> Option<Instant> {
     Instant::now().checked_add(budget)
 }
 
-/// After serving a request of a dispatch the host does not wait for, how
-/// long to wait for the next one: a plugin's requests come in bursts, and
-/// each would otherwise wait for the window's next turn.
-const DETACHED_LINGER: Duration = Duration::from_millis(3);
+/// After serving a request the host was not waiting for (a detached dispatch
+/// or a plugin's own thread), how long to wait for the next one: a plugin's
+/// requests come in bursts, and each would otherwise wait for the window's
+/// next turn.
+const REQUEST_LINGER: Duration = Duration::from_millis(3);
 
-/// The most one serving turn of such a dispatch takes, so the window keeps
+/// The most one serving turn waits for such requests, so the window keeps
 /// drawing.
-const DETACHED_TURN: Duration = Duration::from_millis(12);
+const REQUEST_TURN: Duration = Duration::from_millis(12);
 
 /// A dispatch the host does not wait for (#3650): its request id and the
 /// deadlines a waiting [`V4Connection::call`] would have.
@@ -570,7 +571,7 @@ impl V4Connection {
         let mut served = 0usize;
         let turn = Instant::now();
         loop {
-            if served >= MAX_REQUESTS_PER_DRAIN || (served > 0 && turn.elapsed() >= DETACHED_TURN) {
+            if served >= MAX_REQUESTS_PER_DRAIN || (served > 0 && turn.elapsed() >= REQUEST_TURN) {
                 // The rest at the next message: this one draws a frame first.
                 self.shared.wake();
                 break;
@@ -584,7 +585,7 @@ impl V4Connection {
                 })
             } else {
                 incoming
-                    .recv_timeout(DETACHED_LINGER.min(DETACHED_TURN.saturating_sub(turn.elapsed())))
+                    .recv_timeout(REQUEST_LINGER.min(REQUEST_TURN.saturating_sub(turn.elapsed())))
             };
             match next {
                 Ok(HostIncoming::Response { id, payload }) if id == state.id => {
@@ -689,7 +690,8 @@ impl V4Connection {
     /// Drain any plugin→host requests that have arrived since the last call and
     /// apply them using `host`. This lets long-lived plugin sessions (e.g. a
     /// Python REPL) mutate the host document while the host is not otherwise in
-    /// a plugin call.
+    /// a plugin call. A plugin that waits for each answer has nothing queued
+    /// right after one, so the drain lingers for its next request.
     #[allow(clippy::result_large_err)]
     pub fn drain_requests(
         &self,
@@ -728,6 +730,8 @@ impl V4Connection {
 
         let incoming = self.incoming.lock().unwrap_or_else(|e| e.into_inner());
         let mut served = 0usize;
+        let mut answered = false;
+        let turn = Instant::now();
         loop {
             if served >= MAX_REQUESTS_PER_DRAIN {
                 // Leave the rest for the next tick instead of letting one
@@ -735,7 +739,14 @@ impl V4Connection {
                 crate::process::note_background_work();
                 return Ok(());
             }
-            match incoming.try_recv() {
+            let next = match incoming.try_recv() {
+                Err(mpsc::TryRecvError::Empty) if answered => incoming
+                    .recv_timeout(REQUEST_LINGER.min(REQUEST_TURN.saturating_sub(turn.elapsed()))),
+                Err(mpsc::TryRecvError::Empty) => return Ok(()),
+                Err(mpsc::TryRecvError::Disconnected) => Err(mpsc::RecvTimeoutError::Disconnected),
+                Ok(message) => Ok(message),
+            };
+            match next {
                 Ok(HostIncoming::Request {
                     id,
                     tab_id,
@@ -744,6 +755,7 @@ impl V4Connection {
                     served += 1;
                     if serves_on_tab(tab_id, &payload, current_tab_id) {
                         self.respond_to_plugin_request(host, id, payload, on_start_interactive)?;
+                        answered = true;
                     } else {
                         park_bounded(
                             &self.deferred,
@@ -776,8 +788,8 @@ impl V4Connection {
                     }
                     continue;
                 }
-                Err(mpsc::TryRecvError::Empty) => return Ok(()),
-                Err(mpsc::TryRecvError::Disconnected) => {
+                Err(mpsc::RecvTimeoutError::Timeout) => return Ok(()),
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
                     self.shared.alive.store(false, Ordering::SeqCst);
                     return Err(PluginError::Runner("V4 reader thread disconnected".into()));
                 }
@@ -1528,6 +1540,62 @@ mod tests {
         assert!(!conn.dispatch_running(), "the answer ends it");
         assert!(conn.poll_dispatch(&mut host, &mut |_| {}).is_err());
         runner.join().unwrap();
+        restore_test_env();
+    }
+
+    #[test]
+    fn a_drain_serves_requests_that_each_wait_for_the_last_answer() {
+        const REQUESTS: u64 = 40;
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        set_test_env();
+        let (host_stream, mut runner_stream) = connect_pair();
+        let handler: Arc<dyn Fn(Option<u64>, PluginNotification) + Send + Sync> =
+            Arc::new(|_, _| {});
+        let conn = V4Connection::new(host_stream, handler, None).unwrap();
+        let runner = thread::spawn(move || {
+            for id in 0..REQUESTS {
+                send(
+                    &mut runner_stream,
+                    &PluginToHostV4::Request {
+                        id,
+                        tab_id: None,
+                        payload: PluginRequest::PushInfo(id.to_string()),
+                    },
+                )
+                .unwrap();
+                match recv::<HostToPluginV4>(&mut runner_stream).unwrap() {
+                    HostToPluginV4::Response {
+                        id: answered,
+                        payload: PluginResponse::Ok,
+                    } if answered == id => {}
+                    other => panic!("unexpected answer: {other:?}"),
+                }
+            }
+            runner_stream
+        });
+
+        let mut host = DummyHost::new();
+        let mut served = Vec::new();
+        let mut turns = 0u64;
+        let stop = Instant::now() + Duration::from_secs(20);
+        while (served.len() as u64) < REQUESTS {
+            assert!(Instant::now() < stop, "served {served:?}");
+            conn.drain_requests(&mut host, &mut |_| {}).unwrap();
+            let messages = host.take_push_info();
+            if messages.is_empty() {
+                thread::sleep(Duration::from_millis(1));
+            } else {
+                turns += 1;
+                served.extend(messages);
+            }
+        }
+        let _runner_stream = runner.join().unwrap();
+        let expected: Vec<String> = (0..REQUESTS).map(|id| id.to_string()).collect();
+        assert_eq!(served, expected);
+        assert!(
+            turns <= REQUESTS / 4,
+            "{turns} turns for {REQUESTS} requests"
+        );
         restore_test_env();
     }
 

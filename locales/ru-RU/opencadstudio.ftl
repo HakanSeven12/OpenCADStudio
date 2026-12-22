@@ -342,6 +342,7 @@ options =
     .start-tutorials = Tutorials on the Start page
     .start-discussions = Discussions on the Start page
     .default-save-format-help = Используется при первом сохранении нового чертежа. Существующие чертежи сохраняют тип и версию файла.
+    .default-save-format-plugin = Этот формат запрашивает плагин { $plugin }. Формат, выбранный здесь, имеет приоритет. Существующие чертежи сохраняют тип и версию файла.
     .theme-section = Тема
     .theme-label = Тема приложения:
     .theme-help = Изменение базового цвета включает пользовательскую тему. Все оттенки компонентов создаются из этих шести цветов.

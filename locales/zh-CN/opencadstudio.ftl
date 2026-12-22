@@ -336,6 +336,7 @@ options =
     .start-tutorials = Tutorials on the Start page
     .start-discussions = Discussions on the Start page
     .default-save-format-help = 用于新图形的首次保存。现有图形保留其文件类型和版本。
+    .default-save-format-plugin = 插件 { $plugin } 请求使用此格式。您在此处选择的格式优先。现有图形保留其文件类型和版本。
     .theme-section = 主题
     .theme-label = 应用程序主题：
     .theme-help = 更改基础颜色会切换到自定义主题。主题将从这六种颜色生成所有组件色调。

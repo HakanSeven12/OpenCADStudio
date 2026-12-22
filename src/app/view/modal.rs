@@ -385,7 +385,7 @@ impl OpenCADStudio {
                 let close_confirm = self.options_dialog.options_restore_confirm;
                 sized_flow(ex, 1100, 760, |flow| {
                     crate::ui::window::options::view_window(
-                        &self.prefs.default_save_format,
+                        self.new_drawing_format(),
                         self.prefs.file_assoc_enabled,
                         self.prefs.show_constraint_values,
                         &self.theme.ui_theme,

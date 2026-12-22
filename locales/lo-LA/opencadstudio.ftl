@@ -342,6 +342,7 @@ options =
     .start-tutorials = Tutorials on the Start page
     .start-discussions = Discussions on the Start page
     .default-save-format-help = ໃຊ້ສຳລັບການບັນທຶກຮູບແຕ້ມໃໝ່ຄັ້ງທຳອິດ. ຮູບແຕ້ມທີ່ມີຢູ່ແລ້ວຈະຮັກສາປະເພດໄຟລ໌ ແລະ ເວີຊັນເດີມໄວ້.
+    .default-save-format-plugin = ປລັກອິນ { $plugin } ຂໍຮູບແບບນີ້. ຮູບແບບທີ່ທ່ານເລືອກຢູ່ນີ້ມີຄວາມສຳຄັນກວ່າ. ຮູບແຕ້ມທີ່ມີຢູ່ແລ້ວຈະຮັກສາປະເພດໄຟລ໌ ແລະ ເວີຊັນເດີມໄວ້.
     .theme-section = ຮູບແບບສີ
     .theme-label = ຮູບແບບສີຂອງແອັບພລິເຄຊັນ:
     .theme-help = ການປ່ຽນສີພື້ນຖານຈະສະຫຼັບໄປເປັນ ກຳນົດເອງ. ຮູບແບບສີຈະສ້າງລະດັບສີຂອງທຸກອົງປະກອບຈາກຫົກສີນີ້.

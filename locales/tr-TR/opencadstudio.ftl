@@ -342,6 +342,7 @@ options =
     .start-tutorials = Başlangıç sayfasında eğitimler
     .start-discussions = Başlangıç sayfasında tartışmalar
     .default-save-format-help = Yeni bir çizimin ilk kaydında kullanılır. Mevcut çizimler dosya türünü ve sürümünü korur.
+    .default-save-format-plugin = Bu biçimi { $plugin } eklentisi istiyor. Burada seçtiğiniz biçim önceliklidir. Mevcut çizimler dosya türünü ve sürümünü korur.
     .theme-section = Tema
     .theme-label = Uygulama teması:
     .theme-help = Temel renklerden birini değiştirmek Özel temaya geçer. Tema, tüm bileşen tonlarını bu altı renkten üretir.

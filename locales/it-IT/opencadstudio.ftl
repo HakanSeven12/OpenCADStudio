@@ -342,6 +342,7 @@ options =
     .start-tutorials = Tutorials on the Start page
     .start-discussions = Discussions on the Start page
     .default-save-format-help = Utilizzato per il primo salvataggio di un nuovo disegno. I disegni esistenti mantengono il tipo e la versione del file.
+    .default-save-format-plugin = Il plugin { $plugin } richiede questo formato. Il formato scelto qui ha la precedenza. I disegni esistenti mantengono il tipo e la versione del file.
     .theme-section = Tema
     .theme-label = Tema dell'applicazione:
     .theme-help = Modificando un colore di base si passa al tema Personalizzato. Il tema genera le tonalità di ogni componente da questi sei colori.

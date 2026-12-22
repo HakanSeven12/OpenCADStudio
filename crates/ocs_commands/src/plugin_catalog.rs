@@ -31,6 +31,9 @@ pub struct ExternalPlugin {
     pub wire_schema: Option<String>,
     pub ribbon_order: i32,
     pub command_prefixes: Vec<String>,
+    /// The format new drawings are first saved in while the user has not
+    /// picked one (`[opencad] default_save_format`).
+    pub default_save_format: Option<String>,
     /// The package directory under the plugins folder.
     pub dir: PathBuf,
     /// True when the package ships inside the application rather than the

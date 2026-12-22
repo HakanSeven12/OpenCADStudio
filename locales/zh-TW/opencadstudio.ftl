@@ -342,6 +342,7 @@ options =
     .start-tutorials = 開始頁面上的教學
     .start-discussions = 開始頁面上的討論
     .default-save-format-help = 用於新圖面的首次儲存。現有圖面保留其檔案類型和版本。
+    .default-save-format-plugin = 外掛程式 { $plugin } 要求使用此格式。您在此處選擇的格式優先。現有圖面保留其檔案類型和版本。
     .theme-section = 主題
     .theme-label = 應用程式主題：
     .theme-help = 更改基礎顏色會切換到自訂主題。主題將從這六種顏色產生所有組件色調。

@@ -342,6 +342,7 @@ options =
     .start-tutorials = Tutorials on the Start page
     .start-discussions = Discussions on the Start page
     .default-save-format-help = नई ड्रॉइंग को पहली बार सहेजते समय उपयोग होता है। मौजूदा ड्रॉइंग अपना फ़ाइल प्रकार और संस्करण बनाए रखती हैं।
+    .default-save-format-plugin = प्लगइन { $plugin } यह फ़ॉर्मेट माँगता है। यहाँ आपका चुना हुआ फ़ॉर्मेट पहले आता है। मौजूदा ड्रॉइंग अपना फ़ाइल प्रकार और संस्करण बनाए रखती हैं।
     .theme-section = थीम
     .theme-label = अनुप्रयोग थीम:
     .theme-help = किसी मूल रंग को बदलने पर कस्टम थीम सक्रिय हो जाती है। थीम इन छह रंगों से सभी घटक शेड बनाती है।

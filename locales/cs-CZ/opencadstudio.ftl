@@ -344,6 +344,7 @@ options =
     .start-tutorials = Tutorials on the Start page
     .start-discussions = Discussions on the Start page
     .default-save-format-help = Použije se při prvním uložení nového výkresu. Stávající výkresy si zachovají typ a verzi souboru.
+    .default-save-format-plugin = Tento formát požaduje zásuvný modul { $plugin }. Formát, který zde zvolíte, má přednost. Stávající výkresy si zachovají typ a verzi souboru.
     .theme-section = Motiv
     .theme-label = Motiv aplikace:
     .theme-help = Změnou základní barvy přejdete na vlastní motiv. Odstíny všech součástí motivu se vytvářejí z těchto šesti barev.

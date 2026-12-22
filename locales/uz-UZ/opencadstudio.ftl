@@ -342,6 +342,7 @@ options =
     .start-tutorials = Boş sahifada darsliklar
     .start-discussions = Boş sahifada muhokamalar
     .default-save-format-help = Yangi çizmani birinçi marta saqlaşda işlatiladi. Mavjud çizmalar öz fayl turi va versiyasini saqlab qoladi.
+    .default-save-format-plugin = Bu formatni { $plugin } plagini soʻraydi. Bu yerda tanlangan format ustun turadi. Mavjud çizmalar öz fayl turi va versiyasini saqlab qoladi.
     .theme-section = Mavzu
     .theme-label = Dastur mavzusi:
     .theme-help = Asosiy rangni özgartiriş «Maxsus» rejimiga ötkazadi. Mavzu barça komponent tuslarini şu olti rangdan hosil qiladi.

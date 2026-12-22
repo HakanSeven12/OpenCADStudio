@@ -20,3 +20,6 @@ wire_schema = "__WIRE_SCHEMA__"
 ribbon_order = 60
 command_prefixes = ["MP_"]
 xdata_apps = ["MYPLUGIN_RECORD"]
+# Optional: the format new drawings are first saved in until the user picks one
+# in Options, by its name in the Save As list.
+# default_save_format = "DWG 2018"

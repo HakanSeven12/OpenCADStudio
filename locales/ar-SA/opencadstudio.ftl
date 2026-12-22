@@ -342,6 +342,7 @@ options =
     .start-tutorials = Tutorials on the Start page
     .start-discussions = Discussions on the Start page
     .default-save-format-help = يُستخدم عند الحفظ الأول لرسم جديد. تحتفظ الرسومات الموجودة بنوع الملف وإصداره.
+    .default-save-format-plugin = تطلب الإضافة { $plugin } هذا التنسيق. التنسيق الذي تختاره هنا له الأولوية. تحتفظ الرسومات الموجودة بنوع الملف وإصداره.
     .theme-section = السمة
     .theme-label = سمة التطبيق:
     .theme-help = يؤدي تغيير لون أساسي إلى الانتقال إلى السمة المخصصة. تُنشئ السمة جميع درجات المكونات من هذه الألوان الستة.

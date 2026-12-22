@@ -1347,6 +1347,7 @@ mod tests {
             wire_schema: None,
             ribbon_order: 0,
             command_prefixes: Vec::new(),
+            default_save_format: None,
             dir: plugins_root.join("opencad.lockdemo"),
             bundled: false,
             lib_present: true,

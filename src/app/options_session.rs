@@ -61,6 +61,31 @@ impl OpenCADStudio {
         }
     }
 
+    /// The format a new drawing is first saved in, and the plugin that asked
+    /// for it: the user's own choice, else what an active plugin asks for,
+    /// else the standard one.
+    pub(super) fn new_drawing_format(&self) -> (&'static str, Option<&str>) {
+        let standard = crate::io::canonical_save_format(&self.prefs.default_save_format);
+        if self.prefs.default_save_format_chosen {
+            return (standard, None);
+        }
+        let formats = crate::io::drawing_save_formats();
+        self.plugin_ui
+            .external_plugins
+            .iter()
+            .filter(|plugin| {
+                self.plugin_ui.loaded_plugin_ids.contains(&plugin.id)
+                    && !self.plugin_ui.disabled_plugins.contains(&plugin.id)
+            })
+            .filter_map(|plugin| {
+                let asked = plugin.default_save_format.as_deref()?;
+                let format = crate::io::known_save_format(asked)?;
+                formats.contains(&format).then_some((plugin, format))
+            })
+            .min_by_key(|(plugin, _)| (plugin.ribbon_order, &plugin.id))
+            .map_or((standard, None), |(plugin, format)| (format, Some(if plugin.name.is_empty() { plugin.id.as_str() } else { plugin.name.as_str() })))
+    }
+
     /// The window opens: remember the state to come back to.
     pub(super) fn options_open(&mut self) {
         self.active_modal = Some(super::ModalKind::Options);
@@ -170,6 +195,40 @@ mod tests {
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
         app
+    }
+
+    #[test]
+    fn a_plugin_asks_for_the_default_save_format_and_the_users_own_choice_comes_first() {
+        let mut app = app();
+        let standard = crate::io::DEFAULT_SAVE_FORMAT;
+        let mut plugin = crate::plugin::external::parse_plugin_toml(
+            "[plugin]\nid = \"owner.pipes\"\nname = \"Pipes\"\n[opencad]\ndefault_save_format = \"dxf 2013\"\n",
+        )
+        .unwrap();
+        app.plugin_ui.external_plugins = vec![plugin.clone()];
+        assert_eq!(app.new_drawing_format(), (standard, None), "the plugin is not loaded");
+        app.plugin_ui.loaded_plugin_ids.insert(plugin.id.clone());
+        assert_eq!(app.new_drawing_format(), ("DXF 2013", Some("Pipes")));
+
+        for unusable in ["DWT 2018", "Pipes 3000"] {
+            plugin.default_save_format = Some(unusable.into());
+            app.plugin_ui.external_plugins = vec![plugin.clone()];
+            assert_eq!(app.new_drawing_format(), (standard, None), "{unusable}");
+        }
+        plugin.default_save_format = Some("DXF 2013".into());
+        app.plugin_ui.external_plugins = vec![plugin.clone()];
+
+        let _ = app.update(Message::Options(OptionsMsg::DefaultSaveFormatChanged(standard.into())));
+        assert_eq!(app.new_drawing_format(), (standard, None), "the user picked the standard format");
+        let config = app.current_config();
+        app.options_restore_defaults();
+        assert_eq!(app.new_drawing_format(), ("DXF 2013", Some("Pipes")));
+        app.apply_config(config);
+        assert_eq!(app.new_drawing_format(), (standard, None), "the choice is kept in the profile");
+
+        app.options_restore_defaults();
+        app.plugin_ui.disabled_plugins.insert(plugin.id);
+        assert_eq!(app.new_drawing_format(), (standard, None), "the plugin is turned off");
     }
 
     #[test]

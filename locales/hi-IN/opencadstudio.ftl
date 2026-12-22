@@ -8508,6 +8508,14 @@ dgn-import =
     .nothing-to-import = The DGN model has nothing that can be imported.
 
 ifc2plan =
+    .section = अनुभाग
+    .elevation = मुख दृश्य
+    .offset-label = केंद्र से दूरी
+    .orientation = देखने की दिशा
+    .reverse = दिशा उलटें
+    .looking = दृष्टि की दिशा
+    .top-view = ऊपरी दृश्य · घुमाने के लिए तीर खींचें
+    .vertical-origin = सम्मिलन बिंदु केंद्रीय अक्ष पर Z = 0 पर है। XREF केवल तल योजनाओं के लिए उपलब्ध है।
     .rotation-hint = धनात्मक कोण प्रविष्टि बिंदु के चारों ओर घड़ी की विपरीत दिशा में घुमाते हैं।
     .invalid-rotation = डिग्री में मान्य घुमाव कोण दर्ज करें।
     .block-label = ब्लॉक
@@ -8543,7 +8551,7 @@ ifc2plan =
     .geometry-warning = Geometry warning. You can still create a plan. Check the geometry; details are in the command history.
     .reference-files = CAD and IFC files
     .web-source-registered = IFC स्रोत "{ $name }" प्रदान किया गया। इसके संदर्भ अपडेट करने के लिए XRELOAD चलाएँ।
-    .title = IFC तल योजना
+    .title = IFC डालें
     .choose-file = दूसरी IFC फ़ाइल चुनें…
     .choose-storey = संदर्भ स्तर चुनें
     .storey = संदर्भ स्तर

@@ -8523,6 +8523,14 @@ dgn-import =
     .nothing-to-import = The DGN model has nothing that can be imported.
 
 ifc2plan =
+    .section = Przekrój
+    .elevation = Elewacja
+    .offset-label = Odsunięcie od środka
+    .orientation = Kierunek patrzenia
+    .reverse = Odwróć
+    .looking = Widok w kierunku
+    .top-view = Widok z góry · przeciągnij strzałki, aby obrócić
+    .vertical-origin = Punkt wstawienia leży na osi środkowej na poziomie Z = 0. XREF jest dostępny tylko dla rzutów kondygnacji.
     .rotation-hint = Kąt dodatni obraca w lewo wokół punktu wstawienia.
     .invalid-rotation = Podaj prawidłowy kąt obrotu w stopniach.
     .block-label = Blok
@@ -8558,7 +8566,7 @@ ifc2plan =
     .geometry-warning = Geometry warning. You can still create a plan. Check the geometry; details are in the command history.
     .reference-files = CAD and IFC files
     .web-source-registered = Dostarczono źródło IFC "{ $name }". Uruchom XRELOAD, aby zaktualizować jego odniesienia.
-    .title = Rzut kondygnacji z IFC
+    .title = Wstaw IFC
     .choose-file = Wybierz inny plik IFC…
     .choose-storey = Wybierz poziom odniesienia
     .storey = Poziom odniesienia

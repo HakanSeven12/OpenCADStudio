@@ -8509,6 +8509,14 @@ dgn-import =
     .nothing-to-import = The DGN model has nothing that can be imported.
 
 ifc2plan =
+    .section = 断面図
+    .elevation = 立面図
+    .offset-label = 中心からのオフセット
+    .orientation = 視線方向
+    .reverse = 反転
+    .looking = 視線ベクトル
+    .top-view = 上面図 · 矢印をドラッグして回転
+    .vertical-origin = 挿入点は中心軸上の Z = 0 にあります。XREF は平面図でのみ使用できます。
     .rotation-hint = 正の角度は挿入点を中心に反時計回りに回転します。
     .invalid-rotation = 有効な回転角度を度単位で入力してください。
     .block-label = ブロック
@@ -8544,7 +8552,7 @@ ifc2plan =
     .geometry-warning = Geometry warning. You can still create a plan. Check the geometry; details are in the command history.
     .reference-files = CAD and IFC files
     .web-source-registered = IFC ソース "{ $name }" を読み込みました。参照を更新するには XRELOAD を実行してください。
-    .title = IFC 平面図
+    .title = IFC を挿入
     .choose-file = 別の IFC ファイルを選択…
     .choose-storey = 基準レベルを選択してください
     .storey = 基準レベル

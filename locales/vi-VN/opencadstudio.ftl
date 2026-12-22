@@ -8531,6 +8531,14 @@ dgn-import =
     .nothing-to-import = Mô hình DGN không có nội dung nào có thể nhập.
 
 ifc2plan =
+    .section = Mặt cắt
+    .elevation = Mặt đứng
+    .offset-label = Độ lệch so với tâm
+    .orientation = Hướng nhìn
+    .reverse = Đảo chiều
+    .looking = Nhìn theo
+    .top-view = Hình chiếu bằng · kéo mũi tên để xoay
+    .vertical-origin = Điểm chèn nằm trên trục giữa tại Z = 0. XREF chỉ dùng được cho mặt bằng.
     .rotation-hint = Góc dương xoay ngược chiều kim đồng hồ quanh điểm chèn.
     .invalid-rotation = Nhập góc xoay hợp lệ theo độ.
     .block-label = Khối
@@ -8566,7 +8574,7 @@ ifc2plan =
     .geometry-warning = Geometry warning. You can still create a plan. Check the geometry; details are in the command history.
     .reference-files = CAD and IFC files
     .web-source-registered = Đã cung cấp nguồn IFC "{ $name }". Chạy XRELOAD để cập nhật các tham chiếu của nó.
-    .title = Mặt bằng IFC
+    .title = Chèn IFC
     .choose-file = Chọn tệp IFC khác…
     .choose-storey = Chọn cao độ tham chiếu
     .storey = Cao độ tham chiếu

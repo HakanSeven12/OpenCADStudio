@@ -8524,6 +8524,14 @@ dgn-import =
     .nothing-to-import = Le modèle DGN ne contient aucun élément pouvant être importé.
 
 ifc2plan =
+    .section = Coupe
+    .elevation = Façade
+    .offset-label = Décalage par rapport au centre
+    .orientation = Direction de vue
+    .reverse = Inverser
+    .looking = Vue suivant
+    .top-view = Vue de dessus · faites glisser les flèches pour pivoter
+    .vertical-origin = Point d’insertion sur l’axe central à Z = 0. XREF est disponible uniquement pour les plans d’étage.
     .rotation-hint = Un angle positif fait pivoter le plan vers la gauche autour du point d’insertion.
     .invalid-rotation = Saisissez un angle de rotation valide en degrés.
     .block-label = Bloc
@@ -8559,7 +8567,7 @@ ifc2plan =
     .geometry-warning = Avertissement géométrique. Vous pouvez tout de même créer un plan. Vérifiez la géométrie ; vous trouverez plus de détails dans l'historique des commandes.
     .reference-files = CAD et IFC files
     .web-source-registered = Source IFC « { $name } » fournie. Exécutez XRELOAD pour mettre à jour ses références.
-    .title = Plan d’étage IFC
+    .title = Insérer un IFC
     .choose-file = Choisir un autre fichier IFC…
     .choose-storey = Sélectionnez un niveau de référence
     .storey = Niveau de référence

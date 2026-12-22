@@ -8524,6 +8524,14 @@ dgn-import =
     .nothing-to-import = The DGN model has nothing that can be imported.
 
 ifc2plan =
+    .section = Corte
+    .elevation = Elevação
+    .offset-label = Deslocamento em relação ao centro
+    .orientation = Direção da vista
+    .reverse = Inverter
+    .looking = Vista ao longo de
+    .top-view = Vista superior · arraste as setas para girar
+    .vertical-origin = Ponto de inserção no eixo central em Z = 0. XREF está disponível apenas para plantas baixas.
     .rotation-hint = Ângulos positivos giram no sentido anti-horário em torno do ponto de inserção.
     .invalid-rotation = Insira um ângulo de rotação válido em graus.
     .block-label = Bloco
@@ -8559,7 +8567,7 @@ ifc2plan =
     .geometry-warning = Geometry warning. You can still create a plan. Check the geometry; details are in the command history.
     .reference-files = CAD and IFC files
     .web-source-registered = Origem IFC "{ $name }" fornecida. Execute XRELOAD para atualizar suas referências.
-    .title = Planta baixa IFC
+    .title = Inserir IFC
     .choose-file = Escolher outro arquivo IFC…
     .choose-storey = Selecione um nível de referência
     .storey = Nível de referência

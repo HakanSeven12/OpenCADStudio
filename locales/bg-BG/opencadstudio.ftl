@@ -8524,6 +8524,14 @@ dgn-import =
     .nothing-to-import = The DGN model has nothing that can be imported.
 
 ifc2plan =
+    .section = Разрез
+    .elevation = Фасада
+    .offset-label = Отместване от центъра
+    .orientation = Посока на гледане
+    .reverse = Обръщане
+    .looking = Поглед по
+    .top-view = Изглед отгоре · влачете стрелките за завъртане
+    .vertical-origin = Точката на вмъкване е на централната ос при Z = 0. XREF е достъпен само за етажни планове.
     .rotation-hint = Положителният ъгъл завърта обратно на часовниковата стрелка около точката на вмъкване.
     .invalid-rotation = Въведете валиден ъгъл на завъртане в градуси.
     .block-label = Блок
@@ -8559,7 +8567,7 @@ ifc2plan =
     .geometry-warning = Geometry warning. You can still create a plan. Check the geometry; details are in the command history.
     .reference-files = CAD and IFC files
     .web-source-registered = IFC източникът "{ $name }" е предоставен. Изпълнете XRELOAD, за да обновите препратките му.
-    .title = Етажен план от IFC
+    .title = Вмъкване на IFC
     .choose-file = Изберете друг IFC файл…
     .choose-storey = Изберете референтно ниво
     .storey = Референтно ниво

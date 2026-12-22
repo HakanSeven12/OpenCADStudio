@@ -8502,6 +8502,14 @@ dgn-import =
     .nothing-to-import = A DGN-modell nem tartalmaz importálható elemet.
 
 ifc2plan =
+    .section = Metszet
+    .elevation = Homlokzat
+    .offset-label = Eltolás a középponttól
+    .orientation = Nézetirány
+    .reverse = Megfordítás
+    .looking = Nézés iránya
+    .top-view = Felülnézet · forgatás a nyilak húzásával
+    .vertical-origin = A beszúrási pont a középtengelyen, Z = 0 magasságban van. Az XREF csak alaprajzokhoz használható.
     .rotation-hint = Pozitív szögnél a forgatás a beillesztési pont körül balra történik.
     .invalid-rotation = Adjon meg érvényes forgatási szöget fokban.
     .block-label = Blokk
@@ -8537,7 +8545,7 @@ ifc2plan =
     .geometry-warning = Geometry warning. You can still create a plan. Check the geometry; details are in the command history.
     .reference-files = CAD- és IFC-fájlok
     .web-source-registered = A(z) "{ $name }" IFC-forrás megadva. A hivatkozásai frissítéséhez futtassa az XRELOAD parancsot.
-    .title = IFC-alaprajz
+    .title = IFC beszúrása
     .choose-file = Másik IFC-fájl kiválasztása…
     .choose-storey = Válasszon referenciaszintet
     .storey = Referenciaszint

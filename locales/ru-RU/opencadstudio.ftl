@@ -8526,6 +8526,14 @@ dgn-import =
     .nothing-to-import = The DGN model has nothing that can be imported.
 
 ifc2plan =
+    .section = Разрез
+    .elevation = Фасад
+    .offset-label = Смещение от центра
+    .orientation = Направление взгляда
+    .reverse = Развернуть
+    .looking = Взгляд вдоль
+    .top-view = Вид сверху · тяните стрелки для поворота
+    .vertical-origin = Точка вставки находится на центральной оси при Z = 0. XREF доступен только для планов этажей.
     .rotation-hint = Положительный угол задаёт поворот против часовой стрелки вокруг точки вставки.
     .invalid-rotation = Введите допустимый угол поворота в градусах.
     .block-label = Блок
@@ -8561,7 +8569,7 @@ ifc2plan =
     .geometry-warning = Geometry warning. You can still create a plan. Check the geometry; details are in the command history.
     .reference-files = CAD and IFC files
     .web-source-registered = Источник IFC "{ $name }" предоставлен. Выполните XRELOAD, чтобы обновить его ссылки.
-    .title = План этажа из IFC
+    .title = Вставить IFC
     .choose-file = Выбрать другой файл IFC…
     .choose-storey = Выберите опорный уровень
     .storey = Опорный уровень

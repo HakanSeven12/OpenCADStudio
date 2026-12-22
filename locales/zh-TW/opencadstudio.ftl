@@ -13651,6 +13651,8 @@ grading-cmd =
     .gr-select-surface = 選取曲面：
     .gr-select-a-grading-criteria = 選取整地準則
     .gr-the-transition-s-end-takes-this-criteria-s-values = 轉換的終點會採用此準則的值。
+    .gr-cut-fill-turn-read-only = Cut/fill turn (read only)
+    .gr-rows-selected = __ocs_fmt_0__ rows selected
 
 ui-text =
     .ucs-face-select-a-face-to-draw-on = UCS FACE  選取要繪製的面:

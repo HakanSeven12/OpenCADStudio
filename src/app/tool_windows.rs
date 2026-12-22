@@ -1272,6 +1272,17 @@ impl OpenCADStudio {
             return Task::none();
         }
         let at = Point::new(window.placement.x / scale, window.placement.y / scale);
+        #[cfg(target_os = "windows")]
+        if matches!(window.content, Detached::Tool(kind) if !kind.fixed_size()) {
+            // A disconnected screen already caused open_window to centre the
+            // dialog. Do not send it back to the missing screen here.
+            let place = if on_a_screen(window.placement) {
+                iced::window::move_to(id, at)
+            } else {
+                Task::none()
+            };
+            return place.chain(iced::window::run(id, fit_dialog_to_work_area).discard());
+        }
         iced::window::move_to(id, at)
     }
 
@@ -2043,6 +2054,62 @@ fn hide_titlebar_buttons(id: iced::window::Id) -> Task<Message> {
 #[cfg(all(not(target_arch = "wasm32"), not(target_os = "macos")))]
 fn hide_titlebar_buttons(_id: iced::window::Id) -> Task<Message> {
     Task::none()
+}
+
+/// Keep as much of the requested span and position as the work area allows.
+/// All coordinates are physical pixels, including the native frame.
+#[cfg(any(target_os = "windows", test))]
+fn fit_dialog_axis(start: i32, size: i32, low: i32, high: i32) -> (i32, i32) {
+    let size = size.min(high - low);
+    (start.clamp(low, high - size), size)
+}
+
+/// Measure after the move so the frame includes the destination monitor's
+/// DPI-dependent borders and caption. A plugin dialog can share its origin
+/// with a much shorter one. Capping the outer height gives the scrolling
+/// body its available space while leaving the action buttons visible.
+#[cfg(target_os = "windows")]
+fn fit_dialog_to_work_area(window: &dyn iced::window::Window) {
+    use iced::window::raw_window_handle::RawWindowHandle;
+    use windows_sys::Win32::Foundation::RECT;
+    use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromRect, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+    use windows_sys::Win32::UI::WindowsAndMessaging as wm;
+
+    let Ok(handle) = window.window_handle() else { return };
+    let RawWindowHandle::Win32(handle) = handle.as_raw() else { return };
+    let hwnd = handle.hwnd.get() as _;
+    let mut rect = RECT::default();
+    let mut info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: hwnd belongs to this live window, and the query buffers are
+    // valid for each synchronous call.
+    unsafe {
+        if wm::GetWindowRect(hwnd, &mut rect) == 0 || wm::IsIconic(hwnd) != 0 || wm::IsZoomed(hwnd) != 0 {
+            return;
+        }
+        // On stacked monitors a taller dialog may extend mostly onto the
+        // next screen. Keep it on the one that holds its title bar.
+        let top = RECT { bottom: rect.top + 1, ..rect };
+        let monitor = MonitorFromRect(&top, MONITOR_DEFAULTTONEAREST);
+        if GetMonitorInfoW(monitor, &mut info) == 0 {
+            return;
+        }
+    }
+    let work = info.rcWork;
+    let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
+    let (x, width) = fit_dialog_axis(rect.left, w, work.left, work.right);
+    let (y, height) = fit_dialog_axis(rect.top, h, work.top, work.bottom);
+    if (x, y, width, height) != (rect.left, rect.top, w, h) {
+        // SAFETY: reposition only this window, preserving focus and stacking.
+        unsafe {
+            wm::SetWindowPos(
+                hwnd, std::ptr::null_mut(), x, y, width, height,
+                wm::SWP_NOACTIVATE | wm::SWP_NOZORDER,
+            );
+        }
+    }
 }
 
 /// Whether some screen still shows the top of a window placed at

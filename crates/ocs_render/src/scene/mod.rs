@@ -14901,15 +14901,9 @@ impl Scene {
         if faces {
             hits.extend(pick::hit_test::mesh_hits_all(
                 cursor,
-                meshes.iter().filter_map(|set| {
-                    Some((
-                        set.entity_handle()?,
-                        set.geometry_lods().first()?,
-                        set.geometry_triangle_bvh(0),
-                        set.instance_transform,
-                        mesh_interaction_aabb(set)?,
-                    ))
-                }),
+                meshes
+                    .iter()
+                    .filter_map(|set| Some((set.entity_handle()?, set, 0))),
                 view_rot,
                 eye,
                 bounds,
@@ -14929,18 +14923,10 @@ impl Scene {
         let meshes = self.interaction_meshes_arc();
         pick::hit_test::mesh_click_point(
             cursor,
-            meshes.iter().filter_map(|set| {
-                (set.entity_handle()? == target).then_some(())?;
-                let mesh = set.geometry_lods().first()?;
-                let bvh = set.geometry_triangle_bvh(0);
-                Some((
-                    target,
-                    mesh,
-                    bvh,
-                    set.instance_transform,
-                    mesh_interaction_aabb(set)?,
-                ))
-            }),
+            meshes
+                .iter()
+                .filter(|set| set.entity_handle() == Some(target))
+                .map(|set| (target, set, 0)),
             view_rot,
             eye,
             bounds,
@@ -14958,18 +14944,9 @@ impl Scene {
         let meshes = self.interaction_meshes_arc();
         pick::hit_test::mesh_click_handle_point(
             cursor,
-            meshes.iter().filter_map(|set| {
-                let handle = set.entity_handle()?;
-                let mesh = set.geometry_lods().first()?;
-                let bvh = set.geometry_triangle_bvh(0);
-                Some((
-                    handle,
-                    mesh,
-                    bvh,
-                    set.instance_transform,
-                    mesh_interaction_aabb(set)?,
-                ))
-            }),
+            meshes
+                .iter()
+                .filter_map(|set| Some((set.entity_handle()?, set, 0))),
             view_rot,
             eye,
             bounds,
@@ -15201,18 +15178,9 @@ impl Scene {
         let meshes = self.interaction_meshes_arc();
         pick::hit_test::surface_click_point(
             local,
-            meshes.iter().filter_map(|set| {
-                let handle = set.entity_handle()?;
-                let mesh = set.geometry_lods().first()?;
-                let bvh = set.geometry_triangle_bvh(0);
-                Some((
-                    handle,
-                    mesh,
-                    bvh,
-                    set.instance_transform,
-                    mesh_interaction_aabb(set)?,
-                ))
-            }),
+            meshes
+                .iter()
+                .filter_map(|set| Some((set.entity_handle()?, set, 0))),
             &wires,
             view_rot,
             eye,
@@ -15245,30 +15213,15 @@ impl Scene {
     ) -> Option<Handle> {
         // Reuse the renderer's cached top-level and block-instance mesh set.
         let meshes = self.interaction_meshes_arc();
-        let sets: Vec<(Handle, &MeshLodSet)> = meshes
-            .iter()
-            .filter_map(|set| {
-                let handle = set.entity_handle()?;
-                Some((handle, set))
-            })
-            .collect();
         pick::hit_test::mesh_click_hit(
             cursor,
-            sets.iter().filter_map(|(handle, set)| {
-                let lods = set.geometry_lods();
-                if lods.is_empty() {
-                    return None;
-                }
-                let lod_idx = if coarse_lod { lods.len() - 1 } else { 0 };
-                let mesh = lods.get(lod_idx)?;
-                let bvh = set.geometry_triangle_bvh(lod_idx);
-                Some((
-                    *handle,
-                    mesh,
-                    bvh,
-                    set.instance_transform,
-                    mesh_interaction_aabb(set)?,
-                ))
+            meshes.iter().filter_map(|set| {
+                let lod = if coarse_lod {
+                    set.geometry_lods().len().checked_sub(1)?
+                } else {
+                    0
+                };
+                Some((set.entity_handle()?, set, lod))
             }),
             view_rot,
             eye,

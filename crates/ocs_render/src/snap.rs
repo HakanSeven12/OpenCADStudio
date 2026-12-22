@@ -4340,10 +4340,15 @@ impl Snapper {
 
         // ── Deferred TAN/PER — only with no drawing base yet ──────────────
         // The point under the cursor is provisional: LINE resolves the real
-        // contact point once the other end is known. Ranked as unspecific as
-        // Nearest, so every discrete snap still wins over it.
+        // contact point once the other end is known. LINE also supports a
+        // fixed first point through running Nearest. When Nearest is enabled,
+        // don't turn that ordinary click into a deferred TAN/PER constraint.
+        // A one-shot TAN/PER override disables Nearest for that pick, and
+        // commands that explicitly consume tangent references keep their
+        // existing behavior.
         if self.snap_enabled
             && self.from_point.is_none()
+            && !(self.deferred_perpendicular && self.is_on(SnapType::Nearest))
             && best_rank >= snap_tier(SnapType::Nearest)
             && ((self.deferred_tangent && self.is_on(SnapType::Tangent))
                 || (self.deferred_perpendicular && self.is_on(SnapType::Perpendicular)))
@@ -8118,6 +8123,51 @@ mod ext_tests {
             p1: [a[0] as f32, a[1] as f32, a[2] as f32],
             p2: [b[0] as f32, b[1] as f32, b[2] as f32],
         }
+    }
+
+    #[test]
+    fn running_nearest_fixes_line_start_but_per_override_still_defers() {
+        let mut wire = WireModel::solid_f64(
+            "line".into(),
+            vec![[0.0, 0.0, 0.0], [10.0, 0.0, 0.0]],
+            WireModel::WHITE,
+            false,
+        );
+        wire.aabb = [0.0, 0.0, 10.0, 0.0];
+        wire.key_vertices = vec![[0.0, 0.0, 0.0], [10.0, 0.0, 0.0]];
+        wire.tangent_geoms = vec![line_geom([0.0, 0.0, 0.0], [10.0, 0.0, 0.0])];
+        wire.compact_resident_geometry();
+        let wires = [wire];
+        let mut snapper = Snapper::default();
+        snapper.enabled.extend([SnapType::Perpendicular, SnapType::Nearest]);
+        snapper.deferred_perpendicular = true;
+        snapper.deferred_tangent = true;
+        let cursor = DVec3::new(3.0, 0.0, 0.0);
+        let eye = DVec3::new(3.0, 0.0, 500.0);
+        let bounds = Rectangle { x: 0.0, y: 0.0, width: 1000.0, height: 1000.0 };
+        let at = world_to_screen(cursor, Mat4::IDENTITY, eye, bounds);
+        let pick = |snapper: &Snapper| {
+            snapper.snap(cursor, at, wires.as_slice(), Mat4::IDENTITY, eye, bounds,
+                Vec3::ZERO, (Vec3::X, Vec3::Y, Vec3::Z), None)
+                .expect("the cursor is on the line")
+        };
+
+        let fixed = pick(&snapper);
+        assert_eq!(fixed.snap_type, SnapType::Nearest);
+        assert_eq!(fixed.world, cursor);
+        assert!(fixed.deferred.is_none());
+
+        snapper.set_override(SnapType::Perpendicular);
+        let deferred = pick(&snapper);
+        assert_eq!(deferred.snap_type, SnapType::Perpendicular);
+        let start = deferred.deferred.expect("explicit PER remains deferred");
+        let end = DVec3::new(8.0, 4.0, 0.0);
+        let (foot, _) = deferred::resolve_deferred_line(
+            DeferredLineEnd::Deferred(start), DeferredLineEnd::Point(end),
+        ).unwrap();
+        assert_eq!(foot, DVec3::new(8.0, 0.0, 0.0));
+        snapper.clear_override();
+        assert!(pick(&snapper).deferred.is_none());
     }
 
     #[test]

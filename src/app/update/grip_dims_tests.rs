@@ -215,7 +215,7 @@ fn the_change_boxes_follow_the_cursor() {
     let i = app.active_tab;
     let read = |role, x, y| {
         let text = app
-            .grip_change_text(i, role, DVec3::new(x, y, 0.0))
+            .grip_dimension_text(i, role, DVec3::new(x, y, 0.0))
             .expect("a change box");
         text.parse::<f64>().expect("a plain number")
     };
@@ -225,7 +225,7 @@ fn the_change_boxes_follow_the_cursor() {
     assert_eq!(read(DynRole::AngleChange, 0.0, 30.0), 90.0);
     assert_eq!(read(DynRole::AngleChange, 30.0, -30.0), -45.0);
     assert_eq!(
-        app.grip_change_text(i, DynRole::Distance, DVec3::ZERO),
+        app.grip_dimension_text(i, DynRole::Distance, DVec3::ZERO),
         None
     );
 }

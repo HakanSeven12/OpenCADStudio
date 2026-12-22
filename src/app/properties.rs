@@ -80,6 +80,7 @@ fn visual_style_properties_text(style: &document::objects::VisualStyle) -> Strin
 }
 
 /// Marks the rows plugins give for the selection (API v86).
+#[cfg(not(target_arch = "wasm32"))]
 const PLUGIN_SELECTION_FIELD: &str = "plugin_selection_value";
 
 impl OpenCADStudio {
@@ -87,6 +88,7 @@ impl OpenCADStudio {
     /// (`HostApi::set_selection_properties`) at the end of its Properties
     /// panel, in place of the ones shown there. The rest of the panel, and
     /// an edit going on in it, stays as it is.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn show_plugin_selection_properties(&mut self, i: usize) {
         let tab_id = self.tabs[i].id;
         let revision = self.selection_revision(tab_id);
@@ -4027,6 +4029,7 @@ filter={:.1} local={:.1} aggregate={:.1} entities={}",
         }
 
         *self.tabs[i].properties = new_panel;
+        #[cfg(not(target_arch = "wasm32"))]
         self.show_plugin_selection_properties(i);
         self.refresh_selected_grips();
         let m_panel = t_all.map(|t| t.elapsed().as_secs_f64() * 1000.0);

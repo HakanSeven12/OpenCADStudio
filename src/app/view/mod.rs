@@ -2703,23 +2703,34 @@ bg={bg_ms:.1}ms n={view_count}"
             } else {
                 None
             };
+            let on_screen = |world| {
+                let (vw, vh) = tab.scene.selection.borrow().view.vp_size;
+                let (camera, bounds) =
+                    tab.scene.viewport_edit_frame((vw, vh)).unwrap_or_else(|| {
+                        (
+                            tab.scene.view_state.camera.borrow().clone(),
+                            tab.scene.active_model_tile_bounds(vw, vh),
+                        )
+                    });
+                camera.project(world, bounds).and_then(|point| {
+                    (point.x.is_finite() && point.y.is_finite())
+                        .then(|| iced::Point::new(bounds.x + point.x, bounds.y + point.y))
+                })
+            };
             let label_screen = tab
                 .active_cmd
                 .as_ref()
                 .and_then(|command| command.dynamic_input().and_then(|c| c.dyn_label_point(w)))
-                .and_then(|world| {
-                    let (vw, vh) = tab.scene.selection.borrow().view.vp_size;
-                    let (camera, bounds) =
-                        tab.scene.viewport_edit_frame((vw, vh)).unwrap_or_else(|| {
-                            (
-                                tab.scene.view_state.camera.borrow().clone(),
-                                tab.scene.active_model_tile_bounds(vw, vh),
-                            )
-                        });
-                    camera.project(world, bounds).and_then(|point| {
-                        (point.x.is_finite() && point.y.is_finite())
-                            .then(|| iced::Point::new(bounds.x + point.x, bounds.y + point.y))
-                    })
+                .and_then(on_screen);
+            // The length of a stretched arc reads outside its middle.
+            let arc_length_screen = self
+                .grip_arc_middle(i)
+                .and_then(on_screen)
+                .zip(tab.last_point_screen)
+                .map(|(middle, centre)| {
+                    let out = middle - centre;
+                    let length = out.x.hypot(out.y).max(1.0);
+                    middle + out * (28.0 / length)
                 });
             // A command may drive a typed scalar by mouse (e.g. a
             // perpendicular distance to a picked object); show that live
@@ -2818,10 +2829,10 @@ bg={bg_ms:.1}ms n={view_count}"
                 .enumerate()
                 .filter(|(idx, _)| self.dyn_box_visible(i, *idx))
                 .map(|(idx, f)| {
-                    let grip_change = self.grip_change_text(i, f.role, w);
+                    let grip_text = self.grip_dimension_text(i, f.role, w);
                     let value = match (&f.buffer, live) {
                         (Some(b), _) => b.clone(),
-                        (None, _) if grip_change.is_some() => grip_change.unwrap_or_default(),
+                        (None, _) if grip_text.is_some() => grip_text.unwrap_or_default(),
                         (None, _) if rectangle_values.is_some() => {
                             let (width, height) = rectangle_values.unwrap();
                             match f.role {
@@ -2881,7 +2892,9 @@ bg={bg_ms:.1}ms n={view_count}"
                             crate::command::DynRole::Width => Some(width),
                             crate::command::DynRole::Height => Some(height),
                             _ => None,
-                        }),
+                        })
+                        .or(arc_length_screen
+                            .filter(|_| f.role == crate::command::DynRole::Distance)),
                     }
                 })
                 .collect();
@@ -3560,7 +3573,7 @@ bg={bg_ms:.1}ms n={view_count}"
             };
             if let Some(tb) = selection_tools {
                 viewport_stack = viewport_stack.push(tb);
-            } else if is_paper && !tab.is_start {
+            } else if is_paper && !tab.is_start && self.paper_toolbar_shown() {
                 if let Some(tb) =
                     crate::ui::side_toolbar::view(&crate::modules::layout::paper_space_tools())
                 {

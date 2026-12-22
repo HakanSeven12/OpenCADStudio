@@ -402,7 +402,7 @@ fn locked_hit_test_hits_the_base_point_adjusted_line() {
         (EXPECTED_LINE_START[1] + EXPECTED_LINE_END[1]) / 2.0,
         0.0,
     ];
-    let hit = click_at(convention_mid, &view, wires.as_slice(), depth_map.as_ref());
+    let hit = click_at(convention_mid, &view, wires.wires.as_slice(), depth_map.as_ref());
     assert_eq!(
         hit,
         Some(insert_handle),
@@ -415,7 +415,7 @@ fn locked_hit_test_hits_the_base_point_adjusted_line() {
         (EXPECTED_LINE_END[1] + CODEC_LINE_END[1]) / 2.0,
         0.0,
     ];
-    let hit = click_at(codec_mid, &view, wires.as_slice(), depth_map.as_ref());
+    let hit = click_at(codec_mid, &view, wires.wires.as_slice(), depth_map.as_ref());
     assert_eq!(
         hit, None,
         "clicking the codec position must not hit anything"

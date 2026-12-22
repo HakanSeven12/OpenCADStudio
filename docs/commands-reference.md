@@ -889,7 +889,7 @@ Type a name to read it and be prompted for a new value (`OSMODE <4133>`). A dash
 | `DWGNAME` | Drawing1.dwg | String Read-Only | Stores the file name of the currently active drawing document. Tip: Referenced dynamically by Fields inside title blocks to auto-print sheet file names. |
 | `DWGPREFIX` | C:\Drawings\ | String Read-Only | Stores the drive and directory folder path of the active drawing document. Tip: Used in title block sheet metadata fields and AutoLISP directory routing. |
 | `DYNCONSTRAINTDISPLAY` | — | — | — |
-| `DYNDIGRIP` | 31 (All) | Bitmask Read/Write | Which dimensions Dynamic Input shows while the end of a line or a polyline vertex is stretched: 1=resulting length, 2=length change, 4=angle, 8=angle change, 16=arc radius (kept, not shown yet). |
+| `DYNDIGRIP` | 31 (All) | Bitmask Read/Write | Which dimensions Dynamic Input shows while a line end, an arc end or middle, or a polyline vertex is stretched: 1=resulting length, 2=length change, 4=angle, 8=angle change, 16=arc radius, at arc grips only. |
 | `DYNDIVIS` | 1 (Two) | Integer Read/Write | How many of the DYNDIGRIP dimensions show at once: 0=one, 1=two, 2=all. Tip: Tab goes through all of them, those that do not show included. |
 | `DYNMODE` | — | — | — |
 | `ELEVATION` | 0.0 | Real Read/Write | Sets default Z-elevation for newly drawn entities relative to the current UCS plane. Tip: If geometry refuses to snap to 2D Z=0, check ELEVATION and set back to 0. |

@@ -2513,6 +2513,13 @@ pub fn view_elevations_panel<'a>(state: &'a ElevationEditor, both: bool, rows: V
     crate::ui::kit::palette(title_bar, container(col).padding(6).width(Fill).height(Fill), width)
 }
 
+/// The heights of the Grading Elevation Editor's parts around its rows,
+/// and of a row.
+const ELEVATION_TOOLS_H: f32 = 28.0;
+const ELEVATION_LEGEND_H: f32 = 18.0;
+const ELEVATION_HEADER_H: f32 = 18.0;
+const ELEVATION_ROW_H: f32 = 28.0;
+
 /// The Grading Elevation Editor under its top line, `height` high.
 fn elevation_body<'a>(state: &'a ElevationEditor, rows: Vec<ElevationRow>, height: f32) -> Element<'a, Message> {
     use ElevationMsg as E;
@@ -2549,12 +2556,25 @@ fn elevation_body<'a>(state: &'a ElevationEditor, rows: Vec<ElevationRow>, heigh
     ]
     .spacing(3)
     .align_y(iced::Center);
+    let tools = container(tools).height(Length::Fixed(ELEVATION_TOOLS_H)).align_y(iced::Center);
     let picked = |r: &ElevationRow| r.vertex.is_some_and(|k| state.selected.contains(&k));
     let chart = ProfileChart {
         points: rows.iter().map(|r| (r.s, r.z, point_kind(r), picked(r), r.vertex)).collect(),
         surface: rows.iter().filter_map(|r| Some((r.s, r.surface?))).collect(),
     };
-    let chart_h = ((height - 150.0) * 0.45).clamp(60.0, 180.0);
+    // The rows end on a whole row: the parts around them have fixed
+    // heights, and the room a part row would take goes to the profile.
+    let shown_rows = rows
+        .iter()
+        .enumerate()
+        .filter(|(n, r)| !(state.breaks_only && !r.elevation_point && r.grade_back == r.grade_ahead && *n != 0))
+        .count() as f32;
+    let mut chart_h = ((height - 150.0) * 0.45).clamp(60.0, 180.0);
+    let table_h = height - chart_h - ELEVATION_TOOLS_H - ELEVATION_LEGEND_H - 3.0 * 6.0 - 2.0 * 4.0 - ELEVATION_HEADER_H - 4.0;
+    let fit = ((table_h + 1.0) / (ELEVATION_ROW_H + 1.0)).floor();
+    if fit >= 1.0 && fit < shown_rows {
+        chart_h += table_h + 1.0 - fit * (ELEVATION_ROW_H + 1.0);
+    }
     let chart = container(iced::widget::canvas(chart).width(Fill).height(Fill)).height(Length::Fixed(chart_h)).padding(4).style(crate::ui::window::pdf_dialogs::well_style);
     let with_relative = state.relative.is_some();
     let head = |s: &'static str, p: u16| small(t!(s).into_owned()).style(muted_style).width(Length::FillPortion(p));
@@ -2591,8 +2611,8 @@ fn elevation_body<'a>(state: &'a ElevationEditor, rows: Vec<ElevationRow>, heigh
             .push(grade_cell(state, n, true, r.grade_ahead.clone()));
         // A click on a row picks it (a turn is not picked).
         let line: Element<'a, Message> = match r.vertex {
-            Some(k) => button(line).on_press(msg(e(E::Row(k)))).style(move |_: &Theme, st| crate::ui::style::panel_look::row_style(on_row, st)).padding([2, 6]).width(Fill).into(),
-            None => container(line).padding([2, 6]).width(Fill).into(),
+            Some(k) => button(line).on_press(msg(e(E::Row(k)))).style(move |_: &Theme, st| crate::ui::style::panel_look::row_style(on_row, st)).padding([2, 6]).width(Fill).height(Length::Fixed(ELEVATION_ROW_H)).into(),
+            None => container(line).padding([2, 6]).width(Fill).height(Length::Fixed(ELEVATION_ROW_H)).align_y(iced::Center).into(),
         };
         table = table.push(line);
     }
@@ -2608,7 +2628,8 @@ fn elevation_body<'a>(state: &'a ElevationEditor, rows: Vec<ElevationRow>, heigh
     ]
     .spacing(6)
     .align_y(iced::Center);
-    let rows_card = container(column![container(header).padding([2, 6]), scrollable(table).height(Fill)].spacing(4)).height(Fill).padding(4).style(crate::ui::window::pdf_dialogs::well_style);
+    let legend = container(legend).height(Length::Fixed(ELEVATION_LEGEND_H)).align_y(iced::Center);
+    let rows_card = container(column![container(header).padding([2, 6]).height(Length::Fixed(ELEVATION_HEADER_H)).align_y(iced::Center), scrollable(table).height(Fill)].spacing(4)).height(Fill).padding(4).style(crate::ui::window::pdf_dialogs::well_style);
     column![chart, tools, rows_card, legend].spacing(6).into()
 }
 

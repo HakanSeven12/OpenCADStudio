@@ -326,6 +326,12 @@ command works by clicking in the viewport and by feeding coordinates over the
 API to **v2** — the added `HostApi` method changes the contract's vtable, so v1
 binaries are refused at load.
 
+A plugin may also call `start_interactive` outside `dispatch`, say when its
+panel reports a button press (`HostNotification::PanelAction`) or from another
+`on_notification_with_host`. The host then starts the command on the drawing
+the notification is for, unless another command is running or no drawing is open: the plugin's
+command object is dropped and the command line says why.
+
 To reference **existing** geometry (e.g. connect a pipe between two structures),
 set `needs_object_pick() -> true`; the host then calls
 `on_object_pick(handle, pt)` with the clicked entity's handle (read its
@@ -394,6 +400,23 @@ panel the plugin registers again keeps its place and stays open.
 Store domain data on entities as XDATA (under your `xdata_apps` ids), not in a
 side database, so it round-trips through DWG/DXF. `write_record` also registers
 the APPID. Document your schemas in the plugin's own `PLUGIN.md`.
+
+### Rows in Properties for the selection (API v86)
+
+A plugin can show what it knows about the selected objects without storing it
+in the drawing. The host does not ask, so a click never waits for a plugin:
+
+1. The selection changes: the plugin gets
+   `HostNotification::SelectionChangedDigest { tab_id, revision, count }`.
+2. It looks up its data and calls
+   `host.set_selection_properties(tab_id, revision, sections)` with
+   `PropertySection { title, rows: Vec<PropertyRow { label, value }> }`.
+
+The sections stand at the end of the Properties palette, read-only, until the
+selection changes. A call with an older `revision` returns `false`, so a late
+answer never lands on another object. They stay when a selected object is
+edited: a plugin that shows a value of the geometry sends its rows again. At
+most 200 rows per plugin. Data that belongs to the object goes in its XDATA instead, so it stays with the drawing.
 
 ### Entity class display labels (API v10)
 

@@ -233,6 +233,7 @@ mod dynamic;
 pub(in crate::app) mod file;
 pub(super) mod files_palette;
 mod graphic_attributes;
+mod grip_dims;
 mod interface_settings;
 mod layout_list_keys;
 pub(in crate::app) mod linetype_manager;
@@ -257,6 +258,8 @@ pub(in crate::app) use plugin_grips::SETTLE_WATCHDOG;
 mod document_delta_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod selection_cycle_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod grip_dims_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod image_attach_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -802,6 +805,12 @@ impl OpenCADStudio {
             true,
         );
         self.control_record_selection_event(&handles);
+    }
+
+    /// The revision the selection of `tab_id` was last announced with.
+    pub(super) fn selection_revision(&self, tab_id: u64) -> u64 {
+        let revisions = &self.selection_ui.selection_revision_by_tab;
+        revisions.get(&tab_id).copied().unwrap_or(0)
     }
 
     /// Next monotonic selection revision for `tab_id`, used by the v22

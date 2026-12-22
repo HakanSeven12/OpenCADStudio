@@ -6454,6 +6454,26 @@ impl OpenCADStudio {
                 if state.pending {
                     return Err(failure("busy", "The IFC file is still being read"));
                 }
+                #[cfg(not(target_arch = "wasm32"))]
+                if let Some(kind) = req.get("view_kind").and_then(Value::as_str) {
+                    let next = match kind {
+                        "plan" => None,
+                        "section" | "elevation" => Some(crate::ifc_plan::preview::Vertical {
+                            angle: req.get("angle").and_then(Value::as_f64).unwrap_or(0.0),
+                            reversed: req
+                                .get("reversed")
+                                .and_then(Value::as_bool)
+                                .unwrap_or(false),
+                            elevation: kind == "elevation",
+                        }),
+                        _ => return Err(failure("bad_argument", "Unknown IFC view")),
+                    };
+                    state.angle_text = next.map(|v| v.angle).unwrap_or_default().to_string();
+                    state.direction(next);
+                }
+                if state.vertical.is_some_and(|v| v.elevation) && req.get("height").is_some() {
+                    return Err(failure("bad_argument", "Elevation plane is automatic"));
+                }
                 if let Some(wanted) = req.get("storey").filter(|v| !v.is_null()) {
                     let storeys = state.model.as_ref().map_or(&[][..], |m| &m.storeys[..]);
                     let index = match wanted {

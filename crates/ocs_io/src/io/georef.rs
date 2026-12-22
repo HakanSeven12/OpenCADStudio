@@ -1,6 +1,7 @@
 //! Georeference of a raster file, from GeoTIFF model tags (in a TIFF, or in
 //! the GeoJP2 box of a JP2) or a world file beside it (`.tfw`, `.jgw`, `.j2w`,
-//! `.pgw`, `.tifw`, `.wld` …). All reduce to the
+//! `.pgw`, `.tifw`, `.wld` …), or from the region decoder that reads the file
+//! (an ECW carries its own). All reduce to the
 //! world-file affine `X = a·col + b·row + c`, `Y = d·col + e·row + f`, where
 //! `(col, row)` is a pixel centre counted from the upper-left pixel.
 
@@ -37,7 +38,16 @@ pub fn find(image: &str) -> Option<Georef> {
         .ok()
         .flatten()
         .and_then(Georef::valid)
+        .or_else(|| from_decoder(image))
         .or_else(|| world_file(path))
+}
+
+/// The placement the region decoder of `image` read in it. A geotransform
+/// maps pixel corners; a world file, pixel centres.
+fn from_decoder(image: &str) -> Option<Georef> {
+    let (_, info) = crate::media::region_decoder::region_decoder(image)?;
+    let [x, a, b, y, d, e] = info.georef?.transform;
+    Georef([a, d, b, e, x + (a + b) / 2.0, y + (d + e) / 2.0]).valid()
 }
 
 /// Georeference carried inside the image file: a GeoTIFF, or a GeoJP2.
@@ -419,5 +429,31 @@ mod tests {
         for (got, want) in jp2.0.iter().zip(want) {
             assert!((got - want).abs() < 1e-6, "{:?}", jp2.0);
         }
+    }
+
+    #[test]
+    fn an_ecw_is_placed_by_its_own_corner_else_by_a_world_file() {
+        use ocs_ecw::sample::Sample;
+        let dir = std::env::temp_dir().join(format!("ocs_ecw_georef_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let place = |name: &str, georef| {
+            let image = dir.join(name);
+            let sample = Sample {
+                georef,
+                ..Sample::default()
+            };
+            std::fs::write(&image, sample.quarters(&[[0; 4]])).unwrap();
+            // A world file beside each: pixel centre (10, 20), 2 units.
+            std::fs::write(image.with_extension("wld"), "2\n0\n0\n-2\n10\n20\n").unwrap();
+            find(image.to_str().unwrap()).expect("placed").placement(192)
+        };
+        // Upper-left corner (1000, 2000), 192 rows of 0.5 down.
+        let (corner, u, v) = place("own.ecw", Some([1000.0, 0.25, 2000.0, -0.5]));
+        assert_eq!((corner.x, corner.y), (1000.0, 1904.0));
+        assert_eq!((u.x, v.y), (0.25, 0.5));
+        let (corner, u, _) = place("plain.ecw", None);
+        assert_eq!((corner.x, corner.y, u.x), (9.0, 21.0 - 384.0, 2.0));
+        crate::media::region_decoder::forget_all();
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

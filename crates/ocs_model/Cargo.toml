@@ -27,6 +27,7 @@ inventory = "0.3"
 document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "0fc8c8facbcae1a9e91b4c7d31b23c7b95678602", features = ["serde", "mline-pilot"] }
 ocs_geom = { path = "../ocs_geom" }
 ocs_tin = { path = "../ocs_tin" }
+ocs_ecw = { path = "../ocs_ecw" }
 ocs_solid = { path = "../ocs_solid" }
 flate2 = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "tiff", "webp", "gif"] }
@@ -56,6 +57,7 @@ lyon_tessellation = "1.0.20"
 lru = { version = "0.19", default-features = false }
 
 [dev-dependencies]
+ocs_ecw = { path = "../ocs_ecw", features = ["test-hooks"] }
 ocs_base = { path = "../ocs_base", features = ["test-isolation"] }
 rstest = "0.29"
 

@@ -54,6 +54,7 @@ fontdb = "0.23"
 ttf-parser = "0.25"
 
 [dev-dependencies]
+ocs_ecw = { path = "../ocs_ecw", features = ["test-hooks"] }
 ocs_base = { path = "../ocs_base", features = ["test-isolation"] }
 ocs_model = { path = "../ocs_model", features = ["test-hooks"] }
 ocs_ifc = { path = "../ocs_ifc", features = ["test-hooks"] }

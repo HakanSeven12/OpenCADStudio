@@ -501,7 +501,7 @@ impl OpenCADStudio {
                 // A picture is attached as IMAGEATTACH attaches it.
                 if matches!(
                     ext.as_str(),
-                    "png" | "jpg" | "jpeg" | "bmp" | "tif" | "tiff" | "webp" | "gif" | "jp2"
+                    "png" | "jpg" | "jpeg" | "bmp" | "tif" | "tiff" | "webp" | "gif" | "jp2" | "ecw"
                 ) {
                     return self.read_image_for_attach(path);
                 }

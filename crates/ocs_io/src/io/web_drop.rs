@@ -279,7 +279,7 @@ pub fn install() {
 }
 /// The decodable raster set matches the IMAGE picker's filter (and the `image`
 /// crate features the app builds with: png/jpeg/bmp/tiff/webp/gif, plus the
-/// hooked JPEG 2000 `.jp2`) — anything
+/// hooked JPEG 2000 `.jp2` and the region-decoded `.ecw`) — anything
 /// else would queue bytes that can only ever fail to decode.
 fn is_image_name(name: &str) -> bool {
     matches!(
@@ -288,7 +288,7 @@ fn is_image_name(name: &str) -> bool {
             .unwrap_or_default()
             .to_ascii_lowercase()
             .as_str(),
-        "png" | "jpg" | "jpeg" | "bmp" | "tiff" | "tif" | "webp" | "gif" | "jp2"
+        "png" | "jpg" | "jpeg" | "bmp" | "tiff" | "tif" | "webp" | "gif" | "jp2" | "ecw"
     )
 }
 
@@ -321,6 +321,7 @@ mod tests {
             "icon.WEBP",
             "anim.gif",
             "ANIM.GIF",
+            "ortho.ecw",
         ] {
             assert!(is_image_name(name), "{name} should be accepted");
         }

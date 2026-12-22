@@ -9,8 +9,8 @@
 //! reference has one, never which format it is.
 //!
 //! Decoders are registered here ([`register_region_decoder`]). The built-in
-//! one reads large TIFFs from their tiles and overviews
-//! (`super::tiff_region`). A reference a decoder claims is also drawn whole
+//! ones read large TIFFs from their tiles and overviews
+//! (`super::tiff_region`) and ECW files (`super::ecw_region`). A reference a decoder claims is also drawn whole
 //! through it ([`decode_whole`]): the full extent at the display size, which
 //! for a raster over the decode budget, or in a format the `image` crate does
 //! not read, is the only way to draw it.
@@ -65,14 +65,15 @@ type Decoders = RwLock<Vec<Arc<dyn RegionDecoder>>>;
 fn decoders() -> &'static Decoders {
     static DECODERS: OnceLock<Decoders> = OnceLock::new();
     DECODERS.get_or_init(|| {
-        RwLock::new(vec![Arc::new(
-            super::tiff_region::TiffRegionDecoder::default(),
-        )])
+        RwLock::new(vec![
+            Arc::new(super::tiff_region::TiffRegionDecoder::default()),
+            Arc::new(super::ecw_region::EcwRegionDecoder),
+        ])
     })
 }
 
 /// Add a decoder. The latest registered is asked first, so a dedicated reader
-/// takes precedence over the built-in one for the files both read.
+/// takes precedence over the built-in ones for the files both read.
 pub fn register_region_decoder(decoder: Arc<dyn RegionDecoder>) {
     decoders()
         .write()
@@ -110,7 +111,7 @@ fn found() -> &'static Mutex<HashMap<String, Found>> {
 }
 
 /// Forget what was found for references naming the same file as `path`, and
-/// what the built-in decoder keeps of them (`image_source::register_source`
+/// what the built-in decoders keep of them (`image_source::register_source`
 /// calls it when new bytes arrive for the name).
 pub fn forget(path: &str) {
     found()
@@ -118,6 +119,7 @@ pub fn forget(path: &str) {
         .unwrap_or_else(|error| error.into_inner())
         .retain(|cached, _| !image_source::same_file_name(cached, path));
     super::tiff_region::forget(Some(path));
+    super::ecw_region::forget(Some(path));
 }
 
 /// Forget every reference (a new drawing, or the decoders changed).
@@ -127,6 +129,7 @@ pub fn forget_all() {
         .unwrap_or_else(|error| error.into_inner())
         .clear();
     super::tiff_region::forget(None);
+    super::ecw_region::forget(None);
 }
 
 /// The decoder that reads parts of `path`, with what it knows of it. `None`

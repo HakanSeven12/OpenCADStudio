@@ -1,0 +1,20 @@
+[package]
+name = "ocs_ecw"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "OpenCADStudio's decoder for ECW (ERDAS Compressed Wavelets) rasters: whole, reduced or by region, in Rust alone"
+publish = false
+
+[features]
+# `sample`: small ECW files built in memory, for the tests of this crate and
+# of the ones that read ECW through it.
+test-hooks = []
+
+[lints]
+workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+ocs_ecw = { path = ".", features = ["test-hooks"] }

@@ -4967,6 +4967,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ocs_ecw"
+version = "0.1.0"
+dependencies = [
+ "ocs_ecw",
+]
+
+[[package]]
 name = "ocs_expr"
 version = "0.1.0"
 
@@ -5024,6 +5031,7 @@ dependencies = [
  "objc2-app-kit 0.2.2",
  "objc2-foundation 0.2.2",
  "ocs_base",
+ "ocs_ecw",
  "ocs_geom",
  "ocs_ifc",
  "ocs_model",
@@ -5101,6 +5109,7 @@ dependencies = [
  "lyon_tessellation",
  "md-5",
  "ocs_base",
+ "ocs_ecw",
  "ocs_expr",
  "ocs_geom",
  "ocs_plugin_api",

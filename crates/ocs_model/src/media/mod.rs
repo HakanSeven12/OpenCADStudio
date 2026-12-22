@@ -3,6 +3,7 @@
 //! is the scene's; reading them is here so the drawing model can ask a page
 //! its size.
 
+mod ecw_region;
 pub mod image_source;
 pub mod pdf_password;
 pub mod pdf_source;

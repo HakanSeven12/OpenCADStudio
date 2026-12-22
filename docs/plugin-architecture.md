@@ -1258,7 +1258,8 @@ A plugin can read rasters the host does not: an image whose file has an
 extension the plugin declares is drawn through the plugin, whole and again
 for the part a view or a plot shows, at the pixels it needs, up to the
 file's own (the `ocs_model::media::region_decoder` registry, which the
-built-in TIFF reader also serves).
+built-in TIFF and ECW readers also serve). A plugin's decoder is asked before
+the built-in ones, so it takes over an extension they read too.
 
 - **Declare** the extensions under `region_decoders` in the plugin's
   declarations: `{"region_decoders": [{"name": "ecw", "extensions": ["ecw"]}]}`.

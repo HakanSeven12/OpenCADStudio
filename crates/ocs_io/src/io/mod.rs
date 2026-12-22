@@ -2289,7 +2289,7 @@ macro_rules! pick_image_handle {
 }
 
 const IMAGE_PICK_EXTENSIONS: &[&str] = &[
-    "png", "jpg", "jpeg", "bmp", "tiff", "tif", "webp", "gif", "jp2",
+    "png", "jpg", "jpeg", "bmp", "tiff", "tif", "webp", "gif", "jp2", "ecw",
 ];
 
 const EMBED_IMAGE_PICK_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "bmp", "tiff", "tif", "jp2"];
@@ -2306,7 +2306,7 @@ pub async fn pick_image_path() -> Result<PathBuf, String> {
 ///
 /// The filter names exactly the formats the `image` crate features build
 /// (Cargo.toml) — png/jpeg/bmp/tiff/webp/gif — plus the hooked JPEG 2000
-/// (`.jp2`), and `io::web_drop` accepts the same set for drops.
+/// (`.jp2`) and ECW (`media::ecw_region`), and `io::web_drop` accepts the same set for drops.
 pub async fn pick_image_file() -> Result<(PathBuf, u32, u32), String> {
     let handle = pick_image_handle!(IMAGE_PICK_EXTENSIONS);
     let path = crate::sys::handle_path(&handle);

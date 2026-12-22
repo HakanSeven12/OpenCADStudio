@@ -142,7 +142,7 @@ const NONZERO: &str = "Value must be nonzero.";
 
 /// Raster image files ATTACH places as images.
 pub const IMAGE_EXTENSIONS: &[&str] = &[
-    "bmp", "gif", "jpg", "jpeg", "png", "tif", "tiff", "webp", "jp2",
+    "bmp", "gif", "jpg", "jpeg", "png", "tif", "tiff", "webp", "jp2", "ecw",
 ];
 
 /// Whether `path`, the file of a reference, may go to the program that the

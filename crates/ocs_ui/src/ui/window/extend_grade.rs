@@ -7,7 +7,7 @@
 
 use iced::widget::canvas::{self, Frame, Geometry, Path, Stroke, Text};
 use iced::widget::{button, checkbox, column, pick_list, row, scrollable, text, text_input};
-use iced::{Color, Element, Fill, Point, Rectangle, Renderer, Theme};
+use iced::{Color, Element, Point, Rectangle, Renderer, Theme};
 
 use crate::modules::civil::extend_grade::{command_line, parse, Request, Side, Square};
 use crate::t;
@@ -516,15 +516,21 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
             .spacing(8)
             .align_y(iced::Center),
         )
-        .push(
+        ;
+    // Without an alignment the start string is the baseline: square to it.
+    if state.alignment.is_some() {
+        let square = Some(state.square.unwrap_or(Square::Alignment));
+        left = left.push(
             row![
                 label("Square to"),
-                form_radio(t!("The alignment"), Square::Alignment, Some(state.square.unwrap_or(Square::Alignment)), |v| msg(M::Square(v))),
-                form_radio(t!("The start string (kerb return)"), Square::Start, Some(state.square.unwrap_or(Square::Alignment)), |v| msg(M::Square(v))),
+                form_radio(t!("Alignment"), Square::Alignment, square, |v| msg(M::Square(v))),
+                form_radio(t!("Start string"), Square::Start, square, |v| msg(M::Square(v))),
             ]
             .spacing(8)
             .align_y(iced::Center),
-        )
+        );
+    }
+    left = left
         .push(line("From chainage", &state.from, M::From))
         .push(line("To chainage", &state.to, M::To))
         .push(line("Spacing", &state.spacing, M::Spacing))
@@ -566,9 +572,12 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
     right = right.push(line("Table file (.csv)", &state.file, M::File));
 
     let request = state.command_line();
+    // A set width, so the panel leaves the drawing in view for the plan
+    // preview.
+    const PAGE: f32 = 800.0;
     let mut page = column![row![left, right].spacing(24)].spacing(8);
     match &request {
-        Ok(l) => page = page.push(text(l.clone()).size(10).style(muted_style).width(Fill)),
+        Ok(l) => page = page.push(text(l.clone()).size(10).style(muted_style).width(PAGE)),
         Err(missing) => page = page.push(note(missing.clone())),
     }
     if let Some(p) = &state.preview {
@@ -577,9 +586,9 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
             said = said.push(text(l.clone()).size(11));
         }
         for (k, g) in p.gaps.iter().enumerate() {
-            said = said.push(row![text(g.text.clone()).size(11).width(Fill), small(t!("Zoom").into_owned(), Some(M::ZoomGap(k)))].spacing(6).align_y(iced::Center));
+            said = said.push(row![text(g.text.clone()).size(11).width(PAGE - 70.0), small(t!("Zoom").into_owned(), Some(M::ZoomGap(k)))].spacing(6).align_y(iced::Center));
         }
-        page = page.push(scrollable(said).height(110));
+        page = page.push(scrollable(said).height(90).width(PAGE));
         if let Some(section) = &p.section {
             let n = p.chainages.len();
             page = page
@@ -592,12 +601,12 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
                     .spacing(6)
                     .align_y(iced::Center),
                 )
-                .push(iced::widget::canvas(SectionCanvas(section)).width(Fill).height(220));
+                .push(iced::widget::canvas(SectionCanvas(section)).width(PAGE).height(190));
         }
     }
     match &state.said {
-        Some(Ok(done)) => page = page.push(text(done.clone()).size(11).width(Fill)),
-        Some(Err(e)) => page = page.push(text(e.clone()).size(11).style(text::danger).width(Fill)),
+        Some(Ok(done)) => page = page.push(text(done.clone()).size(11).width(PAGE)),
+        Some(Err(e)) => page = page.push(text(e.clone()).size(11).style(text::danger).width(PAGE)),
         None => {}
     }
     page.push(

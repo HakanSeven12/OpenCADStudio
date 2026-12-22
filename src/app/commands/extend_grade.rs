@@ -543,7 +543,7 @@ pub(in crate::app) fn section_picture(doc: &document::Document, w: &Worked, chai
     if face.len() == 2 {
         picture.face_lines.push((face[0], face[1]));
     }
-    for l in &w.extended.lines {
+    for (k, l) in w.extended.lines.iter().enumerate() {
         if let Some(gap) = l.gaps.iter().find(|g| g.from <= chainage && chainage <= g.to) {
             picture.note = Some(crate::tf!("{}: gap here: {}", l.name, gap.reason).into_owned());
             continue;
@@ -558,7 +558,15 @@ pub(in crate::app) fn section_picture(doc: &document::Document, w: &Worked, chai
             }
         };
         picture.nodes.push(Node { name: l.name.clone(), offset: p.new_offset, level: p.new_level, kind: NodeKind::Result });
-        picture.grade_lines.push((from, picture.nodes.len() - 1));
+        let new = picture.nodes.len() - 1;
+        picture.grade_lines.push((from, new));
+        // The batter, from the new point down or up to the surface.
+        let foot = w.battered.get(k).and_then(|b| b.pieces.iter().flat_map(|p| p.points.iter()).find(|q| (q.chainage - chainage).abs() < 1e-6));
+        if let Some(q) = foot {
+            let out = if p.new_offset < p.start_offset { -q.distance } else { q.distance };
+            picture.nodes.push(Node { name: crate::tf!("{} batter", l.name).into_owned(), offset: p.new_offset + out, level: q.level, kind: NodeKind::Other });
+            picture.face_lines.push((new, picture.nodes.len() - 1));
+        }
     }
     picture
 }
@@ -674,9 +682,12 @@ impl OpenCADStudio {
         let section = chainages.first().map(|c| section_picture(doc, &w, *c));
         let said = said(&w);
         // The plan: drawn for the zoom of the moment.
-        let wpp = self.tabs[i].scene.camera_world_per_pixel().unwrap_or(0.0) / f64::from(crate::ui::icons::pixel_scale());
+        // Without a view yet, a scale from the size of the job.
+        let wpp = Some(self.tabs[i].scene.camera_world_per_pixel().unwrap_or(0.0) / f64::from(crate::ui::icons::pixel_scale()))
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .unwrap_or((w.start.length() / 800.0).max(1e-3));
         let mut ents: Vec<EntityType> = Vec::new();
-        if wpp > 0.0 {
+        {
             for l in &w.extended.lines {
                 for piece in &l.pieces {
                     let pts: Vec<[f64; 3]> = piece.points.iter().map(|p| [p.east, p.north, p.new_level]).collect();

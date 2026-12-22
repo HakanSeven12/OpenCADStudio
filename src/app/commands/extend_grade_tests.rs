@@ -336,3 +336,82 @@ fn make_the_try_out_drawing() {
     assert_eq!(saved["ok"], serde_json::json!(true), "{saved}");
     println!("curve from {curve_from} to {curve_to}, road {a} to {b}");
 }
+
+/// Pictures of the panel, the plan preview and the section, drawn without
+/// a screen, from the try-out drawing with its results
+/// (`made-up road - extended.dwg`, made by the scripted run). Saved to
+/// `pictures` in `try_out_dir`. Run with `-- --ignored`.
+#[test]
+#[ignore]
+fn pictures_of_the_panel() {
+    use crate::ui::window::extend_grade::ExtendGradeMsg as M;
+    let folder = &try_out_dir().join("pictures");
+    let _ = std::fs::remove_dir_all(folder);
+    let mut app = OpenCADStudio::new_for_test();
+    let opened = app.automation_op(&serde_json::json!({"op":"open", "path": try_out_dir().join("made-up road - extended.dwg").to_string_lossy()}).to_string());
+    assert_eq!(opened["ok"], serde_json::json!(true), "{opened}");
+    let i = app.active_tab;
+    let mut shoot = |app: &mut OpenCADStudio, name: &str| {
+        let _one = crate::headless_ui_lock();
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), iced::Size::new(1600.0, 1000.0), app.view_main());
+        let snapshot = ui.snapshot(&iced::Theme::Dark).expect("a snapshot");
+        assert!(snapshot.matches_image(folder.join(name)).expect("written"));
+    };
+    // The kerb return, no alignment: the arrow along the start string.
+    let _ = app.dispatch_command(r#"EXTENDGRADE START "KB RET" GRADE -3 DISTANCE 0.6 SIDE RIGHT SPACING 2 NAME "KB RET EXT""#);
+    app.open_extend_grade(i);
+    let _ = app.update(Message::ExtendGrade(M::Preview));
+    let _ = app.update(Message::ExtendGrade(M::Step(5)));
+    shoot(&mut app, "1-kerb-return-no-alignment");
+    let _ = app.update(Message::CloseModal);
+    // The left subgrade past the barrier's far face, with the batter.
+    let _ = app.dispatch_command(r#"EXTENDGRADE START "SG L" ALIGNMENT MC01 GRADEFROM CL GRADETO "SG L" FACE1 "BAR TOP" FACE2 "BAR TOE" PAST 0.5 SIDE LEFT SPACING 10 NAME "SG L EXT" STRIP YES BATTER NS CUT 2 FILL 4 BATTERREACH 30"#);
+    app.open_extend_grade(i);
+    let _ = app.update(Message::ExtendGrade(M::PastMm(true)));
+    let _ = app.update(Message::ExtendGrade(M::Preview));
+    for _ in 0..6 {
+        let _ = app.update(Message::ExtendGrade(M::Step(1)));
+    }
+    shoot(&mut app, "2-past-the-barrier-face");
+    // A target that leaves gaps: the barrier string runs part of the way.
+    let _ = app.update(Message::ExtendGrade(M::Goal(crate::ui::window::extend_grade::GoalMode::ToString)));
+    let _ = app.update(Message::ExtendGrade(M::Target("BAR TOP".into())));
+    let _ = app.update(Message::ExtendGrade(M::To("120".into())));
+    let _ = app.update(Message::ExtendGrade(M::Preview));
+    shoot(&mut app, "3-to-a-string");
+}
+
+/// The panel: Preview puts the new line (dashed) and the way along the
+/// start string (no alignment) on the drawing, the section can be
+/// stepped, a gap can be zoomed to, and closing the panel takes the
+/// preview away.
+#[test]
+fn the_panel_previews_on_the_drawing_and_closes_clean() {
+    use crate::ui::window::extend_grade::{ExtendGradeMsg as M, GoalMode};
+    let (mut app, i, _) = app();
+    app.open_extend_grade(i);
+    assert_eq!(app.active_modal, Some(crate::app::ModalKind::ExtendGrade));
+    for m in [M::Start("KB".into()), M::Grade("-2".into()), M::Distance("1".into()), M::Spacing("5".into())] {
+        let _ = app.update(Message::ExtendGrade(m));
+    }
+    let _ = app.update(Message::ExtendGrade(M::Preview));
+    let wires = app.tabs[i].scene.previews.temp_graphics.len();
+    assert!(wires > 10, "dashes, arrow: {wires}");
+    let state = app.dialogs.extend_grade_dialog.as_ref().unwrap();
+    let p = state.preview.as_ref().expect("the preview");
+    assert!(p.section.is_some() && p.chainages.len() > 2);
+    let _ = app.update(Message::ExtendGrade(M::Step(1)));
+    assert_eq!(app.dialogs.extend_grade_dialog.as_ref().unwrap().preview.as_ref().unwrap().at, 1);
+    // Along the alignment to the barrier: two gaps, each can be zoomed to.
+    for m in [M::Start("SG EDGE".into()), M::Alignment("MC01".into()), M::Goal(GoalMode::ToString), M::Target("BARRIER".into())] {
+        let _ = app.update(Message::ExtendGrade(m));
+    }
+    let _ = app.update(Message::ExtendGrade(M::Preview));
+    let gaps = app.dialogs.extend_grade_dialog.as_ref().unwrap().preview.as_ref().unwrap().gaps.len();
+    assert_eq!(gaps, 2);
+    let _ = app.update(Message::ExtendGrade(M::ZoomGap(1)));
+    let before = app.tabs[i].scene.session.document.entities().count();
+    let _ = app.update(Message::CloseModal);
+    assert!(app.tabs[i].scene.previews.temp_graphics.is_empty(), "the preview goes with the panel");
+    assert_eq!(app.tabs[i].scene.session.document.entities().count(), before, "a preview draws nothing");
+}

@@ -376,4 +376,98 @@ mod tests {
         let _ = app.dispatch_command("_IMAGETAB UNCLIP");
         assert!(!raster(&app, handles[0]).clipping_enabled);
     }
+
+    /// An image clipped to raster (10, 10)-(60, 40).
+    fn clipped_image() -> document::EntityType {
+        let mut entity = image();
+        if let document::EntityType::RasterImage(image) = &mut entity {
+            image.clip_boundary = document::entities::ClipBoundary::rectangular(
+                document::types::Vector2::new(10.0, 10.0),
+                document::types::Vector2::new(60.0, 40.0),
+            );
+            image.clipping_enabled = true;
+        }
+        entity
+    }
+
+    #[test]
+    fn a_boundary_grip_reshapes_the_clip_in_one_undo_step() {
+        use crate::entities::raster_image::CLIP_GRIP_BASE;
+        let (mut app, handles) = app_with(vec![clipped_image()]);
+        select(&mut app, &handles);
+        app.refresh_selected_grips();
+        let i = app.active_tab;
+        let ids: Vec<usize> = app.tabs[i].selected_grips.iter().map(|g| g.id).collect();
+        assert_eq!(ids, (0..4).map(|k| CLIP_GRIP_BASE + k).collect::<Vec<_>>());
+
+        let before = raster(&app, handles[0]);
+        app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
+        app.tabs[i].scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
+            glam::DVec3::new(-20.0, -20.0, 0.0),
+            glam::DVec3::new(120.0, 70.0, 0.0),
+            800.0 / 600.0,
+        );
+        let _ = app
+            .perform_grip_drag(i, handles[0], CLIP_GRIP_BASE + 2, [80.5, 4.5, 0.0])
+            .expect("grip dragged");
+        let after = raster(&app, handles[0]);
+        let moved = after.clip_boundary.vertices[1];
+        assert!((moved.x - 80.0).abs() < 1e-3 && (moved.y - 45.0).abs() < 1e-3, "{moved:?}");
+        assert_eq!(after.clip_boundary.vertices[0], before.clip_boundary.vertices[0]);
+        assert_eq!(after.insertion_point, before.insertion_point);
+        app.automation_op(r#"{"op":"undo"}"#);
+        assert_eq!(raster(&app, handles[0]).clip_boundary, before.clip_boundary);
+    }
+
+    #[test]
+    fn add_vertex_takes_the_new_boundary_vertex_and_escape_gives_it_back() {
+        use crate::entities::raster_image::CLIP_GRIP_BASE;
+        use crate::entities::traits::EntityTypeOps;
+        use crate::scene::model::object::GripMenuAction;
+        let (mut app, handles) = app_with(vec![clipped_image()]);
+        select(&mut app, &handles);
+        app.refresh_selected_grips();
+        let i = app.active_tab;
+        let before = raster(&app, handles[0]);
+        let items = document::EntityType::RasterImage(before.clone()).grip_menu(CLIP_GRIP_BASE);
+        let add = items
+            .iter()
+            .position(|item| item.action == GripMenuAction::AddVertex)
+            .expect("Add Vertex offered");
+        app.grip_edit.grip_popup = Some(crate::app::GripPopup {
+            handle: handles[0],
+            grip_id: CLIP_GRIP_BASE,
+            anchor: iced::Point::ORIGIN,
+            items,
+            selected: 0,
+            pinned: true,
+        });
+        let _ = app.on_grip_menu_pick(add);
+        assert_eq!(app.tabs[i].selected_grips.len(), 5);
+        let active = app.tabs[i].active_grip.as_ref().expect("the new vertex is hot");
+        assert_eq!(active.grip_id, CLIP_GRIP_BASE + 1);
+        assert!(app.cancel_active_grip_edit());
+        assert_eq!(raster(&app, handles[0]).clip_boundary, before.clip_boundary);
+    }
+
+    /// The boundary is placed by what the picture shows, so the picture stays
+    /// while a vertex is dragged; a whole image being scaled is only a frame.
+    #[test]
+    fn the_picture_stays_in_view_while_its_boundary_is_dragged() {
+        for (entity, shown) in [(clipped_image(), 1), (image(), 0)] {
+            let mut entity = entity;
+            if let document::EntityType::RasterImage(image) = &mut entity {
+                image.file_path = format!("{}/assets/app-icon.png", env!("CARGO_MANIFEST_DIR"));
+            }
+            let (mut app, handles) = app_with(vec![entity]);
+            let i = app.active_tab;
+            app.tabs[i].scene.populate_images_from_document();
+            assert_eq!(app.tabs[i].scene.images_arc().len(), 1);
+            app.tabs[i].scene.previews.preview_hidden.insert(handles[0]);
+            app.tabs[i]
+                .scene
+                .bump_entities(&[(handles[0], crate::scene::ChangeKind::Modified)]);
+            assert_eq!(app.tabs[i].scene.images_arc().len(), shown);
+        }
+    }
 }

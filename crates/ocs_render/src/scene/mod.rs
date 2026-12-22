@@ -6889,8 +6889,26 @@ impl Scene {
     /// True when a top-level entity must be omitted for a session-only object
     /// visibility command or an interactive replacement preview.
     pub fn entity_temporarily_hidden(&self, handle: Handle) -> bool {
+        self.previews.preview_hidden.contains(&handle) || self.hidden_beside_grip_preview(handle)
+    }
+
+    /// The picture of a clipped image stays in view while a vertex of its
+    /// boundary is dragged: the boundary is placed by what the picture shows.
+    /// Its frame is drawn by the preview, as any dragged object's is.
+    fn picture_hidden(&self, entity: &EntityType) -> bool {
+        let handle = entity.common().handle;
+        let clipped = matches!(entity, EntityType::RasterImage(image)
+            if crate::entities::raster_image::image_clip_polygon(image).is_some());
+        if clipped {
+            self.hidden_beside_grip_preview(handle)
+        } else {
+            self.entity_temporarily_hidden(handle)
+        }
+    }
+
+    /// [`Self::entity_temporarily_hidden`] for every reason but a grip drag.
+    fn hidden_beside_grip_preview(&self, handle: Handle) -> bool {
         (self.session.visibility.object_isolation.hides(handle) && !self.session.is_revealed(handle))
-            || self.previews.preview_hidden.contains(&handle)
             || self.previews.command_preview_hidden.contains(&handle)
             || self.session.visibility.mtext_editor_hidden == Some(handle)
             || self.session.visibility.refedit_hidden == Some(handle)
@@ -9500,7 +9518,7 @@ impl Scene {
                         &is_image,
                     );
                 }
-                if self.entity_temporarily_hidden(entity.common().handle)
+                if self.picture_hidden(entity)
                     || (plotting
                         && self
                             .session

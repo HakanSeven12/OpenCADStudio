@@ -739,6 +739,13 @@ fn frame_bind_group(
 
 mod builder;
 
+/// Whether a selected or hovered wire is drawn highlighted. An unseen pick hull
+/// (a point cloud's extents box) or a hidden frame (IMAGEFRAME 0 and its kin)
+/// shows then, as it already does inside a block; hidden snap geometry never.
+fn shows_highlighted(wire: &WireModel) -> bool {
+    wire.display_visible || !wire.snap_only
+}
+
 impl Pipeline {
     /// Remember where every reference's analytical instances landed in the
     /// uploads this slot now holds. Without a complete record (or with the
@@ -1612,9 +1619,7 @@ impl Pipeline {
                 );
                 for &i in idxs {
                     if let Some(w) = wires.get(i as usize) {
-                        // An unseen pick hull (a point cloud's extents box) shows while
-                        // highlighted, as the reference does.
-                        if !w.display_visible && (w.pick_tris.is_empty() || w.snap_only) {
+                        if !shows_highlighted(w) {
                             continue;
                         }
                         selected_wires.push(w);
@@ -1626,9 +1631,7 @@ impl Pipeline {
             if let Some(idxs) = self.wire_handle_index.get(&h.value()) {
                 for &i in idxs {
                     if let Some(w) = wires.get(i as usize) {
-                        // An unseen pick hull (a point cloud's extents box) shows while
-                        // highlighted, as the reference does.
-                        if !w.display_visible && (w.pick_tris.is_empty() || w.snap_only) {
+                        if !shows_highlighted(w) {
                             continue;
                         }
                         hover_wires.push(w);

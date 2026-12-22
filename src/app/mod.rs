@@ -1289,6 +1289,8 @@ pub(crate) struct DialogStates {
     pub(crate) surface_offset_dialog: Option<crate::ui::window::surface_offset::State>,
     /// The CUTFILLMAP panel.
     pub(crate) cutfill_map_dialog: Option<crate::ui::window::cutfill_map::State>,
+    /// The CHANGEELEVATION window.
+    pub(crate) change_elevation_dialog: Option<crate::ui::window::change_elevation::State>,
     conform_string_dialog: Option<crate::ui::window::conform_string::State>,
     /// The EXTENDGRADE panel.
     pub(crate) extend_grade_dialog: Option<crate::ui::window::extend_grade::State>,
@@ -3266,6 +3268,7 @@ impl OpenCADStudio {
                 shrink_wrap_dialog: None,
                 surface_offset_dialog: None,
                 cutfill_map_dialog: None,
+                change_elevation_dialog: None,
                 conform_string_dialog: None,
                 extend_grade_dialog: None,
                 extend_grade_worked: None,

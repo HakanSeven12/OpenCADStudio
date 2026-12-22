@@ -4344,6 +4344,7 @@ impl Snapper {
         // Nearest, so every discrete snap still wins over it.
         if self.snap_enabled
             && self.from_point.is_none()
+            && best_rank >= snap_tier(SnapType::Nearest)
             && ((self.deferred_tangent && self.is_on(SnapType::Tangent))
                 || (self.deferred_perpendicular && self.is_on(SnapType::Perpendicular)))
         {
@@ -4354,7 +4355,14 @@ impl Snapper {
             };
             for wire in deferred_wires {
                 let implicit = wire.implicit_line_tangent();
+                let mut vertex_cursor = 0;
+                let mut curved_hint = None;
                 for tg in wire.tangent_geoms.iter().chain(implicit.iter()) {
+                    if matches!(tg, TangentGeom::Line { .. })
+                        && !(self.deferred_perpendicular && self.is_on(SnapType::Perpendicular))
+                    {
+                        continue;
+                    }
                     let Some((curve, at)) = deferred_curve_at(
                         tg,
                         wire,
@@ -4363,6 +4371,8 @@ impl Snapper {
                         view_rot,
                         eye,
                         bounds,
+                        &mut vertex_cursor,
+                        &mut curved_hint,
                     ) else {
                         continue;
                     };
@@ -5370,11 +5380,12 @@ fn deferred_curve_at(
     view_rot: Mat4,
     eye: DVec3,
     bounds: Rectangle,
+    vertex_cursor: &mut usize,
+    curved_hint: &mut Option<DVec3>,
 ) -> Option<(DeferredCurve, DVec3)> {
     let curve = match *tg {
         TangentGeom::Line { p1, p2 } => {
-            let mut cursor = 0usize;
-            let (a, b) = tangent_line_endpoints(wire, p1, p2, &mut cursor);
+            let (a, b) = tangent_line_endpoints(wire, p1, p2, vertex_cursor);
             DeferredCurve::Line { p1: a, p2: b }
         }
         TangentGeom::Circle { center, radius } => DeferredCurve::Circle {
@@ -5425,12 +5436,11 @@ fn deferred_curve_at(
             end: end_param,
         },
     };
-    let at = if let TangentGeom::Line { p1, p2 } = *tg {
-        let mut cursor = 0usize;
-        let (a, b) = tangent_line_endpoints(wire, p1, p2, &mut cursor);
-        nearest_on_segment(cursor_world, a, b)
+    let at = if let DeferredCurve::Line { p1, p2 } = curve {
+        nearest_on_segment(cursor_world, p1, p2)
     } else {
-        wire.points
+        *curved_hint.get_or_insert_with(|| {
+            wire.points
             .iter()
             .map(|_| ())
             .enumerate()
@@ -5444,7 +5454,8 @@ fn deferred_curve_at(
                 dist2(sa, cursor_screen)
                     .total_cmp(&dist2(sb, cursor_screen))
             })
-            .unwrap_or_else(|| cursor_world)
+            .unwrap_or(cursor_world)
+        })
     };
     at.is_finite().then_some((curve, at))
 }
@@ -8124,6 +8135,7 @@ mod ext_tests {
         let solve = |wire: &WireModel, tangent: &TangentGeom| {
             let (curve, at) = deferred_curve_at(
                 tangent, wire, cursor, cursor_screen, Mat4::IDENTITY, eye, bounds,
+                &mut 0, &mut None,
             )
             .unwrap();
             let DeferredCurve::Line { p1, p2 } = curve else {
@@ -8277,6 +8289,9 @@ mod ext_tests {
             ..Default::default()
         };
         let mut cursor = 0usize;
+        let mut deferred_cursor = 0usize;
+        let mut curved_hint = None;
+        let bounds = Rectangle { x: 0.0, y: 0.0, width: 100.0, height: 100.0 };
         for (i, geom) in wire.tangent_geoms.iter().enumerate() {
             let TangentGeom::Line { p1, p2 } = geom else {
                 unreachable!()
@@ -8289,6 +8304,12 @@ mod ext_tests {
                 i + 1,
                 "cursor must land on the segment's end vertex"
             );
+            let (curve, _) = deferred_curve_at(
+                geom, &wire, DVec3::ZERO, Point::ORIGIN, Mat4::IDENTITY, DVec3::ZERO,
+                bounds, &mut deferred_cursor, &mut curved_hint,
+            ).unwrap();
+            assert_eq!(curve, DeferredCurve::Line { p1: a, p2: b });
+            assert_eq!(deferred_cursor, i + 1);
         }
     }
 

@@ -849,7 +849,7 @@ pub static PLOT: OpDef = OpDef {
         opt(
             "vector_edges",
             Ty::Bool,
-            "Shaded viewports, which plot as a raster, also plot their solids' visible edges as vectors over it (default false).",
+            "Plot the solid edges of shaded viewports as vectors over their raster (default false).",
         ),
         opt(
             "apply_plot_styles",

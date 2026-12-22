@@ -1280,93 +1280,97 @@ pub(in crate::app) fn shaded_viewport_rasters(
                 .filter(|(visibility, _)| visibility.sample_count() > 0);
             let instance = scene.paper_viewport_render_instance_id(handle);
             let mut failed = false;
-            'tiles: for row in (0..h).step_by(SHADED_PLOT_TILE as usize) {
-                for col in (0..w).step_by(SHADED_PLOT_TILE as usize) {
-                    let tile_w = SHADED_PLOT_TILE.min(w - col);
-                    let tile_h = SHADED_PLOT_TILE.min(h - row);
-                    let bounds = [
-                        rect[0] + f64::from(col) / per_unit,
-                        top - f64::from(row + tile_h) / per_unit,
-                        rect[0] + f64::from(col + tile_w) / per_unit,
-                        top - f64::from(row) / per_unit,
-                    ];
-                    let cx = (bounds[0] + bounds[2]) * 0.5;
-                    let cy = (bounds[1] + bounds[3]) * 0.5;
-                    *scene.view_state.camera.borrow_mut() =
-                        make_top_down_camera(cx, cy, bounds, &original_camera);
-                    let canvas = iced::Rectangle {
-                        x: 0.0,
-                        y: 0.0,
-                        width: tile_w as f32,
-                        height: tile_h as f32,
-                    };
-                    let build = |with_edges: bool| {
-                        let mut primitive = scene.build_offscreen_primitive(
-                            canvas,
-                            model_render_mode,
-                            None,
-                            paper_space_last,
-                        );
-                        let found = with_edges && primitive.plot_with_vector_edges(instance);
-                        (primitive, found)
-                    };
-                    let (primitive, found) = build(edges.is_some());
-                    let mut rendered = super::offscreen_gpu::render_primitive_rgba_with_depth(
-                        primitive,
-                        tile_w,
-                        tile_h,
-                        clear_color,
-                        found.then_some(instance),
-                    );
-                    if rendered.is_err() && found {
-                        // The depth readback is what failed, maybe: plot
-                        // the image alone, with its own edges.
-                        log::warn!("shaded viewport plot depth readback failed; plotting the raster alone");
-                        edges = None;
-                        rendered = super::offscreen_gpu::render_primitive_rgba(
-                            build(false).0,
+            loop {
+                // The tiles are drawn without the edges the vectors stand in
+                // for. When those cannot be had, the viewport is drawn again
+                // whole, with its own edges.
+                let mut raster_alone = false;
+                'tiles: for row in (0..h).step_by(SHADED_PLOT_TILE as usize) {
+                    for col in (0..w).step_by(SHADED_PLOT_TILE as usize) {
+                        let tile_w = SHADED_PLOT_TILE.min(w - col);
+                        let tile_h = SHADED_PLOT_TILE.min(h - row);
+                        let bounds = [
+                            rect[0] + f64::from(col) / per_unit,
+                            top - f64::from(row + tile_h) / per_unit,
+                            rect[0] + f64::from(col + tile_w) / per_unit,
+                            top - f64::from(row) / per_unit,
+                        ];
+                        let cx = (bounds[0] + bounds[2]) * 0.5;
+                        let cy = (bounds[1] + bounds[3]) * 0.5;
+                        *scene.view_state.camera.borrow_mut() =
+                            make_top_down_camera(cx, cy, bounds, &original_camera);
+                        let canvas = iced::Rectangle {
+                            x: 0.0,
+                            y: 0.0,
+                            width: tile_w as f32,
+                            height: tile_h as f32,
+                        };
+                        let build = |with_edges: bool| {
+                            let mut primitive = scene.build_offscreen_primitive(
+                                canvas,
+                                model_render_mode,
+                                None,
+                                paper_space_last,
+                            );
+                            let found = with_edges && primitive.plot_with_vector_edges(instance);
+                            (primitive, found)
+                        };
+                        let (primitive, found) = build(edges.is_some());
+                        let rendered = super::offscreen_gpu::render_primitive_rgba_with_depth(
+                            primitive,
                             tile_w,
                             tile_h,
                             clear_color,
+                            found.then_some(instance),
                         );
-                    }
-                    let rendered = match rendered {
-                        Ok(rendered) => rendered,
-                        Err(error) => {
-                            log::warn!("shaded viewport plot raster failed: {error}");
-                            failed = true;
+                        if rendered.is_err() && found {
+                            // The depth readback is what failed, maybe.
+                            log::warn!("shaded viewport plot depth readback failed; plotting the raster alone");
+                            raster_alone = true;
                             break 'tiles;
                         }
-                    };
-                    if let Some((visibility, _)) = edges.as_mut() {
-                        match &rendered.depth {
-                            Some(depth) => visibility.resolve_tile(&DepthTile {
-                                depth: &depth.depth,
-                                width: depth.width,
-                                height: depth.height,
-                                stride: depth.width,
-                                origin: [
-                                    i64::from(col) + i64::from(depth.origin[0]),
-                                    i64::from(row) + i64::from(depth.origin[1]),
-                                ],
-                            }),
-                            // A tile the viewport covers left no depth to
-                            // hide edges by: none would be right.
-                            None if found => {
-                                log::warn!("shaded viewport plot: no mesh depth to hide its edges");
-                                edges = None;
+                        let rendered = match rendered {
+                            Ok(rendered) => rendered,
+                            Err(error) => {
+                                log::warn!("shaded viewport plot raster failed: {error}");
+                                failed = true;
+                                break 'tiles;
                             }
-                            None => {}
+                        };
+                        if let Some((visibility, _)) = edges.as_mut() {
+                            match &rendered.depth {
+                                Some(depth) => visibility.resolve_tile(&DepthTile {
+                                    depth: &depth.depth,
+                                    width: depth.width,
+                                    height: depth.height,
+                                    stride: depth.width,
+                                    origin: [
+                                        i64::from(col) + i64::from(depth.origin[0]),
+                                        i64::from(row) + i64::from(depth.origin[1]),
+                                    ],
+                                }),
+                                // No depth to hide edges by, as in a style that
+                                // draws its faces see-through.
+                                None if found => {
+                                    raster_alone = true;
+                                    break 'tiles;
+                                }
+                                None => {}
+                            }
+                        }
+                        let image = rendered.image;
+                        for y in 0..tile_h.min(image.height()) {
+                            let source = (y * image.width()) as usize * 4;
+                            let target = ((row + y) * w + col) as usize * 4;
+                            let len = tile_w.min(image.width()) as usize * 4;
+                            pixels[target..target + len].copy_from_slice(&image.as_raw()[source..source + len]);
                         }
                     }
-                    let image = rendered.image;
-                    for y in 0..tile_h.min(image.height()) {
-                        let source = (y * image.width()) as usize * 4;
-                        let target = ((row + y) * w + col) as usize * 4;
-                        let len = tile_w.min(image.width()) as usize * 4;
-                        pixels[target..target + len].copy_from_slice(&image.as_raw()[source..source + len]);
-                    }
                 }
+                if !raster_alone {
+                    break;
+                }
+                edges = None;
             }
             if failed {
                 continue;

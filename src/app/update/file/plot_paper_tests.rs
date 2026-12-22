@@ -2042,6 +2042,44 @@ fn a_shaded_box_plots_its_visible_edges_as_vectors_and_not_the_hidden_ones() {
     assert!(alone[0].edges.is_empty());
 }
 
+/// Where no depth can hide the edges, as in the X-Ray style with its
+/// see-through faces, the image keeps its own edges: it is the one plotted
+/// with the option off.
+#[test]
+fn a_see_through_shaded_viewport_keeps_the_edges_of_its_image() {
+    use document::entities::ViewportRenderMode;
+    use document::objects::ObjectType;
+    let (mut app, viewport) = shaded_box_sheet(ViewportRenderMode::GouraudShadedWithEdges);
+    let i = app.active_tab;
+    let scene = &mut app.tabs[i].scene;
+    let x_ray = scene
+        .session
+        .document
+        .objects
+        .iter()
+        .find_map(|(handle, object)| match object {
+            ObjectType::VisualStyle(style) if style.description == "X-Ray" => Some(*handle),
+            _ => None,
+        })
+        .expect("the X-Ray style of a new drawing");
+    if let Some(document::EntityType::Viewport(value)) = scene.session.document.get_entity_mut(viewport) {
+        value.visual_style_handle = x_ray;
+    }
+    scene.notify_viewport_changed(viewport);
+    let scene = &app.tabs[i].scene;
+    let asked = crate::app::control::shaded_viewport_rasters(scene, None, false, 150.0, true);
+    if asked.is_empty() {
+        eprintln!("no GPU: the shaded viewport is not rasterized, nothing to check");
+        return;
+    }
+    assert!(asked[0].edges.is_empty(), "see-through faces hide no edges");
+    let off = crate::app::control::shaded_viewport_rasters(scene, None, false, 150.0, false);
+    assert!(
+        asked[0].image.image.pixels == off[0].image.image.pixels,
+        "the image lost its own edges"
+    );
+}
+
 /// A shaded style without edges plots none: the edges follow the screen.
 #[test]
 fn a_shaded_viewport_without_edges_plots_no_vector_edges() {

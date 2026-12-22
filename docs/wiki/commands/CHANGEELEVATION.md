@@ -37,4 +37,5 @@ For scripts, the same as one line:
 - If selected objects are part of the chosen surface (its breaklines or points), a warning says so: the surface changes when it is rebuilt.
 - The report is text with a CSV beside it: per vertex E, N, level, surface level and the difference (object minus surface: plus is above), then lowest, highest and mean. With **List crossing points in the report**, the crossings are listed in order along the line, marked `crossing` in the Vertex column, and count in the lowest, highest and mean. Without it, when a crossing differs more than every vertex, one line `greatest` gives that difference and its E, N. By default it is `<drawing> elevation report.txt` beside the drawing.
 - A copy of a COGO point gets a new point number. A copy of a feature line goes on a site of its own.
+- From 500 objects the window works in the background and shows how far it has got. **Cancel** (or closing the window) leaves the drawing as it was; the drawing is written once, at the end. A command typed with its options runs in one go.
 - One UNDO reverses everything.

@@ -7025,6 +7025,7 @@ plot =
     .page-setups = 页面设置
     .paper-text-height = 图纸文字高度：
     .paper-space-last = 最后打印图纸空间
+    .vector-edges-on-shaded-viewports = 着色视口上的矢量边
     .pick = 拾取…
     .plot-area = 打印区域
     .plot-in-background = 后台打印

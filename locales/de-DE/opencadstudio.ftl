@@ -7051,6 +7051,7 @@ plot =
     .page-setups = Seitenaufbau
     .paper-text-height = Papiertexthöhe:
     .paper-space-last = Papierbereich zuletzt plotten
+    .vector-edges-on-shaded-viewports = Vektorkanten in schattierten Ansichtsfenstern
     .pick = Pick ...
     .plot-area = Flächenfläche
     .plot-in-background = Plot im Hintergrund

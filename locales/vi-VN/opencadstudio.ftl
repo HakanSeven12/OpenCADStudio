@@ -7060,6 +7060,7 @@ plot =
     .page-setups = Thiết lập trang
     .paper-text-height = Chiều cao chữ trên giấy:
     .paper-space-last = In không gian giấy sau cùng
+    .vector-edges-on-shaded-viewports = Cạnh vector trên khung nhìn được tô bóng
     .pick = Chọn…
     .plot-area = Vùng in
     .plot-in-background = In ở chế độ nền

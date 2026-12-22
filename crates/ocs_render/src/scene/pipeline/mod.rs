@@ -336,6 +336,10 @@ pub struct Pipeline {
     /// Whether the visual style draws faces opaque. See-through faces leave
     /// what is behind them visible, so they hide no 2D.
     meshes_hide_2d: bool,
+    /// The mesh depth target can be copied out (`COPY_SRC`): set on the
+    /// headless pipeline of a device that copies depth
+    /// ([`MultiPipeline::enable_mesh_depth_copy`]).
+    mesh_depth_copy: bool,
     mesh_occluder_pipeline: wgpu::RenderPipeline,
     mesh_plain_occluder_pipeline: wgpu::RenderPipeline,
     /// How much of the draw order this viewport keeps: `[share, 0, 0, 0]`,
@@ -2894,6 +2898,11 @@ analytic={:.1} regular={:.1} blocks={:.1}",
     /// Chooses each LOD chunk's opaque draws for this frame from the view of
     /// the last uniform upload. Call after the mesh batch is current; the
     /// GPU buffers are not touched.
+    /// Draw every mesh at its full level of detail, as a plot does.
+    pub(in crate::scene) fn draw_full_mesh_detail(&mut self) {
+        self.mesh_lod_draws.clear();
+    }
+
     pub fn select_mesh_lods(&mut self) {
         let Some((view_rot, eye, viewport)) = self.mesh_lod_view else {
             self.mesh_lod_draws.clear();
@@ -5349,7 +5358,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             self.wire_highlight_target = None;
             let depth_tex = create_depth_texture(device, size);
             self.depth_view = depth_tex.create_view(&wgpu::TextureViewDescriptor::default());
-            self.mesh_depth_texture = create_mesh_depth_texture(device, size);
+            self.mesh_depth_texture = create_mesh_depth_texture(device, size, self.mesh_depth_copy);
             self.mesh_depth_view = self
                 .mesh_depth_texture
                 .create_view(&wgpu::TextureViewDescriptor::default());
@@ -6161,6 +6170,49 @@ pub struct SharedOverlayGpu {
     pub(in crate::scene) block_text: Vec<text_gpu::BlockTextGpu>,
 }
 
+/// The mesh depth a render left for one viewport: the top-left `width` ×
+/// `height` texels of `texture` (`Depth32Float`), whose texel (0, 0) is
+/// pixel `origin` of the target it was drawn on.
+pub struct MeshDepthSource<'a> {
+    pub texture: &'a wgpu::Texture,
+    pub width: u32,
+    pub height: u32,
+    pub origin: [u32; 2],
+}
+
+impl MultiPipeline {
+    /// The depth of the filled meshes of the viewport drawn as
+    /// `instance_id` in the last render, the same depth that hid what lies
+    /// behind them in its image. `None` when no slot drew it.
+    ///
+    /// Also `None` when that depth hides nothing: the visual style shows
+    /// the faces see-through, so the depth pass only cleared it.
+    pub fn mesh_depth_source(&self, instance_id: u64) -> Option<MeshDepthSource<'_>> {
+        let inner = self.inners.get(*self.slot_by_instance.get(&instance_id)?)?;
+        if !inner.mesh_depth_copy || !inner.meshes_hide_2d {
+            return None;
+        }
+        let placement = inner.viewport?;
+        Some(MeshDepthSource {
+            texture: &inner.mesh_depth_texture,
+            width: inner.depth_texture_size.width,
+            height: inner.depth_texture_size.height,
+            origin: placement.surface_origin(),
+        })
+    }
+
+    /// Let every slot's mesh depth be copied out, for a headless pipeline
+    /// on a device that copies depth textures to buffers. The targets are
+    /// made anew at their next size check.
+    pub fn enable_mesh_depth_copy(&mut self) {
+        self.mesh_depth_copy = true;
+        for inner in &mut self.inners {
+            inner.mesh_depth_copy = true;
+            inner.alloc_size = Size::new(0, 0);
+        }
+    }
+}
+
 impl MultiPipeline {
     /// After a panic in `prepare` the caches can be half written: forget
     /// them, so that the next draw builds them again.
@@ -6583,7 +6635,11 @@ pub const WIREFRAME_3D_DRAW_ORDER_SHARE: f32 = 0.01;
 
 const MESH_DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
-fn create_mesh_depth_texture(device: &wgpu::Device, size: Size<u32>) -> wgpu::Texture {
+pub(in crate::scene) fn create_mesh_depth_texture(
+    device: &wgpu::Device,
+    size: Size<u32>,
+    copyable: bool,
+) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some("viewer.mesh_depth_texture"),
         size: wgpu::Extent3d {
@@ -6595,7 +6651,16 @@ fn create_mesh_depth_texture(device: &wgpu::Device, size: Size<u32>) -> wgpu::Te
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: MESH_DEPTH_FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        // COPY_SRC only where a plot reads it back, to hide the edges it
+        // draws over a shaded viewport's raster
+        // (`MultiPipeline::mesh_depth_source`).
+        usage: if copyable {
+            wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC
+        } else {
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING
+        },
         view_formats: &[],
     })
 }
@@ -6766,6 +6831,9 @@ pub struct MultiPipeline {
     pub arena_pool: ArenaPool,
     /// Builds the views' levels of detail off the render path.
     pub wire_lod: wire_lod::LevelPool,
+    /// New slots make their mesh depth copyable
+    /// ([`Self::enable_mesh_depth_copy`]).
+    mesh_depth_copy: bool,
 }
 
 /// Wire content a viewport will draw before long (a sheet prepared after the
@@ -7105,7 +7173,9 @@ impl MultiPipeline {
         let n = n.max(1);
         while self.inners.len() < n {
             let started = crate::perf::enabled().then(iced::time::Instant::now);
-            self.inners.push(Pipeline::new(device, queue, self.format));
+            let mut inner = Pipeline::new(device, queue, self.format);
+            inner.mesh_depth_copy = self.mesh_depth_copy;
+            self.inners.push(inner);
             self.slot_last_used.push(0);
             self.slot_last_off_canvas.push(0);
             self.slot_drawn_epoch.push(u64::MAX);
@@ -7586,6 +7656,7 @@ impl MultiPipeline {
             analytic_base_unshared: None,
             arena_pool: ArenaPool::default(),
             wire_lod: wire_lod::LevelPool::default(),
+            mesh_depth_copy: false,
         }
     }
 }
@@ -7620,6 +7691,7 @@ impl iced::widget::shader::Pipeline for MultiPipeline {
             analytic_base_unshared: None,
             arena_pool: ArenaPool::default(),
             wire_lod: wire_lod::LevelPool::default(),
+            mesh_depth_copy: false,
         }
     }
 }

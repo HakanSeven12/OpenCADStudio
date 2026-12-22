@@ -6101,6 +6101,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Select an underlay to view its layers." => Some(("insert", "pdfui-select-an-underlay-to-view-its-layers")),
         "PDF data to import" => Some(("insert", "pdfui-pdf-data-to-import")),
         "Vector geometry" => Some(("insert", "pdfui-vector-geometry")),
+        "Vector edges on shaded viewports" => Some(("plot", "vector-edges-on-shaded-viewports")),
         "Solid fills" => Some(("insert", "pdfui-solid-fills")),
         "TrueType text" => Some(("insert", "pdfui-truetype-text")),
         "Raster images" => Some(("insert", "pdfui-raster-images")),

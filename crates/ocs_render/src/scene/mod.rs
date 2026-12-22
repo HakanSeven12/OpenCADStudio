@@ -45,6 +45,7 @@ pub mod linetype_service;
 pub mod model;
 pub mod pick;
 pub mod pipeline;
+pub mod plot_edges;
 pub mod raster_reseed;
 pub mod raster_scale;
 pub mod reaper;
@@ -8277,6 +8278,17 @@ impl Scene {
             out.push((handle, [cx - half_w, cy - half_h, cx + half_w, cy + half_h]));
         }
         out
+    }
+
+    /// Whether a viewport's visual style draws the edges of its solids
+    /// (the shaded-with-edges styles and the wireframes).
+    pub fn viewport_shows_mesh_edges(&self, handle: Handle) -> bool {
+        match self.session.document.get_entity(handle) {
+            Some(EntityType::Viewport(viewport)) => {
+                view::render::render_mode_flags(viewport.render_mode).show_3d_edges
+            }
+            _ => false,
+        }
     }
 
     /// [`Self::plot_wire_groups`] without the model content of the viewports

@@ -7069,6 +7069,7 @@ plot =
     .page-setups = إعدادات الصفحة
     .paper-text-height = ارتفاع النص على الورق:
     .paper-space-last = مساحة الورق أخيرًا
+    .vector-edges-on-shaded-viewports = حواف متجهة على منافذ العرض المظللة
     .pick = اختيار…
     .plot-area = منطقة الطباعة
     .plot-in-background = الطباعة في الخلفية

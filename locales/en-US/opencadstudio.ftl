@@ -7054,6 +7054,7 @@ plot =
     .page-setups = Page setups
     .paper-text-height = Paper Text Height:
     .paper-space-last = Paper space last
+    .vector-edges-on-shaded-viewports = Vector edges on shaded viewports
     .pick = Pick…
     .plot-area = Plot area
     .plot-in-background = Plot in background

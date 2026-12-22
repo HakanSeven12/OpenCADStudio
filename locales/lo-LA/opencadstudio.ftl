@@ -7054,6 +7054,7 @@ plot =
     .page-setups = ການຕັ້ງຄ່າໜ້າຕ່າງໆ
     .paper-text-height = ຄວາມສູງຂໍ້ຄວາມເທິງເຈ້ຍ:
     .paper-space-last = ພື້ນທີ່ເຈ້ຍໄວ້ຫຼ້າສຸດ
+    .vector-edges-on-shaded-viewports = ຂອບເວັກເຕີໃນຊ່ອງມຸມມອງແບບແຮງາ
     .pick = ເລືອກ…
     .plot-area = ພື້ນທີ່ພິມ
     .plot-in-background = ພິມຢູ່ເບື້ອງຫຼັງ

@@ -7036,6 +7036,7 @@ plot =
     .page-setups = Oldalbeállítások
     .paper-text-height = Szövegmagasság a papíron:
     .paper-space-last = Papírtér nyomtatása utoljára
+    .vector-edges-on-shaded-viewports = Vektoros élek az árnyékolt nézetablakokon
     .pick = Kijelölés…
     .plot-area = Nyomtatási terület
     .plot-in-background = Nyomtatás háttérben

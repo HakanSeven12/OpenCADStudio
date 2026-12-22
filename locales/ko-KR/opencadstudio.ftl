@@ -7052,6 +7052,7 @@ plot =
     .page-setups = 페이지 설정
     .paper-text-height = 용지 문자 높이:
     .paper-space-last = 도면 공간을 마지막에
+    .vector-edges-on-shaded-viewports = 음영처리된 뷰포트에 벡터 모서리
     .pick = 선택…
     .plot-area = 플롯 영역
     .plot-in-background = 백그라운드에서 플롯

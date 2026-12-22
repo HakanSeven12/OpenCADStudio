@@ -7054,6 +7054,7 @@ plot =
     .page-setups = Sahifa sozlamalari
     .paper-text-height = Qoğozdagi matn balandligi:
     .paper-space-last = Qoğoz fazosi oxirida
+    .vector-edges-on-shaded-viewports = Soyali köriniş oynalarida vektor qirralar
     .pick = Tanlaş…
     .plot-area = Çop etiş hududi
     .plot-in-background = Orqa fonda çop etiş

@@ -1120,6 +1120,9 @@ impl OpenCADStudio {
         if parts.get(8) == Some(&"M") {
             self.command_line.push_output(&crate::tf!("Grading Criteria:  {}", criteria.name));
         }
+        if self.dialogs.grading_dialogs.copying.is_none() {
+            self.keep_criteria_values(&criteria, value, [cut, fill, slope]);
+        }
         let doc = &self.tabs[i].scene.session.document;
         let range = match (parts.get(9).copied(), num(10), num(11)) {
             (Some("S"), Some(a), Some(b)) => Some((a.min(b), a.max(b))),
@@ -1169,8 +1172,29 @@ impl OpenCADStudio {
                 self.command_line.push_error(&e);
             }
         }
-        // The entered values stay with this grading; the criteria keeps its own.
         self.grading_prompts(|c| c);
+    }
+
+    /// Measured: the values entered become the criteria's defaults, in the
+    /// drawing too (the formats picked do not).
+    fn keep_criteria_values(&mut self, used: &Criteria, value: f64, [cut, fill, slope]: [f64; 3]) {
+        let Some(c) = self.grading_doc().sets.iter_mut().flat_map(|s| s.1.iter_mut()).find(|c| c.name == used.name && c.record == used.record) else {
+            return;
+        };
+        let before = (c.value, c.cut.ratio, c.fill.ratio, c.slope.ratio);
+        if c.target != CriteriaTarget::Surface {
+            c.value = value;
+        }
+        if c.target.cut_fill() {
+            (c.cut.ratio, c.fill.ratio) = (cut, fill);
+        } else {
+            c.slope.ratio = slope;
+        }
+        if before == (c.value, c.cut.ratio, c.fill.ratio, c.slope.ratio) {
+            return;
+        }
+        let c = c.clone();
+        self.write_criteria(&c, false);
     }
 
     /// The values grading `link` keeps, as a criteria (the pallet's of its
@@ -1940,7 +1964,7 @@ impl OpenCADStudio {
                 if read {
                     *d.current_mut().expect("current criteria") = edited.clone();
                     if edited.record.is_some() {
-                        self.write_criteria(&edited);
+                        self.write_criteria(&edited, true);
                     }
                 } else {
                     d.edits.push((key, text));
@@ -2366,7 +2390,7 @@ impl OpenCADStudio {
                 }
                 d.edits.clear();
                 if c.record.is_some() {
-                    self.write_criteria(&c);
+                    self.write_criteria(&c, true);
                 }
                 self.grading_pop();
             }
@@ -2403,8 +2427,9 @@ impl OpenCADStudio {
     }
 
     /// A criteria of the drawing: its values written to its record (its
-    /// locks and formats are not: the codec keeps no writer for them).
-    fn write_criteria(&mut self, c: &Criteria) {
+    /// locks and formats are not: the codec keeps no writer for them), as
+    /// a step of its own when `undo`.
+    fn write_criteria(&mut self, c: &Criteria, undo: bool) {
         let Some(record) = c.record else { return };
         let i = self.active_tab;
         let values = c3d::create::GradingCriteriaValues {
@@ -2454,7 +2479,9 @@ impl OpenCADStudio {
             }
             flags.locks = locks.into_iter().filter_map(|(k, now, before)| k.filter(|_| now != before).map(|k| (k, now))).collect();
         }
-        self.push_undo_snapshot(i, "GRADINGTOOLS");
+        if undo {
+            self.push_undo_snapshot(i, "GRADINGTOOLS");
+        }
         let doc = &mut self.tabs[i].scene.session.document;
         let result = c3d::create::set_grading_criteria_values(doc, Handle::new(record), &values).and_then(|()| match flags == c3d::create::GradingCriteriaFlags::default() {
             true => Ok(()),
@@ -2463,7 +2490,9 @@ impl OpenCADStudio {
         match result {
             Ok(()) => self.tabs[i].dirty = true,
             Err(e) => {
-                self.discard_last_undo_entry(i);
+                if undo {
+                    self.discard_last_undo_entry(i);
+                }
                 self.command_line.push_error(&e.to_string());
             }
         }

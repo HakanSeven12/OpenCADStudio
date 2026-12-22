@@ -426,6 +426,7 @@ modal =
     .find-replace = Keresés és csere
     .plugin-manager = Bővítménykezelő
     .update-available = Frissítés érhető el
+    .check-for-updates = Frissítések keresése
     .layer-manager = Fóliakezelő
     .layer-state-manager = Fóliaállapot-kezelő
     .edit-layer-state = Fóliaállapot szerkesztése

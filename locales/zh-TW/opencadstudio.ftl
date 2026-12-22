@@ -425,6 +425,7 @@ modal =
     .find-replace = 尋找和取代
     .plugin-manager = 外掛程式管理員
     .update-available = 可用更新
+    .check-for-updates = 檢查更新
     .layer-manager = 圖層管理員
     .layer-state-manager = 圖層狀態管理員
     .edit-layer-state = 編輯圖層狀態

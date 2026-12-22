@@ -425,6 +425,7 @@ modal =
     .find-replace = Buscar y reemplazar
     .plugin-manager = Administrador de complementos
     .update-available = Actualización disponible
+    .check-for-updates = Buscar actualizaciones
     .layer-manager = Administrador de capas
     .layer-state-manager = Administrador de estados de capa
     .edit-layer-state = Editar estado de capa

@@ -64,6 +64,10 @@ impl OpenCADStudio {
             Some(K::GeometryCleanupSettings) => crate::t!("Geometry Cleanup Settings").into_owned(),
             Some(K::PluginManager) => crate::tr!("modal", "plugin-manager"),
             Some(K::PluginConsent) => crate::t!("Approve Native Plugins").into_owned(),
+            // Asked for with nothing newer out, it is the check's own window (#5391).
+            Some(K::UpdateNotice) if self.lifecycle.update_notice_version.is_none() => {
+                crate::tr!("modal", "check-for-updates")
+            }
             Some(K::UpdateNotice) => crate::tr!("modal", "update-available"),
             Some(K::DonationPrompt) => crate::tr!("donation", "title"),
             Some(K::LayerStateManager) => crate::tr!("modal", "layer-state-manager"),

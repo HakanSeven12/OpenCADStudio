@@ -425,6 +425,7 @@ modal =
     .find-replace = Find and Replace
     .plugin-manager = Plugin Manager
     .update-available = Update Available
+    .check-for-updates = Check for Updates
     .layer-manager = Layer Manager
     .layer-state-manager = Layer State Manager
     .edit-layer-state = Edit Layer State

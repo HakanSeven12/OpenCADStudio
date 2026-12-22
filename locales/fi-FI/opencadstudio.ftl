@@ -425,6 +425,7 @@ modal =
     .find-replace = Etsi ja korvaa
     .plugin-manager = Liitännäisten hallinta
     .update-available = Päivitys saatavilla
+    .check-for-updates = Check for Updates
     .layer-manager = Tasojen hallinta
     .layer-state-manager = Tasotilojen hallinta
     .edit-layer-state = Muokkaa tasotilaa

@@ -425,6 +425,7 @@ modal =
     .find-replace = Найти и заменить
     .plugin-manager = Диспетчер плагинов
     .update-available = Доступно обновление
+    .check-for-updates = Check for Updates
     .layer-manager = Диспетчер слоёв
     .layer-state-manager = Диспетчер состояний слоёв
     .edit-layer-state = Изменить состояние слоя

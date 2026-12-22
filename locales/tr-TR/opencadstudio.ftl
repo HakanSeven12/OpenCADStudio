@@ -425,6 +425,7 @@ modal =
     .find-replace = Bul ve Değiştir
     .plugin-manager = Eklenti Yöneticisi
     .update-available = Güncelleme Var
+    .check-for-updates = Güncellemeleri Denetle
     .layer-manager = Katman Yöneticisi
     .layer-state-manager = Katman Durumu Yöneticisi
     .edit-layer-state = Katman Durumunu Düzenle

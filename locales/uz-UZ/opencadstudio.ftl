@@ -425,6 +425,7 @@ modal =
     .find-replace = Topiş va almaştiriş
     .plugin-manager = Plaginlar boşqaruvçisi
     .update-available = Yangilaniş mavjud
+    .check-for-updates = Yangilanişlarni tekşiriş
     .layer-manager = Qatlamlar boşqaruvçisi
     .layer-state-manager = Qatlam holatlari boşqaruvçisi
     .edit-layer-state = Qatlam holatini tahrirlaş

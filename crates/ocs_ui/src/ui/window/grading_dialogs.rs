@@ -1927,7 +1927,8 @@ pub fn view_tools_panel<'a>(state: &'a GradingTools, doc: &GradingDoc, names: &T
     // pallet gives it; both are measured.
     let content = iced::widget::sensor(view_tools(state, doc, names)).on_resize(|s| msg(GradingDialogMsg::ToolsMeasured(false, s.height)));
     let hidden = iced::widget::scrollable::Scrollbar::new().width(0.0).scroller_width(0.0);
-    let room = iced::widget::sensor(iced::widget::scrollable(content).direction(iced::widget::scrollable::Direction::Vertical(hidden)).height(Fill))
+    // (In a column: the scrollable's room is a floor for its child.)
+    let room = iced::widget::sensor(iced::widget::scrollable(column![content]).direction(iced::widget::scrollable::Direction::Vertical(hidden)).height(Fill))
         .on_resize(|s| msg(GradingDialogMsg::ToolsMeasured(true, s.height)));
     crate::ui::kit::palette(title_bar, column![room], width)
 }

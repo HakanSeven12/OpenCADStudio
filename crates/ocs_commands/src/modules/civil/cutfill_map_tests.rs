@@ -105,3 +105,74 @@ fn no_text_of_a_map_lies_on_another() {
         assert_eq!(drawn.overlapping, 0, "{line}");
     }
 }
+
+/// A map of a 40 m square in a drawing with `unit` metres to a unit.
+fn drawn(line: &str, unit: f64) -> Drawn {
+    let square = |z: &dyn Fn(f64) -> f64| {
+        let corners = [(0.0, 0.0), (40.0, 0.0), (40.0, 40.0), (0.0, 40.0)];
+        ocs_tin::Tin {
+            vertices: corners.iter().map(|&(x, y)| ocs_tin::Vector3::new(x / unit, y / unit, z(x) / unit)).collect(),
+            triangles: vec![[0, 1, 2], [0, 2, 3]],
+            drawn: vec![true, true],
+        }
+    };
+    let slope = |x: f64| 0.02 * (x - 20.0);
+    let r = parse(line).unwrap();
+    let measured = Measured::new(square(&slope), square(&|_| 10.0), square(&|x| 10.0 + slope(x)), unit, r.shift).unwrap();
+    let classes = bands(&r, measured.range).unwrap();
+    draw(&r, &measured, &classes, None, &|c| c, r.height.unwrap()).unwrap()
+}
+
+fn written(drawn: &Drawn, layer: &str) -> Vec<String> {
+    drawn.entities.iter().filter_map(|(l, e)| match e {
+        EntityType::Text(t) if *l == layer => Some(t.value.clone()),
+        _ => None,
+    }).collect()
+}
+
+/// Every difference a map shows is in the display units; areas, volumes and
+/// levels stay in metres, whatever the drawing's units are.
+#[test]
+fn the_display_units_reach_everything_that_shows_a_difference() {
+    for unit in [1.0, 0.001] {
+        // The command line is in drawing units.
+        let u = |metres: f64| metres / unit;
+        let line = |shown: &str| {
+            format!(
+                "CUTFILLMAP FROM a TO b SHIFT {} LIMITS {},{} CONTOURS {} GRID {} HEIGHT {} LEVELS YES CSV t.csv UNIT {shown}",
+                u(0.05), u(0.1), u(0.2), u(0.15), u(10.0), u(1.0)
+            )
+        };
+        let mm = drawn(&line("MM"), unit);
+        let legend = written(&mm, LAYER_LEGEND);
+        assert!(legend.contains(&"Difference in mm".to_string()), "{legend:?}");
+        assert!(legend.contains(&"zero at +50".to_string()), "{legend:?}");
+        assert!(legend.iter().any(|l| l.starts_with("+100 .. +200 ")), "{legend:?}");
+        assert!(legend.iter().any(|l| l.starts_with("> +200 ")), "{legend:?}");
+        assert_eq!(written(&mm, LAYER_CONTOURS), ["+150"]);
+        let labels = written(&mm, LAYER_LABELS);
+        assert!(labels.contains(&"-450".to_string()) && labels.contains(&"9.600".to_string()), "{labels:?}");
+        let table = mm.table.as_ref().unwrap();
+        assert!(table.contains("Difference (mm)") && table.contains("-450"), "{table}");
+
+        let m = drawn(&line("M"), unit);
+        let legend = written(&m, LAYER_LEGEND);
+        assert!(legend.contains(&"Difference in m".to_string()) && legend.contains(&"zero at +0.050".to_string()), "{legend:?}");
+        assert_eq!(written(&m, LAYER_CONTOURS), ["+0.150"]);
+        assert!(written(&m, LAYER_LABELS).contains(&"-0.450".to_string()));
+        // 40 m square, in square and cubic metres both times.
+        for map in [&mm, &m] {
+            let t = map.quantities.totals;
+            assert!((t.area - 1600.0).abs() < 1e-6 && (t.cut_volume - 202.5).abs() < 1e-6 && (t.fill_volume - 122.5).abs() < 1e-6, "{t:?}");
+            assert!(written(map, LAYER_LEGEND).contains(&"Cut 202.50 m3 over 900.0 m2".to_string()), "{:?}", written(map, LAYER_LEGEND));
+        }
+    }
+}
+
+#[test]
+fn without_decimals_millimetres_have_none_and_metres_three() {
+    for (line, shown) in [("UNIT MM", "-400"), ("UNIT M", "-0.400"), ("UNIT MM DECIMALS 1", "-400.0")] {
+        let map = drawn(&format!("CUTFILLMAP FROM a TO b GRID 10 HEIGHT 1 {line}"), 1.0);
+        assert!(written(&map, LAYER_LABELS).contains(&shown.to_string()), "{line}: {:?}", written(&map, LAYER_LABELS));
+    }
+}

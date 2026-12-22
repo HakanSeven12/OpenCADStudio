@@ -189,3 +189,34 @@ fn a_changed_source_is_said_and_bad_requests_change_nothing() {
     app.tabs[i].scene.erase_entities(&[design]);
     assert_eq!(outdated(doc(&app)), ["Design - Ground"]);
 }
+
+/// A drawing in millimetres: the panel is typed in the display units, the
+/// command gets drawing units and the areas and volumes are in metres.
+#[test]
+fn the_panel_in_a_millimetre_drawing_is_typed_in_the_display_units() {
+    use crate::ui::window::cutfill_map::CutFillMsg as M;
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let doc_mut = &mut app.tabs[app.active_tab].scene.session.document;
+    doc_mut.header.insertion_units = 4;
+    for (name, west) in [("Ground", 10_000.0), ("Design", 9_600.0)] {
+        let east = 20_000.0 - west;
+        let v: Vec<Vector3> = [(0.0, 0.0, west), (40_000.0, 0.0, east), (40_000.0, 40_000.0, east), (0.0, 40_000.0, west)].iter().map(|&(x, y, z)| Vector3::new(x, y, z)).collect();
+        c3d::add_tin_surface_from_triangles(doc_mut, name, &v, &[[0, 1, 2], [0, 2, 3]], &[false; 2], None).unwrap();
+    }
+    run(&mut app, "CUTFILLMAP");
+    for msg in [M::From("Ground".into()), M::To("Design".into()), M::Height("1000".into()), M::Millimetres(true), M::Limits("100, 200".into()), M::Millimetres(false)] {
+        let _ = app.update_cutfill_map(msg);
+    }
+    let state = app.dialogs.cutfill_map_dialog.as_ref().unwrap();
+    assert_eq!(state.limits, "0.1, 0.2");
+    assert_eq!(state.request().unwrap().cut_limits, [100.0, 200.0]);
+    let _ = app.update_cutfill_map(M::Millimetres(true));
+    let _ = app.update_cutfill_map(M::Apply);
+    let said = app.dialogs.cutfill_map_dialog.as_ref().unwrap().said.clone().unwrap().unwrap();
+    assert!(said.contains("cut 160.000 over 800.0") && said.contains("(m3 and m2)"), "{said}");
+    let legend = texts(&app, LAYER_LEGEND);
+    assert!(legend.iter().any(|l| l.0 == "Difference in mm"), "{legend:?}");
+    assert!(legend.iter().any(|l| l.0.starts_with("+100 .. +200 ")), "{legend:?}");
+    assert!(legend.iter().any(|l| l.0 == "Cut 160.00 m3 over 800.0 m2"), "{legend:?}");
+}

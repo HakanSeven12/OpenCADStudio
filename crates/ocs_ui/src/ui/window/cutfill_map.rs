@@ -26,7 +26,9 @@ pub enum Labels {
     Alignment,
 }
 
-/// The fields as typed.
+/// The fields as typed. The differences (milling depth, tolerance, limits and
+/// contour values) are typed in the display units; every other distance in
+/// drawing units.
 #[derive(Clone, Debug)]
 pub struct State {
     /// The drawing's surfaces and alignments by name.
@@ -56,6 +58,8 @@ pub struct State {
     pub start: String,
     pub end: String,
     pub millimetres: bool,
+    /// Metres per drawing unit.
+    pub metres_per_unit: f64,
     pub decimals: String,
     pub plus: bool,
     pub levels: bool,
@@ -101,6 +105,7 @@ impl Default for State {
             start: empty(),
             end: empty(),
             millimetres: false,
+            metres_per_unit: 1.0,
             decimals: empty(),
             plus: true,
             levels: false,
@@ -181,7 +186,7 @@ impl State {
             M::Width(v) => self.width = v,
             M::Start(v) => self.start = v,
             M::End(v) => self.end = v,
-            M::Millimetres(v) => self.millimetres = v,
+            M::Millimetres(v) => self.set_millimetres(v),
             M::Decimals(v) => self.decimals = v,
             M::Plus(v) => self.plus = v,
             M::ShowLevels(v) => self.levels = v,
@@ -191,6 +196,19 @@ impl State {
             M::Legend(v) => self.legend = v,
             M::Csv(v) => self.csv = v,
             M::PickBoundary | M::Apply => {}
+        }
+    }
+
+    /// Changes the display units; what is typed as a difference stays the
+    /// same length.
+    fn set_millimetres(&mut self, millimetres: bool) {
+        if millimetres == self.millimetres {
+            return;
+        }
+        self.millimetres = millimetres;
+        let factor = if millimetres { 1000.0 } else { 0.001 };
+        for field in [&mut self.shift, &mut self.tolerance, &mut self.limits, &mut self.fill_limits, &mut self.contour_every, &mut self.contour_values] {
+            *field = scaled(field, factor, ", ");
         }
     }
 
@@ -215,14 +233,17 @@ impl State {
         }
         // Lists may be typed with spaces between the numbers.
         let list = |v: &str| v.split([',', ' ']).filter(|p| !p.is_empty()).collect::<Vec<_>>().join(",");
-        add("SHIFT", &self.shift);
-        add("TOLERANCE", &self.tolerance);
-        add("CUTLIMITS", &list(&self.limits));
+        // The command takes drawing units.
+        let factor = if self.millimetres { 0.001 } else { 1.0 } / self.metres_per_unit;
+        let difference = |v: &str| scaled(v, factor, ",");
+        add("SHIFT", &difference(&self.shift));
+        add("TOLERANCE", &difference(&self.tolerance));
+        add("CUTLIMITS", &difference(&self.limits));
         let fill = if self.fill_limits.trim().is_empty() { &self.limits } else { &self.fill_limits };
-        add("FILLLIMITS", &list(fill));
+        add("FILLLIMITS", &difference(fill));
         add("REDHIGH", yes(self.red_high));
-        add("CONTOUREVERY", &self.contour_every);
-        add("CONTOURS", &list(&self.contour_values));
+        add("CONTOUREVERY", &difference(&self.contour_every));
+        add("CONTOURS", &difference(&self.contour_values));
         match self.labels {
             Labels::None => {}
             Labels::Grid => {
@@ -262,6 +283,19 @@ impl State {
     }
 }
 
+/// The numbers of `text` (with commas or spaces between them) times `factor`,
+/// joined by `between`. Text that is not all numbers, or has nothing to
+/// change, stays as typed for the command to judge.
+fn scaled(text: &str, factor: f64, between: &str) -> String {
+    let parts: Vec<&str> = text.split([',', ' ']).filter(|p| !p.is_empty()).collect();
+    let numbers: Option<Vec<f64>> = parts.iter().map(|p| p.parse::<f64>().ok().filter(|v| v.is_finite())).collect();
+    match numbers {
+        // Twelve figures: 0.05 is 50, not 50.000000000000007.
+        Some(numbers) if factor != 1.0 => numbers.iter().map(|v| format!("{:.11e}", v * factor).parse::<f64>().unwrap_or(v * factor).to_string()).collect::<Vec<_>>().join(between),
+        _ => parts.join(between),
+    }
+}
+
 fn msg(m: CutFillMsg) -> Message {
     Message::CutFillMap(m)
 }
@@ -286,6 +320,25 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
     let tick = |on: bool, name: &'static str, make: fn(bool) -> CutFillMsg| checkbox(on).label(t!(name)).on_toggle(move |v| msg(make(v))).size(15).text_size(12);
     let small = |name: &'static str, m: CutFillMsg| button(text(t!(name)).size(11)).on_press(msg(m)).padding([4, 10]).style(crate::ui::style::form::button_style(false));
     let note = |s: std::borrow::Cow<'static, str>| text(s).size(11).style(muted_style).width(360);
+    let unit = if state.millimetres { "mm" } else { "m" };
+    // A field typed in the display units says which.
+    let difference = |name: &'static str, placeholder: &str, value: &str, on: fn(String) -> CutFillMsg| {
+        let name = t!(name);
+        let name = match name.strip_suffix(')') {
+            Some(open) => format!("{open}, {unit})"),
+            None => format!("{name} ({unit})"),
+        };
+        row![text(name).size(12).width(130), field(placeholder, value, on)].spacing(8).align_y(iced::Center)
+    };
+    let units = row![
+        label("Display units"),
+        form_radio(t!("Metres"), false, Some(state.millimetres), |v| msg(M::Millimetres(v))),
+        form_radio(t!("Millimetres"), true, Some(state.millimetres), |v| msg(M::Millimetres(v))),
+        text(t!("Decimals")).size(12),
+        field(if state.millimetres { "0" } else { "3" }, &state.decimals, M::Decimals).width(60),
+    ]
+    .spacing(8)
+    .align_y(iced::Center);
 
     let mut left = column![
         row![label("From (initial)"), list(&state.from, &state.surfaces, M::From)].spacing(8).align_y(iced::Center),
@@ -305,10 +358,10 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
         .spacing(8)
         .align_y(iced::Center),
         line("Name", "", &state.name, M::Name),
-        line("Milling depth", "", &state.shift, M::Shift),
-        line("Tolerance (green)", "", &state.tolerance, M::Tolerance),
-        line("Color limits", "0.05, 0.1, 0.2", &state.limits, M::Limits),
-        line("Fill limits, if other", "", &state.fill_limits, M::FillLimits),
+        difference("Milling depth", "", &state.shift, M::Shift),
+        difference("Tolerance (green)", "", &state.tolerance, M::Tolerance),
+        difference("Color limits", if state.millimetres { "50, 100, 200" } else { "0.05, 0.1, 0.2" }, &state.limits, M::Limits),
+        difference("Fill limits, if other", "", &state.fill_limits, M::FillLimits),
         note(t!("Without limits the colors fade from zero to the largest difference.")),
         row![
             label("Red is"),
@@ -317,8 +370,8 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
         ]
         .spacing(8)
         .align_y(iced::Center),
-        line("Contour every", "", &state.contour_every, M::ContourEvery),
-        line("Contours at", "", &state.contour_values, M::ContourValues),
+        difference("Contour every", "", &state.contour_every, M::ContourEvery),
+        difference("Contours at", "", &state.contour_values, M::ContourValues),
         note(t!("The zero line is always drawn.")),
         tick(state.legend, "Legend with areas and volumes", M::Legend),
     ]
@@ -353,16 +406,6 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
     }
     if state.labels != Labels::None {
         right = right
-            .push(
-                row![
-                    label("Unit"),
-                    form_radio(t!("Metres"), false, Some(state.millimetres), |v| msg(M::Millimetres(v))),
-                    form_radio(t!("Millimetres"), true, Some(state.millimetres), |v| msg(M::Millimetres(v))),
-                ]
-                .spacing(8)
-                .align_y(iced::Center),
-            )
-            .push(line("Decimals", if state.millimetres { "0" } else { "3" }, &state.decimals, M::Decimals))
             .push(line("Text height", "", &state.height, M::Height))
             .push(
                 row![
@@ -390,7 +433,7 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
     }
 
     let request = state.request();
-    let mut page = column![row![left, right].spacing(24)].spacing(8);
+    let mut page = column![units, row![left, right].spacing(24)].spacing(8);
     match (&state.said, &request) {
         (Some(Ok(done)), _) => page = page.push(text(done.clone()).size(11).width(Fill)),
         (Some(Err(e)), _) => page = page.push(text(e.clone()).size(11).style(text::danger).width(Fill)),
@@ -443,5 +486,58 @@ mod tests {
         assert_eq!((road.alignment.as_str(), road.spacing), ("Road", 20.0));
         s.update(CutFillMsg::OffsetEvery("2".into()));
         assert!(s.request().is_err(), "a list and a spacing");
+    }
+
+    fn typed() -> State {
+        let mut s = State { from: Some("Ground".into()), to: Some("Design".into()), ..panel() };
+        for msg in [
+            CutFillMsg::Shift("0.05".into()),
+            CutFillMsg::Tolerance("0.007".into()),
+            CutFillMsg::Limits("0.05, 0.1 0.35".into()),
+            CutFillMsg::FillLimits("1.001".into()),
+            CutFillMsg::ContourEvery("0.1".into()),
+            CutFillMsg::ContourValues("-0.3,0.3".into()),
+            CutFillMsg::Labels(Labels::Grid),
+            CutFillMsg::Grid("5".into()),
+            CutFillMsg::Height("0.5".into()),
+        ] {
+            s.update(msg);
+        }
+        s
+    }
+
+    fn fields(s: &State) -> [&str; 8] {
+        [&s.shift, &s.tolerance, &s.limits, &s.fill_limits, &s.contour_every, &s.contour_values, &s.grid, &s.height].map(String::as_str)
+    }
+
+    #[test]
+    fn switching_the_display_units_converts_the_typed_differences() {
+        let mut s = typed();
+        let metres = s.request().unwrap();
+        s.update(CutFillMsg::Millimetres(true));
+        assert_eq!(fields(&s), ["50", "7", "50, 100, 350", "1001", "100", "-300, 300", "5", "0.5"]);
+        // Choosing the same units again changes nothing.
+        s.update(CutFillMsg::Millimetres(true));
+        assert_eq!(s.shift, "50");
+        // The command keeps drawing units: only UNIT differs.
+        assert_eq!(s.request().unwrap(), Request { millimetres: true, ..metres });
+        s.update(CutFillMsg::Millimetres(false));
+        assert_eq!(fields(&s), ["0.05", "0.007", "0.05, 0.1, 0.35", "1.001", "0.1", "-0.3, 0.3", "5", "0.5"]);
+    }
+
+    #[test]
+    fn a_difference_is_sent_in_the_units_of_the_drawing() {
+        // A drawing in millimetres: 0.05 m and 50 mm are both 50 units.
+        let mut s = typed();
+        s.metres_per_unit = 0.001;
+        for millimetres in [false, true] {
+            s.update(CutFillMsg::Millimetres(millimetres));
+            let r = s.request().unwrap();
+            assert_eq!((r.shift, r.tolerance, r.cut_limits, r.contour_every), (50.0, 7.0, vec![50.0, 100.0, 350.0], Some(100.0)));
+            assert_eq!((r.grid, r.height), (Some((5.0, 5.0)), Some(0.5)));
+        }
+        // What is not a number is left for the command to refuse.
+        s.update(CutFillMsg::Shift("deep".into()));
+        assert!(s.request().unwrap_err().contains("deep"));
     }
 }

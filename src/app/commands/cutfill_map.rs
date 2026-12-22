@@ -193,7 +193,7 @@ impl OpenCADStudio {
 
         let t = drawn.quantities.totals;
         let mut said = vec![crate::tf!(
-            "Cut/fill map \"{}\": cut {} over {}, fill {} over {}, net {} (cubic and square drawing units); {} labels.",
+            "Cut/fill map \"{}\": cut {} over {}, fill {} over {}, net {} (m3 and m2); {} labels.",
             name,
             format!("{:.3}", t.cut_volume),
             format!("{:.1}", t.cut_area),
@@ -266,7 +266,8 @@ impl OpenCADStudio {
         let chosen: Vec<String> = super::surfaces::surfaces(doc).into_iter().filter(|(_, h)| set.contains(&Handle::new(*h))).map(|s| s.0).collect();
         let boundary = set.iter().find(|h| doc.get_entity(**h).is_some_and(is_boundary)).map(|h| h.value());
         let alignments = super::conform_surface::alignments(doc).into_iter().map(|a| a.0).collect();
-        let mut state = State { surfaces, alignments, boundary, height: crate::entities::common::format_length(doc.header.text_height), ..State::default() };
+        let metres_per_unit = cv::metres_per_unit(doc);
+        let mut state = State { surfaces, alignments, boundary, metres_per_unit, height: crate::entities::common::format_length(doc.header.text_height), ..State::default() };
         state.from = chosen.first().cloned();
         state.to = chosen.get(1).cloned();
         for name in outdated(doc) {

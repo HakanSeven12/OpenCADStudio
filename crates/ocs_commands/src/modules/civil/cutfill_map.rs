@@ -13,15 +13,16 @@
 //! [MARK CROSS|TICK|DOT|NONE] [HEIGHT <h>] [LABELCOLOUR MAP|LAYER]
 //! [LEGEND YES|NO] [AT <x>,<y>] [CSV "<file.csv>"]`
 //!
-//! The difference is TO minus FROM: positive is fill. All distances are in
-//! drawing units. Nothing has a built-in distance: what is not typed is not
+//! The difference is TO minus FROM: positive is fill. All distances are typed
+//! in drawing units, whatever UNIT says: UNIT is how the difference is shown.
+//! Areas are shown in square metres and volumes in cubic metres. Nothing has a built-in distance: what is not typed is not
 //! drawn (no grid, no contours besides the zero line, no tolerance).
 
 use super::conform::{number, words};
 use super::cutfill::alignment::Alignment;
 use super::cutfill::bands::{Bands, Colour, Colours, Side};
 use super::cutfill::contours::contours;
-use super::cutfill::label_text::{label_text, level_text, LengthUnit, TextSettings};
+use super::cutfill::label_text::{label_text, level_text, unit_name, LengthUnit, TextSettings};
 use super::cutfill::place::{along, Room, Taken};
 use super::cutfill::labels::{labels_grid, labels_road, GridSettings, Label, Offsets, RoadSettings};
 use super::cutfill::quantities::{quantities, Quantities};
@@ -375,6 +376,7 @@ pub fn colour_ranges(r: &Request, measured: &Measured, bands: &Bands) -> Vec<(Co
 pub struct Drawn {
     /// Each object with its layer.
     pub entities: Vec<(&'static str, EntityType)>,
+    /// Areas in square metres, volumes in cubic metres.
     pub quantities: Quantities,
     pub labels: usize,
     /// Label offsets left out on the inside of a tight curve.
@@ -534,7 +536,7 @@ pub fn draw(r: &Request, measured: &Measured, bands: &Bands, line: Option<&dyn A
     }
 
     // The legend first: the labels keep clear of it.
-    let quantities = quantities(&measured.difference, bands);
+    let quantities = in_metres(quantities(&measured.difference, bands), measured.difference.unit);
     let mut key: Vec<(&'static str, EntityType)> = Vec::new();
     if r.legend {
         let at = r.legend_at.unwrap_or_else(|| {
@@ -617,6 +619,22 @@ pub fn draw(r: &Request, measured: &Measured, bands: &Bands, line: Option<&dyn A
     Ok(Drawn { entities, quantities, labels: places.len(), crossed_over, flat_areas, overlapping, table })
 }
 
+/// Quantities in square and cubic drawing units as square and cubic metres.
+fn in_metres(mut q: Quantities, unit: f64) -> Quantities {
+    let (area, volume) = (unit * unit, unit * unit * unit);
+    for class in &mut q.classes {
+        class.area *= area;
+        class.volume *= volume;
+    }
+    let t = &mut q.totals;
+    t.area *= area;
+    t.cut_area *= area;
+    t.fill_area *= area;
+    t.cut_volume *= volume;
+    t.fill_volume *= volume;
+    q
+}
+
 /// The colour bar with its limits, and the areas and volumes, at `at` (its
 /// top left corner). A fade lists no quantity per step.
 #[allow(clippy::too_many_arguments)]
@@ -628,6 +646,8 @@ fn legend(r: &Request, bands: &Bands, q: &Quantities, settings: &TextSettings, r
     let mut texts: Vec<EntityType> = Vec::new();
     let mut line = |y: f64, x: f64, value: String| texts.push(EntityType::Text(text(value, [x, y], height, 0.0, false)));
     line(y, at[0], format!("{} - {}", r.to, r.from));
+    y -= height * 1.8;
+    line(y, at[0], format!("Difference in {}", unit_name(settings)));
     y -= height * 1.8;
     if r.shift != 0.0 {
         line(y, at[0], format!("zero at {}", label_text(r.shift, settings)));

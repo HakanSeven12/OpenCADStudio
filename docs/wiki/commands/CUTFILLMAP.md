@@ -6,11 +6,12 @@ related: SURFACEELEVATIONS, SURFACEBOUNDEDVOLUME, CREATETINSURFACE, CONFORMSURFA
 ## Usage
 `CUTFILLMAP` (**Cut/Fill Map** in the Surfaces list) opens a panel. Two selected surfaces and a selected closed polyline are filled in.
 
-The difference is always **To minus From**: positive means the final surface is above the initial one (fill), negative means it is below (cut). All distances are in drawing units. No spacing, limit or tolerance is built in: what is left empty is not drawn.
+The difference is always **To minus From**: positive means the final surface is above the initial one (fill), negative means it is below (cut). Areas are shown in m2, volumes in m3 and levels in metres, whatever the units of the drawing. No spacing, limit or tolerance is built in: what is left empty is not drawn.
 
 | Field | What it sets |
 |---|---|
 | **From (initial)** / **To (final)** | The two surfaces. **Swap** changes them over. |
+| **Display units** / **Decimals** | How differences are shown, in **Metres** or **Millimetres**: the labels on points and contours, the legend (which names the unit), the table and the values typed below. Without decimals typed, millimetres have none and metres three. |
 | **Boundary** | A closed polyline that limits the map. Without one it covers all the ground the two surfaces share. |
 | **Name** | The name of the difference surface. Left empty, "To - From". |
 | **Milling depth** | Moves the zero: a difference of this much counts as nothing to do. |
@@ -19,13 +20,15 @@ The difference is always **To minus From**: positive means the final surface is 
 | **Red is** | Red where the difference is low (cut), the start, or where it is high (fill). The other side is blue. |
 | **Contour every** / **Contours at** | Contour lines besides the zero line, labeled with their difference. |
 | **Labels** | **None**, **East/North grid** (spacing, one number or east and north; rotation; the points fall on whole multiples of the spacing) or **Along an alignment** (every so far in chainage; offsets typed as a list, or every so far out to a width; a chainage range). Left offsets are negative. |
-| **Unit**, **Decimals**, **Text height**, **Mark** | How the labels are written. The text height starts as the drawing's. |
+| **Text height**, **Mark** | How the labels are written. The text height starts as the drawing's. |
 | **Both levels as well** | The final and the initial level under the difference. |
 | **Table file (.csv)** | Saves the label points: chainage and offset, or East and North, both levels and the difference. |
 
+**Milling depth**, **Tolerance**, **Color limits**, **Fill limits**, **Contour every** and **Contours at** are typed in the display units, shown beside each name; changing the display units converts what is typed. All other distances (spacing, offsets, chainage, text height) are in drawing units.
+
 **Apply** makes the map and keeps the panel open. Applying again with the same name makes it anew in place of the old one, and one UNDO takes it back.
 
-For scripts, the same as one line:
+For scripts, the same as one line. Here every distance is in drawing units, also the differences: `UNIT` only sets how they are shown.
 `CUTFILLMAP FROM "<surface>" TO "<surface>" [NAME "<name>"] [BOUNDARY <handle>] [SHIFT <d>] [TOLERANCE <d>] [LIMITS <l,..>] [CUTLIMITS <l,..>] [FILLLIMITS <l,..>] [REDHIGH NO|YES] [CONTOUREVERY <d>] [CONTOURS <v,..>] [GRID <east>[,<north>]] [ROTATION <degrees>] [ALIGNMENT "<name>" CHAINAGE <d> OFFSETS <o,..> | OFFSETEVERY <d> WIDTH <d>] [START <ch>] [END <ch>] [UNIT M|MM] [DECIMALS <n>] [PLUS YES|NO] [LEVELS YES|NO] [MARK CROSS|TICK|DOT|NONE] [HEIGHT <h>] [LABELCOLOUR MAP|LAYER] [LEGEND YES|NO] [AT <x>,<y>] [CSV "<file>"]`
 
 ## Notes

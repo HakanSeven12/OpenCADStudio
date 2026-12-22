@@ -421,7 +421,7 @@ pub const HOVER_DWELL_MS: u128 = 500;
 /// The smallest main window; a reported size below it is a minimized one.
 pub const MAIN_WINDOW_MIN: (f32, f32) = (480.0, 320.0);
 
-/// The object Tab, Shift+Tab or Shift+Space lit among those overlapping under
+/// The object or vertex Tab, Shift+Tab or Shift+Space lit among those under
 /// the cursor, with what tells that it is still the one there.
 #[derive(Clone, Copy)]
 struct LitCycle {
@@ -429,8 +429,20 @@ struct LitCycle {
     /// The cursor (canvas pixels) the overlapping objects were found at.
     point: Point,
     handle: document::Handle,
+    /// The vertex of `handle` that is lit; `None` for the object itself.
+    vertex: Option<CycleVertex>,
     camera_generation: u64,
     geometry_epoch: u64,
+}
+
+/// A vertex Tab, Shift+Tab and Shift+Space reach after the objects under the
+/// cursor: a grip of an object that need not be selected.
+#[derive(Clone, Copy)]
+struct CycleVertex {
+    handle: document::Handle,
+    grip_id: usize,
+    /// Where it is on screen (canvas pixels) while the view stays.
+    screen: Point,
 }
 
 struct SelectionCycle {
@@ -1759,10 +1771,17 @@ pub(crate) struct StatusUi {
     /// Hide a status-menu tooltip after its root is clicked; reset when the
     /// pointer leaves the root for the opened menu.
     status_menu_tooltip_hidden: bool,
-    cycle_badge: Option<(u64, Point)>,
-    /// The overlapping objects under the badge, top first: what Tab,
-    /// Shift+Tab and Shift+Space cycle through.
+    /// The drawing tab and the cursor (canvas pixels) the steps below were
+    /// found at; `None` where there is nothing to cycle.
+    cycle_point: Option<(u64, Point)>,
+    /// The overlapping objects under the cursor, top first: what Tab,
+    /// Shift+Tab and Shift+Space cycle through. The badge shows at two.
     cycle_hits: Vec<document::Handle>,
+    /// The vertices in reach of the cursor, which the cycle goes on to after
+    /// the objects.
+    cycle_vertices: Vec<CycleVertex>,
+    /// The camera generation and geometry epoch those vertices belong to.
+    cycle_vertices_at: (u64, u64),
     /// Which status-bar pills the user has chosen to show (persisted).
     statusbar_config: crate::ui::statusbar::statusbar_config::StatusBarConfig,
     /// Frame-budget HUD (Phase 5.3): overlays the last wire re-tessellation
@@ -2282,8 +2301,8 @@ pub(crate) struct SelectionUi {
     /// gathered so far rather than subtract one thing. (#596)
     select_remove_mode: bool,
     cycle_candidates: Option<SelectionCycle>,
-    /// The object the selection cycle lit among those under the cursor: a
-    /// click there picks it.
+    /// The object or vertex the selection cycle lit among those under the
+    /// cursor: a click there picks it.
     lit_cycle: Option<LitCycle>,
     /// Drawing defaults captured by ADDSELECTED before it adopts the template
     /// object's properties, restored when the launched draw command ends so
@@ -3449,8 +3468,10 @@ impl OpenCADStudio {
                 isolate_popup_open: false,
                 status_menu_tooltip_hidden: false,
                 statusbar_config: crate::ui::statusbar::statusbar_config::StatusBarConfig::default(),
-                cycle_badge: None,
+                cycle_point: None,
                 cycle_hits: Vec::new(),
+                cycle_vertices: Vec::new(),
+                cycle_vertices_at: (0, 0),
                 perf_hud: false,
                 modemacro: String::new(),
             },

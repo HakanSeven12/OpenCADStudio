@@ -13,7 +13,7 @@ use document::EntityType;
 const SIZE: (f32, f32) = (1600.0, 900.0);
 
 /// A drawing with cycling on (badge only) and nothing that moves the cursor.
-fn drawing() -> OpenCADStudio {
+pub(super) fn drawing() -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
     let _ = app.automation_op(r#"{"op":"new"}"#);
     app.selection_ui.selection_cycling = 1;
@@ -37,7 +37,7 @@ fn drawing() -> OpenCADStudio {
     app
 }
 
-fn line(app: &mut OpenCADStudio, a: [f64; 2], b: [f64; 2]) -> Handle {
+pub(super) fn line(app: &mut OpenCADStudio, a: [f64; 2], b: [f64; 2]) -> Handle {
     let i = app.active_tab;
     app.tabs[i]
         .scene
@@ -83,7 +83,7 @@ fn solid(app: &mut OpenCADStudio, z: f64) -> Handle {
     app.tabs[i].scene.add_entity(EntityType::Solid3D(solid))
 }
 
-fn screen(app: &OpenCADStudio, x: f64, y: f64) -> Point {
+pub(super) fn screen(app: &OpenCADStudio, x: f64, y: f64) -> Point {
     let scene = &app.tabs[app.active_tab].scene;
     let bounds = scene.active_model_tile_bounds(SIZE.0, SIZE.1);
     let point = scene
@@ -99,7 +99,7 @@ fn screen(app: &OpenCADStudio, x: f64, y: f64) -> Point {
 }
 
 /// Move the cursor to `at` and let it rest until the hover pick runs.
-fn rest(app: &mut OpenCADStudio, at: Point) {
+pub(super) fn rest(app: &mut OpenCADStudio, at: Point) {
     let _ = app.on_viewport_move(at);
     if let Some(dwell) = app.pointer_pulses.hover_dwell.as_mut() {
         dwell.last_move_at =
@@ -108,32 +108,32 @@ fn rest(app: &mut OpenCADStudio, at: Point) {
     let _ = app.on_hover_dwell_tick();
 }
 
-fn click(app: &mut OpenCADStudio, at: Point) {
+pub(super) fn click(app: &mut OpenCADStudio, at: Point) {
     let _ = app.on_viewport_move(at);
     let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(at)));
     let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
 }
 
-fn tab(app: &mut OpenCADStudio) {
+pub(super) fn tab(app: &mut OpenCADStudio) {
     let _ = app.update(Message::CommandLine(CommandLineMsg::DynTabNext));
 }
 
-fn shift_tab(app: &mut OpenCADStudio) {
+pub(super) fn shift_tab(app: &mut OpenCADStudio) {
     let _ = app.update(Message::CommandLine(CommandLineMsg::DynTabPrev));
 }
 
-fn lit(app: &OpenCADStudio) -> Option<Handle> {
+pub(super) fn lit(app: &OpenCADStudio) -> Option<Handle> {
     app.tabs[app.active_tab].scene.highlights.hover_highlight
 }
 
-fn selected(app: &OpenCADStudio) -> Vec<Handle> {
+pub(super) fn selected(app: &OpenCADStudio) -> Vec<Handle> {
     let set = &app.tabs[app.active_tab].scene.session.selection_set;
     let mut handles: Vec<Handle> = set.selected.iter().copied().collect();
     handles.sort_unstable_by_key(Handle::value);
     handles
 }
 
-fn moved(at: Point, dx: f32) -> Point {
+pub(super) fn moved(at: Point, dx: f32) -> Point {
     Point::new(at.x + dx, at.y)
 }
 

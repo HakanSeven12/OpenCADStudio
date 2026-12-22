@@ -1480,6 +1480,24 @@ impl OpenCADStudio {
         }
     }
 
+    /// Start the drag of `edit`, picked up by a press at `press`.
+    pub(in crate::app) fn engage_grip(&mut self, i: usize, edit: GripEdit, press: iced::Point) {
+        self.tabs[i].active_grip = Some(edit);
+        self.grip_edit.grip_ctrl_cycle = None;
+        self.grip_edit.grip_engage_press = Some(press);
+        self.grip_edit.grip_hover = None;
+        self.grip_edit.grip_popup = None;
+        self.tabs[i]
+            .scene
+            .selection
+            .borrow_mut()
+            .clear_left_selection_gesture();
+
+        // A grip edit is not a CAD command, so explicitly seed the shared
+        // dynamic-input fields for the newly engaged grip.
+        self.sync_dyn_fields();
+    }
+
     pub(in crate::app) fn update_grip_hover(&mut self, i: usize, p: iced::Point) {
         const HOVER_OPEN_MS: u128 = 1_000;
         const POPUP_DISMISS_PX: f32 = 80.0;

@@ -51,7 +51,7 @@ These are the default shortcuts. Change them under `CUI` › **Keyboard Shortcut
 | Ctrl+H, Ctrl+Shift+A | Group selection on/off |
 | Ctrl+K | Hyperlink |
 | Ctrl+W | Selection cycling on/off |
-| Tab, Shift+Tab | With selection cycling on, highlight the next or previous of the objects that overlap under the cursor |
+| Tab, Shift+Tab | With selection cycling on, highlight the next or previous of the objects that overlap under the cursor, then of the vertices near it |
 
 ## Window
 

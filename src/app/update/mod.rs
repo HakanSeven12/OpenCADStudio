@@ -1487,8 +1487,8 @@ impl OpenCADStudio {
                 }
             }
         }
-        // After a click in the Layer manager's table, ↑/↓ move through its
-        // rows (#2610).
+        // After a click in the Surface Explorer's list, ↑/↓ move through
+        // its rows and Ctrl+↑/↓ move a composite's source (#4772).
         if let Message::ArrowKeyPressed {
             direction: direction @ (crate::app::ArrowKey::Up | crate::app::ArrowKey::Down),
             shortcut,
@@ -1500,6 +1500,8 @@ impl OpenCADStudio {
                 return task;
             }
         }
+        // After a click in the Layer manager's table, ↑/↓ move through its
+        // rows (#2610).
         if let Message::ArrowKeyPressed {
             direction: direction @ (crate::app::ArrowKey::Up | crate::app::ArrowKey::Down),
             extend_selection,

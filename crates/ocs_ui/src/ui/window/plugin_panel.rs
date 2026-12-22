@@ -25,8 +25,8 @@ use crate::ui::window::plugin_dialog::{
     TableSorts, TextAreas, apply_control_value_updates, collect_svg_handles, column_width,
     current_cad_color, display_order, fill_table_column, find_choice_option_in_controls,
     format_slider_value, header_title, host_color_field, host_name_field, is_listbox_multi_select,
-    search_field, sized_width, sketch_view, sort_message, sortable, styled_text, svg_image,
-    text_area_field, typed_table_cell,
+    list_row_content, search_field, sized_width, sketch_view, sort_message, sortable, styled_text,
+    svg_image, text_area_field, typed_table_cell,
 };
 
 /// Height cap of a table's scroll box in a dock panel.
@@ -1331,8 +1331,13 @@ impl PluginPanelState {
                     };
                     let pid = panel_id.clone();
                     let cid = id.clone();
+                    let row_id = ocs_plugin_api::dialog::list_row_id(id, idx);
+                    let content = list_row_content(
+                        text(opt.as_str()).size(ui_text::UI).line_height(ui_text::line()),
+                        self.row_colors.get(&row_id),
+                    );
                     let mut item_btn = button(
-                        container(text(opt.as_str()).size(ui_text::UI).line_height(ui_text::line()))
+                        container(content)
                             .center_y(Fill)
                             .width(Fill),
                     )
@@ -1340,9 +1345,7 @@ impl PluginPanelState {
                     .height(Length::Fixed(km::ROW_H))
                     .padding([0.0, km::CELL_PAD_X])
                     .width(Fill);
-                    let row_disabled = self
-                        .disabled_controls
-                        .contains(&ocs_plugin_api::dialog::list_row_id(id, idx));
+                    let row_disabled = self.disabled_controls.contains(&row_id);
                     if !is_disabled && !row_disabled {
                         item_btn = item_btn.on_press(Message::PluginPanel(
                             PluginPanelMsg::ListSelect(pid, cid, idx),

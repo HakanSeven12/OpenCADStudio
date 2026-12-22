@@ -293,7 +293,9 @@ impl OpenCADStudio {
             crate::io::plot_style::set_plot_styles_folder(
                 s.plot_styles_folder.as_ref().map(Into::into),
             );
-            crate::io::font_repo::set_support_folder(s.support_folder.as_ref().map(Into::into));
+            crate::io::font_repo::set_support_folders(
+                s.support_folders.iter().map(Into::into).collect(),
+            );
             crate::io::set_backup_folder(s.backup_folder.as_ref().map(Into::into));
         }
         self.set_surface_associativity(s.surface_associativity);

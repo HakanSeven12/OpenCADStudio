@@ -222,6 +222,23 @@ where
     })
 }
 
+/// A folder list, or the one folder (or `null`) older settings files hold.
+fn deserialize_folders<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Folders {
+        Many(Vec<String>),
+        One(Option<String>),
+    }
+    Ok(match Folders::deserialize(deserializer)? {
+        Folders::Many(folders) => folders,
+        Folders::One(folder) => folder.into_iter().collect(),
+    })
+}
+
 fn deserialize_options_tab<'de, D>(
     deserializer: D,
 ) -> Result<crate::ui::window::options::OptionsTab, D::Error>
@@ -513,8 +530,11 @@ pub struct UserSettings {
     /// Fonts and plot styles kept in a chosen folder (`None`: the default).
     pub fonts_folder: Option<String>,
     pub plot_styles_folder: Option<String>,
-    /// The user's support files folder (patterns, linetypes, fonts).
-    pub support_folder: Option<String>,
+    /// The user's support files folders (patterns, linetypes, fonts),
+    /// searched in this order. Reads the single `support_folder` of older
+    /// settings files too.
+    #[serde(alias = "support_folder", deserialize_with = "deserialize_folders")]
+    pub support_folders: Vec<String>,
     /// MOVEBAK: the folder `.bak` files are written to (`None`: beside the
     /// drawing).
     pub backup_folder: Option<String>,
@@ -1160,7 +1180,7 @@ impl Default for UserSettings {
             revcloud_grips: true,
             fonts_folder: None,
             plot_styles_folder: None,
-            support_folder: None,
+            support_folders: Vec::new(),
             backup_folder: None,
             linework_table: None,
             linework_output: None,

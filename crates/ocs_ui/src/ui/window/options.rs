@@ -213,8 +213,8 @@ pub struct Folders {
     /// The fonts / plot styles folder was chosen in Options.
     pub fonts_moved: bool,
     pub plot_styles_moved: bool,
-    /// The user's support files folder, when one is chosen.
-    pub support: Option<String>,
+    /// The user's support files folders, in search order.
+    pub support: Vec<String>,
     /// Where NEW looks for drawing templates.
     pub templates: Option<String>,
 }
@@ -2287,16 +2287,38 @@ pub fn view_window<'a>(
         let movable = |folder: MovableFolder, moved: bool| {
             (!cfg!(target_arch = "wasm32")).then_some((folder, moved))
         };
-        let mut support = folder_row(
-            crate::tr!("support-folder", "label"),
-            folders.support.clone(),
-            movable(MovableFolder::Support, folders.support.is_some()),
-        );
-        support.desc = Some(format!(
-            "{}\n{}",
-            support.desc.take().unwrap_or_default(),
-            crate::tr!("support-folder", "hint")
-        ));
+        // Support files take a list of folders, searched top to bottom: the
+        // first row adds to it and empties it, each folder after it opens or
+        // leaves the list.
+        let mut add = row![].spacing(6);
+        if !cfg!(target_arch = "wasm32") {
+            add = add.push(row_button(
+                crate::t!("Add..."),
+                Some(Message::Options(OptionsMsg::ChooseFolder(MovableFolder::Support))),
+            ));
+            if !folders.support.is_empty() {
+                add = add.push(row_button(
+                    crate::t!("Clear"),
+                    Some(Message::Options(OptionsMsg::FolderChosen(MovableFolder::Support, None))),
+                ));
+            }
+        }
+        let mut support = vec![Setting::new(crate::tr!("support-folder", "label"), add)
+            .desc(crate::tr!("support-folder", "hint"))];
+        for (index, path) in folders.support.iter().enumerate() {
+            let mut buttons = row![row_button(
+                crate::t!("Open folder"),
+                Some(Message::FileOpen(FileOpenMsg::OpenFolder(path.clone()))),
+            )]
+            .spacing(6);
+            if !cfg!(target_arch = "wasm32") {
+                buttons = buttons.push(row_button(
+                    crate::t!("Remove"),
+                    Some(Message::Options(OptionsMsg::RemoveSupportFolder(index))),
+                ));
+            }
+            support.push(Setting::new(format!("{}.", index + 1), buttons).desc(path.clone()));
+        }
         vec![
             Section::new(
                 crate::t!("Files"),
@@ -2326,13 +2348,15 @@ pub fn view_window<'a>(
                         folders.fonts.clone(),
                         movable(MovableFolder::Fonts, folders.fonts_moved),
                     ),
-                    support,
-                    folder_row(
-                        crate::t!("Color book locations").into_owned(),
-                        folders.color_books.clone(),
-                        None,
-                    ),
-                ],
+                ]
+                .into_iter()
+                .chain(support)
+                .chain([folder_row(
+                    crate::t!("Color book locations").into_owned(),
+                    folders.color_books.clone(),
+                    None,
+                )])
+                .collect(),
             ),
             Section::new(
                 crate::t!("Drawing templates"),
@@ -2826,11 +2850,14 @@ pub enum OptionsMsg {
     /// Choose another folder for fonts or plot styles (`None` result:
     /// cancelled).
     ChooseFolder(MovableFolder),
-    /// Use this folder, or the default one for `None`.
+    /// Use this folder, or the default one for `None`. A support folder
+    /// joins the list; `None` empties it.
     FolderChosen(
         MovableFolder,
         Option<std::path::PathBuf>,
     ),
+    /// Take the support folder at this place out of the list.
+    RemoveSupportFolder(usize),
     /// Change isolines per surface in the current drawing (ISOLINES).
     IsolinesChanged(i16),
     /// The isolines slider was released; rebuild the meshes if it moved.

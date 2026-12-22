@@ -14,6 +14,7 @@ use std::sync::Arc;
 use crate::scene::convert::tess_util;
 use crate::scene::model::visual_style_model::{resolve_visual_style_handle, MeshVisualStyle};
 use crate::scene::pipeline::viewcube::{hover_id, VIEWCUBE_PX};
+use crate::scene::pipeline::text_set::TextSet;
 use crate::scene::pipeline::MultiPipeline;
 use crate::scene::{
     vp_effective_scale, Camera, HatchModel, ImageModel, MeshLodSet, NavPerfSample, Scene,
@@ -137,7 +138,7 @@ pub struct ArenaBase {
     pub(in crate::scene) overlay_parts: Arc<Vec<OverlayPart>>,
     /// The overlay's glyphs; `ViewportData::text_verts` then holds the
     /// base's, shared by every view of it.
-    pub(in crate::scene) overlay_text: Arc<Vec<crate::scene::pipeline::text_gpu::TextVertex>>,
+    pub(in crate::scene) overlay_text: Arc<TextSet>,
     /// A viewport freezing layers: the base objects it hides (its overlay
     /// draws the references it shows filtered), with their signature. Its
     /// block, circle and ellipse uploads are then its own.
@@ -260,7 +261,7 @@ pub struct ViewportData {
     /// face3d pipeline (fill + batched edges) instead of N individual WireGpu.
     pub(in crate::scene) face3d_wires: Arc<Vec<WireModel>>,
     /// SDF text-quad vertices (Phase 2b). Empty unless `OCS_TEXT_SDF` is set.
-    pub(in crate::scene) text_verts: Arc<Vec<crate::scene::pipeline::text_gpu::TextVertex>>,
+    pub(in crate::scene) text_verts: Arc<TextSet>,
     /// Live grip-drag / command-preview glyph quads. Kept out of the epoch-cached
     /// `text_verts` and uploaded to a per-frame buffer, so text dragged by a grip
     /// stays visible even though it's hidden from the base text set (issue #316).
@@ -1557,11 +1558,17 @@ impl Primitive {
             // the wire set this slot last uploaded.
             // Block text rides on the wires the arena draws (the shared base's
             // when the view has one): keyed on those.
-            let text_wire_changed = arena_content != inner.cached_arena_id
-                && arena_patch.is_none_or(|(base, patch)| {
-                    *base != inner.cached_arena_id || patch.text_pass_changed
-                });
-            if text_source_changed || text_wire_changed {
+            // Its instances bake the depths of the references placing it.
+            let block_text_key = (
+                base_wires.as_ref().map_or(0, |(base, _)| base.hidden_sig),
+                vp.draw_depth_generation,
+            );
+            let block_text_changed = block_text_key != inner.cached_block_text_key
+                || arena_content != inner.cached_arena_id
+                    && arena_patch.is_none_or(|(base, patch)| {
+                        *base != inner.cached_arena_id || patch.text_pass_changed
+                    });
+            if text_source_changed || block_text_changed {
                 // The viewport whose arena this one draws uploaded the same
                 // text this frame (same document text, same wire set).
                 let shared = arena_owner
@@ -1576,17 +1583,23 @@ impl Primitive {
                     .or(text_donor);
                 match shared {
                     Some(text) => inner.share_text(text),
-                    // A view freezing layers draws the base's block text
-                    // without the objects it hides, as its plain text.
-                    None => inner.upload_text(
-                        device,
-                        queue,
-                        &vp.text_verts[..],
-                        &arena_wires[..],
-                        base_wires.as_ref().and_then(|(base, _)| base.hidden.as_deref()),
-                        &draw_depths,
-                    ),
+                    None => {
+                        inner.upload_text(device, queue, &vp.text_verts);
+                        if block_text_changed {
+                            // A view freezing layers draws the base's block
+                            // text without the objects it hides, as its plain
+                            // text.
+                            inner.upload_block_text(
+                                device,
+                                queue,
+                                &arena_wires[..],
+                                base_wires.as_ref().and_then(|(base, _)| base.hidden.as_deref()),
+                                &draw_depths,
+                            );
+                        }
+                    }
                 }
+                inner.cached_block_text_key = block_text_key;
             }
             // Advance the source key even when an ordinary wire patch leaves
             // both document text and block-instance text unchanged.
@@ -2576,7 +2589,7 @@ retained_contributors={}",
                 }
                 None if inner.overlay_id != 0 => {
                     inner.upload_overlay_wires(device, queue, &[], &draw_depths, false);
-                    inner.upload_overlay_text(device, queue, &[], &[], &draw_depths);
+                    inner.upload_overlay_text(device, queue, &TextSet::default(), &[], &draw_depths);
                     inner.overlay_shared.clear();
                     inner.overlay_id = 0;
                 }
@@ -6246,7 +6259,7 @@ impl Scene {
         wire_content_id: u64,
         source_key: u64,
         depth_map: &crate::scene::slot_table::DrawDepthMap,
-    ) -> std::sync::Arc<Vec<crate::scene::pipeline::text_gpu::TextVertex>> {
+    ) -> std::sync::Arc<TextSet> {
         self.gather_shown_text_verts(wires, wire_content_id, source_key, None, depth_map)
     }
 
@@ -6267,10 +6280,14 @@ impl Scene {
         source_key: u64,
         hidden: Option<&rustc_hash::FxHashSet<Handle>>,
         depth_map: &crate::scene::slot_table::DrawDepthMap,
-    ) -> std::sync::Arc<Vec<crate::scene::pipeline::text_gpu::TextVertex>> {
+    ) -> std::sync::Arc<TextSet> {
         use std::sync::Arc;
         let limit = self.text_cache_limit();
-        let remember_content = |vertices: &Arc<Vec<crate::scene::pipeline::text_gpu::TextVertex>>| {
+        // The glyphs bake draw depths: with every depth assigned anew
+        // (HATCHTOBACK) the same wires draw other glyphs.
+        let depths = self.draw_depth_generation();
+        let wire_content_id = wire_content_id ^ depths.rotate_left(40);
+        let remember_content = |vertices: &Arc<TextSet>| {
             let mut cache = self.memos.sdf_text_cache.borrow_mut();
             // Both newly gathered and reused vertices create a content key.
             if cache.len() >= limit {
@@ -6296,8 +6313,10 @@ impl Scene {
             let reuse = {
                 let last = self.tessellation.last_sdf_text.borrow();
                 match last.get(&source_key) {
-                    Some((epoch, arc))
-                        if self.text_unchanged(*epoch) && self.draw_ranks_stable(*epoch) =>
+                    Some((epoch, held_depths, arc))
+                        if *held_depths == depths
+                            && self.text_unchanged(*epoch)
+                            && self.draw_ranks_stable(*epoch) =>
                     {
                         Some(arc.clone())
                     }
@@ -6308,57 +6327,22 @@ impl Scene {
                 remember_content(&arc);
                 self.tessellation.last_sdf_text
                     .borrow_mut()
-                    .insert(source_key, (self.epochs.geometry_epoch, arc.clone()));
+                    .insert(source_key, (self.epochs.geometry_epoch, depths, arc.clone()));
                 return arc;
             }
         }
-        // Most wires carry no text, but finding the ones that do touches
-        // every wire, so the walk runs across the cores; the ordered collect
-        // keeps the glyphs in submission order.
-        let out: Vec<crate::scene::pipeline::text_gpu::TextVertex> = {
-            use crate::par::prelude::*;
-            wires
-                .par_iter()
-                .filter(|w| {
-                    w.display_visible
-                        && w.render_instance.is_none()
-                        && !w.text_verts.is_empty()
-                        && hidden.is_none_or(|hidden| {
-                            Scene::handle_from_wire_name(&w.name).is_none_or(|handle| !hidden.contains(&handle))
-                        })
-                })
-                .flat_map_iter(|w| {
-                    // Bake the host wire's draw-order depth into its glyphs so
-                    // text layers like the rest of the entity: its own
-                    // background fill lands at the same biased depth (glyphs
-                    // draw after fills and win the LessEqual test), and a
-                    // hatch later in draw order still covers the text. A
-                    // tessellation-time value (block-local compose) survives
-                    // as an offset on top of the wire's depth.
-                    let d = crate::scene::pipeline::wire_gpu::wire_draw_depth(w, depth_map);
-                    w.text_verts.iter().enumerate().map(move |(index, tv)| {
-                        let mut tv = *tv;
-                        if d != 0.0 {
-                            tv.draw_depth += d;
-                        }
-                        // The view's background resolves adapted glyphs.
-                        let (color, bg_rule) =
-                            crate::scene::pipeline::wire_gpu::text_bg_rule_of(w, index, tv.color);
-                        tv.color = color;
-                        tv.bg_rule = bg_rule;
-                        tv
-                    })
-                })
-                .collect()
-        };
-        let verts = Arc::new(out);
+        // Only the chunks whose wires changed are gathered again. Most wires
+        // carry no text, but finding the ones that do touches every wire, so
+        // the walk runs across the cores.
+        let previous = self.tessellation.last_sdf_text.borrow().get(&source_key).map(|(_, _, set)| Arc::clone(set));
+        let verts = TextSet::gather(wires, hidden, depth_map, previous.as_ref());
         remember_content(&verts);
         {
             let mut last = self.tessellation.last_sdf_text.borrow_mut();
             if last.len() > limit {
                 last.clear();
             }
-            last.insert(source_key, (self.epochs.geometry_epoch, verts.clone()));
+            last.insert(source_key, (self.epochs.geometry_epoch, depths, verts.clone()));
         }
         verts
     }
@@ -6905,7 +6889,7 @@ impl Scene {
                 bg_sheet.wires = Arc::downgrade(&empty_wires);
                 bg_sheet._wires_copy = Some(empty_wires);
                 bg_sheet.face3d_wires = Arc::new(Vec::new());
-                bg_sheet.text_verts = Arc::new(Vec::new());
+                bg_sheet.text_verts = Arc::default();
                 bg_sheet.annotation_context_wires = Arc::new(Vec::new());
                 bg_sheet.selected_annotation_context_wires = Arc::new(Vec::new());
                 bg_sheet.preview_wires = Arc::new(Vec::new());
@@ -9092,7 +9076,7 @@ impl Scene {
             overlay,
             overlay_id,
             overlay_parts,
-            overlay_text: Arc::new(Vec::new()),
+            overlay_text: Arc::default(),
             hidden: frozen_view.map(|(hidden, _, _)| hidden),
             hidden_sig,
         })

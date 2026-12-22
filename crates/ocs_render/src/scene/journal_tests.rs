@@ -1572,7 +1572,7 @@ fn erasing_broken_raster_reference_drops_its_glyphs_from_the_text_buffer() {
     assert!(
         after.is_empty(),
         "the erased placeholder left {} glyph vertices on screen",
-        after.len()
+        after.vertices().count()
     );
 }
 

@@ -2017,6 +2017,13 @@ impl iced::widget::canvas::Program<Message> for SplitterGrip {
     }
 }
 
+/// Whether `text` fits along a bar `length` long at the strip's label size,
+/// measured as the strip measures a name for its tab (half a pixel of slack
+/// for the rounding there).
+fn label_fits(text: &str, length: f32) -> bool {
+    crate::ui::style::text_metrics::width(text, STRIP_LABEL_SIZE, false) <= length + 0.5
+}
+
 /// Rotated label shared by floating dock title bars and palette categories.
 pub struct VerticalLabel {
     pub text: String,
@@ -2038,8 +2045,7 @@ impl iced::widget::canvas::Program<crate::ui::message::Message> for VerticalLabe
         let mut frame = iced::widget::canvas::Frame::new(renderer, bounds.size());
         // A title longer than the bar is left out rather than cut (the
         // bar's icon names the pallet).
-        // ponytail: the width is estimated from the count of capitals; measure the paragraph if a font runs wider.
-        if self.text.chars().count() as f32 * STRIP_LABEL_SIZE * 0.66 > bounds.height {
+        if !label_fits(&self.text, bounds.height) {
             return vec![frame.into_geometry()];
         }
         frame.with_save(|frame| {
@@ -2138,6 +2144,19 @@ mod tests {
         // Other panels keep the shared maximum.
         state.set_group_width(DockSide::Right, 0, 5000.0);
         assert_eq!(state.group_width_px(DockSide::Right, 0, 3000.0), DOCK_MAX_W);
+    }
+
+    #[test]
+    fn a_name_fits_the_tab_the_strip_sizes_for_it() {
+        use crate::ui::style::kit_metrics as km;
+        for name in ["Properties", "Layers", "Tool Palettes"] {
+            let tab = strip_tab_h(name, StripNames::NamesOnly);
+            assert!(label_fits(
+                &name.to_uppercase(),
+                tab - 2.0 * km::STRIP_NAME_PAD
+            ));
+        }
+        assert!(!label_fits("PROPERTIES", 10.0));
     }
 
     #[test]

@@ -318,9 +318,7 @@ fn fills_masks_and_pictures_follow_a_respread_draw_order() {
     };
     drawn(&scene);
     let generation = scene.draw_depth_generation();
-    for x in 0..2_000 {
-        scene.add_entity(line(f64::from(x)));
-    }
+    scene.add_entities((0..2_000).map(|x| line(f64::from(x))).collect());
     let after = drawn(&scene);
     let _ = std::fs::remove_dir_all(&folder);
 

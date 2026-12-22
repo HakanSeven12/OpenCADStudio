@@ -745,6 +745,7 @@ impl OpenCADStudio {
                 // This snapshot is visual/reference-only: do NOT append it to
                 // `snap_candidates`, otherwise phantom self-snapping can return.
                 self.grip_edit.grip_reference_wires = snap.clone();
+                self.grip_edit.grip_snap_cache = None;
 
                 // The engaged grip is always an intentional OTRACK reference.
                 self.snapper
@@ -852,7 +853,8 @@ impl OpenCADStudio {
                 } else {
                     self.tabs[i].scene.hit_test_wires()
                 };
-            let mut snap_candidates = self.tabs[i].scene.interaction_candidates_near(
+            let mut snap_candidates = self.tabs[i].scene.grip_snap_candidates_near(
+                &mut self.grip_edit.grip_snap_cache,
                 all_wires,
                 raw,
                 view_rot,

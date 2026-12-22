@@ -2542,6 +2542,17 @@ impl InteractionCandidates {
         }
     }
 
+    /// Reapply the ordinary unindexed aperture to a locally expanded
+    /// drawing. Retain the same snap budgets as a fresh stub expansion.
+    pub(in crate::scene) fn from_grip_neighbourhood(
+        wires: Arc<Vec<WireModel>>,
+        query: [f64; 4],
+    ) -> Self {
+        let mut candidates = Self::all_near(wires, query);
+        candidates.exclude_wires(|w| holds_nothing(w) || misses_query(w, query));
+        candidates
+    }
+
     /// Leave out every wire `drop` matches, with the segments, points and
     /// triangles that belong to it.
     pub fn exclude_wires(&mut self, drop: impl Fn(&WireModel) -> bool) {

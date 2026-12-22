@@ -653,6 +653,7 @@ impl OpenCADStudio {
         let dirty_before = self.grip_edit.grip_dirty_before.take().unwrap_or(self.tabs[i].dirty);
         if !handles.is_empty() {
             self.grip_edit.grip_reference_wires.clear();
+            self.grip_edit.grip_snap_cache = None;
             self.grip_edit.grip_text_verts = Vec::new();
             self.grip_edit.grip_text_slide = false;
             self.grip_edit.grip_rigid_translate = false;
@@ -800,6 +801,7 @@ impl OpenCADStudio {
         self.grip_edit.grip_dirty_before = None;
         self.grip_edit.grip_add_provisional = None;
         self.grip_edit.grip_reference_wires.clear();
+        self.grip_edit.grip_snap_cache = None;
         self.grip_edit.grip_text_verts = Vec::new();
         self.grip_edit.grip_text_slide = false;
         self.grip_edit.grip_rigid_translate = false;

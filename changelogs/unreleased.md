@@ -1,6 +1,18 @@
 # OpenCADStudio - Unreleased (2026-12-21 to Present)
 
-> **Summary:** Faster chaining of hatch boundary edges while preserving join order; DWG references load when duplicate dependency rows carry the same valid fingerprint; Faster repeat refreshes of the External References palette on large drawing sets; Ctrl+PageUp/PageDown from the numeric keypad with NumLock off switch layouts again; MCP commands and scripts are one undo step each, with fixes for templates, paragraph breaks, paper-space blocks and managed-mode files; multileader bounds include their text; XREF attributes keep their text style; plugin panels no longer drop after many scene updates; Plugin API v83 creates alignments with station equations; dynamic block Stretch actions carry other parameters and fire their chained actions; XREF fading reaches hatches and references inside blocks; a minimized ribbon's tool area stays open under a panel slide-out; the ribbon and menu name the orthographic views with their view names; the MTEXT editor pastes a copied line any number of times; menus stay put when a submenu opens; text style lists leave out shape files; recent documents without a preview show their file type; surface edits work on imported surfaces.
+> **Summary:** Grip previews reuse nearby geometry during a drag. Faster chaining of hatch boundary edges while preserving join order; DWG references load when duplicate dependency rows carry the same valid fingerprint; Faster repeat refreshes of the External References palette on large drawing sets; Ctrl+PageUp/PageDown from the numeric keypad with NumLock off switch layouts again; MCP commands and scripts are one undo step each, with fixes for templates, paragraph breaks, paper-space blocks and managed-mode files; multileader bounds include their text; XREF attributes keep their text style; plugin panels no longer drop after many scene updates; Plugin API v83 creates alignments with station equations; dynamic block Stretch actions carry other parameters and fire their chained actions; XREF fading reaches hatches and references inside blocks; a minimized ribbon's tool area stays open under a panel slide-out; the ribbon and menu name the orthographic views with their view names; the MTEXT editor pastes a copied line any number of times; menus stay put when a submenu opens; text style lists leave out shape files; recent documents without a preview show their file type; surface edits work on imported surfaces.
+
+## Grip previews over nested references
+
+While a grip moves over nested references, OCS can expand the same inserts on every event. A drag now reuses a bounded neighbourhood and filters it to the current snap aperture on every move. Changing the source, geometry epoch or query area invalidates the cache. Dropping or cancelling the grip clears it. Frozen reference geometry still follows the separate snap pass.
+
+Subsequent pointer movement during a grip edit on a large DWG with TIFF orthophotos and referenced drawings took 61.17 → 44.84 ms in model space, 0.08 → 0.16 ms on an existing sheet and 102.79 → 44.57 ms inside a floating viewport. The values are the upper median of 12 events per space in one run. Selection, endpoint snapping, preview, Escape and committed geometry passed in all three spaces.
+
+Later moves became faster in model space and in the active viewport. The first move still included view setup and was slower in this sample. Paper-space events remained under 0.2 ms after warm-up.
+
+The cache keeps the unindexed intersection budget. The focused tests cover a moving aperture, geometry invalidation, edited handles, cancellation and commit.
+
+All 223 matching application tests and 18 focused renderer tests passed.
 
 ## Hatch boundaries
 

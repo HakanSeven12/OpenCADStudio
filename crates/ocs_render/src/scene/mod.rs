@@ -135,6 +135,8 @@ pub use entity::gradient_tint_color;
 pub use entity::normalize_block_terminators;
 pub use entity::wire_thumbnail_bgra;
 pub use entity::CreateBlockOptions;
+mod grip_snap;
+pub use grip_snap::GripSnapCache;
 mod group_layer;
 mod named_selections;
 mod reveal;

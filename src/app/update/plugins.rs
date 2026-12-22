@@ -121,7 +121,12 @@ impl OpenCADStudio {
                 self.pump_plugin_grips()
             }
             PluginMsg::FrameDrawn => {
+                self.plugins.plugin_frame_stalled = false;
                 self.on_plugin_frame_drawn();
+                Task::none()
+            }
+            PluginMsg::FrameTimeout => {
+                self.on_plugin_frame_timeout();
                 Task::none()
             }
             PluginMsg::FrameResume => self.resume_plugin_frame(),

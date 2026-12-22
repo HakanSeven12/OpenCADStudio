@@ -2986,6 +2986,9 @@ pub(crate) struct PluginHost {
     pub(super) plugin_frame: Option<plugin_frame::PluginFrame>,
     /// The waiting command's frame was drawn: it passes the next check.
     pub(super) plugin_frame_drawn: bool,
+    /// The window let a plugin command wait in vain (minimized, covered) and
+    /// has drawn nothing since: there is no frame to wait for.
+    pub(super) plugin_frame_stalled: bool,
     /// Commands run to the end where they are (`drive_headless_task`): a
     /// plugin command among them cannot wait for a frame (#3650).
     pub(super) plugin_frame_pass: bool,
@@ -4107,6 +4110,7 @@ impl OpenCADStudio {
                 plugin_installed_now: rustc_hash::FxHashMap::default(),
                 plugin_frame: None,
                 plugin_frame_drawn: false,
+                plugin_frame_stalled: false,
                 plugin_frame_pass: false,
                 plugin_run: None,
                 plugin_serving: false,

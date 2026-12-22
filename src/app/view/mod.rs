@@ -5316,13 +5316,16 @@ impl OpenCADStudio {
             Subscription::none()
         };
         // A plugin command waits for one frame that names it (#3650); a
-        // window that draws none must not hold it.
+        // window that draws none must not hold it. After such a window the
+        // first frame it draws again makes the next command wait again.
+        let plugin_frame_drawn = if self.plugins.plugin_frame.is_some() || self.plugins.plugin_frame_stalled {
+            crate::app::tool_windows::main_window_frames().map(|_| Message::Plugin(PluginMsg::FrameDrawn))
+        } else {
+            Subscription::none()
+        };
         let plugin_frame = if self.plugins.plugin_frame.is_some() {
-            Subscription::batch([
-                crate::app::tool_windows::main_window_frames().map(|_| Message::Plugin(PluginMsg::FrameDrawn)),
-                every(crate::app::plugin_frame::FRAME_TIMEOUT)
-                    .map(|_| Message::Plugin(PluginMsg::FrameDrawn)),
-            ])
+            every(crate::app::plugin_frame::FRAME_TIMEOUT)
+                .map(|_| Message::Plugin(PluginMsg::FrameTimeout))
         } else if self.plugin_running() {
             // A command beside the window wakes it whenever its plugin sends
             // something; the interval checks its deadline when it is silent.
@@ -5633,6 +5636,7 @@ impl OpenCADStudio {
             snap_dwell,
             move_coalesce,
             box_preview,
+            plugin_frame_drawn,
             plugin_frame,
             jobs_pulse,
             properties_refresh,

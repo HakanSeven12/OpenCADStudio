@@ -3807,6 +3807,10 @@ draw =
     .arc-specify-tangent-direction-for-the-start-point-of-arc = ARC  指定弧起點的切線方向：
     .arc-specify-radius-of-arc = ARC  指定弧的半徑：
     .chord-length = 弦長
+    .ellipse-specify-rotation = ELLIPSE  Specify rotation around major axis:
+    .ellipse-axis-specify-rotation = ELLIPSE (Axis)  Specify rotation around major axis:
+    .ellipse-arc-specify-rotation = ELLIPSE ARC  Specify rotation around major axis:
+    .ellipse-rotation-below = Rotation must be below 89.4 degrees.
 
 modify =
     .add-vertex = 新增頂點

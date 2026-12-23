@@ -3792,6 +3792,10 @@ draw =
     .arc-specify-tangent-direction-for-the-start-point-of-arc = ARC  चाप के प्रारंभिक बिंदु पर स्पर्शरेखा की दिशा निर्दिष्ट करें:
     .arc-specify-radius-of-arc = ARC  चाप की त्रिज्या निर्दिष्ट करें:
     .chord-length = जीवा की लंबाई
+    .ellipse-specify-rotation = ELLIPSE  Specify rotation around major axis:
+    .ellipse-axis-specify-rotation = ELLIPSE (Axis)  Specify rotation around major axis:
+    .ellipse-arc-specify-rotation = ELLIPSE ARC  Specify rotation around major axis:
+    .ellipse-rotation-below = Rotation must be below 89.4 degrees.
 
 modify =
     .add-vertex = शीर्ष जोड़ें

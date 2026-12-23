@@ -3786,6 +3786,10 @@ draw =
     .arc-specify-tangent-direction-for-the-start-point-of-arc = ARC  Yayın başlangıç noktasındaki teğet yönünü belirtin (yönü değiştirmek için Ctrl tuşunu basılı tutun):
     .arc-specify-radius-of-arc = ARC  Yayın yarıçapını belirtin (yönü değiştirmek için Ctrl tuşunu basılı tutun):
     .chord-length = Kiriş uzunluğu
+    .ellipse-specify-rotation = ELLIPSE  Specify rotation around major axis:
+    .ellipse-axis-specify-rotation = ELLIPSE (Axis)  Specify rotation around major axis:
+    .ellipse-arc-specify-rotation = ELLIPSE ARC  Specify rotation around major axis:
+    .ellipse-rotation-below = Rotation must be below 89.4 degrees.
 
 modify =
     .count-objects = (__ocs_arg_count__ nesne)

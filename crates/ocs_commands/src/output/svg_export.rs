@@ -10,9 +10,8 @@
 // - Text defaults to searchable `<text>` runs (the same `SearchableTextRun`
 //   source as the PDF search layer). `text_as_outlines` instead re-emits the
 //   positioned SDF quads as font-independent vector strokes and fills.
-// - Stationed dash phases (`pattern_stations`, PLINEGEN) are approximated with
-//   a plain `stroke-dasharray`; non-affine (perspective) image quads are drawn
-//   with their affine corner fit.
+// - Dashes are cut like the PDF and DWF ones, each a path of its own; non-affine
+//   (perspective) image quads are drawn with their affine corner fit.
 // - Like PDF export this is native-only for file writing; `build_svg` itself
 //   is pure and works on wasm too.
 
@@ -581,10 +580,6 @@ fn emit_wire(
         pen_mm
     };
 
-    let dash = svg_dasharray(wire.pattern_length(), &wire.pattern(), s);
-    let dash_attr = dash
-        .map(|d| format!(" stroke-dasharray=\"{d}\""))
-        .unwrap_or_default();
     let opacity_attr = svg_opacity(a, options.transparency);
 
     let view_h = map.paper_h / s;
@@ -625,6 +620,32 @@ fn emit_wire(
         }
         return;
     }
+    // Each dash is a path of its own: `stroke-dasharray` would lay the pattern
+    // out from the start of the path, not as the screen does.
+    if let Some(dashes) = crate::output::plot::dash_runs(wire, view_h, s as f32) {
+        let mut d = String::new();
+        for run in dashes {
+            for (index, p) in run.into_iter().enumerate() {
+                d.push_str(if index == 0 { "M " } else { "L " });
+                d.push_str(&place(p));
+                d.push(' ');
+            }
+        }
+        if !d.is_empty() {
+            let (cap, join, non_scaling) = if band {
+                ("butt", "miter", "")
+            } else {
+                (cap, join, non_scaling_stroke_attr(options))
+            };
+            out.push_str(&format!(
+                "<path d=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\" stroke-linecap=\"{cap}\" stroke-linejoin=\"{join}\"{opacity_attr}{non_scaling}/>\n",
+                d.trim_end(),
+                hex_color([r, g, b]),
+                fmt(width_mm.max(0.01)),
+            ));
+        }
+        return;
+    }
     // A wide polyline's band is geometry: square ends and mitred corners,
     // whatever pen the plot style gives lines, and it scales with the drawing.
     if band {
@@ -645,7 +666,7 @@ fn emit_wire(
         }
         if !d.is_empty() {
             out.push_str(&format!(
-                "<path d=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\" stroke-linecap=\"butt\" stroke-linejoin=\"miter\" stroke-miterlimit=\"10\"{dash_attr}{opacity_attr}/>\n",
+                "<path d=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\" stroke-linecap=\"butt\" stroke-linejoin=\"miter\" stroke-miterlimit=\"10\"{opacity_attr}/>\n",
                 d.trim_end(),
                 hex_color([r, g, b]),
                 fmt(width_mm.max(0.01)),
@@ -703,7 +724,7 @@ fn emit_wire(
         return;
     }
     out.push_str(&format!(
-        "<path d=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\" stroke-linecap=\"{cap}\" stroke-linejoin=\"{join}\"{dash_attr}{opacity_attr}{non_scaling}/>\n",
+        "<path d=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\" stroke-linecap=\"{cap}\" stroke-linejoin=\"{join}\"{opacity_attr}{non_scaling}/>\n",
         d.trim_end(),
         hex_color([r, g, b]),
         fmt(width_mm.max(0.01)),
@@ -1455,31 +1476,6 @@ fn hex_color([r, g, b]: [f32; 3]) -> String {
     format!("#{:02x}{:02x}{:02x}", channel(r), channel(g), channel(b))
 }
 
-/// `stroke-dasharray` in final millimetres from a linetype pattern
-/// (positive = dash, negative = gap, 0 = dot). `None` = solid.
-fn svg_dasharray(pattern_length: f32, pattern: &[f32; 8], scale: f64) -> Option<String> {
-    if pattern_length <= 1e-6 {
-        return None;
-    }
-    let count = pattern.iter().rposition(|&v| v != 0.0).map(|i| i + 1)?;
-    if count == 0 {
-        return None;
-    }
-    let parts: Vec<String> = pattern[..count]
-        .iter()
-        .map(|&v| {
-            let mm = if v == 0.0 {
-                // Dot: same hairline floor the PDF backend uses (1 pt).
-                1.0 * PT_TO_MM * scale
-            } else {
-                v.abs() as f64 * scale
-            };
-            fmt(mm.max(0.05))
-        })
-        .collect();
-    Some(parts.join(","))
-}
-
 fn svg_opacity(alpha: f32, transparency: bool) -> String {
     if transparency && alpha < 1.0 && alpha.is_finite() {
         format!(" opacity=\"{}\"", fmt(alpha.clamp(0.0, 1.0) as f64))
@@ -2043,6 +2039,34 @@ mod tests {
     }
 
     #[test]
+    fn a_dashed_line_ends_on_dashes_like_on_the_screen() {
+        let mut wire = WireModel::solid(
+            "L1".to_string(),
+            vec![[10.0, 20.0, 0.0], [120.0, 20.0, 0.0]],
+            [1.0, 0.0, 0.0, 1.0],
+            false,
+        );
+        let mut pattern = [0.0; 8];
+        pattern[0] = 20.0;
+        pattern[1] = -20.0;
+        wire.set_dash_pattern(40.0, pattern);
+        let content = crate::output::plot::PlotContent {
+            wires: std::sync::Arc::new(vec![PlotWire {
+                wire,
+                draw_depth: 0.5,
+            }]),
+            ..Default::default()
+        };
+        let svg = build_svg(&page_with(content, 210.0, 297.0), None).expect("builds");
+        // 110 units hold 25 + gap + 20 + gap + 25.
+        assert!(
+            svg.contains("M 10 277 L 35 277 M 55 277 L 75 277 M 95 277 L 120 277"),
+            "{svg}"
+        );
+        assert!(!svg.contains("stroke-dasharray"), "{svg}");
+    }
+
+    #[test]
     fn nan_splits_subpaths_and_helpers_stay_paper_coloured() {
         let wire = WireModel::solid(
             "L1".to_string(),
@@ -2084,11 +2108,7 @@ mod tests {
     }
 
     #[test]
-    fn dash_and_escape_helpers() {
-        assert!(svg_dasharray(0.0, &[0.0; 8], 1.0).is_none());
-        assert!(svg_dasharray(5.0, &[0.0; 8], 1.0).is_none());
-        let dash = svg_dasharray(5.0, &[3.0, -1.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], 1.0).unwrap();
-        assert_eq!(dash, "3,1.5");
+    fn colour_number_and_escape_helpers() {
         assert_eq!(xml_escape("a&b<c>\"d\""), "a&amp;b&lt;c&gt;&quot;d&quot;");
         assert_eq!(hex_color([1.0, 0.0, 0.0]), "#ff0000");
         assert_eq!(fmt(10.0), "10");

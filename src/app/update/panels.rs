@@ -867,8 +867,9 @@ impl OpenCADStudio {
                 if self.command_line_ui.command_history_resizing {
                     if let Some(last) = self.command_line_ui.command_history_drag_last {
                         let dy = point.y - last.y;
-                        let max_height =
-                            crate::ui::command_line::history_max_height(self.win_size.1);
+                        let max_height = crate::ui::command_line::history_max_height(
+                            self.active_command_line_host_height(),
+                        );
                         self.command_line.history_height = (self.command_line.history_height - dy)
                             .clamp(crate::ui::command_line::HISTORY_HEIGHT_MIN, max_height);
                     }

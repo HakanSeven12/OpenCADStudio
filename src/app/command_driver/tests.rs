@@ -4146,6 +4146,81 @@ mod refclose_command_tests {
             .collect();
         assert_eq!(model, ["Insert"], "nothing but the reference stays in model space");
     }
+
+    #[test]
+    fn refclose_brings_a_new_annotative_objects_scales_into_the_definition() {
+        // An annotative object drawn during REFEDIT keeps each scale's copy
+        // in world space; REFCLOSE must bring them into the definition with
+        // the object, or that scale draws it far from the block (#5414).
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        app.tabs[i].scene.define_block_raw(
+            "PANEL",
+            Vector3::ZERO,
+            vec![EntityType::Line(Line::from_points(
+                Vector3::ZERO,
+                Vector3::new(10.0, 0.0, 0.0),
+            ))],
+        );
+        let reference = app.tabs[i]
+            .scene
+            .session.document
+            .add_entity(EntityType::Insert(Insert::new(
+                "PANEL",
+                Vector3::new(1000.0, 500.0, 0.0),
+            )))
+            .unwrap();
+        app.tabs[i].scene.select_entity(reference, true);
+        let _ = app.run_command_line("-REFEDIT");
+        let _ = app.feed_command(StepInput::Text("O".into()));
+        let _ = app.feed_command(StepInput::Enter);
+        let _ = app.feed_command(StepInput::Enter);
+        assert!(app.tabs[i].refedit_session.is_some());
+
+        let scales: Vec<_> = ["1:1", "1:2"]
+            .iter()
+            .map(|name| app.tabs[i].scene.scale_handle_ensuring(name).unwrap())
+            .collect();
+        let document = &mut app.tabs[i].scene.session.document;
+        let text = document
+            .add_entity(EntityType::Text(document::entities::Text::with_value(
+                "A",
+                Vector3::new(1005.0, 500.0, 0.0),
+            )))
+            .unwrap();
+        for scale in &scales {
+            assert!(crate::scene::annotative::create_annotation_context(document, text, *scale));
+        }
+        crate::scene::annotative::set_entity_annotative(document, text, true);
+
+        let _ = app.run_command_line("REFCLOSE");
+        let _ = app.feed_command(StepInput::Enter);
+        assert!(app.tabs[i].refedit_session.is_none(), "the session closed");
+
+        let document = &app.tabs[i].scene.session.document;
+        let saved = document
+            .block_records
+            .get("PANEL")
+            .unwrap()
+            .entity_handles
+            .iter()
+            .filter_map(|h| document.get_entity(*h))
+            .find(|e| matches!(e, EntityType::Text(_)))
+            .expect("the text was saved to the definition");
+        for scale in scales {
+            let shown =
+                crate::scene::annotative::entity_for_annotation_context(document, saved, Some(scale));
+            let EntityType::Text(shown) = shown.as_ref() else {
+                panic!("a text stays a text");
+            };
+            let at = shown.insertion_point;
+            assert!(
+                (at.x - 5.0).abs() < 1e-6 && at.y.abs() < 1e-6,
+                "scale {scale:?} draws the text at {at:?}, not at the block's 5,0"
+            );
+        }
+    }
 }
 
 

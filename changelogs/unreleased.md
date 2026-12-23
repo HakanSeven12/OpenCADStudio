@@ -22,6 +22,8 @@ The combined change includes the resident wire bounds from `0d903af3`, viewport 
 
 Each column covers two runs in opposite test orders. The later-move values are the upper medians of 12 events per run. Timings cover pointer handling and exclude raster decoding and frame presentation. During sustained dragging in the model, the combined build took less time per move than `f7d0b024` alone. Its first viewport move took longer in this sample, with several seconds spent preparing blocks. Tests checked selection, endpoint snapping with tracking enabled, preview, restoration after Escape and exact committed geometry in model space, on the existing sheet and in a temporary floating viewport.
 
+After integrating `e9d52f4d`, the same test passed again. The first movement took 31.94 ms in the model, 179.67 ms on the sheet and 7.17 s in the viewport. The first movement after reselection in the viewport took 17.33 ms. All 1,752 enabled renderer tests and 633 focused application tests passed on Windows. The architecture check found no upward dependencies.
+
 ## Hatch boundaries
 
 Hatches with long edge lists could take extra time to prepare. The renderer now skips edges that cannot improve the current match and stops at the first exact join. On a synthetic 4,096-edge boundary, median chaining time fell from 14.27 ms to 0.14 ms in order and from 14.68 ms to 5.51 ms after shuffling. The resulting points and directions matched on 1,000 generated inputs. Regression tests cover ties, reversals, gaps and empty edges.

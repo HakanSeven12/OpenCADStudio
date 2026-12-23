@@ -13546,6 +13546,15 @@ quick-profile =
     .not-crossed = (교차 안 됨)
     .length = 길이
     .chainage = 측점
+    .rl = RL
+    .horizontal = H
+    .vertical = V
+    .slope = S
+    .measure-hint = Click two points to measure (Shift: no snap)
+    .measure-second = Click the second point (Shift: no snap, Esc: cancel)
+    .keep = Keep on chart
+    .copy = Copy
+    .clear = Clear
 
 featureline-cmd =
     .fl-difference = Difference

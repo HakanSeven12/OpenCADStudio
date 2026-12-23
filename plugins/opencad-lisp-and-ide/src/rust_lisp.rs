@@ -2470,6 +2470,10 @@ fn default_sysvars() -> HashMap<String, DxfValue> {
     m.insert("FILLETRAD".into(), DxfValue::Real(0.0));
     m.insert("CHAMFERA".into(), DxfValue::Real(0.0));
     m.insert("CHAMFERB".into(), DxfValue::Real(0.0));
+    m.insert("CHAMFERC".into(), DxfValue::Real(0.0));
+    m.insert("CHAMFERD".into(), DxfValue::Real(0.0));
+    m.insert("CHAMMODE".into(), DxfValue::Int(0));
+    m.insert("TRIMMODE".into(), DxfValue::Int(1));
     m.insert("OFFSETDIST".into(), DxfValue::Real(-1.0));
     m.insert("PLINEWID".into(), DxfValue::Real(0.0));
     m.insert("DONUTID".into(), DxfValue::Real(0.5));
@@ -2659,6 +2663,18 @@ pub fn is_host_setvar_supported(key: &str) -> bool {
             | "DELOBJ"
             | "SOLIDHIST"
             | "SHOWHIST"
+            | "FILLETRAD"
+            | "CHAMFERA"
+            | "CHAMFERB"
+            | "CHAMFERC"
+            | "CHAMMODE"
+            | "TRIMMODE"
+            | "OFFSETDIST"
+            | "POLYSIDES"
+            | "CIRCLERAD"
+            | "PLINEWID"
+            | "DONUTID"
+            | "DONUTOD"
             | "PLINEGEN"
             | "PSLTSCALE"
             | "DISPSILH"
@@ -2804,6 +2820,14 @@ pub fn apply_host_sysvar(host: &mut dyn HostApi, key: &str, val: &DxfValue) -> R
             };
             let _ = write_header_var(host.document_mut(), key, &DxfValue::Real(rad));
             let _ = host.execute_command(&format!("SETVAR ANGBASE {}\n", rad.to_degrees()));
+            Ok(DxfValue::Real(rad))
+        }
+        "CHAMFERD" => {
+            // In radians here, in degrees in the SETVAR command, as ANGBASE.
+            let Some(rad) = dxf_to_f64(val).filter(|a| a.is_finite()) else {
+                return Err("CHAMFERD requires a numeric angle".to_string());
+            };
+            let _ = host.execute_command(&format!("SETVAR CHAMFERD {}\n", rad.to_degrees()));
             Ok(DxfValue::Real(rad))
         }
         "SNAPANG" => {

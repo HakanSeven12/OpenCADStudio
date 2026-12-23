@@ -1934,8 +1934,8 @@ impl OpenCADStudio {
                             bounds[2].as_f64(),
                             bounds[3].as_f64(),
                         ) {
-                            let p1 = glam::Vec3::new(x0 as f32, y0 as f32, 0.0);
-                            let p2 = glam::Vec3::new(x1 as f32, y1 as f32, 0.0);
+                            let p1 = glam::DVec3::new(x0, y0, 0.0);
+                            let p2 = glam::DVec3::new(x1, y1, 0.0);
                             self.tabs[self.active_tab].scene.zoom_to_window(p1, p2);
                         }
                     }

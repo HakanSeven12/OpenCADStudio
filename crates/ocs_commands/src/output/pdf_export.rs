@@ -2367,12 +2367,8 @@ fn append_pdf_page(
             // without width is a plain line at the pen weight.
             if wire.world_width > 0.0 && !wire.taper_widths.is_empty() {
                 let page_h = paper_h as f64 / scale.max(1e-6) as f64;
-                let at = |i: usize| {
-                    let p = wire.point_world(i, page_h);
-                    [p.x + ox, p.y + oy]
-                };
-                let mm = |[x, y]: [f64; 2]| LinePoint {
-                    p: Point::new(Mm(x as f32), Mm(y as f32)),
+                let mm = |p: glam::DVec2| LinePoint {
+                    p: Point::new(Mm((p.x + ox) as f32), Mm((p.y + oy) as f32)),
                     bezier: false,
                 };
                 let thin = if options.object_lineweights {
@@ -2380,65 +2376,60 @@ fn append_pdf_page(
                 } else {
                     0.1
                 } / pen_divisor;
-                for i in 0..wire.points.len().saturating_sub(1) {
-                    if !wire.points[i][0].is_finite() || !wire.points[i + 1][0].is_finite() {
-                        continue;
-                    }
-                    let (a, b) = (at(i), at(i + 1));
-                    let half = |k: usize| {
-                        f64::from(wire.taper_widths.get(k).copied().unwrap_or(0.0)) * 0.5
-                    };
-                    let (wa, wb) = (half(i), half(i + 1));
-                    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-                    let len = dx.hypot(dy);
-                    if len <= 1e-12 {
-                        continue;
-                    }
-                    if wa <= 0.0 && wb <= 0.0 {
-                        if last_lw.is_none_or(|l| (l - thin).abs() > 0.01) {
-                            ops.push(Op::SetOutlineThickness { pt: Pt(thin) });
-                            last_lw = Some(thin);
+                for piece in crate::output::plot::taper_pieces(wire, page_h) {
+                    match piece {
+                        crate::output::plot::TaperPiece::Line(a, b) => {
+                            if last_lw.is_none_or(|l| (l - thin).abs() > 0.01) {
+                                ops.push(Op::SetOutlineThickness { pt: Pt(thin) });
+                                last_lw = Some(thin);
+                            }
+                            flush_line(&mut ops, &[mm(a), mm(b)], None, line_step);
                         }
-                        flush_line(&mut ops, &[mm(a), mm(b)], None, line_step);
-                        continue;
+                        crate::output::plot::TaperPiece::Quad(quad) => {
+                            ops.push(Op::DrawPolygon {
+                                polygon: Polygon {
+                                    rings: vec![PolygonRing { points: quad.map(mm).to_vec() }],
+                                    mode: PaintMode::Fill,
+                                    winding_order: WindingOrder::NonZero,
+                                },
+                            });
+                        }
                     }
-                    let n = [-dy / len, dx / len];
-                    let side =
-                        |p: [f64; 2], w: f64, s: f64| [p[0] + n[0] * w * s, p[1] + n[1] * w * s];
-                    ops.push(Op::DrawPolygon {
-                        polygon: Polygon {
-                            rings: vec![PolygonRing {
-                                points: vec![
-                                    mm(side(a, wa, 1.0)),
-                                    mm(side(b, wb, 1.0)),
-                                    mm(side(b, wb, -1.0)),
-                                    mm(side(a, wa, -1.0)),
-                                ],
-                            }],
-                            mode: PaintMode::Fill,
-                            winding_order: WindingOrder::NonZero,
-                        },
-                    });
                 }
                 continue;
             }
 
-            // A band's segments arrive pen-up separated; where the next one
-            // starts on the last one's end it stays in the same path, so the
+            // A band's segments arrive pen-up separated; the ones that meet go
+            // out as one path, closed when it comes back to its start, so each
             // corner gets the mitre join instead of two overlapping ends.
-            // Thin lines do the same where round caps and joins draw a
+            if wire.world_width > 0.0 {
+                let mm = |p: glam::DVec2, bezier: bool| LinePoint {
+                    p: Point::new(Mm((p.x + ox) as f32), Mm((p.y + oy) as f32)),
+                    bezier,
+                };
+                for path in crate::output::plot::band_paths(wire, page_h) {
+                    let mut points = vec![mm(path.start, false)];
+                    for (controls, end) in path.steps {
+                        points.extend(controls.into_iter().flatten().map(|c| mm(c, true)));
+                        points.push(mm(end, false));
+                    }
+                    flush_stroke(&mut ops, &points, None, line_step, false, path.closed);
+                }
+                continue;
+            }
+
+            // The pieces of a thin line that meet stay in one path
+            // where round caps and joins draw a
             // corner of two strokes exactly as one path draws it: a frame
             // of four edges is one path then (or one `re`) instead of four
             // strokes, a third of the bytes.
-            let band = wire.world_width > 0.0;
-            let chain = !band
-                && dot_radius.is_none()
+            let chain = dot_radius.is_none()
                 && cap == LineCapStyle::Round
                 && join == LineJoinStyle::Round;
             let mut pen_up = false;
             for (pi, &[x, y, _z]) in wire.points.iter().enumerate() {
                 if x.is_nan() || y.is_nan() {
-                    if band || chain {
+                    if chain {
                         pen_up = true;
                     } else {
                         flush_line(&mut ops, &segment, dot_radius, line_step);
@@ -2455,13 +2446,13 @@ fn append_pdf_page(
                         if joined {
                             continue;
                         }
-                        flush_stroke(&mut ops, &segment, dot_radius, line_step, chain);
+                        flush_stroke(&mut ops, &segment, dot_radius, line_step, chain, false);
                         segment.clear();
                     }
                     segment.push(LinePoint { p, bezier: false });
                 }
             }
-            flush_stroke(&mut ops, &segment, dot_radius, line_step, chain);
+            flush_stroke(&mut ops, &segment, dot_radius, line_step, chain, false);
         }
         if item_state_open {
             ops.push(Op::RestoreGraphicsState);
@@ -2729,19 +2720,20 @@ fn vector_step(options: PdfPlotOptions, scale: f32) -> Option<f32> {
 }
 
 fn flush_line(ops: &mut Vec<Op>, pts: &[LinePoint], dot_radius: Option<Pt>, step: Option<f32>) {
-    flush_stroke(ops, pts, dot_radius, step, false);
+    flush_stroke(ops, pts, dot_radius, step, false, false);
 }
 
 /// [`flush_line`], and with `as_rectangle` a closed, axis-aligned four-edge
 /// path goes out as one `re` (a text frame, a table cell): a fifth of the
 /// bytes of its corners as a path. Only where round caps and joins make the
-/// closed subpath look like the open one.
+/// closed subpath look like the open one. `closed` closes the path.
 fn flush_stroke(
     ops: &mut Vec<Op>,
     pts: &[LinePoint],
     dot_radius: Option<Pt>,
     step: Option<f32>,
     as_rectangle: bool,
+    closed: bool,
 ) {
     // Snapped to the vector resolution, points that land together merge.
     let snapped: Vec<LinePoint>;
@@ -2790,7 +2782,7 @@ fn flush_stroke(
     ops.push(Op::DrawLine {
         line: Line {
             points: pts.to_vec(),
-            is_closed: false,
+            is_closed: closed,
         },
     });
 }

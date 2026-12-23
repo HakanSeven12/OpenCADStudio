@@ -2703,7 +2703,11 @@ impl CadCommand for PrimitiveCommand {
                     let height = local.z - self.pts[0].z;
                     if !self.set_box_corner_footprint(local) {
                         CmdResult::NeedPoint
-                    } else if self.shape == Shape::Wedge && height.abs() >= 1e-6 {
+                    } else if height.abs() >= 1e-6
+                        && (self.shape == Shape::Wedge || !self.box_centered)
+                    {
+                        // The other corner lies above or below the first one:
+                        // the two corners span the whole box.
                         self.commit(height)
                     } else {
                         CmdResult::NeedPoint

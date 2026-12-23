@@ -3345,6 +3345,7 @@ inquiry =
     .massprop-total-area-2d = Jami (__ocs_fmt_0__)  Maydon=__ocs_fmt_1__  Perimetr=__ocs_fmt_2__  Massa markazi=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Maydon=__ocs_fmt_1__  Perimetr=__ocs_fmt_2__  Massa markazi=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = Jami (__ocs_fmt_0__)  Maydon=__ocs_fmt_1__  Perimetr=__ocs_fmt_2__  Massa markazi=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
     .shrink-shrink-wrap = Shrink Wrap
@@ -3809,6 +3810,10 @@ draw =
     .arc-specify-tangent-direction-for-the-start-point-of-arc = ARC  Yoy boşlanğiç nuqtasi uçun urinma yönalişini belgilang (yönalişni almaştiriş uçun Ctrl ni bosib turing):
     .arc-specify-radius-of-arc = ARC  Yoy radiusini belgilang (yönalişni almaştiriş uçun Ctrl ni bosib turing):
     .chord-length = vatar uzunligi
+    .ellipse-specify-rotation = ELLIPSE  Specify rotation around major axis:
+    .ellipse-axis-specify-rotation = ELLIPSE (Axis)  Specify rotation around major axis:
+    .ellipse-arc-specify-rotation = ELLIPSE ARC  Specify rotation around major axis:
+    .ellipse-rotation-below = Rotation must be below 89.4 degrees.
 
 modify =
     .count-objects =  (__ocs_arg_count__ ta obyekt)
@@ -4061,6 +4066,24 @@ modify =
     .use-first-point-as-displacement = Birinçi nuqtani siljiş sifatida işlatiş
     .offset-erase-source-object-after-offsetting = OFFSET  Siljitişdan söng manba obyekt öçirilsinmi? [Ha/Yöq] <__ocs_arg_d__>:
     .offset-enter-layer-option-for-offset-objects = OFFSET  Siljitilgan obyektlar uçun qatlam variantini kiriting [Joriy/Manba] <__ocs_arg_d__>:
+    .arrayrect-specify-base-point = ARRAYRECT  Specify base point:
+    .no-open-end-to-blend-there-select-a-line-an-ar = No open end to blend there. Select a line, an arc or an open curve.
+    .select-a-line-an-arc-a-circle-a-curve-or-a-2d = Select a line, an arc, a circle, a curve or a 2D polyline.
+    .select-a-2d-polyline = Select a 2D polyline.
+    .chamfer-select-first-line-length-length-angle = CHAMFER  Select first line  [Length=__ocs_arg_length__ Angle=__ocs_arg_angle__]:
+    .chamfer-enter-chamfer-length-on-the-first-line = CHAMFER  Enter chamfer length on the first line <__ocs_arg_length__>:
+    .chamfer-enter-chamfer-angle-from-the-first-lin = CHAMFER  Enter chamfer angle from the first line <__ocs_arg_angle__>:
+    .chamfer-select-second-line-length-length-angle = CHAMFER  Select second line  [Length=__ocs_arg_length__ Angle=__ocs_arg_angle__]:
+    .chamfer-select-the-adjacent-polyline-segment-l = CHAMFER  Select the adjacent polyline segment  [Length=__ocs_arg_length__ Angle=__ocs_arg_angle__]:
+    .chamfer-select-2d-polyline-length-length-angle = CHAMFER  Select 2D polyline  [Length=__ocs_arg_length__ Angle=__ocs_arg_angle__]:
+    .the-angle-must-be-between-0-and-180-degrees = The angle must be between 0 and 180 degrees.
+    .select-a-line-or-a-2d-polyline = Select a line or a 2D polyline.
+    .select-another-segment-of-the-same-polyline = Select another segment of the same polyline.
+    .select-a-second-line = Select a second line.
+    .that-object-cannot-be-lengthened-this-way = That object cannot be lengthened this way.
+    .select-a-polyline-a-line-or-an-arc = Select a polyline, a line or an arc.
+    .select-a-spline = Select a spline.
+    .that-object-cannot-be-a-cutting-edge = That object cannot be a cutting edge.
 
 groups =
     .group-enter-group-name-name = GROUP  Guruh nomini kiriting [__ocs_arg_name__]:
@@ -4303,6 +4326,7 @@ layers =
     .prefix-style-name-created = __ocs_fmt_0__: '__ocs_fmt_1__' uslubi yaratildi.
     .prefix-style-name-not-found = __ocs_fmt_0__: '__ocs_fmt_1__' uslubi topilmadi.
     .prefix-style-style-name-not-found = __ocs_fmt_0__: '__ocs_fmt_1__' uslubi topilmadi.
+    .groups = Groups:
 
 annotate =
     .tcell-row-above =
@@ -4633,6 +4657,9 @@ annotate =
     .text-specify-rotation-angle = TEXT  Buriliş burçagini belgilang <__ocs_fmt_0__>:
     .text-specify-second-endpoint = TEXT  Ikkinçi oxirgi nuqtani belgilang:
     .tolerance-specify-insertion-point = TOLERANCE  Kiritiş nuqtasini belgilang:
+    .select-an-arc-or-a-polyline-arc-segment = Select an arc or a polyline arc segment.
+    .select-an-arc-a-circle-or-a-polyline-arc-segme = Select an arc, a circle or a polyline arc segment.
+    .select-a-linear-aligned-angular-or-ordinate-di = Select a linear, aligned, angular or ordinate dimension.
 
 insert =
     .pastespec-specify-insertion-point = PASTESPEC  Kiritiş nuqtasini belgilang:
@@ -5675,6 +5702,7 @@ layout =
     .polygonal = Köpburçakli
     .status = Holat:
     .vplayer-f-layer-freeze-t-layer-thaw-enter-exit = VPLAYER  F <qatlam> = Muzlatiş  |  T <qatlam> = Muzdan tuşiriş  |  Enter = Çiqiş
+    .object-selected-was-not-a-viewport = Object selected was not a viewport.
 
 view =
     .twist-option = BUraş
@@ -6082,6 +6110,7 @@ view =
     .ucs-specify-new-origin = UCS  yangi boşlanğiç nuqtani belgilang:
     .ucs-specify-point-on-positive-x-axis = UCS  musbat X öqidagi nuqtani belgilang:
     .ucs-specify-point-in-positive-xy-plane = UCS  musbat XY tekisligidagi nuqtani belgilang:
+    .name-rects-viewport-s =   __ocs_fmt_0__  (__ocs_fmt_1__ viewport(s))
 
 properties =
     .applied = Qöllanildi
@@ -7145,6 +7174,10 @@ plot =
     .publish-done = Naşr qilindi: __ocs_fmt_0__  __ocs_fmt_1__ ta sahifa, __ocs_fmt_2__ bayt, __ocs_fmt_3__ s
     .publish-done-files = Naşr qilindi: __ocs_fmt_0__ ta PDF fayl __ocs_fmt_1__ ga, __ocs_fmt_2__ s
     .publish-failed-count = PUBLISH: __ocs_fmt_0__ ta varaq naşr qilinmadi.
+    .name-width-1-height-1-mm =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm
+    .name-1-1-mm-style-style =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm  style=__ocs_fmt_3__
+    .count-1-1-mm =   [__ocs_fmt_0__/__ocs_fmt_1__] __ocs_fmt_2__: __ocs_fmt_3__×__ocs_fmt_4__ mm
+    .count-error =   [__ocs_fmt_0__/__ocs_fmt_1__] __ocs_fmt_2__: __ocs_fmt_3__
 
 manage =
     .about = Dastur haqida
@@ -7655,6 +7688,9 @@ ui =
     .window-reference-manager-web = Havolalar boşqaruvçisi — Veb
     .window-externalreferences-on-the-web-build = Veb-versiyada EXTERNALREFERENCES
     .window-embed-image-in-drawing = Tasvirni joylaştiriş (çizmaga)
+    .dimension-x-has-a-reference-that-no-longer-res =   Dimension __ocs_fmt_0__ has a reference that no longer resolves.
+    .user-select = [user_select · __ocs_fmt_0__] __ocs_fmt_1__  (__ocs_fmt_2__)
+    .getpoint = [getpoint · __ocs_fmt_0__] __ocs_fmt_1__  (__ocs_fmt_2__)
     .undo-end-no-undo-group-is-open = UNDO End: no undo group is open.
     .undo-back-there-is-no-mark-nothing-was-undone = UNDO Back: there is no mark, nothing was undone.
     .usage-undo-number-of-steps-begin-end-mark-back = Usage: UNDO [number of steps/BEgin/End/Mark/Back]
@@ -8286,6 +8322,8 @@ mtext-cmd =
     .column-width = Ustun kengligini körsating: <{ $default }>:
     .gutter = Ustunlar orasidagi masofani körsating: <{ $default }>:
     .column-height = Ustun balandligini körsating: <{ $default }>:
+    .first-line = Enter the first line of text:
+    .next-line = Enter the next line of text, or press Enter to finish:
 layer-variable =
     .prompt = { $name } uçun yangi qiymat kiriting yoki joriydan foydalaniş uçun . kiriting <"{ $current }">:
     .use-current = joriydan foydalaniş
@@ -14787,3 +14825,7 @@ ui-text =
     .saving-count = __ocs_fmt_0__ saqlanmoqda
     .ticked-of-ticked = __ocs_fmt_1__ tadan __ocs_fmt_0__ tasi belgilangan
     .open-drawings-have-unsaved-changes = __ocs_fmt_1__ ta ochiq chizmadan __ocs_fmt_0__ tasida saqlanmagan o'zgarishlar bor. Belgilanganlari saqlanadi, qolganlarining o'zgarishlari yo'qoladi.
+
+bparameter-type =
+    .base = Tayanç nuqta
+    .visibility = Köriniş

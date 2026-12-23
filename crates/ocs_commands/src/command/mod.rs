@@ -566,7 +566,9 @@ impl KeywordCommand {
     }
 }
 
-fn match_cmd_option<'a>(
+/// The option a typed word means: its keyword or label in full, or a start of
+/// one that no other option shares.
+pub fn match_cmd_option<'a>(
     options: &'a [(&'static str, &'static str, Option<&'static str>)],
     text: &str,
 ) -> Option<&'a (&'static str, &'static str, Option<&'static str>)> {
@@ -1420,6 +1422,8 @@ pub struct SelectThenKeywordCommand {
     gathering: bool,
     selected: Vec<Handle>,
     pending: Option<(&'static str, &'static str)>,
+    /// Short keys standing for a keyword, as in [`KeywordCommand`].
+    aliases: &'static [(&'static str, &'static str)],
 }
 
 impl SelectThenKeywordCommand {
@@ -1436,7 +1440,14 @@ impl SelectThenKeywordCommand {
             gathering: !has_selection,
             selected: Vec::new(),
             pending: None,
+            aliases: &[],
         }
+    }
+
+    /// Accept short keys for keywords, as `(key, keyword)` pairs.
+    pub fn with_aliases(mut self, aliases: &'static [(&'static str, &'static str)]) -> Self {
+        self.aliases = aliases;
+        self
     }
 }
 
@@ -1501,6 +1512,11 @@ impl CadCommand for SelectThenKeywordCommand {
                 }
             }
             None => {
+                let t = self
+                    .aliases
+                    .iter()
+                    .find(|(key, _)| key.eq_ignore_ascii_case(t))
+                    .map_or(t, |(_, keyword)| keyword);
                 let Some((_, keyword, value_prompt)) = match_cmd_option(&self.options, t) else {
                     // Unknown verb — consumed, keep prompting (`None` would
                     // feed the same text to the command a second time).
@@ -1577,6 +1593,18 @@ impl SelectThenValueCommand {
     }
 }
 
+impl SelectThenValueCommand {
+    /// A set gathered here goes with the line; one that was selected before
+    /// stays as it is.
+    fn run(&mut self, line: String) -> CmdResult {
+        if self.selected.is_empty() {
+            CmdResult::Dispatch(line)
+        } else {
+            CmdResult::Relaunch(line, std::mem::take(&mut self.selected))
+        }
+    }
+}
+
 impl CadCommand for SelectThenValueCommand {
     fn name(&self) -> &'static str {
         self.name
@@ -1606,7 +1634,7 @@ impl CadCommand for SelectThenValueCommand {
         if t.is_empty() {
             return None;
         }
-        Some(CmdResult::Dispatch(format!("{} {t}", self.name)))
+        Some(self.run(format!("{} {t}", self.name)))
     }
 
     fn on_point(&mut self, _pt: DVec3) -> CmdResult {
@@ -1622,7 +1650,7 @@ impl CadCommand for SelectThenValueCommand {
             return CmdResult::NeedPoint;
         }
         // Value step, nothing typed: the no-argument form (optional value).
-        CmdResult::Dispatch(format!("{} ", self.name))
+        self.run(format!("{} ", self.name))
     }
 
     fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {

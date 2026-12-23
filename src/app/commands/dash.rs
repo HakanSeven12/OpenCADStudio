@@ -2407,13 +2407,18 @@ impl OpenCADStudio {
                                 .collect();
                         let resolve_block = move |text: &str| block_names.get(&text.to_lowercase()).cloned();
                         let resolve_style = move |text: &str| text_style_names.get(&text.to_lowercase()).cloned();
-                        doc.dim_styles.get_mut(&style_name).map(|s| crate::app::dim_variables::set(
+                        let spacing = doc.dim_styles.get(&style_name).map(|s| s.dimdli);
+                        let set = doc.dim_styles.get_mut(&style_name).map(|s| crate::app::dim_variables::set(
                                 s,
                                 &variable,
                                 arg(3).trim(),
                                 &resolve_block,
                                 &resolve_style,
-                            ))
+                            ));
+                        if let Some(was) = spacing {
+                            crate::scene::creation_style::follow_style_dimdli(doc, &style_name, was);
+                        }
+                        set
                     };
                     match result {
                         Some(Ok((_old, new_value))) => {

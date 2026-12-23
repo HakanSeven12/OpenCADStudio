@@ -516,6 +516,19 @@ fn cached_translation(
     })
 }
 
+/// Fluent drops the spaces around a value, so the indent of a list line
+/// ("  Alignment:") is lost in every catalog. Put back what `source` has.
+fn with_spacing_of(source: &str, label: String) -> String {
+    let text = label.trim_matches(' ');
+    let body = source.trim_matches(' ');
+    if text.is_empty() || body.is_empty() || body.len() == source.len() {
+        return label;
+    }
+    let lead = &source[..source.len() - source.trim_start_matches(' ').len()];
+    let trail = &source[source.trim_end_matches(' ').len()..];
+    format!("{lead}{text}{trail}")
+}
+
 fn cached_translation_with(
     loader: &FluentLanguageLoader,
     labels: &RefCell<LanguageLabelMap>,
@@ -534,7 +547,8 @@ fn cached_translation_with(
         }
         return label;
     }
-    let label: &'static str = Box::leak(loader.get_attr(message_id, attribute_id).into_boxed_str());
+    let label = with_spacing_of(source, loader.get_attr(message_id, attribute_id));
+    let label: &'static str = Box::leak(label.into_boxed_str());
     labels
         .borrow_mut()
         .entry(language)
@@ -922,6 +936,20 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The lines of a report keep their indent, in English and translated.
+    #[test]
+    fn a_catalog_text_keeps_the_spaces_around_it() {
+        let source = "  Handle {:X}: \"{}\"";
+        assert!(catalog_ids(source).is_some());
+        let line = translate_format(source, format!("  Handle {:X}: \"{}\"", 0x2A, "Door"));
+        assert!(line.starts_with("  ") && !line.starts_with("   "), "{line:?}");
+        assert!(line.contains("2A") && line.contains("Door"), "{line:?}");
+        assert_eq!(with_spacing_of("  Alignment:", "Ausrichtung:".into()), "  Ausrichtung:");
+        assert_eq!(with_spacing_of("Total: ", "Summe:".into()), "Summe: ");
+        assert_eq!(with_spacing_of("Total", " Summe".into()), " Summe");
+        assert_eq!(with_spacing_of("  Total", String::new()), "");
     }
 
     #[test]

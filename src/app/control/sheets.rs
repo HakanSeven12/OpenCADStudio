@@ -1273,7 +1273,7 @@ fn read_sysvar(scene: &crate::scene::Scene, name: &str, selection_cycling: i16) 
         "pdsize" => json!(header.point_display_size),
         "celtscale" => json!(header.current_entity_linetype_scale),
         "textsize" => json!(header.text_height),
-        "filletrad" => json!(header.fillet_radius),
+        "filletrad" => json!(crate::modules::draw::defaults::get_fillet_radius()),
         "mirrtext" => json!(i16::from(header.mirror_text)),
         "insunits" => json!(header.insertion_units),
         "orthomode" => json!(i16::from(header.ortho_mode)),
@@ -1442,6 +1442,8 @@ fn set_sysvar(document: &mut document::Document, name: &str, value: &Value) -> R
                 .as_f64()
                 .filter(|v| v.is_finite() && *v >= 0.0)
                 .ok_or_else(|| failure("filletrad needs a finite number >= 0"))?;
+            // FILLET starts with this one.
+            crate::modules::draw::defaults::set_fillet_radius(header.fillet_radius);
         }
         "mirrtext" => {
             header.mirror_text = value.as_i64().unwrap_or(1) != 0;

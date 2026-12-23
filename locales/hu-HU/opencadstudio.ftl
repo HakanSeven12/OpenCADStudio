@@ -3338,6 +3338,7 @@ inquiry =
     .massprop-total-area-2d = Összesen (__ocs_fmt_0__)  Terület=__ocs_fmt_1__  Kerület=__ocs_fmt_2__  Súlypont=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Terület=__ocs_fmt_1__  Kerület=__ocs_fmt_2__  Súlypont=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = Összesen (__ocs_fmt_0__)  Terület=__ocs_fmt_1__  Kerület=__ocs_fmt_2__  Súlypont=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
     .shrink-shrink-wrap = Shrink Wrap
@@ -3804,6 +3805,10 @@ draw =
     .arc-specify-tangent-direction-for-the-start-point-of-arc = ARC  Adja meg az érintő irányát az ív kezdőpontjában (irányváltás: tartsa lenyomva a Ctrl billentyűt):
     .arc-specify-radius-of-arc = ARC  Adja meg az ív sugarát (irányváltás: tartsa lenyomva a Ctrl billentyűt):
     .chord-length = Húrhossz
+    .ellipse-specify-rotation = ELLIPSE  Specify rotation around major axis:
+    .ellipse-axis-specify-rotation = ELLIPSE (Axis)  Specify rotation around major axis:
+    .ellipse-arc-specify-rotation = ELLIPSE ARC  Specify rotation around major axis:
+    .ellipse-rotation-below = Rotation must be below 89.4 degrees.
 
 modify =
     .add-vertex = Csúcs hozzáadása
@@ -4056,6 +4061,24 @@ modify =
     .use-first-point-as-displacement = Első pont használata elmozdulásként
     .offset-erase-source-object-after-offsetting = OFFSET  Törli a forrásobjektumot az eltolás után? [Yes/No] <__ocs_arg_d__>:
     .offset-enter-layer-option-for-offset-objects = OFFSET  Adja meg az eltolt objektumok fóliáját [Current/Source] <__ocs_arg_d__>:
+    .arrayrect-specify-base-point = ARRAYRECT  Specify base point:
+    .no-open-end-to-blend-there-select-a-line-an-ar = No open end to blend there. Select a line, an arc or an open curve.
+    .select-a-line-an-arc-a-circle-a-curve-or-a-2d = Select a line, an arc, a circle, a curve or a 2D polyline.
+    .select-a-2d-polyline = Select a 2D polyline.
+    .chamfer-select-first-line-length-length-angle = CHAMFER  Select first line  [Length=__ocs_arg_length__ Angle=__ocs_arg_angle__]:
+    .chamfer-enter-chamfer-length-on-the-first-line = CHAMFER  Enter chamfer length on the first line <__ocs_arg_length__>:
+    .chamfer-enter-chamfer-angle-from-the-first-lin = CHAMFER  Enter chamfer angle from the first line <__ocs_arg_angle__>:
+    .chamfer-select-second-line-length-length-angle = CHAMFER  Select second line  [Length=__ocs_arg_length__ Angle=__ocs_arg_angle__]:
+    .chamfer-select-the-adjacent-polyline-segment-l = CHAMFER  Select the adjacent polyline segment  [Length=__ocs_arg_length__ Angle=__ocs_arg_angle__]:
+    .chamfer-select-2d-polyline-length-length-angle = CHAMFER  Select 2D polyline  [Length=__ocs_arg_length__ Angle=__ocs_arg_angle__]:
+    .the-angle-must-be-between-0-and-180-degrees = The angle must be between 0 and 180 degrees.
+    .select-a-line-or-a-2d-polyline = Select a line or a 2D polyline.
+    .select-another-segment-of-the-same-polyline = Select another segment of the same polyline.
+    .select-a-second-line = Select a second line.
+    .that-object-cannot-be-lengthened-this-way = That object cannot be lengthened this way.
+    .select-a-polyline-a-line-or-an-arc = Select a polyline, a line or an arc.
+    .select-a-spline = Select a spline.
+    .that-object-cannot-be-a-cutting-edge = That object cannot be a cutting edge.
 
 groups =
     .group-enter-group-name-name = GROUP  Adja meg a csoport nevét [__ocs_arg_name__]:
@@ -4298,6 +4321,7 @@ layers =
     .prefix-style-name-created = __ocs_fmt_0__: „__ocs_fmt_1__” stílus létrehozva.
     .prefix-style-name-not-found = __ocs_fmt_0__: a „__ocs_fmt_1__” stílus nem található.
     .prefix-style-style-name-not-found = __ocs_fmt_0__: a „__ocs_fmt_1__” stílus nem található.
+    .groups = Groups:
 
 annotate =
     .dimoverride-invalid-override = DIMOVERRIDE: érvénytelen felülbírálás: „__ocs_fmt_0__”.
@@ -4624,6 +4648,9 @@ annotate =
     .tcell-content-format-locked = Tartalom és formátum zárolva
     .tcell-not-linked = Nincs csatolva
     .tcell-invalid-cell = Érvénytelen cella.
+    .select-an-arc-or-a-polyline-arc-segment = Select an arc or a polyline arc segment.
+    .select-an-arc-a-circle-or-a-polyline-arc-segme = Select an arc, a circle or a polyline arc segment.
+    .select-a-linear-aligned-angular-or-ordinate-di = Select a linear, aligned, angular or ordinate dimension.
 
 insert =
     .pastespec-specify-insertion-point = PASTESPEC  Adja meg a beszúrási pontot:
@@ -5665,6 +5692,7 @@ layout =
     .polygonal = Sokszögű
     .status = Állapot:
     .vplayer-f-layer-freeze-t-layer-thaw-enter-exit = VPLAYER  F <layer> = Fagyasztás  |  T <layer> = Felolvasztás  |  Enter = Kilépés
+    .object-selected-was-not-a-viewport = Object selected was not a viewport.
 
 view =
     .twist-option = Elforgatás
@@ -6064,6 +6092,7 @@ view =
     .ucs-specify-new-origin = UCS  Adja meg az új origót:
     .ucs-specify-point-on-positive-x-axis = UCS  Adjon meg egy pontot a pozitív X tengelyen:
     .ucs-specify-point-in-positive-xy-plane = UCS  Adjon meg egy pontot a pozitív XY síkban:
+    .name-rects-viewport-s =   __ocs_fmt_0__  (__ocs_fmt_1__ viewport(s))
 
 properties =
     .applied = Alkalmazva
@@ -7127,6 +7156,10 @@ plot =
     .publish-done = Közzétéve: __ocs_fmt_0__  oldalak: __ocs_fmt_1__, bájt: __ocs_fmt_2__, __ocs_fmt_3__ s
     .publish-done-files = Közzétéve: PDF-fájlok: __ocs_fmt_0__ ide: __ocs_fmt_1__, __ocs_fmt_2__ s
     .publish-failed-count = PUBLISH: nem közzétett lapok: __ocs_fmt_0__.
+    .name-width-1-height-1-mm =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm
+    .name-1-1-mm-style-style =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm  style=__ocs_fmt_3__
+    .count-1-1-mm =   [__ocs_fmt_0__/__ocs_fmt_1__] __ocs_fmt_2__: __ocs_fmt_3__×__ocs_fmt_4__ mm
+    .count-error =   [__ocs_fmt_0__/__ocs_fmt_1__] __ocs_fmt_2__: __ocs_fmt_3__
 
 manage =
     .about = Névjegy
@@ -7632,6 +7665,9 @@ ui =
     .geo-coordinate-system = Koordináta-rendszer
     .geo-reference-point = Referenciapont
     .geo-design-point = Tervezési pont
+    .dimension-x-has-a-reference-that-no-longer-res =   Dimension __ocs_fmt_0__ has a reference that no longer resolves.
+    .user-select = [user_select · __ocs_fmt_0__] __ocs_fmt_1__  (__ocs_fmt_2__)
+    .getpoint = [getpoint · __ocs_fmt_0__] __ocs_fmt_1__  (__ocs_fmt_2__)
     .undo-end-no-undo-group-is-open = UNDO End: no undo group is open.
     .undo-back-there-is-no-mark-nothing-was-undone = UNDO Back: there is no mark, nothing was undone.
     .usage-undo-number-of-steps-begin-end-mark-back = Usage: UNDO [number of steps/BEgin/End/Mark/Back]
@@ -8263,6 +8299,8 @@ mtext-cmd =
     .column-width = Adja meg az oszlopszélességet: <{ $default }>:
     .gutter = Adja meg a hasábköz szélességét: <{ $default }>:
     .column-height = Adja meg az oszlopmagasságot: <{ $default }>:
+    .first-line = Enter the first line of text:
+    .next-line = Enter the next line of text, or press Enter to finish:
 layer-variable =
     .prompt = Adja meg a(z) { $name } új értékét, vagy . az aktuális használatához <"{ $current }">:
     .use-current = use current
@@ -14766,3 +14804,7 @@ ui-text =
     .saving-count = __ocs_fmt_0__ mentése folyik
     .ticked-of-ticked = __ocs_fmt_0__ / __ocs_fmt_1__ bejelölve
     .open-drawings-have-unsaved-changes = __ocs_fmt_1__ nyitott rajzból __ocs_fmt_0__ nem mentett változásokat tartalmaz. A bejelölt rajzok mentésre kerülnek, a többiek elvesztik a változásaikat.
+
+bparameter-type =
+    .base = Bázispont
+    .visibility = Láthatóság

@@ -801,6 +801,9 @@ impl OpenCADStudio {
         let structure_before = (!delta_safe || self.tabs[i].active_block_edit.is_some())
             .then(|| self.tabs[i].scene.session.document.snapshot_structure());
         self.tabs[i].scene.begin_undo_recording();
+        if let Some(recording) = self.tabs[i].scene.session.undo_recording.as_mut() {
+            recording.structure_kept = structure_before.is_some();
+        }
         Some(PendingDelta {
             label,
             current_layout: self.tabs[i].scene.session.current_layout.clone(),
@@ -1610,10 +1613,19 @@ impl OpenCADStudio {
                     } else {
                         entry.after.clone()
                     };
+                    let document = &mut self.tabs[i].scene.session.document;
                     if let Some(style) = value {
-                        self.tabs[i].scene.session.document.dim_styles.add_or_replace(style);
+                        let was = document.dim_styles.get(&entry.name).map(|s| s.dimdli);
+                        document.dim_styles.add_or_replace(style);
+                        if let Some(was) = was {
+                            crate::scene::creation_style::follow_style_dimdli(
+                                document,
+                                &entry.name,
+                                was,
+                            );
+                        }
                     } else {
-                        self.tabs[i].scene.session.document.dim_styles.remove(&entry.name);
+                        document.dim_styles.remove(&entry.name);
                     }
                 }
                 for name in names {
@@ -2249,6 +2261,9 @@ const LAYER_PREVIOUS_LIMIT: usize = 50;
 
 #[cfg(test)]
 mod command_run_tests;
+
+#[cfg(test)]
+mod solid_copy_tests;
 
 #[cfg(test)]
 mod block_history_tests {

@@ -13,12 +13,12 @@ related: PROPERTIES, MATCHPROP, SETBYLAYER
 |---|---|
 | **Layer** (`LAYER`) | Moves the objects to the layer you name. |
 | **Color** (`COLOR`) | Sets the colour as a colour number: 1–255, 256 for ByLayer, 0 for ByBlock. |
-| **Linetype** (`LINETYPE`) | Sets the linetype you name. |
+| **Linetype** (`LINETYPE`, `LT`) | Sets the linetype you name. |
 | **LtScale** (`LTSCALE`) | Sets the linetype scale of the objects. |
 | **Transparency** (`TRANSPARENCY`) | Sets the transparency, from 0 to 90 percent. |
 
 ## Command-line form
-You can give the property and value on one line, for example `CHPROP COLOR 1` or `CHPROP LAYER Walls`. This works on the objects that are selected and suits scripts.
+You can give the property and value on one line, for example `CHPROP COLOR 1` or `CHPROP LAYER Walls`. This works on the objects that are selected and suits scripts. A property name can be shortened as long as no other begins the same way, for example `CHPROP C 1`.
 
 ## Notes
 - Objects on locked layers are not changed.

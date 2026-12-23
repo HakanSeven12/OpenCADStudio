@@ -4704,6 +4704,42 @@ mod drafting_settings_command_tests {
 mod dash_hatch_alias_tests {
     use super::super::*;
 
+    /// -MTEXT reads its lines on the command line and saves the text without
+    /// opening the editor, as one undo step; MTEXT still opens the editor.
+    #[test]
+    fn dash_mtext_reads_the_text_on_the_command_line() {
+        let texts = |app: &OpenCADStudio| -> Vec<(String, f64)> {
+            app.tabs[app.active_tab]
+                .scene
+                .session
+                .document
+                .entities()
+                .filter_map(|entity| match entity {
+                    document::EntityType::MText(text) => {
+                        Some((text.value.clone(), text.rectangle_width))
+                    },
+                    _ => None,
+                })
+                .collect()
+        };
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let _ = app.run_command_line(r#"-MTEXT 0,0 20,10 "Hello world" "second line" """#);
+        assert_eq!(texts(&app), [("Hello world\\Psecond line".to_string(), 20.0)]);
+        assert!(app.mtext_editor.is_none());
+        assert!(app.tabs[app.active_tab].active_cmd.is_none());
+        app.undo_active_tab();
+        assert!(texts(&app).is_empty(), "one undo step");
+
+        // No text: nothing is drawn.
+        let _ = app.run_command_line(r#"-MTEXT 0,0 W 30 """#);
+        assert!(texts(&app).is_empty());
+        assert!(app.mtext_editor.is_none());
+
+        let _ = app.run_command_line("MTEXT 0,0 20,10");
+        assert!(app.mtext_editor.is_some());
+    }
+
     #[test]
     fn dash_hatch_starts_the_hatch_command() {
         let mut app = OpenCADStudio::new_for_test();
@@ -4720,6 +4756,28 @@ mod dash_hatch_alias_tests {
             "{}",
             command.prompt()
         );
+    }
+
+    /// Without a closed boundary a script or a headless session gets the
+    /// message, not a window nobody is there to close.
+    #[test]
+    fn a_missed_boundary_opens_no_window_when_nobody_can_close_it() {
+        for (headless, script) in [(true, false), (false, true), (false, false)] {
+            let mut app = OpenCADStudio::new_for_test();
+            let _ = app.automation_op(r#"{"op":"new"}"#);
+            app.lifecycle.headless = headless;
+            app.scripts.script_running = script;
+            app.hatch_boundary_missed(String::new());
+            let window = Some(crate::app::ModalKind::HatchBoundaryWarning);
+            let attended = !headless && !script;
+            assert_eq!(app.active_modal == window, attended, "{headless} {script}");
+            assert_eq!(
+                app.command_line
+                    .history_plain_text()
+                    .contains(&crate::tr!("hatch-cmd", "no-valid-boundary")),
+                !attended,
+            );
+        }
     }
 }
 
@@ -5161,5 +5219,142 @@ mod derived_object_appearance_tests {
     #[test]
     fn a_blend_spline_looks_like_its_first_curve() {
         new_object_looks_like_the_lines("BLEND", &[]);
+    }
+}
+
+mod gathered_selection_tests {
+    use super::super::*;
+
+    fn two_circles() -> OpenCADStudio {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        for line in ["CIRCLE 0,0 5", "CIRCLE 30,0 5"] {
+            let _ = app.run_command_line(line);
+        }
+        app
+    }
+
+    fn selected(app: &OpenCADStudio) -> usize {
+        app.tabs[app.active_tab].scene.session.selection_set.selected.len()
+    }
+
+    // The set a command asked for is its own: the next command must not find it.
+    #[test]
+    fn a_command_that_asked_for_its_objects_leaves_none_selected() {
+        for line in [
+            "LIST L \"\"",
+            "CHPROP L \"\" C 1",
+            "DRAWORDER L \"\" F",
+            "SETBYLAYER L \"\" Y Y",
+            "REVERSE L \"\"",
+            "FLATTEN L \"\"",
+            "COPYCLIP L \"\"",
+            "HYPERLINK L \"\" https://example.com",
+        ] {
+            let mut app = two_circles();
+            let _ = app.run_command_line(line);
+            assert!(app.tabs[app.active_tab].active_cmd.is_none(), "{line}");
+            assert_eq!(selected(&app), 0, "{line}");
+        }
+    }
+
+    #[test]
+    fn the_next_command_works_on_the_object_it_is_given() {
+        let mut app = two_circles();
+        let _ = app.run_command_line("LIST L \"\"");
+        let _ = app.run_command_line("ERASE 5,0 \"\"");
+        let i = app.active_tab;
+        let left: Vec<f64> = app.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .filter_map(|e| match e {
+                document::EntityType::Circle(c) => Some(c.center.x),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(left, [30.0], "{}", app.command_line.history_plain_text());
+        // Previous still brings the last set back.
+        let _ = app.run_command_line("LIST ALL \"\"");
+        let _ = app.run_command_line("ERASE P \"\"");
+        assert_eq!(app.tabs[i].scene.session.document.entities().count(), 0);
+    }
+
+    #[test]
+    fn select_leaves_its_objects_selected() {
+        let mut app = two_circles();
+        let _ = app.run_command_line("SELECT ALL \"\"");
+        assert_eq!(selected(&app), 2);
+        // A set selected before the command stays as it was.
+        let _ = app.run_command_line("LIST");
+        assert_eq!(selected(&app), 2);
+    }
+}
+
+#[cfg(test)]
+mod box_corner_height_tests {
+    use super::super::*;
+
+    fn box_bounds(line: &str) -> Option<[f64; 6]> {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let _ = app.run_command_line(line);
+        let found = app.automation_op(r#"{"op":"query","detail":"full"}"#);
+        let bounds = &found["entities"].as_array().expect("entities").first()?["bounds"];
+        let value = |end: &str, k: usize| (bounds[end][k].as_f64().unwrap() * 1000.0).round() / 1000.0;
+        Some([
+            value("min", 0),
+            value("min", 1),
+            value("min", 2),
+            value("max", 0),
+            value("max", 1),
+            value("max", 2),
+        ])
+    }
+
+    #[test]
+    fn two_corners_at_different_heights_span_the_box() {
+        assert_eq!(box_bounds("BOX 0,0,0 10,8,5"), Some([0.0, 0.0, 0.0, 10.0, 8.0, 5.0]));
+        assert_eq!(box_bounds("BOX 0,0,0 10,8,-5"), Some([0.0, 0.0, -5.0, 10.0, 8.0, 0.0]));
+    }
+
+    #[test]
+    fn corners_at_one_height_still_ask_for_the_height() {
+        assert_eq!(box_bounds("BOX 0,0 10,8 5"), Some([0.0, 0.0, 0.0, 10.0, 8.0, 5.0]));
+        assert_eq!(box_bounds("BOX 0,0,2 10,8,2 5"), Some([0.0, 0.0, 2.0, 10.0, 8.0, 7.0]));
+    }
+}
+
+#[cfg(test)]
+mod array_base_point_tests {
+    use super::super::*;
+
+    #[test]
+    fn the_base_point_of_a_rectangular_array_is_asked_for_and_reads_as_a_point() {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let _ = app.run_command_line("CIRCLE 5,5 1");
+        let i = app.active_tab;
+        let circle = app.tabs[i].scene.session.document.entities().next().unwrap().common().handle;
+        app.tabs[i].scene.select_entity(circle, true);
+        let task = app.dispatch_command("ARRAYRECT");
+        app.drive_headless_task(task).unwrap();
+        let prompt = |app: &OpenCADStudio| app.tabs[i].active_cmd.as_ref().expect("still asking").prompt();
+        let rows = prompt(&app);
+
+        let _ = app.feed_active_cmd("B");
+        assert!(prompt(&app).contains("base point"), "{}", prompt(&app));
+        let _ = app.feed_command(StepInput::Enter);
+        assert_eq!(prompt(&app), rows, "Enter goes back to the row count");
+
+        // A point, not a list of plain numbers: feet and inches are read too.
+        let _ = app.feed_active_cmd("B");
+        let _ = app.feed_active_cmd("1',2'");
+        assert_eq!(prompt(&app), rows);
+        for value in ["2", "2", "10", "10"] {
+            let _ = app.feed_active_cmd(value);
+        }
+        assert!(app.tabs[i].active_cmd.is_none(), "{}", app.command_line.history_plain_text());
     }
 }

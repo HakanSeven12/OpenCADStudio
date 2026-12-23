@@ -745,6 +745,8 @@ fn a_plot_draws_the_points_of_the_model_and_of_a_viewport_as_before() {
 #[test]
 fn the_extents_hold_the_points_as_before() {
     both_kinds(Seen::Flat, |scene| {
-        format!("{:?}", scene.model_space_extents())
+        // The wire of a point holds a corner in single precision.
+        let extents = scene.model_space_extents();
+        format!("{:?}", extents.map(|(lo, hi)| (lo.as_vec3(), hi.as_vec3())))
     });
 }

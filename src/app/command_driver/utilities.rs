@@ -1417,6 +1417,24 @@ impl OpenCADStudio {
         } else {
             None
         };
+        // HATCHEDIT starts over on the hatch picked, with its own values.
+        if let Some(handle) = picked_handle.filter(|handle| {
+            !handle.is_null()
+                && self.tabs[i]
+                    .active_cmd
+                    .as_ref()
+                    .is_some_and(|c| c.name() == "HATCHEDIT" && c.needs_entity_pick())
+        }) {
+            if let Some(cmd) = self.hatchedit_on(i, handle) {
+                self.command_line.push_info(&crate::command::CadCommand::prompt(&cmd));
+                self.tabs[i].active_cmd = Some(Box::new(cmd));
+            } else {
+                self.command_line
+                    .push_error(crate::t!("HATCHEDIT: not a hatch entity.").as_ref());
+                self.tabs[i].active_cmd = None;
+            }
+            return (Task::none(), true);
+        }
         let is_escape = matches!(&input, StepInput::Escape);
         let keyed = matches!(&input, StepInput::Text(_) | StepInput::Enter);
         let typed = matches!(&input, StepInput::Text(_));
@@ -1942,6 +1960,8 @@ impl OpenCADStudio {
             // ATTSYNC <block> names its block on the line; a bare ATTSYNC
             // still asks its [?/Name/Select] question.
             || (tokens[0].eq_ignore_ascii_case("ATTSYNC") && tokens.len() > 1)
+            // CELTYPE names its linetype on the same line.
+            || (tokens[0].eq_ignore_ascii_case("CELTYPE") && tokens.len() > 1)
             // COUNT C counts the preselection; probing the verb alone would
             // install the area-asking command and swallow the answer.
             || tokens[0].eq_ignore_ascii_case("COUNT")
@@ -1967,6 +1987,24 @@ impl OpenCADStudio {
                 && slice_line_form(&tokens[1..]))
         {
             return self.dispatch_command(cmd);
+        }
+        // `ORTHO ON`, `SNAP 5`: the verb alone would switch the aid over. The
+        // rest of the line goes on to the next command.
+        if drafting_aid_with_value(&tokens) {
+            let set = self.dispatch_command(&format!("{} {}", tokens[0], tokens[1]));
+            if tokens.len() == 2 {
+                return set;
+            }
+            if !chain {
+                self.command_line.unconsumed =
+                    tokens[2..].iter().map(|s| s.to_string()).collect();
+                return set;
+            }
+            let rest = tokens[2..].join(" ");
+            return Task::batch([
+                set,
+                self.run_command_line_impl(&rest, finish, chain, script_restricted),
+            ]);
         }
         // Close an earlier step first so only what the probe opens is dropped below.
         self.finish_pending_history(i);
@@ -2061,6 +2099,7 @@ impl OpenCADStudio {
         // line that stopped at the content step). Only the editor this line
         // opens by feeding its own tokens may be handed the tail.
         let editor_was_open = self.text_inline.is_some();
+        let mtext_was_open = self.mtext_editor.is_some();
         let mut tasks = Vec::new();
         // First token is the command verb itself; prompts start consuming after it.
         let mut consumed = 1;
@@ -2143,6 +2182,24 @@ impl OpenCADStudio {
             }
             // On a failed commit the tokens stay unconsumed (assigned below), so
             // the caller still sees the text it passed in.
+        }
+        // The same for a note typed after the points of MLEADER or MTEXT: it is
+        // the text of the editor this line opened. A last empty word ends it.
+        let note = tokens[consumed.min(tokens.len())..]
+            .iter()
+            .map(|word| unquote(word))
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !mtext_was_open && !note.trim().is_empty() {
+            if let Some(editor) = self.mtext_editor.as_mut() {
+                editor.content =
+                    iced::widget::text_editor::Content::with_text(note.trim_end());
+                let committed = self.mtext_commit();
+                if self.mtext_editor.is_none() {
+                    tasks.push(self.post_editor_closed(committed));
+                    consumed = tokens.len();
+                }
+            }
         }
         if consumed < tokens.len() {
             self.command_line.unconsumed = tokens[consumed..].to_vec();
@@ -2956,6 +3013,17 @@ impl OpenCADStudio {
         }
         self.point_input.last_point = Some(wcs);
         self.push_ucs_to_cmd(i);
+        // A fill has no line of its own: it is found where a click would
+        // find it, when the prompt takes fills.
+        let found = found.or_else(|| {
+            let takes_fills = self.tabs[i]
+                .active_cmd
+                .as_ref()
+                .is_some_and(|c| c.entity_pick_options().is_some_and(|c| c.entity_pick_includes_fills()));
+            (takes_fills && self.typed_point_in_view(i, wcs))
+                .then(|| self.tabs[i].scene.fill_at_point_xy(owner, wcs.truncate(), tolerance.unwrap_or(1.0e-6)))
+                .flatten()
+        });
         Some(self.feed_command(StepInput::EntityPick(found.unwrap_or(Handle::NULL), wcs)))
     }
 
@@ -3279,6 +3347,20 @@ impl OpenCADStudio {
         // 4. No command is active: run as top-level command.
         self.run_command_line(trimmed)
     }
+}
+
+/// Whether the line starts with a drafting aid and the state or the spacing to
+/// give it. Any other word after the verb is a command of its own.
+fn drafting_aid_with_value<S: AsRef<str>>(tokens: &[S]) -> bool {
+    let (Some(verb), Some(value)) = (tokens.first(), tokens.get(1)) else {
+        return false;
+    };
+    let verb = verb.as_ref().to_ascii_uppercase();
+    let value = value.as_ref();
+    matches!(verb.as_str(), "ORTHO" | "POLAR" | "SNAP" | "GRID")
+        && (value.eq_ignore_ascii_case("ON")
+            || value.eq_ignore_ascii_case("OFF")
+            || value.starts_with(|c: char| c.is_ascii_digit() || "+-.=".contains(c)))
 }
 
 /// Whether the words after SLICE are its world-plane form: an optional

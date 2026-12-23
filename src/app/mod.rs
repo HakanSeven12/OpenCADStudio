@@ -2162,8 +2162,9 @@ pub(crate) struct HatchUi {
     hatch_panel_shown: bool,
     /// The Hatch boundary warning window.
     hatch_boundary_warning: Option<crate::ui::window::hatch_dialogs::BoundaryWarningState>,
-    /// The command being dispatched was typed as -HATCH (its alias makes it
-    /// HATCH): it starts at the internal point prompt.
+    /// The command being dispatched was typed with a leading `-` that its
+    /// alias takes off: -HATCH starts at the internal point prompt, and
+    /// -MTEXT reads its text on the command line.
     hatch_dash_start: bool,
 }
 

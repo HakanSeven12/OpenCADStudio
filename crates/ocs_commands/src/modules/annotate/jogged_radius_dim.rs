@@ -99,9 +99,12 @@ impl JoggedRadiusDimensionCommand {
         let plane = source_plane(source);
         let center = plane.to_local(dvec(source.center_world()));
         let chord = plane.to_local(chord_world);
-        let override_center = plane.to_local(override_center_world);
-        let jog = project_jog(override_center, chord, plane.to_local(jog_world));
-        let text_position = plane.to_local(text_world);
+        // The picked points belong to the curve's plane, whatever height the
+        // picks had.
+        let level = |world: DVec3| plane.to_local(world).with_z(chord.z);
+        let override_center = level(override_center_world);
+        let jog = project_jog(override_center, chord, level(jog_world));
+        let text_position = level(text_world);
 
         let mut dimension = DimensionLargeRadial::default();
         dimension.definition_point = v3(center);

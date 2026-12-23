@@ -6877,6 +6877,10 @@ impl Scene {
                 self.discard_views_beside_model();
             }
             self.session.persist_current_layout_state();
+            // An entered viewport belongs to the sheet it sits on. Left set,
+            // picks and snaps in the next space (the Block Editor opened from
+            // a sheet viewport) still ran through that viewport (#5597).
+            self.session.active_viewport = None;
             self.session.current_layout = name;
             self.load_current_layout_state();
             self.sync_active_space_to_document();

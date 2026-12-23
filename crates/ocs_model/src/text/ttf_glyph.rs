@@ -1559,6 +1559,14 @@ pub fn ttf_fallback_factor(family: &str, ch: char) -> f32 {
     1.0
 }
 
+/// Whether `ch` shows nothing in any font: a space, a control character or an
+/// invisible mark.
+pub fn is_blank(ch: char) -> bool {
+    ch.is_whitespace()
+        || ch.is_control()
+        || matches!(ch, '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}')
+}
+
 type TtfFallbackCache = TwoGenCache<(String, char), Option<Arc<Glyph>>>;
 
 fn ttf_fallback_cache() -> &'static Mutex<TtfFallbackCache> {
@@ -1751,6 +1759,11 @@ fn build_fallback(ch: char) -> Option<Arc<Glyph>> {
 /// asked for (`with_source`, an exporter): drawing on screen never keeps one.
 #[cfg(not(target_arch = "wasm32"))]
 fn pick_fallback(ch: char, with_source: bool) -> Option<(Arc<Glyph>, Option<GlyphSource>)> {
+    // No font can lend a blank an outline. One that has ink there keeps
+    // another sign at that code: a symbol font may hold the euro at U+00A0.
+    if is_blank(ch) {
+        return None;
+    }
     outline_from_fallback_face(ch, with_source).or_else(|| installed_family_glyph(ch, with_source))
 }
 

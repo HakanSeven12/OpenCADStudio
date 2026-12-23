@@ -167,11 +167,12 @@ impl CadCommand for OverkillCommand {
                 self.step = Step::Options;
             }
             Step::Tolerance => {
-                if let Some(v) = crate::entities::common::parse_typed_length(&k) {
-                    if v >= 0.0 {
+                match crate::entities::common::parse_typed_length(&k) {
+                    Some(v) if v >= 0.0 => {
                         self.settings.tolerance = v;
                         self.step = Step::Options;
                     }
+                    _ => return Some(super::array::number_error()),
                 }
             }
             Step::Optimize | Step::Overlap | Step::EndToEnd | Step::Associativity => {

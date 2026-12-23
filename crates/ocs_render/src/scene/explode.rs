@@ -175,7 +175,7 @@ fn explode_entity_in_context(
         EntityType::Insert(ins) => {
             let pieces = ins
                 .block_entities_from_document(document)
-                .map(|entities| ins.explode(&entities))
+                .map(|entities| crate::entities::transform::explode_insert(document, ins, entities))
                 .unwrap_or_default()
                 .into_iter()
                 .filter(|entity| {

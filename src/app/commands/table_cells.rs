@@ -1177,7 +1177,7 @@ impl OpenCADStudio {
                 M::BlockBrowse => {
                     return Task::perform(
                         async {
-                            rfd::AsyncFileDialog::new()
+                            crate::sys::FileDialog::new()
                                 .add_filter("Drawing", &["dwg", "dxf"])
                                 .pick_file()
                                 .await
@@ -1728,17 +1728,10 @@ impl OpenCADStudio {
             return;
         };
         let block = record.handle;
-        let (mut min, mut max) = (glam::DVec2::splat(f64::MAX), glam::DVec2::splat(f64::MIN));
-        for handle in &record.entity_handles {
-            if let Some(entity) = document.get_entity(*handle) {
-                let bounds = entity.as_entity().bounding_box();
-                if bounds.min.x.is_finite() && bounds.max.x.is_finite() {
-                    min = min.min(glam::DVec2::new(bounds.min.x, bounds.min.y));
-                    max = max.max(glam::DVec2::new(bounds.max.x, bounds.max.y));
-                }
-            }
-        }
-        let size = (max - min).max(glam::DVec2::ZERO);
+        let size = crate::entities::bounds::cell_block_bounds(document, &record.name)
+            .map_or(glam::DVec2::ZERO, |b| {
+                glam::DVec2::new(b.max.x - b.min.x, b.max.y - b.min.y)
+            });
         // The table's own vertical margin where a cell does not override it.
         let table_v_margin = self.tabs[i].scene.session.selection_set.table_cells.and_then(|cells| {
             match document.get_entity(cells.table) {

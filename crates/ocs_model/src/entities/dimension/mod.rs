@@ -93,6 +93,8 @@ mod dim_color_override_tests;
 #[cfg(test)]
 mod dimtad_tests;
 #[cfg(test)]
+mod dim_text_height_tests;
+#[cfg(test)]
 mod dimtmove_leader_tests;
 #[cfg(test)]
 mod limits_format_tests;

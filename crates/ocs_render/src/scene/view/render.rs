@@ -6085,17 +6085,7 @@ pub fn layer_render_style_viewport(
     }
 }
 
-/// Whether a block child uses layer-0 inheritance semantics.
-///
-/// XREF merge keeps dependent layers distinct by namespacing them as
-/// `xref|layer`; its source layer `0` therefore becomes `xref|0` but must still
-/// inherit through the containing INSERT exactly like an unprefixed layer 0.
-pub fn is_effective_layer_zero(layer_name: &str) -> bool {
-    layer_name.eq_ignore_ascii_case("0")
-        || layer_name
-            .rsplit_once('|')
-            .is_some_and(|(_, dependent)| dependent.eq_ignore_ascii_case("0"))
-}
+pub use crate::entities::block_ref::is_effective_layer_zero;
 
 /// Like `render_style_for` but resolves a block sub-entity's inherited
 /// properties: ByBlock inherits the INSERT's style, and (the layer-0 rule) a

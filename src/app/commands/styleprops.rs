@@ -627,7 +627,13 @@ fn command_color(arg: &str) -> Option<document::types::Color> {
         "BLUE" => Some(Color::Index(5)),
         "MAGENTA" => Some(Color::Index(6)),
         "WHITE" => Some(Color::Index(7)),
-        index => index.parse::<i16>().ok().map(Color::from_index).or_else(|| {
+        // A number outside 0-256 is no colour; `from_index` would make it white.
+        index if index.parse::<f64>().is_ok() => index
+            .parse::<i16>()
+            .ok()
+            .filter(|n| (0..=256).contains(n))
+            .map(Color::from_index),
+        index => Some(index).and_then(|index| {
             // The colour names as the prompt shows them in the UI language.
             let colors = &crate::ui::window::attman_dialog::COLORS;
             (2..colors.len())
@@ -836,12 +842,15 @@ fn start_chprop_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
     // Usage: CHPROP <property> <value>
     // Applies to currently selected entities.
     // Properties: LAYER, COLOR, LINETYPE, LTSCALE
-    let parts: Vec<&str> = cmd.split_whitespace().collect();
-    let prop = parts.get(1).map(|s| s.to_uppercase()).unwrap_or_default();
-    let value = parts.get(2).map(|s| s.trim()).unwrap_or("").to_string();
+    let words = cmd.trim_start();
+    let words = words.split_once(char::is_whitespace).map_or("", |(_, rest)| rest.trim());
+    let (prop, value) = words.split_once(char::is_whitespace).unwrap_or((words, ""));
+    let prop = prop.to_uppercase();
+    // A layer or linetype name may hold spaces, with or without quotes.
+    let value = crate::app::command_driver::unquote(value.trim()).to_string();
 
     if prop.is_empty() {
-        app.command_line.push_info(
+        app.command_line.push_error(
             crate::t!(
                 "Usage: CHPROP <prop> <val>  (props: LAYER COLOR LINETYPE LTSCALE)"
             )
@@ -868,13 +877,27 @@ fn start_chprop_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
             let color_val: Option<document::types::Color> =
                 if prop == "COLOR" { command_color(&value) } else { None };
             let ltscale_val: Option<f64> = if prop == "LTSCALE" {
-                factor(&value)
+                factor(&value).filter(|scale| *scale > 0.0)
             } else {
                 None
             };
+            // The name as the table spells it; a name it does not hold is refused.
+            let document = &app.tabs[i].scene.session.document;
+            let name_val: Option<String> = match prop.as_str() {
+                "LAYER" => document.layers.get(&value).map(|layer| layer.name.clone()),
+                "LINETYPE" | "LT" => ["ByLayer", "ByBlock"]
+                    .into_iter()
+                    .find(|name| name.eq_ignore_ascii_case(&value))
+                    .map(str::to_string)
+                    .or_else(|| document.line_types.get(&value).map(|lt| lt.name.clone())),
+                _ => None,
+            };
             let transparency_val: Option<document::types::Transparency> = if prop == "TRANSPARENCY"
             {
-                factor(&value).map(document::types::Transparency::from_percent)
+                // The prompt asks for 0-90 percent.
+                factor(&value)
+                    .filter(|percent| (0.0..=90.0).contains(percent))
+                    .map(document::types::Transparency::from_percent_points)
             } else {
                 None
             };
@@ -882,6 +905,7 @@ fn start_chprop_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
             if (prop == "COLOR" && color_val.is_none())
                 || (prop == "LTSCALE" && ltscale_val.is_none())
                 || (prop == "TRANSPARENCY" && transparency_val.is_none())
+                || (matches!(prop.as_str(), "LAYER" | "LINETYPE" | "LT") && name_val.is_none())
             {
                 app.command_line.push_error(
                     crate::tf!("CHPROP: invalid value '{}' for {}.", value, prop)
@@ -905,11 +929,11 @@ fn start_chprop_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
                             let common = entity.common_mut();
                             match prop.as_str() {
                                 "LAYER" => {
-                                    common.layer = value.clone();
+                                    common.layer = name_val.clone().unwrap();
                                     changed += 1;
                                 }
                                 "LINETYPE" | "LT" => {
-                                    common.linetype = value.clone();
+                                    common.linetype = name_val.clone().unwrap();
                                     changed += 1;
                                 }
                                 "LTSCALE" => {
@@ -1147,7 +1171,7 @@ fn start_rename_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
     let new_name = parts.get(3).map(|s| s.trim()).unwrap_or("").to_string();
 
     if type_str.is_empty() || old_name.is_empty() || new_name.is_empty() {
-        app.command_line.push_info(
+        app.command_line.push_error(
             crate::t!("Usage: RENAME <type> <old> <new>  (types: LAYER BLOCK STYLE DIMSTYLE LINETYPE UCS VIEW)").as_ref()
         );
     } else {
@@ -2304,7 +2328,7 @@ fn start_linetype_args(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
         "SET" | "CURRENT" | "S" => {
             let name = parts.get(1).map(String::as_str).unwrap_or("");
             if name.is_empty() {
-                app.command_line.push_info(
+                app.command_line.push_error(
                     crate::t!("Usage: LINETYPE SET <name | ByLayer | ByBlock>")
                         .as_ref(),
                 );
@@ -2349,7 +2373,7 @@ fn start_linetype_args(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
         }
         _ => {
             app.command_line
-                .push_info(crate::t!("Usage: LINETYPE LIST | SET <name>").as_ref());
+                .push_error(crate::t!("Usage: LINETYPE LIST | SET <name>").as_ref());
         }
     }
     Some(app.finish_dispatch(command_text))

@@ -533,7 +533,7 @@ impl OpenCADStudio {
             FieldDialogMsg::BrowseHyperlink => {
                 return Task::perform(
                     async {
-                        rfd::AsyncFileDialog::new()
+                        crate::sys::FileDialog::new()
                             .set_title(crate::t!("Select a file to link").as_ref())
                             .pick_file()
                             .await
@@ -944,7 +944,7 @@ fn start_field_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
     let cmd = command_text;
     let rest = cmd.trim_start_matches("-FIELD").trim();
     let Some(handle_text) = rest.split_whitespace().next() else {
-        app.command_line.push_info(
+        app.command_line.push_error(
             crate::t!(
                 "Usage: -FIELD <handle> [FILENAME | DATE <format> | CODE <expression>]"
             )

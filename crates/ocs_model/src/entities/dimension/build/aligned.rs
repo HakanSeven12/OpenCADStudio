@@ -15,10 +15,13 @@ pub fn aligned_dimension_entity(
     text_override: Option<String>,
 ) -> EntityType {
     let mut dim = DimensionAligned::new(v3(first), v3(second));
-    // The placement point is stored so commit matches the preview.
-    dim.definition_point = v3(point);
-    dim.base.definition_point = v3(point);
     let (d1, d2) = dim_line_endpoints(first, second, point);
+    // The dimension line's point on the second extension line, as the file
+    // stores it: the placement pick may lie off the points' height (picked
+    // on the working plane under points of a 3D object), and the text
+    // stands at the definition point's height (#5493).
+    dim.definition_point = v3(d2);
+    dim.base.definition_point = v3(d2);
     dim.base.text_middle_point = v3((d1 + d2) * 0.5);
     dim.base.insertion_point = dim.base.text_middle_point;
     crate::entities::dimension::reset_automatic_text_position(&mut dim.base);

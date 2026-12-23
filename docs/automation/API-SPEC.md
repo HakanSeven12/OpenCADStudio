@@ -482,14 +482,14 @@ REST: `POST /blocks`, `DELETE /blocks/{name}` (add `?force=true` to erase the re
 The `page_setup` read object contains `initialized`, `paper`,
 `paper_width_mm`, `paper_height_mm`, `rotation` (0/90/180/270 degrees),
 `orientation`, `scale:{numerator,denominator,fit}`, `center`, `plot_style`,
-`area`, `view`, `window`, `offset_x`, and `offset_y`. `window` is
+`transparency`, `area`, `view`, `window`, `offset_x`, and `offset_y`. `window` is
 `[x0,y0,x1,y1]` for a window plot and `null` otherwise.
 
 `page_setup_set` retains its compatible request shape: `layout`, `paper`
 (catalog name), `orientation` (`portrait`/`landscape`), `fit:true` or
 `scale:"1:100"`, `center`, `offset_x`/`offset_y` (finite millimetre values),
 `area` (`extents`/`display`/`limits`/`layout`/`window`),
-`window:[x0,y0,x1,y1]`, and `plot_style`. Explicit fields win; every omitted
+`window:[x0,y0,x1,y1]`, `plot_style`, and `transparency`. Explicit fields win; every omitted
 field keeps its stored value, so an orientation-only update preserves paper,
 scale, offsets, area, and all other settings. Orientation is the effective sheet
 orientation: a natively landscape medium uses rotation 0 for landscape and a

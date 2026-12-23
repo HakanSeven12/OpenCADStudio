@@ -38,6 +38,8 @@ mod typed_args_tests;
 #[cfg(test)]
 mod typed_prompt_args_tests;
 #[cfg(test)]
+mod refused_input_tests;
+#[cfg(test)]
 mod typed_setvar_tests;
 #[cfg(test)]
 mod unitmode_setvar_tests;
@@ -107,6 +109,7 @@ mod draw;
 pub(crate) mod extraction_eval;
 mod field;
 mod fileops;
+pub(in crate::app) use fileops::is_undo_option;
 mod group_display;
 mod hatch_dialogs;
 mod hatch_tab;
@@ -126,9 +129,12 @@ mod shrink_wrap;
 mod surface_list;
 pub(in crate::app) mod composite_surface;
 mod conform_surface;
+pub(crate) mod change_elevation;
 mod surface_offset;
+mod cutfill_map;
 mod conform_drainage;
 mod conform_string;
+pub(in crate::app) mod extend_grade;
 mod mc_export;
 mod review_notes;
 mod conform_point;
@@ -612,6 +618,7 @@ impl OpenCADStudio {
     fn dispatch_command_inner(&mut self, cmd: &str, allow_suggest: bool) -> Task<Message> {
         #[cfg(not(target_arch = "wasm32"))]
         self.finish_deferred_meshes_before(cmd);
+        self.finish_drawing_views_before(cmd);
         self.try_dispatch_command(cmd, allow_suggest)
             .unwrap_or_else(|| {
                 self.command_line
@@ -1033,7 +1040,9 @@ impl OpenCADStudio {
         // the single place that decides; `on_ribbon_tool_click` defers to it
         // rather than keeping a second, blunter copy (#388, #389).
         if self.tabs[i].is_start && !start_allowed(strip_command_prefixes(cmd).unwrap_or(cmd)) {
-            self.command_line.push_info(
+            // An error: a script or a program that sent the command has to
+            // learn that it did not run.
+            self.command_line.push_error(
                 crate::t!("No drawing open. Use NEW or OPEN to start a drawing.").as_ref(),
             );
             return Some(Task::none());
@@ -1227,6 +1236,16 @@ impl OpenCADStudio {
             Task::none()
         }
     }
+}
+
+/// The command a line starts, in capitals and without its prefixes (`_`, `.`, `-`, `+`).
+pub(in crate::app) fn command_word(line: &str) -> String {
+    line.trim()
+        .trim_start_matches(['_', '.', '-', '+'])
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase()
 }
 
 /// Commands that toggle a drafting aid and nothing else.

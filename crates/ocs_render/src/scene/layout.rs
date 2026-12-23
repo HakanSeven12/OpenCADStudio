@@ -101,6 +101,8 @@ impl Scene {
         let shows_every_scale =
             Self::stored_annotation_visibility(&self.session.document, from.handle);
         self.store_annotation_visibility(to.handle, shows_every_scale);
+        let transparency = ocs_session::plot_transparency(&self.session.document, from.handle);
+        self.session.set_plot_transparency(to.handle, transparency);
         if let Some(EntityType::Viewport(sheet)) = self.session.document.get_entity(source_sheet).cloned()
         {
             if let Some(EntityType::Viewport(target)) = self.session.document.get_entity_mut(target_sheet) {
@@ -199,6 +201,8 @@ impl Scene {
         // Whether the layout shows every scale comes along too.
         let shows_every_scale = Self::stored_annotation_visibility(from_doc, from.handle);
         self.store_annotation_visibility(to.handle, shows_every_scale);
+        let transparency = ocs_session::plot_transparency(from_doc, from.handle);
+        self.session.set_plot_transparency(to.handle, transparency);
         self.layout_setup.unopened_layouts.remove(name);
         self.bump_layout_epoch();
     }
@@ -984,7 +988,7 @@ pub fn paper_entities_of(document: &document::Document, name: &str) -> Vec<Handl
 }
 
 /// The layout object called `name`.
-fn layout_named(document: &document::Document, name: &str) -> Option<document::objects::Layout> {
+pub(super) fn layout_named(document: &document::Document, name: &str) -> Option<document::objects::Layout> {
     document.objects.values().find_map(|object| match object {
         ObjectType::Layout(layout) if layout.name == name => Some((**layout).clone()),
         _ => None,

@@ -90,8 +90,9 @@ impl OpenCADStudio {
             Some((verb, rest)) => (verb.to_ascii_uppercase(), rest.trim()),
             None => (upper.clone(), ""),
         };
-        // FILEDIA 0 sends the picking commands to their command-line forms.
-        let dialog = crate::sys::file_dia();
+        // FILEDIA 0, or no window, sends the picking commands to their
+        // command-line forms.
+        let dialog = crate::sys::file_dia() && !self.lifecycle.headless;
         match (verb.as_str(), rest.is_empty()) {
             ("ATTACH", true) if dialog => Some(Task::done(Message::AttachFile(AttachFileMsg::AttachPick))),
             ("ATTACH", true) | ("-ATTACH", _) => {

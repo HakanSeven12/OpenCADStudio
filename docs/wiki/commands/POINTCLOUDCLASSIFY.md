@@ -20,6 +20,8 @@ The classes are the standard LAS class numbers: 1 not classified, 2 ground, 3 lo
 | `LIST` | Lists the settings. |
 | `REPORT=<file.txt>` | Saves a text report and a CSV beside it (same name, `.csv`) at the end of each run: points per class, the settings and the time. `REPORT=OFF` stops it. |
 | `CANCEL` | Stops the run going on. |
+| `SET=<class>` | Changes class by hand: the points of the selected cloud inside the selected closed outlines (polylines or circles) get this class. See below. |
+| `UNDO` | Takes the last change by hand back. |
 
 ## Settings
 Lengths are in drawing units and take unit names and arithmetic.
@@ -48,6 +50,17 @@ Lengths are in drawing units and take unit names and arithmetic.
 | `LOWVEG`, `MEDIUMVEG`, `HIGHVEG`, `VEGTOP` | Heights above ground where low, medium and high vegetation start, and where high vegetation ends. They have to rise in that order. |
 | `BUILDINGHEIGHT` | Height above ground where the building search starts |
 | `BUILDINGRADIUS`, `FLATNESS`, `BUILDINGSIZE`, `BUILDINGPOINTS` | Plane fit of the roofs: radius, greatest distance from the plane, smallest size and fewest points |
+
+## Changing classes by hand
+Select the point cloud and one or more closed outlines around the points to change, then type for example `POINTCLOUDCLASSIFY SET=GROUND FROM=LOWVEG,MEDIUMVEG LOW=18 HIGH=21`.
+
+| Word | What it does |
+|---|---|
+| `SET=<class>` | The class the points get |
+| `FROM=<class>,<class>` | Only points that have one of these classes now (optional) |
+| `LOW=<level> HIGH=<level>` | Only points between these levels (optional, both together) |
+
+A class is a name (`UNCLASSIFIED`, `GROUND`, `LOWVEG`, `MEDIUMVEG`, `HIGHVEG`, `BUILDING`, `LOWNOISE`, `HIGHNOISE`) or a LAS class number. A cloud that was never classified starts with every point not classified. The command line says how many points changed; `POINTCLOUDCLASSIFY UNDO` takes the last change back. A new classification run replaces the changes by hand.
 
 ## How it works
 - Noise: a point whose mean distance to its nearest neighbours is far above the others, or that has too few neighbours, or hangs below them, is a suspect. A suspect that is alone and below or above the ground becomes low or high noise.

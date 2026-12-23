@@ -12248,6 +12248,17 @@ civil-cmd =
     .chgelev-why-locked = on a locked layer
     .chgelev-why-surface = a surface (use SURFACERAISE)
     .chgelev-why-unsupported = not a supported object
+    .pcclass-is-no-class-ground-lowveg-mediumveg-high = "__ocs_fmt_0__" is no class: GROUND, LOWVEG, MEDIUMVEG, HIGHVEG, BUILDING, LOWNOISE, HIGHNOISE, UNCLASSIFIED or a class number.
+    .pcclass-is-a-level-not = __ocs_fmt_0__ is a level, not "__ocs_fmt_1__".
+    .pcclass-is-no-word-of-a-change-by-hand-set-from = "__ocs_fmt_0__" is no word of a change by hand: SET=, FROM=, LOW=, HIGH=.
+    .pcclass-low-and-high-go-together-low-below-high = LOW= and HIGH= go together, LOW below HIGH.
+    .pcclass-select-one-point-cloud-and-the-closed-ou = select one point cloud and the closed outlines whose points change class.
+    .pcclass-hand-cloud-has-no-readable-points = point cloud "__ocs_fmt_0__" has no points that can be read.
+    .pcclass-points-of-point-cloud-are-now-pointcloud = __ocs_fmt_0__: __ocs_fmt_1__ points of point cloud "__ocs_fmt_2__" are now __ocs_fmt_3__. POINTCLOUDCLASSIFY UNDO takes it back.
+    .pcclass-no-change-by-hand-to-take-back = __ocs_fmt_0__: no change by hand to take back.
+    .pcclass-the-classes-changed-since-nothing-taken = __ocs_fmt_0__: the classes changed since; nothing taken back.
+    .pcclass-points-have-their-class-back = __ocs_fmt_0__: __ocs_fmt_1__ points have their class back.
+    .pcclass-class = class __ocs_fmt_0__
     .stockpile-is-no-setting-stockpilevolume-list-sho = "__ocs_fmt_0__" is no setting: STOCKPILEVOLUME LIST shows them.
     .stockpile-an-area-above-zero = an area above zero
     .stockpile-a-level = a level

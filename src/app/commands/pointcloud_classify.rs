@@ -33,7 +33,14 @@ pub(crate) struct Classify {
     typed: Typed,
     report: Option<String>,
     job: Option<Job>,
+    /// The last edit by hand: the cloud's file, its point count and the
+    /// changed points with their class before, for UNDO.
+    last_edit: Option<HandEdit>,
 }
+
+/// A change by hand: the cloud's file, its point count, and the changed
+/// points with their class before.
+type HandEdit = (std::path::PathBuf, usize, Vec<(usize, u8)>);
 
 /// A run in the background. Nothing is kept until it has finished.
 pub(crate) struct Job {
@@ -119,6 +126,16 @@ impl OpenCADStudio {
         }
         if first.eq_ignore_ascii_case("LIST") {
             self.pointcloud_classify_list();
+            return None;
+        }
+        if first.eq_ignore_ascii_case("UNDO") {
+            self.pointcloud_classify_undo();
+            return None;
+        }
+        if words.iter().any(|w| w.split_once('=').is_some_and(|(k, _)| k.eq_ignore_ascii_case("SET"))) {
+            if let Err(e) = self.pointcloud_classify_set(i, words) {
+                self.command_line.push_error(&format!("{NAME}: {e}"));
+            }
             return None;
         }
         let mut settings: Vec<&str> = Vec::new();
@@ -244,6 +261,96 @@ impl OpenCADStudio {
         }
     }
 
+    /// SET=: the points of the selected cloud inside the selected closed
+    /// outlines get a class by hand.
+    fn pointcloud_classify_set(&mut self, i: usize, words: &[&str]) -> Result<(), String> {
+        use crate::modules::civil::pointcloud_class::reclass::{edit_values, Polygon, ValueEdit};
+        let (mut target, mut only, mut low, mut high) = (None, None, None, None);
+        for word in words {
+            let (key, value) = word.split_once('=').unwrap_or((word, ""));
+            let class = |text: &str| class_number(text).ok_or_else(|| crate::tf!("\"{}\" is no class: GROUND, LOWVEG, MEDIUMVEG, HIGHVEG, BUILDING, LOWNOISE, HIGHNOISE, UNCLASSIFIED or a class number.", text).into_owned());
+            let level = |text: &str| crate::entities::common::parse_typed_length(text).filter(|v| v.is_finite()).ok_or_else(|| crate::tf!("{} is a level, not \"{}\".", key.to_ascii_uppercase(), text).into_owned());
+            match key.to_ascii_uppercase().as_str() {
+                "SET" => target = Some(class(value)?),
+                "FROM" => only = Some(value.split(',').map(class).collect::<Result<Vec<u8>, String>>()?),
+                "LOW" => low = Some(level(value)?),
+                "HIGH" => high = Some(level(value)?),
+                _ => return Err(crate::tf!("\"{}\" is no word of a change by hand: SET=, FROM=, LOW=, HIGH=.", word).into_owned()),
+            }
+        }
+        let target = target.unwrap_or(1);
+        let heights = match (low, high) {
+            (None, None) => None,
+            (Some(low), Some(high)) if low <= high => Some((low, high)),
+            _ => return Err(crate::t!("LOW= and HIGH= go together, LOW below HIGH.").into_owned()),
+        };
+        let doc = &self.tabs[i].scene.session.document;
+        let mut clouds = Vec::new();
+        let mut rings = Vec::new();
+        for h in self.tabs[i].scene.session.selection_set.selected.iter().copied() {
+            match doc.get_entity(h) {
+                Some(document::EntityType::Extended(x)) => {
+                    if let document::entities::ExtendedEntityData::PointCloudEx(d) = &x.data {
+                        clouds.push((h, d));
+                    }
+                }
+                Some(_) => {
+                    if let Ok(ring) = crate::modules::civil::surface_offset::outline(doc, h) {
+                        rings.push(Polygon::new(ring.iter().map(|p| (p.x, p.y)).collect()));
+                    }
+                }
+                None => {}
+            }
+        }
+        let [(handle, data)] = clouds[..] else {
+            return Err(crate::t!("select one point cloud and the closed outlines whose points change class.").into_owned());
+        };
+        if rings.is_empty() {
+            return Err(crate::t!("select one point cloud and the closed outlines whose points change class.").into_owned());
+        }
+        let name = data.name.clone();
+        let source = point_cloud::resolve_source(doc, data).ok_or_else(|| crate::tf!("the file of point cloud \"{}\" is not found.", name).into_owned())?;
+        let cloud = super::surfaces::cloud_points(doc).into_iter().find(|c| c.0 == handle).ok_or_else(|| crate::tf!("point cloud \"{}\" has no points that can be read.", name).into_owned())?;
+        let positions = cloud.2;
+        let mut values = point_cloud::classes::get(&source, positions.len()).map(|c| (*c.values).clone()).unwrap_or_else(|| vec![1; positions.len()]);
+        let changes = edit_values(&positions, &mut values, &rings, &ValueEdit { target, only, heights });
+        if !point_cloud::classes::set(&source, values) {
+            return Err(crate::tf!("the file of point cloud \"{}\" is not found.", name).into_owned());
+        }
+        self.command_line.push_output(&crate::tf!("{}: {} points of point cloud \"{}\" are now {}. POINTCLOUDCLASSIFY UNDO takes it back.", NAME, changes.len(), name, class_name_of(target)));
+        self.dialogs.pointcloud_classify.last_edit = Some((source, positions.len(), changes));
+        self.tabs[i].scene.bump_entities(&[(handle, crate::scene::ChangeKind::Modified)]);
+        Ok(())
+    }
+
+    /// UNDO: the last change by hand taken back.
+    fn pointcloud_classify_undo(&mut self) {
+        let Some((source, count, changes)) = self.dialogs.pointcloud_classify.last_edit.take() else {
+            self.command_line.push_info(&crate::tf!("{}: no change by hand to take back.", NAME));
+            return;
+        };
+        let Some(found) = point_cloud::classes::get(&source, count) else {
+            self.command_line.push_info(&crate::tf!("{}: the classes changed since; nothing taken back.", NAME));
+            return;
+        };
+        let mut values = (*found.values).clone();
+        for (index, before) in &changes {
+            values[*index] = *before;
+        }
+        point_cloud::classes::set(&source, values);
+        self.command_line.push_output(&crate::tf!("{}: {} points have their class back.", NAME, changes.len()));
+        for tab in &mut self.tabs {
+            let doc = &tab.scene.session.document;
+            let clouds: Vec<Handle> = doc
+                .entities()
+                .filter(|e| matches!(e, document::EntityType::Extended(x) if matches!(&x.data, document::entities::ExtendedEntityData::PointCloudEx(d) if point_cloud::resolve_source(doc, d).as_deref() == Some(source.as_path()))))
+                .map(|e| e.common().handle)
+                .collect();
+            let changed: Vec<_> = clouds.into_iter().map(|h| (h, crate::scene::ChangeKind::Modified)).collect();
+            tab.scene.bump_entities(&changed);
+        }
+    }
+
     /// Every setting, what it does, and the value typed.
     fn pointcloud_classify_list(&mut self) {
         let typed = &self.dialogs.pointcloud_classify.typed;
@@ -259,6 +366,30 @@ impl OpenCADStudio {
         for line in lines {
             self.command_line.push_info(&line);
         }
+    }
+}
+
+/// The class number of a word: a name or a number.
+fn class_number(word: &str) -> Option<u8> {
+    let class = match word.to_ascii_uppercase().as_str() {
+        "UNCLASSIFIED" => Class::Unclassified,
+        "GROUND" => Class::Ground,
+        "LOWVEG" => Class::Low,
+        "MEDIUMVEG" => Class::Medium,
+        "HIGHVEG" => Class::High,
+        "BUILDING" => Class::Building,
+        "LOWNOISE" => Class::LowNoise,
+        "HIGHNOISE" => Class::HighNoise,
+        _ => return word.parse::<u8>().ok(),
+    };
+    Some(class.as_u8())
+}
+
+/// The name of a class number in the user's language, or the number.
+fn class_name_of(value: u8) -> String {
+    match Class::from_u8(value) {
+        Some(class) => class_name(class),
+        None => crate::tf!("class {}", value).into_owned(),
     }
 }
 

@@ -225,5 +225,6 @@ fn pictures() {
     }
     std::fs::write(out.join("stockpile-cloud.csv"), cloud_csv).unwrap();
     std::fs::write(out.join("stockpile-history.txt"), history(&app)).unwrap();
+    std::fs::copy(&path, out.join("stockpiles-made-up.rcs")).expect("a copy to try out");
     let _ = std::fs::remove_file(path);
 }

@@ -265,5 +265,40 @@ fn pictures() {
     }
     std::fs::write(folder.join("yard-drawn.csv"), csv).unwrap();
     std::fs::write(folder.join("yard-history.txt"), history(&app)).unwrap();
+    std::fs::copy(&path, folder.join("yard-made-up.rcs")).expect("a copy to try out");
+    let _ = std::fs::remove_file(path);
+}
+
+#[test]
+fn points_inside_a_drawn_outline_change_class_by_hand_and_undo_takes_it_back() {
+    let (mut app, handle, path, ground_points) = app_with_site("classify-by-hand");
+    let count = site().0.len();
+    let i = app.active_tab;
+    let mut square = document::entities::LwPolyline::new();
+    square.vertices = [(17.0, 17.0), (23.0, 17.0), (23.0, 23.0), (17.0, 23.0)]
+        .iter()
+        .map(|&(x, y)| document::entities::LwVertex::new(document::types::Vector2::new(E + x, N + y)))
+        .collect();
+    square.is_closed = true;
+    let square = app.tabs[i].scene.add_entity(document::EntityType::LwPolyline(square));
+    app.tabs[i].scene.session.deselect_all();
+    app.tabs[i].scene.select_entity(handle, false);
+    app.tabs[i].scene.select_entity(square, false);
+    run(&mut app, "POINTCLOUDCLASSIFY SET=TREES");
+    assert!(app.command_line.last_error.as_deref().unwrap_or("").contains("\"TREES\" is no class"));
+    // The tree stands 1 m and more above ground at level 19; the ground in
+    // the square is below 19.2, so a level above 19.5 takes the tree only.
+    run(&mut app, "POINTCLOUDCLASSIFY SET=HIGHVEG LOW=19.5 HIGH=100");
+    let said = history(&app);
+    assert!(said.contains("176 points of point cloud"), "{said}");
+    let values = point_cloud::classes::get(&path, count).expect("classes by hand").values;
+    assert_eq!(values.iter().filter(|v| **v == 5).count(), 176);
+    assert!(values[..ground_points].iter().all(|v| *v == 1), "the ground is untouched");
+    assert!(app.tabs[i].scene.session.document.entities().any(|e| matches!(e, document::EntityType::Extended(_))));
+    run(&mut app, "POINTCLOUDCLASSIFY UNDO");
+    let values = point_cloud::classes::get(&path, count).unwrap().values;
+    assert!(values.iter().all(|v| *v == 1), "all back");
+    assert!(history(&app).contains("176 points have their class back"));
+    point_cloud::classes::clear(&path);
     let _ = std::fs::remove_file(path);
 }

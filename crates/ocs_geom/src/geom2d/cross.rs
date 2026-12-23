@@ -696,6 +696,27 @@ mod tests {
     }
 
     #[test]
+    fn a_line_crosses_a_spline_hundreds_of_metres_long() {
+        // In millimetres. The parameter of a point has to be found to less
+        // than a tenth of a millionth of a unit over a million of them.
+        for size in [1.0, 1e3, 1e5, 1e7] {
+            let at = |x: f64, y: f64| [x * size, y * size];
+            let spline = Curve::Nurbs(
+                NurbsCurve::interpolate(
+                    &[at(0.0, 0.0), at(2.0, 4.0), at(6.0, -2.0), at(9.0, 3.0)],
+                    None,
+                    None,
+                    Parameterization::Chord,
+                )
+                .unwrap(),
+            );
+            let line = segment(at(-1.0, 1.0), at(10.0, 1.0));
+            let hits = intersect(&spline, &line, Tolerance::default());
+            assert_eq!(hits.len(), 3, "size {size}: {hits:?}");
+        }
+    }
+
+    #[test]
     fn curves_that_miss_report_nothing() {
         assert!(intersect(
             &segment([-10.0, 9.0], [10.0, 9.0]),

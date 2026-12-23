@@ -7965,6 +7965,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Applications" => Some(("common", "applications")),
         "Installed plugins and their sources" => Some(("common", "installed-plugins-and-their-sources")),
         "Check for updates at startup" => Some(("common", "check-for-updates-at-startup")),
+        "Install updates automatically" => Some(("common", "install-updates-automatically")),
+        "A newer release is put in place and opens at the next start" => Some(("common", "a-newer-release-is-put-in-place-and-opens-at-the-next-start")),
         "Plugins…" => Some(("common", "plugins-2")),
         "Keyboard shortcuts" => Some(("common", "keyboard-shortcuts-2")),
         "Keyboard Shortcuts…" => Some(("common", "keyboard-shortcuts-3")),

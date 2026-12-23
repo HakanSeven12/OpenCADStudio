@@ -711,6 +711,11 @@ pub struct UserSettings {
     /// Help › Check for Updates still asks on demand.
     #[serde(default = "default_true")]
     pub check_updates_at_startup: bool,
+    /// A newer release found at startup is downloaded and put in place
+    /// without the notice, where this install takes updates in place; it
+    /// starts with the next launch (#5582).
+    #[serde(default)]
+    pub install_updates_automatically: bool,
     /// The application menu under the logo lists the recent drawings.
     #[serde(default = "default_true")]
     pub app_menu_recent: bool,
@@ -1267,6 +1272,7 @@ impl Default for UserSettings {
             trusted_servers: Vec::new(),
             allow_all_servers: false,
             check_updates_at_startup: true,
+            install_updates_automatically: false,
             app_menu_recent: true,
             start_recent: true,
             start_recent_centre: false,
@@ -1750,6 +1756,7 @@ impl UserSettings {
             M::BackupOnSaveChanged(on) => self.backup_on_save = on,
             M::CheckMissingFontsChanged(on) => self.check_missing_fonts = on,
             M::CheckUpdatesAtStartupChanged(on) => self.check_updates_at_startup = on,
+            M::InstallUpdatesAutomaticallyChanged(on) => self.install_updates_automatically = on,
             M::AppMenuRecentChanged(on) => self.app_menu_recent = on,
             M::StartRecentChanged(on) => self.start_recent = on,
             M::StartRecentCentreChanged(on) => self.start_recent_centre = on,

@@ -6,6 +6,10 @@
 
 A view of a model with thousands of faces no longer stops the window. `VIEWBASE`, `VIEWPROJ`, `VIEWSECTION`, `VIEWDETAIL` and `VIEWUPDATE` work their views out on a thread, and so does the update when a layout opens. The drawing changes once the views are ready, as one undo step. Esc, another command, UNDO or closing the drawing cancels them; a newer update replaces the one that runs. Scripts, automation and plots still get their views before they go on.
 
+## Saving
+
+A save that the disk or the network drive refuses no longer costs the drawing. Some drives take every byte and only report at the end that there is no room; OCS did not look at that answer, said "Saved" and put the cut file in the place of the drawing, and its `.bak` could be cut the same way. Now the new file has to be whole on the disk before the backup or the drawing is touched. If it is not, the command line says that the drawing is not saved and why, the drawing stays marked as changed, and the old file and its backup stay as they were. This holds for DWG, DXF, IFCCAD, WBLOCK and the autosave copies. For DWG R12 to R2000 the last bytes could be lost on a plain full disk as well.
+
 ## Hatch boundaries
 
 Hatches with long edge lists could take extra time to prepare. The renderer now skips edges that cannot improve the current match and stops at the first exact join. On a synthetic 4,096-edge boundary, median chaining time fell from 14.27 ms to 0.14 ms in order and from 14.68 ms to 5.51 ms after shuffling. The resulting points and directions matched on 1,000 generated inputs. Regression tests cover ties, reversals, gaps and empty edges.

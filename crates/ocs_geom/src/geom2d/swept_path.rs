@@ -30,6 +30,15 @@ pub struct Vehicle {
     pub trailers: Vec<(Unit, f64)>,
     /// The largest steering angle of the front wheels, radians.
     pub max_steer: f64,
+    /// The largest angle between a unit and the trailer it tows, radians.
+    pub max_articulation: f64,
+}
+
+impl Vehicle {
+    /// The radius the middle of the front axle runs on at full lock.
+    pub fn min_radius(&self) -> f64 {
+        self.lead.wheelbase / self.max_steer.sin().max(1e-9)
+    }
 }
 
 /// What driving a vehicle along a path leaves.
@@ -47,6 +56,12 @@ pub struct Sweep {
     pub max_steer: f64,
     /// Where along the path (its length) that angle is needed.
     pub max_steer_at: f64,
+    /// Where the front axle is when the path first asks for more than the
+    /// vehicle's lock, once for each stretch that does.
+    pub steer_exceeded: Vec<[f64; 2]>,
+    /// Where a coupling is when a trailer first turns more than the
+    /// vehicle allows against the unit towing it, once for each stretch.
+    pub articulation_exceeded: Vec<[f64; 2]>,
 }
 
 /// A unit's pose: its rear axle and its heading (unit vector forwards).
@@ -121,6 +136,8 @@ pub fn sweep(path: &[[f64; 2]], vehicle: &Vehicle, step: f64, outline_every: f64
     let mut bodies: Vec<Vec<[Vec2; 4]>> = vec![Vec::new(); units.len()];
     let mut travelled = 0.0;
     let mut next_outline = 0.0;
+    let mut over_lock = false;
+    let mut over_articulation = vec![false; vehicle.trailers.len()];
     for (n, front) in points.iter().enumerate() {
         if n > 0 {
             travelled += (*front - points[n - 1]).length();
@@ -136,14 +153,30 @@ pub fn sweep(path: &[[f64; 2]], vehicle: &Vehicle, step: f64, outline_every: f64
             }
         }
         // The front wheels point along the path.
-        let ahead = points.get(n + 1).map_or_else(|| *front - points[n - 1], |next| *next - *front);
+        // The path's direction here: across the neighbours, which is the
+        // tangent of an arc and not the chord to the next point.
+        let ahead = *points.get(n + 1).unwrap_or(front) - *points.get(n.wrapping_sub(1)).unwrap_or(front);
         if let Some(direction) = ahead.normalize() {
             let steer = poses[0].heading.cross(direction).atan2(poses[0].heading.dot(direction)).abs();
             if steer > sweep.max_steer {
                 sweep.max_steer = steer;
                 sweep.max_steer_at = travelled;
             }
+            let over = steer > vehicle.max_steer + 1e-9;
+            if over && !over_lock {
+                sweep.steer_exceeded.push((*front).into());
+            }
+            over_lock = over;
         }
+        for (k, (_, coupling)) in vehicle.trailers.iter().enumerate() {
+            let (ahead, behind) = (poses[k].heading, poses[k + 1].heading);
+            let over = ahead.cross(behind).atan2(ahead.dot(behind)).abs() > vehicle.max_articulation + 1e-9;
+            if over && !over_articulation[k] {
+                sweep.articulation_exceeded.push((poses[k].rear + ahead * *coupling).into());
+            }
+            over_articulation[k] = over;
+        }
+        let last = n + 1 == points.len();
         for (k, unit) in units.iter().enumerate() {
             let pose = poses[k];
             let side = pose.heading.perpendicular() * (unit.track / 2.0);
@@ -159,7 +192,8 @@ pub fn sweep(path: &[[f64; 2]], vehicle: &Vehicle, step: f64, outline_every: f64
                 sweep.corner_tracks[4 * k + c].push((*corner).into());
             }
             bodies[k].push(corners);
-            if outline_every > 0.0 && travelled + 1e-9 >= next_outline {
+            // The start and the end are always shown.
+            if (outline_every > 0.0 && travelled + 1e-9 >= next_outline) || n == 0 || last {
                 sweep.outlines.push(corners.iter().map(|c| <[f64; 2]>::from(*c)).collect());
             }
         }
@@ -204,6 +238,51 @@ fn hull(mut points: Vec<Vec2>) -> Vec<[f64; 2]> {
     out.into_iter().map(Into::into).collect()
 }
 
+/// A drive from `start`, heading along `heading`, to each of `targets` in
+/// turn: the tightest turn the vehicle makes (radius `radius`) until it
+/// faces the target, then straight to it. Polyline vertices with the
+/// bulge of the segment that leaves each. `Err(k)` when target `k` lies
+/// inside the turning circle, so the vehicle cannot reach it that way.
+pub fn drive_through(start: [f64; 2], heading: [f64; 2], targets: &[[f64; 2]], radius: f64) -> Result<Vec<([f64; 2], f64)>, usize> {
+    let mut at = Vec2::from(start);
+    let mut heading = Vec2::from(heading).normalize().ok_or(0usize)?;
+    let mut out = Vec::new();
+    for (k, target) in targets.iter().enumerate() {
+        let q = Vec2::from(*target);
+        let to = q - at;
+        if to.length() <= 1e-9 {
+            continue;
+        }
+        let ahead = heading.dot(to);
+        let side = heading.cross(to);
+        if side.abs() <= 1e-9 * to.length() && ahead > 0.0 {
+            out.push((at.into(), 0.0));
+            heading = to.normalize().ok_or(k)?;
+            at = q;
+            continue;
+        }
+        // Left (anticlockwise) when the target is to the left.
+        let s = if side >= 0.0 { 1.0 } else { -1.0 };
+        let centre = at + heading.perpendicular() * (s * radius);
+        let v = q - centre;
+        if v.length() < radius * (1.0 + 1e-9) {
+            return Err(k);
+        }
+        let tangent = v.angle() - s * (radius / v.length()).acos();
+        let from = (at - centre).angle();
+        let sweep = (s * (tangent - from)).rem_euclid(std::f64::consts::TAU);
+        let touch = centre + Vec2::new(tangent.cos(), tangent.sin()) * radius;
+        if sweep > 1e-9 {
+            out.push((at.into(), s * (sweep / 4.0).tan()));
+        }
+        out.push((touch.into(), 0.0));
+        heading = (q - touch).normalize().ok_or(k)?;
+        at = q;
+    }
+    out.push((at.into(), 0.0));
+    Ok(out)
+}
+
 /// The outline of the union of anticlockwise rings.
 fn union(rings: Vec<Vec<[f64; 2]>>) -> Vec<Vec<[f64; 2]>> {
     use i_overlay::core::fill_rule::FillRule;
@@ -217,7 +296,19 @@ mod tests {
 
     fn car() -> Vehicle {
         let unit = Unit { wheelbase: 2.7, front_overhang: 0.9, rear_overhang: 1.1, width: 1.8, track: 1.6 };
-        Vehicle { lead: unit, trailers: Vec::new(), max_steer: 35f64.to_radians() }
+        Vehicle { lead: unit, trailers: Vec::new(), max_steer: 35f64.to_radians(), max_articulation: 1.2 }
+    }
+
+    /// A right-angle drive: a quarter turn at the radius, then straight.
+    #[test]
+    fn drive_round_a_corner() {
+        let path = drive_through([0.0, 0.0], [1.0, 0.0], &[[10.0, 20.0]], 10.0).unwrap();
+        assert_eq!(path.len(), 3);
+        let (corner, bulge) = path[0];
+        assert_eq!(corner, [0.0, 0.0]);
+        assert!((bulge - (std::f64::consts::FRAC_PI_2 / 4.0).tan()).abs() < 1e-9);
+        assert!((path[1].0[0] - 10.0).abs() < 1e-9 && (path[1].0[1] - 10.0).abs() < 1e-9);
+        assert_eq!(drive_through([0.0, 0.0], [1.0, 0.0], &[[0.0, 5.0]], 10.0), Err(0));
     }
 
     /// Straight ahead the body sweeps a strip of its own width; round a
@@ -244,5 +335,9 @@ mod tests {
         let radius = (mid(2) - Vec2::new(0.0, r)).length();
         assert!((radius - (r * r - 2.7 * 2.7).sqrt()).abs() < 0.05, "rear axle radius {radius}");
         assert!((s.max_steer - (2.7 / r).asin()).abs() < 0.01, "steer {}", s.max_steer.to_degrees());
+        assert!(s.steer_exceeded.is_empty());
+        // Tighter than the lock allows: one warning where it starts.
+        let tight: Vec<[f64; 2]> = circle.iter().map(|p| [p[0] / 3.0, p[1] / 3.0]).collect();
+        assert_eq!(sweep(&tight, &car(), 0.02, 0.0).unwrap().steer_exceeded.len(), 1);
     }
 }

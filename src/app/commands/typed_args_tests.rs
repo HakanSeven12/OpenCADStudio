@@ -118,3 +118,40 @@ fn color_refuses_a_number_out_of_range() {
         assert_eq!(current(&app), document::types::Color::Index(5), "{bad}");
     }
 }
+
+/// A note typed after the points of MLEADER or MTEXT is the text: it used to
+/// be dropped, leaving an empty leader and the editor open.
+#[test]
+fn a_note_typed_after_the_points_is_written() {
+    let notes = |app: &OpenCADStudio| -> Vec<String> {
+        app.tabs[app.active_tab]
+            .scene
+            .session
+            .document
+            .entities()
+            .filter_map(|entity| match entity {
+                document::EntityType::MultiLeader(leader) => {
+                    Some(leader.context.text_string.clone())
+                }
+                document::EntityType::MText(text) => Some(text.value.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    for (line, expected) in [
+        ("MLEADER 0,0 20,20 note", "note"),
+        ("MLEADER 0,0 20,20 two words", "two words"),
+        ("MLEADER 0,0 20,20 \"two  words\" \"\"", "two  words"),
+        ("MTEXT 0,0 20,10 hello world", "hello world"),
+    ] {
+        let mut app = millimetre_drawing();
+        let _ = app.run_command_line(line);
+        assert_eq!(notes(&app), [expected], "{line}");
+        assert!(app.mtext_editor.is_none(), "{line}: the editor is closed");
+        assert!(app.command_line.unconsumed.is_empty(), "{line}");
+    }
+    // Without a note the editor opens for it, as before.
+    let mut app = millimetre_drawing();
+    let _ = app.run_command_line("MLEADER 0,0 20,20");
+    assert!(app.mtext_editor.is_some());
+}

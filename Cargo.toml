@@ -199,8 +199,8 @@ block2 = "0.5"
 objc2-foundation = { version = "0.2", features = ["NSArray", "NSURL", "NSString", "NSObject", "NSNotification", "NSThread", "NSEnumerator"] }
 
 [patch.crates-io]
-iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "8c1edda45aff85a36dcf31bace4e377329828bb9" }
-iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "8c1edda45aff85a36dcf31bace4e377329828bb9" }
+iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "f6d43ce88d754ebc9d8c07c5b49a156f14725a58" }
+iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "f6d43ce88d754ebc9d8c07c5b49a156f14725a58" }
 
 # The pinned iced revision plus upstream 478c363df: a mesh clipped out of its
 # layer did not advance the index offset, so every later mesh in that layer
@@ -230,20 +230,20 @@ iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "8c1edda
 # xdg-toplevel-drag-v1) and `window::set_parent`.
 # Drop the upstream picks when iced is bumped past them.
 [patch."https://github.com/iced-rs/iced.git"]
-iced = { git = "https://github.com/HakanSeven12/iced.git", rev = "8c1edda45aff85a36dcf31bace4e377329828bb9" }
-iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "8c1edda45aff85a36dcf31bace4e377329828bb9" }
-iced_debug = { git = "https://github.com/HakanSeven12/iced.git", rev = "8c1edda45aff85a36dcf31bace4e377329828bb9" }
-iced_futures = { git = "https://github.com/HakanSeven12/iced.git", rev = "8c1edda45aff85a36dcf31bace4e377329828bb9" }
-iced_graphics = { git = "https://github.com/HakanSeven12/iced.git", rev = "8c1edda45aff85a36dcf31bace4e377329828bb9" }
-iced_program = { git = "https://github.com/HakanSeven12/iced.git", rev = "8c1edda45aff85a36dcf31bace4e377329828bb9" }
-iced_renderer = { git = "https://github.com/HakanSeven12/iced.git", rev = "8c1edda45aff85a36dcf31bace4e377329828bb9" }
-iced_runtime = { git = "https://github.com/HakanSeven12/iced.git", rev = "8c1edda45aff85a36dcf31bace4e377329828bb9" }
-iced_selector = { git = "https://github.com/HakanSeven12/iced.git", rev = "8c1edda45aff85a36dcf31bace4e377329828bb9" }
-iced_test = { git = "https://github.com/HakanSeven12/iced.git", rev = "8c1edda45aff85a36dcf31bace4e377329828bb9" }
-iced_tiny_skia = { git = "https://github.com/HakanSeven12/iced.git", rev = "8c1edda45aff85a36dcf31bace4e377329828bb9" }
-iced_wgpu = { git = "https://github.com/HakanSeven12/iced.git", rev = "8c1edda45aff85a36dcf31bace4e377329828bb9" }
-iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "8c1edda45aff85a36dcf31bace4e377329828bb9" }
-iced_winit = { git = "https://github.com/HakanSeven12/iced.git", rev = "8c1edda45aff85a36dcf31bace4e377329828bb9" }
+iced = { git = "https://github.com/HakanSeven12/iced.git", rev = "f6d43ce88d754ebc9d8c07c5b49a156f14725a58" }
+iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "f6d43ce88d754ebc9d8c07c5b49a156f14725a58" }
+iced_debug = { git = "https://github.com/HakanSeven12/iced.git", rev = "f6d43ce88d754ebc9d8c07c5b49a156f14725a58" }
+iced_futures = { git = "https://github.com/HakanSeven12/iced.git", rev = "f6d43ce88d754ebc9d8c07c5b49a156f14725a58" }
+iced_graphics = { git = "https://github.com/HakanSeven12/iced.git", rev = "f6d43ce88d754ebc9d8c07c5b49a156f14725a58" }
+iced_program = { git = "https://github.com/HakanSeven12/iced.git", rev = "f6d43ce88d754ebc9d8c07c5b49a156f14725a58" }
+iced_renderer = { git = "https://github.com/HakanSeven12/iced.git", rev = "f6d43ce88d754ebc9d8c07c5b49a156f14725a58" }
+iced_runtime = { git = "https://github.com/HakanSeven12/iced.git", rev = "f6d43ce88d754ebc9d8c07c5b49a156f14725a58" }
+iced_selector = { git = "https://github.com/HakanSeven12/iced.git", rev = "f6d43ce88d754ebc9d8c07c5b49a156f14725a58" }
+iced_test = { git = "https://github.com/HakanSeven12/iced.git", rev = "f6d43ce88d754ebc9d8c07c5b49a156f14725a58" }
+iced_tiny_skia = { git = "https://github.com/HakanSeven12/iced.git", rev = "f6d43ce88d754ebc9d8c07c5b49a156f14725a58" }
+iced_wgpu = { git = "https://github.com/HakanSeven12/iced.git", rev = "f6d43ce88d754ebc9d8c07c5b49a156f14725a58" }
+iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "f6d43ce88d754ebc9d8c07c5b49a156f14725a58" }
+iced_winit = { git = "https://github.com/HakanSeven12/iced.git", rev = "f6d43ce88d754ebc9d8c07c5b49a156f14725a58" }
 
 # iced's winit plus two fork-only changes: on Android a mouse reports as a
 # mouse (hover, every button, the wheel) instead of as a finger (#4331); on

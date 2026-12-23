@@ -1648,6 +1648,8 @@ struct PluginSelectionProperties {
     revision: u64,
     fingerprint: u64,
     sections: Vec<ocs_plugin_api::host::PropertySection>,
+    /// Its editable rows (`HostApi::set_editable_selection_properties`).
+    editable: Vec<ocs_plugin_api::host::EditablePropertySection>,
 }
 
 /// The plugin manager and plugin panels: repositories, releases, loaded plugins and the panels' surfaces.

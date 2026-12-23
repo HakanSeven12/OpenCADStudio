@@ -507,7 +507,16 @@
 /// to follow up a `DocumentChangedDelta` joins the undo step of that change
 /// when it is still the newest. A v86 host cannot decode it, so a plugin
 /// that sends it declares v87.
-pub const API_VERSION: u32 = 87;
+///
+/// v88 appends `PluginRequest::SetEditableSelectionProperties` (request tag
+/// 83) with the `HostApi` default `set_editable_selection_properties`, the
+/// types `EditablePropertySection`, `EditablePropertyRow`, `PropertyValue`
+/// and `PropertyEditor`, and `HostNotification::SelectionPropertyEdited`
+/// (tag 19): a plugin shows editable rows in the Properties palette for
+/// some of the selected objects and gets each committed edit back (#5646).
+/// A v87 host cannot decode the request and a v87 runner the notification,
+/// so a plugin that uses them declares v88.
+pub const API_VERSION: u32 = 88;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

@@ -29,6 +29,7 @@ pub mod quick_profile;
 pub mod section_volumes;
 pub mod sections;
 pub mod water_drop;
+pub mod swept_path;
 pub mod surface_tools;
 pub mod composite;
 pub mod change_elevation;
@@ -690,6 +691,7 @@ impl CadModule for CivilModule {
                         tool("CREATESECTIONVIEWS", "Create Section Views", icon!("sectionviews")),
                         tool("CREATEINTERSECTION", "Create Intersection", icon!("intersection")),
                         tool("CREATECURBRETURN", "Create Curb Return", icon!("curbreturn")),
+                        tool("SWEPTPATH", "Swept Path", icon!("sweptpath")),
                         tool("CREATEMASSHAULLINE", "Create Mass Haul Line", icon!("masshaul")),
                         tool("SECTIONVOLUMES", "Section Volumes", icon!("sectionvolumes")),
                         tool("ADDALIGNMENTLABELGROUP", "Add Alignment Label Group", icon!("alignmentlabelgroup")),

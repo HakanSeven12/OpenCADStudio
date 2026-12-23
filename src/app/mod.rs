@@ -4496,6 +4496,7 @@ impl OpenCADStudio {
                 res,
                 crate::command::CmdResult::Edit(DocumentEdit::CommitAndExit(_))
                     | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(_))
+                    | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndReport(..))
                     | crate::command::CmdResult::Done
                     | crate::command::CmdResult::Script(_)
                     | crate::command::CmdResult::Cancel
@@ -4556,6 +4557,7 @@ impl OpenCADStudio {
                 res,
                 crate::command::CmdResult::Edit(DocumentEdit::CommitAndExit(_))
                     | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(_))
+                    | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndReport(..))
                     | crate::command::CmdResult::Done
                     | crate::command::CmdResult::Script(_)
                     | crate::command::CmdResult::Cancel

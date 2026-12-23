@@ -24,6 +24,7 @@ At the opposite-corner prompt:
 | **Columns** (`COLUMNS`) | **Dynamic** (`D`): column width, gutter and height, with columns added as text flows. **Static** (`S`): total width, number of columns, gutter and height. **No columns** (`N`) turns columns off. |
 
 ## Notes
+- `-MTEXT` asks for the same box and options, then reads the text on the command line, one line after the other. An empty line ends the text. Scripts use this form; in LISP, `(command "MTEXT" ...)` uses it too, unless `(initdia 1)` was called before.
 - The default height comes from the current text style. With an annotative style, the height is scaled by the current annotation scale.
 - After an option you return to the corner prompt, so you can set several options before you pick the box.
 

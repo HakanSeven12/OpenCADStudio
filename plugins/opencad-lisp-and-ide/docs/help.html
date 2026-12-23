@@ -1732,7 +1732,7 @@ selected entry: " (vl-princ-to-string pick)))
   <h2><span class="num">R10</span>Calling commands</h2>
   <p>command, command-s and what they leave behind.</p>
   <table class="ref"><tr><th>Function</th><th>Meaning</th><th>Status</th><th>Note</th></tr>
-  <tr><td><code>command</code></td><td>Executes CAD host commands step-by-step</td><td class="st ran">runs</td><td>commands with picks: GUI check pending</td></tr>
+  <tr><td><code>command</code></td><td>Executes CAD host commands step-by-step. HATCH and MTEXT ask on the command line, not in a panel or editor; an empty string ends the lines of an MTEXT</td><td class="st ran">runs</td><td>commands with picks: GUI check pending</td></tr>
   <tr><td><code>command-s</code></td><td>Synchronously executes CAD host commands using command-line mode by default unless...</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>graphscr</code></td><td>Switches to the graphics viewport window and returns nil</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>initdia</code></td><td>Forces the next CAD command invoked by (command ...) to display its GUI dialog box...</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>

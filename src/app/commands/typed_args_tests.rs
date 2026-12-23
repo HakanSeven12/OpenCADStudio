@@ -162,6 +162,18 @@ fn color_refuses_a_number_out_of_range() {
 fn a_note_typed_after_the_points_is_written() {
     let notes = |app: &OpenCADStudio| -> Vec<String> {
         app.tabs[app.active_tab]
+/// A stretched dimension line is where the next dimension of the chain goes:
+/// STRETCH moved the line but left the copy of its point DIMCONTINUE and
+/// DIMBASELINE start from.
+#[test]
+fn a_chain_goes_on_from_a_stretched_dimension_line() {
+    for (chain, expected) in [("DIMCONTINUE", 15.0), ("DIMBASELINE", 15.0)] {
+        let mut app = millimetre_drawing();
+        let i = app.active_tab;
+        let _ = app.run_command_line("DIMLINEAR 0,0 10,0 5,5");
+        let _ = app.run_command_line("STRETCH C -5,3 15,8 \"\" 0,0 0,10");
+        let _ = app.run_command_line(&format!("{chain} 20,0 \"\" \"\""));
+        let lines: Vec<(f64, f64)> = app.tabs[i]
             .scene
             .session
             .document
@@ -191,4 +203,17 @@ fn a_note_typed_after_the_points_is_written() {
     let mut app = millimetre_drawing();
     let _ = app.run_command_line("MLEADER 0,0 20,20");
     assert!(app.mtext_editor.is_some());
+                document::EntityType::Dimension(dimension) => match &**dimension {
+                    document::entities::Dimension::Linear(linear) => {
+                        Some((linear.definition_point.y, linear.base.definition_point.y))
+                    }
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        assert_eq!(lines.len(), 2, "{chain}: {lines:?}");
+        assert_eq!(lines[0], (15.0, 15.0), "{chain}: the stretched one");
+        assert!(lines[1].0 >= expected, "{chain}: the next one: {lines:?}");
+    }
 }

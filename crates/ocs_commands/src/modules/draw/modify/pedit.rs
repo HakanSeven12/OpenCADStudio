@@ -624,7 +624,10 @@ impl CadCommand for PeditCommand {
             }
             Mode::AwaitWidth => {
                 let handle = self.target?;
-                let w = crate::entities::common::parse_typed_length(&up).filter(|v| *v >= 0.0)?;
+                let w = crate::entities::common::parse_typed_length(&up)?;
+                if w < 0.0 {
+                    return crate::command::refuse_value("Value must be positive.");
+                }
                 self.mode = Mode::Options;
                 Some(CmdResult::Edit(DocumentEdit::PeditOp {
                     handle,
@@ -646,7 +649,7 @@ impl CadCommand for PeditCommand {
             Mode::PolyWidthStart(index, _) => {
                 let width = crate::entities::common::parse_typed_length(text)?;
                 if width < 0.0 {
-                    return Some(CmdResult::NeedPoint);
+                    return crate::command::refuse_value("Value must be positive.");
                 }
                 self.mode = Mode::PolyWidthEnd(*index, width);
                 Some(CmdResult::NeedPoint)
@@ -654,7 +657,7 @@ impl CadCommand for PeditCommand {
             Mode::PolyWidthEnd(index, start) => {
                 let end = crate::entities::common::parse_typed_length(text)?;
                 if end < 0.0 {
-                    return Some(CmdResult::NeedPoint);
+                    return crate::command::refuse_value("Value must be positive.");
                 }
                 let (index, start) = (*index, *start);
                 self.mode = Mode::PolyVertex(index);

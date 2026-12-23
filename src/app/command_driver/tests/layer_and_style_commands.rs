@@ -134,6 +134,20 @@ mod layer_and_style_commands {
             document::objects::KnownXRecordKind::LayerViewportAlphaOverride,
         );
         assert!(alpha_overrides.is_empty(), "{alpha_overrides:?}");
+
+        let weights = |app: &OpenCADStudio| {
+            app.tabs[i].scene.session.document.layer_viewport_overrides(
+                walls,
+                document::objects::KnownXRecordKind::LayerViewportLineweightOverride,
+            )
+        };
+        app.handle_vp_layer_override(viewport, "WALLS", Channel::Lineweight, "thick");
+        assert!(weights(&app).is_empty(), "{:?}", weights(&app));
+        app.handle_vp_layer_override(viewport, "WALLS", Channel::Lineweight, "bylayer");
+        assert_eq!(
+            weights(&app),
+            vec![(viewport, document::objects::XRecordValue::Int32(-1))]
+        );
     }
 
     #[test]

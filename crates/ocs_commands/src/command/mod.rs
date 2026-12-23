@@ -2265,6 +2265,18 @@ pub fn point_rejection_line(command: &dyn CadCommand) -> String {
     })
 }
 
+/// The answer to a typed value the step read but cannot use (a radius of 0):
+/// `reason` is printed and the prompt stays.
+pub fn refuse_value(reason: &str) -> Option<CmdResult> {
+    Some(CmdResult::ReportError(crate::t!(reason).into_owned()))
+}
+
+/// The answer to a typed count outside `min..=max`; the prompt stays.
+pub fn refuse_count(min: u32, max: u32) -> Option<CmdResult> {
+    let reason = crate::tf!("Requires an integer between {min} and {max}.", min = min, max = max);
+    Some(CmdResult::ReportError(reason.into_owned()))
+}
+
 /// The per-viewport layer override channel VPLAYER writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VpOverrideChannel {

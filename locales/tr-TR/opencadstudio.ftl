@@ -4038,6 +4038,7 @@ modify =
     .use-first-point-as-displacement = İlk noktayı yer değiştirme olarak kullan
     .offset-erase-source-object-after-offsetting = OFFSET  Ötelemeden sonra kaynak nesne silinsin mi? [Yes/No] <__ocs_arg_d__>:
     .offset-enter-layer-option-for-offset-objects = OFFSET  Ötelenen nesneler için katman seçeneğini girin [Current/Source] <__ocs_arg_d__>:
+    .arrayrect-specify-base-point = ARRAYRECT  Specify base point:
 
 groups =
     .group-enter-group-name-name = GROUP  Grup adını girin [__ocs_arg_name__]:

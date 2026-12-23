@@ -4061,6 +4061,7 @@ modify =
     .use-first-point-as-displacement = Birinçi nuqtani siljiş sifatida işlatiş
     .offset-erase-source-object-after-offsetting = OFFSET  Siljitişdan söng manba obyekt öçirilsinmi? [Ha/Yöq] <__ocs_arg_d__>:
     .offset-enter-layer-option-for-offset-objects = OFFSET  Siljitilgan obyektlar uçun qatlam variantini kiriting [Joriy/Manba] <__ocs_arg_d__>:
+    .arrayrect-specify-base-point = ARRAYRECT  Specify base point:
 
 groups =
     .group-enter-group-name-name = GROUP  Guruh nomini kiriting [__ocs_arg_name__]:

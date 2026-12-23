@@ -2251,6 +2251,9 @@ const LAYER_PREVIOUS_LIMIT: usize = 50;
 mod command_run_tests;
 
 #[cfg(test)]
+mod solid_copy_tests;
+
+#[cfg(test)]
 mod block_history_tests {
     use super::*;
     use document::entities::{Insert, Line};

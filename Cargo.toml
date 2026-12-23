@@ -922,3 +922,7 @@ rfd = "0.18"
 [target.'cfg(target_os = "android")'.dependencies]
 rfd_android = { path = "crates/rfd_android" }
 
+# A lone feature line of a graded site taking new elevations
+# (hakanaktt/acadrust#1689); drop once the document pin includes it.
+[patch."https://github.com/hakanaktt/acadrust.git"]
+acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "302f906f69effe5d7af502baec7fec3cfdae4f51" }

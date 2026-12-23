@@ -2156,15 +2156,16 @@ impl super::OpenCADStudio {
             return Task::none();
         }
         self.push_undo_snapshot(i, "3DROTATE");
-        self.tabs[i].scene.erase_entities(&handles);
-        let mut s3d = Solid3D::new();
-        s3d.wires = solid_model::edge_wires(&rotated);
-        let history = solid_history::brep_op(&rotated);
-        let handle = self.add_solid_model(EntityType::Solid3D(s3d), rotated, history);
-        self.tabs[i].scene.session.deselect_all();
-        if !handle.is_null() {
-            self.tabs[i].scene.select_entity(handle, false);
-        }
+        // Turned in place: the solid stays the same object, on its layer and
+        // with its colour.
+        self.tabs[i].scene.transform_entities(
+            &handles,
+            &crate::command::EntityTransform::Rotate {
+                center: glam::DVec3::from_array(middle),
+                axis: glam::DVec3::AXES[axis],
+                angle_rad: angle_deg.to_radians(),
+            },
+        );
         self.tabs[i].dirty = true;
         self.refresh_properties();
         self.command_line.push_output(
@@ -2197,19 +2198,26 @@ impl super::OpenCADStudio {
             );
             return Task::none();
         };
-        let Some(reflected) = solid_model::mirrored(&solid, axis, middle) else {
+        if solid_model::mirrored(&solid, axis, middle).is_none() {
             self.command_line
                 .push_error(crate::t!("3DMIRROR: could not mirror the solid.").as_ref());
             return Task::none();
-        };
+        }
         self.push_undo_snapshot(i, "3DMIRROR");
-        let mut s3d = Solid3D::new();
-        s3d.wires = solid_model::edge_wires(&reflected);
-        let history = solid_history::brep_op(&reflected);
-        let h = self.add_solid_model(EntityType::Solid3D(s3d), reflected, history);
+        // A copy of the object itself, so it keeps the source's layer and
+        // colour, like MIRROR.
+        let middle = glam::DVec3::from_array(middle);
+        let copies = self.tabs[i].scene.copy_entities(
+            &handles,
+            &crate::command::EntityTransform::Mirror {
+                p1: middle,
+                p2: middle + glam::DVec3::AXES[(axis + 1) % 3],
+                working_normal: glam::DVec3::AXES[(axis + 2) % 3],
+            },
+        );
         self.tabs[i].scene.session.deselect_all();
-        if !h.is_null() {
-            self.tabs[i].scene.select_entity(h, false);
+        for copy in copies {
+            self.tabs[i].scene.select_entity(copy, false);
         }
         self.tabs[i].dirty = true;
         self.refresh_properties();
@@ -2266,7 +2274,8 @@ impl super::OpenCADStudio {
             return Task::none();
         };
         let solid = self.tabs[i].scene.models.solid_models[&handles[0]].clone();
-        let Some(aligned) = solid_model::by_matrix(&solid, (d * s.inverse()).to_cols_array())
+        let matrix = d * s.inverse();
+        let Some(aligned) = solid_model::by_matrix(&solid, matrix.to_cols_array())
         else {
             self.command_line
                 .push_error(crate::t!("3DALIGN: could not align the solid.").as_ref());
@@ -2280,15 +2289,13 @@ impl super::OpenCADStudio {
             return Task::none();
         }
         self.push_undo_snapshot(i, "3DALIGN");
-        self.tabs[i].scene.erase_entities(&handles);
-        let mut s3d = Solid3D::new();
-        s3d.wires = solid_model::edge_wires(&aligned);
-        let history = solid_history::brep_op(&aligned);
-        let h = self.add_solid_model(EntityType::Solid3D(s3d), aligned, history);
-        self.tabs[i].scene.session.deselect_all();
-        if !h.is_null() {
-            self.tabs[i].scene.select_entity(h, false);
-        }
+        // Moved in place, as 3DROTATE does.
+        self.tabs[i].scene.transform_entities(
+            &handles,
+            &crate::command::EntityTransform::Affine(document::types::Transform::from_matrix(
+                document::types::Matrix4 { m: matrix.transpose().to_cols_array_2d() },
+            )),
+        );
         self.tabs[i].dirty = true;
         self.refresh_properties();
         self.command_line.push_output(

@@ -1988,6 +1988,15 @@ impl OpenCADStudio {
             // SLICE and take X as an unknown option.
             || ((tokens[0].eq_ignore_ascii_case("SLICE") || tokens[0].eq_ignore_ascii_case("SL"))
                 && slice_line_form(&tokens[1..]))
+            // `3DROTATE [X|Y|Z] <angle>` turns the selected solid in one
+            // line; the interactive command would take X as its base point.
+            || ((tokens[0].eq_ignore_ascii_case("3DROTATE")
+                || tokens[0].eq_ignore_ascii_case("ROTATE3D"))
+                && rotate3d_line_form(&tokens[1..]))
+            // 3DALIGN takes all its points on one line; the bare verb only
+            // prints how to use it.
+            || tokens[0].eq_ignore_ascii_case("3DALIGN")
+            || tokens[0].eq_ignore_ascii_case("ALIGN3D")
         {
             return self.dispatch_command(cmd);
         }
@@ -3417,6 +3426,18 @@ fn drafting_aid_with_value<S: AsRef<str>>(tokens: &[S]) -> bool {
         && (value.eq_ignore_ascii_case("ON")
             || value.eq_ignore_ascii_case("OFF")
             || value.starts_with(|c: char| c.is_ascii_digit() || "+-.=".contains(c)))
+}
+
+/// Whether the words after 3DROTATE are its one-line form, an optional axis
+/// letter and an angle. Anything else answers the interactive prompts.
+fn rotate3d_line_form(words: &[&str]) -> bool {
+    let axis = |word: &str| matches!(word.to_ascii_uppercase().as_str(), "X" | "Y" | "Z");
+    let angle = |word: &str| crate::entities::common::parse_angle(word).is_some();
+    match words {
+        [only] => !axis(only) && angle(only),
+        [first, second] => axis(first) && angle(second),
+        _ => false,
+    }
 }
 
 /// Whether the words after SLICE are its world-plane form: an optional

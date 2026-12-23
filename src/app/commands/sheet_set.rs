@@ -546,6 +546,7 @@ fn write_new_sheet(w: &NewSheetWrite) -> Result<String, String> {
         Some((mut doc, name)) => {
             // The template keeps its identity; the sheet made from it is new.
             doc.header.fingerprint_guid = crate::scene::block_authoring::new_guid();
+            doc.header.code_page = crate::sys::new_drawing_code_page();
             scene.session.document = doc;
             name
         }

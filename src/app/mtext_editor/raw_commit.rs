@@ -299,7 +299,7 @@ impl crate::app::OpenCADStudio {
     /// stays on the saved entity. Returns whether the draft was saved; when
     /// it was not, the editor and its draft stay as they were, except that
     /// closing an empty new text discards it.
-    pub(super) fn commit_mtext_draft(&mut self, keep_open: bool) -> bool {
+    pub(in crate::app) fn commit_mtext_draft(&mut self, keep_open: bool) -> bool {
         if self.table_edit_ui.table_cell_editor.is_some() {
             return self.commit_table_cell_editor();
         }

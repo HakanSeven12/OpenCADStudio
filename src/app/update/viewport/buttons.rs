@@ -388,6 +388,15 @@ impl OpenCADStudio {
             }
         }
 
+        // Tab or Shift+Space lit a vertex: the click takes it, whatever grip
+        // is nearer the cursor.
+        if self.tabs[i].active_grip.is_none() {
+            if let Some(vertex) = self.lit_cycle_vertex(i) {
+                self.take_cycle_vertex(i, vertex, p_full);
+                return Task::none();
+            }
+        }
+
         if self.tabs[i].active_cmd.is_none()
             && self.tabs[i].active_grip.is_none()
             && !self.tabs[i].selected_grips.is_empty()
@@ -537,21 +546,7 @@ impl OpenCADStudio {
                         self.command_line
                             .push_info(crate::t!("Specify point or enter radius:").as_ref());
                     }
-                    self.tabs[i].active_grip = Some(edit);
-                    self.grip_edit.grip_ctrl_cycle = None;
-                    self.grip_edit.grip_engage_press = Some(p);
-                    self.grip_edit.grip_hover = None;
-                    self.grip_edit.grip_popup = None;
-                    self.tabs[i]
-                        .scene
-                        .selection
-                        .borrow_mut()
-                        .clear_left_selection_gesture();
-
-                    // A grip edit is not a CAD command, so explicitly seed the shared
-                    // dynamic-input fields for the newly engaged grip.
-                    self.sync_dyn_fields();
-
+                    self.engage_grip(i, edit, p);
                     return Task::none();
                 }
             }
@@ -574,6 +569,7 @@ impl OpenCADStudio {
                     .clear_left_selection_gesture();
                 let task = self.begin_plugin_grip_drag(i, &candidate);
                 self.grip_edit.grip_engage_press = Some(p_full);
+                self.grip_edit.grip_held = true;
                 self.sync_dyn_fields();
                 return task;
             }
@@ -1921,11 +1917,12 @@ impl OpenCADStudio {
                         return Task::none();
                     }
                     let shift = self.keys.shift_down;
+                    let refusal = self.entity_pick_refusal(i, handle);
                     let result = self.tabs[i].active_cmd.as_mut().map(|c| {
                         // Shift-swap state for TRIM/EXTEND (#336).
                         if let Some(c) = c.modifier_keys_mut() { c.set_shift(shift) }
                         if let Some(c) = c.entity_pick_options_mut() { c.set_entity_pick_direction(entity_pick_direction) }
-                        c.on_entity_pick(handle, entity_pick_point)
+                        refusal.unwrap_or_else(|| c.on_entity_pick(handle, entity_pick_point))
                     });
                     self.record_dimension_entity_points(i, None, handle, block_path);
                     // HATCHEDIT: after pick, inject hatch model data into the command.
@@ -1935,41 +1932,10 @@ impl OpenCADStudio {
                         .map(|c| c.name() == "HATCHEDIT")
                         .unwrap_or(false)
                     {
-                        if let Some(model) = self.tabs[i].scene.models.hatches.get(&handle).cloned() {
-                            let entity = self.tabs[i].scene.session.document.get_entity(handle);
-                            let annotative = entity.is_some_and(|entity| {
-                                crate::scene::annotative::is_annotative(
-                                    &self.tabs[i].scene.session.document,
-                                    entity,
-                                )
-                            });
-                            let (scale, angle) = match entity {
-                                Some(document::EntityType::Hatch(hatch)) => (
-                                    hatch.pattern_scale as f32,
-                                    hatch.pattern_angle.to_degrees() as f32,
-                                ),
-                                _ => (model.scale, model.angle_offset.to_degrees()),
-                            };
+                        if let Some(cmd) = self.hatchedit_on(i, handle) {
                             use crate::command::CadCommand;
-                            use crate::modules::draw::draw::hatchedit::HatcheditCommand;
-                            let current_color =
-                                self.tabs[i].scene.session.document.header.current_entity_color;
-                            let current_transparency =
-                                self.tabs[i].scene.session.document.current_entity_transparency();
-                            let current_origin = self.tabs[i].scene.session.document.hatch_origin();
-                            let cmd: Box<dyn CadCommand> = Box::new(
-                                HatcheditCommand::with_handle(
-                                    handle,
-                                    model.name.clone(),
-                                    scale,
-                                    angle,
-                                    annotative,
-                                )
-                                .with_appearance(entity, current_color, current_transparency)
-                                .with_origin(current_origin),
-                            );
                             self.command_line.push_info(&cmd.prompt());
-                            self.tabs[i].active_cmd = Some(cmd);
+                            self.tabs[i].active_cmd = Some(Box::new(cmd));
                         } else {
                             self.command_line
                                 .push_error(crate::t!("HATCHEDIT: not a hatch entity.").as_ref());

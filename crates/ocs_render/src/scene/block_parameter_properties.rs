@@ -275,6 +275,11 @@ pub fn properties(
     let source = baseline.unwrap_or(doc);
     let mut rows = Vec::new();
     for p in actions::all_parameters(source, definition) {
+        // A parameter the reference's visibility state hides is not one of
+        // its properties in that state (#4965).
+        if !instance::shown_in_state(doc, source, definition, insert, p.handle) {
+            continue;
+        }
         let Ok(fields) = descriptors(source, definition, &p) else {
             continue;
         };

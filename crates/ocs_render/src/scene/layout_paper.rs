@@ -718,6 +718,11 @@ impl Scene {
         if name != "Model" {
             Self::place_centred_window_sheet(layout);
         }
+        let layout = layout.handle;
+        if !ps.handle.is_null() {
+            let transparency = ocs_session::plot_transparency(&self.session.document, ps.handle);
+            self.session.set_plot_transparency(layout, transparency);
+        }
         // The sheet bounds derive from the paper size, scale and units just
         // written; drop the layout's cached copy so the next draw or plot
         // reads the new sheet instead of the one from before this change.

@@ -474,13 +474,16 @@ impl CadCommand for SketchCommand {
                 Some(CmdResult::NeedPoint)
             }
             InputStage::Increment => {
-                if let Some(value) = crate::entities::common::parse_typed_length(input) {
-                    if value > 0.0 {
+                match crate::entities::common::parse_typed_length(input) {
+                    Some(value) if value > 0.0 => {
                         self.increment = value.max(MIN_INCREMENT);
                         self.stage = InputStage::Drawing;
+                        Some(CmdResult::NeedPoint)
                     }
+                    _ => Some(CmdResult::ReportError(
+                        crate::t!("Requires a positive number.").into_owned(),
+                    )),
                 }
-                Some(CmdResult::NeedPoint)
             }
             InputStage::Tolerance => {
                 if let Ok(value) = crate::entities::entry::parse_entry(

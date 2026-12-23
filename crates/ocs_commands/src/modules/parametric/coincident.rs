@@ -335,6 +335,9 @@ impl crate::command::EntityPickOptions for CoincidentConstraintCommand {
     fn entity_pick_accepts_points(&self) -> bool {
         true
     }
+    fn typed_point_picks_entity(&self) -> bool {
+        matches!(self.step, Step::FirstObject)
+    }
     fn entity_pick_highlights_hover(&self) -> bool {
         true
     }

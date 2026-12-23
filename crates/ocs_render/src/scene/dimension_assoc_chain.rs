@@ -106,6 +106,16 @@ pub fn walk_chain(
     document: &Document,
     xrefs: &[Handle],
 ) -> Result<ReferenceChain, ChainError> {
+    walk_chain_in(document, xrefs, |handle| document.get_entity(handle))
+}
+
+/// [`walk_chain`] over the objects `entity` answers with, such as the ones
+/// an edit started from.
+pub fn walk_chain_in<'a>(
+    document: &'a Document,
+    xrefs: &[Handle],
+    entity: impl Fn(Handle) -> Option<&'a EntityType>,
+) -> Result<ReferenceChain, ChainError> {
     if xrefs.is_empty() {
         return Err(ChainError::Empty);
     }
@@ -117,9 +127,7 @@ pub fn walk_chain(
         if handle.is_null() {
             return Err(ChainError::Invalid);
         }
-        let node = document
-            .get_entity(handle)
-            .ok_or(ChainError::Missing(handle))?;
+        let node = entity(handle).ok_or(ChainError::Missing(handle))?;
         if owner.is_some_and(|owner| node.common().owner_handle != owner) {
             return Err(ChainError::Invalid);
         }
@@ -570,6 +578,44 @@ fn segment_index(reference: &AssocDimensionReference) -> Option<usize> {
     usize::try_from(marker).ok()
 }
 
+/// A reference to a polyline edge after the first, by its end.
+fn names_a_later_edge(reference: &AssocDimensionReference) -> bool {
+    matches!(reference.osnap_type, osnap::END | osnap::START_POINT)
+        && reference.main_subent_type == 2
+        && reference.main_gs_marker > 1
+}
+
+/// The end of the polyline edge `reference` names, in the polyline's own
+/// coordinates, and the number of edges. `None` for any other reference.
+pub fn later_edge_end(
+    entity: &EntityType,
+    reference: &AssocDimensionReference,
+) -> Option<(Vector3, usize)> {
+    if !names_a_later_edge(reference) {
+        return None;
+    }
+    let planar = entity_curve(entity)?;
+    if !matches!(planar.curve, KernelCurve::Polyline(_)) {
+        return None;
+    }
+    let ends = edge_ends(&planar.curve, segment_index(reference)?)?;
+    let end = match reference.osnap_distance {
+        v if v.abs() < 1e-9 => ends[0],
+        v if (v - 1.0).abs() < 1e-9 => ends[1],
+        _ => return None,
+    };
+    Some((lift(&planar.plane, end), planar.curve.segments().len()))
+}
+
+/// Where the edge starts and ends along the polyline.
+fn edge_ends(curve: &KernelCurve, segment: usize) -> Option<[[f64; 2]; 2]> {
+    let segments = curve.segments();
+    let piece = segments.get(segment)?;
+    let ends = [piece.point_at(0.0), piece.point_at(1.0)];
+    // A clockwise arc piece runs from the segment's end back to its start.
+    Some(if curve.segment_reversed(segment) { [ends[1], ends[0]] } else { ends })
+}
+
 fn imported_endpoint(
     entity: &EntityType,
     reference: &AssocDimensionReference,
@@ -584,23 +630,26 @@ fn imported_endpoint(
     let point = match &planar.curve {
         KernelCurve::Polyline(_) => {
             let segment = segment_index(reference)?;
-            // A clockwise arc piece runs from the segment's end back to its
-            // start.
-            let along = if planar.curve.segment_reversed(segment) {
-                1.0 - t
-            } else {
-                t
-            };
             let point = lift(
                 &planar.plane,
-                planar.curve.segments().get(segment)?.point_at(along),
+                edge_ends(&planar.curve, segment)?[usize::from(t > 0.5)],
             );
             // Exporters can leave stale GS markers after editing a polyline.
             // Beyond the unambiguous first-edge convention, require a real
             // stored snap point to validate this imported endpoint. Zero and
-            // 2e50 sentinel points do not establish feature identity.
-            if segment > 0 && !hint.is_some_and(|hint| distance_squared(point, hint) < 1e-10) {
-                return None;
+            // 2e50 sentinel points do not establish feature identity. A stored
+            // point on another vertex shows a stale marker; one on no vertex
+            // is where this vertex was before it moved.
+            let at = |other: Vector3| hint.is_some_and(|hint| distance_squared(other, hint) < 1e-10);
+            if segment > 0 && !at(point) {
+                let real = reference.osnap_point != Vector3::ZERO && hint.is_some();
+                let elsewhere = (0..planar.curve.segments().len())
+                    .filter_map(|other| edge_ends(&planar.curve, other))
+                    .flatten()
+                    .any(|end| at(lift(&planar.plane, end)));
+                if !real || elsewhere {
+                    return None;
+                }
             }
             point
         }

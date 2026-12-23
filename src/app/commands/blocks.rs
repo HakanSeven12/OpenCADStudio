@@ -2596,7 +2596,7 @@ fn start_xbind_any_case(app: &mut OpenCADStudio, command_text: &str, i: usize) -
                 app.command_line
                     .push_output(crate::tf!("  {}", entry.name).as_ref());
             }
-            app.command_line.push_info(
+            app.command_line.push_error(
                 crate::t!(
                     "Usage: XBIND <reference> <layer|block|ltype|style|dimstyle> <name> …"
                 )
@@ -2756,6 +2756,51 @@ mod tests {
                 .map(|active| active.name()),
             Some("NCOPY")
         );
+    }
+
+    // Words after -WBLOCK answer its prompts, whatever FILEDIA says: the file
+    // name, then what to write.
+    #[test]
+    fn wblock_on_one_line_writes_the_block_to_the_named_file() {
+        let folder = std::env::temp_dir().join(format!("ocs-wblock-line-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("chair.dwg");
+        let mut app = fresh_app();
+        for line in [
+            "LINE 0,0 10,0".to_string(),
+            "-BLOCK CHAIR 0,0 ALL \"\"".to_string(),
+            format!("-WBLOCK \"{}\" CHAIR", path.display()),
+        ] {
+            let request = serde_json::json!({ "op": "run", "cmd": line }).to_string();
+            let reply = app.automation_op(&request);
+            assert_eq!(reply["ok"], true, "{line}: {reply}");
+        }
+        assert!(path.exists());
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    // MINSERT on one line: scale and rotation, then rows and columns.
+    #[test]
+    fn minsert_on_one_line_places_the_whole_array() {
+        let mut app = fresh_app();
+        for line in ["LINE 0,0 10,0", "-BLOCK B 0,0 ALL \"\"", "MINSERT B 50,0 1 1 0 2 3 20 30"] {
+            let _ = app.run_command_line(line);
+        }
+        let i = app.active_tab;
+        assert!(app.tabs[i].active_cmd.is_none());
+        let array = app.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .filter_map(|e| match e {
+                document::EntityType::Insert(ins) if ins.is_minsert() => Some(ins),
+                _ => None,
+            })
+            .next()
+            .expect("an array of references");
+        assert_eq!((array.row_count, array.column_count), (2, 3));
+        assert_eq!((array.row_spacing, array.column_spacing), (20.0, 30.0));
     }
 
     // The Write Block dialog prints coordinates the way the drawing prints

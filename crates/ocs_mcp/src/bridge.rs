@@ -15,7 +15,7 @@ use crate::catalog::READ_OPS;
 use crate::config::McpConfig;
 use crate::mcp_managed::Mode;
 use crate::error::CallError;
-use crate::mcp_ops::{batch_bindings, validate_execute_request};
+use crate::mcp_ops::{batch_bindings, evaluate_assertion, validate_execute_request};
 use crate::protocol::with_bridge_identity;
 use crate::tools::compact_state;
 use crate::platform::private_descriptor;
@@ -69,6 +69,34 @@ impl BridgeTransport for TcpBridge {
     }
 }
 pub(crate) const MAX_REQUEST: usize = 1_048_576;
+/// The editor did not answer within the read timeout: it is still running
+/// this request or one queued before it (#5643). Not a dead connection.
+pub(crate) const REPLY_TIMEOUT: &str = "The editor is still busy with a request";
+
+/// Whether `error` is the [`REPLY_TIMEOUT`] of a busy editor.
+pub(crate) fn is_reply_timeout(error: &CallError) -> bool {
+    matches!(error, CallError::Infra(message) if message == REPLY_TIMEOUT)
+}
+
+/// What a request the editor has not answered yet reports: a request with an
+/// id is running and can be polled; anything else is told to retry.
+fn busy_reply(request_id: Option<&Value>) -> Value {
+    match request_id.and_then(Value::as_str) {
+        Some(id) => json!({
+            "ok": true,
+            "status": "running",
+            "request_id": id,
+            "note": "The editor is still running a request; poll ocs_read operation with this request_id",
+        }),
+        None => json!({
+            "ok": false,
+            "status": "failed",
+            "code": "editor_busy",
+            "error": "The editor is still running another request; retry when it finishes",
+        }),
+    }
+}
+
 pub(crate) const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 
 
@@ -126,6 +154,20 @@ pub(crate) struct BatchExecution {
     pub(crate) changes: Vec<Value>,
     pub(crate) state: Option<Value>,
     pub(crate) terminal: Option<Value>,
+    /// Run the steps inside one held GUI transaction (batch `atomic: true`).
+    pub(crate) atomic: bool,
+    /// The transaction id (the tx_begin request id) for an atomic batch.
+    pub(crate) tx_id: Option<String>,
+    /// The GUI transaction is currently open for this batch.
+    pub(crate) tx_open: bool,
+    /// The GUI transaction was rolled back after a failure.
+    pub(crate) rolled_back: bool,
+    pub(crate) require_checked: bool,
+    pub(crate) expect_checked: bool,
+    /// Failure detail (`code`/`error`/`assertions`/...) merged into results.
+    pub(crate) failure: Option<Value>,
+    /// The tx_commit result object, once committed.
+    pub(crate) tx_commit_result: Option<Value>,
 }
 
 
@@ -181,7 +223,16 @@ fn read_reply_line(reader: &mut BufReader<TcpStream>) -> Result<String, CallErro
     use std::io::BufRead as _;
     let mut bytes: Vec<u8> = Vec::new();
     loop {
-        let available = reader.fill_buf().map_err(CallError::infra)?;
+        let available = reader.fill_buf().map_err(|error| {
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+            ) {
+                CallError::infra(REPLY_TIMEOUT)
+            } else {
+                CallError::infra(error)
+            }
+        })?;
         if available.is_empty() {
             break;
         }
@@ -313,9 +364,24 @@ pub(crate) fn descriptors() -> Result<Vec<(Descriptor, Value)>, String> {
         let state = match cached {
             Some(state) => state,
             None => {
-                let Ok(state) = exchange(&descriptor, json!({"op":"hello"}), Duration::from_secs(1))
-                else {
-                    continue;
+                let state = match exchange(&descriptor, json!({"op":"hello"}), Duration::from_secs(1))
+                {
+                    Ok(state) => state,
+                    // A busy editor still holds the session: list it with
+                    // what it last answered (#5643).
+                    Err(error) if is_reply_timeout(&error) => {
+                        let last = probe_cache()
+                            .lock()
+                            .unwrap()
+                            .get(path)
+                            .map(|probe| probe.state.clone());
+                        let mut state = last.unwrap_or_else(
+                            || json!({"ok": true, "session_id": descriptor.session_id}),
+                        );
+                        state["busy"] = json!(true);
+                        state
+                    }
+                    Err(_) => continue,
                 };
                 probe_cache().lock().unwrap().insert(
                     path.clone(),
@@ -564,6 +630,40 @@ impl GuiClient {
         }
     }
 
+    /// Poll the running step of this client's batch `id` once, so a read of
+    /// the batch (`batch_result`, `operation` with the batch id) shows where
+    /// it stands instead of what it last saw (#5643). The batch is not
+    /// advanced: sending the batch request again resumes it.
+    pub(crate) fn refresh_batch_step(
+        &mut self,
+        client: &str,
+        id: &str,
+        pump: &mut CancelPump,
+        mcp_id: Option<&Value>,
+    ) {
+        let Some(index) = self
+            .batches
+            .iter()
+            .position(|batch| batch.id == id && batch.client == client && batch.terminal.is_none())
+        else {
+            return;
+        };
+        let Some(step_id) = self.batches[index].active.clone() else {
+            return;
+        };
+        let poll = json!({"op":"operation","request_id":step_id});
+        let Ok(mut response) = self.request(poll, 0.0, pump, mcp_id) else {
+            return;
+        };
+        let batch = &mut self.batches[index];
+        if let Some(object) = response.as_object_mut() {
+            object.remove("state");
+            object.insert("step".into(), Value::from(batch.next));
+            object.insert("op".into(), batch.steps[batch.next]["op"].clone());
+        }
+        batch.pending = Some(response);
+    }
+
     /// Managed mode (`crate::mcp_managed`): check a request an agent sent and
     /// rewrite its file fields before the editor sees it. Outside managed
     /// mode nothing changes.
@@ -637,6 +737,12 @@ impl GuiClient {
             })();
             match outcome {
                 Ok(value) => return Ok(value),
+                // The request reached a busy editor: sending it again would
+                // only queue it a second time behind itself.
+                Err(error) if is_reply_timeout(&error) => {
+                    self.conn = None;
+                    return Err(error);
+                }
                 Err(error @ CallError::Infra(_)) => {
                     self.conn = None;
                     last_error = Some(error);
@@ -722,8 +828,19 @@ impl GuiClient {
                 }
             }
         }
-        let mut response =
-            self.exchange_persistent(Value::Object(object), Duration::from_secs(15))?;
+        let deadline = Instant::now() + wait_deadline(&op, wait_seconds);
+        // The editor answers once it has run the request, so a long one holds
+        // the reply: wait for it as long as the caller asked (at least 15 s,
+        // at most the 60 s cap), then report it running (#5643).
+        let first_wait = wait_deadline(&op, wait_seconds)
+            .clamp(Duration::from_secs(15), Duration::from_secs(60));
+        let mut response = match self.exchange_persistent(Value::Object(object), first_wait) {
+            Err(error) if is_reply_timeout(&error) => busy_reply(request_id.as_ref()),
+            other => other?,
+        };
+        if response["code"].as_str() == Some("response_timeout") {
+            response = busy_reply(request_id.as_ref());
+        }
         let gui_id = request_id
             .as_ref()
             .and_then(Value::as_str)
@@ -736,7 +853,6 @@ impl GuiClient {
             self.inflight.insert(key.clone(), gui.clone());
         }
         let interactive = matches!(op.as_str(), "user_select" | "getpoint");
-        let deadline = Instant::now() + wait_deadline(&op, wait_seconds);
         while matches!(response["status"].as_str(), Some("accepted" | "running"))
             && Instant::now() < deadline
         {
@@ -753,10 +869,16 @@ impl GuiClient {
                 }
                 PumpEvent::Quiet => {}
             }
-            response = self.exchange_persistent(
+            let remaining = deadline
+                .saturating_duration_since(Instant::now())
+                .max(Duration::from_secs(1));
+            response = match self.exchange_persistent(
                 json!({"op":"operation","request_id":request_id}),
-                Duration::from_secs(15),
-            )?;
+                remaining,
+            ) {
+                Err(error) if is_reply_timeout(&error) => busy_reply(Some(&request_id)),
+                other => other?,
+            };
         }
         let terminal = !matches!(response["status"].as_str(), Some("accepted" | "running"));
         if terminal {
@@ -793,6 +915,196 @@ impl GuiClient {
             self.state = response.clone();
         }
         Ok(response)
+    }
+
+    /// Best-effort rollback of the batch's held transaction. Returns whether
+    /// the editor confirmed the rollback, and the refusal/error otherwise.
+    fn attempt_tx_rollback(
+        &mut self,
+        batch: &BatchExecution,
+        wait_seconds: f64,
+        pump: &mut CancelPump,
+        mcp_id: Option<&Value>,
+    ) -> (bool, Option<String>) {
+        let Some(tx_id) = batch.tx_id.as_deref() else {
+            return (false, Some("atomic batch has no transaction id".into()));
+        };
+        let request = tx_control_request(
+            "tx_rollback",
+            tx_id,
+            format!("{tx_id}-rollback"),
+            None,
+            batch_document_id(batch),
+        );
+        match self.request(request, wait_seconds, pump, mcp_id) {
+            Ok(response) if response["ok"] == true => (true, None),
+            Ok(response) => (
+                false,
+                Some(
+                    response["error"]
+                        .as_str()
+                        .map(str::to_string)
+                        .or_else(|| response["code"].as_str().map(str::to_string))
+                        .unwrap_or_else(|| "transaction rollback was refused".into()),
+                ),
+            ),
+            Err(error) => (false, Some(error.message().to_string())),
+        }
+    }
+
+    /// Roll back the batch's transaction (when open) and record the outcome.
+    fn rollback_and_mark(
+        &mut self,
+        batch: &mut BatchExecution,
+        wait_seconds: f64,
+        pump: &mut CancelPump,
+        mcp_id: Option<&Value>,
+    ) -> (bool, Option<String>) {
+        if !batch.tx_open {
+            return (false, None);
+        }
+        let (rolled_back, error) =
+            self.attempt_tx_rollback(batch, wait_seconds, pump, mcp_id);
+        batch.tx_open = false;
+        if rolled_back {
+            batch.rolled_back = true;
+        }
+        (rolled_back, error)
+    }
+
+    /// Cancellation of an atomic batch: roll the transaction back and build
+    /// the (retained) terminal result the caller caches before reporting the
+    /// cancel, so a retry with the same request_id never replays the steps
+    /// against a rolled-back transaction.
+    fn mark_atomic_cancel(
+        &mut self,
+        batch: &mut BatchExecution,
+        wait_seconds: f64,
+        pump: &mut CancelPump,
+        mcp_id: Option<&Value>,
+    ) -> Value {
+        let (rolled_back, rollback_error) =
+            self.rollback_and_mark(batch, wait_seconds, pump, mcp_id);
+        let mut failure = json!({
+            "code": "cancelled",
+            "error": if rolled_back {
+                "Batch cancelled; the transaction was rolled back"
+            } else {
+                "Batch cancelled; the transaction could not be rolled back"
+            },
+        });
+        if let Some(error) = rollback_error {
+            failure["rollback_error"] = json!(error);
+        }
+        batch.failure = Some(failure);
+        batch_result(batch, "cancelled", false)
+    }
+
+    /// Evaluate `require`/`expect`/step assertions. An assertion with a
+    /// `check` runs that read request (managed-mode guarded, like a step);
+    /// without one it tests `step_response`. A failed or refused check fails
+    /// its assertion. Only a client cancellation propagates as an error.
+    #[allow(clippy::too_many_arguments)]
+    fn run_assertions(
+        &mut self,
+        mode: &Mode,
+        batch: &BatchExecution,
+        assertions: &[Value],
+        context: &str,
+        step: Option<usize>,
+        step_response: Option<&Value>,
+        wait_seconds: f64,
+        pump: &mut CancelPump,
+        mcp_id: Option<&Value>,
+    ) -> Result<(Vec<Value>, bool), CallError> {
+        let mut details = Vec::new();
+        for (index, assertion) in assertions.iter().enumerate() {
+            let check = assertion.get("check");
+            let check_op = check.and_then(|request| request["op"].as_str());
+            let (target, dispatch_error) = if let Some(check_request) = check {
+                let response = match check_request.as_object().cloned() {
+                    Some(mut object) => {
+                        for key in [
+                            "request_id",
+                            "client_id",
+                            "revision",
+                            "geometry_revision",
+                            "camera_revision",
+                            "selection",
+                            "bindings",
+                            "expect",
+                        ] {
+                            object.remove(key);
+                        }
+                        if !object.contains_key("document_id") {
+                            if let Some(document_id) = batch_document_id(batch) {
+                                object.insert("document_id".into(), document_id);
+                            }
+                        }
+                        if check_op == Some("hatch_patterns") {
+                            Ok(hatch_patterns_catalog_response(&Value::Object(object)))
+                        } else {
+                            match self.guard(mode, &mut object, pump) {
+                                Ok(()) => self.request(
+                                    Value::Object(object),
+                                    wait_seconds,
+                                    pump,
+                                    mcp_id,
+                                ),
+                                Err(error) => Ok(json!({
+                                    "ok": false, "code": "managed_mode", "error": error.message()
+                                })),
+                            }
+                        }
+                    }
+                    None => Ok(json!({
+                        "ok": false, "error": "check must be a request object"
+                    })),
+                };
+                let response = match response {
+                    Ok(response) => response,
+                    Err(CallError::Cancelled) => return Err(CallError::Cancelled),
+                    Err(error) => json!({"ok": false, "error": error.message()}),
+                };
+                let error = (response["ok"] != true).then(|| {
+                    response["error"]
+                        .as_str()
+                        .map(str::to_string)
+                        .or_else(|| response["code"].as_str().map(str::to_string))
+                        .unwrap_or_else(|| "check request failed".into())
+                });
+                // Steps are compacted the same way (state/changes kept out).
+                let mut target = response;
+                if let Some(object) = target.as_object_mut() {
+                    object.remove("state");
+                    object.remove("changes");
+                }
+                (Some(target), error)
+            } else {
+                (step_response.cloned(), None)
+            };
+            let mut detail = match &target {
+                Some(target) => evaluate_assertion(assertion, target),
+                None => json!({"ok": false, "path": assertion["path"].as_str().unwrap_or(""), "exists": false, "actual": null, "error": "assertion has no check request or step response"}),
+            };
+            if let Some(error) = dispatch_error {
+                detail["ok"] = json!(false);
+                detail["error"] = json!(error);
+            }
+            detail["index"] = json!(index);
+            detail["context"] = json!(context);
+            if let Some(step) = step {
+                detail["step"] = json!(step);
+            }
+            if let Some(check_op) = check_op {
+                detail["check_op"] = json!(check_op);
+            }
+            details.push(detail);
+        }
+        let satisfied = details
+            .iter()
+            .all(|detail| detail["ok"].as_bool() == Some(true));
+        Ok((details, satisfied))
     }
 
     pub(crate) fn execute_batch(
@@ -832,6 +1144,12 @@ impl GuiClient {
                 .as_array()
                 .cloned()
                 .ok_or_else(|| "batch requires a steps array".to_string())?;
+            let atomic = request["atomic"].as_bool() == Some(true);
+            let tx_id = if atomic {
+                Some(format!("batch-tx-{}", random_id()?))
+            } else {
+                None
+            };
             BatchExecution {
                 id,
                 client: client.to_string(),
@@ -844,6 +1162,14 @@ impl GuiClient {
                 changes: Vec::new(),
                 state: None,
                 terminal: None,
+                atomic,
+                tx_id,
+                tx_open: false,
+                rolled_back: false,
+                require_checked: false,
+                expect_checked: false,
+                failure: None,
+                tx_commit_result: None,
             }
         };
 
@@ -852,14 +1178,233 @@ impl GuiClient {
             return Ok(result);
         }
 
+        // Preconditions first: a failed `require` runs nothing and opens no
+        // transaction. A failed `tx_begin` forgets the batch (nothing was
+        // retained), so the same request_id may retry it once the editor is
+        // free.
+        if batch.atomic && !batch.require_checked {
+            batch.require_checked = true;
+            let assertions = batch.request["require"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            if !assertions.is_empty() {
+                let (details, satisfied) = self.run_assertions(
+                    mode,
+                    &batch,
+                    &assertions,
+                    "require",
+                    None,
+                    None,
+                    wait_seconds,
+                    pump,
+                    mcp_id,
+                )?;
+                if !satisfied {
+                    batch.failure = Some(json!({
+                        "code": "assertion_failed",
+                        "error": "Batch precondition (require) failed; nothing ran",
+                        "assertions": details,
+                    }));
+                    let result = batch_result(&batch, "failed", false);
+                    batch.terminal = Some(result.clone());
+                    self.batches.push_back(batch);
+                    trim_batches(&mut self.batches);
+                    return Ok(result);
+                }
+            }
+        }
+        if batch.atomic && !batch.tx_open {
+            let tx_id = match &batch.tx_id {
+                Some(tx_id) => tx_id.clone(),
+                None => {
+                    let generated = format!("batch-tx-{}", random_id()?);
+                    batch.tx_id = Some(generated.clone());
+                    generated
+                }
+            };
+            let label = batch.request["label"].as_str().map(str::to_string);
+            let begin = tx_control_request(
+                "tx_begin",
+                &tx_id,
+                tx_id.clone(),
+                label.as_deref(),
+                batch_document_id(&batch),
+            );
+            match self.request(begin, wait_seconds, pump, mcp_id) {
+                Ok(response) if response["ok"] == true => {
+                    batch.tx_open = true;
+                    if let Some(state) = response.get("state") {
+                        batch.state = Some(state.clone());
+                    }
+                }
+                Ok(response) => {
+                    batch.failure = Some(json!({
+                        "code": response["code"].clone(),
+                        "error": response["error"].clone(),
+                    }));
+                    return Ok(batch_result(&batch, "failed", false));
+                }
+                Err(error) => return Err(error),
+            }
+        }
+
         let deadline = Instant::now() + Duration::from_secs_f64(wait_seconds.clamp(0.0, 60.0));
         let mut attempted = false;
         loop {
             if batch.next == batch.steps.len() {
+                // Batch-level postconditions gate completion (and the commit).
+                if !batch.expect_checked {
+                    batch.expect_checked = true;
+                    let assertions = batch.request["expect"]
+                        .as_array()
+                        .cloned()
+                        .unwrap_or_default();
+                    if !assertions.is_empty() {
+                        let remaining = deadline
+                            .saturating_duration_since(Instant::now())
+                            .as_secs_f64();
+                        let outcome = self.run_assertions(
+                            mode,
+                            &batch,
+                            &assertions,
+                            "expect",
+                            None,
+                            None,
+                            remaining,
+                            pump,
+                            mcp_id,
+                        );
+                        match outcome {
+                            Ok((_, true)) => {}
+                            Ok((details, false)) => {
+                                let (rolled_back, rollback_error) = if batch.atomic {
+                                    self.rollback_and_mark(&mut batch, remaining, pump, mcp_id)
+                                } else {
+                                    (false, None)
+                                };
+                                let mut failure = json!({
+                                    "code": "assertion_failed",
+                                    "error": if batch.atomic && !rolled_back {
+                                        "Batch expectation (expect) failed; the transaction could not be rolled back"
+                                    } else if batch.atomic {
+                                        "Batch expectation (expect) failed; rolled back"
+                                    } else {
+                                        "Batch expectation (expect) failed"
+                                    },
+                                    "assertions": details,
+                                });
+                                if let Some(error) = rollback_error {
+                                    failure["rollback_error"] = json!(error);
+                                }
+                                batch.failure = Some(failure);
+                                let result = batch_result(&batch, "failed", false);
+                                batch.terminal = Some(result.clone());
+                                self.batches.push_back(batch);
+                                trim_batches(&mut self.batches);
+                                return Ok(result);
+                            }
+                            Err(CallError::Cancelled) => {
+                                if batch.atomic && batch.tx_open {
+                                    let result = self.mark_atomic_cancel(
+                                        &mut batch, remaining, pump, mcp_id,
+                                    );
+                                    batch.terminal = Some(result);
+                                    self.batches.push_back(batch);
+                                    trim_batches(&mut self.batches);
+                                }
+                                return Err(CallError::Cancelled);
+                            }
+                            Err(error) => {
+                                self.batches.push_back(batch);
+                                trim_batches(&mut self.batches);
+                                return Err(error);
+                            }
+                        }
+                    }
+                }
                 let waiting = batch
                     .state
                     .as_ref()
                     .is_some_and(|state| !state["command"].is_null());
+                if batch.atomic && batch.tx_open {
+                    let remaining = deadline
+                        .saturating_duration_since(Instant::now())
+                        .as_secs_f64();
+                    if waiting {
+                        // A command still waiting for input never finished:
+                        // an atomic batch that did not complete rolls back.
+                        let (_, rollback_error) =
+                            self.rollback_and_mark(&mut batch, remaining, pump, mcp_id);
+                        let mut failure = json!({
+                            "code": "atomic_waiting_input",
+                            "error": "Batch ended with a command waiting for input; the transaction was rolled back",
+                        });
+                        if let Some(error) = rollback_error {
+                            failure["rollback_error"] = json!(error);
+                        }
+                        batch.failure = Some(failure);
+                        let result = batch_result(&batch, "failed", false);
+                        batch.terminal = Some(result.clone());
+                        self.batches.push_back(batch);
+                        trim_batches(&mut self.batches);
+                        return Ok(result);
+                    }
+                    let tx_id = batch
+                        .tx_id
+                        .clone()
+                        .expect("atomic batch has a transaction id");
+                    let commit = tx_control_request(
+                        "tx_commit",
+                        &tx_id,
+                        format!("{tx_id}-commit"),
+                        None,
+                        batch_document_id(&batch),
+                    );
+                    match self.request(commit, remaining, pump, mcp_id) {
+                        Ok(response) if response["ok"] == true => {
+                            batch.tx_open = false;
+                            batch.tx_commit_result = Some(response["result"].clone());
+                            if let Some(state) = response.get("state") {
+                                batch.state = Some(state.clone());
+                            }
+                        }
+                        Ok(response) => {
+                            let (_, rollback_error) =
+                                self.rollback_and_mark(&mut batch, remaining, pump, mcp_id);
+                            let mut failure = json!({
+                                "code": if response["code"].is_null() {
+                                    json!("tx_commit_failed")
+                                } else {
+                                    response["code"].clone()
+                                },
+                                "error": if response["error"].is_null() {
+                                    json!("The atomic transaction could not be committed; rolled back")
+                                } else {
+                                    response["error"].clone()
+                                },
+                            });
+                            if let Some(error) = rollback_error {
+                                failure["rollback_error"] = json!(error);
+                            }
+                            batch.failure = Some(failure);
+                            let result = batch_result(&batch, "failed", false);
+                            batch.terminal = Some(result.clone());
+                            self.batches.push_back(batch);
+                            trim_batches(&mut self.batches);
+                            return Ok(result);
+                        }
+                        Err(error) => {
+                            // Outcome uncertain (including a client cancel
+                            // after the commit was sent): keep the batch
+                            // resumable so the commit is replayed with the
+                            // same request id instead of guessed at.
+                            self.batches.push_back(batch);
+                            trim_batches(&mut self.batches);
+                            return Err(error);
+                        }
+                    }
+                }
                 let result = batch_result(
                     &batch,
                     if waiting {
@@ -888,6 +1433,19 @@ impl GuiClient {
                 pump.wait_line(Duration::ZERO, mcp_id.map(mcp_key).as_deref())
             {
                 self.dismiss(batch.active.as_deref());
+                if batch.atomic && batch.tx_open {
+                    let result = self.mark_atomic_cancel(
+                        &mut batch,
+                        deadline
+                            .saturating_duration_since(Instant::now())
+                            .as_secs_f64(),
+                        pump,
+                        mcp_id,
+                    );
+                    batch.terminal = Some(result);
+                    self.batches.push_back(batch);
+                    trim_batches(&mut self.batches);
+                }
                 return Err(CallError::Cancelled);
             }
             let step_id = batch
@@ -963,8 +1521,24 @@ impl GuiClient {
             let response = match response {
                 Ok(response) => response,
                 // Cancelled abandons the batch outright: resuming would
-                // re-poll a dismissed step.
-                Err(CallError::Cancelled) => return Err(CallError::Cancelled),
+                // re-poll a dismissed step. An atomic batch first rolls its
+                // transaction back and caches that terminal result.
+                Err(CallError::Cancelled) => {
+                    if batch.atomic && batch.tx_open {
+                        let result = self.mark_atomic_cancel(
+                            &mut batch,
+                            deadline
+                                .saturating_duration_since(Instant::now())
+                                .as_secs_f64(),
+                            pump,
+                            mcp_id,
+                        );
+                        batch.terminal = Some(result);
+                        self.batches.push_back(batch);
+                        trim_batches(&mut self.batches);
+                    }
+                    return Err(CallError::Cancelled);
+                }
                 Err(error) => {
                     batch.active = Some(step_id);
                     self.batches.push_back(batch);
@@ -1020,12 +1594,52 @@ impl GuiClient {
             // Nothing ran: forget the batch so the same request_id can retry
             // against the state this reply just refreshed (#2488).
             if stale_before_first_step(&batch, &response) {
+                if batch.atomic && batch.tx_open {
+                    let (_, rollback_error) = self.rollback_and_mark(
+                        &mut batch,
+                        deadline
+                            .saturating_duration_since(Instant::now())
+                            .as_secs_f64(),
+                        pump,
+                        mcp_id,
+                    );
+                    let mut failure = json!({
+                        "code": "stale_state",
+                        "error": response["error"].clone(),
+                    });
+                    if let Some(error) = rollback_error {
+                        failure["rollback_error"] = json!(error);
+                    }
+                    batch.failure = Some(failure);
+                }
                 return Ok(batch_result(&batch, "failed", false));
             }
 
             if response["ok"].as_bool() == Some(false)
                 || matches!(response["status"].as_str(), Some("failed" | "cancelled"))
             {
+                if batch.atomic && batch.tx_open {
+                    let (_, rollback_error) = self.rollback_and_mark(
+                        &mut batch,
+                        deadline
+                            .saturating_duration_since(Instant::now())
+                            .as_secs_f64(),
+                        pump,
+                        mcp_id,
+                    );
+                    let mut failure = json!({
+                        "code": if response["code"].is_null() {
+                            json!("batch_step_failed")
+                        } else {
+                            response["code"].clone()
+                        },
+                        "error": response["error"].clone(),
+                    });
+                    if let Some(error) = rollback_error {
+                        failure["rollback_error"] = json!(error);
+                    }
+                    batch.failure = Some(failure);
+                }
                 let result = batch_result(
                     &batch,
                     response["status"].as_str().unwrap_or("failed"),
@@ -1043,11 +1657,104 @@ impl GuiClient {
                     .and_then(|step| step["op"].as_str())
                     .is_none_or(|op| !matches!(op, "input" | "cancel"))
             {
+                if batch.atomic && batch.tx_open {
+                    let (_, rollback_error) = self.rollback_and_mark(
+                        &mut batch,
+                        deadline
+                            .saturating_duration_since(Instant::now())
+                            .as_secs_f64(),
+                        pump,
+                        mcp_id,
+                    );
+                    let mut failure = json!({
+                        "code": "atomic_waiting_input",
+                        "error": "Step left a command waiting for input in an atomic batch; the transaction was rolled back",
+                    });
+                    if let Some(error) = rollback_error {
+                        failure["rollback_error"] = json!(error);
+                    }
+                    batch.failure = Some(failure);
+                    let result = batch_result(&batch, "failed", false);
+                    batch.terminal = Some(result.clone());
+                    self.batches.push_back(batch);
+                    trim_batches(&mut self.batches);
+                    return Ok(result);
+                }
                 let result = batch_result(&batch, "waiting_input", true);
                 batch.terminal = Some(result.clone());
                 self.batches.push_back(batch);
                 trim_batches(&mut self.batches);
                 return Ok(result);
+            }
+            // A step's own expectations gate the batch before the next step:
+            // without a check they test the step result just recorded.
+            let step_index = batch.next - 1;
+            let expectations = batch.steps[step_index]["expect"]
+                .as_array()
+                .cloned()
+                .filter(|expectations| !expectations.is_empty());
+            if let Some(expectations) = expectations {
+                let step_response = batch.results.last().cloned();
+                let remaining = deadline
+                    .saturating_duration_since(Instant::now())
+                    .as_secs_f64();
+                let outcome = self.run_assertions(
+                    mode,
+                    &batch,
+                    &expectations,
+                    "step",
+                    Some(step_index),
+                    step_response.as_ref(),
+                    remaining,
+                    pump,
+                    mcp_id,
+                );
+                match outcome {
+                    Ok((_, true)) => {}
+                    Ok((details, false)) => {
+                        let (rolled_back, rollback_error) = if batch.atomic {
+                            self.rollback_and_mark(&mut batch, remaining, pump, mcp_id)
+                        } else {
+                            (false, None)
+                        };
+                        let mut failure = json!({
+                            "code": "assertion_failed",
+                            "error": if batch.atomic && !rolled_back {
+                                format!("Batch step {step_index} expectation failed; the transaction could not be rolled back")
+                            } else if batch.atomic {
+                                format!("Batch step {step_index} expectation failed; rolled back")
+                            } else {
+                                format!("Batch step {step_index} expectation failed")
+                            },
+                            "step": step_index,
+                            "assertions": details,
+                        });
+                        if let Some(error) = rollback_error {
+                            failure["rollback_error"] = json!(error);
+                        }
+                        batch.failure = Some(failure);
+                        let result = batch_result(&batch, "failed", false);
+                        batch.terminal = Some(result.clone());
+                        self.batches.push_back(batch);
+                        trim_batches(&mut self.batches);
+                        return Ok(result);
+                    }
+                    Err(CallError::Cancelled) => {
+                        if batch.atomic && batch.tx_open {
+                            let result =
+                                self.mark_atomic_cancel(&mut batch, remaining, pump, mcp_id);
+                            batch.terminal = Some(result);
+                            self.batches.push_back(batch);
+                            trim_batches(&mut self.batches);
+                        }
+                        return Err(CallError::Cancelled);
+                    }
+                    Err(error) => {
+                        self.batches.push_back(batch);
+                        trim_batches(&mut self.batches);
+                        return Err(error);
+                    }
+                }
             }
         }
     }
@@ -1066,8 +1773,7 @@ pub(crate) fn stale_before_first_step(batch: &BatchExecution, response: &Value) 
 /// client whose editor no longer answers is dropped: its descriptor may
 /// point at a dead port (or a restarted editor on a new one), and the
 /// next use reconnects through discovery, which re-probes live sessions.
-/// A merely busy editor can lose this race too — reconnecting is cheap
-/// and re-fetches state at connect, so correctness is preserved.
+/// A busy editor (no answer within the timeout) keeps its client.
 pub(crate) fn refresh_client_states(clients: &mut HashMap<String, GuiClient>) {
     let mut dead = Vec::new();
     for (session_id, client) in clients.iter_mut() {
@@ -1081,6 +1787,8 @@ pub(crate) fn refresh_client_states(clients: &mut HashMap<String, GuiClient>) {
                     client.state = state;
                 }
             }
+            // Busy, not gone: keep it with its batches (#5643).
+            Err(error) if is_reply_timeout(&error) => {}
             Err(_) => dead.push(session_id.clone()),
         }
     }
@@ -1146,6 +1854,35 @@ pub(crate) fn batch_step_id(id: &str, step: usize) -> String {
     format!("batch-{hash:016x}-{step}")
 }
 
+/// The document an atomic batch (and its assertion checks) address, when the
+/// batch request names one.
+fn batch_document_id(batch: &BatchExecution) -> Option<Value> {
+    batch.request.get("document_id").filter(|v| !v.is_null()).cloned()
+}
+
+/// One held-transaction control request. The begin request's id is the
+/// transaction id; commit/rollback carry it as `tx_id` under their own
+/// idempotency keys.
+fn tx_control_request(
+    op: &str,
+    tx_id: &str,
+    request_id: String,
+    label: Option<&str>,
+    document_id: Option<Value>,
+) -> Value {
+    let mut request = json!({"op": op, "request_id": request_id});
+    if op != "tx_begin" {
+        request["tx_id"] = json!(tx_id);
+    }
+    if let Some(label) = label {
+        request["label"] = json!(label);
+    }
+    if let Some(document_id) = document_id {
+        request["document_id"] = document_id;
+    }
+    request
+}
+
 pub(crate) fn batch_result(batch: &BatchExecution, status: &str, ok: bool) -> Value {
     let mut result = json!({
         "ok":ok,
@@ -1158,6 +1895,23 @@ pub(crate) fn batch_result(batch: &BatchExecution, status: &str, ok: bool) -> Va
         "changes":batch.changes,
         "state":batch.state
     });
+    if batch.atomic {
+        result["atomic"] = json!(true);
+        if let Some(tx_id) = &batch.tx_id {
+            result["tx_id"] = json!(tx_id);
+        }
+        result["rolled_back"] = json!(batch.rolled_back);
+    }
+    if let Some(commit) = &batch.tx_commit_result {
+        result["transaction"] = commit.clone();
+    }
+    if let Some(failure) = &batch.failure {
+        if let Some(object) = failure.as_object() {
+            for (key, value) in object {
+                result[key] = value.clone();
+            }
+        }
+    }
     if let Some(pending) = &batch.pending {
         result["active_step"] = pending.clone();
     }
@@ -1193,6 +1947,15 @@ pub(crate) fn summarize_batch_response(mut response: Value, session_id: &str) ->
         }
     }
     let change_count = response["changes"].as_array().map_or(0, Vec::len);
+    // A top-level assertion failure is not a step failure; surface it whole.
+    if let Some(assertions) = response.get("assertions") {
+        attention.push(json!({
+            "code": response["code"],
+            "error": response["error"],
+            "assertions": assertions,
+            "rolled_back": response["rolled_back"],
+        }));
+    }
     let request_id = response["request_id"].clone();
     if let Some(object) = response.as_object_mut() {
         object.remove("results");
@@ -1222,7 +1985,8 @@ pub(crate) fn cached_batch_result(
     session_id: &str,
     request_id: &str,
 ) -> Result<Value, CallError> {
-    // Do not connect, poll, resume or recreate a batch on this read-only path.
+    // Never resume or recreate a batch here: this only reads the stored one
+    // (the caller may have polled its running step first).
     let batch = clients.get(session_id)
         .and_then(|gui| gui.batches.iter().find(|batch| batch.id == request_id && batch.client == client))
         .ok_or_else(|| CallError::Tool(
@@ -1341,6 +2105,11 @@ pub(crate) fn resolve_batch_step(step: &Value, index: usize, results: &[Value]) 
                 .ok_or_else(|| format!("binding '{target}' path '{path}' not found"))?
                 .clone();
         }
+    }
+    // Step expectations are the batch runner's, never the editor's: strip
+    // before validation (strict ops reject unknown keys) and dispatch.
+    if let Some(object) = resolved.as_object_mut() {
+        object.remove("expect");
     }
     crate::mcp_ops::validate_request(&resolved, true)?;
     Ok(resolved)
@@ -1656,6 +2425,14 @@ mod tests {
             changes: Vec::new(),
             state: None,
             terminal: None,
+            atomic: false,
+            tx_id: None,
+            tx_open: false,
+            rolled_back: false,
+            require_checked: false,
+            expect_checked: false,
+            failure: None,
+            tx_commit_result: None,
         };
         assert!(stale_before_first_step(&batch(1), &stale));
         assert!(!stale_before_first_step(&batch(2), &stale), "step 0 ran");
@@ -1693,6 +2470,14 @@ mod tests {
                 changes: vec![],
                 state: None,
                 terminal: None,
+                atomic: false,
+                tx_id: None,
+                tx_open: false,
+                rolled_back: false,
+                require_checked: false,
+                expect_checked: false,
+                failure: None,
+                tx_commit_result: None,
             }]),
         };
         let failed = client
@@ -1854,5 +2639,165 @@ mod tests {
             assert_eq!(summary["attention"][1], step);
             assert_eq!(summary["state"], state);
         }
+    }
+
+    /// A one-connection fake editor answering by op and recording op order.
+    /// With `fail_second_create`, the second `entities_create` fails.
+    fn fake_editor(
+        fail_second_create: bool,
+    ) -> (u16, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let ops = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let recorded = ops.clone();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            let mut creates = 0usize;
+            while reader.read_line(&mut line).unwrap() > 0 {
+                let request: Value = serde_json::from_str(&line).unwrap_or(json!({}));
+                let op = request["op"].as_str().unwrap_or("").to_string();
+                recorded.lock().unwrap().push(op.clone());
+                if op == "entities_create" {
+                    creates += 1;
+                }
+                line.clear();
+                let state = json!({"document_id":5,"revision":1,"command":null});
+                let reply = match op.as_str() {
+                    "tx_begin" => json!({"ok":true,"status":"completed","result":{"tx_id":request["request_id"]},"state":state}),
+                    "tx_commit" => json!({"ok":true,"status":"completed","result":{"entries":1,"committed":true},"state":state}),
+                    "tx_rollback" => json!({"ok":true,"status":"completed","result":{"rolled_back":true},"state":state}),
+                    "entities_create" if fail_second_create && creates > 1 => json!({"ok":false,"status":"failed","code":"create_failed","error":"nope","state":state}),
+                    "entities_create" => json!({"ok":true,"status":"completed","result":{"handles":["2A"]},"changes":[{"handle":"2A","kind":"Added"}],"state":state}),
+                    "query" => json!({"ok":true,"status":"completed","count":1,"entities":[{"handle":"2A"}],"state":state}),
+                    _ => json!({"ok":true,"status":"completed","state":state}),
+                };
+                stream.write_all(format!("{reply}\n").as_bytes()).unwrap();
+            }
+        });
+        (port, ops)
+    }
+
+    fn atomic_client(port: u16) -> GuiClient {
+        GuiClient {
+            descriptor: Descriptor {
+                session_id: "s1".into(),
+                port,
+                token: "t".into(),
+                pid: None,
+            },
+            state: json!({"document_id": 5, "revision": 0, "selection": []}),
+            client_id: "test".into(),
+            batches: VecDeque::new(),
+            inflight: HashMap::new(),
+            dismissed: VecDeque::new(),
+            conn: None,
+        }
+    }
+
+    fn recorded_ops(ops: &std::sync::Arc<std::sync::Mutex<Vec<String>>>) -> Vec<String> {
+        ops.lock().unwrap().clone()
+    }
+
+    #[test]
+    fn atomic_batch_commits_after_require_and_expect_pass() {
+        let (port, ops) = fake_editor(false);
+        let mut client = atomic_client(port);
+        let request = json!({
+            "op":"batch","request_id":"atomic-1","atomic":true,"document_id":5,
+            "require":[{"check":{"op":"query"},"path":"/count","at_least":0}],
+            "steps":[{"op":"entities_create","entities":[{"type":"Point","location":[0,0]}],
+                "expect":[{"path":"/result/handles/0","equals":"2A"}]}],
+            "expect":[{"check":{"op":"query"},"path":"/count","equals":1}]
+        });
+        let result = client
+            .execute_batch(
+                &crate::mcp_managed::Mode::Free,
+                "stdio",
+                request.clone(),
+                5.0,
+                &mut detached_pump(),
+                None,
+            )
+            .unwrap();
+        assert_eq!(result["ok"], true, "{result}");
+        assert_eq!(result["status"], "completed");
+        assert_eq!(result["atomic"], true);
+        assert_eq!(result["rolled_back"], false);
+        assert_eq!(result["transaction"]["entries"], 1);
+        assert_eq!(
+            recorded_ops(&ops),
+            ["query", "tx_begin", "entities_create", "query", "tx_commit"]
+        );
+        // A retry returns the retained terminal result without replaying.
+        let retry = client
+            .execute_batch(&crate::mcp_managed::Mode::Free, "stdio", request, 5.0, &mut detached_pump(), None)
+            .unwrap();
+        assert_eq!(retry, result);
+        assert_eq!(recorded_ops(&ops).len(), 5);
+    }
+
+    #[test]
+    fn atomic_batch_rolls_back_when_a_step_fails() {
+        let (port, ops) = fake_editor(true);
+        let mut client = atomic_client(port);
+        let create = json!({"op":"entities_create","entities":[{"type":"Point","location":[0,0]}]});
+        let request = json!({
+            "op":"batch","request_id":"atomic-2","atomic":true,"document_id":5,
+            "steps":[create.clone(), create]
+        });
+        let result = client
+            .execute_batch(&crate::mcp_managed::Mode::Free, "stdio", request, 5.0, &mut detached_pump(), None)
+            .unwrap();
+        assert_eq!(result["ok"], false, "{result}");
+        assert_eq!(result["code"], "create_failed");
+        assert_eq!(result["rolled_back"], true);
+        assert_eq!(
+            recorded_ops(&ops),
+            ["tx_begin", "entities_create", "entities_create", "tx_rollback"]
+        );
+    }
+
+    #[test]
+    fn atomic_batch_require_failure_runs_nothing() {
+        let (port, ops) = fake_editor(false);
+        let mut client = atomic_client(port);
+        let request = json!({
+            "op":"batch","request_id":"atomic-3","atomic":true,"document_id":5,
+            "require":[{"check":{"op":"query"},"path":"/count","at_least":5}],
+            "steps":[{"op":"entities_create","entities":[{"type":"Point","location":[0,0]}]}]
+        });
+        let result = client
+            .execute_batch(&crate::mcp_managed::Mode::Free, "stdio", request, 5.0, &mut detached_pump(), None)
+            .unwrap();
+        assert_eq!(result["ok"], false, "{result}");
+        assert_eq!(result["code"], "assertion_failed");
+        assert_eq!(result["rolled_back"], false);
+        assert_eq!(result["assertions"][0]["actual"], 1);
+        assert_eq!(recorded_ops(&ops), ["query"], "no transaction was opened");
+    }
+
+    #[test]
+    fn atomic_batch_step_expectation_failure_rolls_back() {
+        let (port, ops) = fake_editor(false);
+        let mut client = atomic_client(port);
+        let request = json!({
+            "op":"batch","request_id":"atomic-4","atomic":true,"document_id":5,
+            "steps":[{"op":"entities_create","entities":[{"type":"Point","location":[0,0]}],
+                "expect":[{"path":"/result/handles/0","equals":"ZZ"}]}]
+        });
+        let result = client
+            .execute_batch(&crate::mcp_managed::Mode::Free, "stdio", request, 5.0, &mut detached_pump(), None)
+            .unwrap();
+        assert_eq!(result["ok"], false, "{result}");
+        assert_eq!(result["code"], "assertion_failed");
+        assert_eq!(result["rolled_back"], true);
+        assert_eq!(result["assertions"][0]["step"], 0);
+        assert_eq!(
+            recorded_ops(&ops),
+            ["tx_begin", "entities_create", "tx_rollback"]
+        );
     }
 }

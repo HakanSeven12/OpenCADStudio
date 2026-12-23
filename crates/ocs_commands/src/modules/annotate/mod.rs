@@ -43,6 +43,8 @@ pub mod txt2mtxt;
 
 #[cfg(test)]
 mod dim_angle_prompt_tests;
+#[cfg(test)]
+mod dim_pick_height_tests;
 
 use crate::modules::{CadModule, IconKind, RibbonGroup, RibbonItem, StyleKey};
 

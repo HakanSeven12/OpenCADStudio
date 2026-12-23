@@ -1888,28 +1888,7 @@ pub fn block_cell_inserts(
                             .property_flags
                             .contains(document::entities::table::CellStylePropertyFlags::AUTO_SCALE)
                     });
-                let mut block_min = Vector3::new(f64::MAX, f64::MAX, f64::MAX);
-                let mut block_max = Vector3::new(f64::MIN, f64::MIN, f64::MIN);
-                let mut has_block_bounds = false;
-                for &handle in &record.entity_handles {
-                    let Some(entity) = document.get_entity(handle) else {
-                        continue;
-                    };
-                    let bounds = entity.as_entity().bounding_box();
-                    if bounds.min.x.is_finite()
-                        && bounds.min.y.is_finite()
-                        && bounds.max.x.is_finite()
-                        && bounds.max.y.is_finite()
-                    {
-                        block_min.x = block_min.x.min(bounds.min.x);
-                        block_min.y = block_min.y.min(bounds.min.y);
-                        block_min.z = block_min.z.min(bounds.min.z);
-                        block_max.x = block_max.x.max(bounds.max.x);
-                        block_max.y = block_max.y.max(bounds.max.y);
-                        block_max.z = block_max.z.max(bounds.max.z);
-                        has_block_bounds = true;
-                    }
-                }
+                let block_bounds = crate::entities::bounds::cell_block_bounds(document, &record.name);
                 // A cell's margin: its style override, else the table's.
                 let (table_h_margin, table_v_margin) = resolved_table_margins(
                     table,
@@ -1945,9 +1924,9 @@ pub fn block_cell_inserts(
                     margin(document::entities::table::CellStylePropertyFlags::MARGIN_TOP);
                 let margin_bottom =
                     margin(document::entities::table::CellStylePropertyFlags::MARGIN_BOTTOM);
-                if auto_scale && has_block_bounds {
-                    let width = (block_max.x - block_min.x).abs();
-                    let height = (block_max.y - block_min.y).abs();
+                if let Some(bounds) = block_bounds.filter(|_| auto_scale) {
+                    let width = bounds.max.x - bounds.min.x;
+                    let height = bounds.max.y - bounds.min.y;
                     let fit_x = ((column_right - column_left) as f64 - margin_left - margin_right)
                         .max(0.0)
                         / width.max(1e-9);
@@ -1976,8 +1955,7 @@ pub fn block_cell_inserts(
                 let rotation = table_rotation + content_rotation;
                 // A lone block sits where the cell's alignment puts it: its
                 // rotated, scaled extents against the cell's margins.
-                if has_block_bounds
-                    && count <= 1.0
+                let placed_here = count <= 1.0
                     && resolved_content_geometry(
                         document,
                         table,
@@ -1986,8 +1964,8 @@ pub fn block_cell_inserts(
                         cell,
                         content_index,
                     )
-                    .is_none()
-                {
+                    .is_none();
+                if let Some(bounds) = block_bounds.filter(|_| placed_here) {
                     let alignment = style_for_property(
                         table,
                         row,
@@ -1998,8 +1976,8 @@ pub fn block_cell_inserts(
                     .map(|style| style.alignment)
                     .unwrap_or(5);
                     let (sin, cos) = content_rotation.sin_cos();
-                    let width = (block_max.x - block_min.x).abs() * scale;
-                    let height = (block_max.y - block_min.y).abs() * scale;
+                    let width = (bounds.max.x - bounds.min.x) * scale.abs();
+                    let height = (bounds.max.y - bounds.min.y) * scale.abs();
                     let half_x = ((width * cos).abs() + (height * sin).abs()) * 0.5;
                     let half_y = ((width * sin).abs() + (height * cos).abs()) * 0.5;
                     let cell_x = match (alignment - 1).rem_euclid(3) {
@@ -2025,8 +2003,8 @@ pub fn block_cell_inserts(
                 insert.set_x_scale(scale);
                 insert.set_y_scale(scale);
                 insert.set_z_scale(scale);
-                let local_anchor = if has_block_bounds {
-                    (block_min + block_max) * 0.5
+                let local_anchor = if let Some(bounds) = block_bounds {
+                    (bounds.min + bounds.max) * 0.5
                 } else {
                     crate::entities::block_ref::block_base_point(document, &record.name)
                 };
@@ -9371,5 +9349,75 @@ mod fill_nested_field_formula_tests {
                 "column {column} format"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod cell_block_size_tests {
+    use super::*;
+    use document::entities::table::{CellContent, CellType};
+    use document::entities::{Arc, Block, BlockEnd, EntityType, Insert, Line};
+    use document::tables::BlockRecord;
+    use document::types::Vector3;
+    use document::Document;
+
+    fn define(doc: &mut Document, name: &str, members: Vec<EntityType>) -> document::Handle {
+        let owner = doc.allocate_handle();
+        let mut record = BlockRecord::new(name);
+        record.handle = owner;
+        doc.block_records.add(record).unwrap();
+        let mut block = Block::new(name, Vector3::ZERO);
+        block.common.owner_handle = owner;
+        let mut end = BlockEnd::new();
+        end.common.owner_handle = owner;
+        let mut all = vec![EntityType::Block(block)];
+        all.extend(members);
+        all.push(EntityType::BlockEnd(end));
+        for mut entity in all {
+            entity.common_mut().owner_handle = owner;
+            doc.add_entity(entity).unwrap();
+        }
+        owner
+    }
+
+    /// The box of the block as drawn in the only cell (0..40 by -20..0).
+    fn drawn(doc: &Document, block: document::Handle) -> document::types::BoundingBox3D {
+        let mut table = Table::new(Vector3::ZERO, 1, 1);
+        table.set_column_width(0, 40.0);
+        table.set_row_height(0, 20.0);
+        let cell = table.cell_mut(0, 0).unwrap();
+        cell.contents = vec![CellContent::block(block)];
+        cell.cell_type = CellType::Block;
+        cell.auto_fit = true;
+        let inserts = block_cell_inserts(&table, doc, 1.0);
+        assert_eq!(inserts.len(), 1);
+        crate::entities::bounds::insert_world_bounds(doc, &inserts[0]).unwrap()
+    }
+
+    /// Fills the height between the margins and sits in the middle.
+    fn assert_fits(name: &str, b: document::types::BoundingBox3D) {
+        let height = b.max.y - b.min.y;
+        assert!(height > 10.0 && height <= 20.0, "{name}: {b:?}");
+        assert!((b.min.x + b.max.x - 40.0).abs() < 1e-3, "{name}: {b:?}");
+        assert!((b.min.y + b.max.y + 20.0).abs() < 1e-3, "{name}: {b:?}");
+    }
+
+    #[test]
+    fn a_block_of_an_arc_or_of_blocks_fits_its_cell() {
+        let mut doc = Document::new();
+        let mut arc = Arc::new();
+        arc.center = Vector3::new(100.0, 50.0, 0.0);
+        arc.radius = 10.0;
+        arc.start_angle = 0.0;
+        arc.end_angle = std::f64::consts::FRAC_PI_2;
+        let quarter = define(&mut doc, "QUARTER", vec![EntityType::Arc(arc)]);
+        assert_fits("arc", drawn(&doc, quarter));
+
+        let mut line = Line::new();
+        line.end = Vector3::new(3.0, 3.0, 0.0);
+        define(&mut doc, "INNER", vec![EntityType::Line(line)]);
+        let inner = Insert::new("INNER", Vector3::new(7.0, 7.0, 0.0));
+        let outer = define(&mut doc, "OUTER", vec![EntityType::Insert(inner)]);
+        assert_fits("nested", drawn(&doc, outer));
     }
 }

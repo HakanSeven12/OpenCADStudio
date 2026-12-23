@@ -236,3 +236,74 @@ fn while_a_command_runs_the_history_list_has_a_row_for_each_of_its_changes() {
     let _ = app.update(Message::History(HistoryMsg::UndoMany(1)));
     assert_eq!(lines(&app), 4);
 }
+
+/// Entities whose owner is no block record of the drawing, or whose owner
+/// does not list them.
+fn lost_entities(app: &OpenCADStudio) -> usize {
+    let document = &app.tabs[app.active_tab].scene.session.document;
+    document
+        .entities()
+        .filter(|entity| {
+            let common = entity.common();
+            !document.block_records.iter().any(|record| {
+                record.handle == common.owner_handle
+                    && record.entity_handles.contains(&common.handle)
+            })
+        })
+        .count()
+}
+
+/// The lines and texts of a table live in a block of their own. Undoing the
+/// table took that block away and left them in the drawing without an owner:
+/// they were saved with it, and AUDIT reported each one.
+#[test]
+fn undoing_a_table_takes_its_picture_with_it() {
+    let mut app = new_app();
+    let entities = |app: &OpenCADStudio| {
+        app.tabs[app.active_tab].scene.session.document.entities().count()
+    };
+    let empty = entities(&app);
+    let _ = app.run_command_line("-TABLE 2 2 0,0");
+    let made = entities(&app);
+    assert!(made > empty + 1, "a table and the lines of its picture");
+    assert_eq!(lost_entities(&app), 0);
+
+    undo(&mut app);
+    assert_eq!(entities(&app), empty, "the picture goes with the table");
+
+    redo(&mut app);
+    assert_eq!(entities(&app), made);
+    assert_eq!(lost_entities(&app), 0, "the picture is back in its block");
+}
+
+/// A copy of a table gets a picture of its own; undoing the copy takes only
+/// that one away.
+#[test]
+fn undoing_a_copied_table_leaves_the_first_one_whole() {
+    let mut app = new_app();
+    let entities = |app: &OpenCADStudio| {
+        app.tabs[app.active_tab].scene.session.document.entities().count()
+    };
+    let _ = app.run_command_line("-TABLE 2 2 0,0");
+    let one = entities(&app);
+    let i = app.active_tab;
+    let table = app.tabs[i]
+        .scene
+        .session
+        .document
+        .entities()
+        .find(|entity| matches!(entity, EntityType::Table(_)))
+        .map(|entity| entity.common().handle)
+        .expect("a table");
+    app.tabs[i].scene.select_entity(table, true);
+    for text in ["COPY", "0,0", "200,0", ""] {
+        type_line(&mut app, text);
+    }
+    assert!(!running(&app), "Enter ends COPY");
+    assert!(entities(&app) > one, "the table is copied");
+    assert_eq!(lost_entities(&app), 0);
+
+    undo(&mut app);
+    assert_eq!(entities(&app), one);
+    assert_eq!(lost_entities(&app), 0);
+}

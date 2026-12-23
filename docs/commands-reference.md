@@ -639,7 +639,7 @@ Generated from the command registry of OpenCADStudio `main` (commit f664c42, 202
 | `HYPERLINKBASE` | — | Sets the base path for relative hyperlinks. † |
 | `HYPERLINKOPTIONS` | — | Sets hyperlink cursor and tooltip display. † |
 | `IM` | — | Alias of IMAGE. † |
-| `INTERFACESETTINGS` | — | Opens the Interface Settings popover (also the button right of the search box in the title bar): Ribbon or Toolbar layout, colour theme, Quick Access Toolbar, menu bar, file tabs, command line, status bar, the ribbon's options and the floating toolbars. |
+| `INTERFACESETTINGS` | — | Opens the Interface Settings popover (also the button right of the search box): Ribbon or Toolbar layout, colour theme, Quick Access Toolbar, menu bar, file tabs, command line, status bar, the ribbon's options and the floating toolbars. |
 | `ISAVEBAK` | — | Dispatched all along, but absent from the registry, so command-line completion never offered them. |
 | `LIMITS` | — | Menu: Drawing Limits. |
 | `MEASUREANGLE` | — | Measures an angle (MEASUREGEOM option). † |

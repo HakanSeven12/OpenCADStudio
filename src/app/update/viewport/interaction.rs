@@ -541,7 +541,7 @@ impl OpenCADStudio {
         if self.selection_ui.selection_cycling != mode {
             self.selection_ui.selection_cycling = mode;
             self.selection_ui.cycle_candidates = None;
-            self.status_ui.cycle_badge = None;
+            self.status_ui.cycle_point = None;
             self.tabs[self.active_tab].scene.set_hover_highlight(None);
         }
     }
@@ -651,7 +651,7 @@ impl OpenCADStudio {
                 tab.scene.set_hover_highlight(None);
             }
             self.selection_ui.cycle_candidates = None;
-            self.status_ui.cycle_badge = None;
+            self.status_ui.cycle_point = None;
             self.refresh_properties();
         }
     }

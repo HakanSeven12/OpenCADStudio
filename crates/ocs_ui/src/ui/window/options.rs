@@ -66,6 +66,7 @@ pub struct AppPrefs {
     /// Offer to download missing `.shx` fonts when a drawing opens.
     pub check_missing_fonts: bool,
     pub check_updates_at_startup: bool,
+    pub install_updates_automatically: bool,
     /// The application menu lists the recent drawings.
     pub app_menu_recent: bool,
     /// The Start page shows the Recent Documents panel.
@@ -90,6 +91,8 @@ pub struct AppPrefs {
     pub autocomplete: bool,
     /// CMDDESCRIPTIONS: the list shows each command's description.
     pub command_descriptions: bool,
+    /// Show the command line only on the active tab (move it into active detached drawing windows).
+    pub command_line_follow_active_tab: bool,
     /// COMMANDLINEOPACITY: command-line panel opacity in percent.
     pub command_line_opacity: u8,
     /// Command line font family ("" = interface font) and size in pixels.
@@ -495,6 +498,15 @@ pub fn view_window<'a>(
                             Message::Options(OptionsMsg::CheckUpdatesAtStartupChanged(v0))
                         }),
                     ),
+                    Setting::new(
+                        crate::t!("Install updates automatically"),
+                        switch(prefs.install_updates_automatically).on_toggle(|v0| {
+                            Message::Options(OptionsMsg::InstallUpdatesAutomaticallyChanged(v0))
+                        }),
+                    )
+                    .desc(crate::t!(
+                        "A newer release is put in place and opens at the next start"
+                    )),
                     Setting::new(
                         crate::t!("Customize User Interface"),
                         row_button(
@@ -1107,6 +1119,16 @@ pub fn view_window<'a>(
                     .var("CMDDESCRIPTIONS")
                     .desc(crate::t!(
                         "Show a one-line description beside each command in the list under the command line. Off, the list shows the names only (CMDDESCRIPTIONS)."
+                    )),
+                    #[cfg(not(target_arch = "wasm32"))]
+                    Setting::new(
+                        crate::t!("Show command line only on active tab"),
+                        switch(prefs.command_line_follow_active_tab).on_toggle(|v0| {
+                            Message::Options(OptionsMsg::CommandLineFollowActiveTabChanged(v0))
+                        }),
+                    )
+                    .desc(crate::t!(
+                        "Move the command line into the active detached drawing window and hide it from the main window while a detached tab is active. Off, the command line stays in the main window."
                     )),
                     Setting::new(
                         crate::t!("History fade time"),
@@ -2735,6 +2757,7 @@ pub enum OptionsMsg {
     /// AUTOCOMPLETEMODE: whether typing lists the matching commands.
     AutocompleteChanged(bool),
     CommandDescriptionsChanged(bool),
+    CommandLineFollowActiveTabChanged(bool),
     /// Set CURSORTYPE from Options.
     CursorTypeChanged(crate::ui::prefs::CursorType),
     /// Set the model-space lineweight preview scale from Options.
@@ -2786,6 +2809,8 @@ pub enum OptionsMsg {
     RemoveServer(String),
     /// Look for a newer release each time the program starts.
     CheckUpdatesAtStartupChanged(bool),
+    /// Put a newer release found at startup in place without asking.
+    InstallUpdatesAutomaticallyChanged(bool),
     AppMenuRecentChanged(bool),
     StartRecentChanged(bool),
     StartRecentCentreChanged(bool),

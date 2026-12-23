@@ -952,7 +952,7 @@ type MeshPickItem<'a> = (
     [f64; 6],
 );
 
-type MeshEdgePickItem<'a> = (
+pub type MeshEdgePickItem<'a> = (
     Handle,
     &'a [[f32; 3]],
     &'a [[f32; 3]],
@@ -993,6 +993,28 @@ pub fn mesh_edge_hits_all<'a>(
         .collect();
     hits.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
     hits.into_iter().map(|(_, _, handle)| handle).collect()
+}
+
+/// How far a plan point lies from the nearest feature edge of a mesh, seen
+/// from above. `None` for a mesh without edges.
+pub fn mesh_edge_plan_distance(mesh: MeshEdgePickItem<'_>, point: glam::DVec2) -> Option<f64> {
+    let (_, edges, edges_low, transform) = mesh;
+    let model = transform.map(codec_transform_matrix);
+    let plan_point = |index: usize| {
+        let high = glam::Vec3::from(edges[index]).as_dvec3();
+        let low = glam::Vec3::from(edges_low.get(index).copied().unwrap_or([0.0; 3])).as_dvec3();
+        let local = high + low;
+        model.map_or(local, |matrix| matrix.transform_point3(local)).truncate()
+    };
+    (0..edges.len() / 2)
+        .filter_map(|pair| {
+            let (from, to) = (plan_point(2 * pair), plan_point(2 * pair + 1));
+            let along = to - from;
+            let t = ((point - from).dot(along) / along.length_squared().max(1e-24)).clamp(0.0, 1.0);
+            let distance = (from + along * t).distance(point);
+            distance.is_finite().then_some(distance)
+        })
+        .min_by(f64::total_cmp)
 }
 
 fn mesh_edge_click_result<'a>(

@@ -268,7 +268,7 @@ impl OpenCADStudio {
             DesignCenterMsg::Browse => {
                 task = Task::perform(
                     async {
-                        match rfd::AsyncFileDialog::new()
+                        match crate::sys::FileDialog::new()
                             .set_title(crate::tr!("design-center", "browse-title"))
                             .add_filter(
                                 crate::t!("DWG/DXF Files").as_ref(),

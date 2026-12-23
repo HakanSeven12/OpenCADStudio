@@ -510,7 +510,9 @@ impl PrimitiveCommand {
             cone_frame: None,
             cone_base_x_radius: remembered.base_x_radius,
             cone_base_y_radius: remembered.base_y_radius,
-            cone_top_radius: remembered.top_radius,
+            // Pointed until Top radius is chosen: the remembered radius is only
+            // the default that option offers.
+            cone_top_radius: 0.0,
             cone_defaults: remembered,
             pyramid_step: PyramidStep::BaseCenter,
             pyramid_frame: None,
@@ -521,11 +523,7 @@ impl PrimitiveCommand {
                 pyramid_remembered.kind,
                 pyramid_remembered.sides,
             ),
-            pyramid_top_radius: pyramid_display_to_circumradius(
-                pyramid_remembered.displayed_top_radius,
-                pyramid_remembered.kind,
-                pyramid_remembered.sides,
-            ),
+            pyramid_top_radius: 0.0,
             pyramid_sides: pyramid_remembered.sides,
             pyramid_type: pyramid_remembered.kind,
             pyramid_defaults: pyramid_remembered,
@@ -2703,7 +2701,11 @@ impl CadCommand for PrimitiveCommand {
                     let height = local.z - self.pts[0].z;
                     if !self.set_box_corner_footprint(local) {
                         CmdResult::NeedPoint
-                    } else if self.shape == Shape::Wedge && height.abs() >= 1e-6 {
+                    } else if height.abs() >= 1e-6
+                        && (self.shape == Shape::Wedge || !self.box_centered)
+                    {
+                        // The other corner lies above or below the first one:
+                        // the two corners span the whole box.
                         self.commit(height)
                     } else {
                         CmdResult::NeedPoint

@@ -1202,6 +1202,20 @@ pub fn station_offset_reader(e: &EntityType) -> Option<impl Fn(f64, f64) -> Opti
     Some(move |x: f64, y: f64| alignment.station_offset(DVec2::new(x, y)).map(|(raw, offset)| (alignment.station(raw), offset)))
 }
 
+/// What an alignment's report reads of it: its start station, its station
+/// equations (raw station, station ahead, +1 or -1 after it) and its solved
+/// pieces, each with the curvature a curve was solved with.
+pub struct AlignmentParts {
+    pub start: f64,
+    pub equations: Vec<(f64, f64, f64)>,
+    pub pieces: Vec<(document::classes::civil::AlignmentPiece, f64, Vec<DVec2>)>,
+}
+
+/// Alignment `e`'s parts, read as every alignment command here reads them.
+pub fn alignment_parts(e: &EntityType) -> Option<AlignmentParts> {
+    Alignment::of(e).map(|a| AlignmentParts { start: a.start, equations: a.equations, pieces: a.pieces })
+}
+
 /// An alignment as the line a cut/fill map's labels are placed along. Its
 /// chainages are the distance along it from its start station;
 /// [`RoadLine::shown`] gives the station after the station equations.
@@ -1214,6 +1228,23 @@ impl RoadLine {
 
     pub fn shown(&self, chainage: f64) -> f64 {
         self.0.station(chainage)
+    }
+
+    /// The chainage of a station as read on the alignment (before
+    /// [`RoadLine::shown`]); none outside it or in an equation's gap.
+    pub fn chainage_of(&self, shown: f64) -> Option<f64> {
+        self.0.raw_of(shown)
+    }
+
+    /// The chainages where the alignment's pieces meet (the ends of its
+    /// lines, arcs and spirals), its start and end among them.
+    pub fn key_chainages(&self) -> Vec<f64> {
+        // Each piece's first point measured on the alignment itself: the
+        // pieces' points are chords of an arc, shorter than the arc.
+        let mut out: Vec<f64> = self.0.pieces.iter().skip(1).filter_map(|(_, _, points)| points.first()).map(|p| self.0.station_of(*p)).collect();
+        out.insert(0, self.0.start);
+        out.push(self.0.end());
+        out
     }
 }
 

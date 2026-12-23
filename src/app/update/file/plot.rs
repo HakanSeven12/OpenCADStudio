@@ -220,6 +220,28 @@ pub(crate) fn trim_decimals(text: &str) -> String {
 /// A scale-list name for a plot scale the drawing has no name for, spelled as
 /// the ratio it is (`1:250`, `25.4:1`) so the value survives in the picker
 /// instead of collapsing to 1:1.
+/// The picker entry for a factor the scale list has no name for: its ratio,
+/// or that ratio marked custom when the list already gives the name to
+/// another factor. In a metre drawing the list's "1:200" is 5 mm a metre,
+/// and a typed 1 mm = 200 units took that name over and plotted at the
+/// list's factor, a thousand times off (#5590).
+pub(crate) fn custom_scale_entry(scales: &mut Vec<(String, f64)>, factor: f64) -> String {
+    let ratio = ratio_scale_name(factor);
+    let same = |other: f64| (other - factor).abs() <= 1e-6 * factor.abs().max(1.0);
+    let taken = scales.iter().any(|(name, other)| name == &ratio && !same(*other));
+    let name = if taken {
+        format!("{ratio} ({})", crate::t!("Custom"))
+    } else {
+        ratio
+    };
+    scales.retain(|(other_name, other)| other_name != &name || same(*other));
+    if !scales.iter().any(|(other_name, _)| other_name == &name) {
+        scales.push((name.clone(), factor));
+        scales.sort_by(|a, b| a.1.total_cmp(&b.1));
+    }
+    name
+}
+
 pub(crate) fn ratio_scale_name(factor: f64) -> String {
     if factor >= 1.0 {
         format!("{}:1", trim_decimals(&format!("{factor:.4}")))
@@ -1141,14 +1163,8 @@ impl OpenCADStudio {
             self.tabs[self.active_tab].scene.scale_family_unit_mm() / d.paper_units.to_mm(1.0);
         let factor = paper / drawing / conversion;
         let d = &mut self.plot_ui.plot_dialog;
-        d.scale = scale_name_for_factor(&d.scales, factor).unwrap_or_else(|| {
-            let name = ratio_scale_name(factor);
-            if !d.scales.iter().any(|(n, _)| n == &name) {
-                d.scales.push((name.clone(), factor));
-                d.scales.sort_by(|a, b| a.1.total_cmp(&b.1));
-            }
-            name
-        });
+        d.scale = scale_name_for_factor(&d.scales, factor)
+            .unwrap_or_else(|| custom_scale_entry(&mut d.scales, factor));
     }
 
     pub(in crate::app) fn dialog_plot_offsets_mm(&self) -> (f64, f64) {
@@ -2562,8 +2578,8 @@ impl OpenCADStudio {
         let (page_w, page_h, offset_x, offset_y) =
             if let Some((min, max)) = scene.model_space_extents() {
                 let margin = 1.05_f64;
-                let width = ((max.x - min.x) as f64 * margin).max(1.0);
-                let height = ((max.y - min.y) as f64 * margin).max(1.0);
+                let width = ((max.x - min.x) * margin).max(1.0);
+                let height = ((max.y - min.y) * margin).max(1.0);
                 if width < MIN_MODEL_SHEET_MM || height < MIN_MODEL_SHEET_MM {
                     // Per-axis: a thin-but-long profile keeps its long
                     // dimension instead of being clipped to the sheet, and
@@ -2574,17 +2590,17 @@ impl OpenCADStudio {
                     (
                         page_w,
                         page_h,
-                        (page_w - width) * 0.5 - min.x as f64,
-                        (page_h - height) * 0.5 - min.y as f64,
+                        (page_w - width) * 0.5 - min.x,
+                        (page_h - height) * 0.5 - min.y,
                     )
                 } else {
-                    let pad_x = (width - (max.x - min.x) as f64) * 0.5;
-                    let pad_y = (height - (max.y - min.y) as f64) * 0.5;
+                    let pad_x = (width - (max.x - min.x)) * 0.5;
+                    let pad_y = (height - (max.y - min.y)) * 0.5;
                     (
                         width,
                         height,
-                        -(min.x as f64) + pad_x,
-                        -(min.y as f64) + pad_y,
+                        pad_x - min.x,
+                        pad_y - min.y,
                     )
                 }
             } else {
@@ -3457,6 +3473,13 @@ impl OpenCADStudio {
                 self.plot_ui.plot_dialog.offset_y = s;
                 Task::none()
             }
+            M::Flag(PlotFlag::OnlyCustomPapers) => {
+                let d = &mut self.plot_ui.plot_dialog;
+                d.only_custom_papers = !d.only_custom_papers;
+                // Saved at once, like the custom sheets themselves.
+                self.save_config();
+                Task::none()
+            }
             M::Flag(f) => {
                 let d = &mut self.plot_ui.plot_dialog;
                 match f {
@@ -3994,13 +4017,9 @@ impl OpenCADStudio {
             d.scale = if d.area == "Layout" && d.scales.iter().any(|(name, _)| name == "1:1") {
                 "1:1".to_string()
             } else {
-                scale_name_for_factor(&d.scales, target_factor).unwrap_or_else(|| {
-                    // A scale the drawing has no name for stays what it is.
-                    let name = ratio_scale_name(target_factor);
-                    d.scales.push((name.clone(), target_factor));
-                    d.scales.sort_by(|a, b| a.1.total_cmp(&b.1));
-                    name
-                })
+                // A scale the drawing has no name for stays what it is.
+                scale_name_for_factor(&d.scales, target_factor)
+                    .unwrap_or_else(|| custom_scale_entry(&mut d.scales, target_factor))
             };
         } else if !d.scales.iter().any(|(name, _)| name == &d.scale) {
             // A fitted plot's stored ratio is what the fit computed, not a
@@ -4489,12 +4508,7 @@ impl OpenCADStudio {
                 return self.area_plot_job(self.view_frame_box((min.x, min.y, max.x, max.y)));
             }
             let (min, max) = scene.model_space_extents()?;
-            return self.area_plot_job(self.view_frame_box((
-                min.x as f64,
-                min.y as f64,
-                max.x as f64,
-                max.y as f64,
-            )));
+            return self.area_plot_job(self.view_frame_box((min.x, min.y, max.x, max.y)));
         }
         let content = plot_scene_content(
             scene,

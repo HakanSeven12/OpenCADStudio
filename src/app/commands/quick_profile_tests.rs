@@ -124,3 +124,24 @@ fn every_section_opens_a_tab_and_the_last_one_closed_closes_the_pallet() {
     assert!(!app.dock_panel_visible(PanelId::QuickProfile));
     assert!(app.tabs[i].scene.previews.preview_wires.is_empty());
 }
+
+/// The profile in front prints to a PDF of vectors and to a JPG picture.
+#[test]
+fn the_profile_in_front_prints_to_pdf_and_jpg() {
+    use crate::ui::window::quick_profile::{Paper, PrintKind};
+    let (mut app, i, _) = app();
+    quick_profile(&mut app, i, |c| {
+        let _ = c.on_entity_pick(Handle::NULL, glam::DVec3::new(500_010.0, 6_000_030.0, 0.0));
+        c.on_point(glam::DVec3::new(500_090.0, 6_000_030.0, 0.0))
+    });
+    let pdf = app.quick_profile_print_bytes(PrintKind::Pdf).unwrap().unwrap();
+    assert!(pdf.starts_with(b"%PDF"));
+    let has = |bytes: &[u8], text: &[u8]| bytes.windows(text.len()).any(|w| w == text);
+    assert!(has(&pdf, b"(Design) Tj") && has(&pdf, b"pview1"));
+    let jpg = app.quick_profile_print_bytes(PrintKind::Jpg).unwrap().unwrap();
+    let picture = image::load_from_memory_with_format(&jpg, image::ImageFormat::Jpeg).unwrap();
+    assert_eq!((picture.width(), picture.height()), (1754, 1240));
+    let _ = app.update(Message::QuickProfile(QuickProfileMsg::Paper(Paper::A3)));
+    let picture = image::load_from_memory(&app.quick_profile_print_bytes(PrintKind::Jpg).unwrap().unwrap()).unwrap();
+    assert_eq!(picture.width(), 2481);
+}

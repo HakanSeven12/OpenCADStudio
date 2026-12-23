@@ -20,6 +20,7 @@ pub(crate) mod blockvars;
 #[cfg(test)]
 mod celweight_tests;
 pub(crate) mod center_vars;
+pub(crate) mod default_vars;
 pub(crate) mod purge;
 #[cfg(test)]
 mod hatch_panel_typed_tests;
@@ -40,6 +41,8 @@ mod typed_prompt_args_tests;
 #[cfg(test)]
 mod refused_input_tests;
 #[cfg(test)]
+mod drafting_aid_tests;
+#[cfg(test)]
 mod typed_setvar_tests;
 #[cfg(test)]
 mod unitmode_setvar_tests;
@@ -59,6 +62,8 @@ pub(crate) mod block_editor_vars;
 mod bricscad_visibility;
 mod bvisibility;
 mod count;
+#[cfg(test)]
+mod audit_erased_tests;
 #[cfg(test)]
 mod cutbase_tests;
 mod dash;
@@ -130,11 +135,15 @@ mod surface_list;
 pub(in crate::app) mod composite_surface;
 mod conform_surface;
 pub(crate) mod change_elevation;
+pub(crate) mod section_volumes;
+pub(crate) mod pointcloud_classify;
+pub(crate) mod stockpile_volume;
 mod surface_offset;
 mod cutfill_map;
 mod conform_drainage;
 mod conform_string;
 pub(in crate::app) mod extend_grade;
+pub(in crate::app) mod alignment_report;
 mod mc_export;
 mod review_notes;
 mod conform_point;

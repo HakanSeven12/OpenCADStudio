@@ -873,7 +873,10 @@ impl Scene {
     }
 
     /// Fit the camera to a world-space bounding box (corners p1, p2).
-    pub fn zoom_to_window(&mut self, p1: glam::Vec3, p2: glam::Vec3) {
+    /// Double precision: at survey coordinates an f32 corner moves by
+    /// centimetres, which is a large part of a close zoom.
+    pub fn zoom_to_window(&mut self, p1: impl Into<glam::DVec3>, p2: impl Into<glam::DVec3>) {
+        let (p1, p2) = (p1.into(), p2.into());
         let min = p1.min(p2);
         let max = p1.max(p2);
         if min == max {
@@ -883,12 +886,11 @@ impl Scene {
             self.fit_active_viewport_to_window(min, max);
             return;
         }
-        let (min, max) = self.uncovered(min.as_dvec3(), max.as_dvec3());
-        let (min, max) = (min.as_vec3(), max.as_vec3());
+        let (min, max) = self.uncovered(min, max);
         let aspect = self.active_camera_aspect();
         let mut camera = self.view_state.camera.borrow_mut();
         let known = camera.known_depth_bounds();
-        camera.fit_to_bounds(min, max, aspect);
+        camera.fit_to_bounds_f64(min, max, aspect);
         camera.keep_depth_bounds(known);
         drop(camera);
         self.epochs.projection_bounds_epoch.set(self.epochs.geometry_epoch);
@@ -936,21 +938,18 @@ impl Scene {
             min -= glam::DVec3::splat(1.0);
             max += glam::DVec3::splat(1.0);
         }
-        let min = min.as_vec3();
-        let max = max.as_vec3();
         if !min.is_finite() || !max.is_finite() {
             return false;
         }
         if self.session.active_viewport.is_some() {
             return self.fit_active_viewport_to_bounds(min, max);
         }
-        let (min, max) = self.uncovered(min.as_dvec3(), max.as_dvec3());
-        let (min, max) = (min.as_vec3(), max.as_vec3());
+        let (min, max) = self.uncovered(min, max);
         let aspect = self.active_camera_aspect();
         let pixels = self.active_camera_pixels();
         let mut camera = self.view_state.camera.borrow_mut();
         let known = camera.known_depth_bounds();
-        camera.fit_to_bounds_bordered_f32(min, max, aspect, pixels);
+        camera.fit_to_bounds_bordered(min, max, aspect, pixels);
         camera.keep_depth_bounds(known);
         drop(camera);
         self.epochs.projection_bounds_epoch.set(self.epochs.geometry_epoch);
@@ -1969,8 +1968,8 @@ impl Scene {
 
     fn fit_paper_space_extents(&mut self) {
         let layout_block = self.current_layout_block_handle();
-        let mut min = glam::Vec3::splat(f32::INFINITY);
-        let mut max = glam::Vec3::splat(f32::NEG_INFINITY);
+        let mut min = glam::DVec3::splat(f64::INFINITY);
+        let mut max = glam::DVec3::splat(f64::NEG_INFINITY);
         {
             let mut include = |x: f64, y: f64, z: f64| {
                 const SANE_EXTENT: f64 = 1.0e16;
@@ -1981,7 +1980,7 @@ impl Scene {
                     && y.abs() < SANE_EXTENT
                     && z.abs() < SANE_EXTENT
                 {
-                    let point = glam::Vec3::new(x as f32, y as f32, z as f32);
+                    let point = glam::DVec3::new(x, y, z);
                     min = min.min(point);
                     max = max.max(point);
                 }
@@ -2060,9 +2059,9 @@ impl Scene {
             return;
         }
         if min == max {
-            max += glam::Vec3::splat(1.0);
+            max += glam::DVec3::splat(1.0);
         }
-        self.view_state.camera.borrow_mut().fit_to_bounds_bordered_f32(
+        self.view_state.camera.borrow_mut().fit_to_bounds_bordered(
             min,
             max,
             self.view_state.last_render_aspect.get().max(0.01),
@@ -2514,8 +2513,8 @@ impl Scene {
         if self.session.active_viewport.is_some() {
             if let Some((mut min, mut max)) = self.model_space_extents_exact() {
                 if min == max {
-                    max += glam::Vec3::splat(1.0);
-                    min -= glam::Vec3::splat(1.0);
+                    max += glam::DVec3::splat(1.0);
+                    min -= glam::DVec3::splat(1.0);
                 }
                 self.fit_active_viewport_to_bounds(min, max);
             }

@@ -867,6 +867,9 @@ impl OpenCADStudio {
     /// A grading or an infill came or went: the open Volume Tools note it
     /// (measured: a "Grading Group modified" history row).
     fn grading_modified(&mut self) {
+        if let Some(notice) = grading::take_notice() {
+            self.command_line.push_info(&crate::t!(notice.as_str()));
+        }
         if self.dialogs.grading_dialogs.volume.open {
             self.grading_history(crate::t!("Grading Group modified").into_owned());
         }

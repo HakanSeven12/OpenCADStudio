@@ -1032,7 +1032,7 @@ impl CadCommand for MviewCommand {
                     CmdResult::NeedPoint
                 }
                 _ => {
-                    CmdResult::ReportError(t!("Object selected was not a viewport\n.").into_owned())
+                    CmdResult::ReportError(t!("Object selected was not a viewport.").into_owned())
                 }
             };
         }

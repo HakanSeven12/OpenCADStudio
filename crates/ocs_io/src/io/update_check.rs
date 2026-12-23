@@ -58,14 +58,34 @@ enum SelfUpdate {
     Replace(std::path::PathBuf),
     /// Run the downloaded Windows installer.
     Installer,
+    /// Copy the application out of the downloaded macOS disk image over this
+    /// `.app` bundle (#5582).
+    Bundle(std::path::PathBuf),
 }
 
 /// The release file name's ending this install updates from, and how.
-/// Packages the system or a store manages (snap, Flatpak, macOS disk
-/// images, distribution packages) are left to them.
+/// Packages the system or a store manages (snap, Flatpak, distribution
+/// packages, Homebrew) are left to them.
 #[cfg(not(target_arch = "wasm32"))]
 fn self_update_target() -> Option<(SelfUpdate, &'static str)> {
     let arm = cfg!(target_arch = "aarch64");
+    if cfg!(target_os = "macos") {
+        // The application dragged out of the disk image: the bundle the
+        // program runs from, where its folder lets it be replaced.
+        let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
+        let bundle = exe
+            .ancestors()
+            .find(|dir| dir.extension().is_some_and(|ext| ext == "app"))?
+            .to_path_buf();
+        let folder = bundle.parent()?;
+        let homebrew = bundle.components().any(|part| part.as_os_str() == "Caskroom");
+        let writable = std::fs::metadata(folder).is_ok_and(|m| !m.permissions().readonly());
+        if homebrew || !writable {
+            return None;
+        }
+        let suffix = if arm { "-macos-arm64.dmg" } else { "-macos-x86_64.dmg" };
+        return Some((SelfUpdate::Bundle(bundle), suffix));
+    }
     if cfg!(target_os = "linux") {
         let appimage = std::env::var_os("APPIMAGE")?;
         let suffix = if arm { "-linux-aarch64.AppImage" } else { "-linux-x86_64.AppImage" };
@@ -87,6 +107,22 @@ fn self_update_target() -> Option<(SelfUpdate, &'static str)> {
         let suffix = if arm { "-windows-arm64-portable.exe" } else { "-windows-x86_64-portable.exe" };
         Some((SelfUpdate::Replace(exe), suffix))
     }
+}
+
+/// Whether an update this install takes in is put in place while the program
+/// runs, to start with the next launch, rather than by an installer that
+/// takes over: the kind an automatic update may run without asking.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn installs_in_place() -> bool {
+    matches!(
+        self_update_target(),
+        Some((SelfUpdate::Replace(_) | SelfUpdate::Bundle(_), _))
+    )
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn installs_in_place() -> bool {
+    false
 }
 
 /// Run blocking network work on a thread of its own and await it: joining
@@ -125,7 +161,14 @@ fn install_update_blocking(url: &str, progress: &AtomicU16) -> Result<bool, Stri
         // Next to the program, so the final rename stays on one disk.
         SelfUpdate::Replace(target) => target.with_extension("download"),
         SelfUpdate::Installer => std::env::temp_dir().join("OpenCADStudio-update.msi"),
+        SelfUpdate::Bundle(_) => std::env::temp_dir().join("OpenCADStudio-update.dmg"),
     };
+    // The checksum the release gives for the file, to compare the download
+    // against before anything is replaced.
+    let digest = asset_digest(url);
+    if digest.is_none() && matches!(how, SelfUpdate::Bundle(_)) {
+        return Err("the release gives no checksum to check the download against".into());
+    }
     let agent = crate::network::agent(std::time::Duration::from_secs(30 * 60));
     let mut response = agent
         .get(url)
@@ -140,7 +183,18 @@ fn install_update_blocking(url: &str, progress: &AtomicU16) -> Result<bool, Stri
         let _ = std::fs::remove_file(&download);
         return Err(e.to_string());
     }
+    if let Some(expected) = digest {
+        if sha256_hex(&download).as_deref() != Some(expected.as_str()) {
+            let _ = std::fs::remove_file(&download);
+            return Err("the download does not match the release's checksum".into());
+        }
+    }
     match how {
+        SelfUpdate::Bundle(bundle) => {
+            let placed = replace_bundle(&download, &bundle);
+            let _ = std::fs::remove_file(&download);
+            placed.map(|()| false)
+        }
         SelfUpdate::Installer => {
             std::process::Command::new("msiexec")
                 .arg("/i")
@@ -172,6 +226,104 @@ fn install_update_blocking(url: &str, progress: &AtomicU16) -> Result<bool, Stri
             Ok(false)
         }
     }
+}
+
+/// The `sha256` hex digest the latest release lists for the file at `url`.
+#[cfg(not(target_arch = "wasm32"))]
+fn asset_digest(url: &str) -> Option<String> {
+    let agent = crate::network::agent(std::time::Duration::from_secs(15));
+    let body = agent
+        .get(RELEASES_API)
+        .header("User-Agent", crate::network::USER_AGENT)
+        .header("Accept", "application/vnd.github+json")
+        .call()
+        .ok()?
+        .body_mut()
+        .read_to_string()
+        .ok()?;
+    let metadata: serde_json::Value = serde_json::from_str(&body).ok()?;
+    metadata.get("assets")?.as_array()?.iter().find_map(|asset| {
+        (asset.get("browser_download_url")?.as_str()? == url).then_some(())?;
+        let digest = asset.get("digest")?.as_str()?.strip_prefix("sha256:")?;
+        Some(digest.to_ascii_lowercase())
+    })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn sha256_hex(path: &std::path::Path) -> Option<String> {
+    use sha2::Digest;
+    use std::io::Read;
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut hasher = sha2::Sha256::new();
+    let mut buffer = vec![0; 64 * 1024];
+    loop {
+        match file.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(read) => hasher.update(&buffer[..read]),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return None,
+        }
+    }
+    Some(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Copy the application out of the disk image `dmg` over `bundle`. The
+/// running program keeps its files; the new one starts with the next
+/// launch. The old bundle is kept hidden beside it until the next update,
+/// and put back when the new one cannot be put in place.
+#[cfg(not(target_arch = "wasm32"))]
+fn replace_bundle(dmg: &std::path::Path, bundle: &std::path::Path) -> Result<(), String> {
+    let run = |program: &str, args: &[&std::ffi::OsStr]| -> Result<(), String> {
+        let status = std::process::Command::new(program)
+            .args(args)
+            .status()
+            .map_err(|e| format!("{program}: {e}"))?;
+        status.success().then_some(()).ok_or_else(|| format!("{program} failed ({status})"))
+    };
+    let mount = std::env::temp_dir().join("OpenCADStudio-update.mount");
+    let _ = std::fs::create_dir_all(&mount);
+    run(
+        "hdiutil",
+        &[
+            "attach".as_ref(),
+            "-nobrowse".as_ref(),
+            "-readonly".as_ref(),
+            "-noautoopen".as_ref(),
+            "-mountpoint".as_ref(),
+            mount.as_os_str(),
+            dmg.as_os_str(),
+        ],
+    )?;
+    let placed = (|| {
+        let app = std::fs::read_dir(&mount)
+            .map_err(|e| e.to_string())?
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .find(|path| path.extension().is_some_and(|ext| ext == "app"))
+            .ok_or("the disk image holds no application")?;
+        let name = bundle
+            .file_name()
+            .ok_or("the application has no name")?
+            .to_string_lossy()
+            .into_owned();
+        let staged = bundle.with_file_name(format!(".{name}.download"));
+        let old = bundle.with_file_name(format!(".{name}.old"));
+        let _ = std::fs::remove_dir_all(&staged);
+        run("ditto", &[app.as_os_str(), staged.as_os_str()])?;
+        let _ = std::fs::remove_dir_all(&old);
+        std::fs::rename(bundle, &old).map_err(|e| e.to_string())?;
+        if let Err(e) = std::fs::rename(&staged, bundle) {
+            let _ = std::fs::rename(&old, bundle);
+            let _ = std::fs::remove_dir_all(&staged);
+            return Err(e.to_string());
+        }
+        Ok(())
+    })();
+    let _ = run(
+        "hdiutil",
+        &["detach".as_ref(), mount.as_os_str(), "-quiet".as_ref()],
+    );
+    placed
 }
 
 /// `std::io::copy` that keeps `progress` at the percent of `total` written.

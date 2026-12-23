@@ -142,6 +142,9 @@ pub enum CloudFilter {
     PlanarAverage,
     Kriging,
     None,
+    /// Only the points of the ground class (LAS class 2), when the clouds
+    /// have classes (POINTCLOUDCLASSIFY).
+    Ground,
 }
 
 /// What a row of Create Surface from Point Cloud takes its points from.
@@ -179,6 +182,10 @@ pub struct CloudRow {
     pub nodes: std::sync::Arc<Vec<crate::scene::model::point_cloud::OctreeNode>>,
     pub distance: String,
     pub kept: std::sync::Arc<Vec<[f64; 3]>>,
+    /// Per point its LAS class, when its cloud has classes.
+    pub classes: Option<std::sync::Arc<Vec<u8>>>,
+    /// Only the ground points (class 2) are kept.
+    pub ground_only: bool,
 }
 
 impl CloudRow {
@@ -203,20 +210,56 @@ impl CloudRow {
             ranks: std::sync::Arc::new(ranks),
             nodes,
             distance: if spacing < f64::MAX { spacing.to_string() } else { String::new() },
+            classes: None,
+            ground_only: false,
         }
+    }
+
+    /// The row with the class of every point (one per point), when its
+    /// clouds have classes.
+    pub fn with_classes(mut self, classes: Option<Vec<u8>>) -> Self {
+        self.classes = classes.filter(|c| c.len() == self.points.len()).map(std::sync::Arc::new);
+        self
+    }
+
+    /// Keep only the ground points (class 2), or every class again.
+    pub fn set_ground_only(&mut self, ground_only: bool) {
+        self.ground_only = ground_only && self.classes.is_some();
+        self.refilter();
+    }
+
+    /// The points kept: the ground ones when asked, thinned by the
+    /// distance when one is typed.
+    fn refilter(&mut self) {
+        let distance = crate::entities::common::parse_typed_length(&self.distance).filter(|d| *d > 0.0);
+        let keep: Option<Vec<usize>> = distance.map(|d| self.nodes.iter().map(|n| n.kept(d)).collect());
+        let classes = self.classes.as_ref().filter(|_| self.ground_only);
+        if keep.is_none() && classes.is_none() {
+            self.kept = self.points.clone();
+            return;
+        }
+        self.kept = std::sync::Arc::new(
+            self.points
+                .iter()
+                .zip(self.ranks.iter())
+                .enumerate()
+                .filter(|(i, _)| classes.is_none_or(|c| c[*i] == 2))
+                .filter(|(_, (_, (node, rank)))| keep.as_ref().is_none_or(|keep| keep.get(*node as usize).is_some_and(|k| (*rank as usize) < *k)))
+                .map(|(_, (p, _))| *p)
+                .collect(),
+        );
     }
 
     /// The distance typed: a positive number thins the points again, each
     /// octree node keeping its coarsest points.
     pub fn set_distance(&mut self, text: String) {
         // A length in the drawing's unit (`50cm`).
-        if let Some(d) = crate::entities::common::parse_typed_length(&text).filter(|d| *d > 0.0) {
-            let keep: Vec<usize> = self.nodes.iter().map(|n| n.kept(d)).collect();
-            self.kept = std::sync::Arc::new(
-                self.points.iter().zip(self.ranks.iter()).filter(|(_, (node, rank))| keep.get(*node as usize).is_some_and(|k| (*rank as usize) < *k)).map(|(p, _)| *p).collect(),
-            );
-        }
+        // A distance that does not read leaves the points as they were.
+        let reads = crate::entities::common::parse_typed_length(&text).is_some_and(|d| d > 0.0);
         self.distance = text;
+        if reads {
+            self.refilter();
+        }
     }
 
     /// The share of its points the row keeps, as the reference writes it
@@ -666,13 +709,15 @@ fn cloud_rows<'a>(selection: &'a CloudSelection) -> Element<'a, Message> {
     column![tools, rows, small(format!("{} {total}", t!("Total number of points selected:")))].spacing(8).into()
 }
 
-/// The filters; only No filter is made so far.
+/// The filters: no filter, or the ground points of clouds that have
+/// classes (POINTCLOUDCLASSIFY).
 // ponytail: planar average and kriging remove points under the surface by
 // rules not worked out yet; offer them once they are.
-fn cloud_filter<'a>(current: CloudFilter) -> Element<'a, Message> {
+fn cloud_filter<'a>(current: CloudFilter, classes: bool) -> Element<'a, Message> {
     segmented(vec![
         (t!("Planar average").into_owned(), current == CloudFilter::PlanarAverage, None),
         (t!("Kriging interpolation").into_owned(), current == CloudFilter::Kriging, None),
+        (t!("Ground points only").into_owned(), current == CloudFilter::Ground, classes.then(|| msg(SurfaceDialogMsg::Filter(CloudFilter::Ground)))),
         (t!("No filter").into_owned(), current == CloudFilter::None, Some(msg(SurfaceDialogMsg::Filter(CloudFilter::None)))),
     ])
 }
@@ -720,7 +765,7 @@ pub fn view_create<'a>(state: &'a CreateSurfaceWindow, sizing: crate::ui::modal:
             card(t!("Surface layer").into_owned(), layer),
             card(t!("Information").into_owned(), information),
             card(t!("Point Cloud Selection").into_owned(), cloud_rows(&state.cloud)),
-            card(t!("Non-Ground Point Filtering").into_owned(), cloud_filter(state.filter)),
+            card(t!("Non-Ground Point Filtering").into_owned(), cloud_filter(state.filter, state.cloud.rows.iter().any(|r| r.classes.is_some()))),
         ],
         false => column![
             heading(t!("Create Surface").into_owned(), t!("Selecting OK will create a new surface.").into_owned()),

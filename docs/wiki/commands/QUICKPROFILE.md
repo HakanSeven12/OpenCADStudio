@@ -35,6 +35,17 @@ Moving the cursor over the chart reads the chainage, each shown surface's height
 
 Text and lines keep their size at any zoom, and the grid takes a round spacing that suits what is in view. A new section starts with everything in view.
 
+## Measuring
+Click two points on the chart. The list under the chart gets a line with both chainages and levels, the surfaces they are on, and the horizontal (H), vertical (V) and slope (S) distances, the slope in % and as 1 in x. The values are true: the exaggeration does not change them.
+
+- A click snaps to the nearest surface vertex, or onto a surface. The second click, straight above or below the first, takes the point on another surface there. A ring shows where a click will snap. Hold Shift for no snap.
+- Right-click or Esc drops a first point.
+- **Copy** puts the list on the clipboard; **Clear** empties it.
+- **Keep on chart** (ticked at first) keeps every measurement drawn on the chart as an arrow with its values.
+
+## Printing
+**A4** / **A3** pick the paper (landscape); **PDF** writes a page of vectors, **JPG** a picture of it at 150 dpi. The page has the tab's name, the date and the exaggeration, the surfaces' colours and names, the part of the chart shown on screen (in black on white), and the measurements.
+
 ## Notes
 - The surfaces are cut exactly: a point at every triangle edge crossed, and a break where a surface has a hole or ends.
 - Nothing is added to the drawing and there is nothing to undo.

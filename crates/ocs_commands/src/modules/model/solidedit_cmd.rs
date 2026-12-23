@@ -413,6 +413,10 @@ impl CadCommand for SolidEditCommand {
                     self.picks.push(FacePick::All);
                     CmdResult::NeedPoint
                 }
+                // ALL takes every face of the solid a first pick names.
+                "ALL" if !self.edges() => {
+                    CmdResult::ReportError(crate::t!("Select a 3D solid.").into_owned())
+                }
                 _ => CmdResult::NeedPoint,
             },
             Step::Height => match Self::number(value) {
@@ -547,6 +551,23 @@ impl crate::command::HostDisplay for SolidEditCommand {
 }
 
 impl crate::command::EntityPickOptions for SolidEditCommand {
+    fn entity_pick_accepts_last(&self) -> bool {
+        matches!(self.step, Step::Solid | Step::ImprintObject)
+    }
+    fn entity_pick_refusal(&self, document: &document::Document, handle: Handle) -> Option<String> {
+        let solid = matches!(document.get_entity(handle)?, document::EntityType::Solid3D(_));
+        let picks = matches!(self.step, Step::AddPicks | Step::RemovePicks);
+        if !solid && (picks || self.step == Step::Solid) {
+            return Some(crate::t!("Select a 3D solid.").into_owned());
+        }
+        (picks && self.target.is_some_and(|target| target != handle)).then(|| {
+            if self.edges() {
+                crate::t!("Select an edge of the same solid.").into_owned()
+            } else {
+                crate::t!("Select a face of the same solid.").into_owned()
+            }
+        })
+    }
     fn entity_pick_includes_fills(&self) -> bool {
         true
     }

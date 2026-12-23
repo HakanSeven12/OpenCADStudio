@@ -868,7 +868,7 @@ impl<'a> HostSession<'a> {
         if !self.write_record_quiet(handle, record) {
             return false;
         }
-        self.bump_geometry();
+        self.app.tabs[self.tab].scene.bump_geometry_after_named_changes();
         self.set_dirty();
         self.publish_document_view();
         true

@@ -799,7 +799,7 @@ impl CadCommand for MLeaderCommand {
             .map(|point| self.plane.to_local(*point))
             .collect();
         local_points.push(self.plane.to_local(self.constrained_point(pt)));
-        let pts: Vec<Vec3> = match self.order {
+        let mut pts: Vec<Vec3> = match self.order {
             CreationOrder::ArrowFirst => local_points,
             CreationOrder::LandingFirst => {
                 local_points.reverse();
@@ -820,6 +820,14 @@ impl CadCommand for MLeaderCommand {
         .into_iter()
         .map(DVec3::as_vec3)
         .collect();
+        // The landing the finished leader ends in, on the side it points to.
+        if let (Some(arrow), Some(elbow)) = (pts.first().copied(), pts.last().copied()) {
+            let length = (self.landing_length * self.display_scale) as f32;
+            if self.enable_landing && length > 0.0 {
+                let sign = if elbow.x >= arrow.x { 1.0 } else { -1.0 };
+                pts.push(elbow + Vec3::X * (sign * length));
+            }
+        }
         let arrow_size = self
             .style
             .as_ref()
@@ -1507,6 +1515,33 @@ mod typed_unit_tests {
         let _ = command.on_text_input("50g");
         let first = command.first_angle.expect("45 degrees is offered");
         assert!((first - 45f64.to_radians()).abs() < 1e-12);
+    }
+
+    /// The preview ends in the landing the finished leader gets.
+    #[test]
+    fn the_preview_shows_the_landing() {
+        let mut command = MLeaderCommand::new();
+        command.landing_length = 8.0;
+        let reach = |command: &mut MLeaderCommand, x: f64| {
+            let preview = command.on_mouse_move(DVec3::new(x, 40.0, 0.0));
+            preview.expect("a leader being drawn").points.to_vec()
+        };
+        for (order, first, cursor, end) in [
+            (CreationOrder::ArrowFirst, 10.0, 60.0, 68.0),
+            (CreationOrder::ArrowFirst, 100.0, 60.0, 52.0),
+            (CreationOrder::LandingFirst, 60.0, 10.0, 68.0),
+        ] {
+            command.order = order;
+            command.verts = vec![DVec3::new(first, 40.0, 0.0)];
+            let points = reach(&mut command, cursor);
+            assert!(
+                points.iter().any(|p| (p[0] - end).abs() < 1e-4 && (p[1] - 40.0).abs() < 1e-4),
+                "{first} to {cursor} ends at {end}: {points:?}"
+            );
+            command.enable_landing = false;
+            assert!(!reach(&mut command, cursor).iter().any(|p| (p[0] - end).abs() < 1.0));
+            command.enable_landing = true;
+        }
     }
 }
 

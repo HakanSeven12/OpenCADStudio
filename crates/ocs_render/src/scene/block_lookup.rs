@@ -364,6 +364,7 @@ fn evaluate_row_context(
     lookup_parameter: Handle,
     row: usize,
 ) -> Result<Option<Document>, &'static str> {
+    let _texts = super::block_actions::ReferenceTexts::enter(document, insert);
     let definition = super::block_actions::instance::definition(document, insert)
         .ok_or("Select a uniformly scaled dynamic block reference.")?;
     let (_, table) =

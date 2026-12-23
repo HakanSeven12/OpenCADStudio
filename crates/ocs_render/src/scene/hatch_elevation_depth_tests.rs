@@ -66,7 +66,7 @@ fn the_model_extents_reach_a_fill_off_the_plane() {
     let scene = model();
     let (min, max) = scene.model_space_extents().expect("the model has extents");
     assert!(
-        (f64::from(min.z) - LOW).abs() < 1e-3,
+        (min.z - LOW).abs() < 1e-3,
         "the fill at Z = {LOW} counts in the extents: min.z = {}",
         min.z
     );

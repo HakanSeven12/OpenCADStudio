@@ -66,6 +66,7 @@ pub struct AppPrefs {
     /// Offer to download missing `.shx` fonts when a drawing opens.
     pub check_missing_fonts: bool,
     pub check_updates_at_startup: bool,
+    pub install_updates_automatically: bool,
     /// The application menu lists the recent drawings.
     pub app_menu_recent: bool,
     /// The Start page shows the Recent Documents panel.
@@ -497,6 +498,15 @@ pub fn view_window<'a>(
                             Message::Options(OptionsMsg::CheckUpdatesAtStartupChanged(v0))
                         }),
                     ),
+                    Setting::new(
+                        crate::t!("Install updates automatically"),
+                        switch(prefs.install_updates_automatically).on_toggle(|v0| {
+                            Message::Options(OptionsMsg::InstallUpdatesAutomaticallyChanged(v0))
+                        }),
+                    )
+                    .desc(crate::t!(
+                        "A newer release is put in place and opens at the next start"
+                    )),
                     Setting::new(
                         crate::t!("Customize User Interface"),
                         row_button(
@@ -2799,6 +2809,8 @@ pub enum OptionsMsg {
     RemoveServer(String),
     /// Look for a newer release each time the program starts.
     CheckUpdatesAtStartupChanged(bool),
+    /// Put a newer release found at startup in place without asking.
+    InstallUpdatesAutomaticallyChanged(bool),
     AppMenuRecentChanged(bool),
     StartRecentChanged(bool),
     StartRecentCentreChanged(bool),

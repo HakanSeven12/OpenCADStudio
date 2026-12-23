@@ -929,6 +929,36 @@ mod tests {
     }
 
     #[test]
+    fn the_values_commands_start_with_reach_the_host() {
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+        for (code, command) in [
+            ("(setvar \"FILLETRAD\" 5.0)", "SETVAR FILLETRAD 5"),
+            ("(setvar \"CHAMFERA\" 2.5)", "SETVAR CHAMFERA 2.5"),
+            ("(setvar \"TRIMMODE\" 0)", "SETVAR TRIMMODE 0"),
+            ("(setvar \"OFFSETDIST\" -1.0)", "SETVAR OFFSETDIST -1"),
+            ("(setvar \"POLYSIDES\" 5)", "SETVAR POLYSIDES 5"),
+            ("(setvar \"PLINEWID\" 0.5)", "SETVAR PLINEWID 0.5"),
+            ("(setvar \"CHAMFERD\" (/ pi 2))", "SETVAR CHAMFERD 90"),
+        ] {
+            assert!(plugin.dispatch(&mut host, code), "{code}");
+            // A real may be written with more decimals than the example.
+            let (name, number) = command.rsplit_once(' ').unwrap();
+            let number: f64 = number.parse().unwrap();
+            assert!(
+                host.commands.iter().any(|sent| {
+                    sent.trim().rsplit_once(' ').is_some_and(|(sent_name, sent_number)| {
+                        sent_name == name
+                            && sent_number.parse::<f64>().is_ok_and(|n| (n - number).abs() < 1e-9)
+                    })
+                }),
+                "{command} not in {:?}",
+                host.commands
+            );
+        }
+    }
+
+    #[test]
     fn getvar_gives_host_values_their_type() {
         use ocs_plugin_api::host::HostSettingValue::{Number, Text};
         let mut host = MockHost::new();

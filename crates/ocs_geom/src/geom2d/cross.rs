@@ -86,6 +86,12 @@ fn intersect_local(a: &Curve, b: &Curve, tolerance: Tolerance) -> Vec<Crossing> 
     let mut crossings: Vec<Crossing> = candidates(a, b, tolerance)
         .into_iter()
         .filter_map(|point| {
+            // Rounding grows with the numbers it happens in: a point worked
+            // out on a circle of kilometres is not on it to 1e-9.
+            let size = [point[0].abs(), point[1].abs(), round_radius(a), round_radius(b)]
+                .into_iter()
+                .fold(0.0, f64::max);
+            let tolerance = Tolerance::new(tolerance.linear().max(1e-14 * size));
             let t_a = on_curve(a, point, tolerance)?;
             let t_b = on_curve(b, point, tolerance)?;
             Some(Crossing { point, t_a, t_b })
@@ -101,6 +107,15 @@ fn intersect_local(a: &Curve, b: &Curve, tolerance: Tolerance) -> Vec<Crossing> 
 /// times with expressions for arguments.
 fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {
     Vec2::from(a).distance(Vec2::from(b))
+}
+
+/// The radius of a circle or an arc, zero for anything else.
+fn round_radius(curve: &Curve) -> f64 {
+    match curve {
+        Curve::Circle(circle) => circle.radius,
+        Curve::Arc(arc) => arc.radius,
+        _ => 0.0,
+    }
 }
 
 /// The parameter at `point` if it really lies on `curve`, else `None`.

@@ -116,8 +116,15 @@ impl OpenCADStudio {
         }
         let mut surfaces = Vec::new();
         for name in request.surfaces() {
-            let (real, h) = super::surfaces::surfaces(doc).into_iter().find(|(n, _)| n.eq_ignore_ascii_case(&name)).ok_or_else(|| crate::tf!("no surface named \"{}\".", name).into_owned())?;
-            let tin = cv::engine_tin(doc, Handle::new(h)).ok_or_else(|| crate::tf!("Surface \"{}\" has no triangles.", real).into_owned())?;
+            let placed = super::surfaces::surfaces(doc).into_iter().find(|(n, _)| n.eq_ignore_ascii_case(&name));
+            let tin = match placed {
+                Some((real, h)) => cv::engine_tin(doc, Handle::new(h)).ok_or_else(|| crate::tf!("Surface \"{}\" has no triangles.", real).into_owned())?,
+                // One a corridor made here defines.
+                None => {
+                    let found = crate::entities::corridor::unplaced_surfaces(doc).into_iter().find(|(n, _)| n.eq_ignore_ascii_case(&name));
+                    cv::engine_tin_of(&found.ok_or_else(|| crate::tf!("no surface named \"{}\".", name).into_owned())?.1)
+                }
+            };
             let cutter = tin.cutter().map_err(|e| e.0)?;
             // Named as the pairs name it, so the pairs find it.
             surfaces.push(Surface { name, cutter });
@@ -309,6 +316,7 @@ impl OpenCADStudio {
         }
         let doc = &self.tabs[i].scene.session.document;
         let mut surfaces: Vec<String> = super::surfaces::surfaces(doc).into_iter().map(|(n, _)| n).collect();
+        surfaces.extend(crate::entities::corridor::unplaced_surfaces(doc).into_iter().map(|(n, _)| n));
         surfaces.dedup();
         let alignments: Vec<String> = super::conform_surface::alignments(doc).into_iter().map(|(n, _)| n).collect();
         let groups: Vec<String> = groups(doc).into_iter().map(|g| g.0).collect();

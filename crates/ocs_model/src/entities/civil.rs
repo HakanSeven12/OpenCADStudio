@@ -365,10 +365,11 @@ pub fn surface_component_common(document: &document::Document, handle: Handle, i
 
 /// The contour runs a TIN surface draws: those of its style's major and
 /// minor contour components that are shown.
-pub fn surface_contours(data: &ArchEntityData, document: &document::Document) -> Vec<Vec<[f64; 3]>> {
+pub fn surface_contours(data: &ArchEntityData, handle: Handle, document: &document::Document) -> Vec<Vec<[f64; 3]>> {
     let handles = data.decode().handles;
     let Some((minor, major)) = contour_intervals(document, &handles) else { return Vec::new() };
-    let Some(surface) = surface_tin(data) else { return Vec::new() };
+    let built = super::corridor::surface(document, handle).map(|b| b.1);
+    let Some(surface) = built.or_else(|| surface_tin(data).map(Arc::new)) else { return Vec::new() };
     let components = style_components(document, &handles, "AECC_SURFACE_STYLE");
     let shown = |index| component(document, components.as_deref(), index).is_some();
     let (major_shown, minor_shown) = (shown(SURFACE_MAJOR_CONTOUR), shown(SURFACE_MINOR_CONTOUR));
@@ -557,6 +558,18 @@ pub fn surface_tin(data: &ArchEntityData) -> Option<TinSurface> {
     stored_tin(data).or_else(|| grid_surface(data).map(|g| g.to_tin()))
 }
 
+/// The triangles the surface `handle` has now: those its corridor's rebuild
+/// makes, else the ones its record keeps.
+pub fn current_tin(document: &document::Document, handle: Handle) -> Option<Arc<TinSurface>> {
+    if let Some((_, tin)) = super::corridor::surface(document, handle) {
+        return Some(tin);
+    }
+    let Some(EntityType::Extended(x)) = document.get_entity(handle) else { return None };
+    let ExtendedEntityData::Arch(data) = &x.data else { return None };
+    // The built triangulation, or the snapshot of the last build.
+    data.tin_surface().or_else(|| data.tin_snapshot()).or_else(|| surface_tin(data)).map(Arc::new)
+}
+
 /// A drawing point as the surface engine takes it.
 pub fn engine_point(p: document::types::Vector3) -> ocs_tin::Vector3 {
     ocs_tin::Vector3::new(p.x, p.y, p.z)
@@ -576,6 +589,9 @@ pub fn metres_per_unit(document: &document::Document) -> f64 {
 /// The surface `handle` (a TIN surface, or a grid surface as triangles) as
 /// the surface engine takes it. `None` when it is no surface.
 pub fn engine_tin(document: &document::Document, handle: document::Handle) -> Option<ocs_tin::Tin> {
+    if let Some((_, tin)) = super::corridor::surface(document, handle) {
+        return Some(engine_tin_of(&tin));
+    }
     let Some(document::EntityType::Extended(x)) = document.get_entity(handle) else { return None };
     let ExtendedEntityData::Arch(data) = &x.data else { return None };
     Some(engine_tin_of(&surface_tin(data)?))
@@ -594,7 +610,12 @@ pub fn engine_tin_of(tin: &TinSurface) -> ocs_tin::Tin {
 /// same: every corridor that stops at it cuts it at each section.
 pub(super) fn surface_cutter(document: &document::Document, handle: document::Handle) -> Option<std::sync::Arc<ocs_tin::cut::TriangleCut>> {
     let data = arch_of(document, handle.value(), CivilKind::TinSurface).or_else(|| arch_of(document, handle.value(), CivilKind::GridSurface))?;
-    cached(data, 0xC07u64 << 48, |d| Some(Some(std::sync::Arc::new(engine_tin_of(&surface_tin(d)?).cutter().ok()?))))
+    let built = super::corridor::surface(document, handle);
+    let state = built.as_ref().map_or(0, |b| b.0);
+    cached(data, (0xC07u64 << 48) ^ state, |d| {
+        let tin = built.map(|b| b.1).or_else(|| surface_tin(d).map(Arc::new))?;
+        Some(Some(Arc::new(engine_tin_of(&tin).cutter().ok()?)))
+    })
 }
 
 /// A corridor's definition and whether its record holds built sections,
@@ -608,7 +629,11 @@ pub(super) fn corridor_read(data: &ArchEntityData) -> (Option<std::sync::Arc<doc
         let (definition, empty) = rayon::join(definition, sections);
         #[cfg(target_arch = "wasm32")]
         let (definition, empty) = (definition(), sections());
-        Some((definition.map(std::sync::Arc::new), !empty))
+        let definition = definition.map(|mut found| {
+            super::corridor_surface::name_surfaces(d, &mut found);
+            std::sync::Arc::new(found)
+        });
+        Some((definition, !empty))
     })
 }
 
@@ -731,13 +756,17 @@ pub fn load_file_grids(doc: &document::Document, path: &std::path::Path) {
     }
 }
 
-fn tin_surface(data: &ArchEntityData, document: &document::Document, out: &mut Decoded) {
+fn tin_surface(data: &ArchEntityData, handle: u64, document: &document::Document, out: &mut Decoded) {
+    // A corridor rebuilt in this session gives the surface other triangles.
+    let built = super::corridor::surface(document, Handle::new(handle));
+    let state = built.as_ref().map_or(0, |b| b.0);
+    let surface_tin = |d: &ArchEntityData| built.as_ref().map(|b| b.1.clone()).or_else(|| surface_tin(d).map(Arc::new));
     let handles = data.decode().handles;
     let components = style_components(document, &handles, "AECC_SURFACE_STYLE");
     let components = components.as_deref();
     let draw = |out: &mut Decoded, index: usize, tag: u64, build: &dyn Fn(&TinSurface) -> Arc<Vec<[f64; 3]>>| {
         if let Some(style) = component(document, components, index) {
-            styled_shared(out, Some(style), cached(data, tag, |d| Some(build(&surface_tin(d)?))));
+            styled_shared(out, Some(style), cached(data, tag ^ state, |d| Some(build(&*surface_tin(d)?))));
         }
     };
     draw(out, SURFACE_TRIANGLES, 1, &|surface| Arc::new(tin_edges(surface)));
@@ -769,9 +798,9 @@ fn tin_surface(data: &ArchEntityData, document: &document::Document, out: &mut D
     // Elevations: each analysis range filled in its colour. A surface whose
     // analysis never ran keeps no ranges and draws none, as in Civil 3D.
     if let Some(style) = component(document, components, SURFACE_ELEVATIONS) {
-        let bands: Arc<Vec<(document::types::Color, Vec<[f64; 3]>)>> = cached(data, 5, |d| {
+        let bands: Arc<Vec<(document::types::Color, Vec<[f64; 3]>)>> = cached(data, 5 ^ state, |d| {
             let ranges = d.tin_elevation_ranges()?;
-            Some(Arc::new(elevation_bands(&surface_tin(d)?, &ranges)))
+            Some(Arc::new(elevation_bands(&*surface_tin(d)?, &ranges)))
         });
         for (color, tris) in bands.iter().filter(|(_, tris)| !tris.is_empty()) {
             out.fills.push(ProxyFill {
@@ -1350,7 +1379,7 @@ const DEFAULT_PLOTTED_HEIGHT: f64 = 0.0025;
 pub fn decoded(data: &ArchEntityData, handle: u64, document: &document::Document) -> Option<Decoded> {
     let mut out = Decoded::default();
     match data.civil_kind()? {
-        CivilKind::TinSurface | CivilKind::GridSurface => tin_surface(data, document, &mut out),
+        CivilKind::TinSurface | CivilKind::GridSurface => tin_surface(data, handle, document, &mut out),
         CivilKind::Alignment => alignment(data, document, &mut out),
         CivilKind::ProfileView => {
             profile_view(data, document, &mut out);
@@ -4215,7 +4244,7 @@ fn engine_kind(kind: c3d::TinBoundaryType) -> ocs_tin::BoundaryKind {
     }
 }
 
-fn engine_definition(definition: &c3d::TinDefinition) -> ocs_tin::definition::TinDefinition {
+pub(super) fn engine_definition(definition: &c3d::TinDefinition) -> ocs_tin::definition::TinDefinition {
     use ocs_tin::definition::{TinBreaklineType as B, TinLines, TinOperation as O};
     let v2 = |p: document::types::Vector2| ocs_tin::Vector2::new(p.x, p.y);
     let points = |p: &[document::types::Vector3]| p.iter().map(|p| engine_point(*p)).collect::<Vec<_>>();

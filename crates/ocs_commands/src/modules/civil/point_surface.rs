@@ -103,12 +103,12 @@ impl Surface {
             .or_else(|| strings.iter().rev().find(|s| !s.is_empty()))
             .cloned()
             .unwrap_or_default();
-        let tin = a.tin_surface().or_else(|| a.tin_snapshot())?;
+        let tin = crate::entities::civil::current_tin(document, x.common.handle)?;
         let triangles = tin
             .visible_triangles()
             .map(|tri| tri.map(|v| DVec3::new(v.x, v.y, v.z)))
             .collect();
-        let contours = crate::entities::civil::surface_contours(a, document)
+        let contours = crate::entities::civil::surface_contours(a, x.common.handle, document)
             .into_iter()
             .map(|run| run.into_iter().map(|[x, y, z]| DVec3::new(x, y, z)).collect())
             .collect();

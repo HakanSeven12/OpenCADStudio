@@ -250,7 +250,7 @@ pub(crate) fn civil_surface_stats(document: &document::Document, req: &Value) ->
     };
     // The built triangulation, falling back to the stored snapshot a surface
     // keeps from its last build.
-    let surface = data.tin_surface().or_else(|| data.tin_snapshot());
+    let surface = crate::entities::civil::current_tin(document, handle);
     let Some(surface) = surface else {
         return err(format!(
             "civil_surface_stats: handle {:X} keeps no readable triangulation",
@@ -287,7 +287,7 @@ pub(crate) fn civil_surface_mesh(document: &document::Document, req: &Value) -> 
             req["handle"].as_str().unwrap_or_default()
         ));
     };
-    let surface = data.tin_surface().or_else(|| data.tin_snapshot());
+    let surface = crate::entities::civil::current_tin(document, handle);
     let Some(surface) = surface else {
         return err(format!(
             "civil_surface_mesh: handle {:X} keeps no readable triangulation",

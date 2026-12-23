@@ -14,6 +14,7 @@ pub mod circle;
 pub mod civil;
 pub mod civil_edit;
 pub mod corridor;
+pub mod corridor_surface;
 mod corridor_site;
 mod tin_scan;
 pub mod common;

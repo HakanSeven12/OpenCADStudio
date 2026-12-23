@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use document::classes::arch::ArchEntityData;
 use document::classes::civil::{
-    self as c3d, AlignmentPiece, CivilKind, CurveStations, ProfilePiece, SubassemblyShape,
+    self as c3d, AlignmentPiece, CivilKind, CurveStations, ProfilePiece, SubassemblyShape, TinSurface,
 };
 use document::entities::ExtendedEntityData;
 use document::{Document, EntityType, Handle};
@@ -27,6 +27,7 @@ use ocs_corridor::{
 };
 
 use super::corridor_site::Ground;
+use super::corridor_surface::Built;
 
 /// Something a rebuild left out, so its result can differ from the host
 /// application's.
@@ -599,6 +600,8 @@ impl Rebuilt {
 
 /// What a corridor draws with its inputs in one state.
 struct Kept {
+    /// The corridor's handle.
+    corridor: u64,
     /// The objects it is made from, a fingerprint of their records, and
     /// each as it was last found to match: comparing the records of large
     /// surfaces at every drawing would take longer than drawing.
@@ -607,6 +610,8 @@ struct Kept {
     seen: Vec<Option<Weak<EntityType>>>,
     /// The rebuild; `None` when the sections the drawing holds are drawn.
     drawn: Option<Arc<Drawn>>,
+    /// The surfaces of the rebuild.
+    surfaces: Arc<Vec<Built>>,
 }
 
 impl Kept {
@@ -731,8 +736,62 @@ pub fn keep_stored(find: &Find, data: &ArchEntityData) {
     let list = kept.get_or_insert_mut(key, Vec::new);
     if !list.iter().any(|k| k.print == print) {
         // None is seen: the drawing may hold other objects by now.
-        list.push(Kept { seen: from.iter().map(|_| Some(Weak::new())).collect(), from, print, drawn: None });
+        list.push(Kept { seen: from.iter().map(|_| Some(Weak::new())).collect(), from, print, corridor: 0, drawn: None, surfaces: Arc::default() });
     }
+}
+
+/// The surface `handle` as the last rebuild of its corridor makes it, with a
+/// number that tells it from its other states. `None` when no corridor
+/// rebuilt with its inputs as they are now makes it.
+pub fn surface(document: &Document, handle: Handle) -> Option<(u64, Arc<TinSurface>)> {
+    let makes = |k: &Kept| k.surfaces.iter().any(|s| s.handle == handle.value());
+    let corridors: Vec<u64> = {
+        let kept = kept().lock().ok()?;
+        let mut found: Vec<u64> = kept.iter().flat_map(|(_, list)| list).filter(|k| makes(k)).map(|k| k.corridor).collect();
+        found.sort_unstable();
+        found.dedup();
+        found
+    };
+    corridors.into_iter().find_map(|h| {
+        let key = record(civil(document, h, CivilKind::Corridor)?)?;
+        let (print, surfaces) = {
+            let mut kept = kept().lock().ok()?;
+            let now = kept.get_mut(&key)?.iter_mut().filter(|k| makes(k)).find_map(|k| k.holds(document).then_some(k))?;
+            (now.print, now.surfaces.clone())
+        };
+        let found = surfaces.iter().find(|s| s.handle == handle.value())?;
+        // Triangulated when first asked for, with nothing locked.
+        Some((print ^ key.rotate_left(32), found.tin()?))
+    })
+}
+
+/// The surfaces rebuilt corridors make that the drawing has no object for
+/// yet (the host application adds it when it builds the corridor), by name.
+pub fn unplaced_surfaces(document: &Document) -> Vec<(String, Arc<TinSurface>)> {
+    let corridors = document.entities().filter_map(|e| match e {
+        EntityType::Extended(x) => match &x.data {
+            ExtendedEntityData::Arch(data) if data.civil_kind() == Some(CivilKind::Corridor) => Some(data),
+            _ => None,
+        },
+        _ => None,
+    });
+    let built = |data: &ArchEntityData| -> Option<Arc<Vec<Built>>> {
+        let mut kept = kept().lock().ok()?;
+        let list = kept.get_mut(&record(data)?)?;
+        list.iter_mut().find_map(|k| k.holds(document).then(|| k.surfaces.clone()))
+    };
+    let mut out = Vec::new();
+    for surfaces in corridors.filter_map(built) {
+        let loose = surfaces.iter().filter(|s| document.get_entity(Handle::new(s.handle)).is_none());
+        out.extend(loose.filter_map(|s| Some((s.name.clone(), s.tin()?))));
+    }
+    out
+}
+
+/// The surfaces of the drawing the corridor `data` makes.
+pub fn surfaces(data: &ArchEntityData) -> Vec<Handle> {
+    let definition = super::civil::corridor_read(data).0;
+    definition.iter().flat_map(|d| &d.surfaces).filter(|s| s.surface != 0).map(|s| Handle::new(s.surface)).collect()
 }
 
 /// Whether the record of the corridor `data` holds built sections.
@@ -762,8 +821,9 @@ pub fn same_definition(a: &ArchEntityData, b: &ArchEntityData) -> bool {
 /// What [`rebuild_drawn`] did.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {
-    /// The corridor now draws `sections` rebuilt sections.
-    Rebuilt { sections: usize, notes: Vec<Note> },
+    /// The corridor now draws `sections` rebuilt sections. The surfaces
+    /// `left` are not worked out: they keep the triangles the drawing holds.
+    Rebuilt { sections: usize, notes: Vec<Note>, left: Vec<String> },
     /// The drawing holds the sections the host application built, and a
     /// rebuild here would leave out what the notes say: those stay.
     KeptBuilt { notes: Vec<Note> },
@@ -786,6 +846,7 @@ pub fn rebuild_drawn(document: &Document, handle: Handle) -> Result<Outcome, Err
     let prints = record(data).zip(fingerprint(&find, &from));
     let (key, print) = prints.ok_or_else(|| refuse("the corridor's records cannot be read"))?;
     let drawn = Arc::new(built.drawn());
+    let (surfaces, left) = built_surfaces(document, data, &built);
     let mut kept = kept().lock().map_err(|_poisoned| refuse("the rebuilt corridors cannot be kept"))?;
     let list = kept.get_or_insert_mut(key, Vec::new);
     list.retain(|k| k.print != print);
@@ -794,6 +855,28 @@ pub fn rebuild_drawn(document: &Document, handle: Handle) -> Result<Outcome, Err
         let oldest = list.iter().position(|k| k.drawn.is_some()).unwrap_or(0);
         list.remove(oldest);
     }
-    list.push(Kept { seen: seen(document, &from), from, print, drawn: Some(drawn) });
-    Ok(Outcome::Rebuilt { sections, notes: built.notes })
+    list.push(Kept { seen: seen(document, &from), from, print, corridor: handle.value(), drawn: Some(drawn), surfaces: Arc::new(surfaces) });
+    Ok(Outcome::Rebuilt { sections, notes: built.notes, left })
+}
+
+/// The surfaces of the rebuild `built` of the corridor `data`, and the names
+/// of those that are not followed.
+fn built_surfaces(document: &Document, data: &ArchEntityData, built: &Rebuilt) -> (Vec<Built>, Vec<String>) {
+    let (mut out, mut left) = (Vec::new(), Vec::new());
+    let Some(definition) = super::civil::corridor_read(data).0 else {
+        return (out, left);
+    };
+    for s in definition.surfaces.iter().filter(|s| s.build) {
+        // What the user did to the surface after the corridor made it.
+        let steps = civil(document, s.surface, CivilKind::TinSurface).and_then(|t| t.tin_definitions()).map(|d| d.0).unwrap_or_default();
+        let edits = steps.iter().filter(|d| !matches!(d.operation, c3d::TinOperation::CorridorSurface(_)));
+        let Some(edits) = edits.map(super::corridor_surface::edit).collect::<Option<Vec<_>>>().filter(|_| !super::corridor_surface::unfollowed(s, &definition.boundaries)) else {
+            left.push(s.name.clone());
+            continue;
+        };
+        let regions = built.baselines.iter().flat_map(|b| b.regions.iter().map(|r| (&b.baseline, r.sections.as_slice())));
+        let parts = super::corridor_surface::parts(regions, s, &definition, edits);
+        out.push(Built::new(s.surface, s.name.clone(), parts));
+    }
+    (out, left)
 }

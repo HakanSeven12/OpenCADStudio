@@ -71,7 +71,7 @@ fn surface_of(doc: &document::Document, name: &str, handle: Handle, mid_ordinate
     let e = doc.get_entity(handle)?;
     let EntityType::Extended(x) = e else { return None };
     let document::entities::ExtendedEntityData::Arch(a) = &x.data else { return None };
-    let tin = a.tin_surface().or_else(|| a.tin_snapshot())?;
+    let tin = crate::entities::civil::current_tin(doc, handle)?;
     let mut index = vec![usize::MAX; tin.vertices.len()];
     let mut points = Vec::new();
     let mut faces = Vec::new();

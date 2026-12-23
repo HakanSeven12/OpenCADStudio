@@ -730,7 +730,7 @@ fn contours_of(app: &OpenCADStudio, surface: Handle) -> usize {
     let doc = &app.tabs[app.active_tab].scene.session.document;
     let EntityType::Extended(x) = doc.get_entity(surface).unwrap() else { panic!() };
     let document::entities::ExtendedEntityData::Arch(data) = &x.data else { panic!() };
-    crate::entities::civil::surface_contours(data, doc).len()
+    crate::entities::civil::surface_contours(data, surface, doc).len()
 }
 
 fn type_interval(app: &mut OpenCADStudio, field: &'static str, text: &str) {
@@ -966,4 +966,73 @@ fn only_a_drawn_corridor_follows_and_a_new_one_is_drawn() {
     run_at(i, &mut app, "CREATECORRIDOR", [vec![alignment], vec![assembly], vec![]], &[], &[], &[]).unwrap();
     let made = civil_of(&app, "AECC_CORRIDOR").into_iter().find(|h| *h != corridor).unwrap();
     assert!(!corridor_points(&app, made).is_empty(), "drawn as it is made");
+}
+
+/// A corridor's surfaces are worked out with it: the commands that read
+/// surfaces find them, they follow the profile, and undo takes them back.
+#[test]
+fn a_corridors_surfaces_give_volumes_and_follow_its_profile() {
+    use c3d::pkt::{chain, new_part_name, parameter_side, point_delta, PktPackage, PktSide};
+    let (mut app, i) = app();
+    let [alignment, profile, _] = road(&mut app);
+    // A lane 3.5 wide with a base under it, 0.5 deep at the centre line.
+    let mut strip = PktPackage::new_package("Paved", &new_part_name("Paved"));
+    strip.parameters = vec![parameter_side(PktSide::Right)];
+    (strip.flowchart, strip.start) = chain(vec![
+        point_delta(1, "P1", None, None, "0", "0", &[]),
+        point_delta(2, "P2", Some("P1"), Some(("L1", &["Top"])), "3.5", "-0.07", &["ETW"]),
+        point_delta(3, "P3", Some("P2"), Some(("L2", &["Datum"])), "-3.5", "-0.43", &[]),
+    ]);
+    let source = c3d::PktSource { library: "[ \"C:\\\\Paved.pkt\" ]".into(), path: "C:\\Paved.pkt".into() };
+    let doc = &mut app.tabs[i].scene.session.document;
+    let assembly = c3d::add_assembly(doc, "Paved", document::types::Vector3::new(0.0, 80.0, 0.0), None).unwrap();
+    c3d::add_pkt_subassembly(doc, assembly, "Paved", &source, &strip, PktSide::Right, &[], None).unwrap();
+    app.tabs[i].scene.watch_civil_followers();
+    run_at(i, &mut app, "CREATECORRIDOR", [vec![alignment], vec![assembly], vec![]], &[], &[], &[("surfaces", "Top and Datum")]).unwrap();
+
+    // Only the corridor defines them so far: the drawing has no object.
+    let doc = &app.tabs[i].scene.session.document;
+    assert!(crate::app::commands::surfaces::surfaces(doc).is_empty());
+    let made = crate::entities::corridor::unplaced_surfaces(doc);
+    let named = |end: &str| made.iter().map(|s| s.0.clone()).find(|n| n.ends_with(end)).unwrap();
+    let (top, datum) = (named("Top"), named("Datum"));
+    let level = |app: &OpenCADStudio, y: f64| {
+        let made = crate::entities::corridor::unplaced_surfaces(&app.tabs[i].scene.session.document);
+        cv::engine_tin_of(&made.iter().find(|s| s.0 == top).unwrap().1).elevations().at(50.0, y)
+    };
+    let near = |a: Option<f64>, b: f64| a.is_some_and(|a| (a - b).abs() < 1e-6);
+    assert!(near(level(&app, -1.75), 51.0 - 0.035), "{:?}", level(&app, -1.75));
+    assert_eq!(level(&app, 1.0), None, "nothing left of the lane");
+
+    // The triangle between them, 3.5 x 0.5 / 2, over the 100 of the road.
+    let _ = app.run_command_line(&format!("SECTIONVOLUMES ALIGNMENT \"Road\" FROM \"{datum}\" TO \"{top}\" INTERVAL 20 LEFT 5 RIGHT 5 DECIMALS 3 REPORT ONLY"));
+    let said: Vec<String> = app.command_line.history.iter().map(|h| h.text.clone()).collect();
+    assert!(said.iter().any(|l| l.contains("cut 0.000 m3, fill 87.500 m3")), "{said:#?}");
+
+    app.finish_pending_history(i);
+    let steps = app.tabs[i].history.undo_stack.len();
+    let doc = &mut app.tabs[i].scene.session.document;
+    let view = c3d::add_profile_view(doc, alignment, "View", Vector2::new(1000.0, 500.0), None).unwrap();
+    app.tabs[i].scene.bump_geometry();
+    app.tabs[i].scene.watch_civil_followers();
+    let frame = arch_data(&app, view).profile_view_frame().unwrap();
+    let place = |s, z| { let p = frame.to_drawing(s, z); [p.x, p.y, 0.0] };
+    run_at(i, &mut app, "EDITPROFILEGEOMETRY", [vec![view], vec![], vec![]], &[place(98.0, 52.2), place(100.0, 56.0)], &[], &[]).unwrap();
+    assert!(near(level(&app, -1.75), 53.0 - 0.035), "the surface went up with the road");
+
+    // As surfaces of the drawing every other command reads them.
+    app.start_corridor_extract();
+    let rows = app.dialogs.surface_dialogs.corridor.as_ref().unwrap().rows.clone();
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    let _ = app.on_surface_dialog(crate::ui::window::surface_dialogs::SurfaceDialogMsg::CorridorOk);
+    let doc = &app.tabs[i].scene.session.document;
+    let copies = crate::app::commands::surfaces::surfaces(doc);
+    assert_eq!(copies.len(), 2, "{copies:?}");
+    let copy = copies.iter().find(|s| s.0 == format!("{top} (1)")).unwrap().1;
+    assert!(near(cv::engine_tin(doc, Handle::new(copy)).unwrap().elevations().at(50.0, -1.75), 53.0 - 0.035));
+    undo(&mut app);
+    undo(&mut app);
+    assert!(near(level(&app, -1.75), 51.0 - 0.035));
+    assert_eq!(arch_data(&app, profile).profile_pvis()[1].point.y, 52.0);
+    assert_eq!(app.tabs[i].history.undo_stack.len(), steps, "one step");
 }

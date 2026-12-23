@@ -7,7 +7,8 @@ use document::classes::civil::CorridorSection;
 use document::entities::ExtendedEntityData;
 use document::{Document, EntityType};
 use ocs_corridor::Subassembly;
-use ocs_model::entities::corridor::{rebuild, rebuild_drawn, Note, Outcome, Rebuilt};
+use ocs_model::entities::civil::{engine_tin, engine_tin_of};
+use ocs_model::entities::corridor::{rebuild, rebuild_drawn, surface, surfaces as surface_handles, Note, Outcome, Rebuilt};
 
 /// The application's stations are stored to about this.
 const STATION: f64 = 2e-3;
@@ -57,6 +58,27 @@ fn placing(
         }
     }
     (count, plan, height)
+}
+
+/// Triangles of `ours` looked up in `theirs`: how many, the height nine in
+/// ten are within, and the part of the area `theirs` has not.
+fn levels(ours: &ocs_tin::Tin, theirs: &ocs_tin::Tin) -> (usize, f64, f64) {
+    let at = theirs.elevations();
+    let (mut off, mut area, mut bare) = (Vec::new(), 0.0, 0.0);
+    for [a, b, c] in ours.drawn_triangles() {
+        let own = 0.5 * ((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)).abs();
+        area += own;
+        // The slivers of vertical faces are steeper than any place is exact.
+        if own < 0.02 {
+            continue;
+        }
+        match at.at((a.x + b.x + c.x) / 3.0, (a.y + b.y + c.y) / 3.0) {
+            Some(z) => off.push((z - (a.z + b.z + c.z) / 3.0).abs()),
+            None => bare += own,
+        }
+    }
+    off.sort_by(f64::total_cmp);
+    (off.len(), off.get(off.len() * 9 / 10).copied().unwrap_or(f64::MAX), bare / area)
 }
 
 #[test]
@@ -201,10 +223,20 @@ fn corridors_match_what_the_application_built() {
                     failures.push(format!("{name}: other feature lines than the stored ones"));
                 }
             }
+            let surfaces = surface_handles(data);
+            let stored_tins: Vec<_> = surfaces.iter().map(|h| engine_tin(&doc, *h)).collect();
             // One that cannot be followed whole keeps what the file holds.
             let kept = matches!(rebuild_drawn(&doc, x.common.handle), Ok(Outcome::KeptBuilt { .. }));
             if kept == built.notes.is_empty() {
                 failures.push(format!("{name}: kept as built {kept}, with notes {:?}", built.notes));
+            }
+            for (h, theirs) in surfaces.iter().zip(stored_tins) {
+                let (Some(theirs), Some((_, ours))) = (theirs, surface(&doc, *h)) else { continue };
+                let (points, off, bare) = levels(&engine_tin_of(&ours), &theirs);
+                println!("{name}: surface {:X}, {points} triangles, nine in ten within {off:.4}, {:.2} % of the area not in the stored one", h.value(), bare * 100.0);
+                if off > 5e-3 || bare > 5e-3 {
+                    failures.push(format!("{name}: surface {:X} differs: {off} in elevation, {bare} of its area", h.value()));
+                }
             }
             let (count, plan, height) = placing(data, &stored, &built);
             println!("{name}: {count} feature line vertices within {plan:.1e} in plan, {height:.1e} in elevation");
@@ -393,7 +425,7 @@ mod invented {
         };
         assert_eq!(draws(&doc), 0);
         let before = DwgWriter::write_to_vec(&doc).unwrap();
-        assert_eq!(rebuild_drawn(&doc, corridor), Ok(Outcome::Rebuilt { sections: want.len(), notes: vec![] }));
+        assert_eq!(rebuild_drawn(&doc, corridor), Ok(Outcome::Rebuilt { sections: want.len(), notes: vec![], left: vec![] }));
         let drawn = line_count(&built);
         assert_eq!(drawn, (4 * want.len(), 4));
         assert_eq!(draws(&doc), drawn.0 + drawn.1);

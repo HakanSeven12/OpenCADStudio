@@ -165,6 +165,10 @@ impl Scene {
             }
             known.push(new);
         }
+        // The surfaces a corridor makes are drawn again with it.
+        let corridors = redraw.iter().filter_map(|(h, _)| document.get_entity(*h).and_then(arch)).filter(|a| a.dxf_name == "AECC_CORRIDOR");
+        let surfaces: Vec<Handle> = corridors.flat_map(corridor::surfaces).filter(|h| document.get_entity(*h).is_some()).collect();
+        redraw.extend(surfaces.into_iter().map(|h| (h, ChangeKind::Modified)));
         self.civil_follow.followers = Some(known);
         self.civil_follow.notices.extend(notices);
         redraw

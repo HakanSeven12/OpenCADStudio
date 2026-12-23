@@ -132,7 +132,7 @@ pub(crate) mod civil_reads {
             "tin_surface" => {
                 let data = arch(document, handle);
                 let stats = data
-                    .and_then(|data| data.tin_surface().or_else(|| data.tin_snapshot()))
+                    .and_then(|_| crate::entities::civil::current_tin(document, handle))
                     .and_then(|surface| crate::app::civil_query::surface_stats(&surface));
                 // The surface's name (S05a): a field the catalog lists and
                 // `entity.create@1` writes, decoded from the record the way
@@ -1965,9 +1965,10 @@ impl OpenCADStudio {
             let name = arch(doc, h).and_then(crate::entities::corridor::name);
             let name = name.unwrap_or_else(|| format!("{:X}", h.value()));
             let notes = match rebuild_drawn(doc, h) {
-                Ok(Outcome::Rebuilt { sections, notes }) => {
+                Ok(Outcome::Rebuilt { sections, notes, left }) => {
                     redraw.push((h, ChangeKind::Modified));
                     lines.push(crate::tf!("Corridor {} rebuilt with {} section(s).", name, sections).into_owned());
+                    lines.extend(left.iter().map(|s| format!("  {}", crate::tf!("Its surface {} keeps the triangles the drawing holds: its boundary or an edit of it is not followed.", s))));
                     notes
                 }
                 Ok(Outcome::KeptBuilt { notes }) => {
@@ -1993,6 +1994,9 @@ impl OpenCADStudio {
             }
             lines.extend(said.into_iter().map(|t| format!("  {t}")));
         }
+        // The surfaces they make are drawn again with them.
+        let surfaces: Vec<Handle> = redraw.iter().filter_map(|(h, _)| arch(doc, *h)).flat_map(crate::entities::corridor::surfaces).collect();
+        redraw.extend(surfaces.into_iter().map(|h| (h, ChangeKind::Modified)));
         if !redraw.is_empty() {
             self.tabs[i].scene.bump_entities(&redraw);
         }

@@ -273,16 +273,12 @@ pub struct Section {
 }
 
 /// The surfaces of the drawing (TIN and grid), by handle and name.
-pub fn surfaces(doc: &document::Document) -> Vec<(Handle, String, document::classes::civil::TinSurface)> {
+pub fn surfaces(doc: &document::Document) -> Vec<(Handle, String, std::sync::Arc<document::classes::civil::TinSurface>)> {
     doc.model_space_entities()
         .filter_map(|e| {
             let a = arch(e)?;
-            let tin = match a.dxf_name.as_str() {
-                // The built triangulation, or the snapshot of the last build.
-                "AECC_TIN_SURFACE" => a.tin_surface().or_else(|| a.tin_snapshot())?,
-                "AECC_GRID_SURFACE" => crate::entities::civil::surface_tin(a)?,
-                _ => return None,
-            };
+            matches!(a.dxf_name.as_str(), "AECC_TIN_SURFACE" | "AECC_GRID_SURFACE").then_some(())?;
+            let tin = crate::entities::civil::current_tin(doc, e.common().handle)?;
             Some((e.common().handle, a.surface_name().unwrap_or_default(), tin))
         })
         .collect()

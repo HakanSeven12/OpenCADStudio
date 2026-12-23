@@ -54,6 +54,14 @@ fn texts(app: &OpenCADStudio, layer: &str) -> Vec<(String, f64, f64)> {
         .collect()
 }
 
+/// The legend row by row: the texts of one line, left to right. Name, area
+/// and volume are texts of their own, each in its column.
+fn legend_rows(app: &OpenCADStudio) -> Vec<String> {
+    let mut all = texts(app, LAYER_LEGEND);
+    all.sort_by(|a, b| b.2.total_cmp(&a.2).then(a.1.total_cmp(&b.1)));
+    all.chunk_by(|a, b| (a.2 - b.2).abs() < 1e-6).map(|row| row.iter().map(|t| t.0.as_str()).collect::<Vec<_>>().join("   ")).collect()
+}
+
 #[test]
 fn the_map_has_the_volumes_the_zero_line_and_the_labels_by_hand() {
     let mut app = app();
@@ -92,9 +100,9 @@ fn the_map_has_the_volumes_the_zero_line_and_the_labels_by_hand() {
         assert!((shown - expected).abs() < 5e-4, "{value} at {x}");
     }
     assert!(labels.iter().any(|l| l.0 == "-0.400") && labels.iter().any(|l| l.0 == "+0.200"));
-    let legend = texts(&app, LAYER_LEGEND);
-    assert!(legend.iter().any(|l| l.0 == "Cut 160.00 m3 over 800.0 m2"), "{legend:?}");
-    assert!(legend.iter().any(|l| l.0 == "Fill 160.00 m3 over 800.0 m2"), "{legend:?}");
+    let legend = legend_rows(&app);
+    assert!(legend.iter().any(|l| l == "Cut   800.0 m2   160.00 m3"), "{legend:?}");
+    assert!(legend.iter().any(|l| l == "Fill   800.0 m2   160.00 m3"), "{legend:?}");
 }
 
 #[test]
@@ -216,10 +224,10 @@ fn the_panel_in_a_millimetre_drawing_is_typed_in_the_display_units() {
     let _ = app.update_cutfill_map(M::Apply);
     let said = app.dialogs.cutfill_map_dialog.as_ref().unwrap().said.clone().unwrap().unwrap();
     assert!(said.contains("cut 160.000 over 800.0") && said.contains("(m3 and m2)"), "{said}");
-    let legend = texts(&app, LAYER_LEGEND);
-    assert!(legend.iter().any(|l| l.0 == "Difference in mm"), "{legend:?}");
-    assert!(legend.iter().any(|l| l.0.starts_with("+100 .. +200 ")), "{legend:?}");
-    assert!(legend.iter().any(|l| l.0 == "Cut 160.00 m3 over 800.0 m2"), "{legend:?}");
+    let legend = legend_rows(&app);
+    assert!(legend.iter().any(|l| l == "Difference in mm"), "{legend:?}");
+    assert!(legend.iter().any(|l| l.starts_with("+100 .. +200   ")), "{legend:?}");
+    assert!(legend.iter().any(|l| l == "Cut   800.0 m2   160.00 m3"), "{legend:?}");
 }
 
 /// Jan's uneven bands, worked out by hand. The difference is 0.02 m a metre
@@ -231,7 +239,8 @@ fn the_panel_in_a_millimetre_drawing_is_typed_in_the_display_units() {
 fn uneven_cut_bands_by_hand_through_the_line_and_the_panel() {
     use crate::ui::window::cutfill_map::CutFillMsg as M;
     let rows = |app: &OpenCADStudio| -> Vec<String> {
-        let mut rows: Vec<String> = texts(app, LAYER_LEGEND).into_iter().map(|t| t.0).filter(|t| t.contains(" m2   ")).collect();
+        // The rows of the bands: they start with a limit, not with a word.
+        let mut rows: Vec<String> = legend_rows(app).into_iter().filter(|t| t.starts_with(['<', '>', '-', '+'])).collect();
         rows.sort();
         rows
     };

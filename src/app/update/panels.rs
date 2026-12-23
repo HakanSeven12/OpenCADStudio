@@ -66,6 +66,23 @@ impl OpenCADStudio {
                     self.dock_reveal(id);
                     return Task::none();
                 }
+                // Shown in an edge: tuck it away into its icon, which stays
+                // in the strip, as a press on Layers, Blocks or External
+                // References leaves theirs (#5530). The next press brings it
+                // back through the reveal above.
+                if self.dock_panel_visible(id) && !self.clean_screen_saved.clean_screen {
+                    if let Some((side, _)) = self.dock_ui.dock.location(id) {
+                        self.tabs[self.active_tab].properties.open_block_picker = None;
+                        self.tabs[self.active_tab].properties.open_choice = None;
+                        self.dock_unpeek(id);
+                        if !self.dock_ui.dock.edge_auto_hide(side)
+                            && self.dock_ui.dock.set_folded(side, true)
+                        {
+                            self.save_config();
+                        }
+                        return Task::none();
+                    }
+                }
                 let open = !self.dock_panel_visible(id);
                 // Hiding the panel takes its lists with it; a flag left behind
                 // would keep the keyboard guard swallowing keys.

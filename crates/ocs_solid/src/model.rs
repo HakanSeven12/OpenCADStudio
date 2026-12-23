@@ -631,6 +631,45 @@ mod tests {
     }
 
     #[test]
+    fn deleting_the_faces_of_a_feature_closes_the_solid() {
+        let cube = make_box([0.0; 3], [20.0; 3]).unwrap();
+        let cut = |tool: Brep| boolean(&cube, &tool, BooleanOp::Subtract).unwrap().unwrap();
+        let at = |brep: &Brep, points: &[[f64; 3]]| -> Vec<u32> {
+            points.iter().map(|p| face_at_point(brep, *p, 1e-3).unwrap()).collect()
+        };
+        let edge = nearest_edge(&cube, [20.0, 10.0, 20.0]).unwrap();
+        let round = 17.0 + 3.0 * 0.5f64.sqrt();
+        let rounded = fillet(&cube, &[edge], 3.0).unwrap();
+        let through = cut(make_cylinder([10.0, 10.0, -1.0], 4.0, 30.0).unwrap());
+        let blind = cut(make_cylinder([10.0, 10.0, 8.0], 4.0, 30.0).unwrap());
+        let window = cut(make_box([5.0, 5.0, -1.0], [10.0, 10.0, 30.0]).unwrap());
+        let stud = make_cylinder([10.0, 10.0, 20.0], 4.0, 5.0).unwrap();
+        let boss = boolean(&cube, &stud, BooleanOp::Union).unwrap().unwrap();
+        let sides = [[5.0, 10.0, 10.0], [15.0, 10.0, 10.0], [10.0, 5.0, 10.0], [10.0, 15.0, 10.0]];
+        for (what, brep, points) in [
+            ("round", &rounded, &[[round, 10.0, round]][..]),
+            ("through hole", &through, &[[14.0, 10.0, 10.0]][..]),
+            ("blind hole", &blind, &[[14.0, 10.0, 15.0], [10.0, 10.0, 8.0]][..]),
+            ("square hole", &window, &sides[..]),
+            ("boss", &boss, &[[14.0, 10.0, 22.0], [10.0, 10.0, 25.0]][..]),
+        ] {
+            let healed = delete_faces(brep, &at(brep, points)).unwrap_or_else(|| panic!("{what}"));
+            assert!(is_solid(&healed), "{what}");
+            assert!((volume(&healed).unwrap() - 8000.0).abs() < 1e-6, "{what}");
+            assert_eq!(healed.faces.len(), 6, "{what}");
+        }
+        // Faces nothing can close over, alone or together.
+        for (what, brep, points) in [
+            ("top of a cube", &cube, &[[10.0, 10.0, 20.0]][..]),
+            ("all sides", &cube, &[[0.0, 9.0, 9.0], [20.0, 9.0, 9.0], [9.0, 0.0, 9.0], [9.0, 20.0, 9.0]][..]),
+            ("wall of a blind hole", &blind, &[[14.0, 10.0, 15.0]][..]),
+            ("one side of a square hole", &window, &sides[..1]),
+        ] {
+            assert!(delete_faces(brep, &at(brep, points)).is_none(), "{what}");
+        }
+    }
+
+    #[test]
     fn a_hole_seen_end_on_simplifies_to_circles() {
         let view = projected_view(&[block_with_hole()], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]).unwrap();
         let mut circles = 0;
@@ -1005,10 +1044,75 @@ pub fn meets(a: &Brep, b: &Brep, tolerance: f64) -> Option<bool> {
     a.meets(&b, tolerance).ok()
 }
 
-/// `faces` taken out of `brep` (left open, or healed where Solidcore can close the gap).
+/// `faces` taken out of `brep`, which is left open there.
 pub fn remove_faces(brep: &Brep, faces: &[u32]) -> Result<Brep, Error> {
     let (body, order) = open(brep)?;
     record(&solidcore_ops::trim::remove_faces(&body, &order, &indices(faces))?)
+}
+
+/// The solid `brep` without the feature its `faces` make (a round, a bevel, a hole, a pocket,
+/// a boss), the faces around it carried on over its place. `None` where they cannot close the
+/// solid again, as for a side of a box.
+pub fn delete_faces(brep: &Brep, faces: &[u32]) -> Option<Brep> {
+    use solidcore_ops::{blend, trim};
+    let (body, order) = open(brep).ok()?;
+    let picked = indices(faces);
+    let closed = |out: Brep| {
+        let sound = is_solid(&out) && check(&out).is_empty() && volume(&out).is_ok_and(|v| v > 0.0);
+        sound.then_some(out)
+    };
+    let healed = |out: Result<Option<(Body, solidcore_ops::history::History)>, Error>| {
+        out.ok().flatten().and_then(|(body, _)| record(&body).ok()).and_then(closed)
+    };
+    blend::delete_fillet_chain(&body, &order, &picked)
+        .ok()
+        .flatten()
+        .and_then(|out| closed(out.record))
+        .or_else(|| healed(trim::remove_extending_neighbours(&body, &order, &picked)))
+        .or_else(|| healed(trim::remove_ring_groove(&body, &order, &picked)))
+        .or_else(|| healed(trim::remove_feature_with_crossing_patches(&body, &order, &picked)))
+        .or_else(|| fill_flat_rims(brep, faces).and_then(closed))
+}
+
+/// `brep` without `faces`, which meet the rest of it only at holes in flat faces: the holes are
+/// filled. That is a hole through the solid, whatever its walls are.
+fn fill_flat_rims(brep: &Brep, faces: &[u32]) -> Option<Brep> {
+    let gone = |face: u32| faces.contains(&face);
+    let mut open_edges: std::collections::HashSet<u32> = (0..brep.edges.len() as u32)
+        .filter(|&edge| {
+            let uses = &brep.edges[edge as usize].uses;
+            uses.iter().any(|u| gone(u.face)) && uses.iter().any(|u| !gone(u.face))
+        })
+        .collect();
+    let mut parts = vec![remove_faces(brep, faces).ok()?];
+    for (at, face) in brep.faces.iter().enumerate().filter(|(at, _)| !gone(*at as u32)) {
+        for hole in face.loops.iter().skip(1) {
+            let r::Loop::Edges { edges } = hole else { continue };
+            if edges.is_empty() || !edges.iter().all(|e| open_edges.contains(&e.edge)) {
+                continue;
+            }
+            let plane = planar_face_profile(brep, at as u32)?.plane;
+            let rim = edges
+                .iter()
+                .map(|e| edge_on_plane(&plane, &brep.edges[e.edge as usize]))
+                .collect::<Option<Vec<_>>>()?;
+            for edge in edges {
+                open_edges.remove(&edge.edge);
+            }
+            parts.push(planar_region(plane, &[rim])?);
+        }
+    }
+    if parts.len() == 1 || !open_edges.is_empty() {
+        return None;
+    }
+    let filled = sewn(&parts.iter().collect::<Vec<_>>(), brep.tolerance).ok()?;
+    // The fillings become part of the faces around them, unless that would also merge faces
+    // that were apart before.
+    let merges = clean(brep).map_or(true, |merged| merged.faces.len() != brep.faces.len());
+    if merges {
+        return Some(filled);
+    }
+    clean(&filled).ok().or(Some(filled))
 }
 
 /// The solid `brep` cut by the sheet `cutter` into the part behind its face `face`'s normal

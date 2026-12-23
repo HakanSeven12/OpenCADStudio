@@ -1448,6 +1448,10 @@ impl OpenCADStudio {
             if let Some(c) = cmd.modifier_keys_mut() { c.set_ctrl(ctrl) }
             if let Some(c) = cmd.modifier_keys_mut() { c.set_shift(shift) }
             let before = typed.then(|| crate::command::step_signature(cmd.as_ref()));
+            // Enter at a step that offers it as an answer ("Done", "Exit")
+            // finishes the command; only Esc and a bare Enter cancel it.
+            let finishes = matches!(&input, StepInput::Enter)
+                && cmd.options().iter().any(|option| option.keyword.is_empty());
             let res = match input {
                 StepInput::Point(p) => Some(cmd.on_point(p)),
                 StepInput::Text(s) => {
@@ -1465,6 +1469,10 @@ impl OpenCADStudio {
                     None => cmd.on_enter(),
                 }),
                 StepInput::Escape => Some(cmd.on_escape()),
+            };
+            let res = match res {
+                Some(CmdResult::Cancel) if finishes => Some(CmdResult::Done),
+                other => other,
             };
             let updates = cmd.plugin_command_mut().map_or(Vec::new(), |c| c.take_pending_panel_updates());
             // Text a step took without a result (a count, a toggle) still

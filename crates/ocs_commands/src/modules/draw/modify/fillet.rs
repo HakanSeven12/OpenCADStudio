@@ -888,6 +888,78 @@ fn lwpoly_seg_hover_pts(poly: &LwPolyline, click: [f64; 2]) -> Vec<[f32; 3]> {
     lwpoly_seg_at_pts(poly, lwpoly_nearest_seg(poly, click))
 }
 
+/// What a second pick would make of the two picked objects, for the halos of
+/// the preview.
+struct PickedResult {
+    first: EntityType,
+    second: EntityType,
+    /// The fillet arc or the chamfer line between them.
+    connector: Option<EntityType>,
+}
+
+/// The length of a run of wire points.
+fn run_length(pts: &[[f32; 3]]) -> f32 {
+    pts.windows(2)
+        .map(|w| glam::Vec3::from(w[0]).distance(glam::Vec3::from(w[1])))
+        .filter(|d| d.is_finite())
+        .sum()
+}
+
+/// The halo of a picked object while its result is previewed: the result's
+/// points when the pick makes the object longer, so the halo reaches the new
+/// corner with it, else the object's own points `own`. The flag tells whether
+/// it grew.
+fn result_halo_pts(
+    own: Vec<[f32; 3]>,
+    result: &EntityType,
+    click: [f64; 2],
+) -> (Vec<[f32; 3]>, bool) {
+    let new = match result {
+        EntityType::LwPolyline(p) => lwpoly_seg_hover_pts(p, click),
+        other => entity_pts(other),
+    };
+    let own_length = run_length(&own);
+    if run_length(&new) > own_length * (1.0 + 1e-4) {
+        (new, true)
+    } else {
+        (own, false)
+    }
+}
+
+/// The halos of the second step: the first pick's in the selection colour,
+/// the candidate's in the hover colour. `prefix` starts the wire names.
+fn second_step_halos(
+    prefix: &str,
+    first: (Vec<[f32; 3]>, [f64; 2]),
+    candidate: Option<(Vec<[f32; 3]>, [f64; 2])>,
+    result: Option<&PickedResult>,
+) -> Vec<WireModel> {
+    let halo = |name: &str, pts, color| {
+        WireModel::solid(format!("{prefix}_{name}"), pts, color, false).into_halo(color)
+    };
+    let (first_pts, first_grew) = match result {
+        Some(result) => result_halo_pts(first.0, &result.first, first.1),
+        None => (first.0, false),
+    };
+    let mut wires = vec![halo("first", first_pts, WireModel::SELECTED)];
+    let Some((own, click)) = candidate else {
+        return wires;
+    };
+    let (pts, grew) = match result {
+        Some(result) => result_halo_pts(own, &result.second, click),
+        None => (own, false),
+    };
+    wires.push(halo("candidate", pts, WireModel::hover()));
+    // Between objects that are cut back the connector lies inside their
+    // halos; between extended ones it would be the one thin part.
+    if first_grew || grew {
+        if let Some(connector) = result.and_then(|r| r.connector.as_ref()) {
+            wires.push(halo("connector", entity_pts(connector), WireModel::hover()));
+        }
+    }
+    wires
+}
+
 /// The wire points of segment `seg` of `poly`.
 fn lwpoly_seg_at_pts(poly: &LwPolyline, seg: usize) -> Vec<[f32; 3]> {
     let n = poly.vertices.len();
@@ -2705,24 +2777,25 @@ impl crate::command::CommitPreferences for FilletCommand {
 
 impl crate::command::HoverEntity for FilletCommand {
     fn on_hover_entity(&mut self, handle: Handle, pt: DVec3) -> Vec<WireModel> {
-        let mut wires = self.hover_preview(handle, pt);
+        let mut result = None;
+        let mut wires = self.hover_preview(handle, pt, &mut result);
         // The first pick keeps a selection halo until the second one; the
         // candidate under the cursor gets the hover halo.
-        wires.extend(crate::command::PreviewExtras::persistent_preview_wires(self));
-        if let FilletStep::Second { .. } = &self.step {
-            if !handle.is_null() {
-                let click = [pt.x, pt.y];
-                let pts = self.entity_index.get(&self.all_entities, handle).and_then(|e| match e {
+        if let FilletStep::Second { e1, click1, .. } = &self.step {
+            let click = [pt.x, pt.y];
+            let candidate = (!handle.is_null())
+                .then(|| self.entity_index.get(&self.all_entities, handle))
+                .flatten()
+                .and_then(|e| match e {
                     EntityType::LwPolyline(p) => Some(lwpoly_seg_hover_pts(p, click)),
                     _ => FilletEntity::from_entity(e).map(|fe| entity_pts(&fe.to_entity_type())),
                 });
-                if let Some(pts) = pts {
-                    wires.push(
-                        WireModel::solid("fillet_candidate".into(), pts, WireModel::hover(), false)
-                            .into_halo(WireModel::hover()),
-                    );
-                }
-            }
+            wires.extend(second_step_halos(
+                "fillet",
+                (e1.halo_pts(), [click1.x, click1.y]),
+                candidate.map(|pts| (pts, click)),
+                result.as_ref(),
+            ));
         }
         wires
     }
@@ -2745,7 +2818,14 @@ impl crate::command::PreviewExtras for FilletCommand {
 }
 
 impl FilletCommand {
-    fn hover_preview(&mut self, handle: Handle, pt: DVec3) -> Vec<WireModel> {
+    /// The preview wires under the cursor; `result` receives what the second
+    /// pick would leave when it trims or extends the objects.
+    fn hover_preview(
+        &mut self,
+        handle: Handle,
+        pt: DVec3,
+        result: &mut Option<PickedResult>,
+    ) -> Vec<WireModel> {
         if handle.is_null() {
             return vec![];
         }
@@ -2811,6 +2891,13 @@ impl FilletCommand {
                                 compute_fillet_entities(&e1, click1, &e2, click, self.radius)
                             })
                     {
+                        if self.trim {
+                            *result = Some(PickedResult {
+                                first: new_e1.clone(),
+                                second: new_e2.clone(),
+                                connector: maybe_arc.clone(),
+                            });
+                        }
                         // The polyline the commit joins, not its parts.
                         let infinite = |h: Handle| {
                             is_infinite(self.entity_index.get(&self.all_entities, h))
@@ -3636,25 +3723,31 @@ impl crate::command::CommitPreferences for ChamferCommand {
 
 impl crate::command::HoverEntity for ChamferCommand {
     fn on_hover_entity(&mut self, handle: Handle, pt: DVec3) -> Vec<WireModel> {
-        let mut wires = self.hover_preview(handle, pt);
+        let mut result = None;
+        let mut wires = self.hover_preview(handle, pt, &mut result);
         // The first pick keeps a selection halo until the second one; the
         // candidate under the cursor gets the hover halo.
-        wires.extend(crate::command::PreviewExtras::persistent_preview_wires(self));
-        if matches!(self.step, ChamferStep::Second { .. } | ChamferStep::SecondPoly { .. }) {
-            if !handle.is_null() {
-                let click = [pt.x, pt.y];
-                let pts = self.entity_index.get(&self.all_entities, handle).and_then(|e| match e {
-                    EntityType::LwPolyline(p) => Some(lwpoly_seg_hover_pts(p, click)),
-                    other => line_or_infinite(other).map(|l| line_pts(&l)),
-                });
-                if let Some(pts) = pts {
-                    wires.push(
-                        WireModel::solid("chamfer_candidate".into(), pts, WireModel::hover(), false)
-                            .into_halo(WireModel::hover()),
-                    );
-                }
+        let first = match &self.step {
+            ChamferStep::Second { l1, click1, .. } => (line_pts(l1), [click1.x, click1.y]),
+            ChamferStep::SecondPoly { poly, click1, .. } => {
+                (lwpoly_seg_hover_pts(poly, *click1), *click1)
             }
-        }
+            _ => return wires,
+        };
+        let click = [pt.x, pt.y];
+        let candidate = (!handle.is_null())
+            .then(|| self.entity_index.get(&self.all_entities, handle))
+            .flatten()
+            .and_then(|e| match e {
+                EntityType::LwPolyline(p) => Some(lwpoly_seg_hover_pts(p, click)),
+                other => line_or_infinite(other).map(|l| line_pts(&l)),
+            });
+        wires.extend(second_step_halos(
+            "chamfer",
+            first,
+            candidate.map(|pts| (pts, click)),
+            result.as_ref(),
+        ));
         wires
     }
 }
@@ -3673,7 +3766,14 @@ impl crate::command::PreviewExtras for ChamferCommand {
 }
 
 impl ChamferCommand {
-    fn hover_preview(&mut self, handle: Handle, pt: DVec3) -> Vec<WireModel> {
+    /// The preview wires under the cursor; `result` receives what the second
+    /// pick would leave when it trims or extends the objects.
+    fn hover_preview(
+        &mut self,
+        handle: Handle,
+        pt: DVec3,
+        result: &mut Option<PickedResult>,
+    ) -> Vec<WireModel> {
         if handle.is_null() {
             return vec![];
         }
@@ -3725,6 +3825,13 @@ impl ChamferCommand {
                     if let Some((new_l1, new_l2, cline)) =
                         compute_chamfer(&l1, click1, &l2, pt, self.cut())
                     {
+                        if self.trim {
+                            *result = Some(PickedResult {
+                                first: new_l1.clone(),
+                                second: new_l2.clone(),
+                                connector: cline.clone(),
+                            });
+                        }
                         let cut = cline.map(|cline| {
                             WireModel::solid(
                                 "chamfer_line".into(),
@@ -4429,6 +4536,53 @@ mod tests {
 
     fn wire_names(wires: &[WireModel]) -> Vec<&str> {
         wires.iter().map(|w| w.name.as_str()).collect()
+    }
+
+    /// Lines that are extended to meet carry their halos up to the new corner,
+    /// arc and cut line included; lines that are cut back keep their own.
+    #[test]
+    fn halos_follow_the_lines_to_the_previewed_corner() {
+        use crate::command::HoverEntity as _;
+        // A gap of 2 and 3 to the corner at 0,0, or lines crossing it.
+        let gap = || vec![line(2.0, 0.0, 10.0, 0.0, 1), line(0.0, 3.0, 0.0, 10.0, 2)];
+        let cross = || vec![line(-2.0, 0.0, 10.0, 0.0, 1), line(0.0, -3.0, 0.0, 10.0, 2)];
+        let halos = |wires: Vec<WireModel>| -> Vec<i32> {
+            wires
+                .into_iter()
+                .filter(|w| w.is_halo())
+                .map(|w| run_length(&w.points).round() as i32)
+                .collect()
+        };
+        let fillet = |radius: f64, trim: bool, lines: Vec<EntityType>| {
+            let mut command = FilletCommand::new(radius, lines);
+            command.trim = trim;
+            command.on_entity_pick(Handle::new(1), DVec3::new(5.0, 0.0, 0.0));
+            halos(command.on_hover_entity(Handle::new(2), DVec3::new(0.0, 5.0, 0.0)))
+        };
+        let chamfer = |dist: f64, trim: bool, lines: Vec<EntityType>| {
+            let mut command = ChamferCommand::new(dist, lines);
+            command.dist2 = dist;
+            command.trim = trim;
+            command.on_entity_pick(Handle::new(1), DVec3::new(5.0, 0.0, 0.0));
+            halos(command.on_hover_entity(Handle::new(2), DVec3::new(0.0, 5.0, 0.0)))
+        };
+        assert_eq!(fillet(0.0, true, gap()), [10, 10]);
+        assert_eq!(fillet(1.0, true, gap()), [9, 9, 2], "the arc too");
+        assert_eq!(fillet(0.0, false, gap()), [8, 7], "nothing is extended");
+        assert_eq!(fillet(0.0, true, cross()), [12, 13], "cut back");
+        assert_eq!(chamfer(0.0, true, gap()), [10, 10]);
+        assert_eq!(chamfer(1.0, true, gap()), [9, 9, 1], "the cut line too");
+        assert_eq!(chamfer(1.0, false, gap()), [8, 7]);
+        assert_eq!(chamfer(0.0, true, cross()), [12, 13]);
+
+        // A polyline's picked segment, extended to meet a line.
+        let mut poly = LwPolyline::new();
+        for (x, y) in [(10.0, 5.0), (10.0, 0.0), (2.0, 0.0)] {
+            poly.add_point(document::types::Vector2::new(x, y));
+        }
+        poly.common.handle = Handle::new(1);
+        let objects = vec![EntityType::LwPolyline(poly), line(0.0, 3.0, 0.0, 10.0, 2)];
+        assert_eq!(fillet(0.0, true, objects), [10, 10], "the segment, not the whole polyline");
     }
 
     #[test]

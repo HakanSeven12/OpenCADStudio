@@ -319,12 +319,13 @@ impl CadCommand for NcopyCommand {
             return Some(CmdResult::NeedPoint);
         }
         if let Step::ArrayCount(base) = self.step {
-            if let Some(count) = crate::entities::common::parse_typed_count(text) {
-                if (2..=32767).contains(&count) {
+            return Some(match crate::entities::common::parse_typed_count(text) {
+                Some(count) if (2..=32767).contains(&count) => {
                     self.step = Step::ArrayTarget(base, count as usize, false);
+                    CmdResult::NeedPoint
                 }
-            }
-            return Some(CmdResult::NeedPoint);
+                _ => super::array::count_error(),
+            });
         }
         match text.trim().to_uppercase().as_str() {
             "S" | "SETTINGS" if matches!(self.step, Step::Select) => {

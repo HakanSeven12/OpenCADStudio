@@ -5,6 +5,7 @@ pub use crate::entities::point_cloud::register_source;
 // in the drawing, crops applied, coloured) are kept per placement so a
 // re-tessellate or a new render set reuses them.
 
+pub mod classes;
 mod rcp;
 mod rcs;
 
@@ -642,7 +643,9 @@ pub fn placed(
     hidden: &[String],
     focus: Option<&ViewFocus>,
 ) -> Option<Arc<PlacedCloud>> {
-    let cloud = cached(&resolve_source(document, data)?)?;
+    let source = resolve_source(document, data)?;
+    let cloud = cached(&source)?;
+    let found = classes::get(&source, cloud.positions.len());
     let skipped: Vec<std::ops::Range<usize>> = if hidden.iter().any(|h| h == UNASSIGNED_OFF) {
         vec![0..cloud.positions.len()]
     } else {
@@ -662,7 +665,7 @@ pub fn placed(
         * shown("POINTCLOUDLOD")
         / 10)
         .max(1) as usize;
-    let style = Stylization::of(document, data, object_color);
+    let style = Stylization::of(document, data, object_color, found.as_ref());
     let mut origin = data.ucs_origin;
     let mut axes = [
         data.ucs_x_direction,
@@ -845,6 +848,10 @@ pub fn placed(
                 data.elevation_apply_to_fixed_range,
                 i,
             )?,
+            Stylization::Classes(_) => match &found {
+                Some(found) => classes::color(found.values[i]),
+                None => scan_color(i),
+            },
             Stylization::Scan => scan_color(i),
         };
         Some([r, g, b, 255])
@@ -961,6 +968,9 @@ enum Stylization {
     Scan,
     /// The cloud's object colour.
     Object([u8; 3]),
+    /// Each point's class colour; the number is the classes' generation, so
+    /// a new set of classes colours the cloud again.
+    Classes(u64),
     /// Each point's world normal as a colour, (n + 1) / 2 per component.
     Normal,
     /// A colour scheme over intensity (per cent, in the range given) or
@@ -976,9 +986,21 @@ enum Stylization {
 }
 
 impl Stylization {
-    fn of(document: &Document, data: &PointCloudExData, object_color: [u8; 3]) -> Self {
+    fn of(
+        document: &Document,
+        data: &PointCloudExData,
+        object_color: [u8; 3],
+        found: Option<&classes::Classes>,
+    ) -> Self {
         let (scheme, intensity, gradient) = match data.stylization_type {
             2 => return Self::Object(object_color),
+            6 => {
+                return match found {
+                    Some(found) => Self::Classes(found.generation),
+                    // No classes found for this cloud yet: scan colours.
+                    None => Self::Scan,
+                }
+            }
             3 => return Self::Normal,
             5 => (
                 &data.intensity_color_scheme,
@@ -990,7 +1012,6 @@ impl Stylization {
                 false,
                 data.elevation_as_gradient,
             ),
-            // Classification has no data here: scan colours.
             _ => return Self::Scan,
         };
         let colors = ramp_colors(
@@ -1335,6 +1356,54 @@ pub fn setting_value(document: &Document, setting: Setting) -> i64 {
 #[cfg(any(test, feature = "test-hooks"))]
 pub fn test_scan_file(tag: &str, points: u32) -> PathBuf {
     budget_scan(tag, points)
+}
+
+/// A scan file holding `points` (each within 262 m of the lowest corner,
+/// placed to the millimetre), for the tests of other modules that need to
+/// know where every point is.
+#[cfg(any(test, feature = "test-hooks"))]
+pub fn test_scan_file_of(tag: &str, points: &[[f64; 3]]) -> PathBuf {
+    const DIR: usize = 0x15D;
+    const NODE_RECORD: usize = 368;
+    let low = points.iter().fold([f64::MAX; 3], |l, p| [l[0].min(p[0]), l[1].min(p[1]), l[2].min(p[2])]);
+    let data = DIR + 8 + NODE_RECORD;
+    let n = points.len();
+    let block_size = n * 20;
+    let mut b = vec![0u8; data + block_size];
+    b[0..5].copy_from_slice(b"ADOCT");
+    let put_f64 = |b: &mut [u8], at: usize, v: f64| b[at..at + 8].copy_from_slice(&v.to_le_bytes());
+    let put_u32 = |b: &mut [u8], at: usize, v: u32| b[at..at + 4].copy_from_slice(&v.to_le_bytes());
+    let put_u64 = |b: &mut [u8], at: usize, v: u64| b[at..at + 8].copy_from_slice(&v.to_le_bytes());
+    for (k, v) in low.iter().enumerate() {
+        put_f64(&mut b, 0x10 + k * 8, *v);
+        put_f64(&mut b, 0x40 + k * 8, 1.0);
+        put_f64(&mut b, 0xB8 + k * 8, 262.0);
+    }
+    b[0xE2] = 1; // intensity
+    b[0xE3..0xE3 + 6].copy_from_slice(b"{test}");
+    put_u32(&mut b, 0x129, 2);
+    put_u64(&mut b, 0x12D, 2);
+    put_u64(&mut b, 0x12D + 8, DIR as u64);
+    put_u64(&mut b, 0x12D + 16, (8 + NODE_RECORD) as u64);
+    put_u64(&mut b, 0x12D + 24, 1);
+    put_u64(&mut b, 0x12D + 32, data as u64);
+    put_u64(&mut b, 0x12D + 40, block_size as u64);
+    put_u64(&mut b, DIR, 1);
+    let rec = DIR + 8;
+    put_f64(&mut b, rec + 24, 262.144);
+    put_u32(&mut b, rec + 100, n as u32);
+    put_u32(&mut b, rec + 104, block_size as u32);
+    let records = data + n * 4;
+    for (i, p) in points.iter().enumerate() {
+        let q = |k: usize| (((p[k] - low[k]) * 1000.0).round() as u64).min(0x3FFFF);
+        let v = q(0) | (q(1) << 18) | (q(2) << 36);
+        let at = records + i * 16;
+        b[at..at + 8].copy_from_slice(&v.to_le_bytes());
+        b[at + 8] = 128;
+    }
+    let path = std::env::temp_dir().join(format!("ocs-pointcloud-of-{tag}-{}.rcs", std::process::id()));
+    std::fs::write(&path, b).expect("write the scan");
+    path
 }
 
 /// Waits (up to 10 s) until no read of `path` that [`cached`] started

@@ -1983,6 +1983,9 @@ impl OpenCADStudio {
             || tokens[0].eq_ignore_ascii_case("CHANGEELEVATION")
             // SECTIONVOLUMES the same.
             || tokens[0].eq_ignore_ascii_case("SECTIONVOLUMES")
+            // POINTCLOUDCLASSIFY the same.
+            || tokens[0].eq_ignore_ascii_case("POINTCLOUDCLASSIFY")
+            || tokens[0].eq_ignore_ascii_case("STOCKPILEVOLUME")
             // `SLICE [X|Y|Z] <value> [TOP|BOTTOM]` cuts at a world plane in
             // one line; probing the verb alone would start the interactive
             // SLICE and take X as an unknown option.

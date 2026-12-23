@@ -101,9 +101,7 @@ impl OpenCADStudio {
         i: usize,
     ) -> crate::modules::annotate::dim_baseline::OriginPicks {
         let document = &self.tabs[i].scene.session.document;
-        let owner = self.tabs[i]
-            .current_parametric_scope()
-            .owner_handle(document);
+        let owner = self.tabs[i].edited_space();
         let mut extent = 0.0f64;
         let mut dimensions = Vec::new();
         for entity in document

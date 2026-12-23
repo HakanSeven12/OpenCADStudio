@@ -1556,7 +1556,13 @@ impl OpenCADStudio {
                             }
                             _ => return Err(failure("invalid_space", "Use wcs, ucs or relative")),
                         };
-                        self.feed_command(StepInput::Point(p))
+                        // At an object prompt the point is a pick on the object
+                        // there, as the same coordinate typed.
+                        let typed = format!("*{},{},{}", p.x, p.y, p.z);
+                        match self.coordinate_names_object(i, &typed).then(|| self.typed_object_pick(&typed)) {
+                            Some(Some(task)) => task,
+                            _ => self.feed_command(StepInput::Point(p)),
+                        }
                     }
                     "entity" | "structure" => {
                         let h = handle(req)?;

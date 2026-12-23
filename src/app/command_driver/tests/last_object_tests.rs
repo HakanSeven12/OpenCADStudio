@@ -98,3 +98,72 @@ fn mview_object_takes_the_last_object() {
     assert!(app.command_line.last_error.is_none(), "{:?}", app.command_line.last_error);
     assert_eq!(viewports(&app), before + 1);
 }
+
+/// The hatch and its values after HATCHEDIT got `line` on a rectangle filled
+/// with ANSI31 at scale 3 and 30 degrees.
+fn hatch_after(line: &str) -> (OpenCADStudio, document::entities::Hatch) {
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let _ = app.run_command_line("RECTANG 0,0 10,10");
+    let _ = app.run_command_line("-HATCH P ANSI31 3 30 5,5 \"\"");
+    let _ = app.run_command_line(line);
+    let hatch = app.tabs[app.active_tab]
+        .scene
+        .session.document
+        .entities()
+        .find_map(|e| match e {
+            document::EntityType::Hatch(h) => Some((**h).clone()),
+            _ => None,
+        })
+        .expect("a hatch");
+    (app, hatch)
+}
+
+/// Editing one thing on a hatch picked by a typed answer leaves its pattern,
+/// scale and angle alone.
+#[test]
+fn hatchedit_keeps_the_values_of_a_typed_pick() {
+    for pick in ["L", "LAST"] {
+        let (app, hatch) = hatch_after(&format!("HATCHEDIT {pick} S O"));
+        let said = app.command_line.history_plain_text();
+        assert_eq!(hatch.style, document::entities::HatchStyleType::Outer, "{said}");
+        assert_eq!(hatch.pattern.name, "ANSI31", "{said}");
+        assert!((hatch.pattern_scale - 3.0).abs() < 1e-6, "{said}");
+        assert!((hatch.pattern_angle.to_degrees() - 30.0).abs() < 1e-3, "{said}");
+    }
+}
+
+/// A typed point inside a solid fill, or on a stroke of a pattern, picks it.
+#[test]
+fn hatchedit_takes_a_typed_point_on_the_fill() {
+    // A stroke of ANSI31 turned to 75 degrees runs through the origin.
+    let on_stroke = 5.0 / 75.0_f64.to_radians().tan();
+    let (app, hatch) = hatch_after(&format!("HATCHEDIT {on_stroke},5 CO 3"));
+    let said = app.command_line.history_plain_text();
+    assert_eq!(hatch.common.color, document::types::Color::Index(3), "{said}");
+
+    let (app, hatch) = hatch_after("HATCHEDIT 20,20 CO 3");
+    let said = app.command_line.history_plain_text();
+    assert_eq!(hatch.common.color, document::types::Color::ByLayer, "{said}");
+}
+
+/// An option word before the hatch is picked is refused and changes nothing.
+#[test]
+fn hatchedit_takes_no_option_before_the_hatch() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let task = app.dispatch_command("HATCHEDIT");
+    app.drive_headless_task(task).unwrap();
+    let _ = app.feed_active_cmd("CO");
+    let active = app.tabs[app.active_tab].active_cmd.as_ref().expect("HATCHEDIT");
+    assert!(active.needs_entity_pick(), "{}", active.prompt());
+}
+
+/// The last object is not always a hatch.
+#[test]
+fn hatchedit_refuses_a_last_object_that_is_no_hatch() {
+    let (mut app, _) = hatch_after("LINE 20,0 30,0 \"\"");
+    let _ = app.run_command_line("HATCHEDIT L");
+    assert!(app.tabs[app.active_tab].active_cmd.is_none());
+    assert!(app.command_line.last_error.is_some());
+}

@@ -11733,6 +11733,49 @@ impl Scene {
             .collect()
     }
 
+    /// The hatch of `owner` drawn on top at `point`, seen from above: inside
+    /// its boundary and, for a pattern, within `tolerance` of a stroke.
+    pub fn fill_at_point_xy(&self, owner: Handle, point: glam::DVec2, tolerance: f64) -> Option<Handle> {
+        let depths = self.draw_depth_map();
+        let depth = |handle: &Handle| depths.get(&handle.value()).copied().unwrap_or([0.0; 2]);
+        self.visible_hatches_for_click(None)
+            .into_iter()
+            .filter(|(handle, hatch)| {
+                let owned = self
+                    .session.document
+                    .get_entity(*handle)
+                    .is_some_and(|entity| {
+                        matches!(entity, EntityType::Hatch(_)) && entity.common().owner_handle == owner
+                    });
+                if !owned {
+                    return false;
+                }
+                let ring: Vec<iced::Point> = hatch
+                    .world_outline()
+                    .into_iter()
+                    .map(|[x, y, _]| iced::Point::new(x as f32, y as f32))
+                    .collect();
+                let local = iced::Point::new(
+                    (point.x - hatch.world_origin[0]) as f32,
+                    (point.y - hatch.world_origin[1]) as f32,
+                );
+                ring.len() >= 3
+                    && pick::hit_test::point_in_polygon(local, &ring)
+                    && (!hatch.lies_level()
+                        || hatch
+                            .pattern_distance([point.x, point.y])
+                            .is_none_or(|distance| distance <= tolerance))
+            })
+            .map(|(handle, _)| handle)
+            .max_by(|a, b| {
+                let (da, db) = (depth(a), depth(b));
+                da[0]
+                    .total_cmp(&db[0])
+                    .then(da[1].total_cmp(&db[1]))
+                    .then(a.value().cmp(&b.value()))
+            })
+    }
+
     /// Hatches eligible for click / box / lasso hit-testing in the current
     /// layout. Filters out block-internal source hatches (stored in
     /// `self.models.hatches` at block-local coords for the block-defn position,

@@ -1472,6 +1472,40 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_hatch
 ));
 
+impl OpenCADStudio {
+    /// HATCHEDIT on a hatch, showing its own pattern, scale, angle and
+    /// appearance. `None` when the object is not a hatch.
+    pub(in crate::app) fn hatchedit_on(
+        &self,
+        i: usize,
+        handle: document::Handle,
+    ) -> Option<crate::modules::draw::draw::hatchedit::HatcheditCommand> {
+        use crate::modules::draw::draw::hatchedit::HatcheditCommand;
+        let scene = &self.tabs[i].scene;
+        let model = scene.models.hatches.get(&handle)?;
+        let document = &scene.session.document;
+        let entity = document.get_entity(handle);
+        let annotative =
+            entity.is_some_and(|entity| crate::scene::annotative::is_annotative(document, entity));
+        let (scale, angle) = match entity {
+            Some(document::EntityType::Hatch(hatch)) => (
+                hatch.pattern_scale as f32,
+                hatch.pattern_angle.to_degrees() as f32,
+            ),
+            _ => (model.scale, model.angle_offset.to_degrees()),
+        };
+        Some(
+            HatcheditCommand::with_handle(handle, model.name.clone(), scale, angle, annotative)
+                .with_appearance(
+                    entity,
+                    document.header.current_entity_color,
+                    document.current_entity_transparency(),
+                )
+                .with_origin(document.hatch_origin()),
+        )
+    }
+}
+
 fn start_hatchedit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     use crate::modules::draw::draw::hatchedit::HatcheditCommand;
     // Each edit shows the picked hatch's own values: what was typed into the
@@ -1481,34 +1515,7 @@ fn start_hatchedit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
     let sel = app.tabs[i].scene.selected_entities();
     if sel.len() == 1 {
         let (h, _) = sel[0];
-        if let Some(model) = app.tabs[i].scene.models.hatches.get(&h).cloned() {
-            let entity = app.tabs[i].scene.session.document.get_entity(h);
-            let annotative = entity.is_some_and(|entity| {
-                crate::scene::annotative::is_annotative(
-                    &app.tabs[i].scene.session.document,
-                    entity,
-                )
-            });
-            let (scale, angle) = match entity {
-                Some(document::EntityType::Hatch(hatch)) => (
-                    hatch.pattern_scale as f32,
-                    hatch.pattern_angle.to_degrees() as f32,
-                ),
-                _ => (model.scale, model.angle_offset.to_degrees()),
-            };
-            let cmd = HatcheditCommand::with_handle(
-                h,
-                model.name.clone(),
-                scale,
-                angle,
-                annotative,
-            )
-            .with_appearance(
-                entity,
-                app.tabs[i].scene.session.document.header.current_entity_color,
-                app.tabs[i].scene.session.document.current_entity_transparency(),
-            )
-            .with_origin(app.tabs[i].scene.session.document.hatch_origin());
+        if let Some(cmd) = app.hatchedit_on(i, h) {
             app.command_line.push_info(&cmd.prompt());
             app.tabs[i].active_cmd = Some(Box::new(cmd));
         } else {

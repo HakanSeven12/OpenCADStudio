@@ -795,22 +795,21 @@ impl OpenCADStudio {
             ),
             None => (String::new(), String::new()),
         };
-        let baselines = {
-            let tab = &self.tabs[i];
-            self.xref_ui.xref_manager.refresh(
-                &tab.scene.session.document,
-                &base_dir,
-                tab.xref_unloaded.as_set(),
-                &tab.xref_stat_cache.0,
-                &host_name,
-                &host_path,
-            )
-        };
         let tab = &mut self.tabs[i];
-        crate::io::xref::apply_native_source_status(
-            &mut self.xref_ui.xref_manager.entries,
-            tab.ifccad_session.as_ref(),
+        let doc = &tab.scene.session.document;
+        let mut entries = crate::io::xref::collect_entries_with_prev(
+            doc,
+            &base_dir,
+            tab.xref_unloaded.as_set(),
+            &tab.xref_stat_cache.0,
         );
+        // Native sources can replace nested rows. Index the final rows so
+        // tree actions and selection refer to the displayed occurrences.
+        crate::io::xref::apply_native_source_status(&mut entries, tab.ifccad_session.as_ref());
+        let baselines = self
+            .xref_ui
+            .xref_manager
+            .refresh_entries(doc, entries, &host_name, &host_path);
         for (key, mtime) in baselines {
             tab.xref_stat_cache.insert(key, mtime);
         }

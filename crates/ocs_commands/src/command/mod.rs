@@ -1962,6 +1962,9 @@ pub enum DimensionEditOperation {
     NewText(String),
     Rotate(f64),
     Oblique(f64),
+    /// POWERDIM: an ISO 286 tolerance zone on the text, worked out from each
+    /// dimension's own measured size.
+    Fit(crate::modules::annotate::iso_fit::Zone, crate::modules::annotate::iso_fit::Display),
 }
 
 #[derive(Clone)]

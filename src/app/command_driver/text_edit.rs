@@ -158,6 +158,7 @@ impl OpenCADStudio {
                 .push_error(crate::t!("DIMEDIT: no editable dimensions were selected.").as_ref());
         } else {
             self.push_undo_snapshot(i, "DIMEDIT");
+            let mut refused = 0;
             for handle in &handles {
                 if let Some(document::EntityType::Dimension(dimension)) =
                     self.tabs[i].scene.session.document.get_entity_mut(*handle)
@@ -178,6 +179,35 @@ impl OpenCADStudio {
                         }
                         Operation::Rotate(degrees) => {
                             dimension.base_mut().text_rotation = degrees.to_radians();
+                        }
+                        Operation::Fit(zone, display) => {
+                            let prefix = match &**dimension {
+                                document::entities::Dimension::Diameter(_) => "%%c",
+                                document::entities::Dimension::Radius(_) => "R",
+                                _ => "",
+                            };
+                            let fitted = matches!(
+                                &**dimension,
+                                document::entities::Dimension::Linear(_)
+                                    | document::entities::Dimension::Aligned(_)
+                                    | document::entities::Dimension::Diameter(_)
+                                    | document::entities::Dimension::Radius(_)
+                            )
+                            .then(|| dimension.measurement())
+                            .and_then(|size| {
+                                crate::modules::annotate::iso_fit::dimension_text(zone, *display, size)
+                            });
+                            match fitted {
+                                Some(text) => {
+                                    let text = if *display == crate::modules::annotate::iso_fit::Display::Limits {
+                                        format!("{prefix}{text}")
+                                    } else {
+                                        text
+                                    };
+                                    dimension.base_mut().set_text_override(Some(text));
+                                }
+                                None => refused += 1,
+                            }
                         }
                         Operation::Oblique(degrees) => match &mut **dimension {
                             document::entities::Dimension::Linear(value) => {
@@ -200,8 +230,17 @@ impl OpenCADStudio {
             self.tabs[i].scene.bump_entities(&changes);
             self.tabs[i].dirty = true;
             self.command_line.push_output(
-                crate::tf!("DIMEDIT: updated {} dimension(s).", handles.len()).as_ref(),
+                crate::tf!("DIMEDIT: updated {} dimension(s).", handles.len() - refused).as_ref(),
             );
+            if refused > 0 {
+                self.command_line.push_error(
+                    crate::tf!(
+                        "POWERDIM: {} dimension(s) left as they were: the fit has no value for their size, or they measure no length.",
+                        refused
+                    )
+                    .as_ref(),
+                );
+            }
         }
         self.tabs[i].active_cmd = None;
         self.tabs[i].snap_result = None;

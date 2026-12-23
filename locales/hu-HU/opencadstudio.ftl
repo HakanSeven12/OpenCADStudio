@@ -3344,6 +3344,10 @@ inquiry =
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
+    .ribbon-symbols = Symbols
+    .surface-texture = Surface Texture
+    .welding-symbol = Welding Symbol
+    .iso-fit = ISO Fit
     .shrink-shrink-wrap = Shrink Wrap
     .shrink-objects-have-no-lines-points = the objects have no lines or points.
     .shrink-too-many-points-select-fewer = too many points: select fewer objects.
@@ -4585,6 +4589,26 @@ annotate =
     .text-specify-rotation-angle = TEXT  Adja meg az elforgatási szöget <__ocs_fmt_0__>:
     .text-specify-second-endpoint = TEXT  Adja meg a második végpontot:
     .tolerance-specify-insertion-point = TOLERANCE  Adja meg a beszúrási pontot:
+    .powerdim-select-dimensions = POWERDIM  Select dimensions:
+    .powerdim-enter-fit = POWERDIM  Enter fit (H7, g6, H7/g6) or [Clear] <__ocs_fmt_0__>:
+    .powerdim-show = POWERDIM  Show [Zone/Deviations/Both/Limits] <Both>:
+    .powerdim-dimensions-left = POWERDIM: __ocs_fmt_0__ dimension(s) left as they were: the fit has no value for their size, or they measure no length.
+    .surfsym-specify-point = SURFSYM  Specify the point on the surface:
+    .surfsym-specify-rotation = SURFSYM  Specify rotation angle <0>:
+    .surfsym-symbol = SURFSYM  Symbol [Basic/Removal required/removal Prohibited] <Removal required>:
+    .surfsym-enter-roughness = SURFSYM  Enter roughness <__ocs_fmt_0__>:
+    .surfsym-enter-method = SURFSYM  Enter production method <none>:
+    .surfsym-lay = SURFSYM  Lay [Parallel/perpenDicular/Crossed/Multi/ciRcular/rAdial/parTiculate/None] <None>:
+    .surfsym-all-around = SURFSYM  All surfaces around [Yes/No] <No>:
+    .weldsym-specify-arrow = WELDSYM  Specify the arrow point on the joint:
+    .weldsym-specify-reference = WELDSYM  Specify the start of the reference line:
+    .weldsym-weld = WELDSYM  Weld [Fillet/Square/V/Bevel/U/Plug/sPot/sEam/None] <Fillet>:
+    .weldsym-side = WELDSYM  Weld on [Arrow side/Other side/Both sides] <Arrow side>:
+    .weldsym-size = WELDSYM  Enter weld size <none>:
+    .weldsym-length = WELDSYM  Enter weld length <none>:
+    .weldsym-all-around = WELDSYM  Weld all around [Yes/No] <No>:
+    .weldsym-field = WELDSYM  Field weld [Yes/No] <No>:
+    .weldsym-tail = WELDSYM  Enter tail note <none>:
     .tcell-row-above =
         Sor beszúrása
         fölé

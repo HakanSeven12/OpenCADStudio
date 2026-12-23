@@ -64,6 +64,7 @@ Tabs that appear only in context: **Block Editor** (while editing a block) and *
 | Text | [`MTEXT`](MTEXT-Command) / [`TEXT`](TEXT-Command) · [`SPELL`](SPELL-Command) · [`TEXTALIGN`](TEXTALIGN-Command) · [`JUSTIFYTEXT`](JUSTIFYTEXT-Command) · text style list |
 | Dimensions | [`DIM`](DIM-Command) · dimension style list · [`DIMBREAK`](DIMBREAK-Command) · [`DIMSPACE`](DIMSPACE-Command) · [`DIMJOGLINE`](DIMJOGLINE-Command) · [`DIMINSPECT`](DIMINSPECT-Command) · apply the current style · [`DIMREASSOCIATE`](DIMREASSOCIATE-Command) · the dimension types list · [`QDIM`](QDIM-Command) · [`DIMCONTINUE`](DIMCONTINUE-Command) / [`DIMBASELINE`](DIMBASELINE-Command) |
 | Centerlines | [`CENTERMARK`](CENTERMARK-Command) · [`CENTERLINE`](CENTERLINE-Command) |
+| Symbols | [`SURFSYM`](SURFSYM-Command) · [`WELDSYM`](WELDSYM-Command) · [`POWERDIM`](POWERDIM-Command) |
 | Leaders | [`MLEADER`](MLEADER-Command) · multileader style list · add, remove, align and collect leaders |
 | Tables | [`TABLE`](TABLE-Command) · table style list · [`DATAEXTRACTION`](DATAEXTRACTION-Command) · [`DATALINK`](DATALINK-Command) |
 | Markup | [`WIPEOUT`](WIPEOUT-Command) · [`REVCLOUD`](REVCLOUD-Command) list · [`REVIEWNOTE`](REVIEWNOTE-Command) |

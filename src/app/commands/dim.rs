@@ -818,6 +818,45 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_tolerance
 ));
 
+/// The text height and style the mechanical symbols are drawn with: the
+/// current dimension style's, scaled as its dimensions are.
+fn symbol_text(app: &OpenCADStudio, i: usize) -> (f64, String) {
+    let scene = &app.tabs[i].scene;
+    let defaults = crate::scene::creation_style::current_dimension_defaults(&scene.session.document);
+    let scale = if defaults.annotative {
+        scene.creation_annotation_multiplier()
+    } else {
+        defaults.scale
+    };
+    (defaults.text_height * scale, defaults.text_style_name)
+}
+
+fn start_symbol(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::CadCommand;
+    use crate::modules::annotate::{surface_symbol::SurfaceSymbolCommand, weld_symbol::WeldSymbolCommand};
+    let (h, style) = symbol_text(app, i);
+    let mut command: Box<dyn CadCommand> = if command_text.eq_ignore_ascii_case("WELDSYM") {
+        Box::new(WeldSymbolCommand::new(h, style))
+    } else {
+        Box::new(SurfaceSymbolCommand::new(h, style))
+    };
+    let plane = if app.tabs[i].editing_model_space() {
+        app.tabs[i].ucs_xform().working_plane()
+    } else {
+        crate::command::WorkingPlane::default()
+    };
+    command.set_working_plane(plane);
+    app.command_line.push_info(&command.prompt());
+    app.command_line.set_step_options(command.options());
+    app.tabs[i].active_cmd = Some(command);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["SURFSYM", "WELDSYM"],
+    start_symbol
+));
+
 fn start_table(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     app.start_command_line_table();
     Some(app.finish_dispatch(command_text))

@@ -479,10 +479,21 @@ impl OpenCADStudio {
         let added_count = working.iter().filter(|h| !originals.contains(h)).count();
         let removed_count =
             session.extracted.len() - working.iter().filter(|h| originals.contains(h)).count();
-        let edited: Vec<EntityType> = working
+        // Objects drawn in the session, or added with REFSET, keep their
+        // annotation-scale representations in world space; the checked-out
+        // copies share their originals', already in the definition's own
+        // space. The first must come into it with the object, or an
+        // annotative dimension drawn in place draws its scale's copy far
+        // from the block (#5414).
+        // ponytail: a COPY of a checked-out copy carries shared local
+        // representations moved by the copy; clone them at REFEDIT to cover it.
+        let edited: Vec<(EntityType, bool)> = working
             .iter()
-            .filter_map(|h| self.tabs[i].scene.session.document.get_entity(*h).cloned())
-            .map(|mut entity| {
+            .filter_map(|h| {
+                let entity = self.tabs[i].scene.session.document.get_entity(*h).cloned()?;
+                Some((entity, !originals.contains(h)))
+            })
+            .map(|(mut entity, world_contexts)| {
                 // Back to the reference's own dependent names.
                 rename_symbols(&mut entity, &|kind, name| {
                     session.names.original(kind, name).map(str::to_string)
@@ -491,7 +502,7 @@ impl OpenCADStudio {
                 let mut entity = normalize_entity_for_block(entity);
                 entity.common_mut().handle = Handle::NULL;
                 entity.common_mut().owner_handle = session.br_handle;
-                entity
+                (entity, world_contexts)
             })
             .collect();
         self.tabs[i].scene.erase_entities(&working);
@@ -508,8 +519,16 @@ impl OpenCADStudio {
             let extracted: HashSet<Handle> = session.extracted.iter().copied().collect();
             br.entity_handles.retain(|h| !extracted.contains(h));
         }
-        for entity in edited {
-            let _ = self.tabs[i].scene.session.document.add_entity(entity);
+        let to_local = crate::command::EntityTransform::Affine(session.inverse.clone());
+        for (entity, world_contexts) in edited {
+            let document = &mut self.tabs[i].scene.session.document;
+            if let Ok(handle) = document.add_entity(entity) {
+                if world_contexts {
+                    crate::scene::annotative::transform_annotation_contexts(
+                        document, handle, &to_local,
+                    );
+                }
+            }
         }
         crate::scene::Scene::sync_attribute_flag(
             &mut self.tabs[i].scene.session.document,

@@ -54,6 +54,26 @@ fn place_in_ucs(
     turn(placed, ucs)
 }
 
+/// Text placed along a linear or aligned dimension's line, at the height the
+/// line is drawn at. The line runs between the heights of the two extension
+/// origins; the point that places it may lie on another plane, as a free pick
+/// in a 3D view does.
+fn level_with_dim_line(
+    text: Vector3,
+    first: Vector3,
+    second: Vector3,
+    (ax, ay): (f64, f64),
+) -> Vector3 {
+    let along = |p: Vector3| (p.x - first.x) * ax + (p.y - first.y) * ay;
+    let span = along(second);
+    let t = if span.abs() > 1e-12 {
+        (along(text) / span).clamp(0.0, 1.0)
+    } else {
+        0.5
+    };
+    Vector3::new(text.x, text.y, first.z + (second.z - first.z) * t)
+}
+
 /// DIMTMOVE 1 angular text the user placed.
 pub fn angular_text_moved(dim: &Dimension, style: Option<&DimStyle>) -> bool {
     style.is_some_and(|s| s.dimtmove == 1)
@@ -1500,7 +1520,7 @@ pub fn dimension_text_pos_f64(
         Dimension::Linear(d) => {
             let ax = d.rotation.cos();
             let ay = d.rotation.sin();
-            place_in_ucs(
+            let text = place_in_ucs(
                 base,
                 [d.first_point, d.second_point, d.definition_point],
                 (ax, ay),
@@ -1522,13 +1542,14 @@ pub fn dimension_text_pos_f64(
                         horizontal_outside,
                     )
                 },
-            )
+            );
+            level_with_dim_line(text, d.first_point, d.second_point, (ax, ay))
         }
         Dimension::Aligned(d) => {
             let dx = d.second_point.x - d.first_point.x;
             let dy = d.second_point.y - d.first_point.y;
             let len = (dx * dx + dy * dy).sqrt().max(1e-12);
-            place_in_ucs(
+            let text = place_in_ucs(
                 base,
                 [d.first_point, d.second_point, d.definition_point],
                 (dx / len, dy / len),
@@ -1550,7 +1571,8 @@ pub fn dimension_text_pos_f64(
                         horizontal_outside,
                     )
                 },
-            )
+            );
+            level_with_dim_line(text, d.first_point, d.second_point, (dx / len, dy / len))
         }
         Dimension::Angular2Ln(_) | Dimension::Angular3Pt(_) => {
             let Some((vertex, start, end, radius)) = angular_dimension_frame(dim) else {

@@ -831,9 +831,17 @@ impl OpenCADStudio {
             }
             // Scene::update_entity also retains the live owning block and
             // refreshes dependent render caches without erase notifications.
+            self.tabs[tab].scene.parametrics.edit_cuts_ends =
+                self.tabs[tab].active_cmd.as_ref().is_some_and(|command| {
+                    matches!(
+                        command.name(),
+                        "FILLET" | "CHAMFER" | "TRIM" | "EXTEND" | "BREAK" | "BREAKATPOINT" | "JOIN"
+                    )
+                });
             if !self.tabs[tab].scene.update_entity(entity) {
                 handles.remove(at);
             }
+            self.tabs[tab].scene.parametrics.edit_cuts_ends = false;
         } else {
             // Hand the hatch associations over before the original goes.
             self.tabs[tab].scene.split_hatch_source(handle, &handles);

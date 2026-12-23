@@ -98,6 +98,8 @@ pub(crate) mod commands;
 #[cfg(any(test, not(target_arch = "wasm32")))]
 pub use commands::ModelImportBenchHarness;
 #[cfg(test)]
+mod constraint_edit_tests;
+#[cfg(test)]
 mod dim_constraint_value_tests;
 mod dim_variables;
 pub(crate) mod dim_viewport;

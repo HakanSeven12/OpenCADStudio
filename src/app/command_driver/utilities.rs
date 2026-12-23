@@ -2194,6 +2194,11 @@ impl OpenCADStudio {
                 .collect();
             return Some(self.feed_command(StepInput::SelectionComplete(handles)));
         }
+        // What the step lists as an option of its own is that option: LAYMRG's
+        // N is a layer Name, not a Named set.
+        if self.step_names_own_option(i, text) {
+            return None;
+        }
         if let "G" | "GROUP" = kw.as_str() {
             self.selection_ui.selection_group_pending = true;
             self.command_line
@@ -2614,6 +2619,73 @@ impl OpenCADStudio {
         self.feed_command(StepInput::SelectionComplete(handles))
     }
 
+    /// Says that the object prompt has no use for a token, as the command
+    /// line does, and leaves the prompt open.
+    fn refuse_object_token(&mut self, i: usize) -> Task<Message> {
+        if let Some(command) = self.tabs[i].active_cmd.as_deref() {
+            let line = crate::command::point_rejection_line(command);
+            self.command_line.push_rejection(&line);
+        }
+        Task::none()
+    }
+
+    /// Whether the active step lists `token` among its own options.
+    fn step_names_option(&self, i: usize, token: &str) -> bool {
+        let word = token.trim().trim_start_matches('_');
+        self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
+            command.options().iter().any(|option| {
+                !option.keyword.is_empty()
+                    && (option.keyword.eq_ignore_ascii_case(word)
+                        || option.label.eq_ignore_ascii_case(word))
+            })
+        })
+    }
+
+    /// Like [`Self::step_names_option`], without the selection words a
+    /// "Select objects:" step lists as buttons (Window, ALL, Last, ...).
+    fn step_names_own_option(&self, i: usize, token: &str) -> bool {
+        const SELECTION: [(&str, &str); 11] = [
+            ("Window", "W"),
+            ("Crossing", "C"),
+            ("Fence", "F"),
+            ("WPolygon", "WP"),
+            ("CPolygon", "CP"),
+            ("Box", "BOX"),
+            ("All", "ALL"),
+            ("Add", "A"),
+            ("Remove", "R"),
+            ("Previous", "P"),
+            ("Last", "L"),
+        ];
+        let word = token.trim().trim_start_matches('_');
+        self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
+            command.options().iter().any(|option| {
+                !option.keyword.is_empty()
+                    && (option.keyword.eq_ignore_ascii_case(word)
+                        || option.label.eq_ignore_ascii_case(word))
+                    && !SELECTION.iter().any(|(label, keyword)| {
+                        option.keyword == *keyword && option.label == crate::t!(label).as_ref()
+                    })
+            })
+        })
+    }
+
+    /// Whether `text` is a coordinate at a prompt that takes an object, or
+    /// gathers objects, and no point: it names the object there (or a corner
+    /// of the selection window), and the step's text reader has no use for it.
+    pub(in crate::app) fn coordinate_names_object(&self, i: usize, text: &str) -> bool {
+        crate::app::helpers::parse_coord(text).is_some()
+            && self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
+                (command.needs_entity_pick()
+                    || command
+                        .selection_gathering()
+                        .is_some_and(|cap| cap.is_selection_gathering()))
+                    && command
+                        .entity_pick_options()
+                        .is_none_or(|c| c.typed_point_picks_entity() && !c.entity_pick_accepts_points())
+            })
+    }
+
     pub(in crate::app) fn typed_object_pick(&mut self, token: &str) -> Option<Task<Message>> {
         let i = self.active_tab;
         let (gathering, picks_entity, key, keep) = self.tabs[i].active_cmd.as_ref().map(|command| {
@@ -2676,9 +2748,7 @@ impl OpenCADStudio {
             return Some(self.feed_command(StepInput::EntityPick(handle, glam::DVec3::ZERO)));
         }
         let wcs = self.typed_wcs(i, token)?;
-        let owner = self.tabs[i]
-            .current_parametric_scope()
-            .owner_handle(&self.tabs[i].scene.session.document);
+        let owner = self.tabs[i].edited_space();
         // A typed point off the screen finds nothing, as a click there could
         // not: the object prompt then reads it as empty space.
         // It finds what a click there would: an object within the pick box
@@ -2689,9 +2759,13 @@ impl OpenCADStudio {
             let per_px = self.tabs[i].scene.view_state.camera.borrow().ortho_size() as f64 * 2.0 / f64::from(pixels);
             f64::from(crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box)) * per_px
         });
+        let upright = self.tabs[i].ucs_xform().axes().3.z.abs() < 1.0 - 1.0e-9;
         let found = self
             .typed_point_in_view(i, wcs)
-            .then(|| entity_at_typed_point(&self.tabs[i].scene.session.document, owner, wcs, keep, tolerance))
+            .then(|| {
+                entity_at_typed_point(&self.tabs[i].scene.session.document, owner, wcs, keep, tolerance, upright)
+                    .or_else(|| dimension_at_typed_point(&self.tabs[i].scene, owner, wcs, keep, tolerance))
+            })
             .flatten();
         if gathering {
             self.point_input.last_point = Some(wcs);
@@ -2835,6 +2909,25 @@ impl OpenCADStudio {
                     }
                 }
             }
+            // What the step does not name as an option of its own is a
+            // selection word or a point on an object first, as on the command
+            // line: a step whose reader takes every word would swallow it.
+            // A step that asks for a name keeps the word: a layer may be called
+            // "B" or "All".
+            let free_text = self.tabs[i]
+                .active_cmd
+                .as_ref()
+                .is_some_and(|command| command.input_kind() == crate::command::InputKind::FreeText);
+            if !free_text && !self.step_names_option(i, token) {
+                if let Some(task) = self.try_selection_keyword(token) {
+                    return task;
+                }
+                if self.coordinate_names_object(i, token) {
+                    if let Some(task) = self.typed_object_pick(token) {
+                        return task;
+                    }
+                }
+            }
             // Option keywords take precedence over the handle reading —
             // "F"/"C"/"E" are valid hex, but during TRIM/EXTEND they are the
             // Fence/Crossing/Edge options (#336). Only an unconsumed token
@@ -2871,6 +2964,11 @@ impl OpenCADStudio {
                 if let Some(task) = self.select_typed_handle(i, handle) {
                     return task;
                 }
+                if self.tabs[i].scene.session.document.get_entity(handle).is_none() {
+                    // "A" reads as a handle too: no object has it, so it is
+                    // a word this step does not know.
+                    return self.refuse_object_token(i);
+                }
                 let pt = self.tabs[i]
                     .scene
                     .session.document
@@ -2886,7 +2984,7 @@ impl OpenCADStudio {
                     .unwrap_or(glam::Vec3::ZERO);
                 return self.feed_command(StepInput::EntityPick(handle, pt.as_dvec3()));
             }
-            return Task::none();
+            return self.refuse_object_token(i);
         }
         // Keywords, distances and points fed here (option buttons, the
         // context menu, scripts) join the Recent Input list like typed ones.

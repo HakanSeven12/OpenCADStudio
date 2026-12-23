@@ -93,6 +93,8 @@ mod modify;
 mod pedit_join_tests;
 #[cfg(test)]
 mod mtext_preview_tests;
+#[cfg(test)]
+mod typed_object_input_tests;
 mod parameters;
 mod property_match;
 mod solid3d;
@@ -2847,9 +2849,10 @@ fn entity_at_typed_point(
     point: glam::DVec3,
     keep: Option<fn(&document::EntityType) -> bool>,
     tolerance: Option<f64>,
+    upright: bool,
 ) -> Option<Handle> {
     let mut extent = 0.0f64;
-    let mut nearest: Option<(f64, Handle)> = None;
+    let mut nearest: Option<(f64, f64, Handle)> = None;
     for entity in document.entities() {
         let common = entity.common();
         // Only the kinds of object the prompt takes: a point on an
@@ -2941,19 +2944,134 @@ fn entity_at_typed_point(
                         };
                         d
                     }
-                    _ => continue,
+                    // A curve whose plane stands or slopes answers by its
+                    // distance in space.
+                    _ => match spatial_pick_distance(entity, point) {
+                        Some(distance) => distance,
+                        None => continue,
+                    },
                 },
             };
+        // In an upright UCS objects above one another are equally near in
+        // plan: the one that reaches the point's height is meant.
+        let off = if upright {
+            (bounds.min.z - point.z).max(point.z - bounds.max.z).max(0.0)
+        } else {
+            0.0
+        };
         // Of objects equally near, the one drawn last (on top) is found:
         // an alignment over its source polyline, a line over an alignment.
-        if nearest.is_none_or(|(best, _)| distance <= best) {
-            nearest = Some((distance, common.handle));
+        if nearest.is_none_or(|(best, best_off, _)| {
+            if (distance - best).abs() <= 1.0e-9 && (off - best_off).abs() > 1.0e-9 {
+                off < best_off
+            } else {
+                distance <= best
+            }
+        }) {
+            nearest = Some((distance, off, common.handle));
         }
     }
     let tolerance = tolerance.unwrap_or((extent * 0.002).max(1.0e-9));
     nearest
-        .filter(|(distance, _)| *distance <= tolerance)
-        .map(|(_, handle)| handle)
+        .filter(|(distance, ..)| *distance <= tolerance)
+        .map(|(.., handle)| handle)
+}
+
+/// How far `point` lies from a curve, height included.
+fn spatial_pick_distance(entity: &document::EntityType, point: glam::DVec3) -> Option<f64> {
+    let planar = crate::entities::curve::entity_curve(entity)?;
+    let uv = planar.plane.project(point.to_array())?;
+    let nearest = ocs_geom::geom2d::closest_point(&planar.curve, uv);
+    Some(glam::DVec3::from_array(planar.plane.point_at(nearest.point)).distance(point))
+}
+
+/// The dimension whose drawn lines or text a typed coordinate lands on. A
+/// dimension has no curve of its own; it answers by what it draws.
+fn dimension_at_typed_point(
+    scene: &crate::scene::Scene,
+    owner: Handle,
+    point: glam::DVec3,
+    keep: Option<fn(&document::EntityType) -> bool>,
+    tolerance: Option<f64>,
+) -> Option<Handle> {
+    let document = &scene.session.document;
+    let is_target = |entity: &document::EntityType| {
+        matches!(entity, document::EntityType::Dimension(_))
+            && entity.common().owner_handle == owner
+            && keep.is_none_or(|keep| keep(entity))
+    };
+    if !document.entities().any(is_target) {
+        return None;
+    }
+    let tolerance = tolerance.unwrap_or_else(|| {
+        // Without a view the pick box is a share of the drawing's extent, as
+        // for the other objects.
+        let extent = document
+            .entities()
+            .filter(|entity| entity.common().owner_handle == owner)
+            .map(|entity| {
+                let b = entity.as_entity().bounding_box();
+                (b.max.x - b.min.x).abs().max((b.max.y - b.min.y).abs())
+            })
+            .fold(0.0, f64::max);
+        (extent * 0.002).max(1.0e-9)
+    });
+    let p = point.truncate();
+    if let Some(handle) = document.entities().filter(|entity| is_target(entity)).find_map(|entity| {
+        let document::EntityType::Dimension(dim) = entity else {
+            return None;
+        };
+        let (center, width, height, angle) = crate::entities::dimension::text_box(dim, document)?;
+        let local = glam::DVec2::from_angle(-angle).rotate(p - glam::dvec2(center.x, center.y));
+        (local.x.abs() <= width * 0.5 + tolerance && local.y.abs() <= height * 0.5 + tolerance)
+            .then_some(entity.common().handle)
+    }) {
+        return Some(handle);
+    }
+    let candidates = scene.interaction_candidates_xy([
+        p.x - tolerance,
+        p.y - tolerance,
+        p.x + tolerance,
+        p.y + tolerance,
+    ]);
+    let mut nearest: Option<(f64, Handle)> = None;
+    for wire in candidates.iter() {
+        let Some(handle) = crate::scene::Scene::handle_from_wire_name(&wire.name) else {
+            continue;
+        };
+        if !document.get_entity(handle).is_some_and(is_target) {
+            continue;
+        }
+        // An arrowhead is a fill: the line stops at its base.
+        let corner = |k: usize| {
+            let high = wire.fill_tris[k];
+            let low = wire.fill_tris_low.get(k).copied().unwrap_or([0.0; 3]);
+            glam::dvec2(high[0] as f64 + low[0] as f64, high[1] as f64 + low[1] as f64)
+        };
+        let filled = (0..wire.fill_tris.len() / 3).any(|t| {
+            let [a, b, c] = [corner(3 * t), corner(3 * t + 1), corner(3 * t + 2)];
+            let side = |from: glam::DVec2, to: glam::DVec2| (to - from).perp_dot(p - from);
+            let (u, v, w) = (side(a, b), side(b, c), side(c, a));
+            (b - a).perp_dot(c - a) != 0.0 && ((u >= 0.0 && v >= 0.0 && w >= 0.0) || (u <= 0.0 && v <= 0.0 && w <= 0.0))
+        });
+        if filled {
+            return Some(handle);
+        }
+        for index in 1..wire.points.len() {
+            let a = wire.point_world(index - 1, 0.0).truncate();
+            let b = wire.point_world(index, 0.0).truncate();
+            if !a.is_finite() || !b.is_finite() {
+                continue;
+            }
+            let ab = b - a;
+            let t = ((p - a).dot(ab) / ab.length_squared().max(1e-24)).clamp(0.0, 1.0);
+            let distance = (a + ab * t).distance(p);
+            if distance <= tolerance && nearest.is_none_or(|(best, _)| distance <= best) {
+                nearest = Some((distance, handle));
+            }
+        }
+    }
+    nearest.map(|(_, handle)| handle)
 }
 
 // ── DIMSPACE helper ───────────────────────────────────────────────────────────

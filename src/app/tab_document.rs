@@ -526,6 +526,19 @@ impl DocumentTab {
         }
     }
 
+    /// The block whose objects a pick can reach: the block being edited, the
+    /// sheet of the current layout, or model space (also through a viewport).
+    pub(super) fn edited_space(&self) -> document::Handle {
+        let session = &self.scene.session;
+        if self.active_block_edit_session().is_none()
+            && session.active_viewport.is_none()
+            && session.current_layout != "Model"
+        {
+            return self.scene.current_layout_block_handle();
+        }
+        self.current_parametric_scope().owner_handle(&session.document)
+    }
+
     /// Record one entity a plugin write touched (API v13 dirty regions).
     /// `epoch_before` is the geometry epoch before that write.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]

@@ -637,7 +637,9 @@ impl OpenCADStudio {
                         .active_cmd
                         .as_ref()
                         .is_some_and(|c| c.point_step_accepts_keywords()));
+            // At an object prompt it is the object there (below), not a word.
             if !coordinate_at_point_step
+                && !self.coordinate_names_object(i, &text)
                 && self.tabs[i]
                     .active_cmd
                     .as_ref()

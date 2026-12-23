@@ -30,7 +30,7 @@ pub(super) async fn pick(title: String, filters: Vec<(String, Vec<String>)>) -> 
     pick_from(dialog).await
 }
 
-pub(super) async fn pick_from(dialog: rfd::AsyncFileDialog) -> Option<String> {
+pub(super) async fn pick_from(dialog: crate::sys::FileDialog) -> Option<String> {
     let handle = dialog.pick_file().await?;
     let path = crate::sys::handle_path(&handle)
         .to_string_lossy()

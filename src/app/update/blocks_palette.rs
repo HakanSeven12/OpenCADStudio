@@ -147,7 +147,7 @@ impl OpenCADStudio {
             BlockPaletteMsg::PickFile => {
                 return Task::perform(
                     async {
-                        let handle = rfd::AsyncFileDialog::new()
+                        let handle = crate::sys::FileDialog::new()
                             .set_title(crate::t!("Select Drawing to Insert as Block").as_ref())
                             .add_filter(
                                 crate::t!("DWG/DXF Files").as_ref(),
@@ -179,7 +179,7 @@ impl OpenCADStudio {
             BlockPaletteMsg::LibraryBrowseDrawing => {
                 return Task::perform(
                     async {
-                        match rfd::AsyncFileDialog::new()
+                        match crate::sys::FileDialog::new()
                             .set_title(crate::t!("Select a Drawing to List Its Blocks").as_ref())
                             .add_filter(
                                 crate::t!("DWG/DXF Files").as_ref(),
@@ -199,7 +199,7 @@ impl OpenCADStudio {
             BlockPaletteMsg::LibraryBrowse => {
                 return Task::perform(
                     async {
-                        match rfd::AsyncFileDialog::new()
+                        match crate::sys::FileDialog::new()
                             .set_title(crate::t!("Select a Block Library Folder").as_ref())
                             .pick_folder()
                             .await

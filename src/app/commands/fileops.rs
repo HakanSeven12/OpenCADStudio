@@ -195,6 +195,12 @@ impl OpenCADStudio {
         !crate::sys::file_dia() || self.script_answers()
     }
 
+    /// OPEN, SAVEAS, CLOSE and the like ask on the command line. A session
+    /// without a window always does: it has nobody to answer a dialog.
+    fn file_name_on_command_line(&self) -> bool {
+        self.lifecycle.headless || self.file_prompts_on_command_line()
+    }
+
     /// The drawing's file name, or its tab title before its first save.
     pub(in crate::app) fn drawing_file_name(&self, i: usize) -> String {
         self.tabs[i]
@@ -1081,7 +1087,7 @@ fn start_dxfout(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Optio
         );
         return Some(Task::none());
     }
-    if app.file_prompts_on_command_line() {
+    if app.file_name_on_command_line() {
         let path = app.tabs[i]
             .current_path
             .as_ref()
@@ -1435,7 +1441,7 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 /// With FILEDIA 0, or while a script runs, OPEN and SAVEAS ask on
 /// the command line instead of showing a file dialog.
 fn start_open(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
-    if app.file_prompts_on_command_line() {
+    if app.file_name_on_command_line() {
         use crate::command::FreeTextValuePromptCommand;
         let c = FreeTextValuePromptCommand::new("OPEN", "OPEN  Enter name of drawing to open:");
         app.command_line.push_info(&c.prompt());
@@ -1521,7 +1527,7 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 ));
 
 fn start_saveas(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
-    if app.file_prompts_on_command_line() {
+    if app.file_name_on_command_line() {
         if app.lifecycle.read_only {
             app.command_line.push_error(
                 crate::t!("Read-only session (--read-only): saving is disabled.").as_ref(),
@@ -1652,9 +1658,8 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 /// flag uses. Blank rows submit Enter to the active command.
 fn start_script(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     #[cfg(not(target_arch = "wasm32"))]
-    {
-        let _ = (app, command_text, i);
-        Some(Task::perform(
+    if !app.lifecycle.headless {
+        return Some(Task::perform(
             async move {
                 crate::sys::file_dialog()
                     .add_filter("Script files (*.scr)", &["scr"])
@@ -1666,16 +1671,13 @@ fn start_script(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
                 Some(p) => Message::Command(format!("SCRIPT \"{}\"", p.display())),
                 None => Message::Noop,
             },
-        ))
+        ));
     }
-    #[cfg(target_arch = "wasm32")]
-    {
-        use crate::command::FreeTextValuePromptCommand;
-        let c = FreeTextValuePromptCommand::new("SCRIPT", "SCRIPT  path to the .scr file:");
-        app.command_line.push_info(&c.prompt());
-        app.tabs[i].active_cmd = Some(Box::new(c));
-        Some(app.finish_dispatch(command_text))
-    }
+    use crate::command::FreeTextValuePromptCommand;
+    let c = FreeTextValuePromptCommand::new("SCRIPT", "SCRIPT  path to the .scr file:");
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
@@ -1749,7 +1751,7 @@ fn start_close(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
     let cmd = command_text;
     if app.tabs[i].dirty
         && !app.tabs[i].is_start
-        && app.file_prompts_on_command_line()
+        && app.file_name_on_command_line()
     {
         let name = app.drawing_file_name(i);
         let prompt = crate::t!(
@@ -1825,7 +1827,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 ));
 inventory::submit!(crate::command::CommandRegistration { names: &["DRAWINGRECOVERY"] });
 
-fn start_save(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_save(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    // A drawing without a file is a Save As, which asks for the name.
+    if app.lifecycle.headless && app.tabs[i].current_path.is_none() {
+        return start_saveas(app, "SAVEAS", i);
+    }
     Some(Task::done(Message::Save(SaveMsg::File)))
 }
 
@@ -2349,5 +2355,106 @@ ZOOM EXTENTS
             b"font"
         );
         std::fs::remove_dir_all(folder).unwrap();
+    }
+}
+
+/// A session without a window has nobody to answer a dialog: each command that
+/// would open one asks on the command line, or says what it needs.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod no_window_tests {
+    use super::*;
+
+    fn session() -> OpenCADStudio {
+        let mut app = OpenCADStudio::new_for_test();
+        app.lifecycle.headless = true;
+        crate::sys::disable_file_dialogs();
+        app.automation_op(r#"{"op":"new"}"#);
+        app
+    }
+
+    /// Runs `line` as an automation request and returns the reply.
+    fn request(app: &mut OpenCADStudio, line: &str) -> serde_json::Value {
+        let state = app.control_state();
+        let id = format!("{line} {}", state["revision"]);
+        // A line runs a command, or answers the one that waits.
+        let op = if waiting_for(app).is_some() { "input" } else { "run" };
+        app.automation_op(
+            &serde_json::json!({
+                "protocol": 1,
+                "op": op,
+                "cmd": line,
+                "kind": "token",
+                "text": line,
+                "client_id": "test",
+                "request_id": id,
+                "document_id": state["document_id"],
+                "revision": state["revision"],
+            })
+            .to_string(),
+        )
+    }
+
+    fn waiting_for(app: &OpenCADStudio) -> Option<&'static str> {
+        app.tabs[app.active_tab].active_cmd.as_ref().map(|cmd| cmd.name())
+    }
+
+    #[test]
+    fn file_commands_ask_for_the_name_on_the_command_line() {
+        for (line, name) in [
+            ("OPEN", "OPEN"),
+            ("SAVEAS", "SAVEAS"),
+            ("QSAVE", "SAVEAS"),
+            ("DXFOUT", "SAVEAS"),
+            ("SCRIPT", "SCRIPT"),
+        ] {
+            let mut app = session();
+            request(&mut app, line);
+            assert_eq!(waiting_for(&app), Some(name), "{line}");
+            assert!(app.active_modal.is_none(), "{line}");
+        }
+    }
+
+    /// A command that only knows the picker ends at once and says why.
+    #[test]
+    fn a_command_with_only_a_picker_says_it_needs_a_path() {
+        let mut app = session();
+        let errors = app.command_line.error_revision;
+        request(&mut app, "IMAGEATTACH");
+        assert_eq!(app.command_line.error_revision, errors + 1);
+    }
+
+    #[test]
+    fn closing_an_unsaved_drawing_asks_on_the_command_line() {
+        let mut app = session();
+        request(&mut app, "CIRCLE 0,0 5");
+        let tabs = app.tabs.len();
+        request(&mut app, "CLOSE");
+        assert_eq!(app.tabs.len(), tabs);
+        assert!(waiting_for(&app).is_some());
+        assert!(app.active_modal.is_none());
+        let drawing = app.tabs[app.active_tab].id;
+        let reply = request(&mut app, "N");
+        assert!(app.tabs.iter().all(|tab| tab.id != drawing), "{reply}");
+    }
+
+    #[test]
+    fn closing_all_keeps_the_unsaved_drawings_and_says_so() {
+        let mut app = session();
+        request(&mut app, "CIRCLE 0,0 5");
+        let errors = app.command_line.error_revision;
+        request(&mut app, "CLOSEALL");
+        assert_eq!(app.command_line.error_revision, errors + 1);
+        assert!(app.active_modal.is_none());
+        assert!(app.tabs.iter().any(|tab| tab.dirty));
+    }
+
+    /// EXIT is refused without a window, and the next request still runs.
+    #[test]
+    fn a_refused_command_does_not_leave_the_session_busy() {
+        let mut app = session();
+        let refused = request(&mut app, "EXIT");
+        assert_eq!(refused["ok"], false, "{refused}");
+        let next = request(&mut app, "CIRCLE 0,0 5");
+        assert_eq!(next["ok"], true, "{next}");
     }
 }

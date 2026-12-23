@@ -546,7 +546,7 @@ impl OpenCADStudio {
         match msg {
             PageSetupImportMsg::Pick => Task::perform(
                 async {
-                    let handle = rfd::AsyncFileDialog::new()
+                    let handle = crate::sys::FileDialog::new()
                         .set_title(crate::t!("Select Drawing to Import Page Setups From").as_ref())
                         .add_filter(
                             crate::t!("Drawings and templates").as_ref(),

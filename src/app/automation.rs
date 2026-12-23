@@ -1059,6 +1059,7 @@ impl OpenCADStudio {
         let mut app = Self::new();
         app.lifecycle.read_only = read_only;
         app.lifecycle.headless = true;
+        crate::sys::disable_file_dialogs();
         app.control.enabled = true;
         app
     }
@@ -2469,6 +2470,7 @@ impl OpenCADStudio {
     ) -> Result<(), String> {
         use iced::futures::StreamExt;
         let mut streams = Vec::new();
+        let mut refused = None;
         if let Some(stream) = iced_runtime::task::into_stream(task) {
             streams.push(stream);
         }
@@ -2487,14 +2489,25 @@ impl OpenCADStudio {
                 | Some(iced_runtime::Action::Window(
                     iced_runtime::window::Action::GainFocus(_),
                 )) => {}
-                Some(action) => return Err(format!("GUI runtime required for {action:?}")),
+                // The rest still runs: a request settles in its last message,
+                // and one that never settled kept the session busy.
+                Some(action) => {
+                    refused
+                        .get_or_insert_with(|| format!("GUI runtime required for {action:?}"));
+                }
                 None => {
                     streams.pop();
                 }
             }
         }
         self.finish_all_pending_history();
-        Ok(())
+        // The command that asked for a file ended as if it was cancelled.
+        if crate::sys::take_file_dialog_refused() {
+            self.command_line.push_error(
+                "This session has no window to pick a file in: give the command a file path.",
+            );
+        }
+        refused.map_or(Ok(()), Err)
     }
 
     /// The first message that `task` gives, not yet given to `update`: a

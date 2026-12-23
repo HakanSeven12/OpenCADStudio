@@ -6054,27 +6054,37 @@ impl Scene {
             // the sheet changes scale or hides off-scale annotations.
             let started = crate::perf::enabled().then(iced::time::Instant::now);
             let names = self.annotative_blocks();
-            let mut built = sibling.with_rebuilt_blocks(
-                &self.session.document,
-                &names,
-                1.0,
-                annotation_scale_handle,
-                all_visible,
-                bg,
-                viewport,
-                &self.draw_depth_map(),
-                &self.block_solid_snaps(),
-                self.display_settings.display_options,
-            );
-            built.scale_handle = annotation_scale_handle;
-            if started.is_some() {
-                crate::perf_record!(
-                    "[perf] blk_cache-scale total={:.1}ms rebuilt={}",
-                    crate::perf::elapsed_ms(started),
-                    names.len()
+            let share_runs = grip && viewport.is_none() && sibling.can_share_grip_runs(&names);
+            let build = || {
+                let mut built = sibling.rebuild_definitions(
+                    &self.session.document,
+                    &names,
+                    share_runs,
+                    1.0,
+                    annotation_scale_handle,
+                    all_visible,
+                    bg,
+                    viewport,
+                    &self.draw_depth_map(),
+                    &self.block_solid_snaps(),
+                    self.display_settings.display_options,
                 );
+                built.scale_handle = annotation_scale_handle;
+                if started.is_some() {
+                    crate::perf_record!(
+                        "[perf] blk_cache-scale total={:.1}ms rebuilt={}",
+                        crate::perf::elapsed_ms(started),
+                        names.len()
+                    );
+                }
+                Arc::new(built)
+            };
+            if share_runs {
+                // A grip reuses runs across scale changes. Keep this view
+                // out of the display and incremental layer-edit caches.
+                return sibling.for_grip_scale(key, build);
             }
-            let arc = Arc::new(built);
+            let arc = build();
             let mut cache = self.caches.block_defn_cache.borrow_mut();
             self.bound_block_defn_cache(&mut cache);
             cache.insert(key, (self.epochs.block_epoch, Arc::clone(&arc)));

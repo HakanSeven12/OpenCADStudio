@@ -878,6 +878,7 @@ impl OpenCADStudio {
                         .is_some_and(|handle| edited.contains(&handle))
                 });
             }
+            let snap_source = perf_move.then(|| snap_started.elapsed());
             // The engaged grip is the rubber-band origin. Perpendicular
             // snapping must drop its foot from this point, including when a
             // hot-grip set is moved by the same drag vector. A line's end
@@ -909,6 +910,7 @@ impl OpenCADStudio {
                 self.tabs[i].snap_result,
             );
 
+            let snap_drawing = perf_move.then(|| snap_started.elapsed());
             // The frozen pre-drag geometry gets a SECOND snap pass, limited to
             // its discrete points: a corner can be dropped on the old midpoint
             // of its own edge, or acquired for OTRACK, while nearest/tangent-
@@ -949,6 +951,7 @@ impl OpenCADStudio {
                 None
             };
 
+            let snap_reference = perf_move.then(|| snap_started.elapsed());
             // The two passes compete by the snap ordering (a coincident real
             // snap on the rest of the drawing keeps the tie); otherwise the
             // reference point both shows and places the grip, so the marker is
@@ -1566,6 +1569,17 @@ impl OpenCADStudio {
             // value and can monopolize the UI thread during a drag.
             let total_ms = grip_started.elapsed().as_secs_f64() * 1000.0;
             if perf_move && total_ms >= 50.0 {
+                if let (Some(source), Some(drawing), Some(reference)) =
+                    (snap_source, snap_drawing, snap_reference)
+                {
+                    crate::perf_record!(
+                        "[perf] grip-snap source={:.2} drawing={:.2} reference={:.2} rest={:.2}ms",
+                        source.as_secs_f64() * 1000.0,
+                        (drawing - source).as_secs_f64() * 1000.0,
+                        (reference - drawing).as_secs_f64() * 1000.0,
+                        snap_ms - reference.as_secs_f64() * 1000.0,
+                    );
+                }
                 crate::perf_record!(
                     "[perf] grip-move          {:>7.1}ms setup={:.1} snap={:.1} apply={:.1} preview={:.1} grips={:.1}",
                     total_ms,

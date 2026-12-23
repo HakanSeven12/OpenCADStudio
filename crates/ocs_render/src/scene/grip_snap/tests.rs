@@ -186,6 +186,80 @@ fn grip_rebuilds_only_annotative_definitions_for_the_sheet_scale() {
     ));
 }
 
+fn check_sparse_annotation_grip(reveal: bool) {
+    use crate::scene::annotative::{create_annotation_context, ensure_scale_object};
+    use crate::scene::cache::block_cache::{BlockDefn, LocalSub};
+    use document::objects::Scale;
+
+    let (mut scene, view, _) = model_with_viewport();
+    let mut entities: Vec<_> = (0..4101)
+        .map(|k| EntityType::Line(Line::from_coords(k as f64, 0., 0., k as f64, 1., 0.)))
+        .collect();
+    for i in [0, 2047, 4100] {
+        let mut label = document::entities::Text::new();
+        label.value = "detail".into();
+        entities[i] = EntityType::Text(label);
+    }
+    entities[1024] = EntityType::Insert(Insert::new("PART", Vector3::ZERO));
+    scene.define_block_raw("REFERENCE", Vector3::ZERO, entities);
+    scene.add_entity(EntityType::Insert(Insert::new("REFERENCE", Vector3::ZERO)));
+    let doc = &mut scene.session.document;
+    let handles = doc
+        .block_records
+        .get("REFERENCE")
+        .unwrap()
+        .entity_handles
+        .clone();
+    let one = ensure_scale_object(doc, &Scale::new("1:1", 1., 1.));
+    let fifty = ensure_scale_object(doc, &Scale::new("1:50", 1., 50.));
+    for i in [0, 2047, 4100] {
+        assert!(create_annotation_context(doc, handles[i], one));
+    }
+    scene.bump_geometry();
+    let (from, to) = if reveal { (fifty, one) } else { (one, fifty) };
+    let model = scene.block_cache_arc_for(Some(from), false, None);
+    scene.set_current_layout("Sheet".into());
+    scene.session.active_viewport = Some(view);
+    let snap = scene.block_cache_for_use(Some(to), false, Some(view), true);
+    assert_eq!(scene.caches.block_defn_cache.borrow().len(), 1);
+    let again = scene.block_cache_for_use(Some(to), false, Some(view), true);
+    assert!(Arc::ptr_eq(&snap, &again));
+    let display = scene.block_cache_arc_for(Some(to), false, Some(view));
+    assert!(!Arc::ptr_eq(&snap, &display));
+
+    fn geometry(defn: &BlockDefn) -> Vec<Vec<[f32; 3]>> {
+        defn.members()
+            .map(|sub| match sub {
+                LocalSub::Wire(w) => w.points.clone(),
+                LocalSub::Nested(n) => {
+                    assert_eq!(n.block_name, "PART");
+                    vec![]
+                }
+            })
+            .collect()
+    }
+    let source = model.defn("REFERENCE").unwrap();
+    let projected = snap.defn("REFERENCE").unwrap();
+    let reference = display.defn("REFERENCE").unwrap();
+    assert!(projected.subs.len() < 100);
+    assert_ne!(source.members().count(), reference.members().count());
+    assert_eq!(geometry(projected), geometry(reference));
+    assert_eq!(projected.metrics.aabb_local, reference.metrics.aabb_local);
+    scene.bump_geometry();
+    let fresh = scene.block_cache_for_use(Some(to), false, Some(view), true);
+    assert_ne!(fresh.defn_ptr("REFERENCE"), snap.defn_ptr("REFERENCE"));
+}
+
+#[test]
+fn grip_reuses_large_reference_runs_and_hides_off_scale_members() {
+    check_sparse_annotation_grip(false);
+}
+
+#[test]
+fn grip_restores_previously_hidden_members_in_source_order() {
+    check_sparse_annotation_grip(true);
+}
+
 #[test]
 fn first_grip_move_finds_the_second_placement_without_populating_a_display_set() {
     let (scene, view, _) = fixture();

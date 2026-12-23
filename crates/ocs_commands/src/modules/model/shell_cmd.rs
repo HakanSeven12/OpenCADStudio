@@ -208,6 +208,9 @@ impl CadCommand for ShellCommand {
 }
 
 impl crate::command::EntityPickOptions for ShellCommand {
+    fn entity_pick_accepts_last(&self) -> bool {
+        self.step == ShellStep::SelectSolid
+    }
     fn entity_pick_includes_fills(&self) -> bool {
         true
     }

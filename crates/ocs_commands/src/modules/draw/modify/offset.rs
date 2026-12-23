@@ -756,6 +756,12 @@ impl OffsetCommand {
     }
 }
 
+impl crate::command::EntityPickOptions for OffsetCommand {
+    fn entity_pick_accepts_last(&self) -> bool {
+        self.needs_entity_pick()
+    }
+}
+
 impl CadCommand for OffsetCommand {
     fn name(&self) -> &'static str {
         "OFFSET"
@@ -914,6 +920,14 @@ impl CadCommand for OffsetCommand {
 
     fn needs_entity_pick(&self) -> bool {
         matches!(self.step, Step::SelectObject { .. })
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
     }
 
     fn on_entity_pick(&mut self, handle: Handle, _pt: DVec3) -> CmdResult {

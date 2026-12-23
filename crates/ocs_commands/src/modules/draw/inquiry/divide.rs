@@ -68,6 +68,13 @@ impl<const MEASURE: bool> CurveMarkerCommand<MEASURE> {
     }
 }
 
+impl<const MEASURE: bool> crate::command::EntityPickOptions for CurveMarkerCommand<MEASURE> {
+    /// MEASURE counts from the end nearest the pick, so it needs a point.
+    fn entity_pick_accepts_last(&self) -> bool {
+        !MEASURE && self.step == Step::Pick
+    }
+}
+
 impl<const MEASURE: bool> CadCommand for CurveMarkerCommand<MEASURE> {
     fn name(&self) -> &'static str {
         if MEASURE {
@@ -113,6 +120,14 @@ impl<const MEASURE: bool> CadCommand for CurveMarkerCommand<MEASURE> {
 
     fn needs_entity_pick(&self) -> bool {
         self.step == Step::Pick
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
     }
 
     fn on_entity_pick(&mut self, handle: Handle, point: DVec3) -> CmdResult {

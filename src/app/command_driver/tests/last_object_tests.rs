@@ -167,3 +167,44 @@ fn hatchedit_refuses_a_last_object_that_is_no_hatch() {
     assert!(app.tabs[app.active_tab].active_cmd.is_none());
     assert!(app.command_line.last_error.is_some());
 }
+
+/// Prompts for one object that do not care where it is picked take Last.
+#[test]
+fn last_answers_the_prompts_for_one_object() {
+    let ran = |lines: &[&str]| {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        for line in lines {
+            let task = app.run_command_line(line);
+            app.drive_headless_task(task).unwrap();
+        }
+        app
+    };
+    for (lines, objects) in [
+        (["LINE 0,0 10,0 \"\"", "DIVIDE L 5"], 5),
+        (["LINE 0,0 10,0 \"\"", "OFFSET 1 L 5,5 \"\""], 2),
+    ] {
+        let app = ran(&lines);
+        let count = app.tabs[app.active_tab].scene.session.document.entities().count();
+        assert_eq!(count, objects, "{lines:?}: {}", app.command_line.history_plain_text());
+    }
+    // Walls of 2 all round leave a box of 1000 with 1000 - 6 * 6 * 6.
+    for lines in [
+        ["BOX 0,0 10,10 10", "SHELL L \"\" 2"],
+        ["BOX 0,0 10,10 10", "SOLIDEDIT B S L \"\" 2 X X"],
+    ] {
+        let mut app = ran(&lines);
+        let i = app.active_tab;
+        let handle = app.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .map(|entity| entity.common().handle)
+            .next()
+            .expect("the solid");
+        app.tabs[i].scene.restore_solid_models(&[handle]);
+        let volume = ocs_solid::model::volume(&app.tabs[i].scene.models.solid_models[&handle]).expect("a volume");
+        assert!((volume - 784.0).abs() < 1.0e-6, "{volume}: {}", app.command_line.history_plain_text());
+    }
+}

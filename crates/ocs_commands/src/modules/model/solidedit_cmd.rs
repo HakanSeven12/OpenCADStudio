@@ -551,6 +551,9 @@ impl crate::command::HostDisplay for SolidEditCommand {
 }
 
 impl crate::command::EntityPickOptions for SolidEditCommand {
+    fn entity_pick_accepts_last(&self) -> bool {
+        matches!(self.step, Step::Solid | Step::ImprintObject)
+    }
     fn entity_pick_includes_fills(&self) -> bool {
         true
     }

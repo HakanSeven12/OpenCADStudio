@@ -4,7 +4,6 @@
 //! directory (`<config_dir>/OpenCADStudio/plugins/opencad.lisp_and_ide/`):
 //! - `ocide_settings.json`
 //! - `opencad_lisp_startup.json`
-//! - `opencad_lisp_notice.json`
 //! - `ocide_port.txt`
 //! - `interactive_trace.log`
 //!

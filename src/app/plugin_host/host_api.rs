@@ -447,9 +447,6 @@ impl HostApi for HostSession<'_> {
             self.app.dock_ui.dock.panels.insert(panel_enum, panel_settings);
         }
 
-        // A panel registered again (new labels, a plugin started again in
-        // another language) stays open if it was.
-        let visible = self.app.plugin_panels.get(&id).is_some_and(|p| p.visible);
         // Every host-paged table binding of the panel is checked before the
         // panel is registered; a binding the host cannot serve refuses the
         // registration with its reason.
@@ -460,7 +457,13 @@ impl HostApi for HostSession<'_> {
             return false;
         }
         let mut state = crate::ui::window::plugin_panel::PluginPanelState::from_def(panel);
-        state.visible = visible;
+        // A panel registered again (new labels, a plugin started again in
+        // another language) stays open if it was, with what the user is
+        // typing in it.
+        if let Some(before) = self.app.plugin_panels.remove(&id) {
+            state.visible = before.visible;
+            state.continue_typing(before);
+        }
         self.app.plugin_panels.insert(id.clone(), state);
         // Each binding gets its empty host-side state, so the first page
         // fetch answers from the op and not from a missing entry.

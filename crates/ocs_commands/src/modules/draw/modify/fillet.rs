@@ -2697,6 +2697,10 @@ impl crate::command::CommitPreferences for FilletCommand {
         // than being moved to the current creation layer.
         true
     }
+
+    fn preserve_commit_appearance(&self) -> bool {
+        true
+    }
 }
 
 impl crate::command::HoverEntity for FilletCommand {
@@ -3622,6 +3626,10 @@ impl crate::command::CommitPreferences for ChamferCommand {
     fn preserve_commit_layer(&self) -> bool {
         // A no-trim chamfer is derived from the picked lines; keep it on their
         // layer instead of moving it to the current creation layer.
+        true
+    }
+
+    fn preserve_commit_appearance(&self) -> bool {
         true
     }
 }

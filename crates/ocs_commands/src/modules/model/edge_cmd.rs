@@ -499,12 +499,16 @@ impl CadCommand for SolidEdgeCommand {
             let Some(base_face) = self.base_face else {
                 return CmdResult::NeedPoint;
             };
-            if !edge_belongs_to_face(
-                self.body(handle).expect("pick body exists"),
-                seed,
-                base_face,
-            ) {
-                return CmdResult::NeedPoint;
+            let body = self.body(handle).expect("pick body exists");
+            if !edge_belongs_to_face(body, seed, base_face) {
+                // The first edge has two faces, and a pick on the edge does
+                // not say which: take the one all the picked edges share.
+                let Some(shared) = shared_face(body, &self.selected_edges, seed) else {
+                    return CmdResult::ReportError(
+                        crate::t!("The edge is not on the same face as the edges already selected.").into_owned(),
+                    );
+                };
+                self.base_face = Some(shared);
             }
             self.add_batch(vec![seed], point);
             self.rebuild_preview();
@@ -880,6 +884,14 @@ fn edge_belongs_to_face(body: &Brep, edge: u32, face: u32) -> bool {
     body.edges
         .get(edge as usize)
         .is_some_and(|edge| edge.uses.iter().any(|edge_use| edge_use.face == face))
+}
+
+/// The face that `edge` and all the `selected` edges lie on.
+fn shared_face(body: &Brep, selected: &[u32], edge: u32) -> Option<u32> {
+    let uses = &body.edges.get(edge as usize)?.uses;
+    uses.iter()
+        .map(|edge_use| edge_use.face)
+        .find(|face| selected.iter().all(|picked| edge_belongs_to_face(body, *picked, *face)))
 }
 
 fn nearest_edge_face(body: &Brep, edge: u32, point: [f64; 3]) -> Option<u32> {

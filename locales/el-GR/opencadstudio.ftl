@@ -1167,6 +1167,7 @@ common =
     .none-title-case = Κανένα
     .normal = Κανονικό
     .nothing-found-at-that-point = Δεν βρέθηκε τίποτα σε αυτό το σημείο.
+    .the-edge-is-not-on-the-same-face-as-the-edges-al = The edge is not on the same face as the edges already selected.
     .nothing-to-redo = Δεν υπάρχει τίποτα για επανάληψη.
     .nothing-to-undo = Δεν υπάρχει τίποτα για αναίρεση.
     .ok = OK

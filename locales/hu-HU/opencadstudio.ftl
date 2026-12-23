@@ -1164,6 +1164,7 @@ common =
     .none-title-case = Egyik sem
     .normal = Normál
     .nothing-found-at-that-point = Ezen a ponton nem található semmi.
+    .the-edge-is-not-on-the-same-face-as-the-edges-al = The edge is not on the same face as the edges already selected.
     .nothing-to-redo = Nincs mit újra végrehajtani.
     .nothing-to-undo = Nincs mit visszavonni.
     .ok = OK

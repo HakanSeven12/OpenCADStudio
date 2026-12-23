@@ -1153,6 +1153,7 @@ common =
     .none-title-case = なし
     .normal = 標準
     .nothing-found-at-that-point = その点には何もありません。
+    .the-edge-is-not-on-the-same-face-as-the-edges-al = The edge is not on the same face as the edges already selected.
     .nothing-to-redo = やり直す操作がありません。
     .nothing-to-undo = 元に戻す操作がありません。
     .ok = OK

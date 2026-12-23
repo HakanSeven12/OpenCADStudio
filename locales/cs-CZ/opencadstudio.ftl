@@ -1171,6 +1171,7 @@ common =
     .none-title-case = Žádný
     .normal = Normální
     .nothing-found-at-that-point = V daném bodě nebylo nic nalezeno.
+    .the-edge-is-not-on-the-same-face-as-the-edges-al = The edge is not on the same face as the edges already selected.
     .nothing-to-redo = Není co opakovat.
     .nothing-to-undo = Není co vrátit.
     .ok = OK

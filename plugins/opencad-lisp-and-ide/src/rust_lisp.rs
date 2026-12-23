@@ -2673,8 +2673,6 @@ pub fn is_host_setvar_supported(key: &str) -> bool {
             | "POLYSIDES"
             | "CIRCLERAD"
             | "PLINEWID"
-            | "DONUTID"
-            | "DONUTOD"
             | "PLINEGEN"
             | "PSLTSCALE"
             | "DISPSILH"

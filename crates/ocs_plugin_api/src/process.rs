@@ -697,6 +697,7 @@ fn shadow_copy_cdylib(cdylib_path: &Path) -> Option<PathBuf> {
     }
     let dir = std::env::temp_dir().join("ocs-plugin-shadow");
     std::fs::create_dir_all(&dir).ok()?;
+    remove_stale_shadow_copies(&dir);
     let file_name = cdylib_path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -704,7 +705,36 @@ fn shadow_copy_cdylib(cdylib_path: &Path) -> Option<PathBuf> {
     let seq = SHADOW_COPY_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dest = dir.join(format!("{}-{seq}-{file_name}", std::process::id()));
     std::fs::copy(cdylib_path, &dest).ok()?;
+    // Windows and macOS give the copy the age of the original.
+    let _ = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&dest)
+        .and_then(|copy| copy.set_modified(std::time::SystemTime::now()));
     Some(dest)
+}
+
+/// Removes the copies a host that was killed or crashed left in `dir`: one
+/// that ends normally removes its own. A running instance keeps what it has
+/// loaded, since Windows refuses to remove a loaded library and the other
+/// systems keep a removed one until it is unloaded; the age leaves the copies
+/// alone that another instance is still about to load.
+fn remove_stale_shadow_copies(dir: &Path) {
+    const STALE: Duration = Duration::from_secs(60 * 60);
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let stale = entry
+            .metadata()
+            .ok()
+            .filter(std::fs::Metadata::is_file)
+            .and_then(|metadata| metadata.modified().ok())
+            .and_then(|modified| modified.elapsed().ok())
+            .is_some_and(|age| age >= STALE);
+        if stale {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// Whether a file can be made in `dir`: a probe file created and removed.
@@ -2552,6 +2582,48 @@ mod tests {
         assert!(null
             .ensure_plugin_state_any("opencad.demo", &mut || Box::new(7u32))
             .is_none());
+    }
+}
+
+#[cfg(test)]
+mod shadow_copy_tests {
+    use super::*;
+    use std::time::SystemTime;
+
+    /// A file last written `minutes` ago.
+    fn file_of_age(path: PathBuf, minutes: u64) -> PathBuf {
+        let file = std::fs::File::create(&path).unwrap();
+        let written = SystemTime::now() - Duration::from_secs(minutes * 60);
+        file.set_modified(written).unwrap();
+        path
+    }
+
+    #[test]
+    fn a_start_clears_the_copies_of_ended_hosts() {
+        let copies = std::env::temp_dir().join("ocs-plugin-shadow");
+        std::fs::create_dir_all(&copies).unwrap();
+        let host = std::process::id();
+        let left = file_of_age(copies.join(format!("{host}-left-libexample.so")), 120);
+        let starting = file_of_age(copies.join(format!("{host}-starting-libexample.so")), 1);
+        let plugins = std::env::temp_dir().join(format!("ocs-shadow-test-{host}"));
+        std::fs::create_dir_all(&plugins).unwrap();
+        let plugin = file_of_age(plugins.join("libexample.so"), 24 * 60);
+
+        let copy = shadow_copy_cdylib(&plugin).unwrap();
+        let left_stays = left.exists();
+        let starting_stays = starting.exists();
+        let age = copy.metadata().unwrap().modified().unwrap().elapsed();
+        for file in [left, starting, copy] {
+            let _ = std::fs::remove_file(file);
+        }
+        let _ = std::fs::remove_dir_all(&plugins);
+
+        assert!(!left_stays, "the copy of an ended host is removed");
+        assert!(starting_stays, "another host is about to load this one");
+        assert!(
+            age.unwrap_or_default() < Duration::from_secs(60 * 60),
+            "the copy of an old plugin is new"
+        );
     }
 }
 

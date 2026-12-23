@@ -6,7 +6,7 @@ use crate::command::CadCommand;
 use crate::modules::insert::insert_block::InsertBlockCommand;
 use crate::ui::window::block_palette::BlockPreview;
 use crate::ui::window::tool_palettes::{
-    user_block_names, BlockTool, ToolPalettesMsg,
+    user_block_names, BlockTool, ToolLayerRestore, ToolPalettesMsg,
 };
 use document::entities::Insert;
 use document::types::Vector3;
@@ -47,6 +47,9 @@ impl OpenCADStudio {
         }
         for tab in &mut self.tool_ui.tool_palettes.palettes {
             for tool in &mut tab.tools {
+                if !tool.command.is_empty() {
+                    continue;
+                }
                 if self.tabs[i]
                     .scene
                     .session.document
@@ -116,6 +119,8 @@ impl OpenCADStudio {
             scale_xyz: None,
             rotation_deg: 0.0,
             explode: false,
+            layer: String::new(),
+            command: String::new(),
             captured: Some(captured),
             preview: Rc::new(preview),
         })
@@ -180,8 +185,17 @@ impl OpenCADStudio {
         let i = self.active_tab;
         let handles = self.tabs[i].scene.selected_handles_in_order();
         let mut specs: Vec<(String, [f64; 3], f64)> = Vec::new();
+        let mut commands: Vec<BlockTool> = Vec::new();
+        let mut refused = 0;
         for h in handles {
-            let Some(EntityType::Insert(ins)) = self.tabs[i].scene.session.document.get_entity(h) else {
+            let Some(entity) = self.tabs[i].scene.session.document.get_entity(h) else {
+                continue;
+            };
+            let EntityType::Insert(ins) = entity else {
+                match object_tool(entity) {
+                    Some(tool) => commands.push(tool),
+                    None => refused += 1,
+                }
                 continue;
             };
             let canonical_name = self.tabs[i]
@@ -214,12 +228,29 @@ impl OpenCADStudio {
                 specs.push((canonical_name, scale, rotation_deg));
             }
         }
-        if specs.is_empty() {
+        if refused > 0 {
             self.command_line
-                .push_error(&crate::tr!("tool-palettes", "select-block-first"));
+                .push_error(&crate::tr!("tool-palettes", "no-object-tool", count = refused));
+        }
+        if specs.is_empty() && commands.is_empty() {
+            if refused == 0 {
+                self.command_line
+                    .push_error(&crate::tr!("tool-palettes", "select-object-first"));
+            }
             return 0;
         }
         let mut added = 0;
+        let palette = self.tool_ui.tool_palettes.active_tab().name.clone();
+        for tool in commands {
+            self.command_line.push_info(&crate::tr!(
+                "tool-palettes",
+                "added-tool",
+                name = tool.label.clone(),
+                palette = palette.clone()
+            ));
+            self.tool_ui.tool_palettes.active_tab_mut().tools.push(tool);
+            added += 1;
+        }
         for (name, scale, rotation_deg) in specs {
             if self.add_block_to_tool_palette(&name) {
                 if let Some(tool) = self
@@ -328,6 +359,12 @@ impl OpenCADStudio {
         let Some(tool) = self.tool_ui.tool_palettes.active_tab().tools.get(tool_idx).cloned() else {
             return Task::none();
         };
+        if !tool.command.is_empty() {
+            self.begin_tool_layer(i, &tool.layer);
+            let task = self.dispatch_command(&tool.command);
+            self.note_tool_layer_start();
+            return task;
+        }
 
         // Refuse unsupported redefinition before changing definitions or tables.
         if self.prefs.block_redefine_mode == 2 {
@@ -474,6 +511,7 @@ impl OpenCADStudio {
         }
 
         self.reset_command_start_state(i);
+        self.begin_tool_layer(i, &tool.layer);
         let tab = &mut self.tabs[i];
         let wires = tab.scene.block_preview_wires(&canonical_name);
         let mut cmd = InsertBlockCommand::palette(canonical_name.clone(), wires, &opts);
@@ -508,8 +546,76 @@ impl OpenCADStudio {
             self.tool_ui.tool_palettes.placing = None;
             self.finish_pending_history(i);
         }
+        self.note_tool_layer_start();
         self.refresh_tool_palettes();
         task
+    }
+
+    /// Make the tool's `layer` current in tab `i` while its command runs
+    /// (made when the drawing has none); the layer current before comes
+    /// back when the command ends. An empty `layer` keeps the current one.
+    fn begin_tool_layer(&mut self, i: usize, layer: &str) {
+        if layer.is_empty() || self.tabs[i].active_layer.eq_ignore_ascii_case(layer) {
+            return;
+        }
+        // An undo step of its own, as the ribbon's layer list makes.
+        self.push_undo_snapshot(i, "CLAYER");
+        if !self.ensure_layer(i, layer) {
+            return;
+        }
+        let Some(name) = self.tabs[i].scene.session.document.layers.get(layer).map(|l| l.name.clone()) else {
+            return;
+        };
+        let current = self.tabs[i].active_layer.clone();
+        if current.eq_ignore_ascii_case(&name) || self.set_current_layer_name(i, &name).is_err() {
+            return;
+        }
+        let tab = self.tabs[i].id;
+        // A tool started while another one runs sets back the first layer.
+        let layer = match self.tool_ui.tool_palettes.layer_restore.take() {
+            Some(held) if held.tab == tab => held.layer,
+            _ => current,
+        };
+        self.tool_ui.tool_palettes.layer_restore =
+            Some(ToolLayerRestore { tab, layer, tool_layer: name, started: false, idle: 0 });
+    }
+
+    /// Note that a tool's command is running, so its layer stays current.
+    fn note_tool_layer_start(&mut self) {
+        let running = self.tabs.get(self.active_tab).is_some_and(|tab| tab.active_cmd.is_some());
+        if let Some(held) = self.tool_ui.tool_palettes.layer_restore.as_mut() {
+            held.started |= running;
+        }
+    }
+
+    /// After each message: once a tool's command has ended (or never
+    /// started), its drawing gets back the layer that was current before,
+    /// unless another layer was made current meanwhile.
+    pub(in crate::app) fn settle_tool_palette_layer(&mut self) {
+        let Some(held) = self.tool_ui.tool_palettes.layer_restore.as_mut() else {
+            return;
+        };
+        let Some(i) = self.tabs.iter().position(|tab| tab.id == held.tab) else {
+            self.tool_ui.tool_palettes.layer_restore = None;
+            return;
+        };
+        if self.tabs[i].active_cmd.is_some() {
+            held.started = true;
+            return;
+        }
+        // A command started by a later message gets a few messages' grace.
+        if !held.started && held.idle < 3 {
+            held.idle += 1;
+            return;
+        }
+        let held = self.tool_ui.tool_palettes.layer_restore.take().expect("held above");
+        if self.tabs[i].active_layer.eq_ignore_ascii_case(&held.tool_layer)
+            && self.tabs[i].scene.session.document.layers.get(&held.layer).is_some()
+        {
+            self.push_undo_snapshot(i, "CLAYER");
+            let _ = self.set_current_layer_name(i, &held.layer);
+            self.finish_pending_history(i);
+        }
     }
 
     pub(in crate::app) fn on_tool_palettes(&mut self, msg: ToolPalettesMsg) -> Task<Message> {
@@ -556,4 +662,66 @@ fn preview_wires_from_captured(
     let mut scene = crate::scene::Scene::new();
     scene.session.document = doc;
     Some(scene.block_preview_wires(block_name))
+}
+
+/// A tool that runs the command which draws `entity`, with its preview;
+/// `None` for objects no command draws.
+fn object_tool(entity: &EntityType) -> Option<BlockTool> {
+    use document::entities::Dimension;
+    let command = match entity {
+        EntityType::Point(_) => "POINT",
+        EntityType::Line(_) => "LINE",
+        EntityType::Circle(_) => "CIRCLE",
+        EntityType::Arc(_) => "ARC",
+        EntityType::Ellipse(_) => "ELLIPSE",
+        EntityType::LwPolyline(_) | EntityType::Polyline2D(_) | EntityType::Polyline(_) => "PLINE",
+        EntityType::Polyline3D(_) => "3DPOLY",
+        EntityType::Spline(_) => "SPLINE",
+        EntityType::Helix(_) => "HELIX",
+        EntityType::Text(_) => "TEXT",
+        EntityType::MText(_) => "MTEXT",
+        EntityType::Hatch(_) => "HATCH",
+        EntityType::Solid(_) => "SOLID",
+        EntityType::Ray(_) => "RAY",
+        EntityType::XLine(_) => "XLINE",
+        EntityType::Leader(_) => "LEADER",
+        EntityType::MultiLeader(_) => "MLEADER",
+        EntityType::MLine(_) => "MLINE",
+        EntityType::Table(_) => "TABLE",
+        EntityType::Tolerance(_) => "TOLERANCE",
+        EntityType::Wipeout(_) => "WIPEOUT",
+        EntityType::Region(_) => "REGION",
+        EntityType::Dimension(dimension) => match dimension.as_ref() {
+            Dimension::Aligned(_) => "DIMALIGNED",
+            Dimension::Linear(_) => "DIMLINEAR",
+            Dimension::Radius(_) => "DIMRADIUS",
+            Dimension::Diameter(_) => "DIMDIAMETER",
+            Dimension::Angular2Ln(_) | Dimension::Angular3Pt(_) => "DIMANGULAR",
+            Dimension::Ordinate(_) => "DIMORDINATE",
+            Dimension::Arc(_) => "DIMARC",
+            Dimension::LargeRadial(_) => "DIMJOGGED",
+        },
+        _ => return None,
+    };
+    // ponytail: the thumbnail is drawn from the object once and not saved;
+    // after a restart a command tool shows none. Keep the object with the
+    // tool if that matters.
+    let mut doc = document::Document::new();
+    crate::app::command_driver::clipboard::define_block_raw_doc(
+        &mut doc,
+        "TOOL",
+        Vector3::ZERO,
+        std::slice::from_ref(entity),
+    );
+    let mut scene = crate::scene::Scene::new();
+    scene.session.document = doc;
+    let preview = BlockPreview::default();
+    preview.fill(scene.block_preview_wires("TOOL"));
+    Some(BlockTool {
+        name: command.to_string(),
+        label: command.to_string(),
+        command: command.to_string(),
+        preview: Rc::new(preview),
+        ..BlockTool::default()
+    })
 }

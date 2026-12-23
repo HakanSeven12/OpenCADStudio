@@ -1376,6 +1376,15 @@ impl WireModel {
                 .is_some_and(|stub| stub.prototype.iter().any(Self::has_text_geometry))
     }
 
+    /// Whether this wire places the text of a block, which is drawn by
+    /// instance: neither a text of its own nor one of the drawing's.
+    pub fn has_block_text(&self) -> bool {
+        (self.render_instance.is_some() && !self.text_verts.is_empty())
+            || self
+                .stub()
+                .is_some_and(|stub| stub.prototype.iter().any(Self::has_block_text))
+    }
+
     #[inline]
     pub fn effective_layer(&self) -> Option<&std::sync::Arc<str>> {
         self.style.as_deref().and_then(|s| s.effective_layer.as_ref())
@@ -1763,7 +1772,30 @@ impl WireModel {
         HOVER_RGB.store(packed, std::sync::atomic::Ordering::Relaxed);
     }
     /// What a command is about to remove (TRIM, EXTEND, EXTRIM): a red halo.
+    /// The colour in use is [`WireModel::remove`].
     pub const REMOVE: [f32; 4] = [1.00, 0.18, 0.15, 1.0];
+
+    /// The removal highlight colour in use: the Options "Trim highlight
+    /// color" ([`WireModel::set_remove`]), else [`WireModel::REMOVE`].
+    pub fn remove() -> [f32; 4] {
+        match REMOVE_RGB.load(std::sync::atomic::Ordering::Relaxed) {
+            u32::MAX => Self::REMOVE,
+            rgb => [
+                ((rgb >> 16) & 0xff) as f32 / 255.0,
+                ((rgb >> 8) & 0xff) as f32 / 255.0,
+                (rgb & 0xff) as f32 / 255.0,
+                1.0,
+            ],
+        }
+    }
+
+    /// Sets the removal highlight colour; `None` restores the default red.
+    pub fn set_remove(rgb: Option<(u8, u8, u8)>) {
+        let packed = rgb.map_or(u32::MAX, |(r, g, b)| {
+            (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b)
+        });
+        REMOVE_RGB.store(packed, std::sync::atomic::Ordering::Relaxed);
+    }
 
     /// The name prefix of a halo wire: drawn only into the hover / selection
     /// halo mask, in its own colour, never as a line of its own. A command
@@ -3180,6 +3212,9 @@ mod tests {
 
 /// Packed 0xRRGGBB of the hover highlight colour; `u32::MAX` = the default.
 static HOVER_RGB: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX);
+
+/// Packed 0xRRGGBB of the removal highlight colour; `u32::MAX` = the default.
+static REMOVE_RGB: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX);
 
 #[cfg(test)]
 mod packed_point_tests {

@@ -1514,6 +1514,7 @@ fn a_non_annotative_dynamic_block_stays_visible_in_a_paper_viewport() {
     assert!(!scene.annotation_all_visible());
     let wires = scene.model_wires_for_viewport_arc(viewport, 0.);
     assert!(wires
+        .wires
         .iter()
         .any(|wire| Scene::handle_from_wire_name(&wire.name) == Some(insert)));
 }
@@ -1545,6 +1546,7 @@ fn active_and_unmarked_dynamic_block_contexts_still_filter_by_scale() {
         ));
         assert!(!scene
             .model_wires_for_viewport_arc(viewport, 0.)
+            .wires
             .iter()
             .any(|wire| Scene::handle_from_wire_name(&wire.name) == Some(insert)));
     }
@@ -1600,6 +1602,7 @@ fn non_annotative_dynamic_block_visibility_survives_dwg_and_dxf_roundtrips() {
         assert!(
             scene
                 .model_wires_for_viewport_arc(viewport, 0.)
+                .wires
                 .iter()
                 .any(|wire| Scene::handle_from_wire_name(&wire.name) == Some(insert)),
             "{format}"

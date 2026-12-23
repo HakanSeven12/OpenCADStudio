@@ -678,7 +678,7 @@ impl OpenCADStudio {
             },
             "plugin_panels":self.plugin_panels.iter().map(|(id,panel)|{
                 let number = self.plugins.plugin_panel_by_num.iter().find_map(|(number,panel_id)| (panel_id == id).then_some(*number));
-                json!({"id":id,"dock_id":number,"owner":panel.owner_plugin_id,"title":panel.def.title,"visible":panel.visible,"on_screen":number.map(|number|self.dock_panel_on_screen(crate::ui::dock::PanelId::Plugin(number))),"location":number.and_then(|number|self.dock_ui.dock.location(crate::ui::dock::PanelId::Plugin(number))).map(|(side,group)|json!({"side":format!("{:?}",side),"group":group})),"auto_collapse":number.map(|number|self.dock_ui.dock.auto_collapse(crate::ui::dock::PanelId::Plugin(number))),"fields":panel.def.controls.iter().map(|control|match control {
+                json!({"id":id,"dock_id":number,"owner":panel.owner_plugin_id,"title":panel.def.title,"visible":panel.visible,"on_screen":number.map(|number|panel.visible && self.dock_panel_on_screen(crate::ui::dock::PanelId::Plugin(number))),"location":number.and_then(|number|self.dock_ui.dock.location(crate::ui::dock::PanelId::Plugin(number))).map(|(side,group)|json!({"side":format!("{:?}",side),"group":group})),"auto_collapse":number.map(|number|self.dock_ui.dock.auto_collapse(crate::ui::dock::PanelId::Plugin(number))),"fields":panel.def.controls.iter().map(|control|match control {
                     ocs_plugin_api::dialog::DialogControl::Text { id, label, default } => json!({"id":id,"kind":"Text","label":label,"value":panel.text_values.get(id).cloned().unwrap_or_else(||default.clone())}),
                     ocs_plugin_api::dialog::DialogControl::Number { id, label, .. } => json!({"id":id,"kind":"Number","label":label,"value":panel.text_values.get(id)}),
                     ocs_plugin_api::dialog::DialogControl::InfoText { text, .. } => json!({"kind":"InfoText","text":text}),
@@ -3648,9 +3648,13 @@ pub(crate) mod http_bridge;
 mod interactive;
 mod node_graph;
 mod offscreen_capture;
-pub(in crate::app) use offscreen_capture::{paint_raster_edges, shade_plot_dpi, shaded_viewport_rasters};
+pub(in crate::app) use offscreen_capture::{
+    paint_raster_edges, shade_plot_dpi, shaded_viewport_rasters, ShadedViewportPlot,
+};
 #[cfg(not(target_arch = "wasm32"))]
 mod offscreen_gpu;
+#[cfg(test)]
+pub(in crate::app) use offscreen_gpu::gpu_reads_mesh_depth;
 mod plugins;
 pub(in crate::app) mod sheets;
 pub(crate) mod xrefs;

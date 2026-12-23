@@ -81,12 +81,16 @@ pub fn formats(svg: &str) -> Vec<(&'static str, Vec<u8>)> {
 }
 
 /// Put `svg` on the system clipboard in all its `formats`, in one write,
-/// and on Windows `strokes` as a metafile with them. `false` when this
+/// and on Windows `strokes` as a metafile with them, and `dwg`, a drawing
+/// of the copy, under [`super::clipboard_dwg::FORMAT`]. `false` when this
 /// platform has no such write, or it failed.
-pub fn write(svg: &str, strokes: &[Stroke]) -> bool {
-    let formats = formats(svg);
+pub fn write(svg: &str, strokes: &[Stroke], dwg: Option<&std::path::Path>) -> bool {
+    let mut formats = formats(svg);
     if formats.is_empty() {
         return false;
+    }
+    if let Some(dwg) = dwg.filter(|_| cfg!(target_os = "windows")) {
+        formats.push((super::clipboard_dwg::FORMAT, super::clipboard_dwg::path_bytes(dwg)));
     }
     #[cfg(any(test, feature = "test-isolation"))]
     {

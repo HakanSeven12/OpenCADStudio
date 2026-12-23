@@ -38,27 +38,28 @@ pub fn set_fonts_folder(folder: Option<PathBuf>) {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-static SUPPORT_FOLDER: std::sync::RwLock<Option<PathBuf>> = std::sync::RwLock::new(None);
+static SUPPORT_FOLDERS: std::sync::RwLock<Vec<PathBuf>> = std::sync::RwLock::new(Vec::new());
 
-/// A folder of the user's own support files — hatch patterns, linetypes,
-/// fonts and shape files — searched beside the built-in locations, so one
-/// folder (on a flash drive, say) carries them from machine to machine.
+/// The folders of the user's own support files — hatch patterns, linetypes,
+/// fonts and shape files — searched in this order beside the built-in
+/// locations, the first match winning: a shared office folder and a local
+/// or project one can be listed together (#5439).
 #[cfg(not(target_arch = "wasm32"))]
-pub fn support_folder() -> Option<PathBuf> {
-    SUPPORT_FOLDER
+pub fn support_folders() -> Vec<PathBuf> {
+    SUPPORT_FOLDERS
         .read()
         .unwrap_or_else(|e| e.into_inner())
         .clone()
 }
 
 #[cfg(target_arch = "wasm32")]
-pub fn support_folder() -> Option<PathBuf> {
-    None
+pub fn support_folders() -> Vec<PathBuf> {
+    Vec::new()
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub fn set_support_folder(folder: Option<PathBuf>) {
-    *SUPPORT_FOLDER.write().unwrap_or_else(|e| e.into_inner()) = folder;
+pub fn set_support_folders(folders: Vec<PathBuf>) {
+    *SUPPORT_FOLDERS.write().unwrap_or_else(|e| e.into_inner()) = folders;
     forget_font_paths();
 }
 
@@ -183,7 +184,7 @@ pub fn shx_file_missing(file: &str, base: Option<&Path>) -> bool {
 pub fn folder_shx_fonts() -> Vec<String> {
     let mut files: Vec<String> = fonts_dir()
         .into_iter()
-        .chain(support_folder())
+        .chain(support_folders())
         .filter_map(|dir| std::fs::read_dir(dir).ok())
         .flatten()
         .filter_map(|entry| entry.ok())
@@ -204,7 +205,7 @@ pub fn local_font_file(name: &str) -> Option<PathBuf> {
     let lower = file.to_ascii_lowercase();
     fonts_dir()
         .into_iter()
-        .chain(support_folder())
+        .chain(support_folders())
         .find_map(|dir| {
             let direct = dir.join(file);
             if direct.is_file() {

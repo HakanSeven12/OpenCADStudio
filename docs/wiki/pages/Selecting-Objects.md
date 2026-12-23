@@ -44,7 +44,7 @@ When a command asks you to select objects, you can also type one of these:
 
 ## Overlapping objects
 
-<img src="images/icons/status/selcycle.svg" width="20" alt=""> When objects lie on top of each other, turn on **Selection Cycling** (**Ctrl+W**). A click then lists the objects under the cursor, and you choose the one you want.
+<img src="images/icons/status/selcycle.svg" width="20" alt=""> When objects lie on top of each other, turn on **Selection Cycling** (**Ctrl+W**). A click then lists the objects under the cursor, and you choose the one you want. Or press **Tab** before the click to highlight the next object under the cursor, and **Shift+Tab** to go back; the click picks the highlighted one.
 
 ## Selecting by property
 

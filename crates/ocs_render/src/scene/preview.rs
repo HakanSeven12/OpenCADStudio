@@ -523,6 +523,13 @@ impl Scene {
                     .cloned()
                     .unwrap_or_else(|| self.wire_models_for(std::slice::from_ref(handle)))
             })
+            .map(|mut wire| {
+                // A hidden frame shows while its object is edited.
+                if !wire.snap_only {
+                    wire.display_visible = true;
+                }
+                wire
+            })
             .collect()
     }
 
@@ -907,7 +914,7 @@ mod tests {
         let wires = scene.whole_hit_test_wires();
         let changes = scene.replay_interaction_changes_since(base_epoch).unwrap();
         let resolved = contexts_resolved(|| {
-            let overlay = scene.interaction_overlay_changed_index(base_epoch, &changes, Some(&wires));
+            let overlay = scene.interaction_overlay_changed_index(base_epoch, &changes, Some(&wires.wires));
             assert_eq!(overlay.wires.len(), 1);
         });
         assert_eq!(resolved, 0, "current resident geometry needs no new tessellation context");
@@ -920,11 +927,11 @@ mod tests {
         let wires = scene.whole_hit_test_wires();
         let epoch = scene.epochs.geometry_epoch;
         let space = scene.interaction_space_key();
-        let source = Arc::as_ptr(&wires) as usize;
-        let index = Arc::new(InteractionIndex::build(&wires));
+        let source = Arc::as_ptr(&wires.wires) as usize;
+        let index = Arc::new(InteractionIndex::build(&wires.wires));
         let added = scene.add_entity(line(100.0));
         assert!(scene.install_prepared_interaction_index_for_space(
-            epoch, source, Arc::downgrade(&wires), index, Some(space),
+            epoch, source, Arc::downgrade(&wires.wires), index, Some(space),
         ));
         let (base_epoch, _, changes) = scene.interaction_overlay_base().unwrap();
         assert_eq!(base_epoch, epoch);

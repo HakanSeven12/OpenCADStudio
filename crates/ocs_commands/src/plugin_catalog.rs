@@ -31,6 +31,9 @@ pub struct ExternalPlugin {
     pub wire_schema: Option<String>,
     pub ribbon_order: i32,
     pub command_prefixes: Vec<String>,
+    /// The format new drawings are first saved in while the user has not
+    /// picked one (`[opencad] default_save_format`).
+    pub default_save_format: Option<String>,
     /// The package directory under the plugins folder.
     pub dir: PathBuf,
     /// True when the package ships inside the application rather than the
@@ -85,6 +88,8 @@ pub struct ReleaseInfo {
     pub rustc_declared: bool,
     /// Whether the release's rustc matches this host.
     pub rustc_compatible: bool,
+    /// The wire schema the release names in its `plugin.toml`.
+    pub wire_schema: Option<String>,
     /// Whether the release reads the codec types as this host writes them.
     pub wire_schema_compatible: bool,
 }

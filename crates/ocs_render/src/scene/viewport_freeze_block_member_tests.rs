@@ -61,7 +61,7 @@ fn viewport_at(scene: &mut Scene, x: f64, view_height: f64, frozen: Vec<Handle>)
 /// The layers the lines seen through `viewport` are drawn on.
 fn layers_seen(scene: &Scene, viewport: Handle) -> Vec<String> {
     let wires = scene.model_wires_for_viewport_arc(viewport, 200.0);
-    let mut layers: Vec<String> = expand_stubs(&wires)
+    let mut layers: Vec<String> = expand_stubs(&wires.wires)
         .iter()
         .filter_map(|wire| wire.effective_layer_str().map(str::to_string))
         .collect();
@@ -104,7 +104,7 @@ fn viewports_freezing_the_same_layers_keep_a_wire_set_each() {
     // Nothing in the model is annotative: a scale changes no wire, so both
     // viewports draw one set instead of tessellating the model twice.
     assert!(
-        Arc::ptr_eq(&near_wires, &far_wires),
+        near_wires.ptr_eq(&far_wires),
         "the two scales draw from one set"
     );
     assert_eq!(layers_seen(&scene, near), ["REF"]);
@@ -112,8 +112,8 @@ fn viewports_freezing_the_same_layers_keep_a_wire_set_each() {
 
     // A frame keeps a viewport's set only weakly from the moment it is built
     // until it is drawn: the scene has to keep it alive meanwhile.
-    let near_held = Arc::downgrade(&near_wires);
-    let far_held = Arc::downgrade(&far_wires);
+    let near_held = Arc::downgrade(&near_wires.wires);
+    let far_held = Arc::downgrade(&far_wires.wires);
     drop((near_wires, far_wires));
     assert!(
         near_held.upgrade().is_some(),
@@ -126,7 +126,7 @@ fn viewports_freezing_the_same_layers_keep_a_wire_set_each() {
         let again = scene.model_wires_for_viewport_arc(viewport, 200.0);
         assert!(
             held.upgrade()
-                .is_some_and(|first| Arc::ptr_eq(&first, &again)),
+                .is_some_and(|first| Arc::ptr_eq(&first, &again.wires)),
             "the set is reused from one frame to the next"
         );
     }
@@ -201,7 +201,7 @@ fn freezing_a_layer_no_block_line_is_on_takes_no_hold_on_the_set() {
     let wires = scene.model_wires_for_viewport_arc(viewport, 200.0);
     assert_eq!(layers_seen(&scene, viewport), ["GREEN", "REF"]);
     assert_eq!(
-        Arc::strong_count(&wires),
+        Arc::strong_count(&wires.wires),
         2,
         "this handle and the scene's own"
     );

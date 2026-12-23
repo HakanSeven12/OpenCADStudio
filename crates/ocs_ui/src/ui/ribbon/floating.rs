@@ -772,13 +772,13 @@ impl Ribbon {
         out
     }
 
-    /// The tabs whose panels can show as toolbars (contextual tabs and the
-    /// layout tab aside), the user's own My Tools included: id and the
+    /// The tabs whose panels can show as toolbars (contextual tabs
+    /// aside), the user's own My Tools included: id and the
     /// title the tab row shows.
     pub fn toolbar_tabs(&self) -> Vec<(&'static str, String)> {
         self.modules
             .iter()
-            .filter(|module| module.id() != "layout" && !self.is_contextual(module.id()))
+            .filter(|module| !self.is_contextual(module.id()))
             .map(|module| {
                 (
                     module.id(),

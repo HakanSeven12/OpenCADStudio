@@ -136,7 +136,7 @@ pub fn wall_dashes(doc: &Document, lt_name: &str) -> Vec<f64> {
 /// the end circles) — so it doubles as the rail offset for the double line.
 pub fn symbol_radius(doc: &Document, block: Handle, scale: f64) -> f64 {
     let mut r = 0.0_f64;
-    let depths = rustc_hash::FxHashMap::default();
+    let depths = crate::scene::slot_table::DrawDepthMap::default();
     let graph = crate::scene::render_graph::RenderSceneGraph::new(doc, None, None, true, &depths);
     let Some(block_use) = crate::scene::render_graph::block_use_from_handle(
         doc,
@@ -329,7 +329,7 @@ pub fn place_block_wires(
     block_use.insert.set_x_scale(s);
     block_use.insert.set_y_scale(s);
     block_use.insert.set_z_scale(s);
-    let depths = rustc_hash::FxHashMap::default();
+    let depths = crate::scene::slot_table::DrawDepthMap::default();
     let graph = crate::scene::render_graph::RenderSceneGraph::new(doc, None, None, true, &depths)
         .with_annotation_scale(anno_scale);
     let mut out = Vec::new();

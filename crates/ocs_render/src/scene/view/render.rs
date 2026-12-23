@@ -11,9 +11,11 @@ use iced::{Rectangle, Size};
 
 use std::sync::Arc;
 
+use crate::scene::WireSet;
 use crate::scene::convert::tess_util;
 use crate::scene::model::visual_style_model::{resolve_visual_style_handle, MeshVisualStyle};
 use crate::scene::pipeline::viewcube::{hover_id, VIEWCUBE_PX};
+use crate::scene::pipeline::text_set::TextSet;
 use crate::scene::pipeline::MultiPipeline;
 use crate::scene::{
     vp_effective_scale, Camera, HatchModel, ImageModel, MeshLodSet, NavPerfSample, Scene,
@@ -137,7 +139,7 @@ pub struct ArenaBase {
     pub(in crate::scene) overlay_parts: Arc<Vec<OverlayPart>>,
     /// The overlay's glyphs; `ViewportData::text_verts` then holds the
     /// base's, shared by every view of it.
-    pub(in crate::scene) overlay_text: Arc<Vec<crate::scene::pipeline::text_gpu::TextVertex>>,
+    pub(in crate::scene) overlay_text: Arc<TextSet>,
     /// A viewport freezing layers: the base objects it hides (its overlay
     /// draws the references it shows filtered), with their signature. Its
     /// block, circle and ellipse uploads are then its own.
@@ -235,6 +237,8 @@ pub struct ViewportData {
     /// the viewport was then left out of the frame and kept showing the
     /// image it had.
     pub(in crate::scene) _wires_copy: Option<Arc<Vec<WireModel>>>,
+    /// The plain points this viewport shows, which are in no wire set.
+    pub(in crate::scene) points: Arc<crate::scene::point_table::PointTable>,
     /// This content viewport's non-rectangular clip boundary (paper layouts
     /// only), as a polygon already projected into the viewport's render-target
     /// NDC. The GPU stamps it into the stencil so content is clipped to the
@@ -260,7 +264,7 @@ pub struct ViewportData {
     /// face3d pipeline (fill + batched edges) instead of N individual WireGpu.
     pub(in crate::scene) face3d_wires: Arc<Vec<WireModel>>,
     /// SDF text-quad vertices (Phase 2b). Empty unless `OCS_TEXT_SDF` is set.
-    pub(in crate::scene) text_verts: Arc<Vec<crate::scene::pipeline::text_gpu::TextVertex>>,
+    pub(in crate::scene) text_verts: Arc<TextSet>,
     /// Live grip-drag / command-preview glyph quads. Kept out of the epoch-cached
     /// `text_verts` and uploaded to a per-frame buffer, so text dragged by a grip
     /// stays visible even though it's hidden from the base text set (issue #316).
@@ -272,10 +276,10 @@ pub struct ViewportData {
     /// See `Scene::draw_depth_generation`. Cached uploads that bake a depth are
     /// only reusable while this is unchanged.
     pub(in crate::scene) draw_depth_generation: u64,
-    pub(in crate::scene) draw_depths: std::sync::Weak<rustc_hash::FxHashMap<u64, [f32; 2]>>,
+    pub(in crate::scene) draw_depths: std::sync::Weak<crate::scene::slot_table::DrawDepthMap>,
     /// Keeps `draw_depths` alive for off-screen async captures even if the
     /// live scene mutates or closes before the worker thread prepares.
-    pub(in crate::scene) _draw_depths_copy: Option<Arc<rustc_hash::FxHashMap<u64, [f32; 2]>>>,
+    pub(in crate::scene) _draw_depths_copy: Option<Arc<crate::scene::slot_table::DrawDepthMap>>,
     pub(in crate::scene) hatches: Arc<Vec<HatchModel>>,
     /// Wipeout fills — rendered in a separate pass AFTER wires.
     pub(in crate::scene) wipeout_hatches: Arc<Vec<HatchModel>>,
@@ -308,6 +312,10 @@ pub struct ViewportData {
     /// viewport this frame — bypasses the scene-render cache even if the
     /// signature is unchanged. Consumed (reset) in `prepare`.
     pub(in crate::scene) force_rasterize: bool,
+    /// Draw every mesh at its full level of detail, whatever its size on
+    /// the target: a plot's raster under vector edges taken from the exact
+    /// geometry.
+    pub(in crate::scene) full_mesh_detail: bool,
     /// Header.fill_mode (FILLMODE): when false, hatch / wipeout / face3d-fill
     /// uploads short-circuit so the renderer draws only wireframe.
     pub(in crate::scene) fill_mode: bool,
@@ -590,6 +598,21 @@ impl Primitive {
             vp.draw_depth_generation.hash(&mut h);
         }
         h.finish().max(1)
+    }
+
+    /// Prepare the viewport drawn as render instance `instance_id` for a
+    /// plot that draws its solids' edges as vectors over its raster: every
+    /// mesh at full detail, so faces and edges meet, and without the edges
+    /// and silhouettes the visual style would rasterize under the vectors.
+    /// False when the frame has no such viewport.
+    pub fn plot_with_vector_edges(&mut self, instance_id: u64) -> bool {
+        let Some(vp) = self.viewports.iter_mut().find(|vp| vp.instance_id == instance_id) else {
+            return false;
+        };
+        vp.full_mesh_detail = true;
+        vp.show_3d_edges = false;
+        vp.display_silhouette = false;
+        true
     }
 
     /// Headless off-screen equivalent of [`shader::Primitive::prepare`] that
@@ -1538,11 +1561,17 @@ impl Primitive {
             // the wire set this slot last uploaded.
             // Block text rides on the wires the arena draws (the shared base's
             // when the view has one): keyed on those.
-            let text_wire_changed = arena_content != inner.cached_arena_id
-                && arena_patch.is_none_or(|(base, patch)| {
-                    *base != inner.cached_arena_id || patch.text_pass_changed
-                });
-            if text_source_changed || text_wire_changed {
+            // Its instances bake the depths of the references placing it.
+            let block_text_key = (
+                base_wires.as_ref().map_or(0, |(base, _)| base.hidden_sig),
+                vp.draw_depth_generation,
+            );
+            let block_text_changed = block_text_key != inner.cached_block_text_key
+                || arena_content != inner.cached_arena_id
+                    && arena_patch.is_none_or(|(base, patch)| {
+                        *base != inner.cached_arena_id || patch.text_pass_changed
+                    });
+            if text_source_changed || block_text_changed {
                 // The viewport whose arena this one draws uploaded the same
                 // text this frame (same document text, same wire set).
                 let shared = arena_owner
@@ -1557,17 +1586,23 @@ impl Primitive {
                     .or(text_donor);
                 match shared {
                     Some(text) => inner.share_text(text),
-                    // A view freezing layers draws the base's block text
-                    // without the objects it hides, as its plain text.
-                    None => inner.upload_text(
-                        device,
-                        queue,
-                        &vp.text_verts[..],
-                        &arena_wires[..],
-                        base_wires.as_ref().and_then(|(base, _)| base.hidden.as_deref()),
-                        &draw_depths,
-                    ),
+                    None => {
+                        inner.upload_text(device, queue, &vp.text_verts);
+                        if block_text_changed {
+                            // A view freezing layers draws the base's block
+                            // text without the objects it hides, as its plain
+                            // text.
+                            inner.upload_block_text(
+                                device,
+                                queue,
+                                &arena_wires[..],
+                                base_wires.as_ref().and_then(|(base, _)| base.hidden.as_deref()),
+                                &draw_depths,
+                            );
+                        }
+                    }
                 }
+                inner.cached_block_text_key = block_text_key;
             }
             // Advance the source key even when an ordinary wire patch leaves
             // both document text and block-instance text unchanged.
@@ -2260,6 +2295,15 @@ retained_contributors={}",
                     depth_generation: owner.wire_arena_depth_generation,
                 })
             });
+            let glyph_layout = inner.point_glyph_bgl.clone();
+            inner.points.prepare(
+                device,
+                queue,
+                &glyph_layout,
+                &mut pipeline.point_buffers,
+                &vp.points,
+                (&draw_depths, vp.draw_depth_generation),
+            );
             let (selected_annotation_changed, annotation_context_changed) =
                 self.prepare_wire_highlights(inner, device, queue, vp, &arena_wires, &draw_depths, lent, arena_content);
             inner.prepare_selection_hatches(device, queue, &vp.selection_hatches);
@@ -2289,6 +2333,9 @@ retained_contributors={}",
             }
             inner.cached_mesh_content_id = vp.wire_content_id;
             inner.select_mesh_lods();
+            if vp.full_mesh_detail {
+                inner.draw_full_mesh_detail();
+            }
             // Selection / hover highlight overlay — tinted copies of just the
             // picked solids, rebuilt only when the highlight set (or geometry)
             // changes. Drawn over the static batch so the base never re-packs.
@@ -2325,6 +2372,7 @@ retained_contributors={}",
                 vp.uniforms.eye_high[1] as f64 + vp.uniforms.eye_low[1] as f64,
                 vp.uniforms.eye_high[2] as f64 + vp.uniforms.eye_low[2] as f64,
             );
+            inner.points.cull(&vp.points, view_rot, eye, [clip_size.width, clip_size.height]);
             let silhouette_enabled =
                 vp.display_silhouette && (vp.view_wireframe || vp.show_3d_edges);
             let silhouette_key = (
@@ -2554,7 +2602,7 @@ retained_contributors={}",
                 }
                 None if inner.overlay_id != 0 => {
                     inner.upload_overlay_wires(device, queue, &[], &draw_depths, false);
-                    inner.upload_overlay_text(device, queue, &[], &[], &draw_depths);
+                    inner.upload_overlay_text(device, queue, &TextSet::default(), &[], &draw_depths);
                     inner.overlay_shared.clear();
                     inner.overlay_id = 0;
                 }
@@ -2670,6 +2718,7 @@ retained_contributors={}",
                 let _ = device.poll(iced::wgpu::PollType::Poll);
             }
         }
+        pipeline.point_buffers.prune();
         // The workers that built those viewports go idle holding what they
         // freed; once the building stops, they give it back.
         if built_any {
@@ -2851,10 +2900,31 @@ impl Primitive {
         queue: &iced::wgpu::Queue,
         vp: &ViewportData,
         wires: &[WireModel],
-        draw_depths: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        draw_depths: &crate::scene::slot_table::DrawDepthMap,
         lent: Option<crate::scene::pipeline::LentArena<'_>>,
         arena_content: u64,
     ) -> (bool, bool) {
+        {
+            use crate::scene::pipeline::point_gpu::HighlightSource;
+            inner.points.prepare_highlights(
+                device,
+                queue,
+                &vp.points,
+                (draw_depths, vp.draw_depth_generation),
+                HighlightSource {
+                    handles: &vp.selected_handles,
+                    except: None,
+                    generation: [vp.selection_generation, 0],
+                    color: self.selection_effect.then(|| opaque(self.selection_color)),
+                },
+                HighlightSource {
+                    handles: &vp.hover_handles,
+                    except: Some(&vp.selected_handles),
+                    generation: [vp.selection_generation, vp.hover_generation],
+                    color: Some(WireModel::hover()),
+                },
+            );
+        }
         // Selection xray overlay — split into two independently cached
         // halves. The committed-selection half re-emits only when the
         // selection (or the wires under it) changed: a pick bumps
@@ -3181,6 +3251,7 @@ fn render_signature(
     }
     vp.selected_sig.hash(&mut h);
     vp.wire_content_id.hash(&mut h);
+    vp.points.content_gen().hash(&mut h);
     // Over the shared base the view draws the base and its overlay, not its
     // own set: a base or overlay recoloured anew (another plot style, or the
     // style cache rebuilt) draws the view again even when its own set, left
@@ -3463,6 +3534,11 @@ pub(in crate::scene) struct PhysicalViewport {
 }
 
 impl PhysicalViewport {
+    /// The target pixel the viewport's own textures start at.
+    pub(in crate::scene) fn surface_origin(&self) -> [u32; 2] {
+        [self.surface.x, self.surface.y]
+    }
+
     /// The fraction of a pixel the frame is drawn at, as bits.
     fn origin_bits(&self) -> [u32; 2] {
         [self.raster.x.to_bits(), self.raster.y.to_bits()]
@@ -5392,6 +5468,34 @@ impl Scene {
         (wires, gen)
     }
 
+    /// [`Scene::display_styled_wires`] for the plain points of a set.
+    fn display_styled_points(
+        &self,
+        points: Arc<crate::scene::point_table::PointTable>,
+    ) -> Arc<crate::scene::point_table::PointTable> {
+        let Some(style) = self.display_plot_style().filter(|_| !points.is_empty()) else {
+            return points;
+        };
+        let name = style.name.to_ascii_lowercase();
+        self.derived_points(points, ("plot style", name), |points| {
+            points.restyled(|template| {
+                self.display_style_wire(template, &style, &mut Default::default());
+            })
+        })
+    }
+
+    /// The points of a sheet that go under or over its content viewports.
+    fn split_points(
+        &self,
+        points: Arc<crate::scene::point_table::PointTable>,
+        split: &crate::scene::paper::SheetSplit,
+        over: bool,
+    ) -> Arc<crate::scene::point_table::PointTable> {
+        self.derived_points(points, ("sheet split", split.key, over), |points| {
+            points.without(|row| split.is_over(row.handle.value()) != over)
+        })
+    }
+
     /// [`Scene::display_styled_wires`] for wires no other view shares: a
     /// view's overlay, recoloured in place.
     fn display_styled_overlay(&self, mut wires: Vec<WireModel>) -> Vec<WireModel> {
@@ -6218,8 +6322,8 @@ impl Scene {
         wires: &[WireModel],
         wire_content_id: u64,
         source_key: u64,
-        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
-    ) -> std::sync::Arc<Vec<crate::scene::pipeline::text_gpu::TextVertex>> {
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
+    ) -> std::sync::Arc<TextSet> {
         self.gather_shown_text_verts(wires, wire_content_id, source_key, None, depth_map)
     }
 
@@ -6239,11 +6343,15 @@ impl Scene {
         wire_content_id: u64,
         source_key: u64,
         hidden: Option<&rustc_hash::FxHashSet<Handle>>,
-        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
-    ) -> std::sync::Arc<Vec<crate::scene::pipeline::text_gpu::TextVertex>> {
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
+    ) -> std::sync::Arc<TextSet> {
         use std::sync::Arc;
         let limit = self.text_cache_limit();
-        let remember_content = |vertices: &Arc<Vec<crate::scene::pipeline::text_gpu::TextVertex>>| {
+        // The glyphs bake draw depths: with every depth assigned anew
+        // (HATCHTOBACK) the same wires draw other glyphs.
+        let depths = self.draw_depth_generation();
+        let wire_content_id = wire_content_id ^ depths.rotate_left(40);
+        let remember_content = |vertices: &Arc<TextSet>| {
             let mut cache = self.memos.sdf_text_cache.borrow_mut();
             // Both newly gathered and reused vertices create a content key.
             if cache.len() >= limit {
@@ -6269,8 +6377,10 @@ impl Scene {
             let reuse = {
                 let last = self.tessellation.last_sdf_text.borrow();
                 match last.get(&source_key) {
-                    Some((epoch, arc))
-                        if self.text_unchanged(*epoch) && self.draw_ranks_stable(*epoch) =>
+                    Some((epoch, held_depths, arc))
+                        if *held_depths == depths
+                            && self.text_unchanged(*epoch)
+                            && self.draw_ranks_stable(*epoch) =>
                     {
                         Some(arc.clone())
                     }
@@ -6281,57 +6391,22 @@ impl Scene {
                 remember_content(&arc);
                 self.tessellation.last_sdf_text
                     .borrow_mut()
-                    .insert(source_key, (self.epochs.geometry_epoch, arc.clone()));
+                    .insert(source_key, (self.epochs.geometry_epoch, depths, arc.clone()));
                 return arc;
             }
         }
-        // Most wires carry no text, but finding the ones that do touches
-        // every wire, so the walk runs across the cores; the ordered collect
-        // keeps the glyphs in submission order.
-        let out: Vec<crate::scene::pipeline::text_gpu::TextVertex> = {
-            use crate::par::prelude::*;
-            wires
-                .par_iter()
-                .filter(|w| {
-                    w.display_visible
-                        && w.render_instance.is_none()
-                        && !w.text_verts.is_empty()
-                        && hidden.is_none_or(|hidden| {
-                            Scene::handle_from_wire_name(&w.name).is_none_or(|handle| !hidden.contains(&handle))
-                        })
-                })
-                .flat_map_iter(|w| {
-                    // Bake the host wire's draw-order depth into its glyphs so
-                    // text layers like the rest of the entity: its own
-                    // background fill lands at the same biased depth (glyphs
-                    // draw after fills and win the LessEqual test), and a
-                    // hatch later in draw order still covers the text. A
-                    // tessellation-time value (block-local compose) survives
-                    // as an offset on top of the wire's depth.
-                    let d = crate::scene::pipeline::wire_gpu::wire_draw_depth(w, depth_map);
-                    w.text_verts.iter().enumerate().map(move |(index, tv)| {
-                        let mut tv = *tv;
-                        if d != 0.0 {
-                            tv.draw_depth += d;
-                        }
-                        // The view's background resolves adapted glyphs.
-                        let (color, bg_rule) =
-                            crate::scene::pipeline::wire_gpu::text_bg_rule_of(w, index, tv.color);
-                        tv.color = color;
-                        tv.bg_rule = bg_rule;
-                        tv
-                    })
-                })
-                .collect()
-        };
-        let verts = Arc::new(out);
+        // Only the chunks whose wires changed are gathered again. Most wires
+        // carry no text, but finding the ones that do touches every wire, so
+        // the walk runs across the cores.
+        let previous = self.tessellation.last_sdf_text.borrow().get(&source_key).map(|(_, _, set)| Arc::clone(set));
+        let verts = TextSet::gather(wires, hidden, depth_map, previous.as_ref());
         remember_content(&verts);
         {
             let mut last = self.tessellation.last_sdf_text.borrow_mut();
             if last.len() > limit {
                 last.clear();
             }
-            last.insert(source_key, (self.epochs.geometry_epoch, verts.clone()));
+            last.insert(source_key, (self.epochs.geometry_epoch, depths, verts.clone()));
         }
         verts
     }
@@ -6877,8 +6952,9 @@ impl Scene {
                 let empty_wires = Arc::new(Vec::new());
                 bg_sheet.wires = Arc::downgrade(&empty_wires);
                 bg_sheet._wires_copy = Some(empty_wires);
+                bg_sheet.points = Arc::default();
                 bg_sheet.face3d_wires = Arc::new(Vec::new());
-                bg_sheet.text_verts = Arc::new(Vec::new());
+                bg_sheet.text_verts = Arc::default();
                 bg_sheet.annotation_context_wires = Arc::new(Vec::new());
                 bg_sheet.selected_annotation_context_wires = Arc::new(Vec::new());
                 bg_sheet.preview_wires = Arc::new(Vec::new());
@@ -7192,7 +7268,7 @@ impl Scene {
         // read-only low-memory mode a Model view can use a padded region
         // instead. Both stamp a stable generation while their contents
         // match, so the GPU upload, Face3D split and SDF gather can be reused.
-        let (base_arc, wire_source) = if let Some(tile_idx) = inst.tile_idx {
+        let (source, wire_source): (WireSet, &str) = if let Some(tile_idx) = inst.tile_idx {
             let aspect = if full.height > 0.0 {
                 full.width / full.height
             } else {
@@ -7200,6 +7276,7 @@ impl Scene {
             };
             (
                 self.bounded_model_wires(&inst.camera, aspect)
+                    .map(WireSet::from)
                     .unwrap_or_else(|| {
                         self.model_tile_wires_arc(tile_idx, &inst.camera, aspect, full.height)
                     }),
@@ -7218,6 +7295,7 @@ impl Scene {
                 "viewport",
             )
         };
+        let WireSet { wires: base_arc, points } = source;
         // Which source paid, and for how many wires: the four branches are
         // very different amounts of work and the cumulative stage line cannot
         // tell them apart.
@@ -7250,6 +7328,7 @@ impl Scene {
             self.display_styled_wires(base_arc, source_gen)
         };
         self.tessellation.last_model_wire_gen.set(styled_gen);
+        let points = self.display_styled_points(points);
         vp_mark("styled");
         // A sheet with entities after the first content viewport in draw order
         // draws in two passes, under and over the viewports.
@@ -7265,6 +7344,10 @@ impl Scene {
                 |w| split.is_over_name(&w.name),
             ),
             None => base_arc,
+        };
+        let points = match &sheet_split {
+            Some(split) => self.split_points(points, split, inst.sheet_over),
+            None => points,
         };
         // Wire-buffer content id for the upload gate. Preview / interim wires
         // are NOT part of this buffer anymore (they go in a separate per-frame
@@ -7299,20 +7382,36 @@ impl Scene {
                     self.caches.split_cache
                         .borrow()
                         .get(base)
-                        .filter(|(_, others)| others.is_none())
+                        .filter(|(_, others, _)| others.is_none())
                         .cloned()
                 }
             } else {
                 None
             };
-            let (fa, oa) = cached.or(inherited_empty).unwrap_or_else(|| {
+            let incremental = if cached.is_none() && inherited_empty.is_none() {
+                wire_patch.as_ref().and_then(|(base, patch)| {
+                    if patch.face_pass_changed || patch.rebuild_handle_index || patch.changes.len() != 1
+                        || patch.index_edits.len() != 1
+                    {
+                        return None;
+                    }
+                    let previous = self.caches.split_cache.borrow_mut().remove(base)?;
+                    patch_face3d_split(previous, &base_arc, patch)
+                })
+            } else {
+                None
+            };
+            if incremental.is_some() && crate::perf::enabled() {
+                crate::perf_record!("[perf] face3d-split-patch hit=true");
+            }
+            let (fa, oa, face_slots) = cached.or(inherited_empty).or(incremental).unwrap_or_else(|| {
                 // No Face3D wire at all (pure 2-D drawings, mesh imports):
                 // "others" would be a wire-for-wire copy of the base set —
                 // mark it `None` and use the base set directly instead of
                 // duplicating it (#358). The base Arc itself must not be
                 // stored in the cache (see the `split_cache` field docs).
-                let (fa, oa) = if !self.has_face3d() {
-                    (Arc::new(Vec::new()), None)
+                let (fa, oa, face_slots) = if !self.has_face3d() {
+                    (Arc::new(Vec::new()), None, Arc::new(Vec::new()))
                 } else {
                     let face3d_handles: rustc_hash::FxHashSet<u64> = self
                         .session.document
@@ -7323,37 +7422,29 @@ impl Scene {
                         })
                         .collect();
                     if face3d_handles.is_empty() {
-                        (Arc::new(Vec::new()), None)
+                        (Arc::new(Vec::new()), None, Arc::new(Vec::new()))
                     } else if base_arc.iter().any(|w| {
                         w.name
                             .parse::<u64>()
                             .ok()
                             .is_some_and(|v| face3d_handles.contains(&v))
                     }) {
-                        let (f, o) = split_face3d_wires_with_handles(&base_arc, &face3d_handles);
-                        (Arc::new(f), Some(Arc::new(o)))
+                        let (f, o, slots) = split_face3d_wires_with_slots(&base_arc, &face3d_handles);
+                        (Arc::new(f), Some(Arc::new(o)), Arc::new(slots))
                     } else {
-                        (Arc::new(Vec::new()), None)
+                        (Arc::new(Vec::new()), None, Arc::new(Vec::new()))
                     }
                 };
-                // Ids change on rebuild, so old keys die naturally; the cap
-                // just bounds pathological churn. It stays above what one
-                // frame draws: below it, the cache emptied on every frame.
-                // Each entry splits a whole set, so no fixed floor beyond
-                // that: other layouts' splits held memory until it ran out
-                // (#3260).
-                let cap = self.frame_wire_set_count() + 1;
-                let mut c = self.caches.split_cache.borrow_mut();
-                if c.len() > cap {
-                    c.clear();
-                }
-                c.insert(wire_content_id, (fa.clone(), oa.clone()));
-                (fa, oa)
+                (fa, oa, face_slots)
             });
-            self.caches.split_cache
-                .borrow_mut()
-                .entry(wire_content_id)
-                .or_insert_with(|| (fa.clone(), oa.clone()));
+            // Keep enough entries for one frame, while bounding whole-set copies.
+            let cap = self.frame_wire_set_count() + 1;
+            let mut cache = self.caches.split_cache.borrow_mut();
+            if !cache.contains_key(&wire_content_id) && cache.len() > cap {
+                cache.clear();
+            }
+            cache.entry(wire_content_id)
+                .or_insert_with(|| (fa.clone(), oa.clone(), face_slots));
             (fa, oa.unwrap_or_else(|| Arc::clone(&base_arc)))
         };
         // Without its 3D faces the set drawn is a copy of the source set, and
@@ -7919,8 +8010,10 @@ impl Scene {
         Some(ViewportData {
             instance_id,
             force_rasterize,
+            full_mesh_detail: false,
             wires: Arc::downgrade(&all_wires),
             _wires_copy: (!self.is_resident_wire_set(&all_wires)).then(|| Arc::clone(&all_wires)),
+            points,
             arena_base,
             clip_boundary_ndc,
             preview_wires,
@@ -8136,9 +8229,18 @@ pub(in crate::scene) fn split_face3d_wires_with_handles(
     wires: &[WireModel],
     face3d_handles: &rustc_hash::FxHashSet<u64>,
 ) -> (Vec<WireModel>, Vec<WireModel>) {
+    let (faces, others, _) = split_face3d_wires_with_slots(wires, face3d_handles);
+    (faces, others)
+}
+
+fn split_face3d_wires_with_slots(
+    wires: &[WireModel],
+    face3d_handles: &rustc_hash::FxHashSet<u64>,
+) -> (Vec<WireModel>, Vec<WireModel>, Vec<usize>) {
     let mut face3d = Vec::new();
-    let mut others = Vec::new();
-    for w in wires {
+    let mut others = Vec::with_capacity(wires.len());
+    let mut face_slots = Vec::new();
+    for (index, w) in wires.iter().enumerate() {
         let is_face = if face3d_handles.is_empty() {
             false
         } else {
@@ -8148,12 +8250,56 @@ pub(in crate::scene) fn split_face3d_wires_with_handles(
                 .is_some_and(|v| face3d_handles.contains(&v))
         };
         if is_face {
+            face_slots.push(index);
             face3d.push(w.clone());
         } else {
             others.push(w.clone());
         }
     }
-    (face3d, others)
+    (face3d, others, face_slots)
+}
+
+/// Apply a single resident edit to the cached non-face partition. The source
+/// range determines the exact splice; its face positions give the corresponding
+/// offset without scanning either the document or the complete wire set.
+fn patch_face3d_split(
+    previous: crate::scene::FaceWireSplit,
+    source: &[WireModel],
+    patch: &crate::scene::WireGpuPatch,
+) -> Option<crate::scene::FaceWireSplit> {
+    if patch.face_pass_changed || patch.rebuild_handle_index || patch.changes.len() != 1 {
+        return None;
+    }
+    let [edit] = patch.index_edits.as_slice() else {
+        return None;
+    };
+    let (faces, others, mut slots) = previous;
+    let mut updated = others?;
+    let old_end = edit.start.checked_add(edit.old_len)?;
+    let new_end = edit.start.checked_add(edit.new_len)?;
+    let previous_len = updated.len().checked_add(slots.len())?;
+    if previous_len.checked_sub(edit.old_len)?.checked_add(edit.new_len)? != source.len()
+        || old_end > previous_len
+        || slots.partition_point(|&slot| slot < old_end) != slots.partition_point(|&slot| slot < edit.start)
+    {
+        return None;
+    }
+    let before = slots.partition_point(|&slot| slot < edit.start);
+    let drawn_start = edit.start.checked_sub(before)?;
+    let drawn_end = drawn_start.checked_add(edit.old_len)?;
+    let new_run = source.get(edit.start..new_end)?;
+    if drawn_end > updated.len() {
+        return None;
+    }
+    // The old Arc may still be referenced by another viewport. Existing wire
+    // geometry remains shared, while only the changed run is replaced.
+    Arc::make_mut(&mut updated).splice(drawn_start..drawn_end, new_run.iter().cloned());
+    if edit.old_len != edit.new_len && before < slots.len() {
+        for slot in &mut Arc::make_mut(&mut slots)[before..] {
+            *slot = (*slot - edit.old_len) + edit.new_len;
+        }
+    }
+    Some((faces, Some(updated), slots))
 }
 
 // ── Layer-0 block inheritance (#221) ──────────────────────────────────────
@@ -8580,6 +8726,38 @@ mod layer0_inherit_tests {
     }
 
     #[test]
+    fn face3d_split_patch_matches_full_partition_after_line_insert() {
+        use crate::scene::{ChangeKind, WireGpuPatch, WireIndexEdit};
+        let make_wire = |name: &str| WireModel { name: name.to_string().into(), ..Default::default() };
+        let mut source = vec![make_wire("1"), make_wire("2"), make_wire("grid")];
+        let face_handles = rustc_hash::FxHashSet::from_iter([2]);
+        let (faces, others, slots) = split_face3d_wires_with_slots(&source, &face_handles);
+        let previous = (Arc::new(faces), Some(Arc::new(others)), Arc::new(slots));
+        let old_faces = Arc::clone(&previous.0);
+        source.insert(1, make_wire("3"));
+        let handle = Handle::new(3);
+        let patch = WireGpuPatch {
+            preserve_hidden: false,
+            changes: Arc::new(vec![(handle, ChangeKind::Added)]),
+            runs: Arc::new(Default::default()),
+            index_edits: Arc::new(vec![WireIndexEdit {
+                handle, start: 1, old_len: 0, new_len: 1, visible: true,
+            }]),
+            new_handles_are_suffix: true,
+            face_pass_changed: false,
+            text_pass_changed: false,
+            rebuild_handle_index: false,
+        };
+        let (faces, others, slots) = patch_face3d_split(previous, &source, &patch).unwrap();
+        let (full_faces, full_others, full_slots) = split_face3d_wires_with_slots(&source, &face_handles);
+        let names = |wires: &[WireModel]| wires.iter().map(|w| w.name.to_string()).collect::<Vec<_>>();
+        assert!(Arc::ptr_eq(&faces, &old_faces));
+        assert_eq!(names(&faces), names(&full_faces));
+        assert_eq!(names(&others.unwrap()), names(&full_others));
+        assert_eq!(*slots, full_slots);
+    }
+
+    #[test]
     fn backgrounds_and_light_files_on_a_server_wait_until_it_is_allowed() {
         let folder = tempfile::tempdir().unwrap();
         let picture = image::RgbaImage::from_pixel(2, 2, image::Rgba([1, 2, 3, 255]));
@@ -8929,7 +9107,9 @@ impl Scene {
             return None;
         }
         // First: it rebuilds a dropped dependency index the hidden set needs.
-        let (base, gen, reached) = self.model_base_wires(None)?;
+        // The base's plain points stay out of it: a view draws the ones of its
+        // own set, which the frozen layers and overrides have been applied to.
+        let (WireSet { wires: base, .. }, gen, reached) = self.model_base_wires(None)?;
         // A view whose set is left unstyled is compared with the unstyled
         // base: a view that draws the base itself needs no overlay.
         if restyle_overlay && (gen == view_content || Arc::ptr_eq(&base, all_wires)) {
@@ -8959,7 +9139,7 @@ impl Scene {
         let (base, face_split) = if self.has_face3d() {
             let cached = self.caches.split_cache.borrow().get(&gen).cloned();
             let others = match cached {
-                Some((_, others)) => others,
+                Some((_, others, _)) => others,
                 None => {
                     let face3d_handles: rustc_hash::FxHashSet<u64> = self
                         .session
@@ -8973,17 +9153,17 @@ impl Scene {
                     let split = base.iter().any(|wire| {
                         wire.name.parse::<u64>().ok().is_some_and(|value| face3d_handles.contains(&value))
                     });
-                    let (faces, others) = if split {
-                        let (faces, others) = split_face3d_wires_with_handles(&base, &face3d_handles);
-                        (Arc::new(faces), Some(Arc::new(others)))
+                    let (faces, others, slots) = if split {
+                        let (faces, others, slots) = split_face3d_wires_with_slots(&base, &face3d_handles);
+                        (Arc::new(faces), Some(Arc::new(others)), Arc::new(slots))
                     } else {
-                        (Arc::new(Vec::new()), None)
+                        (Arc::new(Vec::new()), None, Arc::new(Vec::new()))
                     };
                     let mut cache = self.caches.split_cache.borrow_mut();
                     if cache.len() > self.frame_wire_set_count() + 1 {
                         cache.clear();
                     }
-                    cache.insert(gen, (faces, others.clone()));
+                    cache.insert(gen, (faces, others.clone(), slots));
                     others
                 }
             };
@@ -9064,7 +9244,7 @@ impl Scene {
             overlay,
             overlay_id,
             overlay_parts,
-            overlay_text: Arc::new(Vec::new()),
+            overlay_text: Arc::default(),
             hidden: frozen_view.map(|(hidden, _, _)| hidden),
             hidden_sig,
         })

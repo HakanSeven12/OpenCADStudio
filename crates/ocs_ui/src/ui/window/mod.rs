@@ -49,6 +49,7 @@ pub mod geometric_tolerance;
 pub mod geometry_cleanup;
 pub mod geometry_cleanup_settings;
 pub mod quick_profile;
+pub mod surface_explorer;
 pub mod gradient_editor;
 pub mod graphic_attributes;
 pub mod hatch_dialogs;

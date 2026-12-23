@@ -889,6 +889,8 @@ Type a name to read it and be prompted for a new value (`OSMODE <4133>`). A dash
 | `DWGNAME` | Drawing1.dwg | String Read-Only | Stores the file name of the currently active drawing document. Tip: Referenced dynamically by Fields inside title blocks to auto-print sheet file names. |
 | `DWGPREFIX` | C:\Drawings\ | String Read-Only | Stores the drive and directory folder path of the active drawing document. Tip: Used in title block sheet metadata fields and AutoLISP directory routing. |
 | `DYNCONSTRAINTDISPLAY` | — | — | — |
+| `DYNDIGRIP` | 31 (All) | Bitmask Read/Write | Which dimensions Dynamic Input shows while a line end, an arc end or middle, or a polyline vertex is stretched: 1=resulting length, 2=length change, 4=angle, 8=angle change, 16=arc radius, at arc grips only. |
+| `DYNDIVIS` | 1 (Two) | Integer Read/Write | How many of the DYNDIGRIP dimensions show at once: 0=one, 1=two, 2=all. Tip: Tab goes through all of them, those that do not show included. |
 | `DYNMODE` | — | — | — |
 | `ELEVATION` | 0.0 | Real Read/Write | Sets default Z-elevation for newly drawn entities relative to the current UCS plane. Tip: If geometry refuses to snap to 2D Z=0, check ELEVATION and set back to 0. |
 | `FACETRES` | 0.5 | Real Read/Write | Adjusts smoothness of shaded 3D solids, curves, and rendered views (0.01 to 10.0). Tip: Set to 5.0 or 10.0 for publication-quality shaded 3D exports with silky smooth curved surfaces. |
@@ -932,6 +934,7 @@ Type a name to read it and be prompted for a new value (`OSMODE <4133>`). A dash
 | `ORTHOMODE` | 0 (Off) | Boolean Read/Write | Constrains cursor movement strictly to horizontal and vertical axes (F8 toggle). Tip: Hold Shift temporarily while drawing to invert Ortho mode on the fly. |
 | `OSMODE` | 4133 | Bitmask Read/Write | Sets running Object Snap (Osnap) modes using bitcode sum (1=Endpoint, 2=Midpoint, 4=Center, 8=Node, 16=Quadrant, 32=Intersection, 64=Insertion, 128=Perpendicular, 256=Tangent, 512=Nearest, 1024=Apparent, 2048=Extension, 4096=Parallel). Tip: Add 16384 to suppress running osnaps without losing your configured bitmask. 0 turns all osnaps off. |
 | `OSNAPZ` | — | — | — |
+| `PROJMODE` | 1 | Integer Read/Write | The plane TRIM and EXTEND cut and extend in: 0 or 1=the current UCS, 2=the current view. With 2, or with a UCS aligned to the view (UCS View), objects at different depths are trimmed where they cross on screen. A UCS seen edge-on uses the view as with 2. |
 | `PDFFRAME` | 1 | Integer Read/Write | Controls underlay boundary frame display for attached PDF documents (0=hidden, 1=plotted, 2=visible but not plotted). Tip: Set to 2 to work with attached PDF underlays without visible rectangular plot borders. |
 | `PDFIMPORTFILTER` | — | — | — |
 | `PDFIMPORTIMAGEPATH` | — | — | — |

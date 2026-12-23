@@ -314,6 +314,15 @@ impl HostApi for HostSession<'_> {
     ) -> Result<(), String> {
         self.set_draw_order(handles, placement)
     }
+    fn set_selection_properties_for_plugin(
+        &mut self,
+        plugin_id: &str,
+        tab_id: u64,
+        revision: u64,
+        sections: Vec<ocs_plugin_api::host::PropertySection>,
+    ) -> bool {
+        self.set_selection_properties_for_plugin(plugin_id, tab_id, revision, sections)
+    }
     fn entities_batch(
         &self,
         handles: &[Handle],
@@ -405,18 +414,20 @@ impl HostApi for HostSession<'_> {
         let num = if let Some(&existing_num) = self.app.plugins.plugin_panel_ids.get(&id) {
             existing_num
         } else {
-            let next_num = (self.app.plugins.plugin_panel_ids.len() as u32) + 1;
+            let by_num = &self.app.plugins.plugin_panel_by_num;
+            let next_num = self
+                .app
+                .dock_ui
+                .dock
+                .plugin_panel_number(&id, |n| by_num.contains_key(&n));
             self.app.plugins.plugin_panel_ids.insert(id.clone(), next_num);
             self.app.plugins.plugin_panel_by_num.insert(next_num, id.clone());
             next_num
         };
 
+        // A panel gets its place when it is first opened (`dock_open_at_default`);
+        // registering it leaves the edges as the user has them.
         let panel_enum = crate::ui::dock::PanelId::Plugin(num);
-        if self.app.dock_ui.dock.location(panel_enum).is_none() {
-            self.app
-                .dock_ui.dock
-                .dock(panel_enum, crate::app::config::DockSide::Right, usize::MAX);
-        }
         if let Some(w) = panel.width {
             let mut panel_settings = self.app.dock_ui.dock.settings(panel_enum);
             panel_settings.width = w;
@@ -557,14 +568,7 @@ impl HostApi for HostSession<'_> {
                 }
 
                 if new_visible {
-                    if self.app.dock_ui.dock.location(panel_enum).is_none() {
-                        self.app.dock_ui.dock.dock(
-                            panel_enum,
-                            crate::app::config::DockSide::Right,
-                            usize::MAX,
-                        );
-                    }
-                    self.app.dock_reveal(panel_enum);
+                    self.app.dock_open_at_default(panel_enum);
                 } else {
                     let _ = self.app.dock_set_open(panel_enum, false);
                 }

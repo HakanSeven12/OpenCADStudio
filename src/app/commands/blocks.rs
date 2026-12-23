@@ -148,11 +148,61 @@ impl OpenCADStudio {
             // from there (#2018); on Windows a metafile goes with it
             // (#3431). Elsewhere nothing is written, and a paste here takes
             // the drawing's own copy whatever text the clipboard holds.
-            if !crate::sys::clipboard_svg::write(&svg, &strokes) {
+            // On Windows the copy also goes on as a drawing, the format
+            // other CAD programs paste objects from (#5387).
+            #[cfg(target_os = "windows")]
+            let dwg = self.write_clipboard_dwg(i, handles);
+            #[cfg(not(target_os = "windows"))]
+            let dwg: Option<std::path::PathBuf> = None;
+            if !crate::sys::clipboard_svg::write(&svg, &strokes, dwg.as_deref()) {
                 self.copied.system_clipboard_hash = None;
             }
             Task::none()
         }
+    }
+
+    /// `handles` written to a temporary DWG, as WBLOCK writes them: their
+    /// own coordinates, layers and units. Its path is remembered, so a
+    /// paste here does not read the copy back as another program's.
+    #[cfg(target_os = "windows")]
+    fn write_clipboard_dwg(&self, i: usize, handles: &[document::Handle]) -> Option<std::path::PathBuf> {
+        let document = &self.tabs[i].scene.session.document;
+        let extracted = crate::modules::insert::wblock::extract_entities_to_doc(document, handles).ok()?;
+        let path = crate::sys::clipboard_dwg::next_path()?;
+        crate::io::save_as_version(&extracted, &path, document::DxfVersion::AC1032).ok()?;
+        crate::sys::clipboard_dwg::remember(&path);
+        Some(path)
+    }
+
+    /// Objects another program copied as a drawing (`AutoCAD.rNN`, #5387, #5398)
+    /// become the drawing's own copy, so a paste places them as objects:
+    /// the model space of that drawing, based at its lower-left corner.
+    /// `false` when the clipboard holds no such drawing, or one already
+    /// taken in.
+    pub(in crate::app) fn adopt_foreign_dwg_clipboard(&mut self) -> bool {
+        let Some(path) = crate::sys::clipboard_dwg::foreign() else {
+            return false;
+        };
+        crate::sys::clipboard_dwg::remember(&path);
+        let Ok(source) = crate::io::load_file(&path) else {
+            return false;
+        };
+        let handles = crate::modules::insert::wblock::model_space_handles(&source);
+        let (entities, deps) = super::super::command_driver::copy_to_clipboard_kernel(&source, &handles);
+        if entities.is_empty() {
+            return false;
+        }
+        let base = crate::scene::bounds::entities_bounds(&source, &handles)
+            .map_or(glam::DVec3::ZERO, |bounds| {
+                glam::DVec3::new(bounds.min.x, bounds.min.y, bounds.min.z)
+            });
+        self.copied.clipboard_base = base;
+        self.copied.clipboard = entities;
+        self.copied.clipboard_deps = deps;
+        self.copied.clipboard_source_tab = None;
+        self.copied.system_clipboard_hash = None;
+        self.copied.table_cells = None;
+        true
     }
 
     pub(in crate::app) fn copy_entities_to_clipboard(
@@ -1238,6 +1288,9 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 /// (|v0, v1, v2| Message::Clipboard(ClipboardMsg::PasteSpecial(v0, v1, v2))), and the prompt that lists them is
 /// shown then.
 fn start_pastespec(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    // Objects another program copied as a drawing are offered as Objects
+    // (#5398).
+    app.adopt_foreign_dwg_clipboard();
     let command = crate::modules::draw::clipboard::pastespec::PasteSpecCommand::reading(
         !app.copied.clipboard.is_empty(),
     );
@@ -2355,6 +2408,7 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 ));
 
 fn start_paste(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.adopt_foreign_dwg_clipboard();
     if app.copied.clipboard.is_empty() {
         // Paste from a menu or the ribbon goes into the picked cells too.
         if app.tabs[i].scene.session.selection_set.table_cells.is_some() {
@@ -4044,7 +4098,11 @@ mod svg_clipboard_format_tests {
             .iter()
             .map(|(format, _)| format.as_ref())
             .collect();
-        // No text format: text-only programs got the markup (#4974).
+        // No text format: text-only programs got the markup (#4974). On
+        // Windows the copy also goes on as a drawing (#5387).
+        #[cfg(target_os = "windows")]
+        assert_eq!(formats, ["image/svg+xml", crate::sys::clipboard_dwg::FORMAT]);
+        #[cfg(not(target_os = "windows"))]
         assert_eq!(formats, ["image/svg+xml"]);
         let (_, svg) = written[0]
             .iter()

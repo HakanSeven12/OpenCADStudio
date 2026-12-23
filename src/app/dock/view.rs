@@ -131,17 +131,17 @@ impl OpenCADStudio {
                 let checked = self.pallet_menu_entries(side, tab);
                 let (_, plus_top) = self.dock_strip_layout(side);
                 let items = dock_edge_menu_items(side, &checked, self.dock_ui.dock.strip_names);
-                let menu_w = crate::ui::kit::menu::width(&items);
+                let (ww, wh) = self.dock_workspace_size();
+                let menu_w = crate::ui::kit::menu::popup_width(&items, wh);
                 let strip = crate::ui::dock::DOCK_STRIP_W;
                 let gap = crate::ui::style::kit_metrics::TOOL_GAP;
                 let x = match side {
                     crate::app::config::DockSide::Left => strip + gap,
                     crate::app::config::DockSide::Right => {
-                        self.dock_workspace_size().0 - strip - menu_w - gap
+                        ww - strip - menu_w - gap
                     }
                 };
                 let menu_h = crate::ui::kit::menu::height(&items);
-                let (ww, wh) = self.dock_workspace_size();
                 let y = crate::ui::dock::strip_menu_top(
                     self.dock_ui.dock_edge_menu_y.unwrap_or(plus_top),
                     menu_h,
@@ -760,6 +760,9 @@ impl OpenCADStudio {
                 width,
                 chrome,
             ),
+            crate::ui::dock::PanelId::SurfaceExplorer => {
+                crate::ui::window::surface_explorer::view(&self.palettes.surface_explorer, tab.id, width, chrome)
+            }
             crate::ui::dock::PanelId::QuickProfile => {
                 crate::ui::window::quick_profile::view(&self.palettes.quick_profile, tab.id, width, chrome)
             }
@@ -1612,8 +1615,9 @@ fn dock_divider(
 
 /// Opacity of the accent on a lit group grip.
 const GRIP_LIT: f32 = 0.55;
-/// Width of the bar an overflowing icon strip scrolls by.
-const STRIP_SCROLLBAR_W: f32 = 3.0;
+/// Width of the bar an overflowing icon strip scrolls by: thin beside the
+/// icons, yet wide enough to grab (3 px was hard to hit, #5396).
+const STRIP_SCROLLBAR_W: f32 = 6.0;
 
 /// The pallet menu of an edge's + button and of a right-click on the strip:
 /// one item per pallet with its icon, its name and a check mark when it is

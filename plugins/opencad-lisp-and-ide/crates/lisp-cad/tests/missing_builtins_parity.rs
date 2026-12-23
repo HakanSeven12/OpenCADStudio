@@ -1,0 +1,520 @@
+use std::sync::{Arc, Mutex};
+
+use lisp_cad::{register_cad_builtins, MockCadBridge};
+use lisp_core::{create_default_env, eval_str, Value};
+
+fn make_env() -> std::rc::Rc<std::cell::RefCell<lisp_core::Env>> {
+    let env = create_default_env();
+    let bridge = Arc::new(Mutex::new(MockCadBridge::new()));
+    register_cad_builtins(&mut env.borrow_mut(), bridge);
+    env
+}
+
+#[test]
+fn tier1_visual_lisp_and_reactors() {
+    let mut env = make_env();
+
+    // vlax-2d-point
+    let res = eval_str(
+        "(let ((p (vlax-2d-point 3.5 4.5))) (vlax-safearray->list (vlax-variant-value p)))",
+        &mut env,
+    )
+    .unwrap();
+    assert_eq!(res.to_vec().unwrap(), vec![Value::Real(3.5), Value::Real(4.5)]);
+
+    let res2 = eval_str(
+        "(vlax-safearray->list (vlax-variant-value (vlax-2d-point '(1.0 2.0 9.0))))",
+        &mut env,
+    )
+    .unwrap();
+    assert_eq!(res2.to_vec().unwrap(), vec![Value::Real(1.0), Value::Real(2.0)]);
+
+    // vl-load-reactors, vl-exit-with-error, vl-exit-with-value (must actually unwind!)
+    assert_eq!(eval_str("(vl-load-reactors)", &mut env).unwrap(), Value::Nil);
+    assert_eq!(
+        eval_str(
+            "(progn (setq _ran_after nil) (vl-exit-with-value 42) (setq _ran_after T) 99)",
+            &mut env
+        )
+        .unwrap(),
+        Value::Int(42)
+    );
+    assert_eq!(eval_str("_ran_after", &mut env).unwrap(), Value::Nil);
+    let err = eval_str(
+        r#"(let ((e (vl-catch-all-apply 'vl-exit-with-error '("boom-msg"))))
+             (if (vl-catch-all-error-p e) (vl-catch-all-error-message e)))"#,
+        &mut env,
+    )
+    .unwrap();
+    assert!(err.to_string().contains("boom-msg"));
+
+    // vl-load-all
+    let path = std::env::temp_dir().join(format!("ocs_vl_load_all_{}.lsp", std::process::id()));
+    std::fs::write(&path, "(setq *loaded_all_val* 777)\n").unwrap();
+    let p_str = path.to_string_lossy().replace('\\', "\\\\");
+    eval_str(&format!(r#"(vl-load-all "{p_str}")"#), &mut env).unwrap();
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(eval_str("*loaded_all_val*", &mut env).unwrap(), Value::Int(777));
+
+    // vlr-beep-reaction, vlr-trace-reaction, vlr-notification, vlr-set-notification (cross-scope!)
+    assert_eq!(eval_str("(vlr-beep-reaction)", &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str(r#"(vlr-trace-reaction "ev" '(1 2))"#, &mut env).unwrap(), Value::Nil);
+    lisp_cad::reactors::set_scope(501);
+    eval_str(
+        r#"(progn
+             (setq _r_hits 0)
+             (defun _on_cmd (r d) (setq _r_hits (1+ _r_hits)))
+             (setq _r_local (vlr-command-reactor "loc" '((:vlr-commandEnded . _on_cmd))))
+             (setq _r_all (vlr-command-reactor "all" '((:vlr-commandEnded . _on_cmd))))
+             (vlr-set-notification _r_all 'all-documents))"#,
+        &mut env,
+    )
+    .unwrap();
+    assert_eq!(eval_str("(vlr-notification _r_local)", &mut env).unwrap().to_string(), "ACTIVE-DOCUMENT-ONLY");
+    assert_eq!(eval_str("(vlr-notification _r_all)", &mut env).unwrap().to_string(), "ALL-DOCUMENTS");
+
+    // In a different document scope (502), only the 'all-documents reactor should fire!
+    lisp_cad::reactors::set_scope(502);
+    assert!(lisp_cad::reactors::wants(":VLR-COMMANDENDED"));
+    lisp_cad::reactors::fire_editor(&mut env, ":VLR-COMMANDENDED", Value::Nil);
+    assert_eq!(eval_str("_r_hits", &mut env).unwrap(), Value::Int(1));
+
+    lisp_cad::reactors::drop_scope(501);
+    lisp_cad::reactors::drop_scope(502);
+    lisp_cad::reactors::set_scope(0);
+}
+
+#[test]
+fn tier1_cad_viewport_and_property_api() {
+    let mut env = make_env();
+
+    // vports & setview
+    let vp = eval_str("(vports)", &mut env).unwrap();
+    assert!(!vp.to_vec().unwrap().is_empty());
+    let sv = eval_str(
+        r#"(setview '((0 . "VIEW") (2 . "V1") (40 . 100.0) (10 0.0 0.0) (11 0.0 0.0 1.0) (12 0.0 0.0 0.0)))"#,
+        &mut env,
+    )
+    .unwrap();
+    assert!(!sv.is_nil());
+
+    // getcname
+    assert_eq!(eval_str(r#"(getcname "_LINE")"#, &mut env).unwrap(), Value::Str("LINE".into()));
+    assert_eq!(eval_str(r#"(getcname "LINE")"#, &mut env).unwrap(), Value::Str("_LINE".into()));
+    assert_eq!(eval_str(r#"(getcname "")"#, &mut env).unwrap(), Value::Nil);
+
+    // findtrustedfile
+    let path = std::env::temp_dir().join(format!("ocs_trusted_{}.txt", std::process::id()));
+    std::fs::write(&path, "ok").unwrap();
+    let p_str = path.to_string_lossy().replace('\\', "\\\\");
+    let found = eval_str(&format!(r#"(findtrustedfile "{p_str}")"#), &mut env).unwrap();
+    let _ = std::fs::remove_file(&path);
+    assert!(matches!(found, Value::Str(s) if !s.is_empty()));
+
+    // getpropertyvalue (plain LISP points + /X sub-path), setpropertyvalue (/X), ispropertyreadonly
+    eval_str(
+        r#"(setq ln (entmakex '((0 . "LINE") (8 . "0") (10 0.0 0.0 0.0) (11 10.0 0.0 0.0))))
+           (setq vobj (vlax-ename->vla-object ln))"#,
+        &mut env,
+    )
+    .unwrap();
+    assert_eq!(
+        eval_str(r#"(getpropertyvalue ln "Layer")"#, &mut env).unwrap(),
+        Value::Str("0".into())
+    );
+    assert_eq!(
+        eval_str(r#"(getpropertyvalue ln "Length")"#, &mut env).unwrap(),
+        Value::Real(10.0)
+    );
+    assert_eq!(
+        eval_str(r#"(getpropertyvalue ln "StartPoint")"#, &mut env).unwrap().to_vec().unwrap(),
+        vec![Value::Real(0.0), Value::Real(0.0), Value::Real(0.0)]
+    );
+    assert_eq!(
+        eval_str(r#"(getpropertyvalue ln "EndPoint/X")"#, &mut env).unwrap(),
+        Value::Real(10.0)
+    );
+    assert_eq!(
+        eval_str(r#"(setpropertyvalue ln "Color" 3)"#, &mut env).unwrap(),
+        Value::Nil
+    );
+    assert_eq!(
+        eval_str(r#"(getpropertyvalue ln "Color")"#, &mut env).unwrap(),
+        Value::Int(3)
+    );
+    assert_eq!(
+        eval_str(r#"(setpropertyvalue ln "EndPoint/X" 25.0)"#, &mut env).unwrap(),
+        Value::Nil
+    );
+    assert_eq!(
+        eval_str(r#"(getpropertyvalue ln "EndPoint/X")"#, &mut env).unwrap(),
+        Value::Real(25.0)
+    );
+    assert_eq!(
+        eval_str(r#"(ispropertyreadonly ln "Length")"#, &mut env).unwrap(),
+        Value::T
+    );
+    assert_eq!(
+        eval_str(r#"(ispropertyreadonly ln "Color")"#, &mut env).unwrap(),
+        Value::Nil
+    );
+    assert_eq!(
+        eval_str(r#"(ispropertyreadonly ln "EndPoint/X")"#, &mut env).unwrap(),
+        Value::Nil
+    );
+    assert_eq!(eval_str("(vlax-dump-object vobj T)", &mut env).unwrap(), Value::T);
+    assert_eq!(eval_str("(dumpallproperties ln)", &mut env).unwrap(), Value::Nil);
+
+    // Released VLA object: vlax-typeinfo-available-p returns nil and vlax-dump-object errors,
+    // while Ename-based getpropertyvalue still works without reviving the released VLA wrapper.
+    eval_str("(vlax-release-object vobj)", &mut env).unwrap();
+    assert_eq!(eval_str("(vlax-typeinfo-available-p vobj)", &mut env).unwrap(), Value::Nil);
+    assert!(eval_str("(vlax-dump-object vobj)", &mut env).is_err());
+    assert!(eval_str(r#"(getpropertyvalue vobj "Layer")"#, &mut env).is_err());
+    assert_eq!(
+        eval_str(r#"(getpropertyvalue ln "Layer")"#, &mut env).unwrap(),
+        Value::Str("0".into())
+    );
+    assert_eq!(eval_str("(vlax-object-released-p vobj)", &mut env).unwrap(), Value::T);
+
+    // Scalar property with index or /X axis fails cleanly instead of returning a bogus value.
+    assert!(eval_str(r#"(getpropertyvalue ln "Layer" 0)"#, &mut env).is_err());
+    assert!(eval_str(r#"(ispropertyreadonly ln "Layer/X")"#, &mut env).is_err());
+    assert_eq!(eval_str(r#"(getcname "bad cmd")"#, &mut env).unwrap(), Value::Nil);
+}
+
+#[test]
+fn tier2_and_tier3_compatibility_builtins() {
+    let mut env = make_env();
+
+    // vlax-add-cmd / vlax-remove-cmd
+    let res = eval_str(
+        r#"(progn
+             (defun _my_cmd_fn () 99)
+             (setq added (vlax-add-cmd "MY_TEST_CMD" '_my_cmd_fn))
+             (setq val (c:my_test_cmd))
+             (setq removed (vlax-remove-cmd "MY_TEST_CMD"))
+             (list added val removed))"#,
+        &mut env,
+    )
+    .unwrap();
+    assert_eq!(
+        res.to_vec().unwrap(),
+        vec![Value::Str("MY_TEST_CMD".into()), Value::Int(99), Value::T]
+    );
+
+    // vl-acad-defun / vl-acad-undefun
+    assert_eq!(
+        eval_str(
+            "(progn (defun _exp_fn () 1) (vl-acad-defun '_exp_fn) (vl-acad-undefun '_exp_fn))",
+            &mut env
+        )
+        .unwrap(),
+        Value::T
+    );
+
+    // Unsupported VLX / ARX / VBA / COM TLB / external help functions error explicitly
+    for code in [
+        "(vl-doc-export '_s)",
+        r#"(vl-doc-import "app" '_s)"#,
+        "(vl-arx-import)",
+        r#"(vl-unload-vlx "none")"#,
+        r#"(vl-vbaload "none.dvb")"#,
+        r#"(vl-vbarun "none")"#,
+        r#"(vlax-import-type-library :tlb-filename "none.tlb")"#,
+        "(help)",
+        r#"(acad_helpdlg "h.chm" "t")"#,
+        r#"(arxload "missing.arx")"#,
+        r#"(arxunload "missing.arx")"#,
+    ] {
+        let err = eval_str(code, &mut env).expect_err(&format!("expected error for {code}"));
+        assert!(
+            err.to_string().contains("not supported in OpenCAD Studio"),
+            "unexpected error for {code}: {err}"
+        );
+    }
+
+    // vlax-typeinfo-available-p, product keys, menugroup, setfunhelp
+    assert_eq!(
+        eval_str("(vlax-typeinfo-available-p (vlax-get-acad-object))", &mut env).unwrap(),
+        Value::T
+    );
+    assert_eq!(eval_str("(vlax-typeinfo-available-p 123)", &mut env).unwrap(), Value::Nil);
+    assert!(matches!(eval_str("(vlax-product-key)", &mut env).unwrap(), Value::Str(s) if !s.is_empty()));
+    assert!(matches!(eval_str("(vlax-machine-product-key)", &mut env).unwrap(), Value::Str(s) if !s.is_empty()));
+    assert!(matches!(eval_str("(vlax-user-product-key)", &mut env).unwrap(), Value::Str(s) if !s.is_empty()));
+    assert_eq!(eval_str(r#"(menugroup "ACAD")"#, &mut env).unwrap(), Value::Str("ACAD".into()));
+    assert_eq!(eval_str(r#"(menugroup "UNKNOWN_GRP")"#, &mut env).unwrap(), Value::Nil);
+    assert_eq!(
+        eval_str(r#"(setfunhelp "C:FOO" "h.chm" "t")"#, &mut env).unwrap(),
+        Value::Str("C:FOO".into())
+    );
+    assert_eq!(
+        eval_str(r#"(setfunhelp "NOT_A_CMD" "h.chm" "t")"#, &mut env).unwrap(),
+        Value::Nil
+    );
+
+    // Deprecated memory functions & arxload/arxunload onfailure fallback
+    let _prev = eval_str("(alloc 1024)", &mut env).unwrap();
+    assert_eq!(eval_str("(alloc 2048)", &mut env).unwrap(), Value::Int(1024));
+    assert_eq!(eval_str("(expand 2)", &mut env).unwrap(), Value::Int(2));
+    assert_eq!(eval_str("(mem)", &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str("(vmon)", &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str("(ads)", &mut env).unwrap(), Value::Nil);
+    assert_eq!(
+        eval_str(r#"(arxload "missing.arx" "fb")"#, &mut env).unwrap(),
+        Value::Str("fb".into())
+    );
+    assert_eq!(
+        eval_str(r#"(arxunload "missing.arx" "fb2")"#, &mut env).unwrap(),
+        Value::Str("fb2".into())
+    );
+}
+
+#[test]
+fn regression_checks_for_audit_findings() {
+    let mut env = make_env();
+
+    // 1. vl-exit-with-value unwinding through a defun with local *error* must NOT call *error*.
+    let res = eval_str(
+        r#"(progn
+             (setq _local_err_called nil)
+             (defun _with_local_err (/ *error*)
+               (defun *error* (m) (setq _local_err_called m))
+               (vl-exit-with-value 321)
+               999)
+             (_with_local_err))"#,
+        &mut env,
+    )
+    .unwrap();
+    assert_eq!(res, Value::Int(321));
+    assert_eq!(eval_str("_local_err_called", &mut env).unwrap(), Value::Nil);
+
+    // 2. Object reactor set to 'all-documents must NOT fire across scopes on unrelated handles.
+    lisp_cad::reactors::set_scope(601);
+    eval_str(
+        r#"(progn
+             (setq _obj_hits 0)
+             (defun _on_mod (o r p) (setq _obj_hits (1+ _obj_hits)))
+             (setq _ln (entmakex '((0 . "LINE") (8 . "0") (10 0.0 0.0 0.0) (11 5.0 0.0 0.0))))
+             (setq _vo (vlax-ename->vla-object _ln))
+             (setq _orx (vlr-object-reactor (list _vo) "o" '((:vlr-modified . _on_mod))))
+             (vlr-set-notification _orx 'all-documents))"#,
+        &mut env,
+    )
+    .unwrap();
+    let handle = match eval_str("_ln", &mut env).unwrap() {
+        Value::Ename(h) => h,
+        other => panic!("expected Ename, got {other}"),
+    };
+    lisp_cad::reactors::set_scope(602);
+    lisp_cad::reactors::fire_object(&mut env, handle, ":VLR-MODIFIED", Value::Nil);
+    assert_eq!(eval_str("_obj_hits", &mut env).unwrap(), Value::Int(0));
+    assert!(lisp_cad::reactors::watched_owners(":VLR-MODIFIED").is_empty());
+
+    // 3. Reactor handles must NOT pass vlax-typeinfo-available-p or vlax-dump-object.
+    assert_eq!(eval_str("(vlax-typeinfo-available-p _orx)", &mut env).unwrap(), Value::Nil);
+    assert!(eval_str("(vlax-dump-object _orx)", &mut env).is_err());
+
+    lisp_cad::reactors::drop_scope(601);
+    lisp_cad::reactors::drop_scope(602);
+    lisp_cad::reactors::set_scope(0);
+
+    // 4. setpropertyvalue with optional 4th index arg updates the indexed component.
+    eval_str(r#"(setpropertyvalue _ln "EndPoint" 99.0 1)"#, &mut env).unwrap();
+    assert_eq!(
+        eval_str(r#"(getpropertyvalue _ln "EndPoint/Y")"#, &mut env).unwrap(),
+        Value::Real(99.0)
+    );
+    assert_eq!(
+        eval_str(r#"(getpropertyvalue _ln "EndPoint/X")"#, &mut env).unwrap(),
+        Value::Real(5.0)
+    );
+
+    // 5. vl-exit-with-error requires a string argument; vlax-remove-cmd doesn't pollute env.
+    assert!(eval_str("(vl-exit-with-error 123)", &mut env).is_err());
+    assert_eq!(eval_str(r#"(vlax-remove-cmd "NEVER_EXISTED_CMD")"#, &mut env).unwrap(), Value::Nil);
+    assert!(env.borrow().get(&lisp_core::Symbol::new("C:NEVER_EXISTED_CMD")).is_none());
+
+    // 6. setview combines group 10 (center offset) + group 12 (target) instead of overwriting,
+    //    and validates optional viewport id.
+    let env2 = create_default_env();
+    let bridge2 = Arc::new(Mutex::new(MockCadBridge::new()));
+    register_cad_builtins(&mut env2.borrow_mut(), bridge2.clone());
+    let mut env2 = env2;
+    eval_str(
+        r#"(setview '((0 . "VIEW") (2 . "V1") (40 . 100.0) (10 50.0 75.0) (11 0.0 0.0 1.0) (12 0.0 0.0 0.0)))"#,
+        &mut env2,
+    )
+    .unwrap();
+    let cmds = bridge2.lock().unwrap().executed_commands.clone();
+    assert!(
+        cmds.iter().any(|c| c == "ZOOM CENTER 50 75 0 100"),
+        "expected ZOOM CENTER 50 75 0 100, got: {cmds:?}"
+    );
+    assert!(eval_str(r#"(setview '((0 . "VIEW")) "bad-id")"#, &mut env2).is_err());
+
+    // 7. vports defaults model-space viewport id to 2 (matching standard CVPORT).
+    let vp_id = eval_str("(caar (vports))", &mut env2).unwrap();
+    assert_eq!(vp_id, Value::Int(2));
+
+    // 8. vlax-add-cmd rejects a symbol bound to a non-callable value; setfunhelp accepts 1-arg clear.
+    eval_str("(setq _not_a_fn 42)", &mut env2).unwrap();
+    assert!(eval_str(r#"(vlax-add-cmd "BAD_CMD" '_not_a_fn)"#, &mut env2).is_err());
+    assert_eq!(
+        eval_str(r#"(setfunhelp "C:FOO")"#, &mut env2).unwrap(),
+        Value::Str("C:FOO".into())
+    );
+
+    // 9. Reactor callback calling vl-exit-with-value must not record a reactor error.
+    lisp_cad::reactors::set_scope(701);
+    eval_str(
+        r#"(progn
+             (defun _rx_exit (r d) (vl-exit-with-value 123))
+             (vlr-command-reactor "ex" '((:vlr-commandEnded . _rx_exit))))"#,
+        &mut env2,
+    )
+    .unwrap();
+    let errs = lisp_cad::reactors::fire_editor(&mut env2, ":VLR-COMMANDENDED", Value::Nil);
+    assert!(errs.is_empty(), "expected no reactor error on vl-exit-with-value, got: {errs:?}");
+    lisp_cad::reactors::drop_scope(701);
+    lisp_cad::reactors::set_scope(0);
+}
+
+#[test]
+fn completeness_checks_for_properties_vertices_setview_and_cmd_aliases() {
+    let mut env = make_env();
+
+    // 1. vlax-add-cmd with local-name + integer cmd-flags registers both C:<GLOBAL> and C:<LOCAL>,
+    //    and vlax-remove-cmd removes both cleanly.
+    let res = eval_str(
+        r#"(progn
+             (defun _loc_cmd_fn () 515)
+             (setq g (vlax-add-cmd "GLOB_CMD" '_loc_cmd_fn "LOC_ALIAS_CMD" 1))
+             (setq v1 (c:glob_cmd))
+             (setq v2 (c:loc_alias_cmd))
+             (setq r (vlax-remove-cmd "GLOB_CMD"))
+             (list g v1 v2 r (boundp 'c:glob_cmd) (boundp 'c:loc_alias_cmd)))"#,
+        &mut env,
+    )
+    .unwrap();
+    assert_eq!(
+        res.to_vec().unwrap(),
+        vec![
+            Value::Str("GLOB_CMD".into()),
+            Value::Int(515),
+            Value::Int(515),
+            Value::T,
+            Value::Nil,
+            Value::Nil,
+        ]
+    );
+    assert!(eval_str(r#"(vlax-add-cmd "G2" '_loc_cmd_fn 123)"#, &mut env).is_err());
+    assert!(eval_str(r#"(vlax-add-cmd "G2" '_loc_cmd_fn "L2" "bad-flag")"#, &mut env).is_err());
+
+    // 2. Common entity properties: LinetypeScale, Lineweight, Thickness, Visible, Normal.
+    eval_str(
+        r#"(setq ln (entmakex '((0 . "LINE") (8 . "0") (10 0.0 0.0 0.0) (11 10.0 0.0 0.0))))
+           (setq vo (vlax-ename->vla-object ln))"#,
+        &mut env,
+    )
+    .unwrap();
+    assert_eq!(eval_str(r#"(getpropertyvalue ln "LinetypeScale")"#, &mut env).unwrap(), Value::Real(1.0));
+    eval_str(r#"(setpropertyvalue ln "LinetypeScale" 2.5)"#, &mut env).unwrap();
+    assert_eq!(eval_str(r#"(getpropertyvalue ln "LinetypeScale")"#, &mut env).unwrap(), Value::Real(2.5));
+
+    assert_eq!(eval_str(r#"(getpropertyvalue ln "Lineweight")"#, &mut env).unwrap(), Value::Int(-1));
+    eval_str(r#"(setpropertyvalue ln "Lineweight" 35)"#, &mut env).unwrap();
+    assert_eq!(eval_str(r#"(getpropertyvalue ln "Lineweight")"#, &mut env).unwrap(), Value::Int(35));
+
+    assert_eq!(eval_str(r#"(getpropertyvalue ln "Thickness")"#, &mut env).unwrap(), Value::Real(0.0));
+    eval_str(r#"(setpropertyvalue ln "Thickness" 4.0)"#, &mut env).unwrap();
+    assert_eq!(eval_str(r#"(getpropertyvalue ln "Thickness")"#, &mut env).unwrap(), Value::Real(4.0));
+
+    assert_eq!(eval_str(r#"(getpropertyvalue ln "Visible")"#, &mut env).unwrap(), Value::Int(1));
+    eval_str(r#"(setpropertyvalue ln "Visible" 0)"#, &mut env).unwrap();
+    assert_eq!(eval_str(r#"(getpropertyvalue ln "Visible")"#, &mut env).unwrap(), Value::Int(0));
+    eval_str(r#"(vla-put-Visible vo :vlax-true)"#, &mut env).unwrap();
+    assert_eq!(eval_str(r#"(getpropertyvalue ln "Visible")"#, &mut env).unwrap(), Value::Int(1));
+
+    assert_eq!(
+        eval_str(r#"(getpropertyvalue ln "Normal")"#, &mut env).unwrap().to_vec().unwrap(),
+        vec![Value::Real(0.0), Value::Real(0.0), Value::Real(1.0)]
+    );
+    assert_eq!(
+        eval_str(r#"(vlax-property-available-p vo 'LinetypeScale T)"#, &mut env).unwrap(),
+        Value::T
+    );
+
+    // 3. 4-arg getpropertyvalue and 5-arg setpropertyvalue on LWPOLYLINE "Vertices" collection,
+    //    plus expanded vlax-dump-object property/method output.
+    eval_str(
+        r#"(setq pl (entmakex '((0 . "LWPOLYLINE") (100 . "AcDbEntity") (100 . "AcDbPolyline")
+                                (90 . 2) (70 . 0) (38 . 5.0)
+                                (10 1.0 2.0) (40 . 0.0) (41 . 0.0) (42 . 0.25)
+                                (10 10.0 20.0) (40 . 0.5) (41 . 1.0) (42 . 0.0))))
+           (setq pl_vo (vlax-ename->vla-object pl))"#,
+        &mut env,
+    )
+    .unwrap();
+    assert_eq!(
+        eval_str(r#"(getpropertyvalue pl "Vertices" 0 "Position")"#, &mut env).unwrap().to_vec().unwrap(),
+        vec![Value::Real(1.0), Value::Real(2.0), Value::Real(5.0)]
+    );
+    assert_eq!(
+        eval_str(r#"(getpropertyvalue pl "Vertices" 1 "Position/X")"#, &mut env).unwrap(),
+        Value::Real(10.0)
+    );
+    assert_eq!(
+        eval_str(r#"(getpropertyvalue pl "Vertices" 0 "Bulge")"#, &mut env).unwrap(),
+        Value::Real(0.25)
+    );
+    eval_str(r#"(setpropertyvalue pl "Vertices" 1 "Position/X" 42.0)"#, &mut env).unwrap();
+    eval_str(r#"(setpropertyvalue pl "Vertices" 0 "Bulge" 0.5)"#, &mut env).unwrap();
+    eval_str(r#"(setpropertyvalue pl "Vertices" 1 "EndWidth" 3.25)"#, &mut env).unwrap();
+    assert_eq!(
+        eval_str(r#"(getpropertyvalue pl "Vertices" 1 "Position/X")"#, &mut env).unwrap(),
+        Value::Real(42.0)
+    );
+    assert_eq!(
+        eval_str(r#"(getpropertyvalue pl "Vertices" 0 "Bulge")"#, &mut env).unwrap(),
+        Value::Real(0.5)
+    );
+    assert_eq!(
+        eval_str(r#"(getpropertyvalue pl "Vertices" 1 "EndWidth")"#, &mut env).unwrap(),
+        Value::Real(3.25)
+    );
+
+    // Capture vlax-dump-object output on LWPOLYLINE to verify specialized properties & methods appear.
+    let captured = Arc::new(Mutex::new(String::new()));
+    let cap_clone = captured.clone();
+    lisp_core::set_output_sink(Some(Box::new(move |s: &str| {
+        cap_clone.lock().unwrap().push_str(s);
+    })));
+    assert_eq!(eval_str("(vlax-dump-object pl_vo T)", &mut env).unwrap(), Value::T);
+    lisp_core::set_output_sink(None);
+    let dump_text = captured.lock().unwrap().clone();
+    assert!(dump_text.contains("Elevation"), "missing Elevation in dump: {dump_text}");
+    assert!(dump_text.contains("LinetypeScale"), "missing LinetypeScale in dump: {dump_text}");
+    assert!(dump_text.contains("GetBulge"), "missing GetBulge method in dump: {dump_text}");
+
+    // 4. setview returns nil for alists without view definition groups and on Paper Space sheet (CVPORT 1).
+    assert_eq!(eval_str(r#"(setview '((0 . "LINE") (8 . "0")))"#, &mut env).unwrap(), Value::Nil);
+    eval_str(r#"(setvar "TILEMODE" 0) (setvar "CVPORT" 1)"#, &mut env).unwrap();
+    assert_eq!(
+        eval_str(
+            r#"(setview '((0 . "VIEW") (40 . 50.0) (10 0.0 0.0) (12 0.0 0.0 0.0)))"#,
+            &mut env
+        )
+        .unwrap(),
+        Value::Nil
+    );
+    assert_eq!(
+        eval_str(
+            r#"(setview '((0 . "VIEW") (40 . 50.0) (10 0.0 0.0) (12 0.0 0.0 0.0)) 1)"#,
+            &mut env
+        )
+        .unwrap(),
+        Value::Nil
+    );
+}

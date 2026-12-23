@@ -359,7 +359,52 @@ impl Scene {
         }
     }
 
-    /// The job that waits for a worker, if a zoom step made one.
+    /// Notes that grip `grip_id` of an image is about to change, or changed,
+    /// its clip boundary alone. A large orthophoto takes a second to read
+    /// again, too long for the UI thread: the bump of the edit cuts the
+    /// picture shown and a worker reads the part in view.
+    pub fn note_clip_edit(&mut self, handle: Handle, grip_id: usize) {
+        if grip_id >= crate::entities::raster_image::CLIP_GRIP_BASE
+            && matches!(self.session.document.get_entity(handle),
+                Some(EntityType::RasterImage(img)) if self.is_region_image(img))
+        {
+            self.raster_refresh.recut_images.insert(handle);
+        }
+    }
+
+    /// The picture shown of a region-decoded image cut to its clip as it is
+    /// now, instead of read again: after an edit of the clip alone, which
+    /// also asks a worker for the part in view, and when a drag that has
+    /// changed nothing yet hides the image. `false` when it has to be read.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn recut_image(&mut self, handle: Handle) -> bool {
+        let edited = self.raster_refresh.recut_images.remove(&handle);
+        if !edited && !self.previews.preview_hidden.contains(&handle) {
+            return false;
+        }
+        let recut = match self.session.document.get_entity(handle) {
+            Some(EntityType::RasterImage(img)) if self.is_region_image(img) => {
+                self.models.images.get(&handle).map(|shown| shown.reclipped(img))
+            }
+            _ => None,
+        };
+        let Some(model) = recut else {
+            return false;
+        };
+        self.models.images.insert(handle, model);
+        if edited {
+            self.queue_reseed(|entity| entity.common().handle == handle);
+        }
+        true
+    }
+
+    /// Whether a job waits for a worker: an edit made it while the view was
+    /// still, so a tick has to be asked for to start it.
+    pub fn reseed_waits(&self) -> bool {
+        self.raster_refresh.pending_reseed.as_ref().is_some_and(|job| job.len() > 0)
+    }
+
+    /// The job that waits for a worker, if a zoom step or an edit made one.
     pub fn take_reseed_job(&mut self) -> Option<ReseedJob> {
         self.raster_refresh.pending_reseed.take().filter(|job| job.len() > 0)
     }
@@ -408,6 +453,7 @@ impl Scene {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
+    use crate::entities::traits::EntityTypeOps;
     use document::types::Vector3;
     use std::time::Duration;
 
@@ -763,5 +809,105 @@ mod tests {
         let job = scene.take_reseed_job().expect("a job");
         assert_eq!(job.len(), handles.len());
         assert_eq!(scene.apply_reseed(job.render()), handles.len());
+    }
+
+    /// A clipped image shown by its sharp region, the view resting on it.
+    fn clipped_photo(side: f64) -> (Scene, Handle) {
+        use document::entities::{ClipBoundary, ImageDisplayFlags};
+        use document::types::Vector2;
+        crate::media::region_decoder::PatternDecoder::install();
+        let mut image = document::entities::RasterImage::new(
+            &format!("dragged-clip-{side}x{side}.pattern"),
+            Vector3::ZERO,
+            side,
+            side,
+        );
+        image.clipping_enabled = true;
+        image.flags |= ImageDisplayFlags::USE_CLIPPING_BOUNDARY;
+        image.clip_boundary = ClipBoundary::polygonal(
+            [(0.1, 0.1), (0.8, 0.1), (0.8, 0.8), (0.1, 0.8), (0.1, 0.1)]
+                .map(|(x, y)| Vector2::new(x * side, y * side))
+                .to_vec(),
+        );
+        let mut scene = Scene::new();
+        let handle = scene.add_entity(EntityType::RasterImage(image));
+        scene.images_arc();
+        let (from, to) = ((0.45 * side) as f32, (0.55 * side) as f32);
+        rest_at(&mut scene, from, from, to, to);
+        if let Some(job) = scene.take_reseed_job() {
+            scene.apply_reseed(job.render());
+        }
+        (scene, handle)
+    }
+
+    /// Taking and placing a vertex reads no pixels on the UI thread either:
+    /// the worker is asked for the part in view, and ends with the picture
+    /// drawn for the clip as it was placed. Any other edit reads at once.
+    #[test]
+    fn placing_a_clip_vertex_leaves_reading_the_picture_to_a_worker() {
+        use crate::entities::raster_image::CLIP_GRIP_BASE;
+        let (mut scene, handle) = clipped_photo(12000.0);
+        let change = [(handle, ChangeKind::Modified)];
+        let read = seeds();
+        scene.previews.preview_hidden.insert(handle);
+        scene.bump_entities(&change);
+        assert!(scene.take_reseed_job().is_none(), "nothing changed yet");
+        let point = glam::DVec3::new(5500.0, 6500.0, 0.0);
+        scene.apply_grip(handle, CLIP_GRIP_BASE + 2, GripApply::Absolute(point));
+        scene.previews.preview_hidden.remove(&handle);
+        scene.bump_entities(&change);
+        assert_eq!(seeds(), read, "nothing is read on the UI thread");
+        assert!(scene.reseed_waits(), "a tick is asked for to start the worker");
+        let job = scene.take_reseed_job().expect("the worker reads the part in view");
+        assert_eq!(scene.apply_reseed(job.render()), 1);
+        let entity = scene.session.document.get_entity(handle).expect("the image").clone();
+        let fresh = scene.image_seed_for(&entity).expect("the picture");
+        assert_eq!(scene.models.images[&handle].pixels, fresh.pixels);
+        assert_eq!(scene.images_arc()[0].verts.len(), fresh.verts.len());
+
+        let read = seeds();
+        scene.bump_entities(&change);
+        assert_eq!(seeds(), read + 1, "another edit reads the picture");
+    }
+
+    /// Dragging a vertex of an image's clip boundary cuts the picture shown
+    /// anew at each move and reads no pixels: with a large orthophoto every
+    /// move used to decode the part in view and build its texture again.
+    #[test]
+    fn dragging_a_clip_vertex_cuts_the_picture_shown_and_reads_no_pixels() {
+        use crate::entities::raster_image::CLIP_GRIP_BASE;
+        let (mut scene, handle) = clipped_photo(12000.0);
+        let shown = scene.models.images[&handle].clone();
+        assert!(shown.atlas.is_some(), "the part in view is drawn sharp");
+        let before = scene.images_arc();
+        let grip = CLIP_GRIP_BASE + 2;
+        let home = scene
+            .session
+            .document
+            .get_entity(handle)
+            .expect("the image")
+            .grips()
+            .into_iter()
+            .find(|g| g.id == grip)
+            .expect("the boundary vertex")
+            .world;
+        let read = seeds();
+        for step in 1..=5 {
+            let point = home + glam::DVec3::new(-700.0 * f64::from(step), 900.0, 0.0);
+            scene.apply_grip(handle, grip, GripApply::Absolute(point));
+        }
+        assert_eq!(seeds(), read, "no move draws the picture again");
+        let dragged = scene.models.images[&handle].clone();
+        assert!(std::sync::Arc::ptr_eq(&dragged.pixels, &shown.pixels));
+        let corners = |model: &ImageModel| -> Vec<([f32; 3], [f32; 2])> {
+            model.verts.iter().map(|v| (v.pos, v.uv)).collect()
+        };
+        assert_ne!(corners(&dragged), corners(&shown), "the cut follows the vertex");
+        let after = scene.images_arc();
+        assert!(!std::sync::Arc::ptr_eq(&before, &after), "a new list is uploaded");
+        assert_eq!(corners(&after[0]), corners(&dragged), "and it has the new cut");
+        // Back where it was, the cut is the one the picture was drawn with.
+        scene.apply_grip(handle, grip, GripApply::Absolute(home));
+        assert_eq!(corners(&scene.models.images[&handle]), corners(&shown));
     }
 }

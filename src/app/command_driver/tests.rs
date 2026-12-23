@@ -5438,6 +5438,18 @@ mod typed_point_picks_drawn_objects_tests {
     }
 
     #[test]
+    fn deleting_a_face_closes_the_solid_or_leaves_it_alone() {
+        let hole = ["BOX 0,0 10,10 5", "CYLINDER 5,5 2 8", "SUBTRACT 10,10,5 \"\" 7,5,8 \"\""];
+        let (volume, said) = volume_after(&hole);
+        assert!((volume - (500.0 - 20.0 * std::f64::consts::PI)).abs() < 1.0e-3, "{volume}: {said}");
+        let (volume, said) = volume_after(&[&hole[..], &["SOLIDEDIT F D 7,5,2 \"\""]].concat());
+        assert!((volume - 500.0).abs() < 1.0e-6, "{volume}: {said}");
+        let (volume, said) = volume_after(&["BOX 0,0 10,10 5", "SOLIDEDIT F D 5,5,5 \"\""]);
+        assert!((volume - 500.0).abs() < 1.0e-6, "{volume}: {said}");
+        assert!(said.contains("it was left unchanged"), "{said}");
+    }
+
+    #[test]
     fn a_miss_at_a_face_prompt_is_reported() {
         let (volume, said) = volume_after(&["BOX 0,0 10,10 5", "SOLIDEDIT F E 5,5,40"]);
         assert!((volume - 500.0).abs() < 1.0e-6);

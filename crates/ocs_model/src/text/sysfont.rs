@@ -1009,7 +1009,13 @@ const OF_ONE_WIDTH: &[&str] = &[
     "lucida console",
     "lucida sans typewriter",
     "monospac821 bt",
+    "ms gothic",
+    "nsimsun",
     "ocr a extended",
+    "simsun",
+    "宋体",
+    "新宋体",
+    "ｍｓ ゴシック",
 ];
 
 /// First desktop metric-twin candidate that `known` reports as available.

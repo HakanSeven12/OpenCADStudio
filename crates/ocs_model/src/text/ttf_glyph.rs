@@ -747,6 +747,12 @@ pub fn is_full_width(ch: char) -> bool {
     )
 }
 
+/// Whether `ch` fills a cell of a big font, as high as the text: a whole one, or
+/// half of it, as the half-width kana.
+pub fn is_in_cells(ch: char) -> bool {
+    is_full_width(ch) || matches!(ch, '\u{FF61}'..='\u{FF9F}')
+}
+
 /// The narrow signs a text sets in an East Asian typeface when its own font
 /// lacks them (measured).
 pub fn is_east_asian_sign(ch: char) -> bool {
@@ -1959,10 +1965,10 @@ fn fallback_cache() -> &'static Mutex<FallbackCache> {
 
 /// What the [`lenders`] have for `borrower`, in the weight and the slant of
 /// `family`, and the name of that face: no blank, which takes its room only, and
-/// for strokes no ideograph, which stands for one of a big font (see
-/// [`fallback_scale`]).
+/// for strokes neither an ideograph nor kana, which stand for those of a big font
+/// (see [`fallback_scale`]).
 fn lent(family: &str, ch: char, borrower: Borrower) -> Option<(String, Arc<Glyph>)> {
-    if is_blank(ch) || (is_full_width(ch) && !borrower.true_type) {
+    if is_blank(ch) || (is_in_cells(ch) && !borrower.true_type) {
         return None;
     }
     lenders(ch, borrower.beside)
@@ -2076,15 +2082,16 @@ pub fn is_menu_sign(ch: char) -> bool {
 /// The typeface that lends `ch` to a text whose font lacks it, installed or
 /// known by its letters. What Arial would lend comes from the one `in_force`, if
 /// it has it (measured). The first one that is installed passes on what none of
-/// the [`lenders`] has but another font does; `None` when there is no font for
-/// it, or when an ideograph is up to the font of this computer.
+/// the [`lenders`] has but another font does, and so does Arial where an
+/// ideograph is up to the font of this computer; `None` when there is no font for
+/// it.
 pub fn lender(
     ch: char,
     in_force: Option<&'static str>,
     beside: Option<&'static str>,
 ) -> Option<&'static str> {
     if is_full_width(ch) && !lends_ideographs() {
-        return None;
+        return fallback_glyph(ch, Borrower::strokes(beside)).map(|_| "Arial");
     }
     let lenders = lenders(ch, beside);
     let in_force = in_force.filter(|_| lenders[0] == "Arial");
@@ -2154,19 +2161,23 @@ fn fallback_scale(ch: char, borrower: Borrower) -> impl Fn(&ttf_parser::Face, u3
         .map(|lines| lines.ascent + lines.descent);
     move |face, index| match lines.map(|lines| lines / line_box(face).iter().sum::<f32>()) {
         _ if is_full_width(ch) && true_type => em_scale(face) * IDEOGRAPH,
-        _ if is_full_width(ch) => em_scale(face),
+        _ if is_in_cells(ch) && !true_type => em_scale(face),
         Some(scale) if scale.is_finite() => scale,
         _ => cap_scale(face, index),
     }
 }
 
 /// The glyph of a character TrueType `family` lacks: the one [`lent`] to it, else
-/// a [`stand_in`].
+/// a [`stand_in`], which leans in an italic.
 pub fn ttf_fallback_glyph(family: &str, ch: char) -> Option<Arc<Glyph>> {
     let borrower = Borrower::typeface(family);
-    match lent(family, ch, borrower) {
-        Some((_, glyph)) => Some(glyph),
-        None => stand_in(ch, borrower),
+    if let Some((_, glyph)) = lent(family, ch, borrower) {
+        return Some(glyph);
+    }
+    let glyph = stand_in(ch, borrower)?;
+    match sysfont::split_style(family) {
+        (.., true) => Some(Arc::new(leaning(&glyph))),
+        _ => Some(glyph),
     }
 }
 
@@ -2181,7 +2192,7 @@ pub fn ttf_fallback_source(family: &str, ch: char) -> Option<GlyphSource> {
         let lenders = lenders(ch, borrower.beside);
         return lenders.iter().find_map(|name| glyph_source(name, ch));
     }
-    searched_source(ch, borrower)
+    searched_source(ch, borrower).filter(|_| !sysfont::split_style(family).2)
 }
 
 /// Drop the cached fallback glyphs so the next lookup re-resolves. The web
@@ -2321,8 +2332,10 @@ mod fallback_tests {
 #[cfg(not(target_arch = "wasm32"))]
 fn build_fallback(ch: char, borrower: Borrower) -> Option<Glyph> {
     let (mut glyph, _) = pick_fallback(ch, borrower, false)?;
-    if borrower.true_type {
-        // It counts by its room, wherever its ink stands (measured).
+    // What none of the lenders has counts by its room, wherever its ink stands
+    // (measured). One that is not here may have it, and it goes by its ink there.
+    let lacks = |name: &&str| sysfont::has_family(name) && !draws(name, ch);
+    if borrower.true_type && lenders(ch, borrower.beside).iter().all(lacks) {
         glyph.extent = vec![[0.0; 2], [glyph.advance, 0.0]];
     }
     Some(glyph)
@@ -2344,7 +2357,14 @@ fn pick_fallback(
     let outline = |face: &ttf_parser::Face, index| {
         outline_char(face, index, ch, scale(face, index), with_source)
     };
-    outline_from_fallback_face(ch, outline).or_else(|| installed_family_glyph(ch, outline))
+    // One font for all of East Asia: the first that lists a bracket or a full stop
+    // of it may be one for another script, where it is narrower.
+    let is_east_asian = is_full_width(ch) || is_east_asian_sign(ch);
+    is_east_asian
+        .then(|| outline_from_fallback_face('中', outline))
+        .flatten()
+        .or_else(|| outline_from_fallback_face(ch, outline))
+        .or_else(|| installed_family_glyph(ch, outline))
 }
 
 /// Outline `ch` from a parsed face, in the 9-unit text space (`k` of them to a
@@ -2534,11 +2554,7 @@ fn build_fallback(ch: char, borrower: Borrower) -> Option<Glyph> {
     }
     let fill_tris = triangulate_contours(&fl.contours);
     Some(Glyph {
-        // As on the desktop, in TrueType text it counts by its room.
-        extent: match borrower.true_type {
-            true => vec![[0.0; 2], [advance, 0.0]],
-            false => fl.extent_points(),
-        },
+        extent: fl.extent_points(),
         strokes: fl.contours,
         advance,
         fill_tris,

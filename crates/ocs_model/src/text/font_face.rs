@@ -141,6 +141,13 @@ fn big_font_glyph(primary: &Face, big: &str, ch: char) -> Option<Arc<Glyph>> {
     shx::bigfont_glyph(big, ch)
 }
 
+/// Whether text in `font` shows `ch` in its strokes or in those of `unicode`.
+fn draws_in_strokes(font: &lff::Font, ch: char, borrower: Borrower) -> bool {
+    let in_a_typeface =
+        || font.leaves_to_typeface(ch) && ttf_glyph::fallback_glyph(ch, borrower).is_some();
+    font.drawn(ch).is_some() && !in_a_typeface()
+}
+
 /// Those in use, by the name of the font.
 fn fitted_faces() -> &'static Mutex<FxHashMap<String, Arc<Fitted>>> {
     static FACES: OnceLock<Mutex<FxHashMap<String, Arc<Fitted>>>> = OnceLock::new();
@@ -383,7 +390,8 @@ impl Face {
     /// lacks comes from the bundled `unicode` stroke font, so the text stays
     /// single-stroke lines (#3643), and only then from a system TrueType font
     /// chosen by cosmic-text (filled outline, so covers scripts no stroke font
-    /// provides). The TTF path mirrors this for its single-glyph lookups.
+    /// provides). An ideograph comes from the system first, for `unicode` holds
+    /// too few of them. The TTF path mirrors this for its single-glyph lookups.
     pub fn glyph(&self, ch: char) -> Option<GlyphRef<'_>> {
         self.glyph_beside(ch, None)
     }
@@ -394,8 +402,8 @@ impl Face {
         let borrower = Borrower::strokes(beside);
         match self {
             Face::Lff(f) => match f.drawn(ch) {
-                Some(g) => Some(GlyphRef::Borrowed(g)),
-                None => ttf_glyph::fallback_glyph(ch, borrower).map(GlyphRef::Owned),
+                Some(g) if draws_in_strokes(f, ch, borrower) => Some(GlyphRef::Borrowed(g)),
+                _ => ttf_glyph::fallback_glyph(ch, borrower).map(GlyphRef::Owned),
             },
             Face::Ttf { family, .. } => ttf_glyph::glyph(family, ch)
                 .or_else(|| ttf_glyph::ttf_fallback_glyph(family, ch))
@@ -485,9 +493,9 @@ impl Face {
     ) -> Option<ttf_glyph::GlyphSource> {
         let borrower = Borrower::strokes(beside);
         match self {
-            Face::Lff(f) => match f.drawn(ch) {
-                Some(_) => None,
-                None => ttf_glyph::fallback_source(ch, borrower),
+            Face::Lff(f) => match draws_in_strokes(f, ch, borrower) {
+                true => None,
+                false => ttf_glyph::fallback_source(ch, borrower),
             },
             Face::Ttf { family, .. } => match ttf_glyph::glyph(family, ch) {
                 Some(_) => ttf_glyph::glyph_source(family, ch),
@@ -533,7 +541,7 @@ impl Face {
     /// by a third of the height per character (#1470).
     pub fn spacing_after(&self, ch: char) -> f32 {
         match self {
-            Face::Lff(f) if f.drawn(ch).is_none() => 0.0,
+            Face::Lff(f) if !draws_in_strokes(f, ch, Borrower::strokes(None)) => 0.0,
             Face::WithBig { primary, big, .. } => {
                 if big_font_glyph(primary, big, ch).is_some() {
                     0.0
@@ -930,6 +938,43 @@ mod tests {
             Face::resolve("isocpeur"),
             Face::Lff(_) | Face::Ttf { .. }
         ));
+    }
+
+    /// The strokes hold `基` and not `础`: a text would come half in them and half
+    /// in a typeface. They draw where there is no typeface for it.
+    #[test]
+    fn ideographs_come_from_one_font() {
+        let romans = Face::resolve("romans.shx");
+        let strokes = lff::get_font("unicode");
+        assert!(strokes.glyph('基').is_some() && strokes.glyph('础').is_none());
+        let typeface = ttf_glyph::fallback_glyph('基', Borrower::strokes(None));
+        let drawn = romans.glyph('基').expect("strokes at least");
+        match &typeface {
+            Some(glyph) => assert_eq!(drawn.strokes, glyph.strokes),
+            None => assert_eq!(drawn.strokes, strokes.glyph('基').unwrap().strokes),
+        }
+        assert_eq!(romans.glyph_source('基').is_some(), typeface.is_some());
+        // Letters with marks stay strokes, and `unicode` draws what it has.
+        assert!(romans.glyph('Ş').unwrap().fill_tris.is_empty());
+        let own = Face::resolve("unicode").glyph('基').unwrap().strokes.clone();
+        assert_eq!(own, strokes.glyph('基').unwrap().strokes);
+    }
+
+    /// Text in a font of East Asia that is nowhere is as long as it was, and its
+    /// letters are as wide as one another where they were.
+    #[test]
+    fn a_typeface_of_east_asia_that_is_nowhere_keeps_its_widths() {
+        let em = 10.0 / 7.0 * 9.0;
+        for name in ["SimSun", "宋体"] {
+            let face = Face::stand_in(name);
+            assert!(face.stands_in_for(name) && face.is_typeface(), "{name}");
+            for ch in "Ai1".chars() {
+                assert!((room(&face, ch)[2] - em / 2.0).abs() < 1e-2, "{name} {ch}");
+            }
+            if face.glyph('图').is_some() {
+                assert!((room(&face, '图')[2] - em).abs() < 1e-2, "{name}");
+            }
+        }
     }
 
     #[test]

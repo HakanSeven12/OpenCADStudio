@@ -172,7 +172,7 @@ impl RunFormat {
     /// stand-in for an ideograph of a big font that is nowhere keeps the room it
     /// has in one, the drawing being laid out for it.
     fn borrows(&self, ch: char, lacks_big: bool) -> bool {
-        let big = lacks_big && self.kind != FontKind::TrueType && ttf_glyph::is_full_width(ch);
+        let big = lacks_big && self.kind != FontKind::TrueType && ttf_glyph::is_in_cells(ch);
         !big && !(ch.is_ascii() && self.has_ascii) && self.face.lacks(ch)
     }
 

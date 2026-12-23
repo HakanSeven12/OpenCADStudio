@@ -21,6 +21,7 @@ use std::sync::{Mutex, OnceLock};
 
 use crate::text::known_fonts::{self, KnownFont};
 use crate::text::signs::{Sign, Signs};
+use crate::text::ttf_glyph::{is_east_asian_sign, is_full_width};
 
 // ── Embedded fonts ─────────────────────────────────────────────────────────
 
@@ -490,9 +491,17 @@ impl Font {
     pub fn is_shx(&self) -> bool {
         self.shx.is_some() || !self.advances.is_empty()
     }
-    /// Whether text in it has to borrow `c`: no strokes draw it.
+    /// Whether a typeface draws `c` before the strokes of `unicode` do. Those
+    /// hold two thousand ideographs of many more, so that most Chinese texts would
+    /// come half in them and half in a typeface.
+    pub fn leaves_to_typeface(&self, c: char) -> bool {
+        self.glyph(c).is_none() && is_full_width(c)
+    }
+    /// Whether text in it has to borrow `c`: no strokes draw it, or it is an
+    /// ideograph or a sign of East Asia, which SHX fonts lack.
     pub fn lacks(&self, c: char) -> bool {
-        self.drawn(c).is_none()
+        let eastern = is_full_width(c) || is_east_asian_sign(c);
+        (self.glyph(c).is_none() && eastern) || self.drawn(c).is_none()
     }
     /// Give the characters of [`SHX_ADVANCE`] the advances they have there, which
     /// hold the letter spacing too.

@@ -249,7 +249,12 @@ impl AngularDimensionCommand {
             .place_entity(EntityType::Dimension(Box::new(dimension)));
         CmdResult::Edit(DocumentEdit::CommitDimension {
             entity,
-            association: DimensionAssociationInput::Explicit(self.source_refs.clone()),
+            // Vertex and sides given as points name no object themselves.
+            association: if self.source_refs.is_empty() {
+                DimensionAssociationInput::Infer(None)
+            } else {
+                DimensionAssociationInput::Explicit(self.source_refs.clone())
+            },
             preserve_base_style: false,
             continue_command: false,
         })

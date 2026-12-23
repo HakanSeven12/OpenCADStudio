@@ -2540,6 +2540,8 @@ macro_rules! pick_image_handle {
 
 const IMAGE_PICK_EXTENSIONS: &[&str] = &[
     "png", "jpg", "jpeg", "bmp", "tiff", "tif", "webp", "gif", "jp2",
+    #[cfg(not(target_arch = "wasm32"))]
+    "ecw",
 ];
 
 const EMBED_IMAGE_PICK_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "bmp", "tiff", "tif", "jp2"];

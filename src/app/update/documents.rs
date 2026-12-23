@@ -509,7 +509,7 @@ impl OpenCADStudio {
                 if matches!(
                     ext.as_str(),
                     "png" | "jpg" | "jpeg" | "bmp" | "tif" | "tiff" | "webp" | "gif" | "jp2"
-                ) {
+                ) || (cfg!(not(target_arch = "wasm32")) && ext == "ecw") {
                     return self.read_image_for_attach(path);
                 }
                 if !matches!(ext.as_str(), "dwg" | "dxf" | "bak" | "sv$")

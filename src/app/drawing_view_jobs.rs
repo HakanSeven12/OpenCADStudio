@@ -289,6 +289,11 @@ impl OpenCADStudio {
             if job.cancel.load(Ordering::Relaxed) {
                 continue;
             }
+            if matches!(job.purpose, Purpose::Auto { .. }) && self.placed_views(i).is_empty() {
+                // The views were erased or undone since: nothing is left to update.
+                self.tabs[i].drawing_views_update = None;
+                continue;
+            }
             if job.ready.is_none() {
                 job.ready = match job.feed.try_recv() {
                     Ok(outcome) => Some(outcome),

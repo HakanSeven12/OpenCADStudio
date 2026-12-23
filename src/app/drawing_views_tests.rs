@@ -1728,6 +1728,29 @@ fn a_model_edited_during_an_update_is_compared_again() {
 }
 
 #[test]
+fn an_update_ends_when_its_views_are_undone() {
+    let (mut app, i, solid) = app_at_the_window();
+    // The model changes in a step of its own, before the view.
+    let _ = app.on_layout_switch("Model".into());
+    change_the_model(&mut app, i, solid, 500.0);
+    let _ = app.on_layout_switch("Layout1".into());
+    let _ = app.dispatch_command("VIEWBASE");
+    let _ = app.feed_command(StepInput::Point(DVec3::new(80.0, 140.0, 0.0)));
+    let_the_jobs_end(&mut app);
+    let _ = app.apply_cmd_result(CmdResult::Cancel);
+    app.finish_pending_history(i);
+    app.tabs[i].drawing_views_seen = None;
+    let _ = app.on_layout_switch("Layout1".into());
+    let running = app.file_jobs.drawing_views[0].cancel_flag();
+    let _ = app.update(Message::History(crate::ui::messages::HistoryMsg::Undo));
+    assert!(views(&app).is_empty());
+    let _ = app.pump_drawing_views();
+    assert!(running.load(std::sync::atomic::Ordering::Relaxed));
+    assert!(app.file_jobs.drawing_views.is_empty());
+    assert!(app.tabs[i].drawing_views_update.is_none());
+}
+
+#[test]
 fn a_newer_update_replaces_the_one_that_runs() {
     let (mut app, i, solid) = app_at_the_window();
     let _ = app.dispatch_command("VIEWBASE");

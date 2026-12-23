@@ -1,6 +1,6 @@
 ---
 summary: Finds the ground and the classes (vegetation, building, noise) of an attached point cloud in the background, with progress and Cancel. The cloud can then be coloured by class and a surface made from its ground points only.
-related: POINTCLOUDSTYLIZE, SURFACEFROMPOINTCLOUD, POINTCLOUDATTACH, POINTCLOUDMANAGER
+related: POINTCLOUDSTYLIZE, SURFACEFROMPOINTCLOUD, STOCKPILEVOLUME, POINTCLOUDATTACH, POINTCLOUDMANAGER
 ---
 
 ## Usage
@@ -61,3 +61,4 @@ Lengths are in drawing units and take unit names and arithmetic.
 - Every point of the file is used, whatever crops or hidden scans the cloud shows.
 - Time and memory grow with the number of points. On a made-up drone cloud of 25 points per m², 10 million points took about 4 minutes and 1.4 GB of memory on a 16-thread computer.
 - No classifier is perfect: a hedge or a low wall can be partly called ground. Check the result coloured by class.
+- Measure stockpiles on the ground points with [`STOCKPILEVOLUME`](STOCKPILEVOLUME-Command) `POINTS=GROUND`.

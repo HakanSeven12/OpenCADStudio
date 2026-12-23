@@ -720,6 +720,7 @@ fn fit_planes(
 ///
 /// The part with the most points is the ground: on a site the ground covers
 /// most of the area, while a roof or a canopy is smaller.
+#[allow(clippy::too_many_arguments)]
 fn ground_candidates(
     points: &[Point],
     usable: &[usize],

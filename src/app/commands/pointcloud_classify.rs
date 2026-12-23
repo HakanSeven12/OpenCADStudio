@@ -165,9 +165,7 @@ impl OpenCADStudio {
             }
         };
         let doc = &self.tabs[i].scene.session.document;
-        let Some(cloud) = super::surfaces::cloud_points(doc).into_iter().find(|c| c.0 == handle) else {
-            return None;
-        };
+        let cloud = super::surfaces::cloud_points(doc).into_iter().find(|c| c.0 == handle)?;
         if cloud.2.is_empty() {
             self.command_line.push_error(&crate::tf!("{}: point cloud \"{}\" has no points that can be read.", NAME, cloud_name));
             return None;

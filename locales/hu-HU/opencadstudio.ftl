@@ -12221,6 +12221,46 @@ civil-cmd =
     .chgelev-why-locked = on a locked layer
     .chgelev-why-surface = a surface (use SURFACERAISE)
     .chgelev-why-unsupported = not a supported object
+    .stockpile-is-no-setting-stockpilevolume-list-sho = "__ocs_fmt_0__" is no setting: STOCKPILEVOLUME LIST shows them.
+    .stockpile-an-area-above-zero = an area above zero
+    .stockpile-a-level = a level
+    .stockpile-tonnes-per-cubic-metre-above-zero-or-o = tonnes per cubic metre above zero, or OFF
+    .stockpile-one-of = one of __ocs_fmt_0__
+    .stockpile-a-name = a name
+    .stockpile-select-one-point-cloud-with-the-drawn = select one point cloud, with the drawn toes and the cutting lines when wanted.
+    .stockpile-cancelled-nothing-drawn = __ocs_fmt_0__: cancelled, nothing drawn.
+    .stockpile-the-piles-of-point-cloud-are-being-mea = __ocs_fmt_0__: the piles of point cloud "__ocs_fmt_1__" are being measured (__ocs_fmt_2__%). STOCKPILEVOLUME CANCEL stops it.
+    .stockpile-not-typed-yet-type-them-as-stockpilevo = __ocs_fmt_0__: not typed yet: __ocs_fmt_1__. Type them as STOCKPILEVOLUME NAME=value …; STOCKPILEVOLUME LIST says what each one does.
+    .stockpile-base-plane-is-fitted-through-the-groun = __ocs_fmt_0__: BASE=PLANE is fitted through the ground at a drawn toe: type TOE=DRAWN and select the toes, or choose BASE=LEVEL or BASE=SURFACE.
+    .stockpile-toe-drawn-needs-the-closed-outlines-of = TOE=DRAWN needs the closed outlines of the toes selected with the point cloud.
+    .stockpile-points-ground-needs-the-classes-of-poi = POINTS=GROUND needs the classes of point cloud "__ocs_fmt_0__": run POINTCLOUDCLASSIFY first, or type POINTS=ALL.
+    .stockpile-point-cloud-has-no-points-to-measure = point cloud "__ocs_fmt_0__" has no points to measure.
+    .stockpile-selected-objects-are-neither-a-closed = __ocs_fmt_0__: __ocs_fmt_1__ selected objects are neither a closed outline nor a line, and are left out.
+    .stockpile-measuring-the-piles-of-point-cloud-poi = __ocs_fmt_0__: measuring the piles of point cloud "__ocs_fmt_1__" (__ocs_fmt_2__ points) in the background. STOCKPILEVOLUME CANCEL stops it.
+    .stockpile-measure-stockpiles = Measure stockpiles
+    .stockpile-point-cloud-no-pile-found = __ocs_fmt_0__: point cloud "__ocs_fmt_1__": no pile found.
+    .stockpile-t = , __ocs_fmt_0__ t
+    .stockpile-above-the-base-below-it-m3-toe-m2 = __ocs_fmt_0__: __ocs_fmt_1__ above the base, __ocs_fmt_2__ below it (m3), toe __ocs_fmt_3__ m2__ocs_fmt_4__.
+    .stockpile-drawn-toe-is-left-out = drawn toe __ocs_fmt_0__ is left out: __ocs_fmt_1__
+    .stockpile-is-not-measured = __ocs_fmt_0__ is not measured: __ocs_fmt_1__
+    .stockpile-line-cuts-no-pile-in-two = line __ocs_fmt_0__ cuts no pile in two.
+    .stockpile-line-cuts-a-pile-another-line-already = line __ocs_fmt_0__ cuts a pile another line already cuts; one line a pile.
+    .stockpile-toes-drawn-on-layer-one-undo-step = __ocs_fmt_0__: __ocs_fmt_1__ toes drawn on layer "__ocs_fmt_2__" (one undo step).
+    .stockpile-which-points-ground-classes-from-point = Which points: GROUND (classes from POINTCLOUDCLASSIFY) or ALL.
+    .stockpile-find-the-piles-or-drawn-the-closed-out = FIND the piles, or DRAWN: the closed outlines selected with the cloud.
+    .stockpile-the-base-a-flat-level-a-plane-fitted-t = The base: a flat LEVEL, a PLANE fitted through the ground at a drawn toe, or a SURFACE of the drawing.
+    .stockpile-the-level-of-a-flat-base = The level of a flat base.
+    .stockpile-the-name-of-the-surface-the-piles-stan = The name of the surface the piles stand on (an earlier survey of the bare yard).
+    .stockpile-how-high-above-the-base-the-ground-has = How high above the base the ground has to stand to be a pile.
+    .stockpile-the-smallest-plan-area-a-pile-may-have = The smallest plan area a pile may have.
+    .stockpile-how-far-above-the-base-the-ground-has = How far above the base the ground has to rise for the toe to be there.
+    .stockpile-points-of-a-pile-closer-than-this-belo = Points of a pile closer than this belong to the same pile.
+    .stockpile-the-cell-of-the-grid-the-points-are-fo = The cell of the grid the points are found in (about the point spacing).
+    .stockpile-how-far-around-the-toe-the-ground-is-t = How far around the toe the ground is taken into the pile's surface.
+    .stockpile-the-volume-overlay-of-the-two-surfaces = The volume: OVERLAY of the two surfaces, on a GRID, or AUTO (overlay, else grid).
+    .stockpile-the-step-of-the-grid-for-method-grid-o = The step of the grid for METHOD=GRID or AUTO.
+    .stockpile-the-bulk-density-in-tonnes-per-cubic-m = The bulk density in tonnes per cubic metre for the tonnes, or OFF.
+    .stockpile-the-text-report-s-file-a-csv-goes-next = The text report's file (a CSV goes next to it), or OFF.
     .pcclass-is-no-setting-pointcloudclassify-list-sh = "__ocs_fmt_0__" is no setting: POINTCLOUDCLASSIFY LIST shows them.
     .pcclass-needs-a-value = __ocs_fmt_0__ needs a value: __ocs_fmt_1__=…
     .pcclass-a-length-above-zero = a length above zero

@@ -424,6 +424,7 @@ impl OpenCADStudio {
                             xref_fade: self.ribbon.xref_fade,
                             autocomplete: self.prefs.autocomplete,
                             command_descriptions: self.prefs.command_descriptions,
+                            command_line_follow_active_tab: self.prefs.command_line_follow_active_tab,
                             command_line_opacity: self.command_line.opacity_percent(),
                             command_line_font: self.command_line.font_family().to_owned(),
                             command_line_font_size: self.command_line.font_size(),

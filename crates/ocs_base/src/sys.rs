@@ -826,6 +826,12 @@ impl FileDialog {
         Self(self.0.map(|dialog| dialog.set_title(title)))
     }
 
+    /// Keeps the dialog over `parent`, a tool window that stays above the main one.
+    #[cfg(target_os = "windows")]
+    pub fn set_parent(self, parent: &dyn iced::window::Window) -> Self {
+        Self(self.0.map(|dialog| dialog.set_parent(parent)))
+    }
+
     pub fn pick_file(self) -> impl std::future::Future<Output = Option<rfd::FileHandle>> {
         let picked = self.0.map(|dialog| dialog.pick_file());
         async move { picked?.await }

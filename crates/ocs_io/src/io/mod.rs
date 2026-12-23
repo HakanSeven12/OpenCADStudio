@@ -334,6 +334,25 @@ pub async fn pick_script_web() -> Option<(String, String)> {
     Some((name, String::from_utf8_lossy(&bytes).into_owned()))
 }
 
+/// Web LANDXMLIMPORT: pick the LandXML file through the browser and read its
+/// text, the stand-in for the typed path the native command reads with
+/// `std::fs::read_to_string`. `None` means the user cancelled.
+#[cfg(target_arch = "wasm32")]
+pub async fn pick_landxml_web() -> Option<(String, String)> {
+    let Some(handle) = crate::sys::file_dialog()
+        .set_title(crate::t!("LANDXMLIMPORT  path to the .xml file:").as_ref())
+        .add_filter("LandXML", &["xml", "XML"])
+        .add_filter(crate::t!("All Files").as_ref(), &["*"])
+        .pick_file()
+        .await
+    else {
+        return None;
+    };
+    let name = handle.file_name();
+    let bytes = handle.read().await;
+    Some((name, String::from_utf8_lossy(&bytes).into_owned()))
+}
+
 /// Web CENTERLTYPEFILE: pick the linetype (.lin/.dnl) file through the
 /// browser and read its text — the stand-in for the typed path the native
 /// command reads inside `set_centerline_setting`. `None` = cancelled.

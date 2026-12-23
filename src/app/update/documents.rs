@@ -374,6 +374,13 @@ impl OpenCADStudio {
                 self.finish_landxml_import(tab_id, generation, &path, result);
                 Task::none()
             }
+            FileImportMsg::LandXmlPicked(tab_id, generation, picked) => {
+                if let Some((name, xml)) = picked {
+                    let result = crate::app::commands::display::landxml_data(&xml);
+                    self.finish_landxml_import(tab_id, generation, &name, result);
+                }
+                Task::none()
+            }
             FileImportMsg::PictureImportFinished(
                 tab_id,
                 generation,

@@ -216,12 +216,14 @@ impl OpenCADStudio {
     /// LANDXMLIMPORT: reads and parses the file off the UI thread; the
     /// points and surfaces are placed when the read ends
     /// ([`Self::finish_landxml_import`]).
+    #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::app) fn read_landxml(&mut self, i: usize, path: &str) -> Task<Message> {
         self.read_landxml_with(i, path, read_landxml_file)
     }
 
     /// [`Self::read_landxml`] with the reader given, so a test can give one
     /// that panics.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::app) fn read_landxml_with(
         &mut self,
         i: usize,
@@ -361,12 +363,18 @@ impl OpenCADStudio {
 
 /// The LANDXMLIMPORT reader: the file's `<CgPoint>` survey points and TIN
 /// surfaces, or why the file cannot be read.
+#[cfg(not(target_arch = "wasm32"))]
 fn read_landxml_file(path: &str) -> Result<LandXmlData, String> {
     let xml = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    landxml_data(&xml)
+}
+
+/// What LANDXMLIMPORT places from the text of a LandXML file.
+pub(in crate::app) fn landxml_data(xml: &str) -> Result<LandXmlData, String> {
     Ok(LandXmlData {
-        points: parse_landxml_cgpoints(&xml),
-        surfaces: parse_landxml_surfaces(&xml)?,
-        alignments: landxml_alignments(&xml),
+        points: parse_landxml_cgpoints(xml),
+        surfaces: parse_landxml_surfaces(xml)?,
+        alignments: landxml_alignments(xml),
     })
 }
 
@@ -2205,8 +2213,39 @@ fn start_landxmlimport_args(app: &mut OpenCADStudio, command_text: &str, i: usiz
         );
         return Some(Task::none());
     }
+    // Web: nothing is behind a typed path; the file is picked in the browser.
+    #[cfg(target_arch = "wasm32")]
+    {
+        app.command_line.push_info(
+            crate::t!("The browser cannot open a typed path; pick the file instead.").as_ref(),
+        );
+        return Some(pick_landxml(app, i));
+    }
+    #[cfg(not(target_arch = "wasm32"))]
     Some(app.read_landxml(i, path))
 }
+
+/// Web LANDXMLIMPORT: the browser's file picker instead of a typed path.
+#[cfg(target_arch = "wasm32")]
+fn pick_landxml(app: &mut OpenCADStudio, i: usize) -> Task<Message> {
+    let tab_id = app.tabs[i].id;
+    let generation = app.tabs[i].document_generation;
+    Task::perform(crate::io::pick_landxml_web(), move |picked| {
+        Message::FileImport(FileImportMsg::LandXmlPicked(tab_id, generation, picked))
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn start_landxmlimport_web(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let picked = pick_landxml(app, i);
+    Some(Task::batch([picked, app.finish_dispatch(command_text)]))
+}
+
+#[cfg(target_arch = "wasm32")]
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["LANDXMLIMPORT"],
+    start_landxmlimport_web
+));
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "LANDXMLIMPORT ",
@@ -5319,6 +5358,8 @@ mod landxml_read_tests {
     }
 }
 
+// The web build picks the file instead (`start_landxmlimport_web`).
+#[cfg(not(target_arch = "wasm32"))]
 inventory::submit!(crate::command::CommandStart::new(
     &["LANDXMLIMPORT"],
     || Box::new(crate::command::FreeTextValuePromptCommand::new(

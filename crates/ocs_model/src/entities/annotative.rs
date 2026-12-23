@@ -196,6 +196,7 @@ pub fn place_attribute_for_annotation_scale(
         mtext.height *= ratio;
         if !context.enable_context || context.context.is_none() {
             mtext.rectangle_width *= ratio;
+            super::mtext_columns::scale_columns(&mut mtext.column_data, ratio);
         }
     }
     true

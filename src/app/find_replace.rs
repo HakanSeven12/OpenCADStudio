@@ -1238,16 +1238,9 @@ fn match_quads(
                 .into_iter()
                 .map(|b| (b.vis, b.local.map(f64::from)))
                 .collect();
-            let flip = if crate::entities::text_support::resolve_text_style(&m.style, doc)
-                .is_upside_down
-            {
-                std::f64::consts::PI
-            } else {
-                0.0
-            };
             to_quads(
                 [m.insertion_point.x, m.insertion_point.y],
-                m.rotation + flip,
+                m.rotation,
                 runs(&cells, &mtext_visible_text(&m.value)),
             )
         }
@@ -1258,9 +1251,9 @@ fn match_quads(
 /// A multiline text's characters in the order its layout counts them (a
 /// paragraph break, a tab and a stack's divider one each).
 fn mtext_visible_text(raw: &str) -> String {
-    use crate::entities::text_support::{adapt_mtext_paragraphs, MTextRunKind};
+    use crate::entities::text_support::{adapt_mtext_paragraphs, stack_characters, MTextRunKind};
     let mut out = String::new();
-    for (i, para) in adapt_mtext_paragraphs(raw, 1.0, false).iter().enumerate() {
+    for (i, para) in adapt_mtext_paragraphs(raw, 1.0, 1.0).iter().enumerate() {
         if i > 0 {
             out.push('\n');
         }
@@ -1271,14 +1264,8 @@ fn mtext_visible_text(raw: &str) -> String {
                 MTextRunKind::Stack {
                     numerator,
                     denominator,
-                    ..
-                } => {
-                    out.push_str(numerator);
-                    if !denominator.is_empty() {
-                        out.push('/');
-                        out.push_str(denominator);
-                    }
-                }
+                    kind,
+                } => out.push_str(&stack_characters(numerator, denominator, *kind)),
             }
         }
     }

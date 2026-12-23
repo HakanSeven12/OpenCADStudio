@@ -55,6 +55,14 @@ pub mod mesh;
 pub mod mesh_edit;
 pub mod mline;
 pub mod mtext;
+pub mod mtext_break;
+pub mod mtext_columns;
+pub mod mtext_line;
+pub mod mtext_run;
+pub mod mtext_source;
+mod mtext_tabs;
+#[cfg(test)]
+mod mtext_layout_tests;
 pub mod multileader;
 pub mod names;
 pub mod object;

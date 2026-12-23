@@ -105,8 +105,7 @@ fn field_run_corner_groups(
     ref_origin: [f64; 2],
 ) -> Option<Vec<[[f64; 2]; 4]>> {
     use crate::entities::text_support::{
-        mtext_visible_count, resolve_dxf_special_chars, resolve_text_style, text_char_cells,
-        GlyphBox,
+        mtext_visible_count, resolve_dxf_special_chars, text_char_cells, GlyphBox,
     };
     let handle = entity.common().handle;
     // Field lines as (origin, rotation, [left, baseline, right, height]) in
@@ -150,18 +149,13 @@ fn field_run_corner_groups(
         EntityType::MText(m) => {
             let spans = document::fields::field_spans(document, handle, &m.value)?;
             let cells = crate::entities::mtext::glyph_boxes(m, document);
-            let flip = if resolve_text_style(&m.style, document).is_upside_down {
-                std::f64::consts::PI
-            } else {
-                0.0
-            };
             from_cells(
                 &mut lines,
                 &cells,
                 &m.value,
                 &spans,
                 [m.insertion_point.x, m.insertion_point.y],
-                m.rotation + flip,
+                m.rotation,
             )?;
         }
         // A multi-line attribute is laid out like MTEXT.
@@ -184,13 +178,18 @@ fn field_run_corner_groups(
                 _ => return None,
             };
             let spans = document::fields::field_spans(document, handle, text)?;
-            // One laid-out line per `\P`-separated line, in order.
+            // One laid-out line per line of the value that shows anything, in
+            // order; the groups with no run are the lines along the letters.
+            let mut runs = stroke_groups.iter().filter_map(|g| Some((g, g.run.as_ref()?)));
             let mut start = 0;
-            for (line_text, group) in text.split("\\P").zip(stroke_groups) {
+            for line_text in text.split('\n') {
                 let range = start..start + line_text.len();
-                start = range.end + 2;
-                let run = group.run.as_ref()?;
-                let resolved = resolve_dxf_special_chars(line_text);
+                start = range.end + 1;
+                let resolved = resolve_dxf_special_chars(line_text.trim_end_matches('\r'));
+                if resolved.is_empty() {
+                    continue;
+                }
+                let (group, run) = runs.next()?;
                 let cells = text_char_cells(&run.font, &resolved, run.height, run.width_factor);
                 let char_at = |byte: usize| {
                     line_text
@@ -268,7 +267,7 @@ fn oriented_mtext_corner_groups(
     }
 
     let width = columns.width * annotation_scale;
-    let gutter = columns.gutter.max(0.0) * annotation_scale;
+    let gutter = columns.gutter * annotation_scale;
     let total_width = width * count as f64 + gutter * count.saturating_sub(1) as f64;
     let anchor = match text.attachment_point {
         document::entities::mtext::AttachmentPoint::TopCenter
@@ -318,6 +317,40 @@ fn oriented_mtext_corner_groups(
                 to_world(right, bottom),
                 to_world(right, top),
                 to_world(left, top),
+            ]
+        })
+        .collect()
+}
+
+/// How far around its text a frame without a fill stands, as the scale of a
+/// background; a fill takes its frame along at its own (measured).
+const FRAME_SCALE: f64 = 1.5;
+
+/// The corners of the boxes behind an MTEXT, `covered` by its background, `pad`
+/// larger all around.
+fn mtext_background_corners(
+    text: &document::MText,
+    covered: &[[f32; 4]],
+    rotation: f64,
+    pad: f64,
+    annotation_scale: f64,
+) -> Vec<[[f64; 2]; 4]> {
+    let (sin_r, cos_r) = rotation.sin_cos();
+    let corner = |x: f64, y: f64| {
+        [
+            text.insertion_point.x + x * cos_r - y * sin_r,
+            text.insertion_point.y + x * sin_r + y * cos_r,
+        ]
+    };
+    covered
+        .iter()
+        .map(|covered| covered.map(|side| f64::from(side) * annotation_scale))
+        .map(|[left, bottom, right, top]| {
+            [
+                corner(left - pad, bottom - pad),
+                corner(right + pad, bottom - pad),
+                corner(right + pad, top + pad),
+                corner(left - pad, top + pad),
             ]
         })
         .collect()
@@ -1355,11 +1388,7 @@ fn tessellate_wires(
             m.rectangle_height = m.rectangle_height.map(|h| h * k);
             m.extents_width *= k;
             m.extents_height *= k;
-            m.column_data.width *= k;
-            m.column_data.gutter *= k;
-            for h in &mut m.column_data.heights {
-                *h *= k;
-            }
+            crate::entities::mtext_columns::scale_columns(&mut m.column_data, k);
             rescaled = EntityType::MText(m);
             &rescaled
         }
@@ -1535,7 +1564,8 @@ fn tessellate_wires(
     // Zoom-adaptive circles scale their segment count from the current zoom level and radius.
     // Relative-PDSIZE points size their glyph from the current zoom so they
     // stay a roughly constant on-screen size; otherwise the header-driven path.
-    let convert_entity = || {
+    let mut covered = Vec::new();
+    let mut convert_entity = || {
         crate::entities::circle::relative_render(entity, document, world_per_pixel)
             .or_else(|| crate::entities::point::relative_render(entity, document, world_per_pixel))
             .or_else(|| crate::entities::light::relative_render(entity, document, world_per_pixel))
@@ -1543,6 +1573,12 @@ fn tessellate_wires(
                 EntityType::Text(text) => Some(crate::entities::text::to_render_at_scale(
                     text, document, anno_scale,
                 )),
+                EntityType::MText(text) => {
+                    let (drawn, background) =
+                        crate::entities::mtext::to_render_with_background(text, document);
+                    covered = background;
+                    Some(drawn)
+                }
                 _ => convert(entity, document),
             })
     };
@@ -1880,7 +1916,14 @@ fn tessellate_wires(
                                 .iter()
                                 .find_map(|group| group.run.as_ref().map(|run| run.rotation as f64))
                                 .unwrap_or(m.rotation);
-                            oriented_mtext_corner_groups(&sdf_verts, m, rotation, 0.0, anno)
+                            let drawn = crate::entities::mtext::with_drawn_columns(m, document);
+                            oriented_mtext_corner_groups(
+                                &sdf_verts,
+                                drawn.as_ref().unwrap_or(m),
+                                rotation,
+                                0.0,
+                                anno,
+                            )
                         }
                         EntityType::Text(t) => vec![oriented_text_corners(
                             &sdf_verts,
@@ -1930,7 +1973,7 @@ fn tessellate_wires(
                 // mask and frame must not be lost there.
                 let mtext_chrome = || {
                     let mut wires: Vec<WireModel> = Vec::new();
-                    // MTEXT background mask and frame follow the glyph bounds.
+                    // MTEXT background mask and frame follow the box of the text.
                     if text_aabb != WireModel::UNBOUNDED_AABB {
                         if let EntityType::MText(m) = entity {
                             // Bit 0 turns the fill on; bit 1 only says that
@@ -1946,10 +1989,15 @@ fn tessellate_wires(
                                     })
                                     .unwrap_or(m.rotation);
                                 let text_height = m.height * anno;
-                                let pad = (m.background_scale - 1.0).max(0.0) * text_height;
-                                let corner_groups = oriented_mtext_corner_groups(
-                                    &sdf_verts,
+                                let scale = if has_fill {
+                                    m.background_scale
+                                } else {
+                                    FRAME_SCALE
+                                };
+                                let pad = (scale - 1.0).max(0.0) * text_height;
+                                let corner_groups = mtext_background_corners(
                                     m,
+                                    &covered,
                                     text_rotation,
                                     pad,
                                     anno,

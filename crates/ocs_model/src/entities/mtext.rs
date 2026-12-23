@@ -1,12 +1,16 @@
-use document::entities::{AttachmentPoint, DrawingDirection, MText};
+use document::entities::{AttachmentPoint, DrawingDirection, MText, MTextColumnData};
+use document::xdata::XDataValue;
+use document::{Document, EntityType, Handle};
 
+use crate::entities::annotative::annotation_flag;
 use crate::entities::common::{
     edit_angle_prop as edit_angle, edit_prop as edit, num_prop as num_row, oriented_triangle_grip,
     ro_prop as ro, square_grip, triangle_grip,
 };
+use crate::entities::mtext_columns::{clamp_mtext_column_count, scale_columns, MTextColumns};
 use crate::entities::text_support::{
-    clamp_mtext_column_count, layout_mtext, resolve_text_style, GlyphBox, MTextColumns,
-    MTextRenderOpts, MTextVAnchor,
+    layout_mtext, resolve_dxf_special_chars, resolve_text_style, GlyphBox, MTextRenderOpts,
+    MTextVAnchor,
 };
 use crate::entities::traits::{Grippable, PropertyEditable, RenderConvertible, Transformable};
 use crate::entities::transform::EntityTransform;
@@ -14,20 +18,259 @@ use crate::display::render_entity::{RenderEntity, RenderObject};
 use crate::entities::object::{GripApply, GripDef, PropSection, PropValue, Property};
 use crate::display::wire_model::SnapHint;
 use crate::t;
+use crate::text::signs::spelled;
+
+/// Whether the text stands in one column, which is how an ordinary text may be
+/// stored: the column is its box, as wide as that.
+fn is_one_column(columns: &MTextColumnData) -> bool {
+    columns.column_type != 0 && columns.column_count <= 1
+}
+
+/// Whether the width of the box was changed and its only column left as it was,
+/// which other readers wrap the text at. A text that had annotation scales is
+/// not one of these: its box may keep another width by itself, and the lines go
+/// by the column (measured).
+pub fn is_column_left_behind(t: &MText) -> bool {
+    let (column, width) = (t.column_data.width, t.rectangle_width);
+    is_one_column(&t.column_data)
+        && (column - width).abs() > 1e-6 * column.abs().max(width.abs())
+        && annotation_flag(&t.common.extended_data).is_none()
+}
+
+/// The columns the text is laid out in, if any: they have a width.
+fn columns_in_use(t: &MText) -> Option<&MTextColumnData> {
+    let columns = &t.column_data;
+    let used = columns.column_type != 0 && columns.width > 0.0 && !is_column_left_behind(t);
+    used.then_some(columns)
+}
+
+/// The width the text is defined with.
+pub fn defined_width(t: &MText) -> f64 {
+    match columns_in_use(t) {
+        Some(column) if is_one_column(column) => column.width,
+        _ => t.rectangle_width.max(0.0),
+    }
+}
+
+/// Give the box of the text a width, and its column with it when it is one.
+/// Lines that do not wrap have no column.
+pub fn set_width(t: &mut MText, width: f64) {
+    t.rectangle_width = width;
+    if !is_one_column(&t.column_data) {
+        return;
+    }
+    if width > 0.0 {
+        t.column_data.width = width;
+    } else {
+        t.column_data = MTextColumnData::new();
+    }
+}
+
+/// Write the column of a text whose box was changed alone as the text is drawn:
+/// as wide as the box, and as high as it takes.
+pub fn take_column_along(t: &mut MText) {
+    set_width(t, t.rectangle_width);
+    t.column_data.heights.fill(0.0);
+}
+
+/// Give a text the columns of the one it was transformed from, at its size: the
+/// codec's transforms size the letters and the box alone.
+pub fn carry_columns(t: &mut MText, height: f64, columns: &MTextColumnData) {
+    t.column_data.clone_from(columns);
+    if height > 0.0 && t.height != height {
+        scale_columns(&mut t.column_data, t.height / height);
+    }
+}
+
+/// The blocks of the `ACAD` extended data that keep the columns of a text in the
+/// formats up to release 2013: how they are, and the texts that hold them from
+/// the second one on.
+const COLUMN_INFO: &str = "ACAD_MTEXT_COLUMN_INFO";
+const LINKED_COLUMNS: &str = "ACAD_MTEXT_COLUMNS";
+
+/// The values of one of these blocks of `t`, without its two ends.
+fn stored_block<'a>(t: &'a MText, name: &'static str) -> impl Iterator<Item = &'a XDataValue> {
+    let is = move |value: &XDataValue, end: &str| {
+        let parts = |s: &str| s.strip_prefix(name).and_then(|s| s.strip_prefix('_')) == Some(end);
+        matches!(value, XDataValue::String(s) if parts(s))
+    };
+    let records = t.common.extended_data.records().iter();
+    records
+        .filter(|record| record.application_name == "ACAD")
+        .flat_map(|record| &record.values)
+        .skip_while(move |value| !is(value, "BEGIN"))
+        .skip(1)
+        .take_while(move |value| !is(value, "END"))
+}
+
+/// The texts that hold the further columns of `t`: up to release 2013 each
+/// column is stored as a text of its own, and the first one names the others. A
+/// column without one is null.
+fn linked_columns(t: &MText) -> impl Iterator<Item = Handle> + '_ {
+    stored_block(t, LINKED_COLUMNS).filter_map(|value| match value {
+        XDataValue::Handle(handle) => Some(*handle),
+        _ => None,
+    })
+}
+
+/// Each of the [`linked_columns`] stands in its place as wide as its column, and
+/// repeats the columns of the whole, which its own lines do not flow through:
+/// it is read as the ordinary text it is. Run when a drawing is opened; one that
+/// is left alone is still saved as it came.
+pub fn settle_linked_columns(document: &mut Document) {
+    let mut linked: Vec<Handle> = Vec::new();
+    for entity in document.entities() {
+        let EntityType::MText(t) = entity else {
+            continue;
+        };
+        let first = linked.len();
+        linked.extend(linked_columns(t));
+        if linked.len() > first {
+            linked.push(t.common.handle);
+        }
+    }
+    for handle in linked {
+        let Some(EntityType::MText(t)) = document.get_entity(handle) else {
+            continue;
+        };
+        let record = t.common.raw_record.clone();
+        if let Some(EntityType::MText(t)) = document.get_entity_mut(handle) {
+            t.column_data = MTextColumnData::new();
+            t.common.raw_record = record;
+        }
+    }
+}
+
+/// Whether the texts that hold the columns of `first` still stand as they were
+/// stored, one step apart, so that they make its columns when they are read.
+fn still_make_columns(first: &MText, document: &Document) -> bool {
+    let info: Vec<_> = stored_block(first, COLUMN_INFO).collect();
+    let stored = |code: i16| {
+        info.windows(2).find_map(|pair| match pair {
+            [XDataValue::Integer16(c), XDataValue::Real(v)] if *c == code => Some(*v),
+            _ => None,
+        })
+    };
+    let (Some(width), Some(gutter)) = (stored(48), stored(49)) else {
+        return false;
+    };
+    let is_one_more = |(i, handle): (usize, Handle)| {
+        if handle.is_null() {
+            return true;
+        }
+        let Some(EntityType::MText(t)) = document.get_entity(handle) else {
+            return false;
+        };
+        let by = (width + gutter) * (i + 1) as f64;
+        let (from, to) = (first.insertion_point, t.insertion_point);
+        let slack = 1e-6 * by.abs() + 1e-9 * (from.length() + to.length());
+        ((to - from).length() - by.abs()).abs() <= slack
+            && t.column_data.column_type == 0
+            && (t.height, t.rotation) == (first.height, first.rotation)
+            && t.rectangle_width == first.rectangle_width
+            && t.attachment_point == first.attachment_point
+    };
+    first.column_data.column_type == 0 && linked_columns(first).enumerate().all(is_one_more)
+}
+
+/// Take the columns that the extended data of a text keeps for the older
+/// formats out of it where they no longer hold: the writer puts those the text
+/// has now in their place. The texts that make the columns of another one stay
+/// as they were stored until one of them is copied alone, moved, resized or
+/// erased; then each is an ordinary text for every reader, as it is here. A text
+/// left as its file had it is not touched. Run before a drawing is saved.
+pub fn drop_stale_columns(document: &mut Document) {
+    let has_block = |t: &MText| {
+        [COLUMN_INFO, LINKED_COLUMNS].iter().any(|name| stored_block(t, name).next().is_some())
+    };
+    let texts = || {
+        document.entities().filter_map(|entity| match entity {
+            EntityType::MText(t) if has_block(t) => Some(&**t),
+            _ => None,
+        })
+    };
+    let mut linked = rustc_hash::FxHashSet::default();
+    for first in texts().filter(|t| linked_columns(t).next().is_some()) {
+        let others = || linked_columns(first).filter(|handle| !handle.is_null());
+        if others().all(|handle| !linked.contains(&handle)) && still_make_columns(first, document) {
+            linked.extend(others());
+            linked.insert(first.common.handle);
+        }
+    }
+    let holds = |t: &MText| {
+        linked.contains(&t.common.handle)
+            || t.column_data.column_type != 0 && t.common.raw_record.is_some()
+    };
+    let stale: Vec<Handle> = texts().filter(|t| !holds(t)).map(|t| t.common.handle).collect();
+    let acad = document.app_ids.get("ACAD").map(|app| app.handle.value());
+    for handle in stale {
+        if let Some(EntityType::MText(t)) = document.get_entity_mut(handle) {
+            for name in [COLUMN_INFO, LINKED_COLUMNS] {
+                drop_block(t, name);
+            }
+            // The bytes it was read from would be written instead.
+            let read = &mut t.common.extended_data.raw_dwg_eed;
+            read.retain(|(app, _)| Some(*app) != acad);
+        }
+    }
+}
+
+fn drop_block(t: &mut MText, name: &'static str) {
+    let held = stored_block(t, name).count();
+    let begin = format!("{name}_BEGIN");
+    let opens = |value: &XDataValue| matches!(value, XDataValue::String(s) if *s == begin);
+    let Some(mut record) = t.common.extended_data.remove_record("ACAD") else {
+        return;
+    };
+    if let Some(at) = record.values.iter().position(opens) {
+        let end = (at + held + 2).min(record.values.len());
+        record.values.drain(at..end);
+    }
+    if !record.values.is_empty() {
+        t.common.extended_data.add_record(record);
+    }
+}
+
+/// The width of the box the text is drawn in when it takes `columns`.
+pub fn box_width(t: &MText, columns: usize) -> f64 {
+    match columns_in_use(t) {
+        Some(c) => c.width * columns as f64 + c.gutter * columns.saturating_sub(1) as f64,
+        None => t.rectangle_width.max(0.0),
+    }
+}
+
+/// `t` holding as many dynamic columns as its text takes: the count it is
+/// stored with only remembers how many they were. `None` when it is right.
+pub fn with_drawn_columns(t: &MText, document: &document::Document) -> Option<MText> {
+    columns_in_use(t).filter(|columns| columns.column_type == 2)?;
+    settled(t, layout_of(t, document, false).columns)
+}
+
+fn settled(t: &MText, columns: usize) -> Option<MText> {
+    let stored = columns_in_use(t)?;
+    let columns = columns as i32;
+    if stored.column_type != 2 || clamp_mtext_column_count(stored.column_count) == columns {
+        return None;
+    }
+    let mut settled = t.clone();
+    if columns == 1 {
+        settled.rectangle_width = stored.width;
+    }
+    settled.column_data.column_count = columns;
+    Some(settled)
+}
 
 /// The entity's `column_data` as the layout's column description.
 ///
 /// `column_type` 0 means the MTEXT never opted into columns, so ignore whatever
-/// stale width/count sit alongside it. Static (1) and dynamic (2) both flow at
-/// the `\N` breaks in the value; the difference between them is how a *full*
-/// column spills into the next, which the layout does not model.
+/// stale width/count sit alongside it.
 fn columns_of(t: &MText) -> MTextColumns {
-    let c = &t.column_data;
-    if c.column_type == 0 {
+    let Some(c) = columns_in_use(t) else {
         return MTextColumns::default();
-    }
+    };
     let count = clamp_mtext_column_count(c.column_count) as usize;
     MTextColumns {
+        dynamic: c.column_type == 2,
         count,
         width: c.width as f32,
         gutter: c.gutter as f32,
@@ -114,9 +357,8 @@ thread_local! {
 }
 
 /// Runs `f` with MTEXT drawn from the layout [`glyph_boxes`] gives the caret:
-/// blank first and last lines keep their place, where a finished drawing drops
-/// them. Without it a middle or bottom aligned text stays put when Enter opens
-/// a line below it, and the caret of that line lands on the text.
+/// the blanks a column of vertical text ends with keep their cells, where a
+/// finished drawing drops them.
 pub fn laid_out_for_editor<R>(f: impl FnOnce() -> R) -> R {
     struct Restore(bool);
     impl Drop for Restore {
@@ -178,11 +420,6 @@ pub fn layout_of(
         | AttachmentPoint::BottomCenter
         | AttachmentPoint::BottomRight => MTextVAnchor::Bottom,
     };
-    let rotation = if resolved_style.is_upside_down {
-        t.rotation as f32 + std::f32::consts::PI
-    } else {
-        t.rotation as f32
-    };
     // A field shows its stored value: fields update on their evaluation
     // events (open, save, plot, regen, UPDATEFIELD), never on a redraw.
     let display = display_text(t, document);
@@ -196,7 +433,7 @@ pub fn layout_of(
         ],
         height: t.height as f32,
         rect_w: t.rectangle_width as f32,
-        rotation,
+        rotation: t.rotation as f32,
         style: &resolved_style,
         attach_h_anchor,
         v_anchor,
@@ -216,6 +453,14 @@ pub fn layout_of(
 }
 
 fn to_render(t: &MText, document: &document::Document) -> RenderEntity {
+    to_render_with_background(t, document).0
+}
+
+/// The text as it is drawn, and the boxes its background covers.
+pub fn to_render_with_background(
+    t: &MText,
+    document: &document::Document,
+) -> (RenderEntity, Vec<[f32; 4]>) {
     let resolved_style = resolve_text_style(&t.style, document);
     let attach_h_anchor: f32 = match t.attachment_point {
         AttachmentPoint::TopCenter
@@ -237,11 +482,6 @@ fn to_render(t: &MText, document: &document::Document) -> RenderEntity {
         | AttachmentPoint::BottomCenter
         | AttachmentPoint::BottomRight => MTextVAnchor::Bottom,
     };
-    let rotation = if resolved_style.is_upside_down {
-        t.rotation as f32 + std::f32::consts::PI
-    } else {
-        t.rotation as f32
-    };
     // A field shows its stored value: fields update on their evaluation
     // events (open, save, plot, regen, UPDATEFIELD), never on a redraw.
     let display = display_text(t, document);
@@ -255,7 +495,7 @@ fn to_render(t: &MText, document: &document::Document) -> RenderEntity {
         ],
         height: t.height as f32,
         rect_w: t.rectangle_width as f32,
-        rotation,
+        rotation: t.rotation as f32,
         style: &resolved_style,
         attach_h_anchor,
         v_anchor,
@@ -277,14 +517,15 @@ fn to_render(t: &MText, document: &document::Document) -> RenderEntity {
         t.insertion_point.y,
         t.insertion_point.z,
     );
-    RenderEntity {
+    let drawn = RenderEntity {
         pick_tris: Vec::new(),
         object: RenderObject::Text(layout.strokes),
         snap_pts: vec![(insertion, SnapHint::Insertion)],
         tangent_geoms: vec![],
         key_vertices: vec![],
         fill_tris: vec![],
-    }
+    };
+    (drawn, layout.background)
 }
 
 /// EXPLODE: one single-line TEXT per laid-out run, at the run's own baseline
@@ -303,7 +544,7 @@ pub fn explode_mtext(t: &MText, document: &document::Document) -> Vec<document::
                 return None;
             }
             let mut text = document::entities::Text::with_value(
-                run.text,
+                spelled(&resolve_dxf_special_chars(&run.text)),
                 document::types::Vector3::new(
                     stroke.origin[0],
                     stroke.origin[1],
@@ -377,14 +618,8 @@ fn grips(t: &MText) -> Vec<GripDef> {
     );
     let (dir, k) = width_grip_axis(t);
     let column_count = clamp_mtext_column_count(t.column_data.column_count);
-    let columns_active =
-        t.column_data.column_type != 0 && column_count > 1 && t.column_data.width > 0.0;
-    let block_width = if columns_active {
-        t.column_data.width * column_count as f64 + t.column_data.gutter * (column_count - 1) as f64
-    } else {
-        t.rectangle_width.max(0.0)
-    };
-    let width_grip = p + dir * (k * block_width);
+    let columns_active = column_count > 1 && columns_in_use(t).is_some();
+    let width_grip = p + dir * (k * box_width(t, column_count as usize));
     let mut result = vec![
         square_grip(0, p),
         oriented_triangle_grip(1, width_grip, dir * k.signum()),
@@ -399,9 +634,9 @@ fn grips(t: &MText) -> Vec<GripDef> {
         let down = glam::DVec3::new(sin, -cos, 0.0);
         let (_, vertical) = attach_anchors(t);
         let factor: f64 = match vertical {
-            MTextVAnchor::Top | MTextVAnchor::MiddleOfTopLine | MTextVAnchor::BottomOfTopLine => {
-                1.0
-            }
+            MTextVAnchor::Top
+                | MTextVAnchor::MiddleOfTopLine
+                | MTextVAnchor::BottomOfTopLine => 1.0,
             MTextVAnchor::Middle => 0.5,
             MTextVAnchor::Bottom | MTextVAnchor::MiddleOfBottomLine => -1.0,
         };
@@ -435,7 +670,9 @@ pub fn grips_on_drawn_box(t: &MText, document: &document::Document) -> Option<Ve
         .max(0.0);
     let no_width = defined_width <= 0.0 && plain;
     let no_height = defined_height <= 0.0;
-    let [min_x, min_y, max_x, max_y] = layout_of(t, document, false).local_bounds;
+    let layout = layout_of(t, document, false);
+    let settled = settled(t, layout.columns);
+    let [min_x, min_y, max_x, max_y] = layout.local_bounds;
     if min_x > max_x || min_y > max_y {
         return None;
     }
@@ -445,9 +682,9 @@ pub fn grips_on_drawn_box(t: &MText, document: &document::Document) -> Option<Ve
     let grow_width = no_width || (plain && drawn_width > defined_width + SLACK);
     let grow_height = no_height || (plain && drawn_height > defined_height + SLACK);
     if !grow_width && !grow_height {
-        return None;
+        return settled.as_ref().map(grips);
     }
-    let mut drawn = t.clone();
+    let mut drawn = settled.unwrap_or_else(|| t.clone());
     if grow_width {
         drawn.rectangle_width = drawn_width;
     }
@@ -457,7 +694,7 @@ pub fn grips_on_drawn_box(t: &MText, document: &document::Document) -> Option<Ve
     Some(grips(&drawn))
 }
 
-fn columns_str(c: &document::entities::MTextColumnData) -> &'static str {
+fn columns_str(c: &MTextColumnData) -> &'static str {
     match c.column_type {
         1 => "Static",
         2 => "Dynamic",
@@ -589,7 +826,7 @@ fn properties(t: &MText, text_style_names: &[String]) -> Vec<PropSection> {
                 num_row(
                     t!("Defined width").as_ref(),
                     "rect_w",
-                    t.rectangle_width,
+                    defined_width(t),
                     width_editable,
                 ),
                 num_row(
@@ -745,7 +982,7 @@ fn apply_geom_prop(t: &mut MText, field: &str, value: &str) {
         "ins_z" => t.insertion_point.z = v,
         "height" if v > 0.0 => t.height = v,
         "rect_h" if v >= 0.0 => t.rectangle_height = (v > 0.0).then_some(v),
-        "rect_w" if v >= 0.0 => t.rectangle_width = v,
+        "rect_w" if v >= 0.0 => set_width(t, v),
         "rotation" => t.rotation = v.to_radians(),
         "line_spacing" if (0.25..=4.0).contains(&v) => t.line_spacing_factor = v,
         // Editing the absolute distance back-solves the line-spacing factor so
@@ -791,7 +1028,7 @@ fn apply_grip(t: &mut MText, grip_id: usize, apply: GripApply) {
                 t.column_data.width =
                     ((width - t.column_data.gutter * gaps) / column_count as f64).max(0.01);
             } else {
-                t.rectangle_width = width;
+                set_width(t, width);
             }
         }
         (2, GripApply::Absolute(p)) => {
@@ -833,6 +1070,7 @@ fn apply_grip(t: &mut MText, grip_id: usize, apply: GripApply) {
 }
 
 fn apply_transform(t: &mut MText, tr: &EntityTransform) {
+    let (height, columns) = (t.height, t.column_data.clone());
     crate::entities::transform::apply_standard_entity_transform(t, tr, |entity, p1, p2| {
         crate::entities::transform::reflect_xy_point(
             &mut entity.insertion_point.x,
@@ -845,6 +1083,7 @@ fn apply_transform(t: &mut MText, tr: &EntityTransform) {
         let line_angle = dy.atan2(dx);
         entity.rotation = 2.0 * line_angle - entity.rotation;
     });
+    carry_columns(t, height, &columns);
 }
 
 impl RenderConvertible for MText {
@@ -952,6 +1191,29 @@ impl crate::entities::traits::TextContent for document::entities::MText {
 }
 
 #[cfg(test)]
+mod explode_tests {
+    use super::*;
+
+    /// A word comes apart as the TEXT that shows the same characters, though a
+    /// TEXT reads more percent signs than a paragraph and no backslash codes.
+    #[test]
+    fn an_exploded_word_shows_the_same_characters() {
+        let mut t = MText::new();
+        t.height = 2.5;
+        t.value = r"50% %%c20 %%uA \{B\\L\}".into();
+        let words = explode_mtext(&t, &document::Document::new());
+        let values: Vec<_> = words
+            .iter()
+            .map(|word| match word {
+                document::EntityType::Text(text) => text.value.as_str(),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(values, ["50%", "%%c20", "%%%%%%uA", r"{B\L}"]);
+    }
+}
+
+#[cfg(test)]
 mod inline_bylayer_tests {
     use super::*;
     use crate::entities::text_support::{resolve_inline_color, InlineColor};
@@ -991,6 +1253,33 @@ mod inline_bylayer_tests {
                 .any(|(text, c)| text.contains("TITLE") && c.is_none()),
             "{runs:?}"
         );
+    }
+}
+
+#[cfg(test)]
+mod style_flag_tests {
+    use super::*;
+
+    /// A backward or upside down style turns a TEXT, never a paragraph.
+    #[test]
+    fn a_paragraph_reads_the_same_in_a_mirrored_style() {
+        let drawn = |document: &document::Document| {
+            let mut t = MText::with_value("AB\\PC", document::types::Vector3::new(4.0, 2.0, 0.0));
+            t.height = 2.5;
+            let RenderObject::Text(strokes) = to_render(&t, document).object else {
+                panic!("MTEXT renders as text")
+            };
+            strokes
+                .into_iter()
+                .map(|s| (s.origin, s.strokes))
+                .collect::<Vec<_>>()
+        };
+        let plain = drawn(&document::Document::new());
+        let mut turned = document::Document::new();
+        let style = turned.text_styles.get_mut("Standard").expect("Standard");
+        (style.flags.backward, style.flags.upside_down) = (true, true);
+        assert!(!plain.is_empty());
+        assert_eq!(drawn(&turned), plain);
     }
 }
 
@@ -1047,5 +1336,100 @@ mod column_gutter_tests {
         t.rectangle_width = 3.0;
         apply_geom_prop(&mut t, "columns", "Static");
         assert!((t.column_data.gutter - 0.25).abs() < 1e-9, "{}", t.column_data.gutter);
+    }
+}
+
+#[cfg(test)]
+mod column_tests {
+    use super::*;
+
+    /// A text in one column 20 wide and as high as two of its lines.
+    fn text(value: &str) -> MText {
+        let mut t = MText::with_value(value, document::types::Vector3::new(0.0, 0.0, 0.0));
+        t.height = 1.0;
+        t.attachment_point = AttachmentPoint::TopLeft;
+        t.rectangle_width = 20.0;
+        t.column_data.column_type = 2;
+        t.column_data.column_count = 1;
+        t.column_data.width = 20.0;
+        t.column_data.gutter = 5.0;
+        t.column_data.heights = vec![3.5];
+        t
+    }
+
+    fn width_grip(grips: &[GripDef]) -> f64 {
+        grips.iter().find(|grip| grip.id == 1).unwrap().world.x
+    }
+
+    #[test]
+    fn a_scaled_text_scales_its_columns() {
+        let mut t = text("AB");
+        let double = EntityTransform::Scale {
+            center: glam::DVec3::ZERO,
+            factor: 2.0,
+        };
+        apply_transform(&mut t, &double);
+        let c = &t.column_data;
+        assert_eq!((t.rectangle_width, c.width, c.gutter), (40.0, 40.0, 10.0));
+        assert_eq!(c.heights, [7.0]);
+    }
+
+    #[test]
+    fn a_text_in_one_column_keeps_it_as_wide_as_its_box() {
+        let mut t = text("AB");
+        let at = GripApply::Absolute(glam::DVec3::new(12.0, 0.0, 0.0));
+        apply_grip(&mut t, 1, at);
+        assert_eq!((t.rectangle_width, t.column_data.width), (12.0, 12.0));
+        apply_geom_prop(&mut t, "rect_w", "15");
+        assert_eq!((t.rectangle_width, t.column_data.width), (15.0, 15.0));
+    }
+
+    /// Lines go by the column, whatever the box of a text that had annotation
+    /// scales says; in any other text the box was changed alone.
+    #[test]
+    fn a_column_and_a_box_of_two_widths() {
+        let document = document::Document::new();
+        let mut t = text("A B");
+        t.rectangle_width = 1.0;
+        let lines = |t: &MText| layout_of(t, &document, false).line_count;
+        assert_eq!((defined_width(&t), box_width(&t, 1), lines(&t)), (1.0, 1.0, 2));
+
+        let mut scaled = t.clone();
+        let mut record = document::xdata::ExtendedDataRecord::new("AcadAnnotative");
+        record.values.push(document::xdata::XDataValue::Integer16(0));
+        scaled.common.extended_data.add_record(record);
+        assert_eq!((defined_width(&scaled), box_width(&scaled, 1), lines(&scaled)), (20.0, 20.0, 1));
+
+        take_column_along(&mut t);
+        assert_eq!((t.column_data.width, t.column_data.heights[0]), (1.0, 0.0));
+        assert!(!is_column_left_behind(&t));
+        set_width(&mut t, 0.0);
+        assert_eq!((t.column_data.column_type, lines(&t)), (0, 1));
+    }
+
+    #[test]
+    fn the_grips_stand_on_the_columns_the_text_takes() {
+        let document = document::Document::new();
+        let grips = |t: &MText| grips_on_drawn_box(t, &document).unwrap_or_else(|| super::grips(t));
+        assert_eq!(width_grip(&grips(&text("A\\PB"))), 20.0);
+
+        let full = text("A\\PB\\PC");
+        assert_eq!(width_grip(&grips(&full)), 45.0);
+        // Dragged there, each of the two columns gives half.
+        let mut drawn = with_drawn_columns(&full, &document).expect("it takes a second column");
+        let at = GripApply::Absolute(glam::DVec3::new(35.0, 0.0, 0.0));
+        apply_grip(&mut drawn, 1, at);
+        assert_eq!(drawn.column_data.width, 15.0);
+        assert_eq!(width_grip(&grips(&drawn)), 35.0);
+
+        // Stored in two columns of which it fills one, it has that one's width.
+        let mut short = text("A");
+        short.column_data.column_count = 2;
+        short.rectangle_width = 45.0;
+        assert_eq!(width_grip(&grips(&short)), 20.0);
+        // Columns without a width are none: the text keeps its box.
+        short.column_data.width = 0.0;
+        assert_eq!(width_grip(&grips(&short)), 45.0);
+        assert!(with_drawn_columns(&short, &document).is_none());
     }
 }

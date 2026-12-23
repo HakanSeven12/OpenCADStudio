@@ -500,6 +500,7 @@ fn a_selection_band_covers_descenders_without_reaching_the_next_line() {
         xmax: vis as f32 + 1.0,
         ymin: y,
         ymax: y + 2.0,
+        baseline: y,
         is_rtl: false,
         local: [0.0; 4],
     };

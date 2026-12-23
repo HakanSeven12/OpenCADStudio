@@ -415,6 +415,7 @@ async fn parse_web_document(name: &str, bytes: &[u8]) -> Result<Document, String
     fix_empty_layout_viewport_lists(&mut doc);
     fix_double_placed_dimension_pictures(&mut doc);
     crate::entities::table::restore_table_text_heights(&mut doc);
+    crate::entities::mtext::settle_linked_columns(&mut doc);
     fix_current_style_names(&mut doc);
     Ok(doc)
 }
@@ -515,6 +516,7 @@ pub fn load_bytes(name: &str, bytes: Vec<u8>) -> Result<Document, String> {
             fix_empty_layout_viewport_lists(&mut doc);
             fix_double_placed_dimension_pictures(&mut doc);
             crate::entities::table::restore_table_text_heights(&mut doc);
+            crate::entities::mtext::settle_linked_columns(&mut doc);
             fix_current_style_names(&mut doc);
             crate::entities::field::local_header_dates(&mut doc);
             Ok(doc)
@@ -529,6 +531,7 @@ pub fn load_bytes(name: &str, bytes: Vec<u8>) -> Result<Document, String> {
             fix_viewport_status_flags(&mut doc);
             fix_double_placed_dimension_pictures(&mut doc);
             crate::entities::table::restore_table_text_heights(&mut doc);
+            crate::entities::mtext::settle_linked_columns(&mut doc);
             fix_current_style_names(&mut doc);
             crate::entities::field::local_header_dates(&mut doc);
             Ok(doc)
@@ -888,6 +891,7 @@ pub fn finalize_loaded_outcome(
     fix_empty_layout_viewport_lists(doc);
     fix_double_placed_dimension_pictures(doc);
     crate::entities::table::restore_table_text_heights(doc);
+    crate::entities::mtext::settle_linked_columns(doc);
     fix_current_style_names(doc);
     crate::entities::field::local_header_dates(doc);
     resolve_raster_image_paths(doc, path.parent());
@@ -2584,6 +2588,7 @@ where
     crate::entities::dimension::bake_dimension_blocks(&mut doc);
     place_dimension_pictures_in_ocs(&mut doc);
     let dimensions_ms = dimensions_started.elapsed().as_secs_f64() * 1000.0;
+    sync_text_columns(&mut doc);
     fill_justified_insertions(&mut doc);
     let temp_path = save_temp_path(path);
     let ext = temp_path
@@ -3139,6 +3144,7 @@ pub fn prepare_document_for_save(mut doc: Document, version: document::DxfVersio
         }
     }
     let attributes_ms = crate::perf::elapsed_ms(attributes_started);
+    sync_text_columns(&mut doc);
     fill_justified_insertions(&mut doc);
     if perf {
         crate::perf_record!(
@@ -3189,6 +3195,70 @@ fn list_layout_viewports(doc: &mut Document) {
             layout.viewports.extend(unlisted);
         }
     }
+}
+
+/// The columns of a text changed here are written the way it is drawn. A text
+/// in one column, which is how an ordinary one may be stored, is wrapped at
+/// that column by other readers: one whose box alone was changed (by a script,
+/// say) takes its column along, and so does that of an attribute of several
+/// lines. Columns of their own heights are counted by those heights, so that
+/// none goes out without one; 0 sets no limit. A text left as a DWG file had it
+/// goes out as it came.
+fn sync_text_columns(doc: &mut Document) {
+    use crate::entities::mtext::{drop_stale_columns, is_column_left_behind, take_column_along};
+    use crate::entities::text_support::clamp_mtext_column_count;
+    let lacks_heights = |t: &document::MText| {
+        let columns = &t.column_data;
+        columns.column_type == 2 && !columns.auto_height && columns.heights.is_empty()
+    };
+    // An annotative attribute may have another box in each of its scales.
+    let in_an_attribute = |text: &Option<Box<document::MText>>, annotative: bool| {
+        !annotative && text.as_deref().is_some_and(is_column_left_behind)
+    };
+    let stale: Vec<document::Handle> = doc
+        .entities()
+        .filter(|entity| entity.common().raw_record.is_none())
+        .filter(|entity| match entity {
+            EntityType::MText(t) => is_column_left_behind(t) || lacks_heights(t),
+            EntityType::AttributeDefinition(a) => {
+                in_an_attribute(&a.embedded_mtext, a.flags.annotative)
+            }
+            EntityType::Insert(insert) => insert
+                .attributes
+                .iter()
+                .any(|a| in_an_attribute(&a.embedded_mtext, a.flags.annotative)),
+            _ => false,
+        })
+        .map(|entity| entity.common().handle)
+        .collect();
+    for handle in stale {
+        match doc.get_entity_mut(handle) {
+            Some(EntityType::MText(t)) => {
+                if is_column_left_behind(t) {
+                    take_column_along(t);
+                }
+                if lacks_heights(t) {
+                    let columns = &mut t.column_data;
+                    let count = clamp_mtext_column_count(columns.column_count);
+                    columns.heights = vec![0.0; count as usize];
+                }
+            }
+            Some(EntityType::AttributeDefinition(a)) => {
+                if let Some(text) = &mut a.embedded_mtext {
+                    take_column_along(text);
+                }
+            }
+            Some(EntityType::Insert(insert)) => {
+                for a in &mut insert.attributes {
+                    if in_an_attribute(&a.embedded_mtext, a.flags.annotative) {
+                        a.embedded_mtext.iter_mut().for_each(|text| take_column_along(text));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    drop_stale_columns(doc);
 }
 
 /// The insertion point of every justified TEXT, ATTDEF and ATTRIB that still

@@ -1042,6 +1042,7 @@ fn finalize_xref_outcome(outcome: &mut document::ReadOutcome) {
         super::fix_dxf_layout_plot_settings(doc);
     }
     super::fix_viewport_status_flags(doc);
+    crate::entities::mtext::settle_linked_columns(doc);
     super::fix_current_style_names(doc);
 }
 

@@ -1,11 +1,13 @@
 //! Superscript, subscript and fractions, all stored as standard MTEXT stacks:
-//! `\S12^;` raises, `\S^12;` lowers, `\S1/2;`, `\S1#2;` and `\S1^2;` stack
-//! two parts. A stack is one atom: it is created, replaced or unstacked whole.
+//! `\A1;\S12^;` raises, `\A1;\S^12;` lowers, `\S1/2;`, `\S1#2;` and `\S1^2;`
+//! stack two parts. A stack is one atom: it is created, replaced or unstacked
+//! whole.
 use super::raw_adapter::{EditError, Kind, SourceIndex};
 use super::raw_edit::editor_document;
 use super::raw_operations::{apply_patches, TextEdit};
 use super::*;
 use crate::app::OpenCADStudio;
+use document::entities::mtext_format::MTextLineAlignment;
 use std::ops::Range;
 pub use crate::ui::messages::FractionPart;
 
@@ -350,9 +352,17 @@ impl OpenCADStudio {
             if !(kept && stacked) {
                 return Err(EditError::ProjectionMismatch);
             }
-            match fresh_size {
-                Some(percent) => super::raw_tools::size_stack(edit, range.start, percent, None),
-                None => Ok(edit),
+            // On the baseline a one-sided stack hardly rises and does not
+            // drop at all.
+            let centred = props.and_then(|p| p.line_align) == Some(MTextLineAlignment::Middle);
+            let edit = match fresh_size {
+                Some(percent) => super::raw_tools::size_stack(edit, range.start, percent, None)?,
+                None => edit,
+            };
+            if Script::of(&data).is_some() && !centred {
+                super::raw_tools::centre_stack(edit, range.start)
+            } else {
+                Ok(edit)
             }
         });
         self.select_after_edit(before, range.start)

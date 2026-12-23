@@ -442,25 +442,29 @@ pub fn dimension_text_extent_height(
 
 /// Height of the tallest `\S` stack in an MText value, in text heights: a
 /// stack reaches from its lower half's baseline to its upper half's cap, at
-/// the `\H` size in effect where it sits (`37\S5^;` is 7/3, `{\H0.7x;\S5^;}`
-/// 0.7 of that). Zero when the value holds no stack.
+/// the `\H` size in effect where it sits (`37\S1/2;` is 7/3, `{\H0.7x;\S1/2;}`
+/// 0.7 of that), and keeps the gap between them with one half empty (`37\S5^;`
+/// is 4/3). Zero when the value holds no stack, or one with nothing in it.
 pub fn inline_stack_height(value: &str) -> f64 {
+    use crate::entities::mtext_run::StackKind;
     use crate::entities::text_support::{
         adapt_mtext_paragraphs, MTextRunKind, STACK_HALF_SCALE, STACK_RAISE,
     };
     if !value.contains("\\S") {
         return 0.0;
     }
-    adapt_mtext_paragraphs(value, 1.0, false)
+    adapt_mtext_paragraphs(value, 1.0, 1.0)
         .iter()
         .flat_map(|line| &line.runs)
         .filter_map(|run| match &run.kind {
-            // Without an upper half (`\S^5;`) nothing rises above the line.
-            MTextRunKind::Stack { numerator, .. } if numerator.is_empty() => {
-                Some(f64::from(run.state.height_mul))
-            }
-            MTextRunKind::Stack { .. } => {
-                Some(f64::from(run.state.height_mul * (STACK_RAISE + STACK_HALF_SCALE)))
+            MTextRunKind::Stack { numerator, denominator, kind } => {
+                let height = match kind {
+                    _ if numerator.is_empty() && denominator.is_empty() => 0.0,
+                    _ if numerator.is_empty() || denominator.is_empty() => STACK_RAISE,
+                    StackKind::Diagonal => 2.0 * STACK_HALF_SCALE,
+                    _ => STACK_RAISE + STACK_HALF_SCALE,
+                };
+                Some(f64::from(run.state.height_mul * height))
             }
             _ => None,
         })

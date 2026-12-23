@@ -2190,12 +2190,12 @@ impl RenderConvertible for Table {
         let header_suppressed = resolved_header_suppressed(self, table_style);
 
         let style_fonts = table_style_fonts(document);
+        let files = FontFiles::of(document);
         let font_for_handle = |handle: Option<document::Handle>| -> Option<String> {
             handle.and_then(|h| style_fonts.get(&h).cloned())
         };
         // Build a ResolvedTextStyle for the cell — needed by the shared MText
         // pipeline so inline `\W`, `\Q`, etc. compose with the style baseline.
-        let files = FontFiles::of(document);
         let resolved_style_for_handle =
             |handle: Option<document::Handle>, font_name: String| -> ResolvedTextStyle {
                 let style = handle.and_then(&lookup_style);
@@ -2495,10 +2495,10 @@ pub fn tessellate_table(
         document.text_styles.iter().find(|s| s.handle == hh)
     };
     let style_fonts = table_style_fonts(document);
+    let files = FontFiles::of(document);
     let font_for_handle = |handle: Option<document::Handle>| -> Option<String> {
         handle.and_then(|h| style_fonts.get(&h).cloned())
     };
-    let files = FontFiles::of(document);
     let resolved_style_for_handle =
         |handle: Option<document::Handle>, font_name: String| -> ResolvedTextStyle {
             let style = handle.and_then(lookup_style);
@@ -3190,15 +3190,17 @@ pub fn tessellate_table(
                     };
                     {
                         for stroke in &layout.strokes {
-                            let Some(run) = &stroke.run else {
-                                continue;
-                            };
                             // An inline `\C` / `\c` colour wins over the cell's.
                             let tcol = match stroke.color {
                                 Some([r, g, b]) if !selected => [r, g, b, tcol[3]],
                                 _ => tcol,
                             };
-                            if crate::text::web_font::requires_shaping(&run.text) {
+                            let letters = stroke.run.as_ref().filter(|run| {
+                                !crate::text::web_font::requires_shaping(&run.text)
+                            });
+                            // The lines along a text and in its fractions have
+                            // no letters.
+                            let Some(run) = letters else {
                                 if !stroke.fill_tris.is_empty() {
                                     let entry = fills
                                         .entry(key4(tcol))
@@ -3232,7 +3234,7 @@ pub fn tessellate_table(
                                     }
                                 }
                                 continue;
-                            }
+                            };
                             let (quads, pen_adv) =
                                 crate::text::glyph_quads::layout_glyph_quads_shared(
                                     run.height,
@@ -5765,6 +5767,26 @@ pub fn cell_locked(table: &document::entities::Table, row: usize, column: usize)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The lines along the text of a cell and in its fractions have no letters
+    /// of their own, and are drawn with the borders.
+    #[test]
+    fn the_lines_of_a_cell_text_are_drawn() {
+        let document = document::Document::new();
+        let points = |text: &str| -> usize {
+            let mut table = Table::new(document::types::Vector3::ZERO, 1, 1);
+            table.set_column_width(0, 40.0);
+            table.rows[0].height = 10.0;
+            assert!(table.set_cell_text(0, 0, text));
+            let wires = tessellate_table(&table, &document, false, [1.0; 4], 1.0, 1.0, true);
+            let points = wires.iter().flat_map(|wire| wire.points.iter());
+            points.filter(|point| point[0].is_finite()).count()
+        };
+        let plain = points("AB");
+        for (text, lines) in [("\\LAB", 1), ("\\O\\KAB", 2), ("\\S1/2;", 1), ("\\S1^2;", 0)] {
+            assert_eq!(points(text), plain + 2 * lines, "{text}");
+        }
+    }
 
     /// The fill diamond also runs up and left, a number series backwards.
     #[test]

@@ -210,6 +210,21 @@ pub(crate) fn bear_shx_style() -> ResolvedTextStyle {
     style
 }
 
+/// The style `Standard` of a drawing that gives it the font of
+/// [`bear_shx_style`].
+pub(crate) fn bear_standard_style() -> ResolvedTextStyle {
+    let mut doc = bear_shx_drawing();
+    let standard = doc
+        .text_styles
+        .get_mut("Standard")
+        .expect("every drawing has it");
+    standard.true_type_font.clear();
+    standard.font_file = "bear.shx".into();
+    let style = resolve_text_style("Standard", &doc);
+    assert_eq!(style.standard_font().as_ref(), Some(&style.font_name));
+    style
+}
+
 /// A drawing whose text style `BEAR` is the one of [`bear_shx_style`].
 pub(crate) fn bear_shx_drawing() -> document::Document {
     let mut doc = document::Document::new();

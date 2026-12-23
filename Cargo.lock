@@ -5124,6 +5124,7 @@ dependencies = [
  "tiny-skia",
  "ttf-parser",
  "unicode-bidi",
+ "unicode-linebreak",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",

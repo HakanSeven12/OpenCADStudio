@@ -52,6 +52,7 @@ ttf-parser = "0.25"
 skrifa = "0.50"
 cosmic-text = "0.19"
 unicode-bidi = "0.3"
+unicode-linebreak = "0.1"
 lyon_tessellation = "1.0.20"
 lru = { version = "0.19", default-features = false }
 

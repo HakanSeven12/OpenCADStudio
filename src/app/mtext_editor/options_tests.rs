@@ -62,6 +62,31 @@ fn mask_on_off_keeps_the_frame_bit_transparency_and_untouched_factor() {
     assert_eq!(saved.background_transparency, 37);
 }
 
+/// A text in one column has it as wide as its box, and none without a width.
+#[test]
+fn the_column_of_a_text_follows_its_box() {
+    let one_column = |box_width: f64| {
+        let mut mt = text("column");
+        mt.rectangle_width = box_width;
+        mt.column_data.column_type = 2;
+        mt.column_data.column_count = 1;
+        mt.column_data.width = 30.0;
+        mt
+    };
+    let (mut app, h) = existing(one_column(30.0));
+    let _ = app.update(Message::MText(MTextMsg::RectWidthField("20".into())));
+    app.mtext_apply();
+    let saved = stored(&app, h);
+    assert_eq!((saved.rectangle_width, saved.column_data.width), (20.0, 20.0));
+    assert_eq!(saved.column_data.column_type, 2);
+
+    let (mut app, h) = existing(one_column(0.0));
+    let _ = app.update(Message::MText(MTextMsg::MaskToggle));
+    app.mtext_apply();
+    let saved = stored(&app, h);
+    assert_eq!((saved.rectangle_width, saved.column_data.column_type), (0.0, 0));
+}
+
 #[test]
 fn mask_colour_and_factor_are_written_and_a_new_factor_must_be_1_to_5() {
     let (mut app, h) = existing(text("mask"));

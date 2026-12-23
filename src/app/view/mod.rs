@@ -1657,23 +1657,22 @@ bg={bg_ms:.1}ms n={view_count}"
                             // Layout is independent of the camera. Reuse it while the
                             // document revision and selected entity stay unchanged.
                             thread_local! {
-                                static MTEXT_FRAME_BOUNDS: std::cell::RefCell<Option<(u64, u64, document::Handle, [f32; 4])>> = const { std::cell::RefCell::new(None) };
+                                static MTEXT_FRAME_BOUNDS: std::cell::RefCell<Option<(u64, u64, document::Handle, ([f32; 4], usize))>> = const { std::cell::RefCell::new(None) };
                             }
-                            let b = MTEXT_FRAME_BOUNDS.with(|cache| {
+                            let (b, columns) = MTEXT_FRAME_BOUNDS.with(|cache| {
                                 let key = (tab.id, tab.scene.epochs.geometry_epoch, handle);
                                 if let Some((id, revision, h, bounds)) = *cache.borrow() {
                                     if (id, revision, h) == key {
                                         return bounds;
                                     }
                                 }
-                                let bounds = crate::entities::mtext::layout_of(mt, &tab.scene.session.document, false).local_bounds;
+                                let layout = crate::entities::mtext::layout_of(mt, &tab.scene.session.document, false);
+                                let bounds = (layout.local_bounds, layout.columns);
                                 *cache.borrow_mut() = Some((key.0, key.1, key.2, bounds));
                                 bounds
                             });
                             let h = mt.height.abs().max(1e-9);
-                            let width = if mt.column_data.column_type != 0 && mt.column_data.column_count > 1 && mt.column_data.width > 0.0 {
-                                mt.column_data.width * f64::from(mt.column_data.column_count) + mt.column_data.gutter * f64::from(mt.column_data.column_count - 1)
-                            } else { mt.rectangle_width.max(0.0) };
+                            let width = crate::entities::mtext::box_width(mt, columns);
                             use document::entities::AttachmentPoint as A;
                             let anchor = match mt.attachment_point {
                                 A::TopCenter | A::MiddleCenter | A::BottomCenter => 0.5,

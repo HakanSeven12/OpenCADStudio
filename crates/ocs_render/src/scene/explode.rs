@@ -2108,6 +2108,11 @@ pub fn explode_dimension(dim: &Dimension, doc: &Document) -> Vec<EntityType> {
         // The live-render text entity carries the dimension's dictionary;
         // the baked copy must not share it (see above).
         tent.common_mut().xdictionary_handle = None;
+        // Nor its handle: EXPLODE erases the dimension, and a new object under
+        // an erased handle is a second member of its block, which DXF writes
+        // twice.
+        tent.common_mut().handle = Handle::NULL;
+        tent.common_mut().reactors.clear();
         result.push(tent);
     }
 

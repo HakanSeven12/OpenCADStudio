@@ -87,6 +87,9 @@ pub(super) struct PendingDelta {
     selected_before: Vec<Handle>,
     dirty_before: bool,
     structure_before: Option<document::Document>,
+    /// The command that ran when the edit began: its last edit belongs to
+    /// its run, also when the handler ends the command before it commits.
+    running: Option<&'static str>,
 }
 
 pub(super) struct PendingLayerDelta {
@@ -153,7 +156,23 @@ impl OpenCADStudio {
         defer_history_drop(discarded);
     }
 
-    pub(super) fn push_undo_entry(&mut self, i: usize, mut snapshot: HistorySnapshot) {
+    /// The name of the command that runs on tab `i`.
+    fn running_command_name(&self, i: usize) -> Option<&'static str> {
+        self.tabs[i].active_cmd.as_ref().map(|command| command.name())
+    }
+
+    pub(super) fn push_undo_entry(&mut self, i: usize, snapshot: HistorySnapshot) {
+        let running = self.running_command_name(i);
+        self.push_undo_entry_of(i, snapshot, running);
+    }
+
+    /// [`Self::push_undo_entry`] for a change that the command `running` made.
+    fn push_undo_entry_of(
+        &mut self,
+        i: usize,
+        mut snapshot: HistorySnapshot,
+        running: Option<&'static str>,
+    ) {
         if let HistorySnapshot::Delta(delta) = &mut snapshot {
             if delta.view.is_none() {
                 delta.view = Some(Box::new(self.tabs[i].scene.view_state.camera.borrow().clone()));
@@ -162,10 +181,6 @@ impl OpenCADStudio {
         // Only what a running command changes joins its run. A change made
         // after the command ended, before the message boundary closes the
         // run, is a step of its own.
-        let running = self.tabs[i]
-            .active_cmd
-            .as_ref()
-            .map(|command| command.name());
         let run = self.tabs[i].history.run_for_entry(running);
         self.tabs[i].history.push_undo_in_run(snapshot, run);
         self.tabs[i].edit_revision = self.tabs[i].edit_revision.wrapping_add(1);
@@ -794,6 +809,7 @@ impl OpenCADStudio {
                 selected_before: self.tabs[i].scene.session.selection_set.selected.iter().copied().collect(),
                 dirty_before: self.tabs[i].dirty,
                 structure_before,
+                running: self.running_command_name(i),
             });
         }
         self.finish_pending_history(i);
@@ -810,6 +826,7 @@ impl OpenCADStudio {
             selected_before: self.tabs[i].scene.session.selection_set.selected.iter().copied().collect(),
             dirty_before: self.tabs[i].dirty,
             structure_before,
+            running: self.running_command_name(i),
         })
     }
 
@@ -1349,6 +1366,7 @@ impl OpenCADStudio {
             selected_before: self.tabs[i].scene.session.selection_set.selected.iter().copied().collect(),
             dirty_before: self.tabs[i].dirty,
             structure_before: None,
+            running: self.running_command_name(i),
         };
         self.commit_undo_delta(i, pending);
     }
@@ -1513,7 +1531,8 @@ impl OpenCADStudio {
             named_parameters,
             label: pending.label,
         };
-        self.push_undo_entry(i, HistorySnapshot::Delta(Box::new(delta)));
+        let running = pending.running.or_else(|| self.running_command_name(i));
+        self.push_undo_entry_of(i, HistorySnapshot::Delta(Box::new(delta)), running);
     }
 
     fn apply_structure_state(&mut self, i: usize, structure: &mut StructureSnapshot, undo: bool) {

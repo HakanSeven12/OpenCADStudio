@@ -983,13 +983,34 @@ impl OpenCADStudio {
         Task::none()
     }
 
-    /// Runs when the cursor has been still for `SNAP_DWELL_MS` while a
-    /// command is active. Clears the deferred-snap gate so the next
-    /// pointer position runs the full snap pipeline. Preview work is limited
-    /// to one rebuild per frame while the pointer is still moving.
+    /// Grips resolve OSNAP on each move, outside the command snap throttle.
+    /// Arm the timer only while a stationary grip needs OTRACK.
+    pub(in crate::app) fn grip_otrack_deadline(&self) -> Option<Instant> {
+        let tab = self.tabs.get(self.active_tab)?;
+        if !self.snapper.otrack_enabled
+            || tab.active_grip.is_none()
+            || tab.active_cmd.is_some()
+            || tab.snap_result.is_none()
+            || self.pointer_pulses.move_owed.is_some()
+        {
+            return None;
+        }
+        self.snapper.tracking_dwell_deadline()
+    }
+
+    /// Resolve a stationary grip's tracking point or a command's deferred
+    /// snap. Moving command previews rebuild at most once per frame.
     pub(in crate::app) fn on_snap_dwell_tick(&mut self) -> Task<Message> {
         if self.pointer_pulses.move_owed.is_some() && self.coalesced_point_preview_allowed() {
             return self.on_move_coalesce_tick();
+        }
+        if let Some(deadline) = self.grip_otrack_deadline() {
+            if Instant::now() < deadline {
+                return Task::none();
+            }
+            // Revalidate at the current canvas position once, while both
+            // the drawing and the grip's frozen edges are still in range.
+            return self.on_viewport_move(self.tabs[self.active_tab].last_cursor_screen);
         }
         let Some(dwell) = self.snap_ui.snap_dwell.clone() else {
             return Task::none();

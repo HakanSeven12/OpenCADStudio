@@ -902,19 +902,6 @@ impl OpenCADStudio {
             // The frozen grip-reference geometry deliberately stays out, so it cannot
             // pull the edited point back onto its old shape.
             self.sync_osnap_z_plane(i);
-            let snap_hit = self.snapper.snap_stable(
-                raw,
-                p,
-                &snap_candidates,
-                view_rot,
-                eye,
-                bounds,
-                go,
-                gr,
-                construction_ray,
-                self.tabs[i].snap_result,
-            );
-
             // The frozen pre-drag geometry gets a SECOND snap pass, limited to
             // its discrete points: a corner can be dropped on the old midpoint
             // of its own edge, or acquired for OTRACK, while nearest/tangent-
@@ -923,37 +910,47 @@ impl OpenCADStudio {
             // where the drag began. The rest of the drawing rides along so a
             // crossing of the old shape with another object is an Intersection
             // (a rectangle corner dropped where an XLINE crosses its edge, #3680).
-            let reference_snap_hit = if !self.grip_edit.grip_reference_wires.is_empty() {
-                let reference_candidates =
-                    ChainedWireSource::new(&snap_candidates, &self.grip_edit.grip_reference_wires);
-                self.snapper
-                    .snap(
-                        raw,
-                        p,
-                        &reference_candidates,
-                        view_rot,
-                        eye,
-                        bounds,
-                        go,
-                        gr,
-                        None,
-                    )
-                    .filter(|hit| {
-                        matches!(
-                            hit.snap_type,
-                            crate::snap::SnapType::Endpoint
-                                | crate::snap::SnapType::Midpoint
-                                | crate::snap::SnapType::Center
-                                | crate::snap::SnapType::Node
-                                | crate::snap::SnapType::Quadrant
-                                | crate::snap::SnapType::Intersection
-                                | crate::snap::SnapType::Insertion
-                                | crate::snap::SnapType::ApparentIntersection
-                        ) && hit.world.distance(grip.origin_world) > 1e-9
-                    })
-            } else {
-                None
-            };
+
+            let reference =
+                ChainedWireSource::new(&snap_candidates, &self.grip_edit.grip_reference_wires);
+            let include_reference = !self.grip_edit.grip_reference_wires.is_empty();
+            let (snap_hit, reference_hit) = self.snapper.snap_grip_pair(
+                raw,
+                p,
+                &snap_candidates,
+                include_reference.then_some(&reference),
+                view_rot,
+                eye,
+                bounds,
+                go,
+                gr,
+                construction_ray,
+                self.tabs[i].snap_result,
+            );
+            let reference_snap_hit = reference_hit.filter(|hit| {
+                if hit.world.distance(grip.origin_world) <= 1e-9 {
+                    return false;
+                }
+                // A rim on the frozen outline can offer its centre far
+                // from the cursor. Only acquire that centre directly,
+                // unless the user explicitly requested it. Other
+                // objects still offer their centres in the first pass.
+                if hit.snap_type == crate::snap::SnapType::Center {
+                    return self.snapper.pending_override().is_some()
+                        || (hit.screen.x - p.x).hypot(hit.screen.y - p.y)
+                            <= self.snapper.osnap_radius_px;
+                }
+                matches!(
+                    hit.snap_type,
+                    crate::snap::SnapType::Endpoint
+                        | crate::snap::SnapType::Midpoint
+                        | crate::snap::SnapType::Node
+                        | crate::snap::SnapType::Quadrant
+                        | crate::snap::SnapType::Intersection
+                        | crate::snap::SnapType::Insertion
+                        | crate::snap::SnapType::ApparentIntersection
+                )
+            });
 
             // The two passes compete by the snap ordering (a coincident real
             // snap on the rest of the drawing keeps the tie); otherwise the
@@ -967,17 +964,6 @@ impl OpenCADStudio {
             };
 
             self.tabs[i].snap_result = snap_hit;
-
-            // OTRACK acquisition needs access to the original wire geometry so, once a
-            // reference point has dwelt long enough, it can capture the segment directions
-            // meeting at that point.
-            //
-            // IMPORTANT: this combined set is used ONLY for OTRACK acquisition.
-            // It is never passed to the normal movement snap above.
-            // Zero-copy: chains the near-cursor candidates with the frozen
-            // reference wires instead of deep-cloning both every pointer move.
-            let tracking_candidates =
-                ChainedWireSource::new(&snap_candidates, &self.grip_edit.grip_reference_wires);
 
             // Prefer a genuine drawing snap when it is an acquisition-capable point.
             // Otherwise let the frozen-reference snap drive the dwell acquisition.
@@ -1000,7 +986,7 @@ impl OpenCADStudio {
             let tracking_started = perf_move.then(Instant::now);
             self.snapper.update_otrack_dwell(
                 dwell_hit,
-                &tracking_candidates,
+                &reference,
                 view_rot,
                 eye,
                 bounds,
@@ -1187,7 +1173,7 @@ impl OpenCADStudio {
             // the cursor, so the drag is not rebased onto them. A viewport
             // corner too: dragged past the opposite edge, the rebased frame
             // would take the cursor as its fixed corner and fold flat (#3327).
-            let table_targets: rustc_hash::FxHashSet<Handle> = self
+            let absolute_targets: rustc_hash::FxHashSet<Handle> = self
                 .grip_edit.grip_originals
                 .iter()
                 .filter(|(_, entity)| {
@@ -1197,6 +1183,21 @@ impl OpenCADStudio {
                     )
                 })
                 .map(|(handle, _)| *handle)
+                // Visiting an off-axis snap with a minor-axis grip can
+                // resize or swap the axes. Keep the perpendicular radius
+                // from the drag start, even after crossing a tracking line.
+                .chain(grip.targets.iter().filter_map(|target| {
+                    if matches!(target.grip_id, 2 | 4)
+                        && matches!(
+                            self.tabs[i].scene.session.document.get_entity(target.handle),
+                            Some(document::EntityType::Ellipse(_))
+                        )
+                    {
+                        Some(target.handle)
+                    } else {
+                        None
+                    }
+                }))
                 .collect();
             let menu_action = match grip.mode {
                 GripEditMode::Lengthen => {
@@ -1259,7 +1260,7 @@ impl OpenCADStudio {
                     .iter()
                     .map(|target| {
                         let apply =
-                            if target.is_translate && !table_targets.contains(&target.handle) {
+                            if target.is_translate && !absolute_targets.contains(&target.handle) {
                                 GripApply::Translate(delta)
                             } else {
                                 GripApply::Absolute(target.last_world + delta)
@@ -1352,7 +1353,7 @@ impl OpenCADStudio {
                         .map(|bulge| (target.handle, target.grip_id, bulge))
                 })
                 .collect();
-            for &handle in &table_targets {
+            for &handle in &absolute_targets {
                 let original = self
                     .grip_edit.grip_originals
                     .iter()
@@ -1376,7 +1377,7 @@ impl OpenCADStudio {
                 // A fill shows the cells it reaches, filled or empty.
                 if let (true, Some(point), Some(range)) = (
                     grip_id == crate::entities::table::CELL_GRIP_FILL
-                        && table_targets.contains(&handle),
+                        && absolute_targets.contains(&handle),
                     fill_point,
                     crate::entities::table::prop_cell_range(),
                 ) {
@@ -1555,7 +1556,7 @@ impl OpenCADStudio {
                 .collect();
             if let Some(active) = self.tabs[i].active_grip.as_mut() {
                 for target in &mut active.targets {
-                    if table_targets.contains(&target.handle) {
+                    if absolute_targets.contains(&target.handle) {
                         continue;
                     }
                     if let Some((_, world)) = refreshed_targets

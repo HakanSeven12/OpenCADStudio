@@ -5317,7 +5317,9 @@ impl OpenCADStudio {
         } else {
             Subscription::none()
         };
-        let snap_dwell = if self
+        let snap_dwell = if self.grip_otrack_deadline().is_some() {
+            every(std::time::Duration::from_millis(50)).map(|_| Message::Snap(SnapMsg::DwellTick))
+        } else if self
             .snap_ui.snap_dwell
             .as_ref()
             .is_some_and(|dwell| !dwell.snap_resolved || dwell.preview_dirty)

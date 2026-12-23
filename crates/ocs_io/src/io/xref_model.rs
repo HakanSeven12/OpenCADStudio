@@ -352,6 +352,8 @@ pub enum RefType {
 pub struct ReferenceEntry {
     pub key: u64,
     pub name: String,
+    /// Optional palette label. Definitions and commands still use `name`.
+    pub display_name: Option<String>,
     pub kind: RefKind,
     pub ref_type: RefType,
     pub status: RefStatus,
@@ -370,6 +372,7 @@ impl ReferenceEntry {
         Self {
             key,
             name: name.into(),
+            display_name: None,
             kind,
             ref_type: RefType::Attach,
             status: RefStatus::NotFound,
@@ -382,6 +385,10 @@ impl ReferenceEntry {
             source_id: None,
             diagnostic: None,
         }
+    }
+
+    pub fn label(&self) -> &str {
+        self.display_name.as_deref().unwrap_or(&self.name)
     }
 
     /// Same entry under a new name — the key is untouched.

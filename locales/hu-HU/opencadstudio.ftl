@@ -15061,3 +15061,8 @@ xlayer =
     .report-nested-in = XREF = { $xref } (a következőbe ágyazva: { $parent })
     .report-layer = {"  "}|  Fólia = { $layer }
     .not-xref = A kijelölt objektum nem tartozik külső hivatkozáshoz.
+
+xref-palette =
+    .filter = Hivatkozások szűrése név szerint…
+    .rename = Hivatkozás átnevezése
+    .invalid-name = Adjon meg egy legfeljebb 255 bájtos nevet vezérlőkarakterek nélkül.

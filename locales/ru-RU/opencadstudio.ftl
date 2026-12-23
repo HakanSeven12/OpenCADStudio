@@ -15088,3 +15088,8 @@ xlayer =
     .report-nested-in = XREF = { $xref } (вложена в { $parent })
     .report-layer = {"  "}|  Слой = { $layer }
     .not-xref = Выбранный объект не принадлежит внешней ссылке.
+
+xref-palette =
+    .filter = Фильтр ссылок по имени…
+    .rename = Переименовать ссылку
+    .invalid-name = Введите имя длиной до 255 байт без управляющих символов.

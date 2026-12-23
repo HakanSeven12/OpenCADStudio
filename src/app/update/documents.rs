@@ -1784,12 +1784,112 @@ impl OpenCADStudio {
 
 impl OpenCADStudio {
     pub(super) fn update_xref(&mut self, msg: XrefMsg) -> Task<Message> {
+        let selected = self.xref_ui.xref_manager.selected.len();
+        let filtering = matches!(msg, XrefMsg::FilterChanged(_));
         let Some(msg) = self.xref_ui.edit(msg) else {
-            return Task::none();
+            let scroll = if filtering {
+                iced::widget::operation::scroll_to(
+                    crate::ui::window::xref_manager::list_id(),
+                    iced::widget::scrollable::AbsoluteOffset { x: 0.0, y: 0.0 },
+                )
+            } else {
+                Task::none()
+            };
+            // Folding or filtering can hide a selected row.
+            if self.xref_ui.xref_manager.selected.len() < selected {
+                self.highlight_selected_references();
+                return Task::batch([scroll, self.select_ifc_reference_details()]);
+            }
+            return scroll;
         };
         match msg {
             XrefMsg::ManagerRefresh => {
                 self.refresh_xref_manager();
+                Task::none()
+            }
+            XrefMsg::RenameStart(id) => {
+                use crate::ui::window::xref_manager::{SelectExtend, RENAME_INPUT};
+                let manager = &mut self.xref_ui.xref_manager;
+                if cfg!(target_arch = "wasm32")
+                    || manager.source_tab_id != Some(self.tabs[self.active_tab].id)
+                {
+                    return Task::none();
+                }
+                let Some(index) = manager.row_index(&id) else {
+                    return Task::none();
+                };
+                let entry = &manager.entries[index];
+                if entry.parent_key.is_some() || !manager.display_rows().iter().any(|r| r.index == index) {
+                    return Task::none();
+                }
+                let name = entry.label().to_owned();
+                manager.selected.clear();
+                manager.click_select(&id, SelectExtend::Single);
+                manager.show_preview = false;
+                manager.keys_active = false;
+                manager.rename = Some((id, name));
+                let input = iced::widget::Id::new(RENAME_INPUT);
+                iced::widget::operation::focus(input.clone())
+                    .chain(iced::widget::operation::select_all(input))
+            }
+            XrefMsg::RenameApply(id) => {
+                let i = self.active_tab;
+                let manager = &self.xref_ui.xref_manager;
+                let Some((target, draft)) = &manager.rename else {
+                    return Task::none();
+                };
+                if *target != id || manager.source_tab_id != Some(self.tabs[i].id) {
+                    return Task::none();
+                }
+                let Some(index) = manager.row_index(&id) else {
+                    return Task::none();
+                };
+                let entry = &manager.entries[index];
+                if entry.parent_key.is_some() || manager.anchor != Some(index) || cfg!(target_arch = "wasm32") {
+                    return Task::none();
+                }
+                let draft = draft.trim();
+                if draft == entry.label() {
+                    self.xref_ui.xref_manager.rename = None;
+                    return Task::none();
+                }
+                let label = (draft != entry.name).then(|| draft.to_owned());
+                self.push_undo_snapshot(i, "XREF-RENAME");
+                match crate::io::xref::set_reference_label(
+                    &mut self.tabs[i].scene.session.document,
+                    id.key,
+                    label.as_deref(),
+                ) {
+                    Ok(()) => {
+                        self.tabs[i].dirty = true;
+                        self.xref_ui.xref_manager.rename = None;
+                        self.refresh_xref_manager();
+                    }
+                    Err(error) => {
+                        self.discard_last_undo_entry(i);
+                        self.command_line.push_error(&error);
+                    }
+                }
+                Task::none()
+            }
+            XrefMsg::DetailCopy(value) => iced::clipboard::write(value).discard(),
+            XrefMsg::DetailOpenLocation(location) => {
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    // Use the scanner's resolved path even for the Saved Path cell.
+                    // A stored relative path may be relative to a nested owner.
+                    let result = std::path::absolute(location)
+                        .and_then(|path| std::fs::metadata(&path).map(|_| path))
+                        .map_err(|error| error.to_string())
+                        .and_then(|path| crate::sys::reveal_in_file_manager(&path));
+                    if let Err(error) = result {
+                        self.command_line.push_error(
+                            crate::tf!("Could not open file location: {error}").as_ref(),
+                        );
+                    }
+                }
+                #[cfg(target_arch = "wasm32")]
+                let _ = location;
                 Task::none()
             }
             XrefMsg::ManagerSelect(id) => {

@@ -15080,3 +15080,8 @@ xlayer =
     .report-nested-in = XREF = { $xref } (lồng trong { $parent })
     .report-layer = {"  "}|  Lớp = { $layer }
     .not-xref = Đối tượng đã chọn không thuộc tham chiếu ngoài nào.
+
+xref-palette =
+    .filter = Lọc tham chiếu theo tên…
+    .rename = Đổi tên tham chiếu
+    .invalid-name = Nhập tên tối đa 255 byte và không chứa ký tự điều khiển.

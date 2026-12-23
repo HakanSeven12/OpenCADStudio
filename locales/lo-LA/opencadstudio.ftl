@@ -15074,3 +15074,8 @@ xlayer =
     .report-nested-in = XREF = { $xref } (ຊ້ອນຢູ່ໃນ { $parent })
     .report-layer = {"  "}|  ຊັ້ນ = { $layer }
     .not-xref = ວັດຖຸທີ່ເລືອກບໍ່ໄດ້ຢູ່ໃນການອ້າງອີງພາຍນອກ.
+
+xref-palette =
+    .filter = ກັ່ນຕອງການອ້າງອີງຕາມຊື່…
+    .rename = ປ່ຽນຊື່ການອ້າງອີງ
+    .invalid-name = ປ້ອນຊື່ທີ່ມີຂະໜາດບໍ່ເກີນ 255 ໄບຕ໌ ແລະ ບໍ່ມີອັກສອນຄວບຄຸມ.

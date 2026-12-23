@@ -14995,3 +14995,8 @@ xlayer =
     .report-nested-in = XREF = { $xref } ({ $parent } içinde)
     .report-layer = {"  "}|  Katman = { $layer }
     .not-xref = Seçilen nesne bir dış referansa ait değil.
+
+xref-palette =
+    .filter = Referansları ada göre filtrele…
+    .rename = Referansı yeniden adlandır
+    .invalid-name = Kontrol karakterleri içermeyen, en fazla 255 bayt uzunluğunda bir ad girin.

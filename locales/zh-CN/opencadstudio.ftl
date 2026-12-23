@@ -15048,3 +15048,8 @@ xlayer =
     .report-nested-in = XREF = { $xref } (嵌套在 { $parent } 中)
     .report-layer = {"  "}|  图层 = { $layer }
     .not-xref = 所选对象不属于外部参照。
+
+xref-palette =
+    .filter = 按名称筛选参照…
+    .rename = 重命名参照
+    .invalid-name = 请输入不超过 255 字节且不含控制字符的名称。

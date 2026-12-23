@@ -15085,3 +15085,8 @@ xlayer =
     .report-nested-in = XREF = { $xref } (zagnieżdżony w { $parent })
     .report-layer = {"  "}|  Warstwa = { $layer }
     .not-xref = Wskazany obiekt nie należy do odnośnika zewnętrznego.
+
+xref-palette =
+    .filter = Filtruj odnośniki według nazwy…
+    .rename = Zmień nazwę odnośnika
+    .invalid-name = Wpisz nazwę do 255 bajtów, bez znaków sterujących.

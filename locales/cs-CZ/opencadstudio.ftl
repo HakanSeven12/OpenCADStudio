@@ -15090,3 +15090,8 @@ xlayer =
     .report-nested-in = XREF = { $xref } (vnořená v { $parent })
     .report-layer = {"  "}|  Hladina = { $layer }
     .not-xref = Vybraný objekt nepatří do externí reference.
+
+xref-palette =
+    .filter = Filtrovat reference podle názvu…
+    .rename = Přejmenovat referenci
+    .invalid-name = Zadejte název o délce nejvýše 255 bajtů bez řídicích znaků.

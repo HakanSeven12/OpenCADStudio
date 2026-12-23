@@ -15067,3 +15067,8 @@ xlayer =
     .report-nested-in = XREF = { $xref } ({ $parent } में नेस्टेड)
     .report-layer = {"  "}|  परत = { $layer }
     .not-xref = चुना गया ऑब्जेक्ट किसी बाहरी संदर्भ का हिस्सा नहीं है।
+
+xref-palette =
+    .filter = नाम से संदर्भ फ़िल्टर करें…
+    .rename = संदर्भ का नाम बदलें
+    .invalid-name = नियंत्रण वर्णों के बिना अधिकतम 255 बाइट का नाम दर्ज करें।

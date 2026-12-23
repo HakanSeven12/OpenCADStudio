@@ -15090,3 +15090,8 @@ xlayer =
     .report-nested-in = XREF = { $xref } (متداخل في { $parent })
     .report-layer = {"  "}|  الطبقة = { $layer }
     .not-xref = العنصر المحدد لا ينتمي إلى مرجع خارجي.
+
+xref-palette =
+    .filter = تصفية المراجع حسب الاسم…
+    .rename = إعادة تسمية المرجع
+    .invalid-name = أدخل اسمًا لا يتجاوز 255 بايت ولا يحتوي على محارف تحكم.

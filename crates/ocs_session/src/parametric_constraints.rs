@@ -1502,6 +1502,56 @@ impl ParametricConstraintSet {
             .collect()
     }
 
+    /// Keeps the constraints on `entity` on the pieces they were put on while
+    /// an edit turns `old` into `new`.
+    ///
+    /// A constraint names a vertex or a segment of a polyline by its number,
+    /// and an edit that adds, drops or reorders vertices renumbers them. With
+    /// `cut` set the edit also took material off the ends (FILLET, TRIM,
+    /// BREAK), so an end that moved is no longer the point it was constrained
+    /// at: holding on to it would pull the geometry back or drag its
+    /// neighbours along. A constraint whose piece is gone is taken out and
+    /// returned, together with the dimension it drew. `None`: nothing to do.
+    pub fn follow_edit(
+        &mut self,
+        entity: Handle,
+        old: &document::EntityType,
+        new: &document::EntityType,
+        cut: bool,
+    ) -> Option<Vec<(ParametricConstraint, Option<Handle>)>> {
+        let pieces = EditedPieces::new(old, new, cut)?;
+        let mut changed = false;
+        let mut removed = Vec::new();
+        let dimensions = &mut self.dimensions;
+        self.constraints.retain_mut(|constraint| {
+            if !constraint.refs.iter().any(|r| r.entity == entity) {
+                return true;
+            }
+            let followed: Option<Vec<ParametricRef>> = constraint
+                .refs
+                .iter()
+                .map(|r| {
+                    if r.entity == entity {
+                        pieces.follow(*r, constraint.kind)
+                    } else {
+                        Some(*r)
+                    }
+                })
+                .collect();
+            let Some(followed) = followed else {
+                let dimension = dimensions.remove(&constraint.id);
+                removed.push((constraint.clone(), dimension));
+                return false;
+            };
+            if followed != constraint.refs {
+                changed = true;
+                constraint.refs = followed;
+            }
+            true
+        });
+        (changed || !removed.is_empty()).then_some(removed)
+    }
+
     /// Expand through enabled constraints from `seeds`. Whole-object
     /// translations follow point connections; grip previews include curve
     /// relations as well. The result depends only on the constraint list and
@@ -1651,6 +1701,172 @@ pub fn resolve_point(entity: &document::EntityType, marker: i32) -> Option<Vecto
         None => marker as usize,
     };
     points.get(index).copied()
+}
+
+/// What became of an entity's points and segments in an edit.
+struct EditedPieces<'a> {
+    old: &'a document::EntityType,
+    new: &'a document::EntityType,
+    old_segments: Vec<ocs_geom::geom2d::Curve>,
+    new_segments: Vec<ocs_geom::geom2d::Curve>,
+}
+
+impl<'a> EditedPieces<'a> {
+    /// `None` when every number still means what it meant before.
+    fn new(old: &'a document::EntityType, new: &'a document::EntityType, cut: bool) -> Option<Self> {
+        if std::mem::discriminant(old) != std::mem::discriminant(new) {
+            return None;
+        }
+        let polyline = matches!(
+            old,
+            document::EntityType::LwPolyline(_) | document::EntityType::Polyline2D(_)
+        );
+        if !polyline
+            && !matches!(old, document::EntityType::Line(_) | document::EntityType::Arc(_))
+        {
+            return None;
+        }
+        let segments = |entity: &document::EntityType| {
+            polyline
+                .then(|| crate::entities::curve::entity_curve(entity))
+                .flatten()
+                .map(|planar| planar.curve.segments())
+                .unwrap_or_default()
+        };
+        let before = crate::entities::dimension::source_points::source_points(old);
+        let after = crate::entities::dimension::source_points::source_points(new);
+        let (old_segments, new_segments) = (segments(old), segments(new));
+        let same = |a: &Vector3, b: &Vector3| (*a - *b).length_squared() <= COINCIDENT_EPSILON_SQ;
+        let renumbered = before.len() != after.len()
+            || old_segments.len() != new_segments.len()
+            // The same points in another order, as REVERSE leaves them.
+            || (before.iter().zip(&after).any(|(a, b)| !same(a, b))
+                && before.iter().all(|a| after.iter().any(|b| same(a, b))));
+        (cut || renumbered).then_some(Self {
+            old,
+            new,
+            old_segments,
+            new_segments,
+        })
+    }
+
+    /// The reference to the same piece after the edit.
+    fn follow(&self, reference: ParametricRef, kind: ConstraintKind) -> Option<ParametricRef> {
+        let entity = reference.entity;
+        // A size relation or a midpoint does not outlive a change of length:
+        // it would undo the edit or resize the other object.
+        let sized = matches!(
+            kind,
+            ConstraintKind::Equal | ConstraintKind::EqualDistance | ConstraintKind::Midpoint
+        );
+        let Some(marker) = reference.marker else {
+            if let (true, Some(old), Some(new)) = (sized, line_length(self.old), line_length(self.new)) {
+                return same_length(old, new).then_some(reference);
+            }
+            return Some(reference);
+        };
+        if let Some(index) = reference.segment_index() {
+            let at = self.segment(index)?;
+            let kept = !sized
+                || same_length(self.old_segments[index].length(), self.new_segments[at].length());
+            return kept.then(|| ParametricRef::segment(entity, at));
+        }
+        if let Some(index) = reference.segment_center_index() {
+            return self
+                .segment(index)
+                .map(|at| ParametricRef::segment_center(entity, at));
+        }
+        let before = resolve_point(self.old, marker)?;
+        let stays = |marker: i32| {
+            resolve_point(self.new, marker)
+                .is_some_and(|after| (after - before).length_squared() <= COINCIDENT_EPSILON_SQ)
+        };
+        if let Some(index) = reference.segment_midpoint_index() {
+            let followed = ParametricRef::segment_midpoint(entity, self.segment(index)?);
+            return stays(followed.marker?).then_some(followed);
+        }
+        if marker < 0 || stays(marker) {
+            return stays(marker).then_some(reference);
+        }
+        let count = crate::entities::dimension::source_points::source_points(self.new).len();
+        (0..count as i32)
+            .filter(|&at| stays(at))
+            .min_by_key(|&at| (at - marker).abs())
+            .map(|at| ParametricRef::point(entity, at))
+    }
+
+    /// The new segment that lies on the old one, the longest when an edit
+    /// split it.
+    fn segment(&self, index: usize) -> Option<usize> {
+        let old = self.old_segments.get(index)?;
+        self.new_segments
+            .iter()
+            .enumerate()
+            .filter_map(|(at, new)| {
+                let shared = shared_length(old, new);
+                (shared > COINCIDENT_EPSILON_SQ.sqrt()).then_some((at, shared))
+            })
+            .max_by(|(a, x), (b, y)| {
+                // Equal lengths: the segment with the nearest number.
+                x.total_cmp(y)
+                    .then_with(|| b.abs_diff(index).cmp(&a.abs_diff(index)))
+            })
+            .map(|(at, _)| at)
+    }
+}
+
+fn same_length(a: f64, b: f64) -> bool {
+    (a - b).abs() <= COINCIDENT_EPSILON_SQ.sqrt()
+}
+
+fn line_length(entity: &document::EntityType) -> Option<f64> {
+    match entity {
+        document::EntityType::Line(line) => Some((line.end - line.start).length()),
+        _ => None,
+    }
+}
+
+/// The length `a` and `b` have in common: two straight segments on one line,
+/// or two arcs on one circle. Zero when they lie apart.
+fn shared_length(a: &ocs_geom::geom2d::Curve, b: &ocs_geom::geom2d::Curve) -> f64 {
+    use ocs_geom::geom2d::Curve;
+    let epsilon = COINCIDENT_EPSILON_SQ.sqrt();
+    match (a, b) {
+        (Curve::Line(_), Curve::Line(_)) => {
+            let [start, end] = [a.point_at(0.0), a.point_at(1.0)];
+            let along = [end[0] - start[0], end[1] - start[1]];
+            let length = along[0].hypot(along[1]);
+            if length <= epsilon {
+                return 0.0;
+            }
+            let along = [along[0] / length, along[1] / length];
+            let mut stations = [0.0; 2];
+            for (station, t) in stations.iter_mut().zip([0.0, 1.0]) {
+                let point = b.point_at(t);
+                let from = [point[0] - start[0], point[1] - start[1]];
+                if (from[0] * along[1] - from[1] * along[0]).abs() > epsilon {
+                    return 0.0;
+                }
+                *station = from[0] * along[0] + from[1] * along[1];
+            }
+            let [low, high] = [stations[0].min(stations[1]), stations[0].max(stations[1])];
+            (high.min(length) - low.max(0.0)).max(0.0)
+        }
+        (Curve::Arc(x), Curve::Arc(y)) => {
+            let apart = (x.centre[0] - y.centre[0]).hypot(x.centre[1] - y.centre[1]);
+            if apart > epsilon || (x.radius - y.radius).abs() > epsilon {
+                return 0.0;
+            }
+            // Both run counter-clockwise from their start angle.
+            let turn = std::f64::consts::TAU;
+            let sweep = x.end_angle - x.start_angle;
+            let start = (y.start_angle - x.start_angle).rem_euclid(turn);
+            let end = start + (y.end_angle - y.start_angle);
+            let shared = |low: f64, high: f64| (high.min(sweep) - low.max(0.0)).max(0.0);
+            x.radius * (shared(start, end) + shared(start - turn, end - turn))
+        }
+        _ => 0.0,
+    }
 }
 
 /// `marker` as a vertex index of a polyline, wrapping the closing segment's

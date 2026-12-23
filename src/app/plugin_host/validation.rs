@@ -43,13 +43,13 @@ pub(super) fn block_nests(doc: &Document, outer: &str, target: &str, _depth: usi
 }
 
 /// A layer name AutoCAD would accept: 1-255 characters, none of `<>/\":;?*|=\``.
-pub(super) fn validated_layer_name(raw: &str) -> Result<String, String> {
+pub(in crate::app) fn validated_layer_name(raw: &str) -> Result<String, String> {
     validated_symbol_name(raw, "a layer name")
 }
 
 /// A symbol-table name AutoCAD would accept (layers, styles): 1-255 characters,
 /// none of `<>/\":;?*|=` or a backquote, and no control characters.
-pub(super) fn validated_symbol_name(raw: &str, what: &str) -> Result<String, String> {
+pub(in crate::app) fn validated_symbol_name(raw: &str, what: &str) -> Result<String, String> {
     let name = raw.trim();
     if name.is_empty() {
         return Err(format!("{what} cannot be empty"));

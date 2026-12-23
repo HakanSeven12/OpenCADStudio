@@ -371,35 +371,43 @@ impl CadCommand for CopyCommand {
             };
         }
         if self.awaiting_count {
-            if let Some(n) = array_count(text) {
+            // Enter leaves the array option; a word keeps its prompt open.
+            if !text.trim().is_empty() {
+                let Some(n) = array_count(text).filter(|n| *n >= 2) else {
+                    return Some(super::array::count_error());
+                };
                 if !super::array::array_items_within_limit(&[n as u64]) {
                     return Some(super::array::array_limit_error());
                 }
-                if n >= 2 {
-                    self.array_count = Some(n);
-                }
+                self.array_count = Some(n);
             }
             self.awaiting_count = false;
             return Some(CmdResult::NeedPoint);
         }
         if self.awaiting_distance {
             // A decimal comma reads as a point: one number is asked for.
-            if let Some(distance) = crate::entities::common::parse_typed_length(text) {
-                if distance > 0.0 {
-                    self.measure = Some(distance);
+            if !text.trim().is_empty() {
+                match crate::entities::common::parse_typed_length(text) {
+                    Some(distance) if distance > 0.0 => self.measure = Some(distance),
+                    _ => {
+                        return Some(CmdResult::ReportError(
+                            crate::t!("Requires a positive number.").into_owned(),
+                        ))
+                    }
                 }
             }
             self.awaiting_distance = false;
             return Some(CmdResult::NeedPoint);
         }
         if self.awaiting_divide {
-            if let Some(n) = array_count(text) {
+            if !text.trim().is_empty() {
+                let Some(n) = array_count(text).filter(|n| *n >= 1) else {
+                    return Some(super::array::count_error());
+                };
                 if !super::array::array_items_within_limit(&[(n as u64).saturating_add(1)]) {
                     return Some(super::array::array_limit_error());
                 }
-                if n >= 1 {
-                    self.divide = Some(n);
-                }
+                self.divide = Some(n);
             }
             self.awaiting_divide = false;
             return Some(CmdResult::NeedPoint);
@@ -601,6 +609,24 @@ mod tests {
         }
     }
 
+    /// A word at "Enter number of items" left the array option without a
+    /// line, and the next click made one copy.
+    #[test]
+    fn an_unreadable_count_keeps_its_prompt() {
+        let mut cmd = CopyCommand::new(vec![Handle::new(1)], vec![]);
+        cmd.awaiting_count = true;
+        for word in ["R", "1"] {
+            assert!(matches!(cmd.on_text_input(word), Some(CmdResult::ReportError(_))), "{word}");
+            assert!(cmd.awaiting_count);
+        }
+        assert!(matches!(cmd.on_text_input("4"), Some(CmdResult::NeedPoint)));
+        assert_eq!((cmd.awaiting_count, cmd.array_count), (false, Some(4)));
+
+        cmd.awaiting_distance = true;
+        assert!(matches!(cmd.on_text_input("far"), Some(CmdResult::ReportError(_))));
+        assert!(cmd.awaiting_distance);
+    }
+
     #[test]
     fn array_count_above_the_item_limit_is_rejected() {
         let mut cmd = CopyCommand::new(vec![Handle::new(1)], vec![]);
@@ -724,12 +750,14 @@ mod tests {
     }
 
     #[test]
-    fn measure_ignores_a_distance_that_is_not_positive() {
+    fn measure_asks_again_for_a_distance_that_is_not_positive() {
         let mut cmd = CopyCommand::new(vec![Handle::new(1)], vec![]);
         let _ = cmd.on_point(DVec3::ZERO);
         let _ = cmd.on_text_input("E");
-        let _ = cmd.on_text_input("-5");
+        assert!(matches!(cmd.on_text_input("-5"), Some(CmdResult::ReportError(_))));
         assert_eq!(cmd.measure, None);
+        assert!(cmd.awaiting_distance, "still asking");
+        let _ = cmd.on_text_input("");
         assert_eq!(keywords(&cmd), ["A", "E", "I", ""], "back to the options");
     }
 

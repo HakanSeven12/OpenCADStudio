@@ -466,10 +466,14 @@ impl CadCommand for ArcLengthDimensionCommand {
             &entity,
             Vector3::new(point.x, point.y, point.z),
         ) else {
-            return CmdResult::NeedPoint;
+            return CmdResult::ReportError(
+                crate::t!("Select an arc or a polyline arc segment.").into_owned(),
+            );
         };
         if !source.limited {
-            return CmdResult::NeedPoint;
+            return CmdResult::ReportError(
+                crate::t!("Select an arc or a polyline arc segment.").into_owned(),
+            );
         }
         let binding = match entity {
             EntityType::Arc(_) => SourceBinding::Arc,
@@ -477,7 +481,9 @@ impl CadCommand for ArcLengthDimensionCommand {
                 SourceBinding::PolylineSegment(source.marker)
             }
             EntityType::Region(_) => SourceBinding::RegionEdge(source.marker),
-            _ => return CmdResult::NeedPoint,
+            _ => return CmdResult::ReportError(
+                crate::t!("Select an arc or a polyline arc segment.").into_owned(),
+            ),
         };
         let Some(selection) = ArcSelection::new(source, binding) else {
             return CmdResult::NeedPoint;

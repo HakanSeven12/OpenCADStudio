@@ -3177,7 +3177,7 @@ fn start_section_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) ->
         .and_then(|s| crate::entities::common::parse_length(s))
     {
         Some(v) => return Some(app.solid_section(axis, v)),
-        None => app.command_line.push_info(
+        None => app.command_line.push_error(
             crate::t!(
                 "Usage: SECTION [X|Y|Z] <value>   (cross-sections the selected solid)"
             )
@@ -3258,7 +3258,7 @@ fn start_pyramid_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) ->
         let sides = nums.get(2).map(|s| *s as usize).unwrap_or(4);
         return Some(app.solid_pyramid(nums[0], nums[1], sides));
     }
-    app.command_line.push_info(
+    app.command_line.push_error(
         crate::t!("Usage: PYRAMID <radius> <height> [sides]   (default 4 sides)")
             .as_ref(),
     );
@@ -3287,7 +3287,7 @@ fn start_3dmirror_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -
         Some("Y") => 1,
         Some("Z") => 2,
         _ => {
-            app.command_line.push_info(
+            app.command_line.push_error(
                 crate::t!("Usage: 3DMIRROR [X|Y|Z]   (mirrors the selected solid across that plane)").as_ref(),
             );
             return None;
@@ -3325,7 +3325,7 @@ fn start_3drotate_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -
         .map(f64::to_degrees);
     match angle {
         Some(a) => return Some(app.solid_rotate3d(axis, a)),
-        None => app.command_line.push_info(
+        None => app.command_line.push_error(
             crate::t!("Usage: 3DROTATE [X|Y|Z] <angle>   (rotates the selected solid)")
                 .as_ref(),
         ),
@@ -3371,7 +3371,7 @@ fn start_slice_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> O
                 + glam::DVec3::from_array(normal) * if keep_low { -1.0 } else { 1.0 };
             return Some(app.slice_selected(plane, Some(side)));
         }
-        None => app.command_line.push_info(
+        None => app.command_line.push_error(
             crate::t!(
                 "Usage: SLICE [X|Y|Z] <value> [TOP|BOTTOM]   (cuts the selected solid)"
             )
@@ -4923,7 +4923,7 @@ fn start_3dalign_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) ->
         ];
         return Some(app.solid_align3d(src, dst));
     }
-    app.command_line.push_info(
+    app.command_line.push_error(
         crate::t!("Usage: 3DALIGN <sx1 sy1 sz1 … sx3 sy3 sz3  dx1 dy1 dz1 … dx3 dy3 dz3>  (18 numbers: 3 source then 3 destination points)").as_ref(),
     );
     Some(app.finish_dispatch(command_text))

@@ -510,7 +510,9 @@ impl CadCommand for PeditCommand {
         match &mut self.mode {
             Mode::PickTarget => {
                 let Some(info) = self.info.get(&handle.value()).copied() else {
-                    return CmdResult::NeedPoint;
+                    return CmdResult::ReportError(
+                        t!("Select a polyline, a line or an arc.").into_owned(),
+                    );
                 };
                 if info.is_poly {
                     self.target = Some(handle);
@@ -624,7 +626,10 @@ impl CadCommand for PeditCommand {
             }
             Mode::AwaitWidth => {
                 let handle = self.target?;
-                let w = crate::entities::common::parse_typed_length(&up).filter(|v| *v >= 0.0)?;
+                let w = crate::entities::common::parse_typed_length(&up)?;
+                if w < 0.0 {
+                    return crate::command::refuse_value("Value must be positive.");
+                }
                 self.mode = Mode::Options;
                 Some(CmdResult::Edit(DocumentEdit::PeditOp {
                     handle,
@@ -646,7 +651,7 @@ impl CadCommand for PeditCommand {
             Mode::PolyWidthStart(index, _) => {
                 let width = crate::entities::common::parse_typed_length(text)?;
                 if width < 0.0 {
-                    return Some(CmdResult::NeedPoint);
+                    return crate::command::refuse_value("Value must be positive.");
                 }
                 self.mode = Mode::PolyWidthEnd(*index, width);
                 Some(CmdResult::NeedPoint)
@@ -654,7 +659,7 @@ impl CadCommand for PeditCommand {
             Mode::PolyWidthEnd(index, start) => {
                 let end = crate::entities::common::parse_typed_length(text)?;
                 if end < 0.0 {
-                    return Some(CmdResult::NeedPoint);
+                    return crate::command::refuse_value("Value must be positive.");
                 }
                 let (index, start) = (*index, *start);
                 self.mode = Mode::PolyVertex(index);
@@ -1033,7 +1038,17 @@ impl CadCommand for PeditCommand {
                 self.mode = Mode::Options;
                 CmdResult::NeedPoint
             }
-            Mode::JoinGather(list) if list.len() >= 2 => CmdResult::Edit(DocumentEdit::JoinEntities(list.clone())),
+            Mode::JoinGather(list) if list.len() >= 2 => {
+                let handle = list[0];
+                let others = list.split_off(1);
+                self.mode = Mode::Options;
+                // The joined polyline has other vertex numbers.
+                self.pending_tangents = Some(HashMap::default());
+                CmdResult::Edit(DocumentEdit::PeditOp {
+                    handle,
+                    op: PeditOp::Join(others),
+                })
+            }
             Mode::JoinGather(_) => {
                 self.mode = Mode::Options;
                 CmdResult::NeedPoint
@@ -1242,9 +1257,10 @@ pub fn edit_vertex_range(
 
 pub fn apply_pedit(entity: &mut EntityType, op: &PeditOp) -> bool {
     match op {
-        PeditOp::Multiple(_, _) | PeditOp::JoinSelection(_, _, _) | PeditOp::VertexRange { .. } => {
-            false
-        }
+        PeditOp::Multiple(_, _)
+        | PeditOp::JoinSelection(_, _, _)
+        | PeditOp::Join(_)
+        | PeditOp::VertexRange { .. } => false,
         PeditOp::SetVertexWidth { index, start, end } => {
             if !start.is_finite() || !end.is_finite() || *start < 0.0 || *end < 0.0 {
                 return false;

@@ -692,6 +692,20 @@ pub fn read_real(name: &str, text: &str) -> Option<f64> {
     .filter(|value| value.is_finite())
 }
 
+/// Whether the real variable `name` can hold `value`: a text height or a unit
+/// factor needs a size, and an arrow, a gap line or a rounding step cannot be
+/// below 0. DIMSCALE 0 is the scale of the layout. DIMGAP, DIMCEN, DIMTVP and
+/// the tolerances have a meaning below 0.
+fn in_range(name: &str, value: f64) -> bool {
+    match name.to_ascii_uppercase().as_str() {
+        "DIMTXT" | "DIMTFAC" | "DIMALTF" => value > 0.0,
+        "DIMLFAC" => value != 0.0,
+        "DIMSCALE" | "DIMASZ" | "DIMEXO" | "DIMEXE" | "DIMFXL" | "DIMDLE" | "DIMDLI"
+        | "DIMTSZ" | "DIMRND" | "DIMALTRND" => value >= 0.0,
+        _ => true,
+    }
+}
+
 /// Parse a typed value for the variable `name` of `kind` into its record
 /// value. A real value reads as [`read_real`] says (a size takes unit
 /// names, a factor arithmetic); a whole number takes arithmetic (`=2*4`).
@@ -700,7 +714,9 @@ pub fn parse_var_value(name: &str, kind: VarKind, text: &str) -> Option<XDataVal
     use super::entry::{parse_entry, EntryKind};
     let text = text.trim();
     match kind {
-        VarKind::Real => read_real(name, text).map(XDataValue::Real),
+        VarKind::Real => read_real(name, text)
+            .filter(|value| in_range(name, *value))
+            .map(XDataValue::Real),
         VarKind::Int => parse_entry(text, EntryKind::Count)
             .ok()
             .filter(|v| (f64::from(i16::MIN)..=f64::from(i16::MAX)).contains(v))

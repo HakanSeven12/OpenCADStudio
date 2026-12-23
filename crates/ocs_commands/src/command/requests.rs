@@ -205,6 +205,8 @@ pub struct AttachOptions {
 pub enum PeditOp {
     Multiple(Vec<Handle>, Box<PeditOp>),
     JoinSelection(Vec<Handle>, f64, JoinType),
+    /// Add the objects that meet the edited polyline's ends to it.
+    Join(Vec<Handle>),
     SetClosed(bool),
     SetWidth(f64),
     SetVertexWidth {

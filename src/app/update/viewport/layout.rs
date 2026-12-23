@@ -253,6 +253,12 @@ impl OpenCADStudio {
                 .push_error(crate::tf!("\"{}\" name already in use", name).as_ref());
             return Task::none();
         }
+        if let Some(Err(why)) = name.as_deref().map(|name| {
+            crate::app::plugin_host::validation::validated_symbol_name(name, "a layout name")
+        }) {
+            self.command_line.push_error(&format!("LAYOUT: {why}."));
+            return Task::none();
+        }
         let cancel_task = self.cancel_active_command_for_space_change();
         let new_name = name.unwrap_or_else(|| Self::next_layout_name(&existing));
         self.push_undo_snapshot(i, "LAYOUT");

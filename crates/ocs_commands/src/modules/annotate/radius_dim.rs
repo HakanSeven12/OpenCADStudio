@@ -90,7 +90,8 @@ pub fn radial_dimension_entity(
     );
     let center = plane.to_local(dvec(source.center_world()));
     let chord = plane.to_local(dvec(source.chord_at(world.to_array())));
-    let point = plane.to_local(world);
+    // The text belongs to the curve's plane, whatever height the pick had.
+    let point = plane.to_local(world).with_z(chord.z);
     let mut dim = DimensionRadius::new(v3(center), v3(chord));
     dim.base.definition_point = v3(chord);
     dim.base.text_middle_point = v3(point);
@@ -239,7 +240,9 @@ impl CadCommand for RadiusDimensionCommand {
             &entity,
             Vector3::new(point.x, point.y, point.z),
         ) else {
-            return CmdResult::NeedPoint;
+            return CmdResult::ReportError(
+                t!("Select an arc, a circle or a polyline arc segment.").into_owned(),
+            );
         };
         if !source.radius.is_finite() || source.radius <= 1e-12 {
             return CmdResult::NeedPoint;

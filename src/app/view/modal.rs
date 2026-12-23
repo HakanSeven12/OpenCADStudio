@@ -57,6 +57,7 @@ impl OpenCADStudio {
             Some(K::SurfaceElevations) => crate::t!("Elevation Colors").into_owned(),
             Some(K::ShrinkWrap) => crate::t!("Shrink Wrap").into_owned(),
             Some(K::SurfaceOffset) => crate::t!("Offset Surface").into_owned(),
+            Some(K::CutFillMap) => crate::t!("Cut/Fill Map").into_owned(),
             Some(K::ConformString) => crate::t!("String Conformance").into_owned(),
             Some(K::ConformDrainage) => crate::t!("Drainage Conformance").into_owned(),
             Some(K::McExport) => crate::t!("Machine Control Export").into_owned(),
@@ -624,6 +625,10 @@ impl OpenCADStudio {
                 automatic_flow(ex, |flow| {
                     crate::ui::window::composite_surface::view_window(state, flow)
                 })
+            }
+            super::super::ModalKind::CutFillMap => {
+                let state = self.dialogs.cutfill_map_dialog.as_ref()?;
+                automatic_flow(ex, |flow| crate::ui::window::cutfill_map::view_window(state, flow))
             }
             super::super::ModalKind::SurfaceOffset => {
                 let state = self.dialogs.surface_offset_dialog.as_ref()?;

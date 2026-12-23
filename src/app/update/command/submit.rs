@@ -637,7 +637,9 @@ impl OpenCADStudio {
                         .active_cmd
                         .as_ref()
                         .is_some_and(|c| c.point_step_accepts_keywords()));
+            // At an object prompt it is the object there (below), not a word.
             if !coordinate_at_point_step
+                && !self.coordinate_names_object(i, &text)
                 && self.tabs[i]
                     .active_cmd
                     .as_ref()
@@ -736,19 +738,7 @@ impl OpenCADStudio {
                 return task;
             }
 
-            // A point prompt refuses other text as the reference does, with
-            // a plain line before asking again. Text that tried to be a number
-            // gets the reason after it; a mistyped keyword does not.
-            if let Some(command) = self.tabs[i].active_cmd.as_deref() {
-                let mut line = crate::command::point_rejection_line(command);
-                let tried_a_number =
-                    text.starts_with('=') || text.contains(|c: char| c.is_ascii_digit());
-                let why = step_error.or_else(crate::entities::entry::take_last_entry_error);
-                if let Some(why) = why.filter(|_| tried_a_number) {
-                    line = format!("{line} ({why})");
-                }
-                self.command_line.push_rejection(&line);
-            }
+            self.refuse_typed_text(&text, step_error);
             return self.focus_cmd_input();
         }
         if let Some(cmd) = self.command_line.submit() {

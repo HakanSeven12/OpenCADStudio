@@ -425,7 +425,7 @@ impl OpenCADStudio {
             #[cfg(not(target_arch = "wasm32"))]
             OptionsMsg::ChooseFolder(folder) => Task::perform(
                 async {
-                    rfd::AsyncFileDialog::new()
+                    crate::sys::FileDialog::new()
                         .pick_folder()
                         .await
                         .map(|handle| crate::sys::handle_path(&handle))

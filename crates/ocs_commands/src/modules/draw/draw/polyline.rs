@@ -520,7 +520,7 @@ impl PlineCommand {
         match self.sub {
             Sub::WidthStart { half } => {
                 if value < 0.0 {
-                    return None;
+                    return crate::command::refuse_value("Value must be positive.");
                 }
                 let start = if half { value * 2.0 } else { value };
                 self.sub = Sub::WidthEnd { half, start };
@@ -528,7 +528,7 @@ impl PlineCommand {
             }
             Sub::WidthEnd { half, start } => {
                 if value < 0.0 {
-                    return None;
+                    return crate::command::refuse_value("Value must be positive.");
                 }
                 let end = if half { value * 2.0 } else { value };
                 self.cur_width = (start, end);
@@ -538,7 +538,7 @@ impl PlineCommand {
             }
             Sub::Length => {
                 if value.abs() < 1e-9 {
-                    return None;
+                    return crate::command::refuse_value("Value must be nonzero.");
                 }
                 let e = a + self.tangent2() * value;
                 Some(self.push_segment(e, z, 0.0))
@@ -546,14 +546,14 @@ impl PlineCommand {
             Sub::ArcAngle => {
                 let angle = value.to_radians();
                 if angle.abs() < 1e-9 || angle.abs() >= std::f64::consts::TAU {
-                    return None;
+                    return Some(CmdResult::ReportError("*Invalid*".into()));
                 }
                 self.sub = Sub::ArcAngleEnd { angle };
                 Some(CmdResult::NeedPoint)
             }
             Sub::ArcAngleRadius { angle } => {
                 if value <= 0.0 {
-                    return None;
+                    return crate::command::refuse_value("Value must be positive and nonzero.");
                 }
                 self.sub = Sub::ArcAngleRadiusDir { angle, r: value };
                 Some(CmdResult::NeedPoint)
@@ -573,7 +573,7 @@ impl PlineCommand {
             }
             Sub::ArcRadius => {
                 if value <= 0.0 {
-                    return None;
+                    return crate::command::refuse_value("Value must be positive and nonzero.");
                 }
                 self.sub = Sub::ArcRadiusEnd { r: value };
                 Some(CmdResult::NeedPoint)

@@ -1177,7 +1177,7 @@ impl OpenCADStudio {
                 M::BlockBrowse => {
                     return Task::perform(
                         async {
-                            rfd::AsyncFileDialog::new()
+                            crate::sys::FileDialog::new()
                                 .add_filter("Drawing", &["dwg", "dxf"])
                                 .pick_file()
                                 .await

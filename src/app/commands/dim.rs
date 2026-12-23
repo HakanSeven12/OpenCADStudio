@@ -1648,7 +1648,7 @@ fn start_tcase_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
             | "TITLE"
     ) {
         app.command_line
-            .push_info(crate::t!("Usage: TCASE <Upper|Lower|Sentence|Title>").as_ref());
+            .push_error(crate::t!("Usage: TCASE <Upper|Lower|Sentence|Title>").as_ref());
         return Some(Task::none());
     }
     let conv = move |s: &str| -> String {
@@ -1715,7 +1715,7 @@ fn start_tcircle_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> 
             ) {
                 Ok(value) if value >= 0.0 => factor = value,
                 _ => {
-                    app.command_line.push_info(
+                    app.command_line.push_error(
                         crate::t!("Usage: TCIRCLE [Circles|Slots|Rectangles] [offset factor] [Constant|Variable]").as_ref(),
                     );
                     return Some(Task::none());
@@ -1881,6 +1881,8 @@ fn start_zoom_center_args(app: &mut OpenCADStudio, command_text: &str, i: usize)
     let (Some(x), Some(y), Some(z), Some(value)) =
         (coord(0), coord(1), coord(2), words.get(3))
     else {
+        app.command_line
+            .push_error("Usage: ZOOM CENTER <x> <y> <z> <height|nX>");
         return Some(Task::none());
     };
     let current = 2.0 * app.tabs[i].scene.navigation_camera().ortho_size();
@@ -1900,6 +1902,9 @@ fn start_zoom_center_args(app: &mut OpenCADStudio, command_text: &str, i: usize)
         let c = glam::Vec3::new(x, y, z);
         app.tabs[i].scene.remember_current_view();
         app.tabs[i].scene.zoom_to_window(c - half, c + half);
+    } else {
+        app.command_line
+            .push_error(crate::t!("Value must be positive and nonzero.").as_ref());
     }
     Some(app.finish_dispatch(command_text))
 }
@@ -1927,7 +1932,7 @@ fn start_arctext_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> 
     let cmd = command_text;
     let text = cmd.strip_prefix("ARCTEXT").unwrap_or("").trim().to_string();
     if text.is_empty() {
-        app.command_line.push_info(
+        app.command_line.push_error(
             crate::t!(
                 "Usage: ARCTEXT <text>   (select an arc first; the text follows it)"
             )
@@ -2323,7 +2328,7 @@ fn start_textfit_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> 
     {
         Some(v) if v > 0.0 => v,
         _ => {
-            app.command_line.push_info(
+            app.command_line.push_error(
                 crate::t!("Usage: TEXTFIT <target width>   (fits selected text to that width)").as_ref(),
             );
             return Some(Task::none());
@@ -3217,7 +3222,9 @@ fn start_zoom_scale_args(app: &mut OpenCADStudio, command_text: &str, i: usize) 
             app.command_line
                 .push_output(crate::tf!("Zoom Scale ×{factor:.3}").as_ref());
         }
-        None => {}
+        None => app
+            .command_line
+            .push_error(crate::t!("Value must be positive and nonzero.").as_ref()),
     }
     Some(app.finish_dispatch(command_text))
 }

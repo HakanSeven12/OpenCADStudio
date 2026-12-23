@@ -1253,7 +1253,7 @@ impl OpenCADStudio {
 
     /// The document's layers named by a comma-separated, wildcard list;
     /// a plain name that matches nothing is reported.
-    fn listed_layers(&mut self, i: usize, list: &str) -> Vec<String> {
+    pub(in crate::app) fn listed_layers(&mut self, i: usize, list: &str) -> Vec<String> {
         let names = crate::app::layer_filters::expand_layer_list(
             self.tabs[i].scene.session.document.layers.iter(),
             &self.layer_manager.layer_filters,
@@ -1318,12 +1318,20 @@ impl OpenCADStudio {
     /// Add the layers in `list` that do not exist yet (one undo step).
     fn create_layers(&mut self, i: usize, list: &str) {
         let doc = &self.tabs[i].scene.session.document;
+        let mut refused = Vec::new();
         let new: Vec<String> = list
             .split(',')
             .map(str::trim)
             .filter(|name| !name.is_empty() && !doc.layers.contains(name))
-            .map(str::to_string)
+            .filter_map(|name| {
+                crate::app::plugin_host::validation::validated_layer_name(name)
+                    .map_err(|reason| refused.push(reason))
+                    .ok()
+            })
             .collect();
+        for reason in refused {
+            self.command_line.push_error(&format!("LAYER: {reason}."));
+        }
         if new.is_empty() {
             return;
         }
@@ -1346,7 +1354,7 @@ impl OpenCADStudio {
     fn dash_linetype(&mut self, i: usize, args: &[String]) -> Task<Message> {
         use crate::scene::linetype_service as service;
         let usage = |app: &mut Self| {
-            app.command_line.push_info(
+            app.command_line.push_error(
                 crate::t!("Usage: -LINETYPE CREATE <name> [description] <pattern> | RENAME <old> <new> | DELETE <name> | EXPORT <names> <file> | SAVE <name> | RELOAD | LIST | LOAD [<names> [file]] | SET <name>").as_ref(),
             );
         };
@@ -2189,7 +2197,7 @@ impl OpenCADStudio {
             "RENAME" => {
                 let new_name = arg(2);
                 if new_name.trim().is_empty() {
-                    self.command_line.push_info(
+                    self.command_line.push_error(
                         crate::t!("Usage: -DIMSTYLE RENAME <old> <new>").as_ref(),
                     );
                     return;
@@ -2456,7 +2464,7 @@ impl OpenCADStudio {
                 let first_name = name.clone();
                 let second_name = arg(2);
                 if second_name.is_empty() {
-                    self.command_line.push_info(
+                    self.command_line.push_error(
                         crate::t!("Usage: -DIMSTYLE COMPARE <first> <second>").as_ref(),
                     );
                     return;

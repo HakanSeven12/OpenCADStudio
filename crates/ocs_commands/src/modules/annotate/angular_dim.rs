@@ -159,7 +159,8 @@ impl AngularDimensionCommand {
         let vertex = self.plane.to_local(vertex);
         let first = self.plane.to_local(first);
         let second = self.plane.to_local(second);
-        let picked_text = self.plane.to_local(arc_point);
+        // The arc is drawn level with the vertex, whatever height the pick had.
+        let picked_text = self.plane.to_local(arc_point).with_z(vertex.z);
         let arc_point = locked_arc_point(vertex, picked_text, self.quadrant_lock);
         if two_line_frame(vertex, first, vertex, second, arc_point).is_none() {
             return CmdResult::NeedPoint;

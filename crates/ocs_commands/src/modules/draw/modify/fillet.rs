@@ -579,9 +579,9 @@ fn segment_parameter(point: [f64; 2], start: [f64; 2], end: [f64; 2]) -> Option<
 /// `d1` back along the segment into the corner, `d2` along the one out of it.
 /// A corner whose segments are too short for the distances is left as it is,
 /// and so is the whole polyline when two chamfers would overlap on a segment.
-fn chamfer_entire_lwpolyline(poly: &LwPolyline, d1: f64, d2: f64) -> Option<LwPolyline> {
+fn chamfer_entire_lwpolyline(poly: &LwPolyline, cut: ChamferCut) -> Option<LwPolyline> {
     let n = poly.vertices.len();
-    if n < 3 || (d1 <= 1.0e-9 && d2 <= 1.0e-9) {
+    if n < 3 || cut.is_zero() {
         return None;
     }
     let at = |i: usize| [poly.vertices[i].location.x, poly.vertices[i].location.y];
@@ -606,6 +606,10 @@ fn chamfer_entire_lwpolyline(poly: &LwPolyline, d1: f64, d2: f64) -> Option<LwPo
         if cross.abs() < 1.0e-12 {
             continue;
         }
+        let Some((d1, d2)) = cut.distances([a[0] - b[0], a[1] - b[1]], [c[0] - b[0], c[1] - b[1]])
+        else {
+            continue;
+        };
         if let (Some(cut_in), Some(cut_out)) = (along(b, a, d1), along(b, c, d2)) {
             corners[i] = Some((cut_in, cut_out));
         }
@@ -1085,6 +1089,30 @@ fn fillet_lines_in_their_plane(
     let (FilletEntity::Line(l1), FilletEntity::Line(l2)) = (e1, e2) else {
         return None;
     };
+    corner_in_its_plane(l1, click1, l2, click2, |l1, click1, l2, click2| {
+        compute_fillet_entities(
+            &FilletEntity::Line(l1.clone()),
+            click1,
+            &FilletEntity::Line(l2.clone()),
+            click2,
+            radius,
+        )
+    })
+}
+
+/// Both lines cut back and what joins them, if anything.
+type Corner = (EntityType, EntityType, Option<EntityType>);
+
+/// Runs `corner`, which works in plan, on two lines laid flat from the plane
+/// they share, and puts its result back into that plane. The outer `None` is
+/// for lines at one elevation, the inner one for lines without a corner.
+fn corner_in_its_plane(
+    l1: &LineEnt,
+    click1: DVec3,
+    l2: &LineEnt,
+    click2: DVec3,
+    corner: impl FnOnce(&LineEnt, [f64; 2], &LineEnt, [f64; 2]) -> Option<Corner>,
+) -> Option<Option<Corner>> {
     let w = |v: Vector3| DVec3::new(v.x, v.y, v.z);
     let (a1, b1, a2, b2) = (w(l1.start), w(l1.end), w(l2.start), w(l2.end));
     let size = [a1, b1, a2, b2]
@@ -1109,7 +1137,7 @@ fn fillet_lines_in_their_plane(
         let mut l = l.clone();
         l.start = to_plane(w(l.start));
         l.end = to_plane(w(l.end));
-        FilletEntity::Line(l)
+        l
     };
     let c1 = to_plane(click1);
     let c2 = to_plane(click2);
@@ -1136,7 +1164,7 @@ fn fillet_lines_in_their_plane(
         other => other,
     };
     Some(
-        compute_fillet_entities(&flat(l1), [c1.x, c1.y], &flat(l2), [c2.x, c2.y], radius)
+        corner(&flat(l1), [c1.x, c1.y], &flat(l2), [c2.x, c2.y])
             .map(|(e1, e2, arc)| (back(e1), back(e2), arc.map(back))),
     )
 }
@@ -1956,23 +1984,80 @@ fn trim_line_to_point(line: &LineEnt, isect: [f64; 2], click: [f64; 2]) -> Optio
 
 // ── Chamfer ────────────────────────────────────────────────────────────────
 
+/// The picked object cannot be used: says so and asks again.
+fn not_filleted() -> CmdResult {
+    CmdResult::ReportError(
+        t!("Select a line, an arc, a circle, a curve or a 2D polyline.").into_owned(),
+    )
+}
+
 fn lines_parallel(l1: &LineEnt, l2: &LineEnt) -> bool {
     let (_, _, u1, _) = line_geom(l1);
     let (_, _, u2, _) = line_geom(l2);
     (u1[0] * u2[1] - u1[1] * u2[0]).abs() <= 1.0e-6
 }
 
+/// What a chamfer takes off the two lines of a corner.
+#[derive(Clone, Copy)]
+enum ChamferCut {
+    /// A distance from the corner along the first line and along the second.
+    Distances(f64, f64),
+    /// A length along the first line and the angle (radians) between that
+    /// line and the cut.
+    Angle(f64, f64),
+}
+
+impl ChamferCut {
+    fn is_zero(self) -> bool {
+        match self {
+            Self::Distances(d1, d2) => d1 <= 1.0e-9 && d2 <= 1.0e-9,
+            Self::Angle(length, angle) => length <= 1.0e-9 || angle <= 1.0e-9,
+        }
+    }
+
+    /// Both distances for lines that leave the corner along `dir1` and
+    /// `dir2`; `None` when a cut at that angle never meets the second line.
+    fn distances(self, dir1: [f64; 2], dir2: [f64; 2]) -> Option<(f64, f64)> {
+        match self {
+            Self::Distances(d1, d2) => Some((d1, d2)),
+            Self::Angle(length, angle) => {
+                let cross = dir1[0] * dir2[1] - dir1[1] * dir2[0];
+                let corner = cross.abs().atan2(dir1[0] * dir2[0] + dir1[1] * dir2[1]);
+                let far = (corner + angle).sin();
+                (corner + angle < std::f64::consts::PI && far > 1.0e-9)
+                    .then(|| (length, length * angle.sin() / far))
+            }
+        }
+    }
+}
+
 /// Compute chamfer: trim l1 by dist1 from intersection, l2 by dist2, add chamfer line.
 /// The chamfer line is `None` when both distances are zero: the lines then
 /// simply meet at their corner and a zero-length line would be left behind.
+///
+/// Two lines out of the XY plane meet in the plane they share.
 fn compute_chamfer(
     l1: &LineEnt,
+    click1: DVec3,
+    l2: &LineEnt,
+    click2: DVec3,
+    cut: ChamferCut,
+) -> Option<Corner> {
+    let in_plan = |l1: &LineEnt, click1, l2: &LineEnt, click2| {
+        compute_plan_chamfer(l1, click1, l2, click2, cut)
+    };
+    corner_in_its_plane(l1, click1, l2, click2, in_plan).unwrap_or_else(|| {
+        in_plan(l1, [click1.x, click1.y], l2, [click2.x, click2.y])
+    })
+}
+
+fn compute_plan_chamfer(
+    l1: &LineEnt,
     click1: [f64; 2],
-    dist1: f64,
     l2: &LineEnt,
     click2: [f64; 2],
-    dist2: f64,
-) -> Option<(EntityType, EntityType, Option<EntityType>)> {
+    cut: ChamferCut,
+) -> Option<Corner> {
     let (p1, _, u1, _) = line_geom(l1);
     let (p3, _, u2, _) = line_geom(l2);
 
@@ -1996,6 +2081,7 @@ fn compute_chamfer(
     };
 
     // Chamfer points: back off dist from P along keep-direction
+    let (dist1, dist2) = cut.distances(dir1, dir2)?;
     let c1 = [px + dist1 * dir1[0], py + dist1 * dir1[1]];
     let c2 = [px + dist2 * dir2[0], py + dist2 * dir2[1]];
 
@@ -2271,16 +2357,17 @@ impl CadCommand for FilletCommand {
                     self.resume_after_radius();
                     return Some(CmdResult::NeedPoint);
                 }
-                if let Some(v) = crate::entities::common::parse_typed_length(t) {
-                    if v >= 0.0 {
+                match crate::entities::common::parse_typed_length(t) {
+                    Some(v) if v >= 0.0 => {
                         self.radius = v;
                         defaults::set_fillet_radius(v);
+                        self.resume_after_radius();
+                        Some(CmdResult::NeedPoint)
                     }
-                    self.resume_after_radius();
-                    return Some(CmdResult::NeedPoint);
+                    // A typed coordinate is the first of two points for it.
+                    None if t.contains(',') => None,
+                    _ => Some(CmdResult::ReportError(t!("Not a numeric value").into_owned())),
                 }
-                // Invalid — stay and re-prompt
-                Some(CmdResult::NeedPoint)
             }
             FilletStep::TrimMode => {
                 match text.trim().to_uppercase().as_str() {
@@ -2376,7 +2463,7 @@ impl CadCommand for FilletCommand {
                     });
 
                 let Some(poly) = poly else {
-                    return CmdResult::NeedPoint;
+                    return CmdResult::ReportError(t!("Select a 2D polyline.").into_owned());
                 };
 
                 let Some(result) = fillet_entire_lwpolyline(&poly, self.radius) else {
@@ -2403,7 +2490,7 @@ impl CadCommand for FilletCommand {
                     };
                     CmdResult::NeedPoint
                 } else {
-                    CmdResult::NeedPoint
+                    not_filleted()
                 }
             }
             FilletStep::Second { h1, e1, click1 } => {
@@ -2497,7 +2584,7 @@ impl CadCommand for FilletCommand {
                         None => CmdResult::ReportError(t!("Radius is too large.").into_owned()),
                     }
                 } else {
-                    CmdResult::NeedPoint
+                    not_filleted()
                 }
             }
         }
@@ -2816,9 +2903,8 @@ fn drop_zero_length_segments(poly: &mut LwPolyline) {
 fn chamfer_lwpoly_corner(
     poly: &LwPolyline,
     click1: [f64; 2],
-    dist1: f64,
     click2: [f64; 2],
-    dist2: f64,
+    cut: ChamferCut,
 ) -> Option<EntityType> {
     let n = poly.vertices.len();
     if n < 3 {
@@ -2844,14 +2930,17 @@ fn chamfer_lwpoly_corner(
     };
     let l1 = lwpoly_seg_as_line(poly, before_seg);
     let l2 = lwpoly_seg_as_line(poly, after_seg);
-    // Map each click + distance to whichever segment it was picked on.
-    let (c1, d1, c2, d2) = if s1 == before_seg {
-        (click1, dist1, click2, dist2)
+    // The cut belongs to the pick order, the corner to the vertex order.
+    let picked_in_order = s1 == before_seg;
+    let (trimmed_before, trimmed_after) = if picked_in_order {
+        let (first, second, _) = compute_plan_chamfer(&l1, click1, &l2, click2, cut)?;
+        (first, second)
     } else {
-        (click2, dist2, click1, dist1)
+        let (first, second, _) = compute_plan_chamfer(&l2, click1, &l1, click2, cut)?;
+        (second, first)
     };
-    match compute_chamfer(&l1, c1, d1, &l2, c2, d2)? {
-        (EntityType::Line(tl1), EntityType::Line(tl2), _) => {
+    match (trimmed_before, trimmed_after) {
+        (EntityType::Line(tl1), EntityType::Line(tl2)) => {
             let t1 = [tl1.end.x, tl1.end.y];
             let t2 = [tl2.start.x, tl2.start.y];
             let new_poly = lwpoly_replace_corner(poly, corner_idx, t1, t2, 0.0);
@@ -2867,10 +2956,14 @@ enum ChamferStep {
     Polyline,
     WaitingForDist1,
     WaitingForDist2,
+    WaitingForLength,
+    WaitingForAngle,
     Second {
         h1: Handle,
         l1: LineEnt,
-        click1: [f64; 2],
+        /// In world space: lines out of the XY plane are cut in the plane
+        /// they share.
+        click1: DVec3,
     },
     /// First pick was an LwPolyline segment; waiting for the second segment
     /// of the same polyline to chamfer the shared corner.
@@ -2891,6 +2984,11 @@ const NO_TRIM_CHAMFER_ZERO: &str = "Zero chamfer distances with No trim leave no
 pub struct ChamferCommand {
     dist1: f64,
     dist2: f64,
+    /// Angle option: the length along the first line and the angle (radians)
+    /// from it, used while `by_angle` is set.
+    length: f64,
+    angle: f64,
+    by_angle: bool,
     /// Whether the picked source entities are shortened to the chamfer points
     /// (the TRIMMODE FILLET shares). No-trim is defined for two independent
     /// Lines only.
@@ -2918,6 +3016,9 @@ impl ChamferCommand {
         Self {
             dist1: dist,
             dist2: defaults::get_chamfer_dist2(),
+            length: defaults::get_chamfer_length(),
+            angle: defaults::get_chamfer_angle(),
+            by_angle: defaults::get_chamfer_by_angle(),
             trim: defaults::get_fillet_trim(),
             step: ChamferStep::First,
             all_entities,
@@ -2928,8 +3029,47 @@ impl ChamferCommand {
         }
     }
 
-    /// Switch to the distance sub-step, remembering the first pick (if any).
-    fn enter_dist_substep(&mut self) {
+    fn cut(&self) -> ChamferCut {
+        if self.by_angle {
+            ChamferCut::Angle(self.length, self.angle)
+        } else {
+            ChamferCut::Distances(self.dist1, self.dist2)
+        }
+    }
+
+    fn set_by_angle(&mut self, by_angle: bool) {
+        self.by_angle = by_angle;
+        defaults::set_chamfer_by_angle(by_angle);
+    }
+
+    fn set_distances(&mut self, dist1: f64, dist2: f64) {
+        self.dist1 = dist1.max(0.0);
+        self.dist2 = dist2.max(0.0);
+        defaults::set_chamfer_dist1(self.dist1);
+        defaults::set_chamfer_dist2(self.dist2);
+        self.set_by_angle(false);
+    }
+
+    fn set_length_and_angle(&mut self, length: f64, angle: f64) {
+        self.length = length.max(0.0);
+        self.angle = angle;
+        defaults::set_chamfer_length(self.length);
+        defaults::set_chamfer_angle(self.angle);
+        self.set_by_angle(true);
+    }
+
+    fn reads_value(&self) -> bool {
+        matches!(
+            self.step,
+            ChamferStep::WaitingForDist1
+                | ChamferStep::WaitingForDist2
+                | ChamferStep::WaitingForLength
+                | ChamferStep::WaitingForAngle
+        )
+    }
+
+    /// Switch to a value sub-step, remembering the first pick (if any).
+    fn enter_value_step(&mut self, step: ChamferStep) {
         self.resume_pick = match &self.step {
             ChamferStep::Second { h1, l1, click1 } => Some(ChamferStep::Second {
                 h1: *h1,
@@ -2943,10 +3083,10 @@ impl ChamferCommand {
             }),
             _ => None,
         };
-        self.step = ChamferStep::WaitingForDist1;
+        self.step = step;
     }
 
-    /// Leave the distance sub-step, resuming the second pick when a first
+    /// Leave the value sub-step, resuming the second pick when a first
     /// object was already chosen, otherwise restarting at the first pick.
     fn resume_after_dist(&mut self) {
         self.step = self.resume_pick.take().unwrap_or(ChamferStep::First);
@@ -3011,56 +3151,60 @@ impl CadCommand for ChamferCommand {
     }
 
     fn prompt(&self) -> String {
+        use crate::entities::prompt_values;
+        let d1 = prompt_values::length(self.dist1);
+        let d2 = prompt_values::length(self.dist2);
+        let length = prompt_values::length(self.length);
+        let angle = prompt_values::angle(self.angle);
         match &self.step {
+            ChamferStep::First if self.by_angle => t!(
+                "CHAMFER  Select first line  [Length=%{length} Angle=%{angle}]:",
+                length = length,
+                angle = angle
+            ),
             ChamferStep::First => {
-                let d1 = crate::entities::prompt_values::length(self.dist1);
-                let d2 = crate::entities::prompt_values::length(self.dist2);
-                t!(
-                    "CHAMFER  Select first line  [D1=%{d1} D2=%{d2}]:",
-                    d1 = d1,
-                    d2 = d2
-                )
-                .into_owned()
+                t!("CHAMFER  Select first line  [D1=%{d1} D2=%{d2}]:", d1 = d1, d2 = d2)
             }
             ChamferStep::WaitingForDist1 => {
-                let d1 = crate::entities::prompt_values::length(self.dist1);
-                t!("CHAMFER  Enter first chamfer distance <%{d1}>:", d1 = d1).into_owned()
+                t!("CHAMFER  Enter first chamfer distance <%{d1}>:", d1 = d1)
             }
             ChamferStep::WaitingForDist2 => {
-                let d2 = crate::entities::prompt_values::length(self.dist2);
-                t!("CHAMFER  Enter second chamfer distance <%{d2}>:", d2 = d2).into_owned()
+                t!("CHAMFER  Enter second chamfer distance <%{d2}>:", d2 = d2)
             }
+            ChamferStep::WaitingForLength => {
+                t!("CHAMFER  Enter chamfer length on the first line <%{length}>:", length = length)
+            }
+            ChamferStep::WaitingForAngle => {
+                t!("CHAMFER  Enter chamfer angle from the first line <%{angle}>:", angle = angle)
+            }
+            ChamferStep::Second { .. } if self.by_angle => t!(
+                "CHAMFER  Select second line  [Length=%{length} Angle=%{angle}]:",
+                length = length,
+                angle = angle
+            ),
             ChamferStep::Second { .. } => {
-                let d1 = crate::entities::prompt_values::length(self.dist1);
-                let d2 = crate::entities::prompt_values::length(self.dist2);
-                t!(
-                    "CHAMFER  Select second line  [D1=%{d1} D2=%{d2}]:",
-                    d1 = d1,
-                    d2 = d2
-                )
-                .into_owned()
+                t!("CHAMFER  Select second line  [D1=%{d1} D2=%{d2}]:", d1 = d1, d2 = d2)
             }
-            ChamferStep::SecondPoly { .. } => {
-                let d1 = crate::entities::prompt_values::length(self.dist1);
-                let d2 = crate::entities::prompt_values::length(self.dist2);
-                t!(
-                    "CHAMFER  Select the adjacent polyline segment  [D1=%{d1} D2=%{d2}]:",
-                    d1 = d1,
-                    d2 = d2
-                )
-                .into_owned()
-            }
+            ChamferStep::SecondPoly { .. } if self.by_angle => t!(
+                "CHAMFER  Select the adjacent polyline segment  [Length=%{length} Angle=%{angle}]:",
+                length = length,
+                angle = angle
+            ),
+            ChamferStep::SecondPoly { .. } => t!(
+                "CHAMFER  Select the adjacent polyline segment  [D1=%{d1} D2=%{d2}]:",
+                d1 = d1,
+                d2 = d2
+            ),
+            ChamferStep::Polyline if self.by_angle => t!(
+                "CHAMFER  Select 2D polyline  [Length=%{length} Angle=%{angle}]:",
+                length = length,
+                angle = angle
+            ),
             ChamferStep::Polyline => {
-                let d1 = crate::entities::prompt_values::length(self.dist1);
-                let d2 = crate::entities::prompt_values::length(self.dist2);
-                t!(
-                    "CHAMFER  Select 2D polyline  [D1=%{d1} D2=%{d2}]:",
-                    d1 = d1,
-                    d2 = d2
-                )
-                .into_owned()
+                t!("CHAMFER  Select 2D polyline  [D1=%{d1} D2=%{d2}]:", d1 = d1, d2 = d2)
             }
         }
+        .into_owned()
     }
 
     fn options(&self) -> Vec<crate::command::CmdOption> {
@@ -3074,6 +3218,7 @@ impl CadCommand for ChamferCommand {
                 }
                 opts.push(CmdOption::new("Polyline", "P"));
                 opts.push(CmdOption::new("Distance", "D"));
+                opts.push(CmdOption::new("Angle", "A"));
                 if !self.multiple {
                     opts.push(CmdOption::new("Multiple", "M"));
                 }
@@ -3089,6 +3234,7 @@ impl CadCommand for ChamferCommand {
             | ChamferStep::Polyline => {
                 vec![
                     CmdOption::new("Distance", "D"),
+                    CmdOption::new("Angle", "A"),
                     if self.trim {
                         CmdOption::new("No trim", "N")
                     } else {
@@ -3096,51 +3242,85 @@ impl CadCommand for ChamferCommand {
                     },
                 ]
             }
-            ChamferStep::WaitingForDist1 | ChamferStep::WaitingForDist2 => vec![],
+            ChamferStep::WaitingForDist1
+            | ChamferStep::WaitingForDist2
+            | ChamferStep::WaitingForLength
+            | ChamferStep::WaitingForAngle => vec![],
         }
     }
 
     fn wants_text_input(&self) -> bool {
-        matches!(
-            self.step,
-            ChamferStep::WaitingForDist1 | ChamferStep::WaitingForDist2
-        )
+        self.reads_value()
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         match self.step {
-            ChamferStep::WaitingForDist1 => {
+            ChamferStep::WaitingForDist1 | ChamferStep::WaitingForLength => {
+                let by_length = matches!(self.step, ChamferStep::WaitingForLength);
                 let t = text.trim();
-                if t.is_empty() {
-                    // Keep current dist1, move on to dist2
-                    self.step = ChamferStep::WaitingForDist2;
-                    return Some(CmdResult::NeedPoint);
+                if !t.is_empty() {
+                    let Some(v) = crate::entities::common::parse_typed_length(t) else {
+                        return Some(CmdResult::ReportError(t!("Not a numeric value").into_owned()));
+                    };
+                    if v < 0.0 {
+                        return Some(CmdResult::ReportError(
+                            t!("Value must be positive.").into_owned(),
+                        ));
+                    }
+                    if by_length {
+                        self.length = v;
+                    } else {
+                        self.dist1 = v;
+                        // The second distance offers the first as its default.
+                        self.dist2 = self.dist1;
+                    }
                 }
-                if let Some(v) = crate::entities::common::parse_typed_length(t) {
-                    self.dist1 = v.max(0.0);
-                    defaults::set_chamfer_dist1(self.dist1);
-                    // The second distance offers the first as its default.
-                    self.dist2 = self.dist1;
-                    self.step = ChamferStep::WaitingForDist2;
-                    return Some(CmdResult::NeedPoint);
-                }
-                // Invalid — stay and re-prompt
+                self.step = if by_length {
+                    ChamferStep::WaitingForAngle
+                } else {
+                    ChamferStep::WaitingForDist2
+                };
                 Some(CmdResult::NeedPoint)
             }
+            // Enter takes the value shown, which the last command may not
+            // have kept: both go in together.
             ChamferStep::WaitingForDist2 => {
                 let t = text.trim();
-                if t.is_empty() {
-                    // Keep current dist2, resume where the distance was requested.
-                    self.resume_after_dist();
-                    return Some(CmdResult::NeedPoint);
-                }
-                if let Some(v) = crate::entities::common::parse_typed_length(t) {
-                    self.dist2 = v.max(0.0);
-                    defaults::set_chamfer_dist2(self.dist2);
-                    self.resume_after_dist();
-                    return Some(CmdResult::NeedPoint);
-                }
-                // Invalid — stay and re-prompt
+                let dist2 = if t.is_empty() {
+                    self.dist2
+                } else if let Some(v) = crate::entities::common::parse_typed_length(t) {
+                    if v < 0.0 {
+                        return Some(CmdResult::ReportError(
+                            t!("Value must be positive.").into_owned(),
+                        ));
+                    }
+                    v
+                } else {
+                    return Some(CmdResult::ReportError(t!("Not a numeric value").into_owned()));
+                };
+                self.set_distances(self.dist1, dist2);
+                self.resume_after_dist();
+                Some(CmdResult::NeedPoint)
+            }
+            ChamferStep::WaitingForAngle => {
+                let t = text.trim();
+                let angle = if t.is_empty() {
+                    self.angle
+                } else {
+                    match crate::entities::common::parse_typed_angle(t) {
+                        Some(v) if (0.0..std::f64::consts::PI).contains(&v) => v,
+                        Some(_) => {
+                            return Some(CmdResult::ReportError(
+                                t!("The angle must be between 0 and 180 degrees.").into_owned(),
+                            ))
+                        }
+                        None => {
+                            return Some(CmdResult::ReportError(t!("Not a numeric value").into_owned()))
+                        }
+                    }
+                };
+                self.set_length_and_angle(self.length, angle);
+                self.resume_after_dist();
                 Some(CmdResult::NeedPoint)
             }
             ChamferStep::First
@@ -3173,9 +3353,13 @@ impl CadCommand for ChamferCommand {
                         _ => {}
                     }
                 }
+                if matches!(upper.as_str(), "A" | "ANGLE") {
+                    self.enter_value_step(ChamferStep::WaitingForLength);
+                    return Some(CmdResult::NeedPoint);
+                }
                 // "D" alone → enter sub-step to collect distances
-                if upper == "D" {
-                    self.enter_dist_substep();
+                if matches!(upper.as_str(), "D" | "DISTANCE") {
+                    self.enter_value_step(ChamferStep::WaitingForDist1);
                     return Some(CmdResult::NeedPoint);
                 }
                 // "D 5.0" or "D 5.0 3.0" inline shorthand
@@ -3186,21 +3370,11 @@ impl CadCommand for ChamferCommand {
                         .filter_map(crate::entities::common::parse_typed_length)
                         .collect();
                     if !parts.is_empty() {
-                        if let Some(&v) = parts.first() {
-                            self.dist1 = v.max(0.0);
-                            defaults::set_chamfer_dist1(self.dist1);
-                        }
-                        if let Some(&v) = parts.get(1) {
-                            self.dist2 = v.max(0.0);
-                            defaults::set_chamfer_dist2(self.dist2);
-                        } else {
-                            self.dist2 = self.dist1;
-                            defaults::set_chamfer_dist2(self.dist2);
-                        }
+                        self.set_distances(parts[0], parts.get(1).copied().unwrap_or(parts[0]));
                         return Some(CmdResult::NeedPoint);
                     }
                     // "D" + invalid body → enter sub-step
-                    self.enter_dist_substep();
+                    self.enter_value_step(ChamferStep::WaitingForDist1);
                     return Some(CmdResult::NeedPoint);
                 }
                 None
@@ -3213,10 +3387,7 @@ impl CadCommand for ChamferCommand {
     }
 
     fn needs_entity_pick(&self) -> bool {
-        !matches!(
-            self.step,
-            ChamferStep::WaitingForDist1 | ChamferStep::WaitingForDist2
-        )
+        !self.reads_value()
     }
 
     fn on_entity_pick(&mut self, handle: Handle, pt: DVec3) -> CmdResult {
@@ -3226,16 +3397,29 @@ impl CadCommand for ChamferCommand {
         let click = [pt.x, pt.y];
 
         match &self.step {
-            ChamferStep::WaitingForDist1 | ChamferStep::WaitingForDist2 => CmdResult::NeedPoint,
+            ChamferStep::WaitingForDist1
+            | ChamferStep::WaitingForDist2
+            | ChamferStep::WaitingForLength
+            | ChamferStep::WaitingForAngle => CmdResult::NeedPoint,
             ChamferStep::Polyline => {
+                let picked_polyline = matches!(
+                    self.entity_index.get(&self.all_entities, handle),
+                    Some(EntityType::LwPolyline(_))
+                );
                 let result = match self.entity_index.get(&self.all_entities, handle) {
                     Some(EntityType::LwPolyline(poly)) => {
-                        chamfer_entire_lwpolyline(poly, self.dist1, self.dist2)
+                        chamfer_entire_lwpolyline(poly, self.cut())
                     }
                     _ => None,
                 };
                 match result {
                     Some(poly) => self.commit(vec![(handle, vec![EntityType::LwPolyline(poly)])]),
+                    None if picked_polyline && !self.cut().is_zero() => {
+                        CmdResult::ReportError(t!("Distance is too large.").into_owned())
+                    }
+                    None if !picked_polyline => {
+                        CmdResult::ReportError(t!("Select a 2D polyline.").into_owned())
+                    }
                     None => CmdResult::NeedPoint,
                 }
             }
@@ -3246,7 +3430,7 @@ impl CadCommand for ChamferCommand {
                             self.step = ChamferStep::Second {
                                 h1: handle,
                                 l1: l,
-                                click1: click,
+                                click1: pt,
                             };
                         }
                     }
@@ -3260,7 +3444,11 @@ impl CadCommand for ChamferCommand {
                             click1: click,
                         };
                     }
-                    _ => {}
+                    _ => {
+                        return CmdResult::ReportError(
+                            t!("Select a line or a 2D polyline.").into_owned(),
+                        );
+                    }
                 }
                 CmdResult::NeedPoint
             }
@@ -3277,9 +3465,11 @@ impl CadCommand for ChamferCommand {
                 let click1 = *click1;
                 if handle != h1 {
                     // Chamfer corners only within the same polyline.
-                    return CmdResult::NeedPoint;
+                    return CmdResult::ReportError(
+                        t!("Select another segment of the same polyline.").into_owned(),
+                    );
                 }
-                match chamfer_lwpoly_corner(&poly, click1, self.dist1, click, self.dist2) {
+                match chamfer_lwpoly_corner(&poly, click1, click, self.cut()) {
                     Some(new_poly) => self.commit(vec![(h1, vec![new_poly])]),
                     None => CmdResult::NeedPoint,
                 }
@@ -3298,7 +3488,7 @@ impl CadCommand for ChamferCommand {
                     .and_then(line_or_infinite);
 
                 if let Some(l2) = l2 {
-                    match compute_chamfer(&l1, click1, self.dist1, &l2, click, self.dist2) {
+                    match compute_chamfer(&l1, click1, &l2, pt, self.cut()) {
                         Some((new_l1, new_l2, chamfer_line)) => {
                             // No-trim keeps both source lines and adds only the
                             // derived chamfer line.
@@ -3343,7 +3533,7 @@ impl CadCommand for ChamferCommand {
                     self.resume_pick = None;
                     CmdResult::ReportError(NO_TRIM_CHAMFER_LINES_ONLY.to_string())
                 } else {
-                    CmdResult::NeedPoint
+                    CmdResult::ReportError(t!("Select a second line.").into_owned())
                 }
             }
         }
@@ -3482,10 +3672,13 @@ impl ChamferCommand {
         let click = [pt.x, pt.y];
 
         match &self.step {
-            ChamferStep::WaitingForDist1 | ChamferStep::WaitingForDist2 => vec![],
+            ChamferStep::WaitingForDist1
+            | ChamferStep::WaitingForDist2
+            | ChamferStep::WaitingForLength
+            | ChamferStep::WaitingForAngle => vec![],
             ChamferStep::Polyline => match self.entity_index.get(&self.all_entities, handle) {
                 Some(EntityType::LwPolyline(poly)) => {
-                    chamfer_entire_lwpolyline(poly, self.dist1, self.dist2)
+                    chamfer_entire_lwpolyline(poly, self.cut())
                         .map(|poly| {
                             vec![WireModel::solid(
                                 "chamfer_polyline_preview".into(),
@@ -3522,7 +3715,7 @@ impl ChamferCommand {
                     .and_then(line_or_infinite);
                 if let Some(l2) = l2 {
                     if let Some((new_l1, new_l2, cline)) =
-                        compute_chamfer(&l1, click1, self.dist1, &l2, click, self.dist2)
+                        compute_chamfer(&l1, click1, &l2, pt, self.cut())
                     {
                         let cut = cline.map(|cline| {
                             WireModel::solid(
@@ -3563,7 +3756,7 @@ impl ChamferCommand {
                     return vec![];
                 }
                 if let Some(new_poly) =
-                    chamfer_lwpoly_corner(poly, *click1, self.dist1, click, self.dist2)
+                    chamfer_lwpoly_corner(poly, *click1, click, self.cut())
                 {
                     return vec![WireModel::solid(
                         "chamfer_poly".into(),
@@ -3580,10 +3773,7 @@ impl ChamferCommand {
 
 impl crate::command::DynamicInput for ChamferCommand {
     fn dyn_field(&self) -> crate::command::DynField {
-        if matches!(
-            self.step,
-            ChamferStep::WaitingForDist1 | ChamferStep::WaitingForDist2
-        ) {
+        if self.reads_value() {
             crate::command::DynField::Scalar
         } else {
             crate::command::DynField::Point
@@ -3605,6 +3795,124 @@ mod tests {
         let mut line = LineEnt::from_coords(x1, y1, 0.0, x2, y2, 0.0);
         line.common.handle = Handle::new(handle);
         EntityType::Line(line)
+    }
+
+    fn type_in(command: &mut ChamferCommand, words: &[&str]) {
+        for word in words {
+            command.on_text_input(word);
+        }
+    }
+
+    /// The ends of the cut CHAMFER draws between X and a line leaving the
+    /// origin at `degrees`.
+    fn cut_line(command: &mut ChamferCommand, degrees: f64) -> Option<[[f64; 2]; 2]> {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        command.all_entities = vec![
+            line(0.0, 0.0, 10.0, 0.0, 1),
+            line(0.0, 0.0, 10.0 * cos, 10.0 * sin, 2),
+        ];
+        command.entity_index = ModifyEntityIndex::build(&command.all_entities);
+        command.on_entity_pick(Handle::new(1), DVec3::new(8.0, 0.0, 0.0));
+        match command.on_entity_pick(Handle::new(2), DVec3::new(8.0 * cos, 8.0 * sin, 0.0)) {
+            CmdResult::Edit(DocumentEdit::ReplaceMany(_, added)) => match &added[..] {
+                [EntityType::Line(l)] => Some([[l.start.x, l.start.y], [l.end.x, l.end.y]]),
+                _ => panic!("one cut line"),
+            },
+            CmdResult::ReportError(_) => None,
+            _ => panic!("the second pick chamfers"),
+        }
+    }
+
+    #[test]
+    fn chamfer_angle_is_measured_from_the_first_line() {
+        let near = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-9;
+        let mut command = ChamferCommand::new(0.0, vec![]);
+        type_in(&mut command, &["A", "3", "30"]);
+        let [a, b] = cut_line(&mut command, 90.0).unwrap();
+        assert!(near(a, [3.0, 0.0]) && near(b, [0.0, 3.0_f64 * 30f64.to_radians().tan()]), "{a:?} {b:?}");
+
+        // On a corner of 60 degrees the cut still leaves the first line at 30.
+        let mut command = ChamferCommand::new(0.0, vec![]);
+        assert!(command.by_angle, "the next CHAMFER keeps the method");
+        let [a, b] = cut_line(&mut command, 60.0).unwrap();
+        let slope = (b[1] - a[1]).atan2(a[0] - b[0]).to_degrees();
+        assert!(near(a, [3.0, 0.0]) && (slope - 30.0).abs() < 1e-9, "{a:?} {b:?}");
+
+        // 60 + 130 degrees never meets the second line.
+        type_in(&mut command, &["A", "3", "130"]);
+        command.step = ChamferStep::First;
+        assert!(cut_line(&mut command, 60.0).is_none());
+
+        // Distances take the method back.
+        type_in(&mut command, &["D", "2", ""]);
+        assert!(!command.by_angle);
+        defaults::set_chamfer_by_angle(false);
+    }
+
+    /// The angle belongs to the first pick, whichever way the polyline runs.
+    #[test]
+    fn chamfer_angle_on_a_polyline_follows_the_pick_order() {
+        let mut poly = LwPolyline::from_points(vec![
+            document::types::Vector2::new(10.0, 0.0),
+            document::types::Vector2::new(0.0, 0.0),
+            document::types::Vector2::new(0.0, 10.0),
+        ]);
+        poly.common.handle = Handle::new(1);
+        let cut = ChamferCut::Angle(3.0, 60f64.to_radians());
+        let corner = |first, second| match chamfer_lwpoly_corner(&poly, first, second, cut) {
+            Some(EntityType::LwPolyline(p)) => {
+                [p.vertices[1].location.x, p.vertices[2].location.y]
+            }
+            _ => panic!("a chamfered polyline"),
+        };
+        let far = 3.0 * 60f64.to_radians().tan();
+        let near = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-9;
+        assert!(near(corner([8.0, 0.0], [0.0, 8.0]), [3.0, far]));
+        assert!(near(corner([0.0, 8.0], [8.0, 0.0]), [far, 3.0]));
+    }
+
+    /// Enter at the second distance takes the first; the next CHAMFER came
+    /// back with the second distance of the one before.
+    #[test]
+    fn chamfer_keeps_the_second_distance_enter_accepted() {
+        let mut command = ChamferCommand::new(0.0, vec![]);
+        type_in(&mut command, &["D", "2", "7"]);
+        type_in(&mut command, &["D", "5", ""]);
+        let next = ChamferCommand::new(defaults::get_chamfer_dist1(), vec![]);
+        assert_eq!((next.dist1, next.dist2), (5.0, 5.0));
+    }
+
+    #[test]
+    fn chamfer_refuses_a_word_where_a_value_belongs() {
+        let mut command = ChamferCommand::new(0.0, vec![]);
+        for (option, step_words) in [("D", &["x", "2", "x"][..]), ("A", &["x", "2", "x", "200"][..])] {
+            command.on_text_input(option);
+            for word in step_words {
+                let refused = matches!(command.on_text_input(word), Some(CmdResult::ReportError(_)));
+                assert_eq!(refused, *word != "2", "{option} {word}");
+            }
+            command.on_text_input("");
+        }
+        defaults::set_chamfer_by_angle(false);
+    }
+
+    /// An object CHAMFER cannot cut is refused with a reason, at both picks.
+    #[test]
+    fn chamfer_refuses_an_object_it_cannot_cut() {
+        let handled = |mut e: EntityType, handle: u64| {
+            e.common_mut().handle = Handle::new(handle);
+            e
+        };
+        let line = handled(EntityType::Line(LineEnt::from_coords(0.0, 0.0, 0.0, 10.0, 0.0, 0.0)), 1);
+        let point = handled(EntityType::Point(document::entities::Point::default()), 2);
+        let mut command = ChamferCommand::new(1.0, vec![line, point]);
+        let mut refused = |handle: u64| {
+            let result = command.on_entity_pick(Handle::new(handle), DVec3::ZERO);
+            matches!(result, CmdResult::ReportError(_))
+        };
+        assert!(refused(2), "the first pick");
+        assert!(!refused(1));
+        assert!(refused(2), "the second pick");
     }
 
     /// #2796: two lines in a vertical plane fillet in that plane, the arc
@@ -3650,6 +3958,24 @@ mod tests {
         let mid = at(arc.start_angle + norm_angle(arc.end_angle - arc.start_angle) / 2.0);
         let corner = 2.0 - 2.0_f64.sqrt();
         assert!(near(mid, DVec3::new(corner, 0.0, corner)), "{mid}");
+
+        // CHAMFER cuts the same corner in the same plane.
+        let l1 = LineEnt::from_coords(0.0, 0.0, 0.0, 10.0, 0.0, 0.0);
+        let l2 = LineEnt::from_coords(0.0, 0.0, 10.0, 0.0, 0.0, 0.0);
+        let (first, second, cut) = compute_chamfer(
+            &l1,
+            DVec3::new(5.0, 0.0, 0.0),
+            &l2,
+            DVec3::new(0.0, 0.0, 5.0),
+            ChamferCut::Distances(2.0, 3.0),
+        )
+        .expect("a chamfer");
+        let has = |e: &EntityType, p: DVec3| ends(e).iter().any(|&q| near(q, p));
+        let (at1, at2) = (DVec3::new(2.0, 0.0, 0.0), DVec3::new(0.0, 0.0, 3.0));
+        assert!(has(&first, at1) && has(&first, DVec3::new(10.0, 0.0, 0.0)));
+        assert!(has(&second, at2) && has(&second, DVec3::new(0.0, 0.0, 10.0)));
+        let cut = cut.expect("a cut line");
+        assert!(has(&cut, at1) && has(&cut, at2));
 
         // At one elevation the plan fillet applies.
         let flat = |x: f64, y: f64| {
@@ -3881,7 +4207,7 @@ mod tests {
     fn chamfer_multiple_keeps_going_and_single_ends() {
         let lines = || vec![line(0.0, 0.0, 10.0, 0.0, 1), line(0.0, 0.0, 0.0, 10.0, 2)];
         let mut single = ChamferCommand::new(1.0, lines());
-        assert_eq!(keywords(&single), ["P", "D", "M", "N"]);
+        assert_eq!(keywords(&single), ["P", "D", "A", "M", "N"]);
         single.on_entity_pick(Handle::new(1), DVec3::new(5.0, 0.0, 0.0));
         assert!(matches!(
             single.on_entity_pick(Handle::new(2), DVec3::new(0.0, 5.0, 0.0)),
@@ -3895,7 +4221,7 @@ mod tests {
         ));
         assert_eq!(
             keywords(&multi),
-            ["P", "D", "N"],
+            ["P", "D", "A", "N"],
             "Multiple is not offered twice"
         );
         multi.on_entity_pick(Handle::new(1), DVec3::new(5.0, 0.0, 0.0));
@@ -3907,7 +4233,7 @@ mod tests {
             }
             _ => panic!("multiple mode should keep the command active"),
         }
-        assert_eq!(keywords(&multi), ["U", "P", "D", "N"]);
+        assert_eq!(keywords(&multi), ["U", "P", "D", "A", "N"]);
         assert!(matches!(
             multi.on_text_input("U"),
             Some(CmdResult::UndoDocument)
@@ -4185,7 +4511,7 @@ mod tests {
         poly.add_point(document::types::Vector2::new(10.0, 0.0));
         poly.add_point(document::types::Vector2::new(10.0, 10.0));
         let Some(EntityType::LwPolyline(out)) =
-            chamfer_lwpoly_corner(&poly, [5.0, 0.0], 0.0, [10.0, 5.0], 0.0)
+            chamfer_lwpoly_corner(&poly, [5.0, 0.0], [10.0, 5.0], ChamferCut::Distances(0.0, 0.0))
         else {
             panic!("zero-distance polyline chamfer should succeed")
         };
@@ -4194,7 +4520,7 @@ mod tests {
         assert!(out.vertices[1].location.y.abs() < 1e-9);
 
         let Some(EntityType::LwPolyline(cut)) =
-            chamfer_lwpoly_corner(&poly, [5.0, 0.0], 1.0, [10.0, 5.0], 1.0)
+            chamfer_lwpoly_corner(&poly, [5.0, 0.0], [10.0, 5.0], ChamferCut::Distances(1.0, 1.0))
         else {
             panic!("polyline chamfer should succeed")
         };
@@ -4239,5 +4565,17 @@ mod tests {
             CmdResult::NeedPoint
         ));
         assert!(matches!(&command.step, FilletStep::Second { .. }));
+    }
+
+    /// A negative distance is refused and the prompt stays.
+    #[test]
+    fn chamfer_refuses_a_negative_distance() {
+        let mut cmd = ChamferCommand::new(0.0, vec![]);
+        assert!(cmd.on_text_input("D").is_some());
+        assert!(matches!(cmd.on_text_input("-3"), Some(CmdResult::ReportError(_))));
+        assert!(matches!(cmd.step, ChamferStep::WaitingForDist1));
+        assert!(matches!(cmd.on_text_input("3"), Some(CmdResult::NeedPoint)));
+        assert!(matches!(cmd.on_text_input("-1"), Some(CmdResult::ReportError(_))));
+        assert!(matches!(cmd.step, ChamferStep::WaitingForDist2));
     }
 }

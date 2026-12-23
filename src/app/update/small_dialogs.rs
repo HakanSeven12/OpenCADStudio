@@ -1615,7 +1615,7 @@ impl OpenCADStudio {
                 {
                     Task::perform(
                         async move {
-                            let handle = rfd::AsyncFileDialog::new()
+                            let handle = crate::sys::FileDialog::new()
                                 .add_filter(crate::t!("Command aliases (*.pgp)").as_ref(), &["pgp"])
                                 .set_file_name("ocad.pgp")
                                 .save_file()
@@ -1664,7 +1664,7 @@ impl OpenCADStudio {
             }
             AliasEffect::PickImport => Task::perform(
                 async {
-                    let handle = rfd::AsyncFileDialog::new()
+                    let handle = crate::sys::FileDialog::new()
                         .add_filter(crate::t!("Command aliases (*.pgp)").as_ref(), &["pgp"])
                         .add_filter("Excel (*.xlsx)", &["xlsx"])
                         .pick_file()
@@ -1800,7 +1800,7 @@ impl OpenCADStudio {
             }
             ShortcutEffect::PickImport => Task::perform(
                 async {
-                    let handle = rfd::AsyncFileDialog::new()
+                    let handle = crate::sys::FileDialog::new()
                         .add_filter(
                             crate::t!("Shortcut lists (*.xlsx, *.csv, *.txt)").as_ref(),
                             &["xlsx", "csv", "txt"],

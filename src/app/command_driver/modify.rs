@@ -1089,6 +1089,35 @@ impl OpenCADStudio {
                 self.tabs[tab].dirty = true;
                 self.refresh_properties();
             }
+            PeditOp::Join(others) => {
+                let joined = {
+                    let scene = &self.tabs[tab].scene;
+                    let candidates: Vec<_> = others
+                        .iter()
+                        .filter(|other| !scene.is_layer_locked(**other))
+                        .filter_map(|other| {
+                            scene.session.document.get_entity(*other).map(|entity| (*other, entity))
+                        })
+                        .collect();
+                    scene.session.document.get_entity(handle).and_then(|source| {
+                        crate::modules::draw::modify::join::join_to_source(source, &candidates)
+                    })
+                };
+                let count = joined.as_ref().map_or(0, |(_, consumed)| consumed.len());
+                if let Some((result, consumed)) = joined {
+                    self.push_undo_snapshot(tab, "PEDIT");
+                    self.tabs[tab].scene.erase_entities(&consumed);
+                    self.tabs[tab].scene.update_entity(result.clone());
+                    if let Some(command) = self.tabs[tab].active_cmd.as_mut() {
+                        if let Some(c) = command.pick_injection_mut() { c.inject_picked_entity(result) }
+                        if let Some(c) = command.document_feedback_mut() { c.on_pedit_applied() }
+                    }
+                    self.tabs[tab].dirty = true;
+                    self.refresh_properties();
+                }
+                self.command_line
+                    .push_output(crate::tf!("{count} segments added to polyline").as_ref());
+            }
             PeditOp::VertexRange { first, last, split } => {
                 let pieces = self.tabs[tab]
                     .scene

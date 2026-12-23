@@ -5,6 +5,7 @@
 use crate::modules::surface::command::{Filter, Opt, OptKind, Step};
 use crate::modules::{CadModule, IconKind, ModuleEvent, RibbonGroup, RibbonItem, ToolDef};
 
+pub mod color_schemes;
 pub mod point_interp;
 pub mod point_manual;
 pub mod point_geodetic;
@@ -31,6 +32,8 @@ pub mod composite;
 pub mod surface_elevations;
 pub mod surface_offset;
 pub mod conform;
+pub mod cutfill;
+pub mod cutfill_map;
 pub mod conform_drainage;
 pub mod conform_string;
 pub mod mc_export;
@@ -597,6 +600,7 @@ impl CadModule for CivilModule {
                                 ("SURFACESWAPEDGE", "Swap Edge", icon!("surfaces/swapedge")),
                                 ("SURFACERAISE", "Raise/Lower Surface", icon!("surfaces/raise")),
                                 ("SURFACEOFFSET", "Offset Surface", icon!("surfaces/offset")),
+                                ("CUTFILLMAP", "Cut/Fill Map", icon!("surfaces/cutfill")),
                                 ("SURFACEBOUNDEDVOLUME", "Bounded Volume", icon!("surfaces/boundedvolume")),
                                 ("SURFACESMOOTH", "Smooth Surface", icon!("surfaces/smooth")),
                                 ("SURFACESIMPLIFY", "Simplify Surface", icon!("surfaces/simplify")),

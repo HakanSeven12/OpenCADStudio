@@ -38,6 +38,8 @@ mod typed_args_tests;
 #[cfg(test)]
 mod typed_prompt_args_tests;
 #[cfg(test)]
+mod refused_input_tests;
+#[cfg(test)]
 mod typed_setvar_tests;
 #[cfg(test)]
 mod unitmode_setvar_tests;
@@ -127,6 +129,7 @@ mod surface_list;
 pub(in crate::app) mod composite_surface;
 mod conform_surface;
 mod surface_offset;
+mod cutfill_map;
 mod conform_drainage;
 mod conform_string;
 mod mc_export;
@@ -1033,7 +1036,9 @@ impl OpenCADStudio {
         // the single place that decides; `on_ribbon_tool_click` defers to it
         // rather than keeping a second, blunter copy (#388, #389).
         if self.tabs[i].is_start && !start_allowed(strip_command_prefixes(cmd).unwrap_or(cmd)) {
-            self.command_line.push_info(
+            // An error: a script or a program that sent the command has to
+            // learn that it did not run.
+            self.command_line.push_error(
                 crate::t!("No drawing open. Use NEW or OPEN to start a drawing.").as_ref(),
             );
             return Some(Task::none());

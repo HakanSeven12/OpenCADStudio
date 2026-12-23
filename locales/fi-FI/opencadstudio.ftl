@@ -14792,3 +14792,7 @@ ui-text =
     .saving-count = __ocs_fmt_0__ tallentumassa
     .ticked-of-ticked = __ocs_fmt_0__/__ocs_fmt_1__ valittu
     .open-drawings-have-unsaved-changes = __ocs_fmt_0__/__ocs_fmt_1__ avoimesta piirustuksesta sisältää tallentamattomia muutoksia. Valitut tallennetaan, muut menettävät muutoksensa.
+
+bparameter-type =
+    .base = Peruspiste
+    .visibility = Visibility

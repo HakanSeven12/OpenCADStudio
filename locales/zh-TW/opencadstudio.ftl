@@ -14780,3 +14780,7 @@ ui-text =
     .saving-count = __ocs_fmt_0__ 個正在儲存
     .ticked-of-ticked = 已勾選 __ocs_fmt_0__/__ocs_fmt_1__
     .open-drawings-have-unsaved-changes = __ocs_fmt_1__ 個開啟的圖面中有 __ocs_fmt_0__ 個含有未儲存的變更。勾選的圖面會被儲存，其餘的變更將遺失。
+
+bparameter-type =
+    .base = 基準點
+    .visibility = 可見性

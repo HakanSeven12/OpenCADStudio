@@ -14794,3 +14794,7 @@ ui-text =
     .saving-count = __ocs_fmt_0__ saving
     .ticked-of-ticked = __ocs_fmt_0__ of __ocs_fmt_1__ ticked
     .open-drawings-have-unsaved-changes = __ocs_fmt_0__ of __ocs_fmt_1__ open drawings have unsaved changes. Ticked drawings are saved, the rest lose their changes.
+
+bparameter-type =
+    .base = Base
+    .visibility = Visibility

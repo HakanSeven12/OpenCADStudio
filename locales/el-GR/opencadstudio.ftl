@@ -14795,3 +14795,7 @@ ui-text =
     .saving-count = __ocs_fmt_0__ αποθηκεύονται
     .ticked-of-ticked = __ocs_fmt_0__ από __ocs_fmt_1__ επιλεγμένα
     .open-drawings-have-unsaved-changes = __ocs_fmt_0__ από __ocs_fmt_1__ ανοιχτά σχέδια έχουν μη αποθηκευμένες αλλαγές. Τα επιλεγμένα αποθηκεύονται, τα υπόλοιπα χάνουν τις αλλαγές τους.
+
+bparameter-type =
+    .base = Βασικό σημείο
+    .visibility = Visibility

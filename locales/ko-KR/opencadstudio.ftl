@@ -14784,3 +14784,7 @@ ui-text =
     .saving-count = __ocs_fmt_0__개 저장 중
     .ticked-of-ticked = __ocs_fmt_1__개 중 __ocs_fmt_0__개 선택
     .open-drawings-have-unsaved-changes = 열린 도면 __ocs_fmt_1__개 중 __ocs_fmt_0__개에 저장되지 않은 변경 내용이 있습니다. 선택한 도면은 저장되고 나머지는 변경 내용을 잃습니다.
+
+bparameter-type =
+    .base = 기준점
+    .visibility = Visibility

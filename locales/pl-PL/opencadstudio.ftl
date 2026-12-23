@@ -14797,3 +14797,7 @@ ui-text =
     .saving-count = __ocs_fmt_0__ w trakcie zapisu
     .ticked-of-ticked = __ocs_fmt_0__ z __ocs_fmt_1__ zaznaczonych
     .open-drawings-have-unsaved-changes = __ocs_fmt_0__ z __ocs_fmt_1__ otwartych rysunków ma niezapisane zmiany. Zaznaczone rysunki zostaną zapisane, pozostałe utracą zmiany.
+
+bparameter-type =
+    .base = Punkt bazowy
+    .visibility = Visibility

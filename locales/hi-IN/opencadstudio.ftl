@@ -14779,3 +14779,7 @@ ui-text =
     .saving-count = __ocs_fmt_0__ सहेजे जा रहे हैं
     .ticked-of-ticked = __ocs_fmt_1__ में से __ocs_fmt_0__ चिह्नित
     .open-drawings-have-unsaved-changes = __ocs_fmt_1__ खुली ड्रॉइंग में से __ocs_fmt_0__ में बिना सहेजे बदलाव हैं। चिह्नित ड्रॉइंग सहेजी जाती हैं, बाकी के बदलाव खो जाते हैं।
+
+bparameter-type =
+    .base = आधार बिंदु
+    .visibility = Visibility

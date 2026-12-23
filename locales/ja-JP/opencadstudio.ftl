@@ -14770,3 +14770,7 @@ ui-text =
     .saving-count = __ocs_fmt_0__ 件を保存中
     .ticked-of-ticked = __ocs_fmt_1__ 件中 __ocs_fmt_0__ 件をチェック
     .open-drawings-have-unsaved-changes = 開いている __ocs_fmt_1__ 件の図面のうち __ocs_fmt_0__ 件に未保存の変更があります。チェックした図面は保存され、それ以外の変更は失われます。
+
+bparameter-type =
+    .base = 基点
+    .visibility = Visibility

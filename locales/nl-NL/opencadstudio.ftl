@@ -14793,3 +14793,7 @@ ui-text =
     .saving-count = __ocs_fmt_0__ worden opgeslagen
     .ticked-of-ticked = __ocs_fmt_0__ van __ocs_fmt_1__ aangevinkt
     .open-drawings-have-unsaved-changes = __ocs_fmt_0__ van __ocs_fmt_1__ open tekeningen hebben niet-opgeslagen wijzigingen. Aangevinkte tekeningen worden opgeslagen, de rest verliest de wijzigingen.
+
+bparameter-type =
+    .base = Basispunt
+    .visibility = Visibility

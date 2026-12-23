@@ -14792,3 +14792,7 @@ ui-text =
     .saving-count = __ocs_fmt_0__ đang lưu
     .ticked-of-ticked = Đã chọn __ocs_fmt_0__/__ocs_fmt_1__
     .open-drawings-have-unsaved-changes = __ocs_fmt_0__ trong __ocs_fmt_1__ bản vẽ đang mở có thay đổi chưa lưu. Bản vẽ được chọn sẽ được lưu, số còn lại mất thay đổi.
+
+bparameter-type =
+    .base = Điểm gốc
+    .visibility = Visibility

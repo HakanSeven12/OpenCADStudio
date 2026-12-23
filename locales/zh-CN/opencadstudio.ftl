@@ -14760,3 +14760,7 @@ ui-text =
     .saving-count = __ocs_fmt_0__ 个正在保存
     .ticked-of-ticked = 已勾选 __ocs_fmt_0__/__ocs_fmt_1__
     .open-drawings-have-unsaved-changes = __ocs_fmt_1__ 个打开的图形中有 __ocs_fmt_0__ 个包含未保存的更改。勾选的图形将被保存，其余的更改将丢失。
+
+bparameter-type =
+    .base = 基点
+    .visibility = 可见性

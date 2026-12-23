@@ -14800,3 +14800,7 @@ ui-text =
     .saving-count = __ocs_fmt_0__ сохраняется
     .ticked-of-ticked = Отмечено __ocs_fmt_0__ из __ocs_fmt_1__
     .open-drawings-have-unsaved-changes = В __ocs_fmt_0__ из __ocs_fmt_1__ открытых чертежей есть несохранённые изменения. Отмеченные чертежи будут сохранены, остальные потеряют изменения.
+
+bparameter-type =
+    .base = Базовая точка
+    .visibility = Visibility

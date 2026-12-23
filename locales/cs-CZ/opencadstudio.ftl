@@ -14802,3 +14802,7 @@ ui-text =
     .saving-count = __ocs_fmt_0__ se ukládá
     .ticked-of-ticked = __ocs_fmt_0__ z __ocs_fmt_1__ zaškrtnuto
     .open-drawings-have-unsaved-changes = __ocs_fmt_0__ z __ocs_fmt_1__ otevřených výkresů má neuložené změny. Zaškrtnuté výkresy se uloží, ostatní změny ztratí.
+
+bparameter-type =
+    .base = Základní bod
+    .visibility = Visibility

@@ -14795,3 +14795,7 @@ ui-text =
     .saving-count = __ocs_fmt_0__ guardándose
     .ticked-of-ticked = __ocs_fmt_0__ de __ocs_fmt_1__ marcados
     .open-drawings-have-unsaved-changes = __ocs_fmt_0__ de __ocs_fmt_1__ dibujos abiertos tienen cambios sin guardar. Los dibujos marcados se guardan; los demás pierden sus cambios.
+
+bparameter-type =
+    .base = Punto base
+    .visibility = Visibility

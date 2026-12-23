@@ -14786,3 +14786,7 @@ ui-text =
     .saving-count = __ocs_fmt_0__ ກຳລັງບັນທຶກ
     .ticked-of-ticked = ໝາຍ __ocs_fmt_0__ ຈາກ __ocs_fmt_1__
     .open-drawings-have-unsaved-changes = __ocs_fmt_0__ ຈາກ __ocs_fmt_1__ ແບບແຕ້ມທີ່ເປີດຢູ່ມີການປ່ຽນແປງທີ່ຍັງບໍ່ໄດ້ບັນທຶກ. ແບບແຕ້ມທີ່ໝາຍໄວ້ຈະຖືກບັນທຶກ, ສ່ວນທີ່ເຫຼືອຈະສູນເສຍການປ່ຽນແປງ.
+
+bparameter-type =
+    .base = ຈຸດຖານ
+    .visibility = Visibility

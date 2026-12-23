@@ -14802,3 +14802,7 @@ ui-text =
     .saving-count = __ocs_fmt_0__ قيد الحفظ
     .ticked-of-ticked = __ocs_fmt_0__ من __ocs_fmt_1__ محدد
     .open-drawings-have-unsaved-changes = __ocs_fmt_0__ من __ocs_fmt_1__ رسومات مفتوحة بها تغييرات غير محفوظة. تُحفظ الرسومات المحددة، ويفقد الباقي تغييراته.
+
+bparameter-type =
+    .base = نقطة الأساس
+    .visibility = Visibility

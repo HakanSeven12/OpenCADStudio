@@ -14795,3 +14795,7 @@ ui-text =
     .saving-count = __ocs_fmt_0__ се записват
     .ticked-of-ticked = Отметнати __ocs_fmt_0__ от __ocs_fmt_1__
     .open-drawings-have-unsaved-changes = __ocs_fmt_0__ от __ocs_fmt_1__ отворени чертежа имат незаписани промени. Отметнатите се записват, останалите губят промените си.
+
+bparameter-type =
+    .base = Базова точка
+    .visibility = Visibility

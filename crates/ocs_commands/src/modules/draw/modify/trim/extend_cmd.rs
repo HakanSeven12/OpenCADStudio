@@ -538,8 +538,10 @@ impl ExtendCommand {
                     // Same snapshot bookkeeping as TRIM.
                     self.pending = vec![(handle, new_entities.clone())];
                     CmdResult::Edit(DocumentEdit::ReplaceEntity(handle, new_entities))
+                } else if self.shift {
+                    CmdResult::ReportError(crate::t!("Nothing crosses the object there.").into_owned())
                 } else {
-                    CmdResult::NeedPoint
+                    CmdResult::ReportError(crate::t!("The object meets nothing to extend to.").into_owned())
                 }
             }
         }

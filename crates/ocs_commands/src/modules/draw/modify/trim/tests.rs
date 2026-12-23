@@ -479,7 +479,7 @@ fn trim_click_erases_standalone_circular_hatch_not_plain_rectangle() {
     assert!(
         matches!(
             cmd.on_entity_pick(Handle::new(91), DVec3::new(1.0, 1.0, 0.0)),
-            CmdResult::NeedPoint
+            CmdResult::ReportError(_)
         ),
         "ordinary polygon hatch without cutting boundary must survive"
     );
@@ -843,7 +843,7 @@ fn quick_trim_without_intersection_previews_and_erases_line() {
     standard.mode = TrimMode::Pick;
     assert!(matches!(
         standard.on_entity_pick(Handle::new(1), glam::DVec3::new(5.0, 0.0, 0.0)),
-        CmdResult::NeedPoint
+        CmdResult::ReportError(_)
     ));
 
     let mut command = TrimCommand::new(all);
@@ -912,7 +912,7 @@ fn virtual_block_reference_is_not_a_trim_hover_or_pick_target() {
     assert!(command.hover_cut_cache.is_empty());
     assert!(matches!(
         command.on_entity_pick(virtual_handle, point),
-        CmdResult::NeedPoint
+        CmdResult::ReportError(_)
     ));
     // The block is still a valid cutting boundary for a real LINE.
     assert_eq!(

@@ -1441,6 +1441,7 @@ impl OpenCADStudio {
         let typed = matches!(&input, StepInput::Text(_));
         let displacement_target =
             matches!(&input, StepInput::Enter).then(|| self.first_point_displacement(i)).flatten();
+        let refusal = picked_handle.and_then(|handle| self.entity_pick_refusal(i, handle));
         let (result, panel_updates, moved_step): (Option<CmdResult>, Vec<_>, bool) = {
             let Some(cmd) = self.tabs[i].active_cmd.as_mut() else {
                 return (Task::none(), false);
@@ -1455,7 +1456,7 @@ impl OpenCADStudio {
                     let s = normalize_global_option_keyword(cmd.as_ref(), &s).unwrap_or(s);
                     cmd.on_text_input(&s)
                 }
-                StepInput::EntityPick(h, p) => Some(cmd.on_entity_pick(h, p)),
+                StepInput::EntityPick(h, p) => Some(refusal.unwrap_or_else(|| cmd.on_entity_pick(h, p))),
                 StepInput::StructurePick(h, p) => Some(cmd.object_point_pick_mut().map_or(crate::command::CmdResult::Cancel, |c| c.on_structure_pick(h, p))),
                 StepInput::SelectionComplete(hs) => Some(cmd.selection_gathering_mut().map_or(CmdResult::Cancel, |cap| cap.on_selection_complete(hs))),
                 StepInput::Tangent(o, p) => Some(crate::command::tangent_point(&mut **cmd, o, p)),

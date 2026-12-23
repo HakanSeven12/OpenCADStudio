@@ -56,6 +56,16 @@ impl OpenCADStudio {
         )
     }
 
+    /// What the active command says to a pick of `handle` its step cannot
+    /// use; `None` when it takes the pick.
+    pub(crate) fn entity_pick_refusal(&self, i: usize, handle: Handle) -> Option<crate::command::CmdResult> {
+        let tab = &self.tabs[i];
+        let options = tab.active_cmd.as_ref()?.entity_pick_options()?;
+        options
+            .entity_pick_refusal(&tab.scene.session.document, handle)
+            .map(crate::command::CmdResult::ReportError)
+    }
+
     /// Reject an incompatible measuring input before it advances the command.
     pub(crate) fn dimension_acquisition_allowed(
         &mut self,

@@ -1614,7 +1614,7 @@ impl CadCommand for RevolveCommand {
             RevolveStep::AxisObject => {
                 let axis = self.injected_axis.take();
                 let Some((start, end)) = axis.as_ref().and_then(revolve_axis) else {
-                    return CmdResult::NeedPoint;
+                    return CmdResult::ReportError(crate::t!("Select a line, a ray or a construction line.").into_owned());
                 };
                 self.axis_start = start;
                 self.axis_end = end;

@@ -346,6 +346,17 @@ impl AngularDimensionCommand {
     }
 }
 
+impl AngularDimensionCommand {
+    /// What the open step can be answered with, for a pick it cannot use.
+    fn refuse_pick(&self) -> CmdResult {
+        CmdResult::ReportError(if matches!(self.step, Step::SecondLine { .. }) {
+            crate::t!("Select a line or a straight polyline segment.").into_owned()
+        } else {
+            crate::t!("Select an arc, a circle or a line.").into_owned()
+        })
+    }
+}
+
 impl CadCommand for AngularDimensionCommand {
     fn set_working_plane(&mut self, plane: WorkingPlane) {
         self.plane = plane;
@@ -624,7 +635,7 @@ impl CadCommand for AngularDimensionCommand {
         let Some(curve) = picked_curve(&entity, point)
             .and_then(|curve| curve_on_plane(curve, self.plane))
         else {
-            return CmdResult::NeedPoint;
+            return self.refuse_pick();
         };
 
         match (&self.step, curve) {
@@ -651,7 +662,7 @@ impl CadCommand for AngularDimensionCommand {
                         second_end,
                     )
                 {
-                    return CmdResult::NeedPoint;
+                    return CmdResult::ReportError(crate::t!("The two lines are parallel.").into_owned());
                 }
                 self.source_refs = vec![
                     Some(first_refs[0].bind(*first_source)),
@@ -719,7 +730,7 @@ impl CadCommand for AngularDimensionCommand {
                 };
                 CmdResult::NeedPoint
             }
-            _ => CmdResult::NeedPoint,
+            _ => self.refuse_pick(),
         }
     }
 

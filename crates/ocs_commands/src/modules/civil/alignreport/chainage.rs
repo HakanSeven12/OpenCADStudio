@@ -139,5 +139,7 @@ pub fn format_station(chainage: f64, decimals: usize) -> String {
         return format!("{:.prec$}", rounded, prec = decimals);
     }
     let rest = rounded - thousands * 1000.0;
-    format!("{}+{:.prec$}", thousands as i64, rest, prec = decimals)
+    // The metres after the plus always take three places: 3+000.000, 2+050.5.
+    let width = if decimals == 0 { 3 } else { 4 + decimals };
+    format!("{}+{:0width$.prec$}", thousands as i64, rest, width = width, prec = decimals)
 }

@@ -201,6 +201,9 @@ fn a_chainage_is_never_written_out_wrong() {
     assert_eq!(format_number(0.0005, 2), "0.00");
     // And a station reads the way a surveyor writes it.
     assert_eq!(format_station(1200.0, 3), "1+200.000");
+    assert_eq!(format_station(3000.0, 3), "3+000.000");
+    assert_eq!(format_station(2050.5, 1), "2+050.5");
+    assert_eq!(format_station(2007.0, 0), "2+007");
     assert_eq!(format_station(999.5, 3), "999.500");
 }
 

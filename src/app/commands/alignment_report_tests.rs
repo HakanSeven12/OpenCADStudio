@@ -350,6 +350,20 @@ fn make_the_try_out_drawing() {
     let path = folder.join("made-up road.dwg");
     let saved = app.automation_op(&serde_json::json!({"op":"save", "path": path.to_string_lossy()}).to_string());
     assert_eq!(saved["ok"], serde_json::json!(true), "{saved}");
+    // The same road with the report saved as text and CSV and the set-out
+    // points in the drawing, saved as a second drawing.
+    let (txt, csv) = (folder.join("made-up road report.txt"), folder.join("made-up road report.csv"));
+    let line = format!(
+        r#"ALIGNMENTREPORT ALIGNMENT "MC10" PROFILE "Design FSL" DECIMALS 3 SECONDS 1 INTERVAL 20 LEFT "3.5@3 7@3" RIGHT "3.5@3" TEXT "{}" CSV "{}" POINTS YES"#,
+        txt.to_string_lossy().replace('\\', "/"),
+        csv.to_string_lossy().replace('\\', "/")
+    );
+    let request = crate::modules::civil::alignment_report::parse(&line).unwrap();
+    let (said, _) = app.alignment_report(i, &request).unwrap();
+    println!("{}", said.join("\n"));
+    let with_points = folder.join("made-up road with set-out points.dwg");
+    let saved = app.automation_op(&serde_json::json!({"op":"save", "path": with_points.to_string_lossy()}).to_string());
+    assert_eq!(saved["ok"], serde_json::json!(true), "{saved}");
 }
 
 /// Pictures of the panel on the try-out drawing: the geometry report and

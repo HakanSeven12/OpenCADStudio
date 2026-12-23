@@ -3344,6 +3344,7 @@ inquiry =
     .massprop-total-area-2d = 合計 (__ocs_fmt_0__)  面積=__ocs_fmt_1__  周長=__ocs_fmt_2__  中心=（單位：千兆克；__ocs_fmt_3__,__ocs_fmt_4__）
     .area-perimeter-centroid-3d = __ocs_fmt_0__  面積=__ocs_fmt_1__  周長=__ocs_fmt_2__  中心=（單位：千兆克；__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__）
     .massprop-total-area-3d = 合計 (__ocs_fmt_0__)  面積=__ocs_fmt_1__  周長=__ocs_fmt_2__  中心=（單位：千兆克；__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__）
+    .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
     .shrink-shrink-wrap = 收縮包覆
@@ -4059,6 +4060,23 @@ modify =
     .use-first-point-as-displacement = 將第一點用作位移
     .offset-erase-source-object-after-offsetting = OFFSET  偏移後是否刪除來源物件？[是(Yes)/否(No)] <__ocs_arg_d__>：
     .offset-enter-layer-option-for-offset-objects = OFFSET  輸入偏移物件的圖層選項 [目前(Current)/來源(Source)] <__ocs_arg_d__>：
+    .no-open-end-to-blend-there-select-a-line-an-ar = No open end to blend there. Select a line, an arc or an open curve.
+    .select-a-line-an-arc-a-circle-a-curve-or-a-2d = Select a line, an arc, a circle, a curve or a 2D polyline.
+    .select-a-2d-polyline = Select a 2D polyline.
+    .chamfer-select-first-line-length-length-angle = CHAMFER  Select first line  [Length=__ocs_arg_length__ Angle=__ocs_arg_angle__]:
+    .chamfer-enter-chamfer-length-on-the-first-line = CHAMFER  Enter chamfer length on the first line <__ocs_arg_length__>:
+    .chamfer-enter-chamfer-angle-from-the-first-lin = CHAMFER  Enter chamfer angle from the first line <__ocs_arg_angle__>:
+    .chamfer-select-second-line-length-length-angle = CHAMFER  Select second line  [Length=__ocs_arg_length__ Angle=__ocs_arg_angle__]:
+    .chamfer-select-the-adjacent-polyline-segment-l = CHAMFER  Select the adjacent polyline segment  [Length=__ocs_arg_length__ Angle=__ocs_arg_angle__]:
+    .chamfer-select-2d-polyline-length-length-angle = CHAMFER  Select 2D polyline  [Length=__ocs_arg_length__ Angle=__ocs_arg_angle__]:
+    .the-angle-must-be-between-0-and-180-degrees = The angle must be between 0 and 180 degrees.
+    .select-a-line-or-a-2d-polyline = Select a line or a 2D polyline.
+    .select-another-segment-of-the-same-polyline = Select another segment of the same polyline.
+    .select-a-second-line = Select a second line.
+    .that-object-cannot-be-lengthened-this-way = That object cannot be lengthened this way.
+    .select-a-polyline-a-line-or-an-arc = Select a polyline, a line or an arc.
+    .select-a-spline = Select a spline.
+    .that-object-cannot-be-a-cutting-edge = That object cannot be a cutting edge.
 
 groups =
     .group-enter-group-name-name = GROUP  輸入組名 [__ocs_arg_name__]：
@@ -4301,6 +4319,7 @@ layers =
     .layiso-settings-lock-and-fade = LAYISO 設定：鎖定並淡入。
     .layiso-settings-off = LAYISO 設定：關閉。
     .lock-and-fade = 鎖定並淡入
+    .groups = Groups:
 
 annotate =
     .dimoverride-invalid-override = DIMOVERRIDE：無效的取代 「__ocs_fmt_0__」。
@@ -4631,6 +4650,9 @@ annotate =
     .tcell-content-format-locked = 內容和格式已鎖定
     .tcell-not-linked = 未連結
     .tcell-invalid-cell = 無效的儲存格。
+    .select-an-arc-or-a-polyline-arc-segment = Select an arc or a polyline arc segment.
+    .select-an-arc-a-circle-or-a-polyline-arc-segme = Select an arc, a circle or a polyline arc segment.
+    .select-a-linear-aligned-angular-or-ordinate-di = Select a linear, aligned, angular or ordinate dimension.
 
 insert =
     .pastespec-specify-insertion-point = PASTESPEC  指定插入點：
@@ -5669,6 +5691,7 @@ layout =
     .polygonal = 多邊形
     .status = 狀態：
     .vplayer-f-layer-freeze-t-layer-thaw-enter-exit = VPLAYER  F <layer> = 凍結  |  T <layer> = 解凍  |  Enter = 離開
+    .object-selected-was-not-a-viewport = Object selected was not a viewport.
 
 view =
     .twist-option = 扭轉
@@ -6076,6 +6099,7 @@ view =
     .ucs-specify-new-origin = UCS  { common.specify }: { common.new-origin }:
     .ucs-specify-point-on-positive-x-axis = UCS  { common.specify }: X · { common.positive-direction } · { common.point }:
     .ucs-specify-point-in-positive-xy-plane = UCS  { common.specify }: XY · { common.positive-direction } · { common.point }:
+    .name-rects-viewport-s =   __ocs_fmt_0__  (__ocs_fmt_1__ viewport(s))
 
 properties =
     .applied = 已套用
@@ -7139,6 +7163,10 @@ plot =
     .publish-done = 已發佈：__ocs_fmt_0__  __ocs_fmt_1__ 頁，__ocs_fmt_2__ 位元組，__ocs_fmt_3__ 秒
     .publish-done-files = 已發佈：__ocs_fmt_0__ 個 PDF 檔案到 __ocs_fmt_1__，__ocs_fmt_2__ 秒
     .publish-failed-count = PUBLISH：__ocs_fmt_0__ 張圖紙未發佈。
+    .name-width-1-height-1-mm =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm
+    .name-1-1-mm-style-style =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm  style=__ocs_fmt_3__
+    .count-1-1-mm =   [__ocs_fmt_0__/__ocs_fmt_1__] __ocs_fmt_2__: __ocs_fmt_3__×__ocs_fmt_4__ mm
+    .count-error =   [__ocs_fmt_0__/__ocs_fmt_1__] __ocs_fmt_2__: __ocs_fmt_3__
 
 manage =
     .about = 關於
@@ -7649,6 +7677,9 @@ ui =
     .window-reference-manager-web = 參考管理員 — 網頁版
     .window-externalreferences-on-the-web-build = 網頁組建上的 EXTERNALREFERENCES
     .window-embed-image-in-drawing = 嵌入影像（於圖面中）
+    .dimension-x-has-a-reference-that-no-longer-res =   Dimension __ocs_fmt_0__ has a reference that no longer resolves.
+    .user-select = [user_select · __ocs_fmt_0__] __ocs_fmt_1__  (__ocs_fmt_2__)
+    .getpoint = [getpoint · __ocs_fmt_0__] __ocs_fmt_1__  (__ocs_fmt_2__)
     .undo-end-no-undo-group-is-open = UNDO End: no undo group is open.
     .undo-back-there-is-no-mark-nothing-was-undone = UNDO Back: there is no mark, nothing was undone.
     .usage-undo-number-of-steps-begin-end-mark-back = Usage: UNDO [number of steps/BEgin/End/Mark/Back]

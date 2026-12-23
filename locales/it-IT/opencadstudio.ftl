@@ -728,6 +728,7 @@ common =
     .menu-edit-spline = Modifica spline
     .menu-edit-polyline = Modifica polilinea
     .menu-edit-hatch = Modifica tratteggio
+    .menu-generate-hatch-boundary = Genera contorno tratteggio
     .menu-edit-block-in-place = Modifica blocco sul posto
     .menu-edit-xref-in-place = Modifica xref sul posto
     .menu-open-xref = Apri xref

@@ -729,6 +729,7 @@ common =
     .menu-edit-spline = Spline bearbeiten
     .menu-edit-polyline = Polylinie bearbeiten
     .menu-edit-hatch = Schraffur bearbeiten
+    .menu-generate-hatch-boundary = Schraffurbegrenzung erzeugen
     .menu-edit-block-in-place = Block direkt bearbeiten
     .menu-edit-xref-in-place = XRef direkt bearbeiten
     .menu-open-xref = XRef öffnen

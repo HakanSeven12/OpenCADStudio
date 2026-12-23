@@ -1420,6 +1420,8 @@ impl OpenCADStudio {
         let is_escape = matches!(&input, StepInput::Escape);
         let keyed = matches!(&input, StepInput::Text(_) | StepInput::Enter);
         let typed = matches!(&input, StepInput::Text(_));
+        let displacement_target =
+            matches!(&input, StepInput::Enter).then(|| self.first_point_displacement(i)).flatten();
         let (result, panel_updates, moved_step): (Option<CmdResult>, Vec<_>, bool) = {
             let Some(cmd) = self.tabs[i].active_cmd.as_mut() else {
                 return (Task::none(), false);
@@ -1439,7 +1441,10 @@ impl OpenCADStudio {
                 StepInput::SelectionComplete(hs) => Some(cmd.selection_gathering_mut().map_or(CmdResult::Cancel, |cap| cap.on_selection_complete(hs))),
                 StepInput::Tangent(o, p) => Some(crate::command::tangent_point(&mut **cmd, o, p)),
                 StepInput::EditorClosed(c) => Some(cmd.on_editor_closed(c)),
-                StepInput::Enter => Some(cmd.on_enter()),
+                StepInput::Enter => Some(match displacement_target {
+                    Some(target) => cmd.on_point(target),
+                    None => cmd.on_enter(),
+                }),
                 StepInput::Escape => Some(cmd.on_escape()),
             };
             let updates = cmd.plugin_command_mut().map_or(Vec::new(), |c| c.take_pending_panel_updates());
@@ -2916,23 +2921,10 @@ impl OpenCADStudio {
         if self.try_angle_override(token) {
             return Task::none();
         }
-        if let Some((coord, kind)) = crate::app::helpers::parse_coord(token) {
+        if let Some(wcs) = self.typed_coordinate_wcs(i, token, self.relative_input_base(i)) {
             // Match the GUI command line: typed coordinates are in the active
             // UCS (relative offsets are rotated by the UCS axes), so a multi-
             // token `LINE 0,0 10,10` under a rotated UCS lands correctly.
-            let ucs = self.tabs[i].active_ucs.clone().filter(|_| !kind.is_world());
-            let wcs = match (kind.is_relative(), self.relative_input_base(i)) {
-                (true, Some(base)) => {
-                    base + match &ucs {
-                        Some(u) => crate::app::helpers::ucs_rotate_vec(coord, u),
-                        None => coord,
-                    }
-                }
-                _ => match &ucs {
-                    Some(u) => crate::app::helpers::ucs_to_wcs(coord, u),
-                    None => coord,
-                },
-            };
             if !self.command_point_allowed(i, wcs) {
                 return Task::none();
             }
@@ -2942,7 +2934,7 @@ impl OpenCADStudio {
             // A relative `@d<a` carries a direction: commands with a deferred
             // TAN/PER pick resolve it from that direction, not from the
             // provisional point the host computed.
-            if kind.is_relative() {
+            if crate::app::helpers::parse_coord(token).is_some_and(|(_, kind)| kind.is_relative()) {
                 let offset = wcs - typed_base.unwrap_or(glam::DVec3::ZERO);
                 let distance = offset.length();
                 let dir = offset.normalize_or_zero();

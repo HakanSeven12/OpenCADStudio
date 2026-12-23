@@ -728,6 +728,7 @@ common =
     .menu-edit-spline = Επεξεργασία καμπύλης spline
     .menu-edit-polyline = Επεξεργασία πολυγραμμής
     .menu-edit-hatch = Επεξεργασία διαγράμμισης
+    .menu-generate-hatch-boundary = Δημιουργία ορίου διαγράμμισης
     .menu-edit-block-in-place = Επεξεργασία μπλοκ επί τόπου
     .menu-edit-xref-in-place = Επεξεργασία εξωτερικής αναφοράς επί τόπου
     .menu-open-xref = Άνοιγμα εξωτερικής αναφοράς

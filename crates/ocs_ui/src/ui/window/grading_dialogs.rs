@@ -1601,7 +1601,7 @@ pub fn set_param(c: &mut Criteria, key: ParamKey, text: &str) -> bool {
                 Which::Cut => &mut c.cut,
                 Which::Fill => &mut c.fill,
             };
-            match Slope::read(text, s.grade) {
+            match Slope::read(text, s.grade, false) {
                 Some(r) => {
                     s.ratio = r;
                     true

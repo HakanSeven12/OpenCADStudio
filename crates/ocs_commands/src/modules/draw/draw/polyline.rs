@@ -1156,7 +1156,10 @@ impl CadCommand for PlineCommand {
         if let Some(first) = self.vertices.first() {
             let enough = self.vertices.len() >= 3
                 || (self.vertices.len() == 2 && matches!(self.mode, SegMode::Arc));
-            let d2 = (pt.x - first.x).powi(2) + (pt.y - first.y).powi(2);
+            // Compared in the UCS plane: on an upright UCS a vertex can stand
+            // straight above the first one in the world.
+            let apart = self.plane.vector_to_local(pt - *first).truncate();
+            let d2 = apart.length_squared();
             if enough && d2 < 1e-12 {
                 self.widths[last_idx] = self.cur_width;
                 return self.sync_live(true, true);
@@ -1490,6 +1493,23 @@ mod tests {
             .expect("polyline with vertices should have a preview");
 
         assert_eq!(preview.points, vec![[10.0, 5.0, 0.0], [15.0, 5.0, 0.0]]);
+    }
+
+    #[test]
+    fn a_vertex_above_the_first_one_does_not_close_an_upright_polyline() {
+        let mut command = PlineCommand::new();
+        command.set_working_plane(WorkingPlane::new(DVec3::ZERO, DVec3::X, DVec3::Z));
+        for (x, z) in [(0.0, 0.0), (10.0, 0.0), (10.0, 5.0), (0.0, 5.0)] {
+            command.on_point(DVec3::new(x, 0.0, z));
+        }
+        assert_eq!(command.vertices.len(), 4);
+        // Back on the first vertex it does close.
+        assert!(matches!(
+            command.on_point(DVec3::ZERO),
+            CmdResult::Edit(DocumentEdit::UpdateLiveEntity { finish: true, .. })
+                | CmdResult::Edit(DocumentEdit::CommitLiveEntity(_))
+                | CmdResult::Edit(DocumentEdit::CommitAndExit(_))
+        ));
     }
 
     #[test]

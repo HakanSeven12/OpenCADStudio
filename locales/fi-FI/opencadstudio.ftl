@@ -728,6 +728,7 @@ common =
     .menu-edit-spline = Muokkaa splinia
     .menu-edit-polyline = Muokkaa moniviivaa
     .menu-edit-hatch = Muokkaa viivoitusta
+    .menu-generate-hatch-boundary = Luo viivoituksen raja
     .menu-edit-block-in-place = Muokkaa lohkoa paikallaan
     .menu-edit-xref-in-place = Muokkaa ulkoista viittausta paikallaan
     .menu-open-xref = Avaa ulkoinen viittaus

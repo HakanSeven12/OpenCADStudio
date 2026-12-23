@@ -217,11 +217,9 @@ impl OpenCADStudio {
                         return Task::none();
                     }
                     let typed_point =
-                        parse_coord(&typed)
-                            .filter(|_| !dyn_locked)
-                            .map(|(coord, kind)| {
-                                self.typed_coordinate_wcs(i, coord, kind, Some(grip.origin_world))
-                            });
+                        (!dyn_locked)
+                            .then(|| self.typed_coordinate_wcs(i, &typed, Some(grip.origin_world)))
+                            .flatten();
 
                     let target = if let Some(point) = point_override.or(typed_point) {
                         Some(point)
@@ -677,14 +675,13 @@ impl OpenCADStudio {
             if let Some(task) = self.typed_object_pick(&text) {
                 return task;
             }
-            if let Some((coord, kind)) = parse_coord(&text) {
+            if let Some(wcs_pt) = self.typed_coordinate_wcs(i, &text, self.relative_input_base(i)) {
                 // Command-line coordinates are absolute by default,
                 // independent of DYN: `@` forces relative, `#` forces
                 // absolute, and a bare value is absolute. (Relative-by-
                 // default lives in the DYN tooltip path — see
                 // `dyn_resolve_point`; command-line coordinates stay
                 // absolute regardless of the DYN setting.)
-                let wcs_pt = self.typed_coordinate_wcs(i, coord, kind, self.relative_input_base(i));
                 // An object snap override typed before the point snaps it.
                 let (wcs_pt, snapped) = match self.typed_override_snap(i, wcs_pt) {
                     Some(Err(())) => return self.focus_cmd_input(),

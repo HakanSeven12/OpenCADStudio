@@ -2991,6 +2991,18 @@ pub trait PointStepDetails {
     fn picks_base_point(&self) -> bool {
         false
     }
+    /// The step asks for a displacement: a typed `x,y` is a vector along the
+    /// UCS axes, which neither the UCS origin nor ELEVATION is added to.
+    /// Default `false`.
+    fn takes_displacement(&self) -> bool {
+        false
+    }
+    /// The first point of the edit, where Enter at the second one takes its
+    /// coordinates as the displacement. The host reads them in the UCS and
+    /// feeds the second point. Default `None`.
+    fn first_point_as_displacement(&self) -> Option<DVec3> {
+        None
+    }
     /// The step picks the opposite corner of an axis-aligned rectangle
     /// (REVCLOUD Rectangular): Ortho/Polar would pin it to an axis through
     /// the first corner and flatten the rectangle, so the host skips them.

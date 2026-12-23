@@ -728,6 +728,7 @@ common =
     .menu-edit-spline = Edit Spline
     .menu-edit-polyline = Edit Polyline
     .menu-edit-hatch = Edit Hatch
+    .menu-generate-hatch-boundary = Generate Hatch Boundary
     .menu-edit-block-in-place = Edit Block In-place
     .menu-edit-xref-in-place = Edit Xref In-place
     .menu-open-xref = Open Xref

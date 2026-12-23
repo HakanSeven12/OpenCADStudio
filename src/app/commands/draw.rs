@@ -1535,6 +1535,36 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_hatchedit
 ));
 
+/// A hatch selected beforehand is used at once, as HATCHEDIT does; without
+/// one the command asks for objects.
+fn start_hatch_generate_boundary(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
+    use crate::modules::draw::draw::hatch_generate_boundary::HatchGenerateBoundaryCommand;
+    let selected = app.tabs[i].scene.selected_entities();
+    let has_hatch = selected
+        .iter()
+        .any(|(_, entity)| matches!(entity, document::EntityType::Hatch(_)));
+    let handles: Vec<document::Handle> = selected.into_iter().map(|(handle, _)| handle).collect();
+    let command = HatchGenerateBoundaryCommand::default();
+    if !has_hatch {
+        app.command_line.push_info(&command.prompt());
+    }
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    let task = app.finish_dispatch(command_text);
+    if !has_hatch {
+        return Some(task);
+    }
+    Some(app.feed_command(crate::command::StepInput::SelectionComplete(handles)))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["HATCHGENERATEBOUNDARY"],
+    start_hatch_generate_boundary
+));
+
 fn start_gradient(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     use crate::modules::draw::draw::hatch::HatchCommand;
     let plane = crate::command::WorkingPlane::default();

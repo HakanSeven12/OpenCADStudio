@@ -728,6 +728,7 @@ common =
     .menu-edit-spline = Редактиране на сплайн
     .menu-edit-polyline = Редактиране на полилиния
     .menu-edit-hatch = Редактиране на щриховка
+    .menu-generate-hatch-boundary = Създаване на граница на щриховката
     .menu-edit-block-in-place = Редактиране на блок на място
     .menu-edit-xref-in-place = Редактиране на външна препратка на място
     .menu-open-xref = Отваряне на външна препратка

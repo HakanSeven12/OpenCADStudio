@@ -721,6 +721,7 @@ common =
     .menu-edit-spline = Spline szerkesztése
     .menu-edit-polyline = Vonallánc szerkesztése
     .menu-edit-hatch = Sraffozás szerkesztése
+    .menu-generate-hatch-boundary = Sraffozás kontúrjának létrehozása
     .menu-edit-block-in-place = Blokk helyben szerkesztése
     .menu-edit-xref-in-place = Külső referencia helyben szerkesztése
     .menu-open-xref = Külső referencia megnyitása

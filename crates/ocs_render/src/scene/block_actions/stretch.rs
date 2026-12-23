@@ -1234,9 +1234,10 @@ pub fn apply_polar_frame(
     Ok(())
 }
 
-/// Where a Polar Stretch carries the block's base point parameter: turned
-/// with the selection, and stretched too when the action binds its node
-/// (the base point lies inside the stretch frame).
+/// Where a Polar Stretch carries a parameter point (the block's base point,
+/// or the base of a parameter its selection holds): turned with the
+/// selection, and stretched too when the action binds the parameter's node
+/// with that point (the point lies inside the stretch frame).
 #[allow(clippy::too_many_arguments)]
 pub fn polar_point(
     action: &BlockPolarStretchAction,
@@ -1258,7 +1259,7 @@ pub fn polar_point(
     action.bindings = action
         .codes
         .iter()
-        .any(|code| code.code == node && code.indexes == [0])
+        .any(|code| code.code == node && code.indexes.contains(&0))
         .then(|| BlockStretchHandle {
             handle,
             indexes: vec![0],

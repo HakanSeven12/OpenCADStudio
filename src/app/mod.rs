@@ -180,6 +180,7 @@ pub use crate::ui::panel_events;
 mod paste_special_tests;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod plugin_host;
+mod symbol_names;
 #[cfg(test)]
 mod named_parameters_dialog_tests;
 /// Pure panel surface store (api v29): publish/ownership/revision

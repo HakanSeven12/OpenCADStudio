@@ -254,7 +254,7 @@ impl OpenCADStudio {
             return Task::none();
         }
         if let Some(Err(why)) = name.as_deref().map(|name| {
-            crate::app::plugin_host::validation::validated_symbol_name(name, "a layout name")
+            crate::app::symbol_names::validated_symbol_name(name, "a layout name")
         }) {
             self.command_line.push_error(&format!("LAYOUT: {why}."));
             return Task::none();

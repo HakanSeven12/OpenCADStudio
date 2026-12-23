@@ -1,5 +1,5 @@
 use super::*;
-use crate::app::plugin_host::validation::{validated_layer_name, validated_symbol_name};
+use crate::app::symbol_names::{validated_layer_name, validated_symbol_name};
 use crate::ui::style::mlstyle::MlMsg;
 use crate::ui::style::tablestyle::TableStyleMsg;
 use crate::ui::style::textstyle::TextStyleMsg;
@@ -9,7 +9,7 @@ use crate::ui::style::dimstyle::DsMsg;
 /// Report why `name` cannot name a drawing record. A name with one of the
 /// characters a drawing file does not allow is refused before it is stored.
 fn name_refused(app: &mut OpenCADStudio, command: &str, name: &str) -> bool {
-    match crate::app::plugin_host::validation::validated_symbol_name(name, "a name") {
+    match validated_symbol_name(name, "a name") {
         Ok(_) => false,
         Err(reason) => {
             app.command_line.push_error(&format!("{command}: {reason}."));

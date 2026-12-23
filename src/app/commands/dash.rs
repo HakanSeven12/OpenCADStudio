@@ -1324,7 +1324,7 @@ impl OpenCADStudio {
             .map(str::trim)
             .filter(|name| !name.is_empty() && !doc.layers.contains(name))
             .filter_map(|name| {
-                crate::app::plugin_host::validation::validated_layer_name(name)
+                crate::app::symbol_names::validated_layer_name(name)
                     .map_err(|reason| refused.push(reason))
                     .ok()
             })

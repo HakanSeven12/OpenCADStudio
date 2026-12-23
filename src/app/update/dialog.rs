@@ -786,6 +786,7 @@ impl OpenCADStudio {
             .unwrap_or_else(|| std::path::PathBuf::from("."));
         let tab_id = self.tabs[i].id;
         let revision = self.tabs[i].edit_revision;
+        self.xref_ui.xref_manager.set_source_tab(tab_id);
         let (host_name, host_path) = match &self.tabs[i].current_path {
             Some(p) => (
                 p.file_stem()
@@ -822,7 +823,7 @@ impl OpenCADStudio {
         {
             tab.xref_missing = 0;
         }
-        self.xref_ui.xref_manager.source_tab_id = Some(tab_id);
+        self.xref_ui.xref_manager.update_filter();
         self.xref_ui.xref_manager.source_edit_revision = revision;
         self.sync_ifc_reference_review();
     }
@@ -2106,6 +2107,45 @@ mod tests {
             );
         }
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn xref_palette_rename_handles_cancel_commit_filter_and_undo() {
+        use crate::ui::window::xref_manager::XrefRowId;
+        let mut app = fresh();
+        let i = app.active_tab;
+        let doc = &mut app.tabs[i].scene.session.document;
+        let mut record = document::tables::BlockRecord::new("PLAN");
+        record.handle = doc.allocate_handle();
+        record.xref_path = "maps/plan.dwg".into();
+        record.flags.is_xref = true;
+        let id = XrefRowId::of(record.handle.value(), &record.xref_path);
+        doc.block_records.add(record).unwrap();
+        app.refresh_xref_manager();
+        let send = |app: &mut OpenCADStudio, msg| {
+            let _ = app.update(Message::Xref(msg));
+        };
+        let label = |app: &OpenCADStudio| app.xref_ui.xref_manager.entries[0].label().to_owned();
+        send(&mut app, XrefMsg::RenameStart(id.clone()));
+        send(&mut app, XrefMsg::RenameInput("discard".into()));
+        send(&mut app, XrefMsg::RenameCancel);
+        assert!(app.xref_ui.xref_manager.rename.is_none());
+        assert_eq!(label(&app), "PLAN");
+        send(&mut app, XrefMsg::RenameStart(id.clone()));
+        send(&mut app, XrefMsg::RenameInput("Mapa Łodzi".into()));
+        send(&mut app, XrefMsg::RenameApply(id.clone()));
+        assert_eq!(label(&app), "Mapa Łodzi");
+        assert_eq!(app.xref_ui.xref_manager.entries[0].name, "PLAN");
+        assert_eq!(app.xref_ui.xref_manager.entries[0].saved_path, id.saved_path);
+        send(&mut app, XrefMsg::FilterChanged("łodzi".into()));
+        assert_eq!(app.xref_ui.xref_manager.display_rows().len(), 2);
+        send(&mut app, XrefMsg::FilterChanged(String::new()));
+        let _ = app.update(Message::History(HistoryMsg::Undo));
+        app.refresh_xref_manager();
+        assert_eq!(label(&app), "PLAN");
+        let _ = app.update(Message::History(HistoryMsg::Redo));
+        app.refresh_xref_manager();
+        assert_eq!(label(&app), "Mapa Łodzi");
     }
 
     #[test]

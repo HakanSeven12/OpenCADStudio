@@ -15127,3 +15127,8 @@ xlayer =
     .report-nested-in = XREF = { $xref } (anidada en { $parent })
     .report-layer = {"  "}|  Capa = { $layer }
     .not-xref = El objeto seleccionado no pertenece a una referencia externa.
+
+xref-palette =
+    .filter = Filtrar referencias por nombre…
+    .rename = Cambiar nombre de referencia
+    .invalid-name = Introduzca un nombre de hasta 255 bytes sin caracteres de control.

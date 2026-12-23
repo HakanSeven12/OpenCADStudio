@@ -15116,3 +15116,8 @@ xlayer =
     .report-nested-in = XREF = { $xref } ({ $parent }에 내포됨)
     .report-layer = {"  "}|  도면층 = { $layer }
     .not-xref = 선택한 객체는 외부 참조에 속하지 않습니다.
+
+xref-palette =
+    .filter = 이름으로 참조 필터링…
+    .rename = 참조 이름 바꾸기
+    .invalid-name = 제어 문자를 제외한 255바이트 이하의 이름을 입력하세요.

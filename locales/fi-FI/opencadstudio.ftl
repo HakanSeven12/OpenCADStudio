@@ -15124,3 +15124,8 @@ xlayer =
     .report-nested-in = XREF = { $xref } (sisäkkäisenä viitteessä { $parent })
     .report-layer = {"  "}|  Taso = { $layer }
     .not-xref = Valittu objekti ei kuulu ulkoiseen viitteeseen.
+
+xref-palette =
+    .filter = Suodata viitteitä nimen mukaan…
+    .rename = Nimeä viite uudelleen
+    .invalid-name = Anna enintään 255 tavun nimi ilman ohjausmerkkejä.

@@ -15126,3 +15126,8 @@ xlayer =
     .report-nested-in = XREF = { $xref } ({ $parent } ichida)
     .report-layer = {"  "}|  Qatlam = { $layer }
     .not-xref = Tanlangan obyekt tashqi havolaga tegishli emas.
+
+xref-palette =
+    .filter = Havolalarni nomi bo‘yicha filtrlash…
+    .rename = Havola nomini o‘zgartirish
+    .invalid-name = Boshqaruv belgilarisiz, 255 baytdan oshmaydigan nom kiriting.

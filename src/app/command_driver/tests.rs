@@ -5289,6 +5289,9 @@ mod gathered_selection_tests {
         // A set selected before the command stays as it was.
         let _ = app.run_command_line("LIST");
         assert_eq!(selected(&app), 2);
+    }
+}
+
 #[cfg(test)]
 mod box_corner_height_tests {
     use super::super::*;
@@ -5320,6 +5323,9 @@ mod box_corner_height_tests {
     fn corners_at_one_height_still_ask_for_the_height() {
         assert_eq!(box_bounds("BOX 0,0 10,8 5"), Some([0.0, 0.0, 0.0, 10.0, 8.0, 5.0]));
         assert_eq!(box_bounds("BOX 0,0,2 10,8,2 5"), Some([0.0, 0.0, 2.0, 10.0, 8.0, 7.0]));
+    }
+}
+
 #[cfg(test)]
 mod array_base_point_tests {
     use super::super::*;

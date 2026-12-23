@@ -180,6 +180,7 @@ pub(crate) fn page_setup_read(
             },
             "center": ps.flags.plot_centered,
             "plot_style": ps.current_style_sheet,
+            "transparency": crate::scene::plot_transparency(&scene.session.document, ps.handle),
             "area": area,
             "view": ps.plot_view_name,
             "window": window,
@@ -647,6 +648,9 @@ impl OpenCADStudio {
                 "layout_missing",
                 format!("Layout '{layout}' vanished"),
             ));
+        }
+        if let Some(on) = req["transparency"].as_bool() {
+            self.tabs[i].scene.set_layout_plot_transparency(&layout, on);
         }
         // Only a layout that was never opened gets its first viewport; one
         // whose viewports the user erased stays as it is.

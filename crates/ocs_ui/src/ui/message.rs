@@ -52,6 +52,8 @@ pub enum Message {
     CutFillMap(crate::ui::window::cutfill_map::CutFillMsg),
     /// The CHANGEELEVATION window.
     ChangeElevation(crate::ui::window::change_elevation::ChangeElevationMsg),
+    /// The SECTIONVOLUMES panel.
+    SectionVolumes(crate::ui::window::section_volumes::SectionVolumesMsg),
     /// The CONFORMSTRING dialog.
     ConformString(crate::ui::window::conform_string::ConformStringMsg),
     /// The EXTENDGRADE panel.

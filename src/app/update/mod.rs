@@ -347,6 +347,9 @@ impl OpenCADStudio {
         if self.active_modal == Some(ChangeElevation) {
             self.change_elevation_cancel();
         }
+        if self.active_modal == Some(SectionVolumes) {
+            self.section_volumes_cancel();
+        }
         if self.active_modal == Some(ShrinkWrap) {
             self.shrink_wrap_closed();
         }

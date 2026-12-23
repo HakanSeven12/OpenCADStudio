@@ -1197,12 +1197,11 @@ pub fn split_style(name: &str) -> (&str, bool, bool) {
 /// is drawn all the same (see [`simulated`]); `None` for a family that is not
 /// installed and for neither style.
 pub fn styled_family(family: &str, bold: bool, italic: bool) -> Option<String> {
-    let (base, was_bold, was_italic) = split_style(family);
-    let (bold, italic) = (bold || was_bold, italic || was_italic);
-    if !bold && !italic {
+    let (_, was_bold, was_italic) = split_style(family);
+    if !(bold || was_bold || italic || was_italic) {
         return None;
     }
-    Some(with_style(&canonical_family_name(base)?, bold, italic))
+    Some(with_style(&canonical_family_name(family)?, bold, italic))
 }
 
 /// The name of `family` in bold and/or italic, over the style it has.
@@ -1210,7 +1209,23 @@ pub fn with_style(family: &str, bold: bool, italic: bool) -> String {
     let (base, was_bold, was_italic) = split_style(family);
     let b = if bold || was_bold { "b" } else { "" };
     let i = if italic || was_italic { "i" } else { "" };
-    format!("{base}{STYLE_SEP}{b}{i}")
+    let v = if is_for_columns(family) { "v" } else { "" };
+    format!("{base}{STYLE_SEP}{b}{i}{v}")
+}
+
+/// The name of `family` for writing in columns, which a drawing asks for with an
+/// `@` before it: the signs of East Asia lie on their backs, so that they stand
+/// in a line that runs downwards.
+pub fn for_columns(family: &str) -> String {
+    match family.contains(STYLE_SEP) {
+        true => format!("{family}v"),
+        false => format!("{family}{STYLE_SEP}v"),
+    }
+}
+
+/// Whether `name` is one of [`for_columns`].
+pub fn is_for_columns(name: &str) -> bool {
+    name.split_once(STYLE_SEP).is_some_and(|(_, style)| style.contains('v'))
 }
 
 /// What a [`styled_family`] name asks for and the face it draws with does
@@ -1996,8 +2011,8 @@ mod tests {
     }
 
     /// `@Family` names the vertical-writing use of a face that covers an East
-    /// Asian code page: text set in it uses that face. Any other face has no
-    /// such name.
+    /// Asian code page: text set in it uses that face, for columns, in the weight
+    /// and slant asked for too. Any other face has no such name.
     #[test]
     fn at_prefix_names_only_an_east_asian_face() {
         let _one = one_at_a_time();
@@ -2009,6 +2024,15 @@ mod tests {
         assert_eq!(vertical, "Vertxtest");
         assert_eq!(family_for_reference("@Vertxtest").as_deref(), Some("Vertxtest"));
         assert_eq!(family_for_reference(" @Vertxtest ").as_deref(), Some("Vertxtest"));
+        let typeface = |name| crate::text::font_name::FontFiles::default().typeface(name);
+        let columns = typeface("@Vertxtest");
+        assert_eq!(columns, for_columns("Vertxtest"));
+        // A style may name it where a font file goes.
+        let file = crate::text::font_name::FontFiles::default().file("@Vertxtest");
+        assert_eq!(file, columns);
+        assert!(is_for_columns(&columns) && !is_for_columns(&typeface("Vertxtest")));
+        assert!(is_for_columns(&styled_family(&columns, true, false).expect("its bold")));
+        assert!(!is_for_columns(&typeface("@Latnxtest")));
 
         let (latin, _) = register_font_file(
             "C:\\Fonts\\AtPrefixLatin-Test.ttf",

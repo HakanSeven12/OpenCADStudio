@@ -592,9 +592,12 @@ pub fn glyph(family: &str, ch: char) -> Option<Arc<Glyph>> {
         .any()
         .then(|| glyph(sysfont::split_style(family).0, ch))
         .flatten();
+    let for_columns = sysfont::is_for_columns(family);
     let built = sysfont::with_face(family, |face, index| {
         let gid = glyph_id(face, ch)?;
         let k = CAP_UNITS / capital_units(face, index);
+        let lying = for_columns.then(|| Lying::of(face, gid, ch)).flatten();
+        let gid = lying.as_ref().map_or(gid, |lying| lying.gid);
 
         let advance = face.glyph_hor_advance(gid).unwrap_or(0) as f32 * k;
         let mut fl = OutlineFlattener::new(k);
@@ -603,10 +606,15 @@ pub fn glyph(family: &str, ch: char) -> Option<Arc<Glyph>> {
         fl.flush();
         let em = k * f32::from(face.units_per_em());
         simulate(&mut fl.contours, add, [0.0; 2], em);
+        let mut extent = fl.extent_points();
+        if let Some(lying) = &lying {
+            let turned = |p: &mut [f32; 2]| *p = [lying.top * k - p[1], p[0] + lying.descent * k];
+            fl.contours.iter_mut().flatten().chain(&mut extent).for_each(turned);
+        }
         let fill_tris = triangulate_contours(&fl.contours);
         let (extent, advance) = match plain {
             Some(plain) => (plain.extent.clone(), plain.advance),
-            None => (fl.extent_points(), advance),
+            None => (extent, lying.map_or(advance, |lying| lying.advance * k)),
         };
 
         Some(Arc::new(Glyph {
@@ -629,6 +637,78 @@ pub fn glyph(family: &str, ch: char) -> Option<Arc<Glyph>> {
     };
     drop(evicted);
     built
+}
+
+/// A sign on its back, in a font for writing in columns (see
+/// [`sysfont::for_columns`]): turned a quarter to the left, so that in a line that
+/// runs downwards it stands. In the units of its font.
+struct Lying {
+    gid: ttf_parser::GlyphId,
+    /// How high over the baseline its room starts, and how far under it the line
+    /// reaches.
+    top: f32,
+    descent: f32,
+    advance: f32,
+}
+
+impl Lying {
+    /// `None` for a character that stays as it is (measured).
+    fn of(face: &ttf_parser::Face, gid: ttf_parser::GlyphId, ch: char) -> Option<Self> {
+        let in_columns = column_form(face, gid);
+        if in_columns.is_none() && !lies_down(ch) {
+            return None;
+        }
+        // An arrow or a line lies down as it is.
+        let is_line = matches!(ch, '\u{2190}'..='\u{21FF}' | '\u{2500}'..='\u{257F}');
+        let gid = in_columns.filter(|_| !is_line).unwrap_or(gid);
+        let line = [face.typographic_ascender(), face.typographic_descender()];
+        let [ascent, descent] = line.map(|height| height.map_or(0.0, f32::from));
+        let bearing = face.glyph_ver_side_bearing(gid).zip(face.glyph_bounding_box(gid));
+        Some(Self {
+            gid,
+            top: bearing.map_or(ascent, |(bearing, ink)| f32::from(bearing) + f32::from(ink.y_max)),
+            descent,
+            advance: face.glyph_ver_advance(gid).map_or(ascent - descent, f32::from),
+        })
+    }
+}
+
+/// Whether `ch` lies down in a font for columns whether it has a form of its own
+/// for them or not: what is as wide as an ideograph, and the signs that go with
+/// them (measured in eight fonts).
+fn lies_down(ch: char) -> bool {
+    is_full_width(ch)
+        || matches!(
+            ch,
+            '\u{2013}'..='\u{2027}'   // dashes, quotes, dots
+            | '\u{2030}'..='\u{205E}' // per mille, primes, marks
+            | '\u{2103}' | '\u{2116}' | '\u{2122}'
+            | '\u{2460}'..='\u{24FF}' // numbers and letters in circles
+            | '\u{25A0}'..='\u{26FF}' // squares, circles, stars
+        )
+}
+
+/// The form `gid` takes in a column, by the font's own `vert` table.
+fn column_form(face: &ttf_parser::Face, gid: ttf_parser::GlyphId) -> Option<ttf_parser::GlyphId> {
+    use ttf_parser::gsub::{SingleSubstitution, SubstitutionSubtable};
+    let table = face.tables().gsub?;
+    let vert = ttf_parser::Tag::from_bytes(b"vert");
+    let lookups = table.features.into_iter().filter(|feature| feature.tag == vert);
+    lookups
+        .flat_map(|feature| feature.lookup_indices)
+        .filter_map(|at| table.lookups.get(at))
+        .flat_map(|lookup| lookup.subtables.into_iter::<SubstitutionSubtable>())
+        .find_map(|subtable| match subtable {
+            SubstitutionSubtable::Single(SingleSubstitution::Format1 { coverage, delta }) => {
+                coverage.get(gid)?;
+                Some(ttf_parser::GlyphId((i32::from(gid.0) + i32::from(delta)) as u16))
+            }
+            SubstitutionSubtable::Single(SingleSubstitution::Format2 {
+                coverage,
+                substitutes,
+            }) => substitutes.get(coverage.get(gid)?),
+            _ => None,
+        })
 }
 
 /// Font-unit → 9-unit-em-box factor: the whole em square maps onto the text
@@ -1209,12 +1289,16 @@ pub fn glyph_source(family: &str, ch: char) -> Option<GlyphSource> {
     if let Some(hit) = bounded_get(&cache.lock().unwrap_or_else(|e| e.into_inner()), lookup) {
         return hit.clone();
     }
+    let for_columns = sysfont::is_for_columns(family);
     let built = if sysfont::simulated(family).any() {
         // The font has no such glyph: it is exported as drawn.
         None
     } else {
         sysfont::with_face(family, |face, index| {
             let gid = glyph_id(face, ch)?;
+            if for_columns && Lying::of(face, gid, ch).is_some() {
+                return None;
+            }
             source_for(face, index, gid, CAP_UNITS / capital_units(face, index))
         })
         .flatten()
@@ -3086,6 +3170,44 @@ mod tests {
         let b = glyph(&family, 'B').expect("a glyph");
         assert_eq!(boxes(&b), [[40, 0, 240, 200], [40, 0, 240, 400]]);
         assert_eq!(units(b.advance), 500);
+    }
+
+    /// In a font for columns the signs of East Asia lie on their backs: `中`, 1 to
+    /// 5 wide and 7 high, from the top of the line, 10 over the baseline, on. The
+    /// bracket takes the form that `vert` has for it, and letters stand (measured).
+    #[test]
+    fn the_signs_of_a_font_for_columns_lie_down() {
+        const VERT: [i16; 25] = [
+            1, 0, 10, 12, 26, // where the three lists are
+            0, // no scripts
+            1, 0x7665, 0x7274, 8, 0, 1, 0, // `vert`, with the lookup 0
+            1, 4, 1, 0, 1, 8, // that one, with one table:
+            1, 6, 1, 1, 1, 3, // the glyph 3 becomes the next one
+        ];
+        let letters = vec![
+            Letter::bar(None, (100, 0), (500, 700)),
+            Letter::bar('A', (100, 0), (500, 700)),
+            Letter::bar('中', (100, 0), (500, 700)),
+            Letter::bar('(', (100, 0), (200, 700)),
+            Letter::bar(None, (0, 0), (300, 200)),
+        ];
+        let mut font = TestFont::new("Ocs Columns", letters);
+        font.tables = vec![(*b"GSUB", VERT.iter().flat_map(|word| word.to_be_bytes()).collect())];
+        let family = font.register("Ocs-Columns.ttf");
+        let drawn = |family: &str, ch| {
+            let glyph = glyph(family, ch).expect("a glyph");
+            let ends = glyph.extent.iter().chain(glyph.strokes.iter().flatten());
+            let ends = ends.fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |e, p| {
+                [e[0].min(p[0]), e[1].min(p[1]), e[2].max(p[0]), e[3].max(p[1])]
+            });
+            let hundreds = |units: f32| (units * 7.0 / CAP_UNITS * 10.0).round() / 10.0;
+            (ends.map(hundreds), hundreds(glyph.advance))
+        };
+        let columns = sysfont::for_columns(&family);
+        assert_eq!(drawn(&columns, 'A'), drawn(&family, 'A'));
+        assert_eq!(drawn(&family, '中'), ([1.0, 0.0, 5.0, 7.0], 6.0));
+        assert_eq!(drawn(&columns, '中'), ([3.0, -1.5, 10.0, 2.5], 12.5));
+        assert_eq!(drawn(&columns, '('), ([8.0, -2.5, 10.0, 0.5], 12.5));
     }
 
     /// A blank the font lacks takes the room it has in the typeface that

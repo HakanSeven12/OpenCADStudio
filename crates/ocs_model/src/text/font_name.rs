@@ -72,7 +72,11 @@ impl FontFiles {
             _ if lff::is_builtin(stem(name)) => None,
             _ => self.installed(name),
         };
-        true_type(family.unwrap_or_else(|| stem(name).to_string()))
+        match family {
+            Some(family) if name.starts_with('@') => sysfont::for_columns(&family),
+            Some(family) => true_type(family),
+            None => true_type(stem(name).to_string()),
+        }
     }
 
     /// The font, as [`Face::resolve`] takes it, of the font file `name`.
@@ -89,10 +93,11 @@ impl FontFiles {
         if !is_true_type(name) && lff::is_builtin(stem(name)) {
             return stem(name).to_string();
         }
-        self.true_type_file(name).map_or_else(
-            || stem(postscript(name).unwrap_or(name)).to_string(),
-            true_type,
-        )
+        match self.true_type_file(name) {
+            Some(family) if name.starts_with('@') => sysfont::for_columns(&family),
+            Some(family) => true_type(family),
+            None => stem(postscript(name).unwrap_or(name)).to_string(),
+        }
     }
 
     /// The installed family of the TrueType font file `name`, which may leave

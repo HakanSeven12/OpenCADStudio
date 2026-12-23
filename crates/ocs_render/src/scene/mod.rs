@@ -2119,12 +2119,45 @@ pub struct WireIndexEdit {
     pub visible: bool,
 }
 
+/// An entity's place in its block's draw order. The key that puts it there is
+/// its own handle, or the one [`slot_table::DrawDepthKeys`] holds for it when
+/// `moved`: a key in every entry was a third of it (#4429).
 #[derive(Clone, Copy)]
 struct DrawDepthEntry {
     handle: u64,
-    effective: u64,
     label: i32,
-    half_label: i32,
+    /// Half the gap to the neighbours, at least 1; negative for an entity the
+    /// block's sort table files under another key ([`Self::moved`]).
+    signed_half_label: i32,
+}
+
+impl DrawDepthEntry {
+    fn new(handle: u64, label: i32, half_label: i32, moved: bool) -> Self {
+        debug_assert!(half_label > 0);
+        Self {
+            handle,
+            label,
+            signed_half_label: if moved { -half_label } else { half_label },
+        }
+    }
+
+    fn half_label(&self) -> i32 {
+        self.signed_half_label.abs()
+    }
+
+    fn moved(&self) -> bool {
+        self.signed_half_label < 0
+    }
+
+    /// What the order is sorted by: the effective key, then the handle.
+    fn sort_key(&self, keys: &slot_table::DrawDepthKeys) -> (u64, u64) {
+        let key = if self.moved() { keys.get(&self.handle).copied() } else { None };
+        (key.unwrap_or(self.handle), self.handle)
+    }
+
+    fn depth(&self) -> [f32; 2] {
+        draw_depth_value(self.label, self.half_label())
+    }
 }
 
 // Stable order-maintenance labels. Initial builds occupy the middle half of
@@ -2197,16 +2230,18 @@ fn seed_draw_depth_entries(order: Vec<(u64, u64)>) -> Vec<DrawDepthEntry> {
     };
     let span = high as i64 - low as i64;
     let step = (span / (count as i64 + 1)).max(1);
-    order
-        .into_iter()
-        .enumerate()
-        .map(|(index, (handle, effective))| DrawDepthEntry {
+    // Not collected: that would reuse the room `order` grew into, up to twice
+    // what the entries take.
+    let mut entries = Vec::with_capacity(count);
+    entries.extend(order.into_iter().enumerate().map(|(index, (handle, effective))| {
+        DrawDepthEntry::new(
             handle,
-            effective,
-            label: (low as i64 + step * (index as i64 + 1)) as i32,
-            half_label: (step / 2).max(1) as i32,
-        })
-        .collect()
+            (low as i64 + step * (index as i64 + 1)) as i32,
+            (step / 2).max(1) as i32,
+            effective != handle,
+        )
+    }));
+    entries
 }
 
 fn inserted_draw_depth_label(order: &[DrawDepthEntry], position: usize) -> Option<(i32, i32)> {
@@ -2227,7 +2262,7 @@ fn inserted_draw_depth_label(order: &[DrawDepthEntry], position: usize) -> Optio
                 .checked_sub(2)
                 .and_then(|index| order.get(index))
                 .map(|previous| left.label - previous.label)
-                .unwrap_or(left.half_label.saturating_mul(2))
+                .unwrap_or(left.half_label().saturating_mul(2))
                 .max(1);
             // A sparse block (a sheet's few viewports) repeating its seed
             // stride ran out of range after an addition or two, and every
@@ -2246,7 +2281,7 @@ fn inserted_draw_depth_label(order: &[DrawDepthEntry], position: usize) -> Optio
             let stride = order
                 .get(1)
                 .map(|next| next.label - right.label)
-                .unwrap_or(right.half_label.saturating_mul(2))
+                .unwrap_or(right.half_label().saturating_mul(2))
                 .max(1);
             // As at the tail.
             let room = (right.label as i64 - DRAW_DEPTH_LABEL_MIN as i64) / 2;
@@ -2266,47 +2301,29 @@ fn inserted_draw_depth_label(order: &[DrawDepthEntry], position: usize) -> Optio
     }
 }
 
-/// The entry of `handle` at its own place in a block's order.
-///
-/// The order is sorted by effective key, then by handle, and an entity's key
-/// is its own handle unless the block's sort table files it under another. So
-/// the entry of an entity the table left alone is where a search for the
-/// handle as both key and handle ends, with no walk through the order.
-fn draw_depth_entry_at_own_key(order: &[DrawDepthEntry], handle: u64) -> Option<&DrawDepthEntry> {
+/// The entry of `handle` in a block's order, which is sorted by effective key
+/// and then by handle. `keys` says where an entity the sort table moved was
+/// filed, so it is searched for like any other.
+fn draw_depth_entry<'a>(
+    order: &'a [DrawDepthEntry],
+    keys: &slot_table::DrawDepthKeys,
+    handle: u64,
+) -> Option<&'a DrawDepthEntry> {
+    let effective = keys.get(&handle).copied().unwrap_or(handle);
     order
-        .binary_search_by_key(&(handle, handle), |entry| (entry.effective, entry.handle))
+        .binary_search_by_key(&(effective, handle), |entry| entry.sort_key(keys))
         .ok()
         .map(|index| &order[index])
 }
 
-/// The entry of `handle` in a block's order: at its own place, or, for an
-/// entity the sort table moved, wherever in the order that put it.
-fn draw_depth_entry(order: &[DrawDepthEntry], handle: u64) -> Option<&DrawDepthEntry> {
-    draw_depth_entry_at_own_key(order, handle)
-        .or_else(|| order.iter().find(|entry| entry.handle == handle))
-}
-
 /// The block whose order holds `handle`'s entry, removed entities' tombstones
 /// included: the one `owners` lists, or else the cache's home block when its
-/// order has the entity at its own key.
-fn draw_depth_owner(
-    owners: &slot_table::DrawDepthOwners,
-    blocks: &HashMap<Handle, Vec<DrawDepthEntry>>,
-    home: Handle,
-    handle: u64,
-) -> Option<Handle> {
-    owners.get(&handle).copied().or_else(|| {
-        blocks
-            .get(&home)
-            .and_then(|order| draw_depth_entry_at_own_key(order, handle))
-            .map(|_| home)
+/// order has the entity.
+fn draw_depth_owner(cache: &DrawDepthCache, handle: u64) -> Option<Handle> {
+    cache.owners.get(&handle).copied().or_else(|| {
+        let order = cache.blocks.get(&cache.home)?;
+        draw_depth_entry(order, &cache.keys, handle).map(|_| cache.home)
     })
-}
-
-/// Whether [`draw_depth_owner`] needs an `owners` entry to find `entry` in
-/// `block`'s order.
-fn draw_depth_owner_listed(block: Handle, home: Handle, entry: &DrawDepthEntry) -> bool {
-    block != home || entry.effective != entry.handle
 }
 
 /// The block whose entities [`draw_depth_owner`] finds without an `owners`
@@ -2328,10 +2345,13 @@ pub struct DrawDepthCache {
     /// symmetric Undo/Redo.
     blocks: HashMap<Handle, Vec<DrawDepthEntry>>,
     /// Reverse owner lookup retained across removal for tombstone restoration.
-    /// Only the entries [`draw_depth_owner`] cannot find on their own are
-    /// listed: an entity of `home` at its own key, nearly every entity of a
-    /// large drawing, costs no entry here (#4429).
+    /// Only the entities of other blocks than `home` are listed: those of
+    /// `home`, nearly every entity of a large drawing, [`draw_depth_owner`]
+    /// finds in its order (#4429).
     owners: slot_table::DrawDepthOwners,
+    /// The effective keys of the entities, tombstones included, that a sort
+    /// table files under another key than their handle.
+    keys: slot_table::DrawDepthKeys,
     /// The block [`draw_depth_home`] chose when the cache was built. It stays
     /// for the cache's life, so a tombstone is looked up where it was filed.
     home: Handle,
@@ -8481,7 +8501,8 @@ impl Scene {
                     return arc;
                 }
 
-                let depths = Arc::make_mut(&mut cache.depths);
+                let mut depths = std::mem::take(&mut cache.depths);
+                let map = Arc::make_mut(&mut depths);
                 let ms = self.model_space_block_handle();
                 let mut incremental_ok = true;
                 let mut prints = self.epochs.draw_depth_prints.get();
@@ -8511,9 +8532,8 @@ impl Scene {
                     match kind {
                         ChangeKind::Modified => {}
                         ChangeKind::Removed => {
-                            if let Some(old) = depths.remove(&handle.value()) {
-                                let block = draw_depth_owner(&cache.owners, &cache.blocks, cache.home, handle.value())
-                                    .unwrap_or(ms);
+                            if let Some(old) = map.remove(&handle.value()) {
+                                let block = draw_depth_owner(&cache, handle.value()).unwrap_or(ms);
                                 account(&mut prints, block, draw_depth_entry_print(handle.value(), old), false);
                             }
                         }
@@ -8540,7 +8560,7 @@ impl Scene {
                                 common.owner_handle
                             };
                             let value = handle.value();
-                            if let Some(known_block) = draw_depth_owner(&cache.owners, &cache.blocks, cache.home, value) {
+                            if let Some(known_block) = draw_depth_owner(&cache, value) {
                                 if known_block != block {
                                     fallback = "owner-moved";
                                     incremental_ok = false;
@@ -8549,22 +8569,21 @@ impl Scene {
                                 let restored = cache
                                     .blocks
                                     .get(&block)
-                                    .and_then(|order| draw_depth_entry(order, value));
+                                    .and_then(|order| draw_depth_entry(order, &cache.keys, value));
                                 let Some(entry) = restored else {
                                     fallback = "restore-missing";
                                     incremental_ok = false;
                                     break;
                                 };
-                                set_depth(depths, &mut prints, block, value, draw_depth_value(entry.label, entry.half_label));
+                                set_depth(map, &mut prints, block, value, entry.depth());
                                 continue;
                             }
                             // A newly allocated handle cannot already have a
                             // SortEntitiesTable override; its effective key is
                             // therefore its own handle.
                             let order = cache.blocks.entry(block).or_default();
-                            let position = order.partition_point(|entry| {
-                                (entry.effective, entry.handle) <= (value, value)
-                            });
+                            let position =
+                                order.partition_point(|entry| entry.sort_key(&cache.keys) <= (value, value));
                             let Some((label, half_label)) =
                                 inserted_draw_depth_label(order, position)
                             else {
@@ -8578,22 +8597,18 @@ impl Scene {
                             };
                             order.insert(
                                 position,
-                                DrawDepthEntry {
-                                    handle: value,
-                                    effective: value,
-                                    label,
-                                    half_label,
-                                },
+                                DrawDepthEntry::new(value, label, half_label, false),
                             );
                             if block != cache.home {
                                 cache.owners.insert(value, block);
                             }
-                            set_depth(depths, &mut prints, block, value, draw_depth_value(label, half_label));
+                            set_depth(map, &mut prints, block, value, draw_depth_value(label, half_label));
                         }
                     }
                 }
                 if incremental_ok {
                     self.epochs.draw_depth_prints.set(prints);
+                    cache.depths = depths;
                     cache.epoch = self.epochs.geometry_epoch;
                     let arc = Arc::clone(&cache.depths);
                     *self.caches.draw_depth_cache.borrow_mut() = Some(cache);
@@ -8662,18 +8677,19 @@ impl Scene {
         let mut depth_map: crate::scene::slot_table::DrawDepthMap =
             slot_table::DrawDepthMap::with_capacity(total_entries);
         let mut owners = slot_table::DrawDepthOwners::new();
+        let mut keys = slot_table::DrawDepthKeys::new();
         let mut blocks: HashMap<Handle, Vec<DrawDepthEntry>> =
             HashMap::with_capacity_and_hasher(by_block.len(), Default::default());
         let home = draw_depth_home(&by_block, ms);
         for (block, mut order) in by_block {
             order.sort_unstable_by_key(|(handle, effective)| (*effective, *handle));
+            for &(handle, effective) in order.iter().filter(|(handle, effective)| handle != effective) {
+                keys.insert(handle, effective);
+            }
             let entries = seed_draw_depth_entries(order);
             for entry in &entries {
-                depth_map.insert(
-                    entry.handle,
-                    draw_depth_value(entry.label, entry.half_label),
-                );
-                if draw_depth_owner_listed(block, home, entry) {
+                depth_map.insert(entry.handle, entry.depth());
+                if block != home {
                     owners.insert(entry.handle, block);
                 }
             }
@@ -8721,6 +8737,7 @@ impl Scene {
             depths: Arc::clone(&arc),
             blocks,
             owners,
+            keys,
             home,
         });
         if perf {

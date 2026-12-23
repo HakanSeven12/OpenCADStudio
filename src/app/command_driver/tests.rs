@@ -5163,3 +5163,73 @@ mod derived_object_appearance_tests {
         new_object_looks_like_the_lines("BLEND", &[]);
     }
 }
+
+mod gathered_selection_tests {
+    use super::super::*;
+
+    fn two_circles() -> OpenCADStudio {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        for line in ["CIRCLE 0,0 5", "CIRCLE 30,0 5"] {
+            let _ = app.run_command_line(line);
+        }
+        app
+    }
+
+    fn selected(app: &OpenCADStudio) -> usize {
+        app.tabs[app.active_tab].scene.session.selection_set.selected.len()
+    }
+
+    // The set a command asked for is its own: the next command must not find it.
+    #[test]
+    fn a_command_that_asked_for_its_objects_leaves_none_selected() {
+        for line in [
+            "LIST L \"\"",
+            "CHPROP L \"\" C 1",
+            "DRAWORDER L \"\" F",
+            "SETBYLAYER L \"\" Y Y",
+            "REVERSE L \"\"",
+            "FLATTEN L \"\"",
+            "COPYCLIP L \"\"",
+            "HYPERLINK L \"\" https://example.com",
+        ] {
+            let mut app = two_circles();
+            let _ = app.run_command_line(line);
+            assert!(app.tabs[app.active_tab].active_cmd.is_none(), "{line}");
+            assert_eq!(selected(&app), 0, "{line}");
+        }
+    }
+
+    #[test]
+    fn the_next_command_works_on_the_object_it_is_given() {
+        let mut app = two_circles();
+        let _ = app.run_command_line("LIST L \"\"");
+        let _ = app.run_command_line("ERASE 5,0 \"\"");
+        let i = app.active_tab;
+        let left: Vec<f64> = app.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .filter_map(|e| match e {
+                document::EntityType::Circle(c) => Some(c.center.x),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(left, [30.0], "{}", app.command_line.history_plain_text());
+        // Previous still brings the last set back.
+        let _ = app.run_command_line("LIST ALL \"\"");
+        let _ = app.run_command_line("ERASE P \"\"");
+        assert_eq!(app.tabs[i].scene.session.document.entities().count(), 0);
+    }
+
+    #[test]
+    fn select_leaves_its_objects_selected() {
+        let mut app = two_circles();
+        let _ = app.run_command_line("SELECT ALL \"\"");
+        assert_eq!(selected(&app), 2);
+        // A set selected before the command stays as it was.
+        let _ = app.run_command_line("LIST");
+        assert_eq!(selected(&app), 2);
+    }
+}

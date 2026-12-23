@@ -1577,6 +1577,18 @@ impl SelectThenValueCommand {
     }
 }
 
+impl SelectThenValueCommand {
+    /// A set gathered here goes with the line; one that was selected before
+    /// stays as it is.
+    fn run(&mut self, line: String) -> CmdResult {
+        if self.selected.is_empty() {
+            CmdResult::Dispatch(line)
+        } else {
+            CmdResult::Relaunch(line, std::mem::take(&mut self.selected))
+        }
+    }
+}
+
 impl CadCommand for SelectThenValueCommand {
     fn name(&self) -> &'static str {
         self.name
@@ -1606,7 +1618,7 @@ impl CadCommand for SelectThenValueCommand {
         if t.is_empty() {
             return None;
         }
-        Some(CmdResult::Dispatch(format!("{} {t}", self.name)))
+        Some(self.run(format!("{} {t}", self.name)))
     }
 
     fn on_point(&mut self, _pt: DVec3) -> CmdResult {
@@ -1622,7 +1634,7 @@ impl CadCommand for SelectThenValueCommand {
             return CmdResult::NeedPoint;
         }
         // Value step, nothing typed: the no-argument form (optional value).
-        CmdResult::Dispatch(format!("{} ", self.name))
+        self.run(format!("{} ", self.name))
     }
 
     fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {

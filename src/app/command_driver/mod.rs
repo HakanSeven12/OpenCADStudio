@@ -115,6 +115,14 @@ pub(crate) use clipboard::{
 use crate::command::result::HostRequest;
 use crate::command::result::DocumentEdit;
 
+/// Whether the command a gathered set is handed to is meant to end with the
+/// set selected.
+fn leaves_objects_selected(command: &str) -> bool {
+    let verb = command.split_whitespace().next().unwrap_or("");
+    verb == crate::modules::draw::select::IMPLIED_PATH_DONE
+        || matches!(verb, "_SELECT_DONE" | "SELECTSIMILAR")
+}
+
 impl OpenCADStudio {
     /// Applies one command result, then — when that result ended the active
     /// command — drops the selection. Editing tools (MOVE, COPY, ROTATE, …) and
@@ -124,6 +132,8 @@ impl OpenCADStudio {
     /// `Relaunch`/`Dispatch` are excepted: they end the front-end command only
     /// to immediately start another and hand it a deliberate selection (the
     /// pick-first selector relaunching MOVE on the picked set works this way).
+    /// A set handed to a command that is over at once (LIST, CHPROP) is dropped
+    /// too, unless selecting is what the command does.
     /// Pure-selection commands (SELECTALL, QSELECT, …) run without an active
     /// command, so `was_active` is false and their selection is preserved.
     pub(super) fn apply_cmd_result(&mut self, mut result: CmdResult) -> Task<Message> {
@@ -391,6 +401,14 @@ impl OpenCADStudio {
             }
         }
         let was_active = self.tabs[self.active_tab].active_cmd.is_some();
+        // The set gathered for a command, which may be done as soon as it is
+        // handed over (LIST, CHPROP, DRAWORDER).
+        let handed_over = match &result {
+            CmdResult::Relaunch(command, handles) if !leaves_objects_selected(command) => {
+                Some(handles.clone())
+            }
+            _ => None,
+        };
         let preserve_selection = matches!(
             &result,
             CmdResult::Relaunch(..)
@@ -412,6 +430,7 @@ impl OpenCADStudio {
                 // A parameter grip keeps its references selected, as other grips do.
                 | CmdResult::Edit(DocumentEdit::EvaluateBlockParameter { insert: Some(_), .. })
         );
+        let started_on = self.active_tab;
         self.result_depth += 1;
         let task = self.apply_cmd_result_inner(result);
         self.result_depth -= 1;
@@ -469,8 +488,18 @@ impl OpenCADStudio {
         self.tabs[i]
             .scene
             .set_command_preview_hidden(&preview_hidden);
+        // The command the set was handed to is over, and nothing it opened
+        // still works on the set.
+        let hand_over_done = i == started_on
+            && self.active_modal.is_none()
+            && self.mtext_editor.is_none()
+            && self.text_inline.is_none()
+            && handed_over.is_some_and(|handles| {
+                let selected = &self.tabs[i].scene.session.selection_set.selected;
+                selected.len() == handles.len() && handles.iter().all(|h| selected.contains(h))
+            });
         if was_active
-            && !preserve_selection
+            && (!preserve_selection || hand_over_done)
             && self.table_edit_ui.table_cell_editor.is_none()
             && self.tabs[i].active_cmd.is_none()
             && !self.tabs[i].scene.session.selection_set.selected.is_empty()

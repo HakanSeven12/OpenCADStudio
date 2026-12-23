@@ -40,6 +40,12 @@ impl Room {
         }
     }
 
+    /// The middle of the rectangle.
+    pub fn centre(&self) -> [f64; 2] {
+        let sum = self.corners.iter().fold([0.0, 0.0], |s, p| [s[0] + p[0], s[1] + p[1]]);
+        [sum[0] / 4.0, sum[1] / 4.0]
+    }
+
     fn bounds(&self) -> [f64; 4] {
         self.corners.iter().fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])])
     }

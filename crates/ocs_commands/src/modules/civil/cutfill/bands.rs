@@ -189,6 +189,22 @@ impl Bands {
         }
     }
 
+    /// Paints the classes anew: `within` for the one within the tolerance,
+    /// else `of` the class's side and how far it is from the zero, 0 for the
+    /// nearest and 1 for the open end.
+    pub fn repaint(&mut self, within: Colour, of: impl Fn(Side, f64) -> Colour) {
+        let cut_count = self.cut_limits.len() + 1;
+        let (cut, fill) = (self.cut_limits.len(), self.fill_limits.len());
+        let share = |away: usize, limits: usize| if limits == 0 { 0.5 } else { away as f64 / limits as f64 };
+        for (k, class) in self.classes.iter_mut().enumerate() {
+            class.colour = match class.side {
+                Side::Within => within,
+                Side::Cut => of(Side::Cut, share(cut_count - 1 - k, cut)),
+                Side::Fill => of(Side::Fill, share(k - cut_count - 1, fill)),
+            };
+        }
+    }
+
     /// Give every class its colour: the one nearest the zero is the lightest,
     /// the ones at the ends the strongest.
     fn paint(&mut self, colours: Colours) {

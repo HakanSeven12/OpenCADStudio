@@ -841,7 +841,7 @@ mod tests {
     #[test]
     fn a_group_is_one_step_across_commands_and_ends_with_the_next_group() {
         let mut history = HistoryState::default();
-        let mut entry = |history: &mut HistoryState, running| {
+        let entry = |history: &mut HistoryState, running| {
             let run = history.run_for_entry(running);
             history.push_undo_in_run(line_entry(), run);
         };

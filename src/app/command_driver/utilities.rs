@@ -1766,6 +1766,8 @@ impl OpenCADStudio {
         if starts {
             if let Some(line) = self.command_line_form(cmd) {
                 return self.run_command_line_impl(&line, finish, chain, script_restricted);
+            }
+        }
         // Words after -WBLOCK answer its prompts, the file name first: no file
         // dialog opens.
         if let Some((verb, words)) = trimmed.split_once(char::is_whitespace) {

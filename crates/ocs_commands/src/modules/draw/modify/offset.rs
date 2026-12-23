@@ -1296,10 +1296,6 @@ mod offset_tests {
         a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-6)
     }
 
-    // A pick *outside* the loop must offset outward and a pick *inside* must
-    // offset inward, regardless of the rectangle's winding. Regression for the
-    // first-segment sign heuristic, which sent a CCW rectangle inward when the
-    // outward pick sat beside it (issue 166).
     #[test]
     fn an_offset_polyline_keeps_its_widths() {
         let widths = [[1.0, 2.0], [2.0, 2.0], [2.0, 0.0], [0.0, 0.0]];
@@ -1333,6 +1329,10 @@ mod offset_tests {
         }
     }
 
+    // A pick *outside* the loop must offset outward and a pick *inside* must
+    // offset inward, regardless of the rectangle's winding. Regression for the
+    // first-segment sign heuristic, which sent a CCW rectangle inward when the
+    // outward pick sat beside it (issue 166).
     #[test]
     fn rect_offset_direction_is_winding_independent() {
         let ccw = [[0.0, 0.0], [100.0, 0.0], [100.0, 60.0], [0.0, 60.0]];

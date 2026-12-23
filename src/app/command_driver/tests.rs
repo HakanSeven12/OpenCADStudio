@@ -4761,7 +4761,7 @@ mod edits_keep_the_object_tests {
         let mut app = OpenCADStudio::new_for_test();
         let _ = app.automation_op(r#"{"op":"new"}"#);
         for line in lines {
-            app.run_command_line(line);
+            let _ = app.run_command_line(line);
             assert!(app.command_line.last_error.is_none(), "{line}: {:?}", app.command_line.last_error);
         }
         let handles = app.tabs[app.active_tab]
@@ -5077,6 +5077,10 @@ mod dialog_verb_line_tests {
         // Without values the verb still opens its window.
         let _ = app.run_command_line("BLOCK");
         assert_eq!(app.active_modal, Some(crate::app::ModalKind::BlockDefinition));
+    }
+}
+
+#[cfg(test)]
 mod derived_object_appearance_tests {
     use super::*;
     use document::types::{Color, LineWeight};

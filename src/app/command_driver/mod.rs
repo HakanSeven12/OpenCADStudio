@@ -90,6 +90,8 @@ mod entity_commit;
 mod fence_prompt_tests;
 mod modify;
 #[cfg(test)]
+mod pedit_join_tests;
+#[cfg(test)]
 mod mtext_preview_tests;
 mod parameters;
 mod property_match;

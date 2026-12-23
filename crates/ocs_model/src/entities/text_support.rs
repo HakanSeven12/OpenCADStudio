@@ -31,6 +31,7 @@ pub const TTF_FLAG_ITALIC: i32 = 0x0100_0000;
 /// Bold bit of a text style's TrueType typeface flags.
 pub const TTF_FLAG_BOLD: i32 = 0x0200_0000;
 
+#[derive(Clone, Default)]
 pub struct ResolvedTextStyle {
     pub font_name: String,
     pub width_factor: f32,

@@ -160,7 +160,7 @@ fn layout_with(
         let ch = match tok {
             Tok::Glyph(c) => c,
             Tok::Space => {
-                cursor_x += face.word_spacing();
+                cursor_x += face.step(' ', None, tracking);
                 continue;
             }
             Tok::Deco(deco, op) => {
@@ -203,14 +203,11 @@ fn layout_with(
                     uv_max: e.uv_max,
                     pen: e.pen,
                 });
-                cursor_x += e.advance + face.spacing_after(ch) * tracking;
+                cursor_x += face.step(ch, Some(e.advance), tracking);
             }
             None => {
                 // No ink (whitespace glyph) or atlas full: advance only.
-                cursor_x += match face.glyph(ch) {
-                    Some(g) => g.advance + face.spacing_after(ch) * tracking,
-                    None => 6.0 + face.letter_spacing() * tracking,
-                };
+                cursor_x += face.step(ch, face.glyph(ch).map(|g| g.advance), tracking);
             }
         }
     }

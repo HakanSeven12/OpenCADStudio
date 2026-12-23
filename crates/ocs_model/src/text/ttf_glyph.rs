@@ -15,7 +15,7 @@
 // boundary). Counters — the hole in "O" or "A" — come through as separate
 // closed contours; the wire renderer simply draws every contour.
 
-use crate::text::font_face::{is_blank, is_mark};
+use crate::text::font_face::{is_blank, is_mark, Face};
 use crate::text::lff::Glyph;
 use crate::text::sysfont;
 use lru::LruCache;
@@ -50,11 +50,23 @@ struct OutlineFlattener {
     cur: Vec<[f32; 2]>,
     start: [f32; 2],
     pos: [f32; 2],
-    /// How high the points of the outline reach, the control points of its
-    /// curves included (see [`capital_units`]).
-    top: f32,
-    /// How high those of the contour being drawn do.
-    cur_top: f32,
+    /// The box the reference measures the glyph by: that of its outline's
+    /// points, the control points of its curves included.
+    extent: Option<Box2>,
+    /// That of the contour being drawn.
+    cur_extent: Box2,
+}
+
+/// The lowest and the highest corner of a box.
+pub type Box2 = [[f32; 2]; 2];
+
+const NO_BOX: Box2 = [[f32::INFINITY; 2], [f32::NEG_INFINITY; 2]];
+
+fn joined([a0, a1]: Box2, [b0, b1]: Box2) -> Box2 {
+    [
+        [a0[0].min(b0[0]), a0[1].min(b0[1])],
+        [a1[0].max(b1[0]), a1[1].max(b1[1])],
+    ]
 }
 
 impl OutlineFlattener {
@@ -66,27 +78,35 @@ impl OutlineFlattener {
             cur: Vec::new(),
             start: [0.0, 0.0],
             pos: [0.0, 0.0],
-            top: f32::NEG_INFINITY,
-            cur_top: f32::NEG_INFINITY,
+            extent: None,
+            cur_extent: NO_BOX,
         }
     }
 
     fn n(&mut self, x: f32, y: f32) -> [f32; 2] {
         let p = [x * self.k + self.offset[0], y * self.k + self.offset[1]];
-        self.cur_top = self.cur_top.max(p[1]);
+        self.cur_extent = joined(self.cur_extent, [p, p]);
         p
     }
 
     fn flush(&mut self) {
-        let top = std::mem::replace(&mut self.cur_top, f32::NEG_INFINITY);
+        let extent = std::mem::replace(&mut self.cur_extent, NO_BOX);
         // A contour of a single point draws nothing: fonts keep such points
         // to anchor their hints (Palatino Linotype, Consolas).
         if self.cur.iter().any(|p| *p != self.cur[0]) {
-            self.top = self.top.max(top);
+            self.extent = Some(self.extent.map_or(extent, |all| joined(all, extent)));
             self.contours.push(std::mem::take(&mut self.cur));
         } else {
             self.cur.clear();
         }
+    }
+
+    /// The corners of [`extent`](Self::extent), as [`Glyph::extent`] holds
+    /// them.
+    fn extent_points(&self) -> Vec<[f32; 2]> {
+        self.extent.map_or_else(Vec::new, |[low, high]| {
+            vec![low, [high[0], low[1]], high, [low[0], high[1]]]
+        })
     }
 }
 
@@ -584,10 +604,15 @@ pub fn glyph(family: &str, ch: char) -> Option<Arc<Glyph>> {
         let em = k * f32::from(face.units_per_em());
         simulate(&mut fl.contours, add, [0.0; 2], em);
         let fill_tris = triangulate_contours(&fl.contours);
+        let (extent, advance) = match plain {
+            Some(plain) => (plain.extent.clone(), plain.advance),
+            None => (fl.extent_points(), advance),
+        };
 
         Some(Arc::new(Glyph {
+            extent,
             strokes: fl.contours,
-            advance: plain.map_or(advance, |plain| plain.advance),
+            advance,
             fill_tris,
         }))
     })
@@ -639,6 +664,18 @@ pub fn is_full_width(ch: char) -> bool {
         | 0xFF01..=0xFF60     // full-width ASCII variants
         | 0xFFE0..=0xFFE6     // full-width symbols
         | 0x20000..=0x3FFFF   // CJK ext. B–H
+    )
+}
+
+/// The narrow signs a text sets in an East Asian typeface when its own font
+/// lacks them (measured).
+pub fn is_east_asian_sign(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{2150}'..='\u{21FF}'   // fractions, Roman numbers, arrows
+        | '\u{2460}'..='\u{24FF}' // numbers and letters in circles or brackets
+        | '\u{2600}'..='\u{26FF}' // stars, suits, notes
+        | '\u{FF61}'..='\u{FF9F}' // half-width kana
     )
 }
 
@@ -694,7 +731,7 @@ fn capital_top(
         let mut outline = OutlineFlattener::new(1.0);
         draw_outline(face, index, id, hinter, &mut outline);
         outline.flush();
-        Some(outline.top).filter(|top| *top > 0.0)
+        Some(outline.extent?[1][1]).filter(|top| *top > 0.0)
     };
     face.glyph_index('A')
         .or_else(|| {
@@ -729,6 +766,19 @@ pub struct LineMetrics {
     /// and how deep a bottom-justified text sits.
     pub ascent: f32,
     pub descent: f32,
+    /// Average width of a letter (`xAvgCharWidth`) in units of the font, and
+    /// one of them.
+    average: f32,
+    unit: f32,
+}
+
+impl LineMetrics {
+    /// What a tracking factor adds after each letter: its share of the average
+    /// width, in whole units of the font (measured).
+    pub fn tracked(&self, tracking: f32) -> f32 {
+        let share = (tracking - 1.0) * self.average;
+        (share + 1e-3_f32.copysign(share)).trunc() * self.unit
+    }
 }
 
 /// A value of a face's `OS/2` table, in font units.
@@ -764,9 +814,12 @@ pub fn line_metrics(family: &str) -> Option<LineMetrics> {
     let computed = sysfont::with_face(plain, |face, index| {
         let k = CAP_UNITS / capital_units(face, index);
         let [ascent, descent] = line_box(face);
+        let average = os2_units(face, 2).unwrap_or(f32::from(face.units_per_em()) * 0.5);
         LineMetrics {
             ascent: k * ascent,
             descent: k * descent,
+            average,
+            unit: k,
         }
     });
     line_metrics_cache()
@@ -1222,6 +1275,8 @@ fn searched_source(ch: char, true_type: bool) -> Option<GlyphSource> {
 pub struct PlacedGlyph {
     pub strokes: Vec<Vec<[f32; 2]>>,
     pub fill_tris: Vec<[f32; 2]>,
+    /// The box the glyph is measured by (see [`Glyph::extent`]).
+    pub extent: Box2,
 }
 
 /// Native runs share positioned geometry; web runs retain inline ownership.
@@ -1554,6 +1609,7 @@ mod shape_cache_tests {
             glyphs: vec![PlacedGlyph {
                 strokes: vec![vec![[1.0, 2.0], [3.0, 4.0]]],
                 fill_tris: vec![[5.0, 6.0]],
+                extent: [[1.0, 2.0], [3.0, 4.0]],
             }
             .into()],
             advance: 12.0,
@@ -1763,6 +1819,11 @@ fn set_plain(family: &str, text: &str) -> Option<ShapedRun> {
                     .map(|contour| contour.iter().map(placed).collect())
                     .collect(),
                 fill_tris: glyph.fill_tris.iter().map(placed).collect(),
+                extent: glyph
+                    .extent
+                    .iter()
+                    .map(placed)
+                    .fold(NO_BOX, |extent, p| joined(extent, [p, p])),
             }
             .into(),
         );
@@ -1823,6 +1884,7 @@ fn lent_blank(ch: char) -> Option<Glyph> {
         strokes: Vec::new(),
         advance,
         fill_tris: Vec::new(),
+        extent: Vec::new(),
     })
 }
 
@@ -1865,15 +1927,43 @@ fn stand_in(ch: char, true_type: bool) -> Option<Arc<Glyph>> {
     built
 }
 
+/// The drafting font that lends the signs of the text editor's symbol menu.
+pub const SIGNS_LENDER: &str = "ISOCPEUR";
+
 /// The typefaces a text takes `ch` from when its own font lacks it: the first
-/// of them that has it (measured, in stroke and in TrueType fonts). A drafting
-/// font lends the signs of the text editor's symbol menu.
+/// of them that has it (measured, in stroke and in TrueType fonts).
 fn lenders(ch: char) -> &'static [&'static str] {
     match ch {
         '²' | '³' | '₂' | 'ɸ' | 'Δ' | 'Ω' | '\u{2126}' | '℄' | '⅊' | '∠' | '≈' | '≠' | '≡'
-        | '\u{E100}'..='\u{E102}' | '\u{E200}' => &["ISOCPEUR", "Arial"],
+        | '\u{E100}'..='\u{E102}' | '\u{E200}' => &[SIGNS_LENDER, "Arial"],
         _ => &["Arial"],
     }
+}
+
+/// Whether `ch` is one of the signs of the text editor's symbol menu that only a
+/// drafting font lends.
+pub fn is_menu_sign(ch: char) -> bool {
+    lenders(ch)[0] == SIGNS_LENDER
+}
+
+/// The typeface that lends `ch` to a text whose font lacks it, installed or
+/// known by its letters. What Arial would lend comes from the one `in_force`, if
+/// it has it (measured). The first one that is installed passes on what none of
+/// the [`lenders`] has but another font does; `None` when there is no font for
+/// it.
+pub fn lender(ch: char, in_force: Option<&'static str>) -> Option<&'static str> {
+    let lenders = lenders(ch);
+    let in_force = in_force.filter(|_| lenders[0] == "Arial");
+    let has = |name: &&'static str| {
+        let face = Face::resolve(&format!("{name}{}", sysfont::STYLE_SEP));
+        let glyph = face.own_glyph(ch);
+        glyph.is_some_and(|glyph| !glyph.strokes.is_empty())
+    };
+    if let Some(name) = in_force.into_iter().chain(lenders.iter().copied()).find(has) {
+        return Some(name);
+    }
+    fallback_glyph(ch)?;
+    lenders.iter().find(|name| sysfont::has_family(name)).copied()
 }
 
 /// The glyph of `ch` in `lender`, in the weight and the slant of `family`, and
@@ -1956,6 +2046,7 @@ pub fn ttf_fallback_glyph(family: &str, ch: char) -> Option<Arc<Glyph>> {
                 .collect(),
             advance: g.advance * k,
             fill_tris: g.fill_tris.iter().map(scale).collect(),
+            extent: g.extent.iter().map(scale).collect(),
         })
     });
     let evicted = {
@@ -2128,7 +2219,12 @@ mod fallback_tests {
 /// no stroke font provides.
 #[cfg(not(target_arch = "wasm32"))]
 fn build_fallback(ch: char, true_type: bool) -> Option<Glyph> {
-    pick_fallback(ch, true_type, false).map(|(glyph, _)| glyph)
+    let (mut glyph, _) = pick_fallback(ch, true_type, false)?;
+    if true_type {
+        // It counts by its room, wherever its ink stands (measured).
+        glyph.extent = vec![[0.0; 2], [glyph.advance, 0.0]];
+    }
+    Some(glyph)
 }
 
 /// The fallback glyph for `ch` together with the face it came from -- the
@@ -2174,6 +2270,7 @@ fn outline_char(
         return None;
     }
     let glyph = Glyph {
+        extent: fl.extent_points(),
         strokes: fl.contours,
         advance,
         fill_tris,
@@ -2336,6 +2433,11 @@ fn build_fallback(ch: char, true_type: bool) -> Option<Glyph> {
     }
     let fill_tris = triangulate_contours(&fl.contours);
     Some(Glyph {
+        // As on the desktop, in TrueType text it counts by its room.
+        extent: match true_type {
+            true => vec![[0.0; 2], [advance, 0.0]],
+            false => fl.extent_points(),
+        },
         strokes: fl.contours,
         advance,
         fill_tris,
@@ -2429,13 +2531,14 @@ fn build_shaped(_family: &str, text: &str) -> Option<ShapedRun> {
                 &mut flattener,
             );
             flattener.flush();
-            if flattener.contours.is_empty() {
+            let Some(extent) = flattener.extent else {
                 continue;
-            }
+            };
             let fill_tris = triangulate_contours(&flattener.contours);
             glyphs.push(PlacedGlyph {
                 strokes: flattener.contours,
                 fill_tris,
+                extent,
             });
         }
     }
@@ -2587,7 +2690,7 @@ fn build_shaped(family: &str, text: &str) -> Option<ShapedRun> {
             fl.offset = [pen_x, pen_y];
             outline_glyph_into(&face, face_index, ttf_parser::GlyphId(g.glyph_id), &mut fl);
             fl.flush();
-            if !fl.contours.is_empty() {
+            if let Some(extent) = fl.extent {
                 simulate(&mut fl.contours, add, [pen_x, pen_y], scale_g * upem_g);
                 let topo_key = GlyphTopologyKey {
                     font: g.font_id,
@@ -2601,6 +2704,7 @@ fn build_shaped(family: &str, text: &str) -> Option<ShapedRun> {
                 let glyph = Arc::new(PlacedGlyph {
                     strokes: fl.contours,
                     fill_tris,
+                    extent,
                 });
                 positioned_glyph_cache()
                     .lock()
@@ -2919,14 +3023,17 @@ mod tests {
 
     use crate::text::test_font::{words, Letter, TestFont};
 
-    /// The box of what a glyph draws, in units of the test font, whose capital
-    /// A is 700 tall.
-    fn ink(glyph: &Glyph) -> [i32; 4] {
-        let points = glyph.strokes.iter().flatten();
-        let none = [f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY];
-        points
-            .fold(none, |[x0, y0, x1, y1], &[x, y]| [x0.min(x), y0.min(y), x1.max(x), y1.max(y)])
-            .map(units)
+    /// The box of what a glyph draws and the one it is measured by, in units
+    /// of the test font, whose capital A is 700 tall.
+    fn boxes(glyph: &Glyph) -> [[i32; 4]; 2] {
+        let around = |points: &mut dyn Iterator<Item = &[f32; 2]>| {
+            let [low, high] = points.fold(NO_BOX, |extent, p| joined(extent, [*p, *p]));
+            [low[0], low[1], high[0], high[1]].map(units)
+        };
+        [
+            around(&mut glyph.strokes.iter().flatten()),
+            around(&mut glyph.extent.iter()),
+        ]
     }
 
     fn units(v: f32) -> i32 {
@@ -2940,15 +3047,18 @@ mod tests {
         ]
     }
 
-    /// A letter stands where its font states, not where its outline was drawn,
-    /// and a contour of a single point is no part of it.
+    /// The box of a letter holds the control points of its curves and leaves
+    /// out a contour of a single point, and the letter stands where its font
+    /// states, not where its outline was drawn.
     #[test]
-    fn a_letter_is_placed_by_its_bearing() {
+    fn a_letter_is_placed_by_its_bearing_and_measured_by_its_points() {
         let mut letters = bars();
         letters.push(Letter {
             ch: Some('B'),
             advance: 500,
             bearing: 40,
+            // A curve that reaches half way to its control point, and a point
+            // on its own far above.
             contours: vec![
                 vec![(100, 0, true), (200, 400, false), (300, 0, true)],
                 vec![(900, 900, true)],
@@ -2957,7 +3067,7 @@ mod tests {
         });
         let family = TestFont::new("Bearing Test", letters).register("Bearing-Test.ttf");
         let b = glyph(&family, 'B').expect("a glyph");
-        assert_eq!(ink(&b), [40, 0, 240, 200]);
+        assert_eq!(boxes(&b), [[40, 0, 240, 200], [40, 0, 240, 400]]);
         assert_eq!(units(b.advance), 500);
     }
 
@@ -2982,41 +3092,45 @@ mod tests {
     }
 
     /// What none of the typefaces that lend has comes from any font with it,
-    /// its lines as high as theirs.
+    /// its lines as high as theirs, and counts by its room. One that is not here
+    /// may have it.
     #[test]
     fn a_sign_that_nobody_lends_goes_by_its_lines() {
         // Nothing stands at this code, so no other font has it.
         let sign = '\u{20CF}';
-        let Some(lines) = lenders(sign).iter().find_map(|name| line_metrics(name)) else {
+        let lenders = lenders(sign);
+        if !lenders.iter().all(|name| sysfont::has_family(name)) {
             return;
-        };
+        }
+        let lines = lenders.iter().find_map(|name| line_metrics(name)).expect("lines");
         let letters = [bars(), vec![Letter::bar(sign, (100, -100), (500, 900))]].concat();
         TestFont::new("Ocs Sign Test", letters).register("Ocs-Sign-Test.ttf");
         let glyph = ttf_fallback_glyph("Plain", sign).expect("a glyph");
         let scale = (lines.ascent + lines.descent) / 1250.0;
-        let want = [100.0, -100.0, 500.0, 900.0, 600.0].map(|v| units(v * scale));
-        assert_eq!([&ink(&glyph)[..], &[units(glyph.advance)]].concat(), want);
+        let ink = glyph.strokes.iter().flatten().fold(NO_BOX, |ink, p| joined(ink, [*p, *p]));
+        let want = [[100.0 * scale, -100.0 * scale], [500.0 * scale, 900.0 * scale]];
+        for (got, want) in ink.concat().into_iter().zip(want.concat()) {
+            assert!((got - want).abs() < 1e-3, "{ink:?} {want:?}");
+        }
+        assert!((glyph.advance - 600.0 * scale).abs() < 1e-3, "{}", glyph.advance);
+        assert_eq!(glyph.extent, [[0.0; 2], [glyph.advance, 0.0]]);
     }
 
-    /// The text height is that of the capital A, the control points of its
-    /// curves included, and of the missing glyph in a font with no A.
+    /// The text height is the height of the capital A, and of the missing
+    /// glyph in a font with no A.
     #[test]
     fn text_height_is_the_capital_a() {
-        let curved = Letter {
-            contours: vec![vec![(100, 0, true), (200, 1400, false), (300, 0, true)]],
-            ..Letter::bar('A', (100, 0), (300, 700))
-        };
-        let missing = || bars().remove(0);
-        for (name, letters, top) in [
-            ("Height Test", bars(), 700),
-            ("Height Test Curved", vec![missing(), curved], 350),
-            ("Height Test Without", vec![missing()], 817),
-        ] {
-            let letters = [letters, vec![Letter::bar('H', (100, 0), (300, 700))]].concat();
+        let height = |letters: Vec<Letter>, name: &str, ch: char| {
             let family = TestFont::new(name, letters).register(&format!("{name}.ttf"));
-            let stem = glyph(&family, 'H').expect("a glyph");
-            assert_eq!(ink(&stem)[3], top, "{name}");
-        }
+            let glyph = glyph(&family, ch).expect("a glyph");
+            glyph.extent.iter().fold(0.0_f32, |top, p| top.max(p[1]))
+        };
+        let with = |letter: Letter| [bars(), vec![letter]].concat();
+        let taller = Letter::bar('H', (100, 0), (300, 770));
+        assert!((height(with(taller.clone()), "Height Test", 'A') - 9.0).abs() < 1e-4);
+        assert!((height(with(taller.clone()), "Height Test 2", 'H') - 9.9).abs() < 1e-4);
+        let without = vec![bars().remove(0), taller];
+        assert!((height(without, "Height Test 3", 'H') - 11.55).abs() < 1e-4);
     }
 
     /// The letters of a symbol font sit at 0xF000 and up, and a drawing asks
@@ -3030,7 +3144,7 @@ mod tests {
         let family = font.register("Symbol-Test.ttf");
         for ch in ['A', '\u{F041}'] {
             let glyph = glyph(&family, ch).expect("a glyph");
-            assert_eq!(ink(&glyph), [100, 0, 300, 700], "{ch:?}");
+            assert_eq!(boxes(&glyph)[0], [100, 0, 300, 700], "{ch:?}");
         }
         assert!(glyph(&family, 'B').is_none());
     }
@@ -3052,7 +3166,7 @@ mod tests {
         let font = TestFont { symbol, ..TestFont::new(name, letters) };
         let family = font.register(&format!("{name}.ttf"));
         let sign = glyph(&family, '\u{2205}').expect("a sign");
-        assert_eq!(ink(&sign), [100, 0, 300, top]);
+        assert_eq!(boxes(&sign)[0], [100, 0, 300, top]);
     }
 
     /// The program of a glyph runs with a pixel to the unit: this one moves
@@ -3068,7 +3182,7 @@ mod tests {
         });
         let family = TestFont::new("Program Test", letters).register("Program-Test.ttf");
         let b = glyph(&family, 'B').expect("a glyph");
-        assert_eq!(ink(&b), [100, 0, 300, 600]);
+        assert_eq!(boxes(&b)[0], [100, 0, 300, 600]);
         assert!(
             glyph_source(&family, 'B').is_none(),
             "an embedded font would draw it unmoved"
@@ -3078,8 +3192,8 @@ mod tests {
 
     /// A family with no bold face is widened by a fiftieth of its em, up and
     /// to the right, and brought back to its height; one with no italics
-    /// leans 0.34. Neither moves the letters apart, and neither is in the font
-    /// for a PDF to embed.
+    /// leans 0.34. Neither changes what a line is measured by, and neither is
+    /// in the font for a PDF to embed.
     #[test]
     fn a_missing_bold_or_italic_is_drawn_and_not_measured() {
         let family = TestFont::new("Plain Test", bars()).register("Plain-Test.ttf");
@@ -3093,7 +3207,8 @@ mod tests {
         ] {
             let name = sysfont::styled_family(&family, add_bold, add_italic).expect("a name");
             let styled = glyph(&name, 'A').expect("a glyph");
-            assert_eq!(ink(&styled), drawn, "{add_bold} {add_italic}");
+            assert_eq!(boxes(&styled)[0], drawn, "{add_bold} {add_italic}");
+            assert_eq!(styled.extent, plain.extent);
             assert_eq!(styled.advance, plain.advance);
             assert!(glyph_source(&name, 'A').is_none());
             // The screen and a dimension's text come from the same letters.
@@ -3117,9 +3232,9 @@ mod tests {
         .register("Half-Test-Bold.ttf");
         let name = |bold, italic| sysfont::styled_family(&family, bold, italic).expect("a name");
         let bold = glyph(&name(true, false), 'A').expect("a glyph");
-        assert_eq!((ink(&bold)[2], units(bold.advance)), (520, 600));
+        assert_eq!((boxes(&bold)[0][2], units(bold.advance)), (520, 600));
         let both = glyph(&name(true, true), 'A').expect("a glyph");
-        assert_eq!(ink(&both), [80, 0, 520 + 238, 700]);
+        assert_eq!(boxes(&both), [[80, 0, 520 + 238, 700], [100, 0, 300, 700]]);
         assert_eq!(units(both.advance), 400);
     }
 

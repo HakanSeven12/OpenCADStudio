@@ -2,6 +2,11 @@
 //! test is about, so it runs alike on a machine with other fonts or none.
 //! Every one has 1000 units to the em.
 
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+use crate::entities::text_support::{resolve_text_style, ResolvedTextStyle};
+
 /// A letter: its character (none for the missing glyph), its advance, the
 /// left side bearing the font states and its contours, each point on the
 /// curve or off it.
@@ -192,6 +197,114 @@ impl TestFont {
         let (family, _) = super::sysfont::register_font_file(file, &self.bytes()).expect("a face");
         family
     }
+}
+
+/// A style in an SHX font of its own, cap height 8 and descent 2: `A` advances
+/// 8 and inks 2 to 6, `B` advances 8 and inks 0 to 6, both on the baseline, `C`
+/// advances 8 and is a quarter circle from (8, 0) to (4, 4), `I` advances 8 and
+/// is a stem at 4, `0` advances 8 and inks 1 to 5 on the baseline, `.`
+/// advances 4 and is a dot at 2, a space advances 6.
+pub(crate) fn bear_shx_style() -> ResolvedTextStyle {
+    let style = resolve_text_style("BEAR", &bear_shx_drawing());
+    assert!(style.font_name.contains("bear.shx"), "{}", style.font_name);
+    style
+}
+
+/// A drawing whose text style `BEAR` is the one of [`bear_shx_style`].
+pub(crate) fn bear_shx_drawing() -> document::Document {
+    let mut doc = document::Document::new();
+    let path = bear_folder().join("drawing.dwg");
+    doc.source_path = Some(path.to_string_lossy().into_owned());
+    let mut style = document::tables::TextStyle::new("BEAR");
+    style.font_file = "bear.shx".into();
+    style.handle = doc.allocate_handle();
+    doc.text_styles.add(style).unwrap();
+    doc
+}
+
+/// Where every run finds the font. It takes its name once it is whole: another
+/// run that read it meanwhile would read half of it.
+fn bear_folder() -> &'static Path {
+    static FOLDER: OnceLock<PathBuf> = OnceLock::new();
+    FOLDER.get_or_init(|| {
+        let folder = std::env::temp_dir().join("ocs-bear");
+        std::fs::create_dir_all(&folder).unwrap();
+        let (font, file) = (bear_shx(), folder.join("bear.shx"));
+        if std::fs::read(&file).ok().as_ref() != Some(&font) {
+            let part = folder.join(format!("{}.part", std::process::id()));
+            std::fs::write(&part, font).unwrap();
+            std::fs::rename(part, file).unwrap();
+        }
+        folder
+    })
+}
+
+fn bear_shx() -> Vec<u8> {
+    // Classic shapes: shape 0 holds the name and the cap height (above 8,
+    // below 2, horizontal); each glyph is a name byte, pen codes (1 down, 2
+    // up), moves (high nibble length, low nibble direction, 0 = east) and 0.
+    let shapes: [(u8, &[u8]); 9] = [
+        (0, b"BEAR\x00\x08\x02\x00"),
+        (b' ', &[0x00, 0x02, 0x60, 0x00]),
+        (
+            b'-',
+            &[0x00, 0x02, 0x34, 0x20, 0x01, 0x40, 0x02, 0x3C, 0x20, 0x00],
+        ),
+        (
+            b'.',
+            &[0x00, 0x02, 0x20, 0x01, 0x14, 0x02, 0x1C, 0x20, 0x00],
+        ),
+        (b'0', &[0x00, 0x02, 0x10, 0x01, 0x40, 0x02, 0x30, 0x00]),
+        (b'A', &[0x00, 0x02, 0x20, 0x01, 0x40, 0x02, 0x20, 0x00]),
+        (b'B', &[0x00, 0x60, 0x02, 0x20, 0x00]),
+        (
+            b'C',
+            &[
+                0x00, 0x02, 0x80, 0x01, 0x0A, 4, 0x02, 0x02, 0x08, 4, 0xFC, 0x00,
+            ],
+        ),
+        (
+            b'I',
+            &[0x00, 0x02, 0x40, 0x01, 0x84, 0x02, 0x8C, 0x40, 0x00],
+        ),
+    ];
+    let mut font = b"AutoCAD-86 shapes 1.0\r\n\x1a".to_vec();
+    let mut word = |value: usize| font.extend_from_slice(&(value as u16).to_le_bytes());
+    // The first and last codes, how many there are, then each one's size.
+    for value in [0, b'I' as usize, shapes.len()] {
+        word(value);
+    }
+    for (code, data) in shapes {
+        word(code as usize);
+        word(data.len());
+    }
+    font.extend(shapes.iter().flat_map(|(_, data)| *data));
+    font
+}
+
+/// A TrueType font of bars 700 high: `A` inks 100 to 500 of the 600 it advances,
+/// `0` inks 50 to 450 of 500, `F` reaches 100 past its 300, `J` starts 50 before
+/// its pen and hangs 200 below the baseline (it advances 100), `-` lies 300 to
+/// 400 above it, `|` passes the line box at both ends (400 below, 1100 above)
+/// and a space advances 200. No two tests share a `name`.
+pub(crate) fn bar_font(name: &str) -> String {
+    let advancing = |letter: Letter, advance| Letter { advance, ..letter };
+    let blank = Letter {
+        ch: Some(' '),
+        advance: 200,
+        ..Letter::default()
+    };
+    let letters = vec![
+        Letter::bar(None, (0, 0), (500, 700)),
+        Letter::bar('A', (100, 0), (500, 700)),
+        Letter::bar('0', (50, 0), (450, 700)),
+        advancing(Letter::bar('F', (50, 0), (400, 700)), 300),
+        advancing(Letter::bar('J', (-50, -200), (90, 700)), 100),
+        Letter::bar('-', (100, 300), (400, 400)),
+        Letter::bar('|', (50, -400), (150, 1100)),
+        blank,
+    ];
+    TestFont::new(name, letters).register(&format!("{name}.ttf"))
 }
 
 pub(crate) fn words(values: &[i16]) -> Vec<u8> {

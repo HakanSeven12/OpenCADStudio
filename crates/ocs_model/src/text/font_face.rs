@@ -60,6 +60,9 @@ pub enum Face {
         primary: Box<Face>,
         /// Absolute path of the `AutoCAD-86 bigfont 1.0` file.
         big: String,
+        /// Space advance (9-unit): the big font's own, where it has one
+        /// (measured).
+        word: f32,
     },
     /// A font this computer does not have, in the letters of another one.
     Fitted(Arc<Fitted>),
@@ -115,6 +118,7 @@ fn shx_missing_glyph(path: &str, ch: char) -> Option<Arc<Glyph>> {
             strokes: stand_in.strokes.clone(),
             advance: mark.advance,
             fill_tris: stand_in.fill_tris.clone(),
+            extent: mark.extent.clone(),
         }),
         None if is_blank(ch) => return None,
         None => mark,
@@ -202,16 +206,10 @@ impl Fitted {
             };
             let leans_then = self.leans && !leans_first;
             let fitted = if leans_then { ttf_glyph::leaning(&fitted) } else { fitted };
-            Arc::new(Glyph { advance: fitted.advance - self.letter_spacing(), ..fitted })
+            Arc::new(fitted)
         });
         glyphs().insert(ch, glyph.clone());
         glyph
-    }
-
-    /// The part of an advance that tracking scales: in place of an SHX font, that
-    /// of the strokes drawn.
-    fn letter_spacing(&self) -> f32 {
-        if self.font.is_typeface { 0.0 } else { self.drawn.letter_spacing() }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -233,6 +231,8 @@ impl Face {
             let face = Face::resolve(primary);
             return if !big.is_empty() && shx::is_bigfont(big) {
                 Face::WithBig {
+                    word: shx::font_glyph(big, ' ' as u16)
+                        .map_or(face.word_spacing(), |blank| blank.advance),
                     primary: Box::new(face),
                     big: big.to_string(),
                 }
@@ -346,7 +346,7 @@ impl Face {
             Face::Shx { path, code_page, .. } if self.stands_in_for(font_name) => {
                 Self::with_code_page(path, code_page).into()
             }
-            Face::WithBig { primary, big } => {
+            Face::WithBig { primary, big, .. } => {
                 let own = font_name.split(BIG_FONT_SEP).next().unwrap_or(font_name);
                 match primary.drawn_name(own) {
                     name if name == own => font_name.into(),
@@ -395,7 +395,7 @@ impl Face {
                 .or_else(|| shx_missing_glyph(path, ch))
                 .map(GlyphRef::Owned)
                 .or_else(|| ttf_glyph::fallback_glyph(ch).map(GlyphRef::Owned)),
-            Face::WithBig { primary, big } => match big_font_glyph(primary, big, ch) {
+            Face::WithBig { primary, big, .. } => match big_font_glyph(primary, big, ch) {
                 Some(g) => Some(GlyphRef::Owned(g)),
                 None => primary.glyph(ch),
             },
@@ -415,6 +415,22 @@ impl Face {
             Face::WithBig { primary, .. } => primary.own_glyph(ch),
             Face::Fitted(face) if face.font.tells(ch) => self.glyph(ch),
             Face::Fitted(face) => face.drawn.own_glyph(ch),
+        }
+    }
+
+    /// Whether `ch` comes from the style's big font.
+    pub fn takes_from_big_font(&self, ch: char) -> bool {
+        matches!(self, Face::WithBig { primary, big, .. } if big_font_glyph(primary, big, ch).is_some())
+    }
+
+    /// Whether neither this font nor the big font paired with it has `ch`.
+    pub fn lacks(&self, ch: char) -> bool {
+        match self {
+            Face::Lff(f) => f.lacks(ch),
+            Face::WithBig { primary, big, .. } => {
+                big_font_glyph(primary, big, ch).is_none() && primary.lacks(ch)
+            }
+            _ => self.own_glyph(ch).is_none(),
         }
     }
 
@@ -443,7 +459,7 @@ impl Face {
                     None => ttf_glyph::fallback_source(ch),
                 }
             }
-            Face::WithBig { primary, big } => {
+            Face::WithBig { primary, big, .. } => {
                 if big_font_glyph(primary, big, ch).is_some() {
                     return None;
                 }
@@ -459,9 +475,9 @@ impl Face {
         match self {
             Face::Lff(f) => f.letter_spacing,
             Face::Ttf { .. } => 0.0,
-            // SHX advances already include the trailing gap by design.
-            Face::Shx { .. } => 0.0,
-            Face::Fitted(face) => face.letter_spacing(),
+            // SHX advances already include the trailing gap by design, and the
+            // room of a letter does too.
+            Face::Shx { .. } | Face::Fitted(_) => 0.0,
             Face::WithBig { primary, .. } => primary.letter_spacing(),
         }
     }
@@ -474,7 +490,7 @@ impl Face {
     pub fn spacing_after(&self, ch: char) -> f32 {
         match self {
             Face::Lff(f) if f.drawn(ch).is_none() => 0.0,
-            Face::WithBig { primary, big } => {
+            Face::WithBig { primary, big, .. } => {
                 if big_font_glyph(primary, big, ch).is_some() {
                     0.0
                 } else {
@@ -482,6 +498,40 @@ impl Face {
                 }
             }
             _ => self.letter_spacing(),
+        }
+    }
+
+    /// How far the pen goes for `ch`, whose glyph advances by `advance`
+    /// (`None` when nothing draws it), at a tracking factor (`\T`). Tracking
+    /// scales the whole advance of a stroke font, a space's too; in a TrueType
+    /// font it adds its share of the average letter width (measured).
+    pub fn step(&self, ch: char, advance: Option<f32>, tracking: f32) -> f32 {
+        let plain = match advance {
+            _ if ch == ' ' => self.word_spacing(),
+            Some(advance) => advance + self.spacing_after(ch),
+            None => ttf_glyph::MISSING_ADVANCE + self.letter_spacing(),
+        };
+        if tracking == 1.0 {
+            return plain;
+        }
+        match self.tracked(tracking) {
+            Some(share) => plain + share,
+            None => plain * tracking,
+        }
+    }
+
+    /// What a tracking factor adds after each letter of a TrueType face
+    /// (9-unit).
+    fn tracked(&self, tracking: f32) -> Option<f32> {
+        match self {
+            Face::Ttf { family, .. } => {
+                Some(ttf_glyph::line_metrics(family).map_or(0.0, |line| line.tracked(tracking)))
+            }
+            Face::Fitted(face) if face.font.is_typeface => {
+                Some(face.drawn.tracked(tracking).unwrap_or(0.0) * face.usual.unwrap_or(1.0))
+            }
+            Face::WithBig { primary, .. } => primary.tracked(tracking),
+            Face::Lff(_) | Face::Shx { .. } | Face::Fitted(_) => None,
         }
     }
 
@@ -503,8 +553,7 @@ impl Face {
     pub fn word_spacing(&self) -> f32 {
         match self {
             Face::Lff(f) => f.word_spacing,
-            Face::Ttf { word, .. } | Face::Shx { word, .. } => *word,
-            Face::WithBig { primary, .. } => primary.word_spacing(),
+            Face::Ttf { word, .. } | Face::Shx { word, .. } | Face::WithBig { word, .. } => *word,
             Face::Fitted(face) => face.font.space().unwrap_or_else(|| face.drawn.word_spacing()),
         }
     }
@@ -515,7 +564,8 @@ impl Face {
             Face::Shx { .. } => true,
             Face::Fitted(face) => !face.font.is_typeface,
             Face::WithBig { primary, .. } => primary.is_shx(),
-            Face::Lff(_) | Face::Ttf { .. } => false,
+            Face::Lff(f) => f.is_shx(),
+            Face::Ttf { .. } => false,
         }
     }
 
@@ -601,7 +651,11 @@ impl Face {
             Face::Ttf { family, .. } => ttf_glyph::line_metrics(family)
                 .map_or(1.0 / 3.0, |metrics| metrics.descent / ttf_glyph::CAP_UNITS),
             Face::Lff(_) => 1.0 / 3.0,
-            Face::WithBig { primary, .. } => primary.descent_ratio(),
+            // The big font states it for the SHX one it is paired with (measured).
+            Face::WithBig { primary, big, .. } => match shx::font_metrics(big) {
+                Some((above, below)) if primary.is_shx() => (below / above) as f32,
+                _ => primary.descent_ratio(),
+            },
             Face::Fitted(face) => face.drawn.descent_ratio(),
         }
     }

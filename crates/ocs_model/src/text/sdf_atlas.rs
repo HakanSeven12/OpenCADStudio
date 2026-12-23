@@ -947,6 +947,7 @@ mod tests {
                 [4.0, 4.0],
                 [0.0, 4.0],
             ],
+            extent: vec![],
         }
     }
 
@@ -956,6 +957,7 @@ mod tests {
             strokes: vec![vec![[0.0, 0.0], [4.0, 4.0]]],
             advance: 4.0,
             fill_tris: vec![],
+            extent: vec![],
         }
     }
 
@@ -995,6 +997,7 @@ mod tests {
             strokes: vec![],
             advance: 4.5,
             fill_tris: vec![],
+            extent: vec![],
         };
         assert!(bake_glyph(&space, PEN_HALF_UNITS).is_none());
     }
@@ -1206,7 +1209,7 @@ mod tests {
     fn zoomed_in_strokes_are_measured_exactly() {
         let mut worst = 0.0f32;
         let mut check = |strokes: Vec<Vec<[f32; 2]>>| {
-            let glyph = Glyph { strokes: strokes.clone(), advance: 4.0, fill_tris: vec![] };
+            let glyph = Glyph { strokes: strokes.clone(), advance: 4.0, fill_tris: vec![], extent: vec![] };
             let tile = bake_glyph(&glyph, PEN_HALF_UNITS).expect("stroke bakes");
             let segs: Vec<_> = strokes.iter().flat_map(|s| s.windows(2).map(|w| (w[0], w[1]))).collect();
             let exact = |x: f32, y: f32| segs.iter().map(|&(a, b)| dist_point_seg(x, y, a, b)).fold(f32::INFINITY, f32::min);
@@ -1271,7 +1274,7 @@ mod tests {
             star.push(vec![[5.0, 5.0], [5.0 + 6.0 * a.cos(), 5.0 + 6.0 * a.sin()]]);
         }
         star.push(vec![[0.3, 9.7]]);
-        glyphs.push(Glyph { strokes: star, advance: 10.0, fill_tris: vec![] });
+        glyphs.push(Glyph { strokes: star, advance: 10.0, fill_tris: vec![], extent: vec![] });
         for g in &glyphs {
             for pen in [PEN_HALF_UNITS, stroke_pen_half_units(true)] {
                 let fast = bake_glyph(g, pen).map(|t| (t.w, t.h, t.data));
@@ -1333,6 +1336,7 @@ mod tests {
                     strokes: vec![vec![a, b]],
                     advance: 4.0,
                     fill_tris: vec![],
+                    extent: vec![],
                 };
                 let tile = bake_glyph(&glyph, PEN_HALF_UNITS).expect("stroke bakes");
                 for i in 0..=40 {

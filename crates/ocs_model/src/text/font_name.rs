@@ -9,6 +9,7 @@
 
 use std::path::{Path, PathBuf};
 
+use document::tables::TextStyle;
 use document::Document;
 
 use super::font_face::Face;
@@ -44,6 +45,8 @@ pub struct FontFiles {
     code_page: String,
     /// Whether the text style names a big font that is nowhere.
     pub lacks_big: bool,
+    /// The drawing's style of that name.
+    pub standard: Option<Box<TextStyle>>,
 }
 
 impl FontFiles {
@@ -53,6 +56,7 @@ impl FontFiles {
             folder: path.and_then(Path::parent).map(Path::to_path_buf),
             code_page: document.header.code_page.clone(),
             lacks_big: false,
+            standard: document.text_styles.get("Standard").cloned().map(Box::new),
         }
     }
 
@@ -116,7 +120,9 @@ impl FontFiles {
     }
 
     /// `font` paired with the big font file `big`, which supplies the
-    /// double-byte characters; `font` alone without that file.
+    /// double-byte characters; `font` alone without that file, or when it is a
+    /// typeface, which takes nothing from a big font, not even its blank
+    /// (measured).
     pub fn with_big_font(&self, font: String, big: &str) -> String {
         let Some(big) = font_repo::style_shx_file(clean(big)) else {
             return font;
@@ -132,7 +138,7 @@ impl FontFiles {
                 .filter(|path| shx::is_bigfont(path))
                 .or(path);
         }
-        match path {
+        match path.filter(|_| !Face::resolve(&font).is_typeface()) {
             Some(path) => Face::with_big_font(&font, &path),
             None => font,
         }
@@ -206,7 +212,7 @@ fn postscript(name: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::text::test_font::{Letter, TestFont};
+    use crate::text::test_font::{bar_font, Letter, TestFont};
     use rstest::rstest;
 
     /// Registers a one-letter font called `family` in the font file `file`.
@@ -320,7 +326,7 @@ mod tests {
     }
 
     #[test]
-    fn a_big_font_rides_with_its_font_when_it_is_there() {
+    fn a_big_font_rides_with_a_stroke_font_when_it_is_there() {
         let big = shx::tests::synthetic_bigfont();
         let (files, dir) = drawing("big", &[("ocs-big.shx", big)]);
         let font = files.with_big_font("txt".into(), "ocs-big");
@@ -329,6 +335,8 @@ mod tests {
             "{font}"
         );
         assert_eq!(files.with_big_font("txt".into(), "ocs-no-big.shx"), "txt");
+        let typeface = bar_font("Beside a big font");
+        assert_eq!(files.with_big_font(typeface.clone(), "ocs-big"), typeface);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

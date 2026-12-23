@@ -28,6 +28,10 @@ use std::sync::{Arc, Mutex, OnceLock};
 /// One shape's tessellation in unit space: polylines of XY points.
 pub type ShapePolylines = Arc<Vec<Vec<[f64; 2]>>>;
 
+/// A shape as drawn: its polylines, the points it is measured by (see
+/// [`mark_arc`]) and the pen's final X.
+type Shape = (ShapePolylines, Arc<Vec<[f64; 2]>>, f64);
+
 /// The 16 SHX vector directions. Diagonal-ish entries deliberately use the
 /// classic half-steps (not normalized) — lengths scale per direction exactly
 /// as AutoCAD draws them.
@@ -88,9 +92,8 @@ fn file_cache() -> &'static Mutex<TwoGenCache<String, Option<Arc<ShxFile>>>> {
     C.get_or_init(|| Mutex::new(two_gen()))
 }
 
-fn shape_cache() -> &'static Mutex<TwoGenCache<(String, u16), Option<(ShapePolylines, f64)>>> {
-    static C: OnceLock<Mutex<TwoGenCache<(String, u16), Option<(ShapePolylines, f64)>>>> =
-        OnceLock::new();
+fn shape_cache() -> &'static Mutex<TwoGenCache<(String, u16), Option<Shape>>> {
+    static C: OnceLock<Mutex<TwoGenCache<(String, u16), Option<Shape>>>> = OnceLock::new();
     C.get_or_init(|| Mutex::new(two_gen()))
 }
 
@@ -511,11 +514,12 @@ pub fn shape_name(path: &str, number: u16) -> Option<String> {
 /// Tessellate `shape_number` from the SHX at `path` into unit-space
 /// polylines. `None` when the file/shape is missing or not a shapes file.
 pub fn shape_polylines(path: &str, shape_number: u16) -> Option<ShapePolylines> {
-    shape_with_advance(path, shape_number).map(|(p, _)| p)
+    shape(path, shape_number).map(|(p, ..)| p)
 }
 
-/// Like [`shape_polylines`], plus the pen's final X — a font glyph's advance.
-pub fn shape_with_advance(path: &str, shape_number: u16) -> Option<(ShapePolylines, f64)> {
+/// Like [`shape_polylines`], plus the points the shape is measured by and the
+/// pen's final X — a font glyph's advance.
+fn shape(path: &str, shape_number: u16) -> Option<Shape> {
     let lookup: &dyn ShxLookup = &(path, shape_number);
     if let Ok(c) = shape_cache().lock() {
         if let Some(hit) = bounded_get(&c, lookup) {
@@ -530,7 +534,7 @@ pub fn shape_with_advance(path: &str, shape_number: u16) -> Option<(ShapePolylin
     built
 }
 
-fn build_shape(path: &str, shape_number: u16) -> Option<(ShapePolylines, f64)> {
+fn build_shape(path: &str, shape_number: u16) -> Option<Shape> {
     let file = load_file(path)?;
     // A shape the file has may be blank: it draws nothing, not a stand-in.
     if !file.shapes.contains_key(&shape_number) {
@@ -538,18 +542,12 @@ fn build_shape(path: &str, shape_number: u16) -> Option<(ShapePolylines, f64)> {
     }
     let mut out: Vec<Vec<[f64; 2]>> = Vec::new();
     let mut cur: Vec<[f64; 2]> = vec![[0.0, 0.0]];
-    let mut st = InterpState {
-        x: 0.0,
-        y: 0.0,
-        scale: 1.0,
-        pen_down: true,
-        stack: Vec::new(),
-    };
+    let mut st = InterpState::new();
     interpret(&file, shape_number, &mut st, &mut cur, &mut out, 0);
     if cur.len() > 1 {
         out.push(cur);
     }
-    Some((Arc::new(out), st.x))
+    Some((Arc::new(out), Arc::new(st.extent), st.x))
 }
 
 // ── SHX text fonts ────────────────────────────────────────────────────────────
@@ -597,7 +595,7 @@ pub fn font_glyph(path: &str, code: u16) -> Option<Arc<crate::text::lff::Glyph>>
     }
     let built = (|| {
         let (above, _) = font_metrics(path)?;
-        let (polys, advance) = shape_with_advance(path, code)?;
+        let (polys, extent, advance) = shape(path, code)?;
         let k = 9.0 / above;
         let strokes: Vec<Vec<[f32; 2]>> = polys
             .iter()
@@ -612,6 +610,10 @@ pub fn font_glyph(path: &str, code: u16) -> Option<Arc<crate::text::lff::Glyph>>
             strokes,
             advance: (advance * k) as f32,
             fill_tris: Vec::new(),
+            extent: extent
+                .iter()
+                .map(|&[x, y]| [(x * k) as f32, (y * k) as f32])
+                .collect(),
         }))
     })();
     let evicted = glyph_cache().lock().ok().map(|mut c| {
@@ -627,6 +629,53 @@ struct InterpState {
     scale: f64,
     pen_down: bool,
     stack: Vec<(f64, f64)>,
+    /// Where the last vector or arc left the pen. A pop takes the pen back
+    /// without a move, so the next pen-down still counts this point.
+    moved: [f64; 2],
+    /// The points the shape is measured by: every point the pen stands on
+    /// while it is down, and the corners [`mark_arc`] adds.
+    extent: Vec<[f64; 2]>,
+}
+
+impl InterpState {
+    fn new() -> Self {
+        InterpState {
+            x: 0.0,
+            y: 0.0,
+            scale: 1.0,
+            pen_down: true,
+            stack: Vec::new(),
+            moved: [0.0, 0.0],
+            extent: Vec::new(),
+        }
+    }
+}
+
+/// Count `point` in the shape's extent.
+fn mark(st: &mut InterpState, point: [f64; 2]) {
+    if st.extent.last() != Some(&point) {
+        st.extent.push(point);
+    }
+}
+
+/// Count an arc in the shape's extent. The reference places and breaks a line
+/// of text by the box around an arc's chord, as deep as the arc, not by the
+/// arc itself: a quarter circle reaches 0.207 of its radius past its ink.
+/// Past half a turn it is the square around the circle.
+fn mark_arc(st: &mut InterpState, [cx, cy]: [f64; 2], r: f64, start: f64, sweep: f64) {
+    if sweep.abs() > std::f64::consts::PI + 1e-6 {
+        for (dx, dy) in [(-r, -r), (-r, r), (r, -r), (r, r)] {
+            st.extent.push([cx + dx, cy + dy]);
+        }
+        return;
+    }
+    let at = |a: f64| [cx + r * a.cos(), cy + r * a.sin()];
+    let (p, q, top) = (at(start), at(start + sweep), at(start + sweep / 2.0));
+    let depth = [top[0] - (p[0] + q[0]) / 2.0, top[1] - (p[1] + q[1]) / 2.0];
+    for end in [p, q] {
+        st.extent.push(end);
+        st.extent.push([end[0] + depth[0], end[1] + depth[1]]);
+    }
 }
 
 /// Append a straight segment / move in interpreter space.
@@ -637,9 +686,14 @@ fn advance(
     dx: f64,
     dy: f64,
 ) {
+    if st.pen_down {
+        mark(st, [st.x, st.y]);
+    }
     st.x += dx * st.scale;
     st.y += dy * st.scale;
+    st.moved = [st.x, st.y];
     if st.pen_down {
+        mark(st, [st.x, st.y]);
         cur.push([st.x, st.y]);
     } else {
         if cur.len() > 1 {
@@ -665,6 +719,11 @@ fn emit_arc(
     }
     let cx = st.x - r * start.cos();
     let cy = st.y - r * start.sin();
+    // Half a turn through the circle's left end counts as more than half.
+    let left_half = sweep.abs() > std::f64::consts::PI - 1e-6
+        && (start + sweep / 2.0).cos() < -1e-6;
+    let counted = if left_half { std::f64::consts::TAU } else { sweep };
+    mark_arc(st, [cx, cy], r, start, counted);
     let steps = ((sweep.abs() / std::f64::consts::TAU * 32.0).ceil() as usize).max(2);
     for i in 1..=steps {
         let a = start + sweep * i as f64 / steps as f64;
@@ -672,6 +731,7 @@ fn emit_arc(
         st.y = cy + r * a.sin();
         cur.push([st.x, st.y]);
     }
+    st.moved = [st.x, st.y];
 }
 
 /// Bulge segment (like LWPOLYLINE bulge, in ±127 units), drawn with the pen
@@ -704,6 +764,7 @@ fn emit_bulge(
     let (nx, ny) = (-(ey - sy) / chord, (ex - sx) / chord);
     let (cx, cy) = (mid_x + nx * d, mid_y + ny * d);
     let a0 = (sy - cy).atan2(sx - cx);
+    mark_arc(st, [cx, cy], r, a0, theta);
     let steps = ((theta.abs() / std::f64::consts::TAU * 32.0).ceil() as usize).max(2);
     for i in 1..=steps {
         let a = a0 + theta * i as f64 / steps as f64;
@@ -715,6 +776,7 @@ fn emit_bulge(
     }
     st.x = ex;
     st.y = ey;
+    st.moved = [ex, ey];
     if let Some(last) = cur.last_mut() {
         *last = [ex, ey];
     }
@@ -741,13 +803,7 @@ fn draw_primitive(
     if unit <= 0.0 {
         return;
     }
-    let mut sub_st = InterpState {
-        x: 0.0,
-        y: 0.0,
-        scale: 1.0,
-        pen_down: true,
-        stack: Vec::new(),
-    };
+    let mut sub_st = InterpState::new();
     let mut sub_cur = vec![[0.0, 0.0]];
     let mut sub_out = Vec::new();
     interpret(file, prim, &mut sub_st, &mut sub_cur, &mut sub_out, depth + 1);
@@ -761,11 +817,13 @@ fn draw_primitive(
     }
     cur.clear();
     cur.push([st.x, st.y]);
-    out.extend(sub_out.into_iter().map(|p| {
-        p.into_iter()
-            .map(|[x, y]| [ox + x * sx, oy + y * sy])
-            .collect::<Vec<_>>()
-    }));
+    let place = |[x, y]: [f64; 2]| [ox + x * sx, oy + y * sy];
+    out.extend(
+        sub_out
+            .into_iter()
+            .map(|p| p.into_iter().map(place).collect::<Vec<_>>()),
+    );
+    st.extent.extend(sub_st.extent.into_iter().map(place));
 }
 
 fn interpret(
@@ -800,6 +858,7 @@ fn interpret(
             1 => {
                 if !skipping {
                     st.pen_down = true;
+                    mark(st, st.moved);
                 }
             }
             2 => {
@@ -900,7 +959,16 @@ fn interpret(
                     }
                     let start = start_oct * std::f64::consts::FRAC_PI_4;
                     let sweep = n_oct * std::f64::consts::FRAC_PI_4 * if cw { -1.0 } else { 1.0 };
+                    let counted = st.extent.len();
                     emit_arc(st, cur, r * st.scale, start, sweep);
+                    // Outside a unifont a full circle counts only where the
+                    // pen draws it from.
+                    if f & 7 == 0 && file.kind != ShxKind::Unifont {
+                        st.extent.truncate(counted);
+                        if st.pen_down {
+                            mark(st, [st.x, st.y]);
+                        }
+                    }
                 }
             }
             0xB => {
@@ -976,6 +1044,7 @@ fn interpret(
 #[cfg(test)]
 pub mod tests {
     use super::*;
+    use crate::text::lff::Glyph;
 
     #[test]
     fn two_generation_cache_rotation_semantics() {
@@ -1317,9 +1386,9 @@ pub mod tests {
         assert!(((hi - lo) - 9.0).abs() < 0.05, "ink height {}", hi - lo);
     }
 
-    /// A font with the glyph `A` and these shapes besides, at one font unit to
+    /// The glyph `A` of a font with these shapes besides, at one font unit to
     /// the glyph unit.
-    fn font_of(name: &str, unifont: bool, spec: &[u8], others: &[(u16, &[u8])]) -> String {
+    fn glyph_a(name: &str, unifont: bool, spec: &[u8], others: &[(u16, &[u8])]) -> Arc<Glyph> {
         let mut shapes = vec![('A' as u16, spec)];
         shapes.extend_from_slice(others);
         let data: Vec<Vec<u8>> = shapes.iter().map(|(_, s)| [b"\x00", *s].concat()).collect();
@@ -1349,68 +1418,150 @@ pub mod tests {
             b.extend_from_slice(&head);
             data.iter().for_each(|data| b.extend_from_slice(data));
         }
-        tmp(name, &b)
+        font_glyph(&tmp(name, &b), 'A' as u16).expect("a glyph")
     }
 
-    /// The pen is up from (20, 12) on: an arc draws all the same, a straight
-    /// move does not, and a subshape starts with the pen down and leaves it to
-    /// the caller as it ends.
-    #[rstest::rstest]
-    #[case::octants(&[0x0A, 8, 0x02], Some([12.0, 12.0, 20.0, 20.0]))]
-    #[case::fractional(&[0x0B, 0, 0, 0, 8, 0x02], Some([12.0, 12.0, 20.0, 20.0]))]
-    // It ends before it starts: from 341 round to 319 degrees.
-    #[case::ring(&[0x0B, 147, 22, 0, 8, 0x71], Some([4.4359, 6.6045, 20.4359, 22.6045]))]
-    #[case::bulge(&[0x0C, 0, 16, 0x81], Some([12.0, 12.0, 20.0, 28.0]))]
-    #[case::flat_bulge(&[0x0C, 0, 16, 0], None)]
-    #[case::vector(&[0x08, 9, 17], None)]
-    #[case::subshape(&[7, 0xF0], Some([20.0, 12.0, 29.0, 29.0]))]
-    #[case::vector_after_a_subshape(&[7, 0xF0, 0x08, 5, 22], Some([20.0, 12.0, 34.0, 51.0]))]
-    #[case::vector_after_one_that_lifts_the_pen(&[7, 0xF1, 0x08, 5, 22], Some([20.0, 12.0, 29.0, 29.0]))]
-    fn what_a_lifted_pen_draws(#[case] codes: &[u8], #[case] want: Option<[f32; 4]>) {
-        let spec = [&[0x02, 0x08, 20, 12], codes, &[0x02, 0x08, 30, 0, 0]].concat();
-        let subshapes: [(u16, &[u8]); 2] = [(0xF0, &[8, 9, 17, 0]), (0xF1, &[8, 9, 17, 2, 0])];
-        let name = format!("lifted {codes:?}.shx");
-        let path = font_of(&name, false, &spec, &subshapes);
-        let glyph = font_glyph(&path, 'A' as u16).expect("a glyph");
-        let ink = glyph.strokes.iter().flatten().fold(None, |ink: Option<[f32; 4]>, &[x, y]| {
-            let [x0, y0, x1, y1] = ink.unwrap_or([x, y, x, y]);
+    /// The box around `points`, `None` for none: the lowest x and y, the
+    /// highest x and y.
+    fn box_of<'a>(points: impl IntoIterator<Item = &'a [f32; 2]>) -> Option<[f32; 4]> {
+        points.into_iter().fold(None, |all, &[x, y]| {
+            let [x0, y0, x1, y1] = all.unwrap_or([x, y, x, y]);
             Some([x0.min(x), y0.min(y), x1.max(x), y1.max(y)])
-        });
-        let near = match (ink, want) {
-            // An arc is drawn in steps of about a tenth of a turn.
-            (Some(ink), Some(want)) => ink.iter().zip(want).all(|(a, b)| (a - b).abs() < 0.05),
-            (ink, want) => ink == want,
+        })
+    }
+
+    fn assert_box(case: &str, got: Option<[f32; 4]>, want: Option<[f32; 4]>) {
+        let near = match (got, want) {
+            (Some(got), Some(want)) => got.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-3),
+            (got, want) => got == want,
         };
-        assert!(near, "{ink:?}");
+        assert!(near, "{case}: {got:?}, want {want:?}");
+    }
+
+    /// The reference measures a line of text by the box around each arc's
+    /// chord, past half a turn by the square around the circle, and counts
+    /// the point where a pen comes down: the values are its own, for glyphs
+    /// of one arc of radius 8 from (20, 12).
+    #[test]
+    fn an_arc_is_measured_by_the_box_around_its_chord() {
+        let glyph = |name: &str, unifont: bool, arc: &[u8]| {
+            let spec = [&[0x02, 0x08, 20, 12, 0x01], arc, &[0x02, 0x08, 30, 0, 0]].concat();
+            let glyph = glyph_a(name, unifont, &spec, &[]);
+            [box_of(&glyph.extent), box_of(glyph.strokes.iter().flatten())]
+        };
+        // A quarter turn, by octants and as a bulge.
+        let [extent, ink] = glyph("quarter.shx", true, &[0x0A, 8, 0x02]);
+        assert_box("quarter ink", ink, Some([12.0, 12.0, 20.0, 20.0]));
+        assert_box("quarter", extent, Some([12.0, 12.0, 21.6569, 21.6569]));
+        let [extent, _] = glyph("bulge.shx", true, &[0x0C, 0, 12, 100]);
+        assert_box("bulge", extent, Some([20.0, 12.0, 24.7244, 24.0]));
+        // 225 degrees.
+        let [extent, _] = glyph("past-half.shx", true, &[0x0A, 8, 0x05]);
+        assert_box("past half a turn", extent, Some([4.0, 4.0, 20.0, 20.0]));
+        // Half a turn is the square when it passes the circle's left end; a
+        // bulge never is.
+        for (case, arc, want) in [
+            ("45 left", &[0x0A, 8, 0x14][..], [6.3431, -1.6569, 22.3431, 14.3431]),
+            ("45 right", &[0x0A, 8, 0x94], [8.6863, -4.9706, 25.6569, 12.0]),
+            ("90 left", &[0x0A, 8, 0x24], [12.0, -4.0, 28.0, 12.0]),
+            ("90 right", &[0x0A, 8, 0xA4], [20.0, -4.0, 28.0, 12.0]),
+            ("bulge", &[0x0C, 0, 16, 0x81], [12.0, 12.0, 20.0, 28.0]),
+        ] {
+            let [extent, _] = glyph(&format!("half {case}.shx"), false, arc);
+            assert_box(case, extent, Some(want));
+        }
+        // A full circle by octants counts in a unifont only, one by code 11 in
+        // both.
+        let circle = [0x0A, 8, 0x60];
+        let whole = Some([12.0, 12.0, 28.0, 28.0]);
+        assert_box("circle", glyph("circle.shx", true, &circle)[0], whole);
+        let [extent, ink] = glyph("circle-classic.shx", false, &circle);
+        assert_box("classic circle ink", ink, whole);
+        assert_box("classic circle", extent, Some([20.0, 12.0, 20.0, 12.0]));
+        let [extent, _] = glyph("circle-11.shx", false, &[0x0B, 0, 0, 0, 8, 0x10]);
+        let want = Some([6.3431, -1.6569, 22.3431, 14.3431]);
+        assert_box("circle by code 11", extent, want);
+        // An arc by code 11 that ends before it starts goes round: from 341
+        // to 319 degrees.
+        let [extent, _] = glyph("ring-11.shx", false, &[0x0B, 147, 22, 0, 8, 0x71]);
+        assert_box("ring by code 11", extent, Some([4.4359, 6.6045, 20.4359, 22.6045]));
+    }
+
+    /// What the pen's state changes, with the reference's own values: an arc
+    /// draws and counts with the pen up, only straight moves obey it; a
+    /// subshape starts with the pen down and leaves its state to the caller;
+    /// a pen put down counts the last point it was moved to, which a pop does
+    /// not change.
+    #[test]
+    fn the_pen_draws_and_counts_as_the_reference_does() {
+        // Subshapes: a vector, and one that lifts the pen after it.
+        let subshapes: [(u16, &[u8]); 2] = [(0xF0, &[8, 9, 17, 0]), (0xF1, &[8, 9, 17, 2, 0])];
+        let extent = |name: &str, unifont: bool, spec: &[u8]| {
+            let spec = [&[0x02, 0x08, 20, 12], spec, &[0x02, 0x08, 30, 0, 0]].concat();
+            let glyph = glyph_a(&format!("pen {name}.shx"), unifont, &spec, &subshapes);
+            box_of(&glyph.extent)
+        };
+        for (case, spec, want) in [
+            ("quarter", &[0x0A, 8, 0x12][..], Some([8.6863, 12.0, 20.0, 14.3431])),
+            ("bulge", &[0x0C, 16, 4, 60], Some([20.0, 8.2205, 36.9449, 16.0])),
+            ("fraction", &[0x0B, 56, 40, 0, 9, 0x15], Some([2.2517, -2.4641, 20.0, 17.2131])),
+            ("circle", &[0x0A, 8, 0x00], None),
+            ("flat bulge", &[0x0C, 16, 4, 0], None),
+            (
+                "flat bulge, bulge",
+                &[0x0D, 10, 5, 0, 6, 0xF7, 40, 0, 0],
+                Some([28.5827, 7.0551, 36.0, 17.0]),
+            ),
+            ("subshape", &[7, 0xF0], Some([20.0, 12.0, 29.0, 29.0])),
+            ("subshape, vector", &[7, 0xF0, 8, 5, 22], Some([20.0, 12.0, 34.0, 51.0])),
+            ("subshape up, vector", &[1, 7, 0xF1, 8, 5, 22], Some([20.0, 12.0, 29.0, 29.0])),
+            ("pop", &[5, 8, 11, 25, 6, 1, 8, 5, 5], Some([20.0, 12.0, 31.0, 37.0])),
+            ("pop, move", &[5, 8, 11, 25, 6, 8, 3, 3, 1, 8, 5, 5], Some([23.0, 15.0, 28.0, 20.0])),
+        ] {
+            assert_box(case, extent(case, false, spec), want);
+        }
+        let circle = extent("unifont circle", true, &[0x0A, 8, 0x00]);
+        assert_box("unifont circle", circle, Some([4.0, 4.0, 20.0, 20.0]));
+    }
+
+    /// A bar, then a pen put down 3 past it.
+    #[test]
+    fn a_pen_put_down_counts() {
+        let glyph = glyph_a("rest.shx", false, &[0x60, 0x02, 0x30, 0x01, 0x00], &[]);
+        let ink = box_of(glyph.strokes.iter().flatten());
+        assert_box("ink", ink, Some([0.0, 0.0, 6.0, 0.0]));
+        assert_box("extent", box_of(&glyph.extent), Some([0.0, 0.0, 9.0, 0.0]));
     }
 
     /// A shape the font has but that draws nothing is blank, with its
-    /// advance: nothing stands in for it.
-    #[rstest::rstest]
-    #[case("blank.shx", &[0x00], 0.0)]
-    #[case("blank-wide.shx", &[0x02, 0x70, 0x00], 7.0)]
-    fn a_blank_glyph_draws_nothing(#[case] name: &str, #[case] spec: &[u8], #[case] advance: f32) {
-        let path = font_of(name, false, spec, &[]);
-        let glyph = font_glyph(&path, 'A' as u16).expect("a glyph");
-        assert!(glyph.strokes.is_empty());
-        assert_eq!(glyph.advance, advance);
+    /// advance: the reference puts nothing in its place.
+    #[test]
+    fn a_blank_glyph_draws_nothing() {
+        for (name, spec, advance) in [
+            ("blank.shx", &[0x00][..], 0.0),
+            ("blank-wide.shx", &[0x02, 0x70, 0x00], 7.0),
+        ] {
+            let glyph = glyph_a(name, false, spec, &[]);
+            assert!(glyph.strokes.is_empty() && glyph.extent.is_empty(), "{name}");
+            assert_eq!(glyph.advance, advance, "{name}");
+        }
     }
 
     /// `%%d`, `%%p` and `%%c` come from shapes 127 to 129 in a classic font,
     /// even one with a letter at the sign's own code (greekc keeps `°` at 176
     /// for another letter); a unifont's own code wins.
-    #[rstest::rstest]
-    #[case("signs.shx", false, 3.0)]
-    #[case("signs-uni.shx", true, 5.0)]
-    fn the_signs_of_a_classic_font_are_its_shapes_127_to_129(
-        #[case] name: &str,
-        #[case] unifont: bool,
-        #[case] advance: f32,
-    ) {
-        let (sign, own): (&[u8], &[u8]) = (&[0x30, 0x00], &[0x50, 0x00]);
-        let path = font_of(name, unifont, &BAR, &[(127, sign), (176, own)]);
-        let glyph = font_char_glyph(&path, '°', "ANSI_1252").expect("a sign");
-        assert_eq!(glyph.advance, advance);
+    #[test]
+    fn the_signs_of_a_classic_font_are_its_shapes_127_to_129() {
+        let sign: &[u8] = &[0x30, 0x00];
+        let own: &[u8] = &[0x50, 0x00];
+        for (name, unifont, advance) in [("signs.shx", false, 3.0), ("signs-uni.shx", true, 5.0)] {
+            glyph_a(name, unifont, &BAR, &[(127, sign), (176, own)]);
+            let path = std::env::temp_dir()
+                .join(format!("ocs-shx-{}", std::process::id()))
+                .join(name);
+            let glyph = font_char_glyph(&path.to_string_lossy(), '°', "ANSI_1252").expect("a sign");
+            assert_eq!(glyph.advance, advance, "{name}");
+        }
     }
 
     /// Build a synthetic `bigfont 1.0` with an arbitrary shape #0 tail and
@@ -1507,6 +1658,74 @@ pub mod tests {
             face.glyph_source('中').is_none(),
             "bigfont glyph must not fall back to TrueType"
         );
+    }
+
+    /// An SHX font that holds the letters of a script that joins them draws them
+    /// itself, from left to right as they are stored; the shaper takes those of
+    /// any other one, and turns their words (#5492).
+    #[test]
+    fn a_font_with_arabic_letters_draws_them_unshaped() {
+        use crate::entities::text_support::{
+            layout_mtext, MTextRenderOpts, MTextVAnchor, ResolvedTextStyle,
+        };
+        use crate::text::font_face::Face;
+        let (first, second) = ("\u{645}\u{62A}\u{631}", "\u{634}\u{627}");
+        let codes: Vec<u16> = [first, second].concat().encode_utf16().collect();
+        let of = |name: &str, codes: &[u16]| {
+            let style = ResolvedTextStyle {
+                font_name: tmp(name, &synthetic_unifont_with(0, codes)),
+                width_factor: 1.0,
+                ..Default::default()
+            };
+            let layout = layout_mtext(&MTextRenderOpts {
+                layer_color: None,
+                columns: Default::default(),
+                value: &format!("{first} {second}"),
+                insertion: [0.0; 3],
+                height: 1.0,
+                rect_w: 0.0,
+                rotation: 0.0,
+                style: &style,
+                attach_h_anchor: 0.0,
+                v_anchor: MTextVAnchor::Top,
+                line_spacing_factor: 1.0,
+                exact_line_spacing: false,
+                rectangle_height: 0.0,
+                vertical_text: false,
+                want_glyph_boxes: false,
+                break_long_words: false,
+            });
+            let words = layout.strokes.iter().filter_map(|stroke| stroke.run.as_ref());
+            let words: Vec<String> = words.map(|run| run.text.clone()).collect();
+            (Face::resolve(&style.font_name).needs_shaper(first), words)
+        };
+        assert_eq!(of("arabic.shx", &codes), (false, vec![first.into(), second.into()]));
+        assert_eq!(of("latin.shx", &[0x41]), (true, vec![second.into(), first.into()]));
+    }
+
+    /// Where a big font holds a blank, the blanks of the text are its own, in
+    /// its own scale. How far a text reaches under its baseline, which
+    /// bottom-justified ones stand on, is the big font's too (measured).
+    #[test]
+    fn a_big_font_gives_its_blank_and_its_descent() {
+        use crate::text::font_face::Face;
+        // Pen up, 9 units on, of the 15 its letters are high.
+        const BLANK: &[u8] = &[0x00, 0x02, 0x08, 9, 0, 0x00];
+        let sign = [b"\x00".as_slice(), &BAR].concat();
+        let shapes: [&[(u16, &[u8])]; 2] = [&[(0x20, BLANK), (0xD6D0, &sign)], &[(0xD6D0, &sign)]];
+        let [with_blank, without] = shapes.map(|records| {
+            let name = format!("bigfont-blank-{}.shx", records.len());
+            tmp(&name, &bigfont_with_custom_shapes(&[15, 3, 2, 0], records))
+        });
+        let primary = tmp("bigfont-blank-primary.shx", &synthetic_unifont());
+        let own = Face::resolve(&primary).word_spacing();
+        let paired = |big: &str| Face::resolve(&Face::with_big_font(&primary, big));
+        assert_eq!(paired(&with_blank).descent_ratio(), 3.0 / 15.0);
+        assert_eq!(Face::resolve(&primary).descent_ratio(), 2.0 / 6.0);
+        let blank = |big: &str| paired(big).word_spacing();
+        assert_eq!(blank(&with_blank), 9.0 * 9.0 / 15.0);
+        assert_eq!(blank(&without), own);
+        assert_ne!(own, 9.0 * 9.0 / 15.0);
     }
 
     #[test]

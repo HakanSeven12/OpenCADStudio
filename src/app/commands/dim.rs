@@ -1876,7 +1876,6 @@ fn start_zoom_center_args(app: &mut OpenCADStudio, command_text: &str, i: usize)
         words
             .get(k)
             .and_then(|w| crate::entities::common::parse_length(w))
-            .map(|v| v as f32)
     };
     let (Some(x), Some(y), Some(z), Some(value)) =
         (coord(0), coord(1), coord(2), words.get(3))
@@ -1885,21 +1884,21 @@ fn start_zoom_center_args(app: &mut OpenCADStudio, command_text: &str, i: usize)
             .push_error("Usage: ZOOM CENTER <x> <y> <z> <height|nX>");
         return Some(Task::none());
     };
-    let current = 2.0 * app.tabs[i].scene.navigation_camera().ortho_size();
+    let current = 2.0 * f64::from(app.tabs[i].scene.navigation_camera().ortho_size());
     let value = value.to_ascii_uppercase();
     let height = match value.strip_suffix('X') {
         // `nX` magnifies by a factor; a bare value is a height in drawing units.
         Some(n) => {
             crate::entities::entry::parse_entry(n, crate::entities::entry::EntryKind::Scalar)
                 .ok()
-                .map(|n| current / n as f32)
+                .map(|n| current / n)
         }
-        None => crate::entities::common::parse_length(&value).map(|h| h as f32),
+        None => crate::entities::common::parse_length(&value),
     }
     .filter(|h| h.is_finite() && *h > 0.0);
     if let Some(h) = height {
-        let half = glam::Vec3::new(h, h, 0.0) * 0.5;
-        let c = glam::Vec3::new(x, y, z);
+        let half = glam::DVec3::new(h, h, 0.0) * 0.5;
+        let c = glam::DVec3::new(x, y, z);
         app.tabs[i].scene.remember_current_view();
         app.tabs[i].scene.zoom_to_window(c - half, c + half);
     } else {
@@ -3258,5 +3257,41 @@ mod typed_unit_tests {
         let _ = app.update(Message::CommandInput(String::new()));
         let _ = app.run_command_line("TEXTMASK OFFSET 1cm");
         assert_eq!(app.textmask_offset(i), Some(10.0));
+    }
+
+    /// Survey coordinates: an f32 there steps by 3 cm in X, a third of this
+    /// window, so the view and the drawing's extents moved off the geometry.
+    #[test]
+    fn zooms_and_extents_are_exact_at_survey_coordinates() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let _ = app.run_command_line("LINE 500000.01,300000.01 500000.11,300000.06 ");
+
+        let (min, max) = app.tabs[i].scene.model_space_extents_exact().unwrap();
+        for (got, want) in [
+            (min.x, 500_000.01),
+            (min.y, 300_000.01),
+            (max.x, 500_000.11),
+            (max.y, 300_000.06),
+        ] {
+            assert!((got - want).abs() < 1e-6, "extents: got {got}, want {want}");
+        }
+
+        let view = |app: &OpenCADStudio| {
+            let camera = app.tabs[i].scene.navigation_camera();
+            (camera.target.x, camera.target.y, 2.0 * f64::from(camera.ortho_size()))
+        };
+        let _ = app.run_command_line("ZOOM C 500000.01,300000.01 0.1");
+        let (x, y, height) = view(&app);
+        assert!((x - 500_000.01).abs() < 1e-6 && (y - 300_000.01).abs() < 1e-6, "{x}, {y}");
+        assert!(height.is_finite() && height >= 0.1 - 1e-6, "{height}");
+
+        app.handle_zoom_to_window(
+            glam::DVec3::new(500_000.01, 300_000.01, 0.0),
+            glam::DVec3::new(500_000.11, 300_000.06, 0.0),
+        );
+        let (x, y, _) = view(&app);
+        assert!((x - 500_000.06).abs() < 1e-6 && (y - 300_000.035).abs() < 1e-6, "{x}, {y}");
     }
 }

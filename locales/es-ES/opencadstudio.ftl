@@ -14748,6 +14748,7 @@ ui-text =
     .the-result-is-not-a-valid-solid = El resultado no es un sólido válido.
     .there-is-no-room-for-the-result-use-a-smaller-va = No hay espacio para el resultado: use un valor menor.
     .the-walls-of-the-result-would-touch-use-a-smalle = Las paredes del resultado se tocarían: use un valor menor.
+    .the-faces-beside-this-edge-already-meet-smoothly = The faces beside this edge already meet smoothly: there is nothing to round or bevel.
     .not-supported = No compatible: __ocs_fmt_0__
     .mtext-a-field-can-be-inserted-only-into-existing = MTEXT: un campo solo se puede insertar en un texto existente.
     .mtext-this-field-s-value-cannot-be-placed-in-the = MTEXT: el valor de este campo no se puede colocar en el texto.

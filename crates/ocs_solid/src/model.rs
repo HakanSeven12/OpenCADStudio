@@ -2,7 +2,7 @@
 //! working body ([`open`]), an operation on it, and the result recorded again ([`record`]).
 //! Faces, edges and vertices are named by their record indices throughout.
 
-pub use solidcore_ops::{BooleanOp, Body, Error, Order};
+pub use solidcore_ops::{BooleanOp, Body, Error, Order, Unblendable};
 pub use solidcore_record::brep::{self as r, Brep};
 
 use crate::geometry::{cross, dot, points_on, scale, unit};
@@ -255,19 +255,40 @@ pub fn segment_distance(p: [f64; 3], a: [f64; 3], b: [f64; 3]) -> f64 {
     crate::geometry::length(crate::geometry::sub(p, crate::geometry::add(a, scale(ab, t))))
 }
 
-/// The edge of `brep` nearest `p`, by its points.
+/// Whether `edge` is the seam where one face closes on itself, as along a cylinder's side.
+pub fn is_seam(brep: &Brep, edge: u32) -> bool {
+    brep.edges
+        .get(edge as usize)
+        .is_some_and(|node| node.uses.len() > 1 && node.uses.iter().all(|used| used.face == node.uses[0].face))
+}
+
+/// How far `p` is from each edge of `brep`, by the edge's points.
+fn edge_distances(brep: &Brep, p: [f64; 3]) -> impl Iterator<Item = (u32, f64)> + '_ {
+    (0..brep.edges.len() as u32).filter_map(move |edge| {
+        let points = edge_points(brep, edge, 64)?;
+        let distance = points
+            .windows(2)
+            .map(|pair| segment_distance(p, pair[0], pair[1]))
+            .fold(f64::INFINITY, f64::min);
+        Some((edge, distance))
+    })
+}
+
+/// The edge of `brep` nearest `p`, by its points. Where a seam ends on another edge, that
+/// other edge: a rim picked at its quadrant is the rim, not the seam that starts there.
 pub fn nearest_edge(brep: &Brep, p: [f64; 3]) -> Option<u32> {
-    (0..brep.edges.len() as u32)
-        .filter_map(|edge| {
-            let points = edge_points(brep, edge, 64)?;
-            let distance = points
-                .windows(2)
-                .map(|pair| segment_distance(p, pair[0], pair[1]))
-                .fold(f64::INFINITY, f64::min);
-            Some((edge, distance))
-        })
-        .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(edge, _)| edge)
+    let (edge, distance) = edge_distances(brep, p).min_by(|a, b| a.1.total_cmp(&b.1))?;
+    if !is_seam(brep, edge) {
+        return Some(edge);
+    }
+    let reach = distance + 1e-6 * size(brep);
+    nearest_real_edge(brep, p).filter(|(_, other)| *other <= reach).map(|(other, _)| other).or(Some(edge))
+}
+
+/// The edge between two faces nearest `p` and how far it is: seams, which no blend can follow,
+/// are passed over.
+pub fn nearest_real_edge(brep: &Brep, p: [f64; 3]) -> Option<(u32, f64)> {
+    edge_distances(brep, p).filter(|(edge, _)| !is_seam(brep, *edge)).min_by(|a, b| a.1.total_cmp(&b.1))
 }
 
 /// The face of `brep` `p` lies on (within `tolerance`), the nearest one if several; with an
@@ -457,6 +478,22 @@ mod tests {
         assert!((volume(&reflected).unwrap() - 12.0).abs() < 1e-6);
         let (low, _) = bounds(&reflected).unwrap();
         assert!((low[0] + 4.0).abs() < 1e-9, "{low:?}");
+    }
+
+    #[test]
+    fn a_rim_picked_where_the_seam_ends_is_the_rim() {
+        let cylinder = make_cylinder([0.0; 3], 10.0, 20.0).unwrap();
+        for at in [[10.0, 0.0, 20.0], [0.0, 10.0, 20.0], [-10.0, 0.0, 20.0], [0.0, -10.0, 20.0]] {
+            let edge = nearest_edge(&cylinder, at).unwrap();
+            assert!(!is_seam(&cylinder, edge), "{at:?}");
+            let rounded = volume(&fillet(&cylinder, &[edge], 2.0).unwrap()).unwrap();
+            assert!(rounded < 2000.0 * std::f64::consts::PI - 1.0, "{at:?} {rounded}");
+        }
+        let seam = (0..cylinder.edges.len() as u32).find(|edge| is_seam(&cylinder, *edge)).unwrap();
+        let ends = edge_points(&cylinder, seam, 2).unwrap();
+        let middle = [ends[0][0], ends[0][1], 10.0];
+        assert_eq!(nearest_edge(&cylinder, middle), Some(seam));
+        assert_ne!(nearest_real_edge(&cylinder, middle).unwrap().0, seam);
     }
 
     #[test]

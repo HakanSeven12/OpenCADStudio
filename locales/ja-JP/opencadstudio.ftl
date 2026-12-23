@@ -15046,3 +15046,11 @@ ui-text =
 bparameter-type =
     .base = 基点
     .visibility = Visibility
+
+xlayer =
+    .pick-prompt = 外部参照内のオブジェクトを選択
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (ネスト)
+    .report-nested-in = XREF = { $xref } ({ $parent } 内にネスト)
+    .report-layer = {"  "}|  画層 = { $layer }
+    .not-xref = 選択したオブジェクトは外部参照に属していません。

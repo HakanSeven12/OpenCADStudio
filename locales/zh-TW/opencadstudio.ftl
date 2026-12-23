@@ -15056,3 +15056,11 @@ ui-text =
 bparameter-type =
     .base = 基準點
     .visibility = 可見性
+
+xlayer =
+    .pick-prompt = 選取外部參考中的物件
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (巢狀)
+    .report-nested-in = XREF = { $xref } (巢狀於 { $parent } 中)
+    .report-layer = {"  "}|  圖層 = { $layer }
+    .not-xref = 所選物件不屬於外部參考。

@@ -15078,3 +15078,11 @@ ui-text =
 bparameter-type =
     .base = نقطة الأساس
     .visibility = Visibility
+
+xlayer =
+    .pick-prompt = حدد عنصراً في مرجع خارجي
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (متداخل)
+    .report-nested-in = XREF = { $xref } (متداخل في { $parent })
+    .report-layer = {"  "}|  الطبقة = { $layer }
+    .not-xref = العنصر المحدد لا ينتمي إلى مرجع خارجي.

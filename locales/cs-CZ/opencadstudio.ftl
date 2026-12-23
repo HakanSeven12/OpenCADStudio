@@ -15078,3 +15078,11 @@ ui-text =
 bparameter-type =
     .base = Základní bod
     .visibility = Visibility
+
+xlayer =
+    .pick-prompt = Vyberte objekt v externí referenci
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (vnořená)
+    .report-nested-in = XREF = { $xref } (vnořená v { $parent })
+    .report-layer = {"  "}|  Hladina = { $layer }
+    .not-xref = Vybraný objekt nepatří do externí reference.

@@ -15073,3 +15073,11 @@ ui-text =
 bparameter-type =
     .base = Punkt bazowy
     .visibility = Visibility
+
+xlayer =
+    .pick-prompt = Wskaż obiekt w odnośniku zewnętrznym
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (zagnieżdżony)
+    .report-nested-in = XREF = { $xref } (zagnieżdżony w { $parent })
+    .report-layer = {"  "}|  Warstwa = { $layer }
+    .not-xref = Wskazany obiekt nie należy do odnośnika zewnętrznego.

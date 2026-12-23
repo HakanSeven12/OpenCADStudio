@@ -15071,3 +15071,11 @@ ui-text =
 bparameter-type =
     .base = Punto base
     .visibility = Visibility
+
+xlayer =
+    .pick-prompt = Seleccione un objeto en una referencia externa
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (anidada)
+    .report-nested-in = XREF = { $xref } (anidada en { $parent })
+    .report-layer = {"  "}|  Capa = { $layer }
+    .not-xref = El objeto seleccionado no pertenece a una referencia externa.

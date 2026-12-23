@@ -16,6 +16,7 @@ mod attman;
 mod block_cmdline;
 mod blocks;
 mod bscale;
+mod xlayer;
 pub(crate) mod blockvars;
 #[cfg(test)]
 mod celweight_tests;

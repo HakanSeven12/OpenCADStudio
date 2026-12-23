@@ -15070,3 +15070,11 @@ ui-text =
 bparameter-type =
     .base = Punto base
     .visibility = Visibility
+
+xlayer =
+    .pick-prompt = Selezionare un oggetto in un riferimento esterno
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (nidificato)
+    .report-nested-in = XREF = { $xref } (nidificato in { $parent })
+    .report-layer = {"  "}|  Layer = { $layer }
+    .not-xref = L’oggetto selezionato non appartiene a un riferimento esterno.

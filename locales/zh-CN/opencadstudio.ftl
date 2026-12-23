@@ -15036,3 +15036,11 @@ ui-text =
 bparameter-type =
     .base = 基点
     .visibility = 可见性
+
+xlayer =
+    .pick-prompt = 选择外部参照中的对象
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (嵌套)
+    .report-nested-in = XREF = { $xref } (嵌套在 { $parent } 中)
+    .report-layer = {"  "}|  图层 = { $layer }
+    .not-xref = 所选对象不属于外部参照。

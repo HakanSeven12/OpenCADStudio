@@ -15062,3 +15062,11 @@ ui-text =
 bparameter-type =
     .base = ຈຸດຖານ
     .visibility = Visibility
+
+xlayer =
+    .pick-prompt = ເລືອກວັດຖຸໃນການອ້າງອີງພາຍນອກ
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (ຊ້ອນກັນ)
+    .report-nested-in = XREF = { $xref } (ຊ້ອນຢູ່ໃນ { $parent })
+    .report-layer = {"  "}|  ຊັ້ນ = { $layer }
+    .not-xref = ວັດຖຸທີ່ເລືອກບໍ່ໄດ້ຢູ່ໃນການອ້າງອີງພາຍນອກ.

@@ -15070,3 +15070,11 @@ ui-text =
 bparameter-type =
     .base = Tayanç nuqta
     .visibility = Köriniş
+
+xlayer =
+    .pick-prompt = Tashqi havoladagi obyektni tanlang
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (ichki havola)
+    .report-nested-in = XREF = { $xref } ({ $parent } ichida)
+    .report-layer = {"  "}|  Qatlam = { $layer }
+    .not-xref = Tanlangan obyekt tashqi havolaga tegishli emas.

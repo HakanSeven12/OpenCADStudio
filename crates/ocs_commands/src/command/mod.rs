@@ -3498,6 +3498,12 @@ pub trait EntityPickOptions {
     fn entity_pick_highlights_hover(&self) -> bool {
         false
     }
+    /// Skip hover hit-testing, rollover highlighting, and object snaps while
+    /// moving the pointer, resolving only on click (keeps dense XREF drawings
+    /// responsive while aiming the pickbox, e.g. in `XLA`).
+    fn entity_pick_skips_hover(&self) -> bool {
+        false
+    }
     /// Extra acquisition previews during entity pick (besides `on_hover_entity`).
     fn entity_pick_acquire_previews(&self, _scene: &Scene, _handle: Handle) -> Vec<WireModel> {
         vec![]

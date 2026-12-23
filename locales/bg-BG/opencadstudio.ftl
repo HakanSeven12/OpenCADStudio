@@ -15071,3 +15071,11 @@ ui-text =
 bparameter-type =
     .base = Базова точка
     .visibility = Visibility
+
+xlayer =
+    .pick-prompt = Изберете обект във външна препратка
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (вложена)
+    .report-nested-in = XREF = { $xref } (вложена в { $parent })
+    .report-layer = {"  "}|  Слой = { $layer }
+    .not-xref = Избраният обект не принадлежи към външна препратка.

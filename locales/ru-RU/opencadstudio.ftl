@@ -15076,3 +15076,11 @@ ui-text =
 bparameter-type =
     .base = Базовая точка
     .visibility = Visibility
+
+xlayer =
+    .pick-prompt = Выберите объект во внешней ссылке
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (вложенная)
+    .report-nested-in = XREF = { $xref } (вложена в { $parent })
+    .report-layer = {"  "}|  Слой = { $layer }
+    .not-xref = Выбранный объект не принадлежит внешней ссылке.

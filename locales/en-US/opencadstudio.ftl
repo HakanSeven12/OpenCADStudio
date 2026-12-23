@@ -15070,3 +15070,11 @@ ui-text =
 bparameter-type =
     .base = Base
     .visibility = Visibility
+
+xlayer =
+    .pick-prompt = Select an object in an external reference
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (nested)
+    .report-nested-in = XREF = { $xref } (nested in { $parent })
+    .report-layer = {"  "}|  Layer = { $layer }
+    .not-xref = The selected object does not belong to an external reference.

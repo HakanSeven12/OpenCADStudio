@@ -156,6 +156,8 @@ const COMMAND_ICON_ALIASES: &[(&str, &str)] = &[
     ("POINTCLOUDMANAGERCLOSE", "POINTCLOUDATTACH"),
     ("XREF", "XATTACH"),
     ("-XREF", "XATTACH"),
+    ("XLA", "XATTACH"),
+    ("XLAYER", "XATTACH"),
     ("ATTACH", "XATTACH"),
     ("-ATTACH", "XATTACH"),
     ("EXTERNALREFERENCES", "XATTACH"),

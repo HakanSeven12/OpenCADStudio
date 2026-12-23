@@ -3455,6 +3455,27 @@ impl NestedScanCache {
     }
 }
 
+/// Reuse the reference palette's already-read tree for a read-only pick.
+/// A handle alone is not unique across open documents.
+pub fn cached_nested_entries_for_root(
+    doc: &Document,
+    root_key: u64,
+    saved_path: &str,
+) -> Vec<crate::io::xref_model::ReferenceEntry> {
+    let Some(host) = doc.source_path.as_deref() else {
+        return Vec::new();
+    };
+    let snapshot = {
+        let cache = nested_scans().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let found = cache.scans.iter().find(|(k, _)| {
+            k.root_key == root_key && k.locator == saved_path && k.host.as_deref() == Some(host)
+        }).map(|(_, v)| Arc::clone(v));
+        found
+    };
+    snapshot.map(|scan| scan.rows.iter().cloned().map(reference_entry_from_row).collect())
+        .unwrap_or_default()
+}
+
 fn nested_scans() -> &'static Mutex<NestedScanCache> {
     static SCANS: OnceLock<Mutex<NestedScanCache>> = OnceLock::new();
     SCANS.get_or_init(|| Mutex::new(NestedScanCache::new(SCAN_BUDGET)))

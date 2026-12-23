@@ -14983,3 +14983,11 @@ ui-text =
 bparameter-type =
     .base = Temel nokta
     .visibility = Visibility
+
+xlayer =
+    .pick-prompt = Bir dış referanstaki nesneyi seçin
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (iç içe)
+    .report-nested-in = XREF = { $xref } ({ $parent } içinde)
+    .report-layer = {"  "}|  Katman = { $layer }
+    .not-xref = Seçilen nesne bir dış referansa ait değil.

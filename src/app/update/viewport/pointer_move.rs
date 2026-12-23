@@ -2119,28 +2119,41 @@ impl OpenCADStudio {
             // Cursor and wires are model-space; the snap result is model.
             let snap_cursor = cursor_world;
 
+            let skip_entity_hover = self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
+                command.needs_entity_pick()
+                    && command
+                        .entity_pick_options()
+                        .is_some_and(|c| c.entity_pick_skips_hover())
+            });
             let hit_test_started = perf_move.then(Instant::now);
-            let all_wires =
-                if let (Some(_), Some(h)) = (&edit_cam, self.tabs[i].scene.session.active_viewport) {
-                    self.tabs[i]
-                        .scene
-                        .model_wires_for_viewport_arc(h, bounds.height)
-                } else {
-                    self.tabs[i].scene.hit_test_wires()
-                };
+            let all_wires = if skip_entity_hover {
+                scene::WireSet::default()
+            } else if let (Some(_), Some(h)) = (&edit_cam, self.tabs[i].scene.session.active_viewport) {
+                self.tabs[i]
+                    .scene
+                    .model_wires_for_viewport_arc(h, bounds.height)
+            } else {
+                self.tabs[i].scene.hit_test_wires()
+            };
             let hit_test_ms = crate::perf::elapsed_ms(hit_test_started);
             let all_wire_count = all_wires.len();
             let candidate_started = perf_move.then(Instant::now);
-            let snap_candidates = self.tabs[i].scene.interaction_snap_hover_candidates_near(
-                all_wires,
-                snap_cursor,
-                view_rot,
-                eye,
-                bounds,
-                self.snapper.osnap_radius_px,
-                fast_point,
-            );
-            let snap_pending = snap_candidates.is_pending();
+            let snap_candidates = if skip_entity_hover {
+                scene::pick::interaction_index::InteractionCandidates::pending(all_wires.wires)
+            } else {
+                self.tabs[i].scene.interaction_snap_hover_candidates_near(
+                    all_wires,
+                    snap_cursor,
+                    view_rot,
+                    eye,
+                    bounds,
+                    self.snapper.osnap_radius_px,
+                    fast_point,
+                )
+            };
+            // A pick that skips hover deliberately has no candidates. It
+            // must not keep scheduling more passes for a pending index.
+            let snap_pending = !skip_entity_hover && snap_candidates.is_pending();
             let candidate_ms = crate::perf::elapsed_ms(candidate_started);
             if perf_move && (hit_test_ms >= 1.0 || candidate_ms >= 1.0) {
                 crate::perf_record!(
@@ -2179,7 +2192,7 @@ impl OpenCADStudio {
                 .active_cmd
                 .as_ref()
                 .is_some_and(|c| c.point_step_details().is_some_and(|cap| cap.wants_raw_point()));
-            let free_point = is_window_corner || raw_pick;
+            let free_point = is_window_corner || raw_pick || skip_entity_hover;
             let needs_tan = self.tabs[i]
                 .active_cmd
                 .as_ref()
@@ -2232,6 +2245,7 @@ impl OpenCADStudio {
             // OSNAPZ follows the tab's UCS and elevation (#5366).
             self.sync_osnap_z_plane(i);
             self.tabs[i].snap_result = if (needs_entity && !entity_pick_takes_points)
+                || skip_entity_hover
                 || is_gathering
                 || needs_structure
                 || raw_pick
@@ -2751,9 +2765,12 @@ impl OpenCADStudio {
                     }
                 }
                 p
-            } else if needs_entity && deferred_command_hover {
-                // The dwell callback resolves and outlines bounded areas once.
-                // Moving the cursor clears that outline without rebuilding it.
+            } else if needs_entity && (deferred_command_hover || skip_entity_hover) {
+                // Either a dwell callback resolves bounded areas once, or the
+                // command resolves strictly on click with zero hover overhead.
+                if skip_entity_hover {
+                    self.tabs[i].scene.set_hover_highlight(None);
+                }
                 Vec::new()
             } else if needs_entity {
                 let pick_aperture = crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box);

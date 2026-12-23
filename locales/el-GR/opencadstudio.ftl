@@ -15071,3 +15071,11 @@ ui-text =
 bparameter-type =
     .base = Βασικό σημείο
     .visibility = Visibility
+
+xlayer =
+    .pick-prompt = Επιλέξτε ένα αντικείμενο σε εξωτερική αναφορά
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (ένθετη)
+    .report-nested-in = XREF = { $xref } (ένθετη στην αναφορά { $parent })
+    .report-layer = {"  "}|  Στρώση = { $layer }
+    .not-xref = Το επιλεγμένο αντικείμενο δεν ανήκει σε εξωτερική αναφορά.

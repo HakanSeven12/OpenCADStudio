@@ -15049,3 +15049,11 @@ ui-text =
 bparameter-type =
     .base = Bázispont
     .visibility = Láthatóság
+
+xlayer =
+    .pick-prompt = Jelöljön ki egy objektumot egy külső hivatkozásban
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (beágyazott)
+    .report-nested-in = XREF = { $xref } (a következőbe ágyazva: { $parent })
+    .report-layer = {"  "}|  Fólia = { $layer }
+    .not-xref = A kijelölt objektum nem tartozik külső hivatkozáshoz.

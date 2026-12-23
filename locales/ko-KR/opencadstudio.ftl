@@ -15060,3 +15060,11 @@ ui-text =
 bparameter-type =
     .base = 기준점
     .visibility = Visibility
+
+xlayer =
+    .pick-prompt = 외부 참조에서 객체 선택
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (내포됨)
+    .report-nested-in = XREF = { $xref } ({ $parent }에 내포됨)
+    .report-layer = {"  "}|  도면층 = { $layer }
+    .not-xref = 선택한 객체는 외부 참조에 속하지 않습니다.

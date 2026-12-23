@@ -15068,3 +15068,11 @@ ui-text =
 bparameter-type =
     .base = Peruspiste
     .visibility = Visibility
+
+xlayer =
+    .pick-prompt = Valitse objekti ulkoisesta viitteestä
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (sisäkkäinen)
+    .report-nested-in = XREF = { $xref } (sisäkkäisenä viitteessä { $parent })
+    .report-layer = {"  "}|  Taso = { $layer }
+    .not-xref = Valittu objekti ei kuulu ulkoiseen viitteeseen.

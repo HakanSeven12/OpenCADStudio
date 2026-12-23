@@ -15069,3 +15069,11 @@ ui-text =
 bparameter-type =
     .base = Basispunt
     .visibility = Visibility
+
+xlayer =
+    .pick-prompt = Selecteer een object in een externe verwijzing
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (genest)
+    .report-nested-in = XREF = { $xref } (genest in { $parent })
+    .report-layer = {"  "}|  Laag = { $layer }
+    .not-xref = Het geselecteerde object behoort niet tot een externe verwijzing.

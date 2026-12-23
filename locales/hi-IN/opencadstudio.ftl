@@ -15055,3 +15055,11 @@ ui-text =
 bparameter-type =
     .base = आधार बिंदु
     .visibility = Visibility
+
+xlayer =
+    .pick-prompt = किसी बाहरी संदर्भ में एक ऑब्जेक्ट चुनें
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (नेस्टेड)
+    .report-nested-in = XREF = { $xref } ({ $parent } में नेस्टेड)
+    .report-layer = {"  "}|  परत = { $layer }
+    .not-xref = चुना गया ऑब्जेक्ट किसी बाहरी संदर्भ का हिस्सा नहीं है।

@@ -15068,3 +15068,11 @@ ui-text =
 bparameter-type =
     .base = Điểm gốc
     .visibility = Visibility
+
+xlayer =
+    .pick-prompt = Chọn một đối tượng trong tham chiếu ngoài
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (lồng nhau)
+    .report-nested-in = XREF = { $xref } (lồng trong { $parent })
+    .report-layer = {"  "}|  Lớp = { $layer }
+    .not-xref = Đối tượng đã chọn không thuộc tham chiếu ngoài nào.

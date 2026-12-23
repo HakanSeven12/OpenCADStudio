@@ -2541,6 +2541,9 @@ pub(crate) struct GripEditing {
     /// near it, the press was a click and the grip stays hot for a second
     /// click to place it.
     grip_engage_press: Option<Point>,
+    /// The grip was just clicked and the pointer has not left it yet: the
+    /// crosshairs and the edited point stay on the grip, as while hovering.
+    grip_held: bool,
     /// A point an MTP / M2P modifier resolved while a grip was hot: the next
     /// grip placement uses it instead of the typed or cursor point.
     grip_point_override: Option<glam::DVec3>,
@@ -3836,6 +3839,7 @@ impl OpenCADStudio {
                 grip_history_originals: Vec::new(),
                 grip_dirty_before: None,
                 grip_engage_press: None,
+                grip_held: false,
                 grip_point_override: None,
                 grip_reference_wires: Vec::new(),
                 grip_text_verts: Vec::new(),

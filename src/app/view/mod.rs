@@ -1760,7 +1760,10 @@ bg={bg_ms:.1}ms n={view_count}"
                             let is_hovered = owner.is_some_and(|handle| {
                                 self.grip_edit.grip_hover.as_ref().is_some_and(|hover| {
                                     hover.handle == handle && hover.grip_id == grip_id
-                                })
+                                }) || (self.grip_edit.grip_held
+                                    && tab.active_grip.as_ref().is_some_and(|edit| {
+                                        edit.handle == handle && edit.grip_id == grip_id
+                                    }))
                             });
                             crate::ui::overlay::GripMarker {
                                 pos: screen,
@@ -1804,7 +1807,11 @@ bg={bg_ms:.1}ms n={view_count}"
                             is_hovered: self.plugins.plugin_grip_hover.as_ref().is_some_and(|hover| {
                                 hover.plugin == candidate.plugin
                                     && hover.grip_id == candidate.grip_id
-                            }),
+                            }) || (self.grip_edit.grip_held
+                                && tab.active_plugin_grip.as_ref().is_some_and(|active| {
+                                    active.plugin == candidate.plugin
+                                        && active.grip_id == candidate.grip_id
+                                })),
                             dir: None,
                             is_plugin: true,
                             is_authoring: false,

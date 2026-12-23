@@ -34,7 +34,13 @@ impl OpenCADStudio {
             .as_ref()
             .and_then(|(_, values)| values.iter().find(|(c, _)| *c == code))
             .map(|(_, value)| value.clone());
+        // Baseline spacing is the drawing's own value (DIM's Offset sets it too).
+        let is_dimdli = code == ov::DIMDLI;
         let current = match overridden {
+            _ if is_dimdli => ov::real_text(
+                code,
+                crate::scene::creation_style::drawing_dimdli(&scene.session.document),
+            ),
             Some(document::xdata::XDataValue::Real(v)) => ov::real_text(code, v),
             Some(document::xdata::XDataValue::Integer16(v)) => v.to_string(),
             Some(document::xdata::XDataValue::String(v)) => v,
@@ -57,6 +63,9 @@ impl OpenCADStudio {
             return ask(self);
         };
         let scene = &mut self.tabs[i].scene;
+        if let (true, document::xdata::XDataValue::Real(spacing)) = (is_dimdli, &new) {
+            scene.session.document.header.dim_line_increment = *spacing;
+        }
         let (_, values) = scene
             .annotation_edits.dim_overrides
             .get_or_insert_with(|| (style_name, Vec::new()));

@@ -814,6 +814,19 @@ pub fn drawing_dimdli(doc: &Document) -> f64 {
         .map_or(header, |style| style.dimdli)
 }
 
+/// Style `name` had a DIMDLI of `was` and changed: when it is the current one,
+/// the drawing's DIMDLI goes with it, unless it was set apart from the style.
+pub fn follow_style_dimdli(doc: &mut Document, name: &str, was: f64) {
+    if !doc.header.current_dimstyle_name.eq_ignore_ascii_case(name)
+        || (doc.header.dim_line_increment - was).abs() > 1e-9 * (1.0 + was.abs())
+    {
+        return;
+    }
+    if let Some(now) = doc.dim_styles.get(name).map(|style| style.dimdli) {
+        doc.header.dim_line_increment = now;
+    }
+}
+
 /// A DIMDLI set for the drawing that differs from the current dimension
 /// style goes on a new dimension as an override. Written before the
 /// dimension is committed, so the override is part of the added object and

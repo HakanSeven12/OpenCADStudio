@@ -2357,6 +2357,7 @@ fn start_dimstyle_args(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
                     .text_styles
                     .get(value)
                     .map(|style| (style.handle, style.name.clone()));
+                let spacing = doc.dim_styles.get(&style_name).map(|style| style.dimdli);
                 let set = doc.dim_styles.get_mut(&style_name).map(|style| {
                     crate::app::dim_variables::set(
                         style,
@@ -2368,6 +2369,13 @@ fn start_dimstyle_args(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
                 });
                 match set {
                     Some(Ok((_, new_value))) => {
+                        if let Some(was) = spacing {
+                            crate::scene::creation_style::follow_style_dimdli(
+                                doc,
+                                &style_name,
+                                was,
+                            );
+                        }
                         app.tabs[i].dirty = true;
                         app.tabs[i]
                             .scene

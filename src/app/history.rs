@@ -1610,10 +1610,19 @@ impl OpenCADStudio {
                     } else {
                         entry.after.clone()
                     };
+                    let document = &mut self.tabs[i].scene.session.document;
                     if let Some(style) = value {
-                        self.tabs[i].scene.session.document.dim_styles.add_or_replace(style);
+                        let was = document.dim_styles.get(&entry.name).map(|s| s.dimdli);
+                        document.dim_styles.add_or_replace(style);
+                        if let Some(was) = was {
+                            crate::scene::creation_style::follow_style_dimdli(
+                                document,
+                                &entry.name,
+                                was,
+                            );
+                        }
                     } else {
-                        self.tabs[i].scene.session.document.dim_styles.remove(&entry.name);
+                        document.dim_styles.remove(&entry.name);
                     }
                 }
                 for name in names {

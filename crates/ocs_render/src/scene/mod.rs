@@ -17476,6 +17476,57 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         wires
     }
 
+    /// The wires of many objects, in order, as [`Self::tessellate_one_in`]
+    /// gives them one by one. A long list is worked out on all cores: a block
+    /// holding tens of thousands of objects takes seconds on one.
+    fn tessellate_all(&self, entities: &[&EntityType]) -> Vec<WireModel> {
+        const MIN_PARALLEL: usize = 256;
+        let context = std::cell::OnceCell::new();
+        if entities.len() < MIN_PARALLEL {
+            return entities.iter().flat_map(|e| self.tessellate_one_in(&context, e)).collect();
+        }
+        use crate::par::prelude::*;
+        let (bg, anno, annotation_scale_handle, blk_cache, paper) = self.tessellation_context();
+        if entities.iter().any(|e| entity_uses_block_cache(e)) {
+            let _ = blk_cache.set(self.block_cache_arc_for(
+                annotation_scale_handle,
+                self.annotation_all_visible(),
+                self.session.active_viewport,
+            ));
+        }
+        let blk_cache = blk_cache.get().map(Arc::as_ref);
+        let document = &self.session.document;
+        let selected = &self.session.selection_set.selected;
+        let active_viewport = self.session.active_viewport;
+        let reference_only = self.session.visibility.reference_only.handles();
+        let display_options = self.display_settings.display_options;
+        let mut tessellated: Vec<Vec<WireModel>> = entities
+            .par_iter()
+            .map(|e| {
+                tessellate_entity(
+                    document,
+                    selected,
+                    active_viewport,
+                    bg,
+                    anno,
+                    annotation_scale_handle,
+                    e,
+                    blk_cache.filter(|_| entity_uses_block_cache(e)),
+                    None,
+                    None,
+                    paper.then_some(1.0),
+                    reference_only,
+                    display_options,
+                )
+            })
+            .collect();
+        for (e, wires) in entities.iter().zip(&mut tessellated) {
+            self.attach_solid_snaps(e.common().handle, wires);
+            self.shade_constraint_wires(e.common().owner_handle, wires);
+        }
+        tessellated.into_iter().flatten().collect()
+    }
+
     /// `doc(hidden)` public only so `benches/model_space_handle_lookup.rs`
     /// can time the real production lookup.
     #[doc(hidden)]

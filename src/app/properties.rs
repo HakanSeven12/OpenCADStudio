@@ -872,7 +872,11 @@ impl OpenCADStudio {
                 .filter(|n| !n.is_empty())
                 .collect();
 
-            if let Some(geom) = sections.last_mut() {
+            // Beside "Layer property overrides", not at the end of Clipping.
+            if let Some(geom) = sections
+                .iter_mut()
+                .find(|section| section.props.iter().any(|p| p.field == "vp_layer_overrides"))
+            {
                 geom.props.push(crate::scene::model::object::Property {
                     label: t!("Frozen Layers").into_owned(),
                     field: "frozen_layers",
@@ -924,13 +928,17 @@ impl OpenCADStudio {
                     .iter()
                     .find(|(_, _, f)| (f - eff).abs() < 0.001 * f.max(0.001))
                     .map(|(n, _, _)| n.clone())
-                    .unwrap_or_default();
+                    // None of them: the bare factor. A ratio would name a
+                    // scale the drawing's units do not give it.
+                    .unwrap_or_else(|| crate::entities::common::format_decimal(eff));
                 let options: Vec<String> = file_scales.iter().map(|(n, _, _)| n.clone()).collect();
-                if let Some(geom) = sections.last_mut() {
-                    if let Some(prop) = geom.props.iter_mut().find(|p| p.field == "vscale_std") {
-                        prop.value =
-                            crate::scene::model::object::PropValue::Choice { selected, options };
-                    }
+                if let Some(prop) = sections
+                    .iter_mut()
+                    .flat_map(|section| section.props.iter_mut())
+                    .find(|p| p.field == "vscale_std")
+                {
+                    prop.value =
+                        crate::scene::model::object::PropValue::Choice { selected, options };
                 }
             }
         }

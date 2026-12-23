@@ -2436,7 +2436,7 @@ common =
     .laymrg-cannot-merge-the-current-layer-make-another-layer-current-first = LAYMRG: لا يمكن دمج الطبقة الحالية. اجعل طبقة أخرى حالية أولًا.
     .layerstate-no-saved-states-use-layerstate-save-name = LAYERSTATE: لا توجد حالات محفوظة. استخدم LAYERSTATE SAVE <الاسم>.
     .usage-color-bylayer-byblock-1-255-red-yellow-green-cyan-blue-magenta-white = الاستخدام: COLOR <ByLayer|ByBlock|1-255|red|yellow|green|cyan|blue|magenta|white>
-    .usage-chprop-prop-val-props-layer-color-linetype-ltscale = الاستخدام: CHPROP <{ common.property }> <{ common.value }> ({ common.property }: LAYER COLOR LINETYPE LTSCALE)
+    .usage-chprop-prop-val-props-layer-color-linetype-ltscale = الاستخدام: CHPROP <{ common.property }> <{ common.value }> ({ common.property }: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY)
     .setvar-ltscale-celtscale-pdmode-pdsize-textsize-orthomode-fillmode-mirrtext-fram = SETVAR: LTSCALE CELTSCALE PDMODE PDSIZE TEXTSIZE ORTHOMODE FILLMODE MIRRTEXT FRAME IMAGEFRAME PDFFRAME WIPEOUTFRAME XCLIPFRAME POINTCLOUDCLIPFRAME ZOOMWHEEL ZOOMFACTOR CURSORSIZE PICKBOX CURSORTYPE SNAPANG TEXTFILL CLIPROMPTLINES COMMANDLINEFADETIME ATTREQ ATTDIA DIMASSOC DIMCONTINUEMODE ANGBASE ANGDIR SKETCHINC SKPOLY SKTOLERANCE DONUTID DONUTOD CENTEREXE CENTERLAYER CENTERLTYPE CENTERLTSCALE CENTERLTYPEFILE CENTERCROSSSIZE CENTERCROSSGAP CENTERMARKEXE COLORTHEME SELECTIONAREA SELECTIONAREAOPACITY SELECTIONEFFECT SELECTIONEFFECTCOLOR WINDOWSAREACOLOR CROSSINGAREACOLOR SELECTIONPREVIEW GRIPSIZE GRIPCOLOR GRIPHOT GRIPHOVER GRIPOBJLIMIT | CLAYER CELTYPE TEXTSTYLE ({ common.read-only })
     .setvar-dimcontinuemode-requires-0-or-1 = SETVAR: DIMCONTINUEMODE = 0 / 1.
     .setvar-donutid-requires-a-finite-value-greater-than-or-equal-to-zero = SETVAR: يتطلب DONUTID قيمة محدودة أكبر من أو تساوي الصفر.
@@ -6838,11 +6838,12 @@ styles =
     .chprop-new-layer-name = CHPROP  اسم الطبقة الجديد:
     .chprop-new-linetype-name = CHPROP  اسم نوع الخط الجديد:
     .chprop-new-linetype-scale = CHPROP  مقياس نوع الخط الجديد:
-    .chprop-property-layer-color-linetype-ltscale-t = CHPROP  الخاصية [طبقة / لون / نوع الخط / مقياس نوع الخط / شفافية]:
+    .chprop-new-lineweight = CHPROP  { common.lineweight-title-case } (mm / ByLayer / ByBlock / Default):
+    .chprop-property-layer-color-linetype-ltscale-t = CHPROP  الخاصية [طبقة / لون / نوع الخط / مقياس نوع الخط / { common.lineweight-title-case } / شفافية]:
     .chprop-transparency-0-90 = CHPROP  الشفافية 0-90:
     .chprop-invalid-value-for = CHPROP: القيمة '__ocs_fmt_0__' غير صالحة لـ __ocs_fmt_1__.
     .chprop-no-entities-selected = CHPROP: لم تُحدد كيانات.
-    .chprop-unknown-property-use-layer-color-linety = CHPROP: الخاصية '__ocs_fmt_0__' غير معروفة. استخدم: LAYER COLOR LINETYPE LTSCALE TRANSPARENCY
+    .chprop-unknown-property-use-layer-color-linety = CHPROP: الخاصية '__ocs_fmt_0__' غير معروفة. استخدم: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY
     .chprop-entity-entities-updated = CHPROP: تم تحديث __ocs_fmt_0__ كيان.
     .clayer-new-current-layer-name = CLAYER  اسم الطبقة الحالية الجديدة:
     .clayer-cur = CLAYER = "__ocs_fmt_0__"

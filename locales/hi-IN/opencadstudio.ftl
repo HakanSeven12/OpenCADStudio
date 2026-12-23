@@ -2404,7 +2404,7 @@ common =
     .laymrg-cannot-merge-the-current-layer-make-another-layer-current-first = LAYMRG: वर्तमान परत मर्ज नहीं की जा सकती। पहले दूसरी परत को वर्तमान बनाएँ।
     .layerstate-no-saved-states-use-layerstate-save-name = LAYERSTATE: कोई सहेजी स्थिति नहीं। LAYERSTATE SAVE <नाम> का उपयोग करें।
     .usage-color-bylayer-byblock-1-255-red-yellow-green-cyan-blue-magenta-white = उपयोग: COLOR <ByLayer|ByBlock|1-255|red|yellow|green|cyan|blue|magenta|white>
-    .usage-chprop-prop-val-props-layer-color-linetype-ltscale = उपयोग: CHPROP <{ common.property }> <{ common.value }> ({ common.property }: LAYER COLOR LINETYPE LTSCALE)
+    .usage-chprop-prop-val-props-layer-color-linetype-ltscale = उपयोग: CHPROP <{ common.property }> <{ common.value }> ({ common.property }: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY)
     .setvar-ltscale-celtscale-pdmode-pdsize-textsize-orthomode-fillmode-mirrtext-fram = SETVAR: LTSCALE CELTSCALE PDMODE PDSIZE TEXTSIZE ORTHOMODE FILLMODE MIRRTEXT FRAME IMAGEFRAME PDFFRAME WIPEOUTFRAME XCLIPFRAME POINTCLOUDCLIPFRAME ZOOMWHEEL ZOOMFACTOR CURSORSIZE PICKBOX CURSORTYPE SNAPANG TEXTFILL CLIPROMPTLINES COMMANDLINEFADETIME ATTREQ ATTDIA DIMASSOC DIMCONTINUEMODE ANGBASE ANGDIR SKETCHINC SKPOLY SKTOLERANCE DONUTID DONUTOD CENTEREXE CENTERLAYER CENTERLTYPE CENTERLTSCALE CENTERLTYPEFILE CENTERCROSSSIZE CENTERCROSSGAP CENTERMARKEXE COLORTHEME SELECTIONAREA SELECTIONAREAOPACITY SELECTIONEFFECT SELECTIONEFFECTCOLOR WINDOWSAREACOLOR CROSSINGAREACOLOR SELECTIONPREVIEW GRIPSIZE GRIPCOLOR GRIPHOT GRIPHOVER GRIPOBJLIMIT | CLAYER CELTYPE TEXTSTYLE ({ common.read-only })
     .setvar-dimcontinuemode-requires-0-or-1 = SETVAR: DIMCONTINUEMODE = 0 / 1.
     .setvar-donutid-requires-a-finite-value-greater-than-or-equal-to-zero = SETVAR: DONUTID के लिए शून्य से बड़ा या बराबर परिमित मान आवश्यक है।
@@ -6806,11 +6806,12 @@ styles =
     .chprop-new-layer-name = CHPROP नई लेयर का नाम:
     .chprop-new-linetype-name = CHPROP  नया नाम:
     .chprop-new-linetype-scale = CHPROP  नई लाइनटाइप पैमाने:
-    .chprop-property-layer-color-linetype-ltscale-t = CHPROP गुण [लेयर / रंग / लाइनटाइप / लाइनटाइप स्केल / पारदर्शिता]:
+    .chprop-new-lineweight = CHPROP  { common.lineweight-title-case } (mm / ByLayer / ByBlock / Default):
+    .chprop-property-layer-color-linetype-ltscale-t = CHPROP गुण [लेयर / रंग / लाइनटाइप / लाइनटाइप स्केल / { common.lineweight-title-case } / पारदर्शिता]:
     .chprop-transparency-0-90 = CHPROP  पारदर्शिता 0-90:
     .chprop-invalid-value-for = CHPROP: __ocs_fmt_0__ के लिए अमान्य मूल्य '__ocs_fmt_1__'।
     .chprop-no-entities-selected = CHPROP: कोई ऑब्जेक्ट नहीं चुना गया।
-    .chprop-unknown-property-use-layer-color-linety = CHPROP: अज्ञात गुण '__ocs_fmt_0__'। इनमें से प्रयोग करें: LAYER COLOR LINETYPE LTSCALE TRANSPARENCY
+    .chprop-unknown-property-use-layer-color-linety = CHPROP: अज्ञात गुण '__ocs_fmt_0__'। इनमें से प्रयोग करें: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY
     .chprop-entity-entities-updated = CHPROP: __ocs_fmt_0__ ऑब्जेक्ट अपडेट किए गए।
     .clayer-new-current-layer-name = CLAYER वर्तमान लेयर का नया नाम:
     .clayer-cur = CLAYER = "__ocs_fmt_0__"

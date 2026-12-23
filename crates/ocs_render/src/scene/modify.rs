@@ -1074,7 +1074,7 @@ impl Scene {
             return false;
         };
         self.session.record_undo_object_before(graph.root, None);
-        for node in graph.nodes {
+        for node in graph.nodes.into_iter().chain(graph.evaluation_graph) {
             self.session.record_undo_object_before(node, None);
         }
         true

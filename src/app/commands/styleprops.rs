@@ -1113,6 +1113,30 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_compare_args,
 });
 
+/// Takes the traces of erased objects out of an audit report. A block keeps
+/// the handle of an object that ERASE or UNDO took away, so that it can come
+/// back at its old place in the list. No file gets such an entry, so it is no
+/// error of the drawing.
+fn drop_erased_members(report: &mut document::AuditReport, document: &document::Document) {
+    use document::{AuditIssueCode, AuditLocation};
+    let erased: rustc_hash::FxHashSet<(document::Handle, document::Handle)> = document
+        .block_records
+        .iter()
+        .flat_map(|record| {
+            record
+                .entity_handles
+                .iter()
+                .filter(|member| document.get_entity(**member).is_none())
+                .map(|member| (record.handle, *member))
+        })
+        .collect();
+    report.issues.retain(|issue| {
+        !(issue.code == AuditIssueCode::DanglingReference
+            && matches!(&issue.location, AuditLocation::Reference { owner, target }
+                if erased.contains(&(*owner, *target))))
+    });
+}
+
 /// AUDIT runs the codec's audit; `AUDIT Yes` also applies its
 /// repair, undoable as one step.
 fn start_audit_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
@@ -1120,7 +1144,8 @@ fn start_audit_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
     // Report as other CAD auditors do: "N objects audited" and
     // "Total errors found X fixed Y".
     let fix = cmd[6..].trim().to_uppercase().starts_with('Y');
-    let report = app.tabs[i].scene.session.document.audit();
+    let mut report = app.tabs[i].scene.session.document.audit();
+    drop_erased_members(&mut report, &app.tabs[i].scene.session.document);
     // ponytail: first 50 issues only; the totals below cover the rest.
     for issue in report.issues.iter().take(50) {
         app.command_line
@@ -1129,7 +1154,8 @@ fn start_audit_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
     let mut fixed = 0;
     if fix && !report.is_clean() {
         app.push_undo_snapshot(i, "AUDIT");
-        let repair = app.tabs[i].scene.session.document.repair();
+        let mut repair = app.tabs[i].scene.session.document.repair();
+        drop_erased_members(&mut repair.after, &app.tabs[i].scene.session.document);
         fixed = report
             .error_count()
             .saturating_sub(repair.after.error_count());

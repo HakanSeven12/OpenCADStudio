@@ -1251,7 +1251,7 @@ fn xref_object_at(doc: &document::Document, insert: Handle, p: DVec2) -> Option<
             .iter()
             .filter_map(|h| doc.get_entity(*h).cloned())
             .map(|mut e| {
-                e.as_entity_mut().apply_transform(&to_base);
+                crate::entities::transform::place_entity(&mut e, &to_base);
                 e
             })
             .collect();

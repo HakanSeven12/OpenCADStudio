@@ -1,14 +1,52 @@
-//! What is drawn about a text: its background and its frame.
+//! What is drawn about a text: its background, its frame and the lines that
+//! come to it from its leader.
 
-use document::entities::MText;
-use document::types::{Color, Vector3};
+use document::entities::multileader::{LeaderLine, LeaderRoot, TextAttachmentDirectionType};
+use document::entities::{
+    LeaderContentType, MText, MultiLeader, MultiLeaderPathType, TextAttachmentType,
+};
+use document::types::{Color, LineWeight, Vector3};
 use document::{Document, EntityType, Handle};
 
+use super::multileader_tess::MultiLeaderTess;
 use super::tessellate::tessellate;
 use crate::display::wire_model::WireModel;
 
 const RED: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
 const BLACK: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
+
+/// A label two high whose leader comes from (-20, -10) to the origin and lands
+/// ten units further, one short of its text.
+fn label() -> MultiLeader {
+    let mut ml = MultiLeader::default();
+    ml.content_type = LeaderContentType::MText;
+    ml.path_type = MultiLeaderPathType::StraightLineSegments;
+    ml.line_color = Color::from_index(1);
+    ml.line_weight = LineWeight::from_value(100);
+    let context = &mut ml.context;
+    context.arrowhead_size = 0.0;
+    context.landing_gap = 1.0;
+    context.text_string = "LABEL".into();
+    context.text_height = 2.0;
+    context.text_color = Color::from_index(3);
+    let mut line = LeaderLine::default();
+    line.points = vec![Vector3::new(-20.0, -10.0, 0.0)];
+    let mut root = LeaderRoot::default();
+    root.direction = Vector3::new(1.0, 0.0, 0.0);
+    root.landing_distance = 10.0;
+    root.lines = vec![line];
+    context.leader_roots = vec![root];
+    ml
+}
+
+fn drawn(ml: &MultiLeader) -> Vec<WireModel> {
+    let (document, handle) = (Document::default(), Handle::default());
+    let options = Default::default();
+    ml.tessellate(
+        &document, handle, false, [1.0; 4], 1.0, 1.0, None, None, None, None, None, BLACK, 1.0,
+        options,
+    )
+}
 
 /// The points of a wire, end to end.
 fn points(wire: &WireModel) -> Vec<[f32; 2]> {
@@ -22,6 +60,49 @@ fn filled(wire: &WireModel) -> [f32; 2] {
         let along = wire.fill_tris.iter().map(|point| point[axis]);
         along.clone().fold(f32::MIN, f32::max) - along.fold(f32::MAX, f32::min)
     })
+}
+
+/// A leader ends at its landing, or runs straight on to where that would end
+/// when it is switched off; one from above has none.
+#[test]
+fn a_leader_reaches_as_far_as_its_landing_would() {
+    let mut ml = label();
+    let leader = |ml: &MultiLeader| points(&drawn(ml)[0]);
+    assert_eq!(
+        leader(&ml),
+        [[-20.0, -10.0], [0.0, 0.0], [0.0, 0.0], [10.0, 0.0]]
+    );
+    ml.enable_dogleg = false;
+    assert_eq!(leader(&ml), [[-20.0, -10.0], [10.0, 0.0]]);
+    ml.text_attachment_direction = TextAttachmentDirectionType::Vertical;
+    assert_eq!(leader(&ml), [[-20.0, -10.0], [0.0, 0.0]]);
+}
+
+/// The line under a text and the frame about it are drawn as its leader is,
+/// not as its letters are, and a framed text has no such line (measured).
+#[test]
+fn the_lines_about_a_label_are_those_of_its_leader() {
+    let mut ml = label();
+    ml.context.text_left_attachment = TextAttachmentType::BottomLine;
+    let of_the_leader = |wires: &[WireModel], count: usize| {
+        let pieces = wires[1..].iter().filter(|wire| points(wire).len() == count);
+        let alike =
+            |wire: &&WireModel| wire.color == RED && wire.line_weight_px == wires[0].line_weight_px;
+        pieces.clone().filter(alike).count() == 1 && pieces.count() == 1
+    };
+    let plain = drawn(&ml);
+    assert!(
+        plain[0].line_weight_px > 1.0,
+        "the leader has a weight of its own"
+    );
+    assert!(of_the_leader(&plain, 2), "the line under the text");
+    ml.text_frame = true;
+    let framed = drawn(&ml);
+    assert!(of_the_leader(&framed, 5), "the frame");
+    assert!(
+        framed[1..].iter().all(|wire| points(wire).len() != 2),
+        "no line under it"
+    );
 }
 
 /// A background stands its scale less one, in text heights, off the box of its
@@ -59,4 +140,18 @@ fn a_background_and_its_frame_stand_off_the_box() {
     assert_eq!(boxes(1), (Some([31.0, 9.0]), None));
     assert_eq!(boxes(16), (None, Some([32.0, 10.0])));
     assert_eq!(boxes(17), (Some([31.0, 9.0]), Some([31.0, 9.0])));
+}
+
+/// The background of a label is that of an MTEXT, to its defined width.
+#[test]
+fn the_background_of_a_label_covers_its_width() {
+    let mut ml = label();
+    ml.context.text_width = 30.0;
+    ml.context.background_mask_fill_on = true;
+    ml.context.background_scale_factor = 1.25;
+    let mask = drawn(&ml)
+        .iter()
+        .find(|wire| wire.fill_tris.len() == 6)
+        .map(filled);
+    assert_eq!(mask, Some([31.0, 3.0]));
 }

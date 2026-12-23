@@ -346,16 +346,17 @@ impl ObjectKind {
                         }
                         _ => None,
                     });
-                EntityType::MultiLeader(Box::new(
-                    crate::modules::annotate::mleader_cmd::build_mleader(
-                        "MText",
-                        &[glam::DVec3::ZERO, glam::DVec3::new(10.0, 5.0, 0.0)],
-                        None,
-                        glam::Mat4::IDENTITY,
-                        (style.as_ref()).map(|b| &**b),
-                        1.0,
-                    ),
-                ))
+                let mut label = crate::modules::annotate::mleader_cmd::build_mleader(
+                    "MText",
+                    &[glam::DVec3::ZERO, glam::DVec3::new(10.0, 5.0, 0.0)],
+                    None,
+                    glam::Mat4::IDENTITY,
+                    (style.as_ref()).map(|b| &**b),
+                    1.0,
+                );
+                crate::entities::multileader::end_leaders_at_connection(&mut label);
+                crate::entities::multileader_text::settle(&mut label, document);
+                EntityType::MultiLeader(Box::new(label))
             }
             // The HELIX defaults (radius, turns, direction) about the Z axis.
             ObjectKind::Helix => crate::modules::draw::draw::helix::HelixCommand::new()

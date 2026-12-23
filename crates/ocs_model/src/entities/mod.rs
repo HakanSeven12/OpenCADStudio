@@ -64,6 +64,7 @@ mod mtext_tabs;
 #[cfg(test)]
 mod mtext_layout_tests;
 pub mod multileader;
+pub mod multileader_text;
 pub mod names;
 pub mod object;
 pub mod object_data;

@@ -1172,7 +1172,7 @@ pub fn normalize_block_origins(doc: &mut Document) {
             match entity {
                 EntityType::Block(block) => block.base_point = Vector3::ZERO,
                 EntityType::BlockEnd(_) => {}
-                _ => entity.translate(offset),
+                _ => crate::entities::insert::translate_member(entity, offset),
             }
         }
         if let Some(EntityType::Block(block)) = doc.get_entity_mut(marker_handle) {

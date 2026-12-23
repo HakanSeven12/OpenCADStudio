@@ -1263,12 +1263,6 @@ pub enum MTextVAnchor {
     Middle,
     /// Block bottom edge at insertion (last line's baseline = insertion.y).
     Bottom,
-    /// MLEADER `MiddleOfTopLine` — first line's vertical centre at insertion.
-    MiddleOfTopLine,
-    /// MLEADER `MiddleOfBottomLine` — last line's vertical centre at insertion.
-    MiddleOfBottomLine,
-    /// MLEADER `BottomOfTopLineUnderline*` — first line's baseline at insertion.
-    BottomOfTopLine,
 }
 
 /// Flow axis + signed attachment-side factor for a text box's width/wrap
@@ -1298,11 +1292,9 @@ pub fn flow_grip_axis(
     };
     let k = if vertical {
         match v_anchor {
-            MTextVAnchor::Top | MTextVAnchor::MiddleOfTopLine | MTextVAnchor::BottomOfTopLine => {
-                1.0
-            }
+            MTextVAnchor::Top => 1.0,
             MTextVAnchor::Middle => 0.5,
-            MTextVAnchor::Bottom | MTextVAnchor::MiddleOfBottomLine => -1.0,
+            MTextVAnchor::Bottom => -1.0,
         }
     } else if h_anchor >= 0.75 {
         -1.0
@@ -1765,11 +1757,6 @@ pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
         MTextVAnchor::Top => 0.0,
         MTextVAnchor::Middle => depth * 0.5,
         MTextVAnchor::Bottom => depth,
-        MTextVAnchor::MiddleOfTopLine => metrics.first().map_or(0.0, |line| line.room.top * 0.5),
-        MTextVAnchor::MiddleOfBottomLine => {
-            depth - metrics.last().map_or(0.0, |line| line.room.bottom + line.room.top * 0.5)
-        }
-        MTextVAnchor::BottomOfTopLine => metrics.first().map_or(0.0, |line| line.room.top),
     };
     let baselines: Vec<f32> = places
         .iter()
@@ -1883,10 +1870,9 @@ pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
             // straddles / sits above the insertion per the vertical anchor
             // (columns run DOWN from their line_ly).
             let top_y = match opts.v_anchor {
-                MTextVAnchor::Top | MTextVAnchor::MiddleOfTopLine => 0.0,
-                MTextVAnchor::BottomOfTopLine => entity_h * 1.4,
+                MTextVAnchor::Top => 0.0,
                 MTextVAnchor::Middle => v_block_h * 0.5,
-                MTextVAnchor::Bottom | MTextVAnchor::MiddleOfBottomLine => v_block_h,
+                MTextVAnchor::Bottom => v_block_h,
             };
             (
                 -attach_h_anchor * v_block_w + v_col as f32 * entity_h * 1.2,

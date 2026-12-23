@@ -453,16 +453,20 @@ impl crate::app::OpenCADStudio {
                         t.drawing_direction = mt.drawing_direction;
                     }
                     Some(EntityType::MultiLeader(ml)) => {
-                        ml.context.text_string = mt.value;
+                        crate::entities::multileader::set_text(ml, mt.value);
                         ml.context.text_height = mt.height;
                         ml.context.line_spacing_factor = mt.line_spacing_factor;
                         ml.context.line_spacing_style = mt.line_spacing_style;
                         if keep_width && mt.rectangle_width > 0.0 {
-                            ml.context.text_width = mt.rectangle_width;
+                            crate::entities::multileader::set_text_width(ml, mt.rectangle_width);
                         }
                     }
                     _ => unreachable!("target checked before the change"),
                 }
+                crate::entities::multileader_text::settle_in(
+                    &mut self.tabs[i].scene.session.document,
+                    h,
+                );
                 if let Some((host, value)) = pending_fields {
                     host.save(&mut self.tabs[i].scene.session.document, h, &value);
                 }

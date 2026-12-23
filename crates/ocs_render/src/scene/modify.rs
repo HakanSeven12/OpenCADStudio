@@ -233,6 +233,24 @@ impl Scene {
         // Toggle group-71 flags when glyph mirroring is enabled.
         let mirror_true =
             matches!(t, EntityTransform::Mirror { .. }) && self.session.document.header.mirror_text;
+        // The labels whose text goes by its landing, and has to go on after a
+        // mirror whatever MIRRTEXT says.
+        let labels: Vec<Handle> = match t {
+            EntityTransform::Mirror { .. } => handles
+                .iter()
+                .copied()
+                .filter(|&h| match self.session.document.get_entity(h) {
+                    Some(EntityType::MultiLeader(label)) => {
+                        crate::entities::multileader_text::stands_by_its_landing(
+                            label,
+                            &self.session.document,
+                        )
+                    }
+                    _ => false,
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
         let mut text_orient_backup: Vec<(Handle, TextOrient)> = Vec::new();
         if preserve_text_orientation {
             for &h in handles {
@@ -442,6 +460,9 @@ impl Scene {
                     restore_text_orient(entity, &o, t);
                 }
             }
+        }
+        for label in labels {
+            crate::entities::multileader_text::settle_in(&mut self.session.document, label);
         }
         for &h in handles {
             crate::scene::annotative::transform_annotation_contexts(&mut self.session.document, h, t);
@@ -2422,6 +2443,9 @@ impl Scene {
             }
             _ => None,
         };
+        let settles = matches!(self.session.document.get_entity(handle),
+            Some(EntityType::MultiLeader(leader))
+                if crate::entities::multileader::grip_moves_the_text(leader, grip_id));
         // An underlay's page-corner grip scales it by its page frame.
         let underlay_page = (grip_id >= crate::entities::underlay::CORNER_GRIP_BASE)
             .then(|| match self.session.document.get_entity(handle) {
@@ -2448,6 +2472,9 @@ impl Scene {
                     glam::DVec3::new(new_text.x, new_text.y, new_text.z),
                 );
             }
+        }
+        if settles {
+            crate::entities::multileader_text::settle_in(&mut self.session.document, handle);
         }
         // A table's grips stop at its text.
         if let Some(before) = table_before {

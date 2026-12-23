@@ -1089,6 +1089,10 @@ impl OpenCADStudio {
                                                 document::entities::MultiLeaderPropertyOverrideFlags::TEXT_STYLE,
                                             );
                                 }
+                                crate::entities::multileader_text::settle_in(
+                                    &mut self.tabs[i].scene.session.document,
+                                    handle,
+                                );
                             }
                             "arrowhead_handle" => {
                                 ml.arrowhead_handle = resolved;
@@ -1474,6 +1478,12 @@ impl OpenCADStudio {
                                 );
                             }
                         }
+                    }
+                    if crate::entities::multileader_text::moves_the_content(field) {
+                        crate::entities::multileader_text::settle_in(
+                            &mut self.tabs[i].scene.session.document,
+                            handle,
+                        );
                     }
                     if let Some(annotative) = dim_style_annotative {
                         let document = &mut self.tabs[i].scene.session.document;
@@ -2603,6 +2613,9 @@ impl OpenCADStudio {
                             }
                         }
                         let doc = &mut self.tabs[i].scene.session.document;
+                        if crate::entities::multileader_text::moves_the_content(field) {
+                            crate::entities::multileader_text::settle_in(doc, handle);
+                        }
                         if let Some(target) = doc
                             .get_entity(handle)
                             .and_then(|e| Target::for_field(e, field))

@@ -8,11 +8,17 @@
 //!   arcs only. Under an uneven scale they become elliptical arcs.
 //! - A mirror turns an elliptical arc of a hatch boundary around, but the
 //!   library starts it from the wrong side.
+//! - The library sizes the letters and the box of a text, not its columns.
+//! - A multileader without a plane, which hangs its text from its landing, got
+//!   one.
 
 use document::entities::hatch::{BoundaryEdge, CircularArcEdge, LineEdge, PolylineEdge};
 use document::entities::{Dimension, Hatch, Insert};
 use document::types::{Matrix3, Transform, Vector2, Vector3};
 use document::{Document, EntityType};
+
+use crate::entities::mtext::carry_columns;
+use crate::entities::multileader::Stood;
 
 /// Whether the text of `dim` is placed by its style, with no point stored.
 pub fn dimension_text_is_automatic(dim: &Dimension) -> bool {
@@ -27,6 +33,16 @@ pub fn place_entity(entity: &mut EntityType, transform: &Transform) {
         EntityType::Hatch(hatch) => {
             prepare_boundaries(hatch, transform);
             false
+        }
+        EntityType::MText(text) => {
+            let (height, columns) = (text.height, text.column_data.clone());
+            document::Entity::apply_transform(&mut **text, transform);
+            return carry_columns(text, height, &columns);
+        }
+        EntityType::MultiLeader(leader) => {
+            let stood = Stood::of(leader);
+            document::Entity::apply_transform(&mut **leader, transform);
+            return stood.set_right_after(leader, transform);
         }
         _ => false,
     };
@@ -47,7 +63,8 @@ pub fn explode_insert(
 ) -> Vec<EntityType> {
     let transform = insert.get_transform();
     for entity in &mut entities {
-        let automatic_text = match document.get_entity(entity.common().handle) {
+        let stored = document.get_entity(entity.common().handle);
+        let automatic_text = match stored {
             Some(EntityType::Dimension(stored)) => dimension_text_is_automatic(stored),
             _ => false,
         };
@@ -58,15 +75,44 @@ pub fn explode_insert(
                 dim.base_mut().text_middle_point = Vector3::new(f64::NAN, f64::NAN, f64::NAN);
             }
             EntityType::Hatch(hatch) => prepare_boundaries(hatch, &transform),
+            // The way to the base point of the block gave it a plane.
+            EntityType::MultiLeader(leader) => {
+                if matches!(stored, Some(EntityType::MultiLeader(stored))
+                    if stored.context.base_point == Vector3::ZERO)
+                {
+                    leader.context.base_point = Vector3::ZERO;
+                }
+            }
             _ => {}
         }
     }
     let mut pieces = insert.explode(&entities);
+    // Every copy of the block has its texts and leaders in the same order.
+    let texts = entities.iter().filter_map(|entity| match entity {
+        EntityType::MText(text) => Some((text.height, &text.column_data)),
+        _ => None,
+    });
+    let leaders = entities.iter().filter_map(|entity| match entity {
+        EntityType::MultiLeader(leader) => Some(Stood::of(leader)),
+        _ => None,
+    });
+    let (mut texts, mut leaders) = (texts.cycle(), leaders.cycle());
     for piece in &mut pieces {
-        if let EntityType::Dimension(dim) = piece {
-            if dim.base().text_middle_point.x.is_nan() {
+        match piece {
+            EntityType::Dimension(dim) if dim.base().text_middle_point.x.is_nan() => {
                 dim.base_mut().text_middle_point = Vector3::ZERO;
             }
+            EntityType::MText(text) => {
+                if let Some((height, columns)) = texts.next() {
+                    carry_columns(text, height, columns);
+                }
+            }
+            EntityType::MultiLeader(leader) => {
+                if let Some(stood) = leaders.next() {
+                    stood.set_right_after(leader, &transform);
+                }
+            }
+            _ => {}
         }
     }
     pieces
@@ -360,5 +406,40 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_text_out_of_a_scaled_block_has_columns_of_its_size() {
+        let mut text = document::entities::MText::with_value("A", Vector3::ZERO);
+        text.height = 1.0;
+        text.column_data.column_type = 2;
+        text.column_data.column_count = 2;
+        text.column_data.width = 10.0;
+        text.column_data.gutter = 2.0;
+        text.column_data.heights = vec![4.0, 0.0];
+        let mut plain = text.clone();
+        plain.height = 5.0;
+        plain.column_data.width = 7.0;
+        let block = [text, plain].map(|text| EntityType::MText(Box::new(text)));
+        let mut insert = Insert::new("NOTES", Vector3::ZERO);
+        insert.set_x_scale(3.0);
+        insert.set_y_scale(3.0);
+        insert.set_z_scale(3.0);
+        insert.column_count = 2;
+        let of = |entity: &EntityType| match entity {
+            EntityType::MText(text) => {
+                let c = &text.column_data;
+                (text.height, c.width, c.gutter, c.heights[0])
+            }
+            _ => unreachable!("the block holds texts"),
+        };
+        let pieces = explode_insert(&Document::new(), &insert, block.to_vec());
+        let pieces: Vec<_> = pieces.iter().map(of).collect();
+        let once = [(3.0, 30.0, 6.0, 12.0), (15.0, 21.0, 6.0, 12.0)];
+        assert_eq!(pieces, [once, once].concat());
+
+        let mut member = block[0].clone();
+        place_entity(&mut member, &Transform::from_scale(0.5));
+        assert_eq!(of(&member), (0.5, 5.0, 1.0, 2.0));
     }
 }

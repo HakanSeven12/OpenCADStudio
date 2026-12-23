@@ -1147,7 +1147,9 @@ fn set_field_text(doc: &mut document::Document, key: FindMatchKey, value: String
         (FindPart::Text, EntityType::Dimension(d)) => {
             crate::entities::dimension::set_dimension_text_override(d.base_mut(), Some(value))
         }
-        (FindPart::Text, EntityType::MultiLeader(ml)) => ml.context.text_string = value,
+        (FindPart::Text, EntityType::MultiLeader(ml)) => {
+            crate::entities::multileader::set_text(ml, value)
+        }
         (FindPart::Cell(r, c), EntityType::Table(t)) => {
             if !t.set_cell_text(r, c, &value) {
                 return false;
@@ -1161,6 +1163,7 @@ fn set_field_text(doc: &mut document::Document, key: FindMatchKey, value: String
         },
         _ => return false,
     }
+    crate::entities::multileader_text::settle_in(doc, key.target);
     true
 }
 

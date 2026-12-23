@@ -634,11 +634,9 @@ fn grips(t: &MText) -> Vec<GripDef> {
         let down = glam::DVec3::new(sin, -cos, 0.0);
         let (_, vertical) = attach_anchors(t);
         let factor: f64 = match vertical {
-            MTextVAnchor::Top
-                | MTextVAnchor::MiddleOfTopLine
-                | MTextVAnchor::BottomOfTopLine => 1.0,
+            MTextVAnchor::Top => 1.0,
             MTextVAnchor::Middle => 0.5,
-            MTextVAnchor::Bottom | MTextVAnchor::MiddleOfBottomLine => -1.0,
+            MTextVAnchor::Bottom => -1.0,
         };
         result.push(oriented_triangle_grip(
             2,
@@ -1041,11 +1039,9 @@ fn apply_grip(t: &mut MText, grip_id: usize, apply: GripApply) {
             );
             let (_, vertical) = attach_anchors(t);
             let factor = match vertical {
-                MTextVAnchor::Top
-                | MTextVAnchor::MiddleOfTopLine
-                | MTextVAnchor::BottomOfTopLine => 1.0,
+                MTextVAnchor::Top => 1.0,
                 MTextVAnchor::Middle => 0.5,
-                MTextVAnchor::Bottom | MTextVAnchor::MiddleOfBottomLine => -1.0,
+                MTextVAnchor::Bottom => -1.0,
             };
             let height = (delta.dot(down) / factor).max(0.01);
             t.rectangle_height = Some(height);

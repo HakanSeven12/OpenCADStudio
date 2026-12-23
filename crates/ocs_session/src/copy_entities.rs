@@ -961,7 +961,7 @@ impl Session {
                     **table = prepared;
                 }
             }
-            crate::entities::dispatch::apply_transform(&mut entity, t);
+            crate::entities::multileader_text::transform_in(&mut entity, t, &self.document);
             crate::entities::dimension::clear_dim_picture_placement(&mut entity);
             if let Some(o) = &text_orient {
                 restore_text_orient(&mut entity, o, t);

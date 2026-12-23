@@ -700,6 +700,13 @@ impl Scene {
         ) {
             target_entity = matched;
         }
+        if let (true, EntityType::MultiLeader(_), EntityType::MultiLeader(target)) = (
+            opts.has(crate::entities::match_props::MatchOpts::MLEADER),
+            &source_entity,
+            &mut target_entity,
+        ) {
+            crate::entities::multileader_text::settle(target, &self.session.document);
+        }
 
         // The interactive handler also transfers this hatch-specific xdata
         // outside the shared entity kernel. Mirror it on the preview clone so

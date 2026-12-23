@@ -765,34 +765,6 @@ fn vertical_caret_target(
     best.1
 }
 
-/// The angle a multileader's label is drawn at, as the multileader
-/// tessellation resolves it: the context's text direction, else its stored
-/// rotation, turned half a turn when the direction is negative.
-fn multileader_text_angle(ml: &document::entities::MultiLeader) -> f64 {
-    let direction = &ml.context.text_direction;
-    let angle = if direction.x.abs() > 1e-9 || direction.y.abs() > 1e-9 {
-        direction.y.atan2(direction.x)
-    } else {
-        ml.context.text_rotation
-    };
-    if ml.text_direction_negative {
-        angle + std::f64::consts::PI
-    } else {
-        angle
-    }
-}
-
-/// The attachment the editor lays a multileader's label out at: the side of
-/// the label that sits on its text location (the attachment point's column),
-/// on the top line as the editor always lays text out.
-fn multileader_attachment(ml: &document::entities::MultiLeader) -> AttachmentPoint {
-    match crate::entities::multileader::attachment_column(ml.context.text_attachment_point) {
-        0 => AttachmentPoint::TopLeft,
-        1 => AttachmentPoint::TopCenter,
-        _ => AttachmentPoint::TopRight,
-    }
-}
-
 fn seed_mtext_state(state: &mut MTextEditorState, m: &MText) {
     state.attachment = m.attachment_point;
     state.line_spacing = m.line_spacing_factor;
@@ -877,10 +849,14 @@ impl super::OpenCADStudio {
                     if state.keep_width {
                         state.rect_width = ml.context.text_width;
                     }
-                    state.opened_rotation = multileader_text_angle(ml);
-                    // The box grows from the text location the way the label
-                    // is drawn from it: a right-attached label lies to its left.
-                    state.attachment = multileader_attachment(ml);
+                    state.opened_rotation = crate::entities::multileader_text::reading_angle(ml);
+                    // The box grows from where the label is drawn the way its
+                    // attachment point says: a right-attached one lies to its left.
+                    let doc = &self.tabs[self.active_tab].scene.session.document;
+                    if let Some(text) = crate::entities::multileader_text::LeaderText::stored(ml, doc) {
+                        state.pos = DVec3::from_array(text.placed().insertion);
+                    }
+                    state.attachment = AttachmentPoint::from(ml.context.text_attachment_point as i16);
                 }
                 _ => {}
             }

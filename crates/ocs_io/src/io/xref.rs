@@ -2942,7 +2942,7 @@ fn merge_source_entities(
             // (measured at ~1.9 s across the five-file Clinic XREF set), so
             // skip it outright when there is nothing to apply.
             if base != Vector3::ZERO {
-                entity.translate(Vector3::new(-base.x, -base.y, -base.z));
+                crate::entities::insert::translate_member(&mut entity, base * -1.0);
             }
             target_br
         } else if maps.kept_blocks.contains(&old_owner) {

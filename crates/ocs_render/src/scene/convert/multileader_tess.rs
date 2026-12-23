@@ -4,11 +4,8 @@
 use document::entities::MultiLeader;
 
 use crate::entities::multileader::*;
-use crate::entities::text_support::{MTextRenderOpts, MTextVAnchor};
-use crate::entities::text_support::layout_mtext;
-use crate::entities::text_support::resolve_text_style;
+use crate::entities::multileader_text::LeaderText;
 use crate::display::wire_model::TangentGeom;
-use document::entities::LeaderContentType;
 use document::entities::MultiLeaderPathType;
 use glam::DVec3;
 
@@ -64,6 +61,8 @@ impl MultiLeaderTess for MultiLeader {
         let origin = [o.x, o.y, o.z];
         let mut local = self.clone();
         local.translate(document::types::Vector3::new(-o.x, -o.y, -o.z));
+        // Only whether there is a plane tells how the text is placed.
+        local.context.base_point = self.context.base_point;
         let (mut wires, world_wires) = local.tessellate_in_frame(
             self,
             document,
@@ -244,16 +243,9 @@ impl MultiLeaderFrameTess for MultiLeader {
         };
 
         // ── Scaling ──────────────────────────────────────────────────────────────
-        // Used only when a context omits an already-resolved content size.
         let annotative = crate::entities::annotative::mleader_is_annotative(document, ml);
 
         // Context sizes are resolved at their stored annotation scale.
-        let base_scale = if ml.scale_factor.abs() > 1.0e-12 {
-            ml.scale_factor as f32
-        } else {
-            1.0
-        };
-
         let stored_context_scale = ml.context.scale_factor as f32;
 
         // An annotative MLEADER ignores its overall scale (greyed out in the
@@ -269,8 +261,6 @@ impl MultiLeaderFrameTess for MultiLeader {
         } else {
             1.0
         };
-
-        let fallback_content_scale = if annotative { anno_scale } else { base_scale };
 
         // The active context stores the resolved world-space arrow size.
         // Reapplying the entity scale here makes context-sized arrows grow twice.
@@ -298,44 +288,16 @@ impl MultiLeaderFrameTess for MultiLeader {
         let mut arrow_bases: Vec<(Vec3, Vec3)> = Vec::new();
         let mut first = true;
 
-        // Which side the text grip sits on, recomputed every frame so the text
-        // alignment and the landing mirror live when the arrow or text moves.
-        let mut text_loc_w = ml.context.text_location;
-        // Where the first root's landing (dogleg) ends; an underline starts here.
-        let mut landing_end_w: Option<[f32; 2]> = None;
-
-        // Scale the annotation-side offset around the fixed elbow.
-        if annotative && (context_scale_correction - 1.0).abs() > 1.0e-6 {
-            if let Some(root) = ml.context.leader_roots.first() {
-                let anchor = root.connection_point;
-                let k = context_scale_correction as f64;
-
-                text_loc_w = document::types::Vector3::new(
-                    anchor.x + (text_loc_w.x - anchor.x) * k,
-                    anchor.y + (text_loc_w.y - anchor.y) * k,
-                    text_loc_w.z,
-                );
-            }
-        }
-        let leader_ref_w = ml
-            .context
-            .leader_roots
-            .first()
-            .and_then(|r| r.lines.first())
-            .and_then(|l| l.points.last())
-            .copied()
-            .or_else(|| ml.context.leader_roots.first().map(|r| r.connection_point))
-            .unwrap_or(text_loc_w);
-        let text_sign_w: f64 = if text_loc_w.x >= leader_ref_w.x {
-            1.0
-        } else {
-            -1.0
-        };
+        let text = LeaderText::shown(ml, document, f64::from(anno_scale));
+        let placed = text.as_ref().map(LeaderText::placed);
+        let context_scale = f64::from(context_scale_correction);
 
         for root in &ml.context.leader_roots {
             let cp = &root.connection_point;
             let cp_f = p3(cp);
-            snap_pts.push((Vec3::from(cp_f).as_dvec3(), SnapHint::Node));
+            let end = leader_end(ml, root, context_scale);
+            let end_f = [end[0] as f32, end[1] as f32, cp_f[2]];
+            snap_pts.push((Vec3::from(end_f).as_dvec3(), SnapHint::Node));
 
             for line in &root.lines {
                 if line.points.is_empty() {
@@ -350,11 +312,11 @@ impl MultiLeaderFrameTess for MultiLeader {
                     first = false;
 
                     let mut ctrl: Vec<[f32; 3]> = line.points.iter().map(&p3).collect();
-                    let last_f = *ctrl.last().unwrap_or(&cp_f);
+                    let last_f = *ctrl.last().unwrap_or(&end_f);
                     let dist =
-                        ((last_f[0] - cp_f[0]).powi(2) + (last_f[1] - cp_f[1]).powi(2)).sqrt();
+                        ((last_f[0] - end_f[0]).powi(2) + (last_f[1] - end_f[1]).powi(2)).sqrt();
                     if dist > 1e-9 {
-                        ctrl.push(cp_f);
+                        ctrl.push(end_f);
                     }
                     for &c in &ctrl {
                         key_verts.push([c[0] as f64, c[1] as f64, c[2] as f64]);
@@ -366,15 +328,13 @@ impl MultiLeaderFrameTess for MultiLeader {
                             .iter()
                             .map(|c| [c[0] as f64, c[1] as f64, c[2] as f64])
                             .collect();
-                        let landing = landing_direction(root).unwrap_or([text_sign_w, 0.0]);
                         // The curve runs on to the landing's text end; it has
                         // no separate landing.
                         if draws_landing(ml, root) {
-                            let d = root.landing_distance * context_scale_correction as f64;
-                            *ctrl_f64.last_mut().unwrap() =
-                                [cp.x + landing[0] * d, cp.y + landing[1] * d, cp.z];
+                            let [x, y] = landing_end(ml, root, context_scale);
+                            *ctrl_f64.last_mut().unwrap() = [x, y, cp.z];
                         }
-                        let curve = spline_into_landing(&ctrl_f64, landing);
+                        let curve = spline_into_landing(&ctrl_f64, toward_the_text(ml, root));
                         curve_start = curve.get(1).copied();
                         for pt in curve {
                             points.push([pt[0] as f32, pt[1] as f32, pt[2] as f32]);
@@ -398,20 +358,19 @@ impl MultiLeaderFrameTess for MultiLeader {
                 // than the first segment it would sit on (#5213).
                 let first_segment = {
                     let tip = &line.points[0];
-                    let next = line.points.get(1).unwrap_or(cp);
-                    ((next.x - tip.x).powi(2) + (next.y - tip.y).powi(2)).sqrt() as f32
+                    let next = line.points.get(1).map_or(end, |next| [next.x, next.y]);
+                    (next[0] - tip.x).hypot(next[1] - tip.y) as f32
                 };
                 if draw_arrow && !invisible && arrow_size <= first_segment {
                     let tip = &line.points[0];
                     let tip_f = p3(tip);
                     // A curve leaves the tip along its own first step.
                     let next = match curve_start {
-                        Some(c) => document::types::Vector3::new(c[0], c[1], c[2]),
-                        None if line.points.len() >= 2 => line.points[1],
-                        None => *cp,
+                        Some([x, y, _]) => [x, y],
+                        None => line.points.get(1).map_or(end, |next| [next.x, next.y]),
                     };
-                    let dx = (next.x - tip.x) as f32;
-                    let dy = (next.y - tip.y) as f32;
+                    let dx = (next[0] - tip.x) as f32;
+                    let dy = (next[1] - tip.y) as f32;
                     let dl = (dx * dx + dy * dy).sqrt().max(1e-9);
                     let dir = Vec3::new(dx / dl, dy / dl, 0.0);
                     let tip_v = Vec3::new(tip_f[0], tip_f[1], tip_f[2]);
@@ -430,59 +389,37 @@ impl MultiLeaderFrameTess for MultiLeader {
 
             if !invisible && draws_landing(ml, root) {
                 // Horizontal landing (dogleg) from the leader elbow (connection
-                // point) toward the text side. The stored geometry places the
-                // text so its near-bottom edge sits one landing_gap past this
-                // dogleg end, so the dogleg stops here — drawing on to
-                // text_location (the block's top-left insertion) would streak a
-                // stray line up the side of the text.
-                // Landing distance belongs to the selected leader-root context
-                // and is already resolved in world units.
-                let d = root.landing_distance * context_scale_correction as f64;
-                // The dogleg runs along the leader root's stored direction —
-                // for a rotated leader that is the angled baseline, not world
-                // X. Roots without a usable direction keep the legacy
-                // horizontal toward the text side.
-                let (ux, uy) = Some((root.direction.x, root.direction.y))
-                    .filter(|(x, y)| (x * x + y * y).sqrt() > 1e-9)
-                    .map(|(x, y)| {
-                        let l = (x * x + y * y).sqrt();
-                        (x / l, y / l)
-                    })
-                    .unwrap_or((text_sign_w, 0.0));
-                let landing_end = [(cp.x + ux * d) as f32, (cp.y + uy * d) as f32, cp_f[2]];
-                landing_end_w.get_or_insert([landing_end[0], landing_end[1]]);
+                // point) toward the text side, along the leader root's stored
+                // direction: for a rotated leader that is the angled baseline,
+                // not world X. The text stands one landing gap past its end.
+                let [ex, ey] = landing_end(ml, root, context_scale);
                 points.push(nan);
                 if !spline_root(ml, root) {
                     points.push(cp_f);
                 }
-                points.push(landing_end);
+                points.push([ex as f32, ey as f32, cp_f[2]]);
                 // A root landing on the text's other side than the first
                 // root meets the text's far edge: it never runs on.
                 let opposite_first = ml.context.leader_roots.first().is_some_and(|first| {
                     first.direction.x * root.direction.x + first.direction.y * root.direction.y
                         < 0.0
                 });
-                // Only text has a location to run on to: block content stores
-                // none (0,0,0), and running on toward it drew a line across
-                // the drawing to the origin (#3855). An explode draws a text
-                // leader's lines from a copy without content, which runs on.
-                if ml.extend_leader_to_text
-                    && ml.content_type != LeaderContentType::Block
-                    && !opposite_first
+                // Run on along the landing up to one gap short of a text that
+                // stands farther.
+                if let Some((text, placed)) = text
+                    .as_ref()
+                    .zip(placed.as_ref())
+                    .filter(|_| ml.extend_leader_to_text && !opposite_first)
                 {
-                    // Run on along the landing up to one gap short of the
-                    // text. text_location is the text block's corner, often
-                    // above the landing, so only its reach along the landing
-                    // counts — aiming at the corner itself drew a stray line
-                    // up the side of the text.
-                    let gap = ml.context.landing_gap.max(0.0) * context_scale_correction as f64;
-                    let reach = (text_loc_w.x - cp.x) * ux + (text_loc_w.y - cp.y) * uy - gap;
-                    if reach > d {
-                        points.push([
-                            (cp.x + ux * reach) as f32,
-                            (cp.y + uy * reach) as f32,
-                            cp_f[2],
-                        ]);
+                    let [ux, uy] = toward_the_text(ml, root);
+                    let reach = placed
+                        .corners(placed.layout.block, 0.0)
+                        .iter()
+                        .map(|[x, y]| (x - ex) * ux + (y - ey) * uy)
+                        .fold(f64::INFINITY, f64::min)
+                        - text.landing_gap();
+                    if reach > text.height * 1e-3 {
+                        points.push([(ex + ux * reach) as f32, (ey + uy * reach) as f32, cp_f[2]]);
                     }
                 }
             }
@@ -579,282 +516,10 @@ impl MultiLeaderFrameTess for MultiLeader {
         let world_wires = world_start..wires.len();
 
         // ── Text strokes / frame / background fill ──────────────────────────────
-        // Strip inline format codes, split / word-wrap into lines, then place each
-        // line according to text_attachment_point (horizontal) and
-        // text_left_attachment (vertical), with text_rotation/text_direction applied.
-        if ml.content_type == LeaderContentType::MText && !ml.context.text_string.is_empty() {
+        if let Some((text, placed)) = text.as_ref().zip(placed.as_ref()) {
             let ctx = &ml.context;
-            // `ctx.text_height` (when > 0) is the already-resolved WCS text height
-            // stored in the per-instance context — style × scale_factor × anno
-            // scale are all already baked in. Multiplying by `effective_scale`
-            // again would double-scale (e.g., a context height of 100 in a file
-            // with scale_factor=20 was rendering at 2000 units — 20× too big).
-            // Only the fallback path (file omits the context value) needs
-            // scale_factor + annotation scale applied.
-            let height = if ctx.text_height > 0.0 {
-                ctx.text_height as f32 * context_scale_correction
-            } else {
-                ml.text_height as f32 * fallback_content_scale
-            };
-
-            let ins = &text_loc_w;
-            // Subtract world_offset in f64 before casting to f32: drawings often
-            // sit at large absolute coordinates and casting first then subtracting
-            // throws away the precision needed for the rotated sub-glyph offsets.
-            let local_ins_x = (ins.x) as f32;
-            let z = (ins.z) as f32;
-
-            // The context stores the resolved display rotation.
-            let td = ctx.text_direction;
-            let mut rot = if td.x.abs() > 1e-9 || td.y.abs() > 1e-9 {
-                (td.y as f32).atan2(td.x as f32)
-            } else {
-                ctx.text_rotation as f32
-            };
-            if ml.text_direction_negative {
-                rot += std::f32::consts::PI;
-            }
-
-            let vertical_attach = active_vertical_attachment(ml);
-
-            // Resolve text style via handle when available, falling back to STANDARD.
-            let style_name = ctx
-                .text_style_handle
-                .as_ref()
-                .and_then(|h| {
-                    document
-                        .text_styles
-                        .iter()
-                        .find(|s| s.handle == *h)
-                        .map(|s| s.name.clone())
-                })
-                .unwrap_or_else(|| "STANDARD".to_string());
-            let style = resolve_text_style(&style_name, document);
-            if style.is_upside_down {
-                rot += std::f32::consts::PI;
-            }
-            let (cos_r, sin_r) = (rot.cos(), rot.sin());
-
-            // The stored text attachment point is the insertion's horizontal
-            // anchor within the text block (Left/Center/Right) — honour it
-            // instead of guessing from the leader side.
-            use document::entities::multileader::TextAttachmentDirectionType;
-            // The context's attachment point exists in every DWG version;
-            // the entity-level copy only exists from R2010 on.
-            let h_anchor: f32 = attachment_column(ctx.text_attachment_point) as f32 * 0.5;
-            // Pick the vertical-anchor attachment based on text_attachment_direction:
-            //   Horizontal — leader attaches left/right; use ml.text_left_attachment
-            //                (matches the file's stored ctx.text_left_attachment).
-            //   Vertical   — leader attaches top/bottom; use ml.text_top_attachment
-            //                or ml.text_bottom_attachment depending on which side
-            //                the leader is coming from (chosen via the first
-            //                root.direction.y sign).
-            //
-            // A vertical attachment's top/bottom value only says where along
-            // the block's edge the leader meets it ("centre of text"); the
-            // block itself hangs from the stored location by the attachment
-            // point's row, as the commercial application draws it.
-            let v_anchor = match ml.text_attachment_direction {
-                TextAttachmentDirectionType::Vertical => {
-                    match (ctx.text_attachment_point as usize).saturating_sub(1) / 3 {
-                        0 => MTextVAnchor::Top,
-                        1 => MTextVAnchor::Middle,
-                        _ => MTextVAnchor::Bottom,
-                    }
-                }
-                TextAttachmentDirectionType::Horizontal => mleader_v_anchor(vertical_attach),
-            };
-
-            // The anchor snap needs the block's width along the reading axis,
-            // which only the layout knows. Line metrics do not depend on the
-            // insertion point, so a first pass with the raw anchor measures
-            // them; the final pass below places the strokes.
-            let mtext_opts = MTextRenderOpts {
-                layer_color: crate::entities::text_support::layer_inline_color(
-                    &ml.common.layer,
-                    document,
-                ),
-                // Not an MTEXT: text in a fixed box, never columnar.
-                columns: Default::default(),
-                value: &ctx.text_string,
-                insertion: [ins.x, ins.y, z as f64],
-                height,
-                rect_w: ctx.text_width as f32 * context_scale_correction,
-                rotation: rot,
-                style: &style,
-                attach_h_anchor: h_anchor,
-                v_anchor,
-                line_spacing_factor: ctx.line_spacing_factor as f32,
-                exact_line_spacing: matches!(
-                    ctx.line_spacing_style,
-                    document::entities::LineSpacingStyle::Exactly
-                ),
-                rectangle_height: 0.0,
-                // Vertical flow (top-to-bottom) is stored per-context.
-                vertical_text: matches!(
-                    ctx.text_flow_direction,
-                    document::entities::multileader::FlowDirectionType::Vertical
-                ),
-                want_glyph_boxes: false,
-                break_long_words: false,
-            };
-            let metrics = layout_mtext(&mtext_opts);
-            let block_w = metrics.line_widths.iter().cloned().fold(0.0_f32, f32::max) as f64;
-            // Local up-axis position of the line that actually meets the leader.
-            // BottomLine is an underline attachment, not a bottom-ink one: its
-            // rule sits 0.2 × height below the selected line's real baseline.
-            // Using that baseline also accounts for descenders, paragraph
-            // spacing and exact line spacing; a nominal line-index calculation
-            // leaves the rule off the leader on those labels.
-            let attachment_up = underlined_line(vertical_attach, metrics.line_count)
-                .and_then(|li| {
-                    let baseline = metrics.line_baselines.get(li).copied()?;
-                    // The gap follows the underlined line's own height.
-                    let cap = metrics.line_caps.get(li).copied().unwrap_or(height);
-                    Some(baseline - cap * MLEADER_UNDERLINE_GAP)
-                })
-                .unwrap_or(0.0);
-
-            // Horizontal leaders attach at the connection point: the dogleg runs
-            // horizontally at connection_point.y, and the text's attachment line
-            // (bottom/middle/top per text_left_attachment) sits there. Anchor the
-            // insertion Y to that connection instead of the stored text_location.y
-            // so the text meets the landing exactly — the two can disagree by a
-            // few percent because our MText line height need not match the writer's.
-            // For an underline attachment, `attachment_up` is the rule's offset
-            // from the insertion, so the insertion goes on the opposite side of
-            // the connection by that amount.
-            //
-            // Rotated text needs the same snap, but along the text frame's up
-            // axis: an angled label is stored with its anchor free of the
-            // connection (survey exporters leave it a block height plus a gap
-            // away), and a Y-only snap would shear it off its rotated baseline.
-            // Riding the up axis keeps the block's attachment line on the
-            // connection's line.
-            let (local_ins_x, local_ins_y) = match ml.text_attachment_direction {
-                TextAttachmentDirectionType::Horizontal if rot.abs() < 1e-3 => (
-                    local_ins_x,
-                    ml.context
-                        .leader_roots
-                        .first()
-                        .map(|r| r.connection_point.y as f32 - attachment_up)
-                        .unwrap_or(ins.y as f32),
-                ),
-                TextAttachmentDirectionType::Horizontal => match ml.context.leader_roots.first() {
-                    Some(root) => {
-                        let up_x = -sin_r as f64;
-                        let up_y = cos_r as f64;
-                        let rel_x = root.connection_point.x - ins.x;
-                        let rel_y = root.connection_point.y - ins.y;
-                        let shift = rel_x * up_x + rel_y * up_y - attachment_up as f64;
-                        (
-                            (local_ins_x as f64 + up_x * shift) as f32,
-                            (ins.y as f64 + up_y * shift) as f32,
-                        )
-                    }
-                    _ => (local_ins_x, ins.y as f32),
-                },
-                _ => (local_ins_x, ins.y as f32),
-            };
-
-            // The same stored anchor can also sit stale ALONG the reading
-            // direction: the block's approach edge belongs one landing gap past
-            // the drawn landing's end, but writers often park it several line
-            // heights down the row, letting the label pile onto its neighbour.
-            // Only leaders whose landing actually advances along the reading
-            // axis define that placement.
-            let (local_ins_x, local_ins_y) = {
-                let mut x = local_ins_x;
-                let mut y = local_ins_y;
-                // Only a horizontal attachment has a landing that reaches the
-                // block's side; a vertical one meets its top or bottom edge,
-                // whatever direction the exporter left on the root.
-                let horizontal =
-                    ml.text_attachment_direction == TextAttachmentDirectionType::Horizontal;
-                if let Some(root) = ml.context.leader_roots.first().filter(|_| horizontal) {
-                    let dir_len = (root.direction.x * root.direction.x
-                        + root.direction.y * root.direction.y)
-                        .sqrt();
-                    if dir_len > 1e-9 {
-                        let along_x = cos_r as f64;
-                        let along_y = sin_r as f64;
-                        let d_along = (root.direction.x / dir_len) * along_x
-                            + (root.direction.y / dir_len) * along_y;
-                        if d_along.abs() > 0.5 {
-                            let gap = ctx.landing_gap.max(0.0) * context_scale_correction as f64;
-                            // Only a drawn landing (as `landing_endpoints`
-                            // draws it) pushes the text out.
-                            let landing = if ml.enable_landing && ml.enable_dogleg {
-                                root.landing_distance.max(0.0) * context_scale_correction as f64
-                            } else {
-                                0.0
-                            };
-                            let target = d_along * (landing + gap);
-                            // The edge that faces the leader: upstream when the
-                            // landing advances with the reading direction,
-                            // downstream when it runs against it.
-                            let near_local = if d_along > 0.0 {
-                                -block_w * h_anchor as f64
-                            } else {
-                                block_w * (1.0 - h_anchor as f64)
-                            };
-                            let current = (ins.x - root.connection_point.x) * along_x
-                                + (ins.y - root.connection_point.y) * along_y
-                                + near_local;
-                            let shift = target - current;
-                            x = (x as f64 + along_x * shift) as f32;
-                            y = (y as f64 + along_y * shift) as f32;
-                        }
-                    }
-                }
-                (x, y)
-            };
-
-            // Final layout pass with the snapped anchor. Every inline format
-            // code (`\f`, `\C`/`\c`, `\H`, `\W`, `\Q`, `\T`, `\A`, `\p…`,
-            // decorations, stacked fractions, …) reaches the stroke output.
-            // Stroke origins are already in offset-relative space because we
-            // pass the snapped insertion.
-            //
-            // Justify aligns each line inside the block the attachment point
-            // placed; without a fixed width the block is as wide as its
-            // longest line, so only the glyph insertion slides along the
-            // reading axis (the landing, underline and frame keep `local_ins`).
-            let justified = mleader_justify_text(
-                &ctx.text_string,
-                &mleader_justify(ml),
-                h_anchor,
-                mtext_opts.vertical_text,
-                mtext_opts.rect_w > 0.0,
-                block_w as f32,
-            );
-            let layout = match &justified {
-                Some((value, shift)) => layout_mtext(&MTextRenderOpts {
-                    value,
-                    insertion: [
-                        (local_ins_x + cos_r * shift) as f64,
-                        (local_ins_y + sin_r * shift) as f64,
-                        z as f64,
-                    ],
-                    ..mtext_opts
-                }),
-                None => layout_mtext(&MTextRenderOpts {
-                    insertion: [local_ins_x as f64, local_ins_y as f64, z as f64],
-                    ..mtext_opts
-                }),
-            };
-            let line_widths = &layout.line_widths;
-            let max_line_w = line_widths.iter().cloned().fold(0.0_f32, f32::max);
-            let line_h = layout.line_height;
-            let v_offset = layout.v_offset;
-            let n_lines = layout.line_count.max(1) as f32;
-
-            // Resolve text color (falls back to entity color for ByLayer / ByBlock).
-            let text_color = if selected {
-                line_color
-            } else {
-                color_or_inherit(&ctx.text_color, entity_color)
-            };
+            let layout = &placed.layout;
+            let z = placed.insertion[2] as f32;
 
             {
                 // SDF text: emit glyph quads instead of strokes (crisp at every
@@ -1012,7 +677,7 @@ impl MultiLeaderFrameTess for MultiLeader {
                             points: deco_pts.into(),
                             extras: crate::display::wire_model::WireExtras {
                                 snap_pts: vec![(
-                                    glam::DVec3::new(local_ins_x as f64, local_ins_y as f64, z as f64),
+                                    DVec3::from_array(placed.insertion),
                                     SnapHint::Node,
                                 )],
                                 text_verts: sdf_verts,
@@ -1059,75 +724,20 @@ impl MultiLeaderFrameTess for MultiLeader {
             }
 
             // Underline attachments: the leader visually continues under the
-            // text, so draw the landing on under the underlined line, from the
-            // landing's end across the gap to the far end of the widest line,
-            // in the leader's colour. When the writer stored no landing
-            // distance at all (survey exporters park the leader at the text's
-            // attachment row with none), the underline still has to reach the
-            // connection itself, or the row of lines under the text stops a
-            // gap short of the leader and never joins it.
-            if let Some(li) = underlined_line(vertical_attach, layout.line_count) {
-                let (mut x0, mut x1) = (-max_line_w * h_anchor, max_line_w * (1.0 - h_anchor));
-                let mut connect_x = None;
-                let mut connect_point = None;
-                if let Some([x, y]) = landing_end_w {
-                    connect_point = Some([x as f64, y as f64]);
-                    connect_x = Some(
-                        ((x as f64 - local_ins_x as f64) * cos_r as f64
-                            + (y as f64 - local_ins_y as f64) * sin_r as f64)
-                            as f32,
-                    );
-                } else if let Some(root) = ml.context.leader_roots.first() {
-                    let cp = root.connection_point;
-                    connect_point = Some([cp.x, cp.y]);
-                    connect_x = Some(
-                        ((cp.x - local_ins_x as f64) * cos_r as f64
-                            + (cp.y - local_ins_y as f64) * sin_r as f64)
-                            as f32,
-                    );
-                }
-                if let Some(lx) = connect_x {
-                    x0 = x0.min(lx);
-                    x1 = x1.max(lx);
-                }
-                let y = layout
-                    .line_baselines
-                    .get(li)
-                    .copied()
-                    .unwrap_or(v_offset - li as f32 * line_h)
-                    - layout.line_caps.get(li).copied().unwrap_or(height) * MLEADER_UNDERLINE_GAP;
-                // Build the joined rule around the leader endpoint itself.
-                // Reconstructing that endpoint from a large f32 insertion plus
-                // several local offsets leaves a visible gap at survey coords.
-                let pts = if let (Some([jx, jy]), Some(lx)) = (connect_point, connect_x) {
-                    let at = |x: f32| {
-                        let along = x as f64 - lx as f64;
-                        [
-                            (jx + along * cos_r as f64) as f32,
-                            (jy + along * sin_r as f64) as f32,
-                            z,
-                        ]
-                    };
-                    vec![at(x0), at(x1)]
-                } else {
-                    vec![
-                        [
-                            local_ins_x + x0 * cos_r - y * sin_r,
-                            local_ins_y + x0 * sin_r + y * cos_r,
-                            z,
-                        ],
-                        [
-                            local_ins_x + x1 * cos_r - y * sin_r,
-                            local_ins_y + x1 * sin_r + y * cos_r,
-                            z,
-                        ],
-                    ]
-                };
+            // text, in its own colour, weight and linetype.
+            if let Some(rule) = placed.rule {
+                let pts = rule.map(|[x, y]| [x as f32, y as f32, z]).to_vec();
                 wires.push(WireModel {
                     name: name.clone().into(),
                     color: line_color,
                     selected,
-                    line_weight_px,
+                    line_weight_px: leader_lw_px,
+                    style: crate::display::wire_model::WireStyle {
+                        pattern_length: leader_pat_len,
+                        pattern: leader_pat,
+                        ..Default::default()
+                    }
+                    .into_optional(),
                     geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
                         points: pts.into(),
                         ..Default::default()
@@ -1138,46 +748,11 @@ impl MultiLeaderFrameTess for MultiLeader {
 
             // Text frame / background-fill rectangle in local frame, then rotated to WCS.
             if ml.text_frame || ctx.background_mask_fill_on {
-                // Box the glyphs that were actually laid out (valid for
-                // vertical flow too); the metric-derived box is only the
-                // no-glyph fallback.
-                let lb = layout.local_bounds;
-                let text_box = if lb[0] <= lb[2] {
-                    lb
-                } else {
-                    [
-                        -max_line_w * h_anchor,
-                        v_offset - (n_lines - 1.0) * line_h,
-                        max_line_w * (1.0 - h_anchor),
-                        v_offset + height,
-                    ]
+                let corners_at = |covered: [f32; 4], pad: f64| {
+                    placed
+                        .corners(covered, pad)
+                        .map(|[x, y]| [x as f32, y as f32, z])
                 };
-                // The text box grown by `pad` on every side, in WCS.
-                let corners_at = |pad: f32| -> [[f32; 3]; 4] {
-                    let [x0, y0, x1, y1] = text_box;
-                    let local = [
-                        [x0 - pad, y0 - pad],
-                        [x1 + pad, y0 - pad],
-                        [x1 + pad, y1 + pad],
-                        [x0 - pad, y1 + pad],
-                    ];
-                    std::array::from_fn(|i| {
-                        let [lx, ly] = local[i];
-                        let wx = local_ins_x + lx * cos_r - ly * sin_r;
-                        let wy = local_ins_y + lx * sin_r + ly * cos_r;
-                        [wx, wy, z]
-                    })
-                };
-                // The background mask grows by its border offset factor
-                // (code 141), as an MTEXT background mask does.
-                let wcs_corners = corners_at(
-                    height * ((ctx.background_scale_factor.max(1.0) as f32 - 1.0) * 0.5),
-                );
-                // The frame stands the landing gap off the text, as AutoCAD
-                // draws it and as EXPLODE already leaves it.
-                let frame_corners = corners_at(
-                    (ctx.landing_gap.max(0.0) * context_scale_correction as f64) as f32,
-                );
 
                 // Background fill — emit two triangles; renders under the text strokes.
                 // Code 292 (`background_mask_fill_on`) switches the fill on;
@@ -1194,14 +769,15 @@ impl MultiLeaderFrameTess for MultiLeader {
                     fill_color[3] *= (1.0
                         - ctx.background_transparency.clamp(0, 90) as f32 / 100.0)
                         .clamp(0.1, 1.0);
-                    let fill_tris: Vec<[f32; 3]> = vec![
-                        wcs_corners[0],
-                        wcs_corners[1],
-                        wcs_corners[2],
-                        wcs_corners[0],
-                        wcs_corners[2],
-                        wcs_corners[3],
-                    ];
+                    // The background mask covers what that of an MTEXT does,
+                    // grown by its border offset factor (code 141).
+                    let border = (ctx.background_scale_factor - 1.0).max(0.0) * text.height;
+                    let fill_tris: Vec<[f32; 3]> = layout
+                        .background
+                        .iter()
+                        .map(|covered| corners_at(*covered, border))
+                        .flat_map(|[a, b, c, d]| [a, b, c, a, c, d])
+                        .collect();
                     wires.push(WireModel {
                         bg_adapt: (!selected && ctx.background_fill_enabled).then(|| {
                             Box::new(crate::display::wire_model::BgAdaptInputs {
@@ -1226,20 +802,17 @@ impl MultiLeaderFrameTess for MultiLeader {
                     });
                 }
 
-                // Text frame — closed rectangle, matches text color.
+                // Text frame — closed rectangle in the colour and the weight
+                // of the leader (measured). It stands the landing gap off the
+                // text, as EXPLODE leaves it.
                 if ml.text_frame {
-                    let frame_points: Vec<[f32; 3]> = vec![
-                        frame_corners[0],
-                        frame_corners[1],
-                        frame_corners[2],
-                        frame_corners[3],
-                        frame_corners[0],
-                    ];
+                    let [a, b, c, d] = corners_at(layout.block, text.landing_gap());
+                    let frame_points: Vec<[f32; 3]> = vec![a, b, c, d, a];
                     wires.push(WireModel {
                         name: name.into(),
-                        color: text_color,
+                        color: line_color,
                         selected,
-                        line_weight_px,
+                        line_weight_px: leader_lw_px,
                         geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
                             points: frame_points.into(),
                             ..Default::default()

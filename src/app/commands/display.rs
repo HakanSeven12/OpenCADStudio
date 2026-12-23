@@ -906,6 +906,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_grid
 ));
 
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "GRID ",
+    start: start_drafting_aid_args,
+});
+
 /// SNAP — toggle cursor snapping to the grid.
 fn start_snap(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleGridSnap)))
@@ -916,6 +921,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_snap
 ));
 
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "SNAP ",
+    start: start_drafting_aid_args,
+});
+
 /// POLAR — toggle polar tracking.
 fn start_polar(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     Some(Task::done(Message::StatusBar(StatusBarMsg::TogglePolar)))
@@ -925,6 +935,87 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     &["POLAR"],
     start_polar
 ));
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "POLAR ",
+    start: start_drafting_aid_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "ORTHO ",
+    start: start_drafting_aid_args,
+});
+
+/// `GRID ON`, `SNAP OFF`, `ORTHO ON`, `POLAR OFF`: the aid in the state the
+/// word names. `GRID 10`, `SNAP 5` and `SNAP 5,10` set the spacing of the
+/// active view as well and turn the aid on.
+fn start_drafting_aid_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let (aid, value) = command_text.split_once(' ')?;
+    let aid = aid.to_ascii_uppercase();
+    let value = value.trim();
+    let (is_on, toggle) = match aid.as_str() {
+        "GRID" => (app.panels_shown.show_grid, StatusBarMsg::ToggleGrid),
+        "SNAP" => (app.snapper.grid_snap(), StatusBarMsg::ToggleGridSnap),
+        "POLAR" => (app.prefs.polar, StatusBarMsg::TogglePolar),
+        _ => (app.drafting_settings.ortho_mode, StatusBarMsg::ToggleOrtho),
+    };
+    let spaced = matches!(aid.as_str(), "GRID" | "SNAP");
+    let on = match value.to_ascii_uppercase().as_str() {
+        "ON" => true,
+        "OFF" => false,
+        _ if spaced => {
+            let mut parts = value
+                .split(',')
+                .map(crate::ui::window::drafting_settings::parse_snap_spacing);
+            let x = parts.next().flatten();
+            let y = parts.next().unwrap_or(x);
+            let (Some(x), Some(y), None) = (x, y, parts.next()) else {
+                app.command_line
+                    .push_error(&format!("Usage: {aid} [ON|OFF|<spacing>|<x>,<y>]"));
+                return Some(app.finish_dispatch(command_text));
+            };
+            let mut spacing = app.tabs[i].scene.active_view_spacing();
+            if aid == "GRID" {
+                spacing.grid = [x, y];
+            } else {
+                spacing.snap = [x, y];
+            }
+            app.set_view_spacing(i, spacing);
+            true
+        }
+        _ => {
+            app.command_line
+                .push_error(&format!("Usage: {aid} [ON|OFF]"));
+            return Some(app.finish_dispatch(command_text));
+        }
+    };
+    if on != is_on {
+        // At once, so the next command on the line works with it.
+        return Some(app.update(Message::StatusBar(toggle)));
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+/// CELTYPE <name> — the current linetype, as LINETYPE SET.
+fn start_celtype_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let (_, name) = command_text.split_once(' ')?;
+    app.try_dispatch_command(&format!("LINETYPE SET {}", name.trim()), false)
+}
+
+/// CELTYPE on its own reports it, as SETVAR does.
+fn start_celtype(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.try_dispatch_command("SETVAR CELTYPE", false)
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["CELTYPE"],
+    start_celtype
+));
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "CELTYPE ",
+    start: start_celtype_args,
+});
 
 /// DSETTINGS / OSNAP — open the drafting-settings popup, which is OCS's
 /// settings surface (the persisted DYN/ORTHO/POLAR/OSNAP prefs).

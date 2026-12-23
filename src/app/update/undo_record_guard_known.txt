@@ -115,9 +115,12 @@ Ribbon(TextHeightSubmit)
 Shortcut(Pressed)
 Viewport(SyncViewportAnnotationScale)
 Tab(Switch)
+automation:run FILLMODE
 automation:run INSUNITS
 automation:run MSLTSCALE
+automation:run ORTHOMODE
 automation:run REVCLOUD
 automation:run SETVAR
+automation:run TEXTSIZE
 control:plot
 control:xref_source_register

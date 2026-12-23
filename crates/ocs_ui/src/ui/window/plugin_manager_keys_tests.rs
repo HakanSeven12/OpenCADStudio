@@ -20,6 +20,7 @@ fn installed(id: &str, repository: Option<&str>, api_version: u32) -> ExternalPl
         wire_schema: None,
         ribbon_order: 0,
         command_prefixes: Vec::new(),
+        default_save_format: None,
         dir: std::path::PathBuf::new(),
         bundled: false,
         lib_present: true,
@@ -62,6 +63,7 @@ impl Store {
             rustc_version: None,
             rustc_declared: false,
             rustc_compatible: false,
+            wire_schema: None,
             wire_schema_compatible: false,
         };
         Store {

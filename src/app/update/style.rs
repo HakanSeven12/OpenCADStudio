@@ -956,6 +956,7 @@ impl OpenCADStudio {
                 (&mut ms.selection_highlight_color, &mut ms.selection_highlight_rgb)
             }
             UiColor::HoverHighlight => (&mut ms.hover_highlight_color, &mut ms.hover_highlight_rgb),
+            UiColor::TrimHighlight => (&mut ms.trim_highlight_color, &mut ms.trim_highlight_rgb),
             UiColor::Grip => (&mut ms.grip_color, &mut ms.grip_rgb),
             UiColor::GripHot => (&mut ms.grip_hot, &mut ms.grip_hot_rgb),
             UiColor::GripHover => (&mut ms.grip_hover, &mut ms.grip_hover_rgb),
@@ -1003,6 +1004,7 @@ impl OpenCADStudio {
                 // Handled by set_highlight_color above.
                 UiColor::SelectionHighlight
                 | UiColor::HoverHighlight
+                | UiColor::TrimHighlight
                 | UiColor::Grip
                 | UiColor::GripHot
                 | UiColor::GripHover => return Task::none(),

@@ -1,8 +1,60 @@
 use super::*;
 use ocs_plugin_api::dialog::{DialogControl, DialogDef, DialogValue};
 
-/// A right-click on a cell sets its whole column to that value; a cell
-/// that is not there changes nothing.
+/// A right-click opens the menu. Only choosing its action fills the column.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn table_fill_requires_an_explicit_menu_choice() {
+    use iced::{Event, Point, mouse};
+    use iced_test::simulator::{Simulator, click};
+
+    let _guard = crate::ui::headless_ui_lock();
+    let run = |kind, disabled: bool, dismiss, choose| {
+        let edit = |value| {
+            Message::PluginDialog(PluginDialogMsg::TableCellChange("pipes".into(), 2, 1, value))
+        };
+        let field = iced::widget::text_input("", "DN80").on_input_maybe((!disabled).then_some(edit));
+        let cell = typed_table_cell(
+            kind,
+            "DN80",
+            field.into(),
+            disabled,
+            12.0,
+            edit,
+            Message::PluginDialog(PluginDialogMsg::TableFillColumn("pipes".into(), 2, 1)),
+        );
+        let mut ui = Simulator::with_size(iced::Settings::default(), (500.0, 200.0), cell);
+        ui.point_at(Point::new(12.0, 10.0));
+        ui.simulate([
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)),
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Right)),
+        ]);
+        if dismiss {
+            ui.tap_key(iced::keyboard::key::Named::Escape);
+        }
+        if choose {
+            // The first menu row sits just below and to the right of the press.
+            ui.point_at(Point::new(48.0, 21.0));
+            ui.simulate(click());
+        }
+        ui.into_messages().collect::<Vec<_>>()
+    };
+
+    let text = Some(&TableColumnKind::Text);
+    assert!(run(text, false, false, false).is_empty());
+    assert!(run(text, false, true, true).is_empty());
+    assert!(run(text, true, false, true).is_empty());
+    assert!(run(Some(&TableColumnKind::ReadOnly), false, false, true).is_empty());
+    let choice = TableColumnKind::Choice { options: vec!["DN50".into(), "DN80".into()] };
+    for kind in [None, text, Some(&choice)] {
+        assert!(matches!(
+            run(kind, false, false, true).as_slice(),
+            [Message::PluginDialog(PluginDialogMsg::TableFillColumn(id, 2, 1))] if id == "pipes"
+        ));
+    }
+}
+
+/// Filling copies the source cell down its column and skips missing cells.
 #[test]
 fn fill_table_column_copies_one_cell_down_its_column() {
     let mut rows = vec![

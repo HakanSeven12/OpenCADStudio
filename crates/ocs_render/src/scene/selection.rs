@@ -613,11 +613,7 @@ impl Scene {
         let prev: rustc_hash::FxHashSet<Handle> = self.session.selection_set.selected.iter().copied().collect();
         // Handles only: a block copy drawn as a stub names its reference, so
         // the stubs need not be expanded into a copy of every wire.
-        let all: Vec<Handle> = self
-            .whole_hit_test_wires()
-            .iter()
-            .filter_map(|w| Self::handle_from_wire_name(&w.name))
-            .collect();
+        let all: Vec<Handle> = self.whole_hit_test_wires().handles().collect();
         self.session.selection_set.selected.clear();
         self.session.selection_set.selected_order.clear();
         for h in all {

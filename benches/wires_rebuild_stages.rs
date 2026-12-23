@@ -175,7 +175,7 @@ fn wire_point_count(wires: &[OpenCADStudio::scene::model::wire_model::WireModel]
 fn rebuild_scene(label: &str, mut scene: Scene) {
     let cam = scene.view_state.camera.borrow().clone();
     let wires = scene.model_tile_wires_arc(0, &cam, 1.0, 1.0);
-    let points = wire_point_count(&wires);
+    let points = wire_point_count(&wires.wires);
     let wire_count = wires.len();
     drop(wires);
 
@@ -206,14 +206,14 @@ fn rebuild_scene(label: &str, mut scene: Scene) {
     for _ in 0..WARMUP {
         scene.bump_geometry();
         let w = scene.model_tile_wires_arc(0, &cam, 1.0, 1.0);
-        keep_alive.push(w);
+        keep_alive.push(w.wires);
     }
     for _ in 0..RUNS {
         scene.bump_geometry();
         let start = Instant::now();
         let w = scene.model_tile_wires_arc(0, black_box(&cam), 1.0, 1.0);
         samples.push(start.elapsed().as_nanos() as u64);
-        keep_alive.push(w);
+        keep_alive.push(w.wires);
     }
     println!(
         "  {label:<24} (sets kept alive, no teardown)      median={:.3} ms",
@@ -223,7 +223,7 @@ fn rebuild_scene(label: &str, mut scene: Scene) {
 
     if label == "lines_200k" {
         let wires = scene.model_tile_wires_arc(0, &cam, 1.0, 1.0);
-        let refs: Vec<_> = wires.iter().collect();
+        let refs: Vec<_> = wires.wires.iter().collect();
         let mut samples = Vec::with_capacity(RUNS);
         for _ in 0..WARMUP + RUNS {
             let start = Instant::now();

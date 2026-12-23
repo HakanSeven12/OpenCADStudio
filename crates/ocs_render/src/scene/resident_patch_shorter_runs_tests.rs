@@ -86,6 +86,7 @@ type Drawn = Vec<(String, usize, usize, usize, usize)>;
 fn drawn(scene: &Scene) -> Drawn {
     let wires = scene.model_tile_wires_arc(0, &Camera::default(), 1.0, 1.0);
     let out = wires
+        .wires
         .iter()
         .filter(|wire| Scene::handle_from_wire_name(&wire.name).is_some())
         .map(|wire| {
@@ -117,7 +118,7 @@ fn window_around_first(scene: &Scene) -> Vec<Handle> {
         Point::new(40.0, 40.0),
         Point::new(60.0, 60.0),
         false,
-        wires.as_slice(),
+        wires.wires.as_slice(),
         view_rot,
         eye,
         bounds,

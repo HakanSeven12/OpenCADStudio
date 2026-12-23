@@ -529,6 +529,8 @@ pub(super) fn is_active_tool(id: &str, active_tool: &Option<String>, state: &Tog
             active_tool.as_deref() == Some(id)
                 || super::text_editor::lit(id)
                 || super::hatch_tab::lit(id)
+                || super::image_tab::lit(id)
+                || super::layout_tab::lit(id)
         }
     }
 }
@@ -1320,7 +1322,9 @@ fn tool_row<'a>(tools: &[ToolDef], active_tool: &Option<String>) -> Element<'a, 
             let is_active =
                 active_tool.as_deref() == Some(t.id)
                     || super::text_editor::lit(t.id)
-                    || super::hatch_tab::lit(t.id);
+                    || super::hatch_tab::lit(t.id)
+                    || super::image_tab::lit(t.id)
+                    || super::layout_tab::lit(t.id);
             let tip = crate::ui::popup::view_direction_popup::tool_label(t.id, t.label);
             let event = t.event.clone();
             let icon_el: Element<Message> = make_icon(t.icon, SMALL_ICON);

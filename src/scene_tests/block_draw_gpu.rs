@@ -149,7 +149,7 @@ fn row_middle(row: usize) -> f32 {
 /// Two copies of a block whose two white lines have their own place in the
 /// block's draw order, and a red line drawn between them: under the second
 /// line of the first copy, over its first line, and under the second copy.
-fn ranked_copies_and_a_line_between() -> (Vec<WireModel>, rustc_hash::FxHashMap<u64, [f32; 2]>) {
+fn ranked_copies_and_a_line_between() -> (Vec<WireModel>, crate::scene::slot_table::DrawDepthMap) {
     let mut wires = Vec::new();
     for (copy, insert) in [(0, 1), (1, 3)] {
         let drop = 0.5 * copy as f32;
@@ -199,7 +199,7 @@ fn plotted_dashes(line: &WireModel) -> Vec<[f32; 2]> {
 /// then two red lines over them, down columns 192 and 320. Both red lines
 /// cross both white ones. They are listed white, red, white, red, as the
 /// block cache's style map may list them: not the block's draw order.
-fn copies_listed_out_of_draw_order() -> (Vec<WireModel>, rustc_hash::FxHashMap<u64, [f32; 2]>) {
+fn copies_listed_out_of_draw_order() -> (Vec<WireModel>, crate::scene::slot_table::DrawDepthMap) {
     let (first, second) = (row_middle(128), row_middle(179));
     let (a, b) = (column_middle(192), column_middle(320));
     let mut wires = Vec::new();
@@ -294,7 +294,7 @@ fn draw_in_order(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     wires: &[WireModel],
-    depths: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+    depths: &crate::scene::slot_table::DrawDepthMap,
 ) -> Drawn {
     let (mut pipeline, bounds) = viewport(device, queue);
     let mut block_geometry = wire_gpu::BlockGeometryCache::default();
@@ -316,7 +316,7 @@ fn draw_and_move_in_place(
     queue: &wgpu::Queue,
     wires: &[WireModel],
     moved: &[WireModel],
-    depths: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+    depths: &crate::scene::slot_table::DrawDepthMap,
 ) -> (Drawn, Result<usize, &'static str>) {
     use crate::scene::{ChangeKind, WireGpuPatch};
     use document::Handle;
@@ -656,7 +656,7 @@ fn check_white_then_red(
     mode: &str,
     how: &str,
     wires: &[WireModel],
-    depths: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+    depths: &crate::scene::slot_table::DrawDepthMap,
 ) {
     let drawn = draw_in_order(device, queue, wires, depths);
     assert_eq!(

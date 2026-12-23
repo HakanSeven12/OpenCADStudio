@@ -571,3 +571,72 @@ fn after_an_edit_a_viewport_off_the_sheet_goes_as_before() {
     );
     gpu.finish();
 }
+
+/// The instances of block text bake the draw depth of the reference that
+/// places it. An edit of a plain text leaves them; a new draw order
+/// (HATCHTOBACK names only the hatches as edited) moves the depth of
+/// references nobody edited.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn block_text_is_uploaded_again_when_the_draw_order_is_new() {
+    let text = |value: &str| {
+        let mut text = document::entities::Text::with_value(value, Vector3::ZERO);
+        text.height = 1.0;
+        text
+    };
+    let mut scene = Scene::new();
+    scene
+        .define_block_from_owned_entities(
+            vec![EntityType::Text(text("in a block"))],
+            "NOTE",
+            glam::DVec3::ZERO,
+        )
+        .expect("the definition is created");
+    for x in [0.0, 20.0] {
+        scene.add_entity(EntityType::Insert(Insert::new(
+            "NOTE",
+            Vector3::new(x, 5.0, 0.0),
+        )));
+    }
+    let plain = scene.add_entity(EntityType::Text(text("plain")));
+    let line = scene.add_entity(line_on("0", 0.0));
+    let mut gpu = Gpu::new();
+    let mut uploaded = |scene: &Scene| {
+        gpu.frame(scene);
+        gpu.pipeline
+            .inners
+            .iter()
+            .find_map(|slot| slot.block_text_instances())
+            .expect("the block text is uploaded")
+    };
+    let before = uploaded(&scene);
+
+    let mut edited = text("edited");
+    edited.common = scene
+        .session
+        .document
+        .get_entity(plain)
+        .unwrap()
+        .common()
+        .clone();
+    scene.update_entity(EntityType::Text(edited));
+    assert!(
+        uploaded(&scene) == before,
+        "a plain text places no block text"
+    );
+
+    let mut order =
+        document::objects::SortEntitiesTable::for_block(scene.model_space_block_handle());
+    order.handle = scene.session.document.allocate_handle();
+    order.add_entry(line, Handle::new(1));
+    scene.session.document.objects.insert(
+        order.handle,
+        document::objects::ObjectType::SortEntitiesTable(order),
+    );
+    scene.bump_entities(&[(line, crate::scene::ChangeKind::Modified)]);
+    scene.invalidate_draw_depth();
+    assert!(
+        uploaded(&scene) != before,
+        "the references draw at other depths"
+    );
+}

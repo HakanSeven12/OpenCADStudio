@@ -12398,7 +12398,7 @@ fn a_pick_on_a_registered_alignment_answers_its_kind_and_element_slot() {
         other => panic!("a v52 pick is answered as a reference, got {other:?}"),
     }
     assert!(matches!(
-        upgrade_pick_event(document, ocs_plugin_api::API_VERSION - 1, legacy),
+        upgrade_pick_event(document, 51, legacy),
         InteractiveEvent::ObjectPick { .. }
     ));
 }

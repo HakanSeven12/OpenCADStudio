@@ -300,6 +300,95 @@ mod tests {
     }
 
     #[test]
+    fn the_update_notice_waits_only_for_addons_without_a_release() {
+        use crate::io::update_check::{AddonRelease, AddonUpdate, UpdateInfo};
+        let mut app = OpenCADStudio::new_for_test();
+        let mut notice = |releases: &[(&str, AddonRelease)]| {
+            let _ = app.update(Message::Update(UpdateMsg::CheckManual(Some(UpdateInfo {
+                version: "9999.1".to_string(),
+                body: "notes".to_string(),
+                asset_url: None,
+                plugin_wire_schema: None,
+                addons: releases
+                    .iter()
+                    .map(|(name, release)| AddonUpdate { name: name.to_string(), release: *release })
+                    .collect(),
+            }))));
+            (app.lifecycle.update_notice_wait, app.lifecycle.update_notice_body.clone().unwrap())
+        };
+        assert_eq!(notice(&[]), (false, "notes".to_string()));
+        let (wait, body) = notice(&[("Pipes", AddonRelease::Ready)]);
+        assert!(!wait && body.contains("Pipes") && body.ends_with("notes"), "{body}");
+        let (wait, body) = notice(&[("Pipes", AddonRelease::Ready), ("Trees", AddonRelease::NotYet)]);
+        assert!(wait && body.find("Trees") < body.find("Pipes"), "{body}");
+        assert!(notice(&[("Walls", AddonRelease::Unknown)]).0);
+    }
+
+    #[test]
+    fn a_refused_addon_gets_its_release_once_when_the_releases_arrive() {
+        use crate::plugin_catalog::{ExternalPlugin, ReleaseInfo, wire_schema_mismatch_error};
+        use crate::ui::messages::PluginMsg;
+        let repo = "owner/pipes".to_string();
+        let release = |tag: &str, fits: bool| ReleaseInfo {
+            tag: tag.into(),
+            api_version: ocs_plugin_api::API_VERSION,
+            acadrust_source: None,
+            acadrust_declared: false,
+            acadrust_compatible: true,
+            rustc_version: None,
+            rustc_declared: false,
+            rustc_compatible: true,
+            wire_schema: None,
+            wire_schema_compatible: fits,
+        };
+        let refused = |error: String| {
+            let mut app = OpenCADStudio::new_for_test();
+            app.plugin_ui.external_plugins = vec![ExternalPlugin {
+                id: "owner.pipes".into(),
+                name: "Pipes".into(),
+                version: "1.0.0".into(),
+                description: String::new(),
+                repository: Some("owner/pipes".into()),
+                api_version: ocs_plugin_api::API_VERSION,
+                acadrust_source: None,
+                acadrust_declared: false,
+                rustc_version: None,
+                rustc_declared: false,
+                wire_schema: None,
+                ribbon_order: 0,
+                command_prefixes: Vec::new(),
+                default_save_format: None,
+                dir: std::path::PathBuf::new(),
+                bundled: false,
+                lib_present: true,
+                library: None,
+            }];
+            app.plugins.plugin_load_errors.insert("owner.pipes".into(), error);
+            app.plugins.plugin_updates_due.insert("owner/pipes".into());
+            app
+        };
+        let arrive = |app: &mut OpenCADStudio, releases: Vec<ReleaseInfo>| {
+            let _ = app.update(Message::Plugin(PluginMsg::ReleasesFetched(repo.clone(), Ok(releases))));
+            app.plugins.plugin_installing.contains(&repo)
+        };
+        let mismatch = || wire_schema_mismatch_error("0123456789abcdef");
+
+        assert!(arrive(&mut refused(mismatch()), vec![release("v1.1.0", true)]));
+        assert!(!arrive(&mut refused(mismatch()), vec![release("v1.1.0", false)]));
+        assert!(!arrive(&mut refused(mismatch()), vec![release("v1.0.0", true)]));
+        assert!(!arrive(&mut refused("some other failure".into()), vec![release("v1.1.0", true)]));
+
+        let mut disabled = refused(mismatch());
+        disabled.plugin_ui.disabled_plugins.insert("owner.pipes".into());
+        assert!(!arrive(&mut disabled, vec![release("v1.1.0", true)]));
+
+        // Releases read again later, in the Plugin Manager, install nothing.
+        let mut later = refused(mismatch());
+        assert!(!arrive(&mut later, vec![]));
+        assert!(!arrive(&mut later, vec![release("v1.1.0", true)]));
+    }
+
+    #[test]
     fn startup_dialogs_wait_their_turn_and_preserve_unseen_prompts() {
         let mut app = OpenCADStudio::new_for_test();
         app.apply_config(AppConfig::default());
@@ -311,6 +400,7 @@ mod tests {
                 body: String::new(),
                 asset_url: None,
                 plugin_wire_schema: None,
+                addons: Vec::new(),
             },
         ))));
         assert_eq!(app.active_modal, Some(ModalKind::AssocPrompt));

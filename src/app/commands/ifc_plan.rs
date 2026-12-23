@@ -362,6 +362,10 @@ impl OpenCADStudio {
                     state.error = Some(crate::tr!("ifc-xref", "job-stale"));
                     return Task::none();
                 }
+                if state.vertical.is_some() && state.options.output == Output::Xref {
+                    state.error = Some(crate::tr!("ifc2plan", "vertical-origin"));
+                    return Task::none();
+                }
                 if state.options.output == Output::Xref && tab.ifccad_session.is_some() {
                     state.error = Some("Attach an IFC slice to a DWG or DXF drawing.".into());
                     return Task::none();
@@ -436,6 +440,7 @@ impl OpenCADStudio {
                     );
                 }
                 let filename = state.filename.clone();
+                let vertical = state.vertical.is_some();
                 let preview = (state.preview.full.take(), target.path.clone());
                 state.pending = true;
                 state.error = None;
@@ -456,6 +461,9 @@ impl OpenCADStudio {
                             }
                             return full.into_plan(&model, &filename, elevation, depth)
                                 .map(std::sync::Arc::new);
+                        }
+                        if vertical {
+                            return Err(crate::tr!("ifc2plan", "failed"));
                         }
                         ifc_plan::cad_plan(&model, &filename, elevation, depth)
                             .map(std::sync::Arc::new)

@@ -379,7 +379,17 @@ impl OpenCADStudio {
                         };
 
                         for (handle, grip_id, apply) in actions {
-                            self.tabs[i].scene.apply_grip(handle, grip_id, apply);
+                            // An arc is rebuilt from the one it was, as while
+                            // it is dragged, not from the last preview.
+                            let refit = match &apply {
+                                GripApply::Absolute(point) if (1..=3).contains(&grip_id) => {
+                                    self.refit_picked_arc(i, handle, vec![(grip_id, *point)])
+                                }
+                                _ => false,
+                            };
+                            if !refit {
+                                self.tabs[i].scene.apply_grip(handle, grip_id, apply);
+                            }
                         }
                         self.solve_grip_constraints(i, &grip);
 
@@ -421,6 +431,13 @@ impl OpenCADStudio {
                         self.reset_tracking_after_point();
 
                         return task;
+                    }
+                    // A radius too small for the arc, a length over the whole
+                    // circle: the grip stays hot for another value.
+                    if dyn_locked && self.grip_dimensions_shown(i) {
+                        self.command_line
+                            .push_error(crate::t!("No arc fits the typed value.").as_ref());
+                        return Task::none();
                     }
                 }
             }

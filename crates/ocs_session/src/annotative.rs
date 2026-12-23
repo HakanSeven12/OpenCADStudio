@@ -765,6 +765,48 @@ pub fn annotation_context_objects_for_entity(
         .collect()
 }
 
+/// Give each annotative hatch the pattern scale of its default scale
+/// representation. The hatch's own pattern lines are that representation's,
+/// but files can store another scale beside them (an AR-CONC at 1:100 kept
+/// 0.01 where its 1:100 record says 100): Properties then showed 0.0001 on
+/// paper instead of 1, and an edit scaled the lines from the wrong base
+/// (#5408). Every edit, and each scale added later, starts from this value.
+pub fn sync_hatch_scales_to_default_context(doc: &mut Document) {
+    let mut fixes = Vec::new();
+    for entity in doc.entities() {
+        let EntityType::Hatch(hatch) = entity else {
+            continue;
+        };
+        if hatch.common.xdictionary_handle.is_none() {
+            continue;
+        }
+        let default_scale = annotation_context_objects_for_entity(doc, entity)
+            .into_iter()
+            .find_map(|(_, object)| match object {
+                ObjectType::ObjectContextData(context) if context.is_default => {
+                    match context.kind {
+                        ObjectContextKind::HatchScale(value) => Some(value.pattern_scale),
+                        ObjectContextKind::HatchView(value) => Some(value.hatch.pattern_scale),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            });
+        if let Some(scale) = default_scale.filter(|scale| {
+            scale.is_finite()
+                && *scale > 1.0e-12
+                && (scale - hatch.pattern_scale).abs() > 1.0e-9 * scale.max(1.0)
+        }) {
+            fixes.push((hatch.common.handle, scale));
+        }
+    }
+    for (handle, scale) in fixes {
+        if let Some(EntityType::Hatch(hatch)) = doc.get_entity_mut(handle) {
+            hatch.pattern_scale = scale;
+        }
+    }
+}
+
 fn apply_hatch_context(hatch: &mut document::entities::Hatch, context: &HatchScaleContext) {
     hatch.pattern.lines.clone_from(&context.pattern_lines);
     hatch.pattern_scale = context.pattern_scale;

@@ -84,7 +84,7 @@ fn render_halo_over(
         &selected,
         &rustc_hash::FxHashSet::default(),
         &[],
-        &rustc_hash::FxHashMap::default(),
+        &crate::scene::slot_table::DrawDepthMap::default(),
         Some([1.0, 0.5, 0.0, 1.0]),
         None,
     );

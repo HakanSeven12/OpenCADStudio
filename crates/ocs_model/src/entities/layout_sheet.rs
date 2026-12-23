@@ -231,6 +231,17 @@ pub fn layout_sheet(l: &document::objects::Layout) -> Option<((f64, f64), (f64, 
         // area's corner as its paper image origin, not the sheet's, so the
         // sheet is the limits the page setup left around it (#5235).
         l.min_limits
+    } else if let Some(((ax0, ay0), (ax1, ay1))) = centred_plot_area(l) {
+        // A centred extents or limits plot prints that area in the middle
+        // of the printable area at the plot scale, so the sheet is the
+        // paper at that scale around it (#5416). A fitted plot keeps one
+        // unit per page unit in `f`; its stored ratio is the fit scale.
+        let s = fitted_plot_ratio(l);
+        let (pw, ph) = (pw / s, ph / s);
+        let (left, bottom, right, top) = layout_margins(l);
+        let ox = (ax0 + ax1 - pw) / 2.0 + (right - left) / 2.0 * f / s;
+        let oy = (ay0 + ay1 - ph) / 2.0 + (top - bottom) / 2.0 * f / s;
+        return Some(((ox, oy), (ox + pw, oy + ph)));
     } else {
         // The printable area's corner sits at minus the
         // paper image origin (paper-space units, usually
@@ -247,6 +258,34 @@ pub fn layout_sheet(l: &document::objects::Layout) -> Option<((f64, f64), (f64, 
         )
     };
     Some(((ox, oy), (ox + pw, oy + ph)))
+}
+
+/// The area a centred extents (1) or limits (2) plot prints, when stored.
+fn centred_plot_area(l: &document::objects::Layout) -> Option<((f64, f64), (f64, f64))> {
+    if !l.plot_flags.plot_centered {
+        return None;
+    }
+    let (min, max) = match l.plot_type {
+        1 => (
+            (l.min_extents.0, l.min_extents.1),
+            (l.max_extents.0, l.max_extents.1),
+        ),
+        2 => (l.min_limits, l.max_limits),
+        _ => return None,
+    };
+    (max.0 > min.0 && max.1 > min.1 && max.0 - min.0 < 1e20).then_some((min, max))
+}
+
+/// Page units per paper-space unit of a scaled-to-fit plot (its stored fit
+/// ratio); 1 otherwise, where [`layout_unit_factor`] already holds the scale.
+fn fitted_plot_ratio(l: &document::objects::Layout) -> f64 {
+    let (num, den) = (l.plot_scale_numerator, l.plot_scale_denominator);
+    let fitted = l.plot_flags.use_standard_scale && l.plot_scale_type == 0;
+    if fitted && num > 1e-12 && den > 1e-12 {
+        num / den
+    } else {
+        1.0
+    }
 }
 
 /// LIMMIN..LIMMAX span a sheet of `pw` x `ph` paper-space units.
@@ -475,6 +514,36 @@ mod tests {
             "ox {ox}"
         );
         assert!((oy - 17.0).abs() < 1e-9, "oy {oy}");
+    }
+
+    /// A centred extents plot scaled to fit an inch sheet: the sheet is the
+    /// paper at the fit scale, centred on the extents (#5416).
+    #[test]
+    fn a_centred_fitted_extents_plot_centres_the_sheet_on_the_extents() {
+        let mut l = document::objects::Layout::new("SHEET");
+        l.paper_width = 420.158;
+        l.paper_height = 594.064;
+        l.plot_margin_left = 3.175;
+        l.plot_margin_bottom = 3.175;
+        l.plot_margin_right = 3.175;
+        l.plot_margin_top = 3.175;
+        l.plot_paper_units = 0;
+        l.plot_type = 1;
+        l.plot_flags.use_standard_scale = true;
+        l.plot_flags.plot_centered = true;
+        l.plot_scale_type = 0;
+        l.plot_scale_numerator = 1.0;
+        l.plot_scale_denominator = 0.95196;
+        l.paper_image_origin_x = 0.17019;
+        l.paper_image_origin_y = 5.26599;
+        l.plot_origin_y = 0.6306;
+        l.min_limits = (-0.0163, -0.2762);
+        l.max_limits = (15.546, 21.8013);
+        l.min_extents = (0.0, -0.169, 0.0);
+        l.max_extents = (15.496, 21.748, 0.0);
+        let ((x0, y0), (x1, y1)) = layout_sheet(&l).expect("a sheet");
+        assert!((x0 + 0.125).abs() < 0.01 && (y0 + 0.341).abs() < 0.01, "({x0}, {y0})");
+        assert!((x1 - 15.621).abs() < 0.01 && (y1 - 21.920).abs() < 0.01, "({x1}, {y1})");
     }
 
     /// A layout plotted as a window fitted to the sheet lays paper space out

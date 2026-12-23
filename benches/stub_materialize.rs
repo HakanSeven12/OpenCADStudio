@@ -103,17 +103,17 @@ fn build_scene() -> (Scene, document::Handle) {
     }
 
     let wires = scene.hit_test_wires();
-    let stub_count = wires.iter().filter(|w| w.stub().is_some()).count();
+    let stub_count = wires.wires.iter().filter(|w| w.stub().is_some()).count();
     assert!(
         stub_count >= (INSERT_COLS * INSERT_ROWS) / 2,
         "expected most block inserts to remain stubs in resident wires, got {stub_count}"
     );
 
     let key = scene
-        .interaction_index_build_key(&wires, BOUNDS_H)
+        .interaction_index_build_key(&wires.wires, BOUNDS_H)
         .expect("interaction_index_build_key");
-    let index = Arc::new(InteractionIndex::build(&wires));
-    assert!(scene.install_prepared_interaction_index(key.0, key.1, Arc::downgrade(&wires), index,));
+    let index = Arc::new(InteractionIndex::build(&wires.wires));
+    assert!(scene.install_prepared_interaction_index(key.0, key.1, Arc::downgrade(&wires.wires), index,));
 
     (scene, first_line)
 }
@@ -191,7 +191,7 @@ fn main() {
     let wires_after = scene.hit_test_wires();
     assert!(
         scene
-            .interaction_index_build_key(&wires_after, BOUNDS_H)
+            .interaction_index_build_key(&wires_after.wires, BOUNDS_H)
             .is_none(),
         "1-line edit must keep base index as overlay without scheduling rebuild"
     );

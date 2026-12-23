@@ -91,10 +91,103 @@ pub fn reflect_vec3(vx: &mut f64, vy: &mut f64, ax: f64, ay: f64, len2: f64) {
     *vy = 2.0 * dot * ay / len2 - *vy;
 }
 
+/// The first grip of a shown clip boundary: vertex `k` is
+/// `CLIP_GRIP_BASE + k`, clear of the four corner grips.
+pub const CLIP_GRIP_BASE: usize = 1000;
+
+/// The boundary vertex grip `grip_id` stands for, and how many there are.
+pub fn image_clip_vertex(img: &RasterImage, grip_id: usize) -> Option<(usize, usize)> {
+    let count = image_clip_polygon(img)?.len();
+    let vertex = grip_id.checked_sub(CLIP_GRIP_BASE)?;
+    (vertex < count).then_some((vertex, count))
+}
+
+/// The shown clip boundary's vertices in the world.
+fn image_clip_world(img: &RasterImage) -> Option<Vec<glam::DVec3>> {
+    let v3 = |v: &document::types::Vector3| glam::DVec3::new(v.x, v.y, v.z);
+    let (origin, u, v) = (v3(&img.insertion_point), v3(&img.u_vector), v3(&img.v_vector));
+    Some(
+        image_clip_polygon(img)?
+            .iter()
+            .map(|p| origin + u * p[0] + v * p[1])
+            .collect(),
+    )
+}
+
+/// The stored vertices of the shown boundary, one per corner: a rectangle's
+/// four, a polygon without its closing repeat.
+fn image_clip_ring(img: &RasterImage) -> Option<Vec<document::types::Vector2>> {
+    let h = img.size.y;
+    Some(
+        image_clip_polygon(img)?
+            .iter()
+            .map(|p| document::types::Vector2::new(p[0] - 0.5, h - p[1] - 0.5))
+            .collect(),
+    )
+}
+
+/// Store `ring` as the polygonal boundary, closed by repeating its first
+/// vertex. Which side is hidden stays as it was.
+fn set_image_clip_ring(img: &mut RasterImage, mut ring: Vec<document::types::Vector2>) {
+    ring.push(ring[0]);
+    let mode = img.clip_boundary.clip_mode;
+    img.clip_boundary = document::entities::ClipBoundary::polygonal(ring);
+    img.clip_boundary.clip_mode = mode;
+}
+
+/// Move one boundary vertex. A rectangle stays one: its opposite corner is
+/// fixed, and the dragged corner stops a pixel short of it, so the two never
+/// swap under the grip.
+fn move_image_clip_vertex(img: &mut RasterImage, vertex: usize, world: glam::DVec3) {
+    let to = image_world_to_clip(img, world.to_array());
+    if !to.x.is_finite() || !to.y.is_finite() {
+        return;
+    }
+    if img.clip_boundary.clip_type == document::entities::ClipType::Rectangular {
+        let short_of = |value: f64, fixed: f64, current: f64| {
+            if current >= fixed {
+                value.max(fixed + 1.0)
+            } else {
+                value.min(fixed - 1.0)
+            }
+        };
+        let [a, b, ..] = img.clip_boundary.vertices.as_mut_slice() else {
+            return;
+        };
+        // Corners run (a.x, a.y), (b.x, a.y), (b.x, b.y), (a.x, b.y).
+        if matches!(vertex, 0 | 3) {
+            a.x = short_of(to.x, b.x, a.x);
+        } else {
+            b.x = short_of(to.x, a.x, b.x);
+        }
+        if matches!(vertex, 0 | 1) {
+            a.y = short_of(to.y, b.y, a.y);
+        } else {
+            b.y = short_of(to.y, a.y, b.y);
+        }
+        return;
+    }
+    if let Some(mut ring) = image_clip_ring(img) {
+        if let Some(point) = ring.get_mut(vertex) {
+            *point = to;
+            set_image_clip_ring(img, ring);
+        }
+    }
+}
+
 // ── RasterImage ───────────────────────────────────────────────────────────────
 
 impl Grippable for RasterImage {
     fn grips(&self) -> Vec<GripDef> {
+        // A clipped image is edited by its boundary; the corners of the whole
+        // picture, most of it unseen, are the grips once the clip is off.
+        if let Some(vertices) = image_clip_world(self) {
+            return vertices
+                .into_iter()
+                .enumerate()
+                .map(|(k, at)| square_grip(CLIP_GRIP_BASE + k, at))
+                .collect();
+        }
         let corners = world_corners(self.corners());
         vec![
             square_grip(0, glam::DVec3::from(corners[0])),
@@ -105,6 +198,20 @@ impl Grippable for RasterImage {
     }
 
     fn apply_grip(&mut self, grip_id: usize, apply: GripApply) {
+        if let Some(vertex) = grip_id.checked_sub(CLIP_GRIP_BASE) {
+            let Some(&at) = image_clip_world(self)
+                .as_ref()
+                .and_then(|vertices| vertices.get(vertex))
+            else {
+                return;
+            };
+            let target = match apply {
+                GripApply::Translate(delta) => at + delta,
+                GripApply::Absolute(point) => point,
+            };
+            move_image_clip_vertex(self, vertex, target);
+            return;
+        }
         if grip_id == 0 {
             match apply {
                 GripApply::Translate(d) => {
@@ -155,6 +262,59 @@ impl Grippable for RasterImage {
             v.y *= scale;
             v.z *= scale;
         }
+    }
+
+    fn grip_menu(&self, grip_id: usize) -> Vec<crate::entities::object::GripMenuItem> {
+        use crate::entities::object::{GripMenuAction, GripMenuItem};
+        let Some((_, count)) = image_clip_vertex(self, grip_id) else {
+            return Vec::new();
+        };
+        let mut items = vec![
+            GripMenuItem {
+                label: "Stretch",
+                action: GripMenuAction::Stretch,
+            },
+            GripMenuItem {
+                label: "Add Vertex",
+                action: GripMenuAction::AddVertex,
+            },
+        ];
+        if count > 3 {
+            items.push(GripMenuItem {
+                label: "Remove Vertex",
+                action: GripMenuAction::RemoveVertex,
+            });
+        }
+        items
+    }
+
+    fn apply_grip_menu(
+        &mut self,
+        grip_id: usize,
+        action: crate::entities::object::GripMenuAction,
+    ) {
+        use crate::entities::object::GripMenuAction as A;
+        let Some((vertex, count)) = image_clip_vertex(self, grip_id) else {
+            return;
+        };
+        let Some(mut ring) = image_clip_ring(self) else {
+            return;
+        };
+        match action {
+            // The new vertex starts midway to the next one; the grip driver
+            // then moves it with the cursor. A rectangle becomes a polygon.
+            A::AddVertex => {
+                let (p, q) = (ring[vertex], ring[(vertex + 1) % count]);
+                let middle =
+                    document::types::Vector2::new((p.x + q.x) * 0.5, (p.y + q.y) * 0.5);
+                ring.insert(vertex + 1, middle);
+            }
+            A::RemoveVertex if count > 3 => {
+                ring.remove(vertex);
+            }
+            _ => return,
+        }
+        set_image_clip_ring(self, ring);
     }
 }
 
@@ -818,5 +978,113 @@ mod wipeout_property_tests {
             assert!((wipeout.u_vector.length() - lengths.0).abs() < 1e-12);
             assert!((wipeout.v_vector.length() - lengths.1).abs() < 1e-12);
         }
+    }
+}
+
+#[cfg(test)]
+mod image_clip_grip_tests {
+    use super::*;
+    use crate::entities::object::GripMenuAction as A;
+    use document::entities::{ClipBoundary, ClipMode, ClipType, ImageDisplayFlags};
+    use document::types::{Vector2, Vector3};
+
+    /// A 100 x 50 pixel image, turned and scaled, with the given boundary.
+    fn clipped(boundary: ClipBoundary) -> RasterImage {
+        let mut image = RasterImage::new("a.png", Vector3::new(500.0, 900.0, 3.0), 100.0, 50.0);
+        image.u_vector = Vector3::new(0.0, 2.0, 0.0);
+        image.v_vector = Vector3::new(-2.0, 0.0, 0.0);
+        image.clip_boundary = boundary;
+        image.clipping_enabled = true;
+        image.flags |= ImageDisplayFlags::USE_CLIPPING_BOUNDARY;
+        image
+    }
+
+    fn triangle() -> RasterImage {
+        let at = Vector2::new;
+        clipped(ClipBoundary::polygonal(vec![
+            at(10.0, 10.0),
+            at(80.0, 10.0),
+            at(40.0, 40.0),
+            at(10.0, 10.0),
+        ]))
+    }
+
+    fn rectangle() -> RasterImage {
+        clipped(ClipBoundary::rectangular(
+            Vector2::new(10.0, 10.0),
+            Vector2::new(80.0, 40.0),
+        ))
+    }
+
+    fn close(a: glam::DVec3, b: glam::DVec3) -> bool {
+        (a - b).length() < 1e-6
+    }
+
+    #[test]
+    fn a_clipped_image_shows_its_boundary_vertices_not_its_corners() {
+        let mut image = triangle();
+        let grips = image.grips();
+        let ids: Vec<usize> = grips.iter().map(|g| g.id).collect();
+        assert_eq!(ids, [CLIP_GRIP_BASE, CLIP_GRIP_BASE + 1, CLIP_GRIP_BASE + 2]);
+        // Raster (10, 10) is 10.5 along u and 39.5 along v.
+        assert!(close(grips[0].world, glam::DVec3::new(500.0 - 79.0, 900.0 + 21.0, 3.0)));
+
+        image.flags -= ImageDisplayFlags::USE_CLIPPING_BOUNDARY;
+        let ids: Vec<usize> = image.grips().iter().map(|g| g.id).collect();
+        assert_eq!(ids, [0, 1, 2, 3], "with the clip off the corners are back");
+    }
+
+    #[test]
+    fn dragging_a_vertex_moves_only_that_vertex_and_keeps_the_ring_closed() {
+        let mut image = triangle();
+        image.clip_boundary.clip_mode = ClipMode::Inside;
+        let before = image.grips();
+        let target = before[0].world + glam::DVec3::new(7.0, -5.0, 0.0);
+        image.apply_grip(CLIP_GRIP_BASE, GripApply::Absolute(target));
+        let after = image.grips();
+        assert!(close(after[0].world, target));
+        assert!(close(after[1].world, before[1].world) && close(after[2].world, before[2].world));
+        let stored = &image.clip_boundary.vertices;
+        assert_eq!(stored.len(), 4);
+        assert_eq!(stored.first(), stored.last());
+        assert_eq!(image.clip_boundary.clip_mode, ClipMode::Inside);
+        assert_eq!(image.insertion_point, Vector3::new(500.0, 900.0, 3.0));
+    }
+
+    #[test]
+    fn a_rectangle_corner_resizes_it_about_the_opposite_corner() {
+        for corner in 0..4 {
+            let mut image = rectangle();
+            let before = image.grips();
+            let fixed = (corner + 2) % 4;
+            // Far past the opposite corner: it stops a pixel short.
+            let past = before[fixed].world * 3.0 - before[corner].world * 2.0;
+            image.apply_grip(CLIP_GRIP_BASE + corner, GripApply::Absolute(past));
+            let after = image.grips();
+            assert_eq!(image.clip_boundary.clip_type, ClipType::Rectangular);
+            assert!(close(after[fixed].world, before[fixed].world), "corner {corner}");
+            let v = &image.clip_boundary.vertices;
+            assert_eq!((v[1].x - v[0].x, v[1].y - v[0].y), (1.0, 1.0), "corner {corner}");
+        }
+    }
+
+    #[test]
+    fn vertices_are_added_and_removed_down_to_a_triangle() {
+        let mut image = rectangle();
+        let before = image.grips();
+        image.apply_grip_menu(CLIP_GRIP_BASE + 3, A::AddVertex);
+        let grips = image.grips();
+        assert_eq!(image.clip_boundary.clip_type, ClipType::Polygonal);
+        assert_eq!(grips.len(), 5);
+        assert!(close(grips[4].world, (before[3].world + before[0].world) * 0.5));
+
+        for left in [4, 3, 3] {
+            image.apply_grip_menu(CLIP_GRIP_BASE, A::RemoveVertex);
+            assert_eq!(image.grips().len(), left);
+        }
+        assert!(!image
+            .grip_menu(CLIP_GRIP_BASE)
+            .iter()
+            .any(|item| item.action == A::RemoveVertex));
     }
 }

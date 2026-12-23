@@ -463,14 +463,15 @@ pub(crate) fn plot_scene_content(
 }
 
 /// [`plot_scene_content`] with some viewports already rendered as rasters:
-/// each replaces that viewport's projected model content.
+/// each replaces that viewport's projected model content, and its vector
+/// edges are drawn over it.
 pub(crate) fn plot_scene_content_with_rasters(
     scene: &crate::scene::Scene,
     paper_space_last: bool,
     render_mode_override: Option<document::entities::ViewportRenderMode>,
-    rasters: Vec<(document::Handle, crate::scene::PlotImage)>,
+    rasters: Vec<crate::app::control::ShadedViewportPlot>,
 ) -> PlotContent {
-    let skip: Vec<document::Handle> = rasters.iter().map(|(handle, _)| *handle).collect();
+    let skip: Vec<document::Handle> = rasters.iter().map(|raster| raster.handle).collect();
     let (mut paper_wires, mut model_wires) =
         scene.plot_wire_groups_skipping(render_mode_override, &skip);
     // A viewport border plots whenever its layer plots, as in the reference
@@ -551,7 +552,21 @@ pub(crate) fn plot_scene_content_with_rasters(
     }
     let (mut model_pattern_wires, model_hatches, model_wipeouts, mut model_images) =
         scene.viewport_plot_fills_skipping(&skip);
-    model_images.extend(rasters.into_iter().map(|(_, image)| image));
+    // A raster's edges draw at its depth in the draw order, and an image
+    // sorts before a wire of the same depth: the lines lie over the image.
+    let mut raster_edges = Vec::new();
+    for raster in rasters {
+        let draw_depth = raster.image.image.draw_depth;
+        for wire in raster.edges {
+            if !wire.plot_visible || !shown(crate::scene::Scene::handle_from_wire_name(&wire.name)) {
+                continue;
+            }
+            // No owner ACI: a plot style pen would set the width of the
+            // edges, which keep their own fine pen and shade.
+            raster_edges.push(crate::output::pdf_export::PlotWire { wire, draw_depth });
+        }
+        model_images.push(raster.image);
+    }
     model_pattern_wires.retain(|(wire, _)| wire.plot_visible);
     let model_pattern_wires = model_pattern_wires
         .into_iter()
@@ -563,7 +578,7 @@ pub(crate) fn plot_scene_content_with_rasters(
 
     let (wires, hatches, wipeouts, images, splits) = if paper_space_last {
         let splits = crate::output::pdf_export::PlotGroupSplits {
-            wires: model_wires.len() + model_pattern_wires.len(),
+            wires: model_wires.len() + model_pattern_wires.len() + raster_edges.len(),
             hatches: model_hatches.len(),
             wipeouts: model_wipeouts.len(),
             images: model_images.len(),
@@ -573,6 +588,7 @@ pub(crate) fn plot_scene_content_with_rasters(
         let mut wipeouts = model_wipeouts;
         let mut images = model_images;
         wires.extend(model_pattern_wires);
+        wires.extend(raster_edges);
         wires.extend(paper_wires);
         hatches.extend(paper_hatches);
         wipeouts.extend(paper_wipeouts);
@@ -591,6 +607,7 @@ pub(crate) fn plot_scene_content_with_rasters(
         let mut images = paper_images;
         wires.extend(model_wires);
         wires.extend(model_pattern_wires);
+        wires.extend(raster_edges);
         hatches.extend(model_hatches);
         wipeouts.extend(model_wipeouts);
         images.extend(model_images);
@@ -2356,6 +2373,7 @@ impl OpenCADStudio {
                     &self.plot_ui.plot_dialog.quality,
                     layout.as_ref(),
                 ),
+                self.plot_ui.plot_dialog.vector_edges,
             )
         } else {
             Vec::new()
@@ -3459,6 +3477,7 @@ impl OpenCADStudio {
                     PlotFlag::PaperspaceLast if d.paper_space => {
                         d.paperspace_last = !d.paperspace_last
                     }
+                    PlotFlag::VectorEdges if d.paper_space => d.vector_edges = !d.vector_edges,
                     PlotFlag::Stamp => d.stamp = !d.stamp,
                     // SVG-only preference; hidden and inert for printer/PDF
                     // output exactly like the SVG file-format gate checks.

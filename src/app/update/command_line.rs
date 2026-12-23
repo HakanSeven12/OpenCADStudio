@@ -203,6 +203,10 @@ impl OpenCADStudio {
                 {
                     return Task::none();
                 }
+                if self.tab_cycles_selection() {
+                    self.cycle_selection_highlight(true);
+                    return self.focus_cmd_input();
+                }
                 let (cycled, moved) = self.cycle_object_snap();
                 if cycled {
                     return Task::batch([moved, self.focus_cmd_input()]);
@@ -212,6 +216,7 @@ impl OpenCADStudio {
                 let n = self.tabs[i].dyn_fields.len();
                 if n > 0 {
                     self.tabs[i].dyn_active = (self.tabs[i].dyn_active + 1) % n;
+                    self.follow_grip_dimension_focus(i);
                     // TAB locks the value just typed — reshape the rubber-band
                     // to the constrained point now (#356).
                     self.refresh_active_cmd_preview(i);
@@ -227,6 +232,10 @@ impl OpenCADStudio {
                 }
                 if self.command_line.has_contextual_suggestions() {
                     self.command_line.autocomplete_prev();
+                    return self.focus_cmd_input();
+                }
+                if self.tab_cycles_selection() {
+                    self.cycle_selection_highlight(false);
                     return self.focus_cmd_input();
                 }
                 let moved = self.cycle_object_snap_back();

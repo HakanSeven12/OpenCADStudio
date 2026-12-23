@@ -45,6 +45,10 @@ pub struct GlyphRef {
 #[derive(Default)]
 pub struct SharedWireRuns {
     runs: Vec<Arc<Vec<WireModel>>>,
+    /// How many leading slots are the wires of the first run in their own
+    /// order. They have no entry in `slots`, which holds the slots after
+    /// them: a whole set with a few wires added is not listed wire by wire.
+    head: u32,
     slots: Vec<(u32, u32)>,
     run_lookup: rustc_hash::FxHashMap<usize, u32>,
 }
@@ -55,6 +59,7 @@ impl SharedWireRuns {
     pub fn with_capacity(capacity: usize) -> Self {
         Self {
             runs: Vec::new(),
+            head: 0,
             slots: Vec::with_capacity(capacity),
             run_lookup: Default::default(),
         }
@@ -63,6 +68,33 @@ impl SharedWireRuns {
     pub fn from_parts(runs: Vec<Arc<Vec<WireModel>>>, slots: Vec<(u32, u32)>) -> Self {
         Self {
             runs,
+            head: 0,
+            slots,
+            run_lookup: Default::default(),
+        }
+    }
+
+    /// Every wire of `head` at its own index, then every wire of `tail`.
+    pub fn joined(head: Arc<Vec<WireModel>>, tail: Arc<Vec<WireModel>>) -> Self {
+        Self {
+            head: head.len() as u32,
+            slots: (0..tail.len() as u32).map(|index| (1, index)).collect(),
+            runs: vec![head, tail],
+            run_lookup: Default::default(),
+        }
+    }
+
+    /// These slots, then every wire of `tail`.
+    pub fn followed_by(&self, tail: Arc<Vec<WireModel>>) -> Self {
+        let mut runs = self.runs.clone();
+        let run = runs.len() as u32;
+        let mut slots = Vec::with_capacity(self.slots.len() + tail.len());
+        slots.extend_from_slice(&self.slots);
+        slots.extend((0..tail.len() as u32).map(|index| (run, index)));
+        runs.push(tail);
+        Self {
+            runs,
+            head: self.head,
             slots,
             run_lookup: Default::default(),
         }
@@ -104,11 +136,14 @@ impl SharedWireRuns {
     }
 
     pub fn len(&self) -> usize {
-        self.slots.len()
+        self.head as usize + self.slots.len()
     }
 
     pub fn slot_ref(&self, slot: u32) -> Option<(u32, u32)> {
-        self.slots.get(slot as usize).copied()
+        match slot.checked_sub(self.head) {
+            None => Some((0, slot)),
+            Some(slot) => self.slots.get(slot as usize).copied(),
+        }
     }
 
     pub fn runs(&self) -> &[Arc<Vec<WireModel>>] {
@@ -116,16 +151,11 @@ impl SharedWireRuns {
     }
 
     pub fn has_any_stub(&self) -> bool {
-        self.slots.iter().any(|&(run_id, idx)| {
-            self.runs
-                .get(run_id as usize)
-                .and_then(|run| run.get(idx as usize))
-                .is_some_and(|wire| wire.stub().is_some())
-        })
+        (0..self.len() as u32).any(|slot| self.get(slot).is_some_and(|wire| wire.stub().is_some()))
     }
 
     pub fn get(&self, slot: u32) -> Option<&WireModel> {
-        let &(run_id, index) = self.slots.get(slot as usize)?;
+        let (run_id, index) = self.slot_ref(slot)?;
         self.runs.get(run_id as usize)?.get(index as usize)
     }
 }

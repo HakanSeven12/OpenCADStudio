@@ -855,6 +855,9 @@ pub(super) struct OpenCADStudio {
     /// applies a follow-up result must not clear or drain the report its
     /// caller is still filling.
     result_depth: u32,
+    /// How many command lines that answer their own prompts, or belong to a script, are being
+    /// run. What such a line starts must be done when the next answer comes.
+    pub(in crate::app) fed_lines: u32,
     /// Rejection message recorded when a script-restricted command chain fails mid-line.
     pub(in crate::app) script_command_rejected: Option<String>,
     /// The schema the next STEPOUT writes (`STEPOUT AP203|AP214|AP242`).
@@ -1498,6 +1501,8 @@ pub(crate) struct FileJobs {
     /// Solids whose meshes are being built after their drawing opened.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) deferred_meshes: Vec<deferred_meshes::DeferredMeshFeed>,
+    /// Drawing views being worked out off the UI thread.
+    pub(super) drawing_views: Vec<drawing_views::ViewJob>,
 }
 
 
@@ -3365,6 +3370,7 @@ impl OpenCADStudio {
                 pending_image_reads: 0,
                 #[cfg(not(target_arch = "wasm32"))]
                 deferred_meshes: Vec::new(),
+                drawing_views: Vec::new(),
             }),
             theme: ThemeState {
                 default_bg_color: None,
@@ -4037,6 +4043,7 @@ impl OpenCADStudio {
             interface_settings: Default::default(),
             spell: None,
             result_depth: 0,
+            fed_lines: 0,
             script_command_rejected: None,
             step_schema: crate::io::step::Schema::Ap214,
             property_target_override: None,

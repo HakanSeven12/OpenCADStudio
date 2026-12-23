@@ -617,6 +617,7 @@ impl OpenCADStudio {
     fn dispatch_command_inner(&mut self, cmd: &str, allow_suggest: bool) -> Task<Message> {
         #[cfg(not(target_arch = "wasm32"))]
         self.finish_deferred_meshes_before(cmd);
+        self.finish_drawing_views_before(cmd);
         self.try_dispatch_command(cmd, allow_suggest)
             .unwrap_or_else(|| {
                 self.command_line
@@ -1234,6 +1235,16 @@ impl OpenCADStudio {
             Task::none()
         }
     }
+}
+
+/// The command a line starts, in capitals and without its prefixes (`_`, `.`, `-`, `+`).
+pub(in crate::app) fn command_word(line: &str) -> String {
+    line.trim()
+        .trim_start_matches(['_', '.', '-', '+'])
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase()
 }
 
 /// Commands that toggle a drafting aid and nothing else.

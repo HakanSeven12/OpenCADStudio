@@ -11,8 +11,8 @@ impl OpenCADStudio {
         }
         let task = self.on_layout_switch_inner(name, false, true);
         // Drawing views follow the model when their layout opens (VIEWUPDATEAUTO).
-        self.auto_update_drawing_views();
-        task
+        let update = self.auto_update_drawing_views();
+        Task::batch([task, update])
     }
 
     /// Automation activation changes only view state. Interactive first-open

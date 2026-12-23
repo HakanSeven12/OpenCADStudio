@@ -474,6 +474,14 @@ mod tests {
     }
 
     #[test]
+    fn a_cancelled_projection_ends_with_an_error() {
+        let front = ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]);
+        let part = [block_with_hole()];
+        assert!(projected_view_cancellable(&part, front.0, front.1, front.2, &|| true).is_err());
+        assert!(projected_view_cancellable(&part, front.0, front.1, front.2, &|| false).is_ok());
+    }
+
+    #[test]
     fn hidden_lines_are_the_same_on_one_thread_and_on_many() {
         use solidcore_ops::hlr;
         use solidcore_record::Vec3;
@@ -846,16 +854,22 @@ impl solidcore_ops::hlr::Workers for HlrWorkers {
 /// hidden pieces, drawn flat on screen axes `x` and `y` (z = 0). A hidden piece that lies on a
 /// visible one is left out (hidden lines never show through visible ones).
 pub fn projected_view(breps: &[Brep], x: [f64; 3], y: [f64; 3], sight: [f64; 3]) -> Result<ProjectedView, String> {
+    projected_view_cancellable(breps, x, y, sight, &|| false)
+}
+
+/// [`projected_view`], polling `cancel` while it works; when that returns true the call ends
+/// with an error.
+pub fn projected_view_cancellable(breps: &[Brep], x: [f64; 3], y: [f64; 3], sight: [f64; 3], cancel: &(dyn Fn() -> bool + Sync)) -> Result<ProjectedView, String> {
     use solidcore_ops::hlr;
     use solidcore_record::{Seg2, Vec3};
     let v = |a: [f64; 3]| Vec3 { x: a[0], y: a[1], z: a[2] };
     let opts = hlr::Options::default();
-    let defs = breps.iter().map(|brep| hlr::prepare(brep, &opts)).collect::<Result<Vec<_>, _>>().map_err(|e| format!("{e:?}"))?;
+    let defs = breps.iter().map(|brep| hlr::prepare_cancellable(brep, &opts, cancel)).collect::<Result<Vec<_>, _>>().map_err(|e| format!("{e:?}"))?;
     let scene: Vec<hlr::Placement> = (0..defs.len())
         .map(|body| hlr::Placement { body, rotation: [v([1.0, 0.0, 0.0]), v([0.0, 1.0, 0.0]), v([0.0, 0.0, 1.0])], translation: v([0.0; 3]) })
         .collect();
     let view = hlr::View { x: v(x), y: v(y), d: v(sight) };
-    let drawing = hlr::hidden_lines_on(&defs, &scene, &view, &opts, &|| false, &HlrWorkers).map_err(|e| format!("{e:?}"))?;
+    let drawing = hlr::hidden_lines_on(&defs, &scene, &view, &opts, cancel, &HlrWorkers).map_err(|e| format!("{e:?}"))?;
     let flat = |p: solidcore_record::Vec2| [p.x, p.y, 0.0];
     let ends = |n: usize| [vec![0.0; n + 1], vec![1.0; n + 1]].concat();
     let mut out = ProjectedView::default();

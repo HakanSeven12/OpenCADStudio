@@ -4059,6 +4059,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "VIEWSECTION: {}." => Some(("model", "dv-viewsection")),
         "VIEWUPDATE: {} view(s) brought up to date with the model." => Some(("model", "dv-viewupdate-view-s-brought-up-date")),
         "VIEWUPDATE: {}." => Some(("model", "dv-viewupdate")),
+        "{}  Drawing the view in the background (Esc cancels)" => Some(("model", "dv-drawing-view-background-esc-cancels")),
+        "the view could not be worked out" => Some(("model", "dv-view-could-not-be-worked-out")),
         "{}: work in paper space: double-click outside the viewports (PSPACE) and run {} again." => Some(("model", "dv-work-paper-space-double-click-outside")),
         "{}: there are no 3D solids in model space." => Some(("model", "dv-there-are-no-3d-solids-model")),
         "{}: the drawing has no layout." => Some(("model", "dv-drawing-has-no-layout")),

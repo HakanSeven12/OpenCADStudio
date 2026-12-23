@@ -1552,7 +1552,7 @@ impl OpenCADStudio {
             BackgroundMsg::JobsPulse => {
                 #[cfg(not(target_arch = "wasm32"))]
                 self.pump_deferred_meshes();
-                Task::none()
+                self.pump_drawing_views()
             }
             BackgroundMsg::BackgroundTaskFailed { context, detail } => {
                 self.command_line

@@ -99,6 +99,8 @@ pub(crate) mod commands;
 pub use commands::ModelImportBenchHarness;
 #[cfg(test)]
 mod dim_constraint_value_tests;
+#[cfg(test)]
+mod region_profile_tests;
 mod dim_variables;
 pub(crate) mod dim_viewport;
 #[cfg(test)]

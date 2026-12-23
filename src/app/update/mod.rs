@@ -1826,6 +1826,12 @@ impl OpenCADStudio {
             self.otrack.otrack_cross = None;
             self.otrack.otrack_kind = None;
         }
+        // The hovered-centre cue belongs to the point prompt that found it:
+        // kept past it, it came back at the next command's first prompt, in
+        // whichever drawing, until the cursor passed near it (#5641).
+        if self.tabs[i].active_cmd.is_none() && self.tabs[i].active_grip.is_none() {
+            self.snapper.centre_cue = None;
+        }
         if let Some((started, tab_id, before)) = perf_edit_before {
             if let Some(tab) = self.tabs.iter().find(|tab| tab.id == tab_id) {
                 if tab.scene.epochs.geometry_epoch != before {

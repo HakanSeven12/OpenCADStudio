@@ -1662,6 +1662,7 @@ impl Snapper {
         self.dwell_since = None;
         self.dwell_acquired = false;
         self.dwell_observations = 0;
+        self.centre_cue = None;
     }
 
     /// Parallel snap acquisition. When the Parallel object snap is on, hovering

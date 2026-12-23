@@ -590,6 +590,28 @@ pub fn engine_tin_of(tin: &TinSurface) -> ocs_tin::Tin {
     }
 }
 
+/// The surface `handle` made ready to be cut, kept while its record is the
+/// same: every corridor that stops at it cuts it at each section.
+pub(super) fn surface_cutter(document: &document::Document, handle: document::Handle) -> Option<std::sync::Arc<ocs_tin::cut::TriangleCut>> {
+    let data = arch_of(document, handle.value(), CivilKind::TinSurface).or_else(|| arch_of(document, handle.value(), CivilKind::GridSurface))?;
+    cached(data, 0xC07u64 << 48, |d| Some(Some(std::sync::Arc::new(engine_tin_of(&surface_tin(d)?).cutter().ok()?))))
+}
+
+/// A corridor's definition and whether its record holds built sections,
+/// kept while the record is the same: a built one takes over a second to
+/// read.
+pub(super) fn corridor_read(data: &ArchEntityData) -> (Option<std::sync::Arc<document::classes::civil::CorridorDefinition>>, bool) {
+    cached(data, 0xC0Du64 << 48, |d| {
+        let (definition, sections) = (|| d.corridor_definition(), || d.corridor_sections().is_empty());
+        // Each reads the whole record.
+        #[cfg(not(target_arch = "wasm32"))]
+        let (definition, empty) = rayon::join(definition, sections);
+        #[cfg(target_arch = "wasm32")]
+        let (definition, empty) = (definition(), sections());
+        Some((definition.map(std::sync::Arc::new), !empty))
+    })
+}
+
 /// The drawn triangles of surface `handle` with a plan area, as the
 /// engine's overlays take a source. Refused when it is no surface or has
 /// no such triangle.

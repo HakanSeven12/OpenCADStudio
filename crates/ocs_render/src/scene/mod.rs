@@ -54,6 +54,7 @@ pub mod render_graph;
 pub mod clip_boundary;
 pub mod section_cull;
 pub mod sub_select;
+pub mod civil_follow;
 pub mod composite_surface;
 pub mod surface_explorer;
 pub mod surface_intersect;
@@ -3767,6 +3768,8 @@ pub struct Scene {
     pub annotation_edits: AnnotationEdits,
     /// What this session knows of its composite surfaces' rebuilds.
     pub composite_rebuilds: composite_surface::CompositeRebuilds,
+    /// Corridors and profile views, by what they are made from.
+    pub civil_follow: civil_follow::CivilFollow,
     /// The block editor, BEDIT (`BlockEdit`).
     pub block_edit: BlockEdit,
     /// The tables being edited (`TableEdit`).
@@ -5466,6 +5469,7 @@ impl Scene {
             layout_setup: LayoutSetup::new(),
             annotation_edits: AnnotationEdits::new(),
             composite_rebuilds: Default::default(),
+            civil_follow: Default::default(),
             block_edit: BlockEdit::new(),
             table_edit: TableEdit::new(),
             raster_refresh: RasterRefresh::new(),

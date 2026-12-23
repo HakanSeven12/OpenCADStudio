@@ -112,6 +112,8 @@ Select a surface and open [`PROPERTIES`](PROPERTIES-Command):
 | [`CREATESURFACEPROFILE`](CREATESURFACEPROFILE-Command) | Creates a profile sampled from a surface. |
 | [`CREATEOFFSETPROFILE`](CREATEOFFSETPROFILE-Command) | Creates a profile for an offset alignment. |
 | [`CREATEPROFILEVIEW`](CREATEPROFILEVIEW-Command) | Creates a profile view of an alignment. |
+| [`EDITPROFILEGEOMETRY`](EDITPROFILEGEOMETRY-Command) | Moves a PVI of a profile in its profile view. |
+| [`EDITALIGNMENTGEOMETRY`](EDITALIGNMENTGEOMETRY-Command) | Moves a PI of an alignment. |
 | [`EDITFEATURELINE`](EDITFEATURELINE-Command) | Inserts, sets or deletes feature line points. |
 | [`CREATEASSEMBLY`](CREATEASSEMBLY-Command) | Creates a road assembly. |
 | [`CREATECORRIDOR`](CREATECORRIDOR-Command) | Creates a corridor along an alignment with an assembly. |

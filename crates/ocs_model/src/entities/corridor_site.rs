@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 
 use document::classes::civil::{CorridorRegion, TargetKind};
 use document::{Document, EntityType, Handle};
@@ -14,7 +15,7 @@ use ocs_tin::Vector2;
 pub(super) struct Ground<'a> {
     document: &'a Document,
     lines: HashMap<u64, Option<Vec<Piece>>>,
-    surfaces: HashMap<u64, Option<TriangleCut>>,
+    surfaces: HashMap<u64, Option<Arc<TriangleCut>>>,
 }
 
 enum Piece {
@@ -75,7 +76,7 @@ impl<'a> Ground<'a> {
 
     /// Reads the surface `handle`; whether it is one.
     pub fn surface(&mut self, handle: u64) -> bool {
-        let read = || super::civil::engine_tin(self.document, Handle::new(handle))?.cutter().ok();
+        let read = || super::civil::surface_cutter(self.document, Handle::new(handle));
         self.surfaces.entry(handle).or_insert_with(read).is_some()
     }
 }

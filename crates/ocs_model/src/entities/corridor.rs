@@ -12,7 +12,7 @@
 
 use std::hash::{Hash, Hasher};
 use std::num::NonZeroUsize;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use document::classes::arch::ArchEntityData;
 use document::classes::civil::{
@@ -479,8 +479,8 @@ fn fitting(
 
 /// Works out the corridor `data` again from its definition.
 pub fn rebuild(document: &Document, data: &ArchEntityData) -> Result<Rebuilt, Error> {
-    let definition = data
-        .corridor_definition()
+    let definition = super::civil::corridor_read(data)
+        .0
         .ok_or_else(|| refuse("the corridor's definition cannot be read"))?;
     let mut out = Rebuilt::default();
     let mut ground = Ground::new(document);
@@ -597,18 +597,48 @@ impl Rebuilt {
     }
 }
 
-/// A rebuild kept for drawing: the objects it was worked out from, and a
-/// fingerprint of their records.
+/// What a corridor draws with its inputs in one state.
 struct Kept {
+    /// The objects it is made from, a fingerprint of their records, and
+    /// each as it was last found to match: comparing the records of large
+    /// surfaces at every drawing would take longer than drawing.
     from: Vec<u64>,
     print: u64,
-    drawn: Arc<Drawn>,
+    seen: Vec<Option<Weak<EntityType>>>,
+    /// The rebuild; `None` when the sections the drawing holds are drawn.
+    drawn: Option<Arc<Drawn>>,
 }
 
-/// Rebuilds kept at once; the least recently drawn goes first.
+impl Kept {
+    /// Whether the corridor's inputs are as they were.
+    fn holds(&mut self, document: &Document) -> bool {
+        let now = seen(document, &self.from);
+        let same = |(a, b): (&Option<Weak<EntityType>>, &Option<Weak<EntityType>>)| match (a, b) {
+            (Some(a), Some(b)) => a.ptr_eq(b),
+            (a, b) => a.is_none() && b.is_none(),
+        };
+        if self.seen.iter().zip(&now).all(same) {
+            return true;
+        }
+        let holds = fingerprint(&|h| document.get_entity(Handle::new(h)), &self.from) == Some(self.print);
+        if holds {
+            self.seen = now;
+        }
+        holds
+    }
+}
+
+/// The objects `from` as the drawing holds them. An edited one is another:
+/// the reference to the old one keeps its place from being used again.
+fn seen(document: &Document, from: &[u64]) -> Vec<Option<Weak<EntityType>>> {
+    from.iter().map(|h| document.get_entity_arc(Handle::new(*h)).map(|e| Arc::downgrade(&e))).collect()
+}
+
+/// Corridors kept at once, and states of each; the least recently drawn
+/// corridor and the oldest state go first.
 const MOST_KEPT: usize = 64;
 
-/// The rebuilds, by their corridor record's fingerprint and the
+/// What the corridors draw, by their record's fingerprint and the
 /// fingerprint of all they came from. An alignment, profile or assembly
 /// edited since no longer matches, and undoing the edit matches again.
 fn kept() -> &'static Mutex<lru::LruCache<u64, Vec<Kept>>> {
@@ -616,15 +646,20 @@ fn kept() -> &'static Mutex<lru::LruCache<u64, Vec<Kept>>> {
     KEPT.get_or_init(|| Mutex::new(lru::LruCache::new(NonZeroUsize::new(MOST_KEPT).expect("not zero"))))
 }
 
-fn fingerprint(document: &Document, handles: &[u64]) -> Option<u64> {
+/// Finds an object of the drawing by its handle.
+pub type Find<'a> = dyn Fn(u64) -> Option<&'a EntityType> + 'a;
+
+fn fingerprint(find: &Find, handles: &[u64]) -> Option<u64> {
     let mut hasher = rustc_hash::FxHasher::default();
     for h in handles {
-        match document.get_entity(Handle::new(*h))? {
-            EntityType::Extended(entity) => match &entity.data {
+        match find(*h) {
+            // One since erased: undoing that is another state.
+            None => u64::MAX.hash(&mut hasher),
+            Some(EntityType::Extended(entity)) => match &entity.data {
                 ExtendedEntityData::Arch(data) => data.raw_dwg_data.as_ref()?.hash(&mut hasher),
                 _ => return None,
             },
-            other => super::corridor_site::hash_line(other, &mut hasher)?,
+            Some(other) => super::corridor_site::hash_line(other, &mut hasher)?,
         }
     }
     Some(hasher.finish())
@@ -636,27 +671,33 @@ fn record(data: &ArchEntityData) -> Option<u64> {
     Some(hasher.finish())
 }
 
-fn inputs(document: &Document, data: &ArchEntityData) -> Vec<u64> {
+/// The objects the corridor `data` is made from: its alignments, profiles,
+/// assemblies with their subassemblies, and targets.
+pub fn inputs<'a>(find: &Find<'a>, data: &ArchEntityData) -> Vec<u64> {
     let mut out = Vec::new();
-    for b in data.corridor_definition().into_iter().flat_map(|d| d.baselines) {
+    for b in super::civil::corridor_read(data).0.iter().flat_map(|d| &d.baselines) {
         out.extend([b.alignment, b.profile]);
-        for region in b.regions {
+        for region in &b.regions {
             out.push(region.assembly);
             out.extend(region.targets.iter().flat_map(|t| &t.objects));
-            let layout = civil(document, region.assembly, CivilKind::Assembly).and_then(|a| a.assembly_layout());
+            let layout = match find(region.assembly) {
+                Some(EntityType::Extended(x)) => match &x.data {
+                    ExtendedEntityData::Arch(a) if a.civil_kind() == Some(CivilKind::Assembly) => a.assembly_layout(),
+                    _ => None,
+                },
+                _ => None,
+            };
             out.extend(layout.into_iter().flat_map(|l| l.attachments).map(|a| a.subassembly));
         }
     }
     out.sort_unstable();
     out.dedup();
-    // A target since erased is in no fingerprint.
-    out.retain(|h| document.get_entity(Handle::new(*h)).is_some());
     out
 }
 
-/// What the rebuild of the corridor `data` draws, when it was rebuilt with
-/// its alignments, profiles and assemblies as they are now.
-pub fn shown(document: &Document, data: &ArchEntityData) -> Option<Arc<Drawn>> {
+/// What is kept of the corridor `data` with its inputs as they are now:
+/// `Some(None)` when that is the drawing's own sections.
+fn state(document: &Document, data: &ArchEntityData) -> Option<Option<Arc<Drawn>>> {
     if data.civil_kind() != Some(CivilKind::Corridor) {
         return None;
     }
@@ -664,10 +705,58 @@ pub fn shown(document: &Document, data: &ArchEntityData) -> Option<Arc<Drawn>> {
     if kept.is_empty() {
         return None;
     }
-    let list = kept.get(&record(data)?)?;
-    list.iter()
-        .find(|k| fingerprint(document, &k.from) == Some(k.print))
-        .map(|k| k.drawn.clone())
+    let list = kept.get_mut(&record(data)?)?;
+    list.iter_mut().find_map(|k| k.holds(document).then(|| k.drawn.clone()))
+}
+
+/// What the rebuild of the corridor `data` draws, when it was rebuilt with
+/// its alignments, profiles and assemblies as they are now.
+pub fn shown(document: &Document, data: &ArchEntityData) -> Option<Arc<Drawn>> {
+    state(document, data).flatten()
+}
+
+/// Whether it is known what the corridor `data` draws with its inputs as
+/// they are now: a rebuild, or the drawing's own sections.
+pub fn is_settled(document: &Document, data: &ArchEntityData) -> bool {
+    state(document, data).is_some()
+}
+
+/// Notes that the corridor `data` drew the drawing's own sections while its
+/// inputs were as `find` gives them, unless what it drew then is known.
+pub fn keep_stored(find: &Find, data: &ArchEntityData) {
+    let from = inputs(find, data);
+    let (Some(key), Some(print), Ok(mut kept)) = (record(data), fingerprint(find, &from), kept().lock()) else {
+        return;
+    };
+    let list = kept.get_or_insert_mut(key, Vec::new);
+    if !list.iter().any(|k| k.print == print) {
+        // None is seen: the drawing may hold other objects by now.
+        list.push(Kept { seen: from.iter().map(|_| Some(Weak::new())).collect(), from, print, drawn: None });
+    }
+}
+
+/// Whether the record of the corridor `data` holds built sections.
+pub fn is_built(data: &ArchEntityData) -> bool {
+    super::civil::corridor_read(data).1
+}
+
+/// The name of the corridor `data`, when it has one.
+pub fn name(data: &ArchEntityData) -> Option<String> {
+    super::civil::corridor_read(data).0.map(|d| d.name.clone()).filter(|n| !n.is_empty())
+}
+
+/// Whether the corridor `data` was rebuilt since the program started, with
+/// whatever it was made from then.
+pub fn was_rebuilt(data: &ArchEntityData) -> bool {
+    let (Ok(kept), Some(key)) = (kept().lock(), record(data)) else {
+        return false;
+    };
+    kept.peek(&key).is_some_and(|list| list.iter().any(|k| k.drawn.is_some()))
+}
+
+/// Whether two corridor records define the same corridor.
+pub fn same_definition(a: &ArchEntityData, b: &ArchEntityData) -> bool {
+    super::civil::corridor_read(a).0 == super::civil::corridor_read(b).0
 }
 
 /// What [`rebuild_drawn`] did.
@@ -685,23 +774,26 @@ pub enum Outcome {
 pub fn rebuild_drawn(document: &Document, handle: Handle) -> Result<Outcome, Error> {
     let data = civil(document, handle.value(), CivilKind::Corridor).ok_or_else(|| refuse("the object is not a corridor"))?;
     let built = rebuild(document, data)?;
-    if !built.notes.is_empty() && !data.corridor_sections().is_empty() {
+    if !built.notes.is_empty() && is_built(data) {
         return Ok(Outcome::KeptBuilt { notes: built.notes });
     }
     let sections = built.section_count();
     if sections == 0 {
         return Err(refuse("the corridor has no region to build"));
     }
-    let from = inputs(document, data);
-    let prints = record(data).zip(fingerprint(document, &from));
+    let find = |h: u64| document.get_entity(Handle::new(h));
+    let from = inputs(&find, data);
+    let prints = record(data).zip(fingerprint(&find, &from));
     let (key, print) = prints.ok_or_else(|| refuse("the corridor's records cannot be read"))?;
     let drawn = Arc::new(built.drawn());
     let mut kept = kept().lock().map_err(|_poisoned| refuse("the rebuilt corridors cannot be kept"))?;
     let list = kept.get_or_insert_mut(key, Vec::new);
     list.retain(|k| k.print != print);
     if list.len() >= MOST_KEPT {
-        list.remove(0);
+        // The drawing's own sections cannot be worked out again.
+        let oldest = list.iter().position(|k| k.drawn.is_some()).unwrap_or(0);
+        list.remove(oldest);
     }
-    list.push(Kept { from, print, drawn });
+    list.push(Kept { seen: seen(document, &from), from, print, drawn: Some(drawn) });
     Ok(Outcome::Rebuilt { sections, notes: built.notes })
 }

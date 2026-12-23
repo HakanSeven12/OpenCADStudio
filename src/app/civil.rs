@@ -1116,6 +1116,80 @@ impl OpenCADStudio {
                 }
                 crate::tf!("{} feature line(s) created.", changes.len()).into_owned()
             }
+            "EDITPROFILEGEOMETRY" => {
+                let view = *req.objects[0].first().ok_or("no profile view")?;
+                let [near, to] = req.points[..] else { return Err(crate::t!("No points given.").into_owned()) };
+                let doc = &self.tabs[i].scene.session.document;
+                let unread = || crate::t!("The profile view cannot be read.").into_owned();
+                let data = arch(doc, view).ok_or_else(unread)?;
+                let frame = data.profile_view_frame().ok_or_else(unread)?;
+                let mut seen: Vec<u64> = data.decode().handles;
+                seen.sort_unstable();
+                seen.dedup();
+                let away = |p: &Vector2| {
+                    let at = frame.to_drawing(p.x, p.y);
+                    (at.x - near.x).hypot(at.y - near.y)
+                };
+                let (profile, index, from, _) = seen
+                    .into_iter()
+                    .map(Handle::new)
+                    .filter_map(|h| Some((h, arch(doc, h).filter(|a| a.dxf_name == "AECC_PROFILE")?)))
+                    .flat_map(|(h, a)| crate::entities::civil_edit::movable_pvis(a).into_iter().enumerate().map(move |(k, p)| (h, k, p)))
+                    .map(|(h, k, p)| (h, k, p, away(&p)))
+                    .min_by(|a, b| a.3.total_cmp(&b.3))
+                    .ok_or_else(|| crate::t!("The view shows no profile whose PVIs can be moved.").into_owned())?;
+                let a = arch(doc, profile).ok_or_else(unread)?;
+                let last = crate::entities::civil_edit::movable_pvis(a).len() - 1;
+                // An end keeps its station however far aside the point is.
+                let station = if index == 0 || index == last { from.x } else { frame.station_min + to.x - frame.origin.x };
+                let to = Vector2::new(
+                    req.value("station", station),
+                    req.value("elevation", frame.elevation_min + (to.y - frame.origin.y) / frame.vertical_scale),
+                );
+                let moved = crate::entities::civil_edit::with_pvi_at(a, index, to).map_err(|e| e.to_string())?;
+                // Views drawn from the picture another program saved would go on showing the old
+                // profile: they and the profile are drawn from their records from now on.
+                let views: Vec<Handle> = doc
+                    .entities()
+                    .filter(|e| e.common().graphic_data.is_some())
+                    .map(|e| e.common().handle)
+                    .filter(|h| arch(doc, *h).is_some_and(|a| a.dxf_name == "AECC_PROFILE_VIEW" && a.decode().handles.contains(&profile.value())))
+                    .collect();
+                self.push_undo_snapshot(i, name);
+                let doc = &mut self.tabs[i].scene.session.document;
+                if let Some(EntityType::Extended(x)) = doc.get_entity_mut(profile) {
+                    x.data = document::entities::ExtendedEntityData::Arch(moved);
+                }
+                for h in views.into_iter().chain([profile]) {
+                    if let Some(e) = doc.get_entity_mut(h) {
+                        e.common_mut().graphic_data = None;
+                    }
+                    changes.push((h, ChangeKind::Modified));
+                }
+                crate::tf!("PVI moved from station {} to {}, elevation {}.", format!("{:.3}", from.x), format!("{:.3}", to.x), format!("{:.3}", to.y)).into_owned()
+            }
+            "EDITALIGNMENTGEOMETRY" => {
+                let alignment = *req.objects[0].first().ok_or("no alignment")?;
+                let [near, to] = req.points[..] else { return Err(crate::t!("No points given.").into_owned()) };
+                let doc = &self.tabs[i].scene.session.document;
+                let (mut points, curves) = arch(doc, alignment)
+                    .and_then(crate::entities::civil_edit::alignment_points)
+                    .ok_or_else(|| crate::t!("The alignment is not laid out by points: its geometry is not edited here.").into_owned())?;
+                let away = |p: &Vector2| (p.x - near.x).hypot(p.y - near.y);
+                let point = points.iter_mut().min_by(|a, b| away(a).total_cmp(&away(b))).ok_or("no points")?;
+                *point = Vector2::new(to.x, to.y);
+                // Tried on a copy: a refusal leaves no undo step behind.
+                let mut tried = doc.clone();
+                c3d::create::set_alignment_elements(&mut tried, alignment, &points, &curves).map_err(refused)?;
+                self.push_undo_snapshot(i, name);
+                let doc = &mut self.tabs[i].scene.session.document;
+                c3d::create::set_alignment_elements(doc, alignment, &points, &curves).map_err(refused)?;
+                if let Some(e) = doc.get_entity_mut(alignment) {
+                    e.common_mut().graphic_data = None;
+                }
+                changes.push((alignment, ChangeKind::Modified));
+                crate::t!("PI moved.").into_owned()
+            }
             "EDITFEATURELINE" => {
                 let line = *req.objects[0].first().ok_or("no feature line")?;
                 let mut vertices = feature_line_vertices(&self.tabs[i].scene.session.document, line).ok_or_else(|| crate::t!("The feature line cannot be read.").into_owned())?;
@@ -1888,7 +1962,7 @@ impl OpenCADStudio {
         let mut lines = Vec::new();
         let mut redraw = Vec::new();
         for h in corridors {
-            let name = arch(doc, h).and_then(|a| a.corridor_definition()).map(|d| d.name).filter(|n| !n.is_empty());
+            let name = arch(doc, h).and_then(crate::entities::corridor::name);
             let name = name.unwrap_or_else(|| format!("{:X}", h.value()));
             let notes = match rebuild_drawn(doc, h) {
                 Ok(Outcome::Rebuilt { sections, notes }) => {

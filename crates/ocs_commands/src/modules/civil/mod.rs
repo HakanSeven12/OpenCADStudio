@@ -98,6 +98,8 @@ pub const COMMANDS: &[&str] = &[
     "ADDSTATIONEQUATIONS",
     "ADDSUPERELEVATION",
     "CREATEPROFILE",
+    "EDITPROFILEGEOMETRY",
+    "EDITALIGNMENTGEOMETRY",
     "CREATESURFACEPROFILE",
     // The live line where two surfaces cross (#4699).
     "SURFACEINTERSECT",
@@ -214,6 +216,11 @@ pub const FEATURE_LINE_EDITS: [&str; 2] = ["Insert", "Delete"];
 fn feature_line_edits() -> Vec<&'static str> {
     FEATURE_LINE_EDITS.to_vec()
 }
+
+const PVI_OPTIONS: &[Opt] = &[
+    Opt { label: "Station", keyword: "S", key: "station", prompt: "Specify the PVI's station:", kind: OptKind::Number },
+    Opt { label: "Elevation", keyword: "E", key: "elevation", prompt: "Specify the PVI's elevation:", kind: OptKind::Number },
+];
 
 const FEATURE_LINE_OPTIONS: &[Opt] = &[
     Opt { label: "Mode", keyword: "M", key: "mode", prompt: "Insert or set elevation points, or delete points (? to list)", kind: OptKind::Choice(feature_line_edits) },
@@ -406,6 +413,17 @@ pub fn steps(name: &str) -> Option<Vec<Step>> {
         "ADDSUPERELEVATION" => vec![
             Step::Objects { prompt: "Select an alignment with curves for the superelevation:", filter: Alignments, slot: 0 },
             Step::Accept { prompt: "Press Enter to add the superelevation or [Normal slope/Superelevation rate/Runoff length]:", options: SUPERELEVATION_OPTIONS },
+        ],
+        "EDITPROFILEGEOMETRY" => vec![
+            Step::Objects { prompt: "Select a profile view:", filter: ProfileViews, slot: 0 },
+            Step::Point { prompt: "Specify a point near the PVI to move:" },
+            Step::Point { prompt: "Specify the PVI's new place:" },
+            Step::Accept { prompt: "Press Enter to move the PVI or [Station/Elevation]:", options: PVI_OPTIONS },
+        ],
+        "EDITALIGNMENTGEOMETRY" => vec![
+            Step::Objects { prompt: "Select an alignment to edit:", filter: Alignments, slot: 0 },
+            Step::Point { prompt: "Specify a point near the PI to move:" },
+            Step::Point { prompt: "Specify the PI's new place:" },
         ],
         "EDITFEATURELINE" => vec![
             Step::Objects { prompt: "Select a feature line to edit:", filter: FeatureLines, slot: 0 },
@@ -682,6 +700,8 @@ impl CadModule for CivilModule {
                         tool("CREATESURFACEPROFILE", "Create Surface Profile", icon!("surfaceprofile")),
                         tool("CREATEOFFSETPROFILE", "Create Offset Profile", icon!("offsetprofile")),
                         tool("CREATEPROFILEVIEW", "Create Profile View", icon!("profileview")),
+                        tool("EDITPROFILEGEOMETRY", "Edit Profile Geometry", icon!("editprofile")),
+                        tool("EDITALIGNMENTGEOMETRY", "Edit Alignment Geometry", icon!("editalignment")),
                         tool("EDITFEATURELINE", "Edit Feature Line", icon!("editfeatureline")),
                         tool("CREATEASSEMBLY", "Create Assembly", icon!("assembly")),
                         tool("CREATECORRIDOR", "Create Corridor", icon!("corridor")),

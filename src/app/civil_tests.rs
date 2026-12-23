@@ -843,15 +843,11 @@ fn a_plugin_duplicates_a_civil_style_under_a_new_name() {
     assert_eq!(c3d::surface_style(&app.tabs[i].scene.session.document, a), Some(style), "the surface keeps its style");
 }
 
-/// REBUILDCORRIDOR draws a corridor nothing has built, picks every corridor when none is given,
-/// and leaves the drawing unmodified, with no undo step.
-#[test]
-fn rebuilding_a_corridor_draws_it_and_leaves_the_drawing_alone() {
+/// A road of 100 along x from 50 up to 52, a one-lane assembly and the
+/// corridor of the two, which nothing has built.
+fn road(app: &mut OpenCADStudio) -> [Handle; 3] {
     use c3d::pkt::{chain, new_part_name, parameter_side, point_delta, PktPackage, PktSide};
-    let (mut app, i) = app();
-    let rebuild = |app: &mut OpenCADStudio| run_at(i, app, "REBUILDCORRIDOR", Default::default(), &[], &[], &[]);
-    assert!(rebuild(&mut app).is_err(), "no corridor yet");
-
+    let i = app.active_tab;
     let mut strip = PktPackage::new_package("Strip", &new_part_name("Strip"));
     strip.parameters = vec![parameter_side(PktSide::Right)];
     (strip.flowchart, strip.start) = chain(vec![
@@ -865,6 +861,18 @@ fn rebuilding_a_corridor_draws_it_and_leaves_the_drawing_alone() {
     let assembly = c3d::add_assembly(doc, "Section", document::types::Vector3::new(0.0, 50.0, 0.0), None).unwrap();
     c3d::add_pkt_subassembly(doc, assembly, "Lane", &source, &strip, PktSide::Right, &[], None).unwrap();
     let corridor = c3d::add_corridor(doc, "Corridor", "Baseline", "Region", alignment, profile, assembly, None).unwrap();
+    [alignment, profile, corridor]
+}
+
+/// REBUILDCORRIDOR draws a corridor nothing has built, picks every corridor when none is given,
+/// and leaves the drawing unmodified, with no undo step.
+#[test]
+fn rebuilding_a_corridor_draws_it_and_leaves_the_drawing_alone() {
+    let (mut app, i) = app();
+    let rebuild = |app: &mut OpenCADStudio| run_at(i, app, "REBUILDCORRIDOR", Default::default(), &[], &[], &[]);
+    assert!(rebuild(&mut app).is_err(), "no corridor yet");
+
+    let [_, _, corridor] = road(&mut app);
     app.tabs[i].dirty = false;
     let undo = app.tabs[i].history.undo_stack.len();
 
@@ -876,4 +884,86 @@ fn rebuilding_a_corridor_draws_it_and_leaves_the_drawing_alone() {
     assert_eq!(draws(&app), 5 + 1, "a link per section and the edge line");
     assert!(!app.tabs[i].dirty, "nothing to save");
     assert_eq!(app.tabs[i].history.undo_stack.len(), undo, "no undo step");
+}
+
+/// The points the corridor draws, in order.
+fn corridor_points(app: &OpenCADStudio, corridor: Handle) -> Vec<[f64; 3]> {
+    let doc = &app.tabs[app.active_tab].scene.session.document;
+    let drawn = cv::decoded(arch_data(app, corridor), corridor.value(), doc).unwrap();
+    drawn.polylines.iter().flat_map(|p| p.points.iter().copied()).collect()
+}
+
+fn redo(app: &mut OpenCADStudio) {
+    let _ = app.update(crate::app::Message::History(crate::ui::messages::HistoryMsg::Redo));
+}
+
+/// Moving a PVI in the profile view and a PI in plan moves the corridor
+/// with it; each is one undo step, and undo and redo take the corridor along.
+#[test]
+fn a_corridor_follows_its_profile_and_alignment_and_one_undo_takes_both_back() {
+    let (mut app, i) = app();
+    let [alignment, profile, corridor] = road(&mut app);
+    let doc = &mut app.tabs[i].scene.session.document;
+    let view = c3d::add_profile_view(doc, alignment, "View", Vector2::new(1000.0, 500.0), None).unwrap();
+    app.tabs[i].scene.bump_geometry();
+    run_at(i, &mut app, "REBUILDCORRIDOR", Default::default(), &[], &[], &[]).unwrap();
+    let first = corridor_points(&app, corridor);
+    let high = |points: &[[f64; 3]]| points.iter().map(|p| p[2]).fold(f64::MIN, f64::max);
+    assert!((high(&first) - 52.0).abs() < 1e-6);
+    let steps = app.tabs[i].history.undo_stack.len();
+
+    // The end PVI is picked and placed in the view; its station stays.
+    let frame = arch_data(&app, view).profile_view_frame().unwrap();
+    let place = |s, z| { let p = frame.to_drawing(s, z); [p.x, p.y, 0.0] };
+    let message = run_at(i, &mut app, "EDITPROFILEGEOMETRY", [vec![view], vec![], vec![]], &[place(98.0, 52.2), place(140.0, 56.0)], &[], &[]).unwrap();
+    assert_eq!(message, "PVI moved from station 100.000 to 100.000, elevation 56.000.");
+    let raised = corridor_points(&app, corridor);
+    assert!((high(&raised) - 56.0).abs() < 1e-6, "the corridor went up with its profile");
+    undo(&mut app);
+    assert_eq!(corridor_points(&app, corridor), first);
+    assert_eq!(arch_data(&app, profile).profile_pvis()[1].point.y, 52.0);
+    assert_eq!(app.tabs[i].history.undo_stack.len(), steps, "one step");
+    redo(&mut app);
+    assert_eq!(corridor_points(&app, corridor), raised);
+    undo(&mut app);
+
+    // Exact values win over the point.
+    run_at(i, &mut app, "EDITPROFILEGEOMETRY", [vec![view], vec![], vec![]], &[place(0.0, 50.0), place(0.0, 51.0)], &[("elevation", 45.5)], &[]).unwrap();
+    assert_eq!(arch_data(&app, profile).profile_pvis()[0].point.y, 45.5);
+    undo(&mut app);
+
+    // The start of the alignment goes 30 aside.
+    run_at(i, &mut app, "EDITALIGNMENTGEOMETRY", [vec![alignment], vec![], vec![]], &[[1.0, 1.0, 0.0], [0.0, 30.0, 0.0]], &[], &[]).unwrap();
+    let turned = corridor_points(&app, corridor);
+    assert!(turned.iter().any(|p| p[0].hypot(p[1] - 30.0) < 1e-6), "the corridor starts at the new point");
+    undo(&mut app);
+    assert_eq!(corridor_points(&app, corridor), first);
+    assert_eq!(app.tabs[i].history.undo_stack.len(), steps, "one step");
+}
+
+/// A refused edit says why, and leaves neither a change nor an undo step.
+#[test]
+fn a_refused_geometry_edit_leaves_no_undo_step() {
+    let (mut app, i) = app();
+    let [alignment, _, _] = road(&mut app);
+    let steps = app.tabs[i].history.undo_stack.len();
+    let on_itself = [[0.0, 0.0, 0.0], [100.0, 0.0, 0.0]];
+    assert!(run_at(i, &mut app, "EDITALIGNMENTGEOMETRY", [vec![alignment], vec![], vec![]], &on_itself, &[], &[]).is_err());
+    app.finish_pending_history(i);
+    assert_eq!(app.tabs[i].history.undo_stack.len(), steps);
+}
+
+/// A corridor nothing has built or drawn stays as it is when its profile
+/// changes; one made by command draws at once.
+#[test]
+fn only_a_drawn_corridor_follows_and_a_new_one_is_drawn() {
+    let (mut app, i) = app();
+    let [alignment, profile, corridor] = road(&mut app);
+    app.tabs[i].scene.watch_civil_followers();
+    app.tabs[i].scene.bump_entities(&[(profile, crate::scene::ChangeKind::Modified), (alignment, crate::scene::ChangeKind::Modified)]);
+    assert_eq!(corridor_points(&app, corridor), [[0.0; 3]; 0]);
+    let assembly = civil_of(&app, "AECC_ASSEMBLY")[0];
+    run_at(i, &mut app, "CREATECORRIDOR", [vec![alignment], vec![assembly], vec![]], &[], &[], &[]).unwrap();
+    let made = civil_of(&app, "AECC_CORRIDOR").into_iter().find(|h| *h != corridor).unwrap();
+    assert!(!corridor_points(&app, made).is_empty(), "drawn as it is made");
 }

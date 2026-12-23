@@ -8140,6 +8140,7 @@ impl Scene {
 }
 
 mod grip_snap;
+pub use grip_snap::GripSnapCache;
 mod resident_wires;
 pub use resident_wires::IDLE_CPU_VIEW_BUDGET;
 

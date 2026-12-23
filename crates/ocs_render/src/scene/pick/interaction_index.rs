@@ -2485,7 +2485,6 @@ impl InteractionCandidates {
             wire_indices: Some(slots),
             ..Self::all_near(wires, area)
         }
-
     }
 
     /// Empty but explicitly indexed candidate set. Used while a large source
@@ -2815,6 +2814,17 @@ impl InteractionCandidates {
             screen_view: self.screen_view,
             ..Self::all(Arc::new(wires))
         }
+    }
+
+    /// Reapply the ordinary unindexed aperture to a locally expanded
+    /// drawing. Retain the same snap budgets as a fresh stub expansion.
+    pub(in crate::scene) fn from_grip_neighbourhood(
+        wires: Arc<Vec<WireModel>>,
+        query: [f64; 4],
+    ) -> Self {
+        let mut candidates = Self::all_near(wires, query);
+        candidates.exclude_wires(|w| holds_nothing(w) || misses_query(w, query));
+        candidates
     }
 
     /// Leave out every wire `drop` matches, with the segments, points and

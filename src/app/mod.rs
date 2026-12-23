@@ -2532,6 +2532,7 @@ pub(crate) struct GripEditing {
     /// hidden while dragging and this copy only preserves its original appearance
     /// and provides edge directions when the engaged grip is acquired for OTRACK.
     grip_reference_wires: Vec<crate::scene::model::wire_model::WireModel>,
+    grip_snap_cache: Option<Box<crate::scene::GripSnapCache>>,
     /// Drag-start snapshot of the dragged entity's SDF glyph quads. A whole-
     /// entity text move slides these each frame (translating the already-shaped
     /// glyphs) instead of re-tessellating the run every cursor move (issue #316).
@@ -3814,6 +3815,7 @@ impl OpenCADStudio {
                 grip_engage_press: None,
                 grip_point_override: None,
                 grip_reference_wires: Vec::new(),
+                grip_snap_cache: None,
                 grip_text_verts: Vec::new(),
                 grip_text_slide: false,
                 grip_rigid_translate: false,

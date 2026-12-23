@@ -1,4 +1,5 @@
 use super::*;
+use crate::scene::model::instance_model::stub_wire;
 use document::entities::{Insert, Line, Viewport};
 use document::types::Vector3;
 use glam::{DVec3, Mat4};
@@ -192,7 +193,15 @@ fn first_sheet_grip_builds_definitions_only_when_the_sheet_uses_them() {
     scene.add_entity(EntityType::Line(Line::from_coords(3., 1., 0., 4., 1., 0.)));
     scene.caches.block_defn_cache.borrow_mut().clear();
     let near = |scene: &Scene, point| {
-        scene.grip_snap_candidates_near(point, Mat4::IDENTITY, DVec3::ZERO, screen(), 8., &[])
+        scene.grip_snap_candidates_near(
+            &mut None,
+            point,
+            Mat4::IDENTITY,
+            DVec3::ZERO,
+            screen(),
+            8.,
+            &[],
+        )
     };
     let endpoint = DVec3::new(4., 1., 0.);
     assert!(has(&near(&scene, endpoint), endpoint));
@@ -206,4 +215,175 @@ fn first_sheet_grip_builds_definitions_only_when_the_sheet_uses_them() {
     let inserted = DVec3::new(8., 1., 0.);
     assert!(has(&near(&scene, inserted), inserted));
     assert!(!scene.caches.block_defn_cache.borrow().is_empty());
+}
+
+fn segment(name: &str, x: f32) -> WireModel {
+    let mut wire = WireModel::solid(
+        name.to_owned(),
+        vec![[x, -0.5, 0.0], [x, 0.5, 0.0]],
+        [1.0; 4],
+        false,
+    );
+    wire.aabb = [x, -0.5, x, 0.5];
+    wire
+}
+
+#[test]
+fn grip_snap_follows_the_cursor_across_points_stored_as_rows() {
+    use document::entities::{Line, Point};
+    use document::types::Vector3;
+    use document::EntityType;
+
+    let mut scene = Scene::new();
+    scene.add_entities(
+        (0..Scene::INTERACTION_INDEX_MIN_WIRES)
+            .map(|n| {
+                let y = 10.0 + n as f64;
+                EntityType::Line(Line::from_coords(0.0, y, 0.0, 1.0, y, 0.0))
+            })
+            .collect(),
+    );
+    let handles = [0.0, 0.5].map(|x| {
+        let mut point = Point::new();
+        point.location = Vector3::new(x, 0.0, 0.0);
+        scene.add_entity(EntityType::Point(point))
+    });
+    let source = scene.whole_hit_test_wires();
+    assert!(source.wires.len() >= Scene::INTERACTION_INDEX_MIN_WIRES);
+    assert_eq!(source.points.len(), 2);
+    let mut cache = None;
+    for (x, expected) in [0.0, 0.5].into_iter().zip(handles) {
+        let hits = scene.grip_snap_candidates_near(
+            &mut cache,
+            DVec3::new(x, 0.0, 0.0),
+            Mat4::IDENTITY,
+            DVec3::ZERO,
+            iced::Rectangle::with_size(iced::Size::new(400.0, 300.0)),
+            10.0,
+            &[],
+        );
+        // Before the wire index is ready the broad phase may return
+        // ordinary lines too. The point table already filters its rows.
+        let found_points: Vec<_> = hits
+            .iter()
+            .filter_map(|wire| Scene::handle_from_wire_name(&wire.name))
+            .filter(|handle| source.points.contains(handle))
+            .collect();
+        assert_eq!(found_points, [expected]);
+    }
+}
+
+#[test]
+fn grip_snap_reuses_the_region_but_requeries_the_aperture_and_preserves_snap_budgets() {
+    let scene = Scene::new();
+    let mut stub = stub_wire(
+        Arc::new(vec![
+            segment("1", 0.0),
+            segment("2", 0.5),
+            segment("3", 3.0),
+        ]),
+        [0.0, -0.5, 3.0, 0.5],
+        [0.0; 3],
+        0.0,
+    );
+    stub.name = "4".into();
+    let mut source = vec![stub, segment("5", 0.0)];
+    source.resize_with(Scene::INTERACTION_INDEX_MIN_WIRES, WireModel::default);
+    let source = Arc::new(source);
+    let mut cache = None;
+    let mut query = |x: f64| {
+        let mut drawing = scene.resident_grip_snap_xy(
+            &mut cache,
+            Arc::clone(&source),
+            [x - 0.08, -0.08, x + 0.08, 0.08],
+            [x - 1., -1., x + 1., 1.],
+        );
+        drawing.exclude_wires(|w| w.name.as_str() == "5");
+        assert_eq!(drawing.len(), 1);
+        // Indexed primitives would opt this unindexed drawing into a
+        // different pairwise intersection solver during the drag.
+        assert!(drawing.segments().is_none());
+        assert_eq!(drawing.iter().next().unwrap().name.as_str(), "4");
+        assert_eq!(drawing.iter().next().unwrap().point_world(0, 2.).x, x);
+        drawing.snapshot_arc().unwrap()
+    };
+    let first = query(0.);
+    assert!(Arc::ptr_eq(&first, &query(0.)));
+    assert!(Arc::ptr_eq(&first, &query(0.5)));
+    assert!(!Arc::ptr_eq(&first, &query(3.)));
+    let cached = cache.unwrap();
+    let epoch = scene.epochs.geometry_epoch;
+    let block_epoch = scene.epochs.block_epoch;
+    assert!(!cached.covers(&source, epoch + 1, block_epoch, cached.area));
+    assert!(!cached.covers(&source, epoch, block_epoch + 1, cached.area));
+    assert!(!cached.covers(&Arc::new(Vec::new()), epoch, block_epoch, cached.area));
+}
+
+#[test]
+fn switching_to_a_cold_viewport_drops_the_resident_grip_cache() {
+    let (scene, view, _) = fixture();
+    let stub = stub_wire(
+        Arc::new(vec![segment("1", 0.)]),
+        [0., -0.5, 0., 0.5],
+        [0.; 3],
+        0.,
+    );
+    let mut wires = vec![stub];
+    wires.resize_with(Scene::INTERACTION_INDEX_MIN_WIRES, WireModel::default);
+    let mut cache = None;
+    let _ = scene.resident_grip_snap_xy(
+        &mut cache,
+        Arc::new(wires),
+        [-0.1, -0.1, 0.1, 0.1],
+        [-1., -1., 1., 1.],
+    );
+    assert!(cache.as_ref().unwrap().expanded.is_some());
+    let target = DVec3::new(6000., 0., 0.);
+    let snap = |cache: &mut Option<Box<GripSnapCache>>| {
+        scene.grip_snap_candidates_near(
+            cache,
+            target,
+            Mat4::IDENTITY,
+            DVec3::ZERO,
+            screen(),
+            8.,
+            &[],
+        )
+    };
+    assert!(has(&snap(&mut cache), target));
+    assert!(cache.is_none());
+    assert!(scene.tessellation.resident_wire_sets.borrow().is_empty());
+    let _full = scene.model_wires_for_viewport_arc(view, 800.);
+    assert!(has(&snap(&mut cache), target));
+}
+
+#[test]
+fn dense_neighbourhood_rechecks_the_exact_query_without_retaining_the_expansion() {
+    let scene = Scene::new();
+    let mut leaves = vec![segment("1", 0.0)];
+    leaves.resize_with(Scene::INTERACTION_INDEX_MIN_WIRES + 1, || segment("2", 0.5));
+    let mut stub = stub_wire(Arc::new(leaves), [0., -0.5, 0.5, 0.5], [0.; 3], 0.);
+    stub.name = "4".into();
+    let mut wires = vec![stub];
+    wires.resize_with(Scene::INTERACTION_INDEX_MIN_WIRES, WireModel::default);
+    let source = Arc::new(wires);
+    let mut cache = None;
+    for x in [0.0, 0.5] {
+        let hits = scene.resident_grip_snap_xy(
+            &mut cache,
+            Arc::clone(&source),
+            [x - 0.08, -0.08, x + 0.08, 0.08],
+            [-1., -1., 1., 1.],
+        );
+        assert!(cache.as_ref().unwrap().expanded.is_none());
+        assert_eq!(
+            hits.len(),
+            if x == 0.0 {
+                1
+            } else {
+                Scene::INTERACTION_INDEX_MIN_WIRES
+            }
+        );
+        assert!(hits.iter().all(|w| w.point_world(0, 2.).x == x));
+    }
 }

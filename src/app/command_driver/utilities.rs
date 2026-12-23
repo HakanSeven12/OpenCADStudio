@@ -446,6 +446,7 @@ impl OpenCADStudio {
         }
 
         self.grip_edit.grip_reference_wires.clear();
+        self.grip_edit.grip_snap_cache = None;
         self.grip_edit.grip_text_verts.clear();
         self.grip_edit.grip_text_slide = false;
         self.grip_edit.grip_rigid_translate = false;

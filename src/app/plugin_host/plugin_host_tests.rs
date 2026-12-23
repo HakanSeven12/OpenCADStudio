@@ -827,6 +827,7 @@ fn entity_transaction_validates_before_mutation_and_undoes_as_one_step() {
     );
 }
 
+mod center_objects;
 mod xrecord;
 mod host_tables;
 

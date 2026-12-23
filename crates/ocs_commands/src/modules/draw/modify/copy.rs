@@ -512,6 +512,15 @@ impl crate::command::PointStepDetails for CopyCommand {
             _ => None,
         }
     }
+    fn takes_displacement(&self) -> bool {
+        matches!(self.step, Step::Displacement)
+    }
+    fn first_point_as_displacement(&self) -> Option<DVec3> {
+        match self.step {
+            Step::Placing(base) if self.moving_layer_copies => Some(base),
+            _ => None,
+        }
+    }
 }
 
 impl crate::command::PreviewExtras for CopyCommand {

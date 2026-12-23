@@ -756,53 +756,60 @@ impl OpenCADStudio {
             .and_then(|c| c.point_step_details().and_then(|cap| cap.pending_anchor()))
     }
 
-    /// Apply a command replacement without deleting a one-to-one entity edit.
-    /// Splits and entity-type conversions still allocate replacement identities.
-    fn replace_command_entity(
+    /// Apply a command replacement without deleting the edited object: it
+    /// lives on as its first piece of the same type, so groups, dimensions
+    /// and hatches keep their object when an edit splits it. The other pieces,
+    /// and an object of another type, are new objects.
+    pub(in crate::app) fn replace_command_entity(
         &mut self,
         tab: usize,
         handle: Handle,
         mut entities: Vec<document::EntityType>,
     ) -> Vec<Handle> {
-        let same_type = entities.len() == 1
-            && self.tabs[tab]
-                .scene
-                .session.document
-                .get_entity(handle)
-                .is_some_and(|original| {
-                    std::mem::discriminant(original) == std::mem::discriminant(&entities[0])
-                });
-        let handles = if same_type {
-            let mut entity = entities.pop().expect("one replacement");
+        let original = self.tabs[tab]
+            .scene
+            .session.document
+            .get_entity(handle)
+            .map(|original| {
+                (
+                    std::mem::discriminant(original),
+                    original.common().owner_handle,
+                )
+            });
+        let kept = original.and_then(|(kind, _)| {
+            entities
+                .iter()
+                .position(|entity| std::mem::discriminant(entity) == kind)
+        });
+        let edited = kept.map(|at| (at, entities.remove(at)));
+        let mut handles: Vec<Handle> = entities
+            .into_iter()
+            .map(|mut entity| {
+                entity.common_mut().handle = Handle::NULL;
+                if let Some((_, owner)) = original {
+                    entity.common_mut().owner_handle = owner;
+                }
+                self.tabs[tab].scene.add_entity(entity)
+            })
+            .collect();
+        if let Some((at, mut entity)) = edited {
             entity.common_mut().handle = handle;
+            handles.insert(at, handle);
+            if handles.len() > 1 {
+                // The new pieces join the hatch boundaries of the original
+                // while it is still whole.
+                self.tabs[tab].scene.split_hatch_source(handle, &handles);
+            }
             // Scene::update_entity also retains the live owning block and
             // refreshes dependent render caches without erase notifications.
-            if self.tabs[tab].scene.update_entity(entity) {
-                vec![handle]
-            } else {
-                Vec::new()
+            if !self.tabs[tab].scene.update_entity(entity) {
+                handles.remove(at);
             }
         } else {
-            let owner = self.tabs[tab]
-                .scene
-                .session.document
-                .get_entity(handle)
-                .map(|entity| entity.common().owner_handle);
-            let pieces: Vec<Handle> = entities
-                .into_iter()
-                .map(|mut entity| {
-                    entity.common_mut().handle = Handle::NULL;
-                    if let Some(owner) = owner {
-                        entity.common_mut().owner_handle = owner;
-                    }
-                    self.tabs[tab].scene.add_entity(entity)
-                })
-                .collect();
             // Hand the hatch associations over before the original goes.
-            self.tabs[tab].scene.split_hatch_source(handle, &pieces);
+            self.tabs[tab].scene.split_hatch_source(handle, &handles);
             self.tabs[tab].scene.erase_entities(&[handle]);
-            pieces
-        };
+        }
         for &updated in &handles {
             if matches!(
                 self.tabs[tab].scene.session.document.get_entity(updated),

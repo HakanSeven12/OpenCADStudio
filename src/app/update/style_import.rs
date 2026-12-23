@@ -157,7 +157,7 @@ impl OpenCADStudio {
         }
         Task::perform(
             async move {
-                rfd::AsyncFileDialog::new()
+                crate::sys::FileDialog::new()
                     .set_title(crate::t!("Select Drawing to Import Styles From").as_ref())
                     .add_filter(
                         crate::t!("Drawings and templates").as_ref(),

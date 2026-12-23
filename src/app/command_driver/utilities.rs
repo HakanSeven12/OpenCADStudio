@@ -1420,6 +1420,8 @@ impl OpenCADStudio {
         let is_escape = matches!(&input, StepInput::Escape);
         let keyed = matches!(&input, StepInput::Text(_) | StepInput::Enter);
         let typed = matches!(&input, StepInput::Text(_));
+        let displacement_target =
+            matches!(&input, StepInput::Enter).then(|| self.first_point_displacement(i)).flatten();
         let (result, panel_updates, moved_step): (Option<CmdResult>, Vec<_>, bool) = {
             let Some(cmd) = self.tabs[i].active_cmd.as_mut() else {
                 return (Task::none(), false);
@@ -1439,7 +1441,10 @@ impl OpenCADStudio {
                 StepInput::SelectionComplete(hs) => Some(cmd.selection_gathering_mut().map_or(CmdResult::Cancel, |cap| cap.on_selection_complete(hs))),
                 StepInput::Tangent(o, p) => Some(crate::command::tangent_point(&mut **cmd, o, p)),
                 StepInput::EditorClosed(c) => Some(cmd.on_editor_closed(c)),
-                StepInput::Enter => Some(cmd.on_enter()),
+                StepInput::Enter => Some(match displacement_target {
+                    Some(target) => cmd.on_point(target),
+                    None => cmd.on_enter(),
+                }),
                 StepInput::Escape => Some(cmd.on_escape()),
             };
             let updates = cmd.plugin_command_mut().map_or(Vec::new(), |c| c.take_pending_panel_updates());
@@ -1675,10 +1680,43 @@ impl OpenCADStudio {
         self.run_command_line_impl(cmd, finish, chain, true)
     }
 
+    /// `INSERT B1 40,20 …` as `-INSERT B1 40,20 …`; `BLOCK` and `TABLE 3 4 …`
+    /// the same. `TABLE INSERTROW 2` stays: it edits the selected table.
+    fn command_line_form(&self, line: &str) -> Option<String> {
+        let (verb, rest) = line.trim_start().split_once(char::is_whitespace)?;
+        let first = rest.split_whitespace().next()?;
+        let verb = self
+            .resolve_alias(verb)
+            .unwrap_or_else(|| verb.to_string())
+            .to_ascii_uppercase();
+        let dashed = match verb.trim_start_matches(['_', '.']) {
+            "INSERT" => "-INSERT",
+            "BLOCK" | "BMAKE" => "-BLOCK",
+            "TABLE" if first.parse::<u32>().is_ok() => "-TABLE",
+            _ => return None,
+        };
+        Some(format!("{dashed} {rest}"))
+    }
+
     /// `chain`: words a command that took none leaves behind start the next
     /// command, as a script line (`REGEN CIRCLE 0,0 5`) expects. Off, they stay
     /// unconsumed.
     pub(in crate::app) fn run_command_line_impl(
+        &mut self,
+        cmd: &str,
+        finish: bool,
+        chain: bool,
+        script_restricted: bool,
+    ) -> Task<Message> {
+        // A word alone is a command typed or clicked, unless a script sent it.
+        let fed = u32::from(!finish || script_restricted || quoted_words(cmd).len() > 1);
+        self.fed_lines += fed;
+        let task = self.run_command_line_words(cmd, finish, chain, script_restricted);
+        self.fed_lines -= fed;
+        task
+    }
+
+    fn run_command_line_words(
         &mut self,
         cmd: &str,
         finish: bool,
@@ -1722,6 +1760,29 @@ impl OpenCADStudio {
                 chain,
                 script_restricted,
             );
+        }
+        // The bare verb opens a palette or window, which takes no words: with
+        // values on the line the command line form answers them.
+        if starts {
+            if let Some(line) = self.command_line_form(cmd) {
+                return self.run_command_line_impl(&line, finish, chain, script_restricted);
+            }
+        }
+        // Words after -WBLOCK answer its prompts, the file name first: no file
+        // dialog opens.
+        if let Some((verb, words)) = trimmed.split_once(char::is_whitespace) {
+            if starts
+                && matches!(verb.to_ascii_uppercase().as_str(), "-WBLOCK" | "-WB")
+                && !words.trim().is_empty()
+            {
+                // A script was let through above, and may not name a step.
+                return self.run_command_line_impl(
+                    &format!("_-WBLOCKFILE {words}"),
+                    finish,
+                    chain,
+                    false,
+                );
+            }
         }
         // A plugin command runs beside the window: nothing new until it ends.
         if self.plugin_run_refuses(cmd) {
@@ -1784,6 +1845,11 @@ impl OpenCADStudio {
             || tokens[0].eq_ignore_ascii_case("XREF")
             // `VIEW WINDOW <name> <x1,y1> <x2,y2>` takes its arguments in one line.
             || tokens[0].eq_ignore_ascii_case("VIEW")
+            // `UNDO 3` is three steps; the bare verb already takes one back.
+            // So does `UNDO Mark`: the word is an option, not the next command.
+            || (tokens[0].eq_ignore_ascii_case("UNDO")
+                && (tokens[1].parse::<usize>().is_ok()
+                    || crate::app::commands::is_undo_option(tokens[1])))
             // A path after OPEN / SAVEAS may hold spaces; it is one answer.
             || tokens[0].eq_ignore_ascii_case("OPEN")
             || tokens[0].eq_ignore_ascii_case("SAVEAS")
@@ -1882,12 +1948,18 @@ impl OpenCADStudio {
             // CREATECOMPOSITESURFACE takes its options and quoted names on one
             // line; a bare one opens the palette.
             || tokens[0].eq_ignore_ascii_case("CREATECOMPOSITESURFACE")
+            // EXTENDGRADE the same.
+            || tokens[0].eq_ignore_ascii_case("EXTENDGRADE")
             // SURFACEELEVATIONS the same.
             || tokens[0].eq_ignore_ascii_case("SURFACEELEVATIONS")
             // SHRINKWRAP the same.
             || tokens[0].eq_ignore_ascii_case("SHRINKWRAP")
             // SURFACEOFFSET the same.
             || tokens[0].eq_ignore_ascii_case("SURFACEOFFSET")
+            // CUTFILLMAP the same.
+            || tokens[0].eq_ignore_ascii_case("CUTFILLMAP")
+            // CHANGEELEVATION the same.
+            || tokens[0].eq_ignore_ascii_case("CHANGEELEVATION")
             // `SLICE [X|Y|Z] <value> [TOP|BOTTOM]` cuts at a world plane in
             // one line; probing the verb alone would start the interactive
             // SLICE and take X as an unknown option.
@@ -2010,8 +2082,26 @@ impl OpenCADStudio {
                 paused = true;
                 break;
             }
+            let before = self.typed_step_state(i);
             tasks.push(self.feed_active_cmd(unquote(tok)));
             consumed += 1;
+            // A refused value stops the line: the next word is no answer to
+            // this prompt, and Enter would take its default instead. A point
+            // more than the command asks for is no value and stops nothing.
+            if finish
+                && crate::app::helpers::parse_coord(unquote(tok)).is_none()
+                && before.is_some_and(|before| self.typed_step_refused(i, before))
+            {
+                self.command_line.unconsumed = tokens[consumed..].to_vec();
+                // Inside an option the first Escape only leaves the option.
+                for _ in 0..4 {
+                    if self.tabs[i].active_cmd.is_none() {
+                        break;
+                    }
+                    tasks.push(self.feed_command(StepInput::Escape));
+                }
+                return Task::batch(tasks);
+            }
             // A command that waits for a read takes the rest of the line
             // when the read ends, as after a PAUSE.
             if self.tabs[i]
@@ -2059,8 +2149,55 @@ impl OpenCADStudio {
         }
         if !paused && finish {
             tasks.push(self.feed_command(StepInput::Enter));
+            tasks.push(self.finish_line_attributes(i));
         }
         Task::batch(tasks)
+    }
+
+    /// A line that runs an insert to its end answers the block's attributes
+    /// too: the ones it gives no value for keep their default. The attribute
+    /// form that opened over the insert has nothing left to ask.
+    fn finish_line_attributes(&mut self, i: usize) -> Task<Message> {
+        let rows = |app: &Self| {
+            app.attribute_dialogs
+                .insert_attr_dialog
+                .as_ref()
+                .filter(|dialog| dialog.edit.is_none())
+                .map(|dialog| dialog.rows.len())
+        };
+        let Some(count) = rows(self) else {
+            return Task::none();
+        };
+        let mut tasks = Vec::new();
+        for _ in 0..count {
+            if self.tabs[i].active_cmd.is_none() {
+                break;
+            }
+            tasks.push(self.feed_command(StepInput::Enter));
+        }
+        if self.tabs[i].active_cmd.is_none() && rows(self).is_some() {
+            self.attribute_dialogs.insert_attr_dialog = None;
+            self.close_active_modal();
+        }
+        Task::batch(tasks)
+    }
+
+    /// What a typed value is checked against by [`Self::typed_step_refused`]:
+    /// the errors printed so far and what the step shows. `None` while objects
+    /// are selected, where a word that finds nothing does not end the step.
+    fn typed_step_state(&self, i: usize) -> Option<(u64, (String, Vec<String>))> {
+        let command = self.tabs[i].active_cmd.as_deref()?;
+        let selecting = command.needs_entity_pick()
+            || command.selection_gathering().is_some_and(|cap| cap.is_selection_gathering());
+        (!selecting)
+            .then(|| (self.command_line.error_revision, crate::command::step_signature(command)))
+    }
+
+    /// True when the value just typed was refused: an error was printed and
+    /// the command still asks the same question.
+    fn typed_step_refused(&self, i: usize, before: (u64, (String, Vec<String>))) -> bool {
+        self.command_line.error_revision != before.0
+            && self.typed_step_state(i).is_some_and(|now| now.1 == before.1)
     }
 
     /// Classify one typed token into a [`StepInput`] and route it through the
@@ -2186,6 +2323,11 @@ impl OpenCADStudio {
                 .map(|(h, _)| h)
                 .collect();
             return Some(self.feed_command(StepInput::SelectionComplete(handles)));
+        }
+        // What the step lists as an option of its own is that option: LAYMRG's
+        // N is a layer Name, not a Named set.
+        if self.step_names_own_option(i, text) {
+            return None;
         }
         if let "G" | "GROUP" = kw.as_str() {
             self.selection_ui.selection_group_pending = true;
@@ -2607,6 +2749,73 @@ impl OpenCADStudio {
         self.feed_command(StepInput::SelectionComplete(handles))
     }
 
+    /// Says that the object prompt has no use for a token, as the command
+    /// line does, and leaves the prompt open.
+    fn refuse_object_token(&mut self, i: usize) -> Task<Message> {
+        if let Some(command) = self.tabs[i].active_cmd.as_deref() {
+            let line = crate::command::point_rejection_line(command);
+            self.command_line.push_rejection(&line);
+        }
+        Task::none()
+    }
+
+    /// Whether the active step lists `token` among its own options.
+    fn step_names_option(&self, i: usize, token: &str) -> bool {
+        let word = token.trim().trim_start_matches('_');
+        self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
+            command.options().iter().any(|option| {
+                !option.keyword.is_empty()
+                    && (option.keyword.eq_ignore_ascii_case(word)
+                        || option.label.eq_ignore_ascii_case(word))
+            })
+        })
+    }
+
+    /// Like [`Self::step_names_option`], without the selection words a
+    /// "Select objects:" step lists as buttons (Window, ALL, Last, ...).
+    fn step_names_own_option(&self, i: usize, token: &str) -> bool {
+        const SELECTION: [(&str, &str); 11] = [
+            ("Window", "W"),
+            ("Crossing", "C"),
+            ("Fence", "F"),
+            ("WPolygon", "WP"),
+            ("CPolygon", "CP"),
+            ("Box", "BOX"),
+            ("All", "ALL"),
+            ("Add", "A"),
+            ("Remove", "R"),
+            ("Previous", "P"),
+            ("Last", "L"),
+        ];
+        let word = token.trim().trim_start_matches('_');
+        self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
+            command.options().iter().any(|option| {
+                !option.keyword.is_empty()
+                    && (option.keyword.eq_ignore_ascii_case(word)
+                        || option.label.eq_ignore_ascii_case(word))
+                    && !SELECTION.iter().any(|(label, keyword)| {
+                        option.keyword == *keyword && option.label == crate::t!(label).as_ref()
+                    })
+            })
+        })
+    }
+
+    /// Whether `text` is a coordinate at a prompt that takes an object, or
+    /// gathers objects, and no point: it names the object there (or a corner
+    /// of the selection window), and the step's text reader has no use for it.
+    pub(in crate::app) fn coordinate_names_object(&self, i: usize, text: &str) -> bool {
+        crate::app::helpers::parse_coord(text).is_some()
+            && self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
+                (command.needs_entity_pick()
+                    || command
+                        .selection_gathering()
+                        .is_some_and(|cap| cap.is_selection_gathering()))
+                    && command
+                        .entity_pick_options()
+                        .is_none_or(|c| c.typed_point_picks_entity() && !c.entity_pick_accepts_points())
+            })
+    }
+
     pub(in crate::app) fn typed_object_pick(&mut self, token: &str) -> Option<Task<Message>> {
         let i = self.active_tab;
         let (gathering, picks_entity, key, keep) = self.tabs[i].active_cmd.as_ref().map(|command| {
@@ -2657,21 +2866,16 @@ impl OpenCADStudio {
                 .as_ref()
                 .is_some_and(|command| command.entity_pick_options().is_some_and(|c| c.entity_pick_accepts_last()));
         if last {
-            // Highest handle among the selectable wires of the current space:
-            // the most recently created object, as the selection's Last.
-            let handle = self.tabs[i]
-                .scene
-                .whole_hit_test_wires()
-                .handles()
-                .max_by_key(|h| h.value())
+            // The object the selection's Last finds, hatches included.
+            let handle = self
+                .resolve_selection_keyword_handles(i, "L")
+                .and_then(|found| found.first().copied())
                 .unwrap_or(Handle::NULL);
             self.push_ucs_to_cmd(i);
             return Some(self.feed_command(StepInput::EntityPick(handle, glam::DVec3::ZERO)));
         }
         let wcs = self.typed_wcs(i, token)?;
-        let owner = self.tabs[i]
-            .current_parametric_scope()
-            .owner_handle(&self.tabs[i].scene.session.document);
+        let owner = self.tabs[i].edited_space();
         // A typed point off the screen finds nothing, as a click there could
         // not: the object prompt then reads it as empty space.
         // It finds what a click there would: an object within the pick box
@@ -2682,9 +2886,13 @@ impl OpenCADStudio {
             let per_px = self.tabs[i].scene.view_state.camera.borrow().ortho_size() as f64 * 2.0 / f64::from(pixels);
             f64::from(crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box)) * per_px
         });
+        let upright = self.tabs[i].ucs_xform().axes().3.z.abs() < 1.0 - 1.0e-9;
         let found = self
             .typed_point_in_view(i, wcs)
-            .then(|| entity_at_typed_point(&self.tabs[i].scene.session.document, owner, wcs, keep, tolerance))
+            .then(|| {
+                entity_at_typed_point(&self.tabs[i].scene.session.document, owner, wcs, keep, tolerance, upright)
+                    .or_else(|| dimension_at_typed_point(&self.tabs[i].scene, owner, wcs, keep, tolerance))
+            })
             .flatten();
         if gathering {
             self.point_input.last_point = Some(wcs);
@@ -2828,6 +3036,25 @@ impl OpenCADStudio {
                     }
                 }
             }
+            // What the step does not name as an option of its own is a
+            // selection word or a point on an object first, as on the command
+            // line: a step whose reader takes every word would swallow it.
+            // A step that asks for a name keeps the word: a layer may be called
+            // "B" or "All".
+            let free_text = self.tabs[i]
+                .active_cmd
+                .as_ref()
+                .is_some_and(|command| command.input_kind() == crate::command::InputKind::FreeText);
+            if !free_text && !self.step_names_option(i, token) {
+                if let Some(task) = self.try_selection_keyword(token) {
+                    return task;
+                }
+                if self.coordinate_names_object(i, token) {
+                    if let Some(task) = self.typed_object_pick(token) {
+                        return task;
+                    }
+                }
+            }
             // Option keywords take precedence over the handle reading —
             // "F"/"C"/"E" are valid hex, but during TRIM/EXTEND they are the
             // Fence/Crossing/Edge options (#336). Only an unconsumed token
@@ -2864,6 +3091,11 @@ impl OpenCADStudio {
                 if let Some(task) = self.select_typed_handle(i, handle) {
                     return task;
                 }
+                if self.tabs[i].scene.session.document.get_entity(handle).is_none() {
+                    // "A" reads as a handle too: no object has it, so it is
+                    // a word this step does not know.
+                    return self.refuse_object_token(i);
+                }
                 let pt = self.tabs[i]
                     .scene
                     .session.document
@@ -2879,7 +3111,7 @@ impl OpenCADStudio {
                     .unwrap_or(glam::Vec3::ZERO);
                 return self.feed_command(StepInput::EntityPick(handle, pt.as_dvec3()));
             }
-            return Task::none();
+            return self.refuse_object_token(i);
         }
         // Keywords, distances and points fed here (option buttons, the
         // context menu, scripts) join the Recent Input list like typed ones.
@@ -2916,23 +3148,10 @@ impl OpenCADStudio {
         if self.try_angle_override(token) {
             return Task::none();
         }
-        if let Some((coord, kind)) = crate::app::helpers::parse_coord(token) {
+        if let Some(wcs) = self.typed_coordinate_wcs(i, token, self.relative_input_base(i)) {
             // Match the GUI command line: typed coordinates are in the active
             // UCS (relative offsets are rotated by the UCS axes), so a multi-
             // token `LINE 0,0 10,10` under a rotated UCS lands correctly.
-            let ucs = self.tabs[i].active_ucs.clone().filter(|_| !kind.is_world());
-            let wcs = match (kind.is_relative(), self.relative_input_base(i)) {
-                (true, Some(base)) => {
-                    base + match &ucs {
-                        Some(u) => crate::app::helpers::ucs_rotate_vec(coord, u),
-                        None => coord,
-                    }
-                }
-                _ => match &ucs {
-                    Some(u) => crate::app::helpers::ucs_to_wcs(coord, u),
-                    None => coord,
-                },
-            };
             if !self.command_point_allowed(i, wcs) {
                 return Task::none();
             }
@@ -2942,7 +3161,7 @@ impl OpenCADStudio {
             // A relative `@d<a` carries a direction: commands with a deferred
             // TAN/PER pick resolve it from that direction, not from the
             // provisional point the host computed.
-            if kind.is_relative() {
+            if crate::app::helpers::parse_coord(token).is_some_and(|(_, kind)| kind.is_relative()) {
                 let offset = wcs - typed_base.unwrap_or(glam::DVec3::ZERO);
                 let distance = offset.length();
                 let dir = offset.normalize_or_zero();
@@ -2972,13 +3191,17 @@ impl OpenCADStudio {
                     return distance;
                 }
             }
+            // A read before this one must not answer for the step.
+            let _ = crate::entities::entry::take_last_entry_error();
             let (task, consumed) = self.feed_command_consumed(StepInput::Text(token.to_string()));
             if consumed {
                 return task;
             }
+            let step_error = crate::entities::entry::take_last_entry_error();
             if let Some(distance) = self.try_direct_distance_entry(token) {
                 return distance;
             }
+            self.refuse_typed_text(token, step_error);
             task
         }
     }

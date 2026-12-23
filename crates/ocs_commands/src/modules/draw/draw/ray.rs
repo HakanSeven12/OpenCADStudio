@@ -394,7 +394,11 @@ impl CadCommand for XLineCommand {
                     }
                     None
                 } else {
-                    Some(crate::entities::common::parse_typed_length(&key).filter(|v| *v > 0.0)?)
+                    let distance = crate::entities::common::parse_typed_length(&key)?;
+                    if distance <= 0.0 {
+                        return crate::command::refuse_value("Value must be positive and nonzero.");
+                    }
+                    Some(distance)
                 };
                 self.mode = XLineMode::OffsetPick;
             }

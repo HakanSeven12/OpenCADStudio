@@ -18,7 +18,7 @@ ribbon: Annotate tab › Tables panel
 7. Click OK, then pick the insertion point, or the two corners of the window.
 
 ## Command-line form
-`-TABLE` asks everything at the command line, which suits scripts:
+`-TABLE` asks everything at the command line, which suits scripts. `TABLE` with the number of columns on the same line (`TABLE 3 4 0,0`) is the same:
 1. It shows the current table style, cell width and cell height.
 2. `Enter number of columns or [Auto/from Style/data Link]`
 3. `Enter number of rows or [Auto]`

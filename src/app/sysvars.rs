@@ -3713,11 +3713,13 @@ fn setvar_osmode(
     match &value {
         Some(v) => v
             .parse::<i32>()
+            .ok()
+            .filter(|x| *x >= 0)
             .map(|x| {
                 h.object_snap_mode = x;
                 (format!("OSMODE = {x}"), true)
             })
-            .map_err(|_| "SETVAR: integer value required.".into()),
+            .ok_or_else(|| "SETVAR: non-negative integer required.".into()),
         None => Ok((format!("OSMODE = {}", h.object_snap_mode), false)),
     }
 }

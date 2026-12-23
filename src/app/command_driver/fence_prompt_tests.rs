@@ -617,3 +617,28 @@ fn stretch_undo_and_regen_redraw_a_hatch_without_associativity() {
     app.undo_active_tab();
     assert!((drawn_to(&app) - 100.0).abs() < 1e-3, "undo: {}", drawn_to(&app));
 }
+
+/// Without a window the canvas has no size; typed corners and paths still
+/// name the same objects.
+#[test]
+fn typed_corners_and_paths_select_without_a_canvas() {
+    let erased = |answers: &[&str]| {
+        let (mut app, inside, crossing, away) = drawing();
+        let i = app.active_tab;
+        app.tabs[i].scene.selection.borrow_mut().view.vp_size = (0.0, 0.0);
+        let _ = app.run_command_line("ERASE");
+        for answer in answers {
+            feed(&mut app, answer);
+        }
+        feed(&mut app, "");
+        assert!(app.tabs[i].active_cmd.is_none(), "ERASE must finish: {answers:?}");
+        [inside, crossing, away].map(|h| !exists(&app, h))
+    };
+    assert_eq!(erased(&["W", "2,2", "10,8"]), [true, false, false]);
+    assert_eq!(erased(&["C", "2,2", "10,8"]), [true, true, false]);
+    // Without a keyword the direction decides.
+    assert_eq!(erased(&["2,2", "10,8"]), [true, false, false]);
+    assert_eq!(erased(&["10,8", "2,2"]), [true, true, false]);
+    assert_eq!(erased(&["F", "12,2", "12,8", ""]), [false, true, false]);
+    assert_eq!(erased(&["CP", "2,2", "10,2", "10,8", "2,8", ""]), [true, true, false]);
+}

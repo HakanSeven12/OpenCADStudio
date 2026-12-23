@@ -1,7 +1,5 @@
 //! Status-bar customization and layout-list menu entries.
 
-use iced::Element;
-
 use crate::ui::message::Message;
 use crate::t;
 use crate::ui::statusbar::status_menu::Entry;
@@ -9,42 +7,79 @@ use crate::ui::statusbar::statusbar_config::{StatusBarConfig, StatusPill};
 use crate::ui::messages::LayoutMsg;
 use crate::ui::messages::StatusBarMsg;
 
-pub fn customization_entries(config: &StatusBarConfig) -> Vec<Entry<'static>> {
-    StatusPill::ALL
+/// The pill show/hide rows and the menu's width. The width is measured from
+/// the labels, so a long one (or a long translation) stays inside the frame
+/// (#5526). When the rows are taller than `max_height` they scroll inside one
+/// entry with a scrollbar, so a high UI scale on a small screen still reaches
+/// every row (#5529).
+pub fn customization_entries(
+    config: &StatusBarConfig,
+    max_height: f32,
+) -> (Vec<Entry<'static>>, f32) {
+    use crate::ui::kit::menu::{Item, Mark};
+    let items: Vec<Item> = StatusPill::ALL
         .iter()
         .map(|&pill| {
-            Entry::stay(menu_row(
+            Item::new(
                 t!(pill.label()),
-                config.is_visible(pill),
                 Message::StatusBar(StatusBarMsg::ToggleStatusPill(pill)),
-            ))
+            )
+            .mark(Mark::Check(config.is_visible(pill)))
         })
-        .collect()
+        .collect();
+    let width = crate::ui::kit::menu::width(&items);
+    fit(items, width, max_height, Entry::stay)
 }
 
-pub fn layout_entries<'a>(layouts: &[String], current: &str) -> Vec<Entry<'a>> {
-    layouts
+/// `items` as menu rows `width` wide, each made an entry by `entry`; past
+/// `max_height` they scroll inside one entry with a scrollbar, which keeps
+/// the menu open (a press on the scrollbar must not close it).
+fn fit(
+    items: Vec<crate::ui::kit::menu::Item>,
+    width: f32,
+    max_height: f32,
+    entry: fn(iced::Element<'static, Message>) -> Entry<'static>,
+) -> (Vec<Entry<'static>>, f32) {
+    use crate::ui::style::kit_metrics as km;
+    let max_height = max_height.max(6.0 * km::MENU_ITEM_H);
+    if items.len() as f32 * km::MENU_ITEM_H <= max_height {
+        let rows = items
+            .into_iter()
+            .map(|it| entry(crate::ui::kit::menu::entry(it)))
+            .collect();
+        return (rows, width);
+    }
+    let rows = iced::widget::column(items.into_iter().map(crate::ui::kit::menu::entry))
+        .width(iced::Length::Fill);
+    let list = iced::widget::scrollable(rows)
+        .direction(iced::widget::scrollable::Direction::Vertical(
+            iced::widget::scrollable::Scrollbar::new()
+                .width(km::SCROLLBAR_W)
+                .scroller_width(km::SCROLL_THUMB_W)
+                .margin(0)
+                .spacing(0),
+        ))
+        .width(iced::Length::Fill)
+        .height(iced::Length::Fixed(max_height))
+        .style(crate::ui::kit::scroll_style);
+    (vec![Entry::stay(list)], width + km::SCROLLBAR_W)
+}
+
+pub fn layout_entries(
+    layouts: &[String],
+    current: &str,
+    max_height: f32,
+) -> (Vec<Entry<'static>>, f32) {
+    let items: Vec<crate::ui::kit::menu::Item> = layouts
         .iter()
-        .map(|name| Entry::close(layout_row(name.clone(), name == current)))
-        .collect()
+        .map(|name| layout_item(name.clone(), name == current))
+        .collect();
+    let width = crate::ui::kit::menu::width(&items).max(200.0);
+    fit(items, width, max_height, Entry::close)
 }
 
 /// A layout, the current one marked: a kit menu item.
-fn layout_row<'a>(name: String, is_current: bool) -> Element<'a, Message> {
-    crate::ui::kit::menu::entry(
-        crate::ui::kit::menu::Item::new(name.clone(), Message::Layout(LayoutMsg::Switch(name)))
-            .mark(crate::ui::kit::menu::Mark::Radio(is_current)),
-    )
-}
-
-/// A status pill shown or hidden: a kit menu item with its check.
-fn menu_row(
-    label: std::borrow::Cow<'static, str>,
-    checked: bool,
-    msg: Message,
-) -> Element<'static, Message> {
-    crate::ui::kit::menu::entry(
-        crate::ui::kit::menu::Item::new(label, msg)
-            .mark(crate::ui::kit::menu::Mark::Check(checked)),
-    )
+fn layout_item(name: String, is_current: bool) -> crate::ui::kit::menu::Item {
+    crate::ui::kit::menu::Item::new(name.clone(), Message::Layout(LayoutMsg::Switch(name)))
+        .mark(crate::ui::kit::menu::Mark::Radio(is_current))
 }

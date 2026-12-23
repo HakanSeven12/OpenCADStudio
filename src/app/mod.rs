@@ -82,6 +82,8 @@ mod insert_attributes_tests;
 #[cfg(test)]
 mod insert_units_tests;
 #[cfg(test)]
+mod placed_block_tests;
+#[cfg(test)]
 mod ifccad_instance_clip_tests;
 #[cfg(test)]
 mod insunits_default_tests;
@@ -180,6 +182,7 @@ pub use crate::ui::panel_events;
 mod paste_special_tests;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod plugin_host;
+mod symbol_names;
 #[cfg(test)]
 mod named_parameters_dialog_tests;
 /// Pure panel surface store (api v29): publish/ownership/revision
@@ -421,7 +424,7 @@ pub const HOVER_DWELL_MS: u128 = 500;
 /// The smallest main window; a reported size below it is a minimized one.
 pub const MAIN_WINDOW_MIN: (f32, f32) = (480.0, 320.0);
 
-/// The object Tab, Shift+Tab or Shift+Space lit among those overlapping under
+/// The object or vertex Tab, Shift+Tab or Shift+Space lit among those under
 /// the cursor, with what tells that it is still the one there.
 #[derive(Clone, Copy)]
 struct LitCycle {
@@ -429,8 +432,20 @@ struct LitCycle {
     /// The cursor (canvas pixels) the overlapping objects were found at.
     point: Point,
     handle: document::Handle,
+    /// The vertex of `handle` that is lit; `None` for the object itself.
+    vertex: Option<CycleVertex>,
     camera_generation: u64,
     geometry_epoch: u64,
+}
+
+/// A vertex Tab, Shift+Tab and Shift+Space reach after the objects under the
+/// cursor: a grip of an object that need not be selected.
+#[derive(Clone, Copy)]
+struct CycleVertex {
+    handle: document::Handle,
+    grip_id: usize,
+    /// Where it is on screen (canvas pixels) while the view stays.
+    screen: Point,
 }
 
 struct SelectionCycle {
@@ -840,6 +855,9 @@ pub(super) struct OpenCADStudio {
     /// applies a follow-up result must not clear or drain the report its
     /// caller is still filling.
     result_depth: u32,
+    /// How many command lines that answer their own prompts, or belong to a script, are being
+    /// run. What such a line starts must be done when the next answer comes.
+    pub(in crate::app) fed_lines: u32,
     /// Rejection message recorded when a script-restricted command chain fails mid-line.
     pub(in crate::app) script_command_rejected: Option<String>,
     /// The schema the next STEPOUT writes (`STEPOUT AP203|AP214|AP242`).
@@ -1274,7 +1292,16 @@ pub(crate) struct DialogStates {
     pub(crate) surface_elevations_dialog: Option<crate::ui::window::surface_elevations::State>,
     /// The SURFACEOFFSET panel.
     pub(crate) surface_offset_dialog: Option<crate::ui::window::surface_offset::State>,
+    /// The CUTFILLMAP panel.
+    pub(crate) cutfill_map_dialog: Option<crate::ui::window::cutfill_map::State>,
+    /// The CHANGEELEVATION window.
+    pub(crate) change_elevation_dialog: Option<crate::ui::window::change_elevation::State>,
+    pub(crate) change_elevation_job: Option<crate::app::commands::change_elevation::Job>,
     conform_string_dialog: Option<crate::ui::window::conform_string::State>,
+    /// The EXTENDGRADE panel.
+    pub(crate) extend_grade_dialog: Option<crate::ui::window::extend_grade::State>,
+    /// What the EXTENDGRADE panel's preview worked out, for its section.
+    extend_grade_worked: Option<std::sync::Arc<crate::app::commands::extend_grade::Worked>>,
     conform_drainage_dialog: Option<crate::ui::window::conform_drainage::State>,
     mc_export_dialog: Option<crate::ui::window::mc_export::State>,
     conform_point_dialog: Option<crate::ui::window::conform_point::State>,
@@ -1477,6 +1504,8 @@ pub(crate) struct FileJobs {
     /// Solids whose meshes are being built after their drawing opened.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) deferred_meshes: Vec<deferred_meshes::DeferredMeshFeed>,
+    /// Drawing views being worked out off the UI thread.
+    pub(super) drawing_views: Vec<drawing_views::ViewJob>,
 }
 
 
@@ -1759,10 +1788,17 @@ pub(crate) struct StatusUi {
     /// Hide a status-menu tooltip after its root is clicked; reset when the
     /// pointer leaves the root for the opened menu.
     status_menu_tooltip_hidden: bool,
-    cycle_badge: Option<(u64, Point)>,
-    /// The overlapping objects under the badge, top first: what Tab,
-    /// Shift+Tab and Shift+Space cycle through.
+    /// The drawing tab and the cursor (canvas pixels) the steps below were
+    /// found at; `None` where there is nothing to cycle.
+    cycle_point: Option<(u64, Point)>,
+    /// The overlapping objects under the cursor, top first: what Tab,
+    /// Shift+Tab and Shift+Space cycle through. The badge shows at two.
     cycle_hits: Vec<document::Handle>,
+    /// The vertices in reach of the cursor, which the cycle goes on to after
+    /// the objects.
+    cycle_vertices: Vec<CycleVertex>,
+    /// The camera generation and geometry epoch those vertices belong to.
+    cycle_vertices_at: (u64, u64),
     /// Which status-bar pills the user has chosen to show (persisted).
     statusbar_config: crate::ui::statusbar::statusbar_config::StatusBarConfig,
     /// Frame-budget HUD (Phase 5.3): overlays the last wire re-tessellation
@@ -2282,8 +2318,8 @@ pub(crate) struct SelectionUi {
     /// gathered so far rather than subtract one thing. (#596)
     select_remove_mode: bool,
     cycle_candidates: Option<SelectionCycle>,
-    /// The object the selection cycle lit among those under the cursor: a
-    /// click there picks it.
+    /// The object or vertex the selection cycle lit among those under the
+    /// cursor: a click there picks it.
     lit_cycle: Option<LitCycle>,
     /// Drawing defaults captured by ADDSELECTED before it adopts the template
     /// object's properties, restored when the launched draw command ends so
@@ -3239,7 +3275,12 @@ impl OpenCADStudio {
                 surface_elevations_dialog: None,
                 shrink_wrap_dialog: None,
                 surface_offset_dialog: None,
+                cutfill_map_dialog: None,
+                change_elevation_dialog: None,
+                change_elevation_job: None,
                 conform_string_dialog: None,
+                extend_grade_dialog: None,
+                extend_grade_worked: None,
                 conform_drainage_dialog: None,
                 mc_export_dialog: None,
                 conform_point_dialog: None,
@@ -3334,6 +3375,7 @@ impl OpenCADStudio {
                 pending_image_reads: 0,
                 #[cfg(not(target_arch = "wasm32"))]
                 deferred_meshes: Vec::new(),
+                drawing_views: Vec::new(),
             }),
             theme: ThemeState {
                 default_bg_color: None,
@@ -3449,8 +3491,10 @@ impl OpenCADStudio {
                 isolate_popup_open: false,
                 status_menu_tooltip_hidden: false,
                 statusbar_config: crate::ui::statusbar::statusbar_config::StatusBarConfig::default(),
-                cycle_badge: None,
+                cycle_point: None,
                 cycle_hits: Vec::new(),
+                cycle_vertices: Vec::new(),
+                cycle_vertices_at: (0, 0),
                 perf_hud: false,
                 modemacro: String::new(),
             },
@@ -4004,6 +4048,7 @@ impl OpenCADStudio {
             interface_settings: Default::default(),
             spell: None,
             result_depth: 0,
+            fed_lines: 0,
             script_command_rejected: None,
             step_schema: crate::io::step::Schema::Ap214,
             property_target_override: None,

@@ -564,3 +564,85 @@ mod tests {
         }
     }
 }
+
+impl TriangleCut {
+    /// Where the plan segment `a`..`b` crosses a triangle edge, meets a
+    /// corner, or leaves and comes back to the surface: the fraction of the
+    /// way from `a` and the surface's elevation there, ascending. An end of
+    /// the segment over the surface is among them (fraction 0 or 1).
+    pub fn crossings(&self, a: Vector2, b: Vector2) -> Result<Vec<(f64, f64)>, Error> {
+        let length = (b.x - a.x).hypot(b.y - a.y);
+        let mut out: Vec<(f64, f64)> = self.cut(&[a, b])?.iter().flatten().map(|p| ((p.chainage / length).clamp(0.0, 1.0), p.position.z)).collect();
+        out.sort_by(|x, y| x.0.total_cmp(&y.0));
+        out.dedup_by(|x, y| (x.0 - y.0).abs() * length <= 1e-6);
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod crossing_tests {
+    use super::*;
+
+    /// A 2 x 2 grid of 10 m squares, each split along its rising diagonal,
+    /// near survey coordinates; with `hole` the lower left square is hidden.
+    fn grid(hole: bool) -> TriangleCut {
+        let (e, n) = (500_000.0, 6_900_000.0);
+        let vertices: Vec<Vector3> = (0..3).flat_map(|j| (0..3).map(move |i| Vector3::new(e + 10.0 * i as f64, n + 10.0 * j as f64, 100.0 + i as f64))).collect();
+        let mut triangles = Vec::new();
+        for j in 0..2 {
+            for i in 0..2 {
+                let p = j * 3 + i;
+                triangles.push([p, p + 1, p + 4]);
+                triangles.push([p, p + 4, p + 3]);
+            }
+        }
+        let mut drawn = vec![true; triangles.len()];
+        if hole {
+            drawn[0] = false;
+            drawn[1] = false;
+        }
+        TriangleCut::new(vertices, triangles, &drawn).unwrap()
+    }
+
+    fn metres(cut: &TriangleCut, a: (f64, f64), b: (f64, f64)) -> Vec<f64> {
+        let p = |q: (f64, f64)| Vector2::new(500_000.0 + q.0, 6_900_000.0 + q.1);
+        let length = (b.0 - a.0).hypot(b.1 - a.1);
+        let at = cut.crossings(p(a), p(b)).unwrap().into_iter().map(|c| (c.0 * length * 1000.0).round() / 1000.0);
+        at.filter(|d| *d > 0.0 && *d < (length * 1000.0).round() / 1000.0).collect()
+    }
+
+    #[test]
+    fn a_line_across_the_edges_has_a_crossing_at_each() {
+        // Diagonal at 3, square side at 8, diagonal at 13, leaves at 18.
+        assert_eq!(metres(&grid(false), (2.0, 5.0), (25.0, 5.0)), [3.0, 8.0, 13.0, 18.0]);
+    }
+
+    #[test]
+    fn a_corner_touched_is_one_crossing() {
+        assert_eq!(metres(&grid(false), (5.0, 15.0), (15.0, 5.0)), [7.071]);
+    }
+
+    #[test]
+    fn along_an_edge_only_the_corners_count() {
+        assert_eq!(metres(&grid(false), (-5.0, 10.0), (25.0, 10.0)), [5.0, 15.0, 25.0]);
+    }
+
+    #[test]
+    fn a_hole_and_the_outer_boundary_are_crossed_where_left_and_entered() {
+        // In from outside at 0, the hole from 0 to 10, out at 20.
+        assert_eq!(metres(&grid(true), (-5.0, 5.0), (25.0, 5.0)), [15.0, 20.0, 25.0]);
+    }
+
+    /// The surface rises 1 m every 10 m east, from 100 at its west edge.
+    #[test]
+    fn a_crossing_has_the_surface_level_and_an_end_on_the_surface_is_listed() {
+        let p = |e: f64| Vector2::new(500_000.0 + e, 6_900_005.0);
+        let found: Vec<(f64, f64)> = grid(false).crossings(p(2.0), p(12.0)).unwrap().into_iter().map(|c| ((c.0 * 1e6).round() / 1e6, (c.1 * 1e6).round() / 1e6)).collect();
+        assert_eq!(found, [(0.0, 100.2), (0.3, 100.5), (0.8, 101.0), (1.0, 101.2)]);
+    }
+
+    #[test]
+    fn off_the_surface_there_is_nothing() {
+        assert!(metres(&grid(false), (50.0, 5.0), (80.0, 5.0)).is_empty());
+    }
+}

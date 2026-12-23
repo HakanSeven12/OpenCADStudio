@@ -400,36 +400,46 @@ impl CadCommand for HelixCommand {
             }
             Step::BaseRadius => {
                 let radius = Self::parse_value(value)?;
-                if radius >= 0.0 {
-                    self.base_radius = radius;
-                    self.top_radius = radius;
-                    self.step = Step::TopRadius;
+                if radius < 0.0 {
+                    return crate::command::refuse_value("Value must be positive.");
                 }
+                self.base_radius = radius;
+                self.top_radius = radius;
+                self.step = Step::TopRadius;
                 Some(CmdResult::NeedPoint)
             }
             Step::BaseDiameter => {
                 let diameter = Self::parse_value(value)?;
-                if diameter >= 0.0 {
-                    self.base_radius = diameter * 0.5;
-                    self.top_radius = self.base_radius;
-                    self.step = Step::TopRadius;
+                if diameter < 0.0 {
+                    return crate::command::refuse_value("Value must be positive.");
                 }
+                self.base_radius = diameter * 0.5;
+                self.top_radius = self.base_radius;
+                self.step = Step::TopRadius;
                 Some(CmdResult::NeedPoint)
             }
             Step::TopRadius => {
                 let radius = Self::parse_value(value)?;
-                if radius >= 0.0 && (self.base_radius > 0.0 || radius > 0.0) {
-                    self.top_radius = radius;
-                    self.step = Step::Final;
+                if radius < 0.0 {
+                    return crate::command::refuse_value("Value must be positive.");
                 }
+                if self.base_radius <= 0.0 && radius <= 0.0 {
+                    return crate::command::refuse_value("Value must be positive and nonzero.");
+                }
+                self.top_radius = radius;
+                self.step = Step::Final;
                 Some(CmdResult::NeedPoint)
             }
             Step::TopDiameter => {
                 let diameter = Self::parse_value(value)?;
-                if diameter >= 0.0 && (self.base_radius > 0.0 || diameter > 0.0) {
-                    self.top_radius = diameter * 0.5;
-                    self.step = Step::Final;
+                if diameter < 0.0 {
+                    return crate::command::refuse_value("Value must be positive.");
                 }
+                if self.base_radius <= 0.0 && diameter <= 0.0 {
+                    return crate::command::refuse_value("Value must be positive and nonzero.");
+                }
+                self.top_radius = diameter * 0.5;
+                self.step = Step::Final;
                 Some(CmdResult::NeedPoint)
             }
             Step::Final => {
@@ -443,21 +453,23 @@ impl CadCommand for HelixCommand {
                     self.step = Step::Final;
                     return Some(CmdResult::NeedPoint);
                 }
-                if turns > EPSILON {
-                    self.turns = turns;
-                    self.requested_turn_height = None;
-                    self.constraint = HelixConstraint::Turns;
-                    self.step = Step::Final;
+                if turns <= EPSILON {
+                    return crate::command::refuse_value("Value must be positive and nonzero.");
                 }
+                self.turns = turns;
+                self.requested_turn_height = None;
+                self.constraint = HelixConstraint::Turns;
+                self.step = Step::Final;
                 Some(CmdResult::NeedPoint)
             }
             Step::TurnHeight => {
                 let turn_height = Self::parse_value(value)?;
-                if turn_height > EPSILON {
-                    self.requested_turn_height = Some(turn_height);
-                    self.constraint = HelixConstraint::TurnHeight;
-                    self.step = Step::Final;
+                if turn_height <= EPSILON {
+                    return crate::command::refuse_value("Value must be positive and nonzero.");
                 }
+                self.requested_turn_height = Some(turn_height);
+                self.constraint = HelixConstraint::TurnHeight;
+                self.step = Step::Final;
                 Some(CmdResult::NeedPoint)
             }
             Step::Twist => {

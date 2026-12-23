@@ -287,7 +287,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         let mut words = rest.split_whitespace();
         let Some(first) = words.next() else {
-            self.command_line.push_info(
+            self.command_line.push_error(
                 crate::t!(
                     "Usage: -LAYTRANS <standards> [FROM=TO …] | -LAYTRANS SAVE <file> FROM=TO … | -LAYTRANS LOAD <file> [<standards>] | -LAYTRANS LIST <standards>"
                 )
@@ -299,7 +299,7 @@ impl OpenCADStudio {
             "SAVE" => {
                 let Some(path) = words.next() else {
                     self.command_line
-                        .push_info(crate::t!("Usage: -LAYTRANS SAVE <file> FROM=TO …").as_ref());
+                        .push_error(crate::t!("Usage: -LAYTRANS SAVE <file> FROM=TO …").as_ref());
                     return Task::none();
                 };
                 let mut mappings = Vec::new();
@@ -334,7 +334,7 @@ impl OpenCADStudio {
             }
             "LOAD" => {
                 let Some(path) = words.next() else {
-                    self.command_line.push_info(
+                    self.command_line.push_error(
                         crate::t!("Usage: -LAYTRANS LOAD <file> [<standards>]").as_ref(),
                     );
                     return Task::none();
@@ -349,7 +349,7 @@ impl OpenCADStudio {
             "LIST" => {
                 let Some(path) = words.next() else {
                     self.command_line
-                        .push_info(crate::t!("Usage: -LAYTRANS LIST <standards>").as_ref());
+                        .push_error(crate::t!("Usage: -LAYTRANS LIST <standards>").as_ref());
                     return Task::none();
                 };
                 let files = LayerFiles {
@@ -1936,7 +1936,7 @@ fn start_laydel_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
     let name = cmd.trim_start_matches("LAYDEL").trim();
     if name.is_empty() {
         app.command_line
-            .push_info(crate::t!("Usage: LAYDEL <layer name>").as_ref());
+            .push_error(crate::t!("Usage: LAYDEL <layer name>").as_ref());
         return Some(Task::none());
     }
     let resolved = app.tabs[i]
@@ -1993,7 +1993,7 @@ fn start_laymrg_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
     let rest = cmd.trim_start_matches("LAYMRG").trim();
     let parts: Vec<&str> = rest.split_whitespace().collect();
     if parts.len() != 2 {
-        app.command_line.push_info(
+        app.command_line.push_error(
             crate::t!("Usage: LAYMRG <source layer> <target layer>").as_ref(),
         );
         return Some(Task::none());
@@ -2972,7 +2972,7 @@ fn start_layerstate_any_case(app: &mut OpenCADStudio, command_text: &str, i: usi
         "SAVE" | "S" => {
             if arg.is_empty() {
                 app.command_line
-                    .push_info(crate::t!("Usage: LAYERSTATE SAVE <name>").as_ref());
+                    .push_error(crate::t!("Usage: LAYERSTATE SAVE <name>").as_ref());
             } else {
                 let description = app.tabs[i]
                     .scene
@@ -2992,7 +2992,7 @@ fn start_layerstate_any_case(app: &mut OpenCADStudio, command_text: &str, i: usi
         }
         "RESTORE" | "R" => {
             if arg.is_empty() {
-                app.command_line.push_info(
+                app.command_line.push_error(
                     crate::t!("Usage: LAYERSTATE RESTORE <name> [filter]").as_ref(),
                 );
             } else if app.tabs[i].scene.session.document.layer_state(arg).is_none() {
@@ -3037,7 +3037,7 @@ fn start_layerstate_any_case(app: &mut OpenCADStudio, command_text: &str, i: usi
         "RENAME" | "REN" => {
             let new_name = tail.trim_matches('"');
             if arg.is_empty() || new_name.is_empty() {
-                app.command_line.push_info(
+                app.command_line.push_error(
                     crate::t!("Usage: LAYERSTATE RENAME <old> <new>").as_ref(),
                 );
             } else if app.tabs[i].scene.session.document.layer_state(arg).is_none() {
@@ -3073,7 +3073,7 @@ fn start_layerstate_any_case(app: &mut OpenCADStudio, command_text: &str, i: usi
         "DELETE" | "D" => {
             if arg.is_empty() {
                 app.command_line
-                    .push_info(crate::t!("Usage: LAYERSTATE DELETE <name>").as_ref());
+                    .push_error(crate::t!("Usage: LAYERSTATE DELETE <name>").as_ref());
             } else if app.tabs[i].scene.session.document.layer_state(arg).is_none() {
                 app.command_line.push_error(
                     crate::tf!("LAYERSTATE: no saved state named \"{arg}\".").as_ref(),
@@ -3089,7 +3089,7 @@ fn start_layerstate_any_case(app: &mut OpenCADStudio, command_text: &str, i: usi
         "EXPORT" | "E" => {
             let path_text = tail.trim().trim_matches('"');
             if arg.is_empty() || path_text.is_empty() {
-                app.command_line.push_info(
+                app.command_line.push_error(
                     crate::t!("Usage: LAYERSTATE EXPORT <name> <file.las>").as_ref(),
                 );
             } else {
@@ -3117,7 +3117,7 @@ fn start_layerstate_any_case(app: &mut OpenCADStudio, command_text: &str, i: usi
         "IMPORT" | "I" => {
             let path_text = arg_text.trim().trim_matches('"');
             if path_text.is_empty() {
-                app.command_line.push_info(
+                app.command_line.push_error(
                     crate::t!("Usage: LAYERSTATE IMPORT <file.las>").as_ref(),
                 );
             } else {
@@ -3133,7 +3133,7 @@ fn start_layerstate_any_case(app: &mut OpenCADStudio, command_text: &str, i: usi
             }
         }
         _ => {
-            app.command_line.push_info(
+            app.command_line.push_error(
                 crate::t!(
                     "Usage: LAYERSTATE SAVE|RESTORE|RENAME|DELETE|EXPORT|IMPORT <name> | ? (list)"
                 )

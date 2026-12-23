@@ -283,6 +283,12 @@ impl OpenCADStudio {
                 self.persist_settings_if_changed();
                 Task::none()
             }
+            OptionsMsg::CommandLineFollowActiveTabChanged(on) => {
+                self.prefs.command_line_follow_active_tab = on;
+                self.clear_command_line_drag_state();
+                self.persist_settings_if_changed();
+                Task::none()
+            }
             OptionsMsg::ClipromptLinesChanged(lines) => {
                 let lines = crate::app::settings::clamp_clipromptlines(lines);
                 self.prefs.cliprompt_lines = lines;
@@ -425,7 +431,7 @@ impl OpenCADStudio {
             #[cfg(not(target_arch = "wasm32"))]
             OptionsMsg::ChooseFolder(folder) => Task::perform(
                 async {
-                    rfd::AsyncFileDialog::new()
+                    crate::sys::FileDialog::new()
                         .pick_folder()
                         .await
                         .map(|handle| crate::sys::handle_path(&handle))

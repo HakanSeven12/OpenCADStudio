@@ -2472,6 +2472,10 @@ impl super::OpenCADStudio {
             return Task::none();
         };
         let mut spl = Spline::new();
+        if let Some(polyline) = self.tabs[i].scene.session.document.get_entity(handle) {
+            // Layer, color, linetype and the rest stay the polyline's.
+            spl.common = polyline.common().clone();
+        }
         spl.degree = 3;
         spl.control_points = curve
             .control_points()
@@ -2482,8 +2486,7 @@ impl super::OpenCADStudio {
         spl.fit_points = fit.iter().map(|q| Vector3::new(q[0], q[1], q[2])).collect();
         // flags.rational defaults to false (non-rational) — exactly what we want.
         self.push_undo_snapshot(i, "SPLINEFIT");
-        self.tabs[i].scene.erase_entities(&[handle]);
-        self.tabs[i].scene.add_entity(EntityType::Spline(spl));
+        self.replace_command_entity(i, handle, vec![EntityType::Spline(spl)]);
         self.tabs[i].dirty = true;
         self.refresh_properties();
         self.command_line

@@ -1535,6 +1535,36 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_hatchedit
 ));
 
+/// A hatch selected beforehand is used at once, as HATCHEDIT does; without
+/// one the command asks for objects.
+fn start_hatch_generate_boundary(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
+    use crate::modules::draw::draw::hatch_generate_boundary::HatchGenerateBoundaryCommand;
+    let selected = app.tabs[i].scene.selected_entities();
+    let has_hatch = selected
+        .iter()
+        .any(|(_, entity)| matches!(entity, document::EntityType::Hatch(_)));
+    let handles: Vec<document::Handle> = selected.into_iter().map(|(handle, _)| handle).collect();
+    let command = HatchGenerateBoundaryCommand::default();
+    if !has_hatch {
+        app.command_line.push_info(&command.prompt());
+    }
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    let task = app.finish_dispatch(command_text);
+    if !has_hatch {
+        return Some(task);
+    }
+    Some(app.feed_command(crate::command::StepInput::SelectionComplete(handles)))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["HATCHGENERATEBOUNDARY"],
+    start_hatch_generate_boundary
+));
+
 fn start_gradient(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     use crate::modules::draw::draw::hatch::HatchCommand;
     let plane = crate::command::WorkingPlane::default();
@@ -3147,7 +3177,7 @@ fn start_section_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) ->
         .and_then(|s| crate::entities::common::parse_length(s))
     {
         Some(v) => return Some(app.solid_section(axis, v)),
-        None => app.command_line.push_info(
+        None => app.command_line.push_error(
             crate::t!(
                 "Usage: SECTION [X|Y|Z] <value>   (cross-sections the selected solid)"
             )
@@ -3228,7 +3258,7 @@ fn start_pyramid_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) ->
         let sides = nums.get(2).map(|s| *s as usize).unwrap_or(4);
         return Some(app.solid_pyramid(nums[0], nums[1], sides));
     }
-    app.command_line.push_info(
+    app.command_line.push_error(
         crate::t!("Usage: PYRAMID <radius> <height> [sides]   (default 4 sides)")
             .as_ref(),
     );
@@ -3257,7 +3287,7 @@ fn start_3dmirror_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -
         Some("Y") => 1,
         Some("Z") => 2,
         _ => {
-            app.command_line.push_info(
+            app.command_line.push_error(
                 crate::t!("Usage: 3DMIRROR [X|Y|Z]   (mirrors the selected solid across that plane)").as_ref(),
             );
             return None;
@@ -3295,7 +3325,7 @@ fn start_3drotate_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -
         .map(f64::to_degrees);
     match angle {
         Some(a) => return Some(app.solid_rotate3d(axis, a)),
-        None => app.command_line.push_info(
+        None => app.command_line.push_error(
             crate::t!("Usage: 3DROTATE [X|Y|Z] <angle>   (rotates the selected solid)")
                 .as_ref(),
         ),
@@ -3341,7 +3371,7 @@ fn start_slice_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> O
                 + glam::DVec3::from_array(normal) * if keep_low { -1.0 } else { 1.0 };
             return Some(app.slice_selected(plane, Some(side)));
         }
-        None => app.command_line.push_info(
+        None => app.command_line.push_error(
             crate::t!(
                 "Usage: SLICE [X|Y|Z] <value> [TOP|BOTTOM]   (cuts the selected solid)"
             )
@@ -4893,7 +4923,7 @@ fn start_3dalign_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) ->
         ];
         return Some(app.solid_align3d(src, dst));
     }
-    app.command_line.push_info(
+    app.command_line.push_error(
         crate::t!("Usage: 3DALIGN <sx1 sy1 sz1 … sx3 sy3 sz3  dx1 dy1 dz1 … dx3 dy3 dz3>  (18 numbers: 3 source then 3 destination points)").as_ref(),
     );
     Some(app.finish_dispatch(command_text))

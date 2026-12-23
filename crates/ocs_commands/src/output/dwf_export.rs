@@ -635,7 +635,13 @@ fn emit_wire(stream: &mut Stream, wire: &WireModel, context: &Context) {
         // A circle or arc is drawn along its curve, not along the screen's
         // chords.
         let mut run: Vec<[f64; 2]> = Vec::new();
+        let mut last = None;
         for span in spans {
+            // A polyline's pieces each start a run of their own.
+            if last.is_some_and(|end| end != span[0]) {
+                runs.push(std::mem::take(&mut run));
+            }
+            last = Some(span[3]);
             let [p0, c1, c2, p3] = span.map(|p| context.place(p.x, p.y));
             if run.is_empty() {
                 run.push(p0);

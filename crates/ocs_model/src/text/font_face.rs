@@ -303,6 +303,39 @@ impl Face {
         }
     }
 
+    /// Whether this face draws `text` itself, glyph by glyph from left to
+    /// right: an SHX text font that holds every character of a script that
+    /// would need shaping. Persian and Arabic SHX fonts keep their letter
+    /// forms at the drawing's code-page positions, and such text is drawn as
+    /// stored, never shaped or read right to left (#5492).
+    pub fn draws_unshaped(&self, text: &str) -> bool {
+        match self {
+            Face::Shx {
+                path, code_page, ..
+            } => text
+                .chars()
+                .filter(|&ch| {
+                    let mut buf = [0u8; 4];
+                    crate::text::web_font::requires_shaping(ch.encode_utf8(&mut buf))
+                        || ttf_glyph::is_rtl_char(ch)
+                })
+                .all(|ch| shx::font_char_glyph(path, ch, code_page).is_some()),
+            Face::WithBig { primary, .. } => primary.draws_unshaped(text),
+            Face::Lff(_) | Face::Ttf { .. } => false,
+        }
+    }
+
+    /// The TrueType family a run of `text` is shaped with: this face's own
+    /// when it is a TrueType face, the primary script's face when `text`
+    /// holds a script that needs shaping and this face does not draw it
+    /// itself ([`draws_unshaped`](Self::draws_unshaped)), else `None`.
+    pub fn shaping_family(&self, text: &str) -> Option<&str> {
+        self.ttf_family().or_else(|| {
+            (crate::text::web_font::requires_shaping(text) && !self.draws_unshaped(text))
+                .then(|| crate::text::web_font::primary_script().family())
+        })
+    }
+
     /// The system family name when this is a TrueType face, else `None`. Lets
     /// the tessellator shape TTF runs while keeping the per-glyph stroke path
     /// for LFF.

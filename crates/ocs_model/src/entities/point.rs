@@ -183,6 +183,9 @@ pub fn relative_marker_spec(
     entity: &EntityType,
     document: &document::Document,
 ) -> Option<PointMarker> {
+    if let EntityType::Polyline3D(p) = entity {
+        return screen_marker(p);
+    }
     let EntityType::Point(pt) = entity else {
         return None;
     };
@@ -203,6 +206,29 @@ fn marker_spec(pt: &Point, size: f64) -> PointMarker {
         axis_y: glam::DVec3::from_array(plane.y_axis),
         viewport_percent: if size == 0.0 { 5.0 } else { -size as f32 },
     }
+}
+
+/// XDATA application of a 3D polyline drawn as a marker at a screen size:
+/// its one real is the size across, in percent of the viewport's height;
+/// its vertices stand one unit across around the marker's point.
+pub const SCREEN_MARKER_APP: &str = "OCS_SCREEN_MARKER";
+
+fn screen_marker(p: &document::entities::Polyline3D) -> Option<PointMarker> {
+    let percent = p.common.extended_data.records().iter().find(|r| r.application_name == SCREEN_MARKER_APP)?.values.iter().find_map(|v| match v {
+        document::xdata::XDataValue::Real(r) => Some(*r),
+        _ => None,
+    })?;
+    let (lo, hi) = p.vertices.iter().fold((glam::DVec3::splat(f64::INFINITY), glam::DVec3::splat(f64::NEG_INFINITY)), |(lo, hi), v| {
+        let q = glam::DVec3::new(v.position.x, v.position.y, v.position.z);
+        (lo.min(q), hi.max(q))
+    });
+    lo.is_finite().then(|| PointMarker {
+        origin: (lo + hi) * 0.5,
+        normal: glam::DVec3::Z,
+        axis_x: glam::DVec3::X,
+        axis_y: glam::DVec3::Y,
+        viewport_percent: percent as f32,
+    })
 }
 
 fn point_normal(pt: &Point) -> glam::DVec3 {

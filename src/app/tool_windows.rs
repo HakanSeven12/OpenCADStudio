@@ -2511,7 +2511,60 @@ impl OpenCADStudio {
         if idx == self.active_tab {
             return Task::none();
         }
+        self.clear_command_line_drag_state();
         self.update(Message::Tab(crate::ui::messages::TabMsg::Switch(idx)))
+    }
+}
+
+impl OpenCADStudio {
+    /// True when the main window owns the command line overlay (either because
+    /// the option to follow detached tabs is off, or because `active_tab` is
+    /// hosted in the main window).
+    pub(crate) fn main_window_hosts_command_line(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            !self.prefs.command_line_follow_active_tab
+                || !self.is_tab_detached_idx(self.active_tab)
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            true
+        }
+    }
+
+    /// Tab index of the viewport that currently displays the command line.
+    pub(crate) fn command_line_host_tab_index(&self) -> usize {
+        if self.main_window_hosts_command_line() {
+            self.main_window_tab_index()
+        } else {
+            self.active_tab
+        }
+    }
+
+    /// Logical height of the window currently hosting the command line.
+    pub(crate) fn active_command_line_host_height(&self) -> f32 {
+        #[cfg(not(target_arch = "wasm32"))]
+        if !self.main_window_hosts_command_line() {
+            if let Some(tab) = self.tabs.get(self.active_tab) {
+                if let Some(win) = self
+                    .windows
+                    .os_windows
+                    .iter()
+                    .find(|w| w.content == Detached::Document(tab.id))
+                {
+                    return win.placement.h.max(240.0);
+                }
+            }
+        }
+        self.win_size.1
+    }
+
+    /// Cancels any in-progress command-line move or resize drag.
+    pub(crate) fn clear_command_line_drag_state(&mut self) {
+        self.command_line_ui.command_line_moving = false;
+        self.command_line_ui.command_line_width_resizing = false;
+        self.command_line_ui.command_history_resizing = false;
+        self.command_line_ui.command_history_drag_last = None;
     }
 }
 
@@ -3876,5 +3929,94 @@ pub(in crate::app) mod tests {
         if let Some(doc_win) = app.doc_window_id(tab_id) {
             unregister_document_window(doc_win);
         }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn command_line_ownership_follows_active_detached_tab_and_respects_option() {
+        use crate::ui::window::options::OptionsMsg;
+
+        let mut app = OpenCADStudio::new_for_test();
+        let main_id = iced::window::Id::unique();
+        app.windows.main_window = Some(main_id);
+        app.win_size = (1400.0, 900.0);
+
+        let _ = app.update_root(Message::Tab(TabMsg::New));
+        let first_idx = app.active_tab;
+        let first_id = app.tabs[first_idx].id;
+        let _ = app.update_root(Message::Tab(TabMsg::New));
+        let second_idx = app.active_tab;
+        let second_id = app.tabs[second_idx].id;
+
+        // Default: option is on, both tabs docked -> main window hosts command line.
+        assert!(app.prefs.command_line_follow_active_tab);
+        assert!(app.main_window_hosts_command_line());
+        assert_eq!(app.command_line_host_tab_index(), second_idx);
+        assert_eq!(app.active_command_line_host_height(), 900.0);
+
+        // Detach Tab 2 -> detached window now hosts the command line.
+        let _ = app.update_root(Message::Tab(TabMsg::Detach(second_id)));
+        assert!(!app.main_window_hosts_command_line());
+        assert_eq!(app.command_line_host_tab_index(), second_idx);
+        let doc_win = app
+            .windows
+            .os_windows
+            .iter()
+            .find(|w| w.content == Detached::Document(second_id))
+            .copied()
+            .expect("detached document OS window");
+
+        // Resizing the detached window updates active_command_line_host_height.
+        let _ = app.update_root(Message::OsWindow(OsWindowMsg::Resized(
+            doc_win.id, 1000.0, 620.0,
+        )));
+        assert_eq!(app.active_command_line_host_height(), 620.0);
+
+        // Both main and detached views render cleanly while detached tab owns the command line
+        // (both visible and collapsed via COMMANDLINEHIDE).
+        let updated_win = app
+            .windows
+            .os_windows
+            .iter()
+            .find(|w| w.id == doc_win.id)
+            .copied()
+            .unwrap();
+        let _ = app.view_main();
+        assert!(app.view_detached_document(&updated_win, second_id).is_some());
+        app.prefs.command_line_hidden = true;
+        let _ = app.view_main();
+        assert!(app.view_detached_document(&updated_win, second_id).is_some());
+        app.prefs.command_line_hidden = false;
+
+        // Turning the option off returns command-line ownership to the main window.
+        app.command_line_ui.command_line_moving = true;
+        let _ = app.update_root(Message::Options(
+            OptionsMsg::CommandLineFollowActiveTabChanged(false),
+        ));
+        assert!(!app.prefs.command_line_follow_active_tab);
+        assert!(!app.command_line_ui.command_line_moving);
+        assert!(app.main_window_hosts_command_line());
+        assert_eq!(app.command_line_host_tab_index(), first_idx);
+        assert_eq!(app.active_command_line_host_height(), 900.0);
+        let _ = app.view_main();
+        assert!(app.view_detached_document(&updated_win, second_id).is_some());
+
+        // Turning it back on moves ownership back to the active detached tab;
+        // activating Tab 1 clears any active drag and returns ownership to the main window.
+        let _ = app.update_root(Message::Options(
+            OptionsMsg::CommandLineFollowActiveTabChanged(true),
+        ));
+        assert!(!app.main_window_hosts_command_line());
+        app.command_line_ui.command_line_width_resizing = true;
+        let _ = app.update_root(Message::DocWindow(
+            first_id,
+            Box::new(Message::Viewport(ViewportMsg::LeftPress)),
+        ));
+        assert_eq!(app.tabs[app.active_tab].id, first_id);
+        assert!(!app.command_line_ui.command_line_width_resizing);
+        assert!(app.main_window_hosts_command_line());
+        assert_eq!(app.command_line_host_tab_index(), first_idx);
+
+        unregister_document_window(doc_win.id);
     }
 }

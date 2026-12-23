@@ -42,29 +42,7 @@ pub(super) fn block_nests(doc: &Document, outer: &str, target: &str, _depth: usi
     walk(doc, outer, target, &mut std::collections::HashSet::new(), 0)
 }
 
-/// A layer name AutoCAD would accept: 1-255 characters, none of `<>/\":;?*|=\``.
-pub(super) fn validated_layer_name(raw: &str) -> Result<String, String> {
-    validated_symbol_name(raw, "a layer name")
-}
-
-/// A symbol-table name AutoCAD would accept (layers, styles): 1-255 characters,
-/// none of `<>/\":;?*|=` or a backquote, and no control characters.
-pub(super) fn validated_symbol_name(raw: &str, what: &str) -> Result<String, String> {
-    let name = raw.trim();
-    if name.is_empty() {
-        return Err(format!("{what} cannot be empty"));
-    }
-    if name.chars().count() > 255 {
-        return Err(format!("{what} is limited to 255 characters"));
-    }
-    if let Some(bad) = name
-        .chars()
-        .find(|c| "<>/\\\":;?*|=`".contains(*c) || c.is_control())
-    {
-        return Err(format!("{what} cannot contain {bad:?}"));
-    }
-    Ok(name.to_owned())
-}
+pub(in crate::app) use crate::app::symbol_names::{validated_layer_name, validated_symbol_name};
 
 /// Validate the entries an XRecord create or update wants to store: each needs
 /// a group code the codec model admits (1..=369; 5 and 105 are reserved for

@@ -170,7 +170,7 @@ impl<'a> HostSession<'a> {
             }
             let version = self.app.tabs[self.tab].scene.session.document.version;
             self.app
-                .save_tab_synchronously_protected_as(self.tab, path, version, true, false)
+                .save_tab_unattended(self.tab, path, version, true)
                 .map_err(|error| error.to_string())?;
             self.publish_document_view();
             Ok(Handle::NULL)

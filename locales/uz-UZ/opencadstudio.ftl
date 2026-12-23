@@ -4938,6 +4938,10 @@ insert =
     .xref-bound = XREF: "__ocs_fmt_0__" biriktirib boğlandi (Bind).
     .xref-bound-with-unremapped-handles = XREF: "__ocs_fmt_0__" __ocs_fmt_1__ ta qayta xaritalanmagan uslub tutqiçlari bilan biriktirildi (bind çeklovlariga qarang).
     .xref-cannot-bind-nested-reference = XREF: içki '__ocs_fmt_0__' havolasini biriktirib bölmaydi. Uni asosiy çizmada biriktiring.
+    .xref-unload-session = Şu seans uçun tuşiriş
+    .xref-cannot-change-nested = İçma-iç havola '__ocs_fmt_0__' ni bu seansda özgartirib bölmaydi.
+    .xref-select-one-parent = Bitta ota-element ostidagi içma-iç çizmalarni tanlang.
+    .dxf-dropped-objects = __ocs_fmt_0__ ta __ocs_fmt_1__ obyekti
     .xref-cannot-bind = XREF: "__ocs_fmt_0__" ni biriktirib bölmadi: __ocs_fmt_1__.
     .xref-pdf-bind-unavailable = XREF: PDF biriktiriş (vektor import) uşbu versiyada mavjud emas.
     .xref-cannot-detach-nested-reference = XREF: içki '__ocs_fmt_0__' havolasini ajratib bölmaydi. Uni asosiy çizmada ajrating.
@@ -15070,3 +15074,11 @@ ui-text =
 bparameter-type =
     .base = Tayanç nuqta
     .visibility = Köriniş
+
+xlayer =
+    .pick-prompt = Tashqi havoladagi obyektni tanlang
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (ichki havola)
+    .report-nested-in = XREF = { $xref } ({ $parent } ichida)
+    .report-layer = {"  "}|  Qatlam = { $layer }
+    .not-xref = Tanlangan obyekt tashqi havolaga tegishli emas.

@@ -603,6 +603,7 @@ pub(super) fn xref_status_name(status: &crate::io::xref::XrefStatus) -> &'static
         S::Failed => "failed",
         S::NotFound => "not_found",
         S::Unloaded => "unloaded",
+        S::Deferred => "deferred",
     }
 }
 

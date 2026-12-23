@@ -4928,6 +4928,10 @@ insert =
     .xref-bound = XREF: powiązano "__ocs_fmt_0__".
     .xref-bound-with-unremapped-handles = XREF: powiązano "__ocs_fmt_0__" z __ocs_fmt_1__ nieprzypisanymi uchwytami stylu (patrz ograniczenia wiązania).
     .xref-cannot-bind-nested-reference = XREF: nie można powiązać zagnieżdżonego odwołania '__ocs_fmt_0__'. Powiąż je w rysunku nadrzędnym.
+    .xref-unload-session = Odłącz z pamięci na tę sesję
+    .xref-cannot-change-nested = Nie można zmienić zagnieżdżonego odnośnika „__ocs_fmt_0__” w tej sesji.
+    .xref-select-one-parent = Wybierz zagnieżdżone rysunki pod jednym nadrzędnym odnośnikiem.
+    .dxf-dropped-objects = Obiekty __ocs_fmt_1__: __ocs_fmt_0__
     .xref-cannot-bind = XREF: nie można powiązać "__ocs_fmt_0__": __ocs_fmt_1__.
     .xref-pdf-bind-unavailable = XREF: Powiązanie PDF (import wektorowy) nie jest dostępne w tej wersji.
     .xref-cannot-detach-nested-reference = XREF: nie można odłączyć zagnieżdżonego odwołania '__ocs_fmt_0__'. Odłącz je w rysunku nadrzędnym.
@@ -15073,3 +15077,11 @@ ui-text =
 bparameter-type =
     .base = Punkt bazowy
     .visibility = Visibility
+
+xlayer =
+    .pick-prompt = Wskaż obiekt w odnośniku zewnętrznym
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (zagnieżdżony)
+    .report-nested-in = XREF = { $xref } (zagnieżdżony w { $parent })
+    .report-layer = {"  "}|  Warstwa = { $layer }
+    .not-xref = Wskazany obiekt nie należy do odnośnika zewnętrznego.

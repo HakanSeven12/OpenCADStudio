@@ -480,24 +480,7 @@ impl CadCommand for CopyCommand {
         } else {
             vec![delta]
         };
-        let mut out: Vec<WireModel> = offsets
-            .iter()
-            .flat_map(|offset| {
-                self.wire_models
-                    .iter()
-                    .map(move |w| w.translated(offset.as_vec3()))
-            })
-            .collect();
-        out.push(WireModel::solid(
-            "rubber_band".into(),
-            vec![
-                [base.x as f32, base.y as f32, base.z as f32],
-                [pt.x as f32, pt.y as f32, pt.z as f32],
-            ],
-            WireModel::CYAN,
-            false,
-        ));
-        out
+        super::translate::translation_preview(&self.wire_models, *base, pt, &offsets)
     }
 
     fn preview_extras(&self) -> Option<&dyn crate::command::PreviewExtras> {

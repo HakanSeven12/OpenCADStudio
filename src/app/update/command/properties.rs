@@ -2898,6 +2898,101 @@ impl OpenCADStudio {
         Task::none()
     }
 
+    /// Enter in a plugin's editable selection row (API v88): what was typed
+    /// goes to [`Self::commit_plugin_selection_edit`]. Nothing typed, as on
+    /// a mixed row only focused, sends nothing.
+    pub(in crate::app) fn on_prop_plugin_edit_commit(&mut self, key: String) -> Task<Message> {
+        let i = self.active_tab;
+        self.tabs[i].properties.active_field = None;
+        let field = crate::ui::properties::FieldKey::PluginEdit(key.clone());
+        if let Some(value) = self.tabs[i].properties.edit_buf.remove(&field) {
+            self.commit_plugin_selection_edit(&key, value);
+        }
+        Task::none()
+    }
+
+    /// Check an edit of a plugin's selection row against the row's editor,
+    /// the selection it was given for and the targets' layers, and send it
+    /// to that plugin alone (API v88, #5646). The plugin applies it and
+    /// gives the rows again; a refused value is reported here and nothing is
+    /// sent.
+    pub(in crate::app) fn commit_plugin_selection_edit(&mut self, key: &str, typed: String) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use ocs_plugin_api::host::{PropertyEditor, PropertyValue};
+            let i = self.active_tab;
+            let tab_id = self.tabs[i].id;
+            let mut parts = key.splitn(3, crate::app::properties::PLUGIN_EDIT_KEY_SEPARATOR);
+            let (Some(plugin), Some(section_id), Some(row_id)) =
+                (parts.next(), parts.next(), parts.next())
+            else {
+                return;
+            };
+            let revision = self.selection_revision(tab_id);
+            let fingerprint = self.tabs[i].scene.selection_fingerprint();
+            // Rows of another selection are no longer shown: nothing to send.
+            let Some(given) = self
+                .plugin_ui
+                .selection_properties
+                .get(&(tab_id, plugin.to_owned()))
+                .filter(|given| given.revision == revision && given.fingerprint == fingerprint)
+            else {
+                return;
+            };
+            let Some(section) = given.editable.iter().find(|section| section.id == section_id) else {
+                return;
+            };
+            let Some(row) = section.rows.iter().find(|row| row.id == row_id) else {
+                return;
+            };
+            let value = match &row.editor {
+                PropertyEditor::ReadOnly => return,
+                PropertyEditor::Text => PropertyValue::Text(typed),
+                PropertyEditor::Number { min, max } => {
+                    let Some(number) = typed.trim().parse::<f64>().ok().filter(|n| n.is_finite())
+                    else {
+                        self.command_line.push_error(&crate::tf!("{} is not a number.", typed.trim()));
+                        return;
+                    };
+                    if min.is_some_and(|min| number < min) || max.is_some_and(|max| number > max) {
+                        self.command_line.push_error(&crate::t!("Invalid value."));
+                        return;
+                    }
+                    PropertyValue::Number(number)
+                }
+                PropertyEditor::Choice(options) => {
+                    if !options.contains(&typed) {
+                        self.command_line.push_error(&crate::t!("Invalid value."));
+                        return;
+                    }
+                    PropertyValue::Text(typed)
+                }
+            };
+            if value == row.value {
+                return;
+            }
+            let targets = section.targets.clone();
+            let scene = &self.tabs[i].scene;
+            if targets.iter().any(|&handle| scene.is_layer_locked(handle)) {
+                self.command_line.push_error(&crate::t!("The object is on a locked layer."));
+                return;
+            }
+            crate::plugin::v4_support::publish_selection_property_edit(
+                plugin,
+                ocs_plugin_api::host::HostNotification::SelectionPropertyEdited {
+                    tab_id,
+                    revision,
+                    section_id: section_id.to_owned(),
+                    row_id: row_id.to_owned(),
+                    targets,
+                    value,
+                },
+            );
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = (key, typed);
+    }
+
     /// The currently-selected editor row, for the Text Options / Properties
     /// edit handlers (which all act on that one attribute).
     pub(in crate::app) fn attr_row_selected_mut(&mut self) -> Option<&mut AttrRow> {

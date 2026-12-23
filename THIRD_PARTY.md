@@ -3,8 +3,8 @@
 ## ecw2tiff (MIT)
 
 Native ECW attachments use the Rust decoder from [ecw2tiff](https://github.com/itamarwe/ecw2tiff).
-The small checkerboard in `tests/fixtures/ecw/alt16.ecw` is its synthetic regression fixture.
-The author's MIT notice accompanies the fixture in `tests/fixtures/ecw/LICENSE`.
+The pinned revision provides its [license](https://github.com/itamarwe/ecw2tiff/blob/20aab5cb82c010cf23fbdd37fece1a4c97bd3b9b/LICENSE)
+and [provenance statement](https://github.com/itamarwe/ecw2tiff/blob/20aab5cb82c010cf23fbdd37fece1a4c97bd3b9b/PROVENANCE.md).
 
 ## solidcore (Apache-2.0)
 

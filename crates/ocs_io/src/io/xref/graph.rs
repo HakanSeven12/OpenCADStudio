@@ -168,6 +168,17 @@ pub fn prepare_xref_closure(
     ancestors: &[XrefResourceId],
     access: &mut impl XrefResourceAccess,
 ) -> Result<PreparedXrefClosure, String> {
+    prepare_session_closure(id, source, key, ancestors, access, &HashSet::default())
+}
+
+fn prepare_session_closure(
+    id: XrefResourceId,
+    source: Arc<ParsedXrefSource>,
+    key: u64,
+    ancestors: &[XrefResourceId],
+    access: &mut impl XrefResourceAccess,
+    hidden: &HashSet<u64>,
+) -> Result<PreparedXrefClosure, String> {
     let mut rows = Vec::new();
     let mut diagnostics = Vec::new();
     if ancestors.contains(&id) {
@@ -246,7 +257,7 @@ pub fn prepare_xref_closure(
                 rows.push(row);
                 continue;
             }
-            if edge.unloaded {
+            if edge.unloaded || hidden.contains(&key) {
                 row.status = "Unloaded".into();
                 rows.push(row);
                 continue;
@@ -420,7 +431,7 @@ pub(super) fn prepare_read(
         session,
         pending: Vec::new(),
     };
-    let prepared = prepare_xref_closure(id, root, handle.value(), &ancestors, &mut access)?;
+    let prepared = prepare_session_closure(id, root, handle.value(), &ancestors, &mut access, &read.session_hidden)?;
     if let Some(session) = session {
         for (key, snapshot) in access.pending {
             session.remember_source_snapshot(key, snapshot);

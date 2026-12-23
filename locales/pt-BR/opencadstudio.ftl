@@ -4929,6 +4929,10 @@ insert =
     .xref-bound = XREF: vinculado "__ocs_fmt_0__".
     .xref-bound-with-unremapped-handles = XREF: vinculado "__ocs_fmt_0__" com __ocs_fmt_1__ alças de estilo não remapeadas (consulte as limitações de vinculação).
     .xref-cannot-bind-nested-reference = XREF: não é possível vincular referência aninhada '__ocs_fmt_0__'. Vincule-a no desenho host.
+    .xref-unload-session = Descarregar nesta sessão
+    .xref-cannot-change-nested = Não é possível alterar a referência aninhada '__ocs_fmt_0__' nesta sessão.
+    .xref-select-one-parent = Selecione desenhos aninhados sob um único pai.
+    .dxf-dropped-objects = __ocs_fmt_0__ objeto(s) __ocs_fmt_1__
     .xref-cannot-bind = XREF: não é possível vincular "__ocs_fmt_0__": __ocs_fmt_1__.
     .xref-pdf-bind-unavailable = XREF: Vinculação de PDF (importação vetorial) não está disponível nesta versão.
     .xref-cannot-detach-nested-reference = XREF: não é possível desanexar referência aninhada '__ocs_fmt_0__'. Desanexe-a no desenho host.
@@ -15071,3 +15075,11 @@ ui-text =
 bparameter-type =
     .base = Ponto base
     .visibility = Visibility
+
+xlayer =
+    .pick-prompt = Selecione um objeto em uma referência externa
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (aninhada)
+    .report-nested-in = XREF = { $xref } (aninhada em { $parent })
+    .report-layer = {"  "}|  Camada = { $layer }
+    .not-xref = O objeto selecionado não pertence a uma referência externa.

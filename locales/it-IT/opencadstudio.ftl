@@ -4928,6 +4928,10 @@ insert =
     .xref-bound = XREF: associato "__ocs_fmt_0__".
     .xref-bound-with-unremapped-handles = XREF: associato "__ocs_fmt_0__" con __ocs_fmt_1__ maniglie di stile non rimappate (vedere i limiti di associazione).
     .xref-cannot-bind-nested-reference = XREF: impossibile associare il riferimento nidificato '__ocs_fmt_0__'. Associarlo nel suo disegno host.
+    .xref-unload-session = Scarica per questa sessione
+    .xref-cannot-change-nested = Impossibile modificare il riferimento nidificato '__ocs_fmt_0__' in questa sessione.
+    .xref-select-one-parent = Selezionare disegni nidificati sotto un unico elemento principale.
+    .dxf-dropped-objects = __ocs_fmt_0__ oggetto/i __ocs_fmt_1__
     .xref-cannot-bind = XREF: impossibile associare "__ocs_fmt_0__": __ocs_fmt_1__.
     .xref-pdf-bind-unavailable = XREF: L'associazione PDF (importazione vettoriale) non è disponibile in questa versione.
     .xref-cannot-detach-nested-reference = XREF: impossibile scollegare il riferimento nidificato '__ocs_fmt_0__'. Scollegarlo nel suo disegno host.
@@ -15070,3 +15074,11 @@ ui-text =
 bparameter-type =
     .base = Punto base
     .visibility = Visibility
+
+xlayer =
+    .pick-prompt = Selezionare un oggetto in un riferimento esterno
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (nidificato)
+    .report-nested-in = XREF = { $xref } (nidificato in { $parent })
+    .report-layer = {"  "}|  Layer = { $layer }
+    .not-xref = L’oggetto selezionato non appartiene a un riferimento esterno.

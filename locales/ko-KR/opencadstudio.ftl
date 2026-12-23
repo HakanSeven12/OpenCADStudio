@@ -4928,6 +4928,10 @@ insert =
     .xref-bound = XREF: "__ocs_fmt_0__" 바인드됨.
     .xref-bound-with-unremapped-handles = XREF: "__ocs_fmt_0__" 바인드됨, __ocs_fmt_1__개의 재매핑되지 않은 스타일 핸들 (바인드 제한사항 참조).
     .xref-cannot-bind-nested-reference = XREF: 중첩 참조 '__ocs_fmt_0__'을(를) 바인드할 수 없습니다. 호스트 도면에서 바인드하세요.
+    .xref-unload-session = 이 세션에서 언로드
+    .xref-cannot-change-nested = 이 세션에서 중첩된 참조 '__ocs_fmt_0__'을(를) 변경할 수 없습니다.
+    .xref-select-one-parent = 하나의 상위 항목 아래에 있는 중첩된 도면을 선택하십시오.
+    .dxf-dropped-objects = __ocs_fmt_1__ 객체 __ocs_fmt_0__개
     .xref-cannot-bind = XREF: "__ocs_fmt_0__"을(를) 바인드할 수 없음: __ocs_fmt_1__.
     .xref-pdf-bind-unavailable = XREF: PDF 바인드(벡터 가져오기)는 이 버전에서 사용할 수 없습니다.
     .xref-cannot-detach-nested-reference = XREF: 중첩 참조 '__ocs_fmt_0__'을(를) 분리할 수 없습니다. 호스트 도면에서 분리하세요.
@@ -15060,3 +15064,11 @@ ui-text =
 bparameter-type =
     .base = 기준점
     .visibility = Visibility
+
+xlayer =
+    .pick-prompt = 외부 참조에서 객체 선택
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (내포됨)
+    .report-nested-in = XREF = { $xref } ({ $parent }에 내포됨)
+    .report-layer = {"  "}|  도면층 = { $layer }
+    .not-xref = 선택한 객체는 외부 참조에 속하지 않습니다.

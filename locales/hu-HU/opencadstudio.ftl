@@ -4919,6 +4919,10 @@ insert =
     .xref-bound = XREF: „__ocs_fmt_0__” beágyazva.
     .xref-bound-with-unremapped-handles = XREF: „__ocs_fmt_0__” beágyazva __ocs_fmt_1__ át nem rendelt stílusazonosítóval (lásd a beágyazás korlátait).
     .xref-cannot-bind-nested-reference = XREF: a(z) „__ocs_fmt_0__” beágyazott hivatkozás nem ágyazható be. Ágyazza be a befogadó rajzban.
+    .xref-unload-session = Kiürítés erre a munkamenetre
+    .xref-cannot-change-nested = A beágyazott „__ocs_fmt_0__” hivatkozás ebben a munkamenetben nem módosítható.
+    .xref-select-one-parent = Egyetlen szülő alatti beágyazott rajzokat válasszon.
+    .dxf-dropped-objects = __ocs_fmt_0__ __ocs_fmt_1__-objektum
     .xref-cannot-bind = XREF: „__ocs_fmt_0__” nem ágyazható be: __ocs_fmt_1__.
     .xref-pdf-bind-unavailable = XREF: PDF-beágyazás (vektorimport) nem érhető el ebben a verzióban.
     .xref-cannot-detach-nested-reference = XREF: a(z) „__ocs_fmt_0__” beágyazott hivatkozás nem választható le. Válassza le a befogadó rajzban.
@@ -15049,3 +15053,11 @@ ui-text =
 bparameter-type =
     .base = Bázispont
     .visibility = Láthatóság
+
+xlayer =
+    .pick-prompt = Jelöljön ki egy objektumot egy külső hivatkozásban
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (beágyazott)
+    .report-nested-in = XREF = { $xref } (a következőbe ágyazva: { $parent })
+    .report-layer = {"  "}|  Fólia = { $layer }
+    .not-xref = A kijelölt objektum nem tartozik külső hivatkozáshoz.

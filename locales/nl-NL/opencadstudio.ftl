@@ -4927,6 +4927,10 @@ insert =
     .xref-bound = XREF: "__ocs_fmt_0__" ingevoegd.
     .xref-bound-with-unremapped-handles = XREF: "__ocs_fmt_0__" ingevoegd met __ocs_fmt_1__ niet-hertoegewezen stijlgrepen (zie bindingsbeperkingen).
     .xref-cannot-bind-nested-reference = XREF: kan geneste verwijzing '__ocs_fmt_0__' niet invoegen. Voeg deze in in de hosttekening.
+    .xref-unload-session = Ontladen voor deze sessie
+    .xref-cannot-change-nested = Geneste referentie '__ocs_fmt_0__' kan in deze sessie niet worden gewijzigd.
+    .xref-select-one-parent = Selecteer geneste tekeningen onder één bovenliggende referentie.
+    .dxf-dropped-objects = __ocs_fmt_0__ __ocs_fmt_1__-object(en)
     .xref-cannot-bind = XREF: kan "__ocs_fmt_0__" niet invoegen: __ocs_fmt_1__.
     .xref-pdf-bind-unavailable = XREF: PDF-invoeging (vectorimport) is niet beschikbaar in deze versie.
     .xref-cannot-detach-nested-reference = XREF: kan geneste verwijzing '__ocs_fmt_0__' niet loskoppelen. Koppel deze los in de hosttekening.
@@ -15069,3 +15073,11 @@ ui-text =
 bparameter-type =
     .base = Basispunt
     .visibility = Visibility
+
+xlayer =
+    .pick-prompt = Selecteer een object in een externe verwijzing
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (genest)
+    .report-nested-in = XREF = { $xref } (genest in { $parent })
+    .report-layer = {"  "}|  Laag = { $layer }
+    .not-xref = Het geselecteerde object behoort niet tot een externe verwijzing.

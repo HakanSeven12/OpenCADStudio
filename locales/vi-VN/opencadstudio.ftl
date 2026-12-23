@@ -4944,6 +4944,10 @@ insert =
     .xref-bound = XREF: đã bind "__ocs_fmt_0__".
     .xref-bound-with-unremapped-handles = XREF: đã bind "__ocs_fmt_0__" với __ocs_fmt_1__ handle kiểu chưa được ánh xạ lại (xem các hạn chế của bind).
     .xref-cannot-bind-nested-reference = XREF: không thể liên kết tham chiếu lồng nhau '__ocs_fmt_0__'. Liên kết nó trong bản vẽ chứa của nó.
+    .xref-unload-session = Gỡ tải cho phiên này
+    .xref-cannot-change-nested = Không thể thay đổi tham chiếu lồng '__ocs_fmt_0__' trong phiên này.
+    .xref-select-one-parent = Chọn các bản vẽ lồng dưới cùng một tham chiếu cha.
+    .dxf-dropped-objects = __ocs_fmt_0__ đối tượng __ocs_fmt_1__
     .xref-cannot-bind = XREF: không thể liên kết "__ocs_fmt_0__": __ocs_fmt_1__.
     .xref-pdf-bind-unavailable = XREF: Liên kết PDF (nhập vectơ) không có sẵn trong phiên bản này.
     .xref-cannot-detach-nested-reference = XREF: không thể tách tham chiếu lồng nhau '__ocs_fmt_0__'. Tách nó ra trong bản vẽ chứa của nó.
@@ -15068,3 +15072,11 @@ ui-text =
 bparameter-type =
     .base = Điểm gốc
     .visibility = Visibility
+
+xlayer =
+    .pick-prompt = Chọn một đối tượng trong tham chiếu ngoài
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (lồng nhau)
+    .report-nested-in = XREF = { $xref } (lồng trong { $parent })
+    .report-layer = {"  "}|  Lớp = { $layer }
+    .not-xref = Đối tượng đã chọn không thuộc tham chiếu ngoài nào.

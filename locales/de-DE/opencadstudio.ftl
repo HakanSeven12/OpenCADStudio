@@ -4927,6 +4927,10 @@ insert =
     .xref-bound = XREF: "__ocs_fmt_0__" eingebunden.
     .xref-bound-with-unremapped-handles = XREF: "__ocs_fmt_0__" mit __ocs_fmt_1__ nicht neu zugeordneten Style-Griffen eingebunden (siehe Bind-Einschränkungen).
     .xref-cannot-bind-nested-reference = XREF: kann die geschachtelte Referenz '__ocs_fmt_0__' nicht einbinden. Binden Sie sie in der Host-Zeichnung ein.
+    .xref-unload-session = Für diese Sitzung entladen
+    .xref-cannot-change-nested = Die verschachtelte Referenz „__ocs_fmt_0__“ kann in dieser Sitzung nicht geändert werden.
+    .xref-select-one-parent = Wählen Sie verschachtelte Zeichnungen unter einer übergeordneten Referenz.
+    .dxf-dropped-objects = __ocs_fmt_0__ __ocs_fmt_1__-Objekt(e)
     .xref-cannot-bind = XREF: "__ocs_fmt_0__" kann nicht eingebunden werden: __ocs_fmt_1__.
     .xref-pdf-bind-unavailable = XREF: PDF-Einbindung (Vektorimport) ist in dieser Version nicht verfügbar.
     .xref-cannot-detach-nested-reference = XREF: kann die geschachtelte Referenz '__ocs_fmt_0__' nicht lösen. Lösen Sie sie in der Host-Zeichnung.
@@ -15069,3 +15073,11 @@ ui-text =
 bparameter-type =
     .base = Basispunkt
     .visibility = Visibility
+
+xlayer =
+    .pick-prompt = Wählen Sie ein Objekt in einer externen Referenz aus
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (verschachtelt)
+    .report-nested-in = XREF = { $xref } (verschachtelt in { $parent })
+    .report-layer = {"  "}|  Layer = { $layer }
+    .not-xref = Das ausgewählte Objekt gehört zu keiner externen Referenz.

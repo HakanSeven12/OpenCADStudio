@@ -78,17 +78,35 @@ pub fn join_collinear_lines(source: [[f64; 3]; 2], other: [[f64; 3]; 2], toleran
 }
 
 /// Extend a counterclockwise angular interval to include another interval.
-/// Angles share a circle and angular frame, established by the caller. The
-/// source start is retained; a full revolution is returned as start + TAU.
+/// Angles share a circle and angular frame, established by the caller.
+/// Keep the union of touching or overlapping arcs. Across a gap, extend
+/// counterclockwise from the source. A full turn ends at start + TAU.
 pub fn join_counterclockwise_spans(source: [f64; 2], other: [f64; 2]) -> Option<[f64; 2]> {
+    join_spans_within(source, other, 0.0)
+}
+
+/// [`join_counterclockwise_spans`] that takes ends closer than `tolerance`
+/// (radians) for touching.
+fn join_spans_within(source: [f64; 2], other: [f64; 2], tolerance: f64) -> Option<[f64; 2]> {
     use std::f64::consts::TAU;
     if source.iter().chain(other.iter()).any(|v| !v.is_finite()) { return None; }
     let source_span = (source[1] - source[0]).rem_euclid(TAU);
     let other_span = (other[1] - other[0]).rem_euclid(TAU);
     if source_span == 0.0 || other_span == 0.0 { return None; }
     let offset = (other[0] - source[0]).rem_euclid(TAU);
-    let end = source_span.max(offset + other_span).min(TAU);
-    Some([source[0], source[0] + end])
+    // Measure both arcs from the source start. Reaching that start from
+    // behind does not close the gap between the source end and the other
+    // start. At least the roundoff from wrapping and adding angles goes.
+    let slack = tolerance.max(8.0 * f64::EPSILON * TAU);
+    let end = offset + other_span;
+    if end < TAU - slack {
+        return Some([source[0], source[0] + source_span.max(end)]);
+    }
+    if offset <= source_span + slack {
+        return Some([source[0], source[0] + TAU]);
+    }
+    let span = other_span.max((TAU - offset) + source_span);
+    Some([other[0], other[0] + span])
 }
 
 /// Join arcs represented in the same object-coordinate angular frame.
@@ -104,12 +122,49 @@ pub fn join_cocircular_arcs(
         || source.0.iter().chain(source.1.iter()).chain(other.0.iter()).chain(other.1.iter()).any(|v| !v.is_finite()) { return None; }
     if Vec3::from(source.0).distance(Vec3::from(other.0)) > tolerance
         || Vec3::from(source.1).normalize()?.distance(Vec3::from(other.1).normalize()?) > 1e-12 { return None; }
-    join_counterclockwise_spans(source.3, other.3)
+    join_spans_within(source.3, other.3, (tolerance / source.2).min(1e-4))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spans_extending_backwards_keep_the_uncovered_part_of_the_circle_open() {
+        use std::f64::consts::TAU;
+
+        for (source, other, expected) in [
+            ([1.0, 2.0], [0.5, 1.0], [0.5, 2.0]), // touching
+            ([1.0, 2.0], [0.5, 1.5], [0.5, 2.0]), // overlapping
+            ([1.0, 2.0], [0.5, 2.5], [0.5, 2.5]), // enclosing
+            ([0.0, 1.0], [5.0, 0.0], [5.0, TAU + 1.0]),
+            ([5.0, 0.5], [0.25, 1.0], [5.0, TAU + 1.0]),
+            ([5.0, 1.0], [0.5, 5.5], [5.0, 5.0 + TAU]), // full coverage
+            ([1.0, 2.0], [3.0, 4.0], [1.0, 4.0]), // bridge a gap counterclockwise
+            ([3.0, 4.0], [1.0, 2.0], [3.0, TAU + 2.0]),
+        ] {
+            let got = join_counterclockwise_spans(source, other).unwrap();
+            for (actual, wanted) in got.into_iter().zip(expected) {
+                assert!(
+                    (actual - wanted).abs() < 1e-12,
+                    "{source:?} + {other:?} gave {got:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn complementary_arcs_close_to_a_circle_within_the_tolerance() {
+        for noise in [-1e-9, 0.0, 1e-9] {
+            let arc = |span: [f64; 2]| ([0.0; 3], [0.0, 0.0, 1.0], 10.0, span);
+            let joined = join_cocircular_arcs(
+                arc([2.1, 4.7]),
+                arc([4.7 + noise, 2.1 + noise]),
+                1e-4,
+            );
+            assert_eq!(joined, Some([2.1, 2.1 + std::f64::consts::TAU]), "{noise}");
+        }
+    }
 
     #[test]
     fn a_line_join_keeps_the_source_direction() {

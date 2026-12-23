@@ -336,6 +336,15 @@ impl HostApi for HostSession<'_> {
     ) -> bool {
         self.set_selection_properties_for_plugin(plugin_id, tab_id, revision, sections)
     }
+    fn set_editable_selection_properties_for_plugin(
+        &mut self,
+        plugin_id: &str,
+        tab_id: u64,
+        revision: u64,
+        sections: Vec<ocs_plugin_api::host::EditablePropertySection>,
+    ) -> bool {
+        self.set_editable_selection_properties_for_plugin(plugin_id, tab_id, revision, sections)
+    }
     fn entities_batch(
         &self,
         handles: &[Handle],

@@ -306,6 +306,11 @@ impl OpenCADStudio {
             self.command_line
                 .push_output(&format!("Xref \"{}\" has already been defined.", existing));
             self.command_line.push_output("Using existing definition.");
+            crate::modules::insert::xattach::load_empty_reference(
+                &mut self.tabs[i].scene,
+                existing,
+                host.as_deref(),
+            );
         } else {
             let verb = if request.overlay {
                 format!("Overlay Xref \"{}\": {}", name, display_path(&full))
@@ -1581,6 +1586,28 @@ mod xref_attach_read_tests {
         let _ = app.commit_xref_attach_with(i, request, entity, |_, _| panic!("no read"));
         assert_eq!(references(&app, i), 1);
         assert_eq!(inserts(&app, i), 2, "the second INSERT is placed at once");
+    }
+
+    /// A reference that opening the drawing left out (it is placed nowhere)
+    /// gets its content when it is attached again.
+    #[test]
+    fn an_empty_reference_is_loaded_when_it_is_attached_again() {
+        let (mut app, path) = source_and_host("deferred");
+        let i = app.active_tab;
+        app.tabs[i].current_path = Some(std::path::Path::new(&path).with_file_name("host.dwg"));
+        let (request, entity) = attach(&path);
+        let mut deferred = document::tables::BlockRecord::new(&path_to_block_name(&path));
+        let doc = &mut app.tabs[i].scene.session.document;
+        deferred.handle = doc.allocate_handle();
+        deferred.flags.is_xref = true;
+        deferred.xref_path = path.clone();
+        let key = deferred.handle;
+        doc.block_records.add(deferred).unwrap();
+        let _ = app.commit_xref_attach(i, request, entity);
+        let doc = &app.tabs[i].scene.session.document;
+        assert!(doc
+            .entities()
+            .any(|e| matches!(e, document::EntityType::Line(l) if l.common.owner_handle == key)));
     }
 
     /// The request of an attach of `path` that asks for its insertion point.

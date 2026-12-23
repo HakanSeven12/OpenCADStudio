@@ -95,6 +95,7 @@ impl OpenCADStudio {
                     crate::tf!("XREF  Reload failed: \"{}\" ({})", info.name, info.path).as_ref(),
                 );
             }
+            crate::io::xref::XrefStatus::Deferred => {},
             crate::io::xref::XrefStatus::Unloaded => {
                 self.command_line
                     .push_info(crate::tf!("XREF  Unloaded (skipped): \"{}\"", info.name).as_ref());

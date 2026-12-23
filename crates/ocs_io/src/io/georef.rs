@@ -433,15 +433,5 @@ mod tests {
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
-#[test]
-fn ecw_attachment_preserves_upper_left_pixel_corner() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut tile = include_bytes!("../../../../tests/fixtures/ecw/alt16.ecw").to_vec();
-    for (offset, value) in [(25, 0.25_f64), (33, -0.5), (41, 1000.), (49, 2000.)] {
-        tile[offset..offset+8].copy_from_slice(&value.to_le_bytes());
-    }
-    let path = dir.path().join("tile.ECW");
-    std::fs::write(&path, tile).unwrap();
-    let (corner, _, _) = find(path.to_str().unwrap()).unwrap().placement(16);
-    assert_eq!((corner.x, corner.y), (1000., 1992.));
-}
+#[path = "ecw_tests.rs"]
+mod ecw_tests;

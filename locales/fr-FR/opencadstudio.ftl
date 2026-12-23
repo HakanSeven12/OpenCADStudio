@@ -4929,6 +4929,10 @@ insert =
     .xref-bound = XREF : lié "__ocs_fmt_0__".
     .xref-bound-with-unremapped-handles = XREF : lié "__ocs_fmt_0__" avec __ocs_fmt_1__ poignées de style non réaffectées (voir les limitations de liaison).
     .xref-cannot-bind-nested-reference = XREF : impossible de lier la référence imbriquée '__ocs_fmt_0__'. Liez-la dans son dessin hôte.
+    .xref-unload-session = Décharger pour cette session
+    .xref-cannot-change-nested = Impossible de modifier la référence imbriquée « __ocs_fmt_0__ » pendant cette session.
+    .xref-select-one-parent = Sélectionnez des dessins imbriqués sous un même parent.
+    .dxf-dropped-objects = __ocs_fmt_0__ objet(s) __ocs_fmt_1__
     .xref-cannot-bind = XREF : impossible de lier "__ocs_fmt_0__" : __ocs_fmt_1__.
     .xref-pdf-bind-unavailable = XREF : La liaison PDF (importation vectorielle) n'est pas disponible dans cette version.
     .xref-cannot-detach-nested-reference = XREF : impossible de détacher la référence imbriquée '__ocs_fmt_0__'. Détachez-la dans son dessin hôte.
@@ -15071,3 +15075,11 @@ ui-text =
 bparameter-type =
     .base = Point de base
     .visibility = Visibilité
+
+xlayer =
+    .pick-prompt = Sélectionnez un objet dans une référence externe
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (imbriquée)
+    .report-nested-in = XREF = { $xref } (imbriquée dans { $parent })
+    .report-layer = {"  "}|  Calque = { $layer }
+    .not-xref = L’objet sélectionné n’appartient à aucune référence externe.

@@ -349,7 +349,8 @@ impl ImageModel {
 
 /// Most pixels of the sharp region of a zoomed-in raster image (the view
 /// with its margin, `RasterScale`); past it the region takes a coarser level.
-const IMAGE_REGION_PIXELS: u64 = 4096 * 4096;
+pub(in crate::scene) const IMAGE_REGION_SIDE: u32 = 4096;
+const IMAGE_REGION_PIXELS: u64 = IMAGE_REGION_SIDE as u64 * IMAGE_REGION_SIDE as u64;
 /// Longest side of the whole picture kept under a sharp region: it shows
 /// while a pan reaches past the region, until the next one is drawn.
 const IMAGE_BACKDROP_SIDE: usize = 2048;
@@ -504,6 +505,57 @@ impl ImageModel {
             },
             None => Some((base, false)),
         }
+    }
+
+    /// Sample a gathered occurrence, whose quad already includes every
+    /// parent INSERT and XREF transform. The definition's own origin and
+    /// pixel vectors need not describe any of its visible occurrences.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::scene) fn sample_placement(
+        &self,
+        img: &mut document::entities::RasterImage,
+        world_per_pixel: f64,
+        view: [f64; 4],
+    ) -> Option<Self> {
+        let (w, h) = (img.size.x, img.size.y);
+        if !(w.is_finite() && w > 0.0 && h.is_finite() && h > 0.0) {
+            return None;
+        }
+        let point = |i: usize| super::super::split_sum(self.corners[i], self.corners_low[i]);
+        let [x, y, z] = point(0);
+        let edge = |[a, b, c]: [f64; 3], n: f64| {
+            document::Vector3::new((a - x) / n, (b - y) / n, (c - z) / n)
+        };
+        img.insertion_point = document::Vector3::new(x, y, z);
+        img.u_vector = edge(point(1), w);
+        img.v_vector = edge(point(3), h);
+
+        // A model-space zoom can leave an atlas in the shared list. Never
+        // use its packed dimensions or pixels as the whole image.
+        let whole = if self.atlas.is_some() {
+            let raw = Self::from_raster_image(img)?;
+            Some(
+                Self {
+                    pixels: raw.pixels,
+                    width: raw.width,
+                    height: raw.height,
+                    atlas: None,
+                    ..self.clone()
+                }
+                .reclipped(img),
+            )
+        } else {
+            None
+        };
+        let base = whole.as_ref().unwrap_or(self);
+        let region = image_view_region(img, (base.width, base.height), world_per_pixel, view);
+        if let Some(mut sharp) = region.and_then(|r| Self::sharpened(base, img, r)) {
+            // The GPU batches translated instances by source id. Their
+            // sharp regions can now have different pixels and UVs.
+            sharp.render_instance = None;
+            return Some(sharp);
+        }
+        whole
     }
 
     /// `base` (the image as `from_raster_image` draws it) with the part
@@ -2291,3 +2343,6 @@ mod tests {
         assert_eq!(model.verts.len(), 6, "one picture, whole");
     }
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod viewport_raster_tests;

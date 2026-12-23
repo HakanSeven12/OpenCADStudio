@@ -120,6 +120,8 @@ pub fn forget(path: &str) {
         .unwrap_or_else(|error| error.into_inner())
         .retain(|cached, _| !image_source::same_file_name(cached, path));
     super::tiff_region::forget(Some(path));
+    #[cfg(not(target_arch = "wasm32"))]
+    super::ecw_region::forget(Some(path));
 }
 
 /// Forget every reference (a new drawing, or the decoders changed).
@@ -129,6 +131,8 @@ pub fn forget_all() {
         .unwrap_or_else(|error| error.into_inner())
         .clear();
     super::tiff_region::forget(None);
+    #[cfg(not(target_arch = "wasm32"))]
+    super::ecw_region::forget(None);
 }
 
 /// The decoder that reads parts of `path`, with what it knows of it. `None`

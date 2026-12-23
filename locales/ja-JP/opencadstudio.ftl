@@ -4914,6 +4914,10 @@ insert =
     .xref-bound = XREF: "__ocs_fmt_0__" をバインドしました。
     .xref-bound-with-unremapped-handles = XREF: "__ocs_fmt_0__" を __ocs_fmt_1__ 個の未再マップのスタイルハンドルでバインドしました（バインド制限を参照）。
     .xref-cannot-bind-nested-reference = XREF: ネストされた参照 '__ocs_fmt_0__' をバインドできません。ホスト図面でバインドしてください。
+    .xref-unload-session = このセッションでアンロード
+    .xref-cannot-change-nested = ネストされた参照「__ocs_fmt_0__」はこのセッションでは変更できません。
+    .xref-select-one-parent = 1 つの親の下にあるネストされた図面を選択してください。
+    .dxf-dropped-objects = __ocs_fmt_1__ オブジェクト: __ocs_fmt_0__ 個
     .xref-cannot-bind = XREF: "__ocs_fmt_0__" をバインドできません: __ocs_fmt_1__。
     .xref-pdf-bind-unavailable = XREF: PDFバインド（ベクターインポート）はこのバージョンでは利用できません。
     .xref-cannot-detach-nested-reference = XREF: ネストされた参照 '__ocs_fmt_0__' をデタッチできません。ホスト図面でデタッチしてください。
@@ -15046,3 +15050,11 @@ ui-text =
 bparameter-type =
     .base = 基点
     .visibility = Visibility
+
+xlayer =
+    .pick-prompt = 外部参照内のオブジェクトを選択
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (ネスト)
+    .report-nested-in = XREF = { $xref } ({ $parent } 内にネスト)
+    .report-layer = {"  "}|  画層 = { $layer }
+    .not-xref = 選択したオブジェクトは外部参照に属していません。

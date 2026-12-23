@@ -391,6 +391,45 @@ fn array_block_from_world(document: &Document, insert: Handle) -> DMat4 {
     .inverse()
 }
 
+/// Path positions and XY travel directions shared by ARRAYPATH previews,
+/// independent copies and associative arrays. A fixed spacing means Measure.
+/// Divide includes both ends of an open path and visits a closed seam once.
+pub fn path_stations(
+    curve: &ocs_geom::space::PlanarCurve,
+    count: u32,
+    spacing: Option<f64>,
+    reversed: bool,
+) -> impl Iterator<Item = (DVec3, glam::DVec2)> + Clone + '_ {
+    let length = curve.length();
+    let intervals = if curve.is_closed() { count } else { count.saturating_sub(1) };
+    let spacing = spacing.unwrap_or_else(|| length / f64::from(intervals.max(1)));
+    (0..count).map(move |item| {
+        let along = (spacing * f64::from(item)).min(length);
+        let distance = if reversed { length - along } else { along };
+        let t = curve.parameter_at_distance(distance);
+        let point = DVec3::from_array(curve.point_at(t));
+        // Differencing nearby world points loses direction on small survey
+        // geometry. Use the derivative, averaging both sides at a corner.
+        let direction = |u| DVec3::from_array(curve.tangent_at(u)).truncate().normalize_or_zero();
+        let tangent = if matches!(curve.curve, ocs_geom::geom2d::Curve::Polyline(_))
+            && t > 0.0 && t < 1.0
+        {
+            direction((t - 1e-10).max(0.0)) + direction((t + 1e-10).min(1.0))
+        } else {
+            direction(t)
+        };
+        let tangent = tangent.try_normalize().unwrap_or_else(|| {
+            let step = (length * 1e-6).max(1e-9);
+            let at = |d: f64| DVec3::from_array(curve.point_at_distance(d.clamp(0.0, length)));
+            (at(distance + step) - at(distance - step))
+                .truncate()
+                .try_normalize()
+                .unwrap_or(glam::DVec2::X)
+        });
+        (point, if reversed { -tangent } else { tangent })
+    })
+}
+
 /// The items of a path array along `path`: `Items` of them `ItemSpacing`
 /// apart from the path's start (its end when `PathDirection` is 0), spread
 /// over the whole path when `Method` is 0 (Divide), turned to the travel
@@ -405,39 +444,22 @@ pub fn path_items(params: &[AssocValueParam], path: &EntityType) -> Vec<([i32; 3
     if !length.is_finite() || length <= 0.0 {
         return Vec::new();
     }
-    let at =
-        |distance: f64| DVec3::from_array(curve.point_at_distance(distance.clamp(0.0, length)));
     let count = get("Items", 1.0).clamp(1.0, 100_000.0) as i32;
     let (rows, levels) = (
         get("Rows", 1.0).clamp(1.0, 1000.0) as i32,
         get("Levels", 1.0).clamp(1.0, 1000.0) as i32,
     );
     let divide = param_value(params, "Method") == Some(0.0);
-    let spacing = if !divide {
-        get("ItemSpacing", 0.0)
-    } else if curve.is_closed() {
-        length / f64::from(count)
-    } else if count > 1 {
-        length / f64::from(count - 1)
-    } else {
-        0.0
-    };
+    let spacing = (!divide).then(|| get("ItemSpacing", 0.0));
     let reversed = get("PathDirection", 1.0) == 0.0;
     let align = get("AlignItems", 1.0) != 0.0;
-    let step = (length * 1e-6).max(1e-9);
+    let stations = path_stations(&curve, count as u32, spacing, reversed);
     let mut items = Vec::with_capacity((count * rows * levels).max(0) as usize);
     for level in 0..levels {
         for row in 0..rows {
-            for item in 0..count {
-                let along = (spacing * f64::from(item)).min(length);
-                let distance = if reversed { length - along } else { along };
-                let mut tangent = at(distance + step) - at(distance - step);
-                if reversed {
-                    tangent = -tangent;
-                }
-                let tangent = tangent.truncate().try_normalize().unwrap_or(glam::DVec2::X);
+            for (item, (point, tangent)) in stations.clone().enumerate() {
                 let left = DVec3::new(-tangent.y, tangent.x, 0.0);
-                let position = at(distance)
+                let position = point
                     + left * (f64::from(row) * get("RowSpacing", 0.0))
                     + DVec3::Z
                         * (f64::from(row) * get("RowElevation", 0.0)
@@ -450,7 +472,7 @@ pub fn path_items(params: &[AssocValueParam], path: &EntityType) -> Vec<([i32; 3
                 } else {
                     DMat4::from_translation(position)
                 };
-                items.push(([item, row, level], placement));
+                items.push(([item as i32, row, level], placement));
             }
         }
     }
@@ -951,13 +973,7 @@ pub fn plan(
     {
         let fill = param_value(&params, "FillAngle").unwrap_or(std::f64::consts::TAU);
         let count = param_value(&params, "Items").unwrap_or(1.0).max(1.0);
-        let spacing = if (fill.abs() - std::f64::consts::TAU).abs() < 1e-9 {
-            fill / count
-        } else if count > 1.0 {
-            fill / (count - 1.0)
-        } else {
-            0.0
-        };
+        let spacing = polar_item_spacing(count, fill);
         set_param_value(&mut params, "ItemSpacing", spacing);
     }
     let normal = base_normal(document, array);
@@ -1253,6 +1269,18 @@ pub fn rectangular_params(
     ]
 }
 
+/// Signed step in radians. A partial arc includes both endpoints, while
+/// a full turn must not place the last item on top of the first.
+pub fn polar_item_spacing(count: f64, fill_angle: f64) -> f64 {
+    if (fill_angle.abs() - std::f64::consts::TAU).abs() < 1e-9 {
+        fill_angle / count.max(1.0)
+    } else if count > 1.0 {
+        fill_angle / (count - 1.0)
+    } else {
+        0.0
+    }
+}
+
 /// The value parameters of a new polar array.
 pub fn polar_params(
     items: u32,
@@ -1261,14 +1289,7 @@ pub fn polar_params(
     start_angle: f64,
 ) -> Vec<AssocValueParam> {
     let count = f64::from(items.max(1));
-    let full = (fill_angle.abs() - std::f64::consts::TAU).abs() < 1e-9;
-    let spacing = if full {
-        fill_angle / count
-    } else if items > 1 {
-        fill_angle / (count - 1.0)
-    } else {
-        0.0
-    };
+    let spacing = polar_item_spacing(count, fill_angle);
     vec![
         value_param("FillAngle", 2, fill_angle, false),
         value_param("ItemSpacing", 2, spacing, false),

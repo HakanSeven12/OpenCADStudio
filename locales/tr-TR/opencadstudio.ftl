@@ -4892,6 +4892,10 @@ insert =
     .xref-bound = XREF: "__ocs_fmt_0__" bağlandı.
     .xref-bound-with-unremapped-handles = XREF: "__ocs_fmt_0__" bağlandı, __ocs_fmt_1__ yeniden eşlenmemiş stil tutamaçları (bağlama sınırlamalarına bakın).
     .xref-cannot-bind-nested-reference = XREF: iç içe referans '__ocs_fmt_0__' bağlanamaz. Ana çiziminde bağlayın.
+    .xref-unload-session = Bu oturum için kaldır
+    .xref-cannot-change-nested = İç içe referans '__ocs_fmt_0__' bu oturumda değiştirilemiyor.
+    .xref-select-one-parent = Tek bir üst referansın altındaki çizimleri seçin.
+    .dxf-dropped-objects = __ocs_fmt_0__ __ocs_fmt_1__ nesnesi
     .xref-cannot-bind = XREF: "__ocs_fmt_0__" bağlanamıyor: __ocs_fmt_1__.
     .xref-pdf-bind-unavailable = XREF: PDF bağlama (vektör içe aktarma) bu sürümde mevcut değil.
     .xref-cannot-detach-nested-reference = XREF: iç içe referans '__ocs_fmt_0__' ayrılamaz. Ana çiziminde ayırın.
@@ -14983,3 +14987,11 @@ ui-text =
 bparameter-type =
     .base = Temel nokta
     .visibility = Visibility
+
+xlayer =
+    .pick-prompt = Bir dış referanstaki nesneyi seçin
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (iç içe)
+    .report-nested-in = XREF = { $xref } ({ $parent } içinde)
+    .report-layer = {"  "}|  Katman = { $layer }
+    .not-xref = Seçilen nesne bir dış referansa ait değil.

@@ -4901,6 +4901,10 @@ insert =
     .xref-bound = XREF: 已绑定 "__ocs_fmt_0__"。
     .xref-bound-with-unremapped-handles = XREF: 已绑定 "__ocs_fmt_0__"，包含 __ocs_fmt_1__ 个未重新映射的样式手柄（参见绑定限制）。
     .xref-cannot-bind-nested-reference = XREF: 无法绑定嵌套参照 '__ocs_fmt_0__'。请在宿主图形中绑定它。
+    .xref-unload-session = 在本次会话中卸载
+    .xref-cannot-change-nested = 无法在本次会话中更改嵌套参照“__ocs_fmt_0__”。
+    .xref-select-one-parent = 请选择同一父参照下的嵌套图形。
+    .dxf-dropped-objects = __ocs_fmt_0__ 个 __ocs_fmt_1__ 对象
     .xref-cannot-bind = XREF: 无法绑定 "__ocs_fmt_0__"：__ocs_fmt_1__。
     .xref-pdf-bind-unavailable = XREF: PDF 绑定（矢量导入）在此版本中不可用。
     .xref-cannot-detach-nested-reference = XREF: 无法拆离嵌套参照 '__ocs_fmt_0__'。请在宿主图形中拆离它。
@@ -15036,3 +15040,11 @@ ui-text =
 bparameter-type =
     .base = 基点
     .visibility = 可见性
+
+xlayer =
+    .pick-prompt = 选择外部参照中的对象
+    .report-direct = XREF = { $xref }
+    .report-nested = XREF = { $xref } (嵌套)
+    .report-nested-in = XREF = { $xref } (嵌套在 { $parent } 中)
+    .report-layer = {"  "}|  图层 = { $layer }
+    .not-xref = 所选对象不属于外部参照。

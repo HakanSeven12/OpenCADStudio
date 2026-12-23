@@ -567,6 +567,35 @@ impl OpenCADStudio {
                 Task::none()
             }
             PropMsg::PluginParamCommit(name) => self.on_prop_plugin_param_commit(name),
+            PropMsg::PluginEditInput { key, value } => {
+                self.tabs[self.active_tab]
+                    .properties
+                    .edit_buf
+                    .insert(FieldKey::PluginEdit(key), value);
+                Task::none()
+            }
+            PropMsg::PluginEditCommit(key) => self.on_prop_plugin_edit_commit(key),
+            PropMsg::PluginEditToggle { key, quick } => {
+                let field = crate::ui::properties::PLUGIN_EDIT_FIELD;
+                let panel = &mut self.tabs[self.active_tab].properties;
+                let opening = panel.open_choice != Some((field, quick))
+                    || panel.open_plugin_choice.as_ref() != Some(&key);
+                if opening {
+                    panel.close_popups();
+                    panel.open_choice = Some((field, quick));
+                    panel.open_plugin_choice = Some(key);
+                } else {
+                    panel.open_choice = None;
+                }
+                self.block_dialogs.block_picker_dismissed = false;
+                Task::none()
+            }
+            PropMsg::PluginEditPick { key, value } => {
+                let panel = &mut self.tabs[self.active_tab].properties;
+                panel.open_choice = None;
+                self.commit_plugin_selection_edit(&key, value);
+                Task::none()
+            }
             PropMsg::PointerPressed => {
                 // A press anywhere ends typing in QuickCalc; its own
                 // buttons set it again after their release.
@@ -1011,6 +1040,7 @@ impl OpenCADStudio {
             FieldKey::Attr(tag, nth) => self.on_prop_attr_commit(tag, nth),
             FieldKey::BlockParameter(key) => self.commit_block_parameter_property(key, None),
             FieldKey::PluginParam(name) => self.on_prop_plugin_param_commit(name),
+            FieldKey::PluginEdit(key) => self.on_prop_plugin_edit_commit(key),
             FieldKey::Param(index, field) => self.on_prop_param_commit(index, field),
         }
     }

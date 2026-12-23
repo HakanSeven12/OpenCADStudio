@@ -5308,6 +5308,10 @@ insert =
     .field-prop-zscalefactor = Facteur d'échelle Z
     .field-prop-linetypescale = Échelle des types de lignes
     .field-prop-annotationscale = Échelle d'annotation
+    .requires-a-whole-number-from-1-to-65535 = Requires a whole number from 1 to 65535.
+    .minsert-enter-x-scale-factor-1 = MINSERT  Enter X scale factor <1>:
+    .minsert-enter-y-scale-factor-use-x-scale-facto = MINSERT  Enter Y scale factor <use X scale factor>:
+    .minsert-specify-rotation-angle-0 = MINSERT  Specify rotation angle <0>:
 
 model =
     .dv-measure-one-viewport-or-one-view = Measure model geometry through one viewport or on one drawing view, not both.

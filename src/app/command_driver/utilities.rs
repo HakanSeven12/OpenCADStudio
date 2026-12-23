@@ -1728,6 +1728,22 @@ impl OpenCADStudio {
                 script_restricted,
             );
         }
+        // Words after -WBLOCK answer its prompts, the file name first: no file
+        // dialog opens.
+        if let Some((verb, words)) = trimmed.split_once(char::is_whitespace) {
+            if starts
+                && matches!(verb.to_ascii_uppercase().as_str(), "-WBLOCK" | "-WB")
+                && !words.trim().is_empty()
+            {
+                // A script was let through above, and may not name a step.
+                return self.run_command_line_impl(
+                    &format!("_-WBLOCKFILE {words}"),
+                    finish,
+                    chain,
+                    false,
+                );
+            }
+        }
         // A plugin command runs beside the window: nothing new until it ends.
         if self.plugin_run_refuses(cmd) {
             return Task::none();

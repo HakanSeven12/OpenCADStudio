@@ -1033,7 +1033,17 @@ impl CadCommand for PeditCommand {
                 self.mode = Mode::Options;
                 CmdResult::NeedPoint
             }
-            Mode::JoinGather(list) if list.len() >= 2 => CmdResult::Edit(DocumentEdit::JoinEntities(list.clone())),
+            Mode::JoinGather(list) if list.len() >= 2 => {
+                let handle = list[0];
+                let others = list.split_off(1);
+                self.mode = Mode::Options;
+                // The joined polyline has other vertex numbers.
+                self.pending_tangents = Some(HashMap::default());
+                CmdResult::Edit(DocumentEdit::PeditOp {
+                    handle,
+                    op: PeditOp::Join(others),
+                })
+            }
             Mode::JoinGather(_) => {
                 self.mode = Mode::Options;
                 CmdResult::NeedPoint
@@ -1242,9 +1252,10 @@ pub fn edit_vertex_range(
 
 pub fn apply_pedit(entity: &mut EntityType, op: &PeditOp) -> bool {
     match op {
-        PeditOp::Multiple(_, _) | PeditOp::JoinSelection(_, _, _) | PeditOp::VertexRange { .. } => {
-            false
-        }
+        PeditOp::Multiple(_, _)
+        | PeditOp::JoinSelection(_, _, _)
+        | PeditOp::Join(_)
+        | PeditOp::VertexRange { .. } => false,
         PeditOp::SetVertexWidth { index, start, end } => {
             if !start.is_finite() || !end.is_finite() || *start < 0.0 || *end < 0.0 {
                 return false;

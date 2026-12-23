@@ -897,6 +897,10 @@ impl Scene {
         if handles.is_empty() {
             return;
         }
+        // Copies made during REFEDIT join the working set, as drawn objects do.
+        if let Some(keep) = self.session.visibility.refedit_keep.as_mut() {
+            keep.extend(handles.iter().copied());
+        }
         let changes: Vec<_> = handles.iter().map(|&handle| (handle, ChangeKind::Added)).collect();
         self.bump_entities(&changes);
     }
@@ -2578,7 +2582,22 @@ impl Scene {
             )
         });
 
-        if image_bearing {
+        // A vertex of an image's clip boundary changes only what is cut out
+        // of the picture shown: its pixels stay, so no move reads the file
+        // again, and the lists in view take the new cut as they are.
+        let reclipped = match self.session.document.get_entity(handle) {
+            Some(EntityType::RasterImage(img))
+                if grip_id >= crate::entities::raster_image::CLIP_GRIP_BASE =>
+            {
+                self.models.images.get(&handle).map(|shown| shown.reclipped(img))
+            }
+            _ => None,
+        };
+        if let Some(model) = reclipped {
+            self.models.images.insert(handle, model);
+            self.patch_image_caches(self.epochs.geometry_epoch, &[handle]);
+            self.note_clip_edit(handle, grip_id);
+        } else if image_bearing {
             let model = self
                 .session.document
                 .get_entity(handle)

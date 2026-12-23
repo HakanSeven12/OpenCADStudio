@@ -12,7 +12,7 @@ fn pixels(
     pipeline: &mut Pipeline,
     uniforms: &Uniforms,
     wires: &[WireModel],
-    depths: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+    depths: &crate::scene::slot_table::DrawDepthMap,
 ) -> Vec<u8> {
     let size = wgpu::Extent3d {
         width: SIZE,
@@ -458,7 +458,7 @@ fn draw_order_preserves_clip_boundaries_sorting_and_mesh_occlusion() {
         // ranks too, regardless of the order in which the GPU sees the wires.
         for z in [0.0001, 0.5, 0.9999] {
             for (back, front) in [(-0.7, 0.7), (-2., -0.9), (0.3, 0.8)] {
-                let depths = rustc_hash::FxHashMap::from_iter([(1, [back, 0.]), (2, [front, 0.])]);
+                let depths = crate::scene::slot_table::DrawDepthMap::from_iter([(1, [back, 0.]), (2, [front, 0.])]);
                 let mut wires = [
                     line(1, 0., z, [1., 0., 0., 1.]),
                     line(2, 0., z, [0., 1., 0., 1.]),
@@ -602,7 +602,7 @@ fn layout_page_stays_behind_what_the_sheet_holds_at_any_depth() {
         // page's plane, in front of the far plane.
         let mut line = WireModel::solid("1".to_string(), Vec::new(), [1.0, 0.0, 0.0, 1.0], false);
         line.points = vec![[0.0, -0.65, 0.5], [0.0, 0.65, 0.5]].into();
-        let depths = rustc_hash::FxHashMap::default();
+        let depths = crate::scene::slot_table::DrawDepthMap::default();
         let bytes = pixels(&device, &queue, &mut pipeline, &uniforms, &[line], &depths);
         // The line is one pixel wide and may share it with the page: some
         // pixel of the middle row near x = 0 must be redder than the white

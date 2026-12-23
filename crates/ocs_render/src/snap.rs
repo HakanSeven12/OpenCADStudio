@@ -4340,10 +4340,16 @@ impl Snapper {
 
         // ── Deferred TAN/PER — only with no drawing base yet ──────────────
         // The point under the cursor is provisional: LINE resolves the real
-        // contact point once the other end is known. Ranked as unspecific as
-        // Nearest, so every discrete snap still wins over it.
+        // contact point once the other end is known. LINE also supports a
+        // fixed first point through running Nearest. When Nearest is enabled,
+        // don't turn that ordinary click into a deferred TAN/PER constraint.
+        // A one-shot TAN/PER override disables Nearest for that pick, and
+        // commands that explicitly consume tangent references keep their
+        // existing behavior.
         if self.snap_enabled
             && self.from_point.is_none()
+            && !(self.deferred_perpendicular && self.is_on(SnapType::Nearest))
+            && best_rank >= snap_tier(SnapType::Nearest)
             && ((self.deferred_tangent && self.is_on(SnapType::Tangent))
                 || (self.deferred_perpendicular && self.is_on(SnapType::Perpendicular)))
         {
@@ -4354,7 +4360,14 @@ impl Snapper {
             };
             for wire in deferred_wires {
                 let implicit = wire.implicit_line_tangent();
+                let mut vertex_cursor = 0;
+                let mut curved_hint = None;
                 for tg in wire.tangent_geoms.iter().chain(implicit.iter()) {
+                    if matches!(tg, TangentGeom::Line { .. })
+                        && !(self.deferred_perpendicular && self.is_on(SnapType::Perpendicular))
+                    {
+                        continue;
+                    }
                     let Some((curve, at)) = deferred_curve_at(
                         tg,
                         wire,
@@ -4363,6 +4376,8 @@ impl Snapper {
                         view_rot,
                         eye,
                         bounds,
+                        &mut vertex_cursor,
+                        &mut curved_hint,
                     ) else {
                         continue;
                     };
@@ -5370,11 +5385,12 @@ fn deferred_curve_at(
     view_rot: Mat4,
     eye: DVec3,
     bounds: Rectangle,
+    vertex_cursor: &mut usize,
+    curved_hint: &mut Option<DVec3>,
 ) -> Option<(DeferredCurve, DVec3)> {
     let curve = match *tg {
         TangentGeom::Line { p1, p2 } => {
-            let mut cursor = 0usize;
-            let (a, b) = tangent_line_endpoints(wire, p1, p2, &mut cursor);
+            let (a, b) = tangent_line_endpoints(wire, p1, p2, vertex_cursor);
             DeferredCurve::Line { p1: a, p2: b }
         }
         TangentGeom::Circle { center, radius } => DeferredCurve::Circle {
@@ -5425,12 +5441,11 @@ fn deferred_curve_at(
             end: end_param,
         },
     };
-    let at = if let TangentGeom::Line { p1, p2 } = *tg {
-        let mut cursor = 0usize;
-        let (a, b) = tangent_line_endpoints(wire, p1, p2, &mut cursor);
-        nearest_on_segment(cursor_world, a, b)
+    let at = if let DeferredCurve::Line { p1, p2 } = curve {
+        nearest_on_segment(cursor_world, p1, p2)
     } else {
-        wire.points
+        *curved_hint.get_or_insert_with(|| {
+            wire.points
             .iter()
             .map(|_| ())
             .enumerate()
@@ -5444,7 +5459,8 @@ fn deferred_curve_at(
                 dist2(sa, cursor_screen)
                     .total_cmp(&dist2(sb, cursor_screen))
             })
-            .unwrap_or_else(|| cursor_world)
+            .unwrap_or(cursor_world)
+        })
     };
     at.is_finite().then_some((curve, at))
 }
@@ -8110,6 +8126,51 @@ mod ext_tests {
     }
 
     #[test]
+    fn running_nearest_fixes_line_start_but_per_override_still_defers() {
+        let mut wire = WireModel::solid_f64(
+            "line".into(),
+            vec![[0.0, 0.0, 0.0], [10.0, 0.0, 0.0]],
+            WireModel::WHITE,
+            false,
+        );
+        wire.aabb = [0.0, 0.0, 10.0, 0.0];
+        wire.key_vertices = vec![[0.0, 0.0, 0.0], [10.0, 0.0, 0.0]];
+        wire.tangent_geoms = vec![line_geom([0.0, 0.0, 0.0], [10.0, 0.0, 0.0])];
+        wire.compact_resident_geometry();
+        let wires = [wire];
+        let mut snapper = Snapper::default();
+        snapper.enabled.extend([SnapType::Perpendicular, SnapType::Nearest]);
+        snapper.deferred_perpendicular = true;
+        snapper.deferred_tangent = true;
+        let cursor = DVec3::new(3.0, 0.0, 0.0);
+        let eye = DVec3::new(3.0, 0.0, 500.0);
+        let bounds = Rectangle { x: 0.0, y: 0.0, width: 1000.0, height: 1000.0 };
+        let at = world_to_screen(cursor, Mat4::IDENTITY, eye, bounds);
+        let pick = |snapper: &Snapper| {
+            snapper.snap(cursor, at, wires.as_slice(), Mat4::IDENTITY, eye, bounds,
+                Vec3::ZERO, (Vec3::X, Vec3::Y, Vec3::Z), None)
+                .expect("the cursor is on the line")
+        };
+
+        let fixed = pick(&snapper);
+        assert_eq!(fixed.snap_type, SnapType::Nearest);
+        assert_eq!(fixed.world, cursor);
+        assert!(fixed.deferred.is_none());
+
+        snapper.set_override(SnapType::Perpendicular);
+        let deferred = pick(&snapper);
+        assert_eq!(deferred.snap_type, SnapType::Perpendicular);
+        let start = deferred.deferred.expect("explicit PER remains deferred");
+        let end = DVec3::new(8.0, 4.0, 0.0);
+        let (foot, _) = deferred::resolve_deferred_line(
+            DeferredLineEnd::Deferred(start), DeferredLineEnd::Point(end),
+        ).unwrap();
+        assert_eq!(foot, DVec3::new(8.0, 0.0, 0.0));
+        snapper.clear_override();
+        assert!(pick(&snapper).deferred.is_none());
+    }
+
+    #[test]
     fn compact_resident_line_keeps_precise_deferred_perpendicular_geometry() {
         let start = [1_000_000.01, 2_000_000.02, 0.0];
         let end = [1_000_010.03, 2_000_010.04, 0.0];
@@ -8124,6 +8185,7 @@ mod ext_tests {
         let solve = |wire: &WireModel, tangent: &TangentGeom| {
             let (curve, at) = deferred_curve_at(
                 tangent, wire, cursor, cursor_screen, Mat4::IDENTITY, eye, bounds,
+                &mut 0, &mut None,
             )
             .unwrap();
             let DeferredCurve::Line { p1, p2 } = curve else {
@@ -8277,6 +8339,9 @@ mod ext_tests {
             ..Default::default()
         };
         let mut cursor = 0usize;
+        let mut deferred_cursor = 0usize;
+        let mut curved_hint = None;
+        let bounds = Rectangle { x: 0.0, y: 0.0, width: 100.0, height: 100.0 };
         for (i, geom) in wire.tangent_geoms.iter().enumerate() {
             let TangentGeom::Line { p1, p2 } = geom else {
                 unreachable!()
@@ -8289,6 +8354,12 @@ mod ext_tests {
                 i + 1,
                 "cursor must land on the segment's end vertex"
             );
+            let (curve, _) = deferred_curve_at(
+                geom, &wire, DVec3::ZERO, Point::ORIGIN, Mat4::IDENTITY, DVec3::ZERO,
+                bounds, &mut deferred_cursor, &mut curved_hint,
+            ).unwrap();
+            assert_eq!(curve, DeferredCurve::Line { p1: a, p2: b });
+            assert_eq!(deferred_cursor, i + 1);
         }
     }
 

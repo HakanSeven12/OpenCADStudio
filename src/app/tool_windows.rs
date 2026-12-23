@@ -32,6 +32,7 @@ pub use crate::ui::messages::ToolScope;
 use crate::ui::messages::ViewportMsg;
 use crate::ui::messages::PaneMsg;
 use crate::ui::messages::ModalMsg;
+use crate::ui::messages::UpdateMsg;
 use crate::ui::command_line::CommandLineMsg;
 use crate::ui::messages::ToolWindowFrameMsg;
 #[cfg(not(target_arch = "wasm32"))]
@@ -345,6 +346,7 @@ impl OpenCADStudio {
         }
         let task = Task::batch([task, self.traverse_sync_tab()]);
         self.traverse_sync_cover();
+        self.design_center_sync_tabs();
         let settled = self.settle_tool_windows();
         #[cfg(not(target_arch = "wasm32"))]
         let settled = if self.present_next_docx_drop() || self.present_next_spreadsheet_drop() {
@@ -617,7 +619,10 @@ impl OpenCADStudio {
     /// The answer of a task tool `kind` started: it runs with the tool swapped
     /// in while it is still open, and as a plain message once it is not.
     pub(crate) fn on_tool_window_task(&mut self, kind: ModalKind, inner: Message) -> Task<Message> {
-        if self.tool_open(kind) {
+        // The end of an update's download needs no window, and must not be
+        // lost to a modal dialog opened while it ran.
+        let own_window = !matches!(inner, Message::Update(UpdateMsg::Installed(_)));
+        if own_window && self.tool_open(kind) {
             self.on_tool_window_msg(kind, inner)
         } else {
             self.update(inner)
@@ -1267,6 +1272,17 @@ impl OpenCADStudio {
             return Task::none();
         }
         let at = Point::new(window.placement.x / scale, window.placement.y / scale);
+        #[cfg(target_os = "windows")]
+        if matches!(window.content, Detached::Tool(kind) if !kind.fixed_size()) {
+            // A disconnected screen already caused open_window to centre the
+            // dialog. Do not send it back to the missing screen here.
+            let place = if on_a_screen(window.placement) {
+                iced::window::move_to(id, at)
+            } else {
+                Task::none()
+            };
+            return place.chain(iced::window::run(id, fit_dialog_to_work_area).discard());
+        }
         iced::window::move_to(id, at)
     }
 
@@ -2040,6 +2056,62 @@ fn hide_titlebar_buttons(_id: iced::window::Id) -> Task<Message> {
     Task::none()
 }
 
+/// Keep as much of the requested span and position as the work area allows.
+/// All coordinates are physical pixels, including the native frame.
+#[cfg(any(target_os = "windows", test))]
+fn fit_dialog_axis(start: i32, size: i32, low: i32, high: i32) -> (i32, i32) {
+    let size = size.min(high - low);
+    (start.clamp(low, high - size), size)
+}
+
+/// Measure after the move so the frame includes the destination monitor's
+/// DPI-dependent borders and caption. A plugin dialog can share its origin
+/// with a much shorter one. Capping the outer height gives the scrolling
+/// body its available space while leaving the action buttons visible.
+#[cfg(target_os = "windows")]
+fn fit_dialog_to_work_area(window: &dyn iced::window::Window) {
+    use iced::window::raw_window_handle::RawWindowHandle;
+    use windows_sys::Win32::Foundation::RECT;
+    use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromRect, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+    use windows_sys::Win32::UI::WindowsAndMessaging as wm;
+
+    let Ok(handle) = window.window_handle() else { return };
+    let RawWindowHandle::Win32(handle) = handle.as_raw() else { return };
+    let hwnd = handle.hwnd.get() as _;
+    let mut rect = RECT::default();
+    let mut info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: hwnd belongs to this live window, and the query buffers are
+    // valid for each synchronous call.
+    unsafe {
+        if wm::GetWindowRect(hwnd, &mut rect) == 0 || wm::IsIconic(hwnd) != 0 || wm::IsZoomed(hwnd) != 0 {
+            return;
+        }
+        // On stacked monitors a taller dialog may extend mostly onto the
+        // next screen. Keep it on the one that holds its title bar.
+        let top = RECT { bottom: rect.top + 1, ..rect };
+        let monitor = MonitorFromRect(&top, MONITOR_DEFAULTTONEAREST);
+        if GetMonitorInfoW(monitor, &mut info) == 0 {
+            return;
+        }
+    }
+    let work = info.rcWork;
+    let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
+    let (x, width) = fit_dialog_axis(rect.left, w, work.left, work.right);
+    let (y, height) = fit_dialog_axis(rect.top, h, work.top, work.bottom);
+    if (x, y, width, height) != (rect.left, rect.top, w, h) {
+        // SAFETY: reposition only this window, preserving focus and stacking.
+        unsafe {
+            wm::SetWindowPos(
+                hwnd, std::ptr::null_mut(), x, y, width, height,
+                wm::SWP_NOACTIVATE | wm::SWP_NOZORDER,
+            );
+        }
+    }
+}
+
 /// Whether some screen still shows the top of a window placed at
 /// `placement`: one left on a screen since disconnected opens centred
 /// instead of out of reach (#4863). Elsewhere the window manager keeps a
@@ -2457,6 +2529,21 @@ pub(in crate::app) mod tests {
     use super::*;
     use crate::ui::messages::SpaceMouseMsg;
     use crate::ui::messages::OsWindowMsg;
+
+    #[test]
+    fn a_taller_dialog_at_a_shared_position_clears_the_taskbar() {
+        // #5442: measured outer heights on a 2560 x 1600 screen at 150%.
+        assert_eq!(fit_dialog_axis(1227, 296, 0, 1528), (1227, 296));
+        assert_eq!(fit_dialog_axis(1227, 1426, 0, 1528), (102, 1426));
+        assert_eq!(fit_dialog_axis(102, 1426, 0, 1528), (102, 1426));
+    }
+
+    #[test]
+    fn a_dialog_fits_an_offset_work_area_even_when_larger_than_it() {
+        assert_eq!(fit_dialog_axis(-300, 720, -1920, 0), (-720, 720));
+        assert_eq!(fit_dialog_axis(-1980, 720, -1920, 0), (-1920, 720));
+        assert_eq!(fit_dialog_axis(1200, 1800, 48, 1080), (48, 1032));
+    }
 
     /// A prompt opens over the main window on whichever monitor it is, not
     /// centred on the primary one; with the main window's place unknown the

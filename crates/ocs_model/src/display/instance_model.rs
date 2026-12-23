@@ -285,6 +285,17 @@ pub fn expand_stub_near_into(
     near: Option<[f64; 4]>,
     out: &mut Vec<WireModel>,
 ) {
+    expand_stub_selected_into(stub_wire, near, &|_, _| None, out);
+}
+
+/// Expand only the prototype children selected by a conservative spatial query.
+/// The selector returns indices in prototype order, or `None` to retain every child.
+pub fn expand_stub_selected_into(
+    stub_wire: &WireModel,
+    near: Option<[f64; 4]>,
+    select: &impl Fn(&Arc<Vec<WireModel>>, [f64; 3]) -> Option<Vec<usize>>,
+    out: &mut Vec<WireModel>,
+) {
     let Some(_) = stub_wire.stub() else {
         out.push(stub_wire.clone());
         return;
@@ -301,6 +312,7 @@ pub fn expand_stub_near_into(
         0.0,
         stub_wire.display_visible,
         near,
+        select,
         out,
     );
 }
@@ -313,6 +325,7 @@ fn expand_stub_near_recursive(
     depth_offset: f32,
     parent_visible: bool,
     near: Option<[f64; 4]>,
+    select: &impl Fn(&Arc<Vec<WireModel>>, [f64; 3]) -> Option<Vec<usize>>,
     out: &mut Vec<WireModel>,
 ) {
     let Some(stub) = wire.stub() else {
@@ -375,7 +388,11 @@ fn expand_stub_near_recursive(
         }
         return;
     }
-    for child in stub.prototype.iter() {
+    let selected = select(&stub.prototype, offset);
+    let selected = selected.as_deref();
+    let count = selected.map_or(stub.prototype.len(), |indices| indices.len());
+    for position in 0..count {
+        let child = &stub.prototype[selected.map_or(position, |indices| indices[position])];
         if let Some(query) = near {
             let [x0, y0, x1, y1] = child.aabb.map(f64::from);
             if x0.is_finite()
@@ -397,6 +414,7 @@ fn expand_stub_near_recursive(
             depth_offset,
             parent_visible,
             near,
+            select,
             out,
         );
     }

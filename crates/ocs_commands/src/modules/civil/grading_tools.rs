@@ -118,8 +118,9 @@ impl Slope {
     }
 
     /// The run over rise a typed slope ("2:1", "2") or grade ("50", "50%")
-    /// gives; `None` unless it is more than 0.
-    pub fn read(text: &str, grade: bool) -> Option<f64> {
+    /// gives; `None` unless it is more than 0 (other than 0 when `signed`:
+    /// a down slope).
+    pub fn read(text: &str, grade: bool, signed: bool) -> Option<f64> {
         let t = text.trim();
         let ratio = match grade {
             true => 100.0 / factor(t.trim_end_matches('%').trim())?,
@@ -128,7 +129,7 @@ impl Slope {
                 None => factor(t)?,
             },
         };
-        (ratio.is_finite() && ratio > 0.0).then_some(ratio)
+        (ratio.is_finite() && (ratio > 0.0 || signed && ratio < 0.0)).then_some(ratio)
     }
 }
 
@@ -612,9 +613,12 @@ impl CadCommand for CreateGradingCommand {
                         false => CmdResult::ReportError(crate::t!("Invalid option keyword.").into_owned()),
                     })
                 }
-                // ponytail: Criteria (another criteria for the end) is not
-                // written; its prompts are not measured.
-                "C" | "CRITERIA" if matches!(self.mode, Mode::Points(_)) => Some(CmdResult::ReportError(crate::tf!("{}: not yet implemented.", crate::t!("Criteria")).into_owned())),
+                // Measured: Criteria opens Select a Grading Criteria; OK or
+                // Cancel tells the criteria and asks the end again, the
+                // end's values then the criteria's own prompts.
+                "C" | "CRITERIA" if matches!(self.mode, Mode::Points(_)) => {
+                    Some(CmdResult::Dispatch(format!("{GRADING_TRANSITION} CR {:X} {} {}", self.footprint, self.side.x, self.side.y)))
+                }
                 _ => Some(CmdResult::ReportError(crate::t!("Point or option keyword required.").into_owned())),
             },
             Step::Length => match length(&typed).filter(|v| *v > 0.0) {
@@ -645,7 +649,9 @@ impl CadCommand for CreateGradingCommand {
                     }
                     Ask::Slope(which) => {
                         let grade = self.slope_of(which).grade;
-                        match Slope::read(&typed, grade) {
+                        // Measured: the one slope (to a distance or a
+                        // relative elevation) takes a down slope too.
+                        match Slope::read(&typed, grade, which == Which::One) {
                             Some(r) => {
                                 self.slope_mut(which).ratio = r;
                                 Some(self.next())

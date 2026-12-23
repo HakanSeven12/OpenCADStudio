@@ -87,6 +87,7 @@ fn switch(scene: &mut Scene, layer: &str, on: bool) {
 fn drawn(scene: &Scene) -> Vec<Handle> {
     let wires = scene.model_tile_wires_arc(0, &Camera::default(), 1.0, 1.0);
     let mut out: Vec<Handle> = wires
+        .wires
         .iter()
         .filter(|wire| !wire.points.is_empty() || !wire.tangent_geoms.is_empty())
         .filter_map(|wire| Scene::handle_from_wire_name(&wire.name))
@@ -151,6 +152,7 @@ fn a_layer_switched_off_in_the_block_editor_also_hides_it_in_model_space_after_c
     let model = |scene: &Scene| {
         scene
             .model_tile_wires_arc(0, &Camera::default(), 1.0, 1.0)
+            .wires
             .iter()
             .filter(|wire| Scene::handle_from_wire_name(&wire.name).is_some())
             .map(|wire| wire.tangent_geoms.len() + wire.points.len())
@@ -173,6 +175,7 @@ fn a_layer_switched_off_in_the_block_editor_also_hides_it_in_model_space_after_c
 fn colour_of(scene: &Scene, handle: Handle) -> [f32; 4] {
     let wires = scene.model_tile_wires_arc(0, &Camera::default(), 1.0, 1.0);
     let colour = wires
+        .wires
         .iter()
         .find(|wire| {
             Scene::handle_from_wire_name(&wire.name) == Some(handle)

@@ -1588,6 +1588,14 @@ impl OpenCADStudio {
                 };
                 self.dispatch_command(&format!("TEXTLAYER {value}"))
             }
+            RibbonMsg::ImageAdjust(adjust, value) => {
+                self.image_tab_slide(adjust, value);
+                Task::none()
+            }
+            RibbonMsg::ImageAdjustDone => {
+                self.image_tab_slide_done();
+                Task::none()
+            }
             RibbonMsg::LayerChanged(layer) => self.on_ribbon_layer_changed(layer),
             RibbonMsg::ColorChanged(color) => self.on_ribbon_color_changed(color),
             RibbonMsg::LayerColorChanged { layer, color } => {

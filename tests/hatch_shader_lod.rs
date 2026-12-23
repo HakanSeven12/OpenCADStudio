@@ -2,7 +2,7 @@ const STORAGE_SHADER: &str = include_str!("../src/shaders/hatch.wgsl");
 const TEXTURE_SHADER: &str = include_str!("../src/shaders/hatch_texture.wgsl");
 const DRAW_ORDER_SHADER: &str = include_str!("../src/shaders/draw_order.wgsl");
 
-fn assert_all_family_lod(source: &str, name: &str) {
+fn assert_crowded_lines_thin(source: &str, name: &str) {
     let composed = format!("{DRAW_ORDER_SHADER}\n{source}");
     let module = naga::front::wgsl::parse_str(&composed)
         .unwrap_or_else(|error| panic!("{name} WGSL must parse: {error}"));
@@ -14,16 +14,16 @@ fn assert_all_family_lod(source: &str, name: &str) {
     .unwrap_or_else(|error| panic!("{name} WGSL must validate: {error}"));
 
     assert!(
-        source.contains("var all_families_subpixel"),
-        "{name} must track the all-family LOD transition"
+        source.contains("fn thinning_stride") && source.contains("thinning_stride(abs(line_step)"),
+        "{name} must thin each family's crowded lines"
     );
     assert!(
-        source.contains("if all_families_subpixel"),
-        "{name} must solid-fill only at the all-family transition"
+        !source.contains("all_families_subpixel"),
+        "{name} must not swap crowded lines for a solid tone"
     );
     assert!(
         !source.contains("if is_subpixel") && !source.contains("visible_families"),
-        "{name} must not skip individual families before LOD activates"
+        "{name} must not skip individual families"
     );
     assert!(
         !source.contains("min_spacing_world"),
@@ -32,11 +32,11 @@ fn assert_all_family_lod(source: &str, name: &str) {
 }
 
 #[test]
-fn storage_hatch_lod_waits_for_every_family() {
-    assert_all_family_lod(STORAGE_SHADER, "storage hatch");
+fn storage_hatch_thins_crowded_lines_instead_of_filling() {
+    assert_crowded_lines_thin(STORAGE_SHADER, "storage hatch");
 }
 
 #[test]
-fn texture_hatch_lod_waits_for_every_family() {
-    assert_all_family_lod(TEXTURE_SHADER, "texture hatch");
+fn texture_hatch_thins_crowded_lines_instead_of_filling() {
+    assert_crowded_lines_thin(TEXTURE_SHADER, "texture hatch");
 }

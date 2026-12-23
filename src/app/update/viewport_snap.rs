@@ -182,15 +182,7 @@ impl OpenCADStudio {
         self.snapper.enabled = saved;
         let owner = under.and_then(|hit| hit.source).map(|source| source.handle);
         if let Some(owner) = owner {
-            let wires: Vec<_> = self.tabs[i]
-                .scene
-                .whole_hit_test_wires()
-                .iter()
-                .filter(|wire| {
-                    crate::scene::Scene::handle_from_wire_name(&wire.name) == Some(owner)
-                })
-                .cloned()
-                .collect();
+            let wires = self.tabs[i].scene.whole_hit_test_wires().wires_of(owner);
             let radius = self.snapper.osnap_radius_px;
             self.snapper.osnap_radius_px = f32::MAX / 4.0;
             let hit = self.snap_query(i, wcs, from, Some(&wires));
@@ -520,7 +512,7 @@ impl OpenCADStudio {
     /// The object snap Tab and Shift+Tab step from, and the pointer (canvas
     /// pixels). `None` when they keep their dynamic-input job: a value or
     /// an option is typed, or no object snap shows.
-    fn snap_to_cycle(&self) -> Option<(SnapResult, Point)> {
+    pub(in crate::app) fn snap_to_cycle(&self) -> Option<(SnapResult, Point)> {
         let i = self.active_tab;
         let typed = !self.command_line.input.is_empty()
             || self.tabs[i].dyn_fields.iter().any(|field| field.locked());

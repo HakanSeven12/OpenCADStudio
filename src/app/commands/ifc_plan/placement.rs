@@ -194,6 +194,57 @@ mod tests {
             .any(|e| matches!(e,EntityType::Line(l) if l.start.x>=19999. && l.start.y<0.)));
     }
     #[test]
+    fn ifc_import_reopens_vertical_without_rereading_or_requiring_a_storey() {
+        use crate::ifc_plan::preview::Vertical;
+        let _lock = crate::headless_ui_lock();
+        let (mut app, _dir) = start();
+        for elevation in [false, true] {
+            let state = app.dialogs.import_dialogs.ifc_plan.as_mut().unwrap();
+            let model = state.model.clone().unwrap();
+            state.selected = None;
+            state.options.location = Location::Origin;
+            state.options.output = if elevation {
+                Output::Block
+            } else {
+                Output::Lines
+            };
+            let vertical = Vertical {
+                angle: 35.,
+                reversed: true,
+                elevation,
+            };
+            let task = app.refresh_ifc_preview(PreviewEvent::Direction(Some(vertical)));
+            app.drive_headless_task(task).unwrap();
+            let state = app.dialogs.import_dialogs.ifc_plan.as_ref().unwrap();
+            let view = state.elevations();
+            let count = state.preview.full.as_ref().unwrap().len();
+            assert!(count > 0);
+            run(&mut app);
+            assert!(app.dialogs.import_dialogs.previous_ifc_plan.is_some());
+            let task = app.begin_ifc_plan();
+            app.drive_headless_task(task).unwrap();
+            let state = app.dialogs.import_dialogs.ifc_plan.as_ref().unwrap();
+            assert!(std::sync::Arc::ptr_eq(
+                &model,
+                state.model.as_ref().unwrap()
+            ));
+            assert_eq!(state.vertical, Some(vertical));
+            assert_eq!(state.angle_text, "35");
+            assert_eq!(state.elevations(), view);
+            assert_eq!(state.preview.full.as_ref().unwrap().len(), count);
+            assert_eq!(
+                state.options.output,
+                if elevation {
+                    Output::Block
+                } else {
+                    Output::Lines
+                }
+            );
+            assert!(state.selected.is_none());
+        }
+    }
+
+    #[test]
     fn ifc_import_repeated_block_unit_and_layer_mapping() {
         let _lock = crate::headless_ui_lock();
         let (mut app, _dir) = start();

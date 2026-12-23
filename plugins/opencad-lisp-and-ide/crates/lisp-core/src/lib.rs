@@ -102,6 +102,11 @@ fn eval_all(exprs: Vec<Value>, env: &mut Rc<RefCell<Env>>) -> Result<Value, Lisp
         ERROR_HANDLED.with(|c| c.set(false));
         match eval(&expr, env) {
             Ok(val) => last_val = val,
+            Err(LispError::ExitWithValue) => {
+                let val = error::take_exit_value();
+                error::clear_unwind_state();
+                return Ok(val);
+            }
             Err(e) => {
                 handle_error(&e, env, |env| env.get(&ast::SYM_ERROR), 0);
                 if matches!(e, LispError::UserExit) {

@@ -37,22 +37,20 @@ impl OpenCADStudio {
         self.quick_profile_preview(i);
     }
 
-    /// The tab the section was taken in, if it is still open.
-    fn quick_profile_tab(&self) -> Option<usize> {
-        let tab = self.palettes.quick_profile.tab;
-        self.palettes.quick_profile.section.as_ref()?;
-        self.tabs.iter().position(|t| t.id == tab)
-    }
-
-    /// Draws the section line and the cursor's marker over tab `i`.
+    /// Draws the line of the profile in front in tab `i`, and the cursor's
+    /// marker, over the plan; clears them when the tab has no profile.
     fn quick_profile_preview(&mut self, i: usize) {
         // A command owns the preview while it runs.
         if self.tabs[i].active_cmd.is_some() {
             return;
         }
-        let Some(section) = self.palettes.quick_profile.section.as_ref() else { return };
+        let Some(profile) = self.palettes.quick_profile.profile(self.tabs[i].id) else {
+            self.tabs[i].scene.clear_preview_wire();
+            return;
+        };
+        let section = &profile.section;
         let mut wires = vec![WireModel::solid_f64("quick_profile".into(), section.path.iter().map(|p| [p[0], p[1], 0.0]).collect(), COLOR, false)];
-        if let Some(at) = self.palettes.quick_profile.cursor.and_then(|c| plan_at(&section.path, c)) {
+        if let Some(at) = profile.cursor.and_then(|c| plan_at(&section.path, c)) {
             // A cross a fiftieth of the section long, at least a metre.
             let r = (section.length / 50.0).max(1.0);
             for (dx, dy) in [(r, r), (r, -r)] {
@@ -62,14 +60,21 @@ impl OpenCADStudio {
         self.tabs[i].scene.set_preview_wires(wires);
     }
 
-    /// The pallet was closed: the plan preview goes with it.
+    /// The pallet was closed: the plan previews go with it. The profiles stay
+    /// for when it opens again.
     pub(in crate::app) fn quick_profile_closed(&mut self) {
         let shown = self.palettes.quick_profile.show;
         self.palettes.quick_profile.show = false;
-        self.palettes.quick_profile.cursor = None;
-        if let Some(i) = self.quick_profile_tab().filter(|_| shown) {
-            if self.tabs[i].active_cmd.is_none() {
-                self.tabs[i].scene.clear_preview_wire();
+        for p in &mut self.palettes.quick_profile.profiles {
+            p.cursor = None;
+        }
+        if !shown {
+            return;
+        }
+        let palette = &self.palettes.quick_profile;
+        for t in &mut self.tabs {
+            if t.active_cmd.is_none() && palette.profile(t.id).is_some() {
+                t.scene.clear_preview_wire();
             }
         }
     }
@@ -78,12 +83,16 @@ impl OpenCADStudio {
         if m == QuickProfileMsg::Again {
             return self.dispatch_command("QUICKPROFILE");
         }
-        let cursor = matches!(m, QuickProfileMsg::Cursor(_));
-        self.palettes.quick_profile.update(m);
-        if cursor {
-            if let Some(i) = self.quick_profile_tab() {
-                self.quick_profile_preview(i);
-            }
+        let i = self.active_tab;
+        let tab = self.tabs[i].id;
+        let plan = matches!(m, QuickProfileMsg::Cursor(_) | QuickProfileMsg::Select(_) | QuickProfileMsg::Close(_));
+        self.palettes.quick_profile.update(tab, m);
+        if plan {
+            self.quick_profile_preview(i);
+        }
+        // The last tab closed closes the pallet.
+        if self.palettes.quick_profile.profile(tab).is_none() && self.palettes.quick_profile.show {
+            return self.update(Message::Dock(crate::ui::dock::DockMsg::Close(PanelId::QuickProfile)));
         }
         Task::none()
     }

@@ -64,7 +64,7 @@ impl OpenCADStudio {
             };
             crate::io::format_for_version(version, is_dxf)
         } else {
-            self.prefs.default_save_format.clone()
+            self.new_drawing_format().0.to_string()
         };
 
         // Pre-fill the default file name from the current path or the tab name;
@@ -1031,6 +1031,12 @@ impl OpenCADStudio {
             return;
         }
         use crate::ui::window::xref_manager::XrefPaletteOp;
+        use crate::io::xref_model::RefType;
+        // The row menu names the bind type it wants; Bind follows BINDTYPE.
+        let bind_insert = match op {
+            XrefPaletteOp::BindAs(insert) => insert,
+            _ => self.prefs.bind_type == 1,
+        };
         let i = self.active_tab;
         // Full selection (nested rows included) with per-entry metadata, so
         // nested rows report per-entry errors instead of being silently
@@ -1049,7 +1055,10 @@ impl OpenCADStudio {
         }
         let needs_host = matches!(
             op,
-            XrefPaletteOp::Reload | XrefPaletteOp::Bind | XrefPaletteOp::Pathtype(_)
+            XrefPaletteOp::Reload
+                | XrefPaletteOp::Bind
+                | XrefPaletteOp::BindAs(_)
+                | XrefPaletteOp::Pathtype(_)
         );
         let host: Option<std::path::PathBuf> = self.tabs[i].current_path.clone();
         if needs_host && host.is_none() {
@@ -1063,9 +1072,9 @@ impl OpenCADStudio {
             XrefPaletteOp::Detach => "XREF-DETACH",
             XrefPaletteOp::Unload => "XREF-UNLOAD",
             XrefPaletteOp::Reload => "XREF-RELOAD",
-            XrefPaletteOp::Bind => "XREF-BIND",
-            XrefPaletteOp::Overlay => "XREF-OVERLAY",
-            XrefPaletteOp::Attach => "XREF-ATTACH",
+            XrefPaletteOp::Bind | XrefPaletteOp::BindAs(_) => "XREF-BIND",
+            XrefPaletteOp::Overlay | XrefPaletteOp::SetRefType(RefType::Overlay) => "XREF-OVERLAY",
+            XrefPaletteOp::Attach | XrefPaletteOp::SetRefType(RefType::Attach) => "XREF-ATTACH",
             XrefPaletteOp::Pathtype(_) => "XREF-PATHTYPE",
         };
         self.push_undo_snapshot(i, label);
@@ -1186,7 +1195,7 @@ impl OpenCADStudio {
                     }
                 }
             }
-            XrefPaletteOp::Overlay => {
+            XrefPaletteOp::Overlay | XrefPaletteOp::SetRefType(RefType::Overlay) => {
                 for (key, name, _, is_nested) in &picked {
                     if *is_nested {
                         self.command_line.push_error(crate::tf!(
@@ -1210,7 +1219,7 @@ impl OpenCADStudio {
                     }
                 }
             }
-            XrefPaletteOp::Attach => {
+            XrefPaletteOp::Attach | XrefPaletteOp::SetRefType(RefType::Attach) => {
                 for (key, name, _, is_nested) in &picked {
                     if *is_nested {
                         self.command_line.push_error(crate::tf!(
@@ -1234,7 +1243,7 @@ impl OpenCADStudio {
                     }
                 }
             }
-            XrefPaletteOp::Bind => {
+            XrefPaletteOp::Bind | XrefPaletteOp::BindAs(_) => {
                 let base_dir: std::path::PathBuf = host
                     .as_ref()
                     .and_then(|p| p.parent().map(|p| p.to_path_buf()))
@@ -1259,7 +1268,7 @@ impl OpenCADStudio {
                         *key,
                         &base_dir,
                         &host_dir,
-                        self.prefs.bind_type == 1,
+                        bind_insert,
                     ) {
                         Ok(outcome) => {
                             if outcome.unremapped == 0 {

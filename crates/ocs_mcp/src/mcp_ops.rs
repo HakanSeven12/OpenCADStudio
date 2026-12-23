@@ -847,6 +847,11 @@ pub static PLOT: OpDef = OpDef {
             "Plot model-space objects before paper-space objects.",
         ),
         opt(
+            "vector_edges",
+            Ty::Bool,
+            "Plot the solid edges of shaded viewports as vectors over their raster (default false).",
+        ),
+        opt(
             "apply_plot_styles",
             Ty::Bool,
             "Enable/disable the selected or requested plot style; explicit false wins.",

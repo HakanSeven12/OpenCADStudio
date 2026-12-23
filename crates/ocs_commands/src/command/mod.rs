@@ -2081,6 +2081,9 @@ pub enum DynRole {
     LengthChange,
     /// Angle from the anchor, degrees.
     Angle,
+    /// How far a line turns, counterclockwise: its resulting angle less the
+    /// angle it had.
+    AngleChange,
     /// Distance shown labelled `R` (circle/arc radius).
     Radius,
     /// Distance shown labelled `⌀`; displayed/typed value is twice the radius.
@@ -2123,6 +2126,7 @@ impl DynRole {
             DynRole::Distance
             | DynRole::LengthChange
             | DynRole::Angle
+            | DynRole::AngleChange
             | DynRole::Factor => "",
             DynRole::Radius => "R",
             DynRole::Diameter => "\u{2300}",
@@ -2152,6 +2156,9 @@ pub enum DynGuide {
     /// As `Polar`, with the measured length drawn as a dimension offset off
     /// the line, on the side away from the arc (a line's hot end grip).
     PolarDim,
+    /// As `Polar`, from the centre of an arc to its hot end, with the radius
+    /// drawn between them.
+    ArcDim,
     /// Dotted projections from the cursor down to the anchor's X and Y axes.
     AxisDelta,
     /// A line from the anchor to the cursor (radius / single distance).

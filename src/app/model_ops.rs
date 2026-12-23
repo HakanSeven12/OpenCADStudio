@@ -2491,15 +2491,29 @@ impl super::OpenCADStudio {
         Task::none()
     }
 
-    /// FLATSHOT — project the selected solid's edges onto the XY plane (Z=0) as
+    /// FLATSHOT — project the selected solids', surfaces' and regions' edges onto the XY plane (Z=0) as
     /// Line entities, giving a flattened 2D shot of the model. Reuses the cached
     /// solid's edge wires (the same source SECTION uses).
     pub(super) fn solid_flatshot(&mut self) -> Task<Message> {
         let i = self.active_tab;
-        let handles = self.selected_solid_handles();
+        // Solids, surfaces and regions are projected alike; with none of them
+        // selected, every one drawn in the current space is.
+        let projectable =
+            |e: &EntityType| matches!(e, EntityType::Solid3D(_) | EntityType::Surface(_) | EntityType::Region(_));
+        let scene = &self.tabs[i].scene;
+        let mut handles: Vec<Handle> = scene
+            .selected_handles_in_order()
+            .into_iter()
+            .filter(|h| scene.session.document.get_entity(*h).is_some_and(projectable))
+            .collect();
+        if handles.is_empty() {
+            handles = scene.visible_entities_for_edit(projectable).into_iter().map(|(h, _)| h).collect();
+        }
+        self.tabs[i].scene.restore_solid_models(&handles);
+        handles.retain(|h| self.tabs[i].scene.models.solid_models.contains_key(h));
         if handles.is_empty() {
             self.command_line
-                .push_error(crate::t!("FLATSHOT: select a solid created this session.").as_ref());
+                .push_error(crate::t!("FLATSHOT: no solid, surface or region to project.").as_ref());
             return Task::none();
         }
         // The current view: screen x and y, and the way it looks.
@@ -2659,6 +2673,56 @@ fn flatshot_chains(
 mod flatshot_tests {
     use super::flatshot_chains;
     use ocs_solid::model::r::Curve;
+
+    #[test]
+    fn flatshot_projects_an_open_arc_revolved_about_its_diameter() {
+        use crate::scene::model::sweep_model::{empty_revolved_surface, revolved_surface};
+        use document::{entities::Arc, types::Vector3, EntityType};
+        use glam::DVec3;
+
+        let mut app = crate::app::OpenCADStudio::new_for_test();
+        let i = app.active_tab;
+        app.tabs[i].is_start = false;
+        let profile = EntityType::Arc(Arc::from_center_radius_angles(
+            Vector3::new(0.0, 0.0, 0.0), 10.0, 0.0, std::f64::consts::PI,
+        ));
+        let a = DVec3::NEG_X * 10.0;
+        let b = DVec3::X * 10.0;
+        let angle = 120_f64.to_radians();
+        let body = revolved_surface(&profile, a.to_array(), b.to_array(), angle, 0.0).unwrap();
+        let surface = empty_revolved_surface(&profile, a, b, angle, 0.0);
+        let handle = app.add_surface_model(surface, body);
+        assert!(!handle.is_null());
+        app.tabs[i].scene.view_state.camera.borrow_mut().rotation =
+            glam::Quat::from_rotation_z(0.6) * glam::Quat::from_rotation_x(0.7);
+        let mut previous = None;
+        for selected in [true, false] {
+            app.tabs[i].scene.session.deselect_all();
+            if selected {
+                app.tabs[i].scene.select_entity(handle, true);
+            }
+            let before: std::collections::HashSet<_> = app.tabs[i]
+                .scene.session.document.entities().map(|e| e.common().handle).collect();
+            let _ = app.solid_flatshot();
+            let doc = &app.tabs[i].scene.session.document;
+            assert!(matches!(doc.get_entity(handle), Some(EntityType::Surface(_))));
+            let curves: Vec<_> = doc.entities().filter(|e| !before.contains(&e.common().handle)).collect();
+            assert!(!curves.is_empty(), "expected a projected outline, selected={selected}");
+            for entity in &curves {
+                let wires = crate::scene::tessellate_entity(
+                    doc, &Default::default(), None, [0.0, 0.0, 0.0, 1.0], 1.0, None,
+                    entity, None, None, None, None, &Default::default(), Default::default(),
+                );
+                let mut points = wires.iter().flat_map(|w| w.points.iter()).filter(|p| p[0].is_finite());
+                assert!(points.clone().count() >= 2);
+                assert!(points.all(|p| p[2].abs() < 1e-6));
+            }
+            if let Some(count) = previous {
+                assert_eq!(curves.len(), count);
+            }
+            previous = Some(curves.len());
+        }
+    }
 
     fn line(a: [f64; 2], b: [f64; 2]) -> (Curve, [f64; 2]) {
         (Curve::Line { start: [a[0], a[1], 0.0], end: [b[0], b[1], 0.0] }, [0.0, 1.0])

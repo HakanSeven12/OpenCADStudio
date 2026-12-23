@@ -82,7 +82,8 @@ pub fn control_points(e: &EntityType) -> Result<Vec<DVec3>, &'static str> {
             };
             points.iter().copied().map(v).collect()
         }
-        // Both extension-line origins, then the dimension line's two ends.
+        // Both extension-line origins, the dimension line's two ends, then
+        // the text position: a native binding indexes the text as 4.
         EntityType::Dimension(d) => {
             let (p1, p2, def, u) = match &**d {
                 document::entities::Dimension::Linear(d) => (
@@ -124,7 +125,7 @@ pub fn control_points(e: &EntityType) -> Result<Vec<DVec3>, &'static str> {
                     v(d.base.text_middle_point),
                 ]),
             };
-            vec![p1, p2, def + u * (p1 - def).dot(u), def]
+            vec![p1, p2, def + u * (p1 - def).dot(u), def, v(d.base().text_middle_point)]
         }
         EntityType::LwPolyline(p) => {
             let p = crate::entities::curve::lwpolyline_world_xy(p)
@@ -1150,6 +1151,10 @@ pub fn apply(
             };
             let line = v(*def) + across;
             *def = native(line + u * (v(*p2) - line).dot(u));
+            if moves(4) {
+                let base = d.base_mut();
+                base.text_middle_point = base.text_middle_point + native(delta);
+            }
             d.base_mut().actual_measurement = d.stored_measurement();
         }
         EntityType::Spline(s) => {

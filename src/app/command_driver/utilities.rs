@@ -1417,6 +1417,24 @@ impl OpenCADStudio {
         } else {
             None
         };
+        // HATCHEDIT starts over on the hatch picked, with its own values.
+        if let Some(handle) = picked_handle.filter(|handle| {
+            !handle.is_null()
+                && self.tabs[i]
+                    .active_cmd
+                    .as_ref()
+                    .is_some_and(|c| c.name() == "HATCHEDIT" && c.needs_entity_pick())
+        }) {
+            if let Some(cmd) = self.hatchedit_on(i, handle) {
+                self.command_line.push_info(&crate::command::CadCommand::prompt(&cmd));
+                self.tabs[i].active_cmd = Some(Box::new(cmd));
+            } else {
+                self.command_line
+                    .push_error(crate::t!("HATCHEDIT: not a hatch entity.").as_ref());
+                self.tabs[i].active_cmd = None;
+            }
+            return (Task::none(), true);
+        }
         let is_escape = matches!(&input, StepInput::Escape);
         let keyed = matches!(&input, StepInput::Text(_) | StepInput::Enter);
         let typed = matches!(&input, StepInput::Text(_));
@@ -2956,6 +2974,17 @@ impl OpenCADStudio {
         }
         self.point_input.last_point = Some(wcs);
         self.push_ucs_to_cmd(i);
+        // A fill has no line of its own: it is found where a click would
+        // find it, when the prompt takes fills.
+        let found = found.or_else(|| {
+            let takes_fills = self.tabs[i]
+                .active_cmd
+                .as_ref()
+                .is_some_and(|c| c.entity_pick_options().is_some_and(|c| c.entity_pick_includes_fills()));
+            (takes_fills && self.typed_point_in_view(i, wcs))
+                .then(|| self.tabs[i].scene.fill_at_point_xy(owner, wcs.truncate(), tolerance.unwrap_or(1.0e-6)))
+                .flatten()
+        });
         Some(self.feed_command(StepInput::EntityPick(found.unwrap_or(Handle::NULL), wcs)))
     }
 

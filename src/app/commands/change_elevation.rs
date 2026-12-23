@@ -243,6 +243,7 @@ impl OpenCADStudio {
         };
         let mut written = Vec::new();
         let mut new_points = Vec::new();
+        let mut moved_points = Vec::new();
         let mut features = false;
         for item in items {
             let h = item.handle;
@@ -316,15 +317,22 @@ impl OpenCADStudio {
                     }
                 }
                 Change::Cogo(p) => match copy {
-                    None => match c3d::set_cogo_point(&mut scene.session.document, h, p.number, p.position, p.description.as_deref()) {
-                        Ok(()) => scene.bump_entities(&[(h, ChangeKind::Modified)]),
-                        Err(e) => failed.push(format!("{h} ({e})")),
-                    },
+                    None => moved_points.push((h, p.position)),
                     Some(_) => new_points.push((h, p)),
                 },
             }
         }
         let scene = &mut self.tabs[i].scene;
+        // In one pass: one by one rewrites the point database each time.
+        if !moved_points.is_empty() {
+            match c3d::set_cogo_point_positions(&mut scene.session.document, &moved_points) {
+                Ok(()) => {
+                    let changes: Vec<_> = moved_points.iter().map(|(h, _)| (*h, ChangeKind::Modified)).collect();
+                    scene.bump_entities(&changes);
+                }
+                Err(e) => failed.push(e.to_string()),
+            }
+        }
         let asked = written.len();
         let done = scene.update_entities(written);
         if done < asked {
@@ -541,8 +549,8 @@ impl OpenCADStudio {
             M::Cancel => self.change_elevation_cancel(),
             M::Planned(id) => {
                 if let Some(job) = self.dialogs.change_elevation_job.as_ref().filter(|job| job.id == id) {
-                    // COGO points are slow to write: a couple of hundred
-                    // already take a second or more.
+                    // Tens of thousands of COGO points take a second to
+                    // write, so a job with many of them says so at once.
                     let cogo = job.result.lock().unwrap_or_else(|p| p.into_inner()).as_ref().and_then(|found| found.as_ref().ok()).map_or(0, |items| items.iter().filter(|i| matches!(i.change, Change::Cogo(_))).count());
                     if let Some(running) = self.dialogs.change_elevation_dialog.as_mut().and_then(|s| s.running.as_mut()) {
                         running.writing = true;

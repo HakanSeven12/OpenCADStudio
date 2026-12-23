@@ -533,8 +533,8 @@ fn a_drawing_edited_meanwhile_is_not_written() {
     assert!(app.dialogs.change_elevation_dialog.as_ref().unwrap().error.is_some());
 }
 
-/// Writing many COGO points takes a while however fast they were worked out,
-/// so the window says so at once.
+/// Writing very many COGO points takes a moment however fast they were worked
+/// out, so the window says so at once.
 #[test]
 fn a_long_write_is_announced_at_once() {
     use crate::ui::window::change_elevation::ChangeElevationMsg as M;

@@ -1346,7 +1346,7 @@ impl OpenCADStudio {
     fn dash_linetype(&mut self, i: usize, args: &[String]) -> Task<Message> {
         use crate::scene::linetype_service as service;
         let usage = |app: &mut Self| {
-            app.command_line.push_info(
+            app.command_line.push_error(
                 crate::t!("Usage: -LINETYPE CREATE <name> [description] <pattern> | RENAME <old> <new> | DELETE <name> | EXPORT <names> <file> | SAVE <name> | RELOAD | LIST | LOAD [<names> [file]] | SET <name>").as_ref(),
             );
         };
@@ -2189,7 +2189,7 @@ impl OpenCADStudio {
             "RENAME" => {
                 let new_name = arg(2);
                 if new_name.trim().is_empty() {
-                    self.command_line.push_info(
+                    self.command_line.push_error(
                         crate::t!("Usage: -DIMSTYLE RENAME <old> <new>").as_ref(),
                     );
                     return;
@@ -2456,7 +2456,7 @@ impl OpenCADStudio {
                 let first_name = name.clone();
                 let second_name = arg(2);
                 if second_name.is_empty() {
-                    self.command_line.push_info(
+                    self.command_line.push_error(
                         crate::t!("Usage: -DIMSTYLE COMPARE <first> <second>").as_ref(),
                     );
                     return;

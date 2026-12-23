@@ -7205,7 +7205,7 @@ DEAD
         }));
         let refusal = &app.command_line.history[start..];
         assert_eq!(refusal.len(), 1, "LINE must emit one refusal");
-        assert_eq!(refusal[0].kind, EntryKind::Info);
+        assert_eq!(refusal[0].kind, EntryKind::Error);
         assert!(
             app.tabs[app.active_tab].active_cmd.is_none(),
             "LINE must not have started"

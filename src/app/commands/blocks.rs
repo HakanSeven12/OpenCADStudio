@@ -2595,7 +2595,7 @@ fn start_xbind_any_case(app: &mut OpenCADStudio, command_text: &str, i: usize) -
                 app.command_line
                     .push_output(crate::tf!("  {}", entry.name).as_ref());
             }
-            app.command_line.push_info(
+            app.command_line.push_error(
                 crate::t!(
                     "Usage: XBIND <reference> <layer|block|ltype|style|dimstyle> <name> …"
                 )

@@ -5,6 +5,18 @@ use crate::ui::style::textstyle::TextStyleMsg;
 use crate::ui::style::mleaderstyle::MLeaderMsg;
 use crate::ui::style::dimstyle::DsMsg;
 
+/// Report why `name` cannot name a drawing record. A name with one of the
+/// characters a drawing file does not allow is refused before it is stored.
+fn name_refused(app: &mut OpenCADStudio, command: &str, name: &str) -> bool {
+    match crate::app::plugin_host::validation::validated_symbol_name(name, "a name") {
+        Ok(_) => false,
+        Err(reason) => {
+            app.command_line.push_error(&format!("{command}: {reason}."));
+            true
+        }
+    }
+}
+
 impl OpenCADStudio {
 
     /// Snap to the plan view of the UCS whose rotation is `r_ucs`, straight —
@@ -135,6 +147,20 @@ impl OpenCADStudio {
                 let parsed = parsed.ok_or_else(|| {
                     crate::tf!("'{prop}' takes a number, not '{value}'.").to_string()
                 })?;
+                // Text and the scale need a size; a landing, gap or arrow may
+                // be 0.
+                let smallest_excluded = matches!(
+                    prop.as_str(),
+                    "text_height" | "textheight" | "txth" | "text" | "txt" | "scale" | "scale_factor"
+                );
+                if parsed < 0.0 || (smallest_excluded && parsed == 0.0) {
+                    return Err(crate::t!(if smallest_excluded {
+                        "Value must be positive and nonzero."
+                    } else {
+                        "Value must be positive."
+                    })
+                    .into_owned());
+                }
                 if let Some(ObjectType::MultiLeaderStyle(style)) =
                     self.tabs[i].scene.session.document.objects.get_mut(&handle)
                 {
@@ -450,7 +476,7 @@ fn start_plan_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
             let name = parts.get(2).map(|s| s.trim()).unwrap_or("");
             if name.is_empty() {
                 app.command_line
-                    .push_info(crate::t!("Usage: PLAN UCS <name>").as_ref());
+                    .push_error(crate::t!("Usage: PLAN UCS <name>").as_ref());
             } else {
                 let ucs = app.tabs[i]
                     .scene
@@ -474,7 +500,7 @@ fn start_plan_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
                 }
             }
         }
-        _ => app.command_line.push_info(
+        _ => app.command_line.push_error(
             crate::t!("Usage: PLAN [CURRENT / UCS <name> / WORLD]").as_ref(),
         ),
     }
@@ -513,6 +539,7 @@ fn start_view_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
             if name.is_empty() {
                 app.command_line
                     .push_error(crate::t!("Usage: VIEW SAVE <name>").as_ref());
+            } else if name_refused(app, "VIEW", &name) {
             } else {
                 let new_view = app.tabs[i].scene.current_as_named_view(&name);
                 app.tabs[i].scene.session.document.views.add_or_replace(new_view);
@@ -539,6 +566,9 @@ fn start_view_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
                 args.get(2).and_then(|s| corner(s)),
             ) {
                 (Some(name), Some(a), Some(b)) if a.0 != b.0 && a.1 != b.1 => {
+                    if name_refused(app, "VIEW", name) {
+                        return Some(app.finish_dispatch(command_text));
+                    }
                     use document::types::Vector3;
                     let mut view = app.tabs[i].scene.current_as_named_view(name);
                     view.target = Vector3 {
@@ -959,6 +989,7 @@ fn start_tablestyle_args(app: &mut OpenCADStudio, command_text: &str, i: usize) 
             if name.is_empty() {
                 app.command_line
                     .push_error(crate::t!("Usage: TABLESTYLE NEW <name>").as_ref());
+            } else if name_refused(app, "TABLESTYLE", &name) {
             } else {
                 let doc = &app.tabs[i].scene.session.document;
                 let exists = doc.objects.values().any(|o| {
@@ -1208,6 +1239,7 @@ fn start_mlstyle_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> 
             if name.is_empty() {
                 app.command_line
                     .push_error(crate::t!("Usage: MLSTYLE NEW <name>").as_ref());
+            } else if name_refused(app, "MLSTYLE", &name) {
             } else {
                 let doc = &app.tabs[i].scene.session.document;
                 let exists = doc.objects.values().any(|o| {
@@ -1353,6 +1385,7 @@ fn start_ucs_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
             if name.is_empty() {
                 app.command_line
                     .push_error(crate::t!("Usage: UCS SAVE <name>").as_ref());
+            } else if name_refused(app, "UCS", &name) {
             } else {
                 // Save the current active UCS under this name.
                 let mut ucs = match &app.tabs[i].active_ucs {
@@ -1867,6 +1900,7 @@ fn start_mleaderstyle_args(app: &mut OpenCADStudio, command_text: &str, i: usize
                     crate::t!("Usage: MLEADERSTYLE NEW <name> [property value …]")
                         .as_ref(),
                 );
+            } else if name_refused(app, "MLEADERSTYLE", &name) {
             } else if !parts[2..].len().is_multiple_of(2) {
                 app.command_line.push_error(
                     crate::t!("MLEADERSTYLE: name each option and its value in pairs, e.g. NEW NOTE-2.5 TEXT 2.5 ARROW CLOSED.").as_ref(),
@@ -1887,6 +1921,8 @@ fn start_mleaderstyle_args(app: &mut OpenCADStudio, command_text: &str, i: usize
                         crate::tf!("MLEADERSTYLE: '{}' already exists.", name).as_ref(),
                     );
                 } else {
+                    // Before the style is there, so undo removes it.
+                    app.push_undo_snapshot(i, "MLEADERSTYLE NEW");
                     let handle = app.tabs[i].scene.session.document.allocate_handle();
                     let mut style = MultiLeaderStyle::new(&name);
                     style.description = name.clone();
@@ -1899,12 +1935,14 @@ fn start_mleaderstyle_args(app: &mut OpenCADStudio, command_text: &str, i: usize
                     crate::app::style_ops::sync_mleaderstyle_dictionary(
                         &mut app.tabs[i].scene.session.document,
                     );
-                    app.push_undo_snapshot(i, "MLEADERSTYLE NEW");
                     let mut applied_options = Vec::new();
                     for (prop, value) in &options {
                         match app.set_mleader_style_property(i, &name, prop, value) {
                             Ok(_) => applied_options.push(prop.clone()),
                             Err(why) => {
+                                // No half-made style stays behind.
+                                app.undo_entries_reported(1, false);
+                                drop(app.tabs[i].history.take_redo());
                                 app.command_line.push_error(
                                     crate::tf!("MLEADERSTYLE: {why}").as_ref(),
                                 );
@@ -1959,9 +1997,11 @@ fn start_mleaderstyle_args(app: &mut OpenCADStudio, command_text: &str, i: usize
                             .as_ref(),
                         );
                     }
-                    Err(why) => app
-                        .command_line
-                        .push_error(crate::tf!("MLEADERSTYLE: {why}").as_ref()),
+                    Err(why) => {
+                        app.discard_last_undo_entry(i);
+                        app.command_line
+                            .push_error(crate::tf!("MLEADERSTYLE: {why}").as_ref());
+                    }
                 }
             }
         }
@@ -2100,7 +2140,7 @@ fn start_mleaderstyle_args(app: &mut OpenCADStudio, command_text: &str, i: usize
             }
         }
         _ => {
-            app.command_line.push_info(
+            app.command_line.push_error(
                 crate::t!("Usage: MLEADERSTYLE LIST | NEW <name> [prop value …] | SET <name> <prop> <val> | APPLY <name> [ALL] | INFO [ALL] | CURRENT [<name>]").as_ref()
             );
         }

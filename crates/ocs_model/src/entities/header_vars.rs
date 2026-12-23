@@ -122,7 +122,7 @@ pub const HEADER_VARS: &[HeaderVar] = &[
         value: HeaderValue::Int {
             get: |h| h.angle_direction,
             set: |h, x| h.angle_direction = x,
-            limit: IntLimit::None,
+            limit: IntLimit::Range(0, 1),
         },
     },
     HeaderVar {
@@ -186,7 +186,7 @@ pub const HEADER_VARS: &[HeaderVar] = &[
         value: HeaderValue::Int {
             get: |h| h.drag_mode,
             set: |h, x| h.drag_mode = x,
-            limit: IntLimit::None,
+            limit: IntLimit::Range(0, 2),
         },
     },
     HeaderVar {
@@ -194,7 +194,7 @@ pub const HEADER_VARS: &[HeaderVar] = &[
         value: HeaderValue::Int {
             get: |h| h.linear_unit_format,
             set: |h, x| h.linear_unit_format = x,
-            limit: IntLimit::None,
+            limit: IntLimit::Range(1, 5),
         },
     },
     HeaderVar {
@@ -202,7 +202,7 @@ pub const HEADER_VARS: &[HeaderVar] = &[
         value: HeaderValue::Int {
             get: |h| h.angular_unit_format,
             set: |h, x| h.angular_unit_format = x,
-            limit: IntLimit::None,
+            limit: IntLimit::Range(0, 4),
         },
     },
     HeaderVar {
@@ -228,7 +228,7 @@ pub const HEADER_VARS: &[HeaderVar] = &[
         value: HeaderValue::Int {
             get: |h| h.insertion_units,
             set: |h, x| h.insertion_units = x,
-            limit: IntLimit::None,
+            limit: IntLimit::Range(0, 24),
         },
     },
     HeaderVar {
@@ -236,7 +236,7 @@ pub const HEADER_VARS: &[HeaderVar] = &[
         value: HeaderValue::Int {
             get: |h| h.spline_type,
             set: |h, x| h.spline_type = x,
-            limit: IntLimit::None,
+            limit: IntLimit::Range(5, 6),
         },
     },
     HeaderVar {
@@ -279,7 +279,7 @@ pub const HEADER_VARS: &[HeaderVar] = &[
         value: HeaderValue::Int {
             get: |h| h.coords_mode,
             set: |h, x| h.coords_mode = x,
-            limit: IntLimit::None,
+            limit: IntLimit::Range(0, 3),
         },
     },
     HeaderVar {
@@ -287,7 +287,7 @@ pub const HEADER_VARS: &[HeaderVar] = &[
         value: HeaderValue::Int {
             get: |h| h.pick_style,
             set: |h, x| h.pick_style = x,
-            limit: IntLimit::None,
+            limit: IntLimit::Range(0, 3),
         },
     },
     HeaderVar {
@@ -303,7 +303,7 @@ pub const HEADER_VARS: &[HeaderVar] = &[
         value: HeaderValue::Int {
             get: |h| h.shade_edge,
             set: |h, x| h.shade_edge = x,
-            limit: IntLimit::None,
+            limit: IntLimit::Range(0, 3),
         },
     },
     HeaderVar {
@@ -311,7 +311,7 @@ pub const HEADER_VARS: &[HeaderVar] = &[
         value: HeaderValue::Int {
             get: |h| h.text_quality,
             set: |h, x| h.text_quality = x,
-            limit: IntLimit::None,
+            limit: IntLimit::Range(0, 100),
         },
     },
     HeaderVar {
@@ -319,7 +319,7 @@ pub const HEADER_VARS: &[HeaderVar] = &[
         value: HeaderValue::Int {
             get: |h| h.sort_entities,
             set: |h, x| h.sort_entities = x,
-            limit: IntLimit::None,
+            limit: IntLimit::Range(0, 127),
         },
     },
     HeaderVar {
@@ -327,7 +327,7 @@ pub const HEADER_VARS: &[HeaderVar] = &[
         value: HeaderValue::Int {
             get: |h| h.halo_gap,
             set: |h, x| h.halo_gap = x,
-            limit: IntLimit::None,
+            limit: IntLimit::Range(0, 100),
         },
     },
     HeaderVar {
@@ -358,7 +358,7 @@ pub const HEADER_VARS: &[HeaderVar] = &[
         value: HeaderValue::Int {
             get: |h| h.dimension_associativity,
             set: |h, x| h.dimension_associativity = x,
-            limit: IntLimit::None,
+            limit: IntLimit::Range(0, 2),
         },
     },
     HeaderVar {
@@ -421,7 +421,7 @@ pub const HEADER_VARS: &[HeaderVar] = &[
         value: HeaderValue::Int {
             get: |h| h.max_active_viewports,
             set: |h, x| h.max_active_viewports = x,
-            limit: IntLimit::None,
+            limit: IntLimit::Range(2, 64),
         },
     },
 ];
@@ -497,6 +497,15 @@ impl HeaderVar {
                 (Err(_), _) => Err("SETVAR: integer value required.".into()),
                 (Ok(x), IntLimit::Range(min, max)) if !(*min..=*max).contains(&x) => {
                     Err(format!("SETVAR: value must be between {min} and {max}."))
+                }
+                // PDMODE is a figure 0-4 with a circle (32) or a square (64).
+                (Ok(x), _) if name == "PDMODE" && !((0..128).contains(&x) && x % 32 <= 4) => {
+                    Err("SETVAR: PDMODE takes 0 to 4, plus 32, 64 or 96.".into())
+                }
+                // A curve of no segments cannot be drawn; a negative number
+                // asks for a fit curve.
+                (Ok(0), _) if name == "SPLINESEGS" => {
+                    Err("SETVAR: SPLINESEGS cannot be 0.".into())
                 }
                 (Ok(x), limit) => {
                     let x = match limit {

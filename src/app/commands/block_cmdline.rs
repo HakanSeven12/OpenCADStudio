@@ -671,7 +671,7 @@ fn start_attredef_args(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
     let name = cmd["ATTREDEF ".len()..].trim().to_string();
     if name.is_empty() {
         app.command_line
-            .push_info(crate::t!("Usage: ATTREDEF <block name>").as_ref());
+            .push_error(crate::t!("Usage: ATTREDEF <block name>").as_ref());
         return Some(Task::none());
     }
     app.attredef_block(i, &name);

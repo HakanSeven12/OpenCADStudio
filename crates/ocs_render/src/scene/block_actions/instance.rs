@@ -406,6 +406,38 @@ pub fn update_attribute_visibility(doc: &mut Document, insert: Handle, index: us
     refresh_visibility_fields(doc, insert, node, &name);
 }
 
+/// The attribute texts a reference shows, to tell afterwards whether a
+/// visibility change gave one of them new text.
+pub fn attribute_texts(doc: &Document, insert: Handle) -> Vec<String> {
+    match doc.get_entity(insert) {
+        Some(EntityType::Insert(reference)) => {
+            reference.attributes.iter().map(|a| a.value.clone()).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// A Flip places text by the box of the text the reference shows. When a
+/// visibility change gives an attribute a longer or shorter text while one of
+/// the reference's Flips is on, the reference is built again so that text is
+/// placed for its new length (#4965).
+pub fn replace_flipped_texts(doc: &mut Document, insert: Handle, before: &[String]) {
+    if attribute_texts(doc, insert) == before {
+        return;
+    }
+    let Some(def) = definition(doc, insert) else {
+        return;
+    };
+    let flipped = all_parameters(doc, def)
+        .iter()
+        .any(|p| p.flip && matches!(value(doc, insert, p), Ok(Value::Flip(true))));
+    if flipped {
+        if let Ok(rebuilt) = refresh(doc, def) {
+            *doc = rebuilt;
+        }
+    }
+}
+
 /// Every reference whose attribute shows its visibility state through a
 /// field, read again: a regeneration brings such text up to date, as it does
 /// for drawings saved while it was stale.

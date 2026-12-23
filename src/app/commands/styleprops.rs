@@ -719,7 +719,7 @@ fn rename_symbol(doc: &mut document::Document, ty: &str, old: &str, new: &str) -
             }
             true
         }
-        "LINETYPE" | "LT" => {
+        "LINETYPE" => {
             // The three built-ins are fixed names every drawing relies on.
             if ["BYLAYER", "BYBLOCK", "CONTINUOUS"].contains(&old.to_uppercase().as_str()) {
                 return false;
@@ -837,6 +837,26 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_cetransparency_args,
 });
 
+/// The properties CHPROP changes: label, keyword, prompt for the value.
+const CHPROP_OPTIONS: [(&str, &str, Option<&str>); 5] = [
+    ("Layer", "LAYER", Some("CHPROP  new layer name:")),
+    (
+        "Color",
+        "COLOR",
+        Some("CHPROP  new colour (name / 1-255 / ByLayer):"),
+    ),
+    ("Linetype", "LINETYPE", Some("CHPROP  new linetype name:")),
+    ("LtScale", "LTSCALE", Some("CHPROP  new linetype scale:")),
+    (
+        "Transparency",
+        "TRANSPARENCY",
+        Some("CHPROP  transparency 0-90:"),
+    ),
+];
+
+/// `LT` is the linetype; by its letters alone it would start only LTSCALE.
+const CHPROP_ALIASES: [(&str, &str); 1] = [("LT", "LINETYPE")];
+
 fn start_chprop_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
     // Usage: CHPROP <property> <value>
@@ -845,7 +865,17 @@ fn start_chprop_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
     let words = cmd.trim_start();
     let words = words.split_once(char::is_whitespace).map_or("", |(_, rest)| rest.trim());
     let (prop, value) = words.split_once(char::is_whitespace).unwrap_or((words, ""));
-    let prop = prop.to_uppercase();
+    // The same words the prompt takes, so `C 1` and `LT DASHED` mean the same
+    // on one line as they do there.
+    let prop = CHPROP_ALIASES
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case(prop))
+        .map(|(_, keyword)| (*keyword).to_string())
+        .or_else(|| {
+            crate::command::match_cmd_option(&CHPROP_OPTIONS, prop)
+                .map(|(_, keyword, _)| (*keyword).to_string())
+        })
+        .unwrap_or_else(|| prop.to_uppercase());
     // A layer or linetype name may hold spaces, with or without quotes.
     let value = crate::app::command_driver::unquote(value.trim()).to_string();
 
@@ -885,7 +915,7 @@ fn start_chprop_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
             let document = &app.tabs[i].scene.session.document;
             let name_val: Option<String> = match prop.as_str() {
                 "LAYER" => document.layers.get(&value).map(|layer| layer.name.clone()),
-                "LINETYPE" | "LT" => ["ByLayer", "ByBlock"]
+                "LINETYPE" => ["ByLayer", "ByBlock"]
                     .into_iter()
                     .find(|name| name.eq_ignore_ascii_case(&value))
                     .map(str::to_string)
@@ -905,7 +935,7 @@ fn start_chprop_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
             if (prop == "COLOR" && color_val.is_none())
                 || (prop == "LTSCALE" && ltscale_val.is_none())
                 || (prop == "TRANSPARENCY" && transparency_val.is_none())
-                || (matches!(prop.as_str(), "LAYER" | "LINETYPE" | "LT") && name_val.is_none())
+                || (matches!(prop.as_str(), "LAYER" | "LINETYPE") && name_val.is_none())
             {
                 app.command_line.push_error(
                     crate::tf!("CHPROP: invalid value '{}' for {}.", value, prop)
@@ -914,7 +944,7 @@ fn start_chprop_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
             } else {
                 let known = matches!(
                     prop.as_str(),
-                    "LAYER" | "LINETYPE" | "LT" | "LTSCALE" | "COLOR" | "TRANSPARENCY"
+                    "LAYER" | "LINETYPE" | "LTSCALE" | "COLOR" | "TRANSPARENCY"
                 );
                 if !known {
                     app.command_line.push_error(crate::tf!(
@@ -932,7 +962,7 @@ fn start_chprop_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
                                     common.layer = name_val.clone().unwrap();
                                     changed += 1;
                                 }
-                                "LINETYPE" | "LT" => {
+                                "LINETYPE" => {
                                     common.linetype = name_val.clone().unwrap();
                                     changed += 1;
                                 }
@@ -2076,23 +2106,10 @@ fn start_chprop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
     let c = SelectThenKeywordCommand::new(
         "CHPROP",
         "CHPROP  property  [Layer / Color / Linetype / LtScale / Transparency]:",
-        vec![
-            ("Layer", "LAYER", Some("CHPROP  new layer name:")),
-            (
-                "Color",
-                "COLOR",
-                Some("CHPROP  new colour (name / 1-255 / ByLayer):"),
-            ),
-            ("Linetype", "LINETYPE", Some("CHPROP  new linetype name:")),
-            ("LtScale", "LTSCALE", Some("CHPROP  new linetype scale:")),
-            (
-                "Transparency",
-                "TRANSPARENCY",
-                Some("CHPROP  transparency 0-90:"),
-            ),
-        ],
+        CHPROP_OPTIONS.to_vec(),
         has_sel,
-    );
+    )
+    .with_aliases(&CHPROP_ALIASES);
     app.command_line.push_info(&c.prompt());
     app.tabs[i].active_cmd = Some(Box::new(c));
     Some(app.finish_dispatch(command_text))

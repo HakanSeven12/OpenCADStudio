@@ -81,6 +81,7 @@ pub mod surface_offset;
 pub mod cutfill_map;
 pub mod conform_surface;
 pub mod conform_string;
+pub mod extend_grade;
 pub mod conform_drainage;
 pub mod mc_export;
 pub mod conform_point;

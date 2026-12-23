@@ -1290,6 +1290,10 @@ pub(crate) struct DialogStates {
     /// The CUTFILLMAP panel.
     pub(crate) cutfill_map_dialog: Option<crate::ui::window::cutfill_map::State>,
     conform_string_dialog: Option<crate::ui::window::conform_string::State>,
+    /// The EXTENDGRADE panel.
+    pub(crate) extend_grade_dialog: Option<crate::ui::window::extend_grade::State>,
+    /// What the EXTENDGRADE panel's preview worked out, for its section.
+    extend_grade_worked: Option<std::sync::Arc<crate::app::commands::extend_grade::Worked>>,
     conform_drainage_dialog: Option<crate::ui::window::conform_drainage::State>,
     mc_export_dialog: Option<crate::ui::window::mc_export::State>,
     conform_point_dialog: Option<crate::ui::window::conform_point::State>,
@@ -3263,6 +3267,8 @@ impl OpenCADStudio {
                 surface_offset_dialog: None,
                 cutfill_map_dialog: None,
                 conform_string_dialog: None,
+                extend_grade_dialog: None,
+                extend_grade_worked: None,
                 conform_drainage_dialog: None,
                 mc_export_dialog: None,
                 conform_point_dialog: None,

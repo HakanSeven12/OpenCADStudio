@@ -2116,6 +2116,7 @@ fn dialog_help_topic(kind: ModalKind) -> Option<&'static str> {
         ModalKind::SurfaceOffset => "SURFACEOFFSET",
         ModalKind::CutFillMap => "CUTFILLMAP",
         ModalKind::ConformString => "CONFORMSTRING",
+        ModalKind::ExtendGrade => "EXTENDGRADE",
         ModalKind::ConformDrainage => "CONFORMDRAINAGE",
         ModalKind::McExport => "MCEXPORT",
         ModalKind::ConformPoint => "CONFORMPOINT",

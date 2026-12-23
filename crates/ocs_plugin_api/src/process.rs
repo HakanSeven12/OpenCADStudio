@@ -1395,7 +1395,7 @@ impl PluginProcess {
             host,
             null: NullHost::default(),
         };
-        let result = v4.call(&mut step_host, req, &mut |_| {});
+        let result = v4.call_step(&mut step_host, req);
         if !step_host.null.messages.is_empty() {
             let mut held = self.held_messages.lock().unwrap_or_else(|e| e.into_inner());
             held.append(&mut step_host.null.messages);

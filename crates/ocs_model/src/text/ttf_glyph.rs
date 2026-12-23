@@ -1232,17 +1232,17 @@ pub fn glyph_source(family: &str, ch: char) -> Option<GlyphSource> {
     built
 }
 
-/// Source of [`fallback_glyph`]`(ch)`.
+/// Source of [`fallback_glyph`]`(ch, borrower)`.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn fallback_source(ch: char) -> Option<GlyphSource> {
-    match lent("", ch) {
+pub fn fallback_source(ch: char, borrower: Borrower) -> Option<GlyphSource> {
+    match lent("", ch, borrower) {
         Some((name, _)) => glyph_source(&name, ch),
-        None => searched_source(ch, false),
+        None => searched_source(ch, borrower),
     }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-type SearchedCache = HashMap<(char, bool), Option<GlyphSource>>;
+type SearchedCache = HashMap<(char, Borrower), Option<GlyphSource>>;
 
 #[cfg(not(target_arch = "wasm32"))]
 fn searched_cache() -> &'static Mutex<SearchedCache> {
@@ -1253,13 +1253,13 @@ fn searched_cache() -> &'static Mutex<SearchedCache> {
 /// The face the fallback search settles on for `ch`, in a stroke font or in a
 /// TrueType text. Cached per character, like the glyph itself.
 #[cfg(not(target_arch = "wasm32"))]
-fn searched_source(ch: char, true_type: bool) -> Option<GlyphSource> {
+fn searched_source(ch: char, borrower: Borrower) -> Option<GlyphSource> {
     let cache = searched_cache();
-    let key = (ch, true_type);
+    let key = (ch, borrower);
     if let Some(hit) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
         return hit.clone();
     }
-    let built = pick_fallback(ch, true_type, true).and_then(|(_, source)| source);
+    let built = pick_fallback(ch, borrower, true).and_then(|(_, source)| source);
     cache
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -1843,30 +1843,56 @@ pub fn space_advance(family: &str) -> f32 {
         .unwrap_or(4.5)
 }
 
-/// By character, and whether it is for TrueType text.
-type FallbackCache = HashMap<(char, bool), Option<Arc<Glyph>>>;
+/// The text a character is lent to, when its own font lacks it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Borrower {
+    true_type: bool,
+    /// The one of the [`EAST_ASIAN`] typefaces that lends first: that of the
+    /// country of the big font beside its font.
+    beside: Option<&'static str>,
+}
+
+impl Borrower {
+    /// A text in strokes.
+    pub fn strokes(beside: Option<&'static str>) -> Self {
+        Self { true_type: false, beside }
+    }
+
+    /// A text in the typeface `family`: one that lends passes on what it lacks.
+    fn typeface(family: &str) -> Self {
+        let family = sysfont::split_style(family).0;
+        let own = |name: &&&str| name.eq_ignore_ascii_case(family);
+        Self { true_type: true, beside: EAST_ASIAN.iter().find(own).copied() }
+    }
+}
+
+type FallbackCache = HashMap<(char, Borrower), Option<Arc<Glyph>>>;
 
 fn fallback_cache() -> &'static Mutex<FallbackCache> {
     static CACHE: OnceLock<Mutex<FallbackCache>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(HashMap::default()))
 }
 
-/// What the [`lenders`] have for a text of `family`, in its weight and slant,
-/// and the name of that face: no blank, which takes its room only, and no
-/// ideograph, which stands for one of a big font (see [`fallback_scale`]).
-fn lent(family: &str, ch: char) -> Option<(String, Arc<Glyph>)> {
-    if is_full_width(ch) || is_blank(ch) {
+/// What the [`lenders`] have for `borrower`, in the weight and the slant of
+/// `family`, and the name of that face: no blank, which takes its room only, and
+/// for strokes no ideograph, which stands for one of a big font (see
+/// [`fallback_scale`]).
+fn lent(family: &str, ch: char, borrower: Borrower) -> Option<(String, Arc<Glyph>)> {
+    if is_blank(ch) || (is_full_width(ch) && !borrower.true_type) {
         return None;
     }
-    lenders(ch).iter().find_map(|name| lent_by(name, family, ch))
+    lenders(ch, borrower.beside)
+        .iter()
+        .find_map(|name| lent_by(name, family, ch))
 }
 
 /// What a blank or a mark is in a text whose font lacks it. A blank takes the
 /// room it has in the typeface that lends it, or that of a missing character
-/// there when none has it; a mark takes none (measured).
-fn lent_blank(ch: char) -> Option<Glyph> {
+/// there when none has it, and an ideographic one that of an ideograph; a mark
+/// takes none (measured).
+fn lent_blank(ch: char, borrower: Borrower) -> Option<Glyph> {
     let room = |own: bool| {
-        lenders(ch).iter().find_map(|name| {
+        lenders(ch, borrower.beside).iter().find_map(|name| {
             let room = |face: &ttf_parser::Face, index| {
                 let gid = if own { glyph_id(face, ch)? } else { ttf_parser::GlyphId(0) };
                 let units = f32::from(face.glyph_hor_advance(gid)?);
@@ -1877,7 +1903,9 @@ fn lent_blank(ch: char) -> Option<Glyph> {
     };
     let advance = match ch {
         _ if is_mark(ch) => 0.0,
-        _ if ch.is_control() || is_full_width(ch) => return None,
+        _ if ch.is_control() => return None,
+        _ if is_full_width(ch) && borrower.true_type => CAP_UNITS * IDEOGRAPH,
+        _ if is_full_width(ch) => CAP_UNITS,
         _ => room(true).or_else(|| room(false))?,
     };
     Some(Glyph {
@@ -1888,16 +1916,16 @@ fn lent_blank(ch: char) -> Option<Glyph> {
     })
 }
 
-/// Last-resort glyph for a character missing from a stroke (LFF) font: the one
+/// Last-resort glyph for a character missing from a stroke font: the one
 /// [`lent`] to it, else a [`stand_in`].
 ///
 /// The result is a filled-outline glyph, so it visually differs from the
 /// surrounding single-stroke text — accepted as the price of covering scripts
 /// no stroke font provides.
-pub fn fallback_glyph(ch: char) -> Option<Arc<Glyph>> {
-    match lent("", ch) {
+pub fn fallback_glyph(ch: char, borrower: Borrower) -> Option<Arc<Glyph>> {
+    match lent("", ch, borrower) {
         Some((_, glyph)) => Some(glyph),
-        None => stand_in(ch, false),
+        None => stand_in(ch, borrower),
     }
 }
 
@@ -1905,8 +1933,8 @@ pub fn fallback_glyph(ch: char) -> Option<Arc<Glyph>> {
 /// whichever installed font covers it, then outline it from that font as large
 /// as [`fallback_scale`] says. Returns `None` if no system font has the
 /// character. Cached per character.
-fn stand_in(ch: char, true_type: bool) -> Option<Arc<Glyph>> {
-    let key = (ch, true_type);
+fn stand_in(ch: char, borrower: Borrower) -> Option<Arc<Glyph>> {
+    let key = (ch, borrower);
     if let Some(hit) = fallback_cache()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -1915,9 +1943,9 @@ fn stand_in(ch: char, true_type: bool) -> Option<Arc<Glyph>> {
         return hit.clone();
     }
     let built = if is_blank(ch) {
-        lent_blank(ch)
+        lent_blank(ch, borrower)
     } else {
-        build_fallback(ch, true_type)
+        build_fallback(ch, borrower)
     }
     .map(Arc::new);
     fallback_cache()
@@ -1930,29 +1958,51 @@ fn stand_in(ch: char, true_type: bool) -> Option<Arc<Glyph>> {
 /// The drafting font that lends the signs of the text editor's symbol menu.
 pub const SIGNS_LENDER: &str = "ISOCPEUR";
 
+/// The typefaces of East Asia that lend.
+const EAST_ASIAN: [&str; 2] = ["SimSun", "MS PGothic"];
+
+/// Whether the installed typeface `name` draws `ch`.
+pub fn draws(name: &str, ch: char) -> bool {
+    glyph(name, ch).is_some_and(|glyph| !glyph.strokes.is_empty())
+}
+
 /// The typefaces a text takes `ch` from when its own font lacks it: the first
-/// of them that has it (measured, in stroke and in TrueType fonts).
-fn lenders(ch: char) -> &'static [&'static str] {
+/// of them that has it. `beside` a big font they are the East Asian ones, that of
+/// its country first (measured, in stroke and in TrueType fonts).
+fn lenders(ch: char, beside: Option<&'static str>) -> &'static [&'static str] {
     match ch {
         '²' | '³' | '₂' | 'ɸ' | 'Δ' | 'Ω' | '\u{2126}' | '℄' | '⅊' | '∠' | '≈' | '≠' | '≡'
-        | '\u{E100}'..='\u{E102}' | '\u{E200}' => &[SIGNS_LENDER, "Arial"],
-        _ => &["Arial"],
+        | '\u{E100}'..='\u{E102}' | '\u{E200}' => &[SIGNS_LENDER, "Arial", "SimSun"],
+        // Units in one character: ㎡, ㎏.
+        '\u{3300}'..='\u{33FF}' => &["MS PGothic", "SimSun", "Arial"],
+        _ if beside == Some("MS PGothic") => &["MS PGothic", "SimSun", "Arial"],
+        _ if beside.is_some() || is_full_width(ch) || is_east_asian_sign(ch) => {
+            &["SimSun", "MS PGothic", "Arial"]
+        }
+        _ => &["Arial", "SimSun"],
     }
 }
 
 /// Whether `ch` is one of the signs of the text editor's symbol menu that only a
 /// drafting font lends.
 pub fn is_menu_sign(ch: char) -> bool {
-    lenders(ch)[0] == SIGNS_LENDER
+    lenders(ch, None)[0] == SIGNS_LENDER
 }
 
 /// The typeface that lends `ch` to a text whose font lacks it, installed or
 /// known by its letters. What Arial would lend comes from the one `in_force`, if
 /// it has it (measured). The first one that is installed passes on what none of
 /// the [`lenders`] has but another font does; `None` when there is no font for
-/// it.
-pub fn lender(ch: char, in_force: Option<&'static str>) -> Option<&'static str> {
-    let lenders = lenders(ch);
+/// it, or when an ideograph is up to the font of this computer.
+pub fn lender(
+    ch: char,
+    in_force: Option<&'static str>,
+    beside: Option<&'static str>,
+) -> Option<&'static str> {
+    if is_full_width(ch) && !lends_ideographs() {
+        return None;
+    }
+    let lenders = lenders(ch, beside);
     let in_force = in_force.filter(|_| lenders[0] == "Arial");
     let has = |name: &&'static str| {
         let face = Face::resolve(&format!("{name}{}", sysfont::STYLE_SEP));
@@ -1962,13 +2012,36 @@ pub fn lender(ch: char, in_force: Option<&'static str>) -> Option<&'static str> 
     if let Some(name) = in_force.into_iter().chain(lenders.iter().copied()).find(has) {
         return Some(name);
     }
-    fallback_glyph(ch)?;
+    fallback_glyph(ch, Borrower::strokes(beside))?;
     lenders.iter().find(|name| sysfont::has_family(name)).copied()
+}
+
+/// Whether the [`lenders`] lend their ideographs here. They draw them the way
+/// of mainland China, so a computer of a place that writes them otherwise keeps
+/// the font of its own.
+#[cfg(not(target_arch = "wasm32"))]
+fn lends_ideographs() -> bool {
+    static LENDS: OnceLock<bool> = OnceLock::new();
+    *LENDS.get_or_init(|| {
+        let fonts = font_system().lock().unwrap_or_else(|e| e.into_inner());
+        let locale = fonts.locale();
+        !["ja", "ko", "zh-TW", "zh-HK", "zh-MO", "zh-Hant"]
+            .iter()
+            .any(|other| locale.starts_with(other))
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn lends_ideographs() -> bool {
+    false
 }
 
 /// The glyph of `ch` in `lender`, in the weight and the slant of `family`, and
 /// the name that face goes by.
 fn lent_by(lender: &str, family: &str, ch: char) -> Option<(String, Arc<Glyph>)> {
+    if is_full_width(ch) && !lends_ideographs() {
+        return None;
+    }
     let (_, bold, italic) = sysfont::split_style(family);
     let name = sysfont::styled_family(lender, bold, italic).unwrap_or_else(|| lender.to_string());
     glyph(&name, ch)
@@ -1976,105 +2049,55 @@ fn lent_by(lender: &str, family: &str, ch: char) -> Option<(String, Arc<Glyph>)>
         .map(|glyph| (name, glyph))
 }
 
-/// Font-unit → 9-unit factor of a font the fallback search finds `ch` in. An
-/// ideograph fills the text height, like one of a big font. Anything else goes
-/// by the capitals of its font among strokes, which line it up with the letters
-/// about it; in TrueType text it is as large as makes the lines of its font as
-/// high as those of the typeface that would have lent it (measured).
-fn fallback_scale(ch: char, true_type: bool) -> impl Fn(&ttf_parser::Face, u32) -> f32 {
-    let lines = lenders(ch)
+/// The em of an ideograph that is lent to a TrueType text, in text heights: a
+/// capital stands seven tenths of it high.
+const IDEOGRAPH: f32 = 10.0 / 7.0;
+
+/// Font-unit → 9-unit factor of a font the fallback search finds `ch` in.
+///
+/// Among strokes an ideograph stands for one of a big font, which fills the text
+/// height, and anything else goes by the capitals of its font, which line it up
+/// with the letters about it. In TrueType text an ideograph is taller than the
+/// Latin capitals (#4077): it is one of a typeface whose capitals are seven tenths
+/// of the em high, whatever the font of the text. Anything else is as large as
+/// makes the lines of its font as high as those of the typeface that would have
+/// lent it (both measured).
+fn fallback_scale(ch: char, borrower: Borrower) -> impl Fn(&ttf_parser::Face, u32) -> f32 {
+    let true_type = borrower.true_type;
+    let lines = lenders(ch, borrower.beside)
         .iter()
         .find_map(|name| line_metrics(name).filter(|_| true_type))
         .map(|lines| lines.ascent + lines.descent);
     move |face, index| match lines.map(|lines| lines / line_box(face).iter().sum::<f32>()) {
+        _ if is_full_width(ch) && true_type => em_scale(face) * IDEOGRAPH,
         _ if is_full_width(ch) => em_scale(face),
         Some(scale) if scale.is_finite() => scale,
         _ => cap_scale(face, index),
     }
 }
 
-/// Factor from the size [`stand_in`] gives `ch` to the size it takes in
-/// TrueType `family` text. An ideograph is sized for a stroke font, one text
-/// height tall like a big font; a TrueType face lacking it puts it on its own
-/// em box instead, as the shaper lays it out (`build_shaped`), so it stands
-/// taller than the Latin capitals (#4077).
-pub fn ttf_fallback_factor(family: &str, ch: char) -> f32 {
-    #[cfg(not(target_arch = "wasm32"))]
-    if is_full_width(ch) {
-        if let Some((upem, cap)) = cached_primary_metrics(family) {
-            if cap > 0.0 {
-                return upem / cap;
-            }
-        }
-    }
-    let _ = (family, ch);
-    1.0
-}
-
-type TtfFallbackCache = TwoGenCache<(String, char), Option<Arc<Glyph>>>;
-
-fn ttf_fallback_cache() -> &'static Mutex<TtfFallbackCache> {
-    static CACHE: OnceLock<Mutex<TtfFallbackCache>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new((HashMap::default(), HashMap::default())))
-}
-
-/// The glyph of a character TrueType `family` lacks: the one [`lent`] to it,
-/// else a [`stand_in`] sized as [`ttf_fallback_factor`] says. Cached per
-/// `(family, ch)`.
+/// The glyph of a character TrueType `family` lacks: the one [`lent`] to it, else
+/// a [`stand_in`].
 pub fn ttf_fallback_glyph(family: &str, ch: char) -> Option<Arc<Glyph>> {
-    if let Some((_, glyph)) = lent(family, ch) {
-        return Some(glyph);
+    let borrower = Borrower::typeface(family);
+    match lent(family, ch, borrower) {
+        Some((_, glyph)) => Some(glyph),
+        None => stand_in(ch, borrower),
     }
-    let k = ttf_fallback_factor(family, ch);
-    if k == 1.0 {
-        return stand_in(ch, true);
-    }
-    let lookup: &dyn GlyphKeyLookup = &(family, ch);
-    if let Some(hit) = bounded_get(
-        &ttf_fallback_cache().lock().unwrap_or_else(|e| e.into_inner()),
-        lookup,
-    ) {
-        return hit.clone();
-    }
-    let built = stand_in(ch, true).map(|g| {
-        let scale = |p: &[f32; 2]| [p[0] * k, p[1] * k];
-        Arc::new(Glyph {
-            strokes: g
-                .strokes
-                .iter()
-                .map(|s| s.iter().map(scale).collect())
-                .collect(),
-            advance: g.advance * k,
-            fill_tris: g.fill_tris.iter().map(scale).collect(),
-            extent: g.extent.iter().map(scale).collect(),
-        })
-    });
-    let evicted = {
-        let mut cache = ttf_fallback_cache().lock().unwrap_or_else(|e| e.into_inner());
-        insert_bounded(
-            &mut cache,
-            (family.to_string(), ch),
-            built.clone(),
-            GLYPH_CACHE_MAX_ENTRIES,
-        )
-    };
-    drop(evicted);
-    built
 }
 
 /// Source of [`ttf_fallback_glyph`]`(family, ch)`.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn ttf_fallback_source(family: &str, ch: char) -> Option<GlyphSource> {
-    if let Some((name, _)) = lent(family, ch) {
+    let borrower = Borrower::typeface(family);
+    if let Some((name, _)) = lent(family, ch, borrower) {
         return glyph_source(&name, ch);
     }
     if is_blank(ch) {
-        return lenders(ch).iter().find_map(|name| glyph_source(name, ch));
+        let lenders = lenders(ch, borrower.beside);
+        return lenders.iter().find_map(|name| glyph_source(name, ch));
     }
-    searched_source(ch, true).map(|mut source| {
-        source.k *= ttf_fallback_factor(family, ch);
-        source
-    })
+    searched_source(ch, borrower)
 }
 
 /// Drop the cached fallback glyphs so the next lookup re-resolves. The web
@@ -2112,11 +2135,6 @@ pub fn clear_fallback_cache() {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clear();
-    {
-        let mut cache = ttf_fallback_cache().lock().unwrap_or_else(|e| e.into_inner());
-        cache.0.clear();
-        cache.1.clear();
-    }
     shape_cache()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -2198,7 +2216,7 @@ mod fallback_tests {
     #[test]
     fn a_fallback_glyph_is_never_empty() {
         for ch in ['Ğ', 'ş', 'б', 'Я', 'Ω', '中', 'A'] {
-            let Some(glyph) = fallback_glyph(ch) else {
+            let Some(glyph) = fallback_glyph(ch, Borrower::strokes(None)) else {
                 continue; // no font on this host covers it at all
             };
             assert!(
@@ -2209,18 +2227,17 @@ mod fallback_tests {
     }
 }
 
-/// Last-resort glyph for a character missing from a stroke (LFF) font or, with
-/// `true_type`, from a TrueType one: whatever this machine can draw it with, as
-/// large as [`fallback_scale`] says, or `None` when nothing installed has the
-/// character. Cached per character.
+/// Last-resort glyph for a character missing from the font of `borrower`:
+/// whatever this machine can draw it with, as large as [`fallback_scale`] says,
+/// or `None` when nothing installed has the character. Cached per character.
 ///
 /// The result is a filled-outline glyph, so it visually differs from the
 /// surrounding single-stroke text — accepted as the price of covering scripts
 /// no stroke font provides.
 #[cfg(not(target_arch = "wasm32"))]
-fn build_fallback(ch: char, true_type: bool) -> Option<Glyph> {
-    let (mut glyph, _) = pick_fallback(ch, true_type, false)?;
-    if true_type {
+fn build_fallback(ch: char, borrower: Borrower) -> Option<Glyph> {
+    let (mut glyph, _) = pick_fallback(ch, borrower, false)?;
+    if borrower.true_type {
         // It counts by its room, wherever its ink stands (measured).
         glyph.extent = vec![[0.0; 2], [glyph.advance, 0.0]];
     }
@@ -2236,10 +2253,10 @@ fn build_fallback(ch: char, true_type: bool) -> Option<Glyph> {
 #[cfg(not(target_arch = "wasm32"))]
 fn pick_fallback(
     ch: char,
-    true_type: bool,
+    borrower: Borrower,
     with_source: bool,
 ) -> Option<(Glyph, Option<GlyphSource>)> {
-    let scale = fallback_scale(ch, true_type);
+    let scale = fallback_scale(ch, borrower);
     let outline = |face: &ttf_parser::Face, index| {
         outline_char(face, index, ch, scale(face, index), with_source)
     };
@@ -2414,7 +2431,7 @@ fn code_ranges(mut codes: Vec<u32>) -> Vec<(u32, u32)> {
 /// covers it. Returns `None` while that font is still loading (the char renders
 /// once it arrives and the fallback cache is cleared). (#141)
 #[cfg(target_arch = "wasm32")]
-fn build_fallback(ch: char, true_type: bool) -> Option<Glyph> {
+fn build_fallback(ch: char, borrower: Borrower) -> Option<Glyph> {
     let script = crate::text::web_font::script_of(ch)?;
     let bytes = crate::text::web_font::request(script)?;
     let face_count = ttf_parser::fonts_in_collection(&bytes).unwrap_or(1);
@@ -2423,7 +2440,7 @@ fn build_fallback(ch: char, true_type: bool) -> Option<Glyph> {
         let gid = face.glyph_index(ch)?;
         Some((face_index, face, gid))
     })?;
-    let k = fallback_scale(ch, true_type)(&face, face_index);
+    let k = fallback_scale(ch, borrower)(&face, face_index);
     let advance = face.glyph_hor_advance(gid).unwrap_or(0) as f32 * k;
     let mut fl = OutlineFlattener::new(k);
     outline_glyph_into(&face, face_index, gid, &mut fl);
@@ -2434,7 +2451,7 @@ fn build_fallback(ch: char, true_type: bool) -> Option<Glyph> {
     let fill_tris = triangulate_contours(&fl.contours);
     Some(Glyph {
         // As on the desktop, in TrueType text it counts by its room.
-        extent: match true_type {
+        extent: match borrower.true_type {
             true => vec![[0.0; 2], [advance, 0.0]],
             false => fl.extent_points(),
         },
@@ -2808,7 +2825,7 @@ mod tests {
         // gives a CJK em square — that overrun pushed every substituted
         // Chinese line past its frame. Tolerated when the machine has no
         // CJK font at all.
-        let Some(g) = fallback_glyph('中') else {
+        let Some(g) = fallback_glyph('中', Borrower::strokes(None)) else {
             eprintln!("no CJK system font; skipping");
             return;
         };
@@ -3085,7 +3102,7 @@ mod tests {
             assert_eq!(room(mark), 0.0, "{mark:?}");
         }
         for blank in ['\u{2003}', '\u{2009}'] {
-            if let Some(own) = glyph(lenders(blank)[0], blank) {
+            if let Some(own) = glyph(lenders(blank, None)[0], blank) {
                 assert_eq!(room(blank), own.advance, "{blank:?}");
             }
         }
@@ -3098,7 +3115,7 @@ mod tests {
     fn a_sign_that_nobody_lends_goes_by_its_lines() {
         // Nothing stands at this code, so no other font has it.
         let sign = '\u{20CF}';
-        let lenders = lenders(sign);
+        let lenders = lenders(sign, None);
         if !lenders.iter().all(|name| sysfont::has_family(name)) {
             return;
         }

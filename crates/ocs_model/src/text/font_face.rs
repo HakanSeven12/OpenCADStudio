@@ -17,6 +17,7 @@ use rustc_hash::FxHashMap;
 
 use crate::text::known_fonts::{self, KnownFont};
 use crate::text::lff::{self, Glyph};
+use crate::text::ttf_glyph::Borrower;
 use crate::text::{font_repo, shx, sysfont, ttf_glyph, web_font};
 
 /// A glyph borrowed from a static LFF font or owned (cached `Arc`) from a TTF
@@ -81,6 +82,9 @@ pub struct Fitted {
     glyphs: Mutex<FxHashMap<char, Option<Arc<Glyph>>>>,
 }
 
+/// The stroke font of text whose own is nowhere.
+const PLAIN: &str = "simplex.shx";
+
 /// Separator between a style's primary font name and its big-font path in
 /// the single `font_name` string the text pipeline passes around (see
 /// [`Face::with_big_font`]); a control character no font name contains.
@@ -108,12 +112,12 @@ pub fn is_mark(ch: char) -> bool {
 /// `?` itself is drawn. A full-width character keeps the stand-in as it is
 /// (a missing big font); spaces stay blank in the room of the `?`, and
 /// invisible marks take none.
-fn shx_missing_glyph(path: &str, ch: char) -> Option<Arc<Glyph>> {
+fn shx_missing_glyph(path: &str, ch: char, borrower: Borrower) -> Option<Arc<Glyph>> {
     if ch.is_control() || is_mark(ch) || ttf_glyph::is_full_width(ch) {
         return None;
     }
     let mark = shx::font_glyph(path, '?' as u16)?;
-    Some(match ttf_glyph::fallback_glyph(ch) {
+    Some(match ttf_glyph::fallback_glyph(ch, borrower) {
         Some(stand_in) => Arc::new(Glyph {
             strokes: stand_in.strokes.clone(),
             advance: mark.advance,
@@ -319,7 +323,7 @@ impl Face {
     /// The face of text whose font is nowhere: `simplex.shx`, or else the
     /// built-in strokes of it (measured).
     fn missing() -> Face {
-        match font_repo::font_file_path("simplex.shx", None) {
+        match font_repo::font_file_path(PLAIN, None) {
             Some(path) if shx::font_metrics(&path).is_some() => Face::resolve(&path),
             _ => Face::Lff(lff::get_font("simplex")),
         }
@@ -381,10 +385,17 @@ impl Face {
     /// chosen by cosmic-text (filled outline, so covers scripts no stroke font
     /// provides). The TTF path mirrors this for its single-glyph lookups.
     pub fn glyph(&self, ch: char) -> Option<GlyphRef<'_>> {
+        self.glyph_beside(ch, None)
+    }
+
+    /// The same beside a big font, whose country tells who lends what neither
+    /// has.
+    fn glyph_beside(&self, ch: char, beside: Option<&'static str>) -> Option<GlyphRef<'_>> {
+        let borrower = Borrower::strokes(beside);
         match self {
             Face::Lff(f) => match f.drawn(ch) {
                 Some(g) => Some(GlyphRef::Borrowed(g)),
-                None => ttf_glyph::fallback_glyph(ch).map(GlyphRef::Owned),
+                None => ttf_glyph::fallback_glyph(ch, borrower).map(GlyphRef::Owned),
             },
             Face::Ttf { family, .. } => ttf_glyph::glyph(family, ch)
                 .or_else(|| ttf_glyph::ttf_fallback_glyph(family, ch))
@@ -392,12 +403,12 @@ impl Face {
             Face::Shx {
                 path, code_page, ..
             } => shx::font_char_glyph(path, ch, code_page)
-                .or_else(|| shx_missing_glyph(path, ch))
-                .map(GlyphRef::Owned)
-                .or_else(|| ttf_glyph::fallback_glyph(ch).map(GlyphRef::Owned)),
+                .or_else(|| shx_missing_glyph(path, ch, borrower))
+                .or_else(|| ttf_glyph::fallback_glyph(ch, borrower))
+                .map(GlyphRef::Owned),
             Face::WithBig { primary, big, .. } => match big_font_glyph(primary, big, ch) {
                 Some(g) => Some(GlyphRef::Owned(g)),
-                None => primary.glyph(ch),
+                None => primary.glyph_beside(ch, self.lender_beside()),
             },
             Face::Fitted(face) => face.glyph(ch).map(GlyphRef::Owned),
         }
@@ -416,6 +427,29 @@ impl Face {
             Face::Fitted(face) if face.font.tells(ch) => self.glyph(ch),
             Face::Fitted(face) => face.drawn.own_glyph(ch),
         }
+    }
+
+    /// The typeface that lends first what this font and the big one beside it
+    /// lack; `None` without a big font.
+    fn lender_beside(&self) -> Option<&'static str> {
+        match self {
+            Face::WithBig { big, .. } => Some(shx::country_typeface(big).unwrap_or("SimSun")),
+            _ => None,
+        }
+    }
+
+    /// The font that lends `ch` to a paragraph in this one, which lacks it, after
+    /// the typeface `in_force` (see [`ttf_glyph::lender`]). Beside a big font
+    /// [`PLAIN`] lends what the typeface of its country has not (measured).
+    pub fn lender(&self, ch: char, in_force: Option<&'static str>) -> Option<&'static str> {
+        if let Face::WithBig { big, .. } = self {
+            let of_its_country = shx::country_typeface(big);
+            let lends = of_its_country.is_some_and(|name| ttf_glyph::draws(name, ch));
+            if !lends && Face::missing().own_glyph(ch).is_some() {
+                return Some(PLAIN);
+            }
+        }
+        ttf_glyph::lender(ch, in_force, self.lender_beside())
     }
 
     /// Whether `ch` comes from the style's big font.
@@ -440,10 +474,20 @@ impl Face {
     /// the same glyph the screen shows.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn glyph_source(&self, ch: char) -> Option<ttf_glyph::GlyphSource> {
+        self.glyph_source_beside(ch, None)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn glyph_source_beside(
+        &self,
+        ch: char,
+        beside: Option<&'static str>,
+    ) -> Option<ttf_glyph::GlyphSource> {
+        let borrower = Borrower::strokes(beside);
         match self {
             Face::Lff(f) => match f.drawn(ch) {
                 Some(_) => None,
-                None => ttf_glyph::fallback_source(ch),
+                None => ttf_glyph::fallback_source(ch, borrower),
             },
             Face::Ttf { family, .. } => match ttf_glyph::glyph(family, ch) {
                 Some(_) => ttf_glyph::glyph_source(family, ch),
@@ -453,17 +497,17 @@ impl Face {
                 path, code_page, ..
             } => {
                 match shx::font_char_glyph(path, ch, code_page)
-                    .or_else(|| shx_missing_glyph(path, ch))
+                    .or_else(|| shx_missing_glyph(path, ch, borrower))
                 {
                     Some(_) => None,
-                    None => ttf_glyph::fallback_source(ch),
+                    None => ttf_glyph::fallback_source(ch, borrower),
                 }
             }
             Face::WithBig { primary, big, .. } => {
                 if big_font_glyph(primary, big, ch).is_some() {
                     return None;
                 }
-                primary.glyph_source(ch)
+                primary.glyph_source_beside(ch, self.lender_beside())
             }
             Face::Fitted(face) => face.glyph_source(ch),
         }

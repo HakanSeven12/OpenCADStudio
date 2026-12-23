@@ -406,6 +406,16 @@ fn bigfont_code_page(path: &str, shapes: &HashMap<u16, (String, Vec<u8>)>) -> &'
     }
 }
 
+/// The typeface of the country the big font `path` is from (measured for Japan
+/// and mainland China).
+pub fn country_typeface(path: &str) -> Option<&'static str> {
+    match load_file(path)?.big_page {
+        "ansi_932" => Some("MS PGothic"),
+        "ansi_936" => Some("SimSun"),
+        _ => None,
+    }
+}
+
 /// Look up `ch` in a big font: encode it to the font's double-byte code and
 /// fetch that shape, normalised like [`font_glyph`]. `None` when the file is
 /// not a big font or has no glyph for the character.
@@ -1745,6 +1755,28 @@ pub mod tests {
         assert_eq!(advance(&paired, '§'), of_the_big_font);
         assert_eq!(advance(&paired, '°'), advance(&primary, '°'));
         assert_ne!(advance(&paired, '°'), of_the_big_font);
+    }
+
+    /// What neither the font of a paragraph nor the big one beside it has comes
+    /// from the typeface of the big font's country, and what that one has not from
+    /// the plain strokes (measured).
+    #[test]
+    fn the_country_of_a_big_font_tells_who_lends() {
+        use crate::text::font_face::Face;
+        let primary = tmp("lend-primary.shx", &synthetic_shapes(&[0x41]));
+        let lacks = |ch| Face::resolve(&primary).lacks(ch) && !Face::resolve("simplex").lacks(ch);
+        let ch = "éñßØ".chars().find(|ch| lacks(*ch)).expect("a letter of simplex");
+        for (name, country) in [
+            ("lend-jp.shx", Some("MS PGothic")),
+            ("lend-gb.shx", Some("SimSun")),
+            ("wh-lend.shx", None),
+        ] {
+            let big = tmp(name, &bigfont_with(&[0xB0A1]));
+            assert_eq!(country_typeface(&big), country, "{name}");
+            let lender = Face::resolve(&Face::with_big_font(&primary, &big)).lender(ch, None);
+            let own = country.filter(|name| crate::text::ttf_glyph::draws(name, ch));
+            assert_eq!(lender, own.or(Some("simplex.shx")), "{name} {ch}");
+        }
     }
 
     /// Where a big font holds a blank, the blanks of the text are its own, in

@@ -229,7 +229,7 @@ impl Lenders {
         }
         let borrowed = own.borrows(ch, lacks_big);
         let lender = borrowed
-            .then(|| ttf_glyph::lender(ch, self.in_force))
+            .then(|| own.face.lender(ch, self.in_force))
             .flatten();
         if lender.is_none() {
             self.in_force = self.last.or(self.in_force);
@@ -377,7 +377,7 @@ impl<'a> Formats<'a> {
                 };
                 if let Some(name) = lender {
                     state.font = Some(name.to_string());
-                    state.font_file = false;
+                    state.font_file = lff::is_shx_name(name);
                     (state.bold, state.italic) = (bold, italic);
                 }
                 pieces.push((self.of(&state), String::new()));
@@ -461,6 +461,14 @@ impl Room {
     }
 }
 
+/// A blank of typesetting, or the ideographic one.
+fn is_wide_blank(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{2000}'..='\u{200A}' | '\u{202F}' | '\u{205F}' | '\u{3000}'
+    )
+}
+
 /// The [`Room`] of `text`, which has no line break and no tab.
 pub fn measure(format: &RunFormat, text: &str) -> Room {
     measure_tracked(format, text, format.state.tracking)
@@ -522,6 +530,11 @@ fn measure_tracked(format: &RunFormat, text: &str, tracking: f32) -> Room {
             }
             let glyph = (ch != ' ').then(|| face.glyph(ch)).flatten();
             match &glyph {
+                // A wide blank of a typeface counts as a dot at its pen: at the
+                // end of a line the last one adds nothing (measured).
+                Some(_) if is_wide_blank(ch) && format.kind == FontKind::TrueType => {
+                    add(&mut std::iter::once([0.0; 2]), room.advance)
+                }
                 Some(glyph) if !glyph.extent.is_empty() => {
                     add(&mut glyph.extent.iter().copied(), room.advance)
                 }
@@ -1499,11 +1512,12 @@ mod tests {
     fn a_paragraph_borrows_what_its_font_lacks(#[case] text: &str, #[case] want: &[&str]) {
         let style = bear_shx_style();
         // The computer may have none of the fonts that lend.
-        let Some(dash) = ttf_glyph::lender('\u{2013}', None) else {
+        let Some(dash) = ttf_glyph::lender('\u{2013}', None, None) else {
             return;
         };
-        let cyrillic = ttf_glyph::lender('\u{416}', None).unwrap_or(&style.font_name);
-        let Some(sign) = ttf_glyph::lender('\u{B2}', None).filter(|name| *name != dash) else {
+        let cyrillic = ttf_glyph::lender('\u{416}', None, None).unwrap_or(&style.font_name);
+        let Some(sign) = ttf_glyph::lender('\u{B2}', None, None).filter(|name| *name != dash)
+        else {
             return;
         };
         let want: Vec<(String, String)> = want
@@ -1551,7 +1565,7 @@ mod tests {
     ) {
         let mut style = bear_shx_style();
         style.files.lacks_big = lacks_big;
-        let Some(lender) = ttf_glyph::lender('\u{4E2D}', None) else {
+        let Some(lender) = ttf_glyph::lender('\u{4E2D}', None, None) else {
             return;
         };
         let font = if lacks_big { &style.font_name } else { lender };
@@ -1564,7 +1578,7 @@ mod tests {
     fn a_borrowed_character_takes_its_own_room() {
         let style = (bear_shx_style(), 9.0);
         // One that is known but not installed lends it in the room it has there.
-        let lender = ttf_glyph::lender('\u{2014}', None)
+        let lender = ttf_glyph::lender('\u{2014}', None, None)
             .map(|name| Face::resolve(&format!("{name}{}", sysfont::STYLE_SEP)));
         let Some(dash) = lender.as_ref().and_then(|face| face.glyph('\u{2014}')) else {
             return;
@@ -1580,6 +1594,35 @@ mod tests {
             near(&pens, &[-2.25, 6.75, 6.75 + right]),
             "{pens:?} {right}"
         );
+    }
+
+    /// A wide blank counts as a dot at its pen, so the last one of a line adds
+    /// nothing to its length: the ideographic ones here, of a font of its own
+    /// that has them 10 wide, after `A`, 6 wide and in by 1.
+    #[rstest]
+    #[case("A\u{3000}", 5.0)]
+    #[case("A\u{3000}\u{3000}", 15.0)]
+    #[case("\u{3000}A", 15.0)]
+    fn a_wide_blank_counts_as_a_dot(#[case] value: &str, #[case] width: f32) {
+        let bar = |ch| Letter::bar(ch, (100, 0), (500, 700));
+        let blank = Letter {
+            ch: Some('\u{3000}'),
+            advance: 1000,
+            ..Letter::default()
+        };
+        let letters = vec![bar(None), bar(Some('A')), blank];
+        let codes: String = value
+            .chars()
+            .map(|ch| format!(" {:x}", u32::from(ch)))
+            .collect();
+        let name = format!("Ocs Wide{codes}");
+        let style = ResolvedTextStyle {
+            font_name: TestFont::new(&name, letters).register(&format!("{name}.ttf")),
+            width_factor: 1.0,
+            ..Default::default()
+        };
+        let (_, wide) = pens(&(style, 7.0), value);
+        assert!(near(&[wide], &[width]), "{wide}");
     }
 
     /// `F` and the letters like it reach 1 past the 3 they advance: a run after

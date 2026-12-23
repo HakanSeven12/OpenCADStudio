@@ -1573,11 +1573,11 @@ impl OpenCADStudio {
                             return Err(failure("entity_absent", "Unknown entity"));
                         }
                         let p = point(req)?;
-                        self.feed_command(if req["kind"] == "structure" {
-                            StepInput::StructurePick(h, p)
+                        if req["kind"] == "structure" {
+                            self.feed_command(StepInput::StructurePick(h, p))
                         } else {
-                            StepInput::EntityPick(h, p)
-                        })
+                            self.feed_picked_object(h, p)
+                        }
                     }
                     "selection" => {
                         // `handles` hands the prompt a set directly: a
@@ -3475,11 +3475,11 @@ impl OpenCADStudio {
                                     arg_error = Some(failure("entity_absent", "Unknown entity"));
                                     break;
                                 }
-                                self.feed_command(if kind == "structure" {
-                                    StepInput::StructurePick(h, p)
+                                if kind == "structure" {
+                                    self.feed_command(StepInput::StructurePick(h, p))
                                 } else {
-                                    StepInput::EntityPick(h, p)
-                                })
+                                    self.feed_picked_object(h, p)
+                                }
                             }
                             (Err(e), _) | (_, Err(e)) => {
                                 arg_error = Some(e);
@@ -4384,6 +4384,30 @@ mod tests {
             "clearing the selection left the counter at {}",
             revision(&app)
         );
+    }
+
+    /// An object fed one at a time joins the set, as a click on it does.
+    #[test]
+    fn entity_input_at_a_selection_prompt_adds_the_object() {
+        let mut app = OpenCADStudio::new_for_test();
+        request(&mut app, json!({"op":"new"}));
+        request(&mut app, json!({"op":"run","cmd":"CIRCLE 0,0 2"}));
+        request(&mut app, json!({"op":"run","cmd":"CIRCLE 20,0 2"}));
+        let found = request(&mut app, json!({"op":"query","type":"Circle"}));
+        let handles: Vec<String> =
+            (0..2).map(|k| found["entities"][k]["handle"].as_str().unwrap().to_string()).collect();
+        for command in ["REVOLVE", "EXTRUDE", "MOVE"] {
+            request(&mut app, json!({"op":"select","clear":true}));
+            request(&mut app, json!({"op":"start","cmd":command}));
+            for (k, handle) in handles.iter().enumerate() {
+                let fed = request(&mut app, json!({"op":"input","kind":"entity","handle":handle,"point":[2,0,0]}));
+                assert_eq!(fed["ok"], true, "{command}: {fed}");
+                assert_eq!(fed["state"]["selection"].as_array().unwrap().len(), k + 1, "{command}: {fed}");
+            }
+            let next = request(&mut app, json!({"op":"input","kind":"enter"}));
+            assert_eq!(next["status"], "waiting_input", "{command}: {next}");
+            request(&mut app, json!({"op":"cancel"}));
+        }
     }
 
     /// A selection prompt used to take its set only from the scene selection:

@@ -2876,6 +2876,40 @@ impl OpenCADStudio {
             })
     }
 
+    /// Add the picked object to the set a selection prompt gathers, or take it
+    /// out in Remove mode.
+    fn gather_picked_object(&mut self, i: usize, handle: Handle) -> Task<Message> {
+        self.point_input.last_pick = Some((vec![handle], self.selection_ui.select_remove_mode));
+        if self.selection_ui.select_remove_mode {
+            self.tabs[i].scene.deselect_entity(handle);
+        } else {
+            self.tabs[i].scene.select_entity(handle, false);
+        }
+        self.refresh_properties();
+        let handles: Vec<Handle> = self.tabs[i]
+            .scene
+            .selected_entities()
+            .into_iter()
+            .map(|(h, _)| h)
+            .collect();
+        self.feed_command(StepInput::SelectionComplete(handles))
+    }
+
+    /// An object named by its handle: a pick at a prompt for one object, and
+    /// one more object of the set at a prompt that gathers a selection.
+    pub(in crate::app) fn feed_picked_object(&mut self, handle: Handle, point: glam::DVec3) -> Task<Message> {
+        let i = self.active_tab;
+        let gathers = self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
+            !command.needs_entity_pick()
+                && command.selection_gathering().is_some_and(|cap| cap.is_selection_gathering())
+        });
+        if gathers {
+            self.gather_picked_object(i, handle)
+        } else {
+            self.feed_command(StepInput::EntityPick(handle, point))
+        }
+    }
+
     pub(in crate::app) fn typed_object_pick(&mut self, token: &str) -> Option<Task<Message>> {
         let i = self.active_tab;
         let (gathering, picks_entity, key, keep) = self.tabs[i].active_cmd.as_ref().map(|command| {
@@ -3015,20 +3049,7 @@ impl OpenCADStudio {
                     .push_info(crate::t!("Specify opposite corner:").as_ref());
                 return Some(Task::none());
             };
-            self.point_input.last_pick = Some((vec![handle], self.selection_ui.select_remove_mode));
-            if self.selection_ui.select_remove_mode {
-                self.tabs[i].scene.deselect_entity(handle);
-            } else {
-                self.tabs[i].scene.select_entity(handle, false);
-            }
-            self.refresh_properties();
-            let handles: Vec<Handle> = self.tabs[i]
-                .scene
-                .selected_entities()
-                .into_iter()
-                .map(|(h, _)| h)
-                .collect();
-            return Some(self.feed_command(StepInput::SelectionComplete(handles)));
+            return Some(self.gather_picked_object(i, handle));
         }
         if !self.command_point_allowed(i, wcs) {
             return Some(Task::none());

@@ -305,6 +305,7 @@ impl HistoryState {
             budget.retain(&snapshot);
         }
         self.undo_stack.push(snapshot, run.unwrap_or(0));
+        self.undo_changes += 1;
     }
 
     #[cfg(test)]
@@ -317,6 +318,7 @@ impl HistoryState {
 
     pub(in crate::app) fn pop_undo(&mut self) -> Option<HistorySnapshot> {
         let (snapshot, _) = self.undo_stack.pop()?;
+        self.undo_changes += 1;
         if let Some(budget) = &mut self.budget {
             budget.release(&snapshot);
             budget.compact();
@@ -357,6 +359,9 @@ impl HistoryState {
             &mut self.redo_stack
         }
         .pop()?;
+        if undo {
+            self.undo_changes += 1;
+        }
         let overhead = if self.budget.is_some() {
             snapshot.estimated_overhead_bytes()
         } else {
@@ -375,6 +380,9 @@ impl HistoryState {
                 .bytes
                 .saturating_sub(replay.overhead)
                 .saturating_add(replay.snapshot.estimated_overhead_bytes());
+        }
+        if !undo {
+            self.undo_changes += 1;
         }
         if undo {
             &mut self.redo_stack
@@ -463,6 +471,24 @@ impl HistoryState {
             if *below == run && *newest == 0 {
                 *newest = run;
             }
+        }
+    }
+
+    /// The newest undo entry, made in no run, becomes one step with the
+    /// entry under it: it joins that entry's run, or the two get a run of
+    /// their own when the entry under it is a step by itself. A plugin's
+    /// follow-up group joins the change it answers this way (#5445).
+    pub(in crate::app) fn join_entry_below(&mut self) {
+        let next = self.runs_started + 1;
+        if let [.., below, newest] = self.undo_stack.1.as_mut_slice() {
+            if *newest != 0 {
+                return;
+            }
+            if *below == 0 {
+                *below = next;
+                self.runs_started = next;
+            }
+            *newest = *below;
         }
     }
 }

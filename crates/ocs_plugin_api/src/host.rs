@@ -2473,6 +2473,32 @@ pub trait HostApi {
         self.begin_undo_group(label);
     }
 
+    /// [`HostApi::begin_undo_group`] for a follow-up to a change the plugin
+    /// was told of (API v87): `tab_id` and `version` are those of the
+    /// [`HostNotification::DocumentChangedDelta`] the handler answers. When
+    /// [`HostApi::end_undo_group`] closes the group and that change is still
+    /// the newest step of the drawing, the group joins it: one undo takes
+    /// back both, one redo repeats both. With anything in between (another
+    /// command, another group, an undo), an unknown or old `version`, or a
+    /// group that changed nothing, the group is a step of its own, as with
+    /// `begin_undo_group`, which is the default.
+    fn begin_undo_group_joining(&mut self, label: &str, _tab_id: u64, _version: u64) {
+        self.begin_undo_group(label);
+    }
+
+    /// [`HostApi::begin_undo_group_joining`] bound to the plugin `plugin_id`,
+    /// as [`HostApi::begin_undo_group_for_plugin`] binds a plain group.
+    fn begin_undo_group_joining_for_plugin(
+        &mut self,
+        plugin_id: &str,
+        label: &str,
+        tab_id: u64,
+        version: u64,
+    ) {
+        let _ = (tab_id, version);
+        self.begin_undo_group_for_plugin(plugin_id, label);
+    }
+
     /// Close the undo group `plugin_id` still holds open on this session's
     /// tab (teardown): the group lands as one step when something changed
     /// in it and is discarded when nothing did. A host calls this when the

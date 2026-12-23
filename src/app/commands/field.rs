@@ -533,7 +533,7 @@ impl OpenCADStudio {
             FieldDialogMsg::BrowseHyperlink => {
                 return Task::perform(
                     async {
-                        rfd::AsyncFileDialog::new()
+                        crate::sys::FileDialog::new()
                             .set_title(crate::t!("Select a file to link").as_ref())
                             .pick_file()
                             .await

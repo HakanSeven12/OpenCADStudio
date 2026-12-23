@@ -129,7 +129,7 @@ impl OpenCADStudio {
                 return Task::perform(
                     async move {
                         let mut dialog =
-                            rfd::AsyncFileDialog::new().set_title(crate::t!("Browse...").as_ref());
+                            crate::sys::FileDialog::new().set_title(crate::t!("Browse...").as_ref());
                         if let Some(dir) = start.filter(|d| d.is_dir()) {
                             dialog = dialog.set_directory(dir);
                         }

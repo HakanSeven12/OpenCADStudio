@@ -10064,7 +10064,13 @@ tool-windows =
 
 ifccad-ui =
     .alpha-title = IFCCAD alfa — saqlaş ogohlantirişi
+    .encoding = Kodlash:
+    .compress = Siqish (Zstd)
     .alpha-note = Alfa — işlab çiqilayotgan fayl formati.
+    .checking = O‘zgartirish tekshirilmoqda…
+    .warnings = O‘zgartirish ogohlantirishlari ({ $count })
+    .impact = Saqlashda ayrim ma’lumotlar yo‘qoladi.
+    .dropped = O‘tkazib yuborilgan AEC/Civil yoki ilova obyektlari ({ $count })
     .alpha-body =
         IFCCAD faol işlab çiqilayotgan alfa fayl formatidir. Bugun saqlangan fayl keyingi OCS versiyasida oçilmasligi mumkin. Orqaga moslik va migratsiya kafolatlanmaydi.
 

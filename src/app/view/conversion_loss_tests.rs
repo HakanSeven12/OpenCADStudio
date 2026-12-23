@@ -57,10 +57,10 @@ fn conversion_loss_short_list_keeps_compact_dialog_and_existing_actions() {
         let mut ui =
             Simulator::with_size(iced::Settings::default(), (1024.0, 768.0), warning(&app));
         let first = visible(&mut ui, "• First diagnostic (×4)");
-        let save = visible(&mut ui, t!("Save anyway").as_ref());
+        let save = visible(&mut ui, t!("Save").as_ref());
         assert!(save.y - first.y < 100.0, "short list should stay compact");
         capture(&mut ui, "short");
-        ui.click(t!("Save anyway").as_ref()).expect("save button");
+        ui.click(t!("Save").as_ref()).expect("save button");
         ui.click(t!("Back").as_ref()).expect("back button");
         let messages: Vec<_> = ui.into_messages().collect();
         assert!(messages
@@ -85,7 +85,7 @@ fn conversion_loss_long_list_scrolls_without_moving_actions() {
         ] {
             app.modal_frame.modal_resize = extra;
             let mut ui = Simulator::with_size(iced::Settings::default(), size, warning(&app));
-            let save = visible(&mut ui, t!("Save anyway").as_ref());
+            let save = visible(&mut ui, t!("Save").as_ref());
             let back = visible(&mut ui, t!("Back").as_ref());
             let explanation = t!(
                 "Saving as \"%{target}\" cannot keep the following, so it will be lost:",
@@ -104,7 +104,7 @@ fn conversion_loss_long_list_scrolls_without_moving_actions() {
                 delta: mouse::ScrollDelta::Lines { x: 0.0, y: -1000.0 },
             })]);
             visible(&mut ui, "• Diagnostic 90");
-            assert_eq!(visible(&mut ui, t!("Save anyway").as_ref()), save);
+            assert_eq!(visible(&mut ui, t!("Save").as_ref()), save);
             assert_eq!(visible(&mut ui, t!("Back").as_ref()), back);
             assert_eq!(visible(&mut ui, explanation.as_ref()), header);
             capture(&mut ui, &format!("{name}-bottom"));
@@ -128,7 +128,7 @@ fn conversion_loss_wrapped_and_unbroken_messages_remain_readable() {
             "Final diagnostic".into(),
         ];
         let mut ui = Simulator::with_size(iced::Settings::default(), (420.0, 300.0), warning(&app));
-        visible(&mut ui, t!("Save anyway").as_ref());
+        visible(&mut ui, t!("Save").as_ref());
         visible(&mut ui, t!("Back").as_ref());
         let first = ui
             .find(format!("• {}", app.save_warnings.conversion_losses[0]).as_str())

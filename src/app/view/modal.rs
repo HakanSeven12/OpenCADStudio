@@ -2348,9 +2348,16 @@ impl OpenCADStudio {
                     )
                 })
             }
-            super::super::ModalKind::SaveDialog => automatic_flow(ex, |flow| {
-                save_as_dialog_window(&self.save_dialog.save_dialog_filename, &self.save_dialog.save_dialog_format, flow)
-            }),
+            super::super::ModalKind::SaveDialog => {
+                crate::ui::modal::intrinsic_with_min(
+                    save_as_dialog_window(&self.save_dialog, true),
+                    save_as_dialog_window(&self.save_dialog, false),
+                    iced::Size::new(414.0, 480.0),
+                    ex,
+                    // Allow the format and version menus to open inside the dialog.
+                    iced::Size::new(414.0, 142.0),
+                )
+            }
             super::super::ModalKind::ServerPrompt => {
                 let (subject, servers) = self.server_prompt.asked()?;
                 let name = self.server_subject_name(subject)?;
@@ -2757,83 +2764,192 @@ fn dialog_muted_text_style(theme: &Theme) -> iced::widget::text::Style {
     }
 }
 
-/// Compact Save-As options dialog: pick the format/version and a default file
-/// name. The destination folder and overwrite confirmation come from the
-/// native OS save dialog (native) or the browser download (web) that follows.
-fn save_as_dialog_window<'a>(
-    filename: &'a str,
-    format: &'a str,
-    sizing: crate::ui::modal::ModalSizing,
-) -> Element<'a, Message> {
-    let options = crate::io::save_format_options();
-    let sel_fmt = options.iter().find(|s| *s == format).cloned();
-    let field_width = if matches!(sizing.width, iced::Length::Fill) {
-        Fill
+fn save_disclosure(expanded: bool) -> Element<'static, Message> {
+    use iced::widget::svg;
+    // The chevron is centred geometrically, independent of the UI font baseline.
+    let icon: &'static [u8] = if expanded {
+        br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M3 10.5 8 5.5 13 10.5" fill="none" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>"#
     } else {
-        iced::Length::Fixed(160.0)
+        br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M3 5.5 8 10.5 13 5.5" fill="none" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>"#
     };
+    svg(svg::Handle::from_memory(icon)).width(16).height(16)
+        .style(|theme: &Theme, _| svg::Style { color: Some(theme.palette().background.base.text) })
+        .into()
+}
 
-    let mut items: Vec<Element<'a, Message>> = Vec::new();
-    items.push(text(t!("Save Drawing As")).size(14).into());
-    items.push(Space::new().height(12).into());
-
-    // Web has no native file dialog, so the file name is typed here. On native
-    // the OS save dialog collects the name, so this field is omitted.
+/// The native picker owns the file name. Keep the footer out of both
+/// scroll regions, including on screens smaller than the preferred size.
+fn save_as_dialog_window(
+    state: &crate::app::SaveDialogState,
+    measuring: bool,
+) -> Element<'_, Message> {
+    use crate::ui::style::form::{dialog_button_styled_opt, labeled_pick_list};
+    const IFCCAD_LABEL: &str = "IFCCAD (.ifccad)";
+    let storage = state.ifccad_storage;
+    let preview = &state.preview;
+    let kind = match crate::io::parse_save_format(&state.save_dialog_format).0 {
+        "ifccad" => IFCCAD_LABEL,
+        "dxf" => "DXF",
+        "dwt" => "DWT",
+        _ => "DWG",
+    };
+    let year = &state.cad_version;
+    let mut items: Vec<Element<'_, Message>> = Vec::new();
     #[cfg(target_arch = "wasm32")]
     {
         items.push(crate::ui::style::form::labeled_field(
-            t!("File name:"),
-            filename,
-            |v0| Message::Save(SaveMsg::DialogFilenameChanged(v0)),
-            field_width,
+            t!("File name:"), &state.save_dialog_filename,
+            |name| Message::Save(SaveMsg::DialogFilenameChanged(name)), Fill,
         ));
         items.push(Space::new().height(8).into());
     }
-    #[cfg(not(target_arch = "wasm32"))]
-    let _ = filename;
-
-    items.push(crate::ui::style::form::labeled_pick_list(
-        t!("Format:"),
-        options,
-        sel_fmt,
-        |v0| Message::Save(SaveMsg::DialogFormatChanged(v0)),
-        field_width,
+    items.push(labeled_pick_list(
+        t!("Format:"), vec!["DWG", "DXF", "DWT", IFCCAD_LABEL], Some(kind),
+        move |name| Message::Save(SaveMsg::DialogFormatChanged(match name {
+            IFCCAD_LABEL => "IFCCAD".to_owned(),
+            "DWT" => "DWT 2018".to_owned(),
+            _ => format!("{name} {year}"),
+        })),
+        Fill,
     ));
-    items.push(Space::new().height(16).into());
-    if crate::io::parse_save_format(format).0 == "ifccad" {
-        items.push(
-            text(crate::tr!("ifccad-ui", "alpha-note"))
-                .size(11)
-                .style(dialog_muted_text_style)
-                .into(),
-        );
-        items.push(Space::new().height(12).into());
+    if matches!(kind, "DWG" | "DXF") {
+        items.push(Space::new().height(10).into());
+        let versions: Vec<String> = crate::app::SaveDialogState::versions(kind)
+            .map(str::to_owned).collect();
+        // Keep four full rows in the client area on desktop. Use the same
+        // pick list, line height and padding as the format selector.
+        let line = iced::advanced::text::LineHeight::default().to_absolute(iced::Pixels(12.0));
+        let list = crate::ui::dropdown_list::pick_list(Some(year.clone()), versions, |v: &String| v.clone())
+            .on_select(move |v| Message::Save(SaveMsg::DialogFormatChanged(format!("{kind} {v}"))))
+            .text_size(12)
+            .padding([3, 6])
+            .menu_height(4.0 * (line.0 + 6.0))
+            .width(Fill);
+        items.push(row![
+            text(t!("Version")).size(11).width(crate::ui::style::form::LABEL_WIDTH)
+                .style(dialog_muted_text_style),
+            list,
+        ].spacing(8).align_y(iced::Center).into());
     }
-    items.push(
-        row![
-            Space::new().width(Fit),
-            dialog_button(
-                t!("Save as..."),
-                Message::Save(SaveMsg::DialogConfirm),
-                button::primary
-            ),
-            Space::new().width(8),
-            dialog_button(t!("Cancel"), Message::Save(SaveMsg::DialogCancel), button::secondary),
-        ]
-        .into(),
-    );
+    if kind == IFCCAD_LABEL {
+        use crate::ui::style::form::{form_radio, LABEL_WIDTH};
+        let binary = storage.encoding == document::ifccad::IfccadEncoding::Cbor;
+        let change = |value| Message::Save(SaveMsg::DialogIfccadCbor(value));
+        items.push(Space::new().height(12).into());
+        items.push(
+            row![
+                text(crate::tr!("ifccad-ui", "encoding"))
+                    .size(11)
+                    .width(LABEL_WIDTH)
+                    .style(dialog_muted_text_style),
+                Space::new().width(8),
+                form_radio("CBOR", true, Some(binary), change),
+                Space::new().width(19),
+                form_radio("JSON", false, Some(binary), change),
+            ]
+            .align_y(iced::Center)
+            .into(),
+        );
+        items.push(Space::new().height(11).into());
+        items.push(
+            row![
+                Space::new().width(LABEL_WIDTH + 8.0),
+                iced::widget::checkbox(storage.compressed)
+                    .label(crate::tr!("ifccad-ui", "compress"))
+                    .size(16)
+                    .spacing(6)
+                    .text_size(11)
+                    .on_toggle(|v| Message::Save(SaveMsg::DialogIfccadCompression(v))),
+            ]
+            .into(),
+        );
 
-    let body = column(items)
-        .spacing(0)
-        .width(sizing.width)
-        .height(sizing.height);
-
-    container(body)
+        items.push(Space::new().height(12).into());
+        items.push(row![
+            text("ⓘ").size(14).style(|theme: &Theme| iced::widget::text::Style {
+                color: Some(theme.palette().primary.base.color),
+            }),
+            text(crate::tr!("ifccad-ui", "alpha-note"))
+                .size(12).width(Fill).wrapping(iced::widget::text::Wrapping::WordOrGlyph)
+        ].spacing(8).into());
+    }
+    if preview.pending || preview.error.is_some() || !preview.losses.is_empty() {
+        items.push(Space::new().height(14).into());
+    }
+    if let Some(error) = &preview.error {
+        items.push(text(error.as_str()).size(12).style(|theme: &Theme| iced::widget::text::Style {
+            color: Some(theme.palette().danger.base.color),
+        }).wrapping(iced::widget::text::Wrapping::WordOrGlyph).into());
+    } else if preview.pending {
+        items.push(text(crate::tr!("ifccad-ui", "checking")).size(12)
+            .style(dialog_muted_text_style).into());
+    } else if !preview.losses.is_empty() {
+        let count = preview.losses.len();
+        let summary = column![
+            text(crate::tr!("ifccad-ui", "warnings", count = count.to_string())).size(13)
+                .style(|theme: &Theme| iced::widget::text::Style {
+                    color: Some(theme.palette().warning.base.color),
+                }),
+            text(crate::tr!("ifccad-ui", "impact")).size(12),
+        ].spacing(3).width(Fill);
+        let toggle = button(row![
+            text("⚠").size(16),
+            summary,
+            save_disclosure(preview.expanded),
+        ].spacing(9).align_y(iced::Center))
+            .padding([9, 12])
+            .width(Fill)
+            .style(|theme: &Theme, status| {
+                let mut style = button::text(theme, status);
+                let warn = theme.palette().warning.base.color;
+                style.background = Some(Background::Color(warn.scale_alpha(
+                    if matches!(status, button::Status::Hovered) { 0.16 } else { 0.07 },
+                )));
+                style.border = iced::Border {
+                    color: warn.scale_alpha(0.65),
+                    width: 1.0,
+                    radius: 4.0.into(),
+                };
+                style.text_color = theme.palette().background.base.text;
+                style
+            })
+            .on_press(Message::Save(SaveMsg::DialogToggleWarnings));
+        items.push(toggle.into());
+        if let Some(source) = &preview.source_format {
+            items.push(button(text(format!("{} ({source})", t!("Save in source version"))).size(12))
+                .style(button::text)
+                .on_press(Message::Save(SaveMsg::DialogFormatChanged(source.clone()))).into());
+        }
+        if preview.expanded {
+            let lines = column(preview.losses.iter().map(|message| {
+                text(format!("• {message}")).size(12)
+                    .wrapping(iced::widget::text::Wrapping::WordOrGlyph).into()
+            })).spacing(7).padding(iced::Padding { right: 14.0, bottom: 3.0, ..iced::Padding::ZERO });
+            items.push(Space::new().height(8).into());
+            items.push(iced::widget::scrollable(lines).width(Fill).height(Fit.max(138)).into());
+        }
+    }
+    let actions = row![
+        Space::new().width(Fill),
+        dialog_button_styled_opt(
+            t!("Save"),
+            (!preview.pending && preview.error.is_none()).then_some(Message::Save(SaveMsg::DialogConfirm)),
+            button::primary,
+        ),
+        dialog_button(t!("Cancel"), Message::Save(SaveMsg::DialogCancel), button::secondary),
+    ].spacing(8);
+    // Fractional line heights can round the viewport down by a physical pixel.
+    // Leave slack in the measurement only, so a fitting form has no scrollbar.
+    let body = column(items).width(Fill).padding(iced::Padding {
+        right: 12.0, bottom: if measuring { 2.0 } else { 0.0 }, ..iced::Padding::ZERO
+    });
+    let height = if measuring { Fit } else { Fill };
+    container(column![
+        iced::widget::scrollable(body).width(Fill).height(height),
+        actions,
+    ].spacing(16).width(Fill).height(height))
         .style(dialog_body_style)
-        .padding([14, 16])
-        .width(sizing.width)
-        .height(sizing.height)
-        .into()
+        .padding([18, 22]).width(Fill).height(height).into()
 }
 
 fn unsaved_changes_dialog_window(
@@ -3149,7 +3265,7 @@ fn ifccad_alpha_dialog<'a>(
             Space::new().height(16),
             row![
                 dialog_button(
-                    t!("Save anyway"),
+                    t!("Save"),
                     Message::SaveWarning(SaveWarningMsg::IfccadAlphaProceed),
                     button::warning
                 ),
@@ -3200,7 +3316,7 @@ fn conversion_loss_dialog_window<'a>(
             iced::widget::Space::new().height(20),
             row![
                 dialog_button(
-                    t!("Save anyway"),
+                    t!("Save"),
                     Message::SaveWarning(SaveWarningMsg::ConversionLossProceed),
                     button::warning
                 ),
@@ -3243,7 +3359,7 @@ fn aec_drop_dialog_window(
                     button::primary
                 ),
                 iced::widget::Space::new().width(8),
-                dialog_button(t!("Save anyway"), Message::SaveWarning(SaveWarningMsg::AecDropProceed), button::warning),
+                dialog_button(t!("Save"), Message::SaveWarning(SaveWarningMsg::AecDropProceed), button::warning),
                 iced::widget::Space::new().width(8),
                 dialog_button(t!("Back"), Message::SaveWarning(SaveWarningMsg::AecDropBack), button::secondary),
             ],

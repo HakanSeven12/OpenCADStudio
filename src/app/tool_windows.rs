@@ -836,11 +836,13 @@ impl OpenCADStudio {
                 },
             ));
         }
-        // A dialog bound for a window of its own is laid out once off screen,
-        // so its window opens at the size it needs.
+        // Measure off screen before opening a detached tool. Keep measuring
+        // Save As as the selected format, translations and review change.
+        // Its own window would constrain the measurement to its old height.
         #[cfg(not(target_arch = "wasm32"))]
         for tool in self.tool_ui.tool_windows.iter().filter(|tool| {
-            tool.wants_window && tool.window.is_none() && tool.content_size.is_none()
+            tool.wants_window && (tool.kind == ModalKind::SaveDialog
+                || (tool.window.is_none() && tool.content_size.is_none()))
         }) {
             let kind = tool.kind;
             let Some(content) = self.modal_content_for(kind, Vector::ZERO) else {
@@ -1222,6 +1224,24 @@ impl OpenCADStudio {
             }
             self.remember_placement(window_content(&self.windows.os_windows, id), placement);
         }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::app) fn resize_save_dialog(&mut self, measured: Size) -> Task<Message> {
+        let kind = ModalKind::SaveDialog;
+        let Some(window) = self.windows.os_windows.iter_mut()
+            .find(|window| window.content == Detached::Tool(kind)) else {
+            return Task::none();
+        };
+        let height = (measured.height.ceil() + window_frame(kind)).max(160.0);
+        if (window.placement.h - height).abs() < 0.75 {
+            return Task::none();
+        }
+        window.placement.h = height;
+        let min = Size::new(measured.width.ceil() + window_frame(kind), height);
+        // Windows retains the original minimum even after a format change.
+        iced::window::set_min_size(window.id, Some(min))
+            .chain(iced::window::resize(window.id, Size::new(window.placement.w.max(min.width), height)))
     }
 
     pub(crate) fn os_window_moved(&mut self, id: iced::window::Id, at: Point) {
@@ -3106,6 +3126,145 @@ pub(in crate::app) mod tests {
             Box::new(Message::CloseModal),
         ));
         assert!(app.tool_open(ModalKind::InsertTable) && !app.tool_open(ModalKind::TableStyle));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn save_dialog_detached_format_menu_and_review_fit_the_opened_window() {
+        use crate::ui::messages::SaveMsg;
+        use iced::{mouse, Event};
+        fn capture(ui: &mut iced_test::Simulator<'_, Message>, name: &str) {
+            if let Some(dir) = std::env::var_os("OCS_SAVE_DIALOG_CAPTURES") {
+                assert!(ui.snapshot(&iced::Theme::Dark).unwrap()
+                    .matches_image(std::path::PathBuf::from(dir).join(format!("{name}.png"))).unwrap());
+            }
+        }
+        let _lock = crate::headless_ui_lock();
+        let mut app = OpenCADStudio::new_for_test();
+        app.windows.main_window = Some(iced::window::Id::unique());
+        app.prefs.default_save_format = "DWG 2018".into();
+        let kind = ModalKind::SaveDialog;
+        let _ = app.update_root(Message::Save(SaveMsg::As));
+        // Use the same off-screen measurement and notification as the native
+        // main window. Feeding the expected height back here hides sizing bugs.
+        fn measure(app: &mut OpenCADStudio) {
+            app.win_size = (1000.0, 750.0);
+            let mut main = iced_test::Simulator::with_size(
+                iced::Settings::default(), app.win_size,
+                app.with_tool_windows(Space::new().width(Fill).height(Fill).into()),
+            );
+            main.snapshot(&iced::Theme::Dark).unwrap();
+            let measured = main.into_messages().find(|m| matches!(m, Message::ToolWindow(
+                ModalKind::SaveDialog, inner
+            ) if matches!(**inner, Message::Modal(ModalMsg::ContentResized(_))))).unwrap();
+            let _ = app.update_root(measured);
+        }
+        measure(&mut app);
+        let window = app.windows.os_windows.iter().find(|w| w.content == Detached::Tool(kind)).copied().unwrap();
+        let mut ui = iced_test::Simulator::with_size(
+            iced::Settings::default(), (window.placement.w, window.placement.h),
+            app.os_window_view(window.id).unwrap(),
+        );
+        assert!(window.placement.h <= 185.0, "oversized DWG dialog: {:?}", window.placement.h);
+        capture(&mut ui, "dwg");
+        fn select_oldest(app: &mut OpenCADStudio, window: OsWindow, family: &str) {
+            let mut list = iced_test::Simulator::with_size(
+                iced::Settings::default(), (window.placement.w, window.placement.h),
+                app.os_window_view(window.id).unwrap(),
+            );
+            let label = crate::t!("Version");
+            let y = list.find(label.as_ref()).unwrap().bounds().center().y;
+            let x = window.placement.w * 0.6;
+            list.point_at(Point::new(x, y));
+            list.simulate(iced_test::simulator::click());
+            capture(&mut list, &format!("{family}-versions"));
+            list.point_at(Point::new(x, y + 30.0));
+            list.simulate([Event::Mouse(mouse::Event::WheelScrolled {
+                delta: mouse::ScrollDelta::Lines { x: 0.0, y: -50.0 },
+            })]);
+            let position = Point::new(x, y + 4.0 * 21.6);
+            list.point_at(position);
+            list.simulate([Event::Mouse(mouse::Event::CursorMoved { position })]);
+            capture(&mut list, &format!("{family}-versions-end"));
+            list.simulate(iced_test::simulator::click());
+            for message in list.into_messages() {
+                let _ = app.update_root(message);
+            }
+            assert_eq!(app.save_dialog.save_dialog_format, format!("{family} R14"));
+        }
+        let label = crate::t!("Format:");
+        let pos = ui.find(label.as_ref()).unwrap().bounds().center();
+        let x = window.placement.w * 0.6;
+        ui.point_at(Point::new(x, pos.y));
+        ui.simulate(iced_test::simulator::click());
+        capture(&mut ui, "formats");
+        // Iced tracks the hovered menu row on motion, not on press.
+        let position = Point::new(x, pos.y + 4.0 * 21.6);
+        ui.point_at(position);
+        ui.simulate([Event::Mouse(mouse::Event::CursorMoved { position })]);
+        ui.simulate(iced_test::simulator::click());
+        for msg in ui.into_messages() {
+            let _ = app.update_root(msg);
+        }
+        assert_eq!(app.save_dialog.save_dialog_format, "IFCCAD");
+        let request = app.save_dialog.preview.request;
+        let send = |msg| Message::ToolWindow(kind, Box::new(Message::Save(msg)));
+        let _ = app.update_root(send(SaveMsg::DialogPreviewReady(request,
+            Ok((1..=90).map(|i| format!("Diagnostic {i}")).collect()))));
+        let mut compact = None;
+        for expanded in [false, true, false] {
+            if app.save_dialog.preview.expanded != expanded {
+                let _ = app.update_root(send(SaveMsg::DialogToggleWarnings));
+            }
+            measure(&mut app);
+            let placement = app.windows.os_windows.iter().find(|w| w.id == window.id).unwrap().placement;
+            if expanded {
+                assert!(placement.h > compact.unwrap() + 100.0);
+            } else {
+                assert!(placement.h < 330.0);
+                assert_eq!(placement.h, *compact.get_or_insert(placement.h));
+            }
+            let mut ui = iced_test::Simulator::with_size(
+                iced::Settings::default(), (placement.w, placement.h),
+                app.os_window_view(window.id).unwrap(),
+            );
+            let save = crate::t!("Save");
+            let cancel = crate::t!("Cancel");
+            let encoding = crate::tr!("ifccad-ui", "encoding");
+            let impact = crate::tr!("ifccad-ui", "impact");
+            capture(&mut ui, if expanded { "expanded" } else { "collapsed" });
+            for label in [save.as_ref(), cancel.as_ref(), &encoding, &impact] {
+                let item = ui.find(label).unwrap();
+                let visible = item.visible_bounds().expect("visible control");
+                let bounds = item.bounds();
+                assert!(visible.width >= bounds.width - 0.1 && visible.height >= bounds.height - 0.1,
+                    "{label} clipped from {bounds:?} to {visible:?}");
+            }
+            let footer = ui.find(save.as_ref()).unwrap().bounds();
+            if expanded {
+                let first = ui.find("• Diagnostic 1").unwrap().visible_bounds().unwrap();
+                assert!(ui.find("• Diagnostic 90").unwrap().visible_bounds().is_none());
+                ui.point_at(first.center());
+                ui.simulate([Event::Mouse(mouse::Event::WheelScrolled {
+                    delta: mouse::ScrollDelta::Lines { x: 0.0, y: -1000.0 },
+                })]);
+                assert!(ui.find("• Diagnostic 90").unwrap().visible_bounds().is_some());
+                capture(&mut ui, "scrolled");
+                assert_eq!(ui.find(save.as_ref()).unwrap().bounds(), footer);
+            }
+            ui.click(save.as_ref()).unwrap();
+            assert!(ui.into_messages().any(|m| matches!(m, Message::ToolWindow(_, inner)
+                if matches!(*inner, Message::Save(SaveMsg::DialogConfirm)))));
+        }
+        let _ = app.update_root(send(SaveMsg::DialogFormatChanged("DXF 2013".into())));
+        measure(&mut app);
+        let dxf = app.windows.os_windows.iter().find(|w| w.id == window.id).unwrap();
+        assert_eq!(dxf.placement.h, window.placement.h);
+        let dxf = *dxf;
+        select_oldest(&mut app, dxf, "DXF");
+        let _ = app.update_root(send(SaveMsg::DialogFormatChanged("DWG 2018".into())));
+        measure(&mut app);
+        select_oldest(&mut app, window, "DWG");
     }
 
     #[cfg(not(target_arch = "wasm32"))]

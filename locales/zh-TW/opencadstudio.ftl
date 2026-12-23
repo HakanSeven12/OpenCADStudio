@@ -10111,7 +10111,13 @@ tool-windows =
 
 ifccad-ui =
     .alpha-title = IFCCAD Alpha 測試版 — 儲存警告
+    .encoding = 編碼:
+    .compress = 壓縮 (Zstd)
     .alpha-note = Alpha 版 — 檔案格式仍在開發中。
+    .checking = 正在檢查轉換…
+    .warnings = 轉換警告 ({ $count })
+    .impact = 儲存時將遺失部分資料。
+    .dropped = 略過的 AEC/Civil 或應用程式物件 ({ $count })
     .alpha-body =
         IFCCAD 是開發中的 Alpha 檔案格式。今天儲存的檔案可能無法在未來的 OCS 版本中開啟。不保證相容性與移轉支援。
 

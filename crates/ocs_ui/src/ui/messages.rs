@@ -479,6 +479,8 @@ pub struct SaveOutcome {
 pub enum SavePurpose {
     Manual,
     SaveAs,
+    /// Interactive selection travels with the save through prompts and retries.
+    SaveAsIfccad(document::ifccad::IfccadStorage),
     /// Control Save As without permission to replace an existing destination.
     SaveAsNew,
     Autosave,
@@ -1331,6 +1333,10 @@ pub enum SaveMsg {
     As,
     // ── Custom Save-As dialog ─────────────────────────────────────────────
     DialogFormatChanged(String),
+    DialogPreviewReady(u64, Result<Vec<String>, String>),
+    DialogToggleWarnings,
+    DialogIfccadCbor(bool),
+    DialogIfccadCompression(bool),
     DialogFilenameChanged(String),
     DialogConfirm,
     DialogCancel,

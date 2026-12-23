@@ -21,6 +21,12 @@ use document::{
 mod dwg_read_limits;
 mod dxf_reference_integrity;
 mod ifccad;
+
+/// Initial choice in Save As. Existing drawings use their actual file settings.
+pub const NEW_IFCCAD_STORAGE: document::ifccad::IfccadStorage = document::ifccad::IfccadStorage {
+    encoding: document::ifccad::IfccadEncoding::Cbor,
+    compressed: true,
+};
 mod save_warning_groups;
 #[cfg(test)]
 mod save_warning_tests;
@@ -159,6 +165,8 @@ pub fn write_external_for_edit(
             document::ifccad::encode_ifccad_cbor_document(&result.drawing)
                 .map_err(|error| error.to_string())?
                 .into_bytes()
+        } else if let Some(storage) = session.storage() {
+            storage.encode(&result.drawing).map_err(|error| error.to_string())?
         } else {
             document::ifccad::encode_ifccad_document(&result.drawing)
                 .map_err(|error| error.to_string())?

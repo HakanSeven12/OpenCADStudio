@@ -8412,7 +8412,7 @@ dwgprops-dialog =
     .cancel = Cancel
     .error-empty-name = Custom property { $row } has no name.
     .error-duplicate-name = Custom property name "{ $name }" is used more than once (names are case-insensitive).
-    .save-loss = { $format } files older than 2004 do not store the drawing properties; { $count } filled-in properties will be lost.
+    .save-loss = { $format } van vóór 2004 kan ingevulde tekeningeigenschappen niet bewaren ({ $count }).
 purge-dialog =
     .title = Purge
     .blocks = Blocks
@@ -10063,7 +10063,13 @@ tool-windows =
 
 ifccad-ui =
     .alpha-title = IFCCAD alpha — opslagwaarschuwing
-    .alpha-note = Alpha — bestandsformaat in ontwikkeling.
+    .encoding = Codering:
+    .compress = Comprimeren (Zstd)
+    .alpha-note = IFCCAD is een alfaformaat. Toekomstige versies kunnen dit bestand mogelijk niet openen. Bewaar het origineel.
+    .checking = Conversie controleren…
+    .warnings = Conversiewaarschuwingen ({ $count })
+    .impact = Bij het opslaan gaan gegevens verloren.
+    .dropped = Niet-opgeslagen AEC/Civil- of toepassingsobjecten ({ $count })
     .alpha-body =
         IFCCAD is een alphaformaat in actieve ontwikkeling. Een bestand dat u vandaag opslaat, kan in een latere OCS-versie mogelijk niet meer worden geopend. Achterwaartse compatibiliteit en migratie zijn niet gegarandeerd.
 

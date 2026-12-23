@@ -10065,7 +10065,13 @@ tool-windows =
 
 ifccad-ui =
     .alpha-title = IFCCAD alpha — save warning
+    .encoding = Codificação:
+    .compress = Comprimir (Zstd)
     .alpha-note = Alpha — file format under development.
+    .checking = Verificando a conversão…
+    .warnings = Avisos de conversão ({ $count })
+    .impact = Alguns dados serão perdidos ao salvar.
+    .dropped = Objetos AEC/Civil ou de aplicativo omitidos ({ $count })
     .alpha-body =
         IFCCAD is an alpha file format in active development. A file saved today may not open in a later OCS version. Backward compatibility and migration are not guaranteed.
 

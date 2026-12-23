@@ -53,6 +53,14 @@ impl OpenCADStudio {
             self.new_drawing_format().0.to_string()
         };
 
+        self.save_dialog.ifccad_storage = self.tabs[tab_idx]
+            .ifccad_session.as_ref().and_then(ocs_save::IfccadSession::storage)
+            .unwrap_or(ocs_save::NEW_IFCCAD_STORAGE);
+        // Keep legacy .cbor files readable and save them in place on QSAVE.
+        // Save As presents one IFCCAD entry for both encodings.
+        if self.save_dialog.save_dialog_format == "IFCCAD CBOR" {
+            self.save_dialog.save_dialog_format = "IFCCAD".into();
+        }
         // Pre-fill the default file name from the current path or the tab name;
         // the destination folder comes from the native OS dialog that follows.
         if let Some(p) = &self.tabs[tab_idx].current_path.clone() {
@@ -72,11 +80,17 @@ impl OpenCADStudio {
             self.save_dialog.save_dialog_filename = format!("{stem}_recovered.{ext}");
         }
         self.save_warnings.aec_drop_acknowledged = false;
+        if self.save_dialog.save_dialog_format == "IFCCAD" {
+            let path = std::path::Path::new(&self.save_dialog.save_dialog_filename);
+            self.save_dialog.save_dialog_filename = path.with_extension("ifccad").to_string_lossy().into_owned();
+        }
         self.active_modal = Some(crate::app::ModalKind::SaveDialog);
-        Task::none()
+        self.save_dialog.cad_version = "2018".into();
+        self.refresh_save_preview(tab_idx)
     }
 
     pub(in crate::app) fn close_save_dialog_window(&mut self) -> Task<Message> {
+        self.save_dialog.preview.pending = false;
         self.save_warnings.aec_drop_acknowledged = false;
         if self.focus_dialog(crate::app::ModalKind::SaveDialog) {
             self.active_modal = None;

@@ -10043,7 +10043,13 @@ tool-windows =
 
 ifccad-ui =
     .alpha-title = IFCCAD alfa — figyelmeztetés mentéskor
+    .encoding = Kódolás:
+    .compress = Tömörítés (Zstd)
     .alpha-note = Alfa — a fájlformátum fejlesztés alatt áll.
+    .checking = Konverzió ellenőrzése…
+    .warnings = Konverziós figyelmeztetések ({ $count })
+    .impact = Mentéskor egyes adatok elvesznek.
+    .dropped = Kihagyott AEC/Civil vagy alkalmazásobjektumok ({ $count })
     .alpha-body =
         Az IFCCAD alfa állapotú, aktív fejlesztés alatt álló fájlformátum. A ma mentett fájl egy későbbi OCS-verzióban esetleg nem nyitható meg. A visszafelé kompatibilitás és a migráció nem garantált.
 

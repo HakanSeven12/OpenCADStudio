@@ -709,6 +709,19 @@ impl OpenCADStudio {
                 self.save_dialog.save_dialog_for_unsaved = false;
                 self.open_save_dialog_window(i)
             }
+            SaveMsg::DialogIfccadCbor(binary) => {
+                use document::ifccad::IfccadEncoding;
+                self.save_dialog.ifccad_storage.encoding = if binary {
+                    IfccadEncoding::Cbor
+                } else {
+                    IfccadEncoding::Json
+                };
+                Task::none()
+            }
+            SaveMsg::DialogIfccadCompression(enabled) => {
+                self.save_dialog.ifccad_storage.compressed = enabled;
+                Task::none()
+            }
             SaveMsg::DialogFormatChanged(fmt) => {
                 let (ext, _) = crate::io::parse_save_format(&fmt);
                 let stem = std::path::Path::new(&self.save_dialog.save_dialog_filename)
@@ -717,13 +730,31 @@ impl OpenCADStudio {
                     .unwrap_or_else(|| "drawing".to_string());
                 self.save_dialog.save_dialog_filename = format!("{stem}.{ext}");
                 self.save_dialog.save_dialog_format = fmt;
+                self.refresh_save_preview(self.active_tab)
+            }
+            SaveMsg::DialogPreviewReady(request, result) => {
+                self.finish_save_preview(request, result)
+            }
+            SaveMsg::DialogToggleWarnings => {
+                self.save_dialog.preview.expanded = !self.save_dialog.preview.expanded;
                 Task::none()
             }
             SaveMsg::DialogFilenameChanged(name) => {
                 self.save_dialog.save_dialog_filename = name;
                 Task::none()
             }
-            SaveMsg::DialogConfirm => self.on_save_dialog_confirm(),
+            SaveMsg::DialogConfirm => {
+                let i = self.active_tab;
+                let preview = &self.save_dialog.preview;
+                if preview.owner != Some(self.preview_owner(i)) {
+                    return self.refresh_save_preview(i);
+                }
+                if preview.pending || preview.error.is_some() {
+                    return Task::none();
+                }
+                self.save_dialog.preview.confirmed = true;
+                self.on_save_dialog_confirm()
+            }
             SaveMsg::DialogCancel => self.close_save_dialog_window(),
             #[cfg(not(target_arch = "wasm32"))]
             SaveMsg::DialogPathPicked(picked) => self.on_save_dialog_path_picked(picked),

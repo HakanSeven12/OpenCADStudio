@@ -1030,6 +1030,12 @@ impl OpenCADStudio {
                 .push_info(crate::t!("Select a reference first.").as_ref());
             return;
         }
+        if matches!(op, XrefPaletteOp::Unload | XrefPaletteOp::Reload)
+            && picked.iter().all(|(_, _, _, nested)| *nested)
+        {
+            self.toggle_nested_drawings(i, &picked, matches!(op, XrefPaletteOp::Unload));
+            return;
+        }
         let needs_host = matches!(
             op,
             XrefPaletteOp::Reload
@@ -1305,6 +1311,67 @@ impl OpenCADStudio {
         self.refresh_xref_manager();
     }
 
+    /// One root per operation keeps session changes atomic. A nested key
+    /// hashes the entire chain, so a sibling drawing keeps its own copy.
+    fn toggle_nested_drawings(
+        &mut self,
+        i: usize,
+        picked: &[(u64, String, crate::io::xref_model::RefKind, bool)],
+        hide: bool,
+    ) {
+        use crate::io::xref_model::{RefKind, RefStatus, UnloadKey};
+        let Some(path) = self.tabs[i].current_path.clone() else {
+            self.command_line.push_error(crate::t!("Save the drawing first.").as_ref());
+            return;
+        };
+        let Some(base) = path.parent() else { return };
+        let entries = &self.xref_ui.xref_manager.entries;
+        let mut root = None;
+        let mut next = self.tabs[i].xref_unloaded.clone();
+        for (key, name, kind, _) in picked {
+            let Some(entry) = entries.iter().find(|e| e.key == *key && e.parent_key.is_some()) else {
+                return;
+            };
+            let state = UnloadKey::Nested(*key);
+            if *kind != RefKind::DwgXref
+                || (hide && !matches!(entry.status, RefStatus::Loaded | RefStatus::Stale))
+                || (!hide && !next.is_unloaded_key(state))
+            {
+                self.command_line.push_error(crate::tf!("Cannot change nested reference '{}' in this session.", name).as_ref());
+                return;
+            }
+            let mut parent = entry;
+            for _ in 0..entries.len() {
+                let Some(id) = parent.parent_key else { break };
+                let Some(found) = entries.iter().find(|e| e.key == id) else { return };
+                parent = found;
+            }
+            if parent.parent_key.is_some() || root.is_some_and(|r| r != parent.key) {
+                self.command_line.push_error(crate::t!("Select nested drawings under one parent.").as_ref());
+                return;
+            }
+            root = Some(parent.key);
+            if hide { next.add_key(state); } else { next.remove_key(&state); }
+        }
+        let Some(root) = root else { return };
+        let dirty = self.tabs[i].dirty;
+        self.push_undo_snapshot(i, if hide { "XREF-UNLOAD" } else { "XREF-RELOAD" });
+        match crate::io::xref::refresh_nested_dwg(&mut self.tabs[i].scene.session.document, base, root, &next) {
+            Ok(()) => {
+                self.tabs[i].xref_unloaded = next;
+                self.tabs[i].scene.bump_geometry();
+                self.tabs[i].scene.reseed_underlays();
+                self.post_ref_op(i);
+                self.tabs[i].dirty = dirty;
+            }
+            Err(error) => {
+                self.discard_last_undo_entry(i);
+                self.command_line.push_error(&error);
+            }
+        }
+        self.refresh_xref_manager();
+    }
+
     pub(crate) fn xref_reload_selection(&self) -> Vec<(u64, String, crate::io::xref_model::RefKind, bool)> {
         let picked: Vec<(u64, String, crate::io::xref_model::RefKind, bool)> = {
             let mut idx: Vec<usize> = self.xref_ui.xref_manager.selected.iter().copied().collect();
@@ -1424,7 +1491,10 @@ impl OpenCADStudio {
         for info in &infos {
             self.report_xref_status(info);
         }
-        if reloaded {self.post_ref_op(i);}
+        if reloaded {
+            self.tabs[i].xref_unloaded.0.retain(|key| matches!(key, crate::io::xref_model::UnloadKey::Direct(_)));
+            self.post_ref_op(i);
+        }
         self.refresh_xref_manager();
     }
 }

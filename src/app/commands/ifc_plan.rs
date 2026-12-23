@@ -589,6 +589,34 @@ impl OpenCADStudio {
                         })
                 });
             if !failed_ifc && !upgrades.iter().any(|p| p.block.value() == *key) {
+                // A successful explicit reload rebuilds this entire subtree.
+                // Keep session overrides on other parents, including siblings
+                // that happen to reference the same physical file.
+                if self.tabs[i].scene.session.document.block_records.iter()
+                    .find(|br| br.handle.value() == *key)
+                    .is_some_and(|br| infos.iter().any(|r| {
+                        r.name.eq_ignore_ascii_case(&br.name)
+                            && r.status == crate::io::xref::XrefStatus::Loaded
+                    }))
+                {
+                    let entries = &self.xref_ui.xref_manager.entries;
+                    let mut parents = std::collections::HashSet::from([*key]);
+                    loop {
+                        let count = parents.len();
+                        for entry in entries {
+                            if entry.parent_key.is_some_and(|id| parents.contains(&id))
+                                && parents.insert(entry.key)
+                            {
+                                self.tabs[i].xref_unloaded.remove_key(
+                                    &crate::io::xref_model::UnloadKey::Nested(entry.key),
+                                );
+                            }
+                        }
+                        if parents.len() == count {
+                            break;
+                        }
+                    }
+                }
                 self.tabs[i].xref_unloaded.remove(key);
                 self.tabs[i].xref_stat_cache.remove(key);
             }

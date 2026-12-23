@@ -1100,6 +1100,44 @@ pub fn resolve_xrefs(doc: &mut Document, base_dir: &Path) -> Vec<XrefInfo> {
     resolve_xrefs_with_filter(doc, base_dir, None, None, false, None)
 }
 
+/// Refresh a single DWG tree for an editing session. The source documents
+/// stay read-only. Only the derived display geometry in the host is replaced.
+pub fn refresh_nested_dwg(
+    doc: &mut Document,
+    base_dir: &Path,
+    root: u64,
+    hidden: &crate::io::xref_model::UnloadSet,
+) -> Result<(), String> {
+    use crate::io::xref_model::UnloadKey;
+    let handle = Handle::new(root);
+    let br = doc.block_records.iter().find(|r| r.handle == handle)
+        .filter(|r| (r.flags.is_xref || r.flags.is_xref_overlay) && !r.flags.is_xref_unloaded)
+        .ok_or("The parent reference is unavailable.")?;
+    if !Path::new(&br.xref_path).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("dwg")) {
+        return Err("The parent must be a DWG reference.".into());
+    }
+    let raw = br.xref_path.clone();
+    let name = br.name.clone();
+    let mut read = read_xref_file(&raw, base_dir, None);
+    let Some(Ok(outcome)) = read.outcome.as_ref() else {
+        return Err("Could not read the parent DWG.".into());
+    };
+    if outcome.stats.recovered() || !outcome.stats.stream_completed || outcome.stats.skipped_source_records > 0 {
+        return Err("A complete parent DWG is required.".into());
+    }
+    read.session_hidden = hidden.as_set().iter().filter_map(|k| match k {
+        UnloadKey::Nested(key) => Some(*key),
+        UnloadKey::Direct(_) => None,
+    }).collect();
+    let mut results = Vec::new();
+    merge_xref_reads(doc, vec![(name, raw, handle, read)], &mut results, None);
+    if results.first().is_some_and(|r| r.status == XrefStatus::Loaded) {
+        Ok(())
+    } else {
+        Err("Could not rebuild the nested reference.".into())
+    }
+}
+
 /// Reload only the direct xref block records identified by `keys`.
 ///
 /// Unlike [`resolve_xrefs`], this never touches unmatched references.  This is
@@ -1464,6 +1502,7 @@ fn resolve_xrefs_with_ifc_batch(
                     resource_id: None,
                     nested_rows: Vec::new(),
                     graph_diagnostics: Vec::new(),
+                    session_hidden: Default::default(),
                     guard: None,
                     circular_root: false,
                     ifc_reload: None,
@@ -1555,6 +1594,7 @@ pub struct XrefRead {
     resource_id: Option<u64>,
     nested_rows: Vec<ocs_save::ExternalReferenceRow>,
     graph_diagnostics: Vec<String>,
+    session_hidden: HashSet<u64>,
     guard: Option<(String, bool, u64)>,
     circular_root: bool,
     ifc_reload: Option<Box<ifc_slice::continuity::runtime::PendingReload>>,
@@ -1639,6 +1679,7 @@ fn read_xref_file_for_format(
             resource_id: None,
             nested_rows: Vec::new(),
             graph_diagnostics: Vec::new(),
+            session_hidden: Default::default(),
             guard: None,
             circular_root: false,
             ifc_reload: None,
@@ -1743,6 +1784,7 @@ fn read_xref_file_for_format(
         resource_id: None,
         nested_rows: Vec::new(),
         graph_diagnostics: Vec::new(),
+        session_hidden: Default::default(),
         guard: None,
         circular_root: false,
         ifc_reload: None,
@@ -5777,6 +5819,42 @@ mod tests {
             .iter()
             .any(|r| r.name == "HOST_COPY" && r.status == XrefStatus::Loaded));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn nested_dwg_session_toggle_keeps_the_parent_and_other_branch_intact() {
+        use crate::io::xref_model::{child_key, UnloadKey, UnloadSet};
+        let dir = xref_tmpdir("nested-session");
+        let (mid, inner) = write_nested_fixture(&dir);
+        let before = std::fs::read(&mid).unwrap();
+        let (mut doc, first) = xref_doc_with("FIRST", &mid.to_string_lossy());
+        let mut other = document::tables::BlockRecord::new("SECOND");
+        other.handle = doc.allocate_handle();
+        other.flags.is_xref = true;
+        other.xref_path = mid.to_string_lossy().into_owned();
+        let second = other.handle.value();
+        doc.block_records.add(other).unwrap();
+        for name in ["FIRST", "SECOND"] {
+            doc.add_entity(EntityType::Insert(document::entities::Insert::new(name, Vector3::ZERO))).unwrap();
+        }
+        let count = |doc: &document::Document| doc.entities()
+            .filter(|e| matches!(e, EntityType::Line(_))).count();
+        let mut hidden = UnloadSet::default();
+        for root in [first, second] {
+            super::refresh_nested_dwg(&mut doc, &dir, root, &hidden).unwrap();
+        }
+        assert_eq!(count(&doc), 2);
+        let child = UnloadKey::Nested(child_key(first, "INNER", &inner.to_string_lossy()));
+        hidden.add_key(child);
+        super::refresh_nested_dwg(&mut doc, &dir, first, &hidden).unwrap();
+        assert_eq!(count(&doc), 1);
+        assert!(!doc.block_records.get("FIRST").unwrap().flags.is_xref_unloaded);
+        assert_eq!(std::fs::read(&mid).unwrap(), before);
+        hidden.remove_key(&child);
+        super::refresh_nested_dwg(&mut doc, &dir, first, &hidden).unwrap();
+        assert_eq!(count(&doc), 2);
+        assert_eq!(std::fs::read(&mid).unwrap(), before);
     }
 
     #[test]

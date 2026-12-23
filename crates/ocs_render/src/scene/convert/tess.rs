@@ -890,24 +890,34 @@ fn proxy_preview_wires(
     for poly in &dec.polylines {
         push_run(poly.style, Arc::clone(&poly.points));
     }
-    // Text labels: the glyph strokes, after the lines.
+    // Text labels, after the lines: a TrueType one as glyph quads, like any
+    // other text; the strokes of any other, and of one that needs shaping.
+    let mut glyphs: BTreeMap<ProxyStyle, Vec<(&convert::proxy_graphics::ProxyText, String, f32)>> =
+        BTreeMap::new();
+    let mut text_fills: BTreeMap<ProxyStyle, Vec<[f64; 3]>> = BTreeMap::new();
     for t in &dec.texts {
-        let font = t.font.trim();
-        let font = font.rsplit_once('.').map_or(font, |(stem, _)| stem);
-        let font = if font.is_empty() { "standard" } else { font };
+        let font = t.font_name(document);
         let width = if t.width_factor > 0.0 {
             t.width_factor
         } else {
             1.0
         };
+        let face = crate::text::font_face::Face::resolve(&font);
+        if face.ttf_family().is_some() && !crate::text::web_font::requires_shaping(&t.text) {
+            glyphs
+                .entry(t.style)
+                .or_default()
+                .push((t, font, width as f32));
+            continue;
+        }
         // Lay out unrotated, shift by the alignment, then turn.
-        let (strokes, _) = crate::scene::text::lff::tessellate_text_ex(
+        let (strokes, text_tris) = crate::scene::text::lff::tessellate_text_ex(
             [0.0, 0.0],
             t.height as f32,
             0.0,
             width as f32,
             t.oblique as f32,
-            font,
+            &font,
             &t.text,
         );
         let (min_x, max_x) = strokes
@@ -921,19 +931,22 @@ fn proxy_preview_wires(
         };
         let shift_y = -t.align[1] * t.height;
         let (sin, cos) = t.rotation.sin_cos();
+        let place = |&[x, y]: &[f32; 2]| {
+            let (x, y) = (x as f64 + shift_x, y as f64 + shift_y);
+            [
+                t.position[0] + x * cos - y * sin,
+                t.position[1] + x * sin + y * cos,
+                t.position[2],
+            ]
+        };
         for stroke in strokes.iter().filter(|s| s.len() >= 2) {
-            let run: Vec<[f64; 3]> = stroke
-                .iter()
-                .map(|&[x, y]| {
-                    let (x, y) = (x as f64 + shift_x, y as f64 + shift_y);
-                    [
-                        t.position[0] + x * cos - y * sin,
-                        t.position[1] + x * sin + y * cos,
-                        t.position[2],
-                    ]
-                })
-                .collect();
-            push_run(t.style, Arc::new(run));
+            push_run(t.style, Arc::new(stroke.iter().map(place).collect()));
+        }
+        if !text_tris.is_empty() {
+            text_fills
+                .entry(t.style)
+                .or_default()
+                .extend(text_tris.iter().map(place));
         }
     }
     let mut fills: BTreeMap<ProxyStyle, Vec<[f64; 3]>> = BTreeMap::new();
@@ -971,6 +984,70 @@ fn proxy_preview_wires(
                 (buf.len() >= 2).then(|| wire(&style, &buf, Vec::new()))
             }
         }));
+    wires.extend(text_fills.into_iter().map(|(style, tris)| wire(&style, &[], tris)));
+    wires.extend(glyphs.into_iter().filter_map(|(style, labels)| {
+        let mut w = wire(&style, &[], Vec::new());
+        let (mut verts, mut searchable) = (Vec::new(), Vec::new());
+        for (t, font, width) in labels {
+            let (bold, italic) = t
+                .typeface
+                .as_ref()
+                .map_or((false, false), |f| (f.bold, f.italic));
+            // The slant stands in for an italic face the family lacks, as in
+            // an MTEXT.
+            let oblique =
+                if italic && t.oblique == 0.0 && !crate::text::sysfont::split_style(&font).2 {
+                    15f32.to_radians()
+                } else {
+                    t.oblique as f32
+                };
+            let (quads, adv_width) = crate::text::glyph_quads::layout_glyph_quads_shared(
+                t.height as f32,
+                t.rotation as f32,
+                width,
+                oblique,
+                1.0,
+                &font,
+                bold,
+                &t.text,
+            );
+            let (x, y) = (-t.align[0] * adv_width as f64, -t.align[1] * t.height);
+            let (sin, cos) = t.rotation.sin_cos();
+            let origin = [
+                t.position[0] + x * cos - y * sin,
+                t.position[1] + x * sin + y * cos,
+                t.position[2],
+            ];
+            crate::display::text_vertex::push_glyph_vertices(
+                &mut verts, &quads, origin, 1.0, w.color, 0.0,
+            );
+            let text = crate::display::wire_model::clean_searchable_text(&t.text);
+            if !text.is_empty() {
+                searchable.push(crate::display::wire_model::SearchableTextRun {
+                    text,
+                    origin,
+                    height: t.height as f32,
+                    rotation: t.rotation as f32,
+                    color: w.color,
+                    bold,
+                    font,
+                    adv_width,
+                });
+            }
+        }
+        if verts.is_empty() {
+            return None;
+        }
+        w.aabb = verts
+            .iter()
+            .fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, v| {
+                let [x, y, _] = v.pos;
+                [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)]
+            });
+        w.text_verts = verts;
+        w.searchable_text = searchable;
+        Some(w)
+    }));
     // Markers: a screen-sized one scales with the viewport about its point.
     for m in &dec.markers {
         let scale = match m.size {
@@ -2740,5 +2817,226 @@ mod proxy_wire_grouping_tests {
         let (want, _) = points_to_ds(joined.iter().copied());
         let bits = |v: &[[f32; 3]]| v.iter().map(|p| p.map(f32::to_bits)).collect::<Vec<_>>();
         assert_eq!(bits(&wires[0].points), bits(&want));
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod proxy_text_tests {
+    use super::*;
+    use std::f64::consts::{FRAC_PI_2, PI};
+
+    const HEIGHT: f64 = 9.0;
+
+    /// A styled text record (38) at (`x`, 0) along `angle`, naming the
+    /// typeface and the font file it is set in.
+    pub(crate) fn label(
+        text: &str,
+        x: f64,
+        angle: f64,
+        typeface: &str,
+        file: &str,
+    ) -> (u32, Vec<u8>) {
+        let mut data = Vec::new();
+        let string = |data: &mut Vec<u8>, text: &str| {
+            data.extend(text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
+            data.resize(data.len().next_multiple_of(4), 0);
+        };
+        let (sin, cos) = angle.sin_cos();
+        data.extend(
+            [x, 0.0, 0.0, 0.0, 0.0, 1.0, cos, sin, 0.0]
+                .into_iter()
+                .flat_map(f64::to_le_bytes),
+        );
+        string(&mut data, text);
+        data.extend([0; 8]); // length, raw flag
+        data.extend(
+            [HEIGHT, 1.0, 0.0, 1.0]
+                .into_iter()
+                .flat_map(f64::to_le_bytes),
+        );
+        data.extend([0; 20 + 16]); // style flags; bold, italic, charset, pitch
+        string(&mut data, typeface);
+        string(&mut data, file);
+        string(&mut data, "");
+        (38, data)
+    }
+
+    /// What an application object whose saved display is `records` draws.
+    fn drawn(records: &[(u32, Vec<u8>)]) -> Vec<WireModel> {
+        let mut body = Vec::new();
+        for (kind, data) in records {
+            body.extend_from_slice(&(8 + data.len() as u32).to_le_bytes());
+            body.extend_from_slice(&kind.to_le_bytes());
+            body.extend_from_slice(data);
+        }
+        let mut blob = (8 + body.len() as u32).to_le_bytes().to_vec();
+        blob.extend_from_slice(&(records.len() as u32).to_le_bytes());
+        blob.extend(body);
+        let mut entity = EntityType::Unknown(document::entities::UnknownEntity::new("ACME_NOTE"));
+        entity.common_mut().handle = Handle::new(1);
+        entity.common_mut().graphic_data = Some(blob);
+        tessellate_entity(
+            &document::Document::new(),
+            &HashSet::default(),
+            None,
+            [0.0, 0.0, 0.0, 1.0],
+            1.0,
+            None,
+            &entity,
+            None,
+            None,
+            None,
+            None,
+            &HashSet::default(),
+            Default::default(),
+        )
+    }
+
+    /// The family of the bundled web font, renamed (same length) so that no
+    /// installed font answers to it: it has one upright regular face.
+    pub(crate) fn family() -> String {
+        let mut bytes = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../web/fonts/latin.ttf"
+        ))
+        .expect("bundled web font");
+        let wide = |text: &str| {
+            text.encode_utf16()
+                .flat_map(u16::to_be_bytes)
+                .collect::<Vec<u8>>()
+        };
+        for (from, to) in [
+            (b"Noto Sans".to_vec(), b"Proxytest".to_vec()),
+            (wide("Noto Sans"), wide("Proxytest")),
+        ] {
+            while let Some(at) = bytes.windows(from.len()).position(|window| window == from) {
+                bytes[at..at + to.len()].copy_from_slice(&to);
+            }
+        }
+        crate::text::sysfont::register_font_file("ProxyText-Test.ttf", &bytes)
+            .expect("a face")
+            .0
+    }
+
+    /// The corners of the glyphs of `wires`, all of them filled ones.
+    fn filled_glyphs(wires: &[WireModel]) -> Vec<[f64; 2]> {
+        assert!(
+            wires.iter().all(|wire| wire.points.is_empty()),
+            "no letter is an outline"
+        );
+        let corners = wires.iter().flat_map(|wire| wire.text_verts.iter());
+        corners
+            .inspect(|corner| assert_eq!(corner.pen, 0.0, "a stroke glyph"))
+            .map(|corner| [0, 1].map(|i| corner.pos[i] as f64 + corner.pos_low[i] as f64))
+            .collect()
+    }
+
+    /// A label that names a TrueType face by its family alone, as well as one
+    /// that names its file, is drawn in that face with filled letters, laid
+    /// out and turned as a text in it is.
+    #[test]
+    fn a_label_is_drawn_in_the_typeface_it_names() {
+        let family = family();
+        for angle in [0.0, FRAC_PI_2, PI] {
+            for (typeface, file) in [(family.as_str(), ""), ("", "ProxyText-Test.ttf")] {
+                let drawn = filled_glyphs(&drawn(&[label("Wall 12", 5.0, angle, typeface, file)]));
+                let (quads, _) = crate::text::glyph_quads::layout_glyph_quads_shared(
+                    HEIGHT as f32,
+                    angle as f32,
+                    1.0,
+                    0.0,
+                    1.0,
+                    &family,
+                    false,
+                    "Wall 12",
+                );
+                let expected: Vec<_> = quads.iter().flat_map(|quad| quad.corners).collect();
+                assert_eq!(drawn.len(), expected.len());
+                assert!(!drawn.is_empty());
+                for (drawn, [x, y]) in drawn.iter().zip(expected) {
+                    assert!((drawn[0] - 5.0 - x as f64).abs() < 1e-4);
+                    assert!((drawn[1] - y as f64).abs() < 1e-4);
+                }
+            }
+        }
+    }
+
+    /// The width factor and the slant of a label are kept; an italic face the
+    /// family lacks is stood in for by a slant.
+    #[test]
+    fn a_label_keeps_its_width_and_slant() {
+        let family = family();
+        let expected = |width: f32, oblique: f32| {
+            let (quads, _) = crate::text::glyph_quads::layout_glyph_quads_shared(
+                HEIGHT as f32,
+                0.0,
+                width,
+                oblique,
+                1.0,
+                &family,
+                false,
+                "Wall",
+            );
+            quads
+                .iter()
+                .flat_map(|quad| quad.corners)
+                .collect::<Vec<_>>()
+        };
+        let (kind, plain) = label("Wall", 0.0, 0.0, &family, "");
+        // Position, normal and direction, the padded string, length and flag.
+        let height = 72 + 12 + 8;
+        let mut shaped = plain.clone();
+        shaped[height + 8..height + 16].copy_from_slice(&0.8f64.to_le_bytes());
+        shaped[height + 16..height + 24].copy_from_slice(&0.25f64.to_le_bytes());
+        let mut italic = plain;
+        italic[height + 32 + 20 + 4] = 1;
+        for (data, expected) in [
+            (shaped, expected(0.8, 0.25)),
+            (italic, expected(1.0, 15f32.to_radians())),
+        ] {
+            let drawn = filled_glyphs(&drawn(&[(kind, data)]));
+            assert_eq!(drawn.len(), expected.len());
+            for (drawn, [x, y]) in drawn.iter().zip(expected) {
+                assert!((drawn[0] - x as f64).abs() < 1e-4 && (drawn[1] - y as f64).abs() < 1e-4);
+            }
+        }
+    }
+
+    /// A label in a stroke font, or in none, is still drawn as lines.
+    #[test]
+    fn a_label_in_a_stroke_font_stays_lines() {
+        for file in ["txt.shx", ""] {
+            let wires = drawn(&[label("Wall 12", 0.0, 0.0, "", file)]);
+            assert!(wires.iter().any(|wire| !wire.points.is_empty()), "{file}");
+            assert!(
+                wires.iter().all(|wire| wire.text_verts.is_empty()),
+                "{file}"
+            );
+        }
+    }
+
+    /// The letters lie over the area filled behind them.
+    #[test]
+    fn a_label_lies_over_its_mask() {
+        let mut square = 4u32.to_le_bytes().to_vec();
+        for [x, y] in [[0.0, 0.0], [50.0, 0.0], [50.0, 9.0], [0.0, 9.0f64]] {
+            square.extend([x, y, 0.0].into_iter().flat_map(f64::to_le_bytes));
+        }
+        let fill_on = (20, 1u32.to_le_bytes().to_vec());
+        let wires = drawn(&[
+            fill_on,
+            (7, square),
+            label("Wall 12", 0.0, 0.0, &family(), ""),
+        ]);
+        let rank = |is: &dyn Fn(&WireModel) -> bool| {
+            wires
+                .iter()
+                .find(|wire| is(wire))
+                .expect("a wire")
+                .depth_override()
+        };
+        assert!(
+            rank(&|wire| !wire.fill_tris.is_empty()) < rank(&|wire| !wire.text_verts.is_empty())
+        );
     }
 }

@@ -129,11 +129,43 @@ pub struct ProxyText {
     pub width_factor: f64,
     pub oblique: f64,
     pub text: String,
+    /// The font file the record names; may be empty.
     pub font: String,
+    /// The TrueType face the record names, if it names one.
+    pub typeface: Option<ProxyTypeface>,
     pub style: ProxyStyle,
     /// Where `position` sits on the text, as fractions of its width and
     /// height: `[0, 0]` is the baseline start, `[1, 0.5]` middle right.
     pub align: [f64; 2],
+}
+
+/// The TrueType face of a [`ProxyText`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProxyTypeface {
+    pub family: String,
+    pub bold: bool,
+    pub italic: bool,
+}
+
+impl ProxyText {
+    /// The font the label draws with: the one a text style of `document`
+    /// naming the same typeface and font file draws with.
+    pub fn font_name(&self, document: &document::Document) -> String {
+        use crate::entities::text_support::{
+            resolve_text_style_record, TTF_FLAG_BOLD, TTF_FLAG_ITALIC,
+        };
+        let mut style = document::tables::TextStyle::new("Standard");
+        style.font_file = self.font.clone();
+        if let Some(face) = &self.typeface {
+            style.true_type_font = face.family.clone();
+            for (on, flag) in [(face.bold, TTF_FLAG_BOLD), (face.italic, TTF_FLAG_ITALIC)] {
+                if on {
+                    style.true_type_font_flags |= flag;
+                }
+            }
+        }
+        resolve_text_style_record(&style, document).font_name
+    }
 }
 
 /// Everything a preview decodes to.
@@ -685,6 +717,7 @@ fn decode_text(d: &[u8], unicode: bool) -> Option<(ProxyText, DVec3)> {
             oblique,
             text,
             font: String::new(),
+            typeface: None,
             style: ProxyStyle::default(),
             align: [0.0, 0.0],
         },
@@ -700,9 +733,19 @@ fn decode_text2(d: &[u8], unicode: bool) -> Option<(ProxyText, DVec3)> {
     o += 8; // string length, raw flag
     let (height, width_factor, oblique) = (f64_at(d, o)?, f64_at(d, o + 8)?, f64_at(d, o + 16)?);
     o += 32 + 20; // tracking, then backwards/upside-down/vertical/underline/overline
+    let mut typeface = None;
     if unicode {
+        let flag = |at: usize| u32_at(d, at).is_some_and(|v| v != 0);
+        let (bold, italic) = (flag(o), flag(o + 4));
         o += 16; // bold, italic, charset, pitch
-        o = padded_string(d, o, true).map_or(o, |(_, next)| next); // typeface
+        if let Some((family, next)) = padded_string(d, o, true) {
+            o = next;
+            typeface = (!family.trim().is_empty()).then_some(ProxyTypeface {
+                family,
+                bold,
+                italic,
+            });
+        }
     }
     let font = padded_string(d, o, unicode)
         .map(|(f, _)| f)
@@ -716,6 +759,7 @@ fn decode_text2(d: &[u8], unicode: bool) -> Option<(ProxyText, DVec3)> {
             oblique,
             text,
             font,
+            typeface,
             style: ProxyStyle::default(),
             align: [0.0, 0.0],
         },
@@ -918,15 +962,68 @@ mod tests {
         d.extend(utf16("D1"));
         d.extend([0u8; 8]);
         d.extend(f64s(&[0.118, 0.9, 0.0, 1.0]));
-        d.extend([0u8; 20 + 16]);
+        d.extend([0u8; 20]);
+        d.extend([1u32, 0, 0, 34].into_iter().flat_map(u32::to_le_bytes));
         d.extend(utf16("Arial Narrow"));
         d.extend(utf16("ARIALN.TTF"));
         d.extend(utf16(""));
         let dec = decode(&blob(&[(REC_TEXT2_UNICODE, d)]));
         let t = &dec.texts[0];
         assert_eq!((t.text.as_str(), t.font.as_str()), ("D1", "ARIALN.TTF"));
+        let face = ProxyTypeface {
+            family: "Arial Narrow".into(),
+            bold: true,
+            italic: false,
+        };
+        assert_eq!(t.typeface, Some(face));
         assert_eq!(t.position, [5.0, 6.0, 0.0]);
         assert!((t.height - 0.118).abs() < 1e-12 && (t.width_factor - 0.9).abs() < 1e-12);
+    }
+
+    /// A label's font is the one a text style naming it draws with: the
+    /// typeface over the file, in its bold face when asked for; a stroke font
+    /// for an SHX file or none at all.
+    #[test]
+    fn a_label_resolves_its_font_as_a_text_style_does() {
+        use crate::text::{font_face::Face, sysfont};
+        let document = document::Document::new();
+        let font = |file: &str, typeface: Option<(&str, bool)>| {
+            let mut record = f64s(&[0., 0., 0., 0., 0., 1., 1., 0., 0., 1., 1., 0.]);
+            record.extend([b'A', 0, 0, 0]);
+            let mut text = decode(&blob(&[(REC_TEXT_UNICODE, record)])).texts.remove(0);
+            text.font = file.into();
+            text.typeface = typeface.map(|(family, bold)| ProxyTypeface {
+                family: family.into(),
+                bold,
+                italic: false,
+            });
+            text.font_name(&document)
+        };
+        for file in ["", "txt.shx", "romans"] {
+            assert!(
+                matches!(Face::resolve(&font(file, None)), Face::Lff(_)),
+                "{file}"
+            );
+        }
+        let bytes = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../web/fonts/latin.ttf"
+        ))
+        .expect("bundled web font");
+        let (family, _) =
+            sysfont::register_font_file("ProxyFont-Test.ttf", &bytes).expect("a face");
+        assert_eq!(font("", Some((&family, false))), family);
+        assert_eq!(font("txt.shx", Some((&family, false))), family);
+        assert_eq!(font("ProxyFont-Test.ttf", None), family);
+        let families = sysfont::families();
+        let Some(bold) = families
+            .iter()
+            .find_map(|f| sysfont::styled_family(f, true, false))
+        else {
+            eprintln!("no family with a bold face installed; skipping");
+            return;
+        };
+        assert_eq!(font("", Some((sysfont::split_style(&bold).0, true))), bold);
     }
 
     /// An embedded LWPOLYLINE: closed, one bulged (semicircle) segment.

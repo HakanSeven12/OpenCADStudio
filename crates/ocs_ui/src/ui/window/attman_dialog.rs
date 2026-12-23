@@ -404,7 +404,7 @@ pub fn parse_lineweight(label: &str) -> Option<document::types::LineWeight> {
         "byblock" => Some(L::ByBlock),
         "default" => Some(L::Default),
         _ => {
-            let mm = s.trim_end_matches("mm").trim().parse::<f64>().ok()?;
+            let mm = s.trim_end_matches("mm").trim().parse::<f64>().ok().filter(|mm| mm.is_finite())?;
             let v = (mm * 100.0).round() as i16;
             LINEWEIGHTS.contains(&v).then_some(L::Value(v))
         }

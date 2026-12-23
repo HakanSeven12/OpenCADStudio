@@ -2421,7 +2421,7 @@ common =
     .laymrg-cannot-merge-the-current-layer-make-another-layer-current-first = LAYMRG: δεν είναι δυνατή η συγχώνευση του τρέχοντος επιπέδου. Ορίστε πρώτα άλλο επίπεδο ως τρέχον.
     .layerstate-no-saved-states-use-layerstate-save-name = LAYERSTATE: δεν υπάρχουν αποθηκευμένες καταστάσεις. Χρησιμοποιήστε LAYERSTATE SAVE <όνομα>.
     .usage-color-bylayer-byblock-1-255-red-yellow-green-cyan-blue-magenta-white = Χρήση: COLOR <ByLayer|ByBlock|1-255|red|yellow|green|cyan|blue|magenta|white>
-    .usage-chprop-prop-val-props-layer-color-linetype-ltscale = Χρήση: CHPROP <{ common.property }> <{ common.value }> ({ common.property }: LAYER COLOR LINETYPE LTSCALE)
+    .usage-chprop-prop-val-props-layer-color-linetype-ltscale = Χρήση: CHPROP <{ common.property }> <{ common.value }> ({ common.property }: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY)
     .setvar-ltscale-celtscale-pdmode-pdsize-textsize-orthomode-fillmode-mirrtext-fram = SETVAR: LTSCALE CELTSCALE PDMODE PDSIZE TEXTSIZE ORTHOMODE FILLMODE MIRRTEXT FRAME IMAGEFRAME PDFFRAME WIPEOUTFRAME XCLIPFRAME POINTCLOUDCLIPFRAME ZOOMWHEEL ZOOMFACTOR CURSORSIZE PICKBOX CURSORTYPE SNAPANG TEXTFILL CLIPROMPTLINES COMMANDLINEFADETIME ATTREQ ATTDIA DIMASSOC DIMCONTINUEMODE ANGBASE ANGDIR SKETCHINC SKPOLY SKTOLERANCE DONUTID DONUTOD CENTEREXE CENTERLAYER CENTERLTYPE CENTERLTSCALE CENTERLTYPEFILE CENTERCROSSSIZE CENTERCROSSGAP CENTERMARKEXE COLORTHEME SELECTIONAREA SELECTIONAREAOPACITY SELECTIONEFFECT SELECTIONEFFECTCOLOR WINDOWSAREACOLOR CROSSINGAREACOLOR SELECTIONPREVIEW GRIPSIZE GRIPCOLOR GRIPHOT GRIPHOVER GRIPOBJLIMIT | CLAYER CELTYPE TEXTSTYLE ({ common.read-only })
     .setvar-dimcontinuemode-requires-0-or-1 = SETVAR: DIMCONTINUEMODE = 0 / 1.
     .setvar-donutid-requires-a-finite-value-greater-than-or-equal-to-zero = SETVAR: το DONUTID απαιτεί πεπερασμένη τιμή μεγαλύτερη ή ίση του μηδενός.
@@ -6822,11 +6822,12 @@ styles =
     .chprop-new-layer-name = CHPROP  νέο όνομα επιπέδου:
     .chprop-new-linetype-name = CHPROP  νέο όνομα τύπου γραμμής:
     .chprop-new-linetype-scale = CHPROP  νέα κλίμακα τύπου γραμμής:
-    .chprop-property-layer-color-linetype-ltscale-t = CHPROP  ιδιότητα  [Επίπεδο / Χρώμα / Τύπος γραμμής / Κλίμακα ΤΓ / Διαφάνεια]:
+    .chprop-new-lineweight = CHPROP  { common.lineweight-title-case } (mm / ByLayer / ByBlock / Default):
+    .chprop-property-layer-color-linetype-ltscale-t = CHPROP  ιδιότητα  [Επίπεδο / Χρώμα / Τύπος γραμμής / Κλίμακα ΤΓ / { common.lineweight-title-case } / Διαφάνεια]:
     .chprop-transparency-0-90 = CHPROP  διαφάνεια 0-90:
     .chprop-invalid-value-for = CHPROP: μη έγκυρη τιμή '__ocs_fmt_0__' για __ocs_fmt_1__.
     .chprop-no-entities-selected = CHPROP: δεν έχουν επιλεγεί οντότητες.
-    .chprop-unknown-property-use-layer-color-linety = CHPROP: άγνωστη ιδιότητα '__ocs_fmt_0__'. Χρησιμοποιήστε: LAYER COLOR LINETYPE LTSCALE TRANSPARENCY
+    .chprop-unknown-property-use-layer-color-linety = CHPROP: άγνωστη ιδιότητα '__ocs_fmt_0__'. Χρησιμοποιήστε: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY
     .chprop-entity-entities-updated = CHPROP: ενημερώθηκαν __ocs_fmt_0__ οντότητα/οντότητες.
     .clayer-new-current-layer-name = CLAYER  νέο όνομα τρέχοντος επιπέδου:
     .clayer-cur = CLAYER = "__ocs_fmt_0__"

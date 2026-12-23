@@ -847,7 +847,7 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 });
 
 /// The properties CHPROP changes: label, keyword, prompt for the value.
-const CHPROP_OPTIONS: [(&str, &str, Option<&str>); 5] = [
+const CHPROP_OPTIONS: [(&str, &str, Option<&str>); 6] = [
     ("Layer", "LAYER", Some("CHPROP  new layer name:")),
     (
         "Color",
@@ -856,6 +856,11 @@ const CHPROP_OPTIONS: [(&str, &str, Option<&str>); 5] = [
     ),
     ("Linetype", "LINETYPE", Some("CHPROP  new linetype name:")),
     ("LtScale", "LTSCALE", Some("CHPROP  new linetype scale:")),
+    (
+        "LWeight",
+        "LWEIGHT",
+        Some("CHPROP  new lineweight (mm / ByLayer / ByBlock / Default):"),
+    ),
     (
         "Transparency",
         "TRANSPARENCY",
@@ -870,7 +875,7 @@ fn start_chprop_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
     let cmd = command_text;
     // Usage: CHPROP <property> <value>
     // Applies to currently selected entities.
-    // Properties: LAYER, COLOR, LINETYPE, LTSCALE
+    // Properties: LAYER, COLOR, LINETYPE, LTSCALE, LWEIGHT, TRANSPARENCY
     let words = cmd.trim_start();
     let words = words.split_once(char::is_whitespace).map_or("", |(_, rest)| rest.trim());
     let (prop, value) = words.split_once(char::is_whitespace).unwrap_or((words, ""));
@@ -891,7 +896,7 @@ fn start_chprop_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
     if prop.is_empty() {
         app.command_line.push_error(
             crate::t!(
-                "Usage: CHPROP <prop> <val>  (props: LAYER COLOR LINETYPE LTSCALE)"
+                "Usage: CHPROP <prop> <val>  (props: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY)"
             )
             .as_ref(),
         );
@@ -941,7 +946,14 @@ fn start_chprop_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
                 None
             };
 
+            let weight_val = if prop == "LWEIGHT" {
+                crate::ui::window::attman_dialog::parse_lineweight(&value)
+            } else {
+                None
+            };
+
             if (prop == "COLOR" && color_val.is_none())
+                || (prop == "LWEIGHT" && weight_val.is_none())
                 || (prop == "LTSCALE" && ltscale_val.is_none())
                 || (prop == "TRANSPARENCY" && transparency_val.is_none())
                 || (matches!(prop.as_str(), "LAYER" | "LINETYPE") && name_val.is_none())
@@ -953,11 +965,11 @@ fn start_chprop_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
             } else {
                 let known = matches!(
                     prop.as_str(),
-                    "LAYER" | "LINETYPE" | "LTSCALE" | "COLOR" | "TRANSPARENCY"
+                    "LAYER" | "LINETYPE" | "LTSCALE" | "LWEIGHT" | "COLOR" | "TRANSPARENCY"
                 );
                 if !known {
                     app.command_line.push_error(crate::tf!(
-                    "CHPROP: unknown property '{}'. Use: LAYER COLOR LINETYPE LTSCALE TRANSPARENCY", prop
+                    "CHPROP: unknown property '{}'. Use: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY", prop
                 ).as_ref());
                 } else {
                     let mut changed = 0usize;
@@ -977,6 +989,10 @@ fn start_chprop_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
                                 }
                                 "LTSCALE" => {
                                     common.linetype_scale = ltscale_val.unwrap();
+                                    changed += 1;
+                                }
+                                "LWEIGHT" => {
+                                    common.line_weight = weight_val.unwrap();
                                     changed += 1;
                                 }
                                 "COLOR" => {
@@ -2140,7 +2156,7 @@ fn start_chprop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
     let has_sel = !app.tabs[i].scene.selected_entities().is_empty();
     let c = SelectThenKeywordCommand::new(
         "CHPROP",
-        "CHPROP  property  [Layer / Color / Linetype / LtScale / Transparency]:",
+        "CHPROP  property  [Layer / Color / Linetype / LtScale / LWeight / Transparency]:",
         CHPROP_OPTIONS.to_vec(),
         has_sel,
     )

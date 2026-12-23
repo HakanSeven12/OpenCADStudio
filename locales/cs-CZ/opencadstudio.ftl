@@ -2425,7 +2425,7 @@ common =
     .laymrg-cannot-merge-the-current-layer-make-another-layer-current-first = LAYMRG: aktuální hladinu nelze sloučit. Nejprve nastavte jinou hladinu jako aktuální.
     .layerstate-no-saved-states-use-layerstate-save-name = LAYERSTATE: žádné uložené stavy. Použijte LAYERSTATE SAVE <název>.
     .usage-color-bylayer-byblock-1-255-red-yellow-green-cyan-blue-magenta-white = Použití: COLOR <ByLayer|ByBlock|1-255|red|yellow|green|cyan|blue|magenta|white>
-    .usage-chprop-prop-val-props-layer-color-linetype-ltscale = Použití: CHPROP <{ common.property }> <{ common.value }> ({ common.property }: LAYER COLOR LINETYPE LTSCALE)
+    .usage-chprop-prop-val-props-layer-color-linetype-ltscale = Použití: CHPROP <{ common.property }> <{ common.value }> ({ common.property }: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY)
     .setvar-ltscale-celtscale-pdmode-pdsize-textsize-orthomode-fillmode-mirrtext-fram = SETVAR: LTSCALE CELTSCALE PDMODE PDSIZE TEXTSIZE ORTHOMODE FILLMODE MIRRTEXT FRAME IMAGEFRAME PDFFRAME WIPEOUTFRAME XCLIPFRAME POINTCLOUDCLIPFRAME ZOOMWHEEL ZOOMFACTOR CURSORSIZE PICKBOX CURSORTYPE SNAPANG TEXTFILL CLIPROMPTLINES COMMANDLINEFADETIME ATTREQ ATTDIA DIMASSOC DIMCONTINUEMODE ANGBASE ANGDIR SKETCHINC SKPOLY SKTOLERANCE DONUTID DONUTOD CENTEREXE CENTERLAYER CENTERLTYPE CENTERLTSCALE CENTERLTYPEFILE CENTERCROSSSIZE CENTERCROSSGAP CENTERMARKEXE COLORTHEME SELECTIONAREA SELECTIONAREAOPACITY SELECTIONEFFECT SELECTIONEFFECTCOLOR WINDOWSAREACOLOR CROSSINGAREACOLOR SELECTIONPREVIEW GRIPSIZE GRIPCOLOR GRIPHOT GRIPHOVER GRIPOBJLIMIT | CLAYER CELTYPE TEXTSTYLE ({ common.read-only })
     .setvar-dimcontinuemode-requires-0-or-1 = SETVAR: DIMCONTINUEMODE = 0 / 1.
     .setvar-donutid-requires-a-finite-value-greater-than-or-equal-to-zero = SETVAR: DONUTID vyžaduje konečnou hodnotu větší nebo rovnou nule.
@@ -6825,11 +6825,12 @@ styles =
     .chprop-new-layer-name = CHPROP  Název nové hladiny:
     .chprop-new-linetype-name = CHPROP  Název nového typu čáry:
     .chprop-new-linetype-scale = CHPROP  Nové měřítko typu čáry:
-    .chprop-property-layer-color-linetype-ltscale-t = CHPROP  Vlastnost [Hladina / Barva / Typ čáry / Měřítko typu čáry / Průhlednost]:
+    .chprop-new-lineweight = CHPROP  { common.lineweight-title-case } (mm / ByLayer / ByBlock / Default):
+    .chprop-property-layer-color-linetype-ltscale-t = CHPROP  Vlastnost [Hladina / Barva / Typ čáry / Měřítko typu čáry / { common.lineweight-title-case } / Průhlednost]:
     .chprop-transparency-0-90 = CHPROP  Průhlednost 0–90:
     .chprop-invalid-value-for = CHPROP: neplatná hodnota „__ocs_fmt_0__“ pro __ocs_fmt_1__.
     .chprop-no-entities-selected = CHPROP: nebyly vybrány žádné objekty.
-    .chprop-unknown-property-use-layer-color-linety = CHPROP: neznámá vlastnost „__ocs_fmt_0__“. Použijte: LAYER COLOR LINETYPE LTSCALE TRANSPARENCY
+    .chprop-unknown-property-use-layer-color-linety = CHPROP: neznámá vlastnost „__ocs_fmt_0__“. Použijte: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY
     .chprop-entity-entities-updated = CHPROP: aktualizováno objektů: __ocs_fmt_0__.
     .clayer-new-current-layer-name = CLAYER  Název nové aktuální hladiny:
     .clayer-cur = CLAYER = „__ocs_fmt_0__“

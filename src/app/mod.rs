@@ -110,6 +110,8 @@ mod dimension_convert_tests;
 #[cfg(test)]
 mod dimension_polyline_reference_tests;
 #[cfg(test)]
+mod dimension_snapped_point_tests;
+#[cfg(test)]
 mod dimension_preview_tests;
 mod dock;
 mod drafting_settings;

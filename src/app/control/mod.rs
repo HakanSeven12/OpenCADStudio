@@ -1334,8 +1334,11 @@ impl OpenCADStudio {
         if !offscreen_capture_req && self.tabs[self.active_tab].active_cmd.is_some() {
             self.control.owner = Some((self.tabs[self.active_tab].id, client));
         }
-        if matches!(op, "new" | "activate" | "switch_document" | "dgn_import")
-            && self
+        // A command line may leave another drawing current too (NEW, QNEW).
+        if matches!(
+            op,
+            "new" | "activate" | "switch_document" | "dgn_import" | "run" | "start"
+        ) && self
                 .control
                 .pending
                 .as_ref()

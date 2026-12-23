@@ -1235,7 +1235,7 @@ fn start_undo_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Op
     let arg = cmd["UNDO ".len()..].trim();
     match arg.parse::<usize>() {
         Ok(0) => Some(Task::none()),
-        Ok(n) => Some(Task::done(Message::History(HistoryMsg::UndoMany(n)))),
+        Ok(n) => Some(app.update(Message::History(HistoryMsg::UndoMany(n)))),
         Err(_) => {
             app.command_line
                 .push_error(crate::t!("Usage: UNDO [number of steps]").as_ref());
@@ -1689,7 +1689,7 @@ fn start_new(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<
     // QNEW does, instead of a picker over an empty folder (#5066).
     #[cfg(not(target_arch = "wasm32"))]
     if app.template_folder_files().is_empty() {
-        return Some(Task::done(Message::Tab(TabMsg::New)));
+        return Some(app.update(Message::Tab(TabMsg::New)));
     }
     let template_dir = app.template_dir();
     Some(Task::perform(
@@ -1803,8 +1803,8 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 
 /// QNEW starts from the default template (Options > Files); NEW
 /// asks which template to start from (#1635).
-fn start_qnew(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    Some(Task::done(Message::Tab(TabMsg::New)))
+fn start_qnew(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    Some(app.update(Message::Tab(TabMsg::New)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
@@ -1834,8 +1834,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_save
 ));
 
-fn start_undo(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    Some(Task::done(Message::History(HistoryMsg::Undo)))
+/// UNDO, REDO and CLEAR act at once instead of posting a message for later:
+/// the next command of the same line or script works on their result, and the
+/// answer to an automation request describes it.
+fn start_undo(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    Some(app.update(Message::History(HistoryMsg::Undo)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
@@ -1843,8 +1846,8 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_undo
 ));
 
-fn start_redo(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    Some(Task::done(Message::History(HistoryMsg::Redo)))
+fn start_redo(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    Some(app.update(Message::History(HistoryMsg::Redo)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
@@ -1852,8 +1855,8 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_redo
 ));
 
-fn start_clear(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    Some(Task::done(Message::DocumentFile(DocumentFileMsg::ClearScene)))
+fn start_clear(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    Some(app.update(Message::DocumentFile(DocumentFileMsg::ClearScene)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
@@ -1980,6 +1983,139 @@ mod tests {
         let back = crate::io::load_file(&out).unwrap();
         assert_eq!(back.entities().count(), 2);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The entity types of the drawing, in order.
+    fn kinds(app: &OpenCADStudio) -> Vec<&'static str> {
+        let document = &app.tabs[app.active_tab].scene.session.document;
+        document
+            .entities()
+            .map(|entity| match entity {
+                document::EntityType::Line(_) => "line",
+                document::EntityType::Circle(_) => "circle",
+                _ => "other",
+            })
+            .collect()
+    }
+
+    /// The rows one after another, with their tasks run only at the end, as
+    /// the lines of one pasted or automated command text are.
+    fn run_rows(app: &mut OpenCADStudio, rows: &[&str]) {
+        let tasks: Vec<_> = rows.iter().map(|row| app.run_command_line(row)).collect();
+        for task in tasks {
+            app.drive_headless_task(task).unwrap();
+        }
+    }
+
+    /// UNDO takes back the command before it, not the one after it.
+    #[test]
+    fn undo_and_redo_act_before_the_next_command() {
+        for undo in ["UNDO", "U", "UNDO 1"] {
+            let mut app = fresh_app();
+            run_rows(&mut app, &["LINE 0,0 9,9 ", undo, "CIRCLE 5,5 1"]);
+            assert_eq!(kinds(&app), ["circle"], "{undo}");
+        }
+        let mut app = fresh_app();
+        run_rows(&mut app, &["LINE 0,0 9,9 ", "UNDO", "REDO", "CIRCLE 5,5 1"]);
+        assert_eq!(kinds(&app), ["line", "circle"]);
+    }
+
+    /// UNDO with a number takes back that many steps, no more: the bare verb
+    /// is not run first.
+    #[test]
+    fn undo_takes_back_as_many_steps_as_asked() {
+        let mut app = fresh_app();
+        let line = "LINE 0,0 9,9 ";
+        run_rows(&mut app, &[line, line, line, line, "UNDO 2"]);
+        assert_eq!(kinds(&app), ["line", "line"]);
+        run_rows(&mut app, &["UNDO 1"]);
+        assert_eq!(kinds(&app), ["line"]);
+    }
+
+    /// MSPACE and PSPACE switch before the next command draws.
+    #[test]
+    fn a_space_command_acts_before_the_next_command() {
+        let mut app = fresh_app();
+        run_rows(&mut app, &["LAYOUT S Layout1", "MVIEW 1,1 100,100"]);
+        let circle_in_model = |app: &OpenCADStudio| {
+            let scene = &app.tabs[app.active_tab].scene;
+            let circle = scene
+                .session
+                .document
+                .entities()
+                .filter(|entity| matches!(entity, document::EntityType::Circle(_)))
+                .last()
+                .expect("a circle");
+            circle.common().owner_handle == scene.model_space_block_handle()
+        };
+        run_rows(&mut app, &["MSPACE CIRCLE 0,0 5"]);
+        assert!(circle_in_model(&app), "through the viewport");
+        run_rows(&mut app, &["PSPACE CIRCLE 0,0 5"]);
+        assert!(!circle_in_model(&app), "on the sheet");
+    }
+
+    /// NEW and QNEW: the next command draws in the new drawing, and the
+    /// answer to the request names it.
+    #[test]
+    fn what_follows_a_new_drawing_is_drawn_in_it() {
+        for new in ["NEW", "QNEW"] {
+            let mut app = fresh_app();
+            run_rows(&mut app, &["LINE 0,0 9,9 "]);
+            let first = app.active_tab;
+            run_rows(&mut app, &[&format!("{new} CIRCLE 5,5 1")]);
+            assert_ne!(app.active_tab, first, "{new}");
+            assert_eq!(kinds(&app), ["circle"], "{new}");
+        }
+        let mut app = fresh_app();
+        let state = app.control_state();
+        let (reply, task) = app.control_request(serde_json::json!({
+            "protocol": 1,
+            "op": "run",
+            "cmd": "QNEW",
+            "client_id": "test",
+            "request_id": "qnew",
+            "document_id": state["document_id"],
+            "revision": state["revision"],
+        }));
+        app.drive_headless_task(task).unwrap();
+        assert_ne!(reply["state"]["document_id"], state["document_id"]);
+        assert_eq!(
+            reply["state"]["document_id"],
+            app.control_state()["document_id"]
+        );
+    }
+
+    /// CLEAR empties the drawing before the next command draws in it.
+    #[test]
+    fn clear_acts_before_the_next_command() {
+        let mut app = fresh_app();
+        run_rows(&mut app, &["LINE 0,0 9,9 ", "CLEAR", "CIRCLE 5,5 1"]);
+        assert_eq!(kinds(&app), ["circle"]);
+    }
+
+    /// The answer to an automation request that runs UNDO carries the
+    /// revision after it: the next request built from it is not stale.
+    #[test]
+    fn the_answer_to_an_undo_request_describes_its_result() {
+        let mut app = fresh_app();
+        run_rows(&mut app, &["LINE 0,0 9,9 "]);
+        for (n, cmd) in ["UNDO", "REDO", "UNDO 1", "CLEAR"].iter().enumerate() {
+            let state = app.control_state();
+            let (reply, task) = app.control_request(serde_json::json!({
+                "protocol": 1,
+                "op": "run",
+                "cmd": cmd,
+                "client_id": "test",
+                "request_id": format!("undo-{n}"),
+                "document_id": state["document_id"],
+                "revision": state["revision"],
+            }));
+            app.drive_headless_task(task).unwrap();
+            assert_eq!(reply["ok"], true, "{cmd}: {reply}");
+            let now = app.control_state();
+            assert_ne!(now["revision"], state["revision"], "{cmd}");
+            assert_eq!(reply["state"]["revision"], now["revision"], "{cmd}");
+        }
     }
 
     /// A headless batch run ends at EXIT: the Yes answer saves the changed

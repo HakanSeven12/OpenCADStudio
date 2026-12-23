@@ -15132,5 +15132,3 @@ xlayer =
 
 xref-palette =
     .filter = Filtruj odnośniki według nazwy…
-    .rename = Zmień nazwę odnośnika
-    .invalid-name = Wpisz nazwę do 255 bajtów, bez znaków sterujących.

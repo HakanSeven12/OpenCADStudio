@@ -15129,5 +15129,3 @@ xlayer =
 
 xref-palette =
     .filter = Havolalarni nomi bo‘yicha filtrlash…
-    .rename = Havola nomini o‘zgartirish
-    .invalid-name = Boshqaruv belgilarisiz, 255 baytdan oshmaydigan nom kiriting.

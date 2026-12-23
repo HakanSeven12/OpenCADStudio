@@ -15108,5 +15108,3 @@ xlayer =
 
 xref-palette =
     .filter = Hivatkozások szűrése név szerint…
-    .rename = Hivatkozás átnevezése
-    .invalid-name = Adjon meg egy legfeljebb 255 bájtos nevet vezérlőkarakterek nélkül.

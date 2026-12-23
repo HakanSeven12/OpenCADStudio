@@ -15095,5 +15095,3 @@ xlayer =
 
 xref-palette =
     .filter = 按名称筛选参照…
-    .rename = 重命名参照
-    .invalid-name = 请输入不超过 255 字节且不含控制字符的名称。

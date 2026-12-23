@@ -15128,5 +15128,3 @@ xlayer =
 
 xref-palette =
     .filter = Referenties op naam filteren…
-    .rename = Referentie hernoemen
-    .invalid-name = Voer een naam in van maximaal 255 bytes zonder besturingstekens.

@@ -15115,5 +15115,3 @@ xlayer =
 
 xref-palette =
     .filter = 依名稱篩選參考…
-    .rename = 重新命名參考
-    .invalid-name = 請輸入不超過 255 位元組且不含控制字元的名稱。

@@ -15127,5 +15127,3 @@ xlayer =
 
 xref-palette =
     .filter = Lọc tham chiếu theo tên…
-    .rename = Đổi tên tham chiếu
-    .invalid-name = Nhập tên tối đa 255 byte và không chứa ký tự điều khiển.

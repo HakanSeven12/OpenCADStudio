@@ -15105,5 +15105,3 @@ xlayer =
 
 xref-palette =
     .filter = 参照を名前で絞り込み…
-    .rename = 参照名を変更
-    .invalid-name = 制御文字を含まない 255 バイト以内の名前を入力してください。

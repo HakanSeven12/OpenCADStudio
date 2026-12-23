@@ -15129,5 +15129,3 @@ xlayer =
 
 xref-palette =
     .filter = Filter references by name…
-    .rename = Rename reference
-    .invalid-name = Enter a name of at most 255 bytes without control characters.

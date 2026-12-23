@@ -3786,11 +3786,6 @@ fn collect_entries_impl(
         entries.push(entry);
     }
 
-    // Only host definitions carry labels. Nested handles belong to other drawings.
-    for entry in &mut entries {
-        entry.display_name = reference_label(doc, Handle::new(entry.key)).map(str::to_owned);
-    }
-
     // Use the same typed production traversal as geometry loading. Native
     // tab reports replace these rows in apply_native_source_status, including
     // explicitly selected browser resources which have no filesystem path.
@@ -3997,47 +3992,6 @@ fn find_target(doc: &Document, key: u64) -> Option<RefTarget> {
         }
     }
     None
-}
-
-const REFERENCE_LABEL_APP: &str = "OCS_XREF_NAME";
-
-fn reference_label(doc: &Document, handle: Handle) -> Option<&str> {
-    let record = doc.object_xdata(handle)?.get_record(REFERENCE_LABEL_APP)?;
-    match record.values.first()? {
-        document::xdata::XDataValue::String(label) => Some(label),
-        _ => None,
-    }
-}
-
-/// A palette name is attached to the owner's stable definition handle. The
-/// source path, DWG symbol names and references in other drawings stay independent.
-pub fn set_reference_label(
-    doc: &mut Document,
-    key: u64,
-    label: Option<&str>,
-) -> Result<(), String> {
-    use document::xdata::{ExtendedDataRecord, XDataValue};
-    if find_target(doc, key).is_none() {
-        return Err(crate::t!("XREF: no loaded reference with that key.").into_owned());
-    }
-    let handle = Handle::new(key);
-    if let Some(label) = label {
-        let label = label.trim();
-        if label.is_empty() || label.len() > 255 || label.chars().any(char::is_control) {
-            return Err(crate::tr!("xref-palette", "invalid-name"));
-        }
-        if doc.app_ids.get(REFERENCE_LABEL_APP).is_none() {
-            let mut app = document::tables::AppId::new(REFERENCE_LABEL_APP);
-            app.handle = doc.allocate_handle();
-            doc.app_ids.add(app).map_err(|error| error.to_string())?;
-        }
-        let mut record = ExtendedDataRecord::new(REFERENCE_LABEL_APP);
-        record.add_value(XDataValue::String(label.to_string()));
-        doc.set_object_xdata_record(handle, record);
-    } else {
-        doc.remove_object_xdata_record(handle, REFERENCE_LABEL_APP);
-    }
-    Ok(())
 }
 
 /// Drop merged content for one xref without removing its definition.
@@ -5977,53 +5931,6 @@ mod tests {
         super::refresh_nested_dwg(&mut doc, &dir, first, &hidden).unwrap();
         assert_eq!(count(&doc), 2);
         assert_eq!(std::fs::read(&mid).unwrap(), before);
-    }
-
-    #[test]
-    fn xref_labels_survive_save_and_can_revert_to_the_definition_name() {
-        use document::objects::{ImageDefinition, ObjectType};
-        let dir = xref_tmpdir("reference-label");
-        let (source, _) = write_nested_fixture(&dir);
-        let (mut host, key) = xref_doc_with("PLAN", &source.to_string_lossy());
-        let image = host.allocate_handle();
-        let mut def = ImageDefinition::with_dimensions("tile.ecw", 16, 16);
-        def.handle = image;
-        host.objects.insert(image, ObjectType::ImageDefinition(def));
-        let mut raster = document::entities::RasterImage::new("tile.ecw", Vector3::ZERO, 16., 16.);
-        raster.definition_handle = Some(image);
-        host.add_entity(EntityType::RasterImage(raster)).unwrap();
-        super::set_reference_label(&mut host, key, Some("Mapa Łodzi")).unwrap();
-        super::set_reference_label(&mut host, image.value(), Some("Zdjęcie")).unwrap();
-        assert!(super::set_reference_label(&mut host, key, Some("  ")).is_err());
-
-        assert!(super::set_reference_label(&mut host, key, Some("bad\nname")).is_err());
-        assert!(super::set_reference_label(&mut host, key, Some(&"a".repeat(256))).is_err());
-        assert!(super::set_reference_label(&mut host, u64::MAX, Some("missing")).is_err());
-
-        for ext in ["dwg", "dxf"] {
-            let bytes = crate::io::save_to_bytes(&host, ext, host.version).unwrap();
-            let mut reopened = crate::io::load_bytes(&format!("host.{ext}"), bytes).unwrap();
-            let rows = collect_entries(&reopened, &dir, &Default::default());
-            let row = rows.iter().find(|e| e.name == "PLAN").unwrap();
-            assert_eq!(row.label(), "Mapa Łodzi", "{ext}");
-            assert_eq!(row.saved_path, source.to_string_lossy());
-            assert!(
-                rows.iter()
-                    .any(|e| e.saved_path == "tile.ecw" && e.label() == "Zdjęcie"),
-                "{ext}"
-            );
-            let key = row.key;
-            super::set_reference_label(&mut reopened, key, None).unwrap();
-            assert_eq!(
-                collect_entries(&reopened, &dir, &Default::default())
-                    .iter()
-                    .find(|e| e.key == key)
-                    .unwrap()
-                    .label(),
-                "PLAN"
-            );
-        }
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

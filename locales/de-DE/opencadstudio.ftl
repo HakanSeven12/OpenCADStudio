@@ -15128,5 +15128,3 @@ xlayer =
 
 xref-palette =
     .filter = Referenzen nach Namen filtern…
-    .rename = Referenz umbenennen
-    .invalid-name = Geben Sie einen Namen mit höchstens 255 Byte ohne Steuerzeichen ein.

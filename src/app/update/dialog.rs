@@ -2110,45 +2110,6 @@ mod tests {
     }
 
     #[test]
-    fn xref_palette_rename_handles_cancel_commit_filter_and_undo() {
-        use crate::ui::window::xref_manager::XrefRowId;
-        let mut app = fresh();
-        let i = app.active_tab;
-        let doc = &mut app.tabs[i].scene.session.document;
-        let mut record = document::tables::BlockRecord::new("PLAN");
-        record.handle = doc.allocate_handle();
-        record.xref_path = "maps/plan.dwg".into();
-        record.flags.is_xref = true;
-        let id = XrefRowId::of(record.handle.value(), &record.xref_path);
-        doc.block_records.add(record).unwrap();
-        app.refresh_xref_manager();
-        let send = |app: &mut OpenCADStudio, msg| {
-            let _ = app.update(Message::Xref(msg));
-        };
-        let label = |app: &OpenCADStudio| app.xref_ui.xref_manager.entries[0].label().to_owned();
-        send(&mut app, XrefMsg::RenameStart(id.clone()));
-        send(&mut app, XrefMsg::RenameInput("discard".into()));
-        send(&mut app, XrefMsg::RenameCancel);
-        assert!(app.xref_ui.xref_manager.rename.is_none());
-        assert_eq!(label(&app), "PLAN");
-        send(&mut app, XrefMsg::RenameStart(id.clone()));
-        send(&mut app, XrefMsg::RenameInput("Mapa Łodzi".into()));
-        send(&mut app, XrefMsg::RenameApply(id.clone()));
-        assert_eq!(label(&app), "Mapa Łodzi");
-        assert_eq!(app.xref_ui.xref_manager.entries[0].name, "PLAN");
-        assert_eq!(app.xref_ui.xref_manager.entries[0].saved_path, id.saved_path);
-        send(&mut app, XrefMsg::FilterChanged("łodzi".into()));
-        assert_eq!(app.xref_ui.xref_manager.display_rows().len(), 2);
-        send(&mut app, XrefMsg::FilterChanged(String::new()));
-        let _ = app.update(Message::History(HistoryMsg::Undo));
-        app.refresh_xref_manager();
-        assert_eq!(label(&app), "PLAN");
-        let _ = app.update(Message::History(HistoryMsg::Redo));
-        app.refresh_xref_manager();
-        assert_eq!(label(&app), "Mapa Łodzi");
-    }
-
-    #[test]
     fn palette_detach_unload_rowop_gui_path() {
         // Reproduction for "Detach/Unload from the palette do nothing":
         // drive the exact GUI message path (row right-click menu item).

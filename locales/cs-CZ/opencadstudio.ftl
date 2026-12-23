@@ -15137,5 +15137,3 @@ xlayer =
 
 xref-palette =
     .filter = Filtrovat reference podle názvu…
-    .rename = Přejmenovat referenci
-    .invalid-name = Zadejte název o délce nejvýše 255 bajtů bez řídicích znaků.

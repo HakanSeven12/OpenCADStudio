@@ -15127,5 +15127,3 @@ xlayer =
 
 xref-palette =
     .filter = Suodata viitteitä nimen mukaan…
-    .rename = Nimeä viite uudelleen
-    .invalid-name = Anna enintään 255 tavun nimi ilman ohjausmerkkejä.

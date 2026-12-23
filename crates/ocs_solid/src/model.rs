@@ -106,7 +106,21 @@ pub fn boolean(a: &Brep, b: &Brep, op: BooleanOp) -> Result<Option<Brep>, Error>
 pub fn transform(brep: &Brep, matrix: &[[f64; 4]; 4]) -> Result<Brep, Error> {
     let (body, _) = open(brep)?;
     body.transform(matrix)?;
-    record(&body)
+    let moved = record(&body)?;
+    // The kernel reflects a cut torus face onto the other side of its cut.
+    let [x, y, z] = [0, 1, 2].map(|i| [matrix[i][0], matrix[i][1], matrix[i][2]]);
+    let scale = crate::geometry::dot(crate::geometry::cross(x, y), z);
+    if scale >= 0.0 || !brep.faces.iter().any(|face| matches!(face.surface, r::Surface::Torus { .. })) {
+        return Ok(moved);
+    }
+    let Ok(expected) = volume(brep).map(|v| v.abs() * -scale) else { return Ok(moved) };
+    let kept = |part: &Brep| volume(part).is_ok_and(|v| (v.abs() - expected).abs() <= 1e-5 * expected);
+    // Both sides of a cut through the middle have one volume, so the body put
+    // together from its own reflected faces comes first.
+    crate::geometry::reassembled(brep, matrix)
+        .filter(kept)
+        .or_else(|| Some(moved).filter(kept))
+        .ok_or(Error::Argument)
 }
 
 /// The affine taking x, y and z to `x`, `y` and `z` and the origin to `origin`.
@@ -443,6 +457,50 @@ mod tests {
         assert!((volume(&reflected).unwrap() - 12.0).abs() < 1e-6);
         let (low, _) = bounds(&reflected).unwrap();
         assert!((low[0] + 4.0).abs() < 1e-9, "{low:?}");
+    }
+
+    #[test]
+    fn a_mirrored_part_of_a_torus_keeps_its_side_of_the_cut() {
+        let torus = make_torus([0.0; 3], 45.0, 4.0).unwrap();
+        let mirror = affine([-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [0.0; 3]);
+        for (origin, normal) in [
+            ([0.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+            ([0.0, 0.0, 0.0], [1.0, 0.0, 0.0]),
+            ([0.0, 0.0, 1.0], [0.0, 0.0, 1.0]),
+            ([7.0, 0.0, 0.0], [1.0, 0.0, 0.0]),
+            ([0.0, 7.0, 0.0], [0.0, 1.0, 0.0]),
+        ] {
+            let (back, front) = slice(&torus, origin, normal).unwrap().unwrap();
+            for part in [back, front] {
+                let turned = transform(&part, &mirror).unwrap();
+                let (before, after) = (volume(&part).unwrap(), volume(&turned).unwrap());
+                assert!((before - after).abs() < 1e-5 * before, "{normal:?}: {before} became {after}");
+                let ((low, high), (new_low, new_high)) = (bounds(&part).unwrap(), bounds(&turned).unwrap());
+                let expected = ([-high[0], low[1], low[2]], [-low[0], high[1], high[2]]);
+                for axis in 0..3 {
+                    assert!((new_low[axis] - expected.0[axis]).abs() < 0.05, "{normal:?}: {new_low:?} {new_high:?}");
+                    assert!((new_high[axis] - expected.1[axis]).abs() < 0.05, "{normal:?}: {new_low:?} {new_high:?}");
+                }
+                assert!(open(&turned).is_ok());
+            }
+        }
+    }
+
+    #[test]
+    fn a_mirrored_rounded_cylinder_keeps_its_round() {
+        let cylinder = make_cylinder([20.0, 0.0, 0.0], 10.0, 20.0).unwrap();
+        let rims: Vec<u32> = (0..cylinder.edges.len() as u32)
+            .filter(|&e| matches!(cylinder.edges[e as usize].curve, r::Curve::Circle { .. }))
+            .collect();
+        assert_eq!(rims.len(), 2);
+        let mirror = affine([-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [0.0; 3]);
+        for rim in rims {
+            for radius in [0.1, 2.0] {
+                let rounded = fillet(&cylinder, &[rim], radius).unwrap();
+                let (before, after) = (volume(&rounded).unwrap(), volume(&transform(&rounded, &mirror).unwrap()).unwrap());
+                assert!((before - after).abs() < 1e-5 * before, "edge {rim}, {radius}: {before} became {after}");
+            }
+        }
     }
 
     #[test]

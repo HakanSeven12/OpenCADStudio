@@ -102,6 +102,43 @@ fn chprop_refuses_impossible_values() {
     );
 }
 
+/// A shortened property name means the same on one line as at the prompt, and
+/// `LT` is the linetype in both.
+#[test]
+fn chprop_reads_short_property_names() {
+    for asked in [false, true] {
+        let mut app = millimetre_drawing();
+        let i = app.active_tab;
+        let _ = app.automation_op(r#"{"op":"run","cmd":"LINE 0,0 10,0"}"#);
+        for (typed, value) in [("C", "1"), ("LTS", "3"), ("T", "20"), ("LT", "ByBlock")] {
+            if asked {
+                app.tabs[i].scene.session.deselect_all();
+                let _ = app.run_command_line(&format!("CHPROP ALL \"\" {typed} {value}"));
+            } else {
+                let _ = app.automation_op(r#"{"op":"select","type":"Line"}"#);
+                let _ = app.dispatch_command(&format!("CHPROP {typed} {value}"));
+            }
+        }
+        let line = app.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .find(|e| matches!(e, document::EntityType::Line(_)))
+            .expect("the line")
+            .common()
+            .clone();
+        assert_eq!(line.color, document::types::Color::from_index(1), "{asked}");
+        assert_eq!(line.linetype_scale, 3.0, "{asked}");
+        assert!(line.linetype.eq_ignore_ascii_case("ByBlock"), "{asked}");
+        assert_eq!(
+            line.transparency,
+            document::types::Transparency::from_percent_points(20.0),
+            "{asked}"
+        );
+    }
+}
+
 /// COLOR takes 1-255, ByLayer and ByBlock; any other number is refused, not
 /// taken as white.
 #[test]

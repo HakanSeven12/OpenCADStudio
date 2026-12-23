@@ -3880,6 +3880,7 @@ modify =
     .arrayrect-column-spacing-0-rows-cols-row-row-s = ARRAYRECT  Column spacing <__ocs_fmt_0__>  [__ocs_fmt_1__×__ocs_fmt_2__, row=__ocs_fmt_3__]:
     .arrayrect-enter-column-count-rows-rows = ARRAYRECT  Enter column count <__ocs_fmt_0__>  [__ocs_fmt_1__ rows]:
     .arrayrect-enter-row-count = ARRAYRECT  Enter row count <__ocs_fmt_0__>:
+    .arrayrect-specify-base-point = ARRAYRECT  Specify base point:
     .arrayrect-row-spacing-0-rows-cols = ARRAYRECT  Row spacing <__ocs_fmt_0__>  [__ocs_fmt_1__×__ocs_fmt_2__]:
     .attedit-select-block-with-attributes = ATTEDIT  Select block with attributes:
     .annotation-object-scale = Annotation Object Scale

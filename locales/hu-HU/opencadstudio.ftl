@@ -4060,6 +4060,7 @@ modify =
     .use-first-point-as-displacement = Első pont használata elmozdulásként
     .offset-erase-source-object-after-offsetting = OFFSET  Törli a forrásobjektumot az eltolás után? [Yes/No] <__ocs_arg_d__>:
     .offset-enter-layer-option-for-offset-objects = OFFSET  Adja meg az eltolt objektumok fóliáját [Current/Source] <__ocs_arg_d__>:
+    .arrayrect-specify-base-point = ARRAYRECT  Specify base point:
 
 groups =
     .group-enter-group-name-name = GROUP  Adja meg a csoport nevét [__ocs_arg_name__]:

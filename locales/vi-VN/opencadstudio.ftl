@@ -4071,6 +4071,7 @@ modify =
     .use-first-point-as-displacement = Dùng điểm thứ nhất làm độ dịch chuyển
     .offset-erase-source-object-after-offsetting = OFFSET  Erase source object after offsetting? [Yes/No] <__ocs_arg_d__>:
     .offset-enter-layer-option-for-offset-objects = OFFSET  Enter layer option for offset objects [Current/Source] <__ocs_arg_d__>:
+    .arrayrect-specify-base-point = ARRAYRECT  Specify base point:
 
 groups =
     .group-enter-group-name-name = GROUP Nhập tên nhóm [__ocs_arg_name__]:

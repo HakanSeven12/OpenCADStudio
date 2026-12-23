@@ -4064,6 +4064,7 @@ modify =
     .use-first-point-as-displacement = Premier point comme déplacement
     .offset-erase-source-object-after-offsetting = OFFSET  Supprimer l'objet source après le décalage ? [Yes/No] <__ocs_arg_d__>:
     .offset-enter-layer-option-for-offset-objects = OFFSET  Saisir l'option de calque pour les objets décalés [Current/Source] <__ocs_arg_d__>:
+    .arrayrect-specify-base-point = ARRAYRECT  Specify base point:
 
 groups =
     .group-enter-group-name-name = GROUP Entrez le nom du groupe [__ocs_arg_name__]:

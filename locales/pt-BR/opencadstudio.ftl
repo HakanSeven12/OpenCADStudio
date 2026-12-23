@@ -4064,6 +4064,7 @@ modify =
     .use-first-point-as-displacement = Usar o primeiro ponto como deslocamento
     .offset-erase-source-object-after-offsetting = OFFSET  Erase source object after offsetting? [Yes/No] <__ocs_arg_d__>:
     .offset-enter-layer-option-for-offset-objects = OFFSET  Enter layer option for offset objects [Current/Source] <__ocs_arg_d__>:
+    .arrayrect-specify-base-point = ARRAYRECT  Specify base point:
 
 groups =
     .group-enter-group-name-name = GROUP  Insira o nome do grupo [__ocs_arg_name__]:

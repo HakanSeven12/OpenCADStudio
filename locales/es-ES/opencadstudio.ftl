@@ -4064,6 +4064,7 @@ modify =
     .use-first-point-as-displacement = Usar primer punto como desplazamiento
     .offset-erase-source-object-after-offsetting = OFFSET  ¿Borrar el objeto de origen tras el desfase? [Sí/No] <__ocs_arg_d__>:
     .offset-enter-layer-option-for-offset-objects = OFFSET  Introduzca la opción de capa para los objetos desfasados [Actual/Origen] <__ocs_arg_d__>:
+    .arrayrect-specify-base-point = ARRAYRECT  Specify base point:
 
 groups =
     .group-enter-group-name-name = GROUP  Introduzca el nombre del grupo [__ocs_arg_name__]:

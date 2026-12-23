@@ -2798,6 +2798,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "ARRAYRECT  Column spacing <{}>  [{rows}×{cols}, row={row_sp}]:" => Some(("modify", "arrayrect-column-spacing-0-rows-cols-row-row-s")),
         "ARRAYRECT  Enter column count <{}>  [{rows} rows]:" => Some(("modify", "arrayrect-enter-column-count-rows-rows")),
         "ARRAYRECT  Enter row count <{}>:" => Some(("modify", "arrayrect-enter-row-count")),
+        "ARRAYRECT  Specify base point:" => Some(("modify", "arrayrect-specify-base-point")),
         "ARRAYRECT  Row spacing <{}>  [{rows}×{cols}]:" => Some(("modify", "arrayrect-row-spacing-0-rows-cols")),
         "ATTDEF  Enter attribute tag (no spaces):" => Some(("draw", "attdef-enter-attribute-tag-no-spaces")),
         "ATTDEF  Enter default value for '%{tag}' (Enter=blank):" => Some(("draw", "attdef-enter-default-value-for-tag-enter-blank")),

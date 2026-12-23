@@ -5320,5 +5320,35 @@ mod box_corner_height_tests {
     fn corners_at_one_height_still_ask_for_the_height() {
         assert_eq!(box_bounds("BOX 0,0 10,8 5"), Some([0.0, 0.0, 0.0, 10.0, 8.0, 5.0]));
         assert_eq!(box_bounds("BOX 0,0,2 10,8,2 5"), Some([0.0, 0.0, 2.0, 10.0, 8.0, 7.0]));
+#[cfg(test)]
+mod array_base_point_tests {
+    use super::super::*;
+
+    #[test]
+    fn the_base_point_of_a_rectangular_array_is_asked_for_and_reads_as_a_point() {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let _ = app.run_command_line("CIRCLE 5,5 1");
+        let i = app.active_tab;
+        let circle = app.tabs[i].scene.session.document.entities().next().unwrap().common().handle;
+        app.tabs[i].scene.select_entity(circle, true);
+        let task = app.dispatch_command("ARRAYRECT");
+        app.drive_headless_task(task).unwrap();
+        let prompt = |app: &OpenCADStudio| app.tabs[i].active_cmd.as_ref().expect("still asking").prompt();
+        let rows = prompt(&app);
+
+        let _ = app.feed_active_cmd("B");
+        assert!(prompt(&app).contains("base point"), "{}", prompt(&app));
+        let _ = app.feed_command(StepInput::Enter);
+        assert_eq!(prompt(&app), rows, "Enter goes back to the row count");
+
+        // A point, not a list of plain numbers: feet and inches are read too.
+        let _ = app.feed_active_cmd("B");
+        let _ = app.feed_active_cmd("1',2'");
+        assert_eq!(prompt(&app), rows);
+        for value in ["2", "2", "10", "10"] {
+            let _ = app.feed_active_cmd(value);
+        }
+        assert!(app.tabs[i].active_cmd.is_none(), "{}", app.command_line.history_plain_text());
     }
 }

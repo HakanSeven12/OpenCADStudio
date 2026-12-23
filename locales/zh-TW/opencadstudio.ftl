@@ -4063,6 +4063,7 @@ modify =
     .use-first-point-as-displacement = 將第一點用作位移
     .offset-erase-source-object-after-offsetting = OFFSET  偏移後是否刪除來源物件？[是(Yes)/否(No)] <__ocs_arg_d__>：
     .offset-enter-layer-option-for-offset-objects = OFFSET  輸入偏移物件的圖層選項 [目前(Current)/來源(Source)] <__ocs_arg_d__>：
+    .arrayrect-specify-base-point = ARRAYRECT  Specify base point:
 
 groups =
     .group-enter-group-name-name = GROUP  輸入組名 [__ocs_arg_name__]：

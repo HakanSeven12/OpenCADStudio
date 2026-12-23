@@ -82,6 +82,8 @@ mod insert_attributes_tests;
 #[cfg(test)]
 mod insert_units_tests;
 #[cfg(test)]
+mod placed_block_tests;
+#[cfg(test)]
 mod ifccad_instance_clip_tests;
 #[cfg(test)]
 mod insunits_default_tests;

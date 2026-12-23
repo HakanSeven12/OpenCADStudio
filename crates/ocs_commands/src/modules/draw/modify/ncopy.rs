@@ -53,11 +53,11 @@ fn members(insert: &document::entities::Insert, document: &Document) -> Vec<Enti
         .filter_map(|handle| document.get_entity(*handle))
         .map(|entity| {
             let mut entity = entity.clone();
-            entity.as_entity_mut().apply_transform(&to_base);
+            crate::entities::transform::place_entity(&mut entity, &to_base);
             entity
         })
         .collect();
-    insert.explode(&entities)
+    crate::entities::transform::explode_insert(document, insert, entities)
 }
 
 impl NcopyCommand {

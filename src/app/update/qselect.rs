@@ -211,7 +211,7 @@ impl OpenCADStudio {
         let scene = &tab.scene;
         let query = QSelectQuery {
             tab: tab.id,
-            geometry: scene.epochs.geometry_epoch,
+            geometry: scene.epochs.document_epoch(),
             block: scene.interaction_block_handle(),
             membership: (scope == QSelectScope::CurrentSelection)
                 .then_some(scene.session.selection_set.membership_generation),

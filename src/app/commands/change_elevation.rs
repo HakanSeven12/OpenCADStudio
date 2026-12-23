@@ -144,7 +144,7 @@ impl OpenCADStudio {
         let job = Job {
             id,
             tab: self.tabs[i].id,
-            epoch: self.tabs[i].scene.epochs.geometry_epoch,
+            epoch: self.tabs[i].scene.epochs.document_epoch(),
             request,
             stop: Arc::default(),
             result: Arc::default(),
@@ -194,7 +194,7 @@ impl OpenCADStudio {
         let done = match (self.tabs.iter().position(|tab| tab.id == job.tab), found) {
             (None, _) => Err(crate::t!("the drawing was closed; nothing changed.").into_owned()),
             // Worked out from the drawing as it was: not written over edits.
-            (Some(i), Some(_)) if self.tabs[i].scene.epochs.geometry_epoch != job.epoch => Err(crate::t!("the drawing changed while it was being worked out; nothing changed.").into_owned()),
+            (Some(i), Some(_)) if self.tabs[i].scene.epochs.document_epoch() != job.epoch => Err(crate::t!("the drawing changed while it was being worked out; nothing changed.").into_owned()),
             (Some(i), Some(found)) => found.and_then(|items| self.change_elevation_finish(i, &job.request, &items)),
             (Some(_), None) => Err(crate::t!("the work stopped; nothing changed.").into_owned()),
         };

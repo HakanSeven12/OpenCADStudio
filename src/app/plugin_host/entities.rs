@@ -213,7 +213,7 @@ impl<'a> HostSession<'a> {
         if self.prepare_scripted_raster_image(&mut entity).is_err() {
             return Handle::NULL;
         }
-        let epoch = self.geometry_epoch();
+        let epoch = self.document_epoch();
         if fill_scripted_hatch(&mut entity).is_err()
             || self.normalize_scripted_entity(None, &mut entity).is_err()
         {
@@ -293,7 +293,7 @@ impl<'a> HostSession<'a> {
                 slots.push(None);
             }
         }
-        let epoch = self.geometry_epoch();
+        let epoch = self.document_epoch();
         let added = self.app.tabs[self.tab].scene.add_entities(prepared);
         self.app.sync_registered_layers(self.tab);
         let mut added_iter = added.into_iter();
@@ -346,7 +346,7 @@ impl<'a> HostSession<'a> {
         // API v13 dirty regions: mark BEFORE the write's boundary publish
         // (the inner publishes immediately) so the region set is complete
         // when the notification rides.
-        let epoch = self.geometry_epoch();
+        let epoch = self.document_epoch();
         self.app.tabs[self.tab].mark_plugin_entity_dirty(result_handle, epoch);
         self.update_entity_inner(entity)
     }
@@ -400,7 +400,7 @@ impl<'a> HostSession<'a> {
         if entities.is_empty() {
             return Vec::new();
         }
-        let epoch = self.geometry_epoch();
+        let epoch = self.document_epoch();
         let mut results = vec![false; entities.len()];
         let mut plain_slots: Vec<(usize, Handle)> = Vec::with_capacity(entities.len());
         let mut plain_entities: Vec<EntityType> = Vec::with_capacity(entities.len());
@@ -518,7 +518,7 @@ impl<'a> HostSession<'a> {
         // API v13 dirty regions: mark every entity BEFORE the batch below
         // (the inner publishes immediately) so the region set is complete
         // when the notification rides.
-        let epoch = self.geometry_epoch();
+        let epoch = self.document_epoch();
         for entity in &entities {
             self.app.tabs[self.tab].mark_plugin_entity_dirty(entity.common().handle, epoch);
         }
@@ -837,7 +837,7 @@ impl<'a> HostSession<'a> {
         if handles.is_empty() {
             return Vec::new();
         }
-        let epoch = self.geometry_epoch();
+        let epoch = self.document_epoch();
         let mut results = vec![false; handles.len()];
         let mut seen = rustc_hash::FxHashSet::default();
         let mut plain_entries: Vec<(usize, Handle, Handle)> = Vec::with_capacity(handles.len());
@@ -916,7 +916,7 @@ impl<'a> HostSession<'a> {
     /// Dirty-region mark for a successful removal: a removed handle still
     /// rides the set — consumers detect its absence.
     fn mark_removed_entity_dirty(&mut self, handle: Handle) {
-        let epoch = self.geometry_epoch();
+        let epoch = self.document_epoch();
         self.app.tabs[self.tab].mark_plugin_entity_dirty(handle, epoch);
     }
 
@@ -990,10 +990,13 @@ impl<'a> HostSession<'a> {
     /// the entity does not exist, is on a locked layer, or the record is larger
     /// than a DWG keeps for one application.
     pub fn write_record(&mut self, handle: Handle, record: ExtendedDataRecord) -> bool {
+        let read = self.app.tabs[self.tab].reads_record(&record.application_name);
         if !self.write_record_quiet(handle, record) {
             return false;
         }
-        self.app.tabs[self.tab].scene.bump_geometry_after_named_changes();
+        if read {
+            self.app.tabs[self.tab].scene.bump_geometry_after_named_changes();
+        }
         self.set_dirty();
         self.publish_document_view();
         true
@@ -1042,10 +1045,20 @@ impl<'a> HostSession<'a> {
         }
         // API v13 dirty regions: the touched (entity, app) pair rides the
         // boundary notification — marked BEFORE the publish that carries it.
-        let epoch = self.geometry_epoch();
+        let epoch = self.document_epoch();
+        let read = self.app.tabs[self.tab].reads_record(&app);
         self.app.tabs[self.tab].mark_plugin_record_dirty(handle, app, epoch);
-        self.bump_handles_incremental(&[handle]);
+        self.note_record_written(handle, read);
         true
+    }
+
+    /// Only extended data that the program reads can change what is drawn.
+    fn note_record_written(&mut self, handle: Handle, read: bool) {
+        if read {
+            self.bump_handles_incremental(&[handle]);
+        } else {
+            self.app.tabs[self.tab].scene.note_record_changes([handle]);
+        }
     }
 
     /// Remove the XDATA record for `app_name` from entity `handle`. Returns
@@ -1085,7 +1098,8 @@ impl<'a> HostSession<'a> {
         if let Some(ah) = app_handle {
             xd.raw_dwg_eed.retain(|(a, _)| *a != ah);
         }
-        self.bump_handles_incremental(&[handle]);
+        let read = self.app.tabs[self.tab].reads_record(app_name);
+        self.note_record_written(handle, read);
         self.set_dirty();
         self.publish_document_view();
         true

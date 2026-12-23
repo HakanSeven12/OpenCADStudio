@@ -26,8 +26,9 @@
 //!   * the delta's snapshot correlation matches the `DocumentChangedV4`
 //!     version logged for the same boundary
 //!   * plugin record writes keep riding the delta as `(entity, app)` pairs
-//!     (the write's own whole-walk `bump_geometry` marks the journal full,
-//!     so that boundary also flags the honesty degrade)
+//!     and name the entity; a record the program itself reads also flags the
+//!     honesty degrade (that write's whole-walk `bump_geometry` marks the
+//!     journal full)
 //!
 //! Observation seam (the plugin_grips_tests pattern): the app dispatches
 //! through `plugin::v4_support` under cfg(test), where every broadcast is
@@ -655,36 +656,37 @@ fn document_delta_plugin_record_writes_reach_the_delta() {
 
     // The real write path: the SAME (entity, app) pair stays one tuple in
     // the delta, even written repeatedly.
-    let record = |value: &str| document::xdata::ExtendedDataRecord {
-        application_name: "PLUGIN".to_string(),
+    let record = |app: &str, value: &str| document::xdata::ExtendedDataRecord {
+        application_name: app.to_string(),
         values: vec![document::xdata::XDataValue::String(value.to_string())],
     };
-    {
-        let mut host = crate::app::plugin_host::HostSession::new(&mut app, i);
-        assert!(host.write_record(handle, record("first")));
-        drop(host);
+    for value in ["first", "second"] {
+        {
+            let mut host = crate::app::plugin_host::HostSession::new(&mut app, i);
+            assert!(host.write_record(handle, record("PLUGIN", value)));
+        }
+        let deltas = boundary_deltas_drained();
+        assert_eq!(deltas.len(), 1, "the {value} write_record boundary: {deltas:?}");
+        assert_eq!(
+            deltas[0].1, "DocumentChangedDelta(+0, ~1, -0, 1 records)",
+            "the entity is named and the (entity, app) pair rides the delta: {deltas:?}"
+        );
     }
-    let deltas = boundary_deltas_drained();
-    assert_eq!(deltas.len(), 1, "the write_record boundary: {deltas:?}");
-    // The shipped shape: write_record's closing plain `bump_geometry`
-    // journals a whole-walk marker the journal cannot attribute, so the
-    // boundary degrades honestly (the flag) while the (entity, app) pair
+
+    // A record the program reads itself redraws: write_record's closing plain
+    // `bump_geometry` journals a whole-walk marker the journal cannot
+    // attribute, so the boundary degrades honestly (the flag) while the pair
     // still rides — the delta's records are the drained legacy set, taken
     // regardless of the replay verdict.
+    {
+        let mut host = crate::app::plugin_host::HostSession::new(&mut app, i);
+        assert!(host.write_record(handle, record("ACAD", "read")));
+    }
+    let deltas = boundary_deltas_drained();
+    assert_eq!(deltas.len(), 1, "the read record's boundary: {deltas:?}");
     assert_eq!(
         deltas[0].1, "DocumentChangedDelta(+0, ~0, -0, 1 records, FULL REFRESH REQUIRED)",
         "the (entity, app) pair rides the delta: {deltas:?}"
-    );
-    {
-        let mut host = crate::app::plugin_host::HostSession::new(&mut app, i);
-        assert!(host.write_record(handle, record("second")));
-        drop(host);
-    }
-    let deltas = boundary_deltas_drained();
-    assert_eq!(deltas.len(), 1, "the repeated boundary: {deltas:?}");
-    assert_eq!(
-        deltas[0].1, "DocumentChangedDelta(+0, ~0, -0, 1 records, FULL REFRESH REQUIRED)",
-        "the repeated write of the same pair stays exactly one tuple: {deltas:?}"
     );
 
     // Exact tuple counterpart through the real boundary take: the records

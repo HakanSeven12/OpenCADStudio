@@ -1,6 +1,6 @@
 ---
 summary: Sets how the selected point clouds are colored: by scan color, object color, intensity, elevation or normal.
-related: POINTCLOUDCOLORMAP, POINTCLOUDMANAGER, POINTCLOUDATTACH
+related: POINTCLOUDCOLORMAP, POINTCLOUDMANAGER, POINTCLOUDATTACH, POINTCLOUDCLASSIFY
 ---
 
 ## Usage
@@ -15,7 +15,7 @@ related: POINTCLOUDCOLORMAP, POINTCLOUDMANAGER, POINTCLOUDATTACH
 | **Intensity** (`I`) | Colors by intensity, with the intensity color scheme. |
 | **Elevation** (`E`) | Colors by height, with the elevation color scheme. |
 | **Normal** (`N`) | Colors by the direction each point faces. |
-| **Classification** (`C`) | Listed, but not supported yet. |
+| **Classification** (`C`) | Colours each point by its class: ground brown, low, medium and high vegetation in three greens, building orange-red, low noise magenta, high noise purple, not classified light grey. Needs the classes found by [`POINTCLOUDCLASSIFY`](POINTCLOUDCLASSIFY-Command). |
 
 ## Notes
 - The last option you chose is the next default.

@@ -30,17 +30,7 @@ pub(crate) fn system_charset() -> u8 {
     }
 }
 
-fn ansi_code_page() -> u32 {
-    #[cfg(windows)]
-    {
-        // SAFETY: GetACP takes no arguments and only reads the system setting.
-        unsafe { windows_sys::Win32::Globalization::GetACP() }
-    }
-    #[cfg(not(windows))]
-    {
-        1252
-    }
-}
+use crate::sys::ansi_code_page;
 
 /// The encoding of a Windows code page.
 fn code_page_encoding(page: u32) -> &'static encoding_rs::Encoding {

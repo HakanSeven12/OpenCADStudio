@@ -775,6 +775,16 @@ impl HostApi for V4PluginHostApi {
         }
     }
 
+    fn begin_undo_group_joining(&mut self, label: &str, tab_id: u64, version: u64) {
+        if let Err(e) = self.request(PluginRequest::BeginUndoGroupJoining {
+            label: label.to_string(),
+            tab_id,
+            version,
+        }) {
+            eprintln!("[plugin] begin_undo_group_joining failed: {e}");
+        }
+    }
+
     fn query_entities(&mut self, query: &str) -> Result<crate::host::EntityPage, String> {
         match self.request(PluginRequest::QueryEntities {
             query: query.to_string(),

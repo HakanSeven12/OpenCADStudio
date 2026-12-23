@@ -820,6 +820,7 @@ impl Scene {
         let mut results = Vec::with_capacity(updates.len());
         let mut changed = Vec::with_capacity(updates.len());
         let mut block_owners = Vec::new();
+        let mut leftovers = Vec::new();
         for entity in updates {
             if !allow_reference_only
                 && (self.session.is_reference_only(entity.common().handle)
@@ -828,11 +829,15 @@ impl Scene {
                 results.push(false);
                 continue;
             }
-            let ok = self.update_entity_impl(entity, &mut changed, &mut block_owners);
+            let ok =
+                self.update_entity_impl(entity, &mut changed, &mut block_owners, &mut leftovers);
             results.push(ok);
         }
         if !changed.is_empty() || !block_owners.is_empty() {
             self.publish_entity_updates(changed, block_owners);
+        }
+        for left in leftovers {
+            self.drop_constraint_leftovers(left);
         }
         results
     }
@@ -859,6 +864,7 @@ impl Scene {
         mut entity: EntityType,
         changed: &mut Vec<(Handle, ChangeKind)>,
         block_owners: &mut Vec<Handle>,
+        leftovers: &mut Vec<crate::scene::ConstraintLeftovers>,
     ) -> bool {
         let handle = entity.common().handle;
         if self.is_layer_locked(handle) {
@@ -943,6 +949,10 @@ impl Scene {
             if creates_layer || affects_blocks {
                 self.session.poison_undo_recording();
             }
+        }
+
+        if let Some(before) = self.session.document.get_entity_arc(handle) {
+            leftovers.push(self.follow_constraint_edit(&before, &entity));
         }
 
         // Write the new entity into the live slot.
@@ -2728,7 +2738,7 @@ impl Scene {
                 };
 
                 let mut placed = EntityType::Hatch(source_hatch.clone());
-                placed.apply_transform(&context.transform);
+                crate::entities::transform::place_entity(&mut placed, &context.transform);
                 let EntityType::Hatch(hatch) = placed else {
                     return;
                 };
@@ -4466,6 +4476,7 @@ impl Scene {
     /// standard linetypes and a compatible page setup on every paper layout.
     pub fn populate_new_drawing_defaults(&mut self) {
         self.session.document.header.fingerprint_guid = crate::scene::block_authoring::new_guid();
+        self.session.document.header.code_page = crate::sys::new_drawing_code_page();
         // Metric before the linetypes go in: they take the drawing's sizes.
         self.session.document.header.measurement = 1;
         crate::catalog::linetypes::populate_document(&mut self.session.document);

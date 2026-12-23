@@ -6,7 +6,7 @@ related: MIRROR, 3DROTATE, 3DALIGN, 3DMOVE
 ## Usage
 1. Select exactly one 3D solid, or start the command, select it and press Enter.
 2. Choose the mirror plane: type `X`, `Y` or `Z`.
-3. A mirrored copy is added. The original stays, and the copy is selected.
+3. A mirrored copy is added on the same layer and with the same color. The original stays, and the copy is selected.
 
 ## Options
 | Option | What it does |

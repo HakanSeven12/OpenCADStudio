@@ -1,6 +1,6 @@
 # OpenCADStudio - Unreleased (2026-12-21 to Present)
 
-> **Summary:** Attach ECW images directly on desktop and read visible regions. Faster chaining of hatch boundary edges while preserving join order; DWG references load when duplicate dependency rows carry the same valid fingerprint; Faster repeat refreshes of the External References palette on large drawing sets; Ctrl+PageUp/PageDown from the numeric keypad with NumLock off switch layouts again; MCP commands and scripts are one undo step each, with fixes for templates, paragraph breaks, paper-space blocks and managed-mode files; multileader bounds include their text; XREF attributes keep their text style; plugin panels no longer drop after many scene updates; Plugin API v83 creates alignments with station equations; dynamic block Stretch actions carry other parameters and fire their chained actions; XREF fading reaches hatches and references inside blocks; a minimized ribbon's tool area stays open under a panel slide-out; the ribbon and menu name the orthographic views with their view names; the pallet strip shows names again when set to show them; the MTEXT editor pastes a copied line any number of times; menus stay put when a submenu opens; text style lists leave out shape files; recent documents without a preview show their file type; surface edits work on imported surfaces; a plugin can ask for the default save format of new drawings; every new drawing has a fingerprint of its own.
+> **Summary:** Attach ECW images directly on desktop and read visible regions. Faster chaining of hatch boundary edges while preserving join order; DWG references load when duplicate dependency rows carry the same valid fingerprint; Faster repeat refreshes of the External References palette on large drawing sets; Ctrl+PageUp/PageDown from the numeric keypad with NumLock off switch layouts again; MCP commands and scripts are one undo step each, with fixes for templates, paragraph breaks, paper-space blocks and managed-mode files; multileader bounds include their text; XREF attributes keep their text style; plugin panels no longer drop after many scene updates; Plugin API v83 creates alignments with station equations; dynamic block Stretch actions carry other parameters and fire their chained actions; XREF fading reaches hatches and references inside blocks; a minimized ribbon's tool area stays open under a panel slide-out; the ribbon and menu name the orthographic views with their view names; the pallet strip shows names again when set to show them; the MTEXT editor pastes a copied line any number of times; menus stay put when a submenu opens; text style lists leave out shape files; recent documents without a preview show their file type; surface edits work on imported surfaces; a plugin can ask for the default save format of new drawings; every new drawing has a fingerprint of its own; Elevation Colors adds mountain, depth, mountain-and-depth at a water level, and a blue-to-yellow scheme for color-blind eyes.
 
 ## ECW on desktop
 
@@ -8,9 +8,23 @@ Desktop IMAGEATTACH, ATTACH and file drop now recognize ECW images supported by 
 
 Verified in a large local drawing with DWG references and TIFF orthophotos. The original drawing contained no ECW imagery. A public synthetic ECW tile attached and returned a cropped region in model space, on the existing sheet and inside a floating viewport. The same run checked selection, endpoint snapping, grip previews, cancellation and commit. All six application image attachment tests passed. Seven decoder and georeferencing tests also passed, covering exact pixels, reduced reads, invalid windows and image placement.
 
+After merging `7aab2602` into `b4f22d1f`, 3,044 local tests passed on Windows. The ECW tests check attachment placement, exact subregion reads and rejection of invalid windows.
+
+## Drawing views
+
+A view of a model with thousands of faces no longer stops the window. `VIEWBASE`, `VIEWPROJ`, `VIEWSECTION`, `VIEWDETAIL` and `VIEWUPDATE` work their views out on a thread, and so does the update when a layout opens. The drawing changes once the views are ready, as one undo step. Esc, another command, UNDO or closing the drawing cancels them; a newer update replaces the one that runs. Scripts, automation and plots still get their views before they go on.
+
+## Saving
+
+A save that the disk or the network drive refuses no longer costs the drawing. Some drives take every byte and only report at the end that there is no room; OCS did not look at that answer, said "Saved" and put the cut file in the place of the drawing, and its `.bak` could be cut the same way. Now the new file has to be whole on the disk before the backup or the drawing is touched. If it is not, the command line says that the drawing is not saved and why, the drawing stays marked as changed, and the old file and its backup stay as they were. This holds for DWG, DXF, IFCCAD, WBLOCK and the autosave copies. For DWG R12 to R2000 the last bytes could be lost on a plain full disk as well.
+
 ## Hatch boundaries
 
 Hatches with long edge lists could take extra time to prepare. The renderer now skips edges that cannot improve the current match and stops at the first exact join. On a synthetic 4,096-edge boundary, median chaining time fell from 14.27 ms to 0.14 ms in order and from 14.68 ms to 5.51 ms after shuffling. The resulting points and directions matched on 1,000 generated inputs. Regression tests cover ties, reversals, gaps and empty edges.
+
+A boundary that `BOUNDARY` or `HATCH` with Retain boundaries draws round an arc or a circle has one bulged segment for it, with a vertex at each end of the arc. It had a vertex for every short piece the arc was traced in, so a grip drag at a corner bent only the last piece and the outline lost its arc (#5637).
+
+The Hatch panel puts Inherit Properties on a row of its own, above Cancel and OK. With longer labels, as in Spanish, the three buttons did not fit the panel and OK was squeezed to a sliver (#5639).
 
 ## DWG references
 
@@ -34,7 +48,7 @@ A multileader's bounds include its text, so block `local_bounds` cover leader te
 
 ## Plugins
 
-A panel plugin that republishes its scene no longer gets disconnected after about 10,000 scene elements in all: the decode budget is per message again (#5336). Plugin API v83 adds `CivilAlignmentCreateWithEquations`, an alignment with station equations in one undo step (#5341). A plugin thread that waits for each answer now gets its requests served in the same turn instead of one per 100 ms, so a background export or import in a plugin finishes many times sooner. A plugin can ask for the format new drawings are first saved in, with `default_save_format` in its `plugin.toml`; Options names the plugin that asked, and a format picked there always comes first (#5431). A start removes the plugin copies that a crashed or killed run left in the temp folder (`ocs-plugin-shadow`); they stayed there for good.
+A panel plugin that republishes its scene no longer gets disconnected after about 10,000 scene elements in all: the decode budget is per message again (#5336). Plugin API v83 adds `CivilAlignmentCreateWithEquations`, an alignment with station equations in one undo step (#5341). A plugin thread that waits for each answer now gets its requests served in the same turn instead of one per 100 ms, so a background export or import in a plugin finishes many times sooner. A plugin can ask for the format new drawings are first saved in, with `default_save_format` in its `plugin.toml`; Options names the plugin that asked, and a format picked there always comes first (#5431). A start removes the plugin copies that a crashed or killed run left in the temp folder (`ocs-plugin-shadow`); they stayed there for good. A text field in a plugin panel no longer loses letters when the plugin registers its panel again while you type. Many record writes by a plugin no longer slow down with the size of the drawing: each one read every object to look for associated centre lines and centre marks (#5460). The drawing a plugin asks for is put together faster: the objects are divided over the processors and copied fewer times, with the same bytes for the plugin.
 
 ## Dynamic blocks
 
@@ -55,3 +69,7 @@ SURFACEADDPOINT, SURFACEDELETEPOINT, SURFACESWAPEDGE and SURFACERAISE work on a 
 ## Updates and loading
 
 Install Update downloads in the background: the window stays usable, the notice shows a progress bar and the result, and the status bar carries the percentage once the notice is closed. A new release is offered two hours after it is published instead of one. The web app's loading screen shows how much of the program has arrived, also for returning visitors after an update.
+
+## Surface elevation colors
+
+`SURFACEELEVATIONS` has four more color schemes (#5111). **Mountain** runs from green low through yellow to orange high, and **Depth** from dark blue at the deepest through lighter blues to white. **Mountain and depth** colors below a typed water level with the depth colors and above it with the mountain colors; the change lies exactly on the level with any number or height of ranges and with fading, and the line takes it as `ZERO <elevation>`. **Blue to yellow** grows evenly lighter from dark blue to yellow, so it reads the same for eyes that mix up red and green. The four earlier schemes give the same colors as before.

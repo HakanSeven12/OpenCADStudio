@@ -447,7 +447,8 @@ const ROWS: &[Row] = &[
     }),
     row_then("toggle_properties", &[], "{}", Completed, |app| {
         let properties = crate::ui::dock::PanelId::Properties;
-        app.dock_panel_visible(properties) != fresh().dock_panel_visible(properties)
+        // Docked, it tucks into its edge icon rather than closing (#5530).
+        app.dock_panel_on_screen(properties) != fresh().dock_panel_on_screen(properties)
     }),
     row_then("toggle_layers", &[], "{}", Completed, |app| {
         app.panels_shown.show_layers != fresh().panels_shown.show_layers

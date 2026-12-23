@@ -1551,29 +1551,17 @@ impl OpenCADStudio {
                     self.refresh_properties();
                 }
                 "material" => {
-                    let mat_handle: Option<document::Handle> = self.tabs[i]
-                        .scene
-                        .session.document
-                        .objects
-                        .iter()
-                        .find_map(|(h, o)| match o {
-                            document::objects::ObjectType::Material(m) if m.name == value => {
-                                Some(*h)
-                            }
-                            _ => None,
-                        });
-                    match value.as_str() {
-                        "ByLayer" | "ByBlock" | "Global" => {
-                            self.tabs[i].scene.session.document.header.current_material_handle =
-                                document::Handle::NULL;
-                        }
-                        _ => {
-                            if let Some(h) = mat_handle {
-                                self.tabs[i].scene.session.document.header.current_material_handle = h;
-                            }
+                    let document = &self.tabs[i].scene.session.document;
+                    if crate::scene::creation_style::current_material_label(document) != value {
+                        self.push_undo_snapshot(i, "CMATERIAL");
+                        let document = &mut self.tabs[i].scene.session.document;
+                        if crate::scene::creation_style::set_current_material(document, &value) {
+                            self.tabs[i].dirty = true;
+                        } else {
+                            self.discard_last_undo_entry(i);
                         }
                     }
-                    self.tabs[i].dirty = true;
+                    self.tabs[i].properties.edit_choice_open = None;
                     self.refresh_properties();
                 }
                 "plot_style" => {

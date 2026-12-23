@@ -5,7 +5,8 @@ use crate::ui::window::hatch_dialogs::{BoundaryWarningState, HatchDialogMsg};
 
 impl OpenCADStudio {
     /// A pick or selection with no closed boundary: the warning window, or
-    /// once it is turned off the message; the prompt comes back either way.
+    /// the message once it is turned off or nobody can close it; the prompt
+    /// comes back either way.
     pub(in crate::app) fn hatch_boundary_missed(&mut self, lead: String) {
         for line in lead.lines() {
             self.command_line.push_output(line);
@@ -16,7 +17,10 @@ impl OpenCADStudio {
             .as_ref()
             .and_then(|command| command.hatch_panel().and_then(|c| c.hatch_gap_tolerance()))
             .unwrap_or(0.0);
-        if self.prefs.hatch_boundary_warning_off {
+        // Nobody is there to close the window in a script or a headless
+        // session: every later command would wait behind it.
+        let unattended = self.lifecycle.headless || self.scripts.script_running;
+        if self.prefs.hatch_boundary_warning_off || unattended {
             self.command_line
                 .push_output(&crate::tr!("hatch-cmd", "no-valid-boundary"));
             self.hatch_reprompt();

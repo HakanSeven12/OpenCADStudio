@@ -5,7 +5,7 @@ ribbon: Draw tab › Properties panel
 ---
 
 ## Usage
-1. Select the source object. Press Enter instead to reuse the source from the last run, if it is still in the drawing.
+1. Select the source object, or type `L` for the last object drawn. Press Enter instead to reuse the source from the last run, if it is still in the drawing.
 2. The command line shows the current active settings, the properties that will be copied.
 3. Select destination objects, or type an option. Hovering over an object previews the result.
 4. Press Enter to finish.

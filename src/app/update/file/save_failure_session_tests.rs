@@ -548,20 +548,23 @@ fn run_saves(app: &mut OpenCADStudio, mut task: iced::Task<Message>) {
 }
 
 #[test]
-fn quitting_lists_every_drawing_with_its_state() {
+fn quitting_lists_only_unsaved_drawings_and_excludes_clean_and_new_tabs() {
     let scratch = Scratch::new("quit-list");
     let (mut app, _, ids) = app_with_three_drawings(&scratch);
+    // Also open a brand-new unmodified drawing with no path on disk.
+    app.tabs
+        .push(crate::app::tab_document::DocumentTab::new_drawing(99));
     let _ = app.request_quit_with_block_edits();
     assert_eq!(app.active_modal, Some(ModalKind::Unsaved));
     assert!(app.quit_list_shown());
     let lines = app.quit_list_lines();
-    assert_eq!(lines.iter().map(|l| l.id).collect::<Vec<_>>(), ids);
+    // Only the two dirty drawings appear; clean `c.dxf` and untouched new tab are excluded.
+    assert_eq!(lines.iter().map(|l| l.id).collect::<Vec<_>>(), vec![ids[0], ids[1]]);
     assert_eq!(
         states(&app),
         [
             State::Unsaved { save: true },
             State::Unsaved { save: true },
-            State::Saved
         ]
     );
     assert_eq!(lines[0].name, "a.dxf");
@@ -635,4 +638,43 @@ fn a_save_that_fails_during_apply_brings_the_list_back_marked() {
     assert!(!app.pending.quit_list.applying);
     assert_eq!(states(&app)[0], State::Failed { save: true });
     assert_eq!(states(&app)[1], State::Unsaved { save: true }, "b waits");
+}
+
+#[test]
+fn saved_drawing_stays_listed_when_a_later_drawing_fails_during_apply() {
+    let scratch = Scratch::new("quit-list-partial-save");
+    let (mut app, _, ids) = app_with_three_drawings(&scratch);
+    // `a` saves normally, `b` fails because its parent folder is a file.
+    let gone = scratch.0.join("gone");
+    std::fs::write(&gone, b"not a folder").unwrap();
+    let b_idx = tab_of(&app, ids[1]);
+    app.tabs[b_idx].current_path = Some(gone.join("b.dxf"));
+
+    let _ = app.request_quit_with_block_edits();
+    let task = app.update(Message::UnsavedDialog(UnsavedDialogMsg::Apply));
+    run_saves(&mut app, task);
+
+    assert!(!app.lifecycle.exit_requested);
+    assert_eq!(app.active_modal, Some(ModalKind::Unsaved));
+    assert!(!app.pending.quit_list.applying);
+    // `a` stays visible as Saved, `b` shows Save failed, clean `c` stays excluded.
+    let lines = app.quit_list_lines();
+    assert_eq!(lines.iter().map(|l| l.id).collect::<Vec<_>>(), vec![ids[0], ids[1]]);
+    assert_eq!(states(&app), [State::Saved, State::Failed { save: true }]);
+}
+
+#[test]
+fn cancelling_save_as_during_quit_reopens_list_without_marking_failed() {
+    let scratch = Scratch::new("quit-list-cancel-save-as");
+    let mut app = app_with_untitled_drawing(&scratch);
+    let _ = app.request_quit_with_block_edits();
+    assert_eq!(app.active_modal, Some(ModalKind::Unsaved));
+    let _ = app.update(Message::UnsavedDialog(UnsavedDialogMsg::Apply));
+    assert!(app.pending.quit_list.applying);
+
+    // User cancels the OS Save-As dialog: list reopens, Apply stops, drawing is NOT marked failed.
+    let _ = app.on_save_dialog_path_picked(None);
+    assert_eq!(app.active_modal, Some(ModalKind::Unsaved));
+    assert!(!app.pending.quit_list.applying);
+    assert_eq!(states(&app), [State::Unsaved { save: true }]);
 }

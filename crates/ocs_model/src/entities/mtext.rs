@@ -709,7 +709,7 @@ fn apply_geom_prop(t: &mut MText, field: &str, value: &str) {
             } else {
                 t.height * 10.0
             };
-            let default_gut = t.height.max(1.0);
+            let default_gut = t.height;
             let cd = &mut t.column_data;
             // Turning columns on from none seeds a consistent layout so the
             // stored data isn't a half-set column definition; the count / width
@@ -1033,5 +1033,19 @@ mod drawn_box_grip_tests {
     fn a_box_that_contains_the_text_keeps_its_defined_grips() {
         let document = document::Document::new();
         assert!(grips_on_drawn_box(&word(500.0, Some(500.0)), &document).is_none());
+    }
+}
+
+#[cfg(test)]
+mod column_gutter_tests {
+    use super::*;
+
+    #[test]
+    fn new_columns_are_a_text_height_apart_in_a_drawing_in_metres() {
+        let mut t = MText::with_value("text", document::types::Vector3::new(0.0, 0.0, 0.0));
+        t.height = 0.25;
+        t.rectangle_width = 3.0;
+        apply_geom_prop(&mut t, "columns", "Static");
+        assert!((t.column_data.gutter - 0.25).abs() < 1e-9, "{}", t.column_data.gutter);
     }
 }

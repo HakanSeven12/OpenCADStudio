@@ -348,6 +348,10 @@ pub fn stretch_entity_with_predicate(
                 }
             }
             if stretched {
+                // The common part keeps its own copy of the point; continued
+                // and baseline dimensions start from that one.
+                dim.base_mut().definition_point =
+                    crate::entities::dimension::dimension_definition_point(dim);
                 dim.base_mut().actual_measurement = dim.stored_measurement();
             }
         }
@@ -1378,6 +1382,15 @@ impl crate::command::PointStepDetails for StretchCommand {
     }
     fn picks_base_point(&self) -> bool {
         matches!(self.step, Step::Base)
+    }
+    fn takes_displacement(&self) -> bool {
+        matches!(self.step, Step::Displacement)
+    }
+    fn first_point_as_displacement(&self) -> Option<DVec3> {
+        match self.step {
+            Step::Target { base } => Some(base),
+            _ => None,
+        }
     }
 }
 

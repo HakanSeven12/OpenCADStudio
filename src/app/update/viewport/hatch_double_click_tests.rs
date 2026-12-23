@@ -102,6 +102,27 @@ fn a_selected_hatch_gets_edit_hatch_in_the_context_menu() {
     ));
 }
 
+/// The menu's Generate Hatch Boundary works on the hatch already selected:
+/// one closed polyline round it, and no further pick.
+#[test]
+fn generate_boundary_from_the_menu_uses_the_selected_hatch() {
+    let (mut app, handle, _, _) = app_with_hatch();
+    let i = app.active_tab;
+    app.tabs[i].scene.select_entity(handle, true);
+    let before = app.tabs[i].scene.session.document.entities().count();
+    let _ = app.dispatch_command("HATCHGENERATEBOUNDARY");
+
+    assert!(app.tabs[i].active_cmd.is_none(), "asks for nothing more");
+    let document = &app.tabs[i].scene.session.document;
+    assert_eq!(document.entities().count(), before + 1);
+    assert!(
+        document
+            .entities()
+            .any(|e| matches!(e, document::EntityType::LwPolyline(p) if p.is_closed)),
+        "a closed polyline round the hatch"
+    );
+}
+
 /// HATCHEDIT started with nothing selected picks a hatch by clicking
 /// inside its fill; before, its pick only hit wires and no hatch could
 /// be chosen.

@@ -605,23 +605,23 @@ impl Scene {
 
     /// Fit model-space bounds into the active floating viewport without moving
     /// the surrounding paper-space camera.
-    pub fn fit_active_viewport_to_bounds(&mut self, min: glam::Vec3, max: glam::Vec3) -> bool {
+    pub fn fit_active_viewport_to_bounds(&mut self, min: glam::DVec3, max: glam::DVec3) -> bool {
         self.fit_active_viewport_bounds(min, max, true)
     }
 
     /// Zoom Window fits edge to edge, without the extents border.
     pub(super) fn fit_active_viewport_to_window(
         &mut self,
-        min: glam::Vec3,
-        max: glam::Vec3,
+        min: glam::DVec3,
+        max: glam::DVec3,
     ) -> bool {
         self.fit_active_viewport_bounds(min, max, false)
     }
 
     fn fit_active_viewport_bounds(
         &mut self,
-        min: glam::Vec3,
-        max: glam::Vec3,
+        min: glam::DVec3,
+        max: glam::DVec3,
         bordered: bool,
     ) -> bool {
         let Some(viewport_handle) = self.session.active_viewport else {
@@ -645,7 +645,7 @@ impl Scene {
         let paper_wpp = 2.0 * f64::from(self.view_state.camera.borrow().ortho_size()) / f64::from(canvas_h);
         let pixels = (bordered && paper_wpp.is_finite() && paper_wpp > 0.0)
             .then(|| ((width / paper_wpp) as f32, (height / paper_wpp) as f32));
-        camera.fit_to_bounds_bordered_f32(min, max, (width / height.max(1e-9)) as f32, pixels);
+        camera.fit_to_bounds_bordered(min, max, (width / height.max(1e-9)) as f32, pixels);
         if let Some(document::EntityType::Viewport(viewport)) =
             self.session.document.get_entity_mut(viewport_handle)
         {

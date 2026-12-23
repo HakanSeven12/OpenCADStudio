@@ -620,9 +620,22 @@ pub(crate) fn call_tool_for(
             }
             let session_id = resolve_intent_session(arguments, clients, config)?;
             let session_id = session_id.as_str();
-            if op == "batch_result" {
+            if matches!(op, "batch_result" | "operation") {
                 let request_id = required_string(&arguments["parameters"], "request_id")?;
-                return cached_batch_result(client_id, clients, session_id, request_id);
+                // `operation` with a batch's own id reads the batch (#5643).
+                let known = clients.get(session_id).is_some_and(|gui| {
+                    gui.batches
+                        .iter()
+                        .any(|batch| batch.id == request_id && batch.client == client_id)
+                });
+                if known {
+                    if let Some(gui) = clients.get_mut(session_id) {
+                        gui.refresh_batch_step(client_id, request_id, pump, mcp_id);
+                    }
+                }
+                if op == "batch_result" || known {
+                    return cached_batch_result(client_id, clients, session_id, request_id);
+                }
             }
             if op == "capture" {
                 // The GUI capture op needs a file path and lives behind the
@@ -1444,6 +1457,14 @@ mod tests {
             changes: vec![],
             state: Some(json!({"revision":4,"command":{"accepts":["point"]}})),
             terminal: None,
+            atomic: false,
+            tx_id: None,
+            tx_open: false,
+            rolled_back: false,
+            require_checked: false,
+            expect_checked: false,
+            failure: None,
+            tx_commit_result: None,
         };
         let running = batch_result(&batch, "running", true);
         let summary = summarize_batch_response(running.clone(), "s1");
@@ -1538,6 +1559,14 @@ mod tests {
                     changes: vec![],
                     state: None,
                     terminal: None,
+                    atomic: false,
+                    tx_id: None,
+                    tx_open: false,
+                    rolled_back: false,
+                    require_checked: false,
+                    expect_checked: false,
+                    failure: None,
+                    tx_commit_result: None,
                 });
         }
         trim_batches(&mut clients.get_mut("s1").unwrap().batches);

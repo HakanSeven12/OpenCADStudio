@@ -462,11 +462,18 @@ impl CadCommand for SolidEdgeCommand {
     }
 
     fn on_entity_pick(&mut self, handle: Handle, point: DVec3) -> CmdResult {
-        if !self.pick_allowed(handle) {
+        if handle.is_null() {
             return CmdResult::NeedPoint;
         }
+        if !self.pick_allowed(handle) {
+            let reason = match self.handle.or(self.target).filter(|_| self.body(handle).is_some()) {
+                Some(_) => crate::t!("Select an edge of the same solid."),
+                None => crate::t!("Select a 3D solid or surface edge."),
+            };
+            return CmdResult::ReportError(reason.into_owned());
+        }
         let Some(seed) = self.body(handle).and_then(|body| {
-            crate::scene::model::solid_model::nearest_edge(body, point.to_array())
+            ocs_solid::model::nearest_real_edge(body, point.to_array()).map(|(edge, _)| edge)
         }) else {
             return CmdResult::NeedPoint;
         };
@@ -499,12 +506,16 @@ impl CadCommand for SolidEdgeCommand {
             let Some(base_face) = self.base_face else {
                 return CmdResult::NeedPoint;
             };
-            if !edge_belongs_to_face(
-                self.body(handle).expect("pick body exists"),
-                seed,
-                base_face,
-            ) {
-                return CmdResult::NeedPoint;
+            let body = self.body(handle).expect("pick body exists");
+            if !edge_belongs_to_face(body, seed, base_face) {
+                // The first edge has two faces, and a pick on the edge does
+                // not say which: take the one all the picked edges share.
+                let Some(shared) = shared_face(body, &self.selected_edges, seed) else {
+                    return CmdResult::ReportError(
+                        crate::t!("The edge is not on the same face as the edges already selected.").into_owned(),
+                    );
+                };
+                self.base_face = Some(shared);
             }
             self.add_batch(vec![seed], point);
             self.rebuild_preview();
@@ -812,8 +823,8 @@ impl crate::command::HoverEntity for SolidEdgeCommand {
             return wires;
         }
         if let Some(body) = self.body(handle) {
-            if let Some(points) = crate::scene::model::solid_model::nearest_edge(body, point.to_array())
-                .and_then(|edge| ocs_solid::model::edge_points(body, edge, 48))
+            if let Some(points) = ocs_solid::model::nearest_real_edge(body, point.to_array())
+                .and_then(|(edge, _)| ocs_solid::model::edge_points(body, edge, 48))
             {
                 wires.push(WireModel::halo("edge-hover", points, WireModel::hover()));
             }
@@ -880,6 +891,14 @@ fn edge_belongs_to_face(body: &Brep, edge: u32, face: u32) -> bool {
     body.edges
         .get(edge as usize)
         .is_some_and(|edge| edge.uses.iter().any(|edge_use| edge_use.face == face))
+}
+
+/// The face that `edge` and all the `selected` edges lie on.
+fn shared_face(body: &Brep, selected: &[u32], edge: u32) -> Option<u32> {
+    let uses = &body.edges.get(edge as usize)?.uses;
+    uses.iter()
+        .map(|edge_use| edge_use.face)
+        .find(|face| selected.iter().all(|picked| edge_belongs_to_face(body, *picked, *face)))
 }
 
 fn nearest_edge_face(body: &Brep, edge: u32, point: [f64; 3]) -> Option<u32> {

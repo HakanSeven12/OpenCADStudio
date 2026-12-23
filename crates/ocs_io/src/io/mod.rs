@@ -334,6 +334,25 @@ pub async fn pick_script_web() -> Option<(String, String)> {
     Some((name, String::from_utf8_lossy(&bytes).into_owned()))
 }
 
+/// Web LANDXMLIMPORT: pick the LandXML file through the browser and read its
+/// text, the stand-in for the typed path the native command reads with
+/// `std::fs::read_to_string`. `None` means the user cancelled.
+#[cfg(target_arch = "wasm32")]
+pub async fn pick_landxml_web() -> Option<(String, String)> {
+    let Some(handle) = crate::sys::file_dialog()
+        .set_title(crate::t!("LANDXMLIMPORT  path to the .xml file:").as_ref())
+        .add_filter("LandXML", &["xml", "XML"])
+        .add_filter(crate::t!("All Files").as_ref(), &["*"])
+        .pick_file()
+        .await
+    else {
+        return None;
+    };
+    let name = handle.file_name();
+    let bytes = handle.read().await;
+    Some((name, String::from_utf8_lossy(&bytes).into_owned()))
+}
+
 /// Web CENTERLTYPEFILE: pick the linetype (.lin/.dnl) file through the
 /// browser and read its text — the stand-in for the typed path the native
 /// command reads inside `set_centerline_setting`. `None` = cancelled.
@@ -1979,17 +1998,22 @@ mod save_failure_tests {
         name: &str,
         expected: Option<super::edit_lock::FileFingerprint>,
     ) -> Result<(), super::SaveFailure> {
+        let version = document::DxfVersion::AC1032;
+        save(document::Document::new(), &folder.join(name), version, true, expected)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn save(
+        doc: document::Document,
+        path: &std::path::Path,
+        version: document::DxfVersion,
+        backup: bool,
+        expected: Option<super::edit_lock::FileFingerprint>,
+    ) -> Result<(), super::SaveFailure> {
+        // IFCCAD cannot carry the annotation scale of an empty drawing.
+        let allow_loss = true;
         super::save_owned_as_version_atomic(
-            document::Document::new(),
-            &folder.join(name),
-            document::DxfVersion::AC1032,
-            true,
-            expected,
-            None,
-            false,
-            false,
-            None,
-            None,
+            doc, path, version, backup, expected, None, allow_loss, false, None, None,
         )
     }
 
@@ -2001,6 +2025,110 @@ mod save_failure_tests {
             .collect();
         names.sort();
         names
+    }
+
+    thread_local! {
+        static REFUSED: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+    }
+
+    /// Stands in for a network drive that took every write of a file with
+    /// `REFUSED` in its name, and at the end keeps half of it.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn refuse_late(file: &std::fs::File, path: &std::path::Path) -> std::io::Result<()> {
+        match REFUSED.get() {
+            Some(part) if path.to_string_lossy().contains(part) => {
+                file.set_len(file.metadata()?.len() / 2)?;
+                Err(std::io::ErrorKind::StorageFull.into())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// A drive that refuses a file only once all of it is written: the drawing
+    /// and its previous backup both stay whole.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_save_refused_at_the_end_keeps_the_drawing_and_its_backup() {
+        for name in ["plan.dwg", "plan.dxf", "plan.ifcx", "plan.sv$"] {
+            let folder = tempfile::tempdir().unwrap();
+            let read = |name| std::fs::read(folder.path().join(name)).unwrap();
+            std::fs::write(folder.path().join(name), b"the drawing").unwrap();
+            std::fs::write(folder.path().join("plan.bak"), b"the backup").unwrap();
+
+            REFUSED.set(Some(".ocs-save-"));
+            let error = save_over(folder.path(), name, None).expect_err(name);
+            assert_eq!(error.message, "the drawing is not saved: no storage space", "{name}");
+            assert_eq!(read(name), b"the drawing", "{name}");
+            assert_eq!(read("plan.bak"), b"the backup", "{name}");
+            assert_eq!(names_in(folder.path()), ["plan.bak", name]);
+
+            REFUSED.set(Some(".ocs-backup-"));
+            save_over(folder.path(), name, None).expect(name);
+            assert_ne!(read(name), b"the drawing", "{name}");
+            assert_eq!(read("plan.bak"), b"the backup", "{name}");
+
+            REFUSED.set(None);
+            let saved = read(name);
+            save_over(folder.path(), name, None).expect(name);
+            assert_eq!(read("plan.bak"), saved, "{name}");
+            assert_eq!(names_in(folder.path()), ["plan.bak", name]);
+        }
+    }
+
+    /// The last bytes of a save do not fit on the disk: the save says so and
+    /// the drawing on the disk stays as it was. A limit on the file size stands
+    /// in for the full disk; it holds for a whole process, so the save runs in
+    /// one of its own.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_full_disk_keeps_the_drawing_and_is_an_error() {
+        use document::DxfVersion::{AC1009, AC1015, AC1032};
+        const DRAWING: &str = "OCS_TEST_DRAWING_ON_A_FULL_DISK";
+        let save_lines = |path: &std::path::Path, version| {
+            let mut doc = document::Document::new();
+            for i in 0..400 {
+                let line = document::entities::Line::from_coords(i as f64, 0., 0., 0.5, 1., 0.);
+                doc.add_entity(document::EntityType::Line(line)).unwrap();
+            }
+            save(doc, path, version, false, None)
+        };
+        let cases = [
+            ("r12.dwg", AC1009),
+            ("r2000.dwg", AC1015),
+            ("r2018.dwg", AC1032),
+            ("r2018.dxf", AC1032),
+            ("r2018.ifcx", AC1032),
+        ];
+        if let Some(path) = std::env::var_os(DRAWING).map(std::path::PathBuf::from) {
+            let (_, version) = cases.into_iter().find(|(name, _)| path.ends_with(name)).unwrap();
+            let error = save_lines(&path, version)
+                .expect_err("a file without its last bytes counted as saved");
+            eprintln!("{}", error.message);
+            return;
+        }
+        for (name, version) in cases {
+            let folder = tempfile::tempdir().unwrap();
+            let path = folder.path().join(name);
+            save_lines(&path, version).unwrap();
+            let blocks = (std::fs::metadata(&path).unwrap().len() - 1) / 512;
+            std::fs::write(&path, b"the drawing before the save").unwrap();
+
+            let output = std::process::Command::new("sh")
+                .args(["-c", "trap '' XFSZ; ulimit -f \"$0\"; exec \"$@\""])
+                .arg(blocks.to_string())
+                .arg(std::env::current_exe().unwrap())
+                .args(["a_full_disk_keeps_the_drawing_and_is_an_error", "--nocapture"])
+                .env(DRAWING, &path)
+                .output()
+                .unwrap();
+
+            let said = String::from_utf8_lossy(&output.stderr);
+            assert!(output.status.success(), "{name}: {said}");
+            assert!(said.contains("the drawing is not saved: "), "{name}: {said}");
+            assert!(said.contains("File too large"), "{name}: {said}");
+            assert_eq!(std::fs::read(&path).unwrap(), b"the drawing before the save", "{name}");
+            assert_eq!(names_in(folder.path()), [name]);
+        }
     }
 
     /// The check before the replace fails: the drawing stays as it was, and
@@ -2355,6 +2483,9 @@ pub fn image_file_size(path: PathBuf) -> Result<(PathBuf, u32, u32), String> {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| reference.clone());
+    // A drawing or an earlier attempt may have asked for the file before it
+    // was there.
+    crate::media::image_source::forget_failed(&reference);
     let decoded = crate::media::image_source::resolve_image(&reference).ok_or_else(|| {
         // An over-budget decode refusal explains itself (dims + limit);
         // anything else stays the generic unsupported/corrupt message.
@@ -2365,7 +2496,10 @@ pub fn image_file_size(path: PathBuf) -> Result<(PathBuf, u32, u32), String> {
             .iter()
             .find(|note| note.contains(&format!("\"{}\"", short)))
             .cloned()
-            .unwrap_or_else(|| format!("Unsupported or corrupt image \"{short}\""))
+            .unwrap_or_else(|| match path.is_file() || reference.contains("://") {
+                true => format!("Unsupported or corrupt image \"{short}\""),
+                false => format!("\"{short}\" not found."),
+            })
     })?;
     // Entity sizing truth: the file's ORIGINAL pixel dimensions, not the
     // display-capped buffer's, so a downsampled aerial still places at its
@@ -2589,7 +2723,7 @@ where
         // Save As warning already told the user they are dropped (#4379).
         ocs_save::prune_unwritable_dwg_records(&mut doc, version);
     }
-    let result = match ext.as_str() {
+    let written = write_save_temp(&temp_path, |file| match ext.as_str() {
         "dxf" => {
             let options = take_dxf_save_options(path);
             if !options.preview {
@@ -2603,21 +2737,18 @@ where
                 writer = writer.with_precision(places);
             }
             writer.set_binary(options.binary);
-            writer.write_to_file(&temp_path).map_err(|e| SaveFailure::other(e.to_string()))
+            writer.write_to_writer(file).map_err(|e| e.to_string())
         }
         other => match ocs_save::external_format(other) {
             Some(format) => {
                 ocs_save::write_external_for_edit(&doc, format, allow_loss, ifccad_session)
-                    .and_then(|bytes| std::fs::write(&temp_path, bytes).map_err(|e| e.to_string()))
-                    .map_err(SaveFailure::other)
+                    .and_then(|bytes| std::io::Write::write_all(file, &bytes).map_err(|e| e.to_string()))
             }
-            None => DwgWriter::write_to_file(&temp_path, &doc)
-                .map_err(|e| SaveFailure::other(e.to_string())),
+            None => DwgWriter::write_to_writer(file, &doc).map_err(|e| e.to_string()),
         },
-    };
-    if let Err(error) = result {
-        let _ = std::fs::remove_file(&temp_path);
-        return Err(error);
+    });
+    if let Err(error) = written {
+        return Err(SaveFailure::other(format!("the drawing is not saved: {error}")));
     }
     if let Err(error) = before_replace(path) {
         let _ = std::fs::remove_file(&temp_path);
@@ -2633,6 +2764,10 @@ where
         }
         return Err(SaveFailure::replacing(path, error));
     }
+    // The new name on the disk too. Without it the old drawing is still whole,
+    // so a file system that cannot do this is no reason to fail the save.
+    #[cfg(unix)]
+    let _ = std::fs::File::open(save_folder(path)).and_then(|folder| folder.sync_all());
     remove_stale_save_temps(path);
     if ext == "dwg" {
         crate::entities::civil::write_file_grids(&doc, path);
@@ -2651,6 +2786,53 @@ where
         );
     }
     Ok(())
+}
+
+/// Syncs and closes the new `file` at `path`. Disks and network drives may
+/// refuse bytes they took earlier at either of the two, so nothing old may be
+/// replaced before this is `Ok`.
+fn finish_file(file: std::fs::File, path: &Path) -> std::io::Result<()> {
+    #[cfg(test)]
+    save_failure_tests::refuse_late(&file, path)?;
+    #[cfg(not(test))]
+    let _ = path;
+    match file.sync_all() {
+        // A file system without this request; the close still answers.
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::Unsupported | std::io::ErrorKind::InvalidInput
+            ) => {}
+        result => result?,
+    }
+    // Dropping a `File` closes it too, and loses the error.
+    // SAFETY: `into_raw_fd` gives up the only owner, so it is closed once.
+    #[cfg(unix)]
+    if unsafe { libc::close(std::os::fd::IntoRawFd::into_raw_fd(file)) } != 0 {
+        let error = std::io::Error::last_os_error();
+        if error.kind() != std::io::ErrorKind::Interrupted {
+            return Err(error);
+        }
+    }
+    Ok(())
+}
+
+/// Creates `temp_path` with what `write` puts in it, whole on the disk and
+/// ready to replace the drawing. On an error no file is left behind.
+fn write_save_temp(
+    temp_path: &Path,
+    write: impl FnOnce(&mut std::io::BufWriter<std::fs::File>) -> Result<(), String>,
+) -> Result<(), String> {
+    let file = std::fs::File::create(temp_path).map_err(|e| e.to_string())?;
+    let mut file = std::io::BufWriter::new(file);
+    let result = write(&mut file).and_then(|()| {
+        let file = file.into_inner().map_err(|e| e.to_string())?;
+        finish_file(file, temp_path).map_err(|e| e.to_string())
+    });
+    if result.is_err() {
+        let _ = std::fs::remove_file(temp_path);
+    }
+    result
 }
 
 pub fn save_temp_path(path: &Path) -> PathBuf {

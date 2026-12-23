@@ -473,7 +473,11 @@ impl Reader<'_> {
             self.loss.curves.push(index_of(curve_record).unwrap_or(index) as usize);
             return None;
         };
-        let (added, as_given) = match self.assembly.add_edge(u64::from(index), curve.clone(), interval, [from, to]) {
+        // A reflected circle or ellipse runs the other way: its interval was negated, so its
+        // ends swap.
+        let turned = self.place.mirror && matches!(curve, r::Curve::Circle { .. } | r::Curve::Ellipse { .. });
+        let ends = if turned { [to, from] } else { [from, to] };
+        let (added, as_given) = match self.assembly.add_edge(u64::from(index), curve.clone(), interval, ends) {
             Ok(added) => added,
             Err(why) => {
                 self.loss.refusals.push(why);
@@ -484,8 +488,8 @@ impl Reader<'_> {
         self.edge_origins.insert(added, index);
         // The edge runs from the vertex at its interval's start; the SAT edge from its start
         // vertex. A closed edge has one vertex: its sense says.
-        let at_start = if as_given { from } else { to };
-        let along = if start == end { sense_forward } else { at_start == start };
+        let at_start = if as_given { ends[0] } else { ends[1] };
+        let along = if start == end { sense_forward != turned } else { at_start == start };
         Some((added, along))
     }
 
@@ -1174,6 +1178,75 @@ pub fn lift_wire(document: &SatDocument) -> Option<Vec<WireSpan>> {
 mod tests {
     use super::*;
     use document::entities::acis::types::SatToken;
+
+    /// `MIRROR` leaves the body as it is and places it by a reflection.
+    #[test]
+    fn a_body_placed_by_a_reflection_keeps_its_shape() {
+        use crate::model::{self, make_box, make_cone, make_cylinder, make_sphere, make_torus};
+        use solidcore_ops::boolean::BooleanOp;
+        let bodies = [
+            ("torus", make_torus([0.0; 3], 20.0, 5.0).unwrap()),
+            ("cone", make_cone([0.0; 3], 10.0, 0.0, 20.0).unwrap()),
+            ("frustum", make_cone([0.0; 3], 10.0, 4.0, 20.0).unwrap()),
+            ("sphere", make_sphere([0.0; 3], 10.0).unwrap()),
+            ("cylinder", make_cylinder([0.0, 0.0, -10.0], 9.0, 20.0).unwrap()),
+        ];
+        let tools = [
+            ("box", make_box([1.0, -60.0, -30.0], [60.0, 120.0, 60.0]).unwrap()),
+            ("cylinder", make_cylinder([0.0, 0.0, -30.0], 5.0, 60.0).unwrap()),
+            ("beside", make_cylinder([3.0, 1.0, -30.0], 6.0, 60.0).unwrap()),
+        ];
+        let mirrors = [
+            [[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]],
+            [[-0.6, 0.8, 0.0], [0.8, 0.6, 0.0], [0.0, 0.0, 1.0]],
+        ];
+        let mut wrong = Vec::new();
+        for (name, body) in &bodies {
+            for (tool_name, tool) in &tools {
+                for op in [BooleanOp::Intersect, BooleanOp::Subtract] {
+                    let Ok(Some(part)) = model::boolean(body, tool, op) else { continue };
+                    for rows in mirrors {
+                        let mut sat = SatDocument::new();
+                        crate::acis::append(&part, &mut sat).unwrap();
+                        let mut tokens = vec![SatToken::Pointer(SatPointer::new(-1))];
+                        tokens.extend(rows.iter().flatten().chain(&[7.0, 3.0, 1.0, 1.0]).map(|v| SatToken::Float(*v)));
+                        let transform = sat.add_record(SatRecord {
+                            index: -1,
+                            entity_type: "transform".into(),
+                            sub_type: None,
+                            attribute: SatPointer::new(-1),
+                            subtype_id: -1,
+                            tokens,
+                            raw_text: None,
+                        });
+                        let at = sat.records_of_type("body")[0].index as usize;
+                        *sat.record_mut(at).unwrap().tokens.last_mut().unwrap() = SatToken::Pointer(SatPointer::new(transform));
+                        let (read, _) = lift(&sat);
+                        let want = model::volume(&part).unwrap();
+                        let (low, high) = model::bounds(&part).unwrap();
+                        let middle = |a: [f64; 3], b: [f64; 3]| [0, 1, 2].map(|k| (a[k] + b[k]) / 2.0);
+                        let moved = [0, 1, 2].map(|k| {
+                            let m = middle(low, high);
+                            m[0] * rows[0][k] + m[1] * rows[1][k] + m[2] * rows[2][k] + [7.0, 3.0, 1.0][k]
+                        });
+                        let square = rows[0][1] == 0.0;
+                        let good = read.first().is_some_and(|lifted| {
+                            let same = model::volume(&lifted.brep).is_ok_and(|v| (v - want).abs() < 1e-4 * want);
+                            let (low, high) = model::bounds(&lifted.brep).unwrap();
+                            let centre = middle(low, high);
+                            same && (!square || (0..3).all(|k| (centre[k] - moved[k]).abs() < 0.05))
+                        });
+                        if !good {
+                            let got = read.first().map(|lifted| (model::volume(&lifted.brep), model::bounds(&lifted.brep)));
+                            wrong.push(format!("{name} {op:?} {tool_name} {rows:?}: {want} became {got:?}"));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
 
     #[test]
     fn cyclic_lump_shell_and_loop_pointers_terminate_with_broken_records() {

@@ -119,16 +119,16 @@ impl Scene {
             return;
         }
 
-        let mut min = glam::Vec3::new(limit_min.x as f32, limit_min.y as f32, 0.0);
-        let mut max = glam::Vec3::new(limit_max.x as f32, limit_max.y as f32, 0.0);
+        let mut min = glam::DVec3::new(limit_min.x, limit_min.y, 0.0);
+        let mut max = glam::DVec3::new(limit_max.x, limit_max.y, 0.0);
         let block = if self.session.current_layout == "Model" || self.session.active_viewport.is_some() {
             self.model_space_block_handle()
         } else {
             self.current_layout_block_handle()
         };
         if let Some((lo, hi)) = self.visible_block_bounds(block) {
-            min = min.min(lo.as_vec3());
-            max = max.max(hi.as_vec3());
+            min = min.min(lo);
+            max = max.max(hi);
         }
 
         // MSPACE owns a camera encoded on the active viewport entity.
@@ -141,7 +141,7 @@ impl Scene {
         let pixels = self.active_camera_pixels();
         self.view_state.camera
             .borrow_mut()
-            .fit_to_bounds_bordered_f32(min, max, aspect, pixels);
+            .fit_to_bounds_bordered(min, max, aspect, pixels);
         self.epochs.camera_generation += 1;
     }
 }

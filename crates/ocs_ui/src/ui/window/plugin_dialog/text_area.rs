@@ -68,6 +68,17 @@ impl TextAreas {
         }
     }
 
+    /// Takes over the editors of `before` with this set's areas, cursor and
+    /// all, and gives each its text in `text_values`.
+    pub fn take_over(&mut self, mut before: Self, text_values: &HashMap<String, String>) {
+        for (id, content) in &mut self.0 {
+            if let Some(kept) = before.0.remove(id) {
+                *content = kept;
+            }
+        }
+        self.sync(text_values);
+    }
+
     /// Applies the user's `action` to the area `id`; its new text when the
     /// action edited it.
     pub fn perform(&mut self, id: &str, action: text_editor::Action) -> Option<String> {

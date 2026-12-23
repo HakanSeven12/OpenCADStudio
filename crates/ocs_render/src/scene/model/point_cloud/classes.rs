@@ -1,0 +1,144 @@
+//! The class of every point of a cloud, found by POINTCLOUDCLASSIFY.
+//!
+//! The attached file is never changed. The classes a run finds are kept here,
+//! in memory, by the cloud's file and the file's modification time, for as
+//! long as the program is open: the same key the decoded points are cached
+//! by. A file that changes on disk drops its classes, because they no longer
+//! belong to its points. Writing them to a new file is a separate step the
+//! user asks for.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::SystemTime;
+
+/// One cloud's classes, with a number that changes on every new set, so a
+/// drawing that coloured the cloud by class colours it again.
+#[derive(Debug, Clone)]
+pub struct Classes {
+    /// The LAS class number of every point, in the order of the cloud's points.
+    pub values: Arc<Vec<u8>>,
+    /// Unique per set of classes.
+    pub generation: u64,
+}
+
+type Store = HashMap<PathBuf, (SystemTime, Classes)>;
+
+fn store() -> std::sync::MutexGuard<'static, Store> {
+    static STORE: OnceLock<Mutex<Store>> = OnceLock::new();
+    STORE
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn modified(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path).and_then(|m| m.modified()).ok()
+}
+
+/// Keep `values` as the classes of the cloud read from `path`. Refused (false)
+/// when the file cannot be found.
+pub fn set(path: &Path, values: Vec<u8>) -> bool {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let Some(stamp) = modified(path) else {
+        return false;
+    };
+    let classes = Classes {
+        values: Arc::new(values),
+        generation: NEXT.fetch_add(1, Ordering::Relaxed),
+    };
+    store().insert(path.to_path_buf(), (stamp, classes));
+    true
+}
+
+/// The classes kept for the cloud read from `path`, when there are some for
+/// the file as it is now and they hold one class per point (`points`).
+pub fn get(path: &Path, points: usize) -> Option<Classes> {
+    let stamp = modified(path)?;
+    let mut kept = store();
+    match kept.get(path) {
+        Some((at, classes)) if *at == stamp && classes.values.len() == points => {
+            Some(classes.clone())
+        }
+        Some(_) => {
+            kept.remove(path);
+            None
+        }
+        None => None,
+    }
+}
+
+/// Forget the classes of the cloud read from `path`.
+pub fn clear(path: &Path) {
+    store().remove(path);
+}
+
+/// The colour a class is shown in: the usual colours of the LAS classes, a
+/// grey for a class without its own colour.
+pub fn color(class: u8) -> [u8; 3] {
+    match class {
+        0 | 1 => [200, 200, 200],
+        2 => [150, 100, 50],
+        3 => [160, 220, 90],
+        4 => [70, 170, 50],
+        5 => [20, 100, 30],
+        6 => [230, 80, 40],
+        7 => [255, 0, 255],
+        9 => [40, 110, 230],
+        17 => [255, 200, 0],
+        18 => [140, 0, 140],
+        _ => [120, 120, 120],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn file(tag: &str) -> PathBuf {
+        let path = std::env::temp_dir().join(format!(
+            "ocs-pointcloud-classes-{tag}-{}.rcs",
+            std::process::id()
+        ));
+        std::fs::write(&path, b"points").unwrap();
+        path
+    }
+
+    #[test]
+    fn classes_are_kept_for_the_file_and_its_point_count() {
+        let path = file("kept");
+        assert!(set(&path, vec![2, 2, 5]));
+        let kept = get(&path, 3).expect("kept");
+        assert_eq!(*kept.values, vec![2, 2, 5]);
+        // Another number of points is another cloud: not these classes.
+        assert!(get(&path, 4).is_none());
+        clear(&path);
+        assert!(get(&path, 3).is_none());
+        std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn a_new_set_has_a_new_generation() {
+        let path = file("generation");
+        set(&path, vec![1]);
+        let first = get(&path, 1).unwrap().generation;
+        set(&path, vec![2]);
+        let second = get(&path, 1).unwrap();
+        assert_ne!(first, second.generation);
+        assert_eq!(*second.values, vec![2]);
+        std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn a_file_that_is_not_there_keeps_nothing() {
+        assert!(!set(Path::new("Z:/no/such/cloud.rcs"), vec![2]));
+    }
+
+    #[test]
+    fn ground_and_vegetation_have_their_own_colours() {
+        assert_ne!(color(2), color(5));
+        assert_ne!(color(2), color(1));
+        assert_eq!(color(42), color(43));
+    }
+}

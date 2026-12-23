@@ -546,7 +546,7 @@ impl OpenCADStudio {
         match msg {
             PageSetupImportMsg::Pick => Task::perform(
                 async {
-                    let handle = rfd::AsyncFileDialog::new()
+                    let handle = crate::sys::FileDialog::new()
                         .set_title(crate::t!("Select Drawing to Import Page Setups From").as_ref())
                         .add_filter(
                             crate::t!("Drawings and templates").as_ref(),
@@ -595,7 +595,7 @@ impl OpenCADStudio {
                 let Some(draft) = self.plot_ui.plot_dialog.import_draft.take() else {
                     return Task::none();
                 };
-                let chosen: Vec<(String, document::objects::PlotSettings)> = draft
+                let chosen: Vec<(String, crate::scene::StoredPageSetup)> = draft
                     .selected()
                     .map(|(name, ps)| (name.to_string(), ps.clone()))
                     .collect();
@@ -630,7 +630,7 @@ impl OpenCADStudio {
     /// as one undoable step. Returns the names imported.
     pub(super) fn import_page_setups(
         &mut self,
-        setups: Vec<(String, document::objects::PlotSettings)>,
+        setups: Vec<(String, crate::scene::StoredPageSetup)>,
     ) -> Vec<String> {
         if setups.is_empty() {
             return Vec::new();
@@ -686,7 +686,7 @@ impl OpenCADStudio {
                 return Task::none();
             }
         };
-        let chosen: Vec<(String, document::objects::PlotSettings)> = if names == "*" {
+        let chosen: Vec<(String, crate::scene::StoredPageSetup)> = if names == "*" {
             available
         } else {
             let wanted: Vec<&str> = names.split(',').map(str::trim).collect();
@@ -739,7 +739,7 @@ mod page_setup_import_tests {
 
     /// The fixture's page setups as the chooser would hold them, read
     /// through the same document reader the command uses.
-    fn fixture_setups() -> Vec<(String, document::objects::PlotSettings)> {
+    fn fixture_setups() -> Vec<(String, crate::scene::StoredPageSetup)> {
         let document = crate::io::load_file(std::path::Path::new(FIXTURE)).unwrap();
         crate::scene::document_page_setups(&document)
     }
@@ -831,7 +831,13 @@ mod page_setup_import_tests {
         let _ = app.on_plot_dialog_open();
         let setups = ["A", "B", "C"]
             .into_iter()
-            .map(|name| (name.to_string(), ps.clone()))
+            .map(|name| {
+                let setup = crate::scene::StoredPageSetup {
+                    settings: ps.clone(),
+                    transparency: name == "C",
+                };
+                (name.to_string(), setup)
+            })
             .collect();
         let loaded = Ok(("other.dwg".to_string(), setups));
         let _ = app.on_plot_dlg(PlotDlgMsg::Import(I::Loaded(loaded)));
@@ -860,6 +866,11 @@ mod page_setup_import_tests {
             "Apply closes the chooser"
         );
         assert_eq!(app.tabs[i].scene.page_setup_names(), ["B", "C"]);
+        let plots_transparency = |name| {
+            let setup = app.tabs[i].scene.page_setup_get(name).unwrap();
+            crate::scene::plot_transparency(&app.tabs[i].scene.session.document, setup.handle)
+        };
+        assert!(!plots_transparency("B") && plots_transparency("C"));
         assert_eq!(app.plot_ui.plot_dialog.selected_setup, "B");
         assert!(app.plot_ui.plot_dialog.page_setups.iter().any(|name| name == "C"));
         // A failed read shows its reason in the chooser; Cancel closes it.

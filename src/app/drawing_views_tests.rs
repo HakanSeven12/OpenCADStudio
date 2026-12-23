@@ -205,7 +205,7 @@ fn front_view_of_the_block_shows_its_outline_and_the_hole_hidden() {
         0.1,
     );
     spec.hidden = true;
-    let geometry = view_geometry(&[body], &spec).unwrap();
+    let geometry = view_geometry(&[body], &spec, &|| false).unwrap();
     let visible = lines_of(&geometry.visible);
     // The outline: 60 x 30 around the insertion point at 1:10.
     assert!(
@@ -258,7 +258,7 @@ fn hidden_lines_are_left_out_when_the_view_shows_only_visible_lines() {
         0.1,
     );
     spec.hidden = false;
-    let geometry = view_geometry(&[body], &spec).unwrap();
+    let geometry = view_geometry(&[body], &spec, &|| false).unwrap();
     assert!(geometry.hidden.is_empty());
     assert!(!geometry.visible.is_empty());
 }
@@ -272,7 +272,7 @@ fn top_view_shows_the_hole_as_a_circle() {
         DVec3::new(300.0, 200.0, 150.0),
         0.1,
     );
-    let geometry = view_geometry(&[body], &spec).unwrap();
+    let geometry = view_geometry(&[body], &spec, &|| false).unwrap();
     // The hole's top edge: a circle (or arcs of one) of radius 10 round the insertion point.
     let round: Vec<_> = geometry
         .visible
@@ -330,7 +330,7 @@ fn full_section_through_the_hole_hatches_the_two_cut_faces() {
     assert!(close(spec.frame.d, DVec3::Y), "{:?}", spec.frame);
     assert!(close(spec.frame.x, DVec3::X) && close(spec.frame.y, DVec3::Z));
     assert!((spec.cut_origin.y - 200.0).abs() < 1e-9);
-    let geometry = view_geometry(&[body], &spec).unwrap();
+    let geometry = view_geometry(&[body], &spec, &|| false).unwrap();
     let Some(EntityType::Hatch(hatch)) = &geometry.hatch else {
         panic!("no hatch");
     };
@@ -381,7 +381,7 @@ fn section_of_a_round_bar_hatches_a_disc() {
         "A".into(),
     )
     .unwrap();
-    let geometry = view_geometry(&[bar], &spec).unwrap();
+    let geometry = view_geometry(&[bar], &spec, &|| false).unwrap();
     let Some(EntityType::Hatch(hatch)) = &geometry.hatch else {
         panic!("no hatch");
     };
@@ -459,6 +459,8 @@ fn the_cut_line_arrows_point_the_way_the_section_looks() {
 
 fn app_with_block() -> (OpenCADStudio, Handle) {
     let mut app = OpenCADStudio::new_for_test();
+    // The views are drawn before a command returns, as for a script.
+    app.lifecycle.headless = true;
     app.automation_op(r#"{"op":"new"}"#);
     let i = app.active_tab;
     let body = block_with_hole();
@@ -761,8 +763,8 @@ fn a_section_leaves_out_a_solid_on_the_removed_side() {
     );
     spec.hidden = false;
     spec.cut_origin = DVec3::new(400.0, 0.0, 0.0);
-    let alone = view_geometry(std::slice::from_ref(&block), &spec).unwrap();
-    let both = view_geometry(&[block.clone(), cylinder.clone()], &spec).unwrap();
+    let alone = view_geometry(std::slice::from_ref(&block), &spec, &|| false).unwrap();
+    let both = view_geometry(&[block.clone(), cylinder.clone()], &spec, &|| false).unwrap();
     assert_eq!(
         lines_of(&both.visible).len(),
         lines_of(&alone.visible).len()
@@ -770,7 +772,7 @@ fn a_section_leaves_out_a_solid_on_the_removed_side() {
     assert_eq!(both.extents, alone.extents);
     // Seen the other way it stands beyond the cut and shows above the block.
     spec.frame = Orientation::Left.frame();
-    let beyond = view_geometry(&[block, cylinder], &spec).unwrap();
+    let beyond = view_geometry(&[block, cylinder], &spec, &|| false).unwrap();
     assert!((beyond.extents.unwrap().1.y - 450.0).abs() < 1e-6);
 }
 
@@ -790,6 +792,8 @@ fn viewbase_in_model_space_switches_to_the_first_layout() {
 #[test]
 fn solids_inside_blocks_are_drawn_where_the_reference_puts_them() {
     let mut app = OpenCADStudio::new_for_test();
+    // The views are drawn before a command returns, as for a script.
+    app.lifecycle.headless = true;
     app.automation_op(r#"{"op":"new"}"#);
     let i = app.active_tab;
     let cube = ocs_solid::model::make_box([0.0; 3], [100.0, 100.0, 100.0]).unwrap();
@@ -824,6 +828,7 @@ fn a_seen_circle_is_one_circle_and_isometric_holes_are_ellipses() {
     let top = view_geometry(
         &[body.clone()],
         &ViewSpec::new(ViewKind::Projected, Orientation::Top.frame(), anchor, 0.1),
+        &|| false,
     )
     .unwrap();
     let circles = top
@@ -844,7 +849,7 @@ fn a_seen_circle_is_one_circle_and_isometric_holes_are_ellipses() {
         0.1,
     );
     iso.hidden = false;
-    let iso = view_geometry(&[body], &iso).unwrap();
+    let iso = view_geometry(&[body], &iso, &|| false).unwrap();
     let ellipses = iso
         .visible
         .iter()
@@ -878,6 +883,7 @@ fn views_survive_a_dwg_round_trip_and_still_update() {
     let saved = app.automation_op(&format!(r#"{{"op":"save","path":"{p}"}}"#));
     assert_eq!(saved["ok"], true, "{saved}");
     let mut reopened = OpenCADStudio::new_for_test();
+    reopened.lifecycle.headless = true;
     let opened = reopened.automation_op(&format!(r#"{{"op":"open","path":"{p}"}}"#));
     assert_eq!(opened["ok"], true, "{opened}");
     let i = reopened.active_tab;
@@ -1322,7 +1328,7 @@ fn corner_detail() -> ViewSpec {
 #[test]
 fn a_detail_shows_only_what_lies_inside_its_circle() {
     let spec = corner_detail();
-    let geometry = view_geometry(&[block_with_hole()], &spec).unwrap();
+    let geometry = view_geometry(&[block_with_hole()], &spec, &|| false).unwrap();
     assert!(!geometry.visible.is_empty());
     // The two edges at the corner, 25 long on paper (50 mm at 1:2) from the circle's centre.
     let lines = lines_of(&geometry.visible);
@@ -1484,4 +1490,313 @@ fn viewdetail_takes_a_typed_radius_and_scale() {
         })
         .sum();
     assert!((round - std::f64::consts::TAU).abs() < 1e-6, "{round}");
+}
+
+// ---- views worked out in the background --------------------------------------------------------
+
+/// [`app_with_block`] with someone at the window, on its layout.
+fn app_at_the_window() -> (OpenCADStudio, usize, Handle) {
+    let (mut app, solid) = app_with_block();
+    app.lifecycle.headless = false;
+    app.control.automation_seen = false;
+    let _ = app.on_layout_switch("Layout1".into());
+    let i = app.active_tab;
+    assert!(app.in_paper_space(i));
+    (app, i, solid)
+}
+
+/// Let the jobs run and the window take their views, as its wake-ups do.
+fn let_the_jobs_end(app: &mut OpenCADStudio) {
+    let start = std::time::Instant::now();
+    while !app.file_jobs.drawing_views.is_empty() {
+        assert!(start.elapsed().as_secs() < 120, "the job never ended");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        let _ = app.update(Message::Background(
+            crate::ui::messages::BackgroundMsg::JobsPulse,
+        ));
+    }
+}
+
+fn command_name(app: &OpenCADStudio) -> Option<&'static str> {
+    app.tabs[app.active_tab]
+        .active_cmd
+        .as_ref()
+        .map(|command| command.name())
+}
+
+fn block_len(app: &OpenCADStudio, view: &PlacedView) -> usize {
+    app.tabs[app.active_tab]
+        .scene
+        .session
+        .document
+        .block_records
+        .get(&view.block)
+        .unwrap()
+        .entity_handles
+        .len()
+}
+
+#[test]
+fn a_view_is_worked_out_in_the_background_and_then_placed() {
+    // What the same view holds when it is drawn at once.
+    let (mut at_once, _) = app_with_block();
+    let _ = at_once.on_layout_switch("Layout1".into());
+    let _ = at_once.dispatch_command("VIEWBASE");
+    let _ = at_once.feed_command(StepInput::Point(DVec3::new(80.0, 140.0, 0.0)));
+    let expected = views(&at_once).remove(0);
+
+    let (mut app, i, _) = app_at_the_window();
+    let _ = app.dispatch_command("VIEWBASE");
+    let _ = app.feed_command(StepInput::Point(DVec3::new(80.0, 140.0, 0.0)));
+    // The click returned with nothing in the drawing yet; the command waits.
+    assert!(views(&app).is_empty());
+    assert_eq!(app.file_jobs.drawing_views.len(), 1);
+    assert_eq!(command_name(&app), Some("VIEWBASE"));
+    // A click or Enter while it waits changes nothing.
+    let _ = app.feed_command(StepInput::Point(DVec3::new(10.0, 10.0, 0.0)));
+    let _ = app.feed_command(StepInput::Enter);
+    assert_eq!(command_name(&app), Some("VIEWBASE"));
+
+    let_the_jobs_end(&mut app);
+    let placed = views(&app);
+    assert_eq!(placed.len(), 1);
+    assert_eq!(placed[0].spec.fingerprint, expected.spec.fingerprint);
+    assert_eq!(placed[0].at, expected.at);
+    assert_eq!(block_len(&app, &placed[0]), block_len(&at_once, &expected));
+    // It goes on to projected views, each worked out the same way.
+    assert_eq!(command_name(&app), Some("VIEWPROJ"));
+    let _ = app.feed_command(StepInput::Point(DVec3::new(200.0, 140.0, 0.0)));
+    assert_eq!(views(&app).len(), 1);
+    let_the_jobs_end(&mut app);
+    assert_eq!(views(&app).len(), 2);
+    assert_eq!(command_name(&app), Some("VIEWPROJ"));
+    let _ = app.apply_cmd_result(CmdResult::Cancel);
+    app.finish_pending_history(i);
+    // One undo step for each view.
+    let undo = || Message::History(crate::ui::messages::HistoryMsg::Undo);
+    let _ = app.update(undo());
+    assert_eq!(views(&app).len(), 1);
+    let _ = app.update(undo());
+    assert!(views(&app).is_empty());
+}
+
+#[test]
+fn a_section_and_its_cutting_line_come_in_together() {
+    let (mut app, _, _) = app_at_the_window();
+    let _ = app.dispatch_command("VIEWBASE");
+    let _ = app.feed_command(StepInput::Point(DVec3::new(80.0, 140.0, 0.0)));
+    let_the_jobs_end(&mut app);
+    let _ = app.apply_cmd_result(CmdResult::Cancel);
+    let parent = views(&app)[0].handle;
+    let _ = app.apply_cmd_result(hand_over(Request::Section {
+        parent,
+        a: DVec2::new(80.0, 100.0),
+        b: DVec2::new(80.0, 180.0),
+        at: DVec2::new(200.0, 140.0),
+    }));
+    assert_eq!(command_name(&app), Some("VIEWSECTION"));
+    assert_eq!(views(&app).len(), 1);
+    let_the_jobs_end(&mut app);
+    let kinds: Vec<ViewKind> = views(&app).iter().map(|v| v.spec.kind).collect();
+    assert!(kinds.contains(&ViewKind::Section) && kinds.contains(&ViewKind::Cut));
+    assert_eq!(kinds.len(), 3);
+    assert_eq!(command_name(&app), None);
+}
+
+#[test]
+fn a_view_is_cancelled_however_its_command_ends() {
+    // Esc, another command, UNDO.
+    for ending in ["ESC", "LINE", "U"] {
+        let (mut app, i, _) = app_at_the_window();
+        let _ = app.dispatch_command("VIEWBASE");
+        let _ = app.feed_command(StepInput::Point(DVec3::new(80.0, 140.0, 0.0)));
+        let cancelled = app.file_jobs.drawing_views[0].cancel_flag();
+        assert!(!cancelled.load(std::sync::atomic::Ordering::Relaxed));
+        let _ = match ending {
+            "ESC" => {
+                let result = app.tabs[i].active_cmd.as_mut().unwrap().on_escape();
+                app.apply_cmd_result(result)
+            }
+            command => app.dispatch_command(command),
+        };
+        assert!(
+            cancelled.load(std::sync::atomic::Ordering::Relaxed),
+            "{ending}"
+        );
+        let _ = app.pump_drawing_views();
+        assert!(app.file_jobs.drawing_views.is_empty(), "{ending}");
+        assert!(views(&app).is_empty(), "{ending}");
+    }
+}
+
+#[test]
+fn a_view_whose_drawing_was_replaced_is_cancelled() {
+    let (mut app, i, _) = app_at_the_window();
+    let _ = app.dispatch_command("VIEWBASE");
+    let _ = app.feed_command(StepInput::Point(DVec3::new(80.0, 140.0, 0.0)));
+    let cancelled = app.file_jobs.drawing_views[0].cancel_flag();
+    app.tabs[i].document_generation += 1;
+    let _ = app.pump_drawing_views();
+    assert!(app.file_jobs.drawing_views.is_empty());
+    assert!(cancelled.load(std::sync::atomic::Ordering::Relaxed));
+    assert!(views(&app).is_empty());
+}
+
+#[test]
+fn a_line_that_answers_its_own_prompts_gets_its_view_at_once() {
+    let (mut app, _, _) = app_at_the_window();
+    let _ = app.run_command_line("VIEWBASE S 1:10 80,140");
+    assert!(app.file_jobs.drawing_views.is_empty());
+    assert_eq!(views(&app).len(), 1);
+    assert_eq!(app.fed_lines, 0);
+}
+
+/// Makes the solid of `app` a box `height` high, in model space.
+fn change_the_model(app: &mut OpenCADStudio, i: usize, solid: Handle, height: f64) {
+    let body = ocs_solid::model::make_box([0.0; 3], [600.0, 400.0, height]).unwrap();
+    let mut entity = crate::app::model_ops::entity_with_boolean_body(
+        EntityType::Solid3D(document::entities::Solid3D::new()),
+        &body,
+    )
+    .unwrap();
+    entity.common_mut().handle = solid;
+    entity.common_mut().owner_handle = app.tabs[i].scene.model_space_block_handle();
+    app.push_undo_snapshot(i, "EDIT");
+    app.tabs[i].scene.update_entity(entity);
+    app.tabs[i].scene.models.solid_models.insert(solid, body);
+    app.finish_pending_history(i);
+}
+
+#[test]
+fn opening_a_layout_brings_its_views_up_to_date_in_the_background() {
+    let (mut app, i, solid) = app_at_the_window();
+    let _ = app.dispatch_command("VIEWBASE");
+    let _ = app.feed_command(StepInput::Point(DVec3::new(80.0, 140.0, 0.0)));
+    let_the_jobs_end(&mut app);
+    let _ = app.apply_cmd_result(CmdResult::Cancel);
+    let before = views(&app)[0].spec.fingerprint;
+    let _ = app.on_layout_switch("Model".into());
+    change_the_model(&mut app, i, solid, 500.0);
+
+    let _ = app.on_layout_switch("Layout1".into());
+    assert_eq!(app.file_jobs.drawing_views.len(), 1);
+    assert_eq!(views(&app)[0].spec.fingerprint, before);
+    // Opened again with the model as it is, the same update goes on.
+    let running = app.file_jobs.drawing_views[0].cancel_flag();
+    let _ = app.on_layout_switch("Model".into());
+    let _ = app.on_layout_switch("Layout1".into());
+    assert_eq!(app.file_jobs.drawing_views.len(), 1);
+    assert!(!running.load(std::sync::atomic::Ordering::Relaxed));
+    // The drawing does not change under a command.
+    let _ = app.dispatch_command("LINE");
+    for _ in 0..200 {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        let _ = app.pump_drawing_views();
+    }
+    assert_eq!(app.file_jobs.drawing_views.len(), 1);
+    assert_eq!(views(&app)[0].spec.fingerprint, before);
+    let _ = app.apply_cmd_result(CmdResult::Cancel);
+    let_the_jobs_end(&mut app);
+    let after = views(&app)[0].spec.fingerprint;
+    assert_ne!(after, before);
+    assert_eq!(after, fingerprint(&app.model_solids(i, &[])));
+    // Nothing is left to do when the layout opens next.
+    let _ = app.on_layout_switch("Model".into());
+    let _ = app.on_layout_switch("Layout1".into());
+    assert!(app.file_jobs.drawing_views.is_empty());
+}
+
+#[test]
+fn a_model_edited_during_an_update_is_compared_again() {
+    let (mut app, i, solid) = app_at_the_window();
+    let _ = app.dispatch_command("VIEWBASE");
+    let _ = app.feed_command(StepInput::Point(DVec3::new(80.0, 140.0, 0.0)));
+    let_the_jobs_end(&mut app);
+    let _ = app.apply_cmd_result(CmdResult::Cancel);
+    let _ = app.on_layout_switch("Model".into());
+    change_the_model(&mut app, i, solid, 500.0);
+    let _ = app.on_layout_switch("Layout1".into());
+    // The model changes while the views of the old one are being drawn.
+    let _ = app.on_layout_switch("Model".into());
+    change_the_model(&mut app, i, solid, 700.0);
+    let_the_jobs_end(&mut app);
+    let now = fingerprint(&app.model_solids(i, &[]));
+    assert_ne!(views(&app)[0].spec.fingerprint, now);
+    let _ = app.on_layout_switch("Layout1".into());
+    let_the_jobs_end(&mut app);
+    assert_eq!(views(&app)[0].spec.fingerprint, now);
+}
+
+#[test]
+fn an_update_ends_when_its_views_are_undone() {
+    let (mut app, i, solid) = app_at_the_window();
+    // The model changes in a step of its own, before the view.
+    let _ = app.on_layout_switch("Model".into());
+    change_the_model(&mut app, i, solid, 500.0);
+    let _ = app.on_layout_switch("Layout1".into());
+    let _ = app.dispatch_command("VIEWBASE");
+    let _ = app.feed_command(StepInput::Point(DVec3::new(80.0, 140.0, 0.0)));
+    let_the_jobs_end(&mut app);
+    let _ = app.apply_cmd_result(CmdResult::Cancel);
+    app.finish_pending_history(i);
+    app.tabs[i].drawing_views_seen = None;
+    let _ = app.on_layout_switch("Layout1".into());
+    let running = app.file_jobs.drawing_views[0].cancel_flag();
+    let _ = app.update(Message::History(crate::ui::messages::HistoryMsg::Undo));
+    assert!(views(&app).is_empty());
+    let _ = app.pump_drawing_views();
+    assert!(running.load(std::sync::atomic::Ordering::Relaxed));
+    assert!(app.file_jobs.drawing_views.is_empty());
+    assert!(app.tabs[i].drawing_views_update.is_none());
+}
+
+#[test]
+fn a_newer_update_replaces_the_one_that_runs() {
+    let (mut app, i, solid) = app_at_the_window();
+    let _ = app.dispatch_command("VIEWBASE");
+    let _ = app.feed_command(StepInput::Point(DVec3::new(80.0, 140.0, 0.0)));
+    let_the_jobs_end(&mut app);
+    let _ = app.apply_cmd_result(CmdResult::Cancel);
+    let _ = app.on_layout_switch("Model".into());
+    change_the_model(&mut app, i, solid, 500.0);
+    let _ = app.on_layout_switch("Layout1".into());
+    let first = app.file_jobs.drawing_views[0].cancel_flag();
+    // The model changes again: the first update would draw a model that is gone.
+    let _ = app.on_layout_switch("Model".into());
+    change_the_model(&mut app, i, solid, 700.0);
+    let _ = app.on_layout_switch("Layout1".into());
+    assert!(first.load(std::sync::atomic::Ordering::Relaxed));
+    // So does VIEWUPDATE, which draws every view.
+    let second = app.file_jobs.drawing_views.last().unwrap().cancel_flag();
+    let _ = app.dispatch_command("VIEWUPDATE");
+    assert!(second.load(std::sync::atomic::Ordering::Relaxed));
+    assert_eq!(command_name(&app), Some("VIEWUPDATE"));
+    let_the_jobs_end(&mut app);
+    assert_eq!(command_name(&app), None);
+    assert_eq!(
+        views(&app)[0].spec.fingerprint,
+        fingerprint(&app.model_solids(i, &[]))
+    );
+}
+
+#[test]
+fn a_plot_waits_for_the_views_being_brought_up_to_date() {
+    let (mut app, i, solid) = app_at_the_window();
+    let _ = app.dispatch_command("VIEWBASE");
+    let _ = app.feed_command(StepInput::Point(DVec3::new(80.0, 140.0, 0.0)));
+    let_the_jobs_end(&mut app);
+    let _ = app.apply_cmd_result(CmdResult::Cancel);
+    let _ = app.on_layout_switch("Model".into());
+    change_the_model(&mut app, i, solid, 500.0);
+    let _ = app.on_layout_switch("Layout1".into());
+    app.finish_drawing_views_before("ZOOM E");
+    assert!(app.tabs[i].drawing_views_update.is_some());
+    app.finish_drawing_views_before("-PLOT");
+    assert!(app.tabs[i].drawing_views_update.is_none());
+    assert_eq!(
+        views(&app)[0].spec.fingerprint,
+        fingerprint(&app.model_solids(i, &[]))
+    );
+    let _ = app.pump_drawing_views();
+    assert!(app.file_jobs.drawing_views.is_empty());
 }

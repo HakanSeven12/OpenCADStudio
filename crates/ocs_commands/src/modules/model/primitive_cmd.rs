@@ -510,7 +510,9 @@ impl PrimitiveCommand {
             cone_frame: None,
             cone_base_x_radius: remembered.base_x_radius,
             cone_base_y_radius: remembered.base_y_radius,
-            cone_top_radius: remembered.top_radius,
+            // Pointed until Top radius is chosen: the remembered radius is only
+            // the default that option offers.
+            cone_top_radius: 0.0,
             cone_defaults: remembered,
             pyramid_step: PyramidStep::BaseCenter,
             pyramid_frame: None,
@@ -521,11 +523,7 @@ impl PrimitiveCommand {
                 pyramid_remembered.kind,
                 pyramid_remembered.sides,
             ),
-            pyramid_top_radius: pyramid_display_to_circumradius(
-                pyramid_remembered.displayed_top_radius,
-                pyramid_remembered.kind,
-                pyramid_remembered.sides,
-            ),
+            pyramid_top_radius: 0.0,
             pyramid_sides: pyramid_remembered.sides,
             pyramid_type: pyramid_remembered.kind,
             pyramid_defaults: pyramid_remembered,
@@ -1705,9 +1703,9 @@ impl PrimitiveCommand {
                     crate::entities::entry::EntryKind::Count,
                 )
                 .ok()
-                .filter(|sides| *sides >= 0.0)? as usize;
+                .map(|sides| sides.max(0.0) as usize)?;
                 if !(3..=32).contains(&sides) {
-                    return None;
+                    return crate::command::refuse_count(3, 32);
                 }
                 let displayed_top = pyramid_circumradius_to_display(
                     self.pyramid_top_radius,
@@ -2170,6 +2168,207 @@ impl PrimitiveCommand {
             None => CmdResult::Cancel,
         }
     }
+
+    /// Whether the step reads a typed number as a size of the solid.
+    fn takes_size(&self) -> bool {
+        match self.shape {
+            Shape::Sphere => matches!(
+                self.sphere_step,
+                SphereStep::Radius(_) | SphereStep::Diameter(_) | SphereStep::TtrRadius { .. }
+            ),
+            Shape::Torus => matches!(
+                self.torus_step,
+                TorusStep::Radius(_)
+                    | TorusStep::Diameter(_)
+                    | TorusStep::TtrRadius { .. }
+                    | TorusStep::TubeRadius { .. }
+                    | TorusStep::TubeDiameter { .. }
+            ),
+            Shape::Cone => matches!(
+                self.cone_step,
+                ConeStep::BaseRadius
+                    | ConeStep::BaseDiameter
+                    | ConeStep::EllipseCenterFirstAxis(_)
+                    | ConeStep::TtrRadius { .. }
+                    | ConeStep::TopRadius
+                    | ConeStep::Height
+                    | ConeStep::HeightAfterTopRadius
+            ),
+            Shape::Pyramid => matches!(
+                self.pyramid_step,
+                PyramidStep::BaseRadius
+                    | PyramidStep::TopRadius
+                    | PyramidStep::Height
+                    | PyramidStep::HeightAfterTopRadius
+            ),
+            shape if shape.rectangular() => matches!(
+                self.box_step,
+                BoxStep::CubeSize | BoxStep::Length | BoxStep::Width | BoxStep::Height
+            ),
+            _ => !self.pts.is_empty(),
+        }
+    }
+
+    fn typed_answer(&mut self, raw: &str) -> Option<CmdResult> {
+        if self.shape == Shape::Sphere {
+            let token = raw.trim();
+            let upper = token.to_uppercase();
+            return match self.sphere_step {
+                SphereStep::Center if upper == "3P" => {
+                    self.sphere_step = SphereStep::ThreePointFirst;
+                    Some(CmdResult::NeedPoint)
+                }
+                SphereStep::Center if upper == "2P" => {
+                    self.sphere_step = SphereStep::TwoPointFirst;
+                    Some(CmdResult::NeedPoint)
+                }
+                SphereStep::Center if matches!(upper.as_str(), "T" | "TTR") => {
+                    self.sphere_step = SphereStep::TtrFirst;
+                    Some(CmdResult::NeedPoint)
+                }
+                SphereStep::Radius(_) if matches!(upper.as_str(), "D" | "DIAMETER") => {
+                    let SphereStep::Radius(center) = self.sphere_step else {
+                        unreachable!();
+                    };
+                    self.sphere_step = SphereStep::Diameter(center);
+                    Some(CmdResult::NeedPoint)
+                }
+                SphereStep::Radius(center) => {
+                    let radius = crate::entities::common::parse_typed_length(token)?;
+                    Some(self.commit_sphere(center, radius))
+                }
+                SphereStep::Diameter(center) => {
+                    let diameter = crate::entities::common::parse_typed_length(token)?;
+                    Some(self.commit_sphere(center, diameter * 0.5))
+                }
+                SphereStep::TtrRadius { .. } => {
+                    let radius = crate::entities::common::parse_typed_length(token)?;
+                    Some(self.sphere_ttr_result(radius))
+                }
+                _ => None,
+            };
+        }
+        if self.shape == Shape::Torus {
+            let token = raw.trim();
+            let upper = token.to_uppercase();
+            return match self.torus_step {
+                TorusStep::Center if upper == "3P" => {
+                    self.torus_step = TorusStep::ThreePointFirst;
+                    Some(CmdResult::NeedPoint)
+                }
+                TorusStep::Center if upper == "2P" => {
+                    self.torus_step = TorusStep::TwoPointFirst;
+                    Some(CmdResult::NeedPoint)
+                }
+                TorusStep::Center if matches!(upper.as_str(), "T" | "TTR") => {
+                    self.torus_step = TorusStep::TtrFirst;
+                    Some(CmdResult::NeedPoint)
+                }
+                TorusStep::Radius(center) if matches!(upper.as_str(), "D" | "DIAMETER") => {
+                    self.torus_step = TorusStep::Diameter(center);
+                    Some(CmdResult::NeedPoint)
+                }
+                TorusStep::Radius(center) => {
+                    let radius = crate::entities::common::parse_typed_length(token)?;
+                    Some(self.set_torus_major_radius(center, radius))
+                }
+                TorusStep::Diameter(center) => {
+                    let diameter = crate::entities::common::parse_typed_length(token)?;
+                    Some(self.set_torus_major_radius(center, diameter * 0.5))
+                }
+                TorusStep::TtrRadius { .. } => {
+                    let radius = crate::entities::common::parse_typed_length(token)?;
+                    Some(self.torus_ttr_result(radius))
+                }
+                TorusStep::TubeRadius {
+                    center,
+                    major_radius,
+                } if matches!(upper.as_str(), "2P" | "2POINT") => {
+                    self.torus_step = TorusStep::TubeTwoPointFirst {
+                        center,
+                        major_radius,
+                    };
+                    Some(CmdResult::NeedPoint)
+                }
+                TorusStep::TubeRadius {
+                    center,
+                    major_radius,
+                } if matches!(upper.as_str(), "D" | "DIAMETER") => {
+                    self.torus_step = TorusStep::TubeDiameter {
+                        center,
+                        major_radius,
+                    };
+                    Some(CmdResult::NeedPoint)
+                }
+                TorusStep::TubeRadius {
+                    center,
+                    major_radius,
+                } => {
+                    let radius = crate::entities::common::parse_typed_length(token)?;
+                    Some(self.commit_torus(center, major_radius, radius))
+                }
+                TorusStep::TubeDiameter {
+                    center,
+                    major_radius,
+                } => {
+                    let diameter = crate::entities::common::parse_typed_length(token)?;
+                    Some(self.commit_torus(center, major_radius, diameter * 0.5))
+                }
+                _ => None,
+            };
+        }
+        if self.shape == Shape::Cone {
+            return self.on_cone_text(raw);
+        }
+        if self.shape == Shape::Pyramid {
+            return self.on_pyramid_text(raw);
+        }
+        if self.shape.rectangular() {
+            let token = raw.trim();
+            let upper = token.to_uppercase();
+            return match self.box_step {
+                BoxStep::FirstCorner if matches!(upper.as_str(), "C" | "CENTER") => {
+                    self.box_centered = true;
+                    self.box_step = BoxStep::CenterPoint;
+                    Some(CmdResult::NeedPoint)
+                }
+                BoxStep::OppositeCorner if matches!(upper.as_str(), "C" | "CUBE") => {
+                    self.box_step = BoxStep::CubeSize;
+                    Some(CmdResult::NeedPoint)
+                }
+                BoxStep::OppositeCorner if matches!(upper.as_str(), "L" | "LENGTH") => {
+                    self.box_step = BoxStep::Length;
+                    Some(CmdResult::NeedPoint)
+                }
+                BoxStep::Height if matches!(upper.as_str(), "2P" | "2POINT") => {
+                    self.box_step = BoxStep::HeightFirstPoint;
+                    Some(CmdResult::NeedPoint)
+                }
+                BoxStep::CubeSize => crate::entities::common::parse_typed_length(token)
+                    .and_then(|value| self.set_box_cube(value, 0.0)),
+                BoxStep::Length => {
+                    let value = crate::entities::common::parse_typed_length(token)?;
+                    self.set_box_length(value, 0.0)
+                        .then_some(CmdResult::NeedPoint)
+                }
+                BoxStep::Width => {
+                    let value = crate::entities::common::parse_typed_length(token)?;
+                    self.set_box_width(value, value)
+                        .then_some(CmdResult::NeedPoint)
+                }
+                BoxStep::Height => {
+                    let value = crate::entities::common::parse_typed_length(token)?;
+                    (value.is_finite() && value.abs() >= 1e-6).then(|| self.commit(value))
+                }
+                _ => None,
+            };
+        }
+        if !self.height_step {
+            return None;
+        }
+        let h = crate::entities::common::parse_typed_length(raw).filter(|v| *v > 0.0)?;
+        Some(self.commit(h))
+    }
 }
 
 impl CadCommand for PrimitiveCommand {
@@ -2502,7 +2701,11 @@ impl CadCommand for PrimitiveCommand {
                     let height = local.z - self.pts[0].z;
                     if !self.set_box_corner_footprint(local) {
                         CmdResult::NeedPoint
-                    } else if self.shape == Shape::Wedge && height.abs() >= 1e-6 {
+                    } else if height.abs() >= 1e-6
+                        && (self.shape == Shape::Wedge || !self.box_centered)
+                    {
+                        // The other corner lies above or below the first one:
+                        // the two corners span the whole box.
                         self.commit(height)
                     } else {
                         CmdResult::NeedPoint
@@ -2785,164 +2988,19 @@ impl CadCommand for PrimitiveCommand {
     }
 
     fn on_text_input(&mut self, raw: &str) -> Option<CmdResult> {
-        if self.shape == Shape::Sphere {
-            let token = raw.trim();
-            let upper = token.to_uppercase();
-            return match self.sphere_step {
-                SphereStep::Center if upper == "3P" => {
-                    self.sphere_step = SphereStep::ThreePointFirst;
-                    Some(CmdResult::NeedPoint)
-                }
-                SphereStep::Center if upper == "2P" => {
-                    self.sphere_step = SphereStep::TwoPointFirst;
-                    Some(CmdResult::NeedPoint)
-                }
-                SphereStep::Center if matches!(upper.as_str(), "T" | "TTR") => {
-                    self.sphere_step = SphereStep::TtrFirst;
-                    Some(CmdResult::NeedPoint)
-                }
-                SphereStep::Radius(_) if matches!(upper.as_str(), "D" | "DIAMETER") => {
-                    let SphereStep::Radius(center) = self.sphere_step else {
-                        unreachable!();
-                    };
-                    self.sphere_step = SphereStep::Diameter(center);
-                    Some(CmdResult::NeedPoint)
-                }
-                SphereStep::Radius(center) => {
-                    let radius = crate::entities::common::parse_typed_length(token)?;
-                    Some(self.commit_sphere(center, radius))
-                }
-                SphereStep::Diameter(center) => {
-                    let diameter = crate::entities::common::parse_typed_length(token)?;
-                    Some(self.commit_sphere(center, diameter * 0.5))
-                }
-                SphereStep::TtrRadius { .. } => {
-                    let radius = crate::entities::common::parse_typed_length(token)?;
-                    Some(self.sphere_ttr_result(radius))
-                }
-                _ => None,
-            };
+        let takes_size = self.takes_size();
+        let prompt = self.prompt();
+        let answer = self.typed_answer(raw);
+        let unchanged = matches!(answer, None | Some(CmdResult::NeedPoint));
+        if takes_size
+            && unchanged
+            && self.prompt() == prompt
+            && crate::entities::common::parse_typed_length(raw.trim())
+                .is_some_and(|size| size < 1e-6)
+        {
+            return crate::command::refuse_value("Value must be positive and nonzero.");
         }
-        if self.shape == Shape::Torus {
-            let token = raw.trim();
-            let upper = token.to_uppercase();
-            return match self.torus_step {
-                TorusStep::Center if upper == "3P" => {
-                    self.torus_step = TorusStep::ThreePointFirst;
-                    Some(CmdResult::NeedPoint)
-                }
-                TorusStep::Center if upper == "2P" => {
-                    self.torus_step = TorusStep::TwoPointFirst;
-                    Some(CmdResult::NeedPoint)
-                }
-                TorusStep::Center if matches!(upper.as_str(), "T" | "TTR") => {
-                    self.torus_step = TorusStep::TtrFirst;
-                    Some(CmdResult::NeedPoint)
-                }
-                TorusStep::Radius(center) if matches!(upper.as_str(), "D" | "DIAMETER") => {
-                    self.torus_step = TorusStep::Diameter(center);
-                    Some(CmdResult::NeedPoint)
-                }
-                TorusStep::Radius(center) => {
-                    let radius = crate::entities::common::parse_typed_length(token)?;
-                    Some(self.set_torus_major_radius(center, radius))
-                }
-                TorusStep::Diameter(center) => {
-                    let diameter = crate::entities::common::parse_typed_length(token)?;
-                    Some(self.set_torus_major_radius(center, diameter * 0.5))
-                }
-                TorusStep::TtrRadius { .. } => {
-                    let radius = crate::entities::common::parse_typed_length(token)?;
-                    Some(self.torus_ttr_result(radius))
-                }
-                TorusStep::TubeRadius {
-                    center,
-                    major_radius,
-                } if matches!(upper.as_str(), "2P" | "2POINT") => {
-                    self.torus_step = TorusStep::TubeTwoPointFirst {
-                        center,
-                        major_radius,
-                    };
-                    Some(CmdResult::NeedPoint)
-                }
-                TorusStep::TubeRadius {
-                    center,
-                    major_radius,
-                } if matches!(upper.as_str(), "D" | "DIAMETER") => {
-                    self.torus_step = TorusStep::TubeDiameter {
-                        center,
-                        major_radius,
-                    };
-                    Some(CmdResult::NeedPoint)
-                }
-                TorusStep::TubeRadius {
-                    center,
-                    major_radius,
-                } => {
-                    let radius = crate::entities::common::parse_typed_length(token)?;
-                    Some(self.commit_torus(center, major_radius, radius))
-                }
-                TorusStep::TubeDiameter {
-                    center,
-                    major_radius,
-                } => {
-                    let diameter = crate::entities::common::parse_typed_length(token)?;
-                    Some(self.commit_torus(center, major_radius, diameter * 0.5))
-                }
-                _ => None,
-            };
-        }
-        if self.shape == Shape::Cone {
-            return self.on_cone_text(raw);
-        }
-        if self.shape == Shape::Pyramid {
-            return self.on_pyramid_text(raw);
-        }
-        if self.shape.rectangular() {
-            let token = raw.trim();
-            let upper = token.to_uppercase();
-            return match self.box_step {
-                BoxStep::FirstCorner if matches!(upper.as_str(), "C" | "CENTER") => {
-                    self.box_centered = true;
-                    self.box_step = BoxStep::CenterPoint;
-                    Some(CmdResult::NeedPoint)
-                }
-                BoxStep::OppositeCorner if matches!(upper.as_str(), "C" | "CUBE") => {
-                    self.box_step = BoxStep::CubeSize;
-                    Some(CmdResult::NeedPoint)
-                }
-                BoxStep::OppositeCorner if matches!(upper.as_str(), "L" | "LENGTH") => {
-                    self.box_step = BoxStep::Length;
-                    Some(CmdResult::NeedPoint)
-                }
-                BoxStep::Height if matches!(upper.as_str(), "2P" | "2POINT") => {
-                    self.box_step = BoxStep::HeightFirstPoint;
-                    Some(CmdResult::NeedPoint)
-                }
-                BoxStep::CubeSize => crate::entities::common::parse_typed_length(token)
-                    .and_then(|value| self.set_box_cube(value, 0.0)),
-                BoxStep::Length => {
-                    let value = crate::entities::common::parse_typed_length(token)?;
-                    self.set_box_length(value, 0.0)
-                        .then_some(CmdResult::NeedPoint)
-                }
-                BoxStep::Width => {
-                    let value = crate::entities::common::parse_typed_length(token)?;
-                    self.set_box_width(value, value)
-                        .then_some(CmdResult::NeedPoint)
-                }
-                BoxStep::Height => {
-                    let value = crate::entities::common::parse_typed_length(token)?;
-                    (value.is_finite() && value.abs() >= 1e-6).then(|| self.commit(value))
-                }
-                _ => None,
-            };
-        }
-        if !self.height_step {
-            return None;
-        }
-        let h = crate::entities::common::parse_typed_length(raw).filter(|v| *v > 0.0)?;
-        Some(self.commit(h))
+        answer
     }
 
     fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {

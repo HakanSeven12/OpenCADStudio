@@ -7866,8 +7866,16 @@ where
 
 pub(crate) fn shared_shader_module(
     device: &wgpu::Device,
-    descriptor: wgpu::ShaderModuleDescriptor<'_>,
+    mut descriptor: wgpu::ShaderModuleDescriptor<'_>,
 ) -> wgpu::ShaderModule {
+    // On OpenGL naga writes an invariant position that a fragment stage reads
+    // as `invariant gl_FragCoord;`, which older drivers (AMD's legacy one)
+    // refuse to compile. `@invariant` is there for Metal's fast math only.
+    if let wgpu::ShaderSource::Wgsl(source) = &descriptor.source {
+        if source.contains("@invariant") && device.adapter_info().backend == wgpu::Backend::Gl {
+            descriptor.source = wgpu::ShaderSource::Wgsl(source.replace("@invariant ", "").into());
+        }
+    }
     let key = match &descriptor.source {
         wgpu::ShaderSource::Wgsl(source) => (descriptor.label, source.clone()),
         _ => return device.create_shader_module(descriptor),

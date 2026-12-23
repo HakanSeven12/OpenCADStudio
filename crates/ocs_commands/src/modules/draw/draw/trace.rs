@@ -175,8 +175,10 @@ impl CadCommand for TraceCommand {
                     return Some(CmdResult::NeedPoint);
                 }
             }
-            // Unparsable / non-positive: re-prompt without changing state.
-            return Some(CmdResult::NeedPoint);
+            // Unparsable / non-positive: refused, the prompt stays.
+            return Some(CmdResult::ReportError(
+                crate::t!("Requires a positive number.").into_owned(),
+            ));
         }
         match t.to_uppercase().as_str() {
             "U" | "UNDO" => {

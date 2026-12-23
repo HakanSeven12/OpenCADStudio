@@ -1276,6 +1276,7 @@ mod tests {
     use crate::ipc::v4::client::V4Client;
     use crate::manifest::{ApiVersion, PluginManifest};
     use crate::ribbon::{CadModule, RibbonGroup};
+    use crate::test_lock::ENV_LOCK;
 
     static TEST_MANIFEST: PluginManifest = PluginManifest {
         id: "test.repl",
@@ -1872,6 +1873,9 @@ mod tests {
     }
 
     fn drain_boundary_pair_through_run_v4(api_version: u32) -> Vec<HostNotification> {
+        // The client reads its queue size from the environment for each
+        // notification, and another test sets it to 1.
+        let _env_guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let (host_stream, runner_stream) = connect_pair();
         let client = V4Client::from_stream_for_test(runner_stream);
         let interactive: InteractiveRegistry = Rc::new(RefCell::new(HashMap::new()));
@@ -2013,6 +2017,8 @@ mod tests {
     /// harness of the boundary pair, with the new variant in the second
     /// slot.
     fn drain_entity_activated_through_run_v4(api_version: u32) -> Vec<HostNotification> {
+        // As in `drain_boundary_pair_through_run_v4`: two notifications queue.
+        let _env_guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let (host_stream, runner_stream) = connect_pair();
         let client = V4Client::from_stream_for_test(runner_stream);
         let interactive: InteractiveRegistry = Rc::new(RefCell::new(HashMap::new()));

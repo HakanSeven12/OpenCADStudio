@@ -75,7 +75,7 @@ fn to_render(leader: &Leader) -> RenderEntity {
         let len = (dx * dx + dy * dy).sqrt().max(1e-9);
         let (dx, dy) = (dx / len, dy / len);
         // Arrowhead sized to the text height, matching the MLEADER arrowhead.
-        let sz = (leader.text_height).max(1.0);
+        let sz = leader.text_height;
         let a = std::f64::consts::PI / 6.0;
         let (s, c) = a.sin_cos();
         let tip_f = p3(tip);

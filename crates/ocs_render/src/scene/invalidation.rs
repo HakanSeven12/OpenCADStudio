@@ -510,15 +510,24 @@ impl Scene {
         changes
     }
 
-    /// Check changed entities and scan the document only when the hint is unknown.
-    pub fn associative_centers_possible(&self, changes: &[(Handle, ChangeKind)]) -> bool {
-        if changes.iter().any(|(handle, _)| {
+    /// Whether a changed entity carries a centre association; the hint then
+    /// says so from here on.
+    fn note_center_carriers(&self, changes: &[(Handle, ChangeKind)]) -> bool {
+        let any = changes.iter().any(|(handle, _)| {
             self.session.document.get_entity(*handle).is_some_and(|entity| {
                 crate::scene::centerline::entity_has_center_association(entity)
                     || crate::entities::centermark::entity_has_center_association(entity)
             })
-        }) {
+        });
+        if any {
             self.content_hints.has_associative_centers.set(Some(true));
+        }
+        any
+    }
+
+    /// Check changed entities and scan the document only when the hint is unknown.
+    pub fn associative_centers_possible(&self, changes: &[(Handle, ChangeKind)]) -> bool {
+        if self.note_center_carriers(changes) {
             return true;
         }
         if let Some(known) = self.content_hints.has_associative_centers.get() {
@@ -754,6 +763,16 @@ impl Scene {
     /// text changed. Returns the number of hosts whose text changed and the
     /// number of fields the hosts hold.
     pub fn update_fields(&mut self, event: i32, hosts: Option<&[Handle]>) -> (usize, usize) {
+        // A regeneration also reads each reference's visibility state into
+        // the attribute fields that show it (#4965).
+        if event & 16 != 0 {
+            let shown = crate::scene::block_actions::instance::refresh_all_visibility_fields(
+                &mut self.session.document,
+            );
+            if !shown.is_empty() {
+                self.bump_text_hosts(&shown);
+            }
+        }
         let (changed, found) =
             crate::entities::field::update_fields(&mut self.session.document, event, hosts);
         if !changed.is_empty() {
@@ -1239,6 +1258,9 @@ impl Scene {
         {
             self.memos.associative_centerline_source_cache.borrow_mut().take();
             self.caches.associative_centermark_source_cache.borrow_mut().take();
+            // A paste that brings block definitions re-resolves nothing below,
+            // and a carrier in it still ends a known "no centre objects".
+            self.note_center_carriers(changes);
         }
         let bump_started = crate::perf::enabled().then(iced::time::Instant::now);
         let bump_mark = |stage: &str| {
@@ -1293,10 +1315,27 @@ impl Scene {
                     }
                     // A fresh picture adds block records and entities outside
                     // the table's entity delta; undo needs the full snapshot.
-                    if name.is_empty() || shared {
+                    let fresh = name.is_empty() || shared;
+                    if fresh {
                         self.session.poison_undo_recording();
                     }
+                    // The document makes and removes the lines and texts of
+                    // the picture itself. The open recording has to know them,
+                    // or undo takes the block away and leaves its members in
+                    // the drawing without an owner.
+                    let members = self
+                        .session
+                        .undo_recording
+                        .as_ref()
+                        .is_some_and(|recording| fresh || recording.structure_kept)
+                        .then(|| self.session.document.begin_entity_change_recording());
                     rebuilt |= self.session.document.refresh_table_block(*handle);
+                    if let Some(members) = members {
+                        self.session.document.end_entity_change_recording();
+                        for (member, before) in members.take_before_images() {
+                            self.session.record_undo_before(member, before);
+                        }
+                    }
                     rebuilt |= !crate::entities::field::refresh_table_formulas(
                         &mut self.session.document,
                         *handle,
@@ -1891,6 +1930,16 @@ impl Scene {
         self.invalidate_dependency_index();
         // Can't name the changed handles → force every journal consumer to rebuild.
         self.push_geometry_delta(epoch, Vec::new(), true);
+    }
+
+    /// [`Self::bump_geometry`] after a change whose every entity was just
+    /// named in [`Self::bump_entities`]. That checked them for a centre
+    /// association and nothing else came in, so the answer for the drawing
+    /// stands; unknown, the next edit would read every entity again.
+    pub fn bump_geometry_after_named_changes(&mut self) {
+        let centers = self.content_hints.has_associative_centers.get();
+        self.bump_geometry();
+        self.content_hints.has_associative_centers.set(centers);
     }
 
     /// A whole-document state change that no incremental diff can describe

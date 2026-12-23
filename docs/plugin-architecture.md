@@ -401,6 +401,27 @@ Store domain data on entities as XDATA (under your `xdata_apps` ids), not in a
 side database, so it round-trips through DWG/DXF. `write_record` also registers
 the APPID. Document your schemas in the plugin's own `PLUGIN.md`.
 
+### A follow-up in the undo step of the change it answers (API v87)
+
+A plugin that repairs the drawing after the user's change (closing the gap an
+erased element leaves, clearing results that no longer hold) can make its
+writes part of that change's undo step, so one undo takes back both:
+
+```rust
+HostNotification::DocumentChangedDelta { tab_id, version, deleted, .. } => {
+    host.begin_undo_group_joining("Close gap", tab_id, version);
+    // ... writes ...
+    host.end_undo_group();
+}
+```
+
+The group joins the change when `end_undo_group` closes it and that change is
+still the newest step of the drawing. With anything in between (another
+command, another group, an undo), a `version` the host no longer remembers (it
+keeps the last few), or a group that changed nothing, the group is a step of
+its own, as with `begin_undo_group`. A plugin that sends it declares
+`api_version = 87`.
+
 ### Rows in Properties for the selection (API v86)
 
 A plugin can show what it knows about the selected objects without storing it

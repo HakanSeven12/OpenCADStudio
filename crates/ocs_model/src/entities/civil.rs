@@ -2928,10 +2928,15 @@ fn grading(handle: u64, document: &document::Document, out: &mut Decoded) -> Opt
 
 /// The size grading style `style` draws its center marker at: a percentage
 /// of the screen, a plotted size at the drawing's scale, or a fixed size.
+/// The size is the marker's height; a percentage of the screen draws it
+/// at 0.8 of that share of the view's height (measured: 2 %, 5 % and 10 %
+/// draw 12, 30 and 60 pixels high in a view 752 pixels high, 10 % draws
+/// 40 in one 497 high; a plotted 10 mm at 1:1000 and a fixed 10 m draw
+/// 10 m high).
 pub fn grading_marker_size(document: &document::Document, style: Handle) -> Option<MarkerSize> {
     let s = c3d::grading_style_settings(document, style)?;
     Some(match s.size_type {
-        0 => MarkerSize::Screen((s.percent * 100.0) as f32),
+        0 => MarkerSize::Screen((s.percent * 100.0 * 0.8) as f32),
         1 => MarkerSize::World(s.plotted * drawing_scale(document)),
         _ => MarkerSize::World(s.fixed),
     })

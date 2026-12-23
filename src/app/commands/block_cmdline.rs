@@ -517,7 +517,8 @@ fn start_wblock(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
     let table = BlockTable::of(&app.tabs[i].scene.session.document);
     let command = DashWblockCommand::new(table, preselected);
     app.command_line.push_output(&command.settings_line());
-    if crate::sys::file_dia() {
+    let typed = command_text.starts_with("_-WBLOCKFILE");
+    if crate::sys::file_dia() && !app.lifecycle.headless && !typed {
         // FILEDIA 1: the output file comes from the file dialog,
         // the rest from the command line.
         return Some(Task::done(Message::Wblock(WblockMsg::Save("-".to_string()))));
@@ -528,6 +529,12 @@ fn start_wblock(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
     &["-WBLOCK", "-WB"],
+    start_wblock
+));
+
+// `-WBLOCK` with the file name on the same line.
+inventory::submit!(crate::app::commands::AppCommandStart::internal(
+    &["_-WBLOCKFILE"],
     start_wblock
 ));
 
@@ -671,7 +678,7 @@ fn start_attredef_args(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
     let name = cmd["ATTREDEF ".len()..].trim().to_string();
     if name.is_empty() {
         app.command_line
-            .push_info(crate::t!("Usage: ATTREDEF <block name>").as_ref());
+            .push_error(crate::t!("Usage: ATTREDEF <block name>").as_ref());
         return Some(Task::none());
     }
     app.attredef_block(i, &name);

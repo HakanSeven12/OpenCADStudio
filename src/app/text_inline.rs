@@ -137,6 +137,14 @@ pub(super) fn can_edit_text(mut handle: Handle, document: &document::Document) -
 }
 
 impl super::OpenCADStudio {
+    /// Whether [`Self::begin_text_edit`] has an editor for `handle`.
+    pub(super) fn has_editable_text(&self, handle: Handle) -> bool {
+        let document = &self.tabs[self.active_tab].scene.session.document;
+        can_edit_text(handle, document)
+            || matches!(document.get_entity(handle), Some(EntityType::Table(_)))
+            || self.leader_has_editable_attributes(self.active_tab, handle)
+    }
+
     /// Open the right in-place editor for `handle`: the plain box for single-
     /// line text entities, the rich MText editor for MText / MultiLeader. A
     /// Leader resolves to the entity it annotates. Returns the focus task for

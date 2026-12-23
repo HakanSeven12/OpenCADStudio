@@ -35,6 +35,8 @@ pub mod change_elevation;
 pub mod surface_elevations;
 pub mod surface_offset;
 pub mod conform;
+pub mod alignment_report;
+pub mod alignreport;
 pub mod cutfill;
 pub mod cutfill_map;
 pub mod conform_drainage;
@@ -673,6 +675,7 @@ impl CadModule for CivilModule {
                         tool("CREATEOFFSETALIGNMENT", "Create Offset Alignment", icon!("offsetalignment")),
                         tool("ADDDESIGNSPEEDS", "Add Design Speeds", icon!("designspeeds")),
                         tool("ADDSTATIONEQUATIONS", "Add Station Equations", icon!("stationequations")),
+                        tool("ALIGNMENTREPORT", "Alignment Report", icon!("alignmentreport")),
                         tool("ADDSUPERELEVATION", "Add Superelevation", icon!("superelevation")),
                         tool("CREATEPROFILE", "Create Profile", icon!("profile")),
                         tool("CREATESURFACEPROFILE", "Create Surface Profile", icon!("surfaceprofile")),

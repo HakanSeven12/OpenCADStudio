@@ -1971,6 +1971,8 @@ impl OpenCADStudio {
             || tokens[0].eq_ignore_ascii_case("CREATECOMPOSITESURFACE")
             // EXTENDGRADE the same.
             || tokens[0].eq_ignore_ascii_case("EXTENDGRADE")
+            // ALIGNMENTREPORT the same.
+            || tokens[0].eq_ignore_ascii_case("ALIGNMENTREPORT")
             // SURFACEELEVATIONS the same.
             || tokens[0].eq_ignore_ascii_case("SURFACEELEVATIONS")
             // SHRINKWRAP the same.

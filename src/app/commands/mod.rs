@@ -141,6 +141,7 @@ mod cutfill_map;
 mod conform_drainage;
 mod conform_string;
 pub(in crate::app) mod extend_grade;
+pub(in crate::app) mod alignment_report;
 mod mc_export;
 mod review_notes;
 mod conform_point;

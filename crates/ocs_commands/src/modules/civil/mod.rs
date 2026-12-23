@@ -5,6 +5,7 @@
 use crate::modules::surface::command::{Filter, Opt, OptKind, Step};
 use crate::modules::{CadModule, IconKind, ModuleEvent, RibbonGroup, RibbonItem, ToolDef};
 
+pub mod color_schemes;
 pub mod point_interp;
 pub mod point_manual;
 pub mod point_geodetic;
@@ -25,15 +26,26 @@ pub mod grading_tools;
 pub mod parcel_solve;
 pub mod linework;
 pub mod quick_profile;
+pub mod section_volumes;
+pub mod sections;
 pub mod water_drop;
 pub mod surface_tools;
 pub mod composite;
+pub mod change_elevation;
 pub mod surface_elevations;
 pub mod surface_offset;
 pub mod conform;
+pub mod alignment_report;
+pub mod alignreport;
+pub mod cutfill;
+pub mod pointcloud_class;
+pub mod stockpile;
+pub mod cutfill_map;
 pub mod conform_drainage;
 pub mod conform_string;
 pub mod mc_export;
+pub mod grade;
+pub mod extend_grade;
 pub mod conform_point;
 pub mod feature_line;
 mod typed;
@@ -592,11 +604,13 @@ impl CadModule for CivilModule {
                                 ("SURFACESLOPEARROWS", "Slope Arrows", icon!("surfaces/slopearrows")),
                                 ("SURFACEEXTRACT", "Extract Contours", icon!("surfaces/extract")),
                                 ("SURFACEDRAPE", "Drape Objects", icon!("surfaces/drape")),
+                                ("CHANGEELEVATION", "Change Elevation", icon!("surfaces/changeelevation")),
                                 ("SURFACEADDPOINT", "Add Point", icon!("surfaces/addpoint")),
                                 ("SURFACEDELETEPOINT", "Delete Point", icon!("surfaces/deletepoint")),
                                 ("SURFACESWAPEDGE", "Swap Edge", icon!("surfaces/swapedge")),
                                 ("SURFACERAISE", "Raise/Lower Surface", icon!("surfaces/raise")),
                                 ("SURFACEOFFSET", "Offset Surface", icon!("surfaces/offset")),
+                                ("CUTFILLMAP", "Cut/Fill Map", icon!("surfaces/cutfill")),
                                 ("SURFACEBOUNDEDVOLUME", "Bounded Volume", icon!("surfaces/boundedvolume")),
                                 ("SURFACESMOOTH", "Smooth Surface", icon!("surfaces/smooth")),
                                 ("SURFACESIMPLIFY", "Simplify Surface", icon!("surfaces/simplify")),
@@ -655,6 +669,7 @@ impl CadModule for CivilModule {
                                 ("GRADINGTOOLS", "Grading Creation Tools", icon!("grading")),
                                 ("CREATEGRADINGINFILL", "Create Grading Infill", icon!("gradinginfill")),
                                 ("CREATEGRADINGGROUP", "Create Grading Group", icon!("gradinggroup")),
+                                ("EXTENDGRADE", "Extend Grade", icon!("extendgrade")),
                             ],
                             default: "",
                         },
@@ -662,6 +677,7 @@ impl CadModule for CivilModule {
                         tool("CREATEOFFSETALIGNMENT", "Create Offset Alignment", icon!("offsetalignment")),
                         tool("ADDDESIGNSPEEDS", "Add Design Speeds", icon!("designspeeds")),
                         tool("ADDSTATIONEQUATIONS", "Add Station Equations", icon!("stationequations")),
+                        tool("ALIGNMENTREPORT", "Alignment Report", icon!("alignmentreport")),
                         tool("ADDSUPERELEVATION", "Add Superelevation", icon!("superelevation")),
                         tool("CREATEPROFILE", "Create Profile", icon!("profile")),
                         tool("CREATESURFACEPROFILE", "Create Surface Profile", icon!("surfaceprofile")),
@@ -675,6 +691,7 @@ impl CadModule for CivilModule {
                         tool("CREATEINTERSECTION", "Create Intersection", icon!("intersection")),
                         tool("CREATECURBRETURN", "Create Curb Return", icon!("curbreturn")),
                         tool("CREATEMASSHAULLINE", "Create Mass Haul Line", icon!("masshaul")),
+                        tool("SECTIONVOLUMES", "Section Volumes", icon!("sectionvolumes")),
                         tool("ADDALIGNMENTLABELGROUP", "Add Alignment Label Group", icon!("alignmentlabelgroup")),
                         tool("ADDPROFILELABELGROUP", "Add Profile Label Group", icon!("profilelabelgroup")),
                         tool("ADDSECTIONBAND", "Add Section Data Band", icon!("sectionband")),

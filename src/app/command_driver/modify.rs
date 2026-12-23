@@ -22,8 +22,7 @@ impl OpenCADStudio {
             Some(new_entity) => {
                 let label = self.history_label_from_active_cmd(i, "LENGTHEN");
                 self.push_undo_snapshot(i, label);
-                self.tabs[i].scene.erase_entities(&[handle]);
-                self.tabs[i].scene.add_entity(new_entity);
+                self.replace_command_entity(i, handle, vec![new_entity]);
                 self.tabs[i].dirty = true;
                 self.command_line
                     .push_output(crate::t!("LENGTHEN: applied.").as_ref());
@@ -268,8 +267,18 @@ impl OpenCADStudio {
                 } + &discarded_note(pairs.len() - count_in);
                 let label = self.history_label_from_active_cmd(i, "JOIN");
                 self.push_undo_snapshot(i, label);
-                self.tabs[i].scene.erase_entities(&to_remove);
-                self.tabs[i].scene.add_entities(merged.into_iter().collect());
+                // Each result of the same type is the first object of its
+                // chain, extended.
+                let kept: Vec<Handle> = merged.iter().map(|e| e.common().handle).collect();
+                let consumed: Vec<Handle> = to_remove
+                    .into_iter()
+                    .filter(|handle| !kept.contains(handle))
+                    .collect();
+                self.tabs[i].scene.erase_entities(&consumed);
+                for entity in merged {
+                    let handle = entity.common().handle;
+                    self.replace_command_entity(i, handle, vec![entity]);
+                }
                 self.tabs[i].dirty = true;
                 self.tabs[i].scene.clear_preview_wire();
                 self.tabs[i].active_cmd = None;
@@ -332,28 +341,7 @@ impl OpenCADStudio {
                 let label = self.history_label_from_active_cmd(i, "BREAK");
                 self.push_undo_snapshot(i, label);
                 let count = frags.len();
-                let owner = self.tabs[i]
-                    .scene
-                    .session.document
-                    .get_entity(handle)
-                    .map(|entity| entity.common().owner_handle);
-                let mut fragments = frags.into_iter();
-                if let Some(mut first) = fragments.next() {
-                    first.common_mut().handle = handle;
-                    self.tabs[i].scene.update_entity(first);
-                    let fragments = fragments
-                        .map(|mut fragment| {
-                            fragment.common_mut().handle = Handle::NULL;
-                            if let Some(owner) = owner {
-                                fragment.common_mut().owner_handle = owner;
-                            }
-                            fragment
-                        })
-                        .collect();
-                    self.tabs[i].scene.add_entities(fragments);
-                } else {
-                    self.tabs[i].scene.erase_entities(&[handle]);
-                }
+                self.replace_command_entity(i, handle, frags);
                 self.tabs[i].dirty = true;
                 self.tabs[i].scene.clear_preview_wire();
                 self.tabs[i].active_cmd = None;
@@ -1056,12 +1044,12 @@ impl OpenCADStudio {
                 self.push_undo_snapshot(tab, "PEDIT");
                 for (handle, replacement, converted) in replacements {
                     let updated_handle = if converted {
-                        self.tabs[tab].scene.erase_entities(&[handle]);
-                        let new_handle = self.tabs[tab].scene.add_entity(replacement);
+                        let new_handles =
+                            self.replace_command_entity(tab, handle, vec![replacement]);
                         if let Some(command) = self.tabs[tab].active_cmd.as_mut() {
-                            if let Some(c) = command.document_feedback_mut() { c.on_entity_replaced(handle, &[new_handle]) }
+                            if let Some(c) = command.document_feedback_mut() { c.on_entity_replaced(handle, &new_handles) }
                         }
-                        new_handle
+                        new_handles.first().copied().unwrap_or(handle)
                     } else {
                         if let Some(entity) = self.tabs[tab].scene.session.document.get_entity_mut(handle) {
                             *entity = replacement;
@@ -1088,6 +1076,35 @@ impl OpenCADStudio {
                 }
                 self.tabs[tab].dirty = true;
                 self.refresh_properties();
+            }
+            PeditOp::Join(others) => {
+                let joined = {
+                    let scene = &self.tabs[tab].scene;
+                    let candidates: Vec<_> = others
+                        .iter()
+                        .filter(|other| !scene.is_layer_locked(**other))
+                        .filter_map(|other| {
+                            scene.session.document.get_entity(*other).map(|entity| (*other, entity))
+                        })
+                        .collect();
+                    scene.session.document.get_entity(handle).and_then(|source| {
+                        crate::modules::draw::modify::join::join_to_source(source, &candidates)
+                    })
+                };
+                let count = joined.as_ref().map_or(0, |(_, consumed)| consumed.len());
+                if let Some((result, consumed)) = joined {
+                    self.push_undo_snapshot(tab, "PEDIT");
+                    self.tabs[tab].scene.erase_entities(&consumed);
+                    self.tabs[tab].scene.update_entity(result.clone());
+                    if let Some(command) = self.tabs[tab].active_cmd.as_mut() {
+                        if let Some(c) = command.pick_injection_mut() { c.inject_picked_entity(result) }
+                        if let Some(c) = command.document_feedback_mut() { c.on_pedit_applied() }
+                    }
+                    self.tabs[tab].dirty = true;
+                    self.refresh_properties();
+                }
+                self.command_line
+                    .push_output(crate::tf!("{count} segments added to polyline").as_ref());
             }
             PeditOp::VertexRange { first, last, split } => {
                 let pieces = self.tabs[tab]

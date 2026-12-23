@@ -263,6 +263,14 @@ pub fn handle_plugin_request(
             host.end_undo_group();
             PluginResponse::Ok
         }
+        BeginUndoGroupJoining {
+            label,
+            tab_id,
+            version,
+        } => {
+            host.begin_undo_group_joining_for_plugin(plugin_id, &label, tab_id, version);
+            PluginResponse::Ok
+        }
         QueryEntities { query } => PluginResponse::EntityPage(host.query_entities(&query)),
         SetDirty => {
             host.set_dirty();

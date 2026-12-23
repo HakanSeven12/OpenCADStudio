@@ -716,6 +716,15 @@ impl OpenCADStudio {
                     return Task::none();
                 };
                 self.set_update_notice(info);
+                // Opted in, and nothing to wait for: put it in place now; it
+                // starts with the next launch (#5582).
+                if self.prefs.install_updates_automatically
+                    && !self.lifecycle.update_notice_wait
+                    && self.lifecycle.update_notice_asset.is_some()
+                    && crate::io::update_check::installs_in_place()
+                {
+                    return self.update_app_update(UpdateMsg::NoticeInstall);
+                }
                 self.pending.pending_startup_modals
                     .push_back(super::super::ModalKind::UpdateNotice);
                 Task::none()
@@ -1552,7 +1561,7 @@ impl OpenCADStudio {
             BackgroundMsg::JobsPulse => {
                 #[cfg(not(target_arch = "wasm32"))]
                 self.pump_deferred_meshes();
-                Task::none()
+                self.pump_drawing_views()
             }
             BackgroundMsg::BackgroundTaskFailed { context, detail } => {
                 self.command_line

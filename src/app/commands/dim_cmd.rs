@@ -101,9 +101,7 @@ impl OpenCADStudio {
         i: usize,
     ) -> crate::modules::annotate::dim_baseline::OriginPicks {
         let document = &self.tabs[i].scene.session.document;
-        let owner = self.tabs[i]
-            .current_parametric_scope()
-            .owner_handle(document);
+        let owner = self.tabs[i].edited_space();
         let mut extent = 0.0f64;
         let mut dimensions = Vec::new();
         for entity in document
@@ -213,3 +211,69 @@ inventory::submit!(crate::app::commands::AppCommandFamily {
     order: 80,
     dispatch: |app, cmd, i| app.dispatch_dim_cmd(cmd, i),
 });
+
+#[cfg(test)]
+mod baseline_spacing_tests {
+    use crate::app::OpenCADStudio;
+    use document::entities::Dimension;
+    use document::EntityType;
+
+    fn new_app() -> OpenCADStudio {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        app
+    }
+
+    /// How far DIMBASELINE puts the second dimension line from the first.
+    fn spacing(app: &mut OpenCADStudio) -> f64 {
+        let _ = app.run_command_line("DIMLINEAR 0,0 20,0 10,10");
+        let _ = app.run_command_line("DIMBASELINE 40,0");
+        app.tabs[app.active_tab].active_cmd = None;
+        let lines: Vec<f64> = app.tabs[app.active_tab]
+            .scene
+            .session
+            .document
+            .entities()
+            .filter_map(|entity| match entity {
+                EntityType::Dimension(dimension) => match &**dimension {
+                    Dimension::Linear(linear) => Some(linear.definition_point.y),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        lines[1] - lines[0]
+    }
+
+    #[test]
+    fn a_typed_dimdli_spaces_baseline_dimensions() {
+        let mut app = new_app();
+        let _ = app.run_command_line("DIMDLI 0.04");
+        assert!((spacing(&mut app) - 0.04).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_current_styles_new_spacing_is_the_drawings_and_undo_takes_it_back() {
+        let mut app = new_app();
+        let i = app.active_tab;
+        let header = |app: &OpenCADStudio| {
+            app.tabs[i].scene.session.document.header.dim_line_increment
+        };
+        let before = header(&app);
+        let style = app.tabs[i]
+            .scene
+            .session
+            .document
+            .header
+            .current_dimstyle_name
+            .clone();
+        let _ = app.run_command_line(&format!("DIMSTYLE SET {style} DIMDLI 9"));
+        assert_eq!(header(&app), 9.0);
+        app.undo_active_tab();
+        assert_eq!(header(&app), before);
+        app.redo_active_tab();
+        assert_eq!(header(&app), 9.0);
+        assert!((spacing(&mut app) - 9.0).abs() < 1e-9);
+    }
+}

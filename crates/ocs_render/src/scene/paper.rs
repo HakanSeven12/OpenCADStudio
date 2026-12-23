@@ -854,7 +854,7 @@ impl Scene {
         // the drawing and a view height under 12.6 showed nothing, although
         // a view straight down sees the drawing wherever the target is.
         if let Some((min, max)) = self.model_space_extents() {
-            camera.fit_depth_to_bounds_f64(min.as_dvec3(), max.as_dvec3());
+            camera.fit_depth_to_bounds_f64(min, max);
         }
         // DVIEW Clip: the planes sit at their distance from the target,
         // positive toward the eye. A front plane "at eye" clips at the eye.
@@ -1045,7 +1045,7 @@ impl Scene {
         // the library. Fall back to the cluster box when no extents are known.
         let full_bounds = self
             .model_space_extents()
-            .map(|(mn, mx)| (mn.x as f64, mn.y as f64, mx.x as f64, mx.y as f64));
+            .map(|(mn, mx)| (mn.x, mn.y, mx.x, mx.y));
         // Absolute drawing centre. Geometry now reaches the scene at absolute
         // (UTM) coordinates — the old code centred the overlap test and the
         // auto-fit on the origin, which was right only while world_offset
@@ -1062,7 +1062,7 @@ impl Scene {
             (self.display_settings.local_center[0], self.display_settings.local_center[1])
         } else {
             self.model_space_extents()
-                .map(|(mn, mx)| (((mn.x + mx.x) * 0.5) as f64, ((mn.y + mx.y) * 0.5) as f64))
+                .map(|(mn, mx)| ((mn.x + mx.x) * 0.5, (mn.y + mx.y) * 0.5))
                 .unwrap_or((0.0, 0.0))
         };
 

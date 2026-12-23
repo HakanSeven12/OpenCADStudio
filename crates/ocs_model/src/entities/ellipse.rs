@@ -232,6 +232,37 @@ fn properties(ell: &Ellipse) -> Vec<PropSection> {
     }]
 }
 
+/// Turns an ellipse whose second axis came out longer (ratio above 1) into
+/// the same curve with that axis as its major axis, which is what the entity
+/// can store. The parameters of an arc follow the quarter turn.
+pub fn put_longer_axis_first(ell: &mut Ellipse) {
+    let ratio = ell.minor_axis_ratio;
+    if !ratio.is_finite() || ratio <= 1.0 {
+        return;
+    }
+    turn_parameters_to_second_axis(ell);
+    let normal = glam::DVec3::new(ell.normal.x, ell.normal.y, ell.normal.z).normalize_or(glam::DVec3::Z);
+    let major = glam::DVec3::new(ell.major_axis.x, ell.major_axis.y, ell.major_axis.z);
+    let axis = normal.cross(major) * ratio;
+    ell.major_axis.x = axis.x;
+    ell.major_axis.y = axis.y;
+    ell.major_axis.z = axis.z;
+    ell.minor_axis_ratio = 1.0 / ratio;
+}
+
+/// Counts the parameters of an elliptical arc from the second axis, a quarter
+/// turn on, so that the arc keeps its ends when that axis becomes the major
+/// one.
+fn turn_parameters_to_second_axis(ell: &mut Ellipse) {
+    use std::f64::consts::{FRAC_PI_2, TAU};
+    if is_closed(ell) {
+        return;
+    }
+    let sweep = (ell.end_parameter - ell.start_parameter).rem_euclid(TAU);
+    ell.start_parameter = (ell.start_parameter - FRAC_PI_2).rem_euclid(TAU);
+    ell.end_parameter = ell.start_parameter + sweep;
+}
+
 fn apply_geom_prop(ell: &mut Ellipse, field: &str, value: &str) {
     let kind = match field {
         "ratio" => PropKind::Factor,
@@ -258,9 +289,13 @@ fn apply_geom_prop(ell: &mut Ellipse, field: &str, value: &str) {
             let major = ell.major_axis_length();
             if major > 1e-12 && v > 0.0 {
                 ell.minor_axis_ratio = v / major;
+                put_longer_axis_first(ell);
             }
         }
-        "ratio" if v > 0.0 => ell.minor_axis_ratio = v,
+        "ratio" if v > 0.0 => {
+            ell.minor_axis_ratio = v;
+            put_longer_axis_first(ell);
+        }
         "start_angle" => ell.start_parameter = v.to_radians(),
         "end_angle" => ell.end_parameter = v.to_radians(),
         _ => {}
@@ -327,6 +362,9 @@ fn apply_axis_grip(ell: &mut Ellipse, grip_id: usize, point: glam::DVec3) {
             (dragged_len / fixed_len).clamp(0.001, 1.0),
         )
     };
+    if (along_minor >= along_major) == (dragged_len >= fixed_len) {
+        turn_parameters_to_second_axis(ell);
+    }
     let axis = full.plane.vector_at(axis.to_array());
     ell.major_axis.x = axis[0];
     ell.major_axis.y = axis[1];
@@ -505,6 +543,36 @@ mod grip_tests {
             (xy_len(&e) * e.minor_axis_ratio - 10.0).abs() < 1e-6,
             "minor still 10 — no ballooning"
         );
+    }
+
+    fn at(e: &Ellipse, t: f64) -> DVec3 {
+        let v = |v: document::types::Vector3| DVec3::new(v.x, v.y, v.z);
+        let major = v(e.major_axis);
+        v(e.center) + major * t.cos() + v(e.normal).cross(major) * e.minor_axis_ratio * t.sin()
+    }
+
+    /// Properties and the minor axis grip can make the second axis the longer
+    /// one; the arc then keeps the quarter it drew.
+    #[test]
+    fn a_minor_axis_past_the_major_one_keeps_the_arc() {
+        let by_property = |field: &'static str, value: &'static str| {
+            move |e: &mut Ellipse| apply_geom_prop(e, field, value)
+        };
+        let edits: [Box<dyn Fn(&mut Ellipse)>; 3] = [
+            Box::new(by_property("minor_r", "20")),
+            Box::new(by_property("ratio", "2")),
+            Box::new(|e| apply_axis_grip(e, 2, DVec3::new(0.0, 20.0, 0.0))),
+        ];
+        for (i, edit) in edits.iter().enumerate() {
+            let mut e = ell(10.0, 0.5);
+            e.start_parameter = 0.0;
+            e.end_parameter = std::f64::consts::FRAC_PI_2;
+            edit(&mut e);
+            assert!((e.minor_axis_ratio - 0.5).abs() < 1e-9, "{i}");
+            let (start, end) = (at(&e, e.start_parameter), at(&e, e.end_parameter));
+            assert!(start.distance(DVec3::new(10.0, 0.0, 0.0)) < 1e-9, "{i}: {start}");
+            assert!(end.distance(DVec3::new(0.0, 20.0, 0.0)) < 1e-9, "{i}: {end}");
+        }
     }
 
     #[test]

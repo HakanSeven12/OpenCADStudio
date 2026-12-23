@@ -642,6 +642,44 @@ mod tests {
         assert!((carrier_y(&scene, early) - 7.0).abs() < 1e-9);
     }
 
+    /// The full bump of a plugin's record write keeps the answer its named
+    /// bump settled, either way; any other full bump may bring a new document.
+    #[test]
+    fn a_named_change_keeps_whether_the_drawing_has_centers() {
+        let mut scene = Scene::new();
+        let first = scene.add_entity(line(0.0));
+        let second = scene.add_entity(line(10.0));
+        assert_eq!(scene.content_hints.has_associative_centers.get(), Some(false));
+        scene.bump_geometry_after_named_changes();
+        assert_eq!(scene.content_hints.has_associative_centers.get(), Some(false));
+
+        scene.add_entity(carrier(first, second));
+        scene.bump_geometry_after_named_changes();
+        assert_eq!(scene.content_hints.has_associative_centers.get(), Some(true));
+
+        scene.bump_geometry();
+        assert_eq!(scene.content_hints.has_associative_centers.get(), None);
+    }
+
+    /// A paste that brings a block definition names what it added to a bump
+    /// that re-resolves nothing; a centre line in it still follows later edits.
+    #[test]
+    fn a_carrier_pasted_along_with_a_block_follows() {
+        let mut scene = Scene::new();
+        let first = scene.add_entity(line(0.0));
+        let second = scene.add_entity(line(10.0));
+        assert_eq!(scene.content_hints.has_associative_centers.get(), Some(false));
+
+        let pasted = scene
+            .session.document
+            .add_entity(carrier(first, second))
+            .unwrap();
+        scene.bump_entities_restyled_with_block_deps(&[(pasted, ChangeKind::Added)], &[], &[]);
+        move_line(&mut scene, first, 4.0);
+        scene.bump_entities(&[(first, ChangeKind::Modified)]);
+        assert!((carrier_y(&scene, pasted) - 7.0).abs() < 1e-9);
+    }
+
     /// A centre line can be another one's source: candidates must come back
     /// in document order, so the inner carrier rebuilds before the outer one
     /// reads it.

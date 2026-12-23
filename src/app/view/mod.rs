@@ -93,12 +93,16 @@ fn test_block_widgets_height(widgets: &super::visibility::TestBlockWidgets) -> f
         + (rows - 1) as f32 * TEST_WIDGET_ROW_GAP
 }
 
-/// Vertical space the overlaid command line takes at the viewport bottom.
-fn command_line_inset(app: &OpenCADStudio) -> f32 {
+/// Vertical space the overlaid command line takes at the bottom of tab `tab_idx`.
+/// Returns `0.0` for tabs whose window does not currently host the command line.
+fn command_line_inset_for_tab(app: &OpenCADStudio, tab_idx: usize) -> f32 {
+    if tab_idx != app.command_line_host_tab_index() {
+        return 0.0;
+    }
     if app.command_line.history_open {
         app.command_line.history_height.clamp(
             crate::ui::command_line::HISTORY_HEIGHT_MIN,
-            crate::ui::command_line::history_max_height(app.win_size.1),
+            crate::ui::command_line::history_max_height(app.active_command_line_host_height()),
         ) + 72.0
     } else {
         34.0 + app.command_line.overlay_lines_height()
@@ -1756,7 +1760,10 @@ bg={bg_ms:.1}ms n={view_count}"
                             let is_hovered = owner.is_some_and(|handle| {
                                 self.grip_edit.grip_hover.as_ref().is_some_and(|hover| {
                                     hover.handle == handle && hover.grip_id == grip_id
-                                })
+                                }) || (self.grip_edit.grip_held
+                                    && tab.active_grip.as_ref().is_some_and(|edit| {
+                                        edit.handle == handle && edit.grip_id == grip_id
+                                    }))
                             });
                             crate::ui::overlay::GripMarker {
                                 pos: screen,
@@ -1800,7 +1807,11 @@ bg={bg_ms:.1}ms n={view_count}"
                             is_hovered: self.plugins.plugin_grip_hover.as_ref().is_some_and(|hover| {
                                 hover.plugin == candidate.plugin
                                     && hover.grip_id == candidate.grip_id
-                            }),
+                            }) || (self.grip_edit.grip_held
+                                && tab.active_plugin_grip.as_ref().is_some_and(|active| {
+                                    active.plugin == candidate.plugin
+                                        && active.grip_id == candidate.grip_id
+                                })),
                             dir: None,
                             is_plugin: true,
                             is_authoring: false,
@@ -1811,6 +1822,22 @@ bg={bg_ms:.1}ms n={view_count}"
                 }
                 grips
             };
+            // The vertex Tab lit, whose object need not be selected: a click
+            // there takes it, so it shows as a hot grip.
+            let mut grips = grips;
+            if let Some(vertex) = self.lit_cycle_vertex(i).filter(|_| show_grips) {
+                grips.push(crate::ui::overlay::GripMarker {
+                    pos: vertex.screen,
+                    shape: crate::scene::model::object::GripShape::Square,
+                    is_hot: true,
+                    is_hovered: false,
+                    dir: None,
+                    is_plugin: false,
+                    is_authoring: false,
+                    is_dynamic: false,
+                    is_filled: false,
+                });
+            }
             // The frame of every selected CV spline and spline-fit 2D or 3D
             // polyline: its frame-vertex grips joined in order.
             let mut framed: Vec<document::Handle> = Vec::new();
@@ -2986,7 +3013,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     inline_suffix,
                     suggestions,
                     highlighted,
-                    command_line_inset(self),
+                    command_line_inset_for_tab(self, i),
                 )
             })
         } else {
@@ -3304,7 +3331,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     let top = 40.0;
                     let max_height = tab.scene.selection.borrow().view.vp_size.1
                         - top
-                        - command_line_inset(self)
+                        - command_line_inset_for_tab(self, i)
                         - 8.0;
                     // Inherit Properties picks for a new hatch only.
                     let inherit = tab.active_cmd.as_ref().is_some_and(|command| {
@@ -3354,7 +3381,7 @@ bg={bg_ms:.1}ms n={view_count}"
                             .clamp(min_x, max_x);
                         let y = bar_bounds.y + bar_bounds.height
                             - height
-                            - command_line_inset(self)
+                            - command_line_inset_for_tab(self, i)
                             - 8.0;
                         viewport_stack = viewport_stack.push(position_canvas_overlay(
                             iced::Point::new(x, y),
@@ -3508,7 +3535,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     if let Some(anchor) = self.table_popup_anchor(i, bounds) {
                         viewport_stack = viewport_stack.push(position_canvas_overlay_near_cursor(
                             anchor,
-                            command_line_inset(self),
+                            command_line_inset_for_tab(self, i),
                             panel,
                         ));
                     }
@@ -3627,7 +3654,7 @@ bg={bg_ms:.1}ms n={view_count}"
 
             // Reserve the overlaid command line when placing cursor-anchored panels.
             mark("chrome");
-            let command_line_inset = command_line_inset(self);
+            let command_line_inset = command_line_inset_for_tab(self, i);
             if let Some((at, menu)) = self.geometry_cleanup_marker_menu(i) {
                 // The menu starts on the marker's corner, so the pointer goes
                 // from the marker onto it with no gap between them.
@@ -3799,8 +3826,9 @@ bg={bg_ms:.1}ms n={view_count}"
                         .flatten()
                 };
                 if let Some(point) = cursor.filter(|&cursor| {
-                    self.status_ui.cycle_badge == Some((tab.id, cursor))
-                        || self.selection_cycle_holds(i, cursor)
+                    self.status_ui.cycle_hits.len() >= 2
+                        && (self.status_ui.cycle_point == Some((tab.id, cursor))
+                            || self.selection_cycle_holds(i, cursor))
                 }) {
                     let icon = iced::widget::svg::<Theme>(iced::widget::svg::Handle::from_memory(
                         include_bytes!("../../../assets/icons/status/selcycle.svg").as_slice(),
@@ -4053,6 +4081,14 @@ bg={bg_ms:.1}ms n={view_count}"
         let viewport_stack = self.build_document_viewport(idx, &|_| {});
         let viewport: Element<'a, Message> = Element::from(viewport_stack)
             .map(move |msg| Message::DocWindow(tab_id, Box::new(msg)));
+        let show_cmd_line = !self.main_window_hosts_command_line()
+            && is_active_target
+            && !self.thumbnail_capture_clean;
+        let viewport: Element<'a, Message> = if show_cmd_line {
+            self.overlay_command_line(viewport, window.placement.h.max(240.0), 0.0)
+        } else {
+            viewport
+        };
 
         let header: Element<'a, Message> = if self.draws_title_bar() {
             crate::ui::title_bar::view_document(
@@ -4196,6 +4232,7 @@ bg={bg_ms:.1}ms n={view_count}"
             .width(Fill)
             .height(Fill)
             .into();
+        let base = self.wrap_command_line_drag(base);
 
         let top = if let Some(drop_ol) = self.file_drop_overlay_for(window.id) {
             stack![base, drop_ol].width(Fill).height(Fill).into()
@@ -4217,6 +4254,150 @@ bg={bg_ms:.1}ms n={view_count}"
             },
         );
         Some(framed)
+    }
+
+    /// Overlays the command line (and downward suggestion popup when dragged into
+    /// the upper half) on top of `base` for whichever window currently hosts it.
+    fn overlay_command_line<'a>(
+        &'a self,
+        base: Element<'a, Message>,
+        host_height: f32,
+        band: f32,
+    ) -> Element<'a, Message> {
+        // Autocomplete shows only when no command or grip-menu action is
+        // collecting its own input. A pending Lengthen / Radius / Arc Length
+        // value is numeric input, not the prefix of a new command (for example,
+        // `3` must not open the 3DALIGN / 3DARRAY suggestions).
+        let inline_allowed = self.autocomplete_allowed();
+        // Dynamic prompts list the matches at the cursor; the command line
+        // keeps quiet then, unless it was clicked to type there (#4897).
+        let dyn_lists = self.prefs.dyn_input
+            && self.prefs.dyn_prompt
+            && !self.command_line.claimed
+            && self.tabs[self.active_tab].scene.drawing_feedback_shown();
+        let allow_autocomplete = inline_allowed && !self.input_search_pending() && !dyn_lists;
+        let dyn_capturing = self.dyn_capturing();
+
+        // Dragged into the upper half of the drawing, the command line opens
+        // its suggestion list downwards: above it the list has no room and
+        // would cover the input row (#4476).
+        let off = self.command_line.float_offset;
+        let drawing_height = crate::ui::wrap_bar::dropdown_bounds(COMMAND_LINE_AREA_ID)
+            .map_or(host_height, |b| b.height);
+        let suggest_below = band == 0.0 && -off.y > drawing_height / 2.0;
+        let command_line = self.command_line.view(
+            (band > 0.0).then_some(1),
+            allow_autocomplete && !suggest_below,
+            inline_allowed,
+            dyn_capturing,
+            &self.command_line_ui.history_content,
+            host_height,
+            self.control.enabled,
+            self.control_busy(),
+            self.pending_pick_label().is_some(),
+            self.panels_shown.show_node_graph,
+            suggest_below,
+        );
+        let base: Element<'a, Message> = if band > 0.0 {
+            column![base, iced::widget::Space::new().width(Fill).height(band)]
+                .width(Fill)
+                .height(Fill)
+                .into()
+        } else {
+            base
+        };
+        // The command line floats over the bottom of the drawing area
+        // between the docks (not over a docked pallet, #3367), on the
+        // Start page as over a drawing, so no band runs under it.
+        // Hidden (COMMANDLINEHIDE / Ctrl+9), the field stays in the tree,
+        // collapsed, so it keeps the keyboard; Dynamic Input shows the
+        // prompt and the typing at the cursor.
+        let command_line_overlay = if self.prefs.command_line_hidden {
+            iced::widget::container(command_line)
+                .width(Fill)
+                .height(iced::Length::Fixed(0.0))
+                .clip(true)
+        } else if suggest_below {
+            // In the upper half the box hangs from the input row's top
+            // edge, its prompt lines under it (#4902).
+            iced::widget::container(command_line)
+                .width(Fill)
+                .height(Fill)
+                .align_x(iced::alignment::Horizontal::Center)
+                .align_y(iced::alignment::Vertical::Top)
+                .padding(iced::Padding {
+                    top: (drawing_height - (2.0 - off.y).max(0.0) - crate::ui::command_line::BAR_H).max(0.0),
+                    right: (-2.0 * off.x).max(0.0),
+                    bottom: 0.0,
+                    left: (2.0 * off.x).max(0.0),
+                })
+        } else {
+            // Floating: shift from the bottom centre by the dragged
+            // offset (padding on one side moves a centred box by half).
+            iced::widget::container(command_line)
+                .width(Fill)
+                .height(Fill)
+                .align_x(iced::alignment::Horizontal::Center)
+                .align_y(iced::alignment::Vertical::Bottom)
+                .padding(iced::Padding {
+                    top: 0.0,
+                    right: (-2.0 * off.x).max(0.0),
+                    bottom: if band > 0.0 { 2.0 } else { (2.0 - off.y).max(0.0) },
+                    left: (2.0 * off.x).max(0.0),
+                })
+        };
+        // The list under the input row hangs from the input row's bottom
+        // edge, which is where the bottom padding above puts it.
+        let suggestions_below = (suggest_below && !self.prefs.command_line_hidden).then(|| {
+            iced::widget::container(
+                iced::widget::container(self.command_line.suggestions(allow_autocomplete))
+                    .width(Fill.max(self.command_line.width)),
+            )
+            .width(Fill)
+            .height(Fill)
+            .align_x(iced::alignment::Horizontal::Center)
+            .align_y(iced::alignment::Vertical::Top)
+            .padding(iced::Padding {
+                top: (drawing_height - (2.0 - off.y).max(0.0)).max(0.0),
+                right: (-2.0 * off.x).max(0.0),
+                bottom: 0.0,
+                left: (2.0 * off.x).max(0.0),
+            })
+        });
+        let command_line_overlay =
+            crate::ui::wrap_bar::PosReport::new(COMMAND_LINE_AREA_ID, command_line_overlay);
+        let stack = iced::widget::stack![base, command_line_overlay];
+        match suggestions_below {
+            Some(list) => stack.push(list),
+            None => stack,
+        }
+        .width(Fill)
+        .height(Fill)
+        .into()
+    }
+
+    /// Wraps `content` in a persistent `mouse_area` that tracks command-line
+    /// move, width-resize, and history-resize drags. The wrapper stays in the
+    /// tree while nothing is dragged so the grip never loses double-clicks (#3491).
+    fn wrap_command_line_drag<'a>(&'a self, content: Element<'a, Message>) -> Element<'a, Message> {
+        let mut area = mouse_area(content);
+        if self.command_line_ui.command_line_moving {
+            area = area
+                .on_move(|v0| Message::CommandLine(CommandLineMsg::MoveMove(v0)))
+                .on_release(Message::CommandLine(CommandLineMsg::MoveRelease))
+                .interaction(iced::mouse::Interaction::Grabbing);
+        } else if self.command_line_ui.command_line_width_resizing {
+            area = area
+                .on_move(|v0| Message::CommandLine(CommandLineMsg::WidthMove(v0)))
+                .on_release(Message::CommandLine(CommandLineMsg::WidthRelease))
+                .interaction(iced::mouse::Interaction::ResizingHorizontally);
+        } else if self.command_line_ui.command_history_resizing {
+            area = area
+                .on_move(|v0| Message::CommandHistory(CommandHistoryMsg::ResizeMove(v0)))
+                .on_release(Message::CommandHistory(CommandHistoryMsg::ResizeRelease))
+                .interaction(iced::mouse::Interaction::ResizingVertically);
+        }
+        area.into()
     }
 
     /// The primary window: viewport, ribbon, tab bar, status bar. Split out of
@@ -4248,23 +4429,6 @@ bg={bg_ms:.1}ms n={view_count}"
         let left_edge = self.build_edge_stack(crate::app::config::DockSide::Left, tab);
         let right_edge = self.build_edge_stack(crate::app::config::DockSide::Right, tab);
 
-        // Command-line sits as a bottom-centre overlay on top of the
-        // viewport stack rather than as a separate row in the main
-        // column — frees up vertical space when no command is active
-        // and keeps the input close to where the cursor is drawing.
-        // Autocomplete shows only when no command or grip-menu action is
-        // collecting its own input. A pending Lengthen / Radius / Arc Length
-        // value is numeric input, not the prefix of a new command (for example,
-        // `3` must not open the 3DALIGN / 3DARRAY suggestions).
-        let inline_allowed = self.autocomplete_allowed();
-        // Dynamic prompts list the matches at the cursor; the command line
-        // keeps quiet then, unless it was clicked to type there (#4897).
-        let dyn_lists = self.prefs.dyn_input
-            && self.prefs.dyn_prompt
-            && !self.command_line.claimed
-            && self.tabs[self.active_tab].scene.drawing_feedback_shown();
-        let allow_autocomplete = inline_allowed && !self.input_search_pending() && !dyn_lists;
-        let dyn_capturing = self.dyn_capturing();
         // The workspace row is: left edge stack, viewport, right edge stack.
         let mut parts: Vec<Element<'_, Message>> = Vec::new();
         if let Some(e) = left_edge {
@@ -4319,104 +4483,18 @@ bg={bg_ms:.1}ms n={view_count}"
         };
         // Under a pallet docked along the bottom the command bar has a band
         // of its own below the drawing (`command_line_band`); one prompt
-        // line floats over the drawing's bottom.
-        let band = if !thumbnail_capture_clean && tab.dock_inset.is_some_and(|d| d.2 > 0.0) { self.command_line_band() } else { 0.0 };
-        // Dragged into the upper half of the drawing, the command line opens
-        // its suggestion list downwards: above it the list has no room and
-        // would cover the input row (#4476).
-        let off = self.command_line.float_offset;
-        let drawing_height = crate::ui::wrap_bar::dropdown_bounds(COMMAND_LINE_AREA_ID)
-            .map_or(self.win_size.1, |b| b.height);
-        let suggest_below = band == 0.0 && -off.y > drawing_height / 2.0;
-        let command_line = self.command_line.view(
-            (band > 0.0).then_some(1),
-            allow_autocomplete && !suggest_below,
-            inline_allowed,
-            dyn_capturing,
-            &self.command_line_ui.history_content,
-            self.win_size.1,
-            self.control.enabled,
-            self.control_busy(),
-            self.pending_pick_label().is_some(),
-            self.panels_shown.show_node_graph,
-            suggest_below,
-        );
-        let center: Element<'_, Message> = if thumbnail_capture_clean {
-            center
+        // line floats over the drawing's bottom. When a detached tab owns the
+        // command line, the main window renders neither the overlay nor its band.
+        let show_cmd_line = !thumbnail_capture_clean && self.main_window_hosts_command_line();
+        let band = if show_cmd_line && tab.dock_inset.is_some_and(|d| d.2 > 0.0) {
+            self.command_line_band()
         } else {
-            let center: Element<'_, Message> = if band > 0.0 {
-                column![center, iced::widget::Space::new().width(Fill).height(band)].width(Fill).height(Fill).into()
-            } else {
-                center
-            };
-            // The command line floats over the bottom of the drawing area
-            // between the docks (not over a docked pallet, #3367), on the
-            // Start page as over a drawing, so no band runs under it.
-            // Hidden (COMMANDLINEHIDE / Ctrl+9), the field stays in the tree,
-            // collapsed, so it keeps the keyboard; Dynamic Input shows the
-            // prompt and the typing at the cursor.
-            let command_line_overlay = if self.prefs.command_line_hidden {
-                iced::widget::container(command_line)
-                    .width(Fill)
-                    .height(iced::Length::Fixed(0.0))
-                    .clip(true)
-            } else if suggest_below {
-                // In the upper half the box hangs from the input row's top
-                // edge, its prompt lines under it (#4902).
-                iced::widget::container(command_line)
-                    .width(Fill)
-                    .height(Fill)
-                    .align_x(iced::alignment::Horizontal::Center)
-                    .align_y(iced::alignment::Vertical::Top)
-                    .padding(iced::Padding {
-                        top: (drawing_height - (2.0 - off.y).max(0.0) - crate::ui::command_line::BAR_H).max(0.0),
-                        right: (-2.0 * off.x).max(0.0),
-                        bottom: 0.0,
-                        left: (2.0 * off.x).max(0.0),
-                    })
-            } else {
-                // Floating: shift from the bottom centre by the dragged
-                // offset (padding on one side moves a centred box by half).
-                iced::widget::container(command_line)
-                    .width(Fill)
-                    .height(Fill)
-                    .align_x(iced::alignment::Horizontal::Center)
-                    .align_y(iced::alignment::Vertical::Bottom)
-                    .padding(iced::Padding {
-                        top: 0.0,
-                        right: (-2.0 * off.x).max(0.0),
-                        bottom: if band > 0.0 { 2.0 } else { (2.0 - off.y).max(0.0) },
-                        left: (2.0 * off.x).max(0.0),
-                    })
-            };
-            // The list under the input row hangs from the input row's bottom
-            // edge, which is where the bottom padding above puts it.
-            let suggestions_below = (suggest_below && !self.prefs.command_line_hidden).then(|| {
-                iced::widget::container(
-                    iced::widget::container(self.command_line.suggestions(allow_autocomplete))
-                        .width(Fill.max(self.command_line.width)),
-                )
-                .width(Fill)
-                .height(Fill)
-                .align_x(iced::alignment::Horizontal::Center)
-                .align_y(iced::alignment::Vertical::Top)
-                .padding(iced::Padding {
-                    top: (drawing_height - (2.0 - off.y).max(0.0)).max(0.0),
-                    right: (-2.0 * off.x).max(0.0),
-                    bottom: 0.0,
-                    left: (2.0 * off.x).max(0.0),
-                })
-            });
-            let command_line_overlay =
-                crate::ui::wrap_bar::PosReport::new(COMMAND_LINE_AREA_ID, command_line_overlay);
-            let stack = iced::widget::stack![center, command_line_overlay];
-            match suggestions_below {
-                Some(list) => stack.push(list),
-                None => stack,
-            }
-            .width(Fill)
-            .height(Fill)
-            .into()
+            0.0
+        };
+        let center: Element<'_, Message> = if show_cmd_line {
+            self.overlay_command_line(center, self.win_size.1, band)
+        } else {
+            center
         };
         // Toolbars docked at the bottom run under the drawing and the
         // command line floating over it.
@@ -4444,27 +4522,7 @@ bg={bg_ms:.1}ms n={view_count}"
         // a tall one (Layer Manager with many layers) are not hidden by it.
         let center_stack = self.dock_overlay(center_stack, tab);
 
-        // The wrapper stays in the tree while nothing is dragged: adding it on
-        // the first press rebuilt the grip's state and lost its double click
-        // (#3491).
-        let mut center_area = mouse_area(center_stack);
-        if self.command_line_ui.command_line_moving {
-            center_area = center_area
-                .on_move(|v0| Message::CommandLine(CommandLineMsg::MoveMove(v0)))
-                .on_release(Message::CommandLine(CommandLineMsg::MoveRelease))
-                .interaction(iced::mouse::Interaction::Grabbing);
-        } else if self.command_line_ui.command_line_width_resizing {
-            center_area = center_area
-                .on_move(|v0| Message::CommandLine(CommandLineMsg::WidthMove(v0)))
-                .on_release(Message::CommandLine(CommandLineMsg::WidthRelease))
-                .interaction(iced::mouse::Interaction::ResizingHorizontally);
-        } else if self.command_line_ui.command_history_resizing {
-            center_area = center_area
-                .on_move(|v0| Message::CommandHistory(CommandHistoryMsg::ResizeMove(v0)))
-                .on_release(Message::CommandHistory(CommandHistoryMsg::ResizeRelease))
-                .interaction(iced::mouse::Interaction::ResizingVertically);
-        }
-        let center_stack: Element<'_, Message> = center_area.into();
+        let center_stack = self.wrap_command_line_drag(center_stack);
 
         // A plugin's greyed tools belong to the drawing it greyed them in.
         crate::ui::ribbon::set_disabled_tools(&self.tabs[self.active_tab].plugin_disabled_tools);
@@ -4656,6 +4714,8 @@ bg={bg_ms:.1}ms n={view_count}"
                         selection_filter: &tab.scene.session.selection_set.selection_filter,
                         tooltip_hidden: self.status_ui.status_menu_tooltip_hidden,
                         workspace: self.workspace_menu(),
+                        menu_max_height: self.win_size.1
+                            - 5.0 * crate::ui::statusbar::ROW_HEIGHT,
                     };
                     self.status_bar.view(
                         &self.snapper,
@@ -7958,8 +8018,14 @@ impl OpenCADStudio {
                     | crate::scene::pick::grip::GripEditMode::MoveParallel
             )
         });
+        // A plugin's custom grip shows the same distance/angle fields
+        // (`dyn_boxes_shown`), so its digits must stay in them too.
+        #[cfg(not(target_arch = "wasm32"))]
+        let plugin_grip_active = tab.active_plugin_grip.is_some();
+        #[cfg(target_arch = "wasm32")]
+        let plugin_grip_active = false;
         (self.prefs.dyn_input
-            && (tab.active_cmd.is_some() || tab.active_grip.is_some())
+            && (tab.active_cmd.is_some() || tab.active_grip.is_some() || plugin_grip_active)
             && !tab.dyn_fields.is_empty()
             && !interactive_value_grip
             && !self.command_line.claimed)

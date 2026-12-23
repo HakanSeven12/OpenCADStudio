@@ -381,7 +381,7 @@ impl OpenCADStudio {
         self.tabs[i].scene.bump_constraints_epoch();
     }
 
-    /// -PARAMETERS Delete: a parameter no constraint drives with.
+    /// -PARAMETERS Delete: a parameter no constraint, formula or linked property reads.
     pub(crate) fn delete_parameter(&mut self, i: usize, name: &str) {
         use crate::scene::named_parameters::DrivingValue;
         if !self.tabs[i].scene.named_parameters().contains(name) {
@@ -400,6 +400,16 @@ impl OpenCADStudio {
         if in_use {
             self.command_line
                 .push_error(&format!("Parameter {name} is used by a constraint."));
+            return;
+        }
+        let table = self.tabs[i].scene.named_parameters();
+        let reader = table
+            .iter()
+            .find(|other| other.name != name && table.depends_on(&other.name, name))
+            .map(|other| other.name.clone());
+        if let Some(reader) = reader {
+            self.command_line
+                .push_error(&format!("Parameter {name} is used by parameter {reader}."));
             return;
         }
         if let Err(error) = self.check_delete_against_links(i, name) {

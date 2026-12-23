@@ -48,8 +48,18 @@ pub enum Message {
     SurfaceElevations(crate::ui::window::surface_elevations::SurfaceElevationsMsg),
     /// The SURFACEOFFSET panel.
     SurfaceOffset(crate::ui::window::surface_offset::SurfaceOffsetMsg),
+    /// The CUTFILLMAP panel.
+    CutFillMap(crate::ui::window::cutfill_map::CutFillMsg),
+    /// The CHANGEELEVATION window.
+    ChangeElevation(crate::ui::window::change_elevation::ChangeElevationMsg),
+    /// The SECTIONVOLUMES panel.
+    SectionVolumes(crate::ui::window::section_volumes::SectionVolumesMsg),
     /// The CONFORMSTRING dialog.
     ConformString(crate::ui::window::conform_string::ConformStringMsg),
+    /// The EXTENDGRADE panel.
+    ExtendGrade(crate::ui::window::extend_grade::ExtendGradeMsg),
+    /// The ALIGNMENTREPORT panel.
+    AlignmentReport(crate::ui::window::alignment_report::AlignmentReportMsg),
     /// The CONFORMDRAINAGE dialog.
     ConformDrainage(crate::ui::window::conform_drainage::ConformDrainageMsg),
     /// The MCEXPORT dialog.

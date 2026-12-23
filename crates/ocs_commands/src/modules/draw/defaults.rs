@@ -10,6 +10,9 @@ thread_local! {
     static FILLET_RADIUS:   Cell<f64> = const { Cell::new(0.0) };
     static CHAMFER_DIST1:   Cell<f64> = const { Cell::new(0.0) };
     static CHAMFER_DIST2:   Cell<f64> = const { Cell::new(0.0) };
+    static CHAMFER_LENGTH:  Cell<f64> = const { Cell::new(0.0) };
+    static CHAMFER_ANGLE:   Cell<f64> = const { Cell::new(0.0) };   // radians
+    static CHAMFER_BY_ANGLE: Cell<bool> = const { Cell::new(false) };
     static ARRAY_ROWS:      Cell<f64> = const { Cell::new(3.0) };
     static ARRAY_COLS:      Cell<f64> = const { Cell::new(4.0) };
     static ARRAY_P_COUNT:   Cell<f64> = const { Cell::new(6.0) };
@@ -71,6 +74,15 @@ accessors!(get_offset_dist, set_offset_dist, OFFSET_DIST);
 accessors!(get_fillet_radius, set_fillet_radius, FILLET_RADIUS);
 accessors!(get_chamfer_dist1, set_chamfer_dist1, CHAMFER_DIST1);
 accessors!(get_chamfer_dist2, set_chamfer_dist2, CHAMFER_DIST2);
+accessors!(get_chamfer_length, set_chamfer_length, CHAMFER_LENGTH);
+accessors!(get_chamfer_angle, set_chamfer_angle, CHAMFER_ANGLE);
+/// Whether CHAMFER cuts by a length and an angle instead of two distances.
+pub fn get_chamfer_by_angle() -> bool {
+    CHAMFER_BY_ANGLE.with(Cell::get)
+}
+pub fn set_chamfer_by_angle(value: bool) {
+    CHAMFER_BY_ANGLE.with(|c| c.set(value));
+}
 accessors!(get_array_rows, set_array_rows, ARRAY_ROWS);
 accessors!(get_array_assoc, set_array_assoc, ARRAY_ASSOC);
 accessors!(get_array_cols, set_array_cols, ARRAY_COLS);

@@ -22,6 +22,71 @@ pub const ENVELOPE_KEYS: &[&str] = &[
     "steps",
 ];
 
+/// Operators an inline `require`/`expect` assertion may carry (exactly one).
+pub const ASSERTION_OPERATORS: &[&str] = &[
+    "equals",
+    "not_equals",
+    "exists",
+    "not_exists",
+    "contains",
+    "at_least",
+    "at_most",
+    "in",
+    "starts_with",
+    "ends_with",
+];
+
+/// Operations refused inside an atomic batch: interactive steps, operations
+/// that replace or switch the document, writes outside the drawing, and
+/// operations that would escape the single held undo step.
+pub const ATOMIC_FORBIDDEN_OPS: &[&str] = &[
+    "new",
+    "open",
+    "activate",
+    "switch_document",
+    "close",
+    "save",
+    "save_verified",
+    "undo",
+    "redo",
+    "start",
+    "input",
+    "cancel",
+    "user_select",
+    "getpoint",
+    "click",
+    "pointer",
+    "key",
+    "action",
+    "panel_input",
+    "panel_button",
+    "panel_action",
+    "plugin_panel_action",
+    "entities_copy_to",
+    "dgn_import",
+    "plot",
+    "wblock",
+    "plugin_call",
+    "plugin_reload",
+    "plugin_command",
+    "stop",
+    "batch",
+    "tx_begin",
+    "tx_commit",
+    "tx_rollback",
+    "checkpoint_save",
+    "checkpoint_restore",
+    "checkpoint_discard",
+];
+
+pub fn is_atomic_forbidden_op(name: &str) -> bool {
+    ATOMIC_FORBIDDEN_OPS.contains(&name)
+}
+
+/// JSON Schema for one `require`/`expect` assertion list (batch level and,
+/// with `check` omitted, per step).
+const ASSERTIONS_SCHEMA: &str = r#"{"type":"array","description":"Assertions; each is {check?, path?, <one operator>: expected} with exactly one operator: equals, not_equals, exists, not_exists, contains, at_least, at_most, in, starts_with, ends_with.","items":{"type":"object","additionalProperties":false,"required":[],"properties":{"check":{"type":"object","required":["op"],"description":"Batchable read request whose response is tested; required at batch level, omitted in a step expect to test that step's response.","properties":{"op":{"type":"string"}}},"path":{"type":"string","pattern":"^(|/.*)$","description":"RFC 6901 JSON Pointer into the check (or step) response; default is the whole response."},"equals":{},"not_equals":{},"exists":{"type":"boolean"},"not_exists":{"type":"boolean"},"contains":{},"at_least":{"type":"number"},"at_most":{"type":"number"},"in":{"type":"array"},"starts_with":{"type":"string"},"ends_with":{"type":"string"}}}}"#;
+
 #[derive(Clone, Copy)]
 pub enum Ty {
     Str,
@@ -330,6 +395,78 @@ pub static REDO: OpDef = OpDef {
     rules: &[],
     rest_envelope: false,
     example: r#"{"op":"redo"}"#,
+};
+
+pub static TX_BEGIN: OpDef = OpDef {
+    name: "tx_begin",
+    doc: "Open a held automation transaction on the active document: every following edit joins one undo step until tx_commit or tx_rollback. The transaction id is the request_id. One transaction may be open at a time; it auto-rolls-back after 10 minutes or on user interaction at the screen.",
+    batchable: false,
+    params: &[opt(
+        "label",
+        Ty::Str,
+        "Undo history label for the committed step (default 'Transaction', at most 128 bytes).",
+    )],
+    rules: &[],
+    rest_envelope: false,
+    example: r#"{"op":"tx_begin","label":"Import walls"}"#,
+};
+
+pub static TX_COMMIT: OpDef = OpDef {
+    name: "tx_commit",
+    doc: "Commit the open held transaction on the active document as one undo step.",
+    batchable: false,
+    params: &[opt(
+        "tx_id",
+        Ty::Str,
+        "Open transaction id (the tx_begin request_id); omit to commit whichever transaction is open.",
+    )],
+    rules: &[],
+    rest_envelope: false,
+    example: r#"{"op":"tx_commit"}"#,
+};
+
+pub static TX_ROLLBACK: OpDef = OpDef {
+    name: "tx_rollback",
+    doc: "Roll the open held transaction back to the state it began from, leaving no undo entry; read-only work and the redo stack are preserved.",
+    batchable: false,
+    params: &[opt(
+        "tx_id",
+        Ty::Str,
+        "Open transaction id (the tx_begin request_id); omit to roll back whichever transaction is open.",
+    )],
+    rules: &[],
+    rest_envelope: false,
+    example: r#"{"op":"tx_rollback"}"#,
+};
+
+pub static CHECKPOINT_SAVE: OpDef = OpDef {
+    name: "checkpoint_save",
+    doc: "Record a named checkpoint at the current position on the active document's undo stream (at most 32 per document; the oldest is evicted).",
+    batchable: false,
+    params: &[req("name", Ty::Str, "Checkpoint name (non-empty, at most 128 bytes).")],
+    rules: &[],
+    rest_envelope: false,
+    example: r#"{"op":"checkpoint_save","name":"before-import"}"#,
+};
+
+pub static CHECKPOINT_RESTORE: OpDef = OpDef {
+    name: "checkpoint_restore",
+    doc: "Move along the undo stream (undo or redo) to a named checkpoint; fails with stale_checkpoint when the mark has been trimmed or branched away.",
+    batchable: false,
+    params: &[req("name", Ty::Str, "Checkpoint name saved with checkpoint_save.")],
+    rules: &[],
+    rest_envelope: false,
+    example: r#"{"op":"checkpoint_restore","name":"before-import"}"#,
+};
+
+pub static CHECKPOINT_DISCARD: OpDef = OpDef {
+    name: "checkpoint_discard",
+    doc: "Forget a named checkpoint on the active document.",
+    batchable: false,
+    params: &[req("name", Ty::Str, "Checkpoint name to forget.")],
+    rules: &[],
+    rest_envelope: false,
+    example: r#"{"op":"checkpoint_discard","name":"before-import"}"#,
 };
 
 pub static SELECT: OpDef = OpDef {
@@ -1516,6 +1653,7 @@ pub static PAGE_SETUP_SET: OpDef = OpDef {
         opt("offset_x", Ty::Num, "X offset in mm."),
         opt("offset_y", Ty::Num, "Y offset in mm."),
         opt("plot_style", Ty::Str, "CTB file path or named style."),
+        opt("transparency", Ty::Bool, "Plot transparency."),
         opt(
             "area",
             Ty::EnumCi(&["extents", "display", "limits", "layout", "window"]),
@@ -1781,23 +1919,53 @@ pub static STOP: OpDef = OpDef {
 
 pub static BATCH: OpDef = OpDef {
     name: "batch",
-    doc: "Execute sequential operations with fresh state and step idempotency keys. Stops on first error.",
+    doc: "Execute sequential operations with fresh state and step idempotency keys. Stops on first error. With atomic:true the steps run inside one held transaction: one undo step on success, rolled back leaving no trace on any failure. require assertions gate the first step; expect assertions gate completion (before the atomic commit).",
     batchable: false,
     params: &[
         opt(
             "steps",
             Ty::BatchSteps,
-            "List of batch steps to execute.",
+            "List of batch steps to execute. A step may carry expect assertions tested against its own response.",
         ),
         opt(
             "steps_file",
             Ty::Str,
             "Path to a local JSON file containing an array of batch steps (or {\"steps\":[...]}).",
         ),
+        opt(
+            "atomic",
+            Ty::Bool,
+            "Run inside one held undo transaction: commit as a single undo step on success; roll back (leaving no trace) on any step or assertion failure. Interactive, document-replacing and file-writing steps are refused.",
+        ),
+        opt(
+            "label",
+            Ty::Str,
+            "Undo history label for an atomic batch (default 'Batch', at most 128 bytes).",
+        ),
+        opt(
+            "require",
+            Ty::Raw(ASSERTIONS_SCHEMA),
+            "Preconditions checked before the first step (and before an atomic transaction opens); each assertion needs a check read request.",
+        ),
+        opt(
+            "expect",
+            Ty::Raw(ASSERTIONS_SCHEMA),
+            "Postconditions checked after the last step, before an atomic commit; each assertion needs a check read request.",
+        ),
     ],
     rules: &[Rule::AnyOf(&["steps", "steps_file"])],
     rest_envelope: false,
     example: r#"{"op":"batch","steps":[{"op":"run","cmd":"LINE 0,0 10,0"}]}"#,
+};
+
+pub static CHECKPOINT_LIST: OpDef = OpDef {
+    name: "checkpoint_list",
+    doc: "List the named undo-stream checkpoints of the active document, with undo/redo depths and any open transaction.",
+    batchable: false,
+    params: &[],
+    rules: &[],
+    rest_envelope: false,
+    example: r#"{"op":"checkpoint_list"}"#,
 };
 
 // Read-only operations curated for intent tools. These deliberately live
@@ -2102,6 +2270,12 @@ pub static OPS: &[&OpDef] = &[
     &CANCEL,
     &UNDO,
     &REDO,
+    &TX_BEGIN,
+    &TX_COMMIT,
+    &TX_ROLLBACK,
+    &CHECKPOINT_SAVE,
+    &CHECKPOINT_RESTORE,
+    &CHECKPOINT_DISCARD,
     &SELECT,
     &PROPERTY,
     &GRIP_DRAG,
@@ -2385,7 +2559,8 @@ pub fn batch_step_schema() -> Value {
         "type": "object",
         "properties": {
             "op": {"type": "string"},
-            "document_id": {"type": "integer", "minimum": 0}
+            "document_id": {"type": "integer", "minimum": 0},
+            "expect": serde_json::from_str::<Value>(ASSERTIONS_SCHEMA).expect("valid assertions schema")
         },
         "required": ["op"],
         "anyOf": batch_variants
@@ -2763,6 +2938,262 @@ pub fn batch_bindings(step: &Value, index: usize) -> Result<Vec<&str>, String> {
     Ok(bindings.keys().map(String::as_str).collect())
 }
 
+fn json_pointer_is_valid(path: &str) -> bool {
+    if !path.is_empty() && !path.starts_with('/') {
+        return false;
+    }
+    let mut chars = path.chars();
+    while let Some(c) = chars.next() {
+        if c == '~' && !matches!(chars.next(), Some('0' | '1')) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Validate a `require`/`expect` assertion list statically. Each assertion is
+/// `{check?, path?, <one operator>: expected}`. Batch-level assertions must
+/// carry a `check` batchable read request; a step's `expect` may omit it to
+/// test that step's own response.
+pub fn validate_assertions(
+    value: &Value,
+    context: &str,
+    allow_without_check: bool,
+) -> Result<(), String> {
+    let items = value
+        .as_array()
+        .ok_or_else(|| format!("{context} must be an array of assertion objects"))?;
+    for (index, assertion) in items.iter().enumerate() {
+        let obj = assertion
+            .as_object()
+            .ok_or_else(|| format!("{context} assertion {index} must be an object"))?;
+        for key in obj.keys() {
+            if key != "check"
+                && key != "path"
+                && !ASSERTION_OPERATORS.contains(&key.as_str())
+            {
+                return Err(format!("{context} assertion {index}: unknown key '{key}'"));
+            }
+        }
+        let operators: Vec<&str> = ASSERTION_OPERATORS
+            .iter()
+            .copied()
+            .filter(|op| obj.contains_key(*op))
+            .collect();
+        if operators.len() != 1 {
+            return Err(format!(
+                "{context} assertion {index} must carry exactly one operator ({})",
+                ASSERTION_OPERATORS.join(", ")
+            ));
+        }
+        if let Some(path) = obj.get("path") {
+            let path = path
+                .as_str()
+                .ok_or_else(|| format!("{context} assertion {index}: path must be a string"))?;
+            if !json_pointer_is_valid(path) {
+                return Err(format!(
+                    "{context} assertion {index}: invalid JSON Pointer '{path}'"
+                ));
+            }
+        }
+        let operator = operators[0];
+        let expected = &obj[operator];
+        match operator {
+            "at_least" | "at_most" if expected.as_f64().is_none() => {
+                return Err(format!(
+                    "{context} assertion {index}: {operator} requires a numeric expected value"
+                ));
+            }
+            "in" if !expected.is_array() => {
+                return Err(format!(
+                    "{context} assertion {index}: in requires an array expected value"
+                ));
+            }
+            "starts_with" | "ends_with" if !expected.is_string() => {
+                return Err(format!(
+                    "{context} assertion {index}: {operator} requires a string expected value"
+                ));
+            }
+            "exists" | "not_exists" if !expected.is_boolean() => {
+                return Err(format!(
+                    "{context} assertion {index}: {operator} requires a boolean expected value"
+                ));
+            }
+            _ => {}
+        }
+        match obj.get("check") {
+            Some(check) => {
+                let check_obj = check.as_object().ok_or_else(|| {
+                    format!("{context} assertion {index}: check must be a request object")
+                })?;
+                let check_op = check_obj
+                    .get("op")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| format!("{context} assertion {index}: check requires an op"))?;
+                if !is_batchable_read_op(check_op) {
+                    return Err(format!(
+                        "{context} assertion {index}: check op '{check_op}' is not a batchable read operation"
+                    ));
+                }
+                for key in ["request_id", "bindings", "expect"] {
+                    if check_obj.contains_key(key) {
+                        return Err(format!(
+                            "{context} assertion {index}: check must omit {key}"
+                        ));
+                    }
+                }
+                if let Some(document_id) = check_obj.get("document_id") {
+                    if document_id.as_u64().is_none() {
+                        return Err(format!(
+                            "{context} assertion {index}: check document_id must be a non-negative integer"
+                        ));
+                    }
+                }
+            }
+            None if !allow_without_check => {
+                return Err(format!(
+                    "{context} assertion {index} requires a check request"
+                ));
+            }
+            None => {}
+        }
+    }
+    Ok(())
+}
+
+/// Numeric-aware equality for assertions: `1` equals `1.0`, recursively
+/// through arrays and objects.
+fn assertion_equal(left: &Value, right: &Value) -> bool {
+    if left.is_number() && right.is_number() {
+        return left.as_f64() == right.as_f64();
+    }
+    match (left, right) {
+        (Value::Array(left), Value::Array(right)) => {
+            left.len() == right.len()
+                && left
+                    .iter()
+                    .zip(right)
+                    .all(|(a, b)| assertion_equal(a, b))
+        }
+        (Value::Object(left), Value::Object(right)) => {
+            left.len() == right.len()
+                && left
+                    .iter()
+                    .all(|(key, value)| right.get(key).is_some_and(|other| assertion_equal(value, other)))
+        }
+        _ => left == right,
+    }
+}
+
+/// Evaluate one validated assertion against a response value. Always returns
+/// a detail object (`ok`, `operator`, `path`, `exists`, `actual`, `expected`,
+/// optional `error`); a missing path fails every operator except
+/// `exists`/`not_exists`.
+pub fn evaluate_assertion(assertion: &Value, target: &Value) -> Value {
+    let operator = ASSERTION_OPERATORS
+        .iter()
+        .copied()
+        .find(|op| assertion.get(*op).is_some());
+    let path = assertion["path"].as_str().unwrap_or("");
+    let actual = if path.is_empty() {
+        Some(target)
+    } else {
+        target.pointer(path)
+    };
+    let exists = actual.is_some();
+    let expected = operator.and_then(|op| assertion.get(op));
+    let (ok, error): (bool, Option<String>) = match operator {
+        None => (false, Some("assertion carries no operator".into())),
+        Some("exists") => (
+            exists == expected.and_then(Value::as_bool).unwrap_or(true),
+            None,
+        ),
+        Some("not_exists") => (
+            !exists == expected.and_then(Value::as_bool).unwrap_or(true),
+            None,
+        ),
+        Some(_) if !exists => (false, None),
+        Some("equals") => (
+            expected.is_some_and(|expected| assertion_equal(actual.unwrap(), expected)),
+            None,
+        ),
+        Some("not_equals") => (
+            expected.is_some_and(|expected| !assertion_equal(actual.unwrap(), expected)),
+            None,
+        ),
+        Some("contains") => {
+            let actual = actual.unwrap();
+            match (actual.as_str(), expected.and_then(Value::as_str)) {
+                (Some(actual), Some(expected)) => (actual.contains(expected), None),
+                _ => match (actual, expected) {
+                    (Value::Array(items), Some(expected)) => (
+                        items.iter().any(|item| assertion_equal(item, expected)),
+                        None,
+                    ),
+                    _ => (
+                        false,
+                        Some("contains requires a string/string or array/value pair".into()),
+                    ),
+                },
+            }
+        }
+        Some(operator @ ("at_least" | "at_most")) => {
+            match (actual.unwrap().as_f64(), expected.and_then(Value::as_f64)) {
+                (Some(actual), Some(expected)) => (
+                    if operator == "at_least" {
+                        actual >= expected
+                    } else {
+                        actual <= expected
+                    },
+                    None,
+                ),
+                _ => (false, Some(format!("{operator} requires numeric values"))),
+            }
+        }
+        Some("in") => (
+            expected.and_then(Value::as_array).is_some_and(|items| {
+                items
+                    .iter()
+                    .any(|item| assertion_equal(item, actual.unwrap()))
+            }),
+            None,
+        ),
+        Some("starts_with") => (
+            actual
+                .unwrap()
+                .as_str()
+                .zip(expected.and_then(Value::as_str))
+                .is_some_and(|(actual, expected)| actual.starts_with(expected)),
+            None,
+        ),
+        Some("ends_with") => (
+            actual
+                .unwrap()
+                .as_str()
+                .zip(expected.and_then(Value::as_str))
+                .is_some_and(|(actual, expected)| actual.ends_with(expected)),
+            None,
+        ),
+        Some(other) => (false, Some(format!("unknown assertion operator: {other}"))),
+    };
+    let mut detail = json!({
+        "ok": ok,
+        "path": path,
+        "exists": exists,
+        "actual": actual.cloned().unwrap_or(Value::Null),
+    });
+    if let Some(operator) = operator {
+        detail["operator"] = json!(operator);
+        if let Some(expected) = expected {
+            detail["expected"] = expected.clone();
+        }
+    }
+    if let Some(error) = error {
+        detail["error"] = json!(error);
+    }
+    detail
+}
+
 pub fn validate_execute_request(request: &Value, op: &str) -> Result<ValidationResult, String> {
     let envelope = request_envelope_validator()?;
     ocs_base::schema_validation::validate_with_validator(envelope, request, "")?;
@@ -2773,6 +3204,26 @@ pub fn validate_execute_request(request: &Value, op: &str) -> Result<ValidationR
         return Err("/request_id: must not exceed 128 UTF-8 bytes".into());
     }
     if op == "batch" {
+        let atomic = request["atomic"].as_bool() == Some(true);
+        if let Some(value) = request.get("atomic").filter(|v| !v.is_null()) {
+            if value.as_bool().is_none() {
+                return Err("/atomic: expected boolean".into());
+            }
+        }
+        if let Some(label) = request.get("label").filter(|v| !v.is_null()) {
+            let label = label
+                .as_str()
+                .ok_or_else(|| "/label: expected string".to_string())?;
+            if label.len() > 128 {
+                return Err("/label: must not exceed 128 bytes".into());
+            }
+        }
+        if let Some(require) = request.get("require").filter(|v| !v.is_null()) {
+            validate_assertions(require, "require", false)?;
+        }
+        if let Some(expect) = request.get("expect").filter(|v| !v.is_null()) {
+            validate_assertions(expect, "expect", false)?;
+        }
         let steps = request["steps"].as_array().ok_or_else(|| {
             r#"Missing steps for batch. Example request: {"op":"batch","request_id":"draw-1","steps":[{"op":"run","cmd":"LINE 0,0 10,0"}]}"#.to_string()
         })?;
@@ -2799,11 +3250,20 @@ pub fn validate_execute_request(request: &Value, op: &str) -> Result<ValidationR
             if !is_read_step && !find_op(step_op).is_some_and(|op| op.batchable) {
                 return Err(format!("Unknown operation {step_op} in batch step {index}"));
             }
+            if atomic && is_atomic_forbidden_op(step_op) {
+                return Err(format!(
+                    "batch step {index}: operation '{step_op}' is not allowed in an atomic batch; it is interactive, replaces or writes outside the document, or would escape the single undo step"
+                ));
+            }
+            if let Some(expect) = step_obj.get("expect") {
+                validate_assertions(expect, &format!("batch step {index} expect"), true)?;
+            }
             let deferred = batch_bindings(step, index)
                 .map_err(|error| format!("batch step {index}: {error}"))?;
             let mut literal = step.clone();
             if let Some(obj) = literal.as_object_mut() {
                 obj.remove("bindings");
+                obj.remove("expect");
             }
             if !is_read_step {
                 ocs_base::schema_validation::validate_with_validator(
@@ -2900,6 +3360,86 @@ mod tests {
             ]
         });
         validate_execute_request(&bound_batch, "batch").expect("bound entities_set batch");
+    }
+
+    #[test]
+    fn atomic_batches_validate_assertions_and_forbid_escaping_steps() {
+        let good = json!({
+            "op":"batch","request_id":"a1","atomic":true,
+            "require":[{"check":{"op":"query","type":"Line"},"path":"/count","at_least":0}],
+            "steps":[{"op":"entities_create","entities":[{"type":"Point","location":[0,0]}],
+                "expect":[{"path":"/result/handles/0","exists":true}]}],
+            "expect":[{"check":{"op":"query","type":"Point"},"path":"/count","equals":1}]
+        });
+        validate_execute_request(&good, "batch").expect("atomic batch with assertions validates");
+
+        // A step expect is stripped before strict (RejectUnknown) validation.
+        let strict = json!({
+            "op":"batch","request_id":"a2",
+            "steps":[{"op":"entities_set","handles":["2A"],"color":"ByLayer",
+                "expect":[{"path":"/ok","equals":true}]}]
+        });
+        validate_execute_request(&strict, "batch").expect("step expect stripped before strict validation");
+
+        for op in ["undo", "save_verified", "start", "user_select", "close"] {
+            let bad = json!({"op":"batch","request_id":"a3","atomic":true,"steps":[{"op":op}]});
+            let error = validate_execute_request(&bad, "batch").unwrap_err();
+            assert!(error.contains("atomic"), "{op}: {error}");
+        }
+        let plain = json!({"op":"batch","request_id":"a4","steps":[{"op":"undo"}]});
+        validate_execute_request(&plain, "batch").expect("non-atomic undo step still validates");
+    }
+
+    #[test]
+    fn assertion_validation_rejects_malformed_assertions() {
+        let cases = [
+            (json!([{"check":{"op":"query"},"equals":1,"at_least":1}]), "exactly one operator"),
+            (json!([{"check":{"op":"query"},"bogus":1}]), "unknown key"),
+            (json!([{"check":{"op":"query"},"path":"count","equals":1}]), "JSON Pointer"),
+            (json!([{"check":{"op":"run"},"equals":1}]), "batchable read"),
+            (json!([{"check":{"op":"query"},"at_least":"1"}]), "numeric"),
+            (json!([{"check":{"op":"query"},"in":1}]), "array"),
+            (json!([{"equals":1}]), "requires a check"),
+            (json!([{"check":{"op":"query","request_id":"x"},"equals":1}]), "request_id"),
+        ];
+        for (value, needle) in cases {
+            let error = validate_assertions(&value, "expect", false).unwrap_err();
+            assert!(error.contains(needle), "{needle}: {error}");
+        }
+        // A step assertion may omit the check (it tests the step response).
+        validate_assertions(
+            &json!([{"path":"/n","at_most":3}]),
+            "batch step 0 expect",
+            true,
+        )
+        .expect("step assertion without check");
+    }
+
+    #[test]
+    fn assertion_evaluation_covers_operators_and_missing_paths() {
+        let target = json!({
+            "count": 2, "name": "Wall-1", "tags": ["a", "b"],
+            "nested": {"ratio": 1.0}
+        });
+        let ok = |assertion: Value| {
+            evaluate_assertion(&assertion, &target)["ok"]
+                .as_bool()
+                .unwrap()
+        };
+        assert!(ok(json!({"path":"/nested/ratio","equals":1})), "1 equals 1.0");
+        assert!(ok(json!({"path":"/count","at_least":2})));
+        assert!(!ok(json!({"path":"/count","at_most":1})));
+        assert!(ok(json!({"path":"/tags","contains":"b"})));
+        assert!(ok(json!({"path":"/name","contains":"all"})));
+        assert!(ok(json!({"path":"/name","in":["Door","Wall-1"]})));
+        assert!(ok(json!({"path":"/name","starts_with":"Wall"})));
+        assert!(ok(json!({"path":"/name","ends_with":"l-1"})));
+        assert!(ok(json!({"path":"/count","exists":true})));
+        assert!(ok(json!({"path":"/missing","not_exists":true})));
+        assert!(!ok(json!({"path":"/missing","exists":true})));
+        let missing = evaluate_assertion(&json!({"path":"/missing","not_equals":1}), &target);
+        assert_eq!(missing["ok"], false, "a missing path fails value operators");
+        assert_eq!(missing["exists"], false);
     }
 
     #[test]

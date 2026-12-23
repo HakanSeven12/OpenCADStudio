@@ -17,6 +17,7 @@ A preview of the copies follows each value you enter. The array is created after
 | Option | What it does |
 |---|---|
 | **Associative** (`AS`) | Switches between an associative array (Yes) and separate copies (No). The button shows the current setting. |
+| **Basepoint** (`B`) | Asks for the base point of an associative array: pick it, or type it in the current UCS. Enter keeps the point the array would use anyway. |
 
 ## Notes
 - `ARRAY` runs the same command.

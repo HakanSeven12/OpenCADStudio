@@ -2343,6 +2343,8 @@ struct XrefSymbolMaps {
     underlay_defs: HashMap<Handle, Handle>,
     /// New layer name → the plot style it has in the source drawing.
     layer_plot_styles: HashMap<String, String>,
+    /// Layers cloned under a new name: (source name upper-case, new name).
+    cloned_layers: Vec<(String, String)>,
 }
 
 /// Entries (name, placeholder handle) of a drawing's ACAD_PLOTSTYLENAME
@@ -2444,6 +2446,7 @@ fn import_xref_symbols(
         }
         cloned.set_handle(doc.allocate_handle());
         doc.layers.add_or_replace(cloned);
+        maps.cloned_layers.push((old.to_uppercase(), new.clone()));
         maps.layers.insert(old.to_uppercase(), new);
     }
 
@@ -2507,6 +2510,21 @@ fn import_xref_symbols(
         cloned.set_handle(doc.allocate_handle());
         doc.line_types.add_or_replace(cloned);
         maps.linetypes.insert(old.to_uppercase(), new);
+    }
+
+    // A cloned layer keeps naming its linetype: point it at the imported copy
+    // (`X|DASHED`, `X$0$DASHED`), not at the file's own name, which in the
+    // host is another linetype or none at all (#5644).
+    for (source_name, new) in &maps.cloned_layers {
+        let Some(source_layer) = xref_doc.layers.get(source_name) else {
+            continue;
+        };
+        let Some(linetype) = maps.linetypes.get(&source_layer.line_type.to_uppercase()) else {
+            continue;
+        };
+        if let Some(layer) = doc.layers.get_mut(new) {
+            layer.line_type = linetype.clone();
+        }
     }
 
     for ds in xref_doc.dim_styles.iter() {
@@ -4189,21 +4207,6 @@ pub fn xbind_symbols(
     };
     let maps = import_xref_symbols(doc, &filtered, &mut naming);
 
-    // An imported layer keeps naming its linetype: point it at the imported
-    // copy instead of the reference's own name (the layer clone precedes the
-    // linetype clones in `import_xref_symbols`).
-    for (source_name, host_name) in &maps.layers {
-        let Some(source_layer) = source.layers.get(source_name) else {
-            continue;
-        };
-        let Some(new_linetype) = maps.linetypes.get(&source_layer.line_type.to_uppercase()) else {
-            continue;
-        };
-        if let Some(host_layer) = doc.layers.get_mut(host_name) {
-            host_layer.line_type = new_linetype.clone();
-        }
-    }
-
     if !selection.blocks.is_empty() {
         copy_xbind_block_entities(doc, &filtered, &maps);
         for host_block in maps.blocks.values() {
@@ -4565,13 +4568,17 @@ fn bind_dwg(
     let mut unremapped =
         bind_nested_closure(&mut source, &source_dir, host_dir, &mut stack, insert)?;
     collect_bind_images(&mut source, name, &source_dir, host_dir, None)?;
+    // What the host changed on `name|*` layers (off, frozen, linetype...)
+    // carries over to the bound layers (#5644).
+    let kept = snapshot_dependent_layers(doc, name);
     // Drop the previous merge + `name|*` symbols. INSERTs of the xref stay —
     // they now reference the bound block.
     unload_reference(doc, br_handle.value())?;
     remove_pipe_symbols(doc, name);
     let taken = BindTaken::capture(doc);
-    let (u, _) = merge_bound_doc(doc, name, br_handle, &source, taken, insert);
+    let (u, _, maps) = merge_bound_doc(doc, name, br_handle, &source, taken, insert);
     unremapped += u;
+    carry_host_overrides(doc, name, &kept, &source, &maps);
     // Convert the xref BlockRecord into a plain local block (same name, so
     // existing INSERTs keep resolving).
     if let Some(br) = doc.block_records.iter_mut().find(|b| b.handle == br_handle) {
@@ -4649,7 +4656,7 @@ fn bind_nested_closure(
         stack.pop();
         check_no_pdf_underlays(&child_doc)?;
         collect_bind_images(&mut child_doc, &child_name, &child_dir, host_dir, None)?;
-        let (u, taken_back) =
+        let (u, taken_back, _) =
             merge_bound_doc(source, &child_name, child_br, &child_doc, taken, insert);
         unremapped += u;
         taken = taken_back;
@@ -4668,7 +4675,8 @@ fn bind_nested_closure(
 
 /// Merge one fully child-bound source doc into `target` under BIND names
 /// (`{parent}$N${sym}`), threading `taken` through for collision dedup.
-/// Returns the merge's unremapped count plus the updated taken sets.
+/// Returns the merge's unremapped count, the updated taken sets and the
+/// symbol maps.
 fn merge_bound_doc(
     target: &mut Document,
     parent: &str,
@@ -4676,7 +4684,7 @@ fn merge_bound_doc(
     source: &Document,
     taken: BindTaken,
     insert: bool,
-) -> (usize, BindTaken) {
+) -> (usize, BindTaken, XrefSymbolMaps) {
     ensure_block_entities(target, parent);
     let mut naming = if insert {
         SymbolNaming::BindInsert { taken }
@@ -4695,7 +4703,56 @@ fn merge_bound_doc(
         &maps.br_handles,
         &entity_handle_map,
     );
-    (unremapped, naming.into_taken())
+    (unremapped, naming.into_taken(), maps)
+}
+
+/// Re-apply the host's overrides of `name|L` layers (a
+/// [`snapshot_dependent_layers`] taken before the bind) onto the bound copies.
+/// A linetype override names `name|LT` (→ the bound copy of LT) or a host
+/// linetype; a dependent layer still naming the file's own linetype has no
+/// override and keeps the bound copy `import_xref_symbols` chose.
+fn carry_host_overrides(
+    doc: &mut Document,
+    name: &str,
+    kept: &HashMap<String, document::tables::Layer>,
+    source: &Document,
+    maps: &XrefSymbolMaps,
+) {
+    let prefix = format!("{}|", name.to_uppercase());
+    for (source_name, new) in &maps.cloned_layers {
+        let Some(old) = kept.get(&format!("{prefix}{source_name}")) else {
+            continue;
+        };
+        let own = source
+            .layers
+            .get(source_name)
+            .map(|l| l.line_type.clone())
+            .unwrap_or_default();
+        let upper = old.line_type.to_uppercase();
+        let line_type = if let Some(dependent) = upper.strip_prefix(&prefix) {
+            maps.linetypes.get(dependent).cloned()
+        } else if old.line_type.eq_ignore_ascii_case(&own) {
+            None
+        } else {
+            doc.line_types.get(&old.line_type).map(|lt| lt.name.clone())
+        };
+        let Some(layer) = doc.layers.get_mut(new) else {
+            continue;
+        };
+        layer.flags.off = old.flags.off;
+        layer.flags.frozen = old.flags.frozen;
+        layer.flags.locked = old.flags.locked;
+        layer.flags.frozen_in_new_viewport = old.flags.frozen_in_new_viewport;
+        layer.color = old.color;
+        layer.color_name = old.color_name.clone();
+        layer.book_name = old.book_name.clone();
+        layer.line_weight = old.line_weight;
+        layer.is_plottable = old.is_plottable;
+        layer.transparency = old.transparency;
+        if let Some(line_type) = line_type {
+            layer.line_type = line_type;
+        }
+    }
 }
 
 /// COLLECT every raster image in `source`: copy the file next to the host
@@ -5081,14 +5138,29 @@ fn restore_dependent_layers(
         .map(|s| s.to_string())
         .collect();
     for n in targets {
-        let (Some(cur), Some(old)) = (doc.layers.get_mut(&n), kept.get(&n.to_uppercase())) else {
+        let Some(old) = kept.get(&n.to_uppercase()) else {
+            continue;
+        };
+        // Older saves name the file's own linetype on `X|L`, which the host
+        // may not have: take its dependent copy `X|LT` then.
+        let dependent = format!("{prefix}{}", old.line_type);
+        let line_type = if is_sentinel_linetype(&old.line_type)
+            || doc.line_types.get(&old.line_type).is_some()
+        {
+            old.line_type.clone()
+        } else if let Some(copy) = doc.line_types.get(&dependent) {
+            copy.name.clone()
+        } else {
+            old.line_type.clone()
+        };
+        let Some(cur) = doc.layers.get_mut(&n) else {
             continue;
         };
         cur.flags = old.flags;
         cur.color = old.color;
         cur.color_name = old.color_name.clone();
         cur.book_name = old.book_name.clone();
-        cur.line_type = old.line_type.clone();
+        cur.line_type = line_type;
         cur.line_weight = old.line_weight;
         cur.plot_style = old.plot_style.clone();
         cur.is_plottable = old.is_plottable;
@@ -6623,6 +6695,39 @@ mod tests {
             assert_eq!(owned.len(), 1);
             assert_eq!(owned[0].common().layer, "PLAN$0$WALLS");
             assert!(!host.layers.names().any(|n| n.contains('|')));
+            std::fs::remove_dir_all(&dir).ok();
+        }
+
+        #[test]
+        fn bind_keeps_host_overrides_and_names_bound_linetypes() {
+            use document::tables::{Layer, LineType};
+            let dir = bind_dir("overrides");
+            let xref_path = write_xref_file(&dir, "plan.dwg", |doc| {
+                doc.line_types.add(LineType::new("DASHED")).unwrap();
+                let mut walls = Layer::new("WALLS");
+                walls.line_type = "DASHED".to_string();
+                doc.layers.add(walls).unwrap();
+                add_layer(doc, "DOORS");
+                add_layer(doc, "ROOF");
+                doc.add_entity(line_on("WALLS")).unwrap();
+            });
+            let (mut host, key) = xref_doc_with("PLAN", &xref_path);
+            host.line_types.add(LineType::new("HIDDEN")).unwrap();
+            let mut doors = Layer::new("PLAN|DOORS");
+            doors.flags.off = true;
+            doors.flags.frozen = true;
+            host.layers.add(doors).unwrap();
+            let mut walls = Layer::new("PLAN|WALLS");
+            walls.line_type = "DASHED".to_string();
+            host.layers.add(walls).unwrap();
+            let mut roof = Layer::new("PLAN|ROOF");
+            roof.line_type = "HIDDEN".to_string();
+            host.layers.add(roof).unwrap();
+            bind_reference(&mut host, key, &dir, &dir).expect("bind");
+            let doors = host.layers.get("PLAN$0$DOORS").unwrap();
+            assert!(doors.flags.off && doors.flags.frozen);
+            assert_eq!(host.layers.get("PLAN$0$WALLS").unwrap().line_type, "PLAN$0$DASHED");
+            assert_eq!(host.layers.get("PLAN$0$ROOF").unwrap().line_type, "HIDDEN");
             std::fs::remove_dir_all(&dir).ok();
         }
 

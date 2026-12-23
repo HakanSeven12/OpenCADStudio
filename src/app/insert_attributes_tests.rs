@@ -430,3 +430,32 @@ fn the_attribute_form_settles_a_verifiable_attribute_in_one_pass() {
         "the form does not ask again"
     );
 }
+
+#[test]
+fn a_whole_insert_line_answers_the_attributes_and_leaves_no_form() {
+    for (line, expected) in [
+        ("-INSERT TAGGED 10,10 1 1 0 48 9", ["48", "9"]),
+        ("-INSERT TAGGED 10,10 1 1 0 48", ["48", "20"]),
+        ("-INSERT TAGGED 10,10 1 1 0", ["100", "20"]),
+    ] {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        app.tabs[i].scene.session.document.header.attribute_dialog = true;
+        define(
+            &mut app,
+            i,
+            "TAGGED",
+            vec![askable("WIDTH", "Width", "100"), askable("HEIGHT", "", "20")],
+        );
+        let _ = app.run_command_line(line);
+        let values: Vec<String> = placed_attributes(&app, i, "TAGGED")
+            .into_iter()
+            .map(|(_, value)| value)
+            .collect();
+        assert_eq!(values, expected, "{line}");
+        assert!(app.tabs[i].active_cmd.is_none(), "{line}: the insert is done");
+        assert_eq!(app.active_modal, None, "{line}: and no form is left over it");
+        assert!(app.attribute_dialogs.insert_attr_dialog.is_none(), "{line}");
+    }
+}

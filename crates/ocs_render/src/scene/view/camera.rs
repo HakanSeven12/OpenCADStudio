@@ -708,17 +708,6 @@ impl Camera {
         self.fit_to_bounds_bordered(min, max, aspect, None);
     }
 
-    /// f32 form of [`Self::fit_to_bounds_bordered`].
-    pub fn fit_to_bounds_bordered_f32(
-        &mut self,
-        min: Vec3,
-        max: Vec3,
-        aspect: f32,
-        pixels: Option<(f32, f32)>,
-    ) {
-        self.fit_to_bounds_bordered(min.as_dvec3(), max.as_dvec3(), aspect, pixels);
-    }
-
     /// Fit with the border Zoom Extents, All and Object leave: the box grows
     /// on each axis by [`EXTENTS_BORDER_PX`] over that axis' pixel length, so
     /// the limiting axis keeps 3 px on each side. `pixels` is the view's size

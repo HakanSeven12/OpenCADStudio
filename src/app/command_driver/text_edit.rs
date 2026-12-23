@@ -10,6 +10,7 @@ impl OpenCADStudio {
             initial,
             height,
             template,
+            commit,
         }) = result
         else {
             unreachable!("router only routes the matching variant");
@@ -22,6 +23,11 @@ impl OpenCADStudio {
         self.open_mtext_editor(pos, handle, &initial, height, template.map(|m| *m));
         if let Some(editor) = self.mtext_editor.as_mut() {
             editor.suspends_ortho = creating_mtext;
+        }
+        // The typed text of -MTEXT. When it cannot be saved (a locked
+        // layer) the reason is on the command line and nothing stays open.
+        if commit && !self.commit_mtext_draft(false) {
+            self.close_mtext_editor();
         }
     }
 
@@ -87,6 +93,12 @@ impl OpenCADStudio {
 
     pub(super) fn handle_edit_text_entity(&mut self, handle: Handle) -> Task<Message> {
         let i = self.active_tab;
+        if !self.has_editable_text(handle) {
+            self.handle_report_error(
+                crate::t!("DDEDIT: selected entity is not text.").into_owned(),
+            );
+            return Task::none();
+        }
         self.tabs[i].active_cmd = None;
         self.tabs[i].snap_result = None;
         self.tabs[i].scene.clear_preview_wire();

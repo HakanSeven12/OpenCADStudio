@@ -251,8 +251,13 @@ impl Extended {
         Vec2::from(self.curve.point_at(t))
     }
 
-    /// Unit left normal at `t`, by a central difference kept inside the span.
+    /// Unit left normal at `t`. Where the curve has no tangent of its own (a
+    /// spline that starts on a doubled point) by a central difference kept
+    /// inside the span.
     fn normal(&self, t: f64) -> Option<Vec2> {
+        if let Some(along) = Vec2::from(self.curve.tangent_at(t)).normalize() {
+            return Some(along.perpendicular());
+        }
         let h = 1e-6 * (self.to - self.from);
         let (lo, hi) = ((t - h).max(self.from), (t + h).min(self.to));
         (self.point(hi) - self.point(lo)).normalize().map(|d| d.perpendicular())
@@ -279,6 +284,8 @@ fn general_fillets(a: &Curve, b: &Curve, radius: f64, tolerance: Tolerance) -> V
         pts.iter().fold(0.0_f64, |m, p| m.max(Vec2::from(*p).distance(Vec2::from(pts[0]))))
     };
     let reach = 4.0 * (size(a) + size(b) + radius);
+    // Rounding grows with the numbers it happens in.
+    let tolerance = Tolerance::new(tolerance.linear().max(1e-14 * reach));
     let (Some(ea), Some(eb)) = (Extended::of(a, reach), Extended::of(b, reach)) else {
         return Vec::new();
     };
@@ -433,7 +440,9 @@ fn touch_point(curve: &Curve, centre: Vec2, radius: f64, tolerance: Tolerance) -
         _ => return None,
     };
     let off_by = (touch.distance(centre) - radius).abs();
-    (off_by <= tolerance.linear()).then_some(touch)
+    // Rounding grows with the numbers it happens in.
+    let size = radius.max(centre.length()).max(touch.length());
+    (off_by <= tolerance.linear().max(1e-14 * size)).then_some(touch)
 }
 
 fn circle_touch(middle: Vec2, own: f64, centre: Vec2, radius: f64) -> Option<Vec2> {
@@ -576,6 +585,48 @@ mod tests {
         // A radius large enough to bridge the gap between them.
         let found = check_tangency(&left, &right, 30.0);
         assert!(!found.is_empty(), "expected a bridging fillet");
+    }
+
+    #[test]
+    fn large_circles_have_every_fillet_small_ones_have() {
+        let count = |size: f64| {
+            let circle = |x: f64| {
+                Curve::Circle(Circle { centre: [x * size, 0.0], radius: 10.0 * size })
+            };
+            fillets_between(&circle(0.0), &circle(30.0), 30.0 * size, Tolerance::new(1e-9)).len()
+        };
+        let small = count(1.0);
+        assert_eq!(small, 8);
+        for size in [1.0e3, 1.0e5, 3.0e5, 1.0e6, 1.0e7] {
+            assert_eq!(count(size), small, "size {size}");
+        }
+    }
+
+    #[test]
+    fn a_large_ellipse_has_every_fillet_a_small_one_has() {
+        use super::super::curve::EllipseArc;
+        let count = |size: f64| {
+            let ellipse = Curve::Ellipse(EllipseArc {
+                ellipse: super::super::Ellipse {
+                    centre: [0.0, 0.0],
+                    major_radius: 20.0 * size,
+                    minor_radius: 10.0 * size,
+                    major_axis: [1.0, 0.0],
+                },
+                start_parameter: 0.0,
+                end_parameter: 2.0 * PI,
+            });
+            let line = Curve::Line(Line {
+                start: [40.0 * size, -28.0 * size],
+                end: [-40.0 * size, -28.0 * size],
+            });
+            fillets_between(&ellipse, &line, 10.0 * size, Tolerance::new(1e-9)).len()
+        };
+        let small = count(1.0);
+        assert!(small > 0);
+        for size in [1.0e-3, 1.0e3, 1.0e5, 1.0e6] {
+            assert_eq!(count(size), small, "size {size}");
+        }
     }
 
     #[test]

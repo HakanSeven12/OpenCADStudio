@@ -638,3 +638,50 @@ fn a_dialog_shown_after_a_prompt_opens() {
     assert!(app.tabs[0].active_cmd.is_some());
     assert_eq!(asked(&app, "Base point"), 1);
 }
+
+/// Enter in a text field of a plugin's panel stays in the field. The program
+/// gives a key no widget takes to the command line, where Enter repeats the
+/// last command.
+#[test]
+fn enter_in_a_text_field_of_a_panel_stays_in_the_field() {
+    use iced::event::Status;
+    use iced::keyboard::key::Named;
+    use ocs_plugin_api::dialog::{DialogControl, PanelDef, PanelStyle};
+
+    let (id, label) = (|| "field".to_string(), || "Field".to_string());
+    let fields = [
+        DialogControl::Text { id: id(), label: label(), default: "1".into() },
+        DialogControl::Number { id: id(), label: label(), default: 1.0, min: None, max: None, step: None },
+        DialogControl::Password { id: id(), label: label(), default: "1".into() },
+        DialogControl::Date { id: id(), label: label(), default: "2026-01-01".into(), format: String::new() },
+        DialogControl::Table {
+            id: id(),
+            label: None,
+            headers: vec!["Name".into(), "Width".into()],
+            rows: vec![vec!["a".into(), "1".into()]],
+            allow_add: false,
+            allow_delete: false,
+        },
+    ];
+
+    let _one = crate::headless_ui_lock();
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    for style in [PanelStyle::Palette, PanelStyle::Form] {
+        for field in &fields {
+            let panel = PanelDef::new("panel", "Panel").with_control(field.clone()).with_style(style);
+            assert!(HostSession::new(&mut app, 0).register_panel_for_plugin("OWNER", panel));
+            let view = app.plugin_panels["panel"].view(1, 300.0, Default::default());
+            let mut ui =
+                iced_test::Simulator::with_size(iced::Settings::default(), (300.0, 200.0), view);
+            // Down the panel until a click lands in a field that takes typing.
+            let typed = (0..50).any(|step| {
+                ui.point_at(iced::Point::new(220.0, 4.0 * step as f32));
+                ui.simulate(iced_test::simulator::click());
+                ui.typewrite("2") == Status::Captured
+            });
+            assert!(typed, "no field to type in: {style:?} {field:?}");
+            assert_eq!(ui.tap_key(Named::Enter), Status::Captured, "{style:?} {field:?}");
+        }
+    }
+}

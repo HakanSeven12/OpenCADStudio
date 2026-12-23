@@ -266,8 +266,13 @@ mod tests {
     fn a_command_started_outside_a_call_reaches_the_host() {
         let _env_guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut host = DummyHost::new(Document::default());
-        let (host_stream, mut peer) = connected_pair();
+        let (host_stream, peer) = connected_pair();
         let process = v53_process(host_stream);
+        // Bound after `process`, so dropped before it. On Windows one thread
+        // closes the pipes, and an end with unread frames waits there for the
+        // other end: dropped after `process`, `peer` would queue behind the
+        // end that waits for it, and no later pipe would close.
+        let mut peer = peer;
         let start = PluginToHostV4::Request {
             id: 90,
             tab_id: None,

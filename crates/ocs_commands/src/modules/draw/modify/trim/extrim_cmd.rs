@@ -461,7 +461,9 @@ impl CadCommand for ExtrimCommand {
             return CmdResult::NeedPoint;
         }
         let Some((_, e)) = self.all.iter().find(|(h, _)| *h == handle) else {
-            return CmdResult::NeedPoint;
+            return CmdResult::ReportError(
+                crate::t!("That object cannot be a cutting edge.").into_owned(),
+            );
         };
         let mut geos = build_geos(std::slice::from_ref(e));
         // Only a picked LINE boundary is treated as infinite. A polyline
@@ -472,7 +474,9 @@ impl CadCommand for ExtrimCommand {
             extend_line_geos(&mut geos);
         }
         if geos.is_empty() {
-            return CmdResult::NeedPoint; // not a usable boundary; keep asking
+            return CmdResult::ReportError(
+                crate::t!("That object cannot be a cutting edge.").into_owned(),
+            );
         }
         self.boundary = Some(handle);
         self.geos = geos;

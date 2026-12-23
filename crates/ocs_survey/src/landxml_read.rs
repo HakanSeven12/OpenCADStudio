@@ -15,9 +15,13 @@ pub struct Alignments {
     pub notes: Vec<String>,
 }
 
-type P = [f64; 2];
+pub type P = [f64; 2];
 
-enum Element {
+/// A line, an arc or a spiral of a horizontal alignment, as a design file
+/// or a drawing gives it: the pieces [`horizontal`] turns into vertices and
+/// corners.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Element {
     Line(P, P),
     Arc { start: P, end: P, centre: P, clockwise: bool },
     Spiral { length: f64, start: P, end: P },
@@ -111,9 +115,12 @@ const TANGENT_TOLERANCE: f64 = 0.005;
 
 /// The vertices, the middle of the first segment where that is an arc, and
 /// the corners.
-type Horizontal = (Vec<P>, Option<P>, Vec<Corner>);
+pub type Horizontal = (Vec<P>, Option<P>, Vec<Corner>);
 
-fn horizontal(elements: &[Element]) -> Result<Horizontal, &'static str> {
+/// The vertices and corners of a run of lines, arcs and spirals: an arc or
+/// a spiral, arc, spiral between two straights becomes a corner at their
+/// intersection; other arcs are arcs through their own middle.
+pub fn horizontal(elements: &[Element]) -> Result<Horizontal, &'static str> {
     let spirals = "alignment with spirals that are not a spiral, curve, spiral between two straights";
     match elements.first() {
         None => return Err("alignment with no horizontal geometry"),

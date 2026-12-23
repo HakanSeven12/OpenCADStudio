@@ -68,6 +68,13 @@ impl<const MEASURE: bool> CurveMarkerCommand<MEASURE> {
     }
 }
 
+impl<const MEASURE: bool> crate::command::EntityPickOptions for CurveMarkerCommand<MEASURE> {
+    /// MEASURE counts from the end nearest the pick, so it needs a point.
+    fn entity_pick_accepts_last(&self) -> bool {
+        !MEASURE && self.step == Step::Pick
+    }
+}
+
 impl<const MEASURE: bool> CadCommand for CurveMarkerCommand<MEASURE> {
     fn name(&self) -> &'static str {
         if MEASURE {
@@ -115,9 +122,22 @@ impl<const MEASURE: bool> CadCommand for CurveMarkerCommand<MEASURE> {
         self.step == Step::Pick
     }
 
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
     fn on_entity_pick(&mut self, handle: Handle, point: DVec3) -> CmdResult {
-        if handle.is_null() || !self.valid_pick {
+        if handle.is_null() {
             return CmdResult::NeedPoint;
+        }
+        if !self.valid_pick {
+            return CmdResult::ReportError(
+                crate::t!("That object has no length to mark. Select a line or a curve.").into_owned(),
+            );
         }
         self.target = Some(handle);
         self.pick_point = point;
@@ -156,8 +176,10 @@ impl<const MEASURE: bool> CadCommand for CurveMarkerCommand<MEASURE> {
                 {
                     self.step = Step::BlockName;
                 } else if MEASURE {
-                    let segment_length = crate::entities::common::parse_typed_length(text)
-                        .filter(|distance| *distance > 0.0)?;
+                    let segment_length = crate::entities::common::parse_typed_length(text)?;
+                    if segment_length <= 0.0 {
+                        return crate::command::refuse_value("Value must be positive and nonzero.");
+                    }
                     return Some(CmdResult::Edit(DocumentEdit::MeasureEntity {
                         handle: self.target?,
                         segment_length,
@@ -165,8 +187,11 @@ impl<const MEASURE: bool> CadCommand for CurveMarkerCommand<MEASURE> {
                         marker: self.marker(),
                     }));
                 } else {
-                    let n = crate::entities::common::parse_typed_count(text)
-                        .filter(|n| (2..=32767).contains(n))? as usize;
+                    let n = crate::entities::common::parse_typed_count(text)?;
+                    if !(2..=32767).contains(&n) {
+                        return crate::command::refuse_count(2, 32767);
+                    }
+                    let n = n as usize;
                     return Some(CmdResult::Edit(DocumentEdit::DivideEntity {
                         handle: self.target?,
                         n,

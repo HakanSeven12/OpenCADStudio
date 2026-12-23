@@ -2,7 +2,53 @@
 //! `layout_paper.rs`: it reads and writes only the session.
 
 use crate::*;
+use document::{Document, Handle};
 
+/// The application whose extended data on a layout or a named page setup says
+/// that it plots transparency. The page setup itself has no field for it.
+const PLOT_TRANSPARENCY_APP: &str = "PLOTTRANSPARENCY";
+
+/// Whether the layout or named page setup `owner` of `document` plots
+/// transparency. One that says nothing does not.
+pub fn plot_transparency(document: &Document, owner: Handle) -> bool {
+    use document::xdata::XDataValue;
+    document
+        .object_xdata(owner)
+        .and_then(|xdata| xdata.get_record(PLOT_TRANSPARENCY_APP))
+        .is_some_and(|record| {
+            record.values.iter().any(|value| match value {
+                XDataValue::Integer32(value) => *value != 0,
+                XDataValue::Integer16(value) => *value != 0,
+                _ => false,
+            })
+        })
+}
+
+/// A page setup read from a drawing with what its settings have no field for.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StoredPageSetup {
+    pub settings: document::objects::PlotSettings,
+    pub transparency: bool,
+}
+
+impl Session {
+    /// Make the layout or named page setup `owner` plot transparency or not.
+    pub fn set_plot_transparency(&mut self, owner: Handle, on: bool) {
+        use document::xdata::{ExtendedDataRecord, XDataValue};
+        if owner.is_null() || plot_transparency(&self.document, owner) == on {
+            return;
+        }
+        if on {
+            self.ensure_app_id(PLOT_TRANSPARENCY_APP);
+            let mut record = ExtendedDataRecord::new(PLOT_TRANSPARENCY_APP);
+            record.add_value(XDataValue::Integer32(1));
+            self.document.set_object_xdata_record(owner, record);
+        } else {
+            self.document
+                .remove_object_xdata_record(owner, PLOT_TRANSPARENCY_APP);
+        }
+    }
+}
 
 impl Session {
     /// Plot settings embedded in a specific layout.
@@ -54,6 +100,9 @@ impl Session {
             ps.shade_plot_dpi = l.shade_plot_dpi;
             ps.plot_view_handle = l.plot_view_handle;
             ps.visual_style_handle = l.visual_style_handle;
+            // Where the settings came from: what they keep in extended data
+            // (see `plot_transparency`) is read from there.
+            ps.handle = l.handle;
             Some(ps)
         })
     }

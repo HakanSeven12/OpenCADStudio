@@ -1026,8 +1026,8 @@ impl Ribbon {
         super::keytips::anchor_with(move || anchor, PosReport::new(id, btn))
     }
 
-    /// The Interface Settings button, right of the search box in the app's
-    /// title bar: a toolbar button that opens the popover under it.
+    /// The Interface Settings button, right of the search box wherever that
+    /// stands: a toolbar button that opens the popover under it.
     pub fn interface_settings_button(&self) -> Element<'_, Message> {
         use crate::ui::interface_settings::{InterfaceMsg, INTERFACE_SETTINGS_ID};
         let open = self.open_dropdown.as_deref() == Some(INTERFACE_SETTINGS_ID);

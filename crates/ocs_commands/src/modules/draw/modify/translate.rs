@@ -148,6 +148,22 @@ impl CadCommand for MoveCommand {
         };
         translation_preview(&self.wire_models, *base, pt, &[pt - *base])
     }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for MoveCommand {
+    fn takes_displacement(&self) -> bool {
+        matches!(self.step, Step::Displacement)
+    }
+    fn first_point_as_displacement(&self) -> Option<DVec3> {
+        match self.step {
+            Step::Target(base) if !self.ask_on_drop => Some(base),
+            _ => None,
+        }
+    }
 }
 
 /// MOVE and COPY share one guide, even when COPY previews several placements.

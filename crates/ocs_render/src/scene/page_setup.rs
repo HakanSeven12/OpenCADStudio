@@ -4,6 +4,7 @@
 //! settings: a named setup can be applied to any layout. CRUD here keeps the
 //! dictionary + objects consistent so the result round-trips through DWG/DXF.
 
+use ocs_session::StoredPageSetup;
 use super::Scene;
 use document::objects::{Dictionary, Layout, ObjectType, PlotSettings};
 use document::{Document, Handle};
@@ -69,7 +70,7 @@ fn plotsettings_dict_handle_in(document: &Document) -> Option<Handle> {
 /// The named page setups of any document — `(name, settings)` in dictionary
 /// order. Reads a drawing that is not open in the editor (the source of a
 /// `PSETUPIN` import) the same way the editor reads its own.
-pub fn document_page_setups(document: &Document) -> Vec<(String, PlotSettings)> {
+pub fn document_page_setups(document: &Document) -> Vec<(String, StoredPageSetup)> {
     let Some(dh) = plotsettings_dict_handle_in(document) else {
         return Vec::new();
     };
@@ -79,7 +80,13 @@ pub fn document_page_setups(document: &Document) -> Vec<(String, PlotSettings)> 
     dict.entries
         .iter()
         .filter_map(|(name, handle)| match document.objects.get(handle) {
-            Some(ObjectType::PlotSettings(ps)) => Some((name.clone(), (**ps).clone())),
+            Some(ObjectType::PlotSettings(ps)) => Some((
+                name.clone(),
+                StoredPageSetup {
+                    settings: (**ps).clone(),
+                    transparency: ocs_session::plot_transparency(document, *handle),
+                },
+            )),
             _ => None,
         })
         .collect()
@@ -89,6 +96,7 @@ pub fn document_page_setups(document: &Document) -> Vec<(String, PlotSettings)> 
 /// handles it pointed at (a plot view, a visual style) meant something only
 /// in its source, so they are dropped while the names, which travel, stay.
 pub fn detach_page_setup(ps: &mut PlotSettings) {
+    ps.handle = Handle::NULL;
     ps.plot_view_handle = Handle::NULL;
     ps.visual_style_handle = Handle::NULL;
     ps.reactors.clear();
@@ -113,9 +121,11 @@ impl Scene {
 
     /// Bring a page setup from another drawing in under `name`, replacing
     /// one of that name the way `PSETUPIN` redefines it.
-    pub fn import_page_setup(&mut self, name: &str, mut ps: PlotSettings) {
+    pub fn import_page_setup(&mut self, name: &str, setup: StoredPageSetup) {
+        let mut ps = setup.settings;
         detach_page_setup(&mut ps);
         self.page_setup_save(name, ps);
+        self.set_page_setup_transparency(name, setup.transparency);
     }
 
     /// Clone the named page setup's `PlotSettings`, or `None` if absent.
@@ -186,8 +196,10 @@ impl Scene {
 
     /// Create or update the named page setup from `ps` (its `page_name` and
     /// `owner` are set here). Existing entries are updated in place; new ones
-    /// are inserted and registered in the dictionary.
+    /// are inserted and registered in the dictionary. Whether it plots
+    /// transparency comes from the setup or layout `ps` was read from.
     pub fn page_setup_save(&mut self, name: &str, mut ps: PlotSettings) {
+        let transparency = ocs_session::plot_transparency(&self.session.document, ps.handle);
         let dict_handle = self.ensure_plotsettings_dict();
         // Replacing keeps the entry's stored spelling so the dictionary key
         // and the object's page_name stay one name.
@@ -195,11 +207,12 @@ impl Scene {
             .page_setup_key(name)
             .unwrap_or_else(|| name.to_string());
         ps.owner = dict_handle;
-        if let Some(h) = self.page_setup_handle(name) {
+        let handle = if let Some(h) = self.page_setup_handle(name) {
             ps.handle = h;
             self.session.document
                 .objects
                 .insert(h, ObjectType::PlotSettings(Box::new(ps)));
+            h
         } else {
             ps.handle = self.session.document.allocate_handle();
             let h = ps.handle;
@@ -209,6 +222,22 @@ impl Scene {
             if let Some(ObjectType::Dictionary(d)) = self.session.document.objects.get_mut(&dict_handle) {
                 d.entries.push((name.to_string(), h));
             }
+            h
+        };
+        self.session.set_plot_transparency(handle, transparency);
+    }
+
+    /// Whether the named page setup `name` plots transparency from now on.
+    pub fn set_page_setup_transparency(&mut self, name: &str, on: bool) {
+        if let Some(handle) = self.page_setup_handle(name) {
+            self.session.set_plot_transparency(handle, on);
+        }
+    }
+
+    /// Whether layout `name` plots transparency from now on.
+    pub fn set_layout_plot_transparency(&mut self, name: &str, on: bool) {
+        if let Some(layout) = super::layout::layout_named(&self.session.document, name) {
+            self.session.set_plot_transparency(layout.handle, on);
         }
     }
 

@@ -70,6 +70,29 @@ fn survey_fillet_and_chamfer_meet_the_same_two_cut_points() {
 }
 
 #[test]
+fn survey_extensions_and_their_connector_keep_the_cut_points_highlighted() {
+    let objects = vec![
+        line(point(0.08, 0.), point(1., 0.), 1),
+        line(point(0., 0.08), point(0., 1.), 2),
+    ];
+    let mut fillet = FilletCommand::new(0.04, objects.clone());
+    let mut chamfer = ChamferCommand::new(0.04, objects);
+    chamfer.dist2 = 0.04;
+    fillet.trim = true;
+    chamfer.trim = true;
+    for cmd in [&mut fillet as &mut dyn CadCommand, &mut chamfer] {
+        let wires = pick_corner(cmd);
+        let mut halos = wires.iter().filter(|w| w.is_halo());
+        let a = ORIGIN + 0.04 * DVec3::X;
+        let b = ORIGIN + 0.04 * DVec3::Y;
+        check_endpoints(halos.next().unwrap(), a, ORIGIN + DVec3::X);
+        check_endpoints(halos.next().unwrap(), b, ORIGIN + DVec3::Y);
+        check_endpoints(halos.next().unwrap(), a, b);
+        assert!(halos.next().is_none());
+    }
+}
+
+#[test]
 fn survey_fillet_circle_is_visible_before_and_after_first_pick() {
     let mut c = document::entities::Circle::new();
     c.common.handle = Handle::new(1);

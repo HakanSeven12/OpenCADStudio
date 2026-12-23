@@ -790,8 +790,10 @@ pub(crate) mod linux_impl {
                 }
             }
 
-            // Only hunspell is ever invoked (`check_via_cli`), so only it counts.
-            let has_cli = is_command_in_path("hunspell");
+            // Only hunspell is ever invoked (`check_via_cli`), so only it
+            // counts, and only with a dictionary for the language: without
+            // one it answers nothing and every word would pass as correct.
+            let has_cli = is_command_in_path("hunspell") && cli_has_dictionary(&safe_lang);
 
             if !found_any && !has_cli {
                 return None;
@@ -866,6 +868,22 @@ pub(crate) mod linux_impl {
         false
     }
 
+    /// Whether hunspell opens a dictionary for `lang`: it exits with an
+    /// error when it finds none.
+    fn cli_has_dictionary(lang: &str) -> bool {
+        use std::process::{Command, Stdio};
+
+        Command::new("hunspell")
+            .arg("-d")
+            .arg(lang)
+            .arg("-a")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success())
+    }
+
     fn check_via_cli(
         word: &str,
         lang: &str,
@@ -891,10 +909,21 @@ pub(crate) mod linux_impl {
         }
 
         let output = child.wait_with_output().ok()?;
-        let stdout = String::from_utf8_lossy(&output.stdout);
+        parse_cli_answer(&String::from_utf8_lossy(&output.stdout), want_suggestions)
+    }
+
+    /// The verdict in hunspell's pipe-mode output: `*`, `+` and `-` accept the
+    /// word, `&` refuses it with suggestions, `#` refuses it without any.
+    pub(super) fn parse_cli_answer(
+        stdout: &str,
+        want_suggestions: bool,
+    ) -> Option<(bool, Vec<String>)> {
         for line in stdout.lines() {
             if line.starts_with('*') || line.starts_with('+') || line.starts_with('-') {
                 return Some((true, Vec::new()));
+            }
+            if line.starts_with('#') {
+                return Some((false, Vec::new()));
             }
             if line.starts_with('&') {
                 let mut suggs = Vec::new();
@@ -993,6 +1022,33 @@ mod sanitize_tests {
         assert_eq!(sanitize_hunspell_lang(&"a".repeat(33)), None);
         let max_valid = "a".repeat(32);
         assert_eq!(sanitize_hunspell_lang(&max_valid), Some(max_valid));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_misspelled_word_without_suggestions_is_still_misspelled() {
+        use super::linux_impl::parse_cli_answer;
+        const BANNER: &str =
+            "@(#) International Ispell Version 3.2.06 (but really Hunspell 1.7.2)\n";
+        let answer = |line: &str| parse_cli_answer(&format!("{BANNER}{line}\n\n"), true);
+        assert_eq!(answer("*"), Some((true, vec![])));
+        assert_eq!(
+            answer("& helo 2 1: hello, help"),
+            Some((false, vec!["hello".into(), "help".into()]))
+        );
+        assert_eq!(answer("# xqzzvw 1"), Some((false, vec![])));
+        // Nothing but the banner is no verdict.
+        assert_eq!(parse_cli_answer(BANNER, true), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_language_without_a_dictionary_is_not_available() {
+        // No system has a dictionary for this tag, so nothing can judge a
+        // word unless a plain wordlist (/usr/share/dict/words) is installed.
+        let speller = super::SystemSpeller::new(Some("qx-QX"));
+        let wordlist = std::path::Path::new("/usr/share/dict/words").is_file();
+        assert_eq!(speller.is_available(), wordlist);
     }
 
     #[test]

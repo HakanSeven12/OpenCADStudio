@@ -479,23 +479,29 @@ pub fn view<'a>(
         }),
         HatchPanelMsg::Transparency,
     );
-    let buttons = row![
+    // Inherit Properties has a row of its own: with longer labels (es-ES
+    // "Heredar propiedades") the three buttons do not fit the panel's width
+    // and OK was squeezed to a sliver (#5639).
+    let buttons = column![
         inherit.then(|| dialog_button(
             crate::tr!("hatch-panel", "inherit"),
             Message::HatchPanel(HatchPanelMsg::Inherit),
             false
         )),
-        iced::widget::Space::new().width(Length::Fill),
-        dialog_button(
-            crate::tr!("hatch-panel", "cancel"),
-            Message::HatchPanel(HatchPanelMsg::Cancel),
-            false
-        ),
-        dialog_button(
-            crate::tr!("hatch-panel", "ok"),
-            Message::HatchPanel(HatchPanelMsg::Accept),
-            true
-        ),
+        row![
+            iced::widget::Space::new().width(Length::Fill),
+            dialog_button(
+                crate::tr!("hatch-panel", "cancel"),
+                Message::HatchPanel(HatchPanelMsg::Cancel),
+                false
+            ),
+            dialog_button(
+                crate::tr!("hatch-panel", "ok"),
+                Message::HatchPanel(HatchPanelMsg::Accept),
+                true
+            ),
+        ]
+        .spacing(6),
     ]
     .spacing(6);
     let fields = column![

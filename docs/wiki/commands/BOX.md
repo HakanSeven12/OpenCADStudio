@@ -19,5 +19,6 @@ ribbon: Model tab › Create panel
 
 ## Notes
 - The box is built in the current UCS, with its base on the XY plane of that UCS.
+- When the other corner has another Z than the first corner, for example `0,0,0` and `10,10,5`, that difference is the height and the box is created without asking for it. After **Center** the height is always asked.
 - A negative height builds the box below the base.
 - Zero length, width or height is not accepted; the prompt waits for another value.

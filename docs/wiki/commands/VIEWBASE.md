@@ -21,6 +21,7 @@ ribbon: Model tab › Drawing Views panel
 
 ## Notes
 - The view keeps to its solids: a solid added to the model later does not enter it, nor the projected, section and detail views made from it, unless the base view was placed with **Entire model**. Views placed by earlier versions show the entire model.
+- Each view is worked out in the background: the window can be panned and zoomed meanwhile, and the view is placed when it is ready. Esc, or starting another command, cancels it.
 - The solids are drawn with the exact hidden-line projection of the solid kernel: lines, arcs and circles stay exact.
 - A view is a block reference on the layout. Its edges are on layer **MD_Visible**, hidden edges on **MD_Hidden** (linetype HIDDEN2), section hatches on **MD_Hatch** and labels on **MD_Annotation**. The layers are created when missing.
 - Move a view with MOVE; projected and section views placed later line up with it.

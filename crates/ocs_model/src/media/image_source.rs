@@ -127,6 +127,23 @@ pub fn register_source(path: &str, bytes: Arc<Vec<u8>>) {
     super::region_decoder::forget(path);
 }
 
+/// Forgets that a reference could not be read, so the next resolve looks at
+/// the file again. A picture that was read stays cached.
+pub fn forget_failed(path: &str) {
+    let path = path.trim();
+    let mut cache = image_cache()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let failed = cache
+        .get(&path.to_string())
+        .is_some_and(|entry| matches!(entry.get(), Some(None)));
+    if failed {
+        cache.pop(&path.to_string());
+        drop(cache);
+        super::region_decoder::forget(path);
+    }
+}
+
 /// Is a source registered under exactly this reference? The web paste path
 /// uses it to keep its generated `pasted-…` names unique: the registry is
 /// last-wins, so a reused name would silently re-point every earlier paste's

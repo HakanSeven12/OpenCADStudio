@@ -670,7 +670,7 @@ impl TrimCommand {
                             | EntityType::Dimension(_)
                     )
                 ) {
-                    return CmdResult::NeedPoint;
+                    return CmdResult::ReportError(crate::t!("That object cannot be trimmed.").into_owned());
                 }
                 let new_entities = if self.shift {
                     // Shift+click swaps to Extend for this pick (#336).
@@ -704,8 +704,10 @@ impl TrimCommand {
                     // document has accepted the edit and assigned handles.
                     self.pending = vec![(handle, new_entities.clone())];
                     CmdResult::Edit(DocumentEdit::ReplaceEntity(handle, new_entities))
+                } else if self.shift {
+                    CmdResult::ReportError(crate::t!("The object meets nothing to extend to.").into_owned())
                 } else {
-                    CmdResult::NeedPoint
+                    CmdResult::ReportError(crate::t!("Nothing crosses the object there.").into_owned())
                 }
             }
         }

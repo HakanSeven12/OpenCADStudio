@@ -1074,7 +1074,7 @@ impl Scene {
             return false;
         };
         self.session.record_undo_object_before(graph.root, None);
-        for node in graph.nodes {
+        for node in graph.nodes.into_iter().chain(graph.evaluation_graph) {
             self.session.record_undo_object_before(node, None);
         }
         true
@@ -1864,6 +1864,7 @@ impl Scene {
             return false;
         }
         if let EntityTransform::Translate(delta) = transform {
+            self.record_solid_history_before(handle);
             let surface_data = match (&operation, self.session.document.get_entity(handle)) {
                 (
                     document::objects::SolidHistoryOperation::Extrusion(value),

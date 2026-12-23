@@ -46,7 +46,7 @@ pub async fn pick_path(
 ) -> Option<std::path::PathBuf> {
     match target {
         PickTarget::File { save, extensions } => {
-            let mut dialog = rfd::AsyncFileDialog::new();
+            let mut dialog = crate::sys::FileDialog::new();
             if !extensions.is_empty() {
                 let ext_strs: Vec<&str> = extensions.iter().map(|s| s.as_str()).collect();
                 dialog = dialog.add_filter("Files", &ext_strs);
@@ -65,7 +65,7 @@ pub async fn pick_path(
         }
         #[cfg(not(target_arch = "wasm32"))]
         PickTarget::Folder => {
-            let mut dialog = rfd::AsyncFileDialog::new();
+            let mut dialog = crate::sys::FileDialog::new();
             if let Some(dir) = start.filter(|d| d.is_dir()) {
                 dialog = dialog.set_directory(dir);
             }

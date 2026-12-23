@@ -703,10 +703,7 @@ impl OpenCADStudio {
             match pieces {
                 Some(pieces) => {
                     self.push_undo_snapshot(i, "BREAK");
-                    self.tabs[i].scene.erase_entities(&[popup.handle]);
-                    for e in pieces {
-                        self.tabs[i].scene.add_entity(e);
-                    }
+                    self.replace_command_entity(i, popup.handle, pieces);
                     self.tabs[i].dirty = true;
                     self.refresh_selected_grips();
                     self.refresh_properties();
@@ -851,8 +848,16 @@ impl OpenCADStudio {
                 "Above",
             );
         }
-        if let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(popup.handle) {
-            entity.apply_grip_menu(popup.grip_id, item.action);
+        let scene = &mut self.tabs[i].scene;
+        let mut leftovers = crate::scene::ConstraintLeftovers::default();
+        if let Some(before) = scene.session.document.get_entity_arc(popup.handle) {
+            let mut edited = (*before).clone();
+            edited.apply_grip_menu(popup.grip_id, item.action);
+            // Removing a vertex renumbers the segments the constraints name.
+            leftovers = scene.follow_constraint_edit(&before, &edited);
+            if let Some(entity) = scene.session.document.get_entity_mut(popup.handle) {
+                *entity = edited;
+            }
         }
         self.tabs[i].scene.note_clip_edit(popup.handle, popup.grip_id);
         // Menu actions reshape dimensions too — drop a stale baked *D
@@ -863,6 +868,7 @@ impl OpenCADStudio {
         self.tabs[i]
             .scene
             .bump_entities(&[(popup.handle, crate::scene::ChangeKind::Modified)]);
+        self.tabs[i].scene.drop_constraint_leftovers(leftovers);
         self.tabs[i].dirty = true;
         self.refresh_selected_grips();
         self.refresh_properties();

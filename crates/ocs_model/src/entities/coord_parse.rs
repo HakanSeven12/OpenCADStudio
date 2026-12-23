@@ -83,6 +83,17 @@ mod coordinate_parsing_tests {
         assert_eq!(parse_coord("@*1,2").unwrap().1, CoordKind::WorldRelative);
     }
 
+    #[test]
+    fn a_coordinate_says_whether_it_gives_a_height() {
+        use crate::entities::entry::coord_leaves_height_open as open;
+        for text in ["1,2", " 1;2 ", "#1,2", "*1,2", "@1,2", "10<90"] {
+            assert!(open(text), "{text}");
+        }
+        for text in ["1,2,0", "1,2,3", "10<90,4", "10<0<30"] {
+            assert!(!open(text), "{text}");
+        }
+    }
+
     use crate::entities::common::{set_unit_context, unit_context, UnitContext};
     use glam::{dvec3, DVec3};
     use std::f64::consts::FRAC_PI_2;

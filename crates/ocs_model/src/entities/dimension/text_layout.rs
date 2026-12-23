@@ -54,6 +54,26 @@ fn place_in_ucs(
     turn(placed, ucs)
 }
 
+/// Text placed along a linear or aligned dimension's line, at the height the
+/// line is drawn at. The line runs between the heights of the two extension
+/// origins; the point that places it may lie on another plane, as a free pick
+/// in a 3D view does.
+fn level_with_dim_line(
+    text: Vector3,
+    first: Vector3,
+    second: Vector3,
+    (ax, ay): (f64, f64),
+) -> Vector3 {
+    let along = |p: Vector3| (p.x - first.x) * ax + (p.y - first.y) * ay;
+    let span = along(second);
+    let t = if span.abs() > 1e-12 {
+        (along(text) / span).clamp(0.0, 1.0)
+    } else {
+        0.5
+    };
+    Vector3::new(text.x, text.y, first.z + (second.z - first.z) * t)
+}
+
 /// DIMTMOVE 1 angular text the user placed.
 pub fn angular_text_moved(dim: &Dimension, style: Option<&DimStyle>) -> bool {
     style.is_some_and(|s| s.dimtmove == 1)
@@ -427,6 +447,22 @@ pub fn text_fill_rect(
     Some(vec![p1, p2, p3, p1, p3, p4])
 }
 
+/// Width of the arc symbol of an arc length dimension, and the space between
+/// it and the text it precedes, in text heights.
+const ARC_SYMBOL_WIDTH: f64 = 0.62;
+const ARC_SYMBOL_SPACE: f64 = 0.25;
+
+/// How far an arc symbol before the text (DIMARCSYM 0) reaches past it.
+fn arc_symbol_reach(dimension: &Dimension, style: Option<&DimStyle>, text_height: f64) -> f32 {
+    let precedes = matches!(dimension, Dimension::Arc(_))
+        && style.is_some_and(|style| !matches!(style.dimarcsym, 1 | 2));
+    if precedes {
+        (text_height * (ARC_SYMBOL_WIDTH + ARC_SYMBOL_SPACE)) as f32
+    } else {
+        0.0
+    }
+}
+
 pub fn arc_length_symbol_points(
     dim: &Dimension,
     style: Option<&DimStyle>,
@@ -448,13 +484,13 @@ pub fn arc_length_symbol_points(
     let (sin_rotation, cos_rotation) = rotation.sin_cos();
     let stack_scale = style.map(dimtfac_or_one).unwrap_or(1.0);
     let text_width = text_cells(&value, stack_scale) * text_height * CELL_WIDTH;
-    let symbol_width = text_height * 0.62;
+    let symbol_width = text_height * ARC_SYMBOL_WIDTH;
     let symbol_height = text_height * 0.20;
     let (center_x, center_y) = if symbol_position == 1 {
         (0.0, text_height * 0.72)
     } else {
         (
-            -(text_width * 0.5 + symbol_width * 0.70),
+            -(text_width * 0.5 + text_height * ARC_SYMBOL_SPACE + symbol_width * 0.5),
             text_height * 0.02,
         )
     };
@@ -528,15 +564,24 @@ pub fn dimension_text_layout(
         dim_scale,
         document,
     ));
-    let bare_width = (width - gap * 2.0).max(0.0);
-    let break_box = (bare_width > 0.0).then_some(TextBreak {
-        center: position,
-        half_width: bare_width * 0.5,
+    let text_width = (width - gap * 2.0).max(0.0);
+    let rotation = dimension_text_rotation(dimension, style);
+    // The arc symbol stands in the same gap as the text it precedes.
+    let symbol = if text_width > 0.0 {
+        arc_symbol_reach(dimension, style, text_height)
+    } else {
+        0.0
+    };
+    let width = width + symbol;
+    let (sin, cos) = rotation.sin_cos();
+    let break_box = (text_width > 0.0).then_some(TextBreak {
+        center: position - Vec3::new(cos as f32, sin as f32, 0.0) * (symbol * 0.5),
+        half_width: (text_width + symbol) * 0.5,
         // A limits stack is two lines tall; the break and the arrow fit both
         // have to clear the whole block.
         half_height: dimension_text_extent_height(dimension, style, text_height) as f32 * 0.5,
         padding: gap,
-        rotation: dimension_text_rotation(dimension, style),
+        rotation,
         through: text_splits_at_line(dimension),
     });
     let outside = dimension_text_is_outside(dimension, style);
@@ -1500,7 +1545,7 @@ pub fn dimension_text_pos_f64(
         Dimension::Linear(d) => {
             let ax = d.rotation.cos();
             let ay = d.rotation.sin();
-            place_in_ucs(
+            let text = place_in_ucs(
                 base,
                 [d.first_point, d.second_point, d.definition_point],
                 (ax, ay),
@@ -1522,13 +1567,14 @@ pub fn dimension_text_pos_f64(
                         horizontal_outside,
                     )
                 },
-            )
+            );
+            level_with_dim_line(text, d.first_point, d.second_point, (ax, ay))
         }
         Dimension::Aligned(d) => {
             let dx = d.second_point.x - d.first_point.x;
             let dy = d.second_point.y - d.first_point.y;
             let len = (dx * dx + dy * dy).sqrt().max(1e-12);
-            place_in_ucs(
+            let text = place_in_ucs(
                 base,
                 [d.first_point, d.second_point, d.definition_point],
                 (dx / len, dy / len),
@@ -1550,7 +1596,8 @@ pub fn dimension_text_pos_f64(
                         horizontal_outside,
                     )
                 },
-            )
+            );
+            level_with_dim_line(text, d.first_point, d.second_point, (dx / len, dy / len))
         }
         Dimension::Angular2Ln(_) | Dimension::Angular3Pt(_) => {
             let Some((vertex, start, end, radius)) = angular_dimension_frame(dim) else {

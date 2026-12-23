@@ -12,7 +12,7 @@ web: Inserting a drawing file by typing its name at the -INSERT prompt is not av
 5. If the block has attributes, enter a value for each one, or press Enter to keep the default.
 
 ## Command-line form
-`-INSERT` runs entirely on the command line and suits scripts.
+`-INSERT` runs entirely on the command line and suits scripts. `INSERT` with values on the same line (`INSERT Door 40,20 1 1 0`) is the same.
 
 1. `Enter block name or [?] <last>:` type a block name, or pick it from the list shown as you type. Type `?` to list the blocks. If no block has that name, the name is looked up as a DWG file and the drawing is brought in as a block.
 2. `Specify insertion point or [Basepoint/Scale/X/Y/Z/Rotate/Explode/REpeat]:`

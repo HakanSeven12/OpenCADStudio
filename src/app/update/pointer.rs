@@ -763,7 +763,7 @@ impl OpenCADStudio {
                     return Task::none();
                 }
                 match self.tabs[i].scene.first_user_viewport() {
-                    Some(handle) => Task::done(Message::Space(SpaceMsg::EnterViewport(handle))),
+                    Some(handle) => self.update(Message::Space(SpaceMsg::EnterViewport(handle))),
                     None => {
                         self.command_line
                             .push_error(crate::t!("No viewport found in this layout.").as_ref());
@@ -771,7 +771,7 @@ impl OpenCADStudio {
                     }
                 }
             }
-            SpaceMsg::PspaceCommand => Task::done(Message::Space(SpaceMsg::ExitViewport)),
+            SpaceMsg::PspaceCommand => self.update(Message::Space(SpaceMsg::ExitViewport)),
         }
     }
 }

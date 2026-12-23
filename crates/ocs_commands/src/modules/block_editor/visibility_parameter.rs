@@ -41,14 +41,14 @@ impl CadCommand for VisibilityParameterCommand {
         if self.choosing_type {
             vec![
                 CmdOption::new(crate::t!("Alignment").as_ref(), "A"),
-                CmdOption::new(crate::t!("Base").as_ref(), "B"),
+                CmdOption::new(crate::tr!("bparameter-type", "base").as_ref(), "B"),
                 CmdOption::new(crate::t!("Point").as_ref(), "O"),
                 CmdOption::new(crate::t!("Linear").as_ref(), "L"),
                 CmdOption::new(crate::t!("Polar").as_ref(), "P"),
                 CmdOption::new(crate::t!("XY").as_ref(), "X"),
                 CmdOption::new(crate::t!("Rotation").as_ref(), "R"),
                 CmdOption::new(crate::t!("Flip").as_ref(), "F"),
-                CmdOption::new(crate::t!("Visibility").as_ref(), "V"),
+                CmdOption::new(crate::tr!("bparameter-type", "visibility").as_ref(), "V"),
                 CmdOption::new(crate::t!("Lookup").as_ref(), "LOOKUP"),
             ]
         } else {

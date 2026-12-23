@@ -2088,6 +2088,35 @@ impl OpenCADStudio {
         }
         if !paused && finish {
             tasks.push(self.feed_command(StepInput::Enter));
+            tasks.push(self.finish_line_attributes(i));
+        }
+        Task::batch(tasks)
+    }
+
+    /// A line that runs an insert to its end answers the block's attributes
+    /// too: the ones it gives no value for keep their default. The attribute
+    /// form that opened over the insert has nothing left to ask.
+    fn finish_line_attributes(&mut self, i: usize) -> Task<Message> {
+        let rows = |app: &Self| {
+            app.attribute_dialogs
+                .insert_attr_dialog
+                .as_ref()
+                .filter(|dialog| dialog.edit.is_none())
+                .map(|dialog| dialog.rows.len())
+        };
+        let Some(count) = rows(self) else {
+            return Task::none();
+        };
+        let mut tasks = Vec::new();
+        for _ in 0..count {
+            if self.tabs[i].active_cmd.is_none() {
+                break;
+            }
+            tasks.push(self.feed_command(StepInput::Enter));
+        }
+        if self.tabs[i].active_cmd.is_none() && rows(self).is_some() {
+            self.attribute_dialogs.insert_attr_dialog = None;
+            self.close_active_modal();
         }
         Task::batch(tasks)
     }

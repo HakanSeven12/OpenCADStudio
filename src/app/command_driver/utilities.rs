@@ -2061,6 +2061,7 @@ impl OpenCADStudio {
         // line that stopped at the content step). Only the editor this line
         // opens by feeding its own tokens may be handed the tail.
         let editor_was_open = self.text_inline.is_some();
+        let mtext_was_open = self.mtext_editor.is_some();
         let mut tasks = Vec::new();
         // First token is the command verb itself; prompts start consuming after it.
         let mut consumed = 1;
@@ -2143,6 +2144,24 @@ impl OpenCADStudio {
             }
             // On a failed commit the tokens stay unconsumed (assigned below), so
             // the caller still sees the text it passed in.
+        }
+        // The same for a note typed after the points of MLEADER or MTEXT: it is
+        // the text of the editor this line opened. A last empty word ends it.
+        let note = tokens[consumed.min(tokens.len())..]
+            .iter()
+            .map(|word| unquote(word))
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !mtext_was_open && !note.trim().is_empty() {
+            if let Some(editor) = self.mtext_editor.as_mut() {
+                editor.content =
+                    iced::widget::text_editor::Content::with_text(note.trim_end());
+                let committed = self.mtext_commit();
+                if self.mtext_editor.is_none() {
+                    tasks.push(self.post_editor_closed(committed));
+                    consumed = tokens.len();
+                }
+            }
         }
         if consumed < tokens.len() {
             self.command_line.unconsumed = tokens[consumed..].to_vec();

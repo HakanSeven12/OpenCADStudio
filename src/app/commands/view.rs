@@ -1322,8 +1322,9 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 ));
 
 /// ── MSPACE / PSPACE ───────────────────────────────────────────
-fn start_mspace(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    Some(Task::done(Message::Space(SpaceMsg::MspaceCommand)))
+/// They switch at once: what follows on the same line draws in the new space.
+fn start_mspace(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    Some(app.update(Message::Space(SpaceMsg::MspaceCommand)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
@@ -1331,8 +1332,8 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_mspace
 ));
 
-fn start_pspace(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    Some(Task::done(Message::Space(SpaceMsg::PspaceCommand)))
+fn start_pspace(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    Some(app.update(Message::Space(SpaceMsg::PspaceCommand)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(

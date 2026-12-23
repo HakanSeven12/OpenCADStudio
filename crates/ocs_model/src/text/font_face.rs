@@ -125,13 +125,13 @@ fn shx_missing_glyph(path: &str, ch: char) -> Option<Arc<Glyph>> {
     })
 }
 
-/// `ch`'s glyph from a style's big font. A full-width character always
-/// tries the big font first; any other non-ASCII one (`≦`, arrows, Greek)
-/// goes there when the primary font has no glyph of its own, the way a
-/// double-byte character of the drawing's code page does, instead of a
-/// TrueType stand-in (#4619).
+/// `ch`'s glyph from a style's big font. Every character but the ASCII ones
+/// tries the big font first, the way a double-byte character of the drawing's
+/// code page does (#4619), whatever glyph the primary font has for it: `§`, `÷`,
+/// `≤` and Cyrillic too. The `%%d`, `%%p` and `%%c` signs are the primary font's
+/// (measured).
 fn big_font_glyph(primary: &Face, big: &str, ch: char) -> Option<Arc<Glyph>> {
-    if ch.is_ascii() || !(ttf_glyph::is_full_width(ch) || primary.own_glyph(ch).is_none()) {
+    if ch.is_ascii() || (matches!(ch, '°' | '±' | '∅') && primary.own_glyph(ch).is_some()) {
         return None;
     }
     shx::bigfont_glyph(big, ch)

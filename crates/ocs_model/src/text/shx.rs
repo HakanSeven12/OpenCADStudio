@@ -73,6 +73,8 @@ pub struct ShxFile {
     encoding: Option<u8>,
     /// shape number → (name, spec bytes)
     shapes: HashMap<u16, (String, Vec<u8>)>,
+    /// The code page of a big font's codes, empty in any other font.
+    big_page: &'static str,
 }
 
 /// Two-generation cache: (current, previous). When the current generation
@@ -360,10 +362,15 @@ fn parse_file(path: &str) -> Option<ShxFile> {
             }
         }
     }
+    let big_page = match kind {
+        ShxKind::Bigfont => bigfont_code_page(path, &shapes),
+        _ => "",
+    };
     Some(ShxFile {
         kind,
         encoding,
         shapes,
+        big_page,
     })
 }
 
@@ -377,7 +384,7 @@ pub fn is_bigfont(path: &str) -> bool {
 /// or when every code's trail byte is 0xA1 or above, as in GB2312 fonts such
 /// as `fsdb.shx`; Big5 (`ansi_950`) has trail bytes from 0x40 (`chineset.shx`).
 /// One page only: a code from another page would land on some other glyph.
-fn bigfont_code_page(path: &str, file: &ShxFile) -> &'static str {
+fn bigfont_code_page(path: &str, shapes: &HashMap<u16, (String, Vec<u8>)>) -> &'static str {
     let name = path
         .rsplit(['/', '\\'])
         .next()
@@ -389,8 +396,7 @@ fn bigfont_code_page(path: &str, file: &ShxFile) -> &'static str {
         "ansi_932"
     } else if name.contains("gb")
         || name.contains("hz")
-        || !file
-            .shapes
+        || !shapes
             .keys()
             .any(|&code| code > 0xFF && code & 0xFF < 0xA1)
     {
@@ -408,14 +414,16 @@ pub fn bigfont_glyph(path: &str, ch: char) -> Option<Arc<crate::text::lff::Glyph
     if file.kind != ShxKind::Bigfont {
         return None;
     }
-    let enc =
-        document::io::dxf::code_page::encoding_from_code_page(bigfont_code_page(path, &file))?;
+    let enc = document::io::dxf::code_page::encoding_from_code_page(file.big_page)?;
     let mut buf = [0u8; 4];
     let (bytes, _, unmappable) = enc.encode(ch.encode_utf8(&mut buf));
-    if unmappable || bytes.len() != 2 {
-        return None;
-    }
-    let code = u16::from_be_bytes([bytes[0], bytes[1]]);
+    let code = match *bytes {
+        _ if unmappable => return None,
+        [lead, trail] => u16::from_be_bytes([lead, trail]),
+        // The half-width kana of a Japanese font take one byte.
+        [byte] if byte >= 0x80 => u16::from(byte),
+        _ => return None,
+    };
     if file.shapes.contains_key(&code) {
         return font_glyph(path, code);
     }
@@ -784,8 +792,9 @@ fn emit_bulge(
 
 /// Draw an extended big font's primitive scaled into the `width` × `height`
 /// box at `(x, y)` from the pen, all in font units. The primitive is designed
-/// on the font's character-height square. The pen stays where it was, so the
-/// next primitive's origin is measured from the same point.
+/// on the font's own character, whose height and width its header gives:
+/// `height, 0, modes, width, 0`. The pen stays where it was, so the next
+/// primitive's origin is measured from the same point.
 fn draw_primitive(
     file: &ShxFile,
     prim: u16,
@@ -795,14 +804,12 @@ fn draw_primitive(
     out: &mut Vec<Vec<[f64; 2]>>,
     depth: usize,
 ) {
-    let unit = file
-        .shapes
-        .get(&0)
-        .and_then(|(_, spec)| spec.first())
-        .map_or(0.0, |&v| v as f64);
-    if unit <= 0.0 {
+    let header = file.shapes.get(&0).map_or(&[][..], |(_, spec)| spec.as_slice());
+    let unit = |i: usize| header.get(i).copied().filter(|&v| v > 0).map(f64::from);
+    let Some(height) = unit(0) else {
         return;
-    }
+    };
+    let width = unit(3).unwrap_or(height);
     let mut sub_st = InterpState::new();
     let mut sub_cur = vec![[0.0, 0.0]];
     let mut sub_out = Vec::new();
@@ -811,7 +818,7 @@ fn draw_primitive(
         sub_out.push(sub_cur);
     }
     let (ox, oy) = (st.x + bx * st.scale, st.y + by * st.scale);
-    let (sx, sy) = (st.scale * w / unit, st.scale * h / unit);
+    let (sx, sy) = (st.scale * w / width, st.scale * h / height);
     if cur.len() > 1 {
         out.push(std::mem::take(cur));
     }
@@ -1703,16 +1710,54 @@ pub mod tests {
         assert_eq!(of("latin.shx", &[0x41]), (true, vec![second.into(), first.into()]));
     }
 
+    /// The pieces of an extended big font are drawn on its own height and
+    /// width, so a piece set 7 wide fills those 7 units (measured).
+    #[rstest::rstest]
+    #[case::of_its_own_width(&[15, 0, 2, 14, 0], 7.0)]
+    #[case::without_a_width(&[15, 0, 2, 0], 14.0 * 7.0 / 15.0)]
+    fn a_piece_of_an_extended_big_font_fills_its_box(#[case] header: &[u8], #[case] wide: f64) {
+        // 14 units along and 15 up; then that piece at (1, 2), 7 by 10.
+        const PIECE: &[u8] = &[0x00, 0x08, 14, 0, 0x08, 0, 15, 0x00];
+        const ZHONG: &[u8] = &[0x00, 0x07, 0x00, 0xFD, 0x01, 1, 2, 7, 10, 0x00];
+        let name = format!("gb-pieces-{}.shx", header.len());
+        let font = bigfont_with_custom_shapes(header, &[(0xFD01, PIECE), (0xD6D0, ZHONG)]);
+        let glyph = bigfont_glyph(&tmp(&name, &font), '中').expect("中 by its GB code");
+        let corner = glyph.strokes.last().and_then(|s| s.last()).expect("a stroke");
+        let corner = corner.map(|v| f64::from(v) * 15.0 / 9.0);
+        assert!((corner[0] - 1.0 - wide).abs() < 1e-5, "{corner:?}");
+        assert!((corner[1] - 12.0).abs() < 1e-5, "{corner:?}");
+    }
+
+    /// A sign is the big font's even when the style's own font has it, but
+    /// for the `%%d` and `%%p` ones (measured).
+    #[test]
+    fn a_sign_comes_from_the_big_font() {
+        use crate::text::font_face::Face;
+        let bar = [b"\x00".as_slice(), &BAR].concat();
+        let signs: [(u16, &[u8]); 2] = [(0xA1EC, &bar), (0xA1E3, &bar)];
+        let big = tmp("gb-signs.shx", &bigfont_with_custom_shapes(&[15, 5, 2, 0], &signs));
+        let primary = tmp("gb-signs-primary.shx", &synthetic_shapes(&[0xA7, 127]));
+        let paired = Face::resolve(&Face::with_big_font(&primary, &big));
+        let primary = Face::resolve(&primary);
+        let advance = |face: &Face, ch| face.glyph(ch).expect("a sign").advance;
+        let of_the_big_font = bigfont_glyph(&big, '§').expect("§ by its GB code").advance;
+        assert_ne!(advance(&primary, '§'), of_the_big_font);
+        assert_eq!(advance(&paired, '§'), of_the_big_font);
+        assert_eq!(advance(&paired, '°'), advance(&primary, '°'));
+        assert_ne!(advance(&paired, '°'), of_the_big_font);
+    }
+
     /// Where a big font holds a blank, the blanks of the text are its own, in
     /// its own scale. How far a text reaches under its baseline, which
-    /// bottom-justified ones stand on, is the big font's too (measured).
+    /// bottom-justified ones stand on, is the big font's too (measured). It also
+    /// draws the half-width kana it has, whose codes take one byte.
     #[test]
-    fn a_big_font_gives_its_blank_and_its_descent() {
+    fn a_big_font_gives_its_blank_its_descent_and_its_half_width_kana() {
         use crate::text::font_face::Face;
         // Pen up, 9 units on, of the 15 its letters are high.
         const BLANK: &[u8] = &[0x00, 0x02, 0x08, 9, 0, 0x00];
-        let sign = [b"\x00".as_slice(), &BAR].concat();
-        let shapes: [&[(u16, &[u8])]; 2] = [&[(0x20, BLANK), (0xD6D0, &sign)], &[(0xD6D0, &sign)]];
+        let kana = [b"\x00".as_slice(), &BAR].concat();
+        let shapes: [&[(u16, &[u8])]; 2] = [&[(0x20, BLANK), (0xB1, &kana)], &[(0xB1, &kana)]];
         let [with_blank, without] = shapes.map(|records| {
             let name = format!("bigfont-blank-{}.shx", records.len());
             tmp(&name, &bigfont_with_custom_shapes(&[15, 3, 2, 0], records))
@@ -1726,6 +1771,8 @@ pub mod tests {
         assert_eq!(blank(&with_blank), 9.0 * 9.0 / 15.0);
         assert_eq!(blank(&without), own);
         assert_ne!(own, 9.0 * 9.0 / 15.0);
+        let [kana, letter] = ['ｱ', 'A'].map(|ch| bigfont_glyph(&without, ch).is_some());
+        assert!(kana && !letter, "{kana} {letter}");
     }
 
     #[test]

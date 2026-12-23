@@ -59,6 +59,7 @@ impl OpenCADStudio {
             Some(K::SurfaceOffset) => crate::t!("Offset Surface").into_owned(),
             Some(K::CutFillMap) => crate::t!("Cut/Fill Map").into_owned(),
             Some(K::ChangeElevation) => crate::t!("Change Elevation").into_owned(),
+            Some(K::SectionVolumes) => crate::t!("Section Volumes").into_owned(),
             Some(K::ConformString) => crate::t!("String Conformance").into_owned(),
             Some(K::ExtendGrade) => crate::t!("Extend Grade").into_owned(),
             Some(K::ConformDrainage) => crate::t!("Drainage Conformance").into_owned(),
@@ -647,6 +648,10 @@ impl OpenCADStudio {
             super::super::ModalKind::ChangeElevation => {
                 let state = self.dialogs.change_elevation_dialog.as_ref()?;
                 automatic_flow(ex, |flow| crate::ui::window::change_elevation::view_window(state, flow))
+            }
+            super::super::ModalKind::SectionVolumes => {
+                let state = self.dialogs.section_volumes_dialog.as_ref()?;
+                automatic_flow(ex, |flow| crate::ui::window::section_volumes::view_window(state, flow))
             }
             super::super::ModalKind::ConformString => {
                 let state = self.dialogs.conform_string_dialog.as_ref()?;

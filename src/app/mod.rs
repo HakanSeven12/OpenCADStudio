@@ -1297,6 +1297,9 @@ pub(crate) struct DialogStates {
     /// The CHANGEELEVATION window.
     pub(crate) change_elevation_dialog: Option<crate::ui::window::change_elevation::State>,
     pub(crate) change_elevation_job: Option<crate::app::commands::change_elevation::Job>,
+    /// The SECTIONVOLUMES panel and its work.
+    pub(crate) section_volumes_dialog: Option<crate::ui::window::section_volumes::State>,
+    pub(crate) section_volumes_job: Option<crate::app::commands::section_volumes::Job>,
     conform_string_dialog: Option<crate::ui::window::conform_string::State>,
     /// The EXTENDGRADE panel.
     pub(crate) extend_grade_dialog: Option<crate::ui::window::extend_grade::State>,
@@ -3285,6 +3288,8 @@ impl OpenCADStudio {
                 cutfill_map_dialog: None,
                 change_elevation_dialog: None,
                 change_elevation_job: None,
+                section_volumes_dialog: None,
+                section_volumes_job: None,
                 conform_string_dialog: None,
                 extend_grade_dialog: None,
                 extend_grade_worked: None,

@@ -1215,6 +1215,23 @@ impl RoadLine {
     pub fn shown(&self, chainage: f64) -> f64 {
         self.0.station(chainage)
     }
+
+    /// The chainage of a station as read on the alignment (before
+    /// [`RoadLine::shown`]); none outside it or in an equation's gap.
+    pub fn chainage_of(&self, shown: f64) -> Option<f64> {
+        self.0.raw_of(shown)
+    }
+
+    /// The chainages where the alignment's pieces meet (the ends of its
+    /// lines, arcs and spirals), its start and end among them.
+    pub fn key_chainages(&self) -> Vec<f64> {
+        // Each piece's first point measured on the alignment itself: the
+        // pieces' points are chords of an arc, shorter than the arc.
+        let mut out: Vec<f64> = self.0.pieces.iter().skip(1).filter_map(|(_, _, points)| points.first()).map(|p| self.0.station_of(*p)).collect();
+        out.insert(0, self.0.start);
+        out.push(self.0.end());
+        out
+    }
 }
 
 impl crate::modules::civil::cutfill::alignment::Alignment for RoadLine {

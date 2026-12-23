@@ -26,6 +26,8 @@ pub mod grading_tools;
 pub mod parcel_solve;
 pub mod linework;
 pub mod quick_profile;
+pub mod section_volumes;
+pub mod sections;
 pub mod water_drop;
 pub mod surface_tools;
 pub mod composite;
@@ -684,6 +686,7 @@ impl CadModule for CivilModule {
                         tool("CREATEINTERSECTION", "Create Intersection", icon!("intersection")),
                         tool("CREATECURBRETURN", "Create Curb Return", icon!("curbreturn")),
                         tool("CREATEMASSHAULLINE", "Create Mass Haul Line", icon!("masshaul")),
+                        tool("SECTIONVOLUMES", "Section Volumes", icon!("sectionvolumes")),
                         tool("ADDALIGNMENTLABELGROUP", "Add Alignment Label Group", icon!("alignmentlabelgroup")),
                         tool("ADDPROFILELABELGROUP", "Add Profile Label Group", icon!("profilelabelgroup")),
                         tool("ADDSECTIONBAND", "Add Section Data Band", icon!("sectionband")),

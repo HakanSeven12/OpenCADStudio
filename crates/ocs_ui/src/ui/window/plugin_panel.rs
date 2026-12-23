@@ -983,9 +983,11 @@ impl PluginPanelState {
                     .style(grid_field_style)
                     .width(Fill);
                 if !is_disabled {
-                    input = input.on_input(move |val| {
-                        Message::PluginPanel(PluginPanelMsg::TextChange(pid.clone(), cid.clone(), val))
-                    });
+                    input = input
+                        .on_input(move |val| {
+                            Message::PluginPanel(PluginPanelMsg::TextChange(pid.clone(), cid.clone(), val))
+                        })
+                        .on_submit(enter_stays());
                 }
                 grid_row(label, input)
             }
@@ -1668,7 +1670,7 @@ impl PluginPanelState {
                                 ))
                             };
                             if !is_disabled {
-                                ti = ti.on_input(change.clone());
+                                ti = ti.on_input(change.clone()).on_submit(enter_stays());
                             }
                             let cell = typed_table_cell(
                                 kinds.get(c_idx),
@@ -1789,6 +1791,12 @@ fn grid_row<'a>(label: &str, value: impl Into<Element<'a, Message>>) -> Element<
     kit::row_view(kit::name_text(label.to_string()), value.into(), false, None)
 }
 
+/// What Enter in a text field of a panel sends: nothing happens, and the key
+/// does not go on to the command line, where it would repeat the last command.
+fn enter_stays() -> Message {
+    Message::Noop
+}
+
 /// A text field filling a grid value cell, showing `hint` while empty;
 /// read-only, and muted, while `disabled`.
 fn grid_field<'a>(
@@ -1804,7 +1812,7 @@ fn grid_field<'a>(
         .style(grid_field_style)
         .width(Fill);
     if !disabled {
-        input = input.on_input(on_input);
+        input = input.on_input(on_input).on_submit(enter_stays());
     }
     input.into()
 }

@@ -4673,6 +4673,8 @@ bg={bg_ms:.1}ms n={view_count}"
                         selection_filter: &tab.scene.session.selection_set.selection_filter,
                         tooltip_hidden: self.status_ui.status_menu_tooltip_hidden,
                         workspace: self.workspace_menu(),
+                        menu_max_height: self.win_size.1
+                            - 5.0 * crate::ui::statusbar::ROW_HEIGHT,
                     };
                     self.status_bar.view(
                         &self.snapper,

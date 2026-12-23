@@ -65,6 +65,9 @@ pub struct StatusMenuData<'a> {
     /// The workspace menu: the current workspace, every one offered, and
     /// whether the button names the current one (#4930).
     pub workspace: crate::ui::popup::workspace_popup::WorkspaceMenu,
+    /// The tallest a status-bar menu may grow before its rows scroll: the
+    /// window height less the strips below and around the bar (#5529).
+    pub menu_max_height: f32,
 }
 
 /// Drawing/layout inputs used to build the status bar's layout and scale controls.
@@ -311,6 +314,7 @@ impl StatusBar {
             selection_filter,
             tooltip_hidden,
             workspace,
+            menu_max_height,
         } = menu_data;
 
         // Leftmost hamburger: opens a dropdown listing Model + every layout, so
@@ -321,6 +325,8 @@ impl StatusBar {
             crate::ui::icons::themed_secondary(crate::ui::icons::MENU, 16.0)
         };
         let menu_button = button(menu_icon).style(button::subtle).padding([4, 8]);
+        let (layout_rows, layout_menu_w) =
+            statusbar_menu::layout_entries(&layout_names, current_layout, menu_max_height);
         let menu_btn = if is_start {
             tip(
                 menu_button.into(),
@@ -335,8 +341,8 @@ impl StatusBar {
                     t!("Model and layout list"),
                     tooltip_hidden,
                 ),
-                statusbar_menu::layout_entries(&layout_names, current_layout),
-                200.0,
+                layout_rows,
+                layout_menu_w,
             )
         };
 
@@ -839,14 +845,16 @@ impl StatusBar {
         // beside the pills, not among them: a pill shown or hidden from this
         // menu shifted its place in the list, which handed the open menu's
         // state to another widget and closed it after every click (#5089).
+        let (custom_rows, custom_w) =
+            statusbar_menu::customization_entries(config, menu_max_height);
         let customize = status_menu::menu_bar(
             menu_tip(
                 customize_btn(),
                 t!("Customization\nShow or hide status-bar items"),
                 tooltip_hidden,
             ),
-            statusbar_menu::customization_entries(config),
-            200.0,
+            custom_rows,
+            custom_w,
         );
         // The handle stays at the right end of the bottom row, and the pills
         // fill that row from it leftwards; the ones that do not fit go to a

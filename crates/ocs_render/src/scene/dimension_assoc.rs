@@ -1876,6 +1876,73 @@ impl Scene {
         any
     }
 
+    /// Where the polyline corner of a reference is now. The edge number is
+    /// right when it named the measured point before the open edit; the inner
+    /// `None` is an edge number that did not. `None` when that cannot be told.
+    fn followed_corner(
+        &self,
+        association: &AssocDimensionAssociation,
+        index: usize,
+    ) -> Option<Option<Vector3>> {
+        let reference = association.references[index].first()?;
+        let recording = self.session.undo_recording.as_ref()?;
+        let document = &self.session.document;
+        let earlier = |handle: Handle| match recording.before.get(&handle) {
+            Some(before) => before.as_deref(),
+            None => document.get_entity(handle),
+        };
+        let walked = chain::walk_chain(document, &reference.xrefs).ok()?;
+        let (now, edges) = chain::later_edge_end(document.get_entity(walked.entity)?, reference)?;
+        let before = chain::walk_chain_in(document, &reference.xrefs, earlier).ok()?;
+        let (was, edges_before) = chain::later_edge_end(earlier(walked.entity)?, reference)?;
+        if edges != edges_before {
+            return None;
+        }
+        let was = before.transform.apply(was);
+        let measured = match earlier(association.dimension)? {
+            EntityType::Dimension(dimension) if walked.viewport.is_none() => {
+                dimension_reference_points(dimension).get(index).copied()
+            }
+            _ => None,
+        };
+        let near = |point: Vector3| point_distance_squared(point, was) < 1e-10;
+        if near(reference.osnap_point) || measured.is_some_and(near) {
+            return Some(Some(walked.transform.apply(now)));
+        }
+        measured.map(|_| None)
+    }
+
+    /// Store where the polyline corners of a dimension are now, so that its
+    /// references still name them after a save or a later edit.
+    fn store_followed_corners(&mut self, association: Handle, points: [Option<Vector3>; 4]) {
+        let outdated = matches!(
+            self.session.document.objects.get(&association),
+            Some(ObjectType::Associative(object)) if matches!(
+                &object.data,
+                AssociativeData::DimensionAssociation(data)
+                    if data.references.iter().zip(points).any(|(slot, point)| {
+                        slot.first().zip(point).is_some_and(|(reference, point)| reference.osnap_point != point)
+                    })
+            )
+        );
+        if !outdated {
+            return;
+        }
+        if self.session.is_recording_undo() {
+            let before = self.session.document.objects.get(&association).cloned();
+            self.session.record_undo_object_before(association, before);
+        }
+        if let Some(ObjectType::Associative(object)) = self.session.document.objects.get_mut(&association) {
+            if let AssociativeData::DimensionAssociation(data) = &mut object.data {
+                for (slot, point) in data.references.iter_mut().zip(points) {
+                    if let (Some(reference), Some(point)) = (slot.first_mut(), point) {
+                        reference.osnap_point = point;
+                    }
+                }
+            }
+        }
+    }
+
     /// `doc(hidden)` public only so `benches/dimension_association_refresh.rs`
     /// can time the real per-edit production entry point.
     #[doc(hidden)]
@@ -1891,8 +1958,8 @@ impl Scene {
             .session
             .document
             .objects
-            .values()
-            .filter_map(|object| {
+            .iter()
+            .filter_map(|(handle, object)| {
                 let ObjectType::Associative(object) = object else {
                     return None;
                 };
@@ -1914,12 +1981,19 @@ impl Scene {
                             .chain(reference.intersection_objects.iter())
                             .any(|handle| changed.contains(handle))
                     })
-                    .then(|| association.clone())
+                    .then(|| (*handle, association.clone()))
             })
             .collect();
 
         let mut refreshed = Vec::new();
-        for association in associations {
+        for (object, mut association) in associations {
+            for index in 0..association.references.len() {
+                match self.followed_corner(&association, index) {
+                    Some(Some(point)) => association.references[index][0].osnap_point = point,
+                    Some(None) => association.references[index].clear(),
+                    None => {}
+                }
+            }
             let Ok(frame) = self.association_measurement_frame(&association) else {
                 continue;
             };
@@ -1992,6 +2066,12 @@ impl Scene {
                 resolved[index]
                     .filter(|value| value.viewport.is_some())
                     .map(|value| value.model)
+            });
+            let corners: [Option<Vector3>; 4] = std::array::from_fn(|index| {
+                let reference = association.references[index].first()?;
+                let walked = chain::walk_chain(&self.session.document, &reference.xrefs).ok()?;
+                chain::later_edge_end(self.session.document.get_entity(walked.entity)?, reference)?;
+                resolved[index].map(|value| value.model)
             });
             let resolved: [Option<Vector3>; 4] =
                 std::array::from_fn(|index| resolved[index].map(|value| value.space));
@@ -2344,6 +2424,7 @@ impl Scene {
                 crate::entities::dimension::reset_automatic_text_position(dimension.base_mut());
                 dimension.base_mut().block_name.clear();
             }
+            self.store_followed_corners(object, corners);
             refreshed.push((association.dimension, ChangeKind::Modified));
         }
         refreshed

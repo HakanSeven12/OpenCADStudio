@@ -13,7 +13,6 @@ use crate::display::render_entity::{extrusion_wall_tris, RenderEntity, RenderObj
 use crate::entities::object::{GripApply, GripDef, PropSection, PropValue, Property};
 use crate::display::wire_model::TangentGeom;
 
-const TAU: f64 = std::f64::consts::TAU;
 const WIDTH_EPSILON: f64 = 1.0e-9;
 
 pub fn vertex_segment_widths(vertex: &LwVertex, constant_width: f64) -> (f64, f64) {
@@ -68,44 +67,21 @@ fn arc_midpoint(p0: [f64; 2], p1: [f64; 2], bulge: f64) -> [f64; 2] {
     }
 }
 
-/// Compute the DXF bulge for an arc that passes through p0, mid_pt, and p1.
-/// Returns None when the three points are collinear (straight segment).
-///
-/// The sign and sweep follow the p0 → mid → p1 traversal orientation, which
-/// keeps it the exact inverse of `BulgeArc::from_bulge` + `sample(0.5)` (a
-/// CCW traversal = positive bulge). It used to key off which chord side the
-/// midpoint lies on — the opposite convention — so every grip-drag frame
-/// flipped the arc to the other side and the radius jumped wildly instead of
-/// following the cursor (#339).
+/// The signed turn between two chords is half the corresponding arc sweep.
+/// Use local vectors so the small deflection survives at survey coordinates.
+fn bulge_from_turn(from: Vec2, to: Vec2) -> f64 {
+    (0.5 * from.cross(to).atan2(from.dot(to))).tan()
+}
+
+fn collinear_chords(a: Vec2, b: Vec2) -> bool {
+    a.cross(b).abs() <= 1e-12 * a.length() * b.length()
+}
+
+/// DXF bulge of the arc through the cursor. A collinear pick has no circle.
 fn bulge_from_midpoint(p0: [f64; 2], p1: [f64; 2], mid: [f64; 2]) -> Option<f64> {
-    // Circumcircle of (p0, mid, p1)
-    let ax = 2.0 * (mid[0] - p0[0]);
-    let ay = 2.0 * (mid[1] - p0[1]);
-    let bx = 2.0 * (p1[0] - p0[0]);
-    let by = 2.0 * (p1[1] - p0[1]);
-    let ca = mid[0] * mid[0] + mid[1] * mid[1] - p0[0] * p0[0] - p0[1] * p0[1];
-    let cb = p1[0] * p1[0] + p1[1] * p1[1] - p0[0] * p0[0] - p0[1] * p0[1];
-    let det = ax * by - ay * bx;
-    if det.abs() < 1e-12 {
-        return None; // collinear
-    }
-    let cx = (ca * by - cb * ay) / det;
-    let cy = (ax * cb - bx * ca) / det;
-    let a0 = (p0[1] - cy).atan2(p0[0] - cx);
-    let a1 = (p1[1] - cy).atan2(p1[0] - cx);
-    // Arc direction = orientation of the p0 → mid → p1 turn.
-    let cross = (mid[0] - p0[0]) * (p1[1] - mid[1]) - (mid[1] - p0[1]) * (p1[0] - mid[0]);
-    if cross == 0.0 {
-        return None;
-    }
-    // Central angle measured along that direction, in (0, TAU).
-    let sweep = if cross > 0.0 {
-        (a1 - a0).rem_euclid(TAU)
-    } else {
-        (a0 - a1).rem_euclid(TAU)
-    };
-    let bulge = (sweep / 4.0).tan();
-    Some(if cross > 0.0 { bulge } else { -bulge })
+    let incoming = Vec2::from(mid) - Vec2::from(p0);
+    let outgoing = Vec2::from(p1) - Vec2::from(mid);
+    (!collinear_chords(incoming, outgoing)).then(|| bulge_from_turn(incoming, outgoing))
 }
 
 /// Bulges for the two consecutive arcs `p0 → mid` and `mid → p1` on the
@@ -117,38 +93,23 @@ pub fn split_bulges_from_point(
     p1: [f64; 2],
     original_bulge: f64,
 ) -> (f64, f64) {
-    let d0 = (mid[0] - p0[0]).hypot(mid[1] - p0[1]);
-    let d1 = (p1[0] - mid[0]).hypot(p1[1] - mid[1]);
-    if d0 < 1e-12 {
+    let incoming = Vec2::from(mid) - Vec2::from(p0);
+    let outgoing = Vec2::from(p1) - Vec2::from(mid);
+    if incoming.length() < 1e-12 {
         return (0.0, original_bulge);
     }
-    if d1 < 1e-12 {
+    if outgoing.length() < 1e-12 {
         return (original_bulge, 0.0);
     }
-    let ax = 2.0 * (mid[0] - p0[0]);
-    let ay = 2.0 * (mid[1] - p0[1]);
-    let bx = 2.0 * (p1[0] - p0[0]);
-    let by = 2.0 * (p1[1] - p0[1]);
-    let ca = mid[0] * mid[0] + mid[1] * mid[1] - p0[0] * p0[0] - p0[1] * p0[1];
-    let cb = p1[0] * p1[0] + p1[1] * p1[1] - p0[0] * p0[0] - p0[1] * p0[1];
-    let det = ax * by - ay * bx;
-    if det.abs() < 1e-12 {
+    if collinear_chords(incoming, outgoing) {
         return (0.0, 0.0);
     }
-    let cx = (ca * by - cb * ay) / det;
-    let cy = (ax * cb - bx * ca) / det;
-    let a0 = (p0[1] - cy).atan2(p0[0] - cx);
-    let am = (mid[1] - cy).atan2(mid[0] - cx);
-    let a1 = (p1[1] - cy).atan2(p1[0] - cx);
-    let cross = (mid[0] - p0[0]) * (p1[1] - mid[1]) - (mid[1] - p0[1]) * (p1[0] - mid[0]);
-    let bulge = |from: f64, to: f64| {
-        if cross > 0.0 {
-            ((to - from).rem_euclid(TAU) / 4.0).tan()
-        } else {
-            -((from - to).rem_euclid(TAU) / 4.0).tan()
-        }
-    };
-    (bulge(a0, am), bulge(am, a1))
+    // Each half subtends an angle at the opposite end of the original chord.
+    let chord = Vec2::from(p1) - Vec2::from(p0);
+    (
+        bulge_from_turn(chord, outgoing),
+        bulge_from_turn(incoming, chord),
+    )
 }
 
 /// Refit the two arc segments around a newly inserted vertex. The caller
@@ -1513,11 +1474,51 @@ impl crate::entities::traits::MassPropsCalc for document::entities::LwPolyline {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::f64::consts::TAU;
 
     use crate::entities::traits::{Grippable, PropertyEditable};
     use crate::entities::object::GripMenuAction;
     use document::entities::{LwPolyline, LwVertex};
     use document::{Vector2, Vector3};
+
+    #[test]
+    fn arc_mid_grip_fits_the_cursor_at_survey_coordinates() {
+        let start = [6_517_637.5266, 6_568_363.7397];
+        let end = [start[0] + 0.83, start[1] - 0.79];
+        let mut segment = [(start, -0.26), (end, 0.)];
+        let mut cursor = arc_midpoint(start, end, -0.26);
+        cursor[0] += 0.16;
+        cursor[1] += 0.12;
+        apply_mid_grip(
+            &mut segment,
+            false,
+            0,
+            GripApply::Absolute(glam::DVec3::new(cursor[0], cursor[1], 0.)),
+        );
+        let arc = crate::entities::common::BulgeArc::from_bulge(start, end, segment[0].1).unwrap();
+        let distance = Vec2::from(cursor).distance(arc.center.into());
+        assert!((distance - arc.radius).abs() < 1e-8, "{distance} vs {}", arc.radius);
+        assert!(arc.sweep < 0.);
+        assert_eq!((segment[0].0, segment[1].0), (start, end));
+    }
+
+    #[test]
+    fn inserted_arc_grip_keeps_both_halves_on_the_same_circle_far_from_origin() {
+        let start = [6_517_637.1566, 6_568_363.3497];
+        let end = [start[0] + 0.8, start[1] + 0.2];
+        for bulge in [-2., -0.26, 0.26, 2.] {
+            let arc = crate::entities::common::BulgeArc::from_bulge(start, end, bulge).unwrap();
+            let point = arc.sample(0.37);
+            let (left, right) = split_bulges_from_point(start, point, end, bulge);
+            let left = crate::entities::common::BulgeArc::from_bulge(start, point, left).unwrap();
+            let right = crate::entities::common::BulgeArc::from_bulge(point, end, right).unwrap();
+            for half in [left, right] {
+                assert!(Vec2::from(half.center).distance(arc.center.into()) < 1e-7);
+                assert_eq!(half.sweep.signum(), arc.sweep.signum());
+            }
+            assert!((bulge_from_midpoint(start, end, point).unwrap() - bulge).abs() < 1e-8);
+        }
+    }
 
     fn make_test_lwpolyline(count: usize, constant_width: f64) -> LwPolyline {
         let mut pl = LwPolyline::default();

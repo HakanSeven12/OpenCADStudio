@@ -2492,6 +2492,43 @@ mod stretch_preselection_tests {
     }
 
     #[test]
+    fn narrow_crossing_at_survey_coordinates_only_stretches_the_picked_end() {
+        let mut app = fresh();
+        let i = app.active_tab;
+        let start = DVec3::new(6_517_635.8866, 6_568_362.4997, 0.0);
+        let end = start + DVec3::new(2.51, 0.29, 0.0);
+        let line =
+            document::EntityType::Line(Line::from_coords(start.x, start.y, 0.0, end.x, end.y, 0.0));
+        let handle = app.tabs[i].scene.add_entity(line);
+        app.tabs[i].scene.select_entities(&[handle]);
+        app.tabs[i].last_crossing_window = Some((
+            [start.x - 0.04, start.y - 0.04],
+            [start.x + 0.04, start.y + 0.04],
+        ));
+        let _ = app.dispatch_command("STRETCH");
+        let target = start + DVec3::new(0.12, 0.16, 0.0);
+        let tab = &mut app.tabs[i];
+        let cmd = tab.active_cmd.as_mut().unwrap();
+        cmd.on_point(start);
+        let preview = cmd
+            .preview_extras_mut()
+            .unwrap()
+            .preview_entities(&tab.scene.session.document, target);
+        let check = |entity: &document::EntityType| {
+            let document::EntityType::Line(line) = entity else {
+                panic!("expected line");
+            };
+            assert_eq!(line.start, Vector3::new(target.x, target.y, 0.0));
+            assert_eq!(line.end, Vector3::new(end.x, end.y, 0.0));
+        };
+        check(&preview[0]);
+        let result = cmd.on_point(target);
+        let _ = app.apply_cmd_result(result);
+        let document = &app.tabs[i].scene.session.document;
+        check(document.get_entity(handle).unwrap());
+    }
+
+    #[test]
     fn preselected_crossing_window_stretches_only_contained_endpoints() {
         let mut app = fresh();
         let i = app.active_tab;

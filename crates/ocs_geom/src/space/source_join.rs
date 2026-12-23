@@ -78,8 +78,9 @@ pub fn join_collinear_lines(source: [[f64; 3]; 2], other: [[f64; 3]; 2], toleran
 }
 
 /// Extend a counterclockwise angular interval to include another interval.
-/// Angles share a circle and angular frame, established by the caller. The
-/// source start is retained; a full revolution is returned as start + TAU.
+/// Angles share a circle and angular frame, established by the caller.
+/// Keep the union of touching or overlapping arcs. Across a gap, extend
+/// counterclockwise from the source. A full turn ends at start + TAU.
 pub fn join_counterclockwise_spans(source: [f64; 2], other: [f64; 2]) -> Option<[f64; 2]> {
     use std::f64::consts::TAU;
     if source.iter().chain(other.iter()).any(|v| !v.is_finite()) { return None; }
@@ -87,8 +88,19 @@ pub fn join_counterclockwise_spans(source: [f64; 2], other: [f64; 2]) -> Option<
     let other_span = (other[1] - other[0]).rem_euclid(TAU);
     if source_span == 0.0 || other_span == 0.0 { return None; }
     let offset = (other[0] - source[0]).rem_euclid(TAU);
-    let end = source_span.max(offset + other_span).min(TAU);
-    Some([source[0], source[0] + end])
+    // Measure both arcs from the source start. Reaching that start from
+    // behind does not close the gap between the source end and the other
+    // start. Only absorb roundoff from wrapping and adding angles here.
+    const ROUND_OFF: f64 = 8.0 * f64::EPSILON * TAU;
+    let end = offset + other_span;
+    if end < TAU - ROUND_OFF {
+        return Some([source[0], source[0] + source_span.max(end)]);
+    }
+    if offset <= source_span + ROUND_OFF {
+        return Some([source[0], source[0] + TAU]);
+    }
+    let span = other_span.max((TAU - offset) + source_span);
+    Some([other[0], other[0] + span])
 }
 
 /// Join arcs represented in the same object-coordinate angular frame.
@@ -110,6 +122,30 @@ pub fn join_cocircular_arcs(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spans_extending_backwards_keep_the_uncovered_part_of_the_circle_open() {
+        use std::f64::consts::TAU;
+
+        for (source, other, expected) in [
+            ([1.0, 2.0], [0.5, 1.0], [0.5, 2.0]), // touching
+            ([1.0, 2.0], [0.5, 1.5], [0.5, 2.0]), // overlapping
+            ([1.0, 2.0], [0.5, 2.5], [0.5, 2.5]), // enclosing
+            ([0.0, 1.0], [5.0, 0.0], [5.0, TAU + 1.0]),
+            ([5.0, 0.5], [0.25, 1.0], [5.0, TAU + 1.0]),
+            ([5.0, 1.0], [0.5, 5.5], [5.0, 5.0 + TAU]), // full coverage
+            ([1.0, 2.0], [3.0, 4.0], [1.0, 4.0]), // bridge a gap counterclockwise
+            ([3.0, 4.0], [1.0, 2.0], [3.0, TAU + 2.0]),
+        ] {
+            let got = join_counterclockwise_spans(source, other).unwrap();
+            for (actual, wanted) in got.into_iter().zip(expected) {
+                assert!(
+                    (actual - wanted).abs() < 1e-12,
+                    "{source:?} + {other:?} gave {got:?}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn a_line_join_keeps_the_source_direction() {

@@ -10,12 +10,8 @@
 
 use std::f64::consts::TAU;
 
-// The plane geometry these commands run on lives in opencadkernel; `geom` adapts
-// its call shapes to the loose scalars and f32 render vertices used here.
-use super::geom;
 use super::geom::{
-    arc_parameter as arc_t, arc_points as arc_pts, ellipse_closest_parameter,
-    ellipse_points as ellipse_pts, lerp as lerp2, normalize_angle as norm,
+    arc_parameter as arc_t, ellipse_closest_parameter, lerp as lerp2, normalize_angle as norm,
 };
 
 use crate::modules::draw::fence::{crossing_box_preview, FencePick};
@@ -27,7 +23,6 @@ use document::entities::{
 use document::types::Vector3;
 use document::{EntityType, Handle};
 use glam::DVec3;
-use ocs_geom::geom2d::nurbs::clamped_uniform_knots;
 use ocs_geom::geom2d::{
     intersect as kernel_intersect, trim_spans as kernel_trim_spans, Arc as KernelArc, BulgeArc,
     Circle as KernelCircle, Curve, Ellipse as KernelEllipse, EllipseArc as KernelEllipseArc,
@@ -41,7 +36,7 @@ use crate::entities::curve::{
 
 use crate::command::{CadCommand, CmdResult};
 use crate::modules::draw::modify::spline_ops::{
-    spline_cut, spline_nearest_t, spline_pts_wire, spline_range, spline_to_nurbs, t_to_rel,
+    spline_cut, spline_nearest_t, spline_range, spline_to_nurbs, t_to_rel,
 };
 use crate::modules::IconKind;
 use crate::scene::model::wire_model::WireModel;

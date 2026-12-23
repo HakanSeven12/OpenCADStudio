@@ -1,19 +1,18 @@
 // Fillet / Chamfer — ribbon definitions + full command implementations.
 //
 // FILLET (F):
-//   Supports: Line-Line, Line-Arc, Arc-Line, Arc-Arc.
-//   Finds intersection, computes tangent arc of radius R, trims both entities.
+//   Picks lines, arcs, polyline segments, circles, ellipses, splines, rays and xlines.
+//   Computes a tangent arc of radius R and trims the open entities.
 //   R=0 just extends/trims to the exact intersection (sharp corner).
 //
 // CHAMFER (CHA):
-//   Pick two lines (line-only; arcs are not chamferable).
+//   Pick lines, rays, xlines or two straight sides of a polyline corner.
 //   Finds intersection, backs off dist1 along line 1 and dist2 along line 2.
 
 use document::entities::{Arc as ArcEnt, Line as LineEnt, LwPolyline, LwVertex};
 
 // Shared plane geometry, from opencadkernel via the local adapters.
-use super::geom;
-use super::geom::{arc_points as arc_pts, line_line as ll, normalize_angle as norm_angle};
+use super::geom::{entity_wire_pts, line_line as ll, normalize_angle as norm_angle};
 use crate::t;
 use document::entities::EntityCommon;
 use document::types::Vector3;
@@ -308,46 +307,6 @@ fn trim_to_xy(orig: &LineEnt, tangent: [f64; 2], dir: [f64; 2], unit: [f64; 2]) 
     Some(l)
 }
 
-// ── Point-generation helpers ──────────────────────────────────────────────
-
-fn line_pts(l: &LineEnt) -> Vec<[f32; 3]> {
-    geom::line_points(
-        [l.start.x, l.start.y, l.start.z],
-        [l.end.x, l.end.y, l.end.z],
-    )
-}
-
-fn entity_pts(e: &EntityType) -> Vec<[f32; 3]> {
-    match e {
-        EntityType::Line(l) => line_pts(l),
-        EntityType::Arc(a) => {
-            let pts = arc_pts(
-                a.center.x,
-                a.center.y,
-                a.radius,
-                a.start_angle,
-                a.end_angle,
-                a.center.z,
-            );
-            // An arc out of plan (a fillet of lines in another plane) is in
-            // the object coordinates of its normal.
-            let normal = (a.normal.x, a.normal.y, a.normal.z);
-            if normal == (0.0, 0.0, 1.0) {
-                return pts;
-            }
-            pts.into_iter()
-                .map(|[x, y, z]| {
-                    let p = (x as f64, y as f64, z as f64);
-                    let (x, y, z) = crate::scene::view::transform::ocs_point_to_wcs(p, normal);
-                    [x as f32, y as f32, z as f32]
-                })
-                .collect()
-        }
-        EntityType::LwPolyline(p) => lwpoly_pts(p),
-        _ => vec![],
-    }
-}
-
 // ── Arc geometry helpers ───────────────────────────────────────────────────
 
 /// Extract center, radius, start/end angle (radians), elevation from an arc.
@@ -438,18 +397,35 @@ fn lwpoly_nearest_seg(poly: &LwPolyline, click: [f64; 2]) -> usize {
         let v1 = &poly.vertices[(i + 1) % n];
         let px = v0.location.x;
         let py = v0.location.y;
-        let dx = v1.location.x - px;
-        let dy = v1.location.y - py;
-        let len2 = dx * dx + dy * dy;
-        let t = if len2 < 1e-24 {
-            0.0
+        let end = [v1.location.x, v1.location.y];
+        let dist = if let Some(arc) = crate::entities::common::BulgeArc::from_bulge(
+            [px, py], end, v0.bulge,
+        ) {
+            // A nearby straight side can be closer than the chord even
+            // when the cursor is directly on the arc.
+            let (start, end) = if arc.sweep < 0.0 {
+                (arc.end_angle, arc.start_angle)
+            } else {
+                (arc.start_angle, arc.end_angle)
+            };
+            let angle = clamp_angle_to_arc(arc_angle_at(arc.center, click), start, end);
+            let cx = arc.center[0] + arc.radius * angle.cos() - click[0];
+            let cy = arc.center[1] + arc.radius * angle.sin() - click[1];
+            cx * cx + cy * cy
         } else {
-            ((click[0] - px) * dx + (click[1] - py) * dy) / len2
-        }
-        .clamp(0.0, 1.0);
-        let cx = px + t * dx - click[0];
-        let cy = py + t * dy - click[1];
-        let dist = cx * cx + cy * cy;
+            let dx = end[0] - px;
+            let dy = end[1] - py;
+            let len2 = dx * dx + dy * dy;
+            let t = if len2 < 1e-24 {
+                0.0
+            } else {
+                ((click[0] - px) * dx + (click[1] - py) * dy) / len2
+            }
+            .clamp(0.0, 1.0);
+            let cx = px + t * dx - click[0];
+            let cy = py + t * dy - click[1];
+            cx * cx + cy * cy
+        };
         if dist < best_dist {
             best_dist = dist;
             best_idx = i;
@@ -859,33 +835,17 @@ fn lwpoly_shorten_seg(
     new_poly
 }
 
-/// Wire points for a LwPolyline (honours bulge → arcs, for preview/highlight).
-fn lwpoly_pts(poly: &LwPolyline) -> Vec<[f32; 3]> {
-    let elev = poly.elevation as f32;
-    let n = poly.vertices.len();
-    let seg_count = if poly.is_closed {
-        n
-    } else {
-        n.saturating_sub(1)
-    };
-    let mut pts = Vec::with_capacity(seg_count * 2);
-    for i in 0..seg_count {
-        let v0 = &poly.vertices[i];
-        let v1 = &poly.vertices[(i + 1) % n];
-        lwpoly_seg_pts(
-            [v0.location.x, v0.location.y],
-            [v1.location.x, v1.location.y],
-            v0.bulge,
-            elev,
-            &mut pts,
-        );
-    }
-    pts
+/// A single-corner chamfer, like the whole-polyline option, only cuts
+/// straight segments. Joining a point on the chord would erase the bulge.
+fn chamfer_segment(poly: &LwPolyline, click: [f64; 2]) -> Option<usize> {
+    let seg = lwpoly_nearest_seg(poly, click);
+    (poly.vertices.len() >= 3 && poly.vertices[seg].bulge.abs() < 1e-9).then_some(seg)
 }
 
-/// Wire points highlighting the polyline segment nearest to `click`.
-fn lwpoly_seg_hover_pts(poly: &LwPolyline, click: [f64; 2]) -> Vec<[f32; 3]> {
-    lwpoly_seg_at_pts(poly, lwpoly_nearest_seg(poly, click))
+#[derive(Clone, Copy)]
+enum CornerTool {
+    Fillet,
+    Chamfer,
 }
 
 /// What a second pick would make of the two picked objects, for the halos of
@@ -897,105 +857,104 @@ struct PickedResult {
     connector: Option<EntityType>,
 }
 
-/// The length of a run of wire points.
-fn run_length(pts: &[[f32; 3]]) -> f32 {
-    pts.windows(2)
-        .map(|w| glam::Vec3::from(w[0]).distance(glam::Vec3::from(w[1])))
+/// Measure both parts of each split coordinate. The high parts alone can
+/// hide a short extension at survey coordinates.
+fn run_length(wire: &WireModel) -> f64 {
+    (1..wire.points.len())
+        .map(|i| wire.point_world(i - 1, 2.0).distance(wire.point_world(i, 2.0)))
         .filter(|d| d.is_finite())
         .sum()
 }
 
-/// The halo of a picked object while its result is previewed: the result's
-/// points when the pick makes the object longer, so the halo reaches the new
-/// corner with it, else the object's own points `own`. The flag tells whether
-/// it grew.
-fn result_halo_pts(
-    own: Vec<[f32; 3]>,
-    result: &EntityType,
-    click: [f64; 2],
-) -> (Vec<[f32; 3]>, bool) {
-    let new = match result {
-        EntityType::LwPolyline(p) => lwpoly_seg_hover_pts(p, click),
-        other => entity_pts(other),
-    };
-    let own_length = run_length(&own);
-    if run_length(&new) > own_length * (1.0 + 1e-4) {
-        (new, true)
-    } else {
-        (own, false)
-    }
-}
-
-/// The halos of the second step: the first pick's in the selection colour,
-/// the candidate's in the hover colour. `prefix` starts the wire names.
+/// Keep the original pick highlighted when it is cut back. When it grows,
+/// follow the extension to the new corner and highlight the connector too.
 fn second_step_halos(
     prefix: &str,
-    first: (Vec<[f32; 3]>, [f64; 2]),
-    candidate: Option<(Vec<[f32; 3]>, [f64; 2])>,
+    tool: CornerTool,
+    first: (Option<&EntityType>, [f64; 2]),
+    candidate: (Option<&EntityType>, [f64; 2]),
     result: Option<&PickedResult>,
 ) -> Vec<WireModel> {
-    let halo = |name: &str, pts, color| {
-        WireModel::solid(format!("{prefix}_{name}"), pts, color, false).into_halo(color)
-    };
-    let (first_pts, first_grew) = match result {
-        Some(result) => result_halo_pts(first.0, &result.first, first.1),
-        None => (first.0, false),
-    };
-    let mut wires = vec![halo("first", first_pts, WireModel::SELECTED)];
-    let Some((own, click)) = candidate else {
-        return wires;
-    };
-    let (pts, grew) = match result {
-        Some(result) => result_halo_pts(own, &result.second, click),
-        None => (own, false),
-    };
-    wires.push(halo("candidate", pts, WireModel::hover()));
-    // Between objects that are cut back the connector lies inside their
-    // halos; between extended ones it would be the one thin part.
-    if first_grew || grew {
+    let mut wires = Vec::new();
+    let mut extended = false;
+    for (name, (source, click), color, trimmed) in [
+        ("first", first, WireModel::SELECTED, result.map(|r| &r.first)),
+        ("candidate", candidate, WireModel::hover(), result.map(|r| &r.second)),
+    ] {
+        let name = format!("{prefix}_{name}");
+        let Some(mut wire) = pick_halo(source, click, tool, &name, color) else {
+            continue;
+        };
+        // A ray or construction line has a finite stand-in for the solver.
+        // Its artificial length must never win the comparison.
+        if let Some(new) = trimmed
+            .filter(|_| !is_infinite(source))
+            .and_then(|entity| pick_halo(Some(entity), click, tool, &name, color))
+        {
+            if run_length(&new) > run_length(&wire) * (1.0 + 1e-4) {
+                wire = new;
+                extended = true;
+            }
+        }
+        wires.push(wire);
+    }
+    if extended {
         if let Some(connector) = result.and_then(|r| r.connector.as_ref()) {
-            wires.push(halo("connector", entity_pts(connector), WireModel::hover()));
+            let color = WireModel::hover();
+            wires.push(
+                WireModel::solid_f64(
+                    format!("{prefix}_connector"),
+                    entity_wire_pts(connector),
+                    color,
+                    false,
+                )
+                .into_halo(color),
+            );
         }
     }
     wires
 }
 
-/// The wire points of segment `seg` of `poly`.
-fn lwpoly_seg_at_pts(poly: &LwPolyline, seg: usize) -> Vec<[f32; 3]> {
-    let n = poly.vertices.len();
-    if n < 2 || seg >= n {
-        return vec![];
-    }
-    let v0 = &poly.vertices[seg];
-    let v1 = &poly.vertices[(seg + 1) % n];
-    let mut pts = Vec::new();
-    lwpoly_seg_pts(
-        [v0.location.x, v0.location.y],
-        [v1.location.x, v1.location.y],
-        v0.bulge,
-        poly.elevation as f32,
-        &mut pts,
-    );
-    pts
+/// Use the source geometry for all three highlights. The long lines used
+/// to solve RAY/XLINE intersections lose their width at close zoom.
+fn pick_halo(
+    source: Option<&EntityType>,
+    click: [f64; 2],
+    tool: CornerTool,
+    name: &str,
+    color: [f32; 4],
+) -> Option<WireModel> {
+    let source = source?;
+    let points = match source {
+        EntityType::LwPolyline(poly) => {
+            let seg = match tool {
+                CornerTool::Fillet => lwpoly_nearest_seg(poly, click),
+                CornerTool::Chamfer => chamfer_segment(poly, click)?,
+            };
+            let n = poly.vertices.len();
+            if n < 2 {
+                return None;
+            }
+            let mut part = LwPolyline::new();
+            part.normal = poly.normal;
+            part.elevation = poly.elevation;
+            part.vertices = vec![poly.vertices[seg], poly.vertices[(seg + 1) % n]];
+            entity_wire_pts(&EntityType::LwPolyline(part))
+        }
+        EntityType::Line(_) | EntityType::Ray(_) | EntityType::XLine(_) => entity_wire_pts(source),
+        _ if matches!(tool, CornerTool::Fillet) => {
+            FilletEntity::from_entity(source)?;
+            entity_wire_pts(source)
+        }
+        _ => return None,
+    };
+    (points.len() >= 2).then(|| {
+        WireModel::solid_f64(name.into(), points, color, false).into_halo(color)
+    })
 }
 
-/// Append the wire points of one polyline segment (straight, or a bulge arc).
-fn lwpoly_seg_pts(p0: [f64; 2], p1: [f64; 2], bulge: f64, elev: f32, out: &mut Vec<[f32; 3]>) {
-    if let Some(arc) = (bulge.abs() >= 1e-9)
-        .then(|| crate::entities::common::BulgeArc::from_bulge(p0, p1, bulge))
-        .flatten()
-    {
-        const STEPS: usize = 16;
-        for j in 0..STEPS {
-            let a = arc.sample(j as f64 / STEPS as f64);
-            let b = arc.sample((j + 1) as f64 / STEPS as f64);
-            out.push([a[0] as f32, a[1] as f32, elev]);
-            out.push([b[0] as f32, b[1] as f32, elev]);
-        }
-    } else {
-        out.push([p0[0] as f32, p0[1] as f32, elev]);
-        out.push([p1[0] as f32, p1[1] as f32, elev]);
-    }
+fn result_wire(name: &str, entity: EntityType) -> WireModel {
+    WireModel::solid_f64(name.into(), entity_wire_pts(&entity), WireModel::CYAN, false)
 }
 
 // ── Unified fillet entity type ─────────────────────────────────────────────
@@ -1099,23 +1058,6 @@ impl FilletEntity {
             poly: poly.clone(),
             handle,
             seg_idx,
-        }
-    }
-
-    /// The points the pick's halo rings: a polyline's picked segment alone.
-    fn halo_pts(&self) -> Vec<[f32; 3]> {
-        match self {
-            Self::LwPoly { poly, seg_idx, .. } => lwpoly_seg_at_pts(poly, *seg_idx),
-            other => entity_pts(&other.to_entity_type()),
-        }
-    }
-
-    fn to_entity_type(&self) -> EntityType {
-        match self {
-            Self::Line(l) => EntityType::Line(l.clone()),
-            Self::Arc(a) => EntityType::Arc(a.clone()),
-            Self::LwPoly { poly, .. } => EntityType::LwPolyline(poly.clone()),
-            Self::Curve(entity) => entity.clone(),
         }
     }
 
@@ -1832,13 +1774,26 @@ fn fillet_line_arc(
         let Some(new_line) = trim_line_to_point(line, fillet.tangent1, click_line) else {
             continue;
         };
-        // The arc is cut back to its touch, or extended to it when the
-        // fillet meets its circle past the drawn part.
-        let new_arc = arc_to_angle(
-            arc,
-            arc_angle_at(ac, fillet.tangent2),
-            arc_angle_at(ac, click_arc),
-        );
+        // A pick inside the portion being rounded can be past the touch.
+        // Keep the side that continues smoothly into the joining arc.
+        // Otherwise the two arcs double back and a polyline's neighbouring
+        // straight segment can be dragged to the new tangent point.
+        let [x, y] = fillet.tangent2;
+        let at = arc_angle_at(ac, [x, y]);
+        let along = (at - arc.start_angle).rem_euclid(TAU);
+        let span = arc_span(arc.start_angle, arc.end_angle);
+        let toward_line = (x - ac[0]) * (fillet.tangent1[1] - y)
+            - (y - ac[1]) * (fillet.tangent1[0] - x);
+        let new_arc = if along > 1e-9 && along < span - 1e-9 && toward_line != 0.0 {
+            // Positive means the fillet leaves the touch counterclockwise.
+            if toward_line > 0.0 {
+                trim_arc(arc, arc.start_angle, at)
+            } else {
+                trim_arc(arc, at, arc.end_angle)
+            }
+        } else {
+            arc_to_angle(arc, at, arc_angle_at(ac, click_arc))
+        };
         return Some((
             EntityType::Line(new_line),
             EntityType::Arc(new_arc),
@@ -2781,19 +2736,16 @@ impl crate::command::HoverEntity for FilletCommand {
         let mut wires = self.hover_preview(handle, pt, &mut result);
         // The first pick keeps a selection halo until the second one; the
         // candidate under the cursor gets the hover halo.
-        if let FilletStep::Second { e1, click1, .. } = &self.step {
-            let click = [pt.x, pt.y];
-            let candidate = (!handle.is_null())
-                .then(|| self.entity_index.get(&self.all_entities, handle))
-                .flatten()
-                .and_then(|e| match e {
-                    EntityType::LwPolyline(p) => Some(lwpoly_seg_hover_pts(p, click)),
-                    _ => FilletEntity::from_entity(e).map(|fe| entity_pts(&fe.to_entity_type())),
-                });
+        if let FilletStep::Second { h1, e1, click1 } = &self.step {
+            let first = self.entity_index.get(&self.all_entities, *h1);
+            let candidate = self.entity_index.get(&self.all_entities, handle).filter(|_| {
+                handle != *h1 || matches!(e1, FilletEntity::LwPoly { .. })
+            });
             wires.extend(second_step_halos(
                 "fillet",
-                (e1.halo_pts(), [click1.x, click1.y]),
-                candidate.map(|pts| (pts, click)),
+                CornerTool::Fillet,
+                (first, [click1.x, click1.y]),
+                (candidate, [pt.x, pt.y]),
                 result.as_ref(),
             ));
         }
@@ -2804,16 +2756,18 @@ impl crate::command::HoverEntity for FilletCommand {
 impl crate::command::PreviewExtras for FilletCommand {
     /// The first pick's selection halo, kept until the second pick.
     fn persistent_preview_wires(&self) -> Vec<WireModel> {
-        match &self.step {
-            FilletStep::Second { e1, .. } => vec![WireModel::solid(
-                "fillet_first".into(),
-                e1.halo_pts(),
-                WireModel::SELECTED,
-                false,
-            )
-            .into_halo(WireModel::SELECTED)],
-            _ => vec![],
-        }
+        let FilletStep::Second { h1, click1, .. } = &self.step else {
+            return vec![];
+        };
+        pick_halo(
+            self.entity_index.get(&self.all_entities, *h1),
+            [click1.x, click1.y],
+            CornerTool::Fillet,
+            "fillet_first",
+            WireModel::SELECTED,
+        )
+        .into_iter()
+        .collect()
     }
 }
 
@@ -2845,33 +2799,24 @@ impl FilletCommand {
 
                 preview
                     .map(|poly| {
-                        vec![WireModel::solid(
-                            "fillet_polyline_preview".into(),
-                            lwpoly_pts(&poly),
-                            WireModel::CYAN,
-                            false,
-                        )]
+                        vec![result_wire("fillet_polyline_preview", EntityType::LwPolyline(poly))]
                     })
                     .unwrap_or_default()
             }
-            FilletStep::First => {
-                let pts =
-                    self.entity_index
-                        .get(&self.all_entities, handle)
-                        .and_then(|e| match e {
-                            EntityType::LwPolyline(p) => Some(lwpoly_seg_hover_pts(p, click)),
-                            _ => FilletEntity::from_entity(e)
-                                .map(|fe| entity_pts(&fe.to_entity_type())),
-                        });
-                if let Some(pts) = pts {
-                    vec![WireModel::solid("fillet_hover".into(), pts, WireModel::hover(), false)
-                        .into_halo(WireModel::hover())]
-                } else {
-                    vec![]
-                }
-            }
+            FilletStep::First => pick_halo(
+                self.entity_index.get(&self.all_entities, handle),
+                click,
+                CornerTool::Fillet,
+                "fillet_hover",
+                WireModel::hover(),
+            )
+            .into_iter()
+            .collect(),
             FilletStep::Second { h1, e1, click1 } => {
                 let h1 = *h1;
+                if handle == h1 && !matches!(e1, FilletEntity::LwPoly { .. }) {
+                    return vec![];
+                }
                 let e1 = e1.clone();
                 let click1 = *click1;
                 let e2 = self
@@ -2899,9 +2844,8 @@ impl FilletCommand {
                             });
                         }
                         // The polyline the commit joins, not its parts.
-                        let infinite = |h: Handle| {
-                            is_infinite(self.entity_index.get(&self.all_entities, h))
-                        };
+                        let first = self.entity_index.get(&self.all_entities, h1);
+                        let second = self.entity_index.get(&self.all_entities, handle);
                         let joined = joined_poly_fillet(
                             &e1,
                             &e2,
@@ -2910,37 +2854,20 @@ impl FilletCommand {
                             maybe_arc.as_ref(),
                             handle == h1,
                         )
-                        .filter(|_| self.trim && !infinite(h1) && !infinite(handle));
+                        .filter(|_| self.trim && !is_infinite(first) && !is_infinite(second));
                         if let Some((poly, _)) = joined {
-                            return vec![WireModel::solid(
-                                "fillet_joined".into(),
-                                lwpoly_pts(&poly),
-                                WireModel::CYAN,
-                                false,
-                            )];
+                            return vec![result_wire("fillet_joined", EntityType::LwPolyline(poly))];
                         }
                         let mut out = Vec::new();
                         if self.trim {
-                            out.push(WireModel::solid(
-                                "fillet_e1".into(),
-                                entity_pts(&new_e1),
-                                WireModel::CYAN,
-                                false,
-                            ));
-                            out.push(WireModel::solid(
-                                "fillet_e2".into(),
-                                entity_pts(&new_e2),
-                                WireModel::CYAN,
-                                false,
-                            ));
+                            out.push(result_wire("fillet_e1", restore_infinite(first, new_e1)));
+                            // A corner on one polyline already contains its fillet.
+                            if handle != h1 {
+                                out.push(result_wire("fillet_e2", restore_infinite(second, new_e2)));
+                            }
                         }
                         if let Some(arc) = maybe_arc.filter(|_| !self.trim || handle != h1) {
-                            out.push(WireModel::solid(
-                                "fillet_arc".into(),
-                                entity_pts(&arc),
-                                WireModel::CYAN,
-                                false,
-                            ));
+                            out.push(result_wire("fillet_arc", arc));
                         }
                         return out;
                     }
@@ -3001,8 +2928,8 @@ fn chamfer_lwpoly_corner(
     if n < 3 {
         return None;
     }
-    let s1 = lwpoly_nearest_seg(poly, click1);
-    let s2 = lwpoly_nearest_seg(poly, click2);
+    let s1 = chamfer_segment(poly, click1)?;
+    let s2 = chamfer_segment(poly, click2)?;
     if s1 == s2 {
         return None;
     }
@@ -3529,6 +3456,9 @@ impl CadCommand for ChamferCommand {
                         if !self.trim {
                             return CmdResult::ReportError(NO_TRIM_CHAMFER_LINES_ONLY.to_string());
                         }
+                        if chamfer_segment(p, click).is_none() {
+                            return CmdResult::NeedPoint;
+                        }
                         self.step = ChamferStep::SecondPoly {
                             h1: handle,
                             poly: p.clone(),
@@ -3727,25 +3657,26 @@ impl crate::command::HoverEntity for ChamferCommand {
         let mut wires = self.hover_preview(handle, pt, &mut result);
         // The first pick keeps a selection halo until the second one; the
         // candidate under the cursor gets the hover halo.
-        let first = match &self.step {
-            ChamferStep::Second { l1, click1, .. } => (line_pts(l1), [click1.x, click1.y]),
-            ChamferStep::SecondPoly { poly, click1, .. } => {
-                (lwpoly_seg_hover_pts(poly, *click1), *click1)
-            }
+        let (h1, click1) = match &self.step {
+            ChamferStep::Second { h1, click1, .. } => (*h1, [click1.x, click1.y]),
+            ChamferStep::SecondPoly { h1, click1, .. } => (*h1, *click1),
             _ => return wires,
         };
-        let click = [pt.x, pt.y];
-        let candidate = (!handle.is_null())
-            .then(|| self.entity_index.get(&self.all_entities, handle))
-            .flatten()
-            .and_then(|e| match e {
-                EntityType::LwPolyline(p) => Some(lwpoly_seg_hover_pts(p, click)),
-                other => line_or_infinite(other).map(|l| line_pts(&l)),
-            });
+        let candidate = match &self.step {
+            ChamferStep::Second { h1, .. } if handle != *h1 => self
+                .entity_index
+                .get(&self.all_entities, handle)
+                .filter(|e| !matches!(e, EntityType::LwPolyline(_))),
+            ChamferStep::SecondPoly { h1, .. } if handle == *h1 => {
+                self.entity_index.get(&self.all_entities, handle)
+            }
+            _ => None,
+        };
         wires.extend(second_step_halos(
             "chamfer",
-            first,
-            candidate.map(|pts| (pts, click)),
+            CornerTool::Chamfer,
+            (self.entity_index.get(&self.all_entities, h1), click1),
+            (candidate, [pt.x, pt.y]),
             result.as_ref(),
         ));
         wires
@@ -3755,13 +3686,20 @@ impl crate::command::HoverEntity for ChamferCommand {
 impl crate::command::PreviewExtras for ChamferCommand {
     /// The first pick's selection halo, kept until the second pick.
     fn persistent_preview_wires(&self) -> Vec<WireModel> {
-        let first = match &self.step {
-            ChamferStep::Second { l1, .. } => line_pts(l1),
-            ChamferStep::SecondPoly { poly, click1, .. } => lwpoly_seg_hover_pts(poly, *click1),
+        let (handle, click) = match &self.step {
+            ChamferStep::Second { h1, click1, .. } => (*h1, [click1.x, click1.y]),
+            ChamferStep::SecondPoly { h1, click1, .. } => (*h1, *click1),
             _ => return vec![],
         };
-        vec![WireModel::solid("chamfer_first".into(), first, WireModel::SELECTED, false)
-            .into_halo(WireModel::SELECTED)]
+        pick_halo(
+            self.entity_index.get(&self.all_entities, handle),
+            click,
+            CornerTool::Chamfer,
+            "chamfer_first",
+            WireModel::SELECTED,
+        )
+        .into_iter()
+        .collect()
     }
 }
 
@@ -3788,33 +3726,25 @@ impl ChamferCommand {
                 Some(EntityType::LwPolyline(poly)) => {
                     chamfer_entire_lwpolyline(poly, self.cut())
                         .map(|poly| {
-                            vec![WireModel::solid(
-                                "chamfer_polyline_preview".into(),
-                                lwpoly_pts(&poly),
-                                WireModel::CYAN,
-                                false,
-                            )]
+                            vec![result_wire("chamfer_polyline_preview", EntityType::LwPolyline(poly))]
                         })
                         .unwrap_or_default()
                 }
                 _ => vec![],
             },
-            ChamferStep::First => {
-                let pts = self
-                    .entity_index
-                    .get(&self.all_entities, handle)
-                    .and_then(|e| match e {
-                        EntityType::LwPolyline(p) => Some(lwpoly_seg_hover_pts(p, click)),
-                        other => line_or_infinite(other).map(|l| line_pts(&l)),
-                    });
-                if let Some(pts) = pts {
-                    vec![WireModel::solid("chamfer_hover".into(), pts, WireModel::hover(), false)
-                        .into_halo(WireModel::hover())]
-                } else {
-                    vec![]
+            ChamferStep::First => pick_halo(
+                self.entity_index.get(&self.all_entities, handle),
+                click,
+                CornerTool::Chamfer,
+                "chamfer_hover",
+                WireModel::hover(),
+            )
+            .into_iter()
+            .collect(),
+            ChamferStep::Second { h1, l1, click1 } => {
+                if handle == *h1 {
+                    return vec![];
                 }
-            }
-            ChamferStep::Second { l1, click1, .. } => {
                 let l1 = l1.clone();
                 let click1 = *click1;
                 let l2 = self
@@ -3832,30 +3762,15 @@ impl ChamferCommand {
                                 connector: cline.clone(),
                             });
                         }
-                        let cut = cline.map(|cline| {
-                            WireModel::solid(
-                                "chamfer_line".into(),
-                                entity_pts(&cline),
-                                WireModel::CYAN,
-                                false,
-                            )
-                        });
+                        let cut = cline.map(|line| result_wire("chamfer_line", line));
                         if !self.trim {
                             return cut.into_iter().collect();
                         }
+                        let first = self.entity_index.get(&self.all_entities, *h1);
+                        let second = self.entity_index.get(&self.all_entities, handle);
                         let mut wires = vec![
-                            WireModel::solid(
-                                "chamfer_l1".into(),
-                                entity_pts(&new_l1),
-                                WireModel::CYAN,
-                                false,
-                            ),
-                            WireModel::solid(
-                                "chamfer_l2".into(),
-                                entity_pts(&new_l2),
-                                WireModel::CYAN,
-                                false,
-                            ),
+                            result_wire("chamfer_l1", restore_infinite(first, new_l1)),
+                            result_wire("chamfer_l2", restore_infinite(second, new_l2)),
                         ];
                         wires.extend(cut);
                         return wires;
@@ -3873,12 +3788,7 @@ impl ChamferCommand {
                 if let Some(new_poly) =
                     chamfer_lwpoly_corner(poly, *click1, click, self.cut())
                 {
-                    return vec![WireModel::solid(
-                        "chamfer_poly".into(),
-                        entity_pts(&new_poly),
-                        WireModel::CYAN,
-                        false,
-                    )];
+                    return vec![result_wire("chamfer_poly", new_poly)];
                 }
                 vec![]
             }
@@ -3901,6 +3811,9 @@ inventory::submit!(crate::command::CommandRegistration {
     names: &["CHAMFER"]
 }); // ChamferCommand
 inventory::submit!(crate::command::CommandRegistration { names: &["FILLET"] }); // FilletCommand
+
+#[cfg(test)]
+mod precision_tests;
 
 #[cfg(test)]
 mod tests {
@@ -4550,7 +4463,7 @@ mod tests {
             wires
                 .into_iter()
                 .filter(|w| w.is_halo())
-                .map(|w| run_length(&w.points).round() as i32)
+                .map(|w| run_length(&w).round() as i32)
                 .collect()
         };
         let fillet = |radius: f64, trim: bool, lines: Vec<EntityType>| {

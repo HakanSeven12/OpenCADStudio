@@ -37,6 +37,19 @@ pub fn tool() -> ToolDef {
 
 /// Break `entity` between world-space points `p1` and `p2`.
 /// Returns the replacement entities (empty vec means "erase, no replacement").
+/// Whether [`break_entity`] can cut this kind of object.
+fn is_breakable(entity: &EntityType) -> bool {
+    matches!(
+        entity,
+        EntityType::Line(_)
+            | EntityType::Arc(_)
+            | EntityType::Circle(_)
+            | EntityType::LwPolyline(_)
+            | EntityType::Ellipse(_)
+            | EntityType::Spline(_)
+    )
+}
+
 pub fn break_entity(entity: &EntityType, p1: DVec3, p2: DVec3) -> Option<Vec<EntityType>> {
     match entity {
         EntityType::Line(line) => Some(break_line(line, p1, p2)),
@@ -271,6 +284,8 @@ fn break_spline(spl: &SplineEnt, p1: DVec3, p2: DVec3) -> Vec<EntityType> {
 pub struct BreakInteractiveCommand {
     target: Option<Handle>,
     p1: Option<DVec3>,
+    /// The object about to be picked cannot be broken.
+    unsuitable: bool,
 }
 
 impl Default for BreakInteractiveCommand {
@@ -284,6 +299,7 @@ impl BreakInteractiveCommand {
         Self {
             target: None,
             p1: None,
+            unsuitable: false,
         }
     }
 }
@@ -335,6 +351,11 @@ impl CadCommand for BreakInteractiveCommand {
         if handle.is_null() {
             return CmdResult::ReportMeasurement(t!("No object found").into_owned());
         }
+        if std::mem::take(&mut self.unsuitable) {
+            return CmdResult::ReportError(
+                t!("Select a line, an arc, a circle, a curve or a 2D polyline.").into_owned(),
+            );
+        }
         self.target = Some(handle);
         self.p1 = Some(pt);
         CmdResult::NeedPoint
@@ -363,12 +384,29 @@ impl CadCommand for BreakInteractiveCommand {
         None
     }
 
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
     fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
         Some(self)
     }
 
     fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
         Some(self)
+    }
+}
+
+impl crate::command::PickInjection for BreakInteractiveCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        self.target.is_none()
+    }
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        self.unsuitable = !is_breakable(&entity);
     }
 }
 
@@ -382,6 +420,8 @@ impl crate::command::EntityPickOptions for BreakInteractiveCommand {
 
 pub struct BreakAtPointCommand {
     target: Option<Handle>,
+    /// The object about to be picked cannot be broken.
+    unsuitable: bool,
 }
 
 impl Default for BreakAtPointCommand {
@@ -392,7 +432,10 @@ impl Default for BreakAtPointCommand {
 
 impl BreakAtPointCommand {
     pub fn new() -> Self {
-        Self { target: None }
+        Self {
+            target: None,
+            unsuitable: false,
+        }
     }
 }
 
@@ -417,6 +460,11 @@ impl CadCommand for BreakAtPointCommand {
         if handle.is_null() {
             return CmdResult::ReportMeasurement(t!("No object found").into_owned());
         }
+        if std::mem::take(&mut self.unsuitable) {
+            return CmdResult::ReportError(
+                t!("Select a line, an arc, a circle, a curve or a 2D polyline.").into_owned(),
+            );
+        }
         self.target = Some(handle);
         CmdResult::NeedPoint
     }
@@ -436,12 +484,29 @@ impl CadCommand for BreakAtPointCommand {
         CmdResult::Cancel
     }
 
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
     fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
         Some(self)
     }
 
     fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
         Some(self)
+    }
+}
+
+impl crate::command::PickInjection for BreakAtPointCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        self.target.is_none()
+    }
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        self.unsuitable = !is_breakable(&entity);
     }
 }
 

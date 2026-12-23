@@ -956,7 +956,7 @@ impl CadCommand for OffsetCommand {
                 self.targets_are_sources = true;
                 CmdResult::NeedPoint
             }
-            _ => CmdResult::NeedPoint,
+            _ => CmdResult::ReportError(crate::t!("That object cannot be offset.").into_owned()),
         }
     }
 

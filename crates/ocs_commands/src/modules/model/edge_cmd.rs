@@ -462,8 +462,15 @@ impl CadCommand for SolidEdgeCommand {
     }
 
     fn on_entity_pick(&mut self, handle: Handle, point: DVec3) -> CmdResult {
-        if !self.pick_allowed(handle) {
+        if handle.is_null() {
             return CmdResult::NeedPoint;
+        }
+        if !self.pick_allowed(handle) {
+            let reason = match self.handle.or(self.target).filter(|_| self.body(handle).is_some()) {
+                Some(_) => crate::t!("Select an edge of the same solid."),
+                None => crate::t!("Select a 3D solid or surface edge."),
+            };
+            return CmdResult::ReportError(reason.into_owned());
         }
         let Some(seed) = self.body(handle).and_then(|body| {
             ocs_solid::model::nearest_real_edge(body, point.to_array()).map(|(edge, _)| edge)

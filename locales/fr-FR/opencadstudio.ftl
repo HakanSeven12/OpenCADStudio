@@ -7648,6 +7648,9 @@ ui =
     .window-reference-manager-web = Reference Manager — Web
     .window-externalreferences-on-the-web-build = EXTERNALREFERENCES sur la version web
     .window-embed-image-in-drawing = Incorporer l'image (dans le dessin)
+    .undo-end-no-undo-group-is-open = UNDO End: no undo group is open.
+    .undo-back-there-is-no-mark-nothing-was-undone = UNDO Back: there is no mark, nothing was undone.
+    .usage-undo-number-of-steps-begin-end-mark-back = Usage: UNDO [number of steps/BEgin/End/Mark/Back]
 
 dimstyle =
     .user-arrow = Flèche utilisateur…

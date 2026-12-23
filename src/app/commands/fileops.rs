@@ -1235,18 +1235,105 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_dxfout_write,
 });
 
+/// Whether `word` is an option of UNDO, as typed after it.
+pub(in crate::app) fn is_undo_option(word: &str) -> bool {
+    matches!(
+        word.trim_start_matches('_').to_ascii_uppercase().as_str(),
+        "BE" | "BEGIN" | "E" | "END" | "M" | "MARK" | "B" | "BACK"
+    )
+}
+
 /// UNDO <n> — step back n operations at once; bare UNDO / U is one step.
-fn start_undo_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
-    let cmd = command_text;
-    let arg = cmd["UNDO ".len()..].trim();
-    match arg.parse::<usize>() {
-        Ok(0) => Some(Task::none()),
-        Ok(n) => Some(app.update(Message::History(HistoryMsg::UndoMany(n)))),
-        Err(_) => {
-            app.command_line
-                .push_error(crate::t!("Usage: UNDO [number of steps]").as_ref());
-            Some(Task::none())
+/// UNDO Begin / End make the commands between them one step; UNDO Mark
+/// leaves a mark that UNDO Back returns to.
+fn start_undo_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let arg = command_text["UNDO ".len()..].trim().trim_start_matches('_');
+    if let Ok(steps) = arg.parse::<usize>() {
+        return Some(match steps {
+            0 => Task::none(),
+            n => app.update(Message::History(HistoryMsg::UndoMany(n))),
+        });
+    }
+    match arg.to_ascii_uppercase().as_str() {
+        "BE" | "BEGIN" => app.begin_undo_group(i),
+        "E" | "END" => {
+            if !app.end_undo_group(i) {
+                app.command_line
+                    .push_info(crate::t!("UNDO End: no undo group is open.").as_ref());
+            }
         }
+        "M" | "MARK" => app.push_undo_mark(i, crate::app::history::UNDO_MARK_LABEL),
+        "B" | "BACK" => {
+            if !app.undo_to_mark() {
+                app.command_line
+                    .push_error(crate::t!("UNDO Back: there is no mark, nothing was undone.").as_ref());
+            }
+        }
+        _ => app
+            .command_line
+            .push_error(crate::t!("Usage: UNDO [number of steps/BEgin/End/Mark/Back]").as_ref()),
+    }
+    Some(Task::none())
+}
+
+#[cfg(test)]
+mod undo_option_tests {
+    use super::*;
+
+    fn circles(app: &OpenCADStudio) -> usize {
+        app.tabs[app.active_tab]
+            .scene
+            .session
+            .document
+            .entities()
+            .filter(|entity| matches!(entity, document::EntityType::Circle(_)))
+            .count()
+    }
+
+    fn run(app: &mut OpenCADStudio, lines: &[&str]) {
+        if app.tabs[app.active_tab].is_start {
+            app.automation_op(r#"{"op":"new"}"#);
+        }
+        for line in lines {
+            let _ = app.run_command_line(line);
+            app.finish_all_pending_history();
+        }
+    }
+
+    #[test]
+    fn what_undo_begin_and_end_enclose_is_one_step() {
+        let mut app = OpenCADStudio::new_for_test();
+        run(
+            &mut app,
+            &[
+                "CIRCLE 0,0 5",
+                "UNDO _BE",
+                "CIRCLE 20,0 5",
+                "CIRCLE 40,0 5",
+                "UNDO End",
+            ],
+        );
+        assert_eq!(circles(&app), 3);
+        run(&mut app, &["U"]);
+        assert_eq!(circles(&app), 1, "U takes back the whole group");
+        app.redo_active_tab();
+        assert_eq!(circles(&app), 3, "and REDO brings it back");
+        run(&mut app, &["CIRCLE 60,0 5", "U"]);
+        assert_eq!(circles(&app), 3, "a command after End is its own step");
+    }
+
+    #[test]
+    fn undo_back_returns_to_the_mark() {
+        let mut app = OpenCADStudio::new_for_test();
+        run(
+            &mut app,
+            &["CIRCLE 0,0 5", "UNDO M", "CIRCLE 20,0 5", "CIRCLE 40,0 5", "UNDO B"],
+        );
+        assert_eq!(circles(&app), 1);
+        let errors = app.command_line.error_revision;
+        run(&mut app, &["UNDO Back"]);
+        assert_eq!(circles(&app), 1, "with no mark left nothing is undone");
+        assert_ne!(app.command_line.error_revision, errors, "and UNDO says so");
     }
 }
 

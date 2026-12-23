@@ -1684,6 +1684,9 @@ pub(super) struct HistoryState {
     /// The command that the open run belongs to, from the first entry made
     /// in the run.
     pub(super) command_run_name: Option<&'static str>,
+    /// The run of the group that UNDO Begin opened: until UNDO End, every
+    /// entry belongs to it, whatever command makes it.
+    pub(super) undo_group: Option<u64>,
 }
 
 pub(super) struct PendingHistorySnapshot {

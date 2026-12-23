@@ -16,6 +16,9 @@ use std::sync::Arc;
 const DEFAULT_HISTORY_MAX_ENTRIES: usize = 256;
 const DEFAULT_HISTORY_MAX_BYTES: usize = 512 * 1024 * 1024;
 
+/// The label of the entry that UNDO Mark leaves for UNDO Back.
+pub(super) const UNDO_MARK_LABEL: &str = "UNDO Mark";
+
 fn history_limits() -> (usize, usize) {
     use std::sync::OnceLock;
     static LIMITS: OnceLock<(usize, usize)> = OnceLock::new();
@@ -1934,10 +1937,10 @@ impl OpenCADStudio {
     /// The run of the command that runs on tab `i` now: UNDO takes its
     /// entries back one at a time.
     pub(super) fn open_command_run(&self, i: usize) -> Option<u64> {
-        self.tabs[i]
-            .history
-            .command_run
-            .filter(|_| self.tabs[i].active_cmd.is_some())
+        let history = &self.tabs[i].history;
+        history
+            .undo_group
+            .or(history.command_run.filter(|_| self.tabs[i].active_cmd.is_some()))
     }
 
     /// [`Self::open_command_run`]. With no command running, the run has
@@ -1947,7 +1950,8 @@ impl OpenCADStudio {
         if self.tabs[i].active_cmd.is_none() {
             self.tabs[i].history.end_command_run();
         }
-        self.tabs[i].history.command_run
+        let history = &self.tabs[i].history;
+        history.undo_group.or(history.command_run)
     }
 
     pub(super) fn undo_active_tab(&mut self) {
@@ -1974,6 +1978,35 @@ impl OpenCADStudio {
             .undo_stack
             .entries_in_steps(steps, open_run);
         self.undo_entries_reported(entries, report);
+    }
+
+    /// UNDO Begin: what follows, until UNDO End, is one undo step.
+    pub(super) fn begin_undo_group(&mut self, i: usize) {
+        self.finish_pending_history(i);
+        self.tabs[i].history.begin_undo_group();
+    }
+
+    /// UNDO End. False when no group is open.
+    pub(super) fn end_undo_group(&mut self, i: usize) -> bool {
+        self.finish_pending_history(i);
+        self.tabs[i].history.end_undo_group()
+    }
+
+    /// UNDO Back: takes back everything down to the last UNDO Mark, and the
+    /// mark. False, and nothing undone, when there is no mark.
+    pub(super) fn undo_to_mark(&mut self) -> bool {
+        let i = self.active_tab;
+        self.finish_pending_history_inner(i);
+        let stack = &self.tabs[i].history.undo_stack;
+        let Some(above) = stack
+            .iter()
+            .rev()
+            .position(|entry| entry.label() == UNDO_MARK_LABEL)
+        else {
+            return false;
+        };
+        self.undo_entries_reported(above + 1, true);
+        true
     }
 
     /// Takes back the top `steps` entries of the undo stack, whatever

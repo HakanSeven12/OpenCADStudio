@@ -7626,6 +7626,9 @@ ui =
     .geo-coordinate-system = Koordináta-rendszer
     .geo-reference-point = Referenciapont
     .geo-design-point = Tervezési pont
+    .undo-end-no-undo-group-is-open = UNDO End: no undo group is open.
+    .undo-back-there-is-no-mark-nothing-was-undone = UNDO Back: there is no mark, nothing was undone.
+    .usage-undo-number-of-steps-begin-end-mark-back = Usage: UNDO [number of steps/BEgin/End/Mark/Back]
 
 dimstyle =
     .user-arrow = Egyéni nyíl…

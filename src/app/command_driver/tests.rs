@@ -5358,3 +5358,91 @@ mod array_base_point_tests {
         assert!(app.tabs[i].active_cmd.is_none(), "{}", app.command_line.history_plain_text());
     }
 }
+
+#[cfg(test)]
+mod typed_point_picks_drawn_objects_tests {
+    use super::super::*;
+
+    fn left_after(lines: &[&str]) -> (usize, String) {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        for line in lines {
+            let _ = app.run_command_line(line);
+        }
+        // The lines of a table's picture sit in a block of their own.
+        let scene = &app.tabs[app.active_tab].scene;
+        let space = scene.model_space_block_handle();
+        let left = scene
+            .session
+            .document
+            .entities()
+            .filter(|entity| entity.common().owner_handle == space)
+            .count();
+        (left, app.command_line.history_plain_text())
+    }
+
+    #[test]
+    fn a_point_on_what_an_object_draws_selects_it() {
+        for lines in [
+            &["BOX 0,0 10,10 5", "ERASE 5,0 \"\""][..],
+            &["CIRCLE 0,0 5", "REGION L \"\"", "ERASE 5,0 \"\""],
+            &["SOLID 0,0 10,0 0,10 10,10 \"\"", "ERASE 5,0 \"\""],
+            &["3DFACE 0,0 10,0 10,10 0,10 \"\"", "ERASE 5,0 \"\""],
+            &["MLINE J Z S 1 0,0 10,0 \"\"", "ERASE 5,0.5 \"\""],
+            &["WIPEOUT 0,0 10,0 10,10 \"\"", "ERASE 5,0 \"\""],
+            &["TABLE 2 2 0,0", "ERASE 0,0 \"\""],
+        ] {
+            let (left, said) = left_after(lines);
+            assert_eq!(left, 0, "{lines:?}: {said}");
+        }
+    }
+
+    #[test]
+    fn a_point_beside_them_still_opens_a_window() {
+        let (left, _) = left_after(&["BOX 0,0 10,10 5", "ERASE -3,-3 12,12 \"\""]);
+        assert_eq!(left, 0, "the window takes the box");
+        let (left, _) = left_after(&["BOX 0,0 10,10 5", "ERASE 20,20 30,30 \"\""]);
+        assert_eq!(left, 1, "an empty window takes nothing");
+    }
+
+    #[test]
+    fn a_line_over_a_solid_is_still_found_first() {
+        let (left, _) = left_after(&["LINE 0,0 10,0 \"\"", "BOX 0,0 10,10 5", "ERASE 5,0 \"\""]);
+        assert_eq!(left, 1);
+    }
+    /// The volume of the only solid, and what the command line said.
+    fn volume_after(lines: &[&str]) -> (f64, String) {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        for line in lines {
+            let _ = app.run_command_line(line);
+        }
+        let i = app.active_tab;
+        let handle = app.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .find(|entity| matches!(entity, document::EntityType::Solid3D(_)))
+            .map(|entity| entity.common().handle)
+            .expect("the solid");
+        app.tabs[i].scene.restore_solid_models(&[handle]);
+        let volume = ocs_solid::model::volume(&app.tabs[i].scene.models.solid_models[&handle]).expect("a volume");
+        (volume, app.command_line.history_plain_text())
+    }
+
+    #[test]
+    fn a_point_on_a_face_picks_that_face() {
+        let (volume, said) = volume_after(&["BOX 0,0 10,10 5", "SOLIDEDIT F E 5,5,5 \"\" 3"]);
+        assert!((volume - 800.0).abs() < 1.0e-6, "{volume}: {said}");
+    }
+
+    #[test]
+    fn a_miss_at_a_face_prompt_is_reported() {
+        let (volume, said) = volume_after(&["BOX 0,0 10,10 5", "SOLIDEDIT F E 5,5,40"]);
+        assert!((volume - 500.0).abs() < 1.0e-6);
+        assert!(said.contains("Nothing found at that point."), "{said}");
+        let (_, said) = volume_after(&["BOX 0,0 10,10 5", "SOLIDEDIT F E ALL"]);
+        assert!(said.contains("Select a 3D solid."), "{said}");
+    }
+}

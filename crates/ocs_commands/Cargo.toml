@@ -18,6 +18,7 @@ workspace = true
 ocs_base = { path = "../ocs_base" }
 ocs_model = { path = "../ocs_model" }
 ocs_tin = { path = "../ocs_tin" }
+ocs_survey = { path = "../ocs_survey" }
 ocs_io = { path = "../ocs_io" }
 ocs_render = { path = "../ocs_render" }
 ocs_session = { path = "../ocs_session" }

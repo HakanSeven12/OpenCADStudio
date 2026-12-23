@@ -74,7 +74,7 @@ pub fn parse(command_text: &str) -> Result<Request, String> {
 const CHORDS_PER_RADIAN: f64 = 200.0;
 
 /// The closed plan outline of object `h`, without its closing point.
-fn outline(doc: &document::Document, h: Handle) -> Result<Vec<ocs_tin::Vector3>, String> {
+pub fn outline(doc: &document::Document, h: Handle) -> Result<Vec<ocs_tin::Vector3>, String> {
     let none = || crate::tf!("object {} is not a closed outline", format!("{:X}", h.value())).into_owned();
     let entity = doc.get_entity(h).ok_or_else(none)?;
     let mut path: Vec<[f64; 2]> = match entity {

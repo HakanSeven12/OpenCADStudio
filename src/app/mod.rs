@@ -1286,6 +1286,8 @@ pub(crate) struct DialogStates {
     pub(crate) surface_elevations_dialog: Option<crate::ui::window::surface_elevations::State>,
     /// The SURFACEOFFSET panel.
     pub(crate) surface_offset_dialog: Option<crate::ui::window::surface_offset::State>,
+    /// The CUTFILLMAP panel.
+    pub(crate) cutfill_map_dialog: Option<crate::ui::window::cutfill_map::State>,
     conform_string_dialog: Option<crate::ui::window::conform_string::State>,
     conform_drainage_dialog: Option<crate::ui::window::conform_drainage::State>,
     mc_export_dialog: Option<crate::ui::window::mc_export::State>,
@@ -3258,6 +3260,7 @@ impl OpenCADStudio {
                 surface_elevations_dialog: None,
                 shrink_wrap_dialog: None,
                 surface_offset_dialog: None,
+                cutfill_map_dialog: None,
                 conform_string_dialog: None,
                 conform_drainage_dialog: None,
                 mc_export_dialog: None,

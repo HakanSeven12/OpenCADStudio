@@ -78,6 +78,7 @@ pub mod composite_surface;
 pub mod surface_elevations;
 pub mod shrink_wrap;
 pub mod surface_offset;
+pub mod cutfill_map;
 pub mod conform_surface;
 pub mod conform_string;
 pub mod conform_drainage;

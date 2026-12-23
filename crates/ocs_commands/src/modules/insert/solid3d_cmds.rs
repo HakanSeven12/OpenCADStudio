@@ -2179,9 +2179,17 @@ impl CadCommand for SweepCommand {
     }
 
     fn on_entity_pick(&mut self, handle: Handle, pt: DVec3) -> CmdResult {
-        if self.step != SweepStep::PickPath || handle.is_null() || self.contains_profile(handle) {
+        if self.step != SweepStep::PickPath {
             self.injected_path = None;
             return CmdResult::NeedPoint;
+        }
+        if handle.is_null() {
+            self.injected_path = None;
+            return CmdResult::ReportError(t!("Nothing found at that point.").into_owned());
+        }
+        if self.contains_profile(handle) {
+            self.injected_path = None;
+            return CmdResult::ReportError(t!("The selected path curve is not valid.").into_owned());
         }
         let path = self.injected_path.take().or_else(|| {
             self.hover_path
@@ -2190,7 +2198,7 @@ impl CadCommand for SweepCommand {
                 .map(|(_, entity)| entity.clone())
         });
         let Some(path) = path.filter(crate::scene::model::sweep_model::is_sweep_path) else {
-            return CmdResult::NeedPoint;
+            return CmdResult::ReportError(t!("The selected path curve is not valid.").into_owned());
         };
         self.options.path_pick = pt.is_finite().then_some(pt);
         if (self.options.scale - 1.0).abs() > 1e-12 {
@@ -2212,6 +2220,9 @@ impl CadCommand for SweepCommand {
             return CmdResult::NeedPoint;
         }
         match self.step {
+            SweepStep::PickPath => {
+                return CmdResult::ReportError(t!("Nothing found at that point.").into_owned());
+            }
             SweepStep::BasePoint => {
                 self.options.base_point = Some(point);
                 self.step = SweepStep::PickPath;

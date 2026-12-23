@@ -5605,6 +5605,26 @@ mod typed_point_picks_drawn_objects_tests {
     }
 
     #[test]
+    fn sweep_says_why_a_path_is_refused() {
+        let said = |pick: &str| {
+            let mut app = OpenCADStudio::new_for_test();
+            app.automation_op(r#"{"op":"new"}"#);
+            for line in ["CIRCLE 0,0 2", "POINT 30,30", &format!("SWEEP 2,0 \"\" {pick}")] {
+                let task = app.run_command_line(line);
+                app.drive_headless_task(task).unwrap();
+            }
+            app.command_line.history_plain_text()
+        };
+        for (pick, expected) in [
+            ("50,50", "Nothing found at that point."),
+            ("30,30", "The selected path curve is not valid."),
+            ("2,0", "The selected path curve is not valid."),
+        ] {
+            assert!(said(pick).contains(expected), "{pick}: {}", said(pick));
+        }
+    }
+
+    #[test]
     fn a_point_on_a_face_picks_that_face() {
         let (volume, said) = volume_after(&["BOX 0,0 10,10 5", "SOLIDEDIT F E 5,5,5 \"\" 3"]);
         assert!((volume - 800.0).abs() < 1.0e-6, "{volume}: {said}");

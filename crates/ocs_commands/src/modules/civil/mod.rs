@@ -706,6 +706,8 @@ impl CadModule for CivilModule {
                         tool("CREATEASSEMBLY", "Create Assembly", icon!("assembly")),
                         tool("CREATECORRIDOR", "Create Corridor", icon!("corridor")),
                         tool("REBUILDCORRIDOR", "Rebuild Corridor", icon!("rebuildcorridor")),
+                        tool("EDITCORRIDORPROPERTIES", "Corridor Properties", icon!("corridorproperties")),
+                        tool("VIEWEDITCORRIDORSECTION", "Corridor Section", icon!("corridorsection")),
                         tool("CREATESAMPLELINES", "Create Sample Lines", icon!("samplelines")),
                         tool("CREATESECTIONVIEWS", "Create Section Views", icon!("sectionviews")),
                         tool("CREATEINTERSECTION", "Create Intersection", icon!("intersection")),

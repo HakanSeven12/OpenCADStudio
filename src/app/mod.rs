@@ -1297,6 +1297,9 @@ pub(crate) struct DialogStates {
     /// The CHANGEELEVATION window.
     pub(crate) change_elevation_dialog: Option<crate::ui::window::change_elevation::State>,
     pub(crate) change_elevation_job: Option<crate::app::commands::change_elevation::Job>,
+    /// The corridor panels.
+    pub(crate) corridor_properties_dialog: Option<crate::ui::window::corridor_properties::State>,
+    pub(crate) corridor_section_dialog: Option<crate::ui::window::corridor_section::State>,
     /// The SECTIONVOLUMES panel and its work.
     pub(crate) section_volumes_dialog: Option<crate::ui::window::section_volumes::State>,
     pub(crate) section_volumes_job: Option<crate::app::commands::section_volumes::Job>,
@@ -3288,6 +3291,8 @@ impl OpenCADStudio {
                 cutfill_map_dialog: None,
                 change_elevation_dialog: None,
                 change_elevation_job: None,
+                corridor_properties_dialog: None,
+                corridor_section_dialog: None,
                 section_volumes_dialog: None,
                 section_volumes_job: None,
                 conform_string_dialog: None,

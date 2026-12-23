@@ -1947,7 +1947,7 @@ impl OpenCADStudio {
 
     /// Rebuilds `picked` corridors, or all of them when none is picked (one not built yet draws
     /// nothing to pick), and draws the result; the drawing's records do not change.
-    fn rebuild_corridors(&mut self, i: usize, picked: &[Handle]) -> Result<String, String> {
+    pub(super) fn rebuild_corridors(&mut self, i: usize, picked: &[Handle]) -> Result<String, String> {
         use crate::entities::corridor::{rebuild_drawn, Note, Outcome};
         let doc = &self.tabs[i].scene.session.document;
         let corridors: Vec<Handle> = if picked.is_empty() {

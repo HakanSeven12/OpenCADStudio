@@ -118,6 +118,8 @@ Select a surface and open [`PROPERTIES`](PROPERTIES-Command):
 | [`CREATEASSEMBLY`](CREATEASSEMBLY-Command) | Creates a road assembly. |
 | [`CREATECORRIDOR`](CREATECORRIDOR-Command) | Creates a corridor along an alignment with an assembly. |
 | [`REBUILDCORRIDOR`](REBUILDCORRIDOR-Command) | Works out corridors again and draws them. |
+| [`EDITCORRIDORPROPERTIES`](EDITCORRIDORPROPERTIES-Command) | Changes a corridor's regions, frequencies and targets. |
+| [`VIEWEDITCORRIDORSECTION`](VIEWEDITCORRIDORSECTION-Command) | Shows a corridor's cross section at each station. |
 | [`CREATESAMPLELINES`](CREATESAMPLELINES-Command) | Creates sample lines along an alignment. |
 | [`CREATESECTIONVIEWS`](CREATESECTIONVIEWS-Command) | Creates section views of a sample line group. |
 | [`CREATEINTERSECTION`](CREATEINTERSECTION-Command) | Creates an intersection of two alignments. |

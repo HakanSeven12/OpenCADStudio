@@ -1036,3 +1036,99 @@ fn a_corridors_surfaces_give_volumes_and_follow_its_profile() {
     assert_eq!(arch_data(&app, profile).profile_pvis()[1].point.y, 52.0);
     assert_eq!(app.tabs[i].history.undo_stack.len(), steps, "one step");
 }
+
+/// The corridor panels: a region is split and changed, sections are added
+/// and removed, the corridor follows, each Apply is one undo step, and a
+/// saved drawing gives the definition back.
+#[test]
+fn the_corridor_panels_change_the_definition_and_build_it_again() {
+    use crate::entities::corridor_edit as edit;
+    use crate::ui::window::corridor_properties::{CorridorPropertiesMsg as P, Tick};
+    use crate::ui::window::corridor_section::CorridorSectionMsg as S;
+    let (mut app, i) = app();
+    let [_, _, corridor] = road(&mut app);
+    let line = document::entities::Line::from_points(document::types::Vector3::new(-10.0, -6.0, 0.0), document::types::Vector3::new(110.0, -6.0, 0.0));
+    let edge = app.tabs[i].scene.session.document.add_entity(EntityType::Line(line)).unwrap();
+    app.tabs[i].scene.bump_geometry();
+    run_at(i, &mut app, "REBUILDCORRIDOR", Default::default(), &[], &[], &[]).unwrap();
+    app.finish_pending_history(i);
+    let first = corridor_points(&app, corridor);
+    let steps = app.tabs[i].history.undo_stack.len();
+    let regions = |app: &OpenCADStudio| {
+        let d = edit::definition(&app.tabs[i].scene.session.document, corridor).unwrap();
+        d.baselines[0].regions.iter().map(|r| (r.start, r.end, r.frequency.along_tangents, r.targets.len())).collect::<Vec<_>>()
+    };
+
+    // Split at the middle; the second half is denser and runs to the line.
+    app.tabs[i].scene.select_entity(edge, true);
+    let _ = app.run_command_line("EDITCORRIDORPROPERTIES");
+    assert_eq!(app.active_modal, Some(crate::app::ModalKind::CorridorProperties));
+    let slot = app.dialogs.corridor_properties_dialog.as_ref().unwrap().shown_slots().iter().position(|s| s.kind == c3d::TargetKind::Offset).unwrap();
+    for m in [P::Split, P::Tangents("10".into()), P::Tick(Tick::Profile, true), P::Lines(slot), P::Apply] {
+        let _ = app.update_corridor_properties(m);
+    }
+    assert_eq!(app.dialogs.corridor_properties_dialog.as_ref().unwrap().error, None);
+    assert_eq!(regions(&app), [(0.0, 50.0, 25.0, 0), (50.0, 100.0, 10.0, 1)]);
+    let split = corridor_points(&app, corridor);
+    let widest = |points: &[[f64; 3]], from: f64, to: f64| points.iter().filter(|p| p[0] > from && p[0] < to).map(|p| -p[1]).fold(0.0, f64::max);
+    assert!((widest(&split, 0.0, 49.0) - 3.5).abs() < 1e-6 && (widest(&split, 51.0, 100.0) - 6.0).abs() < 1e-6, "the lane runs to the line in the second half");
+    app.close_active_modal();
+    undo(&mut app);
+    assert_eq!(corridor_points(&app, corridor), first);
+    assert_eq!(app.tabs[i].history.undo_stack.len(), steps, "one step");
+    redo(&mut app);
+    assert_eq!(corridor_points(&app, corridor), split);
+
+    // The section panel: the level of the shown points, a section added and
+    // taken away.
+    let _ = app.run_command_line("VIEWEDITCORRIDORSECTION");
+    let sections = |app: &OpenCADStudio| app.dialogs.corridor_section_dialog.as_ref().unwrap().cuts.as_ref().unwrap().cuts.len();
+    let before = sections(&app);
+    for m in [S::Station("33".into()), S::Add] {
+        let _ = app.update_corridor_section(m);
+    }
+    let state = app.dialogs.corridor_section_dialog.as_ref().unwrap();
+    assert_eq!(state.error, None);
+    assert_eq!((sections(&app), state.shown().unwrap().station, state.is_added()), (before + 1, 33.0, true));
+    // 2 % up from 50, and the lane falls 0.07 over 3.5.
+    let levels: Vec<[f64; 2]> = state.shown().unwrap().points.iter().map(|p| p.0).collect();
+    assert!((levels[0][1] - 50.66).abs() < 1e-9 && (levels[1][0] - 3.5).abs() < 1e-9 && (levels[1][1] - 50.59).abs() < 1e-9, "{levels:?}");
+    let _ = app.update_corridor_section(S::Add);
+    assert!(app.dialogs.corridor_section_dialog.as_ref().unwrap().error.is_some(), "it is there already");
+
+    // Written, read and defined the same.
+    let doc = &app.tabs[i].scene.session.document;
+    let bytes = document::io::dwg::DwgWriter::write_to_vec(doc).unwrap();
+    let back = document::Document::from(document::io::dwg::DwgReader::from_stream(std::io::Cursor::new(bytes)).read().unwrap());
+    let (ours, theirs) = (edit::definition(doc, corridor).unwrap(), edit::definition(&back, corridor).unwrap());
+    assert_eq!(ours, theirs);
+    assert_eq!((theirs.baselines[0].regions.len(), theirs.baselines[0].stations.len()), (2, 1));
+
+    let _ = app.update_corridor_section(S::Remove);
+    assert_eq!(sections(&app), before);
+    // An object that is no corridor has no definition to write.
+    assert_eq!(edit::editable(&app.tabs[i].scene.session.document, edge), Err(edit::Refusal::Unread));
+}
+
+/// A picture of a corridor panel, to look at. OCS_PICTURE is the file and
+/// OCS_PICTURE_OF the command; OCS_PICTURE_DRAWING opens a drawing in place
+/// of a new one. One picture a run: the renderer starts once a program.
+#[test]
+#[ignore = "writes a picture to look at"]
+fn a_picture_of_a_corridor_panel() {
+    let var = |name: &str| std::env::var(name).ok();
+    let (mut app, i) = app();
+    match var("OCS_PICTURE_DRAWING") {
+        Some(path) => app.tabs[i].scene.session.document = document::Document::from(document::io::dwg::DwgReader::from_file(path).unwrap().read().unwrap()),
+        None => drop(road(&mut app)),
+    }
+    app.tabs[i].scene.bump_geometry();
+    let _ = app.run_command_line(&var("OCS_PICTURE_OF").expect("OCS_PICTURE_OF"));
+    if let Some(section) = &app.dialogs.corridor_section_dialog {
+        let middle = section.cuts.as_ref().map_or(0, |c| c.cuts.len() / 2);
+        let _ = app.update_corridor_section(crate::ui::window::corridor_section::CorridorSectionMsg::Show(middle));
+    }
+    let _one = crate::headless_ui_lock();
+    let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), iced::Size::new(1400.0, 1100.0), app.view_main());
+    assert!(ui.snapshot(&iced::Theme::Dark).unwrap().matches_image(var("OCS_PICTURE").expect("OCS_PICTURE")).unwrap());
+}

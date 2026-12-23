@@ -636,6 +636,8 @@ impl OpenCADStudio {
             Message::SurfaceOffset(msg) => self.update_surface_offset(msg),
             Message::CutFillMap(msg) => self.update_cutfill_map(msg),
             Message::ChangeElevation(msg) => self.update_change_elevation(msg),
+            Message::CorridorProperties(msg) => self.update_corridor_properties(msg),
+            Message::CorridorSection(msg) => self.update_corridor_section(msg),
             Message::SectionVolumes(msg) => self.update_section_volumes(msg),
             Message::ConformString(msg) => self.update_conform_string(msg),
             Message::ExtendGrade(msg) => self.update_extend_grade(msg),

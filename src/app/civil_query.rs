@@ -242,7 +242,7 @@ pub(crate) fn civil_surface_stats(document: &document::Document, req: &Value) ->
     let Some(handle) = super::automation::request_handle(&req["handle"]) else {
         return err("civil_surface_stats: missing or invalid \"handle\"");
     };
-    let Some(data) = arch_named(document, handle, "AECC_TIN_SURFACE") else {
+    if arch_named(document, handle, "AECC_TIN_SURFACE").is_none() {
         return err(format!(
             "civil_surface_stats: handle {:?} is not an AECC_TIN_SURFACE",
             req["handle"].as_str().unwrap_or_default()
@@ -281,7 +281,7 @@ pub(crate) fn civil_surface_mesh(document: &document::Document, req: &Value) -> 
     let Some(handle) = super::automation::request_handle(&req["handle"]) else {
         return err("civil_surface_mesh: missing or invalid \"handle\"");
     };
-    let Some(data) = arch_named(document, handle, "AECC_TIN_SURFACE") else {
+    if arch_named(document, handle, "AECC_TIN_SURFACE").is_none() {
         return err(format!(
             "civil_surface_mesh: handle {:?} is not an AECC_TIN_SURFACE",
             req["handle"].as_str().unwrap_or_default()

@@ -65,7 +65,7 @@ fn refuse(message: impl Into<String>) -> Error {
     Error(message.into())
 }
 
-fn civil(document: &Document, handle: u64, kind: CivilKind) -> Option<&ArchEntityData> {
+pub(super) fn civil(document: &Document, handle: u64, kind: CivilKind) -> Option<&ArchEntityData> {
     let EntityType::Extended(entity) = document.get_entity(Handle::new(handle))? else {
         return None;
     };
@@ -405,6 +405,19 @@ fn benched_slopes(p: &Parameters, shape: &Shape, side: f64) -> Option<Vec<Face>>
             slopes,
         }]
     })
+}
+
+/// Whether a rebuild follows a width target of the subassembly `part`, and
+/// a surface target of it.
+pub(super) fn takes(part: &ArchEntityData) -> (bool, bool) {
+    let Some(shape) = part.subassembly_shape().map(|s| shape(&s)) else {
+        return (false, false);
+    };
+    let p = Parameters(part.subassembly_parameters().unwrap_or_default());
+    let side = shape.points.last().map_or(0.0, |q| if q.offset < 0.0 { -1.0 } else { 1.0 });
+    let link = shape.points.len() == 2 && p.number("Offset").is_some() && p.number("Link Slope").is_some();
+    let surface = link || plain_slopes(&p, &shape, side).is_some() || benched_slopes(&p, &shape, side).is_some();
+    (!surface && strip_edges(&shape).is_some(), surface)
 }
 
 /// What changes a subassembly along the road, and what of it cannot be
@@ -801,7 +814,17 @@ pub fn is_built(data: &ArchEntityData) -> bool {
 
 /// The name of the corridor `data`, when it has one.
 pub fn name(data: &ArchEntityData) -> Option<String> {
-    super::civil::corridor_read(data).0.map(|d| d.name.clone()).filter(|n| !n.is_empty())
+    super::civil::corridor_read(data).0.map(|d| d.name.clone()).filter(|n| !n.is_empty()).or_else(|| stored_name(data))
+}
+
+/// The name in the record of a civil object. Civil 3D writes a marker of
+/// the class before it, and a list of files or a JSON text may follow.
+pub fn stored_name(data: &ArchEntityData) -> Option<String> {
+    data.decode().strings.into_iter().find(|s| is_name(s))
+}
+
+pub(super) fn is_name(text: &str) -> bool {
+    !text.is_empty() && !text.starts_with("AeccImp") && !text.starts_with(['[', '{'])
 }
 
 /// Whether the corridor `data` was rebuilt since the program started, with

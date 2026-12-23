@@ -878,9 +878,6 @@ impl OpenCADStudio {
                     crate::tf!("IFCCAD entity {id} retained without geometry: {reason}").as_ref(),
                 );
             }
-            self.command_line.push_info(
-                crate::t!("Autosave is disabled for this drawing because it contains retained IFCCAD entities. Save as IFCCAD to keep them.").as_ref(),
-            );
         }
         // A walk belongs to the drawing it was opened on. Loading a document
         // into this tab ends any walk it still held, so the new drawing can

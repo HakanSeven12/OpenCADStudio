@@ -33,7 +33,7 @@ pub use dwg_read_limits::{
     DWG_DECOMPRESSED_RATIO,
 };
 pub use dxf_reference_integrity::{
-    dwg_skips_entity, dwg_skips_object, has_omitted_dxf_records, prune_omitted_dxf_records,
+    dwg_holds_all, dwg_skips_entity, dwg_skips_object, dxf_holds_all, has_omitted_dxf_records, prune_omitted_dxf_records,
     prune_unwritable_dwg_records,
 };
 

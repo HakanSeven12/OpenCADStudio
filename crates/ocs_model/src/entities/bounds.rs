@@ -29,7 +29,7 @@ pub fn entities_lower_left_by_bbox(
             document::EntityType::Insert(insert) => insert_bounds(doc, insert, &mut blocks, 0)
                 .unwrap_or_else(|| e.as_entity().bounding_box()),
             _ => {
-                let (lo, hi) = entity_bounds(e);
+                let (lo, hi) = entity_bounds_in(doc, e);
                 document::types::BoundingBox3D::new(
                     document::types::Vector3::new(lo[0], lo[1], lo[2]),
                     document::types::Vector3::new(hi[0], hi[1], hi[2]),
@@ -73,7 +73,7 @@ pub fn entities_bounds(
                 insert_bounds(doc, insert, &mut blocks, 0).unwrap_or_default()
             }
             _ => {
-                let (lo, hi) = entity_bounds(entity);
+                let (lo, hi) = entity_bounds_in(doc, entity);
                 document::types::BoundingBox3D::new(
                     document::types::Vector3::new(lo[0], lo[1], lo[2]),
                     document::types::Vector3::new(hi[0], hi[1], hi[2]),
@@ -130,7 +130,11 @@ fn insert_bounds(
         }
     }
     for attribute in &insert.attributes {
-        let bb = document::Entity::bounding_box(attribute);
+        use crate::entities::traits::RenderConvertible;
+        let bb = attribute
+            .to_render(doc)
+            .and_then(|drawn| drawn_text_bounds(&drawn))
+            .unwrap_or_else(|| document::Entity::bounding_box(attribute));
         if !is_default_box(&bb) {
             include(&mut out, bb.min);
             include(&mut out, bb.max);
@@ -186,7 +190,13 @@ fn block_bounds(
                     None => continue,
                 }
             }
-            _ => acis_entity_bounds(e).unwrap_or_else(|| e.as_entity().bounding_box()),
+            _ => {
+                let (lo, hi) = entity_bounds_in(doc, e);
+                document::types::BoundingBox3D::new(
+                    document::types::Vector3::new(lo[0], lo[1], lo[2]),
+                    document::types::Vector3::new(hi[0], hi[1], hi[2]),
+                )
+            }
         };
         if is_default_box(&bb) {
             continue;
@@ -368,11 +378,225 @@ pub fn entity_bounds(e: &document::EntityType) -> ([f64; 3], [f64; 3]) {
             return bounds;
         }
     }
+    if let document::EntityType::Hatch(hatch) = e {
+        if let Some(bounds) = hatch_bounds(hatch) {
+            return bounds;
+        }
+    }
     let bounds = e.as_entity().bounding_box();
-    (
-        [bounds.min.x, bounds.min.y, bounds.min.z],
-        [bounds.max.x, bounds.max.y, bounds.max.z],
-    )
+    let mut min = [bounds.min.x, bounds.min.y, bounds.min.z];
+    let mut max = [bounds.max.x, bounds.max.y, bounds.max.z];
+    match e {
+        document::EntityType::LwPolyline(pl) => widen_by_segments(
+            &mut min,
+            &mut max,
+            pl.vertices.iter().map(|v| {
+                let widths =
+                    crate::entities::lwpolyline::vertex_segment_widths(v, pl.constant_width);
+                ([v.location.x, v.location.y], v.bulge, widths)
+            }),
+            pl.is_closed,
+            pl.elevation,
+            pl.normal,
+        ),
+        document::EntityType::Polyline2D(pl) => widen_by_segments(
+            &mut min,
+            &mut max,
+            pl.vertices.iter().map(|v| {
+                let widths = crate::entities::polyline::polyline2d_vertex_segment_widths(
+                    v,
+                    pl.start_width,
+                    pl.end_width,
+                );
+                ([v.location.x, v.location.y], v.bulge, widths)
+            }),
+            pl.is_closed(),
+            pl.elevation,
+            pl.normal,
+        ),
+        _ => {}
+    }
+    (min, max)
+}
+
+/// Widen the box of a planar polyline's vertices by what lies between them:
+/// the arc segments and the band a width paints. `segments` gives each
+/// vertex's place, bulge and start and end width, in the polyline's own plane.
+fn widen_by_segments(
+    min: &mut [f64; 3],
+    max: &mut [f64; 3],
+    segments: impl Iterator<Item = ([f64; 2], f64, (f64, f64))> + Clone,
+    closed: bool,
+    elevation: f64,
+    normal: document::types::Vector3,
+) {
+    let straight = |(_, bulge, (start, end)): ([f64; 2], f64, (f64, f64))| {
+        bulge == 0.0 && start <= 0.0 && end <= 0.0
+    };
+    if segments.clone().all(straight) {
+        return;
+    }
+    let normal = (normal.x, normal.y, normal.z);
+    let (ax, ay) = crate::entities::transform::ocs_axes(normal);
+    let (ax, ay) = ([ax.0, ax.1, ax.2], [ay.0, ay.1, ay.2]);
+    let mut add = |x: f64, y: f64| {
+        let p = crate::entities::transform::ocs_point_to_wcs((x, y, elevation), normal);
+        for (k, v) in [p.0, p.1, p.2].into_iter().enumerate() {
+            if v.is_finite() {
+                min[k] = min[k].min(v);
+                max[k] = max[k].max(v);
+            }
+        }
+    };
+    let next = segments.clone().skip(1).chain(segments.clone().take(closed as usize));
+    for ((p0, bulge, widths), (p1, ..)) in segments.zip(next) {
+        let (half0, half1) = (widths.0.max(0.0) * 0.5, widths.1.max(0.0) * 0.5);
+        let Some(arc) = crate::entities::common::BulgeArc::from_bulge(p0, p1, bulge) else {
+            let (dx, dy) = (p1[0] - p0[0], p1[1] - p0[1]);
+            let length = dx.hypot(dy);
+            if length > 0.0 {
+                let side = [-dy / length, dx / length];
+                for (p, half) in [(p0, half0), (p1, half1)] {
+                    add(p[0] + side[0] * half, p[1] + side[1] * half);
+                    add(p[0] - side[0] * half, p[1] - side[1] * half);
+                }
+            }
+            continue;
+        };
+        // The band at `along` (0..1) of the arc, on both of its edges.
+        let mut across = |along: f64| {
+            let (sin, cos) = (arc.start_angle + arc.sweep * along).sin_cos();
+            let half = half0 + (half1 - half0) * along;
+            for radius in [arc.radius + half, arc.radius - half] {
+                add(arc.center[0] + radius * cos, arc.center[1] + radius * sin);
+            }
+        };
+        across(0.0);
+        across(1.0);
+        for k in 0..3 {
+            // The arc runs furthest along a world axis where its radius points
+            // that way in the polyline's plane.
+            let furthest = ay[k].atan2(ax[k]);
+            for angle in [furthest, furthest + std::f64::consts::PI] {
+                let along = ((angle - arc.start_angle) * arc.sweep.signum())
+                    .rem_euclid(std::f64::consts::TAU)
+                    / arc.sweep.abs();
+                if along <= 1.0 {
+                    across(along);
+                }
+            }
+        }
+    }
+}
+
+/// The box of a hatch's boundary: its arcs reach as far as they go, whether
+/// the path keeps them as edges or as bulges between vertices. `None` for a
+/// hatch without a boundary.
+fn hatch_bounds(hatch: &document::entities::Hatch) -> Option<([f64; 3], [f64; 3])> {
+    use document::entities::BoundaryEdge;
+    let normal = (hatch.normal.x, hatch.normal.y, hatch.normal.z);
+    let (mut min, mut max) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    let straight = (0.0, 0.0);
+    for edge in hatch.paths.iter().flat_map(|path| &path.edges) {
+        let mut closed = false;
+        let run: Vec<([f64; 2], f64)> = match edge {
+            BoundaryEdge::Line(line) => {
+                vec![([line.start.x, line.start.y], 0.0), ([line.end.x, line.end.y], 0.0)]
+            }
+            BoundaryEdge::Polyline(outline) => {
+                closed = outline.is_closed;
+                outline.vertices.iter().map(|v| ([v.x, v.y], v.z)).collect()
+            }
+            BoundaryEdge::CircularArc(arc) => {
+                let tau = std::f64::consts::TAU;
+                // A clockwise edge keeps its angles mirrored.
+                let start = if arc.counter_clockwise { arc.start_angle } else { -arc.end_angle };
+                let mut sweep = (arc.end_angle - arc.start_angle).rem_euclid(tau);
+                if sweep <= 1e-12 {
+                    sweep = tau;
+                }
+                let bulge = (sweep / 8.0).tan();
+                (0..3)
+                    .map(|k| {
+                        let (sin, cos) = (start + sweep * 0.5 * k as f64).sin_cos();
+                        let at = [arc.center.x + arc.radius * cos, arc.center.y + arc.radius * sin];
+                        (at, bulge)
+                    })
+                    .collect()
+            }
+            BoundaryEdge::EllipticArc(arc) => {
+                let mut ellipse = document::entities::Ellipse::default();
+                ellipse.center = document::types::Vector3::new(arc.center.x, arc.center.y, 0.0);
+                let major = arc.major_axis_endpoint;
+                ellipse.major_axis = document::types::Vector3::new(major.x, major.y, 0.0);
+                ellipse.minor_axis_ratio = arc.minor_axis_ratio;
+                (ellipse.start_parameter, ellipse.end_parameter) = if arc.counter_clockwise {
+                    (arc.start_angle, arc.end_angle)
+                } else {
+                    (-arc.end_angle, -arc.start_angle)
+                };
+                let Some((lo, hi)) = ellipse_bounds(&ellipse) else {
+                    continue;
+                };
+                [[lo[0], lo[1]], [hi[0], lo[1]], [hi[0], hi[1]], [lo[0], hi[1]]]
+                    .map(|corner| (corner, 0.0))
+                    .to_vec()
+            }
+            BoundaryEdge::Spline(spline) => {
+                let points = if spline.control_points.is_empty() {
+                    spline.fit_points.iter().map(|p| ([p.x, p.y], 0.0)).collect()
+                } else {
+                    spline.control_points.iter().map(|p| ([p.x, p.y], 0.0)).collect()
+                };
+                points
+            }
+        };
+        for ([x, y], _) in &run {
+            let p = crate::entities::transform::ocs_point_to_wcs((*x, *y, hatch.elevation), normal);
+            for (k, v) in [p.0, p.1, p.2].into_iter().enumerate() {
+                if v.is_finite() {
+                    min[k] = min[k].min(v);
+                    max[k] = max[k].max(v);
+                }
+            }
+        }
+        widen_by_segments(
+            &mut min,
+            &mut max,
+            run.iter().map(|&(at, bulge)| (at, bulge, straight)),
+            closed,
+            hatch.elevation,
+            hatch.normal,
+        );
+    }
+    min.iter().chain(&max).all(|v| v.is_finite()).then_some((min, max))
+}
+
+/// The box of the characters a text object draws, turned, justified and
+/// wrapped as they are. `None` when it draws none.
+fn drawn_text_bounds(
+    drawn: &crate::display::render_entity::RenderEntity,
+) -> Option<document::types::BoundingBox3D> {
+    let crate::display::render_entity::RenderObject::Text(runs) = &drawn.object else {
+        return None;
+    };
+    let mut out = None;
+    // Runs in the drawing's XY plane are drawn at the insertion's height.
+    let z = drawn.snap_pts.first().map_or(0.0, |(at, _)| at.z);
+    for run in runs {
+        for &[x, y] in run.strokes.iter().flatten().chain(&run.fill_tris) {
+            let (x, y) = (x as f64, y as f64);
+            let [x, y, z] = match &run.plane {
+                Some(plane) => [0, 1, 2]
+                    .map(|k| plane.origin[k] + plane.x_axis[k] * x + plane.y_axis[k] * y),
+                None => [run.origin[0] + x, run.origin[1] + y, z],
+            };
+            if x.is_finite() && y.is_finite() && z.is_finite() {
+                include(&mut out, document::types::Vector3::new(x, y, z));
+            }
+        }
+    }
+    out
 }
 
 /// Tight WCS box of an ellipse or elliptical arc: the swept endpoints plus
@@ -447,6 +671,24 @@ pub fn entity_bounds_in(
                 [bounds.max.x, bounds.max.y, bounds.max.z],
             );
         }
+    }
+    // Text is measured on the characters it draws: the object stores where it
+    // starts, not how far its font, justification and wrapping take it.
+    let drawn = {
+        use crate::entities::traits::RenderConvertible;
+        match e {
+            document::EntityType::Text(text) => text.to_render(document),
+            document::EntityType::MText(text) => text.to_render(document),
+            document::EntityType::AttributeDefinition(text) => text.to_render(document),
+            document::EntityType::AttributeEntity(text) => text.to_render(document),
+            _ => None,
+        }
+    };
+    if let Some(bounds) = drawn.as_ref().and_then(drawn_text_bounds) {
+        return (
+            [bounds.min.x, bounds.min.y, bounds.min.z],
+            [bounds.max.x, bounds.max.y, bounds.max.z],
+        );
     }
     if let document::EntityType::MultiLeader(ml) = e {
         // The stored box ends at the landing; the text is laid out (#5330).
@@ -533,6 +775,139 @@ mod tests {
 
     fn close(a: [f64; 3], b: [f64; 3]) -> bool {
         a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-6)
+    }
+
+    fn polyline(points: &[(f64, f64, f64)], closed: bool) -> document::entities::LwPolyline {
+        let mut pl = document::entities::LwPolyline::new();
+        for &(x, y, bulge) in points {
+            pl.add_point_with_bulge(document::types::Vector2::new(x, y), bulge);
+        }
+        pl.is_closed = closed;
+        pl
+    }
+
+    fn assert_box(e: document::EntityType, lo: [f64; 3], hi: [f64; 3]) {
+        let (min, max) = entity_bounds(&e);
+        assert!(close(min, lo) && close(max, hi), "{min:?} {max:?}");
+    }
+
+    /// The box of a polyline reaches round its arc segments, on the side the
+    /// bulge turns to, and no further than the arc goes.
+    #[test]
+    fn polyline_bounds_reach_round_its_arcs() {
+        let half = polyline(&[(0.0, 0.0, 1.0), (0.0, 10.0, 0.0)], false);
+        assert_box(document::EntityType::LwPolyline(half), [0.0, 0.0, 0.0], [5.0, 10.0, 0.0]);
+        let other = polyline(&[(0.0, 0.0, -1.0), (0.0, 10.0, 0.0)], false);
+        assert_box(document::EntityType::LwPolyline(other), [-5.0, 0.0, 0.0], [0.0, 10.0, 0.0]);
+        // A quarter turn stays inside its corner.
+        let quarter = (std::f64::consts::FRAC_PI_8).tan();
+        let corner = polyline(&[(10.0, 0.0, quarter), (0.0, 10.0, 0.0)], false);
+        assert_box(document::EntityType::LwPolyline(corner), [0.0, 0.0, 0.0], [10.0, 10.0, 0.0]);
+        // The arc that closes the outline counts.
+        let round = polyline(&[(-5.0, 0.0, 1.0), (5.0, 0.0, 1.0)], true);
+        assert_box(document::EntityType::LwPolyline(round), [-5.0, -5.0, 0.0], [5.0, 5.0, 0.0]);
+    }
+
+    /// A polyline stood on its edge bulges upwards, and one seen from behind
+    /// bulges to the other side.
+    #[test]
+    fn polyline_arcs_are_measured_in_their_own_plane() {
+        let mut wall = polyline(&[(0.0, 0.0, -1.0), (10.0, 0.0, 0.0)], false);
+        wall.normal = document::types::Vector3::new(0.0, -1.0, 0.0);
+        wall.elevation = 3.0;
+        assert_box(document::EntityType::LwPolyline(wall), [0.0, -3.0, 0.0], [10.0, -3.0, 5.0]);
+        let mut behind = polyline(&[(0.0, 0.0, 1.0), (0.0, 10.0, 0.0)], false);
+        behind.normal = document::types::Vector3::new(0.0, 0.0, -1.0);
+        assert_box(document::EntityType::LwPolyline(behind), [-5.0, 0.0, 0.0], [0.0, 10.0, 0.0]);
+    }
+
+    /// The band of a wide polyline counts: a ring made of two wide half
+    /// circles measures its outer edge.
+    #[test]
+    fn polyline_bounds_take_in_the_width() {
+        let mut ring = polyline(&[(-3.75, 0.0, 1.0), (3.75, 0.0, 1.0)], true);
+        ring.constant_width = 2.5;
+        assert_box(document::EntityType::LwPolyline(ring), [-5.0, -5.0, 0.0], [5.0, 5.0, 0.0]);
+        let mut arrow = polyline(&[(0.0, 0.0, 0.0), (10.0, 0.0, 0.0)], false);
+        arrow.vertices[0].start_width = 4.0;
+        assert_box(document::EntityType::LwPolyline(arrow), [0.0, -2.0, 0.0], [10.0, 2.0, 0.0]);
+        let mut old = document::entities::Polyline2D::new();
+        for x in [0.0, 10.0] {
+            let at = document::types::Vector3::new(x, 0.0, 0.0);
+            old.vertices.push(document::entities::Vertex2D::new(at));
+        }
+        old.vertices[0].bulge = 1.0;
+        let old = document::EntityType::Polyline2D(old);
+        assert_box(old, [0.0, -5.0, 0.0], [10.0, 0.0, 0.0]);
+    }
+
+    /// A round hatch spans its circle, kept as bulges or as an arc edge, and a
+    /// part of an arc no more than its part.
+    #[test]
+    fn hatch_bounds_reach_round_its_arcs() {
+        use document::entities::{BoundaryEdge, BoundaryPath, CircularArcEdge, Hatch, PolylineEdge};
+        use document::types::{Vector2, Vector3};
+        let hatch = |edge: BoundaryEdge| {
+            let mut path = BoundaryPath::new();
+            path.edges.push(edge);
+            let mut hatch = Hatch::new();
+            hatch.paths.push(path);
+            document::EntityType::Hatch(Box::new(hatch))
+        };
+        let ring = PolylineEdge {
+            vertices: vec![Vector3::new(-5.0, 0.0, 1.0), Vector3::new(5.0, 0.0, 1.0)],
+            is_closed: true,
+        };
+        assert_box(hatch(BoundaryEdge::Polyline(ring)), [-5.0, -5.0, 0.0], [5.0, 5.0, 0.0]);
+        let arc = |start: f64, end: f64, counter_clockwise: bool| {
+            hatch(BoundaryEdge::CircularArc(CircularArcEdge {
+                center: Vector2::new(1.0, 1.0),
+                radius: 2.0,
+                start_angle: start,
+                end_angle: end,
+                counter_clockwise,
+            }))
+        };
+        let quarter = std::f64::consts::FRAC_PI_2;
+        assert_box(arc(0.0, 4.0 * quarter, true), [-1.0, -1.0, 0.0], [3.0, 3.0, 0.0]);
+        assert_box(arc(0.0, quarter, true), [1.0, 1.0, 0.0], [3.0, 3.0, 0.0]);
+        assert_box(arc(0.0, quarter, false), [1.0, -1.0, 0.0], [3.0, 1.0, 0.0]);
+    }
+
+    /// Text spans the characters it draws: paragraph text hangs down from its
+    /// top corner, turned text turns, and centred text spreads to both sides.
+    #[test]
+    fn text_bounds_are_those_of_the_drawn_text() {
+        use document::entities::{MText, Text, TextHorizontalAlignment};
+        use document::types::Vector3;
+        let doc = document::Document::new();
+        let paragraph = MText {
+            value: "ONE\\PTWO\\PTHREE".into(),
+            insertion_point: Vector3::new(10.0, 10.0, 2.0),
+            height: 1.0,
+            ..MText::default()
+        };
+        let (min, max) = entity_bounds_in(&doc, &document::EntityType::MText(Box::new(paragraph)));
+        assert!(min[1] < 7.0 && max[1] <= 10.0 + 1e-3, "{min:?} {max:?}");
+        assert!(min[0] >= 10.0 - 1e-3 && max[0] > 12.0, "{min:?} {max:?}");
+        assert_eq!((min[2], max[2]), (2.0, 2.0));
+
+        let mut upright = Text::with_value("HELLO", Vector3::new(5.0, 5.0, 0.0));
+        upright.height = 2.0;
+        let flat = entity_bounds_in(&doc, &document::EntityType::Text(upright.clone()));
+        upright.rotation = std::f64::consts::FRAC_PI_2;
+        let turned = entity_bounds_in(&doc, &document::EntityType::Text(upright.clone()));
+        let (length, height) = (flat.1[0] - 5.0, flat.1[1] - 5.0);
+        assert!(length > height && height > 1.0, "{flat:?}");
+        assert!((turned.1[1] - 5.0 - length).abs() < 1e-3, "{turned:?}");
+        assert!((5.0 - turned.0[0] - height).abs() < 1e-3, "{turned:?}");
+
+        upright.rotation = 0.0;
+        upright.horizontal_alignment = TextHorizontalAlignment::Center;
+        upright.alignment_point = Some(Vector3::new(5.0, 5.0, 0.0));
+        let centred = entity_bounds_in(&doc, &document::EntityType::Text(upright));
+        let middle = (centred.0[0] + centred.1[0]) * 0.5;
+        assert!((middle - 5.0).abs() < 0.5, "{centred:?}");
     }
 
     /// A 3DSOLID measures itself on its B-rep, not as the all-zero default box.

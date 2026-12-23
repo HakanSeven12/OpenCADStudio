@@ -1288,12 +1288,18 @@ fn draw(document: &mut Document, record: Handle, layer: &str, link: &Link, grade
 /// Adds the grading `link` describes on `layer`. Returns its reference.
 /// Refused (nothing added) with an English message.
 pub fn create(document: &mut Document, link: Link, layer: &str) -> Result<Handle, String> {
+    let group = link.group;
+    let handle = make(document, link, layer)?;
+    rebuild(document, group)?;
+    Ok(handle)
+}
+
+/// [`create`] without building the group's surface again.
+fn make(document: &mut Document, link: Link, layer: &str) -> Result<Handle, String> {
     let graded = work_out(document, &link)?;
     let (name, record) = new_block(document)?;
     draw(document, record, layer, &link, &graded)?;
-    let handle = place(document, name, record, layer, xdata_of(&link))?;
-    rebuild(document, link.group)?;
-    Ok(handle)
+    place(document, name, record, layer, xdata_of(&link))
 }
 
 /// Works the grading `insert` keeps out again and puts its lines in its
@@ -1795,7 +1801,8 @@ pub fn adopt_real_gradings(document: &mut Document) {
     whole_groups(document, &records, |r| if own.contains(&r.0) { r.0 } else { r.1.group }, |document, (real, link, layer)| {
         let record = distance_record(document, link, layer).ok_or(())?;
         c3d::create::remove_grading_to_distance(document, *real, &record).map_err(|_| ())?;
-        create(document, link.clone(), layer).map(|_| ()).map_err(|_| ())
+        // The same grading: the group's surface stays as it is.
+        make(document, link.clone(), layer).map(|_| ()).map_err(|_| ())
     });
 }
 
@@ -1953,8 +1960,19 @@ pub fn set_group_surfaces(
 /// graded area shown), then each infill's boundary as a breakline and an
 /// area shown.
 fn group_definitions(document: &Document, group: Handle) -> Vec<c3d::TinDefinition> {
+    definitions_with(document, group, &[])
+}
+
+/// [`group_definitions`] with the gradings `records` describe (the
+/// group's gradings the drawing keeps as its own records).
+fn definitions_with(document: &Document, group: Handle, records: &[Link]) -> Vec<c3d::TinDefinition> {
     let mut graded = tie::Tie::default();
     let mut infills = Vec::new();
+    for link in records {
+        if let Ok(g) = work_out(document, link) {
+            graded.strings.extend(g.strings().strings);
+        }
+    }
     for member in members_of(document, group) {
         let Some(entity) = document.get_entity(member) else { continue };
         if let Some(link) = link_of(entity) {
@@ -2004,10 +2022,57 @@ fn group_definitions(document: &Document, group: Handle) -> Vec<c3d::TinDefiniti
 /// Returns the surface.
 fn rebuild(document: &mut Document, group: Handle) -> Result<Option<Handle>, String> {
     let (Some(surface), _) = group_surfaces(document, group) else {
-        return Ok(None);
+        return rebuild_record_surface(document, group);
     };
     let definitions = group_definitions(document, group);
     c3d::set_tin_surface_definitions(document, surface, &definitions, false).map_err(tie::refused)?;
+    ocs_model::entities::civil::refresh_elevation_ranges(document, surface);
+    Ok(Some(surface))
+}
+
+thread_local! {
+    /// Why the last change left a group's surface as it was.
+    static NOTICE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Why the last change left a grading group's surface as it was, once.
+pub fn take_notice() -> Option<String> {
+    NOTICE.with(|n| n.borrow_mut().take())
+}
+
+/// The surface the group's own record keeps as made from its gradings
+/// (its one definition is the grading group, with the group as source).
+fn record_surface(document: &Document, group: Handle) -> Option<Handle> {
+    let Some(document::objects::ObjectType::Arch(a)) = document.objects.get(&group) else { return None };
+    let c3d::GradingGroupRecord::Group(g) = a.grading_group()? else { return None };
+    g.references.iter().map(|h| Handle::new(*h)).find(|h| {
+        document.get_entity(*h).and_then(tie::arch).and_then(|a| a.tin_definitions()).is_some_and(|(d, _)| {
+            matches!(d.as_slice(), [c3d::TinDefinition { operation: c3d::TinOperation::GradingGroup, sources, .. }] if *sources == [group.value()])
+        })
+    })
+}
+
+/// Builds the surface the group's record keeps (see [`record_surface`])
+/// again from all its gradings: these tools' and the drawing's own
+/// records. Left as it is, with a notice (see [`take_notice`]), when one
+/// of the records is not a grading these tools can work out.
+fn rebuild_record_surface(document: &mut Document, group: Handle) -> Result<Option<Handle>, String> {
+    let Some(surface) = record_surface(document, group) else { return Ok(None) };
+    let Some(document::objects::ObjectType::Arch(a)) = document.objects.get(&group) else { return Ok(None) };
+    let Some(c3d::GradingGroupRecord::Group(g)) = a.grading_group() else { return Ok(None) };
+    let records: Option<Vec<Link>> = g
+        .references
+        .iter()
+        .map(|h| Handle::new(*h))
+        .filter(|h| document.get_entity(*h).and_then(tie::arch).is_some_and(|a| a.dxf_name == "AECC_GRADING"))
+        .map(|h| made_link(document, h).map(|r| r.1).filter(|l| work_out(document, l).is_ok()))
+        .collect();
+    let Some(records) = records else {
+        NOTICE.with(|n| *n.borrow_mut() = Some("The grading group's surface is not built again: it holds gradings these tools cannot work out.".into()));
+        return Ok(None);
+    };
+    let definitions = definitions_with(document, group, &records);
+    c3d::create::set_tin_surface_triangles(document, surface, &definitions).map_err(tie::refused)?;
     ocs_model::entities::civil::refresh_elevation_ranges(document, surface);
     Ok(Some(surface))
 }

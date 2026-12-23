@@ -14087,6 +14087,7 @@ grading-cmd =
     .gr-cut-fill-turn-elevation-read-only = Kazı/dolgu geçişi (kotu salt okunur)
     .gr-rows-selected = __ocs_fmt_0__ satır seçili
     .gr-this-feature-line-s-site-is-graded-changing-it-would-reb = Bu özellik çizgisinin sitesinde derecelendirme var: değiştirmek derecelendirmelerin yeniden kurulmasını gerektirir ve bu henüz desteklenmiyor. Değişiklik yapılmadı.
+    .gr-the-grading-group-s-surface-is-not-built-again-it-holds = Derecelendirme grubunun yüzeyi yeniden oluşturulmadı: bu araçların hesaplayamadığı derecelendirmeler içeriyor.
 
 ui-text =
     .ucs-face-select-a-face-to-draw-on = UCS FACE  Select a face to draw on:

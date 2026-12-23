@@ -9,6 +9,11 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// How long a connection waits for the app's answer. A request runs
+/// before it is answered, so this covers the bridge's longest wait (60 s);
+/// the bridge reports a request it stopped waiting for as running (#5643).
+const REPLY_WAIT: Duration = Duration::from_secs(65);
+
 pub(in crate::app) fn subscribe() -> iced::Subscription<Envelope> {
     iced::Subscription::run(worker)
 }
@@ -282,7 +287,7 @@ fn serve_stream(stream: std::net::TcpStream, sender: &mut mpsc::Sender<Envelope>
             })
             .is_ok()
         {
-            response.recv_timeout(Duration::from_secs(15)).unwrap_or_else(|_| json!({"ok":false,"code":"response_timeout","error":"Query operation status with the same request_id; execution may continue."}))
+            response.recv_timeout(REPLY_WAIT).unwrap_or_else(|_| json!({"ok":false,"code":"response_timeout","error":"Query operation status with the same request_id; execution may continue."}))
         } else {
             json!({"ok":false,"code":"busy","error":"GUI queue full"})
         };

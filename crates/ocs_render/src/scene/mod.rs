@@ -4574,6 +4574,14 @@ impl DisplaySettings {
 }
 
 
+/// What the constraints an edit took out leave behind.
+#[derive(Debug, Default)]
+#[must_use]
+pub struct ConstraintLeftovers {
+    dimensions: Vec<Handle>,
+    parameters: Vec<String>,
+}
+
 /// The drawing's parametric state as the session keeps it: the constraint
 /// sets and what a solve moved, how constraints and dynamic dimensions are
 /// shown and hidden, the named parameters and the native graph fingerprint.
@@ -4587,6 +4595,9 @@ pub struct Parametrics {
     /// anyone asked for a report. Only a constraint addition copies it into
     /// `constraint_network_moves`; every other solve drops it.
     solve_moved: Vec<Handle>,
+    /// The edit being written trims its objects (FILLET, TRIM, BREAK): a
+    /// constrained end it moves lets go instead of pulling the edit back.
+    pub edit_cuts_ends: bool,
     /// CONSTRAINTNAMEFORMAT: what a dynamic dimension's text shows —
     /// 0 the parameter name, 1 the value, 2 `name=value`.
     pub constraint_name_format: u8,
@@ -4623,6 +4634,7 @@ impl Parametrics {
         Self {
             constraint_network_moves: Vec::new(),
             solve_moved: Vec::new(),
+            edit_cuts_ends: false,
             constraint_name_format: 2,
             dynamic_constraint_display: true,
             hidden_dynamic_dimensions: HashSet::default(),
@@ -6877,6 +6889,10 @@ impl Scene {
                 self.discard_views_beside_model();
             }
             self.session.persist_current_layout_state();
+            // An entered viewport belongs to the sheet it sits on. Left set,
+            // picks and snaps in the next space (the Block Editor opened from
+            // a sheet viewport) still ran through that viewport (#5597).
+            self.session.active_viewport = None;
             self.session.current_layout = name;
             self.load_current_layout_state();
             self.sync_active_space_to_document();
@@ -8066,6 +8082,48 @@ impl Scene {
         for name in &unread {
             self.named_parameters_mut().remove(name);
         }
+    }
+
+    /// Carries the constraints on an edited object over to the pieces they
+    /// were put on, before the solve that follows the edit reads them. Hand
+    /// the result to [`Self::drop_constraint_leftovers`] once the edit is in
+    /// the drawing.
+    pub fn follow_constraint_edit(
+        &mut self,
+        old: &EntityType,
+        new: &EntityType,
+    ) -> ConstraintLeftovers {
+        let handle = old.common().handle;
+        let cut = self.parametrics.edit_cuts_ends;
+        let mut leftovers = ConstraintLeftovers::default();
+        for index in 0..self.session.parametric_constraints.len() {
+            let set = &self.session.parametric_constraints[index];
+            if set.constraints_referencing(handle).next().is_none() {
+                continue;
+            }
+            let mut followed = set.clone();
+            let Some(removed) = followed.follow_edit(handle, old, new, cut) else {
+                continue;
+            };
+            let before = std::mem::replace(&mut self.session.parametric_constraints[index], followed);
+            self.record_undo_parametric_constraints_before(before.scope, before);
+            for (constraint, dimension) in removed {
+                leftovers.dimensions.extend(dimension);
+                if let Some(named_parameters::DrivingValue::Named(name)) = constraint.driving_param {
+                    leftovers.parameters.push(name);
+                }
+            }
+            self.bump_constraints_epoch();
+        }
+        leftovers
+    }
+
+    /// Erases the dimensions and parameters of the constraints an edit took out.
+    pub fn drop_constraint_leftovers(&mut self, leftovers: ConstraintLeftovers) {
+        if !leftovers.dimensions.is_empty() {
+            self.erase_constraint_owned(&leftovers.dimensions);
+        }
+        self.drop_unread_named_parameters(leftovers.parameters);
     }
 
     /// Invalidate constraint-glyph consumers. Call on EVERY mutation of the
@@ -17470,6 +17528,57 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         self.attach_solid_snaps(e.common().handle, &mut wires);
         self.shade_constraint_wires(e.common().owner_handle, &mut wires);
         wires
+    }
+
+    /// The wires of many objects, in order, as [`Self::tessellate_one_in`]
+    /// gives them one by one. A long list is worked out on all cores: a block
+    /// holding tens of thousands of objects takes seconds on one.
+    fn tessellate_all(&self, entities: &[&EntityType]) -> Vec<WireModel> {
+        const MIN_PARALLEL: usize = 256;
+        let context = std::cell::OnceCell::new();
+        if entities.len() < MIN_PARALLEL {
+            return entities.iter().flat_map(|e| self.tessellate_one_in(&context, e)).collect();
+        }
+        use crate::par::prelude::*;
+        let (bg, anno, annotation_scale_handle, blk_cache, paper) = self.tessellation_context();
+        if entities.iter().any(|e| entity_uses_block_cache(e)) {
+            let _ = blk_cache.set(self.block_cache_arc_for(
+                annotation_scale_handle,
+                self.annotation_all_visible(),
+                self.session.active_viewport,
+            ));
+        }
+        let blk_cache = blk_cache.get().map(Arc::as_ref);
+        let document = &self.session.document;
+        let selected = &self.session.selection_set.selected;
+        let active_viewport = self.session.active_viewport;
+        let reference_only = self.session.visibility.reference_only.handles();
+        let display_options = self.display_settings.display_options;
+        let mut tessellated: Vec<Vec<WireModel>> = entities
+            .par_iter()
+            .map(|e| {
+                tessellate_entity(
+                    document,
+                    selected,
+                    active_viewport,
+                    bg,
+                    anno,
+                    annotation_scale_handle,
+                    e,
+                    blk_cache.filter(|_| entity_uses_block_cache(e)),
+                    None,
+                    None,
+                    paper.then_some(1.0),
+                    reference_only,
+                    display_options,
+                )
+            })
+            .collect();
+        for (e, wires) in entities.iter().zip(&mut tessellated) {
+            self.attach_solid_snaps(e.common().handle, wires);
+            self.shade_constraint_wires(e.common().owner_handle, wires);
+        }
+        tessellated.into_iter().flatten().collect()
     }
 
     /// `doc(hidden)` public only so `benches/model_space_handle_lookup.rs`

@@ -31,7 +31,12 @@ use std::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 use document::{Document, EntityType, Handle};
 use memmap2::{Mmap, MmapMut, MmapOptions};
-use rkyv::{Archive, Deserialize, Serialize, check_archived_root, to_bytes};
+use rkyv::ser::Serializer;
+use rkyv::ser::serializers::{
+    AllocScratch, CompositeSerializer, FallbackScratch, HeapScratch, SharedSerializeMap,
+    WriteSerializer,
+};
+use rkyv::{Archive, Deserialize, Serialize, check_archived_root};
 
 use crate::host::{DocumentReader, ReaderEntity, ReaderEntityKind, ReaderPoint};
 
@@ -72,6 +77,26 @@ pub trait SnapshotData: Clone + std::fmt::Debug + Send + Sync + 'static {
 
     /// Validate `bytes` and return a reference to the archived type.
     fn check_rkyv_bytes(bytes: &[u8]) -> Option<&Self::Archived>;
+}
+
+type ByteSerializer = CompositeSerializer<
+    WriteSerializer<Vec<u8>>,
+    FallbackScratch<HeapScratch<256>, AllocScratch>,
+    SharedSerializeMap,
+>;
+
+/// The bytes of `rkyv::to_bytes`, written straight into the `Vec` that is
+/// returned: `AlignedVec::into_vec` copies them all once more.
+fn rkyv_bytes<T: Serialize<ByteSerializer>>(value: &T) -> io::Result<Vec<u8>> {
+    let mut serializer = ByteSerializer::new(
+        WriteSerializer::new(Vec::new()),
+        Default::default(),
+        Default::default(),
+    );
+    serializer
+        .serialize_value(value)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
+    Ok(serializer.into_components().0.into_inner())
 }
 
 /// Host-side, file-backed double buffer for the document view.
@@ -550,9 +575,7 @@ impl SnapshotData for DocumentViewData {
     type Archived = ArchivedDocumentViewData;
 
     fn to_rkyv_bytes(&self) -> io::Result<Vec<u8>> {
-        to_bytes::<_, 256>(self)
-            .map(|av| av.into_vec())
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))
+        rkyv_bytes(self)
     }
 
     fn check_rkyv_bytes(bytes: &[u8]) -> Option<&Self::Archived> {
@@ -675,18 +698,21 @@ pub struct DocumentViewDataV4 {
 
 impl From<&Document> for DocumentViewDataV4 {
     fn from(doc: &Document) -> Self {
-        let mut entities: Vec<_> = doc.entities().map(EntityViewV4::from).collect();
         // ATTRIB records live inside their owning INSERT in Document rather
         // than in the flat entity index. Flatten them into the plugin snapshot
         // as addressable entities while keeping the INSERT's canonical nested
         // copy intact for rendering and file serialization.
-        for entity in doc.entities() {
-            if let EntityType::Insert(insert) = entity {
-                entities.extend(insert.attributes.iter().map(|attribute| {
-                    EntityViewV4::from(&EntityType::AttributeEntity(attribute.clone()))
-                }));
-            }
-        }
+        let attributes: Vec<EntityType> = doc
+            .entities()
+            .filter_map(|entity| match entity {
+                EntityType::Insert(insert) => Some(&insert.attributes),
+                _ => None,
+            })
+            .flatten()
+            .map(|attribute| EntityType::AttributeEntity(attribute.clone()))
+            .collect();
+        let all: Vec<&EntityType> = doc.entities().chain(&attributes).collect();
+        let entities = encode_entities(&all);
         Self {
             layers: doc.layers.iter().map(LayerView::from).collect(),
             app_ids: doc.app_ids.iter().map(AppIdView::from).collect(),
@@ -699,9 +725,7 @@ impl SnapshotData for DocumentViewDataV4 {
     type Archived = ArchivedDocumentViewDataV4;
 
     fn to_rkyv_bytes(&self) -> io::Result<Vec<u8>> {
-        to_bytes::<_, 256>(self)
-            .map(|av| av.into_vec())
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))
+        rkyv_bytes(self)
     }
 
     fn check_rkyv_bytes(bytes: &[u8]) -> Option<&Self::Archived> {
@@ -713,7 +737,35 @@ impl SnapshotData for DocumentViewDataV4 {
 #[archive(check_bytes)]
 pub struct EntityViewV4 {
     pub handle: u64,
+    // Copied in one piece: without it every byte is a write of its own.
+    #[with(rkyv::with::CopyOptimize)]
     pub data: Vec<u8>,
+}
+
+/// Fewer entities than this per thread are not worth starting one.
+const ENTITIES_PER_THREAD: usize = 4096;
+
+/// The views of `entities`, in their order. The host builds them on its window
+/// thread, so a large drawing is divided over the processors.
+fn encode_entities(entities: &[&EntityType]) -> Vec<EntityViewV4> {
+    let encode = |part: &[&EntityType]| -> Vec<EntityViewV4> {
+        part.iter().map(|entity| EntityViewV4::from(*entity)).collect()
+    };
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let part = entities.len().div_ceil(threads).max(ENTITIES_PER_THREAD);
+    if entities.len() <= part {
+        return encode(entities);
+    }
+    std::thread::scope(|scope| {
+        let parts: Vec<_> = entities
+            .chunks(part)
+            .map(|part| scope.spawn(move || encode(part)))
+            .collect();
+        parts
+            .into_iter()
+            .flat_map(|part| part.join().expect("encoding an entity panicked"))
+            .collect()
+    })
 }
 
 impl From<&EntityType> for EntityViewV4 {
@@ -874,6 +926,59 @@ mod tests {
         );
         let decoded: EntityType = bincode::deserialize(&entity.data).expect("bincode decode");
         assert!(matches!(decoded, EntityType::Point(_)));
+    }
+
+    /// The view as plugins built against earlier hosts declare it.
+    #[derive(Archive, Serialize)]
+    struct ViewWrittenPerByte {
+        layers: Vec<LayerView>,
+        app_ids: Vec<AppIdView>,
+        entities: Vec<EntityWrittenPerByte>,
+    }
+
+    #[derive(Archive, Serialize)]
+    struct EntityWrittenPerByte {
+        handle: u64,
+        data: Vec<u8>,
+    }
+
+    #[test]
+    fn a_large_v4_view_keeps_its_order_and_the_bytes_plugins_read() {
+        let mut doc = sample_doc();
+        for i in 0..3 * ENTITIES_PER_THREAD {
+            let place = document::types::Vector3::new(i as f64, 0.0, 0.0);
+            let mut insert = document::entities::Insert::new("TREE", place);
+            if i % 1000 == 0 {
+                let mut attribute =
+                    document::entities::AttributeEntity::new(format!("HEIGHT{i}"), "6 m".into());
+                attribute.common.handle = doc.allocate_handle();
+                insert.attributes.push(attribute);
+            }
+            doc.add_entity(EntityType::Insert(insert)).unwrap();
+        }
+        let mut entities: Vec<EntityType> = doc.entities().cloned().collect();
+        for entity in doc.entities() {
+            if let EntityType::Insert(insert) = entity {
+                let attributes = insert.attributes.iter().cloned();
+                entities.extend(attributes.map(EntityType::AttributeEntity));
+            }
+        }
+        let expected = ViewWrittenPerByte {
+            layers: doc.layers.iter().map(LayerView::from).collect(),
+            app_ids: doc.app_ids.iter().map(AppIdView::from).collect(),
+            entities: entities
+                .iter()
+                .map(|entity| EntityWrittenPerByte {
+                    handle: entity.common().handle.value(),
+                    data: bincode::serialize(entity).unwrap(),
+                })
+                .collect(),
+        };
+        let expected = rkyv::to_bytes::<_, 256>(&expected).unwrap().into_vec();
+
+        let view = DocumentViewDataV4::from(&doc).to_rkyv_bytes().unwrap();
+
+        assert!(view == expected, "the shared view differs from the one plugins read");
     }
 
     #[test]

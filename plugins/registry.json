@@ -53,5 +53,10 @@
     "repo": "Macchecaspita/opencad-pdf-plugin",
     "name": "PDF Tools",
     "description": "PDF pages as images in DWG/DXF drawings: insert vector or scanned pages at real size, scale them or align to two points, clip with a rectangle, polygon or an open cut line, re-render the clipped zone at high resolution, make one colour transparent on a single PDF, adjust fade, contrast and brightness, bring to front or send behind. A second tab, Plan2DXF, turns architectural drawings (vector PDFs, scans and photos) into walls, dimensions, texts and hatches on their own layers, with the dimension values read by OCR. English, Italian, Spanish, French, German and Portuguese; the Plan2DXF tab is in Italian."
+  },
+  {
+    "repo": "mechpanos/opencad-my-ktima",
+    "name": "My Ktima",
+    "description": "Greek Cadastre (Ktimatologio) parcels in the drawing, in EGSA87: fetch by KAEK, by a point or a window; forest map, Natura 2000 and archaeological zones cut to the parcel with area and percentage per category; town-planning rules and decrees from the TEE spatial data service; georeferenced plan diagrams and recent or 1945–1960 aerial photographs as backgrounds; a side panel that follows the selected parcel. The user interface is in Greek. — Γεωτεμάχια του Κτηματολογίου μέσα στο σχέδιο, σε ΕΓΣΑ87: αναζήτηση με ΚΑΕΚ, με σημείο ή με παράθυρο· δασικός χάρτης, Natura 2000 και αρχαιολογικές ζώνες μέσα στο γεωτεμάχιο, με εμβαδόν και ποσοστό ανά κατηγορία· πολεοδομικοί όροι και ΦΕΚ από την Υποδομή Γεωχωρικών Δεδομένων του ΤΕΕ· γεωαναφερμένα διαγράμματα και πρόσφατες ή παλιές (1945–1960) αεροφωτογραφίες ως υπόβαθρα· πλευρικό παράθυρο που ακολουθεί το επιλεγμένο γεωτεμάχιο. Το περιβάλλον εργασίας είναι στα ελληνικά."
   }
 ]

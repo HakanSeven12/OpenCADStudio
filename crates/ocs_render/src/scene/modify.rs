@@ -1864,6 +1864,7 @@ impl Scene {
             return false;
         }
         if let EntityTransform::Translate(delta) = transform {
+            self.record_solid_history_before(handle);
             let surface_data = match (&operation, self.session.document.get_entity(handle)) {
                 (
                     document::objects::SolidHistoryOperation::Extrusion(value),

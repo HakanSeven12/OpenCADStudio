@@ -93,6 +93,12 @@ impl OpenCADStudio {
 
     pub(super) fn handle_edit_text_entity(&mut self, handle: Handle) -> Task<Message> {
         let i = self.active_tab;
+        if !self.has_editable_text(handle) {
+            self.handle_report_error(
+                crate::t!("DDEDIT: selected entity is not text.").into_owned(),
+            );
+            return Task::none();
+        }
         self.tabs[i].active_cmd = None;
         self.tabs[i].snap_result = None;
         self.tabs[i].scene.clear_preview_wire();

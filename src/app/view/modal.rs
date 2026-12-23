@@ -59,8 +59,10 @@ impl OpenCADStudio {
             Some(K::SurfaceOffset) => crate::t!("Offset Surface").into_owned(),
             Some(K::CutFillMap) => crate::t!("Cut/Fill Map").into_owned(),
             Some(K::ChangeElevation) => crate::t!("Change Elevation").into_owned(),
+            Some(K::SectionVolumes) => crate::t!("Section Volumes").into_owned(),
             Some(K::ConformString) => crate::t!("String Conformance").into_owned(),
             Some(K::ExtendGrade) => crate::t!("Extend Grade").into_owned(),
+            Some(K::AlignmentReport) => crate::t!("Alignment Report").into_owned(),
             Some(K::ConformDrainage) => crate::t!("Drainage Conformance").into_owned(),
             Some(K::McExport) => crate::t!("Machine Control Export").into_owned(),
             Some(K::ConformPoint) => crate::t!("Point Conformance").into_owned(),
@@ -644,9 +646,17 @@ impl OpenCADStudio {
                 let state = self.dialogs.extend_grade_dialog.as_ref()?;
                 automatic_flow(ex, |flow| crate::ui::window::extend_grade::view_window(state, flow))
             }
+            super::super::ModalKind::AlignmentReport => {
+                let state = self.dialogs.alignment_report_dialog.as_ref()?;
+                automatic_flow(ex, |flow| crate::ui::window::alignment_report::view_window(state, flow))
+            }
             super::super::ModalKind::ChangeElevation => {
                 let state = self.dialogs.change_elevation_dialog.as_ref()?;
                 automatic_flow(ex, |flow| crate::ui::window::change_elevation::view_window(state, flow))
+            }
+            super::super::ModalKind::SectionVolumes => {
+                let state = self.dialogs.section_volumes_dialog.as_ref()?;
+                automatic_flow(ex, |flow| crate::ui::window::section_volumes::view_window(state, flow))
             }
             super::super::ModalKind::ConformString => {
                 let state = self.dialogs.conform_string_dialog.as_ref()?;

@@ -1441,6 +1441,7 @@ impl OpenCADStudio {
         let typed = matches!(&input, StepInput::Text(_));
         let displacement_target =
             matches!(&input, StepInput::Enter).then(|| self.first_point_displacement(i)).flatten();
+        let refusal = picked_handle.and_then(|handle| self.entity_pick_refusal(i, handle));
         let (result, panel_updates, moved_step): (Option<CmdResult>, Vec<_>, bool) = {
             let Some(cmd) = self.tabs[i].active_cmd.as_mut() else {
                 return (Task::none(), false);
@@ -1448,6 +1449,10 @@ impl OpenCADStudio {
             if let Some(c) = cmd.modifier_keys_mut() { c.set_ctrl(ctrl) }
             if let Some(c) = cmd.modifier_keys_mut() { c.set_shift(shift) }
             let before = typed.then(|| crate::command::step_signature(cmd.as_ref()));
+            // Enter at a step that offers it as an answer ("Done", "Exit")
+            // finishes the command; only Esc and a bare Enter cancel it.
+            let finishes = matches!(&input, StepInput::Enter)
+                && cmd.options().iter().any(|option| option.keyword.is_empty());
             let res = match input {
                 StepInput::Point(p) => Some(cmd.on_point(p)),
                 StepInput::Text(s) => {
@@ -1455,7 +1460,7 @@ impl OpenCADStudio {
                     let s = normalize_global_option_keyword(cmd.as_ref(), &s).unwrap_or(s);
                     cmd.on_text_input(&s)
                 }
-                StepInput::EntityPick(h, p) => Some(cmd.on_entity_pick(h, p)),
+                StepInput::EntityPick(h, p) => Some(refusal.unwrap_or_else(|| cmd.on_entity_pick(h, p))),
                 StepInput::StructurePick(h, p) => Some(cmd.object_point_pick_mut().map_or(crate::command::CmdResult::Cancel, |c| c.on_structure_pick(h, p))),
                 StepInput::SelectionComplete(hs) => Some(cmd.selection_gathering_mut().map_or(CmdResult::Cancel, |cap| cap.on_selection_complete(hs))),
                 StepInput::Tangent(o, p) => Some(crate::command::tangent_point(&mut **cmd, o, p)),
@@ -1465,6 +1470,10 @@ impl OpenCADStudio {
                     None => cmd.on_enter(),
                 }),
                 StepInput::Escape => Some(cmd.on_escape()),
+            };
+            let res = match res {
+                Some(CmdResult::Cancel) if finishes => Some(CmdResult::Done),
+                other => other,
             };
             let updates = cmd.plugin_command_mut().map_or(Vec::new(), |c| c.take_pending_panel_updates());
             // Text a step took without a result (a count, a toggle) still
@@ -1971,6 +1980,8 @@ impl OpenCADStudio {
             || tokens[0].eq_ignore_ascii_case("CREATECOMPOSITESURFACE")
             // EXTENDGRADE the same.
             || tokens[0].eq_ignore_ascii_case("EXTENDGRADE")
+            // ALIGNMENTREPORT the same.
+            || tokens[0].eq_ignore_ascii_case("ALIGNMENTREPORT")
             // SURFACEELEVATIONS the same.
             || tokens[0].eq_ignore_ascii_case("SURFACEELEVATIONS")
             // SHRINKWRAP the same.
@@ -1981,11 +1992,25 @@ impl OpenCADStudio {
             || tokens[0].eq_ignore_ascii_case("CUTFILLMAP")
             // CHANGEELEVATION the same.
             || tokens[0].eq_ignore_ascii_case("CHANGEELEVATION")
+            // SECTIONVOLUMES the same.
+            || tokens[0].eq_ignore_ascii_case("SECTIONVOLUMES")
+            // POINTCLOUDCLASSIFY the same.
+            || tokens[0].eq_ignore_ascii_case("POINTCLOUDCLASSIFY")
+            || tokens[0].eq_ignore_ascii_case("STOCKPILEVOLUME")
             // `SLICE [X|Y|Z] <value> [TOP|BOTTOM]` cuts at a world plane in
             // one line; probing the verb alone would start the interactive
             // SLICE and take X as an unknown option.
             || ((tokens[0].eq_ignore_ascii_case("SLICE") || tokens[0].eq_ignore_ascii_case("SL"))
                 && slice_line_form(&tokens[1..]))
+            // `3DROTATE [X|Y|Z] <angle>` turns the selected solid in one
+            // line; the interactive command would take X as its base point.
+            || ((tokens[0].eq_ignore_ascii_case("3DROTATE")
+                || tokens[0].eq_ignore_ascii_case("ROTATE3D"))
+                && rotate3d_line_form(&tokens[1..]))
+            // 3DALIGN takes all its points on one line; the bare verb only
+            // prints how to use it.
+            || tokens[0].eq_ignore_ascii_case("3DALIGN")
+            || tokens[0].eq_ignore_ascii_case("ALIGN3D")
         {
             return self.dispatch_command(cmd);
         }
@@ -2874,6 +2899,40 @@ impl OpenCADStudio {
             })
     }
 
+    /// Add the picked object to the set a selection prompt gathers, or take it
+    /// out in Remove mode.
+    fn gather_picked_object(&mut self, i: usize, handle: Handle) -> Task<Message> {
+        self.point_input.last_pick = Some((vec![handle], self.selection_ui.select_remove_mode));
+        if self.selection_ui.select_remove_mode {
+            self.tabs[i].scene.deselect_entity(handle);
+        } else {
+            self.tabs[i].scene.select_entity(handle, false);
+        }
+        self.refresh_properties();
+        let handles: Vec<Handle> = self.tabs[i]
+            .scene
+            .selected_entities()
+            .into_iter()
+            .map(|(h, _)| h)
+            .collect();
+        self.feed_command(StepInput::SelectionComplete(handles))
+    }
+
+    /// An object named by its handle: a pick at a prompt for one object, and
+    /// one more object of the set at a prompt that gathers a selection.
+    pub(in crate::app) fn feed_picked_object(&mut self, handle: Handle, point: glam::DVec3) -> Task<Message> {
+        let i = self.active_tab;
+        let gathers = self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
+            !command.needs_entity_pick()
+                && command.selection_gathering().is_some_and(|cap| cap.is_selection_gathering())
+        });
+        if gathers {
+            self.gather_picked_object(i, handle)
+        } else {
+            self.feed_command(StepInput::EntityPick(handle, point))
+        }
+    }
+
     pub(in crate::app) fn typed_object_pick(&mut self, token: &str) -> Option<Task<Message>> {
         let i = self.active_tab;
         let (gathering, picks_entity, key, keep) = self.tabs[i].active_cmd.as_ref().map(|command| {
@@ -3013,20 +3072,7 @@ impl OpenCADStudio {
                     .push_info(crate::t!("Specify opposite corner:").as_ref());
                 return Some(Task::none());
             };
-            self.point_input.last_pick = Some((vec![handle], self.selection_ui.select_remove_mode));
-            if self.selection_ui.select_remove_mode {
-                self.tabs[i].scene.deselect_entity(handle);
-            } else {
-                self.tabs[i].scene.select_entity(handle, false);
-            }
-            self.refresh_properties();
-            let handles: Vec<Handle> = self.tabs[i]
-                .scene
-                .selected_entities()
-                .into_iter()
-                .map(|(h, _)| h)
-                .collect();
-            return Some(self.feed_command(StepInput::SelectionComplete(handles)));
+            return Some(self.gather_picked_object(i, handle));
         }
         if !self.command_point_allowed(i, wcs) {
             return Some(Task::none());
@@ -3415,6 +3461,18 @@ fn drafting_aid_with_value<S: AsRef<str>>(tokens: &[S]) -> bool {
         && (value.eq_ignore_ascii_case("ON")
             || value.eq_ignore_ascii_case("OFF")
             || value.starts_with(|c: char| c.is_ascii_digit() || "+-.=".contains(c)))
+}
+
+/// Whether the words after 3DROTATE are its one-line form, an optional axis
+/// letter and an angle. Anything else answers the interactive prompts.
+fn rotate3d_line_form(words: &[&str]) -> bool {
+    let axis = |word: &str| matches!(word.to_ascii_uppercase().as_str(), "X" | "Y" | "Z");
+    let angle = |word: &str| crate::entities::common::parse_angle(word).is_some();
+    match words {
+        [only] => !axis(only) && angle(only),
+        [first, second] => axis(first) && angle(second),
+        _ => false,
+    }
 }
 
 /// Whether the words after SLICE are its world-plane form: an optional

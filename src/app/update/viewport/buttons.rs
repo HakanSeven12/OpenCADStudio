@@ -1924,11 +1924,12 @@ impl OpenCADStudio {
                         return Task::none();
                     }
                     let shift = self.keys.shift_down;
+                    let refusal = self.entity_pick_refusal(i, handle);
                     let result = self.tabs[i].active_cmd.as_mut().map(|c| {
                         // Shift-swap state for TRIM/EXTEND (#336).
                         if let Some(c) = c.modifier_keys_mut() { c.set_shift(shift) }
                         if let Some(c) = c.entity_pick_options_mut() { c.set_entity_pick_direction(entity_pick_direction) }
-                        c.on_entity_pick(handle, entity_pick_point)
+                        refusal.unwrap_or_else(|| c.on_entity_pick(handle, entity_pick_point))
                     });
                     self.record_dimension_entity_points(i, None, handle, block_path);
                     // HATCHEDIT: after pick, inject hatch model data into the command.

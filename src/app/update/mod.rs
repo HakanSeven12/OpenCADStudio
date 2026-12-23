@@ -347,6 +347,9 @@ impl OpenCADStudio {
         if self.active_modal == Some(ChangeElevation) {
             self.change_elevation_cancel();
         }
+        if self.active_modal == Some(SectionVolumes) {
+            self.section_volumes_cancel();
+        }
         if self.active_modal == Some(ShrinkWrap) {
             self.shrink_wrap_closed();
         }
@@ -771,7 +774,17 @@ impl OpenCADStudio {
             return;
         }
         self.plugin_ui.last_plugin_tab_in_front = Some(tab_id);
+        self.end_typing_in_plugin_panels();
         crate::plugin::v4_support::publish_tab_activated(tab_id);
+    }
+
+    /// The user picked other objects or another drawing: a plugin panel that
+    /// shows them now shows their values, not what was typed for the last ones.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn end_typing_in_plugin_panels(&mut self) {
+        for panel in self.plugin_panels.values_mut() {
+            panel.end_typing();
+        }
     }
 
     /// Emit `SelectionChangedV4` to V4 plugins when the active tab's selection
@@ -789,6 +802,7 @@ impl OpenCADStudio {
             return;
         }
         self.plugin_ui.last_plugin_selection = Some(key);
+        self.end_typing_in_plugin_panels();
         let revision = self.bump_selection_revision(tab_id);
         let handles = self.tabs[i].scene.selected_handles_in_order();
         let document = &self.tabs[i].scene.session.document;
@@ -1811,6 +1825,12 @@ impl OpenCADStudio {
             self.otrack.otrack_active = None;
             self.otrack.otrack_cross = None;
             self.otrack.otrack_kind = None;
+        }
+        // The hovered-centre cue belongs to the point prompt that found it:
+        // kept past it, it came back at the next command's first prompt, in
+        // whichever drawing, until the cursor passed near it (#5641).
+        if self.tabs[i].active_cmd.is_none() && self.tabs[i].active_grip.is_none() {
+            self.snapper.centre_cue = None;
         }
         if let Some((started, tab_id, before)) = perf_edit_before {
             if let Some(tab) = self.tabs.iter().find(|tab| tab.id == tab_id) {

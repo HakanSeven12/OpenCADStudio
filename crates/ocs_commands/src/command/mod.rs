@@ -3460,6 +3460,11 @@ pub trait HoverEntity {
 /// How an entity pick takes its object: points, the last object, fills, a surface point, hover highlight and acquire previews.
 /// A command without it answers `None` from [`CadCommand::entity_pick_options`].
 pub trait EntityPickOptions {
+    /// Why the current step cannot use the object `handle` of `document`:
+    /// said at the pick, and the prompt asks again. `None` takes the pick.
+    fn entity_pick_refusal(&self, _document: &document::Document, _handle: Handle) -> Option<String> {
+        None
+    }
     /// Accept typed coordinates while object picking.
     fn entity_pick_accepts_points(&self) -> bool {
         false

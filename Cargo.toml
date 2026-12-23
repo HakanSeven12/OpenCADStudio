@@ -926,4 +926,4 @@ rfd_android = { path = "crates/rfd_android" }
 # back last first (hakanaktt/acadrust#1654); drop once the document pin
 # includes it.
 [patch."https://github.com/hakanaktt/acadrust.git"]
-acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "183c132e303f2d273ceedfc2da13bcdbd179f013" }
+acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "03f3b0c44ced37bba44987087f264b6f00dcc9f1" }

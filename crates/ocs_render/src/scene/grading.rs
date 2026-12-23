@@ -1745,7 +1745,7 @@ pub fn write_real_gradings(document: &mut Document) {
         .filter(|e| matches!(e, EntityType::Insert(_)))
         .filter_map(|e| link_of(e).map(|l| (e.common().handle, l, e.common().layer.clone())))
         .collect();
-    whole_groups(document, &gradings, |document, (insert, link, layer)| {
+    whole_groups(document, &gradings, |g| g.1.group, |document, (insert, link, layer)| {
         let record = distance_record(document, link, layer).ok_or(())?;
         let real = c3d::create::add_grading_to_distance(document, &record).map_err(|_| ())?;
         remove_member(document, *insert);
@@ -1754,18 +1754,18 @@ pub fn write_real_gradings(document: &mut Document) {
     });
 }
 
-/// Runs `each` on every grading in turn, a group's gradings all or none:
-/// when one of a group's gradings fails, the drawing goes back and the
-/// rest run again without that group, so no group is left part records,
+/// Runs `each` on every grading in turn, the gradings of one `unit`
+/// (their group) all or none: when one fails, the drawing goes back and
+/// the rest run again without its unit, so no group is left part records,
 /// part gradings of these tools.
-fn whole_groups(document: &mut Document, gradings: &[(Handle, Link, String)], mut each: impl FnMut(&mut Document, &(Handle, Link, String)) -> Result<(), ()>) {
+fn whole_groups(document: &mut Document, gradings: &[(Handle, Link, String)], unit: impl Fn(&(Handle, Link, String)) -> Handle, mut each: impl FnMut(&mut Document, &(Handle, Link, String)) -> Result<(), ()>) {
     let mut left_out: Vec<Handle> = Vec::new();
     loop {
         let before = document.clone();
-        let failed = gradings.iter().filter(|g| !left_out.contains(&g.1.group)).find(|g| each(document, g).is_err());
+        let failed = gradings.iter().filter(|g| !left_out.contains(&unit(g))).find(|g| each(document, g).is_err());
         let Some(failed) = failed else { return };
         *document = before;
-        left_out.push(failed.1.group);
+        left_out.push(unit(failed));
     }
 }
 
@@ -1774,20 +1774,58 @@ fn whole_groups(document: &mut Document, gradings: &[(Handle, Link, String)], mu
 /// again: the record is taken back and the grading made from its link. A
 /// record that is no longer the one written (the grading was changed
 /// elsewhere) stays the drawing's record, and so do the other records of
-/// its group.
+/// its group. A record made elsewhere in the form these records hold (see
+/// [`made_link`]) is taken the same way, on its own: one that does not
+/// take back stays the drawing's record.
 pub fn adopt_real_gradings(document: &mut Document) {
     let mut records: Vec<(Handle, Link, String)> = document
         .entities()
         .filter_map(|e| record_link_of(e).map(|l| (e.common().handle, l, e.common().layer.clone())))
         .collect();
+    let made: Vec<(Handle, Link, String)> = document
+        .entities()
+        .filter(|e| tie::arch(e).is_some_and(|a| a.dxf_name == "AECC_GRADING") && kept(e, GRADING).is_none())
+        .filter_map(|e| made_link(document, e.common().handle))
+        .collect();
+    let own: Vec<Handle> = made.iter().map(|r| r.0).collect();
+    records.extend(made);
     // Last written first: a record is taken back only while it is the
     // last its site's container gave.
     records.sort_by_key(|r| std::cmp::Reverse(r.0.value()));
-    whole_groups(document, &records, |document, (real, link, layer)| {
+    whole_groups(document, &records, |r| if own.contains(&r.0) { r.0 } else { r.1.group }, |document, (real, link, layer)| {
         let record = distance_record(document, link, layer).ok_or(())?;
         c3d::create::remove_grading_to_distance(document, *real, &record).map_err(|_| ())?;
         create(document, link.clone(), layer).map(|_| ()).map_err(|_| ())
     });
+}
+
+/// The link of a grading record made elsewhere by Grade to Distance from a
+/// feature line, as the drawing keeps it (its criteria, cut style, side,
+/// distance and slope), with its layer; `None` for any other record.
+fn made_link(document: &Document, grading: Handle) -> Option<(Handle, Link, String)> {
+    let g = c3d::create::grade_to_distance_of(document, grading)?;
+    let name = |h: Handle| match document.objects.get(&h) {
+        Some(document::objects::ObjectType::Arch(a)) => a.decode().strings.into_iter().next(),
+        _ => None,
+    };
+    let link = Link {
+        footprint: g.feature_line,
+        group: g.group,
+        criteria: name(g.criteria)?,
+        spec: Spec {
+            target: Target::Distance(g.distance),
+            cut_grade: g.slope,
+            fill_grade: g.slope,
+            grade: g.slope,
+            side: if g.left { Side::Left } else { Side::Right },
+            range: None,
+        },
+        // ponytail: shown as slopes; the criteria's slope format keys are
+        // not read yet.
+        grades: [false; 3],
+        styles: [name(g.style)?, String::new()],
+    };
+    Some((grading, link, g.layer))
 }
 
 /// The group's tessellation spacing and angle (radians), kept with its

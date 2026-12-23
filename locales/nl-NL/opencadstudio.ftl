@@ -1164,6 +1164,7 @@ common =
     .none-title-case = Geen
     .normal = Normaal
     .nothing-found-at-that-point = Niets gevonden op dat moment.
+    .the-edge-is-not-on-the-same-face-as-the-edges-al = The edge is not on the same face as the edges already selected.
     .nothing-to-redo = Niets om over te doen.
     .nothing-to-undo = Niets om ongedaan te maken.
     .ok = OK

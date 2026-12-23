@@ -1165,6 +1165,7 @@ common =
     .none-title-case = 없음
     .normal = 보통
     .nothing-found-at-that-point = 그 시점에서는 아무것도 발견되지 않았습니다.
+    .the-edge-is-not-on-the-same-face-as-the-edges-al = The edge is not on the same face as the edges already selected.
     .nothing-to-redo = 다시 할 일이 없습니다.
     .nothing-to-undo = 실행취소할 작업이 없습니다.
     .ok = OK

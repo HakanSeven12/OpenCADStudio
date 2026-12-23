@@ -1165,6 +1165,7 @@ common =
     .none-title-case = Ei mitään
     .normal = Normaali
     .nothing-found-at-that-point = Siinä vaiheessa ei löytynyt mitään.
+    .the-edge-is-not-on-the-same-face-as-the-edges-al = The edge is not on the same face as the edges already selected.
     .nothing-to-redo = Ei mitään uutta.
     .nothing-to-undo = Ei mitään peruttavaa.
     .ok = OK

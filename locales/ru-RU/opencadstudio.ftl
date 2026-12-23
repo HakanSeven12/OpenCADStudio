@@ -1170,6 +1170,7 @@ common =
     .none-title-case = Нет
     .normal = Обычный слой
     .nothing-found-at-that-point = Ничего не найдено в этот момент.
+    .the-edge-is-not-on-the-same-face-as-the-edges-al = The edge is not on the same face as the edges already selected.
     .nothing-to-redo = Нечего переделывать.
     .nothing-to-undo = Нечего отменять.
     .ok = OK

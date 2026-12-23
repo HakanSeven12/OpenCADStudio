@@ -1143,6 +1143,7 @@ common =
     .none-title-case = 无
     .normal = 常规
     .nothing-found-at-that-point = 那时没有发现
+    .the-edge-is-not-on-the-same-face-as-the-edges-al = The edge is not on the same face as the edges already selected.
     .nothing-to-redo = 没什么好重做。
     .nothing-to-undo = 没有可撤销的操作。
     .ok = 确定

@@ -1162,6 +1162,7 @@ common =
     .none-title-case = Không có
     .normal = Bình thường
     .nothing-found-at-that-point = Không tìm thấy gì tại điểm đó.
+    .the-edge-is-not-on-the-same-face-as-the-edges-al = The edge is not on the same face as the edges already selected.
     .nothing-to-redo = Không có gì để làm lại.
     .nothing-to-undo = Không có gì để hoàn tác.
     .ok = OK

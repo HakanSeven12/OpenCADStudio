@@ -1169,6 +1169,7 @@ common =
     .none-title-case = ບໍ່ມີ
     .normal = ປົກກະຕິ
     .nothing-found-at-that-point = ບໍ່ພົບຫຍັງຢູ່ຈຸດນັ້ນ.
+    .the-edge-is-not-on-the-same-face-as-the-edges-al = The edge is not on the same face as the edges already selected.
     .nothing-to-redo = ບໍ່ມີສິ່ງທີ່ຈະເຮັດຄືນ.
     .nothing-to-undo = ບໍ່ມີສິ່ງທີ່ຈະຍ້ອນກັບ.
     .ok = ຕົກລົງ

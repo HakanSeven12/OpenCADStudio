@@ -5062,6 +5062,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Not stacked" => Some(("styles", "not-stacked")),
         "Notes" => Some(("properties", "notes")),
         "Nothing found at that point." => Some(("common", "nothing-found-at-that-point")),
+        "The edge is not on the same face as the edges already selected." => Some(("common", "the-edge-is-not-on-the-same-face-as-the-edges-al")),
         "Nothing to plot: model space contains no printable geometry." => Some(("file", "nothing-to-plot-model-space-contains-no-printa")),
         "Nothing to redo." => Some(("common", "nothing-to-redo")),
         "Nothing to undo." => Some(("common", "nothing-to-undo")),

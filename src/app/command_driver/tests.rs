@@ -5561,6 +5561,22 @@ mod typed_point_picks_drawn_objects_tests {
     }
 
     #[test]
+    fn chamferedge_takes_two_edges_of_either_face() {
+        // Both edges meet at a corner of the solid; what the two bevels take
+        // away overlaps by a third there.
+        for picks in ["5,0,5 10,5,5", "10,5,5 5,0,5", "5,0,5 0,0,2", "0,0,2 5,0,5", "10,5,5 10,0,2", "10,0,2 10,5,5"] {
+            let line = format!("CHAMFEREDGE D 1 1 {picks} \"\" \"\"");
+            let (volume, said) = volume_after(&["BOX 0,0 10,10 5", &line]);
+            let taken = if picks.contains(",2") { 5.0 * 0.5 + 5.0 } else { 10.0 } - 1.0 / 3.0;
+            assert!((volume - (500.0 - taken)).abs() < 1.0e-6, "{picks}: {volume}: {said}");
+        }
+        // No face has both of these.
+        let (volume, said) = volume_after(&["BOX 0,0 10,10 5", "CHAMFEREDGE D 1 1 5,0,5 5,10,0 \"\" \"\""]);
+        assert!(said.contains("The edge is not on the same face as the edges already selected."), "{said}");
+        assert!((volume - 495.0).abs() < 1.0e-6, "{volume}: {said}");
+    }
+
+    #[test]
     fn a_point_on_a_face_picks_that_face() {
         let (volume, said) = volume_after(&["BOX 0,0 10,10 5", "SOLIDEDIT F E 5,5,5 \"\" 3"]);
         assert!((volume - 800.0).abs() < 1.0e-6, "{volume}: {said}");

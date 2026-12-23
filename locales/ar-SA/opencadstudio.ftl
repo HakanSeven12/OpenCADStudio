@@ -1182,6 +1182,7 @@ common =
     .none-title-case = لا شيء
     .normal = عادي
     .nothing-found-at-that-point = لم يُعثر على شيء عند تلك النقطة.
+    .the-edge-is-not-on-the-same-face-as-the-edges-al = The edge is not on the same face as the edges already selected.
     .nothing-to-redo = لا شيء لإعادة تنفيذه.
     .nothing-to-undo = لا شيء للتراجع عنه.
     .ok = موافق

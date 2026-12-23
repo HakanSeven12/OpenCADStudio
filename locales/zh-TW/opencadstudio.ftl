@@ -1165,6 +1165,7 @@ common =
     .none-title-case = 無
     .normal = 一般
     .nothing-found-at-that-point = 該點處未找到任何物件
+    .the-edge-is-not-on-the-same-face-as-the-edges-al = The edge is not on the same face as the edges already selected.
     .nothing-to-redo = 沒有可重做的動作。
     .nothing-to-undo = 沒有可復原的動作。
     .ok = 確定

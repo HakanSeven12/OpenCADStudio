@@ -1165,6 +1165,7 @@ common =
     .none-title-case = Няма
     .normal = Нормално
     .nothing-found-at-that-point = Нищо не е намерено на тази точка.
+    .the-edge-is-not-on-the-same-face-as-the-edges-al = The edge is not on the same face as the edges already selected.
     .nothing-to-redo = Няма какво да се повтори.
     .nothing-to-undo = Няма какво да се отмени.
     .ok = ОК

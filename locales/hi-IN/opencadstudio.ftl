@@ -1150,6 +1150,7 @@ common =
     .none-title-case = कोई नहीं
     .normal = सामान्य
     .nothing-found-at-that-point = उस समय कुछ नहीं मिला।
+    .the-edge-is-not-on-the-same-face-as-the-edges-al = The edge is not on the same face as the edges already selected.
     .nothing-to-redo = कुछ भी नहीं है।
     .nothing-to-undo = पूर्ववत करने के लिए कुछ नहीं है।
     .ok = OK

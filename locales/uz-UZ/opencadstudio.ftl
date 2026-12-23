@@ -1162,6 +1162,7 @@ common =
     .none-title-case = Yöq
     .normal = Oddiy
     .nothing-found-at-that-point = Uşbu nuqtada heç narsa topilmadi.
+    .the-edge-is-not-on-the-same-face-as-the-edges-al = The edge is not on the same face as the edges already selected.
     .nothing-to-redo = Qaytaradigan amal yöq.
     .nothing-to-undo = Bekor qiladigan amal yöq.
     .ok = OK

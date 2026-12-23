@@ -635,14 +635,17 @@ impl OpenCADStudio {
             let height = crate::entities::common::format_length(edited.height);
             font_label = format!("{font_label} · {mode} {height}");
         }
+        // A style turned over one way mirrors its letters, slant and all;
+        // both ways only turn them round (`single_line::LineSpec::place`).
+        let side = if resolved.is_backward == resolved.is_upside_down {
+            1.0
+        } else {
+            -1.0
+        };
         crate::ui::style::textstyle::Preview {
             font: resolved.font_name,
-            width_factor: if resolved.is_backward {
-                -resolved.width_factor
-            } else {
-                resolved.width_factor
-            },
-            oblique: resolved.oblique_angle,
+            width_factor: resolved.width_factor * side,
+            oblique: resolved.oblique_angle * side,
             upside_down: resolved.is_upside_down,
             vertical: resolved.is_vertical && !ttf,
             text: if self.text_style_manager.textstyle_sample.trim().is_empty() {

@@ -1,10 +1,9 @@
 //! JUSTIFYTEXT, SCALETEXT and TEXTALIGN: text moved, rescaled or lined up
 //! without the glyphs jumping.
 //!
-//! Each works on the box a TEXT or MTEXT occupies ([`TextFrame`]): a TEXT
-//! runs along its baseline for its pen advance, from the font's descender
-//! below the baseline up to its height; an MTEXT spans its widest line and
-//! hangs from the first line's cap height to the last baseline.
+//! Each works on the box a TEXT or MTEXT occupies ([`TextFrame`]): a TEXT has
+//! the points its justifications place it by; an MTEXT spans its widest line,
+//! from the top of its first one to the lowest point of the last.
 
 use std::sync::Mutex;
 
@@ -16,7 +15,7 @@ use document::{Document, EntityType, Handle};
 use glam::DVec3;
 
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
-use crate::entities::text_support::{descent_ratio, resolve_dxf_special_chars, text_local_bounds};
+use crate::entities::single_line::PlacedLine;
 
 // ── Justification codes ────────────────────────────────────────────────────
 
@@ -237,110 +236,69 @@ pub fn is_text(entity: &EntityType) -> bool {
 
 // ── The box a text occupies ────────────────────────────────────────────────
 
-/// A TEXT or MTEXT box in its own frame: x along the baseline, y up.
-pub struct TextFrame {
-    origin: [f64; 2],
-    rotation: f64,
-    left: f64,
-    right: f64,
-    bottom: f64,
-    top: f64,
-    /// The y Left / Center / Right sit on: the baseline of a TEXT, the bottom
-    /// of an MTEXT.
-    base: f64,
-    /// The y ML / MC / MR sit on: half the height of a TEXT (measured: "Alpha"
-    /// at 2.5 centres 1.25 above its baseline), the middle of an MTEXT.
-    mid: f64,
-    /// The centre of the strokes (Middle).
-    ink: f64,
+/// The box of a TEXT or an MTEXT.
+pub enum TextFrame {
+    /// A TEXT: the points its justifications go by.
+    Line(PlacedLine),
+    /// An MTEXT, in its own frame: x along the baseline, y up.
+    Block {
+        origin: [f64; 2],
+        rotation: f64,
+        left: f64,
+        right: f64,
+        bottom: f64,
+        top: f64,
+    },
 }
 
 impl TextFrame {
     pub fn of(entity: &EntityType, doc: &Document) -> Option<Self> {
         match entity {
-            EntityType::Text(t) => {
-                let p = crate::entities::text::text_run_placement_at_scale(t, doc, 1.0);
-                let height = p.height as f64;
-                let b = text_local_bounds(
-                    &p.font,
-                    &resolve_dxf_special_chars(&t.value),
-                    p.height,
-                    p.width_factor,
-                    p.oblique_angle,
-                );
-                let advance =
-                    b.as_ref().map_or(0.0, |b| b.advance as f64) * (p.width_factor as f64).signum();
-                let ink = b
-                    .as_ref()
-                    .map_or(height * 0.5, |b| (b.ink_min[1] + b.ink_max[1]) as f64 * 0.5);
-                Some(Self {
-                    origin: p.origin,
-                    rotation: p.rotation as f64,
-                    left: 0.0,
-                    right: advance,
-                    bottom: -height * descent_ratio(&p.font) as f64,
-                    top: height,
-                    base: 0.0,
-                    mid: height * 0.5,
-                    ink,
-                })
-            }
+            EntityType::Text(t) => Some(Self::Line(
+                crate::entities::text::text_run_placement_at_scale(t, doc, 1.0),
+            )),
             EntityType::MText(m) => {
-                let layout = crate::entities::mtext::layout_of(m, doc, false);
-                let width = layout.line_widths.iter().fold(0.0_f32, |a, w| a.max(*w)) as f64;
-                let lines = layout.line_count.max(1);
-                let block = m.height + (lines - 1) as f64 * layout.line_height as f64;
-                let attachment = Justify::of_attachment(m.attachment_point);
-                let left = -attachment.column() * width;
-                let top = match attachment.row() {
-                    Row::Mid => block / 2.0,
-                    Row::Bottom => block,
-                    _ => 0.0,
-                };
-                let bottom = top - block;
-                Some(Self {
+                let [left, bottom, right, top] =
+                    crate::entities::mtext::layout_of(m, doc, false).block.map(f64::from);
+                Some(Self::Block {
                     origin: [m.insertion_point.x, m.insertion_point.y],
                     rotation: m.rotation,
                     left,
-                    right: left + width,
+                    right,
                     bottom,
                     top,
-                    base: bottom,
-                    mid: (top + bottom) / 2.0,
-                    ink: (top + bottom) / 2.0,
                 })
             }
             _ => None,
         }
     }
 
-    fn local(&self, j: Justify) -> [f64; 2] {
-        let x = self.left + (self.right - self.left) * j.column();
-        let y = match j.row() {
-            Row::Baseline => self.base,
-            Row::Top => self.top,
-            Row::Mid => self.mid,
-            Row::Bottom => self.bottom,
-            Row::Ink => self.ink,
-        };
-        [x, y]
-    }
-
-    fn world(&self, [x, y]: [f64; 2]) -> [f64; 2] {
-        let (s, c) = self.rotation.sin_cos();
-        [
-            self.origin[0] + x * c - y * s,
-            self.origin[1] + x * s + y * c,
-        ]
-    }
-
-    /// The point justification `j` puts on this box, in the drawing.
+    /// The point justification `j` puts on this box, in the drawing. Align and
+    /// Fit go by the far end of a TEXT's baseline.
     pub fn anchor(&self, j: Justify) -> [f64; 2] {
-        self.world(self.local(j))
-    }
-
-    fn width(&self) -> f64 {
-        (self.right - self.left).abs()
+        match *self {
+            Self::Line(ref line) => {
+                let (horizontal, vertical) = j.to_text();
+                line.anchor([horizontal as i16, vertical as i16])
+            }
+            Self::Block {
+                origin,
+                rotation,
+                left,
+                right,
+                bottom,
+                top,
+            } => {
+                let x = left + (right - left) * j.column();
+                let y = match j.row() {
+                    Row::Baseline | Row::Bottom => bottom,
+                    Row::Mid | Row::Ink => (top + bottom) / 2.0,
+                    Row::Top => top,
+                };
+                let (s, c) = rotation.sin_cos();
+                [origin[0] + x * c - y * s, origin[1] + x * s + y * c]
+            }
+        }
     }
 }
 
@@ -398,13 +356,8 @@ pub fn justified(entity: &EntityType, doc: &Document, j: Justify) -> Option<Enti
             let (h, v) = j.to_text();
             t.horizontal_alignment = h;
             t.vertical_alignment = v;
-            t.insertion_point = v3(frame.world([0.0, 0.0]), z);
-            t.alignment_point = match j {
-                Justify::Left => None,
-                // The baseline from its start to its end.
-                Justify::Align | Justify::Fit => Some(v3(frame.world([frame.right, 0.0]), z)),
-                _ => Some(v3(frame.anchor(j), z)),
-            };
+            t.insertion_point = v3(frame.anchor(Justify::Left), z);
+            t.alignment_point = (j != Justify::Left).then(|| v3(frame.anchor(j), z));
         }
         EntityType::MText(m) => {
             let attachment = j.attachment();
@@ -429,8 +382,11 @@ pub fn scaled(
     factor: f64,
 ) -> Option<EntityType> {
     let frame = TextFrame::of(entity, doc)?;
-    let j = base.or_else(|| current_justification(entity))?;
-    let a = frame.anchor(j);
+    let a = frame.anchor(match base.or_else(|| current_justification(entity))? {
+        // Between two points: about the first.
+        Justify::Align | Justify::Fit => Justify::Left,
+        j => j,
+    });
     let about = |p: Vector3| {
         Vector3::new(
             a[0] + (p.x - a[0]) * factor,
@@ -449,6 +405,7 @@ pub fn scaled(
             m.height *= factor;
             m.rectangle_width *= factor;
             m.rectangle_height = m.rectangle_height.map(|h| h * factor);
+            crate::entities::mtext_columns::scale_columns(&mut m.column_data, factor);
             m.insertion_point = about(m.insertion_point);
         }
         _ => return None,
@@ -1444,7 +1401,16 @@ pub fn align_positions(
 /// The box size TEXTALIGN spaces by: a TEXT counts from its baseline up
 /// (measured: 2 high text 4 apart steps by 6).
 pub fn frame_size(frame: &TextFrame) -> (f64, f64) {
-    (frame.width(), frame.top - frame.base)
+    match *frame {
+        TextFrame::Line(ref line) => (line.line.advance as f64, line.height as f64),
+        TextFrame::Block {
+            left,
+            right,
+            bottom,
+            top,
+            ..
+        } => (right - left, top - bottom),
+    }
 }
 
 inventory::submit!(crate::command::CommandRegistration {
@@ -1454,3 +1420,43 @@ inventory::submit!(crate::command::CommandRegistration {
 #[cfg(test)]
 #[path = "text_edit_prompt_units_tests.rs"]
 mod text_edit_prompt_units_tests;
+
+#[cfg(test)]
+mod paragraph_tests {
+    use super::*;
+    use document::entities::{AttachmentPoint, MText};
+
+    /// Its lines hang below the baseline, stand higher than the others or part
+    /// into columns: whatever its attachment, they stay where they are.
+    #[test]
+    fn a_paragraph_keeps_its_place_when_it_is_justified() {
+        let document = Document::new();
+        let at = |entity: &EntityType| -> Vec<[f64; 2]> {
+            let EntityType::MText(m) = entity else {
+                unreachable!()
+            };
+            let layout = crate::entities::mtext::layout_of(m, &document, false);
+            assert!(layout.strokes.iter().all(|stroke| !stroke.strokes.is_empty()));
+            layout.strokes.iter().map(|stroke| stroke.origin).collect()
+        };
+        for value in ["AB\\Pgj", "{\\H3x;A}\\PB\\Pg", "A\\NB"] {
+            let mut m = MText::with_value(value, Vector3::new(5.0, 7.0, 0.0));
+            m.height = 2.0;
+            m.attachment_point = AttachmentPoint::TopLeft;
+            m.column_data.column_type = 2;
+            m.column_data.width = 30.0;
+            m.column_data.gutter = 4.0;
+            m.column_data.column_count = 2;
+            let text = EntityType::MText(Box::new(m));
+            let before = at(&text);
+            for j in [Justify::ML, Justify::BL, Justify::TL] {
+                let after = at(&justified(&text, &document, j).unwrap());
+                assert!(before.len() > 1 && before.len() == after.len());
+                for (a, b) in before.iter().zip(after) {
+                    let off = (a[0] - b[0]).hypot(a[1] - b[1]);
+                    assert!(off < 1e-4, "{value} {j:?}: {a:?} went to {b:?}");
+                }
+            }
+        }
+    }
+}

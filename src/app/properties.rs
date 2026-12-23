@@ -5462,7 +5462,7 @@ pub fn aggregate_selection(
 
 /// Entity builders that read document-seeded per-thread state with no
 /// transplantable getter: the text-style height/font caches
-/// (`entities::common::FIXED_TEXT_HEIGHTS` / `STYLE_FONTS`, written by
+/// (`entities::common::FIXED_TEXT_HEIGHTS` / `STYLES`, written by
 /// `set_fixed_text_heights(&document)` — setter-only from here) and, for
 /// tables, the table-cell stepper (`entities::table`, getter private to that
 /// module). Selections containing any of these aggregate on the calling

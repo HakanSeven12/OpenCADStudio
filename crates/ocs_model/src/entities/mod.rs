@@ -84,6 +84,7 @@ pub mod ray;
 pub mod revcloud;
 pub mod reverse;
 pub mod shape;
+pub mod single_line;
 pub mod solid;
 pub mod solid3d;
 pub mod spline;

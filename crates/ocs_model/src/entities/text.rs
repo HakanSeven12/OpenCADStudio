@@ -4,15 +4,13 @@ use crate::entities::common::{
     edit_angle_prop as edit_angle, edit_factor_prop as edit_factor, num_prop as num_row,
     parse_prop, ro_prop as ro, square_grip, PropKind,
 };
-use crate::entities::text_support::{
-    resolve_dxf_special_chars, resolve_text_style, text_local_bounds,
-};
+use crate::entities::single_line::{LineSpec, PlacedLine};
+use crate::entities::text_support::resolve_text_style;
 use crate::entities::traits::{Grippable, PropertyEditable, RenderConvertible, Transformable};
 use crate::entities::transform::EntityTransform;
-use crate::display::render_entity::{GlyphRun, RenderEntity, RenderObject, TextStroke};
+use crate::display::render_entity::{RenderEntity, RenderObject};
 use crate::entities::object::{GripApply, GripDef, PropSection, PropValue, Property};
 use crate::display::wire_model::SnapHint;
-use crate::text::lff;
 use crate::t;
 
 /// Combined single-line-text justification (horizontal × vertical) shown as one
@@ -84,262 +82,54 @@ fn displayed_rotation(t: &Text) -> f64 {
     two_point_span(t).map_or(t.rotation, |(_, angle)| angle)
 }
 
-/// Resolved placement of a TEXT run: the baseline-anchored run origin (WCS xy)
-/// plus every parameter needed to lay the glyphs out. Shared by `to_render` (the
-/// stroke path) and the SDF-quad text collector so both place text identically.
-pub struct TextPlacement {
-    /// Run-local origin (glyph space `[0,0]` maps here), WCS xy, kept f64.
-    pub origin: [f64; 2],
-    pub height: f32,
-    pub rotation: f32,
-    pub width_factor: f32,
-    pub oblique_angle: f32,
-    pub font: String,
-    /// Raw entity value (as passed to the tessellator).
-    pub value: String,
-    /// Full WCS insertion point, for the Insertion snap.
-    pub wcs_insertion: [f64; 3],
-}
-
-/// Parse a TEXT value's `%%` control codes through document's `parse_plain_text`
-/// (the same parser MTEXT uses), then re-encode into the stroke tessellator's
-/// inline grammar: specials arrive resolved to Unicode, and `%%u`/`%%o`
-/// underline/overline become `\L…\l` / `\O…\o` decoration markers. This keeps
-/// TEXT parsing in document rather than OCS's own tokenizer.
-pub fn acad_text_encode(value: &str) -> String {
-    use document::entities::mtext_format::parse_plain_text;
-    let doc = parse_plain_text(value);
-    let mut out = String::new();
-    for para in &doc.paragraphs {
-        for span in &para.spans {
-            let (u, o) = (span.properties.underline(), span.properties.overline());
-            if u {
-                out.push_str("\\L");
-            }
-            if o {
-                out.push_str("\\O");
-            }
-            out.push_str(&span.text);
-            if o {
-                out.push_str("\\o");
-            }
-            if u {
-                out.push_str("\\l");
-            }
-        }
-    }
-    out
-}
-
 pub fn to_render_at_scale(
     t: &Text,
     document: &document::Document,
     annotation_scale: f32,
 ) -> RenderEntity {
-    let p = text_run_placement_at_scale(t, document, annotation_scale);
-    let snap_pt = glam::DVec3::new(p.wcs_insertion[0], p.wcs_insertion[1], p.wcs_insertion[2]);
-    // Parse `%%` codes via document, re-encoded for the stroke tessellator.
-    let value = acad_text_encode(&p.value);
-    // Strokes are in glyph-local space (origin = [0,0]).
-    let (strokes, fill_tris) = lff::tessellate_text_ex(
-        [0.0, 0.0],
-        p.height,
-        p.rotation,
-        p.width_factor,
-        p.oblique_angle,
-        &p.font,
-        &value,
+    let placed = text_run_placement_at_scale(t, document, annotation_scale);
+    let at = t.insertion_point;
+    let (x, y, z) = crate::entities::transform::ocs_point_to_wcs(
+        (at.x, at.y, at.z),
+        (t.normal.x, t.normal.y, t.normal.z),
     );
     RenderEntity {
         pick_tris: Vec::new(),
-        object: RenderObject::Text(vec![TextStroke {
-            strokes,
-            origin: p.origin,
-            color: None,
-            by_layer: false,
-            fill_tris,
-            // Text out of the XY plane lies in its own object coordinate plane.
-            plane: crate::display::render_entity::ocs_text_plane(
-                t.normal,
-                p.origin,
-                t.insertion_point.z,
-            ),
-            run: Some(GlyphRun {
-                text: value,
-                font: p.font.clone(),
-                height: p.height,
-                rotation: p.rotation,
-                width_factor: p.width_factor,
-                oblique: p.oblique_angle,
-                tracking: 1.0,
-                bold: false,
-                aci: None,
-            }),
-        }]),
-        snap_pts: vec![(snap_pt, SnapHint::Insertion)],
+        object: RenderObject::Text(placed.strokes(t.normal, at.z)),
+        snap_pts: vec![(glam::DVec3::new(x, y, z), SnapHint::Insertion)],
         tangent_geoms: vec![],
         key_vertices: vec![],
         fill_tris: vec![],
     }
 }
 
-/// Compute a TEXT entity's run placement (origin + layout params). Extracted
-/// from `to_render` verbatim so the stroke and SDF-quad paths agree exactly.
+/// What a TEXT says of its line.
+pub fn text_line(t: &Text) -> LineSpec<'_> {
+    LineSpec {
+        value: &t.value,
+        insertion: t.insertion_point,
+        alignment: t.alignment_point.unwrap_or(t.insertion_point),
+        height: t.height,
+        rotation: t.rotation,
+        width_factor: t.width_factor,
+        oblique: t.oblique_angle,
+        flags: t.generation_flags,
+        justification: [t.horizontal_alignment as i16, t.vertical_alignment as i16],
+    }
+}
+
+/// Lays a TEXT out where its justification puts it.
 pub fn text_run_placement_at_scale(
     t: &Text,
     document: &document::Document,
     annotation_scale: f32,
-) -> TextPlacement {
-    let annotation_scale = if annotation_scale.is_finite() && annotation_scale > 1.0e-9 {
+) -> PlacedLine {
+    let scale = if annotation_scale.is_finite() && annotation_scale > 1.0e-9 {
         annotation_scale
     } else {
         1.0
     };
-    let normal = (t.normal.x, t.normal.y, t.normal.z);
-    let (wsx, wsy, wsz) = crate::entities::transform::ocs_point_to_wcs(
-        (
-            t.insertion_point.x,
-            t.insertion_point.y,
-            t.insertion_point.z,
-        ),
-        normal,
-    );
-    let resolved_style = resolve_text_style(&t.style, document);
-    let font_name = resolved_style.font_name;
-    // The entity stores the final width factor and oblique angle copied from
-    // its style at creation. Only fall back to the style when an omitted field
-    // was read as zero.
-    let base_wf = if t.width_factor.abs() > 1e-9 {
-        (t.width_factor as f32).clamp(0.01, 100.0)
-    } else {
-        resolved_style.width_factor.max(0.01)
-    };
-    // Backward mirrors text left-right (negative width factor); upside-down
-    // rotates 180° about the anchor. The effective state is the TextStyle flag
-    // XOR the entity's own generation flags (DXF group 71: bit 2 = backward,
-    // bit 4 = upside-down). A MIRROR toggles the entity bit for a true glyph
-    // mirror, and XOR keeps a double mirror an involution.
-    let eff_backward = resolved_style.is_backward ^ (t.generation_flags & 0x2 != 0);
-    let eff_upside = resolved_style.is_upside_down ^ (t.generation_flags & 0x4 != 0);
-    let mut width_factor = if eff_backward { -base_wf } else { base_wf };
-    // An oblique angle of 0 is the text's own (an upright text of a slanted
-    // style stays upright); only the width factor, never 0, falls back.
-    let oblique_angle = t.oblique_angle as f32;
-    let value_for_bounds = resolve_dxf_special_chars(&t.value);
-    let mut height = t.height.max(1.0e-9) as f32;
-    let mut base_rotation = t.rotation as f32;
-
-    // Aligned and Fit are true two-point modes. Both derive their baseline
-    // direction from the endpoints. Aligned scales height uniformly; Fit keeps
-    // the height and changes only the horizontal factor.
-    if let Some((span, angle)) = two_point_span(t) {
-        base_rotation = angle as f32;
-        if let Some(base_bounds) = text_local_bounds(
-            &font_name,
-            &value_for_bounds,
-            height,
-            width_factor,
-            oblique_angle,
-        ) {
-            if base_bounds.advance > 1.0e-6 {
-                let scale = (span as f32 / annotation_scale / base_bounds.advance).max(1.0e-6);
-                if matches!(t.horizontal_alignment, HA::Aligned) {
-                    height *= scale;
-                } else {
-                    width_factor *= scale;
-                }
-            }
-        }
-    }
-    let rotation = if eff_upside {
-        base_rotation + std::f32::consts::PI
-    } else {
-        base_rotation
-    };
-    // Anchor stays f64: large coordinates (UTM etc.) lose ~0.5 units of
-    // precision when cast to f32, which snaps text baselines onto a coarse
-    // grid and makes adjacent rows collide. Only the small local offsets
-    // below are computed in f32.
-    let anchor: [f64; 2] = match (
-        &t.horizontal_alignment,
-        &t.vertical_alignment,
-        &t.alignment_point,
-    ) {
-        (HA::Aligned | HA::Fit, _, _) => [t.insertion_point.x, t.insertion_point.y],
-        (HA::Middle, _, Some(a)) => [a.x, a.y],
-        (HA::Center | HA::Right, _, Some(a)) => [a.x, a.y],
-        (_, VA::Bottom | VA::Middle | VA::Top, Some(a)) => [a.x, a.y],
-        _ => [t.insertion_point.x, t.insertion_point.y],
-    };
-    let bounds = text_local_bounds(
-        &font_name,
-        &value_for_bounds,
-        height,
-        width_factor,
-        oblique_angle,
-    );
-    let (anchor_local_x, anchor_local_y) = bounds.map_or((0.0, 0.0), |b| {
-        justification_offset(
-            t.horizontal_alignment,
-            t.vertical_alignment,
-            &b,
-            height,
-            width_factor,
-            &font_name,
-        )
-    });
-    let (cos_r, sin_r) = (rotation.cos() as f64, rotation.sin() as f64);
-    // Keep origin as f64 — large coordinates (UTM etc.) must not be cast to
-    // f32 here; world_offset subtraction happens later in tessellate.rs.
-    let anchor_f64 = anchor;
-    let origin: [f64; 2] = [
-        anchor_f64[0] - (anchor_local_x as f64 * cos_r - anchor_local_y as f64 * sin_r),
-        anchor_f64[1] - (anchor_local_x as f64 * sin_r + anchor_local_y as f64 * cos_r),
-    ];
-    TextPlacement {
-        origin,
-        height,
-        rotation,
-        width_factor,
-        oblique_angle,
-        font: font_name,
-        value: t.value.clone(),
-        wcs_insertion: [wsx, wsy, wsz],
-    }
-}
-
-/// Where justification (`h`, `v`) puts the alignment point, measured from
-/// the start of the baseline in the text's own frame.
-///
-/// Horizontally the pen advance box [0, advance] counts, so leading and
-/// trailing spaces keep their width; it is signed by the width factor, since
-/// backward text grows in −x. Vertically the font decides, not the
-/// characters: top is the text height, middle half of it and bottom the
-/// font's descender depth below the baseline. Only Middle (72 = 4) centres
-/// on the inked strokes (measured: "Alpha" in txt at 3 sits 1 below its
-/// point, "BETA" 1.5, "xyz" 0.5).
-pub fn justification_offset(
-    h: HA,
-    v: VA,
-    b: &crate::entities::text_support::TextLocalBounds,
-    height: f32,
-    width_factor: f32,
-    font_name: &str,
-) -> (f32, f32) {
-    let sign = width_factor.signum();
-    let ax = match h {
-        HA::Left | HA::Aligned | HA::Fit => 0.0,
-        HA::Center | HA::Middle => b.advance * 0.5 * sign,
-        HA::Right => b.advance * sign,
-    };
-    let ay = match v {
-        _ if matches!(h, HA::Middle) => (b.ink_min[1] + b.ink_max[1]) * 0.5,
-        VA::Baseline => 0.0,
-        VA::Bottom => -height * crate::entities::text_support::descent_ratio(font_name),
-        VA::Middle => height * 0.5,
-        VA::Top => height,
-    };
-    (ax, ay)
+    text_line(t).place(&resolve_text_style(&t.style, document), scale)
 }
 
 fn grips(t: &Text) -> Vec<GripDef> {

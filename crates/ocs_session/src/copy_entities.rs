@@ -2,155 +2,163 @@
 //! dictionaries, a copied dimension's own `*D` block and right-reading text
 //! after a mirror. The scene adds its drawn models on top.
 
+use std::f64::consts::{PI, TAU};
+
+use document::types::Vector3;
 use document::{EntityType, Handle};
-use document::entities::{Block, BlockEnd};
+use document::entities::{Block, BlockEnd, MText};
 use crate::copy_fixups::remap_copied_reactors;
-use crate::entities::transform::EntityTransform;
+use crate::entities::attribute::{attribute_line, definition_line};
+use crate::entities::single_line::{turned_over, LineSpec};
+use crate::entities::text::text_line;
+use crate::entities::transform::{turns_back, EntityTransform};
 use crate::Session;
 
-/// What a mirror needs to keep a text-like entity right-reading when MIRRTEXT
-/// (`header.mirror_text`) is off: its stored angles and the size of its box
-/// along and across the baseline.
+/// What a mirror needs to keep a text-like entity readable when MIRRTEXT
+/// (`header.mirror_text`) is off: the angles it is stored with and, for a line
+/// of text, how it lies.
 pub struct TextOrient {
     rotation: f64,
     oblique: f64,
-    width: f64,
-    height: f64,
+    line: Option<LineInk>,
 }
 
-/// The pen advance of one line of text in `style`.
-pub fn single_line_width(
-    document: &document::Document,
-    value: &str,
-    style: &str,
-    height: f64,
-    width_factor: f64,
-) -> f64 {
-    let font = crate::entities::text_support::resolve_text_style(style, document);
-    let width_factor = if width_factor.abs() > 1e-9 {
-        width_factor.abs()
-    } else {
-        font.width_factor.abs() as f64
-    };
-    let text = crate::entities::text_support::resolve_dxf_special_chars(value);
-    crate::entities::text_support::text_local_bounds(
-        &font.font_name,
-        &text,
-        height as f32,
-        width_factor as f32,
-        0.0,
-    )
-    .map(|bounds| bounds.advance as f64)
-    .unwrap_or_else(|| height * width_factor * text.chars().count() as f64 * 0.6)
+/// A line of text seen from its pen's start, along its baseline and up from it.
+struct LineInk {
+    /// The angle it reads at.
+    direction: f64,
+    /// Left end and right end of its ink added up, and bottom and top.
+    ends: [f64; 2],
+    /// The point its justification (groups 72 and 73) goes by.
+    anchor: [f64; 2],
+    justification: [i16; 2],
 }
 
-/// Snapshot the orientation of a text, attribute or mtext, or `None` for any
-/// other kind. Shapes are not text: MIRRTEXT leaves them mirrored.
+impl LineInk {
+    fn of(line: LineSpec, style: &str, document: &document::Document) -> Self {
+        let style = crate::entities::text_support::resolve_text_style(style, document);
+        let placed = line.place(&style, 1.0).line;
+        // A backward text runs the other way from its start, and one that is
+        // upside down hangs from it.
+        let (backward, upside_down) = turned_over(&style, line.flags);
+        let seen = |[x, y]: [f32; 2]| {
+            let side = |turned: bool, v: f32| f64::from(if turned { -v } else { v });
+            [side(backward, x), side(upside_down, y)]
+        };
+        let [left, bottom, right, top] = placed.ink;
+        Self {
+            direction: line.direction(&style),
+            ends: seen([left + right, bottom + top]),
+            anchor: seen(placed.anchor(line.justification)),
+            justification: line.justification,
+        }
+    }
+}
+
+/// Snapshot the orientation of a text, attribute, mtext or leader with a text,
+/// or `None` for any other kind. Shapes are not text: MIRRTEXT leaves them
+/// mirrored.
 pub fn capture_text_orient(e: &EntityType, document: &document::Document) -> Option<TextOrient> {
-    match e {
-        EntityType::Text(t) => Some(TextOrient {
-            rotation: t.rotation,
-            oblique: t.oblique_angle,
-            width: single_line_width(document, &t.value, &t.style, t.height, t.width_factor),
-            height: t.height,
-        }),
-        EntityType::AttributeDefinition(a) => Some(TextOrient {
-            rotation: a.rotation,
-            oblique: a.oblique_angle,
-            width: single_line_width(
-                document,
-                &a.default_value,
-                &a.text_style,
-                a.height,
-                a.width_factor,
-            ),
-            height: a.height,
-        }),
-        EntityType::AttributeEntity(a) => Some(TextOrient {
-            rotation: a.rotation,
-            oblique: a.oblique_angle,
-            width: single_line_width(document, &a.value, &a.text_style, a.height, a.width_factor),
-            height: a.height,
-        }),
-        EntityType::MText(m) => Some(TextOrient {
-            rotation: m.rotation,
-            oblique: 0.0,
-            width: 0.0,
-            height: 0.0,
-        }),
-        _ => None,
-    }
+    let ink = |line, style: &str| Some(LineInk::of(line, style, document));
+    let (rotation, oblique, line) = match e {
+        EntityType::Text(t) => (t.rotation, t.oblique_angle, ink(text_line(t), &t.style)),
+        // A definition shows its tag.
+        EntityType::AttributeDefinition(a) => {
+            (a.rotation, a.oblique_angle, ink(definition_line(a), &a.text_style))
+        }
+        EntityType::AttributeEntity(a) => {
+            let line = a.embedded_mtext.is_none().then(|| ink(attribute_line(a), &a.text_style));
+            (a.rotation, a.oblique_angle, line.flatten())
+        }
+        EntityType::MText(m) => (m.rotation, 0.0, None),
+        EntityType::Leader(l) if !l.annotation_handle.is_null() => {
+            let along = l.horizontal_direction;
+            (along.y.atan2(along.x), 0.0, None)
+        }
+        _ => return None,
+    };
+    Some(TextOrient { rotation, oblique, line })
 }
 
-/// Whether text running at `angle` reads the right way up: from -90°
-/// (exclusive) to 90° (inclusive).
-pub fn reads_upright(angle: f64) -> bool {
-    let (sin, cos) = angle.sin_cos();
-    cos > 1e-9 || (cos.abs() <= 1e-9 && sin > 0.0)
-}
-
-/// Fractions of the text box a justification sits at, along (`u`) and across
-/// (`v`) the baseline. Bottom is taken as the baseline.
-pub fn justification_fractions(horizontal: i16, vertical: i16) -> (f64, f64) {
-    // Group 72 / 73 values: Left 0, Center 1, Right 2, Aligned 3, Middle 4,
-    // Fit 5; Baseline 0, Bottom 1, Middle 2, Top 3.
-    match horizontal {
-        4 => (0.5, 0.5),
-        _ => (
-            match horizontal {
-                1 => 0.5,
-                2 | 3 | 5 => 1.0,
-                _ => 0.0,
-            },
-            match vertical {
-                2 => 0.5,
-                3 => 1.0,
-                _ => 0.0,
-            },
-        ),
-    }
-}
-
-/// Make a mirrored single-line text right-reading in the box the mirror left
-/// it: `rotation` is the reflected baseline, `insertion` / `alignment` the
-/// reflected points. The text turns half a turn against the reflected baseline
-/// when that reads upright (the start moves to the far end), else keeps the
-/// reflected baseline and moves across it to the other side of its box.
-pub fn readable_single_line(
+/// Make a mirrored line of text readable in the box the mirror left its ink in:
+/// `rotation` is the reflected angle, `insertion` / `alignment` the reflected
+/// points. The text turns half a turn against the reflected baseline, its ends
+/// changing places, or keeps it and moves across it to the other side.
+fn readable_line(
     rotation: &mut f64,
-    insertion: &mut document::types::Vector3,
-    alignment: &mut document::types::Vector3,
-    (horizontal, vertical): (i16, i16),
-    o: &TextOrient,
+    insertion: &mut Vector3,
+    alignment: &mut Vector3,
+    was: &TextOrient,
 ) {
-    let (u, v) = justification_fractions(horizontal, vertical);
-    let aligned = matches!(horizontal, 3 | 5);
-    let width = if aligned {
-        (alignment.x - insertion.x).hypot(alignment.y - insertion.y)
+    let Some(line) = &was.line else {
+        return;
+    };
+    let reflected = *rotation + was.rotation - line.direction;
+    let turns = turns_back(reflected, line.direction);
+    *rotation = if turns { (reflected + PI).rem_euclid(TAU) } else { reflected };
+    let [horizontal, vertical] = line.justification;
+    let two_points = matches!(horizontal, 3 | 5);
+    if two_points && turns {
+        std::mem::swap(insertion, alignment);
+        return;
+    }
+    let [x, y] = line.anchor;
+    // How far the point it hangs from moves along the text and up from it
+    // (measured, also that Right goes by its pen's start).
+    let step = match (horizontal, turns) {
+        (4, _) => [0.0, 0.0],
+        (2, true) if vertical == 0 => [x, 0.0],
+        (_, true) => [2.0 * x - line.ends[0], 0.0],
+        (_, false) => [0.0, 2.0 * y - line.ends[1]],
+    };
+    let (sin, cos) = rotation.sin_cos();
+    let moved = |p: Vector3, [along, up]: [f64; 2]| {
+        Vector3::new(p.x + along * cos - up * sin, p.y + along * sin + up * cos, p.z)
+    };
+    if line.justification == [0, 0] {
+        *insertion = moved(*insertion, step);
+        return;
+    }
+    *alignment = moved(*alignment, step);
+    *insertion = if two_points {
+        moved(*insertion, step)
     } else {
-        o.width
+        Vector3 { z: insertion.z, ..moved(*alignment, [-x, -y]) }
     };
-    let turned = *rotation + std::f64::consts::PI;
-    let shift = |fraction: f64, size: f64, angle: f64| {
-        let d = (1.0 - 2.0 * fraction) * size;
-        (angle.cos() * d, angle.sin() * d)
-    };
-    let (ins, al) = if reads_upright(turned) {
-        *rotation = turned.rem_euclid(std::f64::consts::TAU);
-        (shift(0.0, width, turned), shift(u, width, turned))
+}
+
+/// Make a mirrored paragraph that ran at `was` readable in the box the mirror
+/// left it: it turns like a line of text and hangs from the other side.
+fn readable_paragraph(m: &mut MText, was: f64) {
+    use document::entities::AttachmentPoint as AP;
+    m.dwg_x_direction = None;
+    if turns_back(m.rotation, was) {
+        m.rotation = (m.rotation + PI).rem_euclid(TAU);
+        m.attachment_point = match m.attachment_point {
+            AP::TopLeft => AP::TopRight,
+            AP::TopRight => AP::TopLeft,
+            AP::MiddleLeft => AP::MiddleRight,
+            AP::MiddleRight => AP::MiddleLeft,
+            AP::BottomLeft => AP::BottomRight,
+            AP::BottomRight => AP::BottomLeft,
+            other => other,
+        };
     } else {
-        let across = *rotation + std::f64::consts::FRAC_PI_2;
-        (shift(0.0, o.height, across), shift(v, o.height, across))
-    };
-    insertion.x -= ins.0;
-    insertion.y -= ins.1;
-    alignment.x -= al.0;
-    alignment.y -= al.1;
+        m.attachment_point = match m.attachment_point {
+            AP::TopLeft => AP::BottomLeft,
+            AP::TopCenter => AP::BottomCenter,
+            AP::TopRight => AP::BottomRight,
+            AP::BottomLeft => AP::TopLeft,
+            AP::BottomCenter => AP::TopCenter,
+            AP::BottomRight => AP::TopRight,
+            other => other,
+        };
+    }
 }
 
 /// Restores readable text orientation after a mirror (MIRRTEXT off).
 pub fn restore_text_orient(e: &mut EntityType, o: &TextOrient, t: &EntityTransform) {
-    let in_plane = |normal: &document::types::Vector3| {
+    let in_plane = |normal: &Vector3| {
         matches!(t, EntityTransform::Mirror { working_normal, .. }
             if working_normal.normalize_or(glam::DVec3::Z).abs_diff_eq(glam::DVec3::Z, 1e-10))
             && normal.x.abs() < 1e-9
@@ -165,17 +173,7 @@ pub fn restore_text_orient(e: &mut EntityType, o: &TextOrient, t: &EntityTransfo
                 return;
             }
             let mut alignment = t.alignment_point.unwrap_or(t.insertion_point);
-            let justification = (
-                t.horizontal_alignment as i16,
-                t.vertical_alignment as i16,
-            );
-            readable_single_line(
-                &mut t.rotation,
-                &mut t.insertion_point,
-                &mut alignment,
-                justification,
-                o,
-            );
+            readable_line(&mut t.rotation, &mut t.insertion_point, &mut alignment, o);
             if t.alignment_point.is_some() {
                 t.alignment_point = Some(alignment);
             }
@@ -186,17 +184,10 @@ pub fn restore_text_orient(e: &mut EntityType, o: &TextOrient, t: &EntityTransfo
                 a.rotation = o.rotation;
                 return;
             }
-            let justification = (
-                a.horizontal_alignment.to_value(),
-                a.vertical_alignment.to_value(),
-            );
-            readable_single_line(
-                &mut a.rotation,
-                &mut a.insertion_point,
-                &mut a.alignment_point,
-                justification,
-                o,
-            );
+            if let Some(m) = a.embedded_mtext.as_mut() {
+                readable_paragraph(m, o.rotation);
+            }
+            readable_line(&mut a.rotation, &mut a.insertion_point, &mut a.alignment_point, o);
         }
         EntityType::AttributeEntity(a) => {
             a.oblique_angle = o.oblique;
@@ -204,64 +195,32 @@ pub fn restore_text_orient(e: &mut EntityType, o: &TextOrient, t: &EntityTransfo
                 a.rotation = o.rotation;
                 return;
             }
-            let justification = (
-                a.horizontal_alignment.to_value(),
-                a.vertical_alignment.to_value(),
-            );
-            readable_single_line(
-                &mut a.rotation,
-                &mut a.insertion_point,
-                &mut a.alignment_point,
-                justification,
-                o,
-            );
+            match a.embedded_mtext.as_mut() {
+                // The paragraph is what a multi-line attribute shows.
+                Some(m) => {
+                    readable_paragraph(m, o.rotation);
+                    a.rotation = m.rotation;
+                }
+                None => {
+                    readable_line(&mut a.rotation, &mut a.insertion_point, &mut a.alignment_point, o)
+                }
+            }
         }
         EntityType::MText(m) => {
             if !in_plane(&m.normal) {
                 m.rotation = o.rotation;
                 return;
             }
-            use document::entities::AttachmentPoint as AP;
-            let turned = m.rotation + std::f64::consts::PI;
-            m.dwg_x_direction = None;
-            if reads_upright(turned) {
-                m.rotation = turned.rem_euclid(std::f64::consts::TAU);
-                m.attachment_point = match m.attachment_point {
-                    AP::TopLeft => AP::TopRight,
-                    AP::TopRight => AP::TopLeft,
-                    AP::MiddleLeft => AP::MiddleRight,
-                    AP::MiddleRight => AP::MiddleLeft,
-                    AP::BottomLeft => AP::BottomRight,
-                    AP::BottomRight => AP::BottomLeft,
-                    other => other,
-                };
-            } else {
-                m.attachment_point = match m.attachment_point {
-                    AP::TopLeft => AP::BottomLeft,
-                    AP::TopCenter => AP::BottomCenter,
-                    AP::TopRight => AP::BottomRight,
-                    AP::BottomLeft => AP::TopLeft,
-                    AP::BottomCenter => AP::TopCenter,
-                    AP::BottomRight => AP::TopRight,
-                    other => other,
-                };
+            readable_paragraph(m, o.rotation);
+        }
+        // A leader runs the way its text now reads.
+        EntityType::Leader(l) => {
+            let along = l.horizontal_direction;
+            if turns_back(along.y.atan2(along.x), o.rotation) {
+                l.horizontal_direction = Vector3::new(-along.x, -along.y, -along.z);
             }
         }
         _ => {}
-    }
-}
-
-/// MIRRTEXT off: a leader with text runs the way its text now reads, half a
-/// turn from its reflected direction when the text turned that way.
-pub fn readable_leader_direction(e: &mut EntityType) {
-    if let EntityType::Leader(l) = e {
-        if l.annotation_handle.is_null() {
-            return;
-        }
-        let d = l.horizontal_direction;
-        if reads_upright((-d.y).atan2(-d.x)) {
-            l.horizontal_direction = document::types::Vector3::new(-d.x, -d.y, -d.z);
-        }
     }
 }
 
@@ -1006,9 +965,6 @@ impl Session {
             crate::entities::dimension::clear_dim_picture_placement(&mut entity);
             if let Some(o) = &text_orient {
                 restore_text_orient(&mut entity, o, t);
-            }
-            if preserve_text_orientation {
-                readable_leader_direction(&mut entity);
             }
             if mirror_true {
                 mirror_true_text_flags(&mut entity);

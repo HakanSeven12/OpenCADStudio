@@ -6,18 +6,17 @@ use document::types::Vector3;
 
 use crate::entities::common::{
     edit_angle_prop as edit_angle, edit_factor_prop as edit_factor, edit_prop as edit, parse_prop,
-    ro_prop as ro, square_grip, PropKind,
+    ro_prop as ro, square_grip, text_style, PropKind,
 };
+use crate::entities::single_line::LineSpec;
 use crate::entities::text_support::{
-    layout_mtext, resolve_dxf_special_chars, resolve_text_style, text_local_bounds,
-    MTextRenderOpts, MTextVAnchor, ResolvedTextStyle,
+    layout_mtext, resolve_text_style, MTextRenderOpts, MTextVAnchor, ResolvedTextStyle,
 };
 use crate::entities::traits::{Grippable, PropertyEditable, RenderConvertible, Transformable};
 use crate::entities::transform::EntityTransform;
-use crate::display::render_entity::{GlyphRun, RenderEntity, RenderObject, TextStroke};
+use crate::display::render_entity::{RenderEntity, RenderObject, TextStroke};
 use crate::entities::object::{GripApply, GripDef, PropSection, PropValue, Property};
 use crate::display::wire_model::SnapHint;
-use crate::text::lff;
 use crate::entities::transform;
 use crate::t;
 
@@ -26,23 +25,12 @@ use crate::t;
 /// Bundle of the fields both attribute kinds carry. Lets the render builder
 /// stay generic over ATTDEF vs ATTRIB.
 struct AttrTextInputs<'a> {
-    value: &'a str,
-    insertion_point: Vector3,
-    alignment_point: Vector3,
-    height: f64,
-    rotation: f64,
-    width_factor: f64,
-    oblique_angle: f64,
+    line: LineSpec<'a>,
     text_style: &'a str,
     /// The layer whose colour a `\C256;` (ByLayer) run takes.
     layer: &'a str,
-    text_generation_flags: i16,
-    horizontal_alignment: AHA,
-    vertical_alignment: AVA,
     normal: Vector3,
     mtext_flag: MTextFlag,
-    is_multiline: bool,
-    line_count: i16,
     rectangle_width: f64,
     /// A multi-line attribute's embedded MTEXT: its insertion point and
     /// attachment point, which place the text.
@@ -107,11 +95,9 @@ fn mtext_flag_str(f: MTextFlag) -> &'static str {
     }
 }
 
-/// Render text strokes for an attribute, honouring alignment, oblique angle,
-/// width factor, generation flags (backward / upside-down), text-style
-/// resolution, and basic multiline splitting on `\n` / `\\P`.
 /// Laid-out character cells of a multi-line (MTEXT) attribute: the layout's
-/// glyph boxes, the point they are relative to and the layout rotation.
+/// glyph boxes, of which `local` is where they are drawn, the point they are
+/// relative to and the layout rotation.
 pub type AttrCells = (Vec<crate::entities::text_support::GlyphBox>, [f64; 2], f32);
 
 fn build_attr_render(input: AttrTextInputs<'_>, document: &document::Document) -> RenderEntity {
@@ -121,318 +107,175 @@ fn build_attr_render(input: AttrTextInputs<'_>, document: &document::Document) -
 /// [`build_attr_render`], also handing back a multi-line attribute's
 /// character cells in `cells` (left `None` for a single-line one).
 fn build_attr_layout(
-    mut input: AttrTextInputs<'_>,
+    input: AttrTextInputs<'_>,
     document: &document::Document,
     cells: Option<&mut Option<AttrCells>>,
 ) -> RenderEntity {
+    let line = input.line;
+    let at = line.insertion;
     let normal = (input.normal.x, input.normal.y, input.normal.z);
-    let (wsx, wsy, wsz) = transform::ocs_point_to_wcs(
-        (
-            input.insertion_point.x,
-            input.insertion_point.y,
-            input.insertion_point.z,
-        ),
-        normal,
-    );
-    let snap_pt = glam::DVec3::new(wsx, wsy, wsz);
-
-    let resolved = resolve_text_style(input.text_style, document);
-
-    // The entity stores the FINAL width factor / oblique angle (same rule
-    // as TEXT). Use it as-is; fall back to the style only when the parser
-    // reports a default-omitted 0.0.
-    let base_wf = if input.width_factor.abs() > 1e-9 {
-        (input.width_factor as f32).clamp(0.01, 100.0)
-    } else {
-        resolved.width_factor.max(0.01)
-    };
-    // text_generation_flags bit 2 (backward) flips width-factor sign; the
-    // TextStyle's own is_backward is XOR-combined so mirror-twice cancels.
-    let attr_backward = (input.text_generation_flags & 2) != 0;
-    let mut width_factor = base_wf;
-    if attr_backward ^ resolved.is_backward {
-        width_factor = -width_factor;
-    }
-
-    // Upside-down (bit 4 / TextStyle.is_upside_down) rotates by π around the
-    // insertion point. Combined with rotation we get a 180° flip about the
-    // anchor — same as Text.
-    let attr_upside_down = (input.text_generation_flags & 4) != 0;
-    let upside_down = attr_upside_down ^ resolved.is_upside_down;
-    let rotation = if upside_down {
-        input.rotation as f32 + std::f32::consts::PI
-    } else {
-        input.rotation as f32
-    };
-    // An oblique angle of 0 is the attribute's own, as on TEXT.
-    let oblique_angle = input.oblique_angle as f32;
-
-    // Align / Fit run the text along the baseline between the two points:
-    // Fit stretches its width, Align scales its height too.
-    let (mut rotation, mut width_factor) = (rotation, width_factor);
-    let span = (
-        input.alignment_point.x - input.insertion_point.x,
-        input.alignment_point.y - input.insertion_point.y,
-    );
-    let length = span.0.hypot(span.1);
-    if matches!(input.horizontal_alignment, AHA::Aligned | AHA::Fit)
-        && length > 1.0e-9
-        && !input.value.contains("\\P")
-    {
-        if let Some(b) = text_local_bounds(
-            &resolved.font_name,
-            &resolve_dxf_special_chars(input.value),
-            input.height as f32,
-            width_factor.abs(),
-            oblique_angle,
-        )
-        .filter(|b| b.advance > 1.0e-6)
-        {
-            let scale = length / b.advance as f64;
-            rotation = span.1.atan2(span.0) as f32;
-            if matches!(input.horizontal_alignment, AHA::Aligned) {
-                input.height *= scale;
-            } else {
-                width_factor *= scale as f32;
-            }
+    let (x, y, z) = transform::ocs_point_to_wcs((at.x, at.y, at.z), normal);
+    let style = resolve_text_style(input.text_style, document);
+    let strokes = match input.mtext_flag {
+        MTextFlag::SingleLine => single_line_strokes(&line, &style, input.normal),
+        MTextFlag::MultiLine | MTextFlag::ConstantMultiLine => {
+            multiline_strokes(&input, style, document, cells)
         }
-    }
-
-    // Anchor selection mirrors Text: only Left/Baseline uses insertion_point;
-    // every other alignment uses alignment_point.
-    let needs_align_pt = !(matches!(input.horizontal_alignment, AHA::Left)
-        && matches!(input.vertical_alignment, AVA::Baseline));
-    let anchor_f64 = if needs_align_pt {
-        [input.alignment_point.x, input.alignment_point.y]
-    } else {
-        [input.insertion_point.x, input.insertion_point.y]
     };
-
-    // MText-flag attributes (`mtext_flag = MultiLine | ConstantMultiLine`)
-    // route through the shared MText pipeline so every inline format code
-    // (`\f`, `\C`/`\c`, `\H`, `\W`, `\Q`, `\T`, `\A`, `\p…`, decorations,
-    // stacked fractions, …) reaches the stroke output. SingleLine attribs
-    // keep the Text-style anchor math below — they don't accept MText codes
-    // in the DXF spec.
-    if matches!(
-        input.mtext_flag,
-        MTextFlag::MultiLine | MTextFlag::ConstantMultiLine
-    ) {
-        let display_value = if input.value.is_empty() {
-            String::new()
-        } else {
-            input.value.to_string()
-        };
-        // The embedded MTEXT places the text, at its insertion point by its
-        // attachment point; the attribute's own justification and points
-        // only stand in when there is none.
-        let (attach_h_anchor, v_anchor, anchor_pt) = match input.embedded {
-            Some((point, attachment)) => {
-                use document::entities::mtext::AttachmentPoint as AP;
-                let h = match attachment {
-                    AP::TopCenter | AP::MiddleCenter | AP::BottomCenter => 0.5,
-                    AP::TopRight | AP::MiddleRight | AP::BottomRight => 1.0,
-                    _ => 0.0,
-                };
-                let v = match attachment {
-                    AP::TopLeft | AP::TopCenter | AP::TopRight => MTextVAnchor::Top,
-                    AP::MiddleLeft | AP::MiddleCenter | AP::MiddleRight => MTextVAnchor::Middle,
-                    _ => MTextVAnchor::Bottom,
-                };
-                // The embedded MTEXT's point is WCS; the layout is in the
-                // attribute's OCS.
-                let (x, y, z) = transform::wcs_point_to_ocs((point.x, point.y, point.z), normal);
-                (h, v, Vector3::new(x, y, z))
-            }
-            None => {
-                let h: f32 = match input.horizontal_alignment {
-                    AHA::Left => 0.0,
-                    AHA::Center | AHA::Middle => 0.5,
-                    AHA::Right | AHA::Aligned | AHA::Fit => 1.0,
-                };
-                let v = match input.vertical_alignment {
-                    AVA::Top => MTextVAnchor::Top,
-                    AVA::Middle => MTextVAnchor::Middle,
-                    AVA::Baseline | AVA::Bottom => MTextVAnchor::Bottom,
-                };
-                let needs_align_pt = !(matches!(input.horizontal_alignment, AHA::Left)
-                    && matches!(input.vertical_alignment, AVA::Baseline));
-                let point = if needs_align_pt {
-                    input.alignment_point
-                } else {
-                    input.insertion_point
-                };
-                (h, v, point)
-            }
-        };
-        // Compose a ResolvedTextStyle that carries the merged width-factor
-        // sign (entity backward XOR style backward) and the
-        // entity-overridden oblique. is_upside_down is false because the
-        // backwards / upside-down flips are already folded into `rotation`
-        // and `width_factor`.
-        let style_for_mtext = ResolvedTextStyle {
-            font_name: resolved.font_name.clone(),
-            width_factor: width_factor.abs(),
-            oblique_angle,
-            is_backward: width_factor < 0.0,
-            is_upside_down: false,
-            is_vertical: false,
-            files: resolved.files.clone(),
-        };
-        let layout = layout_mtext(&MTextRenderOpts {
-            layer_color: crate::entities::text_support::layer_inline_color(input.layer, document),
-            // Not an MTEXT: text in a fixed box, never columnar.
-            columns: Default::default(),
-            value: &display_value,
-            insertion: [anchor_pt.x, anchor_pt.y, anchor_pt.z],
-            height: input.height as f32,
-            rect_w: input.rectangle_width as f32,
-            rotation,
-            style: &style_for_mtext,
-            attach_h_anchor,
-            v_anchor,
-            line_spacing_factor: 1.0,
-            exact_line_spacing: false,
-            rectangle_height: 0.0,
-            vertical_text: false,
-            want_glyph_boxes: cells.is_some(),
-            break_long_words: false,
-        });
-        if let Some(out) = cells {
-            *out = Some((
-                layout.glyph_boxes.clone(),
-                [anchor_pt.x, anchor_pt.y],
-                rotation,
-            ));
-        }
-        let _ = input.line_count;
-        let _ = input.is_multiline;
-        return RenderEntity {
-            pick_tris: Vec::new(),
-            object: RenderObject::Text(layout.strokes),
-            snap_pts: vec![(snap_pt, SnapHint::Insertion)],
-            tangent_geoms: vec![],
-            key_vertices: vec![],
-            fill_tris: vec![],
-        };
-    }
-
-    // SingleLine path — anchor maths uses glyph bounds for accurate
-    // horizontal / vertical positioning against alignment_point.
-    let raw_value = input.value.to_string();
-    let plain: Vec<String> = raw_value
-        .replace("\\P", "\n")
-        .split('\n')
-        .map(|l| l.to_string())
-        .collect();
-    // An empty attribute value renders nothing — matching AutoCAD, where a
-    // filled-in INSERT attribute left blank shows no text. The old `[value]`
-    // fallback only ever fired when the value was already empty (and never
-    // carried the tag), so it drew stray "[]" brackets for every blank
-    // attribute. An ATTDEF preview passes its tag as the value (non-empty), so
-    // it never reached this branch and is unaffected.
-    let lines: Vec<String> = if plain.iter().all(|l| l.is_empty()) {
-        Vec::new()
-    } else {
-        plain
-    };
-
-    let line_height = (input.height as f32) * 1.4; // typical CXF inter-line gap
-    let (cos_r, sin_r) = (rotation.cos() as f64, rotation.sin() as f64);
-
-    let mut strokes_all = Vec::with_capacity(lines.len());
-    for (i, line) in lines.iter().enumerate() {
-        // For width calculations strip MText decorations / DXF specials.
-        let value_for_bounds = resolve_dxf_special_chars(line);
-        let bounds = text_local_bounds(
-            &resolved.font_name,
-            &value_for_bounds,
-            input.height as f32,
-            width_factor,
-            oblique_angle,
-        );
-        let (anchor_local_x, anchor_local_y) = if let Some(b) = bounds {
-            // Horizontal anchor uses the pen advance box so leading /
-            // trailing spaces keep their width.
-            let ax = match input.horizontal_alignment {
-                AHA::Left => 0.0,
-                AHA::Center | AHA::Middle => b.advance * 0.5,
-                AHA::Right | AHA::Aligned | AHA::Fit => b.advance,
-            };
-            // As TEXT: the font's height and descender decide, Middle
-            // (72 = 4) centres on the strokes.
-            let ay = match input.vertical_alignment {
-                _ if matches!(input.horizontal_alignment, AHA::Middle) => {
-                    (b.ink_min[1] + b.ink_max[1]) * 0.5
-                }
-                AVA::Baseline => 0.0,
-                AVA::Bottom => {
-                    -(input.height as f32)
-                        * crate::entities::text_support::descent_ratio(&resolved.font_name)
-                }
-                AVA::Middle => input.height as f32 * 0.5,
-                AVA::Top => input.height as f32,
-            };
-            (ax, ay)
-        } else {
-            (0.0, 0.0)
-        };
-        let line_offset_y = -(i as f32) * line_height;
-        let local_y_for_line = anchor_local_y - line_offset_y;
-        let origin: [f64; 2] = [
-            anchor_f64[0] - (anchor_local_x as f64 * cos_r - local_y_for_line as f64 * sin_r),
-            anchor_f64[1] - (anchor_local_x as f64 * sin_r + local_y_for_line as f64 * cos_r),
-        ];
-        // Parse `%%` codes through document (same as TEXT), re-encoded for the
-        // stroke tessellator, so attribute text shares the one parser.
-        let encoded = crate::entities::text::acad_text_encode(line);
-        let (strokes, fill_tris) = lff::tessellate_text_ex(
-            [0.0, 0.0],
-            input.height as f32,
-            rotation,
-            width_factor,
-            oblique_angle,
-            &resolved.font_name,
-            &encoded,
-        );
-        strokes_all.push(TextStroke {
-            strokes,
-            origin,
-            color: None,
-            by_layer: false,
-            fill_tris,
-            // An attribute out of the XY plane (a block aimed in 3D) lies in
-            // its own object coordinate plane.
-            plane: crate::display::render_entity::ocs_text_plane(
-                input.normal,
-                origin,
-                input.insertion_point.z,
-            ),
-            // Carry a GlyphRun so the attribute renders as SDF glyph quads
-            // (same as TEXT); the strokes above are the historical fallback and
-            // are suppressed by the per-group SDF path.
-            run: Some(GlyphRun {
-                text: encoded,
-                font: resolved.font_name.clone(),
-                height: input.height as f32,
-                rotation,
-                width_factor,
-                oblique: oblique_angle,
-                tracking: 1.0,
-                bold: false,
-                aci: None,
-            }),
-        });
-    }
-    let _ = input.line_count; // round-trip only — recomputed above
-
     RenderEntity {
         pick_tris: Vec::new(),
-        object: RenderObject::Text(strokes_all),
-        snap_pts: vec![(snap_pt, SnapHint::Insertion)],
+        object: RenderObject::Text(strokes),
+        snap_pts: vec![(glam::DVec3::new(x, y, z), SnapHint::Insertion)],
         tangent_geoms: vec![],
         key_vertices: vec![],
         fill_tris: vec![],
+    }
+}
+
+/// A single-line attribute, drawn as a TEXT. A line feed in its value (one
+/// that a program put there) starts a line of its own.
+fn single_line_strokes(
+    line: &LineSpec<'_>,
+    style: &ResolvedTextStyle,
+    normal: Vector3,
+) -> Vec<TextStroke> {
+    let mut line = *line;
+    let values: Vec<&str> = line.value.split('\n').map(|v| v.trim_end_matches('\r')).collect();
+    if values.len() > 1 && line.has_two_points() {
+        // The longest line fills the room between the points, and the others
+        // take its size.
+        let sizes = values.iter().map(|value| {
+            let placed = LineSpec { value, ..line }.place(style, 1.0);
+            [placed.height, placed.width_factor.abs()]
+        });
+        let least = |a: &[f32; 2], b: &[f32; 2]| (a[0] * a[1]).total_cmp(&(b[0] * b[1]));
+        if let Some([height, width]) = sizes.min_by(least) {
+            line.rotation = line.direction(style);
+            (line.height, line.width_factor) = (height.into(), width.into());
+            line.justification = [0, 0];
+        }
+    }
+    let mut strokes = Vec::new();
+    for (i, value) in values.into_iter().enumerate() {
+        let mut placed = LineSpec { value, ..line }.place(style, 1.0);
+        let down = i as f64 * line.height * 1.4;
+        let (sin, cos) = (placed.rotation as f64).sin_cos();
+        placed.origin[0] += down * sin;
+        placed.origin[1] -= down * cos;
+        strokes.extend(placed.strokes(normal, line.insertion.z));
+    }
+    strokes
+}
+
+/// A multi-line attribute, laid out as an MTEXT: it reads every inline code
+/// and takes no notice of a backward or upside down style.
+fn multiline_strokes(
+    input: &AttrTextInputs<'_>,
+    style: ResolvedTextStyle,
+    document: &document::Document,
+    cells: Option<&mut Option<AttrCells>>,
+) -> Vec<TextStroke> {
+    let line = &input.line;
+    // The embedded MTEXT places the text, at its insertion point by its
+    // attachment point; the attribute's own justification and points
+    // only stand in when there is none.
+    let (attach_h_anchor, v_anchor, anchor_pt) = match input.embedded {
+        Some((point, attachment)) => {
+            use document::entities::mtext::AttachmentPoint as AP;
+            let h = match attachment {
+                AP::TopCenter | AP::MiddleCenter | AP::BottomCenter => 0.5,
+                AP::TopRight | AP::MiddleRight | AP::BottomRight => 1.0,
+                _ => 0.0,
+            };
+            let v = match attachment {
+                AP::TopLeft | AP::TopCenter | AP::TopRight => MTextVAnchor::Top,
+                AP::MiddleLeft | AP::MiddleCenter | AP::MiddleRight => MTextVAnchor::Middle,
+                _ => MTextVAnchor::Bottom,
+            };
+            // The embedded MTEXT's point is WCS; the layout is in the
+            // attribute's OCS.
+            let normal = (input.normal.x, input.normal.y, input.normal.z);
+            let (x, y, z) = transform::wcs_point_to_ocs((point.x, point.y, point.z), normal);
+            (h, v, Vector3::new(x, y, z))
+        }
+        None => {
+            let [horizontal, vertical] = line.justification;
+            let h = match AHA::from_value(horizontal) {
+                AHA::Left => 0.0,
+                AHA::Center | AHA::Middle => 0.5,
+                AHA::Right | AHA::Aligned | AHA::Fit => 1.0,
+            };
+            let v = match AVA::from_value(vertical) {
+                AVA::Top => MTextVAnchor::Top,
+                AVA::Middle => MTextVAnchor::Middle,
+                AVA::Baseline | AVA::Bottom => MTextVAnchor::Bottom,
+            };
+            let point = match line.justification {
+                [0, 0] => line.insertion,
+                _ => line.alignment,
+            };
+            (h, v, point)
+        }
+    };
+    let rotation = line.rotation as f32;
+    // Its own width factor and slant, as a single-line attribute's.
+    let style = ResolvedTextStyle {
+        width_factor: match line.width_factor as f32 {
+            own if own.abs() > 1e-9 => own.clamp(0.01, 100.0),
+            _ => style.width_factor,
+        },
+        oblique_angle: line.oblique as f32,
+        ..style
+    };
+    let mut layout = layout_mtext(&MTextRenderOpts {
+        layer_color: crate::entities::text_support::layer_inline_color(input.layer, document),
+        // Not an MTEXT: text in a fixed box, never columnar.
+        columns: Default::default(),
+        value: line.value,
+        insertion: [anchor_pt.x, anchor_pt.y, anchor_pt.z],
+        height: line.height as f32,
+        rect_w: input.rectangle_width as f32,
+        rotation,
+        style: &style,
+        attach_h_anchor,
+        v_anchor,
+        line_spacing_factor: 1.0,
+        exact_line_spacing: false,
+        rectangle_height: 0.0,
+        vertical_text: false,
+        want_glyph_boxes: cells.is_some(),
+        break_long_words: false,
+    });
+    let anchor = [anchor_pt.x, anchor_pt.y];
+    // Its own backward flag (group 71) mirrors it whole, end for end.
+    if line.flags & 2 != 0 {
+        for stroke in &mut layout.strokes {
+            mirror_stroke(stroke, anchor, rotation);
+        }
+        for cell in &mut layout.glyph_boxes {
+            let [left, bottom, right, top] = cell.local;
+            cell.local = [-right, bottom, -left, top];
+        }
+    }
+    if let Some(out) = cells {
+        *out = Some((layout.glyph_boxes, anchor, rotation));
+    }
+    layout.strokes
+}
+
+/// Mirrors a piece of text laid out along `rotation` end for end about `at`.
+fn mirror_stroke(stroke: &mut TextStroke, at: [f64; 2], rotation: f32) {
+    let (sin, cos) = (2.0 * rotation as f64).sin_cos();
+    // The mirror line crosses the text's direction.
+    let mirrored = |[x, y]: [f64; 2]| [-(x * cos + y * sin), y * cos - x * sin];
+    let [x, y] = mirrored([stroke.origin[0] - at[0], stroke.origin[1] - at[1]]);
+    stroke.origin = [at[0] + x, at[1] + y];
+    for point in stroke.strokes.iter_mut().flatten().chain(&mut stroke.fill_tris) {
+        *point = mirrored(point.map(f64::from)).map(|v| v as f32);
+    }
+    if let Some(run) = &mut stroke.run {
+        run.width_factor = -run.width_factor;
+        run.oblique = -run.oblique;
     }
 }
 
@@ -444,23 +287,12 @@ impl RenderConvertible for AttributeDefinition {
         // references (block content renders a constant one's value itself).
         Some(build_attr_render(
             AttrTextInputs {
-                value: &self.tag,
-                insertion_point: self.insertion_point,
-                alignment_point: self.alignment_point,
-                height: self.height,
-                rotation: self.rotation,
-                width_factor: self.width_factor,
-                oblique_angle: self.oblique_angle,
+                line: definition_line(self),
                 text_style: &self.text_style,
                 layer: &self.common.layer,
-                text_generation_flags: self.text_generation_flags,
-                horizontal_alignment: self.horizontal_alignment,
-                vertical_alignment: self.vertical_alignment,
                 normal: self.normal,
                 // The tag is one line even on a multi-line definition.
                 mtext_flag: MTextFlag::SingleLine,
-                is_multiline: false,
-                line_count: 1,
                 rectangle_width: 0.0,
                 embedded: None,
             },
@@ -590,127 +422,63 @@ fn parse_justify(s: &str) -> Option<(AHA, AVA)> {
     })
 }
 
-/// The text and frame of a single-line attribute, a definition (its tag)
-/// or a value, as its justification is worked out from.
-struct AttrRun<'a> {
-    text: &'a str,
-    text_style: &'a str,
-    height: f64,
-    width_factor: f64,
-    oblique_angle: f64,
-    rotation: f64,
-    horizontal_alignment: AHA,
-    vertical_alignment: AVA,
-}
-
-/// Offset of the justification anchor from the baseline start, in the
-/// text's own frame (the shown text measured with its style's font).
-fn justify_offset(a: &AttrRun<'_>) -> Option<(f64, f64)> {
-    justify_offset_in(a, &crate::entities::common::style_font(a.text_style))
-}
-
-/// [`justify_offset`] measured with `font`, the font the attribute's style
-/// resolves to.
-fn justify_offset_in(a: &AttrRun<'_>, font: &str) -> Option<(f64, f64)> {
-    let b = text_local_bounds(
-        font,
-        a.text,
-        a.height as f32,
-        a.width_factor as f32,
-        a.oblique_angle as f32,
-    )?;
-    let ax = match a.horizontal_alignment {
-        AHA::Left => 0.0,
-        AHA::Center | AHA::Middle => b.advance as f64 * 0.5,
-        AHA::Right | AHA::Aligned | AHA::Fit => b.advance as f64,
-    };
-    let ay = match a.vertical_alignment {
-        _ if matches!(a.horizontal_alignment, AHA::Middle) => {
-            (b.ink_min[1] + b.ink_max[1]) as f64 * 0.5
-        }
-        AVA::Baseline => 0.0,
-        AVA::Bottom => -a.height * crate::entities::text_support::descent_ratio(font) as f64,
-        AVA::Middle => a.height * 0.5,
-        AVA::Top => a.height,
-    };
-    Some((ax, ay))
-}
-
-/// The baseline start a justified attribute stores as its insertion point:
-/// the alignment point minus the justification offset.
-fn text_start(a: &AttrRun<'_>, alignment_point: Vector3) -> Vector3 {
-    start_from_offset(a, alignment_point, justify_offset(a))
-}
-
-fn start_from_offset(
-    a: &AttrRun<'_>,
-    alignment_point: Vector3,
-    offset: Option<(f64, f64)>,
-) -> Vector3 {
-    let Some((x, y)) = offset else {
-        return alignment_point;
-    };
-    let (sin, cos) = a.rotation.sin_cos();
-    let (dx, dy) = (x * cos - y * sin, x * sin + y * cos);
-    let p = alignment_point;
-    Vector3::new(p.x - dx, p.y - dy, p.z)
-}
-
-/// The baseline start a justified definition stores as its insertion point
-/// (the alignment point minus the justification offset).
-pub fn definition_text_start(a: &AttributeDefinition) -> Vector3 {
-    text_start(&definition_run(a), a.alignment_point)
-}
-
-fn definition_run(a: &AttributeDefinition) -> AttrRun<'_> {
-    AttrRun {
-        text: &a.tag,
-        text_style: &a.text_style,
+/// The line of a definition, which shows its tag.
+pub fn definition_line(a: &AttributeDefinition) -> LineSpec<'_> {
+    LineSpec {
+        value: &a.tag,
+        insertion: a.insertion_point,
+        alignment: a.alignment_point,
         height: a.height,
-        width_factor: a.width_factor,
-        oblique_angle: a.oblique_angle,
         rotation: a.rotation,
-        horizontal_alignment: a.horizontal_alignment,
-        vertical_alignment: a.vertical_alignment,
+        width_factor: a.width_factor,
+        oblique: a.oblique_angle,
+        flags: a.text_generation_flags,
+        justification: [a.horizontal_alignment as i16, a.vertical_alignment as i16],
     }
 }
 
-fn rotate(a: &AttributeDefinition, (x, y): (f64, f64)) -> (f64, f64) {
-    let (sin, cos) = a.rotation.sin_cos();
-    (x * cos - y * sin, x * sin + y * cos)
+/// The line of an attribute, which shows its value.
+pub fn attribute_line(a: &AttributeEntity) -> LineSpec<'_> {
+    LineSpec {
+        value: &a.value,
+        insertion: a.insertion_point,
+        alignment: a.alignment_point,
+        height: a.height,
+        rotation: a.rotation,
+        width_factor: a.width_factor,
+        oblique: a.oblique_angle,
+        flags: a.text_generation_flags,
+        justification: [a.horizontal_alignment as i16, a.vertical_alignment as i16],
+    }
+}
+
+/// The baseline start a justified attribute stores as its insertion point.
+fn line_start(line: LineSpec<'_>, style: &ResolvedTextStyle) -> Vector3 {
+    let [x, y] = line.place(style, 1.0).origin;
+    Vector3::new(x, y, line.alignment.z)
+}
+
+/// The baseline start a justified definition stores as its insertion point.
+pub fn definition_text_start(a: &AttributeDefinition) -> Vector3 {
+    definition_text_start_in(a, &text_style(&a.text_style))
 }
 
 /// [`definition_text_start`] for an attribute, measured on its value.
 pub fn attribute_text_start(a: &AttributeEntity) -> Vector3 {
-    text_start(&attribute_run(a), a.alignment_point)
+    attribute_text_start_in(a, &text_style(&a.text_style))
 }
 
-fn attribute_run(a: &AttributeEntity) -> AttrRun<'_> {
-    AttrRun {
-        text: &a.value,
-        text_style: &a.text_style,
-        height: a.height,
-        width_factor: a.width_factor,
-        oblique_angle: a.oblique_angle,
-        rotation: a.rotation,
-        horizontal_alignment: a.horizontal_alignment,
-        vertical_alignment: a.vertical_alignment,
-    }
+/// [`definition_text_start`] measured in `style`, the definition's style as
+/// its drawing resolves it. For callers away from the thread whose styles were
+/// seeded from that drawing, such as a save worker.
+pub fn definition_text_start_in(a: &AttributeDefinition, style: &ResolvedTextStyle) -> Vector3 {
+    line_start(definition_line(a), style)
 }
 
-/// [`definition_text_start`] measured with `font`, the font the definition's
-/// style resolves to in its drawing. For callers away from the thread whose
-/// style fonts were seeded from that drawing, such as a save worker.
-pub fn definition_text_start_in_font(a: &AttributeDefinition, font: &str) -> Vector3 {
-    let run = definition_run(a);
-    start_from_offset(&run, a.alignment_point, justify_offset_in(&run, font))
-}
-
-/// [`attribute_text_start`] measured with `font`, as
-/// [`definition_text_start_in_font`].
-pub fn attribute_text_start_in_font(a: &AttributeEntity, font: &str) -> Vector3 {
-    let run = attribute_run(a);
-    start_from_offset(&run, a.alignment_point, justify_offset_in(&run, font))
+/// [`attribute_text_start`] measured in `style`, as
+/// [`definition_text_start_in`].
+pub fn attribute_text_start_in(a: &AttributeEntity, style: &ResolvedTextStyle) -> Vector3 {
+    line_start(attribute_line(a), style)
 }
 
 /// Whether a single-line attribute's insertion point is derived from its
@@ -1009,28 +777,21 @@ impl PropertyEditable for AttributeDefinition {
                 if is_plain_left(self) {
                     return;
                 }
-                // The text stays where it is: the baseline start is kept and
-                // the alignment point moves to the new anchor.
-                if !is_two_point(self) {
-                    let (dx, dy) = justify_offset(&definition_run(self))
-                        .map_or((0.0, 0.0), |o| rotate(self, o));
-                    let s = self.insertion_point;
-                    self.alignment_point = Vector3::new(s.x + dx, s.y + dy, s.z);
-                    return;
-                }
                 let span = (self.alignment_point.x - self.insertion_point.x)
                     .hypot(self.alignment_point.y - self.insertion_point.y);
-                if !was_two_point || span < 1.0e-9 {
-                    // A baseline as long as the tag.
-                    let length = justify_offset(&definition_run(self))
-                        .map_or(self.height, |(advance, _)| advance);
-                    let (sin, cos) = self.rotation.sin_cos();
-                    self.alignment_point = Vector3::new(
-                        self.insertion_point.x + cos * length,
-                        self.insertion_point.y + sin * length,
-                        self.insertion_point.z,
-                    );
+                if is_two_point(self) && was_two_point && span >= 1.0e-9 {
+                    return;
                 }
+                // The text stays where it is: the baseline start is kept and
+                // the alignment point moves to the new anchor.
+                let line = LineSpec {
+                    justification: [0, 0],
+                    ..definition_line(self)
+                };
+                let placed = line.place(&text_style(&self.text_style), 1.0);
+                let [x, y] = placed.anchor([h as i16, v as i16]);
+                self.alignment_point = Vector3::new(x, y, self.insertion_point.z);
+                return;
             }
             _ => {
                 let kind = match field {
@@ -1061,7 +822,7 @@ impl PropertyEditable for AttributeDefinition {
                     "att_ob" => self.oblique_angle = v.to_radians(),
                     "att_bwidth" if v >= 0.0 => {
                         if let Some(m) = self.embedded_mtext.as_mut() {
-                            m.rectangle_width = v;
+                            crate::entities::mtext::set_width(m, v);
                         }
                     }
                     _ => {}
@@ -1125,22 +886,11 @@ pub fn attribute_cells(
 
 fn attr_inputs(a: &AttributeEntity) -> AttrTextInputs<'_> {
     AttrTextInputs {
-        value: &a.value,
-        insertion_point: a.insertion_point,
-        alignment_point: a.alignment_point,
-        height: a.height,
-        rotation: a.rotation,
-        width_factor: a.width_factor,
-        oblique_angle: a.oblique_angle,
+        line: attribute_line(a),
         text_style: &a.text_style,
         layer: &a.common.layer,
-        text_generation_flags: a.text_generation_flags,
-        horizontal_alignment: a.horizontal_alignment,
-        vertical_alignment: a.vertical_alignment,
         normal: a.normal,
         mtext_flag: a.mtext_flag,
-        is_multiline: a.is_multiline,
-        line_count: a.line_count,
         rectangle_width: a.embedded_mtext.as_ref().map_or(0.0, |m| m.rectangle_width),
         embedded: embedded_anchor(a),
     }
@@ -1163,32 +913,7 @@ fn embedded_anchor(
 
 impl RenderConvertible for AttributeEntity {
     fn to_render(&self, document: &document::Document) -> Option<RenderEntity> {
-        Some(build_attr_render(
-            AttrTextInputs {
-                value: &self.value,
-                insertion_point: self.insertion_point,
-                alignment_point: self.alignment_point,
-                height: self.height,
-                rotation: self.rotation,
-                width_factor: self.width_factor,
-                oblique_angle: self.oblique_angle,
-                text_style: &self.text_style,
-                layer: &self.common.layer,
-                text_generation_flags: self.text_generation_flags,
-                horizontal_alignment: self.horizontal_alignment,
-                vertical_alignment: self.vertical_alignment,
-                normal: self.normal,
-                mtext_flag: self.mtext_flag,
-                is_multiline: self.is_multiline,
-                line_count: self.line_count,
-                rectangle_width: self
-                    .embedded_mtext
-                    .as_ref()
-                    .map_or(0.0, |m| m.rectangle_width),
-                embedded: embedded_anchor(self),
-            },
-            document,
-        ))
+        Some(build_attr_render(attr_inputs(self), document))
     }
 }
 
@@ -1672,6 +1397,102 @@ mod multiline_placement_tests {
             (at.x - 20.0).abs() < 1e-9 && at.y.abs() < 1e-9,
             "the embedded text point stays at {at:?}, not mirrored to (20, 0)"
         );
+    }
+
+    /// Every point drawn, in the drawing's plane.
+    fn points(a: &AttributeEntity, document: &document::Document) -> Vec<[f64; 2]> {
+        let RenderObject::Text(strokes) = a.to_render(document).expect("text").object else {
+            panic!("an attribute renders as text")
+        };
+        let placed = |s: &TextStroke| {
+            let at = s.origin;
+            let points = s.strokes.iter().flatten().chain(&s.fill_tris);
+            points
+                .map(|&[x, y]| [at[0] + f64::from(x), at[1] + f64::from(y)])
+                .collect::<Vec<_>>()
+        };
+        strokes.iter().flat_map(placed).collect()
+    }
+
+    fn same(got: &[[f64; 2]], want: &[[f64; 2]]) -> bool {
+        let near = |(a, b): (&[f64; 2], &[f64; 2])| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-4;
+        !got.is_empty() && got.len() == want.len() && got.iter().zip(want).all(near)
+    }
+
+    /// A backward and upside down style turns a text of one line, never a
+    /// paragraph; the attribute's own backward flag mirrors one end for end.
+    #[test]
+    fn only_its_own_backward_flag_mirrors_a_multiline_attribute() {
+        let plain = document::Document::new();
+        let mut turned = document::Document::new();
+        let style = turned.text_styles.get_mut("Standard").expect("Standard");
+        (style.flags.backward, style.flags.upside_down) = (true, true);
+
+        let mut a = top_left(Vector3::new(3.0, 1.0, 0.0));
+        let read = points(&a, &plain);
+        assert!(same(&points(&a, &turned), &read), "the style turned it");
+        a.text_generation_flags = 4;
+        assert!(same(&points(&a, &plain), &read), "upside down turned it");
+        a.text_generation_flags = 2;
+        let mirrored: Vec<_> = read.iter().map(|&[x, y]| [6.0 - x, y]).collect();
+        assert!(same(&points(&a, &turned), &mirrored), "not mirrored about its point");
+    }
+
+    /// The background of a field in it covers the letters where they are.
+    #[test]
+    fn the_cells_of_a_backward_multiline_attribute_lie_on_its_letters() {
+        let document = document::Document::new();
+        let mut a = top_left(Vector3::new(3.0, 1.0, 0.0));
+        for flags in [0, 2] {
+            a.text_generation_flags = flags;
+            let (cells, at, _) = attribute_cells(&a, &document).expect("cells");
+            let ends = |xs: &mut dyn Iterator<Item = f64>| {
+                xs.fold([f64::MAX, f64::MIN], |[a, b], x| [a.min(x), b.max(x)])
+            };
+            let [left, right] = ends(&mut points(&a, &document).iter().map(|p| p[0] - at[0]));
+            let [from, to] = ends(&mut cells.iter().flat_map(|c| [c.local[0], c.local[2]].map(f64::from)));
+            assert!((left - from).abs() < H && (right - to).abs() < H, "{flags}: {from} {to}, not {left} {right}");
+        }
+    }
+
+    /// A line feed in a value of one line, with a carriage return or without,
+    /// starts a line of its own; between two points the lines keep one size,
+    /// which brings the longest to the second point.
+    #[test]
+    fn a_single_line_value_with_line_feeds() {
+        let document = document::Document::new();
+        let mut a = AttributeEntity::new("NOTA".into(), "AL\r\nCODE\nB".into());
+        a.height = H;
+        a.alignment_point = Vector3::new(30.0, 0.0, 0.0);
+        for alignment in [AHA::Left, AHA::Aligned, AHA::Fit] {
+            a.horizontal_alignment = alignment;
+            let RenderObject::Text(strokes) = a.to_render(&document).expect("text").object else {
+                panic!("an attribute renders as text")
+            };
+            let runs: Vec<_> = strokes.iter().filter_map(|s| s.run.as_ref()).collect();
+            assert!(runs.iter().map(|run| run.text.as_str()).eq(["AL", "CODE", "B"]));
+            let size = |i: usize| [runs[i].height, runs[i].width_factor];
+            assert!(size(0) == size(1) && size(1) == size(2), "{alignment:?}");
+            let right = points(&a, &document).iter().map(|p| p[0]).fold(f64::MIN, f64::max);
+            assert!(alignment == AHA::Left || (right - 30.0).abs() < 1.0, "{alignment:?}: {right}");
+        }
+    }
+
+    /// `\P` breaks the line of a paragraph only.
+    #[test]
+    fn a_single_line_attribute_shows_its_backslash_codes() {
+        let document = document::Document::new();
+        let mut a = AttributeEntity::new("NOTA".into(), r"ROW ONE\PROW TWO".into());
+        a.height = H;
+        let RenderObject::Text(strokes) = a.to_render(&document).expect("text").object else {
+            panic!("an attribute renders as text")
+        };
+        let shown: Vec<_> = strokes
+            .iter()
+            .filter_map(|s| s.run.as_ref())
+            .map(|run| crate::display::wire_model::clean_searchable_text(&run.text))
+            .collect();
+        assert_eq!(shown, [r"ROW ONE\PROW TWO"]);
     }
 }
 

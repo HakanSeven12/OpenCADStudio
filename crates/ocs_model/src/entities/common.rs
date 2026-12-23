@@ -2,6 +2,7 @@ use std::cell::Cell;
 use std::collections::HashSet;
 
 use crate::entities::object::{GripDef, GripShape, PropValue, Property};
+use crate::entities::text_support::{resolve_text_style, ResolvedTextStyle};
 use crate::display::wire_model::PatternStationPiece;
 
 pub const VARIES_LABEL: &str = "*VARIES*";
@@ -99,9 +100,9 @@ thread_local! {
     /// the same place.
     static FIXED_TEXT_HEIGHTS: std::cell::RefCell<rustc_hash::FxHashMap<String, f64>> =
         std::cell::RefCell::new(rustc_hash::FxHashMap::default());
-    /// Resolved font of every text style, for text measured without the
-    /// document at hand (justification changes, attribute placement).
-    static STYLE_FONTS: std::cell::RefCell<rustc_hash::FxHashMap<String, String>> =
+    /// Every text style resolved, for text measured without the document at
+    /// hand (justification changes, attribute placement).
+    static STYLES: std::cell::RefCell<rustc_hash::FxHashMap<String, ResolvedTextStyle>> =
         std::cell::RefCell::new(rustc_hash::FxHashMap::default());
 }
 
@@ -116,24 +117,23 @@ pub fn set_fixed_text_heights(document: &document::Document) {
             }
         }
     });
-    STYLE_FONTS.with(|cell| {
+    STYLES.with(|cell| {
         let mut map = cell.borrow_mut();
         map.clear();
         for style in document.text_styles.iter() {
-            let font =
-                crate::entities::text_support::resolve_text_style(&style.name, document).font_name;
-            map.insert(style.name.to_ascii_lowercase(), font);
+            let resolved = resolve_text_style(&style.name, document);
+            map.insert(style.name.to_ascii_lowercase(), resolved);
         }
     });
 }
 
-/// The resolved font of `style` (Standard when unnamed); empty when unknown.
-pub fn style_font(style: &str) -> String {
+/// `style` resolved (Standard when unnamed); with no font when unknown.
+pub fn text_style(style: &str) -> ResolvedTextStyle {
     let key = match style.trim() {
         "" => "standard".to_string(),
         name => name.to_ascii_lowercase(),
     };
-    STYLE_FONTS.with(|cell| cell.borrow().get(&key).cloned().unwrap_or_default())
+    STYLES.with(|cell| cell.borrow().get(&key).cloned().unwrap_or_default())
 }
 
 /// The height `style` fixes, or `None` when it leaves the height to the entity.

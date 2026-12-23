@@ -8551,6 +8551,8 @@ mod tests {
         use ocs_plugin_api::dialog::{DialogControl, PanelDef};
 
         let mut app = OpenCADStudio::new_for_test();
+        // The panel's button runs a drawing command: refused on the start page.
+        app.tabs[0].is_start = false;
         let panel_id = "cvifc.ifc_h_properties";
         let panel = PanelDef::new(panel_id, "IFC properties")
             .with_control(DialogControl::Number {
@@ -8628,7 +8630,9 @@ mod tests {
                 "control_id": "apply",
             }),
         );
-        assert_eq!(response["ok"], true, "{response}");
+        // The button runs its command; no plugin is loaded here to know it.
+        assert_eq!(response["ok"], false, "{response}");
+        assert!(response.to_string().contains("CVI_IFC_PANEL_APPLY"), "{response}");
         assert_eq!(app.tabs[0].scene.session.document, before);
         assert_eq!(app.tabs[0].history.undo_stack.len(), before_undo);
     }

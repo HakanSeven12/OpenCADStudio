@@ -850,7 +850,7 @@ fn start_chprop_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
     let value = crate::app::command_driver::unquote(value.trim()).to_string();
 
     if prop.is_empty() {
-        app.command_line.push_info(
+        app.command_line.push_error(
             crate::t!(
                 "Usage: CHPROP <prop> <val>  (props: LAYER COLOR LINETYPE LTSCALE)"
             )
@@ -1171,7 +1171,7 @@ fn start_rename_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
     let new_name = parts.get(3).map(|s| s.trim()).unwrap_or("").to_string();
 
     if type_str.is_empty() || old_name.is_empty() || new_name.is_empty() {
-        app.command_line.push_info(
+        app.command_line.push_error(
             crate::t!("Usage: RENAME <type> <old> <new>  (types: LAYER BLOCK STYLE DIMSTYLE LINETYPE UCS VIEW)").as_ref()
         );
     } else {
@@ -2328,7 +2328,7 @@ fn start_linetype_args(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
         "SET" | "CURRENT" | "S" => {
             let name = parts.get(1).map(String::as_str).unwrap_or("");
             if name.is_empty() {
-                app.command_line.push_info(
+                app.command_line.push_error(
                     crate::t!("Usage: LINETYPE SET <name | ByLayer | ByBlock>")
                         .as_ref(),
                 );
@@ -2373,7 +2373,7 @@ fn start_linetype_args(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
         }
         _ => {
             app.command_line
-                .push_info(crate::t!("Usage: LINETYPE LIST | SET <name>").as_ref());
+                .push_error(crate::t!("Usage: LINETYPE LIST | SET <name>").as_ref());
         }
     }
     Some(app.finish_dispatch(command_text))

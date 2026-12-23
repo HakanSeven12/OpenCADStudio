@@ -1335,7 +1335,7 @@ fn start_background_args(app: &mut OpenCADStudio, command_text: &str, i: usize) 
                 .as_ref(),
             );
         } else {
-            app.command_line.push_info(
+            app.command_line.push_error(
                 crate::t!("Usage: BACKGROUND DESK <r> <g> <b> | DEFAULT").as_ref(),
             );
         }
@@ -1360,7 +1360,7 @@ fn start_background_args(app: &mut OpenCADStudio, command_text: &str, i: usize) 
             crate::tf!("Background: rgb({}, {}, {})", rgb[0], rgb[1], rgb[2]).as_ref(),
         );
     } else {
-        app.command_line.push_info(
+        app.command_line.push_error(
             crate::t!("Usage: BACKGROUND <r> <g> <b> (0–255) | THEME|CLASSIC|DEFAULT|DESK|BLACK|DARKGRAY|GRAY|LIGHTGRAY|WHITE").as_ref(),
         );
     }
@@ -1422,7 +1422,7 @@ fn start_script_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> 
         }
         _ => {
             app.command_line
-                .push_info(crate::t!("Usage: SCRIPT <path to .scr file>").as_ref());
+                .push_error(crate::t!("Usage: SCRIPT <path to .scr file>").as_ref());
         }
     }
     Some(app.finish_dispatch(command_text))

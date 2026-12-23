@@ -2493,7 +2493,7 @@ fn start_cal_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
         .unwrap_or("")
         .trim();
     if expr.is_empty() {
-        app.command_line.push_info(
+        app.command_line.push_error(
             crate::t!("Usage: CAL <expression>   e.g. CAL (2+3)*4").as_ref(),
         );
     } else {

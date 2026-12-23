@@ -201,10 +201,6 @@ pub struct XrefManagerPanel {
     preview_generation: u64,
     /// Details (`false`) vs Preview (`true`) lower pane.
     pub show_preview: bool,
-    /// The references each loaded drawing makes, with the size and time of
-    /// the file they were read from: a refresh after an edit of the open
-    /// drawing reads a referenced drawing again only when its file changed.
-    child_paths: HashMap<String, ((u64, SystemTime), HashSet<String>)>,
 }
 
 /// Only undecided historical IFC references need a method action. Read the
@@ -260,7 +256,6 @@ impl Default for XrefManagerPanel {
             preview_pending: std::collections::HashSet::new(),
             preview_generation: 0,
             show_preview: false,
-            child_paths: HashMap::new(),
         }
     }
 }
@@ -360,14 +355,25 @@ impl XrefManagerPanel {
     /// palette agree. Returns fresh `(key, mtime)` baselines for every
     /// `Loaded` entry — the caller writes them into the tab's stat cache,
     /// which makes `Stale` detectable from the second refresh on.
-    /// Wasm-safe by construction: the only I/O is `collect_entries`' path
-    /// stat plus `load_file` for nested enumeration, both already wasm-safe.
     pub fn refresh(
         &mut self,
         doc: &Document,
         base_dir: &Path,
         unloaded: &HashSet<crate::io::xref_model::UnloadKey>,
         prev: &HashMap<u64, SystemTime>,
+        host_name: &str,
+        host_path: &str,
+    ) -> Vec<(u64, SystemTime)> {
+        let entries = collect_entries_with_prev(doc, base_dir, unloaded, prev);
+        self.refresh_entries(doc, entries, host_name, host_path)
+    }
+
+    /// Build the tree after the session has supplied its final reference rows.
+    /// The scanner already identifies each occurrence and its immediate owner.
+    pub fn refresh_entries(
+        &mut self,
+        doc: &Document,
+        entries: Vec<ReferenceEntry>,
         host_name: &str,
         host_path: &str,
     ) -> Vec<(u64, SystemTime)> {
@@ -386,78 +392,18 @@ impl XrefManagerPanel {
             .and_then(|i| old.get(i))
             .map(|e| (e.key, e.saved_path.clone()));
 
-        let entries = collect_entries_with_prev(doc, base_dir, unloaded, prev);
-        // Direct references, keyed by (handle, saved path) exactly as
-        // `collect_entries` emits them. The saved path disambiguates a nested
-        // entry whose foreign handle happens to collide with a host handle.
-        let direct_ids = direct_identities(doc);
+        let live_keys: HashSet<u64> = entries.iter().map(|e| e.key).collect();
         let mut nested = HashSet::new();
-        for (i, e) in entries.iter().enumerate() {
-            if !direct_ids.contains(&(e.key, e.saved_path.clone())) {
-                nested.insert(i);
-            }
-        }
-        // Parent linkage: each loaded drawing root's file is opened read-only
-        // and its direct reference paths are matched (by lexical identity)
-        // against nested entries. First parent wins; unmatchable nested
-        // entries stay unclaimed and render as roots so nothing vanishes.
         let mut children: HashMap<u64, Vec<usize>> = HashMap::new();
-        let mut claimed: HashSet<usize> = HashSet::new();
-        let mut previous_child_paths = std::mem::take(&mut self.child_paths);
-        let direct_order: Vec<usize> = entries
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| !nested.contains(i))
-            .map(|(i, _)| i)
-            .collect();
-        for &pi in &direct_order {
-            let parent = &entries[pi];
-            if parent.kind != RefKind::DwgXref
-                || parent.status != RefStatus::Loaded
-                || parent.found_at.is_none()
-            {
-                continue;
-            }
-            let found = parent.found_at.as_deref().unwrap_or("");
-            let stamp = crate::io::xref::file_stamp(found);
-            let child_paths = match previous_child_paths
-                .remove(found)
-                .or_else(|| self.child_paths.get(found).cloned())
-            {
-                Some((seen, paths)) if Some(seen) == stamp => {
-                    self.child_paths
-                        .insert(found.to_string(), (seen, paths.clone()));
-                    paths
-                }
-                _ => {
-                    let paths: HashSet<String> = match crate::io::load_file(Path::new(found)) {
-                        Ok(nested_doc) => nested_doc
-                            .block_records
-                            .iter()
-                            .filter(|br| br.flags.is_xref || br.flags.is_xref_overlay)
-                            .map(|br| normalize_lexical(&br.xref_path))
-                            .collect(),
-                        Err(_) => continue,
-                    };
-                    if let Some(stamp) = stamp {
-                        self.child_paths
-                            .insert(found.to_string(), (stamp, paths.clone()));
-                    }
-                    paths
-                }
-            };
-            for (ci, child) in entries.iter().enumerate() {
-                if !nested.contains(&ci) || claimed.contains(&ci) {
-                    continue;
-                }
-                if child_paths.contains(&normalize_lexical(&child.saved_path)) {
-                    children.entry(parent.key).or_default().push(ci);
-                    claimed.insert(ci);
+        for (index, entry) in entries.iter().enumerate() {
+            if let Some(parent) = entry.parent_key {
+                nested.insert(index);
+                if live_keys.contains(&parent) {
+                    children.entry(parent).or_default().push(index);
                 }
             }
         }
 
-        let live_keys: HashSet<u64> = entries.iter().map(|e| e.key).collect();
         self.entries = entries;
         self.nested = nested;
         self.children = children;
@@ -721,10 +667,8 @@ impl XrefManagerPanel {
         out
     }
 
-    /// Flat render order for the current mode. Tree mode emits roots
-    /// (direct entries plus unclaimed nested ones) with expanded children
-    /// inline, skipping repeats by normalized saved path so a cyclic closure
-    /// can never recurse on screen.
+    /// Flat render order for the current mode. Each occurrence in the tree
+    /// belongs to one branch, even when two parents use the same file.
     pub fn display_rows(&self) -> Vec<DisplayRow> {
         // The host drawing leads in both modes (list first row, tree root).
         let host = DisplayRow {
@@ -758,59 +702,47 @@ impl XrefManagerPanel {
             }));
             return rows;
         }
-        fn append_tree(
-            panel: &XrefManagerPanel,
-            index: usize,
-            depth: u32,
-            seen: &mut HashSet<(String, String)>,
-            rows: &mut Vec<DisplayRow>,
-        ) {
-            let Some(entry) = panel.entries.get(index) else {
-                return;
+
+        let mut rows = vec![host];
+        let mut direct_paths = HashSet::new();
+        let mut pending = Vec::new();
+        for (index, entry) in self.entries.iter().enumerate() {
+            if self.nested.contains(&index) {
+                // A missing owner leaves the row visible but still read-only.
+                if entry
+                    .parent_key
+                    .is_none_or(|p| self.children.contains_key(&p))
+                {
+                    continue;
+                }
+            } else if !claim_path(&mut direct_paths, &entry.saved_path, &entry.name) {
+                continue;
+            }
+            pending.push((index, 1));
+        }
+        pending.reverse();
+
+        // Visit each row once. A repeated path under a different parent has
+        // its own index and its own session unload action.
+        let mut visited = vec![false; self.entries.len()];
+        while let Some((index, depth)) = pending.pop() {
+            let Some(entry) = self.entries.get(index) else {
+                continue;
             };
-            if !claim_path(seen, &entry.saved_path, &entry.name) {
-                return;
+            if std::mem::replace(&mut visited[index], true) {
+                continue;
             }
             rows.push(DisplayRow {
                 index,
                 depth,
-                is_nested: panel.nested.contains(&index),
+                is_nested: self.nested.contains(&index),
             });
-            if !panel.expanded.contains(&entry.key) {
-                return;
-            }
-            if let Some(children) = panel.children.get(&entry.key) {
-                for &child in children {
-                    append_tree(panel, child, depth + 1, seen, rows);
+            if self.expanded.contains(&entry.key) {
+                if let Some(children) = self.children.get(&entry.key) {
+                    pending.extend(children.iter().rev().map(|&child| (child, depth + 1)));
                 }
             }
         }
-
-        let mut rows = Vec::new();
-        let mut seen: HashSet<(String, String)> = HashSet::new();
-        // Roots first, then recursively expanded descendants.
-        for (index, _) in self.entries.iter().enumerate() {
-            let dominated = self.children.values().any(|kids| kids.contains(&index));
-            if self.nested.contains(&index) && dominated {
-                continue;
-            }
-            append_tree(self, index, 0, &mut seen, &mut rows);
-        }
-        // The host drawing leads: first list row, tree root. In tree mode
-        // everything below renders one level deeper as its descendants.
-        if self.tree {
-            for row in rows.iter_mut() {
-                row.depth += 1;
-            }
-        }
-        rows.insert(
-            0,
-            DisplayRow {
-                index: HOST_ROW,
-                depth: 0,
-                is_nested: false,
-            },
-        );
         rows
     }
 
@@ -1110,38 +1042,6 @@ impl XrefManagerPanel {
         .on_release(Message::Xref(XrefMsg::ColRelease))
         .into();
 
-        // ── Reference rows ────────────────────────────────────────────────
-        let mut rows_col = column![].spacing(0);
-        for display in self.display_rows() {
-            if display.index == HOST_ROW {
-                rows_col = rows_col.push(host_row(
-                    display,
-                    &self.host_name,
-                    &self.host_path,
-                    table_w,
-                    &col_widths,
-                ));
-                continue;
-            }
-            let Some(entry) = self.entries.get(display.index) else {
-                continue;
-            };
-            let is_sel = self.selected.contains(&display.index);
-            let kids = self.children.get(&entry.key);
-            let has_children = kids.is_some_and(|k| !k.is_empty());
-            let is_expanded = has_children && self.expanded.contains(&entry.key);
-            rows_col = rows_col.push(xref_row(
-                display,
-                entry,
-                is_sel,
-                self.tree && has_children,
-                is_expanded,
-                table_w,
-                &col_widths,
-                self.row_flyout,
-                !display.is_nested && choices_needed.contains(&entry.key),
-            ));
-        }
         // ── Reference table: header + rows scroll together. A horizontal
         // outer scrollable carries a fixed-width column; the inner vertical
         // scrollable pages rows. (A single Both-direction scrollable renders
@@ -1187,6 +1087,33 @@ impl XrefManagerPanel {
                 .height(Length::Fixed(self.table_h))
                 .into()
         } else {
+            // Only list view needs the table widgets.
+            let mut rows_col = column![].spacing(0);
+            for display in self.display_rows() {
+                if display.index == HOST_ROW {
+                    rows_col = rows_col.push(host_row(
+                        display,
+                        &self.host_name,
+                        &self.host_path,
+                        table_w,
+                        &col_widths,
+                    ));
+                    continue;
+                }
+                let Some(entry) = self.entries.get(display.index) else {
+                    continue;
+                };
+                let is_sel = self.selected.contains(&display.index);
+                rows_col = rows_col.push(xref_row(
+                    display,
+                    entry,
+                    is_sel,
+                    table_w,
+                    &col_widths,
+                    self.row_flyout,
+                    !display.is_nested && choices_needed.contains(&entry.key),
+                ));
+            }
             scrollable(
                 column![
                     col_header,
@@ -1375,42 +1302,8 @@ impl XrefManagerPanel {
     }
 }
 
-/// `(key, saved_path)` identities for every reference the host drawing holds
-/// directly — mirrors the three [`collect_entries`] scans so nested entries
-/// (foreign handles) classify correctly even on handle collisions.
-fn direct_identities(doc: &Document) -> HashSet<(u64, String)> {
-    use document::objects::ObjectType;
-
-    let mut ids: HashSet<(u64, String)> = HashSet::new();
-    for br in doc.block_records.iter() {
-        if br.flags.is_xref || br.flags.is_xref_overlay {
-            ids.insert((br.handle.value(), br.xref_path.clone()));
-        }
-    }
-    for (handle, obj) in doc.objects.iter() {
-        match obj {
-            ObjectType::ImageDefinition(def) => {
-                ids.insert((handle.value(), def.file_name.clone()));
-            }
-            ObjectType::UnderlayDefinition(def) => {
-                ids.insert((handle.value(), def.file_path.clone()));
-            }
-            ObjectType::ClassObject(object) => {
-                if let document::objects::ClassObjectData::PointCloudDefinitionEx(def) =
-                    &object.data
-                {
-                    ids.insert((handle.value(), def.source_filename.clone()));
-                }
-            }
-            _ => {}
-        }
-    }
-    ids
-}
-
-/// Claim a `(normalized saved path, entry name)` pair for display; empty
-/// paths always pass, exact repeats are skipped (cycle guard). Two entries
-/// sharing one file under different names both render.
+/// Preserve the existing suppression of duplicate host definitions. Separate
+/// occurrences in nested drawings are identified by their owner instead.
 fn claim_path(seen: &mut HashSet<(String, String)>, saved_path: &str, name: &str) -> bool {
     if saved_path.is_empty() {
         return true;
@@ -1721,8 +1614,6 @@ fn xref_row<'a>(
     display: DisplayRow,
     entry: &'a ReferenceEntry,
     is_selected: bool,
-    show_expand: bool,
-    is_expanded: bool,
     table_w: f32,
     cw: &[f32; 6],
     flyout: RowFlyout,
@@ -1736,27 +1627,6 @@ fn xref_row<'a>(
     if display.depth > 0 {
         name_cell = name_cell
             .push(iced::widget::Space::new().width(Length::Fixed(INDENT_W * display.depth as f32)));
-    }
-    // Tree parents own the only interactive cell besides selection: the
-    // expand/collapse arrow. Nested rows never show one.
-    if show_expand {
-        let key = entry.key;
-        let arrow = button(
-            container(if is_expanded {
-                crate::ui::icons::themed_arrow_down(km::CARET)
-            } else {
-                crate::ui::icons::themed_arrow_right(km::CARET)
-            })
-            .center(Length::Fill),
-        )
-        .on_press(Message::Xref(XrefMsg::ManagerToggleExpand(key)))
-        // Tab passes over the parts of a row.
-        .focusable(false)
-        .style(kit::cell_button_style)
-        .width(Length::Fixed(km::INDENT))
-        .height(Length::Fixed(ROW_H))
-        .padding(0);
-        name_cell = name_cell.push(arrow);
     }
     let name_text: Element<'_, Message> = kit::one_line(text(name))
         .size(ui_text::UI)
@@ -2287,8 +2157,6 @@ mod tests {
                 is_nested: true,
             },
             &entry,
-            false,
-            false,
             false,
             1200.,
             &[400., 180., 100., 120., 100., 300.],
@@ -3031,3 +2899,7 @@ impl XrefUi {
 #[cfg(test)]
 #[path = "xref_manager_keys_tests.rs"]
 mod xref_manager_keys_tests;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "xref_manager_tree_tests.rs"]
+mod xref_manager_tree_tests;

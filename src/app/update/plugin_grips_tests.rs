@@ -825,6 +825,7 @@ fn enter_applies_typed_dynamic_distance_and_angle_to_custom_grip() {
         left_click_at(&mut app, start);
         assert!(app.tabs[i].active_plugin_grip.is_some());
         assert_eq!(app.tabs[i].dyn_fields.len(), 2);
+        assert!(app.dyn_capturing(), "typed digits must stay in the grip's fields (#5640)");
         app.tabs[i].last_cursor_world = glam::DVec3::new(7.0, 7.0, 0.0);
         app.tabs[i].dyn_fields[0].buffer = Some("10".to_string());
         app.tabs[i].dyn_fields[1].buffer = Some("+30".to_string());

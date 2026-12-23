@@ -77,7 +77,7 @@ impl RecoveryReport {
             .count();
         let references_skipped = references
             .iter()
-            .filter(|item| item.status == XrefStatus::Unloaded)
+            .filter(|item| matches!(item.status, XrefStatus::Unloaded | XrefStatus::Deferred))
             .count();
         let reference_details = references
             .iter()
@@ -88,7 +88,7 @@ impl RecoveryReport {
                     XrefStatus::Recovered => "recovered",
                     XrefStatus::Failed => "failed",
                     XrefStatus::NotFound => "not found",
-                    XrefStatus::Unloaded => "skipped",
+                    XrefStatus::Unloaded | XrefStatus::Deferred => "skipped",
                 };
                 (
                     format!("reference-{:02}", index + 1),

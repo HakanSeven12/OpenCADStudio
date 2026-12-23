@@ -1192,6 +1192,126 @@ pub fn resolve_xrefs_from_registered_ifc(doc: &mut Document) -> Vec<XrefInfo> {
     )
 }
 
+/// Direct and embedded block placements, including paper-space and table pictures.
+#[cfg(not(target_arch = "wasm32"))]
+fn visit_placed_blocks(doc: &Document, entity: &EntityType, mut visit: impl FnMut(Handle)) {
+    use crate::entities::dim_override;
+
+    match entity {
+        EntityType::Insert(insert) => {
+            if let Some(record) = doc.block_records.get(&insert.block_name) {
+                visit(record.handle);
+            }
+        }
+        EntityType::Dimension(dim) => {
+            if let Some(record) = doc.block_records.get(&dim.base().block_name) {
+                visit(record.handle);
+            }
+            for code in [
+                dim_override::DIMBLK,
+                dim_override::DIMBLK1,
+                dim_override::DIMBLK2,
+                dim_override::DIMLDRBLK,
+            ] {
+                if let Some(handle) = dim_override::handle(&entity.common().extended_data, code) {
+                    visit(handle);
+                }
+            }
+        }
+        EntityType::Leader(leader) => {
+            if let Some(handle) =
+                dim_override::handle(&leader.common.extended_data, dim_override::DIMLDRBLK)
+            {
+                visit(handle);
+            }
+        }
+        EntityType::Table(table) => {
+            if let Some(handle) = table.block_record_handle {
+                visit(handle);
+            }
+            for usage in crate::entities::block_ref::entity_owned_block_uses(doc, entity, 1.0) {
+                visit(usage.block);
+            }
+        }
+        EntityType::MultiLeader(leader) => {
+            if let Some(handle) = leader.arrowhead_handle {
+                visit(handle);
+            }
+            for line in leader
+                .context
+                .leader_roots
+                .iter()
+                .flat_map(|root| &root.lines)
+            {
+                if let Some(handle) = line.arrowhead_handle {
+                    visit(handle);
+                }
+            }
+            for usage in crate::entities::block_ref::entity_owned_block_uses(doc, entity, 1.0) {
+                visit(usage.block);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Only an empty definition without an owner or any placement can be
+/// redundant. Inspect references in every space before reading any DWGs.
+#[cfg(not(target_arch = "wasm32"))]
+fn unplaced_definition_candidates(doc: &Document) -> HashSet<Handle> {
+    let roots: HashSet<_> = doc
+        .block_records
+        .iter()
+        .filter(|r| (r.flags.is_xref || r.flags.is_xref_overlay) && !r.xref_path.is_empty())
+        .map(|r| r.handle)
+        .collect();
+    if roots.len() < 2 {
+        return HashSet::default();
+    }
+    let mut candidates: HashSet<_> = doc
+        .block_records
+        .iter()
+        .filter(|r| {
+            roots.contains(&r.handle)
+                && !r.flags.is_xref_unloaded
+                && r.insert_handles.is_empty()
+                && r.entity_handles.is_empty()
+                && Path::new(&r.xref_path)
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("dwg"))
+        })
+        .map(|r| r.handle)
+        .collect();
+    if candidates.is_empty() {
+        return HashSet::default();
+    }
+    for style in doc.dim_styles.iter() {
+        for handle in [style.dimblk, style.dimblk1, style.dimblk2, style.dimldrblk] {
+            candidates.remove(&handle);
+        }
+        for name in [&style.dimblk_name, &style.dimblk1_name, &style.dimblk2_name] {
+            if let Some(record) = doc.block_records.get(name) {
+                candidates.remove(&record.handle);
+            }
+        }
+    }
+    // Count placements in every block, including paperspace and unused local
+    // definitions. Preserve any pre-existing body even with a stale member list.
+    for entity in doc.entities() {
+        visit_placed_blocks(doc, entity, |handle| {
+            candidates.remove(&handle);
+        });
+        if !matches!(entity, EntityType::Block(_) | EntityType::BlockEnd(_)) {
+            candidates.remove(&entity.common().owner_handle);
+        }
+    }
+    let placed: HashSet<_> = roots.difference(&candidates).copied().collect();
+    if placed.is_empty() || candidates.is_empty() {
+        return HashSet::default();
+    }
+    candidates
+}
+
 fn resolve_xrefs_with_ifc_batch(
     doc: &mut Document,
     base_dir: &Path,
@@ -1203,6 +1323,16 @@ fn resolve_xrefs_with_ifc_batch(
     upgrades: Option<&mut Vec<ifc_slice::continuity::runtime::PendingUpgrade>>,
 ) -> Vec<XrefInfo> {
     let mut result = Vec::new();
+    // Resolve real placements first on open. Explicit reloads (including
+    // inserting a deferred definition) must always read the requested files.
+    #[cfg(not(target_arch = "wasm32"))]
+    let pending = if only.is_none() && honor_unloaded && session.is_none() {
+        unplaced_definition_candidates(doc)
+    } else {
+        HashSet::default()
+    };
+    #[cfg(target_arch = "wasm32")]
+    let pending: HashSet<Handle> = HashSet::default();
     let ifc_views = ifc_slice::view_requests(doc);
     // Auto-resolve every xref — frustum + LOD culling keep GPU cost bounded.
     let mut xref_entries: Vec<(String, String, Handle)> = Vec::new();
@@ -1211,6 +1341,9 @@ fn resolve_xrefs_with_ifc_batch(
             || br.xref_path.is_empty()
             || !only.is_none_or(|keys| keys.contains(&br.handle))
         {
+            continue;
+        }
+        if pending.contains(&br.handle) {
             continue;
         }
         if honor_unloaded && br.flags.is_xref_unloaded {
@@ -1366,6 +1499,7 @@ fn resolve_xrefs_with_ifc_batch(
             store_references_by_source(doc, *handle);
         }
     }
+    let mut children = HashSet::default();
     merge_xref_reads_with_ifc_upgrades(
         doc,
         parsed,
@@ -1373,7 +1507,35 @@ fn resolve_xrefs_with_ifc_batch(
         progress.as_ref(),
         session,
         upgrades,
+        (!pending.is_empty()).then_some(&mut children),
     );
+    #[cfg(not(target_arch = "wasm32"))]
+    if !pending.is_empty() {
+        let mut remaining = HashSet::default();
+        for record in doc.block_records.iter().filter(|r| pending.contains(&r.handle)) {
+            let matched = resolve_path(&record.xref_path, base_dir)
+                .filter(|path| children.contains(&graph::desktop_identity(path)));
+            if let Some(path) = matched {
+                result.push(XrefInfo {
+                    name: record.name.clone(),
+                    path: path.to_string_lossy().into_owned(),
+                    status: XrefStatus::Deferred,
+                    diagnostics: Vec::new(),
+                    read_stats: None,
+                    source_sha256: None,
+                    ifc_receipt: None,
+                    other_drawing: false,
+                });
+            } else {
+                remaining.insert(record.handle);
+            }
+        }
+        if !remaining.is_empty() {
+            result.extend(resolve_xrefs_with_filter(
+                doc, base_dir, None, Some(&remaining), true, session,
+            ));
+        }
+    }
     ifc_slice::warn_unresolved(doc, &updated_ifc, &mut result);
     result
 }
@@ -1606,7 +1768,7 @@ pub fn merge_xref_reads_in_session(
     progress: Option<&Arc<dyn Fn(usize, usize) + Send + Sync>>,
     session: Option<&ocs_save::IfccadSession>,
 ) {
-    merge_xref_reads_with_ifc_upgrades(doc, parsed, result, progress, session, None)
+    merge_xref_reads_with_ifc_upgrades(doc, parsed, result, progress, session, None, None)
 }
 fn merge_xref_reads_with_ifc_upgrades(
     doc: &mut Document,
@@ -1615,6 +1777,7 @@ fn merge_xref_reads_with_ifc_upgrades(
     progress: Option<&Arc<dyn Fn(usize, usize) + Send + Sync>>,
     session: Option<&ocs_save::IfccadSession>,
     mut upgrades: Option<&mut Vec<ifc_slice::continuity::runtime::PendingUpgrade>>,
+    mut loaded_children: Option<&mut HashSet<graph::XrefResourceId>>,
 ) {
     let xref_count = parsed.len();
     let total_units = xref_count.saturating_mul(2000);
@@ -1862,6 +2025,21 @@ fn merge_xref_reads_with_ifc_upgrades(
                     crate::entities::block_ref::normalize_block_terminators(doc);
                     if visretain {
                         restore_dependent_layers(doc, &block_name, kept_layers);
+                    }
+                    // Only a successful merge counts. Missing, circular and
+                    // deliberately unloaded edges must not suppress a host DWG.
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if let Some(children) = loaded_children.as_deref_mut() {
+                        for row in &nested_rows {
+                            if row.status != "Loaded" {
+                                continue;
+                            }
+                            if let Some(path) = row.found_at.as_deref().map(Path::new) {
+                                if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("dwg")) {
+                                    children.insert(graph::desktop_identity(path));
+                                }
+                            }
+                        }
                     }
                     if let Some(session) = session {
                         session.set_nested_source_rows(br_handle, nested_rows);
@@ -5545,6 +5723,60 @@ mod tests {
         let bytes = crate::io::save_to_bytes(&mid, "dwg", mid.version).unwrap();
         std::fs::write(dir.join("mid.dwg"), &bytes).unwrap();
         (dir.join("mid.dwg"), dir.join("inner.dwg"))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn opening_defers_only_an_unplaced_copy_of_a_loaded_nested_dwg() {
+        use super::resolve_xrefs_with_progress;
+        let dir = xref_tmpdir("deferred-nested");
+        let (mid, inner) = write_nested_fixture(&dir);
+        let (mut doc, _) = xref_doc_with("MID", &mid.to_string_lossy());
+        doc.add_entity(EntityType::Insert(document::entities::Insert::new(
+            "MID",
+            Vector3::ZERO,
+        )))
+        .unwrap();
+        let mut alias = document::tables::BlockRecord::new("HOST_COPY");
+        alias.handle = doc.allocate_handle();
+        alias.flags.is_xref = true;
+        alias.xref_path = inner.to_string_lossy().into_owned();
+        let key = alias.handle;
+        doc.block_records.add(alias).unwrap();
+        let mut independent = document::tables::BlockRecord::new("STANDALONE");
+        independent.handle = doc.allocate_handle();
+        independent.flags.is_xref = true;
+        independent.xref_path = dir.join("other.dwg").to_string_lossy().into_owned();
+        std::fs::copy(&inner, &independent.xref_path).unwrap();
+        doc.block_records.add(independent).unwrap();
+        let infos = resolve_xrefs_with_progress(&mut doc, &dir, None);
+        assert!(infos
+            .iter()
+            .any(|r| r.name == "HOST_COPY" && r.status == XrefStatus::Deferred));
+        assert!(infos
+            .iter()
+            .any(|r| r.name == "STANDALONE" && r.status == XrefStatus::Loaded));
+        let copy = doc.block_records.get("HOST_COPY").unwrap();
+        assert!(!copy.flags.is_xref_unloaded && copy.entity_handles.is_empty());
+
+        doc.add_entity(EntityType::Insert(document::entities::Insert::new(
+            "HOST_COPY",
+            Vector3::ZERO,
+        )))
+        .unwrap();
+        let infos = super::resolve_xrefs_for_keys(&mut doc, &dir, &[key].into_iter().collect());
+        assert_eq!(infos[0].status, XrefStatus::Loaded);
+        assert!(doc
+            .entities()
+            .any(|e| matches!(e, EntityType::Line(line) if line.common.owner_handle == key)));
+        strip_resolved_xref_content(&mut doc);
+        let bytes = crate::io::save_to_bytes(&doc, "dwg", doc.version).unwrap();
+        let mut reopened = crate::io::load_bytes("host.dwg", bytes).unwrap();
+        let infos = resolve_xrefs_with_progress(&mut reopened, &dir, None);
+        assert!(infos
+            .iter()
+            .any(|r| r.name == "HOST_COPY" && r.status == XrefStatus::Loaded));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

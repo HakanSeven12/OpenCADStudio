@@ -121,6 +121,9 @@ mod offset_appearance_tests;
 #[cfg(test)]
 mod last_object_tests;
 
+#[cfg(test)]
+mod paste_block_undo_tests;
+
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod delobj_tests {
     use super::super::*;

@@ -14,6 +14,8 @@ A save that the disk or the network drive refuses no longer costs the drawing. S
 
 Hatches with long edge lists could take extra time to prepare. The renderer now skips edges that cannot improve the current match and stops at the first exact join. On a synthetic 4,096-edge boundary, median chaining time fell from 14.27 ms to 0.14 ms in order and from 14.68 ms to 5.51 ms after shuffling. The resulting points and directions matched on 1,000 generated inputs. Regression tests cover ties, reversals, gaps and empty edges.
 
+A boundary that `BOUNDARY` or `HATCH` with Retain boundaries draws round an arc or a circle has one bulged segment for it, with a vertex at each end of the arc. It had a vertex for every short piece the arc was traced in, so a grip drag at a corner bent only the last piece and the outline lost its arc (#5637).
+
 ## DWG references
 
 An attachment could appear in the reference list without its geometry when more than one FileDepList entry identified the same drawing. Matching valid fingerprints are now accepted. Tests with a generated DWG verify loading and reloading, the warning for a different drawing, and preservation of existing geometry when a duplicate has a conflicting, missing or malformed fingerprint.

@@ -1030,6 +1030,7 @@ impl OpenCADStudio {
                 selected_before: self.tabs[i].scene.session.selection_set.selected.iter().copied().collect(),
                 dirty_before: self.tabs[i].dirty,
                 structure_before: None,
+                running: self.running_command_name(i),
             });
         }
         if self.joins_plugin_scope(i) {

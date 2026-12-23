@@ -360,6 +360,8 @@ pub enum ModalKind {
     SurfaceOffset,
     /// CUTFILLMAP: the cut/fill map of two surfaces.
     CutFillMap,
+    /// CHANGEELEVATION: levels from a surface, to a level, or up and down.
+    ChangeElevation,
     /// CONFORMSTRING: the string conformance report's settings.
     ConformString,
     /// EXTENDGRADE: carry an edge on at its grade.

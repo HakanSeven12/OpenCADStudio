@@ -1601,7 +1601,7 @@ pub fn set_param(c: &mut Criteria, key: ParamKey, text: &str) -> bool {
                 Which::Cut => &mut c.cut,
                 Which::Fill => &mut c.fill,
             };
-            match Slope::read(text, s.grade) {
+            match Slope::read(text, s.grade, false) {
                 Some(r) => {
                     s.ratio = r;
                     true
@@ -2513,6 +2513,36 @@ pub fn view_elevations_panel<'a>(state: &'a ElevationEditor, both: bool, rows: V
     crate::ui::kit::palette(title_bar, container(col).padding(6).width(Fill).height(Fill), width)
 }
 
+/// The heights of the Grading Elevation Editor's parts around its rows,
+/// and of a row. A row is its elevation box (11-point text, 1.3 line, 2
+/// above and below) in a button with 2 above and below: its natural height.
+const ELEVATION_TOOLS_H: f32 = 24.0;
+const ELEVATION_LEGEND_H: f32 = 18.0;
+const ELEVATION_HEADER_H: f32 = 19.0;
+const ELEVATION_ROW_H: f32 = 22.3;
+/// Room kept right of the rows for the list's scroll bar.
+const ELEVATION_SCROLL_PAD: f32 = crate::ui::style::kit_metrics::SCROLLBAR_W + 4.0;
+
+/// The profile's height in the Grading Elevation Editor's body `height`
+/// high over `rows` rows: its share of the body, less what the rows need
+/// to show whole (down to its least); when they cannot all show, the part
+/// row left over goes to it, so the list ends on a whole row.
+fn elevation_chart_height(height: f32, rows: usize) -> f32 {
+    let fixed = ELEVATION_TOOLS_H + ELEVATION_LEGEND_H + 3.0 * 6.0 + 2.0 * 4.0 + ELEVATION_HEADER_H + 4.0;
+    let pitch = ELEVATION_ROW_H + 1.0;
+    let need = rows as f32 * pitch - 1.0;
+    let chart = ((height - 150.0) * 0.45).clamp(60.0, 180.0);
+    if height - chart - fixed >= need {
+        return chart;
+    }
+    if height - 60.0 - fixed >= need {
+        return height - fixed - need;
+    }
+    let table = height - 60.0 - fixed;
+    let fit = ((table + 1.0) / pitch).floor();
+    if fit >= 1.0 { 60.0 + table + 1.0 - fit * pitch } else { 60.0 }
+}
+
 /// The Grading Elevation Editor under its top line, `height` high.
 fn elevation_body<'a>(state: &'a ElevationEditor, rows: Vec<ElevationRow>, height: f32) -> Element<'a, Message> {
     use ElevationMsg as E;
@@ -2549,12 +2579,14 @@ fn elevation_body<'a>(state: &'a ElevationEditor, rows: Vec<ElevationRow>, heigh
     ]
     .spacing(3)
     .align_y(iced::Center);
+    let tools = container(tools).height(Length::Fixed(ELEVATION_TOOLS_H)).align_y(iced::Center);
+    let shown_rows = rows.iter().enumerate().filter(|(n, r)| !(state.breaks_only && !r.elevation_point && r.grade_back == r.grade_ahead && *n != 0)).count();
     let picked = |r: &ElevationRow| r.vertex.is_some_and(|k| state.selected.contains(&k));
     let chart = ProfileChart {
         points: rows.iter().map(|r| (r.s, r.z, point_kind(r), picked(r), r.vertex)).collect(),
         surface: rows.iter().filter_map(|r| Some((r.s, r.surface?))).collect(),
     };
-    let chart_h = ((height - 150.0) * 0.45).clamp(60.0, 180.0);
+    let chart_h = elevation_chart_height(height, shown_rows);
     let chart = container(iced::widget::canvas(chart).width(Fill).height(Fill)).height(Length::Fixed(chart_h)).padding(4).style(crate::ui::window::pdf_dialogs::well_style);
     let with_relative = state.relative.is_some();
     let head = |s: &'static str, p: u16| small(t!(s).into_owned()).style(muted_style).width(Length::FillPortion(p));
@@ -2563,7 +2595,7 @@ fn elevation_body<'a>(state: &'a ElevationEditor, rows: Vec<ElevationRow>, heigh
         header = header.push(head("Elevation (relative)", 3));
     }
     let header = header.push(head("Length", 2)).push(head("Grade back", 3)).push(head("Grade ahead", 3));
-    let mut table = column![].spacing(1);
+    let mut table = column![].spacing(1).padding(iced::Padding { right: ELEVATION_SCROLL_PAD, ..iced::Padding::ZERO });
     let count = rows.iter().filter(|r| picked(r)).count();
     for (n, r) in rows.into_iter().enumerate() {
         if state.breaks_only && !r.elevation_point && r.grade_back == r.grade_ahead && n != 0 {
@@ -2591,8 +2623,8 @@ fn elevation_body<'a>(state: &'a ElevationEditor, rows: Vec<ElevationRow>, heigh
             .push(grade_cell(state, n, true, r.grade_ahead.clone()));
         // A click on a row picks it (a turn is not picked).
         let line: Element<'a, Message> = match r.vertex {
-            Some(k) => button(line).on_press(msg(e(E::Row(k)))).style(move |_: &Theme, st| crate::ui::style::panel_look::row_style(on_row, st)).padding([2, 6]).width(Fill).into(),
-            None => container(line).padding([2, 6]).width(Fill).into(),
+            Some(k) => button(line).on_press(msg(e(E::Row(k)))).style(move |_: &Theme, st| crate::ui::style::panel_look::row_style(on_row, st)).padding([2, 6]).width(Fill).height(Length::Fixed(ELEVATION_ROW_H)).into(),
+            None => container(line).padding([2, 6]).width(Fill).height(Length::Fixed(ELEVATION_ROW_H)).align_y(iced::Center).into(),
         };
         table = table.push(line);
     }
@@ -2608,7 +2640,8 @@ fn elevation_body<'a>(state: &'a ElevationEditor, rows: Vec<ElevationRow>, heigh
     ]
     .spacing(6)
     .align_y(iced::Center);
-    let rows_card = container(column![container(header).padding([2, 6]), scrollable(table).height(Fill)].spacing(4)).height(Fill).padding(4).style(crate::ui::window::pdf_dialogs::well_style);
+    let legend = container(legend).height(Length::Fixed(ELEVATION_LEGEND_H)).align_y(iced::Center);
+    let rows_card = container(column![container(header).padding(iced::Padding { top: 2.0, bottom: 2.0, left: 6.0, right: 6.0 + ELEVATION_SCROLL_PAD }).height(Length::Fixed(ELEVATION_HEADER_H)).align_y(iced::Center), scrollable(table).height(Fill)].spacing(4)).height(Fill).padding(4).style(crate::ui::window::pdf_dialogs::well_style);
     column![chart, tools, rows_card, legend].spacing(6).into()
 }
 

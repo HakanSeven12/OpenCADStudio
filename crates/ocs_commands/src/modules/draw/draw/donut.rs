@@ -119,14 +119,14 @@ impl CadCommand for DonutCommand {
         match self.state {
             DonutState::AskInner => {
                 if val < 0.0 {
-                    return Some(CmdResult::NeedPoint);
+                    return crate::command::refuse_value("Value must be positive.");
                 }
                 self.set_inner_diameter(val);
                 Some(CmdResult::NeedPoint)
             }
             DonutState::AskOuter => {
                 if val <= 0.0 {
-                    return Some(CmdResult::NeedPoint);
+                    return crate::command::refuse_value("Value must be positive and nonzero.");
                 }
                 self.set_outer_diameter(val);
                 Some(CmdResult::NeedPoint)

@@ -2,7 +2,7 @@
 //! working body ([`open`]), an operation on it, and the result recorded again ([`record`]).
 //! Faces, edges and vertices are named by their record indices throughout.
 
-pub use solidcore_ops::{BooleanOp, Body, Error, Order};
+pub use solidcore_ops::{BooleanOp, Body, Error, Order, Unblendable};
 pub use solidcore_record::brep::{self as r, Brep};
 
 use crate::geometry::{cross, dot, points_on, scale, unit};
@@ -106,7 +106,21 @@ pub fn boolean(a: &Brep, b: &Brep, op: BooleanOp) -> Result<Option<Brep>, Error>
 pub fn transform(brep: &Brep, matrix: &[[f64; 4]; 4]) -> Result<Brep, Error> {
     let (body, _) = open(brep)?;
     body.transform(matrix)?;
-    record(&body)
+    let moved = record(&body)?;
+    // The kernel reflects a cut torus face onto the other side of its cut.
+    let [x, y, z] = [0, 1, 2].map(|i| [matrix[i][0], matrix[i][1], matrix[i][2]]);
+    let scale = crate::geometry::dot(crate::geometry::cross(x, y), z);
+    if scale >= 0.0 || !brep.faces.iter().any(|face| matches!(face.surface, r::Surface::Torus { .. })) {
+        return Ok(moved);
+    }
+    let Ok(expected) = volume(brep).map(|v| v.abs() * -scale) else { return Ok(moved) };
+    let kept = |part: &Brep| volume(part).is_ok_and(|v| (v.abs() - expected).abs() <= 1e-5 * expected);
+    // Both sides of a cut through the middle have one volume, so the body put
+    // together from its own reflected faces comes first.
+    crate::geometry::reassembled(brep, matrix)
+        .filter(kept)
+        .or_else(|| Some(moved).filter(kept))
+        .ok_or(Error::Argument)
 }
 
 /// The affine taking x, y and z to `x`, `y` and `z` and the origin to `origin`.
@@ -241,19 +255,40 @@ pub fn segment_distance(p: [f64; 3], a: [f64; 3], b: [f64; 3]) -> f64 {
     crate::geometry::length(crate::geometry::sub(p, crate::geometry::add(a, scale(ab, t))))
 }
 
-/// The edge of `brep` nearest `p`, by its points.
+/// Whether `edge` is the seam where one face closes on itself, as along a cylinder's side.
+pub fn is_seam(brep: &Brep, edge: u32) -> bool {
+    brep.edges
+        .get(edge as usize)
+        .is_some_and(|node| node.uses.len() > 1 && node.uses.iter().all(|used| used.face == node.uses[0].face))
+}
+
+/// How far `p` is from each edge of `brep`, by the edge's points.
+fn edge_distances(brep: &Brep, p: [f64; 3]) -> impl Iterator<Item = (u32, f64)> + '_ {
+    (0..brep.edges.len() as u32).filter_map(move |edge| {
+        let points = edge_points(brep, edge, 64)?;
+        let distance = points
+            .windows(2)
+            .map(|pair| segment_distance(p, pair[0], pair[1]))
+            .fold(f64::INFINITY, f64::min);
+        Some((edge, distance))
+    })
+}
+
+/// The edge of `brep` nearest `p`, by its points. Where a seam ends on another edge, that
+/// other edge: a rim picked at its quadrant is the rim, not the seam that starts there.
 pub fn nearest_edge(brep: &Brep, p: [f64; 3]) -> Option<u32> {
-    (0..brep.edges.len() as u32)
-        .filter_map(|edge| {
-            let points = edge_points(brep, edge, 64)?;
-            let distance = points
-                .windows(2)
-                .map(|pair| segment_distance(p, pair[0], pair[1]))
-                .fold(f64::INFINITY, f64::min);
-            Some((edge, distance))
-        })
-        .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(edge, _)| edge)
+    let (edge, distance) = edge_distances(brep, p).min_by(|a, b| a.1.total_cmp(&b.1))?;
+    if !is_seam(brep, edge) {
+        return Some(edge);
+    }
+    let reach = distance + 1e-6 * size(brep);
+    nearest_real_edge(brep, p).filter(|(_, other)| *other <= reach).map(|(other, _)| other).or(Some(edge))
+}
+
+/// The edge between two faces nearest `p` and how far it is: seams, which no blend can follow,
+/// are passed over.
+pub fn nearest_real_edge(brep: &Brep, p: [f64; 3]) -> Option<(u32, f64)> {
+    edge_distances(brep, p).filter(|(edge, _)| !is_seam(brep, *edge)).min_by(|a, b| a.1.total_cmp(&b.1))
 }
 
 /// The face of `brep` `p` lies on (within `tolerance`), the nearest one if several; with an
@@ -446,6 +481,66 @@ mod tests {
     }
 
     #[test]
+    fn a_rim_picked_where_the_seam_ends_is_the_rim() {
+        let cylinder = make_cylinder([0.0; 3], 10.0, 20.0).unwrap();
+        for at in [[10.0, 0.0, 20.0], [0.0, 10.0, 20.0], [-10.0, 0.0, 20.0], [0.0, -10.0, 20.0]] {
+            let edge = nearest_edge(&cylinder, at).unwrap();
+            assert!(!is_seam(&cylinder, edge), "{at:?}");
+            let rounded = volume(&fillet(&cylinder, &[edge], 2.0).unwrap()).unwrap();
+            assert!(rounded < 2000.0 * std::f64::consts::PI - 1.0, "{at:?} {rounded}");
+        }
+        let seam = (0..cylinder.edges.len() as u32).find(|edge| is_seam(&cylinder, *edge)).unwrap();
+        let ends = edge_points(&cylinder, seam, 2).unwrap();
+        let middle = [ends[0][0], ends[0][1], 10.0];
+        assert_eq!(nearest_edge(&cylinder, middle), Some(seam));
+        assert_ne!(nearest_real_edge(&cylinder, middle).unwrap().0, seam);
+    }
+
+    #[test]
+    fn a_mirrored_part_of_a_torus_keeps_its_side_of_the_cut() {
+        let torus = make_torus([0.0; 3], 45.0, 4.0).unwrap();
+        let mirror = affine([-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [0.0; 3]);
+        for (origin, normal) in [
+            ([0.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+            ([0.0, 0.0, 0.0], [1.0, 0.0, 0.0]),
+            ([0.0, 0.0, 1.0], [0.0, 0.0, 1.0]),
+            ([7.0, 0.0, 0.0], [1.0, 0.0, 0.0]),
+            ([0.0, 7.0, 0.0], [0.0, 1.0, 0.0]),
+        ] {
+            let (back, front) = slice(&torus, origin, normal).unwrap().unwrap();
+            for part in [back, front] {
+                let turned = transform(&part, &mirror).unwrap();
+                let (before, after) = (volume(&part).unwrap(), volume(&turned).unwrap());
+                assert!((before - after).abs() < 1e-5 * before, "{normal:?}: {before} became {after}");
+                let ((low, high), (new_low, new_high)) = (bounds(&part).unwrap(), bounds(&turned).unwrap());
+                let expected = ([-high[0], low[1], low[2]], [-low[0], high[1], high[2]]);
+                for axis in 0..3 {
+                    assert!((new_low[axis] - expected.0[axis]).abs() < 0.05, "{normal:?}: {new_low:?} {new_high:?}");
+                    assert!((new_high[axis] - expected.1[axis]).abs() < 0.05, "{normal:?}: {new_low:?} {new_high:?}");
+                }
+                assert!(open(&turned).is_ok());
+            }
+        }
+    }
+
+    #[test]
+    fn a_mirrored_rounded_cylinder_keeps_its_round() {
+        let cylinder = make_cylinder([20.0, 0.0, 0.0], 10.0, 20.0).unwrap();
+        let rims: Vec<u32> = (0..cylinder.edges.len() as u32)
+            .filter(|&e| matches!(cylinder.edges[e as usize].curve, r::Curve::Circle { .. }))
+            .collect();
+        assert_eq!(rims.len(), 2);
+        let mirror = affine([-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [0.0; 3]);
+        for rim in rims {
+            for radius in [0.1, 2.0] {
+                let rounded = fillet(&cylinder, &[rim], radius).unwrap();
+                let (before, after) = (volume(&rounded).unwrap(), volume(&transform(&rounded, &mirror).unwrap()).unwrap());
+                assert!((before - after).abs() < 1e-5 * before, "edge {rim}, {radius}: {before} became {after}");
+            }
+        }
+    }
+
+    #[test]
     fn a_plane_that_misses_a_body_does_not_slice_it() {
         let cylinder = make_cylinder([300.0, 100.0, 0.0], 50.0, 252.0).unwrap();
         let across = std::f64::consts::FRAC_1_SQRT_2;
@@ -474,6 +569,45 @@ mod tests {
     }
 
     #[test]
+    fn a_cancelled_projection_ends_with_an_error() {
+        let front = ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]);
+        let part = [block_with_hole()];
+        assert!(projected_view_cancellable(&part, front.0, front.1, front.2, &|| true).is_err());
+        assert!(projected_view_cancellable(&part, front.0, front.1, front.2, &|| false).is_ok());
+    }
+
+    #[test]
+    fn hidden_lines_are_the_same_on_one_thread_and_on_many() {
+        use solidcore_ops::hlr;
+        use solidcore_record::Vec3;
+        // A strip 100 wide and 4 thick wound once round a 600 column, in flat facets.
+        let steps = 48;
+        let ring = |k: usize| {
+            let turn = k as f64 / steps as f64;
+            let (sin, cos) = (turn * std::f64::consts::TAU).sin_cos();
+            [(300.0, -50.0), (300.0, 50.0), (296.0, 50.0), (296.0, -50.0)].map(|(r, w)| [r * cos, r * sin, 2600.0 * turn + w])
+        };
+        let vertices: Vec<[f64; 3]> = (0..=steps).flat_map(ring).collect();
+        let mut faces = vec![vec![3, 2, 1, 0], (0..4).map(|j| steps * 4 + j).collect()];
+        for k in 0..steps {
+            for j in 0..4 {
+                let (a, b) = (k * 4 + j, k * 4 + (j + 1) % 4);
+                faces.extend([vec![a, b, b + 4], vec![a, b + 4, a + 4]]);
+            }
+        }
+        let strip = faceted_solid(&vertices, &faces).unwrap();
+        let v = |x, y, z| Vec3 { x, y, z };
+        let opts = hlr::Options { threads: 4, ..hlr::Options::default() };
+        let defs = [hlr::prepare(&strip, &opts).unwrap()];
+        let scene = [hlr::Placement { body: 0, rotation: [v(1.0, 0.0, 0.0), v(0.0, 1.0, 0.0), v(0.0, 0.0, 1.0)], translation: v(0.0, 0.0, 0.0) }];
+        let view = hlr::View::new(v(1.0, 1.0, -1.0), v(0.0, 0.0, 1.0)).unwrap();
+        let one = hlr::hidden_lines(&defs, &scene, &view, &opts, &|| false).unwrap();
+        let many = hlr::hidden_lines_on(&defs, &scene, &view, &opts, &|| false, &HlrWorkers).unwrap();
+        assert!(one.lines.len() > 500);
+        assert_eq!(format!("{:?}", one.lines), format!("{:?}", many.lines));
+    }
+
+    #[test]
     fn a_projected_view_splits_seen_and_hidden_edges() {
         let front = ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]);
         // A plain box seen square on: every edge at the back lies under one at the front.
@@ -494,6 +628,45 @@ mod tests {
         // FLATSHOT's lines are the visible part.
         let flat = flat_view(&[block_with_hole()], front.0, front.1, front.2).unwrap();
         assert_eq!(flat.len(), view.visible.len());
+    }
+
+    #[test]
+    fn deleting_the_faces_of_a_feature_closes_the_solid() {
+        let cube = make_box([0.0; 3], [20.0; 3]).unwrap();
+        let cut = |tool: Brep| boolean(&cube, &tool, BooleanOp::Subtract).unwrap().unwrap();
+        let at = |brep: &Brep, points: &[[f64; 3]]| -> Vec<u32> {
+            points.iter().map(|p| face_at_point(brep, *p, 1e-3).unwrap()).collect()
+        };
+        let edge = nearest_edge(&cube, [20.0, 10.0, 20.0]).unwrap();
+        let round = 17.0 + 3.0 * 0.5f64.sqrt();
+        let rounded = fillet(&cube, &[edge], 3.0).unwrap();
+        let through = cut(make_cylinder([10.0, 10.0, -1.0], 4.0, 30.0).unwrap());
+        let blind = cut(make_cylinder([10.0, 10.0, 8.0], 4.0, 30.0).unwrap());
+        let window = cut(make_box([5.0, 5.0, -1.0], [10.0, 10.0, 30.0]).unwrap());
+        let stud = make_cylinder([10.0, 10.0, 20.0], 4.0, 5.0).unwrap();
+        let boss = boolean(&cube, &stud, BooleanOp::Union).unwrap().unwrap();
+        let sides = [[5.0, 10.0, 10.0], [15.0, 10.0, 10.0], [10.0, 5.0, 10.0], [10.0, 15.0, 10.0]];
+        for (what, brep, points) in [
+            ("round", &rounded, &[[round, 10.0, round]][..]),
+            ("through hole", &through, &[[14.0, 10.0, 10.0]][..]),
+            ("blind hole", &blind, &[[14.0, 10.0, 15.0], [10.0, 10.0, 8.0]][..]),
+            ("square hole", &window, &sides[..]),
+            ("boss", &boss, &[[14.0, 10.0, 22.0], [10.0, 10.0, 25.0]][..]),
+        ] {
+            let healed = delete_faces(brep, &at(brep, points)).unwrap_or_else(|| panic!("{what}"));
+            assert!(is_solid(&healed), "{what}");
+            assert!((volume(&healed).unwrap() - 8000.0).abs() < 1e-6, "{what}");
+            assert_eq!(healed.faces.len(), 6, "{what}");
+        }
+        // Faces nothing can close over, alone or together.
+        for (what, brep, points) in [
+            ("top of a cube", &cube, &[[10.0, 10.0, 20.0]][..]),
+            ("all sides", &cube, &[[0.0, 9.0, 9.0], [20.0, 9.0, 9.0], [9.0, 0.0, 9.0], [9.0, 20.0, 9.0]][..]),
+            ("wall of a blind hole", &blind, &[[14.0, 10.0, 15.0]][..]),
+            ("one side of a square hole", &window, &sides[..1]),
+        ] {
+            assert!(delete_faces(brep, &at(brep, points)).is_none(), "{what}");
+        }
     }
 
     #[test]
@@ -783,20 +956,54 @@ pub struct ProjectedView {
     pub hidden: Vec<(r::Curve, [f64; 2])>,
 }
 
+/// The threads the hidden-line kernel shares its visibility rays between: a faceted body of
+/// thousands of faces casts hundreds of thousands. The drawing is the same on any number.
+struct HlrWorkers;
+
+impl solidcore_ops::hlr::Workers for HlrWorkers {
+    #[cfg(not(target_arch = "wasm32"))]
+    fn run(&self, count: usize, work: &(dyn Fn() + Sync)) -> bool {
+        std::thread::scope(|scope| {
+            let started: Vec<_> = (0..count)
+                .filter_map(|_| std::thread::Builder::new().name("ocs-hidden-lines".into()).spawn_scoped(scope, work).ok())
+                .collect();
+            let ran = !started.is_empty();
+            // Joined here, so a panic in one is caught and not passed on: the kernel sees its
+            // missing results and fails the drawing.
+            for thread in started {
+                let _ = thread.join();
+            }
+            ran
+        })
+    }
+
+    /// The browser starts no threads: the kernel does the work on the calling one.
+    #[cfg(target_arch = "wasm32")]
+    fn run(&self, _count: usize, _work: &(dyn Fn() + Sync)) -> bool {
+        false
+    }
+}
+
 /// The edges and silhouettes of `breps` seen along `sight`, split into the visible and the
 /// hidden pieces, drawn flat on screen axes `x` and `y` (z = 0). A hidden piece that lies on a
 /// visible one is left out (hidden lines never show through visible ones).
 pub fn projected_view(breps: &[Brep], x: [f64; 3], y: [f64; 3], sight: [f64; 3]) -> Result<ProjectedView, String> {
+    projected_view_cancellable(breps, x, y, sight, &|| false)
+}
+
+/// [`projected_view`], polling `cancel` while it works; when that returns true the call ends
+/// with an error.
+pub fn projected_view_cancellable(breps: &[Brep], x: [f64; 3], y: [f64; 3], sight: [f64; 3], cancel: &(dyn Fn() -> bool + Sync)) -> Result<ProjectedView, String> {
     use solidcore_ops::hlr;
     use solidcore_record::{Seg2, Vec3};
     let v = |a: [f64; 3]| Vec3 { x: a[0], y: a[1], z: a[2] };
     let opts = hlr::Options::default();
-    let defs = breps.iter().map(|brep| hlr::prepare(brep, &opts)).collect::<Result<Vec<_>, _>>().map_err(|e| format!("{e:?}"))?;
+    let defs = breps.iter().map(|brep| hlr::prepare_cancellable(brep, &opts, cancel)).collect::<Result<Vec<_>, _>>().map_err(|e| format!("{e:?}"))?;
     let scene: Vec<hlr::Placement> = (0..defs.len())
         .map(|body| hlr::Placement { body, rotation: [v([1.0, 0.0, 0.0]), v([0.0, 1.0, 0.0]), v([0.0, 0.0, 1.0])], translation: v([0.0; 3]) })
         .collect();
     let view = hlr::View { x: v(x), y: v(y), d: v(sight) };
-    let drawing = hlr::hidden_lines(&defs, &scene, &view, &opts, &|| false).map_err(|e| format!("{e:?}"))?;
+    let drawing = hlr::hidden_lines_on(&defs, &scene, &view, &opts, cancel, &HlrWorkers).map_err(|e| format!("{e:?}"))?;
     let flat = |p: solidcore_record::Vec2| [p.x, p.y, 0.0];
     let ends = |n: usize| [vec![0.0; n + 1], vec![1.0; n + 1]].concat();
     let mut out = ProjectedView::default();
@@ -837,10 +1044,75 @@ pub fn meets(a: &Brep, b: &Brep, tolerance: f64) -> Option<bool> {
     a.meets(&b, tolerance).ok()
 }
 
-/// `faces` taken out of `brep` (left open, or healed where Solidcore can close the gap).
+/// `faces` taken out of `brep`, which is left open there.
 pub fn remove_faces(brep: &Brep, faces: &[u32]) -> Result<Brep, Error> {
     let (body, order) = open(brep)?;
     record(&solidcore_ops::trim::remove_faces(&body, &order, &indices(faces))?)
+}
+
+/// The solid `brep` without the feature its `faces` make (a round, a bevel, a hole, a pocket,
+/// a boss), the faces around it carried on over its place. `None` where they cannot close the
+/// solid again, as for a side of a box.
+pub fn delete_faces(brep: &Brep, faces: &[u32]) -> Option<Brep> {
+    use solidcore_ops::{blend, trim};
+    let (body, order) = open(brep).ok()?;
+    let picked = indices(faces);
+    let closed = |out: Brep| {
+        let sound = is_solid(&out) && check(&out).is_empty() && volume(&out).is_ok_and(|v| v > 0.0);
+        sound.then_some(out)
+    };
+    let healed = |out: Result<Option<(Body, solidcore_ops::history::History)>, Error>| {
+        out.ok().flatten().and_then(|(body, _)| record(&body).ok()).and_then(closed)
+    };
+    blend::delete_fillet_chain(&body, &order, &picked)
+        .ok()
+        .flatten()
+        .and_then(|out| closed(out.record))
+        .or_else(|| healed(trim::remove_extending_neighbours(&body, &order, &picked)))
+        .or_else(|| healed(trim::remove_ring_groove(&body, &order, &picked)))
+        .or_else(|| healed(trim::remove_feature_with_crossing_patches(&body, &order, &picked)))
+        .or_else(|| fill_flat_rims(brep, faces).and_then(closed))
+}
+
+/// `brep` without `faces`, which meet the rest of it only at holes in flat faces: the holes are
+/// filled. That is a hole through the solid, whatever its walls are.
+fn fill_flat_rims(brep: &Brep, faces: &[u32]) -> Option<Brep> {
+    let gone = |face: u32| faces.contains(&face);
+    let mut open_edges: std::collections::HashSet<u32> = (0..brep.edges.len() as u32)
+        .filter(|&edge| {
+            let uses = &brep.edges[edge as usize].uses;
+            uses.iter().any(|u| gone(u.face)) && uses.iter().any(|u| !gone(u.face))
+        })
+        .collect();
+    let mut parts = vec![remove_faces(brep, faces).ok()?];
+    for (at, face) in brep.faces.iter().enumerate().filter(|(at, _)| !gone(*at as u32)) {
+        for hole in face.loops.iter().skip(1) {
+            let r::Loop::Edges { edges } = hole else { continue };
+            if edges.is_empty() || !edges.iter().all(|e| open_edges.contains(&e.edge)) {
+                continue;
+            }
+            let plane = planar_face_profile(brep, at as u32)?.plane;
+            let rim = edges
+                .iter()
+                .map(|e| edge_on_plane(&plane, &brep.edges[e.edge as usize]))
+                .collect::<Option<Vec<_>>>()?;
+            for edge in edges {
+                open_edges.remove(&edge.edge);
+            }
+            parts.push(planar_region(plane, &[rim])?);
+        }
+    }
+    if parts.len() == 1 || !open_edges.is_empty() {
+        return None;
+    }
+    let filled = sewn(&parts.iter().collect::<Vec<_>>(), brep.tolerance).ok()?;
+    // The fillings become part of the faces around them, unless that would also merge faces
+    // that were apart before.
+    let merges = clean(brep).map_or(true, |merged| merged.faces.len() != brep.faces.len());
+    if merges {
+        return Some(filled);
+    }
+    clean(&filled).ok().or(Some(filled))
 }
 
 /// The solid `brep` cut by the sheet `cutter` into the part behind its face `face`'s normal

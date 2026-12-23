@@ -70,3 +70,104 @@ fn a_dimension_on_polyline_vertices_names_edges() {
             .all(|(_, status)| *status == ReferenceStatus::Resolved));
     }
 }
+
+/// The dimension follows its polyline through a move, a second move, one by
+/// the length of a side, a turn and a dragged corner, and each undo.
+#[test]
+fn a_dimension_follows_every_corner_of_a_polyline() {
+    let mut app = OpenCADStudio::new_for_test();
+    let _ = app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    let run = |app: &mut OpenCADStudio, line: &str| {
+        let task = app.run_command_line(line);
+        app.drive_headless_task(task).unwrap();
+    };
+    run(&mut app, "RECTANG 20,10 30,16");
+    run(&mut app, "DIMLINEAR 30,16 20,16 25,20");
+    let points = |app: &OpenCADStudio| {
+        app.tabs[i]
+            .scene
+            .session.document
+            .entities()
+            .find_map(|entity| match entity {
+                EntityType::Dimension(dimension) => match &**dimension {
+                    document::entities::Dimension::Linear(linear) => Some(
+                        [linear.first_point, linear.second_point]
+                            .map(|p| [(p.x * 1e6).round() / 1e6, (p.y * 1e6).round() / 1e6]),
+                    ),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .expect("the dimension")
+    };
+    let mut expected = vec![points(&app)];
+    assert_eq!(expected[0], [[30.0, 16.0], [20.0, 16.0]]);
+    for (line, now) in [
+        ("MOVE 20,13 \"\" 0,0 5,5", [[35.0, 21.0], [25.0, 21.0]]),
+        ("MOVE 25,18 \"\" 0,0 10,0", [[45.0, 21.0], [35.0, 21.0]]),
+        ("MOVE 35,18 \"\" 0,0 0,6", [[45.0, 27.0], [35.0, 27.0]]),
+        ("ROTATE 35,24 \"\" 35,27 90", [[35.0, 37.0], [35.0, 27.0]]),
+    ] {
+        run(&mut app, line);
+        assert_eq!(points(&app), now, "{line}");
+        expected.push(now);
+        let dimension = app.tabs[i]
+            .scene
+            .session.document
+            .entities()
+            .find(|entity| matches!(entity, EntityType::Dimension(_)))
+            .map(|entity| entity.common().handle)
+            .unwrap();
+        assert!(
+            app.tabs[i]
+                .scene
+                .dimension_association_status(dimension)
+                .iter()
+                .all(|(_, status)| *status == ReferenceStatus::Resolved),
+            "{line}"
+        );
+    }
+    expected.pop();
+    while let Some(before) = expected.pop() {
+        app.undo_active_tab();
+        assert_eq!(points(&app), before);
+    }
+    app.tabs[i].scene.session.selection_set.selected.clear();
+    run(&mut app, "MOVE 20,13 \"\" 0,0 1,0");
+    assert_eq!(points(&app), [[31.0, 16.0], [21.0, 16.0]], "after the undos");
+}
+
+/// An edge number that never named the measured point is left alone.
+#[test]
+fn a_dimension_with_a_wrong_edge_number_stays() {
+    let mut app = OpenCADStudio::new_for_test();
+    let _ = app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    for line in ["RECTANG 20,10 30,16", "DIMLINEAR 30,16 20,16 25,20"] {
+        let task = app.run_command_line(line);
+        app.drive_headless_task(task).unwrap();
+    }
+    for object in app.tabs[i].scene.session.document.objects.values_mut() {
+        if let document::objects::ObjectType::Associative(object) = object {
+            if let document::objects::AssociativeData::DimensionAssociation(association) = &mut object.data {
+                association.references[0][0].main_gs_marker = 2;
+            }
+        }
+    }
+    let task = app.run_command_line("MOVE 20,13 \"\" 0,0 5,5");
+    app.drive_headless_task(task).unwrap();
+    let dimension = app.tabs[i]
+        .scene
+        .session.document
+        .entities()
+        .find_map(|entity| match entity {
+            EntityType::Dimension(dimension) => match &**dimension {
+                document::entities::Dimension::Linear(linear) => Some(linear.first_point),
+                _ => None,
+            },
+            _ => None,
+        })
+        .expect("the dimension");
+    assert_eq!((dimension.x, dimension.y), (30.0, 16.0));
+}

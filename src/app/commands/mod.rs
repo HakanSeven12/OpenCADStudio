@@ -20,6 +20,7 @@ pub(crate) mod blockvars;
 #[cfg(test)]
 mod celweight_tests;
 pub(crate) mod center_vars;
+pub(crate) mod default_vars;
 pub(crate) mod purge;
 #[cfg(test)]
 mod hatch_panel_typed_tests;
@@ -37,6 +38,10 @@ mod sysvar_handler_units_tests;
 mod typed_args_tests;
 #[cfg(test)]
 mod typed_prompt_args_tests;
+#[cfg(test)]
+mod refused_input_tests;
+#[cfg(test)]
+mod drafting_aid_tests;
 #[cfg(test)]
 mod typed_setvar_tests;
 #[cfg(test)]
@@ -58,12 +63,17 @@ mod bricscad_visibility;
 mod bvisibility;
 mod count;
 #[cfg(test)]
+mod audit_erased_tests;
+#[cfg(test)]
 mod cutbase_tests;
 mod dash;
 mod dash_group;
 mod dgn_import;
 mod geometry_cleanup;
 mod quick_profile;
+mod surface_explorer;
+#[cfg(test)]
+mod surface_explorer_tests;
 #[cfg(test)]
 mod quick_profile_tests;
 #[cfg(test)]
@@ -104,10 +114,12 @@ mod draw;
 pub(crate) mod extraction_eval;
 mod field;
 mod fileops;
+pub(in crate::app) use fileops::is_undo_option;
 mod group_display;
 mod hatch_dialogs;
 mod hatch_tab;
 mod image_tab;
+mod layout_tab;
 mod hatch_vars;
 mod modemacro;
 pub(in crate::app) use modemacro::diesel;
@@ -122,9 +134,16 @@ mod shrink_wrap;
 mod surface_list;
 pub(in crate::app) mod composite_surface;
 mod conform_surface;
+pub(crate) mod change_elevation;
+pub(crate) mod section_volumes;
+pub(crate) mod pointcloud_classify;
+pub(crate) mod stockpile_volume;
 mod surface_offset;
+mod cutfill_map;
 mod conform_drainage;
 mod conform_string;
+pub(in crate::app) mod extend_grade;
+pub(in crate::app) mod alignment_report;
 mod mc_export;
 mod review_notes;
 mod conform_point;
@@ -608,6 +627,7 @@ impl OpenCADStudio {
     fn dispatch_command_inner(&mut self, cmd: &str, allow_suggest: bool) -> Task<Message> {
         #[cfg(not(target_arch = "wasm32"))]
         self.finish_deferred_meshes_before(cmd);
+        self.finish_drawing_views_before(cmd);
         self.try_dispatch_command(cmd, allow_suggest)
             .unwrap_or_else(|| {
                 self.command_line
@@ -1029,7 +1049,9 @@ impl OpenCADStudio {
         // the single place that decides; `on_ribbon_tool_click` defers to it
         // rather than keeping a second, blunter copy (#388, #389).
         if self.tabs[i].is_start && !start_allowed(strip_command_prefixes(cmd).unwrap_or(cmd)) {
-            self.command_line.push_info(
+            // An error: a script or a program that sent the command has to
+            // learn that it did not run.
+            self.command_line.push_error(
                 crate::t!("No drawing open. Use NEW or OPEN to start a drawing.").as_ref(),
             );
             return Some(Task::none());
@@ -1223,6 +1245,16 @@ impl OpenCADStudio {
             Task::none()
         }
     }
+}
+
+/// The command a line starts, in capitals and without its prefixes (`_`, `.`, `-`, `+`).
+pub(in crate::app) fn command_word(line: &str) -> String {
+    line.trim()
+        .trim_start_matches(['_', '.', '-', '+'])
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase()
 }
 
 /// Commands that toggle a drafting aid and nothing else.
@@ -1584,6 +1616,10 @@ inventory::submit!(crate::command::CommandRegistration {
         "QPLOCATION",
         "ZOOMWHEEL",
         "PLANLOCK",
+        "LINETYPE3DPLINE",
+        "REBUILD2DCV",
+        "REBUILD2DDEGREE",
+        "REBUILD2DOPTION",
         "MBUTTONPAN",
         "ZOOMFACTOR",
         "SHORTCUTMENU",
@@ -1690,6 +1726,8 @@ inventory::submit!(crate::command::CommandRegistration {
         "VPCONTROL",
         "OSNAPZ",
         "PROJMODE",
+        "DYNDIGRIP",
+        "DYNDIVIS",
         "SELECTSIMILARMODE",
         "UCSDETECT",
         "SURFACEASSOCIATIVITY",

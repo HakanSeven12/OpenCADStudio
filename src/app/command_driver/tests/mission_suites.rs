@@ -355,6 +355,23 @@ mod mission_m051_tests {
     }
 
     #[test]
+    fn one_undo_takes_a_mask_away() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let (text, _line) = add_note(&mut app);
+        let i = app.active_tab;
+        app.tabs[i].scene.select_entity(text, false);
+        mask_selection(&mut app);
+        assert_eq!(masks(&app).len(), 1, "{}", all_output(&app));
+
+        app.undo_active_tab();
+        assert!(masks(&app).is_empty());
+        assert!(app.tabs[i].scene.session.document.get_entity(text).is_some());
+        app.redo_active_tab();
+        assert_eq!(masks(&app).len(), 1);
+    }
+
+    #[test]
     fn a_larger_offset_grows_the_masked_area() {
         let mut app = OpenCADStudio::new_for_test();
         let _ = app.automation_op(r#"{"op":"new"}"#);
@@ -1102,6 +1119,7 @@ mod mission_m058_tests {
     fn drawn_outline(app: &OpenCADStudio, viewport: document::Handle) -> [f64; 4] {
         let wires = app.tabs[app.active_tab].scene.entity_wires_arc();
         let outline = wires
+            .wires
             .iter()
             .find(|wire| wire.name == viewport.value().to_string())
             .expect("the sheet outlines the viewport");

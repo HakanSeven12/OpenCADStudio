@@ -1718,7 +1718,7 @@ impl OpenCADStudio {
                     self.open_unsaved_dialog_window()
                 }
                 crate::app::SaveContinuation::Quit => {
-                    self.pending.pending_close = Some(crate::app::PendingClose::Quit);
+                    self.restore_failed_save_continuation(outcome.continuation, i);
                     self.open_unsaved_dialog_window()
                 }
                 crate::app::SaveContinuation::None => Task::none(),
@@ -1821,6 +1821,11 @@ impl OpenCADStudio {
                     tasks.push(self.close_unsaved_dialog_window());
                     tasks.push(self.exit_from_command_line());
                 } else if self.pending.quit_list.applying {
+                    // Keep this drawing visible as Saved while the remaining
+                    // drawings finish (or if a subsequent save fails).
+                    let saved_id = self.tabs[i].id;
+                    self.pending.quit_list.saved.insert(saved_id);
+                    self.pending.quit_list.failed.remove(&saved_id);
                     // The quit list's Apply goes on to the next drawing.
                     tasks.push(self.continue_quit_list());
                 } else if self.next_unsaved_at_quit().is_some() {
@@ -2111,7 +2116,7 @@ impl OpenCADStudio {
             // the configured default is for new drawings (#2215).
             format
         } else {
-            self.prefs.default_save_format.clone()
+            self.new_drawing_format().0.to_string()
         };
         let (ext, _) = crate::io::parse_save_format(&self.save_dialog.save_dialog_format);
         self.save_dialog.save_dialog_filename = self.tabs[tab_idx]

@@ -79,7 +79,47 @@ fn visual_style_properties_text(style: &document::objects::VisualStyle) -> Strin
         .join("\n")
 }
 
+/// Marks the rows plugins give for the selection (API v86).
+#[cfg(not(target_arch = "wasm32"))]
+const PLUGIN_SELECTION_FIELD: &str = "plugin_selection_value";
+
 impl OpenCADStudio {
+    /// Put the sections plugins gave for the current selection of tab `i`
+    /// (`HostApi::set_selection_properties`) at the end of its Properties
+    /// panel, in place of the ones shown there. The rest of the panel, and
+    /// an edit going on in it, stays as it is.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn show_plugin_selection_properties(&mut self, i: usize) {
+        let tab_id = self.tabs[i].id;
+        let revision = self.selection_revision(tab_id);
+        let fingerprint = self.tabs[i].scene.selection_fingerprint();
+        let shown = self
+            .plugin_ui
+            .selection_properties
+            .iter()
+            .filter(|((tab, plugin), given)| {
+                *tab == tab_id
+                    && given.revision == revision
+                    && given.fingerprint == fingerprint
+                    && !self.plugin_ui.disabled_plugins.contains(plugin)
+            })
+            .flat_map(|(_, given)| &given.sections)
+            .map(|section| crate::scene::model::object::PropSection {
+                title: section.title.clone(),
+                props: section
+                    .rows
+                    .iter()
+                    .map(|row| {
+                        crate::entities::common::ro_prop(&row.label, PLUGIN_SELECTION_FIELD, row.value.as_str())
+                    })
+                    .collect(),
+            })
+            .collect::<Vec<_>>();
+        let sections = &mut self.tabs[i].properties.sections;
+        sections.retain(|section| section.props.first().is_none_or(|row| row.field != PLUGIN_SELECTION_FIELD));
+        sections.extend(shown);
+    }
+
     /// Rebuild the PropertiesPanel from the current entity selection.
     /// Preserves UI state (open pickers, edit buffer) across refreshes.
     /// The Properties sections loaded plugins declare for `xd`'s records
@@ -199,11 +239,7 @@ impl OpenCADStudio {
                     })
                     .unwrap_or_else(|| "Global".to_string()),
             };
-            let mut options = vec![
-                "ByLayer".to_string(),
-                "ByBlock".to_string(),
-                "Global".to_string(),
-            ];
+            let mut options = crate::scene::creation_style::material_options(doc);
             if !options.contains(&selected) && !selected.is_empty() {
                 options.push(selected.clone());
             }
@@ -832,7 +868,11 @@ impl OpenCADStudio {
                 .filter(|n| !n.is_empty())
                 .collect();
 
-            if let Some(geom) = sections.last_mut() {
+            // Beside "Layer property overrides", not at the end of Clipping.
+            if let Some(geom) = sections
+                .iter_mut()
+                .find(|section| section.props.iter().any(|p| p.field == "vp_layer_overrides"))
+            {
                 geom.props.push(crate::scene::model::object::Property {
                     label: t!("Frozen Layers").into_owned(),
                     field: "frozen_layers",
@@ -884,13 +924,17 @@ impl OpenCADStudio {
                     .iter()
                     .find(|(_, _, f)| (f - eff).abs() < 0.001 * f.max(0.001))
                     .map(|(n, _, _)| n.clone())
-                    .unwrap_or_default();
+                    // None of them: the bare factor. A ratio would name a
+                    // scale the drawing's units do not give it.
+                    .unwrap_or_else(|| crate::entities::common::format_decimal(eff));
                 let options: Vec<String> = file_scales.iter().map(|(n, _, _)| n.clone()).collect();
-                if let Some(geom) = sections.last_mut() {
-                    if let Some(prop) = geom.props.iter_mut().find(|p| p.field == "vscale_std") {
-                        prop.value =
-                            crate::scene::model::object::PropValue::Choice { selected, options };
-                    }
+                if let Some(prop) = sections
+                    .iter_mut()
+                    .flat_map(|section| section.props.iter_mut())
+                    .find(|p| p.field == "vscale_std")
+                {
+                    prop.value =
+                        crate::scene::model::object::PropValue::Choice { selected, options };
                 }
             }
         }
@@ -1057,6 +1101,11 @@ impl OpenCADStudio {
                 // units the reference was authored in.
                 let (display_name, definition, _) =
                     crate::app::control::block_ops::resolve_effective_block(doc, ins);
+                // The attributes group under the same name (#4965).
+                let generated = format!("Block:{}", ins.block_name);
+                for section in sections.iter_mut().filter(|s| s.title == generated) {
+                    section.title = format!("Block:{display_name}");
+                }
                 let src = definition
                     .and_then(|handle| {
                         doc.block_records
@@ -2728,19 +2777,7 @@ impl OpenCADStudio {
                     } else {
                         "ByLayer".to_string()
                     };
-                    let material = if header.current_material_handle.is_null() {
-                        "ByLayer".to_string()
-                    } else {
-                        doc.objects
-                            .get(&header.current_material_handle)
-                            .and_then(|object| match object {
-                                document::objects::ObjectType::Material(material) => {
-                                    Some(material.name.clone())
-                                }
-                                _ => None,
-                            })
-                            .unwrap_or_else(|| "ByLayer".to_string())
-                    };
+                    let material = crate::scene::creation_style::current_material_label(doc);
                     let plot_style = if header.plotstyle_mode {
                         "ByColor"
                     } else {
@@ -2903,17 +2940,7 @@ impl OpenCADStudio {
                                 field: "material",
                                 value: PropValue::Choice {
                                     selected: material.clone(),
-                                    options: {
-                                        let mut opts = vec![
-                                            "ByLayer".to_string(),
-                                            "ByBlock".to_string(),
-                                            "Global".to_string(),
-                                        ];
-                                        if !opts.contains(&material) && !material.is_empty() {
-                                            opts.push(material.clone());
-                                        }
-                                        opts
-                                    },
+                                    options: crate::scene::creation_style::material_options(doc),
                                 },
                             }],
                         },
@@ -3989,6 +4016,8 @@ filter={:.1} local={:.1} aggregate={:.1} entities={}",
         }
 
         *self.tabs[i].properties = new_panel;
+        #[cfg(not(target_arch = "wasm32"))]
+        self.show_plugin_selection_properties(i);
         self.refresh_selected_grips();
         let m_panel = t_all.map(|t| t.elapsed().as_secs_f64() * 1000.0);
         let t_ribbon = crate::perf::enabled().then(iced::time::Instant::now);
@@ -4008,6 +4037,52 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
                     cur_handles.len(),
                 );
             }
+        }
+    }
+
+    /// The linetype new objects of tab `i` get (CELTYPE).
+    fn current_linetype_name(&self, i: usize) -> String {
+        let document = &self.tabs[i].scene.session.document;
+        let header = &document.header;
+        if !header.current_linetype_name.is_empty() {
+            return header.current_linetype_name.clone();
+        }
+        // The name may be empty when only the handle was written.
+        document
+            .line_types
+            .iter()
+            .find(|lt| {
+                !lt.handle.is_null() && lt.handle == header.current_linetype_handle
+            })
+            .map_or_else(|| "ByLayer".to_string(), |lt| lt.name.clone())
+    }
+
+    /// Give a new object the drawing's current colour, linetype, lineweight
+    /// and linetype scale. They come from the drawing, not from the ribbon: with
+    /// objects selected the ribbon shows the properties of the selection.
+    pub(super) fn apply_current_appearance(&self, i: usize, entity: &mut document::EntityType) {
+        let header = &self.tabs[i].scene.session.document.header;
+        let color = header.current_entity_color;
+        let color_name = self
+            .ribbon
+            .active_color_book
+            .as_ref()
+            .filter(|(picked, _)| *picked == color)
+            .map(|(_, name)| name.clone());
+        crate::scene::view::dispatch::apply_named_color(entity, color, color_name);
+        crate::scene::view::dispatch::apply_common_prop(
+            entity,
+            "linetype",
+            &self.current_linetype_name(i),
+        );
+        crate::scene::view::dispatch::apply_line_weight(
+            entity,
+            document::types::LineWeight::from_value(header.current_line_weight),
+        );
+        // The user can override CELTSCALE per object later in Properties.
+        let scale = header.current_entity_linetype_scale;
+        if (scale - 1.0).abs() > 1e-9 && scale.abs() > 1e-9 {
+            entity.common_mut().linetype_scale = scale;
         }
     }
 
@@ -4036,26 +4111,11 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
                 header.current_layer_name.clone()
             };
             self.ribbon.active_layer = layer;
-            self.ribbon.active_color = header.current_entity_color;
-            // current_linetype_name may be empty when only the handle was
-            // written; resolve via line_types table in that case.
-            let lt = if !header.current_linetype_name.is_empty() {
-                header.current_linetype_name.clone()
-            } else if !header.current_linetype_handle.is_null() {
-                self.tabs[i]
-                    .scene
-                    .session.document
-                    .line_types
-                    .iter()
-                    .find(|lt| lt.handle == header.current_linetype_handle)
-                    .map(|lt| lt.name.clone())
-                    .unwrap_or_else(|| "ByLayer".to_string())
-            } else {
-                "ByLayer".to_string()
-            };
-            self.ribbon.active_linetype = lt;
-            self.ribbon.active_lineweight =
-                document::types::LineWeight::from_value(header.current_line_weight);
+            let color = header.current_entity_color;
+            let lineweight = document::types::LineWeight::from_value(header.current_line_weight);
+            self.ribbon.active_color = color;
+            self.ribbon.active_linetype = self.current_linetype_name(i);
+            self.ribbon.active_lineweight = lineweight;
             return;
         }
 
@@ -5027,31 +5087,7 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
         }
 
         if !preserve_entity_style {
-            crate::scene::view::dispatch::apply_named_color(
-                &mut entity,
-                self.ribbon.active_color,
-                self.ribbon.active_color_name(),
-            );
-            crate::scene::view::dispatch::apply_common_prop(
-                &mut entity,
-                "linetype",
-                &self.ribbon.active_linetype.clone(),
-            );
-            crate::scene::view::dispatch::apply_line_weight(
-                &mut entity,
-                self.ribbon.active_lineweight,
-            );
-            // CELTSCALE (header.current_entity_linetype_scale): new entities
-            // pick up the document's saved per-entity linetype scale. The user
-            // can override per entity later via the properties panel.
-            let celtscale = self.tabs[i]
-                .scene
-                .session.document
-                .header
-                .current_entity_linetype_scale;
-            if (celtscale - 1.0).abs() > 1e-9 && celtscale.abs() > 1e-9 {
-                entity.common_mut().linetype_scale = celtscale;
-            }
+            self.apply_current_appearance(i, &mut entity);
         }
 
         if !preserve_entity_style {
@@ -7107,6 +7143,79 @@ mod chprop_integration_tests {
         let new_lw = LineWeight::from_value(50);
         let _ = app.update(Message::Ribbon(RibbonMsg::LineweightChanged(new_lw)));
         assert_eq!(app.ribbon.active_lineweight, new_lw);
+    }
+}
+
+#[cfg(test)]
+mod new_object_appearance_tests {
+    use super::*;
+    use document::types::{Color, LineWeight};
+
+    /// The colour, linetype and lineweight of the newest object.
+    fn newest(app: &OpenCADStudio) -> (Color, String, LineWeight) {
+        let document = &app.tabs[app.active_tab].scene.session.document;
+        let entity = document
+            .entities()
+            .max_by_key(|entity| entity.common().handle)
+            .unwrap();
+        let common = entity.common();
+        let linetype = if common.linetype.is_empty() {
+            "ByLayer".to_string()
+        } else {
+            common.linetype.clone()
+        };
+        (common.color, linetype, common.line_weight)
+    }
+
+    /// With objects selected the ribbon shows their colour, linetype and
+    /// lineweight. A new object still gets the drawing's current ones.
+    #[test]
+    fn a_new_object_does_not_look_like_the_selected_one() {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let _ = app.run_command_line("CIRCLE 0,0 5");
+        let i = app.active_tab;
+        let circle = app.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .next()
+            .unwrap()
+            .common()
+            .handle;
+        let common = app.tabs[i]
+            .scene
+            .session
+            .document
+            .get_entity_mut(circle)
+            .unwrap()
+            .common_mut();
+        common.color = Color::Index(1);
+        common.linetype = "Continuous".into();
+        common.line_weight = LineWeight::from_value(50);
+
+        for command in ["LINE 20,0 30,0", "REGION"] {
+            let everything: Vec<_> = app.tabs[i]
+                .scene
+                .session
+                .document
+                .entities()
+                .map(|entity| entity.common().handle)
+                .collect();
+            app.tabs[i].scene.deselect_entities(&everything);
+            app.tabs[i].scene.select_entity(circle, false);
+            app.sync_ribbon_from_selection();
+            assert_eq!(app.ribbon.active_color, Color::Index(1), "{command}");
+
+            let _ = app.run_command_line(command);
+
+            assert_eq!(
+                newest(&app),
+                (Color::ByLayer, "ByLayer".to_string(), LineWeight::ByLayer),
+                "{command}"
+            );
+        }
     }
 }
 

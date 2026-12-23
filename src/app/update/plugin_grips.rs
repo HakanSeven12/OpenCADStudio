@@ -794,6 +794,9 @@ impl OpenCADStudio {
                     .unwrap_or(true)
             });
             self.panel_surfaces.retain_owners(|owner| visible(owner));
+            self.plugin_ui
+                .selection_properties
+                .retain(|(_, plugin), _| visible(plugin));
             // Dead owners' retained projections die with them (the cache
             // is one bounded entry; clearing is O(1) and correct).
             crate::ui::window::plugin_scene::forget_all_projections();

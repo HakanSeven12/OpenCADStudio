@@ -716,6 +716,15 @@ impl OpenCADStudio {
                     return Task::none();
                 };
                 self.set_update_notice(info);
+                // Opted in, and nothing to wait for: put it in place now; it
+                // starts with the next launch (#5582).
+                if self.prefs.install_updates_automatically
+                    && !self.lifecycle.update_notice_wait
+                    && self.lifecycle.update_notice_asset.is_some()
+                    && crate::io::update_check::installs_in_place()
+                {
+                    return self.update_app_update(UpdateMsg::NoticeInstall);
+                }
                 self.pending.pending_startup_modals
                     .push_back(super::super::ModalKind::UpdateNotice);
                 Task::none()
@@ -960,10 +969,16 @@ impl OpenCADStudio {
                     .take(self.tabs.len())
                     .collect::<Vec<_>>();
                 for tab in order {
+                    let mut started = Vec::new();
                     let mut host = crate::app::plugin_host::HostSession::new(self, tab);
                     crate::plugin::external::with_manager(|mgr| {
-                        mgr.drain_requests(&mut host, &mut |_| {});
+                        mgr.drain_requests(&mut host, &mut |process, id| {
+                            started.push((std::sync::Arc::clone(process), id));
+                        });
                     });
+                    for (process, id) in started {
+                        self.start_requested_command(tab, &process, id);
+                    }
                 }
                 // API v13: process queued ChannelReady attach acks on the
                 // main thread — the manager lock is free here (the reader
@@ -1546,7 +1561,7 @@ impl OpenCADStudio {
             BackgroundMsg::JobsPulse => {
                 #[cfg(not(target_arch = "wasm32"))]
                 self.pump_deferred_meshes();
-                Task::none()
+                self.pump_drawing_views()
             }
             BackgroundMsg::BackgroundTaskFailed { context, detail } => {
                 self.command_line

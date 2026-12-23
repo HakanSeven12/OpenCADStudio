@@ -30,12 +30,28 @@ its automatic sizing. Declare API v84 or later when sending `Sized`.
 
 ## Registration
 
-- `HostApi::register_panel(PanelDef)` docks the panel (default right side,
-  new dock group), installs its control state, and registers BOTH its id and
-  its `command` string as dynamic command-line completions.
+- `HostApi::register_panel(PanelDef)` installs the panel's control state and
+  registers BOTH its id and its `command` string as dynamic command-line
+  completions. It leaves the edges as they are.
+- The first time a panel opens it docks in a new group on the edge with
+  Properties, or on the right while Properties is not docked. After that its
+  place is the user's: the settings keep it by panel id, whatever order the
+  panels register in.
 - Re-registration of an unchanged `PanelDef` is **idempotent** and keeps the
   panel's mid-edit values, focus, and layout (`register_panel_for_plugin`):
   safe to call at every plugin load.
+- Re-registration of a CHANGED `PanelDef` takes every value from the new
+  definition, except where that is behind the user. A plugin builds its panel
+  from the keys it has heard, so while the user types a field may come back
+  as it was some keys ago. The host knows the values the user gave the field
+  since the plugin last caught up: when the definition shows one of those,
+  the field keeps what the user typed, with its cursor and selection. Any
+  other value is the plugin's own and wins, also in the middle of typing.
+  This goes for text, number, date, path and slider fields; not for table
+  cells.
+- A click on another control, another selection and another drawing end the
+  typing: from then on the definition's value always wins, so a button can
+  empty a field. `update_panel` with a value for the field always wins.
 - `visible` starts **false**; a plugin shows a fresh panel only through
   `toggle_panel` or the user's pallet-menu pick.
 - A panel id is owned by exactly one plugin: `register_panel_for_plugin`

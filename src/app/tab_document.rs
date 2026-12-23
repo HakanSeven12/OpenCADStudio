@@ -71,6 +71,8 @@ pub(super) struct DynFieldEntry {
     /// Semantic role — drives the label and value scaling (e.g. diameter).
     /// Defaults to the role matching `component` on the legacy path.
     pub(super) role: crate::command::DynRole,
+    /// The segment it measures, of those that end at a hot grip.
+    pub(super) segment: usize,
     pub(super) buffer: Option<String>,
 }
 
@@ -79,6 +81,7 @@ impl DynFieldEntry {
         Self {
             component,
             role: default_role_for(component),
+            segment: 0,
             buffer: None,
         }
     }
@@ -88,6 +91,7 @@ impl DynFieldEntry {
         Self {
             component: component_for_role(role),
             role,
+            segment: 0,
             buffer: None,
         }
     }
@@ -107,7 +111,7 @@ pub(super) fn component_for_role(role: crate::command::DynRole) -> DynComponent 
         DynRole::Distance | DynRole::LengthChange | DynRole::Radius | DynRole::Diameter => {
             DynComponent::Distance
         }
-        DynRole::Angle => DynComponent::Angle,
+        DynRole::Angle | DynRole::AngleChange => DynComponent::Angle,
         DynRole::Factor | DynRole::Count => DynComponent::Scalar,
     }
 }
@@ -194,6 +198,8 @@ pub(super) struct DocumentTab {
     /// views were last compared with the model, so opening a layout repeats no work while
     /// nothing in model space has changed.
     pub(super) drawing_views_seen: Option<(u64, u64, u64)>,
+    /// The update of the drawing views that runs in the background since a layout opened.
+    pub(super) drawing_views_update: Option<super::drawing_views::AutoUpdate>,
     /// A whole document replaced this tab's content (file open, template new,
     /// system open) and native plugins have not been told yet: the
     /// message boundary (`OpenCADStudio::notify_plugins_document_opened`,
@@ -308,6 +314,15 @@ pub(super) struct DocumentTab {
     /// in between, so the sets degrade to empty.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(super) plugin_dirty_epoch: u64,
+    /// The undo stack as each of the last few `DocumentChangedDelta`
+    /// notifications found it: (version, `undo_changes`, a step still
+    /// pending). A plugin's follow-up group names the version it answers
+    /// and joins that change's step while nothing came between (#5445).
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub(super) plugin_undo_marks: std::collections::VecDeque<(u64, u64, bool)>,
+    /// The mark the open plugin group joins at its end, if it asked to.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub(super) plugin_group_join: Option<(u64, bool)>,
     /// The active custom-grip drag, if any (at most one; rides the same
     /// drag/active-command lifecycle as built-in grip drags).
     #[cfg(not(target_arch = "wasm32"))]
@@ -397,6 +412,10 @@ pub(super) struct DocumentTab {
     pub(super) active_mleader_style: String,
     /// Last camera_generation value written back to the document.
     pub(super) last_synced_camera_gen: u64,
+    /// The camera_generation the docks left when they last kept the drawing
+    /// in place, if nobody had moved the view since it was written back:
+    /// writing this one back is not an edit.
+    pub(super) docked_camera_gen: Option<u64>,
     /// Session set of unloaded reference keys (Task 8b). Owns the set that
     /// `collect_entries` takes as `unloaded`, so CLI and palette agree.
     pub(super) xref_unloaded: crate::io::xref_model::UnloadSet,
@@ -518,6 +537,19 @@ impl DocumentTab {
         }
     }
 
+    /// The block whose objects a pick can reach: the block being edited, the
+    /// sheet of the current layout, or model space (also through a viewport).
+    pub(super) fn edited_space(&self) -> document::Handle {
+        let session = &self.scene.session;
+        if self.active_block_edit_session().is_none()
+            && session.active_viewport.is_none()
+            && session.current_layout != "Model"
+        {
+            return self.scene.current_layout_block_handle();
+        }
+        self.current_parametric_scope().owner_handle(&session.document)
+    }
+
     /// Record one entity a plugin write touched (API v13 dirty regions).
     /// `epoch_before` is the geometry epoch before that write.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
@@ -596,6 +628,16 @@ impl DocumentTab {
         snapshot: Option<ocs_plugin_api::host::DocumentDeltaSnapshot>,
         snapshot_failed: bool,
     ) -> crate::plugin::v4_support::DocumentBoundary {
+        // Both publishers send the geometry epoch as the boundary's version.
+        // ponytail: the last 8 boundaries; a later answer stays its own step.
+        if self.plugin_undo_marks.len() == 8 {
+            self.plugin_undo_marks.pop_front();
+        }
+        self.plugin_undo_marks.push_back((
+            self.scene.epochs.geometry_epoch,
+            self.history.undo_changes,
+            self.history.pending.is_some(),
+        ));
         // The journal anchor must be captured BEFORE the drain resets it:
         // these are the changes since the last published boundary.
         let anchor = self.plugin_dirty_epoch;
@@ -1018,6 +1060,7 @@ impl DocumentTab {
             edit_revision: 0,
             document_generation: 0,
             drawing_views_seen: None,
+            drawing_views_update: None,
             document_opened_pending: true,
             prev_selection: Vec::new(),
             tab_title: format!("Drawing{}", n),
@@ -1057,6 +1100,8 @@ impl DocumentTab {
             plugin_dirty_records: Default::default(),
             plugin_dirty_overflow: false,
             plugin_dirty_epoch: 0,
+            plugin_undo_marks: Default::default(),
+            plugin_group_join: None,
             #[cfg(not(target_arch = "wasm32"))]
             active_plugin_grip: None,
             hot_grips: rustc_hash::FxHashSet::default(),
@@ -1101,6 +1146,7 @@ impl DocumentTab {
             active_block_edit: None,
             active_mleader_style: "Standard".to_string(),
             last_synced_camera_gen: 0,
+            docked_camera_gen: None,
             xref_unloaded: crate::io::xref_model::UnloadSet::default(),
             xref_relative_on_save: rustc_hash::FxHashSet::default(),
             xref_stat_cache: crate::io::xref_model::RefStatCache::default(),
@@ -1648,6 +1694,31 @@ pub(super) struct ReferenceDesignationDelta {
     pub(super) after: bool,
 }
 
+/// A named position on the undo stream. It is a mark, not a document copy:
+/// the serial of the entry at `undo_depth` is compared when restoring so a
+/// trimmed stack or a branch after undo can never restore to another state
+/// that merely sits at the same depth.
+#[derive(Clone)]
+pub(super) struct HistoryCheckpoint {
+    pub(super) name: String,
+    pub(super) undo_depth: usize,
+    pub(super) serial: u64,
+    pub(super) revision: u64,
+}
+
+/// The automation transaction currently holding the tab's pending history
+/// scope. Every edit made while it is open joins the one pending snapshot and
+/// lands as a single undo entry on commit, or is replayed back on rollback.
+#[derive(Clone)]
+pub(super) struct TransactionState {
+    pub(super) id: String,
+    pub(super) label: String,
+    pub(super) client: String,
+    pub(super) document_id: u64,
+    pub(super) undo_depth: usize,
+    pub(super) started: iced::time::Instant,
+}
+
 #[derive(Default)]
 pub(super) struct HistoryState {
     pub(super) undo_stack: super::history::memory::HistoryStack,
@@ -1662,6 +1733,24 @@ pub(super) struct HistoryState {
     /// The command that the open run belongs to, from the first entry made
     /// in the run.
     pub(super) command_run_name: Option<&'static str>,
+    /// The run of the group that UNDO Begin opened: until UNDO End, every
+    /// entry belongs to it, whatever command makes it.
+    pub(super) undo_group: Option<u64>,
+    /// Counts every entry put on or taken off the undo stack, so that two
+    /// readings tell whether anything happened to it in between.
+    pub(super) undo_changes: u64,
+    /// The next stable entry serial handed to an undo or redo entry.
+    pub(super) next_entry_serial: u64,
+    /// The serial of the entry immediately below the undo stack's bottom
+    /// (0 when the stack still reaches the initial state). Trimming moves it.
+    pub(super) base_serial: u64,
+    /// Named savepoints on the undo stream (checkpoint save).
+    pub(super) checkpoints: Vec<HistoryCheckpoint>,
+    /// The open automation transaction, when one holds the pending scope.
+    pub(super) transaction: Option<TransactionState>,
+    /// A rollback temporarily pushes and replays an uncommitted entry; the
+    /// history limit must not evict older entries while it settles.
+    pub(super) suspend_trim: bool,
 }
 
 pub(super) struct PendingHistorySnapshot {
@@ -1692,6 +1781,9 @@ pub(super) struct PendingHistorySnapshot {
     /// Opened by a plugin's `push_undo`: while a plugin request runs, the
     /// commands it drives join this scope instead of closing it.
     pub(super) plugin_owned: bool,
+    /// Opened by `tx_begin`: edits join this held scope until the automation
+    /// commits it as one undo step or rolls it back.
+    pub(super) transaction_owned: bool,
     /// Kept as an undo step even when nothing changed.
     pub(super) keep_empty: bool,
     /// A plugin's undo group: message boundaries leave it open until the

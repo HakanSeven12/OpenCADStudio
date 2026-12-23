@@ -60,6 +60,7 @@ fn existing(doc: &document::Document) -> Vec<Existing> {
                     _ => None,
                 },
                 method: c.method.keyword().to_string(),
+                off: c.off.iter().copied().map(name_of).collect(),
                 sources: c.sources.into_iter().map(name_of).collect(),
             })
         })
@@ -101,10 +102,12 @@ pub(in crate::app) fn properties(
     let method = crate::ui::window::composite_surface::method_label(c.method.keyword());
     let mut props = vec![ro_prop(&crate::t!("Method"), "composite_method", method)];
     props.extend(c.sources.iter().enumerate().map(|(k, s)| {
-        let name = if doc.get_entity(*s).is_some() {
-            composite::surface_name(doc, *s)
-        } else {
+        let name = if doc.get_entity(*s).is_none() {
             crate::t!("(deleted)").into_owned()
+        } else if c.off.contains(s) {
+            crate::tf!("{} (off)", composite::surface_name(doc, *s)).into_owned()
+        } else {
+            composite::surface_name(doc, *s)
         };
         ro_prop(&crate::tf!("Source {}", k + 1), "composite_source", name)
     }));
@@ -223,6 +226,12 @@ impl OpenCADStudio {
                 handle_of(s).ok_or_else(|| crate::tf!("no surface named \"{}\".", s).into_owned())
             })
             .collect::<Result<Vec<_>, _>>()?;
+        let off: Vec<Handle> = request
+            .off
+            .iter()
+            .filter_map(|s| handle_of(s))
+            .collect();
+        let on = sources.len() - off.len();
         let method = Method::from_keyword(request.method.as_deref().unwrap_or("PASTE"))
             .unwrap_or(Method::PasteInOrder);
         let color = request.color.map(Color::Index);
@@ -246,29 +255,35 @@ impl OpenCADStudio {
                     crate::tf!("\"{}\" is not a composite surface.", name).into_owned()
                 })?;
                 // Worked out before the undo snapshot, so a refusal leaves no empty undo step.
-                let prepared = composite::prepare(doc, Some(handle), method, &sources)?;
+                let prepared =
+                    composite::prepare_switched(doc, Some(handle), method, &sources, &off)?;
                 self.push_undo_snapshot(i, NAME);
                 let doc = &mut self.tabs[i].scene.session.document;
                 composite::apply_update(doc, handle, &prepared)?;
-                composite::set_layer_and_color(doc, handle, &layer, color)?;
+                // Without LAYER (the Surface Explorer's lines) the layer and
+                // colour stay.
+                if request.layer.is_some() {
+                    composite::set_layer_and_color(doc, handle, &layer, color)?;
+                }
                 self.finish_composite(i, &[(handle, ChangeKind::Modified)]);
                 let unchanged = old
                     == Composite {
                         method,
                         sources: sources.clone(),
+                        off: off.clone(),
                     };
                 let message = if unchanged {
                     crate::tf!(
                         "Composite surface \"{}\" made again: {} source(s), {}.",
                         name,
-                        sources.len(),
+                        on,
                         method_name
                     )
                 } else {
                     crate::tf!(
                         "Composite surface \"{}\" changed: {} source(s), {}.",
                         name,
-                        sources.len(),
+                        on,
                         method_name
                     )
                 };
@@ -288,7 +303,7 @@ impl OpenCADStudio {
                         crate::tf!("a surface named \"{}\" already exists.", name).into_owned()
                     );
                 }
-                let prepared = composite::prepare(doc, None, method, &sources)?;
+                let prepared = composite::prepare_switched(doc, None, method, &sources, &off)?;
                 let props = CompositeProperties {
                     name: name.clone(),
                     description: request.description.clone().unwrap_or_default(),
@@ -303,7 +318,7 @@ impl OpenCADStudio {
                     crate::tf!(
                         "Composite surface \"{}\" created: {} source(s), {}.",
                         name,
-                        sources.len(),
+                        on,
                         method_name
                     )
                     .into_owned(),

@@ -825,6 +825,7 @@ fn enter_applies_typed_dynamic_distance_and_angle_to_custom_grip() {
         left_click_at(&mut app, start);
         assert!(app.tabs[i].active_plugin_grip.is_some());
         assert_eq!(app.tabs[i].dyn_fields.len(), 2);
+        assert!(app.dyn_capturing(), "typed digits must stay in the grip's fields (#5640)");
         app.tabs[i].last_cursor_world = glam::DVec3::new(7.0, 7.0, 0.0);
         app.tabs[i].dyn_fields[0].buffer = Some("10".to_string());
         app.tabs[i].dyn_fields[1].buffer = Some("+30".to_string());
@@ -1093,6 +1094,52 @@ fn custom_grip_drag_settles_as_one_plugin_labeled_step() {
     assert_eq!(undo_entry_count(&app), before_undo);
     assert_eq!(serialized(&app, anchor), before);
 
+    grip_points::remove_in_process_sink(TEST_PLUGIN);
+}
+
+/// A plugin in its own process settles over several messages: the step its
+/// `push_undo` opens is still open when its write comes in.
+#[test]
+fn a_settle_spread_over_messages_is_one_plugin_labeled_step() {
+    let mut app = app();
+    let anchor = add(&mut app, arc([0.0, 0.0, 0.0], 5.0, 0.0, 1.0));
+    app.finish_pending_history(tab(&app));
+    let before = serialized(&app, anchor);
+    let before_undo = undo_entry_count(&app);
+    let state = install_sink(TEST_PLUGIN);
+    // No answer yet: the settle stays outstanding, as it does while a
+    // plugin's own process still works on it.
+    *state.panic_on_settle.borrow_mut() = true;
+    declare(&mut app, TEST_PLUGIN, vec![declared(1, [2.0, 2.0, 0.0])]);
+    let i = tab(&app);
+    let screen = screen_of(&app, [2.0, 2.0, 0.0]);
+    let candidate = app.hit_plugin_grip(i, screen).expect("hittable");
+    let _ = app.begin_plugin_grip_drag(i, &candidate);
+    let _ = app.move_plugin_grip_drag(i, glam::DVec3::new(3.0, 3.0, 0.0));
+    let _ = app.settle_plugin_grip_drag();
+    assert!(app.is_plugin_grip_settling());
+
+    crate::app::plugin_host::HostSession::new(&mut app, i).push_undo("PLUGIN: PI radius");
+    let _ = app.update(Message::Plugin(crate::ui::messages::PluginMsg::GripPump));
+    let mut wider = match app.tabs[i].scene.session.document.get_entity(anchor).cloned() {
+        Some(EntityType::Arc(arc)) => arc,
+        other => panic!("not an arc: {other:?}"),
+    };
+    wider.radius = 7.0;
+    assert!(crate::app::plugin_host::HostSession::new(&mut app, i).update_entity(EntityType::Arc(wider)));
+    let _ = app.update(Message::Plugin(crate::ui::messages::PluginMsg::GripPump));
+    app.plugins
+        .plugin_grip_deliveries
+        .push_landed(CustomGripPhase::Settle, CustomGripResponse::default());
+    let _ = app.update(Message::Plugin(crate::ui::messages::PluginMsg::GripPump));
+
+    assert!(app.active_plugin_grip().is_none());
+    assert_eq!(undo_entry_count(&app), before_undo + 1);
+    assert_eq!(last_undo_label(&app).as_deref(), Some("PLUGIN: PI radius"));
+    let _ = app.update(Message::History(HistoryMsg::Undo));
+    assert_eq!(serialized(&app, anchor), before);
+    assert_eq!(undo_entry_count(&app), before_undo);
+    crate::plugin::drain_errors();
     grip_points::remove_in_process_sink(TEST_PLUGIN);
 }
 

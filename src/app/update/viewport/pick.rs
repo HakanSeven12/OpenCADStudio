@@ -1,4 +1,5 @@
 use super::*;
+use crate::scene::pick::point_query::PointArea;
 use super::super::util::*;
 
 impl OpenCADStudio {
@@ -839,7 +840,7 @@ impl OpenCADStudio {
             .then(|| {
                 self.tabs[i]
                     .scene
-                    .box_preview_interaction_index(&wires, bounds.height)
+                    .box_preview_interaction_index(&wires.wires, bounds.height)
             })
             .flatten();
         let cache = self.pointer_pulses.box_preview_cache.take();
@@ -858,7 +859,7 @@ impl OpenCADStudio {
                 && cache.bounds == bounds
                 && cache.view == view
                 && cache.eye == eye
-                && Arc::ptr_eq(&cache.wires, &wires)
+                && cache.wires.ptr_eq(&wires)
                 && Arc::ptr_eq(&cache.index, index);
             if let Some(old_rect) = same_source
                 .then(|| box_preview_rect(cache.anchor, cache.cursor, bounds))
@@ -969,7 +970,7 @@ impl OpenCADStudio {
         bands: &[(Point, Point)],
         view: glam::Mat4,
         eye: glam::DVec3,
-        wires: &Arc<Vec<crate::scene::WireModel>>,
+        wires: &crate::scene::WireSet,
     ) -> Option<rustc_hash::FxHashSet<Handle>> {
         let scene = &self.tabs[i].scene;
         let mut affected = scene.box_preview_non_wire_handles();
@@ -995,7 +996,7 @@ impl OpenCADStudio {
                 );
             let rect = [a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y)];
             let candidates = scene.interaction_box_candidates(
-                Arc::clone(wires),
+                Arc::clone(&wires.wires),
                 world_aabb,
                 rect,
                 view,
@@ -1008,6 +1009,13 @@ impl OpenCADStudio {
                 return None;
             }
             affected.extend(scene.interaction_candidate_handles(&candidates)?);
+            affected.extend(wires.points.handles_near(&PointArea {
+                aabb: world_aabb,
+                rect,
+                view_rot: view,
+                eye,
+                bounds,
+            }));
         }
         Some(affected)
     }
@@ -1058,8 +1066,8 @@ impl OpenCADStudio {
             let (view, eye, wires) = self.pick_view(i, edit_cam, bounds);
             if view == cache.view
                 && eye == cache.eye
-                && Arc::ptr_eq(&wires, &cache.wires)
-                && tab.scene.box_preview_interaction_index(&wires, bounds.height)
+                && wires.ptr_eq(&cache.wires)
+                && tab.scene.box_preview_interaction_index(&wires.wires, bounds.height)
                     .is_some_and(|index| Arc::ptr_eq(&index, &cache.index))
             {
                 if let Some(handles) = &cache.ordered_hits {
@@ -1083,7 +1091,8 @@ impl OpenCADStudio {
         crossing: bool,
         only: Option<&rustc_hash::FxHashSet<Handle>>,
     ) -> Option<(Vec<Handle>, BoxSelectTiming)> {
-        let (view_rot, eye, all_wires) = self.pick_view(i, edit_cam, bounds);
+        let (view_rot, eye, crate::scene::WireSet { wires: all_wires, points }) =
+            self.pick_view(i, edit_cam, bounds);
         let world_aabb = [a, iced::Point::new(a.x, p.y), p, iced::Point::new(p.x, a.y)]
             .map(|point| self.cursor_model_point(i, edit_cam, point, bounds))
             .into_iter()
@@ -1150,6 +1159,14 @@ impl OpenCADStudio {
                 .into_iter()
                 .filter_map(Scene::handle_from_wire_name)
                 .collect();
+        let area = PointArea { aabb: world_aabb, rect, view_rot, eye, bounds };
+        handles.extend(points.handles_hit(&area, true, only, |wires| {
+            let clip = edit_cam.is_some();
+            scene::pick::hit_test::box_hit_clipped(a, p, crossing, wires, view_rot, eye, bounds, clip)
+                .into_iter()
+                .filter_map(Scene::handle_from_wire_name)
+                .collect()
+        }));
         // Block copies the crossing box holds whole were caught before
         // their wires were expanded.
         if !caught_copies.is_empty() {
@@ -1221,7 +1238,7 @@ impl OpenCADStudio {
     ) -> (
         glam::Mat4,
         glam::DVec3,
-        std::sync::Arc<Vec<crate::scene::WireModel>>,
+        crate::scene::WireSet,
     ) {
         match edit_cam {
             Some(cam) => {
@@ -1461,6 +1478,46 @@ impl OpenCADStudio {
             grab: None,
             gizmo: false,
         }
+    }
+
+    /// Whether a clicked grip at `grip` still holds the pointer: it does until
+    /// the pointer first goes past the distance that hovers a grip. The hold
+    /// is then over, so a short stretch can still be placed on the way back.
+    pub(super) fn grip_still_held(
+        &mut self,
+        pointer: iced::Point,
+        grip: glam::DVec3,
+        view_rot: glam::Mat4,
+        eye: glam::DVec3,
+        bounds: iced::Rectangle,
+    ) -> bool {
+        let ndc = view_rot.project_point3((grip - eye).as_vec3());
+        let at = iced::Point::new(
+            (ndc.x + 1.0) * 0.5 * bounds.width,
+            (1.0 - ndc.y) * 0.5 * bounds.height,
+        );
+        self.grip_edit.grip_held &=
+            pointer.distance(at) <= crate::scene::pick::grip::GRIP_THRESHOLD_PX;
+        self.grip_edit.grip_held
+    }
+
+    /// Start the drag of `edit`, picked up by a press at `press`.
+    pub(in crate::app) fn engage_grip(&mut self, i: usize, edit: GripEdit, press: iced::Point) {
+        self.tabs[i].active_grip = Some(edit);
+        self.grip_edit.grip_ctrl_cycle = None;
+        self.grip_edit.grip_engage_press = Some(press);
+        self.grip_edit.grip_held = true;
+        self.grip_edit.grip_hover = None;
+        self.grip_edit.grip_popup = None;
+        self.tabs[i]
+            .scene
+            .selection
+            .borrow_mut()
+            .clear_left_selection_gesture();
+
+        // A grip edit is not a CAD command, so explicitly seed the shared
+        // dynamic-input fields for the newly engaged grip.
+        self.sync_dyn_fields();
     }
 
     pub(in crate::app) fn update_grip_hover(&mut self, i: usize, p: iced::Point) {

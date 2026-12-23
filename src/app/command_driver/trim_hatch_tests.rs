@@ -373,12 +373,13 @@ fn trim_hatch_multiple_clicks_keep_identity_and_replay_each_edit() {
 
     // A second click in the already removed region must be a no-op, not trim
     // the nearest surviving cell or create an extra undo transaction.
+    // It only says that nothing crosses the hatch there.
     let result = app.tabs[app.active_tab]
         .active_cmd
         .as_mut()
         .unwrap()
         .on_entity_pick(fixture.hatch, glam::DVec3::new(15.0, 5.0, 0.0));
-    assert!(matches!(&result, CmdResult::NeedPoint));
+    assert!(matches!(&result, CmdResult::ReportError(_)));
     let _ = app.apply_cmd_result(result);
     assert_region(&app, &fixture, 0.0, 10.0);
     assert_eq!(hatch(&app, fixture.hatch), &half);

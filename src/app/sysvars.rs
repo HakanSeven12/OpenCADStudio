@@ -29,12 +29,24 @@ pub(crate) const APP_VARS: &[AppVar] = &[
         run: setvar_dynpiformat,
     },
     AppVar {
+        names: &["DYNDIGRIP", "DYNDIVIS"],
+        run: setvar_dyndigrip,
+    },
+    AppVar {
         names: &["ZOOMWHEEL"],
         run: setvar_zoomwheel,
     },
     AppVar {
         names: &["PLANLOCK"],
         run: setvar_planlock,
+    },
+    AppVar {
+        names: &["LINETYPE3DPLINE"],
+        run: setvar_linetype_3d_pline,
+    },
+    AppVar {
+        names: &["REBUILD2DCV", "REBUILD2DDEGREE", "REBUILD2DOPTION"],
+        run: setvar_rebuild_2d,
     },
     AppVar {
         names: &["MBUTTONPAN"],
@@ -388,6 +400,30 @@ fn setvar_dynpiformat(
     }
 }
 
+/// The dimensions of a hot grip: which ones show (DYNDIGRIP) and how many at
+/// once (DYNDIVIS).
+fn setvar_dyndigrip(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    let (setting, max) = match name.as_str() {
+        "DYNDIGRIP" => (&mut app.prefs.dyn_grip_dimensions, 31),
+        _ => (&mut app.prefs.dyn_grip_visible, 2),
+    };
+    match &value {
+        Some(v) => match v.trim().parse::<u8>() {
+            Ok(v) if v <= max => {
+                *setting = v;
+                Ok((format!("{name} = {v}"), true))
+            }
+            _ => Err(format!("SETVAR: integer from 0 to {max} required.")),
+        },
+        None => Ok((format!("{name} = {setting}"), false)),
+    }
+}
+
 /// ZOOMWHEEL.
 fn setvar_zoomwheel(
     app: &mut OpenCADStudio,
@@ -428,6 +464,95 @@ fn setvar_planlock(
         None => Ok((format!("PLANLOCK = {}", app.plan_lock_on(i) as i32), false)),
     }
 }
+
+/// REBUILD2DCV (2–32767), REBUILD2DDEGREE (1–11) and REBUILD2DOPTION (0/1):
+/// what CVREBUILD offers for a spline.
+fn setvar_rebuild_2d(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    let (slot, range) = match name.as_str() {
+        "REBUILD2DCV" => (&mut app.prefs.rebuild_2d_cv, 2..=i16::MAX),
+        "REBUILD2DDEGREE" => (&mut app.prefs.rebuild_2d_degree, 1..=11),
+        _ => (&mut app.prefs.rebuild_2d_option, 0..=1),
+    };
+    match value {
+        Some(v) => match v.trim().parse::<i16>().ok().filter(|v| range.contains(v)) {
+            Some(v) => {
+                *slot = v;
+                Ok((format!("{name} = {v}"), true))
+            }
+            None => Err(format!(
+                "SETVAR: {name} requires an integer between {} and {}.",
+                range.start(),
+                range.end()
+            )),
+        },
+        None => Ok((format!("{name} = {}", *slot), false)),
+    }
+}
+
+/// LINETYPE3DPLINE.
+fn setvar_linetype_3d_pline(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    match &value {
+        Some(v) => match parse_bool(v) {
+            Some(on) => {
+                app.set_linetype_3d_pline(on);
+                Ok((format!("LINETYPE3DPLINE = {}", on as i32), true))
+            }
+            None => Err("SETVAR: 0 or 1 required.".into()),
+        },
+        None => Ok((
+            format!("LINETYPE3DPLINE = {}", app.prefs.linetype_3d_pline as i32),
+            false,
+        )),
+    }
+}
+
+impl OpenCADStudio {
+    /// LINETYPE3DPLINE, a profile setting: 3D polylines draw their linetype,
+    /// or stay continuous. Every drawing is drawn again.
+    pub(crate) fn set_linetype_3d_pline(&mut self, on: bool) {
+        if self.prefs.linetype_3d_pline == on {
+            return;
+        }
+        self.prefs.linetype_3d_pline = on;
+        self.sync_display_options();
+        for tab in &mut self.tabs {
+            tab.scene.bump_geometry();
+        }
+        self.save_config();
+    }
+}
+
+/// LINETYPE3DPLINEON / LINETYPE3DPLINEOFF.
+fn start_linetype_3d_pline(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
+    let on = !command_text
+        .trim()
+        .trim_start_matches(['_', '.'])
+        .to_ascii_uppercase()
+        .starts_with("LINETYPE3DPLINEOFF");
+    app.set_linetype_3d_pline(on);
+    app.command_line
+        .push_output(&format!("LINETYPE3DPLINE = {}", on as i32));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["LINETYPE3DPLINEON", "LINETYPE3DPLINEOFF"],
+    start_linetype_3d_pline
+));
 
 fn setvar_mbuttonpan(
     app: &mut OpenCADStudio,
@@ -1979,6 +2104,10 @@ pub(crate) const COMMAND_VARS: &[CommandVar] = &[
         run: setvar_donutid,
     },
     CommandVar {
+        names: &crate::app::commands::default_vars::NAMES,
+        run: setvar_command_default,
+    },
+    CommandVar {
         names: &["PLINEWID"],
         run: setvar_plinewid,
     },
@@ -2103,7 +2232,8 @@ pub(crate) const COMMAND_VARS: &[CommandVar] = &[
 /// A value typed for SETVAR, read once for the handlers that read a plain
 /// number: arithmetic works (`=2*4`). HPGAPTOL, DONUTID, DONUTOD, PLINEWID,
 /// CENTEREXE, SKETCHINC and COMPARETOLERANCE are lengths: unit names work.
-/// ANGBASE and SNAPANG are in degrees, so a plain number stays degrees and an
+/// So are the radii and distances FILLET, CHAMFER, OFFSET and CIRCLE start with.
+/// ANGBASE, SNAPANG and CHAMFERD are in degrees, so a plain number stays degrees and an
 /// angle unit name converts (`100g`). The header table reads its own values with their kinds, and
 /// text that is not a number (a name, a path) passes through unchanged.
 pub(crate) fn typed_value(name: &str, value: &str) -> String {
@@ -2115,11 +2245,12 @@ pub(crate) fn typed_value(name: &str, value: &str) -> String {
     }
     let number = parse_entry(value, EntryKind::Scalar).ok();
     let number = match name {
-        "ANGBASE" | "SNAPANG" => number
+        "ANGBASE" | "SNAPANG" | "CHAMFERD" => number
             .or_else(|| crate::entities::common::parse_typed_angle(value).map(f64::to_degrees)),
         // Lengths kept outside the header table, in drawing units.
         "HPGAPTOL" | "DONUTID" | "DONUTOD" | "PLINEWID" | "CENTEREXE" | "SKETCHINC"
-        | "COMPARETOLERANCE" => crate::entities::common::parse_typed_length(value),
+        | "COMPARETOLERANCE" | "FILLETRAD" | "CHAMFERA" | "CHAMFERB" | "CHAMFERC"
+        | "OFFSETDIST" | "CIRCLERAD" => crate::entities::common::parse_typed_length(value),
         _ => number,
     };
     number.map_or_else(|| value.to_string(), |n| n.to_string())
@@ -3235,6 +3366,18 @@ fn setvar_constraintsolvemode(
     Some(app.finish_dispatch(cmd))
 }
 
+/// FILLETRAD, TRIMMODE, OFFSETDIST and the like.
+fn setvar_command_default(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    app.command_default_setvar(name, value.as_deref());
+    Some(app.finish_dispatch(cmd))
+}
+
 /// PLINEWID: the width PLINE starts with. PLINE's Width option sets it too.
 fn setvar_plinewid(
     app: &mut OpenCADStudio,
@@ -3330,13 +3473,10 @@ const OWN_COMMANDS: &[&str] = &[
     "CELTYPE",
     "CETRANSPARENCY",
     "CLAYER",
-    "FILLMODE",
     "HPLAYER",
     "LTSCALE",
-    "ORTHOMODE",
     "PDMODE",
     "PDSIZE",
-    "TEXTSIZE",
     "TEXTSTYLE",
     "UCSFOLLOW",
     "USERI1",
@@ -3588,11 +3728,13 @@ fn setvar_osmode(
     match &value {
         Some(v) => v
             .parse::<i32>()
+            .ok()
+            .filter(|x| *x >= 0)
             .map(|x| {
                 h.object_snap_mode = x;
                 (format!("OSMODE = {x}"), true)
             })
-            .map_err(|_| "SETVAR: integer value required.".into()),
+            .ok_or_else(|| "SETVAR: non-negative integer required.".into()),
         None => Ok((format!("OSMODE = {}", h.object_snap_mode), false)),
     }
 }

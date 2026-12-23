@@ -319,7 +319,7 @@ impl Scene {
             original_block_edit: Option<Handle>,
             original_camera: Camera,
             original_camera_generation: u64,
-            original_wire_cache: Option<((u64, u64), u64, Arc<Vec<WireModel>>)>,
+            original_wire_cache: Option<((u64, u64), u64, WireSet)>,
             original_last_model_wire_gen: u64,
             original_prune_floor: usize,
             original_ps_linetype_scaling: bool,
@@ -717,6 +717,11 @@ impl Scene {
         layout.raw_plot_settings_codes = None;
         if name != "Model" {
             Self::place_centred_window_sheet(layout);
+        }
+        let layout = layout.handle;
+        if !ps.handle.is_null() {
+            let transparency = ocs_session::plot_transparency(&self.session.document, ps.handle);
+            self.session.set_plot_transparency(layout, transparency);
         }
         // The sheet bounds derive from the paper size, scale and units just
         // written; drop the layout's cached copy so the next draw or plot

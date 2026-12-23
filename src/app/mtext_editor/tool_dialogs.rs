@@ -399,7 +399,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn mtext_import_pick(&mut self) -> Task<Message> {
         Task::perform(
             async {
-                rfd::AsyncFileDialog::new()
+                crate::sys::FileDialog::new()
                     .set_title(crate::t!("Select File").into_owned())
                     .add_filter(crate::t!("Text/Template/Extract File (*.txt)").into_owned(), &["txt"])
                     .add_filter(crate::t!("Rich Text files (*.rtf)").into_owned(), &["rtf"])
@@ -503,7 +503,7 @@ impl OpenCADStudio {
 fn pick_word_file(new: bool, file: bool) -> Task<Message> {
     Task::perform(
         async move {
-            let dialog = rfd::AsyncFileDialog::new().add_filter(
+            let dialog = crate::sys::FileDialog::new().add_filter(
                 crate::t!("Custom dictionary file (*.cus)").into_owned(),
                 &["cus"],
             );

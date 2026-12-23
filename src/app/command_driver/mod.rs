@@ -90,12 +90,18 @@ mod entity_commit;
 mod fence_prompt_tests;
 mod modify;
 #[cfg(test)]
+mod pedit_join_tests;
+#[cfg(test)]
 mod mtext_preview_tests;
+#[cfg(test)]
+mod typed_object_input_tests;
 mod parameters;
 mod property_match;
 mod solid3d;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod typed_coordinate_tests;
 mod text_edit;
 mod transform;
 mod utilities;
@@ -109,6 +115,14 @@ pub(crate) use clipboard::{
 use crate::command::result::HostRequest;
 use crate::command::result::DocumentEdit;
 
+/// Whether the command a gathered set is handed to is meant to end with the
+/// set selected.
+fn leaves_objects_selected(command: &str) -> bool {
+    let verb = command.split_whitespace().next().unwrap_or("");
+    verb == crate::modules::draw::select::IMPLIED_PATH_DONE
+        || matches!(verb, "_SELECT_DONE" | "SELECTSIMILAR")
+}
+
 impl OpenCADStudio {
     /// Applies one command result, then — when that result ended the active
     /// command — drops the selection. Editing tools (MOVE, COPY, ROTATE, …) and
@@ -118,6 +132,8 @@ impl OpenCADStudio {
     /// `Relaunch`/`Dispatch` are excepted: they end the front-end command only
     /// to immediately start another and hand it a deliberate selection (the
     /// pick-first selector relaunching MOVE on the picked set works this way).
+    /// A set handed to a command that is over at once (LIST, CHPROP) is dropped
+    /// too, unless selecting is what the command does.
     /// Pure-selection commands (SELECTALL, QSELECT, …) run without an active
     /// command, so `was_active` is false and their selection is preserved.
     pub(super) fn apply_cmd_result(&mut self, mut result: CmdResult) -> Task<Message> {
@@ -133,8 +149,8 @@ impl OpenCADStudio {
         let dialog_cmd_running = |app: &Self| {
             app.dialog_open(crate::app::ModalKind::PluginDialog)
                 && app
-                    .tabs
-                    .get(app.dialog_target_tab_index())
+                    .dialog_target_tab_index()
+                    .and_then(|i| app.tabs.get(i))
                     .is_some_and(|t| t.active_cmd.is_some())
         };
         let dialog_tab_had_cmd = dialog_cmd_running(self);
@@ -385,6 +401,14 @@ impl OpenCADStudio {
             }
         }
         let was_active = self.tabs[self.active_tab].active_cmd.is_some();
+        // The set gathered for a command, which may be done as soon as it is
+        // handed over (LIST, CHPROP, DRAWORDER).
+        let handed_over = match &result {
+            CmdResult::Relaunch(command, handles) if !leaves_objects_selected(command) => {
+                Some(handles.clone())
+            }
+            _ => None,
+        };
         let preserve_selection = matches!(
             &result,
             CmdResult::Relaunch(..)
@@ -406,6 +430,7 @@ impl OpenCADStudio {
                 // A parameter grip keeps its references selected, as other grips do.
                 | CmdResult::Edit(DocumentEdit::EvaluateBlockParameter { insert: Some(_), .. })
         );
+        let started_on = self.active_tab;
         self.result_depth += 1;
         let task = self.apply_cmd_result_inner(result);
         self.result_depth -= 1;
@@ -463,8 +488,18 @@ impl OpenCADStudio {
         self.tabs[i]
             .scene
             .set_command_preview_hidden(&preview_hidden);
+        // The command the set was handed to is over, and nothing it opened
+        // still works on the set.
+        let hand_over_done = i == started_on
+            && self.active_modal.is_none()
+            && self.mtext_editor.is_none()
+            && self.text_inline.is_none()
+            && handed_over.is_some_and(|handles| {
+                let selected = &self.tabs[i].scene.session.selection_set.selected;
+                selected.len() == handles.len() && handles.iter().all(|h| selected.contains(h))
+            });
         if was_active
-            && !preserve_selection
+            && (!preserve_selection || hand_over_done)
             && self.table_edit_ui.table_cell_editor.is_none()
             && self.tabs[i].active_cmd.is_none()
             && !self.tabs[i].scene.session.selection_set.selected.is_empty()
@@ -750,53 +785,68 @@ impl OpenCADStudio {
             .and_then(|c| c.point_step_details().and_then(|cap| cap.pending_anchor()))
     }
 
-    /// Apply a command replacement without deleting a one-to-one entity edit.
-    /// Splits and entity-type conversions still allocate replacement identities.
-    fn replace_command_entity(
+    /// Apply a command replacement without deleting the edited object: it
+    /// lives on as its first piece of the same type, so groups, dimensions
+    /// and hatches keep their object when an edit splits it. The other pieces,
+    /// and an object of another type, are new objects.
+    pub(in crate::app) fn replace_command_entity(
         &mut self,
         tab: usize,
         handle: Handle,
         mut entities: Vec<document::EntityType>,
     ) -> Vec<Handle> {
-        let same_type = entities.len() == 1
-            && self.tabs[tab]
-                .scene
-                .session.document
-                .get_entity(handle)
-                .is_some_and(|original| {
-                    std::mem::discriminant(original) == std::mem::discriminant(&entities[0])
-                });
-        let handles = if same_type {
-            let mut entity = entities.pop().expect("one replacement");
+        let original = self.tabs[tab]
+            .scene
+            .session.document
+            .get_entity(handle)
+            .map(|original| {
+                (
+                    std::mem::discriminant(original),
+                    original.common().owner_handle,
+                )
+            });
+        let kept = original.and_then(|(kind, _)| {
+            entities
+                .iter()
+                .position(|entity| std::mem::discriminant(entity) == kind)
+        });
+        let edited = kept.map(|at| (at, entities.remove(at)));
+        let mut handles: Vec<Handle> = entities
+            .into_iter()
+            .map(|mut entity| {
+                entity.common_mut().handle = Handle::NULL;
+                if let Some((_, owner)) = original {
+                    entity.common_mut().owner_handle = owner;
+                }
+                self.tabs[tab].scene.add_entity(entity)
+            })
+            .collect();
+        if let Some((at, mut entity)) = edited {
             entity.common_mut().handle = handle;
+            handles.insert(at, handle);
+            if handles.len() > 1 {
+                // The new pieces join the hatch boundaries of the original
+                // while it is still whole.
+                self.tabs[tab].scene.split_hatch_source(handle, &handles);
+            }
             // Scene::update_entity also retains the live owning block and
             // refreshes dependent render caches without erase notifications.
-            if self.tabs[tab].scene.update_entity(entity) {
-                vec![handle]
-            } else {
-                Vec::new()
+            self.tabs[tab].scene.parametrics.edit_cuts_ends =
+                self.tabs[tab].active_cmd.as_ref().is_some_and(|command| {
+                    matches!(
+                        command.name(),
+                        "FILLET" | "CHAMFER" | "TRIM" | "EXTEND" | "BREAK" | "BREAKATPOINT" | "JOIN"
+                    )
+                });
+            if !self.tabs[tab].scene.update_entity(entity) {
+                handles.remove(at);
             }
+            self.tabs[tab].scene.parametrics.edit_cuts_ends = false;
         } else {
-            let owner = self.tabs[tab]
-                .scene
-                .session.document
-                .get_entity(handle)
-                .map(|entity| entity.common().owner_handle);
-            let pieces: Vec<Handle> = entities
-                .into_iter()
-                .map(|mut entity| {
-                    entity.common_mut().handle = Handle::NULL;
-                    if let Some(owner) = owner {
-                        entity.common_mut().owner_handle = owner;
-                    }
-                    self.tabs[tab].scene.add_entity(entity)
-                })
-                .collect();
             // Hand the hatch associations over before the original goes.
-            self.tabs[tab].scene.split_hatch_source(handle, &pieces);
+            self.tabs[tab].scene.split_hatch_source(handle, &handles);
             self.tabs[tab].scene.erase_entities(&[handle]);
-            pieces
-        };
+        }
         for &updated in &handles {
             if matches!(
                 self.tabs[tab].scene.session.document.get_entity(updated),
@@ -1614,7 +1664,7 @@ impl OpenCADStudio {
                 self.tabs[i].scene.remember_current_view();
                 self.tabs[i]
                     .scene
-                    .zoom_to_window(p1.as_vec3(), p2.as_vec3());
+                    .zoom_to_window(p1, p2);
             }
             CmdResult::Edit(DocumentEdit::CommitAndZoom { entity, p1, p2 }) => {
                 self.handle_commit_entities_and_exit(vec![entity], false, false);
@@ -2120,6 +2170,18 @@ impl OpenCADStudio {
         )
     }
 
+    /// The canvas a typed window or path is tested on. A drawing no window
+    /// shows (`--serve`, or a tab not drawn yet) has none: projected onto an
+    /// empty canvas every point falls together, so it gets one of a usual size.
+    fn pick_canvas(&self, i: usize) -> (f32, f32) {
+        let canvas = self.tabs[i].scene.selection.borrow().view.vp_size;
+        if canvas.0 > 0.0 && canvas.1 > 0.0 {
+            canvas
+        } else {
+            (1600.0, 900.0)
+        }
+    }
+
     /// A window between two typed corners, run through the same box test
     /// as a dragged one: a box upright on the screen (so in a twisted or 3D
     /// view its sides follow the screen), window or crossing by the drag's
@@ -2130,7 +2192,7 @@ impl OpenCADStudio {
         second: glam::DVec3,
     ) -> Task<Message> {
         let i = self.active_tab;
-        let canvas = self.tabs[i].scene.selection.borrow().view.vp_size;
+        let canvas = self.pick_canvas(i);
         let bounds = iced::Rectangle {
             x: 0.0,
             y: 0.0,
@@ -2204,7 +2266,7 @@ impl OpenCADStudio {
         closed: bool,
         crossing: bool,
     ) -> Vec<Handle> {
-        let canvas = self.tabs[i].scene.selection.borrow().view.vp_size;
+        let canvas = self.pick_canvas(i);
         let bounds = iced::Rectangle {
             x: 0.0,
             y: 0.0,
@@ -2831,9 +2893,10 @@ fn entity_at_typed_point(
     point: glam::DVec3,
     keep: Option<fn(&document::EntityType) -> bool>,
     tolerance: Option<f64>,
+    upright: bool,
 ) -> Option<Handle> {
     let mut extent = 0.0f64;
-    let mut nearest: Option<(f64, Handle)> = None;
+    let mut nearest: Option<(f64, f64, Handle)> = None;
     for entity in document.entities() {
         let common = entity.common();
         // Only the kinds of object the prompt takes: a point on an
@@ -2869,6 +2932,7 @@ fn entity_at_typed_point(
                     entity,
                     document::EntityType::Text(_)
                         | document::EntityType::MText(_)
+                        | document::EntityType::AttributeDefinition(_)
                         | document::EntityType::Ellipse(_)
                         | document::EntityType::Point(_)
                 ) =>
@@ -2925,19 +2989,182 @@ fn entity_at_typed_point(
                         };
                         d
                     }
-                    _ => continue,
+                    // A curve whose plane stands or slopes answers by its
+                    // distance in space.
+                    _ => match spatial_pick_distance(entity, point) {
+                        Some(distance) => distance,
+                        None => continue,
+                    },
                 },
             };
+        // In an upright UCS objects above one another are equally near in
+        // plan: the one that reaches the point's height is meant.
+        let off = if upright {
+            (bounds.min.z - point.z).max(point.z - bounds.max.z).max(0.0)
+        } else {
+            0.0
+        };
         // Of objects equally near, the one drawn last (on top) is found:
         // an alignment over its source polyline, a line over an alignment.
-        if nearest.is_none_or(|(best, _)| distance <= best) {
-            nearest = Some((distance, common.handle));
+        if nearest.is_none_or(|(best, best_off, _)| {
+            if (distance - best).abs() <= 1.0e-9 && (off - best_off).abs() > 1.0e-9 {
+                off < best_off
+            } else {
+                distance <= best
+            }
+        }) {
+            nearest = Some((distance, off, common.handle));
         }
     }
     let tolerance = tolerance.unwrap_or((extent * 0.002).max(1.0e-9));
     nearest
-        .filter(|(distance, _)| *distance <= tolerance)
-        .map(|(_, handle)| handle)
+        .filter(|(distance, ..)| *distance <= tolerance)
+        .map(|(.., handle)| handle)
+}
+
+/// How far `point` lies from a curve, height included.
+fn spatial_pick_distance(entity: &document::EntityType, point: glam::DVec3) -> Option<f64> {
+    let planar = crate::entities::curve::entity_curve(entity)?;
+    let uv = planar.plane.project(point.to_array())?;
+    let nearest = ocs_geom::geom2d::closest_point(&planar.curve, uv);
+    Some(glam::DVec3::from_array(planar.plane.point_at(nearest.point)).distance(point))
+}
+
+/// Whether an object has no plan curve or extent for [`entity_at_typed_point`]
+/// to measure, and so answers a typed coordinate by what it draws.
+fn picked_by_drawn_lines(entity: &document::EntityType) -> bool {
+    use document::EntityType as E;
+    match entity {
+        // A spline that lies in no plane.
+        E::Spline(_) => return crate::entities::curve::entity_curve(entity).is_none(),
+        // A wide polyline is also found on its band, off the centre line.
+        E::LwPolyline(p) => {
+            return p.constant_width > 0.0 || p.vertices.iter().any(|v| v.start_width > 0.0 || v.end_width > 0.0)
+        }
+        _ => {}
+    }
+    matches!(
+        entity,
+        E::Dimension(_)
+            | E::Solid3D(_)
+            | E::Region(_)
+            | E::Body(_)
+            | E::Surface(_)
+            | E::Mesh(_)
+            | E::PolyfaceMesh(_)
+            | E::PolygonMesh(_)
+            | E::Solid(_)
+            | E::Face3D(_)
+            | E::MLine(_)
+            | E::Leader(_)
+            | E::Table(_)
+            | E::Tolerance(_)
+            | E::Wipeout(_)
+            | E::RasterImage(_)
+            | E::Helix(_)
+            | E::Shape(_)
+    )
+}
+
+/// The dimension, solid, region, face, multiline, table or other object
+/// without a curve of its own whose drawn lines, fill or text a typed
+/// coordinate lands on.
+fn drawn_object_at_typed_point(
+    scene: &crate::scene::Scene,
+    owner: Handle,
+    point: glam::DVec3,
+    keep: Option<fn(&document::EntityType) -> bool>,
+    tolerance: Option<f64>,
+) -> Option<Handle> {
+    let document = &scene.session.document;
+    let is_target = |entity: &document::EntityType| {
+        picked_by_drawn_lines(entity)
+            && entity.common().owner_handle == owner
+            && keep.is_none_or(|keep| keep(entity))
+    };
+    if !document.entities().any(is_target) {
+        return None;
+    }
+    let tolerance = tolerance.unwrap_or_else(|| {
+        // Without a view the pick box is a share of the drawing's extent, as
+        // for the other objects.
+        let extent = document
+            .entities()
+            .filter(|entity| entity.common().owner_handle == owner)
+            .map(|entity| {
+                let b = entity.as_entity().bounding_box();
+                (b.max.x - b.min.x).abs().max((b.max.y - b.min.y).abs())
+            })
+            .fold(0.0, f64::max);
+        (extent * 0.002).max(1.0e-9)
+    });
+    let p = point.truncate();
+    if let Some(handle) = document.entities().filter(|entity| is_target(entity)).find_map(|entity| {
+        let document::EntityType::Dimension(dim) = entity else {
+            return None;
+        };
+        let (center, width, height, angle) = crate::entities::dimension::text_box(dim, document)?;
+        let local = glam::DVec2::from_angle(-angle).rotate(p - glam::dvec2(center.x, center.y));
+        (local.x.abs() <= width * 0.5 + tolerance && local.y.abs() <= height * 0.5 + tolerance)
+            .then_some(entity.common().handle)
+    }) {
+        return Some(handle);
+    }
+    let candidates = scene.interaction_candidates_xy([
+        p.x - tolerance,
+        p.y - tolerance,
+        p.x + tolerance,
+        p.y + tolerance,
+    ]);
+    let mut nearest: Option<(f64, Handle)> = None;
+    for wire in candidates.iter() {
+        let Some(handle) = crate::scene::Scene::handle_from_wire_name(&wire.name) else {
+            continue;
+        };
+        if !document.get_entity(handle).is_some_and(is_target) {
+            continue;
+        }
+        let covers = |tris: &[[f32; 3]], lows: &[[f32; 3]]| {
+            let corner = |k: usize| {
+                let high = tris[k];
+                let low = lows.get(k).copied().unwrap_or([0.0; 3]);
+                glam::dvec2(high[0] as f64 + low[0] as f64, high[1] as f64 + low[1] as f64)
+            };
+            (0..tris.len() / 3).any(|t| {
+                let [a, b, c] = [corner(3 * t), corner(3 * t + 1), corner(3 * t + 2)];
+                let side = |from: glam::DVec2, to: glam::DVec2| (to - from).perp_dot(p - from);
+                let (u, v, w) = (side(a, b), side(b, c), side(c, a));
+                (b - a).perp_dot(c - a) != 0.0 && ((u >= 0.0 && v >= 0.0 && w >= 0.0) || (u <= 0.0 && v <= 0.0 && w <= 0.0))
+            })
+        };
+        // An arrowhead is a fill: the line stops at its base. A wide polyline's
+        // band is what a click on it tests.
+        let wide = matches!(document.get_entity(handle), Some(document::EntityType::LwPolyline(_)));
+        if covers(&wire.fill_tris, &wire.fill_tris_low) || (wide && covers(&wire.pick_tris, &wire.pick_tris_low)) {
+            return Some(handle);
+        }
+        for index in 1..wire.points.len() {
+            let a = wire.point_world(index - 1, 0.0).truncate();
+            let b = wire.point_world(index, 0.0).truncate();
+            if !a.is_finite() || !b.is_finite() {
+                continue;
+            }
+            let ab = b - a;
+            let t = ((p - a).dot(ab) / ab.length_squared().max(1e-24)).clamp(0.0, 1.0);
+            let distance = (a + ab * t).distance(p);
+            if distance <= tolerance && nearest.is_none_or(|(best, _)| distance <= best) {
+                nearest = Some((distance, handle));
+            }
+        }
+    }
+    // Solids, regions and meshes draw by their edges, which are kept apart from
+    // the wires.
+    for (distance, handle) in scene.mesh_edges_near_xy(p, tolerance) {
+        if document.get_entity(handle).is_some_and(is_target) && nearest.is_none_or(|(best, _)| distance <= best) {
+            nearest = Some((distance, handle));
+        }
+    }
+    nearest.map(|(_, handle)| handle)
 }
 
 // ── DIMSPACE helper ───────────────────────────────────────────────────────────

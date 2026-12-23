@@ -66,6 +66,7 @@ pub struct AppPrefs {
     /// Offer to download missing `.shx` fonts when a drawing opens.
     pub check_missing_fonts: bool,
     pub check_updates_at_startup: bool,
+    pub install_updates_automatically: bool,
     /// The application menu lists the recent drawings.
     pub app_menu_recent: bool,
     /// The Start page shows the Recent Documents panel.
@@ -90,6 +91,8 @@ pub struct AppPrefs {
     pub autocomplete: bool,
     /// CMDDESCRIPTIONS: the list shows each command's description.
     pub command_descriptions: bool,
+    /// Show the command line only on the active tab (move it into active detached drawing windows).
+    pub command_line_follow_active_tab: bool,
     /// COMMANDLINEOPACITY: command-line panel opacity in percent.
     pub command_line_opacity: u8,
     /// Command line font family ("" = interface font) and size in pixels.
@@ -347,7 +350,7 @@ fn color_control<'a>(
 
 #[allow(clippy::too_many_arguments)]
 pub fn view_window<'a>(
-    default_save_format: &'a str,
+    (default_save_format, save_format_plugin): (&'static str, Option<&'a str>),
     file_assoc_enabled: bool,
     show_constraint_values: bool,
     ui_theme: &'a UiThemeConfig,
@@ -391,11 +394,6 @@ pub fn view_window<'a>(
     // them; otherwise only the page that shows.
     let searching = !search.trim().is_empty();
     let want = |tab: OptionsTab| searching || tab == active_tab;
-
-    let selected_format = crate::io::SAVE_FORMAT_OPTIONS
-        .iter()
-        .copied()
-        .find(|candidate| *candidate == default_save_format);
 
     let theme_options = crate::ui::prefs::all_themes()
         .iter()
@@ -501,6 +499,15 @@ pub fn view_window<'a>(
                         }),
                     ),
                     Setting::new(
+                        crate::t!("Install updates automatically"),
+                        switch(prefs.install_updates_automatically).on_toggle(|v0| {
+                            Message::Options(OptionsMsg::InstallUpdatesAutomaticallyChanged(v0))
+                        }),
+                    )
+                    .desc(crate::t!(
+                        "A newer release is put in place and opens at the next start"
+                    )),
+                    Setting::new(
                         crate::t!("Customize User Interface"),
                         row_button(
                             crate::t!("Customize User Interface…"),
@@ -566,9 +573,8 @@ pub fn view_window<'a>(
                     Setting::new(
                         crate::tr!("options", "default-save-format-label"),
                         crate::ui::dropdown_list::pick_list(
-                            selected_format,
-                            // Drawings, not the template entry (the list's last).
-                            &crate::io::SAVE_FORMAT_OPTIONS[..crate::io::SAVE_FORMAT_OPTIONS.len() - 1],
+                            Some(default_save_format),
+                            crate::io::drawing_save_formats(),
                             |value| value.to_string(),
                         ).style(crate::ui::style::panel_look::choice_style).menu_style(crate::ui::style::panel_look::choice_menu).text_size(crate::ui::style::panel_look::CHOICE_TEXT).padding(crate::ui::style::panel_look::CHOICE_PADDING)
                         .on_select(|format: &str| {
@@ -576,7 +582,10 @@ pub fn view_window<'a>(
                         })
                         .width(CONTROL_WIDTH),
                     )
-                    .desc(crate::tr!("options", "default-save-format-help")),
+                    .desc(match save_format_plugin {
+                        Some(plugin) => crate::tr!("options", "default-save-format-plugin", plugin = plugin),
+                        None => crate::tr!("options", "default-save-format-help"),
+                    }),
                     Setting::new(
                         crate::t!("Open .dwg and .dxf files with Open CAD Studio"),
                         switch(file_assoc_enabled).on_toggle(|v0| Message::Options(OptionsMsg::FileAssocChanged(v0))),
@@ -1110,6 +1119,16 @@ pub fn view_window<'a>(
                     .var("CMDDESCRIPTIONS")
                     .desc(crate::t!(
                         "Show a one-line description beside each command in the list under the command line. Off, the list shows the names only (CMDDESCRIPTIONS)."
+                    )),
+                    #[cfg(not(target_arch = "wasm32"))]
+                    Setting::new(
+                        crate::t!("Show command line only on active tab"),
+                        switch(prefs.command_line_follow_active_tab).on_toggle(|v0| {
+                            Message::Options(OptionsMsg::CommandLineFollowActiveTabChanged(v0))
+                        }),
+                    )
+                    .desc(crate::t!(
+                        "Move the command line into the active detached drawing window and hide it from the main window while a detached tab is active. Off, the command line stays in the main window."
                     )),
                     Setting::new(
                         crate::t!("History fade time"),
@@ -2738,6 +2757,7 @@ pub enum OptionsMsg {
     /// AUTOCOMPLETEMODE: whether typing lists the matching commands.
     AutocompleteChanged(bool),
     CommandDescriptionsChanged(bool),
+    CommandLineFollowActiveTabChanged(bool),
     /// Set CURSORTYPE from Options.
     CursorTypeChanged(crate::ui::prefs::CursorType),
     /// Set the model-space lineweight preview scale from Options.
@@ -2789,6 +2809,8 @@ pub enum OptionsMsg {
     RemoveServer(String),
     /// Look for a newer release each time the program starts.
     CheckUpdatesAtStartupChanged(bool),
+    /// Put a newer release found at startup in place without asking.
+    InstallUpdatesAutomaticallyChanged(bool),
     AppMenuRecentChanged(bool),
     StartRecentChanged(bool),
     StartRecentCentreChanged(bool),

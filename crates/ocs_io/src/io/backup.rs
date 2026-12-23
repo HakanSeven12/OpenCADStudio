@@ -22,7 +22,9 @@ pub fn set_backup_folder(folder: Option<PathBuf>) {
 /// Before overwriting `path`, copy the existing file to `<name>.bak` so a
 /// faulty or accidental save can be recovered: in the backup folder when one
 /// is set, otherwise beside the drawing. A failed backup never blocks the
-/// save and never truncates the previous backup.
+/// save and never truncates the previous backup. A copy and not a rename: the
+/// drawing keeps its place until the new one replaces it, and the folder may be
+/// on another disk.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub fn write_backup(path: &Path) {
     write_backup_in(path, backup_folder().as_deref());
@@ -38,16 +40,32 @@ fn write_backup_in(path: &Path, folder: Option<&Path>) {
     if let (Some(folder), Some(name)) = (folder, path.file_name()) {
         let backup = folder.join(name).with_extension("bak");
         if fs::create_dir_all(folder).is_ok()
-            && copy_backup_to(path, &backup, |src, dst| fs::copy(src, dst)).is_ok()
+            && copy_backup_to(path, &backup, copy_drawing).is_ok()
         {
             return;
         }
     }
-    let _ = copy_backup(path, |src, dst| fs::copy(src, dst));
+    let _ = copy_backup(path, copy_drawing);
+}
+
+/// `fs::copy` closes the new file itself and drops the error a disk or network
+/// drive gives only then.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+fn copy_drawing(path: &Path, backup: &mut fs::File) -> io::Result<()> {
+    let mut drawing = fs::File::open(path)?;
+    io::copy(&mut drawing, backup)?;
+    let old = drawing.metadata()?;
+    // As `fs::copy` does there.
+    #[cfg(windows)]
+    backup.set_modified(old.modified()?)?;
+    backup.set_permissions(old.permissions())
 }
 
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-fn copy_backup(path: &Path, copy: impl FnOnce(&Path, &Path) -> io::Result<u64>) -> io::Result<()> {
+fn copy_backup(
+    path: &Path,
+    copy: impl FnOnce(&Path, &mut fs::File) -> io::Result<()>,
+) -> io::Result<()> {
     copy_backup_to(path, &path.with_extension("bak"), copy)
 }
 
@@ -55,7 +73,7 @@ fn copy_backup(path: &Path, copy: impl FnOnce(&Path, &Path) -> io::Result<u64>) 
 fn copy_backup_to(
     path: &Path,
     backup: &Path,
-    copy: impl FnOnce(&Path, &Path) -> io::Result<u64>,
+    copy: impl FnOnce(&Path, &mut fs::File) -> io::Result<()>,
 ) -> io::Result<()> {
     use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -65,17 +83,19 @@ fn copy_backup_to(
     }
 
     // Reserve a sibling so concurrent saves cannot share a partial copy.
-    let temporary = loop {
+    let (temporary, mut file) = loop {
         let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
         let candidate =
             backup.with_file_name(format!(".ocs-backup-{}-{serial}.tmp", std::process::id()));
         match fs::File::create_new(&candidate) {
-            Ok(_) => break candidate,
+            Ok(file) => break (candidate, file),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(error) => return Err(error),
         }
     };
-    let result = copy(path, &temporary).and_then(|_| fs::rename(&temporary, backup));
+    let copied = copy(path, &mut file);
+    let finished = super::finish_file(file, &temporary);
+    let result = copied.and(finished).and_then(|()| fs::rename(&temporary, backup));
     if result.is_err() {
         let _ = fs::remove_file(&temporary);
     }
@@ -98,7 +118,7 @@ mod tests {
         fs::write(&backup, b"previous backup")?;
 
         let result = copy_backup(&drawing, |_, destination| {
-            fs::File::create(destination)?.write_all(b"partial")?;
+            destination.write_all(b"partial")?;
             Err(io::Error::other("injected copy failure"))
         });
         let after_failure = fs::read(&backup)?;

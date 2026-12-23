@@ -260,6 +260,36 @@ mod tests {
         kill_fake_runner(&process);
     }
 
+    /// A plugin can start a command with no host call open, say after its
+    /// panel reported a button press: the drain hands over the command's id.
+    #[test]
+    fn a_command_started_outside_a_call_reaches_the_host() {
+        let _env_guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut host = DummyHost::new(Document::default());
+        let (host_stream, peer) = connected_pair();
+        let process = v53_process(host_stream);
+        // Bound after `process`, so dropped before it. On Windows one thread
+        // closes the pipes, and an end with unread frames waits there for the
+        // other end: dropped after `process`, `peer` would queue behind the
+        // end that waits for it, and no later pipe would close.
+        let mut peer = peer;
+        let start = PluginToHostV4::Request {
+            id: 90,
+            tab_id: None,
+            payload: PluginRequest::StartInteractive { command_id: 13 },
+        };
+        send(&mut peer, &start).expect("start the command");
+        let mut started = None;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while started.is_none() && std::time::Instant::now() < deadline {
+            process
+                .drain_requests(&mut host, &mut |id| started = Some(id))
+                .expect("drain");
+        }
+        assert_eq!(started, Some(13));
+        kill_fake_runner(&process);
+    }
+
     /// The entries come in declared order; a malformed one is skipped and
     /// declarations without the key give none.
     #[test]

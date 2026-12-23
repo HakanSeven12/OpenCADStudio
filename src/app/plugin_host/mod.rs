@@ -84,7 +84,7 @@ mod quad;
 mod session;
 mod solids;
 mod tables;
-mod validation;
+pub(in crate::app) mod validation;
 mod xrecords;
 
 pub(in crate::app) use self::classes::{

@@ -1,6 +1,7 @@
 // Camera / view operations on `Scene`: zoom, fit-all, named-view restore,
 // camera<->document sync, and per-tile grid/snap. (The actual screen-space
 // hit-testing lives in `scene::pick::hit_test`.)
+use super::point_table::PointTable;
 use super::*;
 
 fn rendered_wire_bounds(
@@ -25,9 +26,21 @@ pub(crate) struct WireExtents {
     infinite: HashMap<Handle, Vec<glam::DVec3>>,
     /// Wires that name no entity (synthesized markers).
     loose: Option<(glam::DVec3, glam::DVec3)>,
+    /// The block's plain points and the table they were measured from.
+    points: (u64, Option<(glam::DVec3, glam::DVec3)>),
 }
 
 impl WireExtents {
+    /// Measure the plain points, unless they are the ones measured last.
+    fn add_points(&mut self, points: &PointTable) {
+        if self.points.0 == points.content_gen() {
+            return;
+        }
+        let mut bounds = None;
+        points.for_each_box(|lo, hi| fold_sane_bounds(&mut bounds, Some((lo, hi))));
+        self.points = (points.content_gen(), bounds);
+    }
+
     /// Measure `wires`: all drawn by `owner` when given, else each keyed by
     /// the entity its name carries.
     fn add_wires(
@@ -82,6 +95,7 @@ impl WireExtents {
     /// Bounds of everything measured, and the infinite lines' base points.
     fn total(&self) -> (Option<(glam::DVec3, glam::DVec3)>, Vec<glam::DVec3>) {
         let mut bounds = self.loose;
+        fold_sane_bounds(&mut bounds, self.points.1);
         for &pair in self.per_handle.values() {
             fold_sane_bounds(&mut bounds, Some(pair));
         }
@@ -859,7 +873,10 @@ impl Scene {
     }
 
     /// Fit the camera to a world-space bounding box (corners p1, p2).
-    pub fn zoom_to_window(&mut self, p1: glam::Vec3, p2: glam::Vec3) {
+    /// Double precision: at survey coordinates an f32 corner moves by
+    /// centimetres, which is a large part of a close zoom.
+    pub fn zoom_to_window(&mut self, p1: impl Into<glam::DVec3>, p2: impl Into<glam::DVec3>) {
+        let (p1, p2) = (p1.into(), p2.into());
         let min = p1.min(p2);
         let max = p1.max(p2);
         if min == max {
@@ -869,12 +886,11 @@ impl Scene {
             self.fit_active_viewport_to_window(min, max);
             return;
         }
-        let (min, max) = self.uncovered(min.as_dvec3(), max.as_dvec3());
-        let (min, max) = (min.as_vec3(), max.as_vec3());
+        let (min, max) = self.uncovered(min, max);
         let aspect = self.active_camera_aspect();
         let mut camera = self.view_state.camera.borrow_mut();
         let known = camera.known_depth_bounds();
-        camera.fit_to_bounds(min, max, aspect);
+        camera.fit_to_bounds_f64(min, max, aspect);
         camera.keep_depth_bounds(known);
         drop(camera);
         self.epochs.projection_bounds_epoch.set(self.epochs.geometry_epoch);
@@ -922,21 +938,18 @@ impl Scene {
             min -= glam::DVec3::splat(1.0);
             max += glam::DVec3::splat(1.0);
         }
-        let min = min.as_vec3();
-        let max = max.as_vec3();
         if !min.is_finite() || !max.is_finite() {
             return false;
         }
         if self.session.active_viewport.is_some() {
             return self.fit_active_viewport_to_bounds(min, max);
         }
-        let (min, max) = self.uncovered(min.as_dvec3(), max.as_dvec3());
-        let (min, max) = (min.as_vec3(), max.as_vec3());
+        let (min, max) = self.uncovered(min, max);
         let aspect = self.active_camera_aspect();
         let pixels = self.active_camera_pixels();
         let mut camera = self.view_state.camera.borrow_mut();
         let known = camera.known_depth_bounds();
-        camera.fit_to_bounds_bordered_f32(min, max, aspect, pixels);
+        camera.fit_to_bounds_bordered(min, max, aspect, pixels);
         camera.keep_depth_bounds(known);
         drop(camera);
         self.epochs.projection_bounds_epoch.set(self.epochs.geometry_epoch);
@@ -1955,8 +1968,8 @@ impl Scene {
 
     fn fit_paper_space_extents(&mut self) {
         let layout_block = self.current_layout_block_handle();
-        let mut min = glam::Vec3::splat(f32::INFINITY);
-        let mut max = glam::Vec3::splat(f32::NEG_INFINITY);
+        let mut min = glam::DVec3::splat(f64::INFINITY);
+        let mut max = glam::DVec3::splat(f64::NEG_INFINITY);
         {
             let mut include = |x: f64, y: f64, z: f64| {
                 const SANE_EXTENT: f64 = 1.0e16;
@@ -1967,7 +1980,7 @@ impl Scene {
                     && y.abs() < SANE_EXTENT
                     && z.abs() < SANE_EXTENT
                 {
-                    let point = glam::Vec3::new(x as f32, y as f32, z as f32);
+                    let point = glam::DVec3::new(x, y, z);
                     min = min.min(point);
                     max = max.max(point);
                 }
@@ -2046,9 +2059,9 @@ impl Scene {
             return;
         }
         if min == max {
-            max += glam::Vec3::splat(1.0);
+            max += glam::DVec3::splat(1.0);
         }
-        self.view_state.camera.borrow_mut().fit_to_bounds_bordered_f32(
+        self.view_state.camera.borrow_mut().fit_to_bounds_bordered(
             min,
             max,
             self.view_state.last_render_aspect.get().max(0.01),
@@ -2205,7 +2218,8 @@ impl Scene {
         } else {
             let wires = self.resident_wires_for(&self.view_spec(block, None, scale, None, None));
             let mut extents = WireExtents::default();
-            extents.add_wires(&self.session.document, None, &wires, &mut StubBounds::new());
+            extents.add_wires(&self.session.document, None, &wires.wires, &mut StubBounds::new());
+            extents.add_points(&wires.points);
             extents.total()
         };
         fold!(wire_bounds);
@@ -2381,15 +2395,15 @@ impl Scene {
         let built = allow_build.then(|| self.resident_wires_for(&self.view_spec(block, None, scale, None, None)));
         let sets = self.tessellation.resident_wire_sets.borrow();
         let set = match &built {
-            Some(wires) => sets.values().find(|set| Arc::ptr_eq(&set.wires, wires)),
+            Some(built) => sets.values().find(|set| Arc::ptr_eq(&set.wires, &built.wires)),
             None => sets
                 .values()
                 .filter(|set| set.block == block && set.unfiltered && set.epoch == epoch)
                 .max_by_key(|set| set.used.get()),
         };
-        let (wires, layout) = match (set, &built) {
-            (Some(set), _) => (&set.wires, set.layout.as_ref()),
-            (None, Some(wires)) => (wires, None),
+        let (wires, points, layout) = match (set, &built) {
+            (Some(set), _) => (&set.wires, &set.points, set.layout.as_ref()),
+            (None, Some(built)) => (&built.wires, &built.points, None),
             (None, None) => return None,
         };
         let mut cache = self.caches.model_wire_extents.borrow_mut();
@@ -2466,6 +2480,9 @@ impl Scene {
             }
             *cache = Some(fresh);
         }
+        if let Some(extents) = cache.as_mut() {
+            extents.add_points(points);
+        }
         cache.as_ref().map(WireExtents::total)
     }
 
@@ -2496,8 +2513,8 @@ impl Scene {
         if self.session.active_viewport.is_some() {
             if let Some((mut min, mut max)) = self.model_space_extents_exact() {
                 if min == max {
-                    max += glam::Vec3::splat(1.0);
-                    min -= glam::Vec3::splat(1.0);
+                    max += glam::DVec3::splat(1.0);
+                    min -= glam::DVec3::splat(1.0);
                 }
                 self.fit_active_viewport_to_bounds(min, max);
             }

@@ -135,7 +135,7 @@ impl OpenCADStudio {
                     .buffer
                     .get_or_insert_with(String::new)
                     .push_str(&s);
-                self.release_other_length_field(i, a);
+                self.release_rival_dimensions(i, a);
                 if self.tabs[i]
                     .active_grip
                     .as_ref()
@@ -148,7 +148,7 @@ impl OpenCADStudio {
                     .buffer
                     .get_or_insert_with(String::new)
                     .push_str(&s);
-                self.release_other_length_field(i, a);
+                self.release_rival_dimensions(i, a);
                 if self.tabs[i]
                     .active_grip
                     .as_ref()
@@ -245,7 +245,7 @@ impl OpenCADStudio {
         let field = &self.tabs[i].dyn_fields[a];
         let typed = format!("{}{s}", field.buffer.as_deref()?);
         let kind = match field.role {
-            DynRole::Angle => EntryKind::Angle,
+            DynRole::Angle | DynRole::AngleChange => EntryKind::Angle,
             DynRole::Factor | DynRole::Count => EntryKind::Scalar,
             _ => LENGTH,
         };
@@ -400,6 +400,28 @@ impl OpenCADStudio {
         Some(self.focus_cmd_input())
     }
 
+    /// Refuses text the running step has no use for, as the reference does,
+    /// with a plain line before asking again. Text that tried to be a number
+    /// gets the reason after it (`step_error`, or the last read's); a mistyped
+    /// keyword does not.
+    pub(in crate::app) fn refuse_typed_text(
+        &mut self,
+        text: &str,
+        step_error: Option<crate::entities::entry::EntryError>,
+    ) {
+        let Some(command) = self.tabs[self.active_tab].active_cmd.as_deref() else {
+            return;
+        };
+        let mut line = crate::command::point_rejection_line(command);
+        let tried_a_number =
+            text.starts_with('=') || text.contains(|c: char| c.is_ascii_digit());
+        let why = step_error.or_else(crate::entities::entry::take_last_entry_error);
+        if let Some(why) = why.filter(|_| tried_a_number) {
+            line = format!("{line} ({why})");
+        }
+        self.command_line.push_rejection(&line);
+    }
+
     /// Attempt direct distance entry: if an active command is expecting a point,
     /// has an established anchor, and `text` parses as a scalar distance,
     /// project along the active reference ray (if any) or the current cursor
@@ -431,25 +453,66 @@ impl OpenCADStudio {
         true
     }
 
-    /// A typed coordinate in world coordinates: read in the current UCS unless
-    /// it is starred, and added to `base` when it is relative (absolute when
-    /// there is no base).
+    /// The world point a typed coordinate stands for: read in the current UCS
+    /// unless it is starred, and added to `base` when it is relative (absolute
+    /// when there is no base). `None` when the text is no coordinate.
+    ///
+    /// Without a height of its own (`x,y`, `distance<angle`) the point lands
+    /// at ELEVATION, as a click does. Where the step asks for a displacement
+    /// the coordinate is a vector: it turns with the UCS axes, and neither
+    /// the UCS origin nor ELEVATION is added.
     pub(in crate::app) fn typed_coordinate_wcs(
         &self,
         i: usize,
-        coord: glam::DVec3,
-        kind: CoordKind,
+        text: &str,
         base: Option<glam::DVec3>,
-    ) -> glam::DVec3 {
+    ) -> Option<glam::DVec3> {
+        let (mut coord, kind) = parse_coord(text)?;
         let ucs = self.tabs[i]
             .active_ucs
             .as_ref()
             .filter(|_| !kind.is_world());
-        match (kind.is_relative(), base) {
-            // The offset turns with the UCS axes; the origin does not move it.
-            (true, Some(base)) => base + ucs.map_or(coord, |u| ucs_rotate_vec(coord, u)),
-            _ => ucs.map_or(coord, |u| ucs_to_wcs(coord, u)),
+        let vector = |v: glam::DVec3| ucs.map_or(v, |u| ucs_rotate_vec(v, u));
+        if let (true, Some(base)) = (kind.is_relative(), base) {
+            return Some(base + vector(coord));
         }
+        let displacement = self.tabs[i]
+            .active_cmd
+            .as_ref()
+            .and_then(|c| c.point_step_details())
+            .is_some_and(|c| c.takes_displacement());
+        if displacement {
+            return Some(vector(coord));
+        }
+        // ELEVATION is a height above the current UCS: a point along the
+        // world axes under another UCS has none.
+        let in_current_ucs = !kind.is_world() || self.tabs[i].active_ucs.is_none();
+        if in_current_ucs && crate::entities::entry::coord_leaves_height_open(text) {
+            coord.z = self.drafting_elevation(i);
+        }
+        Some(ucs.map_or(coord, |u| ucs_to_wcs(coord, u)))
+    }
+
+    /// Enter at the second point of an edit whose first point then is the
+    /// displacement: the second point that gives it. The first point counts by
+    /// its coordinates in the current UCS, without the height ELEVATION gave
+    /// it. `None` when that is the point itself, which the command handles.
+    pub(in crate::app) fn first_point_displacement(&self, i: usize) -> Option<glam::DVec3> {
+        let base = self.tabs[i]
+            .active_cmd
+            .as_ref()?
+            .point_step_details()?
+            .first_point_as_displacement()?;
+        let elevation = self.drafting_elevation(i);
+        if self.tabs[i].active_ucs.is_none() && elevation == 0.0 {
+            return None;
+        }
+        let ucs = self.tabs[i].ucs_xform();
+        let mut vector = ucs.to_ucs(base);
+        if (vector.z - elevation).abs() < 1e-9 {
+            vector.z = 0.0;
+        }
+        Some(base + ucs.vec_to_wcs(vector))
     }
 
     pub(in crate::app) fn try_direct_distance_entry(

@@ -197,13 +197,17 @@ impl CadCommand for LengthenCommand {
                 self.measurement = crate::entities::curve::entity_curve(&entity)
                     .map(|curve| curve.curve.length())
                     .filter(|length| length.is_finite());
-                CmdResult::NeedPoint
+                if self.measurement.is_some() {
+                    CmdResult::NeedPoint
+                } else {
+                    not_lengthened()
+                }
             }
             LenState::Apply(mode) => match lengthen_entity_precise(&entity, pt, mode) {
                 Some(replacement) => {
                     CmdResult::Edit(DocumentEdit::ReplaceManyContinue(vec![(handle, vec![replacement])]))
                 }
-                None => CmdResult::NeedPoint,
+                None => not_lengthened(),
             },
             LenState::DynamicPick
                 if matches!(
@@ -218,6 +222,7 @@ impl CadCommand for LengthenCommand {
                 };
                 CmdResult::NeedPoint
             }
+            LenState::DynamicPick => not_lengthened(),
             _ => CmdResult::NeedPoint,
         }
     }
@@ -251,7 +256,7 @@ impl CadCommand for LengthenCommand {
                 "T" | "TO" | "TOTAL" => ValueMode::Total,
                 "P" | "PERCENT" => ValueMode::Percent,
                 "DY" | "DYNAMIC" => ValueMode::Dynamic,
-                _ => return Some(CmdResult::NeedPoint),
+                _ => return None,
             };
             LENGTHEN_DEFAULTS.with(|value| *value)
                 .lock()
@@ -290,14 +295,12 @@ impl CadCommand for LengthenCommand {
             .ok(),
             _ => crate::entities::common::parse_typed_length(&upper),
         };
-        let Some(value) = parsed.filter(|v| v.is_finite()) else {
-            return Some(CmdResult::NeedPoint);
-        };
+        let value = parsed.filter(|v| v.is_finite())?;
         if !matches!(mode, ValueMode::Delta | ValueMode::DeltaAngle) && value <= 0.0 {
-            return Some(CmdResult::NeedPoint);
+            return crate::command::refuse_value("Value must be positive and nonzero.");
         }
         if matches!(mode, ValueMode::TotalAngle) && value >= 360.0 {
-            return Some(CmdResult::NeedPoint);
+            return crate::command::refuse_value("Invalid angle.");
         }
         {
             let mut defaults = LENGTHEN_DEFAULTS.with(|value| *value).lock().unwrap_or_else(|e| e.into_inner());
@@ -451,6 +454,13 @@ impl crate::command::DynamicInput for LengthenCommand {
 /// `pick_pt` determines which end to extend/trim (closest end is modified).
 pub fn lengthen_entity(entity: &EntityType, pick_pt: Vec3, mode: &LenMode) -> Option<EntityType> {
     lengthen_entity_precise(entity, pick_pt.as_dvec3(), mode)
+}
+
+/// The picked object cannot be used: says so and asks again.
+fn not_lengthened() -> CmdResult {
+    CmdResult::ReportError(
+        t!("That object cannot be lengthened this way.").into_owned(),
+    )
 }
 
 fn lengthen_entity_precise(entity: &EntityType, pick: DVec3, mode: &LenMode) -> Option<EntityType> {

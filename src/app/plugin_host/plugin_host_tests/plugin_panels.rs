@@ -283,9 +283,9 @@ fn api17_explicit_plugin_panel_reopens_in_clean_screen_without_document_writes()
     assert!(
         matches!(
             host.app.dock_ui.dock.location(panel_id),
-            Some((crate::app::config::DockSide::Right, _))
+            Some((crate::app::config::DockSide::Left, _))
         ),
-        "an explicit show places a new panel into the default dock"
+        "an explicit show places a new panel on the edge with Properties"
     );
     assert!(host.app.dock_panel_on_screen(panel_id));
     assert!(!host.app.dock_panel_visible(other_id));
@@ -293,6 +293,109 @@ fn api17_explicit_plugin_panel_reopens_in_clean_screen_without_document_writes()
     assert!(!host.app.plugin_panels["cvifc.ifc_v_properties"].visible);
     assert_eq!(host.app.tabs[0].history.undo_stack.len(), 0);
     assert!(host.app.tabs[0].history.pending.is_none());
+}
+
+/// An app with the default layout and a drawing open.
+fn panel_place_app() -> OpenCADStudio {
+    let mut app = OpenCADStudio::new_for_test();
+    app.dock_ui.dock = Default::default();
+    app.dock_ui.dock.ensure_settings();
+    app.tabs[0].is_start = false;
+    app
+}
+
+fn register(app: &mut OpenCADStudio, panel: &str) {
+    use ocs_plugin_api::dialog::PanelDef;
+    let mut host = HostSession::new(app, 0);
+    assert!(host.register_panel_for_plugin("acme", PanelDef::new(panel, panel)));
+}
+
+fn open(app: &mut OpenCADStudio, panel: &str) {
+    let mut host = HostSession::new(app, 0);
+    assert!(host.toggle_panel_for_plugin("acme", panel, Some(true)));
+}
+
+fn place(app: &OpenCADStudio, panel: &str) -> Option<crate::app::config::DockSide> {
+    let id = crate::ui::dock::PanelId::Plugin(app.plugins.plugin_panel_ids[panel]);
+    app.dock_ui.dock.location(id).map(|(side, _)| side)
+}
+
+fn restarted(app: &OpenCADStudio, edit: impl FnOnce(&mut serde_json::Value)) -> OpenCADStudio {
+    let mut saved = serde_json::to_value(app.current_config()).unwrap();
+    edit(&mut saved);
+    let mut again = panel_place_app();
+    again.apply_config(serde_json::from_value(saved).unwrap());
+    again
+}
+
+#[test]
+fn a_plugin_panel_first_opens_on_the_edge_with_properties() {
+    use crate::app::config::DockSide;
+    use crate::ui::dock::{FloatPanel, PanelId};
+
+    let mut app = panel_place_app();
+    app.dock_ui.dock.set_folded(DockSide::Left, true);
+    let before = app.dock_ui.dock.clone();
+    register(&mut app, "tree");
+    assert_eq!(app.dock_ui.dock, before, "registering moves nothing");
+    open(&mut app, "tree");
+    assert_eq!(place(&app, "tree"), Some(DockSide::Left));
+    assert_eq!(app.dock_ui.dock.location(PanelId::Properties), Some((DockSide::Left, 0)));
+
+    let mut app = panel_place_app();
+    app.dock_ui.dock.dock(PanelId::Properties, DockSide::Right, 0);
+    register(&mut app, "tree");
+    open(&mut app, "tree");
+    assert_eq!(place(&app, "tree"), Some(DockSide::Right));
+
+    let mut app = panel_place_app();
+    app.dock_ui.dock.float(FloatPanel::new(PanelId::Properties, 100.0, 100.0, 300.0, 400.0));
+    register(&mut app, "tree");
+    open(&mut app, "tree");
+    assert_eq!(place(&app, "tree"), Some(DockSide::Right));
+}
+
+#[test]
+fn a_plugin_panel_comes_back_in_its_own_place() {
+    use crate::app::config::DockSide;
+    use crate::ui::dock::{FloatPanel, PanelId};
+
+    let mut app = panel_place_app();
+    for panel in ["tree", "table", "list"] {
+        register(&mut app, panel);
+        open(&mut app, panel);
+    }
+    let number = |app: &OpenCADStudio, panel: &str| PanelId::Plugin(app.plugins.plugin_panel_ids[panel]);
+    let table = number(&app, "table");
+    app.dock_ui.dock.dock(table, DockSide::Right, 0);
+    let list = number(&app, "list");
+    app.dock_ui.dock.float(FloatPanel::new(list, 200.0, 150.0, 320.0, 420.0));
+
+    // The next version of the plugin has one more panel, registered first.
+    let mut again = restarted(&app, |_| {});
+    for panel in ["new", "list", "table", "tree"] {
+        register(&mut again, panel);
+    }
+    assert_eq!(place(&again, "new"), None);
+    assert_eq!(place(&again, "table"), Some(DockSide::Right));
+    assert_eq!(place(&again, "tree"), Some(DockSide::Left));
+    open(&mut again, "list");
+    let float = again.dock_ui.dock.float_rect(number(&again, "list")).expect("still floats");
+    assert_eq!((float.x, float.y, float.w, float.h), (200.0, 150.0, 320.0, 420.0));
+
+    // A panel whose plugin did not load this time keeps its place too.
+    let third = restarted(&restarted(&app, |_| {}), |_| {});
+    assert_eq!(third.dock_ui.dock.location(table), Some((DockSide::Right, 0)));
+
+    // Settings from before the panels had names go by order one more time.
+    let mut older = restarted(&app, |saved| {
+        saved["dock"].as_object_mut().unwrap().remove("plugin_panels");
+    });
+    for panel in ["tree", "table", "list"] {
+        register(&mut older, panel);
+    }
+    assert_eq!(place(&older, "tree"), Some(DockSide::Left));
+    assert_eq!(place(&older, "table"), Some(DockSide::Right));
 }
 
 #[test]
@@ -331,6 +434,77 @@ fn plugin_panels_toggle_like_graphic_attributes_including_clean_screen() {
     assert!(host.app.plugin_panels["panel"].visible);
     assert_eq!(host.app.tabs[0].history.undo_stack.len(), 0);
     assert!(host.app.tabs[0].history.pending.is_none());
+}
+
+/// A plugin's rows show for the selection they were given for, end with it,
+/// and never reach the drawing (API v86).
+#[test]
+fn a_plugin_shows_rows_in_properties_for_the_selection_it_was_told_about() {
+    use ocs_plugin_api::host::{PropertyRow, PropertySection};
+
+    fn rows(value: &str) -> Vec<PropertySection> {
+        vec![PropertySection {
+            title: "Manhole".into(),
+            rows: vec![PropertyRow { label: "Cover level".into(), value: value.into() }],
+        }]
+    }
+    fn shown(app: &OpenCADStudio) -> Vec<String> {
+        let sections = &app.tabs[0].properties.sections;
+        let manhole = sections.iter().filter(|section| section.title == "Manhole");
+        manhole
+            .flat_map(|section| &section.props)
+            .map(|row| match &row.value {
+                crate::scene::model::object::PropValue::ReadOnly(value) => value.clone(),
+                other => panic!("a plugin's row is read-only: {other:?}"),
+            })
+            .collect()
+    }
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let tab_id = app.tabs[0].id;
+    let mut line = || {
+        let line = document::entities::Line::from_points(
+            document::types::Vector3::new(0.0, 0.0, 0.0),
+            document::types::Vector3::new(1.0, 0.0, 0.0),
+        );
+        app.tabs[0].scene.add_entity(EntityType::Line(line))
+    };
+    let (first, second) = (line(), line());
+    let select = |app: &mut OpenCADStudio, handles: &[Handle]| {
+        app.tabs[0].scene.replace_selection_exact(handles);
+        app.refresh_properties();
+        app.notify_plugins_selection_changed();
+        app.selection_revision(tab_id)
+    };
+    let give = |app: &mut OpenCADStudio, plugin: &str, revision, sections| {
+        HostSession::new(app, 0).set_selection_properties_for_plugin(plugin, tab_id, revision, sections)
+    };
+
+    let revision = select(&mut app, &[first]);
+    assert!(give(&mut app, "acme", revision, rows("0.42")));
+    assert_eq!(shown(&app), ["0.42"]);
+    assert!(give(&mut app, "acme", revision, rows("0.43")));
+    assert!(give(&mut app, "other", revision, rows("1.00")));
+    assert_eq!(shown(&app), ["0.43", "1.00"], "each plugin's own rows, once");
+    app.refresh_properties();
+    assert_eq!(shown(&app), ["0.43", "1.00"], "a rebuild of the panel keeps them");
+
+    let next = select(&mut app, &[second]);
+    assert!(shown(&app).is_empty(), "another object, no rows of the last one");
+    assert!(!give(&mut app, "acme", revision, rows("0.42")), "too late");
+    assert!(shown(&app).is_empty());
+    let again = select(&mut app, &[first]);
+    assert!(again > next && shown(&app).is_empty(), "the same object again asks again");
+
+    let many = vec![PropertySection { rows: vec![rows("x")[0].rows[0].clone(); 201], ..rows("x")[0].clone() }];
+    assert!(!give(&mut app, "acme", again, many));
+    assert!(give(&mut app, "acme", again, rows("0.42")));
+    assert!(give(&mut app, "acme", again, Vec::new()), "no sections takes them away");
+    assert!(shown(&app).is_empty());
+    assert!(app.tabs[0].scene.session.document.get_entity(first).unwrap().common().extended_data.is_empty());
+
+    let none = select(&mut app, &[]);
+    assert!(!give(&mut app, "acme", none, rows("0.42")), "nothing is selected");
 }
 
 #[test]
@@ -463,4 +637,51 @@ fn a_dialog_shown_after_a_prompt_opens() {
     assert!(!app.dialog_open(crate::app::ModalKind::PluginDialog));
     assert!(app.tabs[0].active_cmd.is_some());
     assert_eq!(asked(&app, "Base point"), 1);
+}
+
+/// Enter in a text field of a plugin's panel stays in the field. The program
+/// gives a key no widget takes to the command line, where Enter repeats the
+/// last command.
+#[test]
+fn enter_in_a_text_field_of_a_panel_stays_in_the_field() {
+    use iced::event::Status;
+    use iced::keyboard::key::Named;
+    use ocs_plugin_api::dialog::{DialogControl, PanelDef, PanelStyle};
+
+    let (id, label) = (|| "field".to_string(), || "Field".to_string());
+    let fields = [
+        DialogControl::Text { id: id(), label: label(), default: "1".into() },
+        DialogControl::Number { id: id(), label: label(), default: 1.0, min: None, max: None, step: None },
+        DialogControl::Password { id: id(), label: label(), default: "1".into() },
+        DialogControl::Date { id: id(), label: label(), default: "2026-01-01".into(), format: String::new() },
+        DialogControl::Table {
+            id: id(),
+            label: None,
+            headers: vec!["Name".into(), "Width".into()],
+            rows: vec![vec!["a".into(), "1".into()]],
+            allow_add: false,
+            allow_delete: false,
+        },
+    ];
+
+    let _one = crate::headless_ui_lock();
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    for style in [PanelStyle::Palette, PanelStyle::Form] {
+        for field in &fields {
+            let panel = PanelDef::new("panel", "Panel").with_control(field.clone()).with_style(style);
+            assert!(HostSession::new(&mut app, 0).register_panel_for_plugin("OWNER", panel));
+            let view = app.plugin_panels["panel"].view(1, 300.0, Default::default());
+            let mut ui =
+                iced_test::Simulator::with_size(iced::Settings::default(), (300.0, 200.0), view);
+            // Down the panel until a click lands in a field that takes typing.
+            let typed = (0..50).any(|step| {
+                ui.point_at(iced::Point::new(220.0, 4.0 * step as f32));
+                ui.simulate(iced_test::simulator::click());
+                ui.typewrite("2") == Status::Captured
+            });
+            assert!(typed, "no field to type in: {style:?} {field:?}");
+            assert_eq!(ui.tap_key(Named::Enter), Status::Captured, "{style:?} {field:?}");
+        }
+    }
 }

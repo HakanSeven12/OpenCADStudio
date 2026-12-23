@@ -83,6 +83,8 @@ pub struct PluginPanelState {
     pub host_pickers: HostPickers,
     /// The editor of each text area (api v62).
     pub text_areas: TextAreas,
+    /// What the user typed that the plugin may not have heard yet.
+    pub typing: Typing,
     /// The display sort of each sorted table (api v63).
     pub table_sorts: TableSorts,
     /// The drawings the plugin sent its sketches since they opened (api
@@ -312,6 +314,7 @@ impl PluginPanelState {
             search_choices,
             host_pickers: HostPickers::default(),
             text_areas,
+            typing: Typing::default(),
             table_sorts: TableSorts::default(),
             sketches: Sketches::default(),
             svg_handles,
@@ -338,6 +341,7 @@ impl PluginPanelState {
             }
         }
         self.sketches.take_updates(&mut values);
+        self.typing.replaced_by(&values);
         apply_control_value_updates(
             values,
             &mut self.text_values,
@@ -983,9 +987,11 @@ impl PluginPanelState {
                     .style(grid_field_style)
                     .width(Fill);
                 if !is_disabled {
-                    input = input.on_input(move |val| {
-                        Message::PluginPanel(PluginPanelMsg::TextChange(pid.clone(), cid.clone(), val))
-                    });
+                    input = input
+                        .on_input(move |val| {
+                            Message::PluginPanel(PluginPanelMsg::TextChange(pid.clone(), cid.clone(), val))
+                        })
+                        .on_submit(enter_stays());
                 }
                 grid_row(label, input)
             }
@@ -1668,7 +1674,7 @@ impl PluginPanelState {
                                 ))
                             };
                             if !is_disabled {
-                                ti = ti.on_input(change.clone());
+                                ti = ti.on_input(change.clone()).on_submit(enter_stays());
                             }
                             let cell = typed_table_cell(
                                 kinds.get(c_idx),
@@ -1789,6 +1795,12 @@ fn grid_row<'a>(label: &str, value: impl Into<Element<'a, Message>>) -> Element<
     kit::row_view(kit::name_text(label.to_string()), value.into(), false, None)
 }
 
+/// What Enter in a text field of a panel sends: nothing happens, and the key
+/// does not go on to the command line, where it would repeat the last command.
+fn enter_stays() -> Message {
+    Message::Noop
+}
+
 /// A text field filling a grid value cell, showing `hint` while empty;
 /// read-only, and muted, while `disabled`.
 fn grid_field<'a>(
@@ -1804,7 +1816,7 @@ fn grid_field<'a>(
         .style(grid_field_style)
         .width(Fill);
     if !disabled {
-        input = input.on_input(on_input);
+        input = input.on_input(on_input).on_submit(enter_stays());
     }
     input.into()
 }
@@ -2173,8 +2185,7 @@ pub enum PluginPanelMsg {
     /// control.
     Date(String, String, crate::ui::window::date_field::DateMsg),
     TableCellChange(String, String, usize, usize, String),
-    /// Set every row of a table column to one cell's value (right-click on
-    /// the cell): panel, table, row, column.
+    /// Copy a cell to its whole column from the context menu: panel, table, row, column.
     TableFillColumn(String, String, usize, usize),
     TableAddRow(String, String),
     TableRemoveRow(String, String, usize),
@@ -2269,6 +2280,9 @@ mod popup;
 mod tabs;
 mod text_area;
 mod tooltips;
+mod typing;
+
+pub use typing::Typing;
 
 #[cfg(test)]
 mod tests;
@@ -2296,10 +2310,13 @@ pub fn edit_panels(
             value,
         }))
     };
+    if !typing::goes_on_typing(&msg) {
+        panels.values_mut().for_each(PluginPanelState::end_typing);
+    }
     match msg {
         PluginPanelMsg::TextChange(panel_id, control_id, val) => {
             if let Some(panel) = panels.get_mut(&panel_id) {
-                panel.text_values.insert(control_id.clone(), val.clone());
+                panel.enter_text(&control_id, val.clone());
             }
             event(panel_id, control_id, "change", Some(DialogValue::Text(val)))
         }
@@ -2345,7 +2362,7 @@ pub fn edit_panels(
             let Some(text) = panel.text_areas.perform(&control_id, action) else {
                 return Ok(None);
             };
-            panel.text_values.insert(control_id.clone(), text.clone());
+            panel.enter_text(&control_id, text.clone());
             event(panel_id, control_id, "change", Some(DialogValue::Text(text)))
         }
         PluginPanelMsg::CadColorToggle(panel_id, control_id) => {
@@ -2370,7 +2387,7 @@ pub fn edit_panels(
         }
         PluginPanelMsg::SliderChange(panel_id, control_id, val) => {
             if let Some(panel) = panels.get_mut(&panel_id) {
-                panel.text_values.insert(control_id.clone(), val.to_string());
+                panel.enter_text(&control_id, val.to_string());
             }
             event(panel_id, control_id, "change", Some(DialogValue::Number(val)))
         }
@@ -2441,7 +2458,7 @@ pub fn edit_panels(
         }
         PluginPanelMsg::FileTextChange(panel_id, control_id, val) => {
             if let Some(panel) = panels.get_mut(&panel_id) {
-                panel.file_values.insert(control_id.clone(), val.clone());
+                panel.enter_path(&control_id, val.clone());
             }
             event(panel_id, control_id, "change", Some(DialogValue::FilePath(val)))
         }

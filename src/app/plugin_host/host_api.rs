@@ -77,6 +77,19 @@ impl HostApi for HostSession<'_> {
         self.begin_undo_group(label);
         crate::plugin::writes::op_group_opened(Some(plugin_id), self);
     }
+    fn begin_undo_group_joining(&mut self, label: &str, tab_id: u64, version: u64) {
+        self.begin_undo_group_joining(label, tab_id, version)
+    }
+    fn begin_undo_group_joining_for_plugin(
+        &mut self,
+        plugin_id: &str,
+        label: &str,
+        tab_id: u64,
+        version: u64,
+    ) {
+        self.begin_undo_group_joining(label, tab_id, version);
+        crate::plugin::writes::op_group_opened(Some(plugin_id), self);
+    }
     fn close_plugin_undo_groups(&mut self, plugin_id: &str) {
         self.op_close_owned_group(plugin_id)
     }
@@ -314,6 +327,15 @@ impl HostApi for HostSession<'_> {
     ) -> Result<(), String> {
         self.set_draw_order(handles, placement)
     }
+    fn set_selection_properties_for_plugin(
+        &mut self,
+        plugin_id: &str,
+        tab_id: u64,
+        revision: u64,
+        sections: Vec<ocs_plugin_api::host::PropertySection>,
+    ) -> bool {
+        self.set_selection_properties_for_plugin(plugin_id, tab_id, revision, sections)
+    }
     fn entities_batch(
         &self,
         handles: &[Handle],
@@ -405,27 +427,26 @@ impl HostApi for HostSession<'_> {
         let num = if let Some(&existing_num) = self.app.plugins.plugin_panel_ids.get(&id) {
             existing_num
         } else {
-            let next_num = (self.app.plugins.plugin_panel_ids.len() as u32) + 1;
+            let by_num = &self.app.plugins.plugin_panel_by_num;
+            let next_num = self
+                .app
+                .dock_ui
+                .dock
+                .plugin_panel_number(&id, |n| by_num.contains_key(&n));
             self.app.plugins.plugin_panel_ids.insert(id.clone(), next_num);
             self.app.plugins.plugin_panel_by_num.insert(next_num, id.clone());
             next_num
         };
 
+        // A panel gets its place when it is first opened (`dock_open_at_default`);
+        // registering it leaves the edges as the user has them.
         let panel_enum = crate::ui::dock::PanelId::Plugin(num);
-        if self.app.dock_ui.dock.location(panel_enum).is_none() {
-            self.app
-                .dock_ui.dock
-                .dock(panel_enum, crate::app::config::DockSide::Right, usize::MAX);
-        }
         if let Some(w) = panel.width {
             let mut panel_settings = self.app.dock_ui.dock.settings(panel_enum);
             panel_settings.width = w;
             self.app.dock_ui.dock.panels.insert(panel_enum, panel_settings);
         }
 
-        // A panel registered again (new labels, a plugin started again in
-        // another language) stays open if it was.
-        let visible = self.app.plugin_panels.get(&id).is_some_and(|p| p.visible);
         // Every host-paged table binding of the panel is checked before the
         // panel is registered; a binding the host cannot serve refuses the
         // registration with its reason.
@@ -436,7 +457,13 @@ impl HostApi for HostSession<'_> {
             return false;
         }
         let mut state = crate::ui::window::plugin_panel::PluginPanelState::from_def(panel);
-        state.visible = visible;
+        // A panel registered again (new labels, a plugin started again in
+        // another language) stays open if it was, with what the user is
+        // typing in it.
+        if let Some(before) = self.app.plugin_panels.remove(&id) {
+            state.visible = before.visible;
+            state.continue_typing(before);
+        }
         self.app.plugin_panels.insert(id.clone(), state);
         // Each binding gets its empty host-side state, so the first page
         // fetch answers from the op and not from a missing entry.
@@ -557,14 +584,7 @@ impl HostApi for HostSession<'_> {
                 }
 
                 if new_visible {
-                    if self.app.dock_ui.dock.location(panel_enum).is_none() {
-                        self.app.dock_ui.dock.dock(
-                            panel_enum,
-                            crate::app::config::DockSide::Right,
-                            usize::MAX,
-                        );
-                    }
-                    self.app.dock_reveal(panel_enum);
+                    self.app.dock_open_at_default(panel_enum);
                 } else {
                     let _ = self.app.dock_set_open(panel_enum, false);
                 }

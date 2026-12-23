@@ -410,15 +410,22 @@ fn member_at(doc: &document::Document, p: [f64; 2], reach: f64) -> Option<Handle
 
 /// A drawing's pallet state before its first use: no group and no target
 /// surface (measured on an opened drawing: both empty, the first grading
-/// asks for a group), the measured layer and the first criteria.
+/// asks for a group), the measured layer and the criteria the drawing
+/// keeps for the tools (measured: the one last picked, saved with the
+/// drawing), else the first.
 fn fresh_doc(doc: &document::Document) -> GradingDoc {
+    let sets = criteria_sets(doc);
+    let kept = c3d::create::grading_tools_criteria(doc).and_then(|(_, c)| {
+        sets.iter().enumerate().find_map(|(k, s)| s.1.iter().position(|x| x.record == Some(c.value())).map(|n| (k, n)))
+    });
+    let (set, criteria) = kept.unwrap_or((0, 0));
     GradingDoc {
         group: None,
         surface: None,
         layer: GRADING_LAYER.into(),
-        sets: criteria_sets(doc),
-        set: 0,
-        criteria: 0,
+        sets,
+        set,
+        criteria,
         expanded: false,
         styles: Default::default(),
         edits: Vec::new(),
@@ -439,6 +446,22 @@ impl OpenCADStudio {
         d.precision = precision;
         d.unit = unit;
         d
+    }
+
+    /// The criteria picked in the tools is kept in the drawing (measured:
+    /// written at once, the drawing is modified, and shown again when it
+    /// is opened). A drawing without the tools' settings gets them, as the
+    /// application makes them when the tools are first opened.
+    fn grading_keep_criteria(&mut self) {
+        let Some(record) = self.grading_doc().current().and_then(|c| c.record) else { return };
+        let i = self.active_tab;
+        let doc = &mut self.tabs[i].scene.session.document;
+        if c3d::create::grading_tools_criteria(doc).is_some_and(|(_, c)| c.value() == record) {
+            return;
+        }
+        if c3d::create::set_grading_tools_criteria(doc, Handle::new(record)).is_ok() {
+            self.tabs[i].dirty = true;
+        }
     }
 
     /// The current group, when its record is still in the drawing.
@@ -844,6 +867,9 @@ impl OpenCADStudio {
     /// A grading or an infill came or went: the open Volume Tools note it
     /// (measured: a "Grading Group modified" history row).
     fn grading_modified(&mut self) {
+        if let Some(notice) = grading::take_notice() {
+            self.command_line.push_info(&crate::t!(notice.as_str()));
+        }
         if self.dialogs.grading_dialogs.volume.open {
             self.grading_history(crate::t!("Grading Group modified").into_owned());
         }
@@ -1703,6 +1729,7 @@ impl OpenCADStudio {
                 if let Some(k) = d.sets.get(d.set).and_then(|s| s.1.iter().position(|c| c.name == name)) {
                     d.criteria = k;
                     d.edits.clear();
+                    self.grading_keep_criteria();
                 }
             }
             return;
@@ -1954,6 +1981,7 @@ impl OpenCADStudio {
                     d.edits.clear();
                     // The cards' style lists are shown anew.
                     self.dialogs.grading_dialogs.tools.style_last = Default::default();
+                    self.grading_keep_criteria();
                 }
             }
             G::Param(key, text) => {
@@ -2345,6 +2373,7 @@ impl OpenCADStudio {
                     d.criteria = 0;
                     d.edits.clear();
                     self.dialogs.grading_dialogs.tools.style_last = Default::default();
+                    self.grading_keep_criteria();
                 }
                 self.grading_pop();
             }
@@ -3076,8 +3105,13 @@ impl OpenCADStudio {
     /// Floats grading pallet `id` at `rect` (x, y, w, h) when no other
     /// floating pallet shown is under it; else below them while the
     /// workspace has room, else exactly over the first it meets: no part of
-    /// one is left peeking out behind another.
+    /// one is left peeking out behind another. It stays over the drawing:
+    /// right of the pallets docked on the left and left of those on the
+    /// right, whatever place it was last left at (a place kept from a
+    /// session whose left column was narrower would cover the column).
     fn grading_float(&mut self, id: PanelId, (x, mut y, mut w, mut h): (f32, f32, f32, f32)) {
+        let right = self.dock_workspace_size().0 - crate::ui::dock::DOCK_STRIP_W - self.dock_column_width(crate::app::config::DockSide::Right) - 12.0;
+        let x = x.min(right - w).max(self.grading_float_left());
         let others: Vec<crate::ui::dock::FloatPanel> = self.dock_ui.dock.floating.iter().filter(|f| f.id != id && self.dock_panel_visible(f.id)).copied().collect();
         let meets = |x: f32, y: f32, w: f32, h: f32| others.iter().find(|f| f.x < x + w && x < f.x + f.w && f.y < y + h && y < f.y + f.h).copied();
         let mut x = x;
@@ -3123,7 +3157,16 @@ impl OpenCADStudio {
             Some(r) if self.grading_editors_both() => {
                 self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, r.0, r.1, r.2, r.3));
             }
-            Some(r) => self.grading_float(id, r),
+            Some(r) => {
+                let first = !self.dock_ui.dock.is_placed(id);
+                self.grading_float(id, r);
+                // The first opening takes the drawing's height down to the
+                // command line, so the rows of a usual line show whole.
+                if let (true, Some(f)) = (first, self.dock_ui.dock.float_rect(id)) {
+                    let h = (self.dock_workspace_size().1 - self.command_line_band() - 16.0 - f.y).max(f.h);
+                    self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, f.x, f.y, f.w, h));
+                }
+            }
             None => {
                 if let Some(f) = self.dock_ui.dock.float_rect(id) {
                     self.grading_float(id, (f.x, f.y, f.w, f.h));
@@ -3385,6 +3428,11 @@ impl OpenCADStudio {
             Err(e) => {
                 self.discard_last_undo_entry(i);
                 self.command_line.push_error(&e);
+                // A graded site's line is refused before anything changes;
+                // the editor says why its rows stay as they were.
+                if e.contains("the site is graded") {
+                    self.elevation_notice("This feature line's site is graded: changing it would rebuild its gradings, which is not supported yet. The change was not made.");
+                }
             }
         }
     }

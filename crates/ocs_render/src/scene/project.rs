@@ -99,7 +99,7 @@ impl Scene {
             // A plot has no later frame to catch up on a zoom that just ended,
             // and no pixel to leave a complex linetype's pattern under.
             self.tessellation.complex_lt_plot.set(plot);
-            let model_wires = self.model_wires_for_viewport_arc(vp_handle, 0.0);
+            let model_wires = self.model_wires_for_viewport_arc(vp_handle, 0.0).all();
             self.tessellation.complex_lt_plot.set(false);
             let mut model_wires = crate::scene::model::instance_model::expand_stubs(&model_wires);
             if plot {

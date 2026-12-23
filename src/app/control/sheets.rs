@@ -180,6 +180,7 @@ pub(crate) fn page_setup_read(
             },
             "center": ps.flags.plot_centered,
             "plot_style": ps.current_style_sheet,
+            "transparency": crate::scene::plot_transparency(&scene.session.document, ps.handle),
             "area": area,
             "view": ps.plot_view_name,
             "window": window,
@@ -648,6 +649,9 @@ impl OpenCADStudio {
                 format!("Layout '{layout}' vanished"),
             ));
         }
+        if let Some(on) = req["transparency"].as_bool() {
+            self.tabs[i].scene.set_layout_plot_transparency(&layout, on);
+        }
         // Only a layout that was never opened gets its first viewport; one
         // whose viewports the user erased stays as it is.
         if layout != "Model" && self.tabs[i].scene.layout_setup.unopened_layouts.remove(&layout) {
@@ -1094,6 +1098,10 @@ impl OpenCADStudio {
         let mut document = crate::io::load_bytes_finalized(&load_path, bytes)
             .map_err(|e| failure("template_failed", e))?;
         document.source_path = Some(path.to_string_lossy().into_owned());
+        // The template keeps its identity; the drawing started from it is new.
+        document.header.fingerprint_guid = crate::scene::block_authoring::new_guid();
+        // It records the code page of the system it is started on.
+        document.header.code_page = crate::sys::new_drawing_code_page();
         let i = self.active_tab;
         {
             let scene = &mut self.tabs[i].scene;
@@ -1265,7 +1273,7 @@ fn read_sysvar(scene: &crate::scene::Scene, name: &str, selection_cycling: i16) 
         "pdsize" => json!(header.point_display_size),
         "celtscale" => json!(header.current_entity_linetype_scale),
         "textsize" => json!(header.text_height),
-        "filletrad" => json!(header.fillet_radius),
+        "filletrad" => json!(crate::modules::draw::defaults::get_fillet_radius()),
         "mirrtext" => json!(i16::from(header.mirror_text)),
         "insunits" => json!(header.insertion_units),
         "orthomode" => json!(i16::from(header.ortho_mode)),
@@ -1434,6 +1442,8 @@ fn set_sysvar(document: &mut document::Document, name: &str, value: &Value) -> R
                 .as_f64()
                 .filter(|v| v.is_finite() && *v >= 0.0)
                 .ok_or_else(|| failure("filletrad needs a finite number >= 0"))?;
+            // FILLET starts with this one.
+            crate::modules::draw::defaults::set_fillet_radius(header.fillet_radius);
         }
         "mirrtext" => {
             header.mirror_text = value.as_i64().unwrap_or(1) != 0;

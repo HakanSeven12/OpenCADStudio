@@ -57,7 +57,12 @@ impl OpenCADStudio {
             Some(K::SurfaceElevations) => crate::t!("Elevation Colors").into_owned(),
             Some(K::ShrinkWrap) => crate::t!("Shrink Wrap").into_owned(),
             Some(K::SurfaceOffset) => crate::t!("Offset Surface").into_owned(),
+            Some(K::CutFillMap) => crate::t!("Cut/Fill Map").into_owned(),
+            Some(K::ChangeElevation) => crate::t!("Change Elevation").into_owned(),
+            Some(K::SectionVolumes) => crate::t!("Section Volumes").into_owned(),
             Some(K::ConformString) => crate::t!("String Conformance").into_owned(),
+            Some(K::ExtendGrade) => crate::t!("Extend Grade").into_owned(),
+            Some(K::AlignmentReport) => crate::t!("Alignment Report").into_owned(),
             Some(K::ConformDrainage) => crate::t!("Drainage Conformance").into_owned(),
             Some(K::McExport) => crate::t!("Machine Control Export").into_owned(),
             Some(K::ConformPoint) => crate::t!("Point Conformance").into_owned(),
@@ -385,7 +390,7 @@ impl OpenCADStudio {
                 let close_confirm = self.options_dialog.options_restore_confirm;
                 sized_flow(ex, 1100, 760, |flow| {
                     crate::ui::window::options::view_window(
-                        &self.prefs.default_save_format,
+                        self.new_drawing_format(),
                         self.prefs.file_assoc_enabled,
                         self.prefs.show_constraint_values,
                         &self.theme.ui_theme,
@@ -410,6 +415,9 @@ impl OpenCADStudio {
                             backup_on_save: self.prefs.backup_on_save,
                             check_missing_fonts: self.prefs.check_missing_fonts,
                             check_updates_at_startup: self.prefs.check_updates_at_startup,
+                            install_updates_automatically: self
+                                .prefs
+                                .install_updates_automatically,
                             app_menu_recent: self.prefs.app_menu_recent,
                             start_recent: self.prefs.start_recent,
                             start_recent_centre: self.prefs.start_recent_centre,
@@ -423,6 +431,7 @@ impl OpenCADStudio {
                             xref_fade: self.ribbon.xref_fade,
                             autocomplete: self.prefs.autocomplete,
                             command_descriptions: self.prefs.command_descriptions,
+                            command_line_follow_active_tab: self.prefs.command_line_follow_active_tab,
                             command_line_opacity: self.command_line.opacity_percent(),
                             command_line_font: self.command_line.font_family().to_owned(),
                             command_line_font_size: self.command_line.font_size(),
@@ -625,9 +634,29 @@ impl OpenCADStudio {
                     crate::ui::window::composite_surface::view_window(state, flow)
                 })
             }
+            super::super::ModalKind::CutFillMap => {
+                let state = self.dialogs.cutfill_map_dialog.as_ref()?;
+                automatic_flow(ex, |flow| crate::ui::window::cutfill_map::view_window(state, flow))
+            }
             super::super::ModalKind::SurfaceOffset => {
                 let state = self.dialogs.surface_offset_dialog.as_ref()?;
                 automatic_flow(ex, |flow| crate::ui::window::surface_offset::view_window(state, flow))
+            }
+            super::super::ModalKind::ExtendGrade => {
+                let state = self.dialogs.extend_grade_dialog.as_ref()?;
+                automatic_flow(ex, |flow| crate::ui::window::extend_grade::view_window(state, flow))
+            }
+            super::super::ModalKind::AlignmentReport => {
+                let state = self.dialogs.alignment_report_dialog.as_ref()?;
+                automatic_flow(ex, |flow| crate::ui::window::alignment_report::view_window(state, flow))
+            }
+            super::super::ModalKind::ChangeElevation => {
+                let state = self.dialogs.change_elevation_dialog.as_ref()?;
+                automatic_flow(ex, |flow| crate::ui::window::change_elevation::view_window(state, flow))
+            }
+            super::super::ModalKind::SectionVolumes => {
+                let state = self.dialogs.section_volumes_dialog.as_ref()?;
+                automatic_flow(ex, |flow| crate::ui::window::section_volumes::view_window(state, flow))
             }
             super::super::ModalKind::ConformString => {
                 let state = self.dialogs.conform_string_dialog.as_ref()?;

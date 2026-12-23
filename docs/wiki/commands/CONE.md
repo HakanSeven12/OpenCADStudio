@@ -25,6 +25,6 @@ Each value prompt shows the last value used in angle brackets; press Enter to ac
 | **Top radius** (`T`) | Asks for a top radius, which makes a truncated cone. Then asks for the height. |
 
 ## Notes
-- The default top radius is 0, which makes a pointed cone.
+- A cone is pointed unless you give a top radius with **Top radius** (`T`), also after a truncated cone.
 - The result is a 3D solid.
 - The default radius, diameter and height in angle brackets use the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)). An architectural drawing shows `<1'-6">` where a decimal drawing shows `<18.0000>`.

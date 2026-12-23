@@ -85,13 +85,13 @@ fn build_scene() -> (Scene, Vec<Handle>) {
 /// full-scan fallback (the app builds it off-thread between frames).
 fn install_interaction_index(scene: &Scene) {
     let wires = scene.hit_test_wires();
-    let Some((epoch, source)) = scene.interaction_index_build_key(&wires, 600.0) else {
+    let Some((epoch, source)) = scene.interaction_index_build_key(&wires.wires, 600.0) else {
         panic!("a 12000-wire scene must want an interaction index");
     };
     scene.mark_interaction_index_pending(epoch, source);
-    let index = Arc::new(InteractionIndex::build(&wires));
+    let index = Arc::new(InteractionIndex::build(&wires.wires));
     let installed =
-        scene.install_prepared_interaction_index(epoch, source, Arc::downgrade(&wires), index);
+        scene.install_prepared_interaction_index(epoch, source, Arc::downgrade(&wires.wires), index);
     assert!(installed, "prepared interaction index must install");
 }
 

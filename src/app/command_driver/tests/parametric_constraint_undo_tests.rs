@@ -1157,6 +1157,25 @@ mod parametric_constraint_undo_tests {
     }
 
     #[test]
+    fn the_delete_command_keeps_a_parameter_another_formula_reads() {
+        let mut app = OpenCADStudio::new_for_test();
+        let i = app.active_tab;
+        app.create_parameter(i, "w", "20");
+        app.create_parameter(i, "d1", "w * 2");
+        app.command_line.last_error = None;
+        app.delete_parameter(i, "w");
+        assert_eq!(
+            app.command_line.last_error.as_deref(),
+            Some("Parameter w is used by parameter d1.")
+        );
+        assert_eq!(app.tabs[i].scene.named_parameters().resolve("d1"), Ok(40.0));
+
+        app.delete_parameter(i, "d1");
+        app.delete_parameter(i, "w");
+        assert!(app.tabs[i].scene.named_parameters().is_empty());
+    }
+
+    #[test]
     fn a_multiple_selection_links_together_and_shows_only_a_shared_source() {
         use crate::entities::{dim_override, property_link::drawing_links};
         use document::entities::{Dimension, DimensionLinear};
@@ -1686,5 +1705,87 @@ mod parametric_constraint_undo_tests {
             0,
             "a missed pick must not add a constraint"
         );
+    }
+
+    fn run_all(lines: &[&str]) -> OpenCADStudio {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        for line in lines {
+            let task = app.run_command_line(line);
+            app.drive_headless_task(task);
+        }
+        app
+    }
+
+    fn drawn(app: &OpenCADStudio) -> Vec<Vec<[f64; 2]>> {
+        let point = |p: document::types::Vector3| [p.x, p.y];
+        app.tabs[app.active_tab]
+            .scene
+            .session
+            .document
+            .entities()
+            .filter_map(|entity| match entity {
+                document::EntityType::Line(line) => Some(vec![point(line.start), point(line.end)]),
+                document::EntityType::Circle(circle) => Some(vec![point(circle.center)]),
+                document::EntityType::LwPolyline(pline) => Some(
+                    pline.vertices.iter().map(|v| [v.location.x, v.location.y]).collect(),
+                ),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn assert_drawn(app: &OpenCADStudio, expected: &[&[[f64; 2]]]) {
+        let actual = drawn(app);
+        let same = actual.len() == expected.len()
+            && actual.iter().zip(expected).all(|(a, e)| {
+                a.len() == e.len()
+                    && a.iter().zip(e.iter()).all(|(a, e)| {
+                        (a[0] - e[0]).abs() < 1.0e-9 && (a[1] - e[1]).abs() < 1.0e-9
+                    })
+            });
+        assert!(same, "expected {expected:?}, got {actual:?}");
+    }
+
+    /// Making two points coincident moves the second object as it is; the
+    /// first one stays, and undo puts the second one back.
+    #[test]
+    fn coincident_points_move_the_second_object_without_turning_either() {
+        let mut app = run_all(&[
+            "RECTANG 0,0 10,5",
+            r#"LINE 20,5 30,9 """#,
+            "GCCOINCIDENT 10,0 20,5",
+        ]);
+        let rectangle: &[[f64; 2]] = &[[0.0, 0.0], [10.0, 0.0], [10.0, 5.0], [0.0, 5.0]];
+        assert_drawn(&app, &[rectangle, &[[10.0, 0.0], [20.0, 4.0]]]);
+        app.undo_active_tab();
+        assert_drawn(&app, &[rectangle, &[[20.0, 5.0], [30.0, 9.0]]]);
+    }
+
+    /// What is already constrained to the second object goes along with it.
+    #[test]
+    fn coincident_points_carry_what_hangs_on_the_second_object() {
+        let app = run_all(&[
+            r#"LINE 0,0 10,0 """#,
+            r#"LINE 20,5 30,9 """#,
+            "CIRCLE 30,9 2",
+            "GCCOINCIDENT 30,9 30,9",
+            "GCCOINCIDENT 10,0 20,5",
+        ]);
+        assert_drawn(
+            &app,
+            &[&[[0.0, 0.0], [10.0, 0.0]], &[[10.0, 0.0], [20.0, 4.0]], &[[20.0, 4.0]]],
+        );
+    }
+
+    /// The second line goes onto the first one's line with its own length.
+    #[test]
+    fn collinear_keeps_the_first_line_and_the_second_length() {
+        let app = run_all(&[
+            r#"LINE 0,0 10,0 """#,
+            r#"LINE 20,5 23,9 """#,
+            r#"GCCOLLINEAR 5,0 21.5,7 """#,
+        ]);
+        assert_drawn(&app, &[&[[0.0, 0.0], [10.0, 0.0]], &[[20.0, 0.0], [25.0, 0.0]]]);
     }
 }

@@ -697,6 +697,7 @@ fn shadow_copy_cdylib(cdylib_path: &Path) -> Option<PathBuf> {
     }
     let dir = std::env::temp_dir().join("ocs-plugin-shadow");
     std::fs::create_dir_all(&dir).ok()?;
+    remove_stale_shadow_copies(&dir);
     let file_name = cdylib_path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -704,7 +705,36 @@ fn shadow_copy_cdylib(cdylib_path: &Path) -> Option<PathBuf> {
     let seq = SHADOW_COPY_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dest = dir.join(format!("{}-{seq}-{file_name}", std::process::id()));
     std::fs::copy(cdylib_path, &dest).ok()?;
+    // Windows and macOS give the copy the age of the original.
+    let _ = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&dest)
+        .and_then(|copy| copy.set_modified(std::time::SystemTime::now()));
     Some(dest)
+}
+
+/// Removes the copies a host that was killed or crashed left in `dir`: one
+/// that ends normally removes its own. A running instance keeps what it has
+/// loaded, since Windows refuses to remove a loaded library and the other
+/// systems keep a removed one until it is unloaded; the age leaves the copies
+/// alone that another instance is still about to load.
+fn remove_stale_shadow_copies(dir: &Path) {
+    const STALE: Duration = Duration::from_secs(60 * 60);
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let stale = entry
+            .metadata()
+            .ok()
+            .filter(std::fs::Metadata::is_file)
+            .and_then(|metadata| metadata.modified().ok())
+            .and_then(|modified| modified.elapsed().ok())
+            .is_some_and(|age| age >= STALE);
+        if stale {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// Whether a file can be made in `dir`: a probe file created and removed.
@@ -1365,7 +1395,7 @@ impl PluginProcess {
             host,
             null: NullHost::default(),
         };
-        let result = v4.call(&mut step_host, req, &mut |_| {});
+        let result = v4.call_step(&mut step_host, req);
         if !step_host.null.messages.is_empty() {
             let mut held = self.held_messages.lock().unwrap_or_else(|e| e.into_inner());
             held.append(&mut step_host.null.messages);
@@ -1865,6 +1895,9 @@ impl PluginProcess {
         self.replay_held_messages(host);
         if let Some(v4) = &self.v4 {
             v4.drain_requests(host, on_start_interactive)?;
+            while let Some(end) = v4.next_owed() {
+                self.call_unhosted(v4, end, &mut |_| {})?;
+            }
         }
         Ok(())
     }
@@ -2555,6 +2588,48 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod shadow_copy_tests {
+    use super::*;
+    use std::time::SystemTime;
+
+    /// A file last written `minutes` ago.
+    fn file_of_age(path: PathBuf, minutes: u64) -> PathBuf {
+        let file = std::fs::File::create(&path).unwrap();
+        let written = SystemTime::now() - Duration::from_secs(minutes * 60);
+        file.set_modified(written).unwrap();
+        path
+    }
+
+    #[test]
+    fn a_start_clears_the_copies_of_ended_hosts() {
+        let copies = std::env::temp_dir().join("ocs-plugin-shadow");
+        std::fs::create_dir_all(&copies).unwrap();
+        let host = std::process::id();
+        let left = file_of_age(copies.join(format!("{host}-left-libexample.so")), 120);
+        let starting = file_of_age(copies.join(format!("{host}-starting-libexample.so")), 1);
+        let plugins = std::env::temp_dir().join(format!("ocs-shadow-test-{host}"));
+        std::fs::create_dir_all(&plugins).unwrap();
+        let plugin = file_of_age(plugins.join("libexample.so"), 24 * 60);
+
+        let copy = shadow_copy_cdylib(&plugin).unwrap();
+        let left_stays = left.exists();
+        let starting_stays = starting.exists();
+        let age = copy.metadata().unwrap().modified().unwrap().elapsed();
+        for file in [left, starting, copy] {
+            let _ = std::fs::remove_file(file);
+        }
+        let _ = std::fs::remove_dir_all(&plugins);
+
+        assert!(!left_stays, "the copy of an ended host is removed");
+        assert!(starting_stays, "another host is about to load this one");
+        assert!(
+            age.unwrap_or_default() < Duration::from_secs(60 * 60),
+            "the copy of an old plugin is new"
+        );
+    }
+}
+
 #[cfg(all(test, feature = "host"))]
 mod timeout_tests {
     use super::*;
@@ -2597,6 +2672,8 @@ mod timeout_tests {
         push_info_messages: StdMutex<Vec<String>>,
         /// Every command-line message in arrival order, tagged with its kind.
         command_line: StdMutex<Vec<String>>,
+        /// What the host does when a plugin asks it to cancel the command.
+        on_cancel: Option<Box<dyn Fn() + Send>>,
     }
 
     impl DummyHost {
@@ -2605,6 +2682,7 @@ mod timeout_tests {
                 doc,
                 push_info_messages: StdMutex::new(Vec::new()),
                 command_line: StdMutex::new(Vec::new()),
+                on_cancel: None,
             }
         }
         fn take_push_info(&self) -> Vec<String> {
@@ -2659,6 +2737,18 @@ mod timeout_tests {
                 .push(format!("error: {msg}"));
         }
         fn start_interactive(&mut self, _command: Box<dyn crate::host::InteractiveCommand>) {}
+        fn run_command(
+            &mut self,
+            request: crate::host::CommandRequest,
+        ) -> Result<crate::host::CommandOutcome, String> {
+            match (&self.on_cancel, request) {
+                (Some(on_cancel), crate::host::CommandRequest::Cancel) => {
+                    on_cancel();
+                    Ok(crate::host::CommandOutcome::default())
+                }
+                _ => Err("not used".to_string()),
+            }
+        }
         fn plugin_state_any(&self, _plugin_id: &str) -> Option<&(dyn std::any::Any + Send + Sync)> {
             None
         }
@@ -3019,6 +3109,122 @@ mod timeout_tests {
         {
             let _ = runner.child.kill();
         }
+    }
+
+    /// A plugin asks the host to cancel the command that runs, and that is a
+    /// command of its own. The host answers, and then tells the plugin that
+    /// its command ended. `dispatching`: the plugin asks from a command the
+    /// host does not wait for, else from another thread of its own.
+    fn cancel_its_own_command(dispatching: bool) {
+        use crate::host::{CommandRequest, CommandStep};
+        use crate::ipc::protocol::InteractiveEvent;
+        use crate::ipc::v4::protocol::{HostToPluginV4, PluginToHostV4};
+
+        let _env_guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let (host_stream, mut peer) = connected_pair();
+        let (mut process, _unused_runner_stream) = fake_process();
+        process.v4 = Some(V4Connection::new(host_stream, Arc::new(|_, _| {}), None).unwrap());
+        let process = Arc::new(process);
+        if dispatching {
+            process.begin_dispatch("ASK", Arc::new(|| {})).unwrap();
+        }
+
+        let (told_tx, told_rx) = mpsc::channel();
+        thread::spawn(move || {
+            let mut next_request = |peer: &mut Stream| loop {
+                if let HostToPluginV4::Request { id, payload } = recv(peer).unwrap() {
+                    return (id, payload);
+                }
+            };
+            let dispatch = dispatching.then(|| next_request(&mut peer).0);
+            let cancel = PluginToHostV4::Request {
+                id: 90,
+                tab_id: None,
+                payload: PluginRequest::RunCommand {
+                    request: CommandRequest::Cancel,
+                },
+            };
+            send(&mut peer, &cancel).unwrap();
+            let answer = recv::<HostToPluginV4>(&mut peer).unwrap();
+            assert!(
+                matches!(
+                    answer,
+                    HostToPluginV4::Response {
+                        id: 90,
+                        payload: PluginResponse::CommandResult(Ok(_)),
+                    }
+                ),
+                "{answer:?}"
+            );
+            if let Some(id) = dispatch {
+                let payload = HostResponse::Bool(true);
+                send(&mut peer, &PluginToHostV4::Response { id, payload }).unwrap();
+            }
+            for _ in 0..2 {
+                let (id, request) = next_request(&mut peer);
+                let payload = match request {
+                    HostRequest::InteractiveEvent { .. } => {
+                        HostResponse::CommandStep(Box::new(CommandStep::Cancel))
+                    }
+                    _ => HostResponse::Bool(true),
+                };
+                send(&mut peer, &PluginToHostV4::Response { id, payload }).unwrap();
+                told_tx.send(request).unwrap();
+            }
+        });
+
+        // The host's thread: on its own, so that one that stands still fails
+        // the test instead of holding it.
+        let (stop_tx, stop_rx) = mpsc::channel::<()>();
+        let (stopped_tx, stopped_rx) = mpsc::channel::<()>();
+        let served = Arc::clone(&process);
+        thread::spawn(move || {
+            let mut host = DummyHost::new(Document::default());
+            let asked = Arc::clone(&served);
+            // As the host's adapter does for a command that Escape ends.
+            host.on_cancel = Some(Box::new(move || {
+                let _ = asked.interactive_event(7, InteractiveEvent::Cancel);
+                let _ = asked.drop_interactive(7);
+            }));
+            while stop_rx.recv_timeout(Duration::from_millis(1)) == Err(mpsc::RecvTimeoutError::Timeout) {
+                if served.dispatch_running() {
+                    served.poll_dispatch(&mut host, &mut |_| {}).unwrap();
+                }
+                served.drain_requests(&mut host, &mut |_| {}).unwrap();
+            }
+            drop((served, host));
+            let _ = stopped_tx.send(());
+        });
+
+        let wait = Duration::from_secs(10);
+        let first = told_rx.recv_timeout(wait).expect("the plugin hears that its command ended");
+        let second = told_rx.recv_timeout(wait).expect("the plugin may forget its command");
+        drop(stop_tx);
+        stopped_rx.recv_timeout(wait).expect("the host goes on");
+        assert!(
+            matches!(
+                (&first, &second),
+                (
+                    HostRequest::InteractiveEvent {
+                        command_id: 7,
+                        event: InteractiveEvent::Cancel,
+                    },
+                    HostRequest::DropInteractive { command_id: 7 },
+                )
+            ),
+            "{first:?}, {second:?}"
+        );
+        kill_fake_runner(&process);
+    }
+
+    #[test]
+    fn a_plugin_thread_can_cancel_the_plugins_own_command() {
+        cancel_its_own_command(false);
+    }
+
+    #[test]
+    fn a_running_plugin_command_can_cancel_the_plugins_own_command() {
+        cancel_its_own_command(true);
     }
 
     #[test]

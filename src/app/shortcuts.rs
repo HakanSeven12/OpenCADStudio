@@ -278,11 +278,11 @@ pub(super) const INPUT_ACTIONS: &[&str] = &[
 ];
 
 impl OpenCADStudio {
-    /// Objects overlap under the cursor where the selection-cycling badge
-    /// shows: Tab, Shift+Tab and Shift+Space have something to cycle.
+    /// Objects overlap under the cursor, or a vertex is in its reach: Tab,
+    /// Shift+Tab and Shift+Space have something to cycle.
     fn can_cycle_selection(&self) -> bool {
         let tab = &self.tabs[self.active_tab];
-        // The badge outlives the hover that found it: a command, a grip or a
+        // The steps outlive the hover that found them: a command, a grip or a
         // cursor elsewhere has nothing to do with those objects.
         let selecting = tab.active_grip.is_none()
             && tab.active_cmd.as_ref().is_none_or(|cmd| {
@@ -291,14 +291,17 @@ impl OpenCADStudio {
             });
         let cursor = tab.scene.selection.borrow().input.last_move_pos;
         let reach = crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box);
+        let steps = self.selection_cycle_steps(self.active_tab);
+        // A plain click takes an object that is alone, but not a vertex.
+        let something = steps.len() >= 2 || steps.iter().any(|(_, vertex)| vertex.is_some());
         selecting
-            && self.status_ui.cycle_hits.len() >= 2
-            && self.status_ui.cycle_badge.is_some_and(|(id, point)| {
+            && something
+            && self.status_ui.cycle_point.is_some_and(|(id, point)| {
                 id == tab.id && cursor.is_some_and(|cursor| cursor.distance(point) <= reach)
             })
     }
 
-    /// Tab and Shift+Tab step through the overlapping objects only where they
+    /// Tab and Shift+Tab step through the objects and vertices only where they
     /// have no other job: nothing is typed, and no dynamic input field and no
     /// object snap shows.
     pub(in crate::app) fn tab_cycles_selection(&self) -> bool {
@@ -308,32 +311,43 @@ impl OpenCADStudio {
             && self.can_cycle_selection()
     }
 
-    /// Light the next of the objects overlapping under the cursor, or the one
-    /// before; a click there then picks it instead of the one on top.
+    /// Light the next of the objects overlapping under the cursor and of the
+    /// vertices after them, or the one before; a click there then picks it
+    /// instead of the object on top.
     pub(in crate::app) fn cycle_selection_highlight(&mut self, forward: bool) {
         let i = self.active_tab;
-        let Some((id, point)) = self.status_ui.cycle_badge.filter(|(id, _)| *id == self.tabs[i].id)
+        let Some((id, point)) = self.status_ui.cycle_point.filter(|(id, _)| *id == self.tabs[i].id)
         else {
             return;
         };
-        let hits = &self.status_ui.cycle_hits;
-        if hits.len() < 2 {
+        let steps = self.selection_cycle_steps(i);
+        if steps.is_empty() {
             return;
         }
+        let key = |vertex: Option<crate::app::CycleVertex>| vertex.map(|vertex| vertex.grip_id);
+        let lit = self.selection_ui.lit_cycle.and_then(|lit| {
+            steps.iter().position(|(handle, vertex)| {
+                *handle == lit.handle && key(*vertex) == key(lit.vertex)
+            })
+        });
         // The top object is what a plain click takes, so the first press
-        // moves on to the second, or back to the last.
-        let at = self
-            .selection_ui
-            .lit_cycle
-            .and_then(|lit| hits.iter().position(|h| *h == lit.handle))
-            .unwrap_or(0);
-        let step = if forward { 1 } else { hits.len() - 1 };
-        let handle = hits[(at + step) % hits.len()];
+        // moves on to the second step, or back to the last. With no object
+        // under the cursor the first vertex is still to be lit.
+        let last = steps.len() - 1;
+        let next = match (lit, forward) {
+            (Some(at), true) => (at + 1) % steps.len(),
+            (Some(at), false) => at.checked_sub(1).unwrap_or(last),
+            (None, true) if self.status_ui.cycle_hits.is_empty() => 0,
+            (None, true) => 1.min(last),
+            (None, false) => last,
+        };
+        let (handle, vertex) = steps[next];
         let scene = &mut self.tabs[i].scene;
         self.selection_ui.lit_cycle = Some(crate::app::LitCycle {
             tab_id: id,
             point,
             handle,
+            vertex,
             camera_generation: scene.epochs.camera_generation,
             geometry_epoch: scene.epochs.geometry_epoch,
         });

@@ -702,3 +702,42 @@ fn sized_columns_share_only_the_width_left_after_fixed_controls_and_gaps() {
     assert_eq!(widths(120.0, 1), [120.0, 120.0, 240.0]);
     assert_eq!(widths(120.0, 0), widths(120.0, 1));
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_table_menu_fills_only_the_requested_panel_column() {
+    use iced::{Event, mouse};
+    use iced_test::simulator::Simulator;
+    use ocs_plugin_api::dialog::TableColumnKind;
+
+    let _guard = crate::ui::headless_ui_lock();
+    for style in [PanelStyle::Palette, PanelStyle::Form] {
+        let table = DialogControl::TypedTable {
+            id: "pipes".into(),
+            label: Some("Pipe schedule".into()),
+            headers: vec!["Pipe".into(), "Diameter".into(), "Length (m)".into()],
+            rows: [["P-101", "DN50", "6.50"], ["P-102", "DN80", "4.25"], ["P-103", "DN100", "8.00"]]
+                .map(|r| r.map(String::from).to_vec()).to_vec(),
+            allow_add: false,
+            allow_delete: false,
+            columns: vec![TableColumnKind::ReadOnly, TableColumnKind::Text, TableColumnKind::Text],
+        };
+        let def = PanelDef::new("network", "Network").with_style(style).with_control(table);
+        let state = PluginPanelState::from_def(def);
+        let mut ui = Simulator::with_size(iced::Settings::default(), (500.0, 205.0),
+            state.view(1, 500.0, Chrome::default()));
+        let pos = ui.find("DN80").unwrap().visible_bounds().unwrap().center();
+        ui.point_at(pos);
+        ui.simulate([
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)),
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Right)),
+        ]);
+        ui.point_at(iced::Point::new(pos.x + 36.0, pos.y + 11.0));
+        ui.simulate(iced_test::simulator::click());
+        let messages: Vec<_> = ui.into_messages().collect();
+        assert!(matches!(messages.as_slice(),
+            [Message::PluginPanel(PluginPanelMsg::TableFillColumn(panel, table, 1, 1))]
+                if panel == "network" && table == "pipes"
+        ));
+    }
+}

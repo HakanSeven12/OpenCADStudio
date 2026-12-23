@@ -1322,8 +1322,9 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 ));
 
 /// ── MSPACE / PSPACE ───────────────────────────────────────────
-fn start_mspace(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    Some(Task::done(Message::Space(SpaceMsg::MspaceCommand)))
+/// They switch at once: what follows on the same line draws in the new space.
+fn start_mspace(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    Some(app.update(Message::Space(SpaceMsg::MspaceCommand)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
@@ -1331,8 +1332,8 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_mspace
 ));
 
-fn start_pspace(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    Some(Task::done(Message::Space(SpaceMsg::PspaceCommand)))
+fn start_pspace(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    Some(app.update(Message::Space(SpaceMsg::PspaceCommand)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
@@ -1348,6 +1349,16 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 /// whole view and its annotation scale and returns to the sheet. Both drop
 /// the selection, as a change of space does. Each drawing keeps its own.
 fn start_vpmax(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    maximize_viewport(app, i, None)
+}
+
+/// Maximizes the viewport the cursor works in, else `picked`, else the
+/// layout's first one.
+pub(in crate::app) fn maximize_viewport(
+    app: &mut OpenCADStudio,
+    i: usize,
+    picked: Option<document::Handle>,
+) -> Option<Task<Message>> {
     if app.tabs[i].scene.session.current_layout == "Model" {
         app.command_line
             .push_error(crate::t!("VPMAX: switch to a paper layout first.").as_ref());
@@ -1378,7 +1389,7 @@ fn start_vpmax(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option
         return Some(Task::none());
     };
     let active = scene.session.active_viewport;
-    let Some(handle) = active.or_else(|| scene.first_user_viewport()) else {
+    let Some(handle) = active.or(picked).or_else(|| scene.first_user_viewport()) else {
         app.command_line.push_error(
             crate::t!("VPMAX: this layout has no viewport to maximize.").as_ref(),
         );
@@ -1770,7 +1781,7 @@ fn start_cuiexport_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) 
     let cmd = command_text;
     let path = cmd.trim_start_matches("CUIEXPORT").trim();
     if path.is_empty() {
-        app.command_line.push_info(
+        app.command_line.push_error(
             crate::t!(
                 "Usage: CUIEXPORT <path> — save the keyboard shortcuts to a file."
             )
@@ -2022,7 +2033,7 @@ fn start_draworder_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) 
                 None => {}
             }
         } else {
-            app.command_line.push_info(
+            app.command_line.push_error(
                 crate::t!("Usage: DRAWORDER F|FRONT | B|BACK | A|ABOVE <handle> | U|UNDER <handle>").as_ref()
             );
         }
@@ -2103,7 +2114,12 @@ fn dialog_help_topic(kind: ModalKind) -> Option<&'static str> {
         ModalKind::SurfaceElevations => "SURFACEELEVATIONS",
         ModalKind::ShrinkWrap => "SHRINKWRAP",
         ModalKind::SurfaceOffset => "SURFACEOFFSET",
+        ModalKind::CutFillMap => "CUTFILLMAP",
+        ModalKind::ChangeElevation => "CHANGEELEVATION",
+        ModalKind::SectionVolumes => "SECTIONVOLUMES",
         ModalKind::ConformString => "CONFORMSTRING",
+        ModalKind::ExtendGrade => "EXTENDGRADE",
+        ModalKind::AlignmentReport => "ALIGNMENTREPORT",
         ModalKind::ConformDrainage => "CONFORMDRAINAGE",
         ModalKind::McExport => "MCEXPORT",
         ModalKind::ConformPoint => "CONFORMPOINT",
@@ -2205,7 +2221,7 @@ fn start_useri_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> O
                     .push_output(crate::tf!("USERR{n} = {val}").as_ref());
             } else {
                 app.command_line
-                    .push_info(crate::t!("Usage: USERR <1-5> <real>").as_ref());
+                    .push_error(crate::t!("Usage: USERR <1-5> <real>").as_ref());
             }
         }
         (Some(n @ 1..=5), v, false) => {
@@ -2222,10 +2238,10 @@ fn start_useri_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> O
                     .push_output(crate::tf!("USERI{n} = {val}").as_ref());
             } else {
                 app.command_line
-                    .push_info(crate::t!("Usage: USERI <1-5> <integer>").as_ref());
+                    .push_error(crate::t!("Usage: USERI <1-5> <integer>").as_ref());
             }
         }
-        _ => app.command_line.push_info(
+        _ => app.command_line.push_error(
             crate::t!("Usage: USERI <1-5> <int> | USERR <1-5> <real>").as_ref(),
         ),
     }
@@ -2249,7 +2265,7 @@ fn start_cuiimport_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) 
         .trim_start_matches("CUILOAD")
         .trim();
     if path.is_empty() {
-        app.command_line.push_info(
+        app.command_line.push_error(
             crate::t!("Usage: CUIIMPORT <path> — load keyboard shortcuts from a file.")
                 .as_ref(),
         );
@@ -2323,7 +2339,7 @@ fn start_shortcuts_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) 
             }
         }
         _ => {
-            app.command_line.push_info(
+            app.command_line.push_error(
                 crate::t!("Usage: SHORTCUTS LIST | SET <key> <cmd> | CLEAR <key>")
                     .as_ref(),
             );

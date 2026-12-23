@@ -1032,7 +1032,7 @@ impl CadCommand for MviewCommand {
                     CmdResult::NeedPoint
                 }
                 _ => {
-                    CmdResult::ReportError(t!("Object selected was not a viewport\n.").into_owned())
+                    CmdResult::ReportError(t!("Object selected was not a viewport.").into_owned())
                 }
             };
         }
@@ -1238,6 +1238,14 @@ impl CadCommand for MviewCommand {
         }
     }
 
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
     fn drag_selection(&self) -> Option<&dyn crate::command::DragSelection> {
         Some(self)
     }
@@ -1252,6 +1260,12 @@ impl CadCommand for MviewCommand {
 
     fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
         Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for MviewCommand {
+    fn entity_pick_accepts_last(&self) -> bool {
+        self.step == Step::Object
     }
 }
 

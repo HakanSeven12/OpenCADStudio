@@ -186,8 +186,8 @@ fn model_extents_reuse_resident_geometry_in_every_layout() {
         ));
         let generation = s.tessellation.last_model_wire_gen.get();
         let bounds = s.model_space_extents().unwrap();
-        assert_eq!(bounds.0, glam::Vec3::new(1_000_000.0, 2_000_000.0, 30.0));
-        assert_eq!(bounds.1, glam::Vec3::new(1_000_010.0, 2_000_020.0, 40.0));
+        assert_eq!(bounds.0, glam::DVec3::new(1_000_000.0, 2_000_000.0, 30.0));
+        assert_eq!(bounds.1, glam::DVec3::new(1_000_010.0, 2_000_020.0, 40.0));
         assert_eq!(
             s.tessellation.last_model_wire_gen.get(),
             generation,
@@ -270,6 +270,7 @@ fn resident_wires_are_zoom_independent_and_gpu_analytical() {
 
     let wires_far = s.model_tile_wires_arc(0, &cam_far, 1.0, 1000.0);
     let circle_wire_far = wires_far
+        .wires
         .iter()
         .find(|w| w.name == handle.value().to_string())
         .unwrap();
@@ -278,7 +279,7 @@ fn resident_wires_are_zoom_independent_and_gpu_analytical() {
 
     // Zooming must reuse the exact same resident wire set (zero re-tessellation)
     assert!(
-        Arc::ptr_eq(&wires_far, &wires_close),
+        wires_far.ptr_eq(&wires_close),
         "Resident wires must be identical Arc across zoom levels"
     );
     // Circle must carry TangentGeom for GPU analytical rendering
@@ -325,7 +326,7 @@ fn block_circles_and_arcs_extract_as_analytical_gpu_instances() {
 
     let wires = s.model_tile_wires_arc(0, &Camera::default(), 1.0, 1000.0);
     let depths = crate::scene::slot_table::DrawDepthMap::default();
-    let partitioned = crate::scene::pipeline::wire_arena::partition_wires(&wires, &depths);
+    let partitioned = crate::scene::pipeline::wire_arena::partition_wires(&wires.wires, &depths);
 
     // Both the circle and the arc inside the block must be extracted as analytical GPU circle instances!
     assert!(
@@ -359,7 +360,7 @@ fn single_bulge_polyline_extracts_as_analytical_gpu_arc() {
 
     let wires = s.model_tile_wires_arc(0, &Camera::default(), 1.0, 1000.0);
     let depths = crate::scene::slot_table::DrawDepthMap::default();
-    let partitioned = crate::scene::pipeline::wire_arena::partition_wires(&wires, &depths);
+    let partitioned = crate::scene::pipeline::wire_arena::partition_wires(&wires.wires, &depths);
 
     assert_eq!(
         partitioned.circle_instances.len(),
@@ -394,7 +395,7 @@ fn multi_bulge_polyline_extracts_as_analytical_gpu_arcs() {
 
     let wires = s.model_tile_wires_arc(0, &Camera::default(), 1.0, 1000.0);
     let depths = crate::scene::slot_table::DrawDepthMap::default();
-    let partitioned = crate::scene::pipeline::wire_arena::partition_wires(&wires, &depths);
+    let partitioned = crate::scene::pipeline::wire_arena::partition_wires(&wires.wires, &depths);
 
     assert_eq!(
         partitioned.circle_instances.len(),
@@ -432,7 +433,7 @@ fn mixed_bulge_polyline_splits_into_analytical_arcs_and_straight_lines() {
     let camera = Camera::default();
     let wires = scene.model_tile_wires_arc(0, &camera, 1.0, 1000.0);
     let depths = crate::scene::slot_table::DrawDepthMap::default();
-    let partitioned = crate::scene::pipeline::wire_arena::partition_wires(&wires, &depths);
+    let partitioned = crate::scene::pipeline::wire_arena::partition_wires(&wires.wires, &depths);
 
     assert_eq!(
         partitioned.circle_instances.len(),

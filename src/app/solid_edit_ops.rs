@@ -440,7 +440,11 @@ impl super::OpenCADStudio {
                 let Some(picked) = picked_faces(&body, &request.picks) else {
                     return unresolved(self);
                 };
-                model::remove_faces(&body, &picked).ok()
+                if model::is_solid(&body) {
+                    model::delete_faces(&body, &picked)
+                } else {
+                    model::remove_faces(&body, &picked).ok()
+                }
             }
             SolidEditAction::ColorFaces(color) => {
                 let Some(picked) = picked_faces(&body, &request.picks) else {

@@ -168,3 +168,30 @@ impl ModifyEntityIndex {
         Some(handles)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use document::types::{Vector2, Vector3};
+
+    /// A line that crosses only the arc of a polyline, away from its vertices,
+    /// has the polyline for a neighbour: TRIM found no cutting edge there and
+    /// erased the line.
+    #[test]
+    fn a_line_across_an_arc_segment_has_the_polyline_nearby() {
+        let mut arc = document::entities::LwPolyline::new();
+        arc.common.handle = Handle::new(1);
+        arc.add_point_with_bulge(Vector2::new(0.0, 0.0), 1.0);
+        arc.add_point(Vector2::new(0.0, 10.0));
+        let mut line = document::entities::Line::from_points(
+            Vector3::new(3.0, 5.0, 0.0),
+            Vector3::new(20.0, 5.0, 0.0),
+        );
+        line.common.handle = Handle::new(2);
+        let entities = [EntityType::LwPolyline(arc), EntityType::Line(line)];
+        let near = ModifyEntityIndex::build(&entities)
+            .nearby_handles(&entities, Handle::new(2))
+            .expect("the line has a box");
+        assert!(near.contains(&Handle::new(1)));
+    }
+}

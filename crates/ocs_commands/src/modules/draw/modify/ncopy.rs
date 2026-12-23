@@ -19,6 +19,8 @@ pub struct NcopyCommand {
     hit_paths: HashMap<Handle, Vec<Vec<[f64; 3]>>>,
     selected: Vec<(Handle, usize)>,
     step: Step,
+    /// The Displacement option: the next point is the vector itself.
+    displacement: bool,
     multiple: bool,
     placements: usize,
     mode: NestedCopyMode,
@@ -51,11 +53,11 @@ fn members(insert: &document::entities::Insert, document: &Document) -> Vec<Enti
         .filter_map(|handle| document.get_entity(*handle))
         .map(|entity| {
             let mut entity = entity.clone();
-            entity.as_entity_mut().apply_transform(&to_base);
+            crate::entities::transform::place_entity(&mut entity, &to_base);
             entity
         })
         .collect();
-    insert.explode(&entities)
+    crate::entities::transform::explode_insert(document, insert, entities)
 }
 
 impl NcopyCommand {
@@ -119,6 +121,7 @@ impl NcopyCommand {
             hit_paths,
             selected: Vec::new(),
             step: Step::Select,
+            displacement: false,
             multiple: false,
             placements: 0,
             mode: if bind {
@@ -288,6 +291,7 @@ impl CadCommand for NcopyCommand {
                 CmdResult::NeedPoint
             }
             Step::Base => {
+                self.displacement = true;
                 self.step = Step::Target(DVec3::ZERO);
                 CmdResult::NeedPoint
             }
@@ -315,12 +319,13 @@ impl CadCommand for NcopyCommand {
             return Some(CmdResult::NeedPoint);
         }
         if let Step::ArrayCount(base) = self.step {
-            if let Some(count) = crate::entities::common::parse_typed_count(text) {
-                if (2..=32767).contains(&count) {
+            return Some(match crate::entities::common::parse_typed_count(text) {
+                Some(count) if (2..=32767).contains(&count) => {
                     self.step = Step::ArrayTarget(base, count as usize, false);
+                    CmdResult::NeedPoint
                 }
-            }
-            return Some(CmdResult::NeedPoint);
+                _ => super::array::count_error(),
+            });
         }
         match text.trim().to_uppercase().as_str() {
             "S" | "SETTINGS" if matches!(self.step, Step::Select) => {
@@ -349,6 +354,7 @@ impl CadCommand for NcopyCommand {
                 Some(CmdResult::NeedPoint)
             }
             "D" | "DISPLACEMENT" if matches!(self.step, Step::Base) => {
+                self.displacement = true;
                 self.step = Step::Target(DVec3::ZERO);
                 Some(CmdResult::NeedPoint)
             }
@@ -362,6 +368,22 @@ impl CadCommand for NcopyCommand {
 
     fn commit_preferences(&self) -> Option<&dyn crate::command::CommitPreferences> {
         Some(self)
+    }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for NcopyCommand {
+    fn takes_displacement(&self) -> bool {
+        self.displacement
+    }
+    fn first_point_as_displacement(&self) -> Option<DVec3> {
+        match self.step {
+            Step::Target(base) if !self.multiple && !self.displacement => Some(base),
+            _ => None,
+        }
     }
 }
 
@@ -407,6 +429,7 @@ mod tests {
             hit_paths: HashMap::new(),
             selected: vec![(handle, 0)],
             step: Step::Base,
+            displacement: false,
             multiple: false,
             placements: 0,
             mode: NestedCopyMode::Insert,

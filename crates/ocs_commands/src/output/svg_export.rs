@@ -10,9 +10,8 @@
 // - Text defaults to searchable `<text>` runs (the same `SearchableTextRun`
 //   source as the PDF search layer). `text_as_outlines` instead re-emits the
 //   positioned SDF quads as font-independent vector strokes and fills.
-// - Stationed dash phases (`pattern_stations`, PLINEGEN) are approximated with
-//   a plain `stroke-dasharray`; non-affine (perspective) image quads are drawn
-//   with their affine corner fit.
+// - Dashes are cut like the PDF and DWF ones, each a path of its own; non-affine
+//   (perspective) image quads are drawn with their affine corner fit.
 // - Like PDF export this is native-only for file writing; `build_svg` itself
 //   is pure and works on wasm too.
 
@@ -564,38 +563,129 @@ fn emit_wire(
     [r, g, b] = plotted_color([r, g, b], a, screening, options);
 
     let s = map.scale;
+    let physical = if options.object_lineweights {
+        lw_override_mm.unwrap_or(wire.line_weight_px as f64 * PX_TO_MM)
+    } else {
+        0.1 * PT_TO_MM
+    }
+    .max(0.1 * PT_TO_MM);
+    let pen_mm = if options.scale_lineweights {
+        physical * s
+    } else {
+        physical
+    };
     let width_mm = if wire.world_width > 0.0 {
         wire.world_width as f64 * s
     } else {
-        let physical = if options.object_lineweights {
-            lw_override_mm.unwrap_or(wire.line_weight_px as f64 * PX_TO_MM)
-        } else {
-            0.1 * PT_TO_MM
-        }
-        .max(0.1 * PT_TO_MM);
-        if options.scale_lineweights {
-            physical * s
-        } else {
-            physical
-        }
+        pen_mm
     };
 
-    let dash = svg_dasharray(wire.pattern_length(), &wire.pattern(), s);
-    let dash_attr = dash
-        .map(|d| format!(" stroke-dasharray=\"{d}\""))
-        .unwrap_or_default();
     let opacity_attr = svg_opacity(a, options.transparency);
 
-    // NaN separates sub-paths (pen-up), like the PDF `flush_line` pass.
     let view_h = map.paper_h / s;
+    let band = wire.world_width > 0.0;
+    let place = |p: glam::DVec2| {
+        let (x, y) = map.apply(p.x + ox, p.y + oy);
+        format!("{} {}", fmt(x), fmt(y))
+    };
+    // A tapered band fills the area each segment covers; a segment without
+    // width is a plain line at the pen weight.
+    if band && !wire.taper_widths.is_empty() {
+        let (mut areas, mut lines) = (String::new(), String::new());
+        for piece in crate::output::plot::taper_pieces(wire, view_h) {
+            match piece {
+                crate::output::plot::TaperPiece::Quad(quad) => {
+                    let [a, b, c, d] = quad.map(place);
+                    areas.push_str(&format!("M {a} L {b} L {c} L {d} Z "));
+                }
+                crate::output::plot::TaperPiece::Line(a, b) => {
+                    lines.push_str(&format!("M {} L {} ", place(a), place(b)));
+                }
+            }
+        }
+        let color = hex_color([r, g, b]);
+        if !areas.is_empty() {
+            out.push_str(&format!(
+                "<path d=\"{}\" fill=\"{color}\" stroke=\"none\"{opacity_attr}/>\n",
+                areas.trim_end(),
+            ));
+        }
+        if !lines.is_empty() {
+            out.push_str(&format!(
+                "<path d=\"{}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"{}\" stroke-linecap=\"{cap}\" stroke-linejoin=\"{join}\"{opacity_attr}{}/>\n",
+                lines.trim_end(),
+                fmt(pen_mm.max(0.01)),
+                non_scaling_stroke_attr(options),
+            ));
+        }
+        return;
+    }
+    // Each dash is a path of its own: `stroke-dasharray` would lay the pattern
+    // out from the start of the path, not as the screen does.
+    if let Some(dashes) = crate::output::plot::dash_runs(wire, view_h, s as f32) {
+        let mut d = String::new();
+        for run in dashes {
+            for (index, p) in run.into_iter().enumerate() {
+                d.push_str(if index == 0 { "M " } else { "L " });
+                d.push_str(&place(p));
+                d.push(' ');
+            }
+        }
+        if !d.is_empty() {
+            let (cap, join, non_scaling) = if band {
+                ("butt", "miter", "")
+            } else {
+                (cap, join, non_scaling_stroke_attr(options))
+            };
+            out.push_str(&format!(
+                "<path d=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\" stroke-linecap=\"{cap}\" stroke-linejoin=\"{join}\"{opacity_attr}{non_scaling}/>\n",
+                d.trim_end(),
+                hex_color([r, g, b]),
+                fmt(width_mm.max(0.01)),
+            ));
+        }
+        return;
+    }
+    // A wide polyline's band is geometry: square ends and mitred corners,
+    // whatever pen the plot style gives lines, and it scales with the drawing.
+    if band {
+        let mut d = String::new();
+        for path in crate::output::plot::band_paths(wire, view_h) {
+            d.push_str(&format!("M {} ", place(path.start)));
+            for (controls, end) in path.steps {
+                match controls {
+                    Some([c1, c2]) => {
+                        d.push_str(&format!("C {} {} {} ", place(c1), place(c2), place(end)))
+                    }
+                    None => d.push_str(&format!("L {} ", place(end))),
+                }
+            }
+            if path.closed {
+                d.push_str("Z ");
+            }
+        }
+        if !d.is_empty() {
+            out.push_str(&format!(
+                "<path d=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\" stroke-linecap=\"butt\" stroke-linejoin=\"miter\" stroke-miterlimit=\"10\"{opacity_attr}/>\n",
+                d.trim_end(),
+                hex_color([r, g, b]),
+                fmt(width_mm.max(0.01)),
+            ));
+        }
+        return;
+    }
+
+    // NaN separates sub-paths (pen-up), like the PDF `flush_line` pass.
     let mut d = String::new();
     let mut pen_down = false;
     let mut any = false;
-    // A circle or arc is drawn as its curve, not as chords.
+    // A circle or arc is drawn as its curve, not as chords; a polyline's
+    // pieces each start a path of their own.
     let spans = crate::output::plot::wire_arc_beziers(wire, view_h).unwrap_or_default();
     for (index, span) in spans.iter().enumerate() {
+        let joined = index > 0 && spans[index - 1][3] == span[0];
         let [p0, c1, c2, p3] = span.map(|p| map.apply(p.x + ox, p.y + oy));
-        if index == 0 {
+        if !joined {
             d.push_str(&format!("M {} {} ", fmt(p0.0), fmt(p0.1)));
         }
         d.push_str(&format!(
@@ -634,7 +724,7 @@ fn emit_wire(
         return;
     }
     out.push_str(&format!(
-        "<path d=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\" stroke-linecap=\"{cap}\" stroke-linejoin=\"{join}\"{dash_attr}{opacity_attr}{non_scaling}/>\n",
+        "<path d=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\" stroke-linecap=\"{cap}\" stroke-linejoin=\"{join}\"{opacity_attr}{non_scaling}/>\n",
         d.trim_end(),
         hex_color([r, g, b]),
         fmt(width_mm.max(0.01)),
@@ -1386,31 +1476,6 @@ fn hex_color([r, g, b]: [f32; 3]) -> String {
     format!("#{:02x}{:02x}{:02x}", channel(r), channel(g), channel(b))
 }
 
-/// `stroke-dasharray` in final millimetres from a linetype pattern
-/// (positive = dash, negative = gap, 0 = dot). `None` = solid.
-fn svg_dasharray(pattern_length: f32, pattern: &[f32; 8], scale: f64) -> Option<String> {
-    if pattern_length <= 1e-6 {
-        return None;
-    }
-    let count = pattern.iter().rposition(|&v| v != 0.0).map(|i| i + 1)?;
-    if count == 0 {
-        return None;
-    }
-    let parts: Vec<String> = pattern[..count]
-        .iter()
-        .map(|&v| {
-            let mm = if v == 0.0 {
-                // Dot: same hairline floor the PDF backend uses (1 pt).
-                1.0 * PT_TO_MM * scale
-            } else {
-                v.abs() as f64 * scale
-            };
-            fmt(mm.max(0.05))
-        })
-        .collect();
-    Some(parts.join(","))
-}
-
 fn svg_opacity(alpha: f32, transparency: bool) -> String {
     if transparency && alpha < 1.0 && alpha.is_finite() {
         format!(" opacity=\"{}\"", fmt(alpha.clamp(0.0, 1.0) as f64))
@@ -1569,6 +1634,47 @@ mod tests {
         let paired = crate::scene::text::font_face::Face::with_big_font(&font, "chineset.shx");
         assert_eq!(svg_font_family(&font), "cs_ENGINEERING.shx, sans-serif");
         assert_eq!(svg_font_family(&paired), "cs_ENGINEERING.shx, sans-serif");
+    }
+
+    #[test]
+    fn a_wide_polyline_keeps_its_corners_and_its_taper() {
+        let draw = |widths: Vec<f32>| {
+            let gap = [f32::NAN; 3];
+            let [a, b, c] = [[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [10.0, 10.0, 0.0]];
+            let wire = WireModel {
+                color: [1.0, 0.0, 0.0, 1.0],
+                world_width: 2.0,
+                geom: std::sync::Arc::new(crate::scene::WireGeom {
+                    points: vec![a, b, gap, b, c, gap, c, a].into(),
+                    extras: crate::scene::model::wire_model::WireExtras {
+                        taper_widths: widths,
+                        ..Default::default()
+                    }
+                    .into_optional(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            };
+            let map = PageMap {
+                paper_w: 100.0,
+                paper_h: 100.0,
+                scale: 1.0,
+                rotation_deg: 0,
+            };
+            let mut out = String::new();
+            emit_wire(&mut out, &wire, 0.0, 0.0, None, PlotOptions::default(), &map);
+            out
+        };
+        // One closed path with mitred corners and square ends.
+        let band = draw(Vec::new());
+        assert_eq!(band.matches("M ").count(), 1, "{band}");
+        assert!(band.contains("Z\""), "{band}");
+        assert!(band.contains("stroke-linejoin=\"miter\""), "{band}");
+        assert!(band.contains("stroke-linecap=\"butt\""), "{band}");
+        // Each tapered segment is a filled area, not a stroke of one width.
+        let taper = draw(vec![0.0, 2.0, 0.0, 2.0, 2.0, 0.0, 2.0, 0.0]);
+        assert_eq!(taper.matches("Z").count(), 3, "{taper}");
+        assert!(taper.contains("stroke=\"none\""), "{taper}");
     }
 
     #[test]
@@ -1933,6 +2039,34 @@ mod tests {
     }
 
     #[test]
+    fn a_dashed_line_ends_on_dashes_like_on_the_screen() {
+        let mut wire = WireModel::solid(
+            "L1".to_string(),
+            vec![[10.0, 20.0, 0.0], [120.0, 20.0, 0.0]],
+            [1.0, 0.0, 0.0, 1.0],
+            false,
+        );
+        let mut pattern = [0.0; 8];
+        pattern[0] = 20.0;
+        pattern[1] = -20.0;
+        wire.set_dash_pattern(40.0, pattern);
+        let content = crate::output::plot::PlotContent {
+            wires: std::sync::Arc::new(vec![PlotWire {
+                wire,
+                draw_depth: 0.5,
+            }]),
+            ..Default::default()
+        };
+        let svg = build_svg(&page_with(content, 210.0, 297.0), None).expect("builds");
+        // 110 units hold 25 + gap + 20 + gap + 25.
+        assert!(
+            svg.contains("M 10 277 L 35 277 M 55 277 L 75 277 M 95 277 L 120 277"),
+            "{svg}"
+        );
+        assert!(!svg.contains("stroke-dasharray"), "{svg}");
+    }
+
+    #[test]
     fn nan_splits_subpaths_and_helpers_stay_paper_coloured() {
         let wire = WireModel::solid(
             "L1".to_string(),
@@ -1974,11 +2108,7 @@ mod tests {
     }
 
     #[test]
-    fn dash_and_escape_helpers() {
-        assert!(svg_dasharray(0.0, &[0.0; 8], 1.0).is_none());
-        assert!(svg_dasharray(5.0, &[0.0; 8], 1.0).is_none());
-        let dash = svg_dasharray(5.0, &[3.0, -1.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], 1.0).unwrap();
-        assert_eq!(dash, "3,1.5");
+    fn colour_number_and_escape_helpers() {
         assert_eq!(xml_escape("a&b<c>\"d\""), "a&amp;b&lt;c&gt;&quot;d&quot;");
         assert_eq!(hex_color([1.0, 0.0, 0.0]), "#ff0000");
         assert_eq!(fmt(10.0), "10");

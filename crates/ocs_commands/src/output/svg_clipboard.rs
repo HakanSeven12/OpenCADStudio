@@ -30,7 +30,7 @@ fn point(wire: &WireModel, index: usize) -> [f64; 2] {
 /// The outlines of `handles`, empty when they draw nothing.
 pub fn selection_strokes(scene: &Scene, handles: &[Handle]) -> Vec<Stroke> {
     let wanted: rustc_hash::FxHashSet<Handle> = handles.iter().copied().collect();
-    let all = scene.entity_wires_arc();
+    let crate::scene::WireSet { wires: all, points } = scene.entity_wires_arc();
     let mut out = Vec::new();
     let mut expanded = Vec::new();
     for wire in all.iter().filter(|wire| {
@@ -46,6 +46,12 @@ pub fn selection_strokes(scene: &Scene, handles: &[Handle]) -> Vec<Stroke> {
             out.extend(stroke(wire));
         }
     }
+    out.extend(
+        handles
+            .iter()
+            .filter_map(|handle| points.row(handle))
+            .filter_map(|row| stroke(&points.wire(row))),
+    );
     out
 }
 
@@ -61,16 +67,22 @@ pub fn wires_svg(wires: &[&WireModel]) -> Option<String> {
 
 fn stroke(wire: &WireModel) -> Option<Stroke> {
     let mut runs: Vec<Vec<[f64; 2]>> = Vec::new();
-    // A circle, arc, ellipse or spline goes on as its curve, as a plot
-    // draws it, not as the screen's chords (#5027).
-    let curves: Vec<Vec<[f64; 2]>> = crate::output::plot::wire_arc_beziers(wire, 1.0)
-        .filter(|spans| !spans.is_empty())
+    // A circle, arc, ellipse, spline or a polyline's arcs go on as their
+    // curves, as a plot draws them, not as the screen's chords (#5027,
+    // #5488).
+    let curves: Vec<Vec<[f64; 2]>> = crate::output::plot::wire_curve_spans(wire, 1.0)
         .map(|spans| {
-            let mut curve = vec![[spans[0][0].x, spans[0][0].y]];
-            for [_, c1, c2, end] in &spans {
-                curve.extend([[c1.x, c1.y], [c2.x, c2.y], [end.x, end.y]]);
+            // A polyline's pieces each start a curve of their own.
+            let mut curves: Vec<Vec<[f64; 2]>> = Vec::new();
+            for (index, [start, c1, c2, end]) in spans.iter().enumerate() {
+                if index == 0 || spans[index - 1][3] != *start {
+                    curves.push(vec![[start.x, start.y]]);
+                }
+                if let Some(curve) = curves.last_mut() {
+                    curve.extend([[c1.x, c1.y], [c2.x, c2.y], [end.x, end.y]]);
+                }
             }
-            vec![curve]
+            curves
         })
         .unwrap_or_default();
     let chords = if curves.is_empty() { wire.points.len() } else { 0 };

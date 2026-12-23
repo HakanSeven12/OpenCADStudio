@@ -842,6 +842,10 @@ fn idle_rows(
                 t!("Edit Hatch").into_owned(),
                 "HATCHEDIT",
             )));
+            rows.push(MenuRow::Item(cmd(
+                t!("Generate Hatch Boundary").into_owned(),
+                "HATCHGENERATEBOUNDARY",
+            )));
         }
         if single_mleader {
             rows.push(MenuRow::Item(cmd(
@@ -1327,9 +1331,15 @@ mod tests {
             .position(|a| *a == MenuAction::DeleteSelected)
             .unwrap();
         assert!(edit < erase, "Edit Hatch leads the selection block");
+        assert_eq!(
+            acts[edit + 1],
+            MenuAction::Command("HATCHGENERATEBOUNDARY".into()),
+            "its boundary comes right after"
+        );
 
         let other = actions(&build_context_menu(&idle_ctx(true), None));
         assert!(!other.contains(&MenuAction::Command("HATCHEDIT".into())));
+        assert!(!other.contains(&MenuAction::Command("HATCHGENERATEBOUNDARY".into())));
     }
 
     #[test]

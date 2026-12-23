@@ -818,6 +818,7 @@ impl Plan {
         frames: &BTreeMap<Handle, ParameterFrame>,
         previous: super::RebuildInputs<'_>,
     ) -> Result<Document, &'static str> {
+        let _texts = super::ReferenceTexts::enter(doc, insert);
         let actions: Vec<_> = self.steps.iter().map(|s| s.action).collect();
         let mut active = BTreeMap::new();
         let mut canonical = frames.clone();
@@ -1170,6 +1171,7 @@ impl Plan {
         input: Value,
         testing: bool,
     ) -> Result<Option<Document>, &'static str> {
+        let _texts = super::ReferenceTexts::enter(doc, insert);
         let mut staged = if testing {
             doc.clone()
         } else {

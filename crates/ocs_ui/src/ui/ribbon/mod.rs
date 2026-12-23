@@ -50,6 +50,7 @@ mod search;
 mod stretch_column;
 pub mod hatch_tab;
 pub mod image_tab;
+pub mod layout_tab;
 pub mod text_editor;
 mod wheel;
 use crate::t;
@@ -531,6 +532,8 @@ pub struct Ribbon {
     /// The tab shown before the Image tab opened, while only raster images
     /// are selected.
     image_open: Option<usize>,
+    /// The tab shown before the Layout tab opened, while a layout is current.
+    layout_open: Option<usize>,
     /// Plugin tabs (API v27) shown only while the selection matches them.
     plugin_contextual: rustc_hash::FxHashSet<&'static str>,
     /// The plugin contextual tabs the selection matches now, and the tab
@@ -729,6 +732,7 @@ impl Ribbon {
             text_editor_open: None,
             hatch_open: None,
             image_open: None,
+            layout_open: None,
             plugin_contextual: Default::default(),
             plugin_context_on: Default::default(),
             plugin_context_prev: None,
@@ -941,9 +945,8 @@ impl Ribbon {
     }
 
     /// Whether module `index` (with id `id`) has a tab on the tab row.
-    /// The Layout module has none: its tools live in the side toolbar.
     fn tab_shows(&self, index: usize, id: &str) -> bool {
-        id != "layout" && !self.contextual_off(id) && !self.tab_hidden(index)
+        !self.contextual_off(id) && !self.tab_hidden(index)
     }
 
     /// Whether tab `index` is left out of the tab row because the user hid
@@ -951,7 +954,7 @@ impl Ribbon {
     fn tab_hidden(&self, index: usize) -> bool {
         index != self.active
             && self.modules.get(index).is_some_and(|module| {
-                !matches!(module.id(), "layout" | "block_editor")
+                module.id() != "block_editor"
                     && self.layout.hidden_tabs.contains(module.id())
             })
     }
@@ -1161,6 +1164,75 @@ impl Ribbon {
         }
     }
 
+    /// Whether the Layout tab's panels are in view: the tab is the current one
+    /// and the ribbon is not minimized.
+    pub fn layout_panels_shown(&self) -> bool {
+        self.layout_open.is_some()
+            && self.layout.minimize == RibbonMinimize::Off
+            && self
+                .modules
+                .get(self.active)
+                .is_some_and(|module| module.id() == crate::modules::layout::ID)
+    }
+
+    /// Show the Layout tab while a layout is current, and return to the
+    /// previous tab when the drawing goes back to Model.
+    pub fn set_layout_context(&mut self, in_layout: bool) {
+        let id = crate::modules::layout::ID;
+        let Some(index) = self.modules.iter().position(|module| module.id() == id) else {
+            return;
+        };
+        match (in_layout, self.layout_open) {
+            (true, None) => {
+                // Another contextual tab may be gone by the time this one
+                // closes: the tab it opened over is the one to return to.
+                let lasts = |tab: &usize| {
+                    self.modules.get(*tab).is_some_and(|m| !self.is_contextual(m.id()))
+                };
+                let previous = [
+                    Some(self.active),
+                    self.image_open,
+                    self.hatch_open,
+                    self.text_editor_open,
+                    self.table_cell_open,
+                    self.block_editing,
+                    self.plugin_context_prev,
+                ]
+                .into_iter()
+                .flatten()
+                .find(lasts)
+                .unwrap_or(0);
+                self.layout_open = Some(previous);
+                // A tab the user hid is not brought forward.
+                if !self.layout.hidden_tabs.contains(id) {
+                    self.active = index;
+                }
+            }
+            (false, Some(previous)) => {
+                self.layout_open = None;
+                let previous = previous.min(self.modules.len().saturating_sub(1));
+                // A tab opened over this one no longer returns to it.
+                for back in [
+                    &mut self.image_open,
+                    &mut self.hatch_open,
+                    &mut self.text_editor_open,
+                    &mut self.table_cell_open,
+                    &mut self.block_editing,
+                    &mut self.block_testing,
+                    &mut self.plugin_context_prev,
+                ] {
+                    if *back == Some(index) {
+                        *back = Some(previous);
+                    }
+                }
+                if self.active == index {
+                    self.active = previous;
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// Whether the Text Editor tab is on show (the in-place editor then
     /// leaves out its own toolbar, MTEXTTOOLBAR 2).
     pub fn text_editor_tab_shown(&self) -> bool {
@@ -1182,6 +1254,7 @@ impl Ribbon {
             || (id == "text_editor" && self.text_editor_open.is_none())
             || (id == "hatch_editor" && self.hatch_open.is_none())
             || (id == crate::modules::image_tab::ID && self.image_open.is_none())
+            || (id == crate::modules::layout::ID && self.layout_open.is_none())
             || (self.plugin_contextual.contains(id) && !self.plugin_context_on.contains(id))
     }
 
@@ -1190,7 +1263,7 @@ impl Ribbon {
     fn is_contextual(&self, id: &str) -> bool {
         matches!(
             id,
-            "block_editor" | "table_cell" | "text_editor" | "hatch_editor" | "image_tab"
+            "block_editor" | "table_cell" | "text_editor" | "hatch_editor" | "image_tab" | "layout"
         ) || self.plugin_contextual.contains(id)
     }
 
@@ -1624,25 +1697,6 @@ impl Ribbon {
         }
     }
 
-    /// Returns the index of the Layout module in the modules list. Kept as a
-    /// routing helper for when the currently suppressed Layout ribbon tab is
-    /// enabled; it has no effect while that module is absent from the tabs.
-    #[allow(dead_code)]
-    pub fn layout_module_index(&self) -> Option<usize> {
-        self.modules.iter().position(|m| m.id() == "layout")
-    }
-
-    /// Returns true if the currently active tab is the Layout module. The
-    /// predicate remains useful to the future Layout tab, which is currently
-    /// suppressed by the view layer.
-    #[allow(dead_code)]
-    pub fn active_is_layout(&self) -> bool {
-        self.modules
-            .get(self.active)
-            .map(|m| m.id() == "layout")
-            .unwrap_or(false)
-    }
-
     pub fn select_dropdown_item(&mut self, dropdown_id: &'static str, cmd: &'static str) {
         // A style manager at the foot of a list opens its window; the face
         // keeps the tool last drawn with (#5216).
@@ -1866,7 +1920,7 @@ impl Ribbon {
         // Without the menu row the search box ends the tab row.
         if own_ends {
             tab_row = tab_row.push(
-                PosReport::new(TAB_ROW_SEARCH_ID, self.search_box())
+                PosReport::new(TAB_ROW_SEARCH_ID, self.search_and_settings())
                     .report_width(span.after(), TAB_ROW_GAP + TAB_BAR_PAD_RIGHT),
             );
         }
@@ -1957,7 +2011,18 @@ impl Ribbon {
         )))
     }
 
-    /// The menu row with the search box at its right end.
+    /// The search box and the Interface Settings button after it, as they
+    /// stand in the title bar, for a window whose title bar the app does not
+    /// draw (a tiling desktop, the web).
+    fn search_and_settings(&self) -> Element<'_, Message> {
+        row![self.search_box(), self.interface_settings_button()]
+            .spacing(search::SETTINGS_GAP)
+            .align_y(iced::Center)
+            .into()
+    }
+
+    /// The menu row with the search box and the Interface Settings button at
+    /// its right end.
     pub fn with_search_box<'a>(&'a self, menu_row: Element<'a, Message>) -> Element<'a, Message> {
         // The box sits in the menu row now, also when the app shows that row
         // without the ribbon's own view.
@@ -1965,7 +2030,7 @@ impl Ribbon {
         container(
             row![
                 container(menu_row).width(Fill),
-                container(self.search_box()).padding([0, 6]),
+                container(self.search_and_settings()).padding([0, 6]),
             ]
             .align_y(iced::Center),
         )

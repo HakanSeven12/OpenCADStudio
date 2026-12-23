@@ -233,6 +233,8 @@ mod dynamic;
 pub(in crate::app) mod file;
 pub(super) mod files_palette;
 mod graphic_attributes;
+mod grip_arc_dims;
+mod grip_dims;
 mod interface_settings;
 mod layout_list_keys;
 pub(in crate::app) mod linetype_manager;
@@ -241,6 +243,7 @@ mod panel_list_keys;
 mod panel_tab;
 pub(super) mod tool_palettes;
 pub(in crate::app) use file::background_task;
+pub(in crate::app) use file::background_task_with_progress;
 #[cfg(not(target_arch = "wasm32"))]
 pub(in crate::app) use file::native_paths_match;
 #[cfg(not(target_arch = "wasm32"))]
@@ -257,6 +260,10 @@ pub(in crate::app) use plugin_grips::SETTLE_WATCHDOG;
 mod document_delta_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod selection_cycle_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod grip_arc_dims_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod grip_dims_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod image_attach_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -335,6 +342,13 @@ impl OpenCADStudio {
         #[cfg(not(target_arch = "wasm32"))]
         if self.active_modal == Some(SpreadsheetDrop) {
             self.dialogs.import_dialogs.spreadsheet_drop = None;
+        }
+        // Closing the window of a running change cancels it.
+        if self.active_modal == Some(ChangeElevation) {
+            self.change_elevation_cancel();
+        }
+        if self.active_modal == Some(SectionVolumes) {
+            self.section_volumes_cancel();
         }
         if self.active_modal == Some(ShrinkWrap) {
             self.shrink_wrap_closed();
@@ -760,7 +774,17 @@ impl OpenCADStudio {
             return;
         }
         self.plugin_ui.last_plugin_tab_in_front = Some(tab_id);
+        self.end_typing_in_plugin_panels();
         crate::plugin::v4_support::publish_tab_activated(tab_id);
+    }
+
+    /// The user picked other objects or another drawing: a plugin panel that
+    /// shows them now shows their values, not what was typed for the last ones.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn end_typing_in_plugin_panels(&mut self) {
+        for panel in self.plugin_panels.values_mut() {
+            panel.end_typing();
+        }
     }
 
     /// Emit `SelectionChangedV4` to V4 plugins when the active tab's selection
@@ -778,6 +802,7 @@ impl OpenCADStudio {
             return;
         }
         self.plugin_ui.last_plugin_selection = Some(key);
+        self.end_typing_in_plugin_panels();
         let revision = self.bump_selection_revision(tab_id);
         let handles = self.tabs[i].scene.selected_handles_in_order();
         let document = &self.tabs[i].scene.session.document;
@@ -802,6 +827,13 @@ impl OpenCADStudio {
             true,
         );
         self.control_record_selection_event(&handles);
+    }
+
+    /// The revision the selection of `tab_id` was last announced with.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn selection_revision(&self, tab_id: u64) -> u64 {
+        let revisions = &self.selection_ui.selection_revision_by_tab;
+        revisions.get(&tab_id).copied().unwrap_or(0)
     }
 
     /// Next monotonic selection revision for `tab_id`, used by the v22
@@ -967,6 +999,7 @@ impl OpenCADStudio {
         });
         let list_before = self.panel_list_with_keys();
         let mut task = self.update_message(msg);
+        self.settle_tool_palette_layer();
         self.settle_panel_list_keys(list_before);
         // The 2D lock (PLANLOCK) checks the view once the message is handled.
         self.enforce_plan_lock();
@@ -999,6 +1032,7 @@ impl OpenCADStudio {
                 ));
             }
         }
+        self.refresh_surface_explorer();
         // A window opened from Options (shortcuts, aliases, a colour, units,
         // plot, plugins) is its child: closing it comes back to Options.
         if from_options
@@ -1073,6 +1107,9 @@ impl OpenCADStudio {
         // The Text Editor tab follows the in-place text editor, the Hatch
         // tab the running hatch command.
         if !pointer_motion {
+            // The Layout tab comes first: the tabs a selection or an editor
+            // opens go over it.
+            self.sync_layout_tab(testing || block_editing);
             self.sync_text_editor_ribbon();
             self.sync_hatch_ribbon();
             // The Image tab follows a selection of raster images only.
@@ -1486,6 +1523,19 @@ impl OpenCADStudio {
                 }
             }
         }
+        // After a click in the Surface Explorer's list, ↑/↓ move through
+        // its rows and Ctrl+↑/↓ move a composite's source (#4772).
+        if let Message::ArrowKeyPressed {
+            direction: direction @ (crate::app::ArrowKey::Up | crate::app::ArrowKey::Down),
+            shortcut,
+            ..
+        } = &msg
+        {
+            let ctrl = shortcut.to_ascii_uppercase().contains("CTRL+");
+            if let Some(task) = self.surface_explorer_arrow(*direction, ctrl) {
+                return task;
+            }
+        }
         // After a click in the Layer manager's table, ↑/↓ move through its
         // rows (#2610).
         if let Message::ArrowKeyPressed {
@@ -1775,6 +1825,12 @@ impl OpenCADStudio {
             self.otrack.otrack_active = None;
             self.otrack.otrack_cross = None;
             self.otrack.otrack_kind = None;
+        }
+        // The hovered-centre cue belongs to the point prompt that found it:
+        // kept past it, it came back at the next command's first prompt, in
+        // whichever drawing, until the cursor passed near it (#5641).
+        if self.tabs[i].active_cmd.is_none() && self.tabs[i].active_grip.is_none() {
+            self.snapper.centre_cue = None;
         }
         if let Some((started, tab_id, before)) = perf_edit_before {
             if let Some(tab) = self.tabs.iter().find(|tab| tab.id == tab_id) {

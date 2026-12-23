@@ -45,6 +45,13 @@ fn text_change(panel_id: &Option<String>, id: &str) -> impl Fn(String) -> Messag
     }
 }
 
+/// Enter in a text field of a form panel stays in the field, so that it does
+/// not answer the command line. `None` in a dialog (`panel_id` `None`), where
+/// Enter answers the dialog.
+fn panel_keeps_enter(panel_id: &Option<String>, is_disabled: bool) -> Option<Message> {
+    (panel_id.is_some() && !is_disabled).then_some(Message::Noop)
+}
+
 /// The message an edit of a table cell sends, from a dialog (`panel_id`
 /// `None`) or a form panel.
 fn table_cell_change(
@@ -67,7 +74,7 @@ fn table_cell_change(
     }
 }
 
-/// The message a right-click on a table cell sends: fill its column.
+/// The message sent when the user chooses to copy a cell to its column.
 fn table_fill_column(panel_id: &Option<String>, id: &str, row: usize, col: usize) -> Message {
     match panel_id {
         Some(p) => Message::PluginPanel(PluginPanelMsg::TableFillColumn(
@@ -118,8 +125,7 @@ pub(crate) fn fill_table_column(rows: &mut [Vec<String>], row: usize, col: usize
 
 /// One body cell of a plugin table by its column kind (API v55): `field`,
 /// the renderer's text input, for a text column; the value alone for a
-/// read-only one; a dropdown for a choice. A right-click on an editable cell
-/// sends `fill`.
+/// read-only one; a dropdown for a choice. Only the menu action sends `fill`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn typed_table_cell<'a>(
     kind: Option<&'a TableColumnKind>,
@@ -152,7 +158,14 @@ pub(crate) fn typed_table_cell<'a>(
     if is_disabled {
         cell
     } else {
-        mouse_area(cell).on_right_press(fill).into()
+        use crate::ui::kit::menu;
+        iced_aw::ContextMenu::new(cell, move || {
+            menu::view(vec![menu::Item::new(
+                crate::t!("Copy to the whole column").into_owned(),
+                fill.clone(),
+            )])
+        })
+        .into()
     }
 }
 
@@ -262,7 +275,8 @@ impl<'a> FormControlView<'a> {
                     .size(12)
                     .style(dimmable_field_style)
                     .width(Fill)
-                    .on_input_maybe((!is_disabled).then(|| text_change(&panel_id, id)));
+                    .on_input_maybe((!is_disabled).then(|| text_change(&panel_id, id)))
+                    .on_submit_maybe(panel_keeps_enter(&panel_id, is_disabled));
                 row![
                     container(text(label).size(11)).width(Length::Fixed(LABEL_WIDTH)),
                     self.date_field(id, format, input, is_disabled)
@@ -279,7 +293,8 @@ impl<'a> FormControlView<'a> {
                 let mut input = text_input(self.hint(id), current)
                     .padding([3, 6])
                     .size(12)
-                    .style(dimmable_field_style);
+                    .style(dimmable_field_style)
+                    .on_submit_maybe(panel_keeps_enter(&panel_id, is_disabled));
                 if !is_disabled {
                     input = input.on_input(move |val| {
                         if let Some(p) = pid.clone() {
@@ -306,7 +321,8 @@ impl<'a> FormControlView<'a> {
                     .padding([3, 6])
                     .size(12)
                     .style(dimmable_field_style)
-                    .width(Fill);
+                    .width(Fill)
+                    .on_submit_maybe(panel_keeps_enter(&panel_id, is_disabled));
                 if !is_disabled {
                     input = input.on_input(text_change(&panel_id, id));
                 }
@@ -476,7 +492,8 @@ impl<'a> FormControlView<'a> {
                 let mut input = text_input(self.hint(id), current)
                     .padding([3, 6])
                     .size(12)
-                    .style(dimmable_field_style);
+                    .style(dimmable_field_style)
+                    .on_submit_maybe(panel_keeps_enter(&panel_id, is_disabled));
                 if !is_disabled {
                     input = input.on_input(move |val| {
                         if let Some(p) = pid.clone() {
@@ -760,7 +777,8 @@ impl<'a> FormControlView<'a> {
                     .size(12)
                     .style(dimmable_field_style)
                     .width(Fill)
-                    .on_input_maybe((!is_disabled).then(|| text_change(&panel_id, id)));
+                    .on_input_maybe((!is_disabled).then(|| text_change(&panel_id, id)))
+                    .on_submit_maybe(panel_keeps_enter(&panel_id, is_disabled));
                 column![
                     text(label).size(11),
                     self.date_field(id, format, input, is_disabled)
@@ -776,7 +794,8 @@ impl<'a> FormControlView<'a> {
                 let mut input = text_input(self.hint(id), current)
                     .padding(5)
                     .size(12)
-                    .style(dimmable_field_style);
+                    .style(dimmable_field_style)
+                    .on_submit_maybe(panel_keeps_enter(&panel_id, is_disabled));
                 if !is_disabled {
                     input = input.on_input(move |val| {
                         if let Some(p) = pid.clone() {
@@ -798,7 +817,8 @@ impl<'a> FormControlView<'a> {
                     .secure(true)
                     .padding(5)
                     .size(12)
-                    .style(dimmable_field_style);
+                    .style(dimmable_field_style)
+                    .on_submit_maybe(panel_keeps_enter(&panel_id, is_disabled));
                 if !is_disabled {
                     input = input.on_input(text_change(&panel_id, id));
                 }
@@ -1132,7 +1152,8 @@ impl<'a> FormControlView<'a> {
                 let mut input = text_input(self.hint(id), current)
                     .padding(5)
                     .size(12)
-                    .style(dimmable_field_style);
+                    .style(dimmable_field_style)
+                    .on_submit_maybe(panel_keeps_enter(&panel_id, is_disabled));
                 if !is_disabled {
                     input = input.on_input(move |val| {
                         if let Some(p) = pid.clone() {
@@ -1377,7 +1398,8 @@ impl<'a> FormControlView<'a> {
                                 })
                                 .padding([4, 6])
                                 .size(12)
-                                .width(Fill);
+                                .width(Fill)
+                                .on_submit_maybe(panel_keeps_enter(&panel_id, is_disabled));
                             if !is_disabled {
                                 ti = ti.on_input(move |val| {
                                     if let Some(p) = pid_cell.clone() {

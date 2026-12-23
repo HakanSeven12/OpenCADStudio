@@ -13,8 +13,7 @@ pub fn run() -> iced::Result {
     #[cfg(target_os = "android")]
     let view = view_below_status_bar;
     let daemon = iced::daemon(OpenCADStudio::boot, OpenCADStudio::update_root, view);
-    #[cfg(target_os = "windows")]
-    let daemon = daemon.executor::<WindowsExecutor>();
+    let daemon = daemon.executor::<GuiExecutor>();
     daemon.settings(iced::Settings {
         power_preference: iced::backend::PowerPreference::HighPerformance,
         ..iced::Settings::default()
@@ -66,17 +65,19 @@ pub fn run() -> iced::Result {
     })
 }
 
-/// The Windows smol default stack can overflow while polling nested iced
-/// action streams during a file open. Give only the GUI executor a larger
-/// stack, without changing the environment or the parser/geometry pools.
-#[cfg(target_os = "windows")]
-struct WindowsExecutor {
+/// The 2 MB default stack of a smol worker can overflow while polling nested
+/// iced action streams during a file open: seen on Windows, and on Linux in
+/// an unoptimized build, which needs between 2 and 3 MB. Give only the GUI
+/// executor a larger stack, without changing the environment or the
+/// parser/geometry pools.
+#[cfg(not(target_arch = "wasm32"))]
+struct GuiExecutor {
     executor: std::sync::Arc<smol::Executor<'static>>,
     _shutdown: smol::channel::Sender<()>,
 }
 
-#[cfg(target_os = "windows")]
-impl iced::Executor for WindowsExecutor {
+#[cfg(not(target_arch = "wasm32"))]
+impl iced::Executor for GuiExecutor {
     fn new() -> std::io::Result<Self> {
         let executor = std::sync::Arc::new(smol::Executor::new());
         let (shutdown, shutdown_signal) = smol::channel::bounded(1);

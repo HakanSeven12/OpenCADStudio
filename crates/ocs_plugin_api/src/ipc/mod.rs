@@ -745,6 +745,47 @@ mod tests {
     }
 
     #[test]
+    fn joining_undo_group_request_tag_is_eighty_two() {
+        use crate::ipc::protocol::PluginRequest;
+        let request = PluginRequest::BeginUndoGroupJoining {
+            label: "Close gap".into(),
+            tab_id: 2,
+            version: 41,
+        };
+        let bytes = bincode::serialize(&request).unwrap();
+        assert_eq!(bytes[0], 82);
+        match bincode::deserialize::<PluginRequest>(&bytes).unwrap() {
+            PluginRequest::BeginUndoGroupJoining { label, tab_id: 2, version: 41 } => {
+                assert_eq!(label, "Close gap");
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn selection_properties_request_tag_is_eighty_one() {
+        use crate::host::{PropertyRow, PropertySection};
+        use crate::ipc::protocol::PluginRequest;
+        let sent = vec![PropertySection {
+            title: "Manhole".into(),
+            rows: vec![PropertyRow { label: "Cover level".into(), value: "0.42 m".into() }],
+        }];
+        let request = PluginRequest::SetSelectionProperties {
+            tab_id: 3,
+            revision: 7,
+            sections: sent.clone(),
+        };
+        let bytes = bincode::serialize(&request).unwrap();
+        assert_eq!(bytes[0], 81);
+        match bincode::deserialize::<PluginRequest>(&bytes).unwrap() {
+            PluginRequest::SetSelectionProperties { tab_id: 3, revision: 7, sections } => {
+                assert_eq!(sections, sent);
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[test]
     fn panel_surface_event_notification_tag_is_sixteen() {
         let notification = crate::host::HostNotification::PanelSurfaceEvent {
             panel_id: "acme:graph".to_owned(),

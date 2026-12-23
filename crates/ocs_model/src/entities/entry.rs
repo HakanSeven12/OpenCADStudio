@@ -1108,6 +1108,23 @@ fn coord_prefix(trimmed: &str) -> (CoordKind, usize) {
     }
 }
 
+/// Whether a readable coordinate says nothing about its height: `x,y` or
+/// `distance<angle`.
+pub fn coord_leaves_height_open(text: &str) -> bool {
+    let trimmed = text.trim();
+    let piece = Piece {
+        at: 0,
+        text: &trimmed[coord_prefix(trimmed).1..],
+        before: None,
+        after: None,
+    };
+    match piece.split(&['<'])[..] {
+        [cartesian] => cartesian.split(&[',', ';']).len() == 2,
+        [_, angles] => angles.split(&[',', ';']).len() == 1,
+        _ => false,
+    }
+}
+
 fn read_coord(text: &str) -> Result<(glam::DVec3, CoordKind), EntryError> {
     let start = text.len() - text.trim_start().len();
     let trimmed = text.trim();

@@ -788,8 +788,7 @@ pub enum PluginDialogMsg {
     Date(String, crate::ui::window::date_field::DateMsg),
     /// Table cell text change in a plugin modal dialog.
     TableCellChange(String, usize, usize, String),
-    /// Set every row of a table column to one cell's value (right-click on
-    /// the cell): table, row, column.
+    /// Copy a cell to its whole column from the context menu: table, row, column.
     TableFillColumn(String, usize, usize),
     /// Add empty row to a table in a plugin modal dialog.
     TableAddRow(String),

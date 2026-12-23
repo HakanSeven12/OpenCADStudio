@@ -224,7 +224,7 @@ pub fn hit_paths(
             .filter(|e| !matches!(e, EntityType::Block(_) | EntityType::BlockEnd(_)))
             .flat_map(|child| {
                 let mut child = child.clone();
-                child.as_entity_mut().apply_transform(&placement);
+                crate::entities::transform::place_entity(&mut child, &placement);
                 hit_paths(&child, document, depth + 1)
             })
             .collect();
@@ -276,7 +276,7 @@ pub fn level_hits(document: &document::Document, level: &ChainLevel) -> LevelHit
         })
         .map(|(h, e)| {
             let mut world = e.clone();
-            world.as_entity_mut().apply_transform(&level.forward);
+            crate::entities::transform::place_entity(&mut world, &level.forward);
             (h, hit_paths(&world, document, 0))
         })
         .collect()
@@ -891,13 +891,13 @@ pub fn inverse_placement(t: &document::types::Transform) -> Option<document::typ
 /// Apply the session's forward transform to a definition-local entity so it
 /// appears at its correct world-space position.
 pub fn apply_insert_transform(entity: &mut EntityType, session: &RefEditSession) {
-    entity.as_entity_mut().apply_transform(&session.forward);
+    crate::entities::transform::place_entity(entity, &session.forward);
 }
 
 /// Apply the session's inverse transform to a world-space entity to bring it
 /// back to definition-local coordinates.
 pub fn apply_insert_inverse_transform(entity: &mut EntityType, session: &RefEditSession) {
-    entity.as_entity_mut().apply_transform(&session.inverse);
+    crate::entities::transform::place_entity(entity, &session.inverse);
 }
 
 // ── Autocomplete registry ─────────────────────────────────

@@ -296,15 +296,20 @@ impl CadCommand for LinearDimensionCommand {
             // Blank clears any explicit angle (follow the UCS/style again).
             self.text_angle = if t.is_empty() {
                 None
+            } else if let Some(angle) = crate::entities::common::parse_typed_angle(t) {
+                Some(angle)
             } else {
-                crate::entities::common::parse_typed_angle(t)
+                return crate::command::refuse_value("Not a numeric value");
             };
             self.awaiting_angle = false;
             return Some(CmdResult::NeedPoint);
         }
         if self.awaiting_rotation {
-            if let Some(angle) = crate::entities::common::parse_typed_angle(text.trim()) {
+            let t = text.trim();
+            if let Some(angle) = crate::entities::common::parse_typed_angle(t) {
                 self.axis_mode = AxisMode::Rotated(angle);
+            } else if !t.is_empty() {
+                return crate::command::refuse_value("Not a numeric value");
             }
             self.awaiting_rotation = false;
             self.rotation_from = None;

@@ -24,6 +24,7 @@ pub mod lengthen;
 pub mod nurbs;
 #[cfg(feature = "nlib")]
 pub mod nurbs_tools;
+mod curve_rebuild;
 mod knot_compaction;
 mod polyline_approximation;
 pub mod plane;

@@ -192,7 +192,7 @@ fn main() {
     let wires = scene.model_tile_wires_arc(0, &cam, 1.0, 1.0);
     let resident = live() - before_build;
     let wire_count = wires.len();
-    let expected = sink(&wires);
+    let expected = sink(&wires.wires);
     drop(wires);
 
     let mut clone_bytes = Vec::with_capacity(SAMPLES);
@@ -201,7 +201,7 @@ fn main() {
         let wires = scene.model_tile_wires_arc(0, &cam, 1.0, 1.0);
         let before = live();
         let started = Instant::now();
-        let ghost = black_box(wires.as_ref().clone());
+        let ghost = black_box(wires.wires.as_ref().clone());
         let elapsed = started.elapsed().as_secs_f64() * 1e6;
         let bytes = live() - before;
         assert_eq!(sink(&ghost), expected, "the ghost copy is the same drawing");
@@ -222,7 +222,7 @@ fn main() {
         (wire_count * std::mem::size_of::<WireModel>()) as f64 / (1024.0 * 1024.0),
     );
     let wires = scene.model_tile_wires_arc(0, &cam, 1.0, 1.0);
-    for (field, bytes) in heap_breakdown(&wires) {
+    for (field, bytes) in heap_breakdown(&wires.wires) {
         println!("  {field:<17} {:.3} MB", bytes as f64 / (1024.0 * 1024.0));
     }
     drop(wires);

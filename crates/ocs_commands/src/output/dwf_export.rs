@@ -19,7 +19,7 @@ use std::path::Path;
 
 use sha2::{Digest, Sha256};
 
-use crate::output::pdf_export::{adapt_to_paper, dash_ranges, index_to_paper, MIN_PLOT_PATTERN_MM};
+use crate::output::pdf_export::{adapt_to_paper, index_to_paper};
 use crate::output::plot::{PlotImage, PlotOptions, PlotPage, PlotQuality, PlotWire};
 use crate::io::plot_style::PlotStyleTable;
 use crate::output::svg_export::{plot_stamp_label, plotted_color, stamp_wire_from_atlas};
@@ -584,58 +584,69 @@ fn emit_wire(stream: &mut Stream, wire: &WireModel, context: &Context) {
     let pen = context.pen(width_mm);
     let view_h = context.map.paper_h / scale;
 
-    // A dashed wire is cut into its dashes as the screen lays them out. A
-    // pattern shorter on paper than a pen resolves plots as a solid line.
-    let pattern_len = wire.pattern_length();
-    let pattern = wire.pattern();
-    let dashed = pattern_len > 1e-6
-        && pattern.iter().any(|v| *v != 0.0)
-        && pattern_len * scale as f32 >= MIN_PLOT_PATTERN_MM;
-    let mut runs: Vec<Vec<[f64; 2]>> = Vec::new();
-    if dashed {
-        let dashes = crate::scene::pipeline::wire_gpu::wire_distances(wire);
-        let mut run: Vec<[f64; 2]> = Vec::new();
-        for index in 0..wire.points.len().saturating_sub(1) {
-            if !wire.points[index][0].is_finite() || !wire.points[index + 1][0].is_finite() {
-                runs.push(std::mem::take(&mut run));
-                continue;
-            }
-            let start = wire.point_world(index, view_h);
-            let end = wire.point_world(index + 1, view_h);
-            let point = |t: f32| {
-                context.place(
-                    start.x + (end.x - start.x) * t as f64,
-                    start.y + (end.y - start.y) * t as f64,
-                )
-            };
-            let ranges = dash_ranges(
-                dashes.dists[index],
-                dashes.dists[index + 1],
-                dashes.run_totals[index],
-                pattern_len,
-                &pattern,
-            );
-            if ranges.is_empty() {
-                runs.push(std::mem::take(&mut run));
-            }
-            for [from, to] in ranges {
-                // A dash running on across a vertex stays one stroke.
-                if from > 1e-5 || run.is_empty() {
-                    runs.push(std::mem::take(&mut run));
-                    run.push(point(from));
+    // A tapered band fills the area each segment covers; a segment without
+    // width is a plain line at the pen weight.
+    if wire.world_width > 0.0 && !wire.taper_widths.is_empty() {
+        let place = |p: glam::DVec2| context.place(p.x, p.y);
+        for piece in crate::output::plot::taper_pieces(wire, view_h) {
+            match piece {
+                crate::output::plot::TaperPiece::Quad(quad) => {
+                    fill_polygon(stream, color, &quad.map(place), context.bounds);
                 }
-                run.push(point(to));
-                if to < 1.0 - 1e-5 {
-                    runs.push(std::mem::take(&mut run));
+                crate::output::plot::TaperPiece::Line(a, b) => {
+                    for piece in clip_polyline(&[place(a), place(b)], context.bounds) {
+                        let points = rounded(&piece);
+                        if points.len() >= 2 {
+                            stream.color(color);
+                            stream.weight(context.pen(context.lineweight_mm(style_mm, wire.line_weight_px)));
+                            stream.polyline(&points);
+                        }
+                    }
                 }
             }
         }
-        runs.push(run);
+        return;
+    }
+
+    // A dashed wire is cut into its dashes as the screen lays them out.
+    let mut runs: Vec<Vec<[f64; 2]>> = Vec::new();
+    if let Some(dashes) = crate::output::plot::dash_runs(wire, view_h, scale as f32) {
+        runs.extend(
+            dashes
+                .iter()
+                .map(|run| run.iter().map(|p| context.place(p.x, p.y)).collect()),
+        );
+    } else if wire.world_width > 0.0 {
+        // The segments of a band that meet are one run, back to its start when
+        // the band is closed.
+        for path in crate::output::plot::band_paths(wire, view_h) {
+            let place = |p: glam::DVec2| context.place(p.x, p.y);
+            let mut at = place(path.start);
+            let mut run = vec![at];
+            for (controls, end) in path.steps {
+                let end = place(end);
+                match controls {
+                    Some([c1, c2]) => flatten_cubic(&mut run, at, place(c1), place(c2), end),
+                    None => run.push(end),
+                }
+                at = end;
+            }
+            if path.closed && run.last() != run.first() {
+                run.push(run[0]);
+            }
+            runs.push(run);
+        }
     } else if let Some(spans) = crate::output::plot::wire_arc_beziers(wire, view_h) {
         // A circle or arc is drawn along its curve, not along the screen's
         // chords.
         let mut run: Vec<[f64; 2]> = Vec::new();
+        let mut last = None;
         for span in spans {
+            // A polyline's pieces each start a run of their own.
+            if last.is_some_and(|end| end != span[0]) {
+                runs.push(std::mem::take(&mut run));
+            }
+            last = Some(span[3]);
             let [p0, c1, c2, p3] = span.map(|p| context.place(p.x, p.y));
             if run.is_empty() {
                 run.push(p0);

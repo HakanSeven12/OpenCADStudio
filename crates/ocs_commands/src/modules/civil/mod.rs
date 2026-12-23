@@ -37,6 +37,7 @@ pub mod cutfill_map;
 pub mod conform_drainage;
 pub mod conform_string;
 pub mod mc_export;
+pub mod grade;
 pub mod conform_point;
 pub mod feature_line;
 mod typed;

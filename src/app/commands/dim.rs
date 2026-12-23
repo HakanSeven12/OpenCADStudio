@@ -2211,6 +2211,8 @@ fn start_textmask_args(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
             .push_error(crate::t!("TEXTMASK: select text objects first.").as_ref());
         return Some(Task::none());
     }
+    app.finish_pending_history(i);
+    let undo_before = app.tabs[i].history.undo_stack.len();
     app.push_undo_snapshot(i, "TEXTMASK");
     let n = app.apply_textmasks(i, &handles);
     app.tabs[i]
@@ -2219,7 +2221,11 @@ fn start_textmask_args(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
     app.tabs[i].dirty = true;
     app.command_line
         .push_output(crate::tf!("TEXTMASK: masked {n} text object(s).").as_ref());
-    app.dispatch_families("DRAWORDER FRONT", i)
+    let task = app.dispatch_families("DRAWORDER FRONT", i);
+    // The masks and the text put in front of them are one undo step.
+    app.finish_pending_history(i);
+    app.tabs[i].history.join_entries_from(undo_before);
+    task
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {

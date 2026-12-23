@@ -831,9 +831,17 @@ impl OpenCADStudio {
             }
             // Scene::update_entity also retains the live owning block and
             // refreshes dependent render caches without erase notifications.
+            self.tabs[tab].scene.parametrics.edit_cuts_ends =
+                self.tabs[tab].active_cmd.as_ref().is_some_and(|command| {
+                    matches!(
+                        command.name(),
+                        "FILLET" | "CHAMFER" | "TRIM" | "EXTEND" | "BREAK" | "BREAKATPOINT" | "JOIN"
+                    )
+                });
             if !self.tabs[tab].scene.update_entity(entity) {
                 handles.remove(at);
             }
+            self.tabs[tab].scene.parametrics.edit_cuts_ends = false;
         } else {
             // Hand the hatch associations over before the original goes.
             self.tabs[tab].scene.split_hatch_source(handle, &handles);
@@ -2924,6 +2932,7 @@ fn entity_at_typed_point(
                     entity,
                     document::EntityType::Text(_)
                         | document::EntityType::MText(_)
+                        | document::EntityType::AttributeDefinition(_)
                         | document::EntityType::Ellipse(_)
                         | document::EntityType::Point(_)
                 ) =>
@@ -3025,6 +3034,15 @@ fn spatial_pick_distance(entity: &document::EntityType, point: glam::DVec3) -> O
 /// to measure, and so answers a typed coordinate by what it draws.
 fn picked_by_drawn_lines(entity: &document::EntityType) -> bool {
     use document::EntityType as E;
+    match entity {
+        // A spline that lies in no plane.
+        E::Spline(_) => return crate::entities::curve::entity_curve(entity).is_none(),
+        // A wide polyline is also found on its band, off the centre line.
+        E::LwPolyline(p) => {
+            return p.constant_width > 0.0 || p.vertices.iter().any(|v| v.start_width > 0.0 || v.end_width > 0.0)
+        }
+        _ => {}
+    }
     matches!(
         entity,
         E::Dimension(_)
@@ -3043,6 +3061,8 @@ fn picked_by_drawn_lines(entity: &document::EntityType) -> bool {
             | E::Tolerance(_)
             | E::Wipeout(_)
             | E::RasterImage(_)
+            | E::Helix(_)
+            | E::Shape(_)
     )
 }
 
@@ -3104,19 +3124,23 @@ fn drawn_object_at_typed_point(
         if !document.get_entity(handle).is_some_and(is_target) {
             continue;
         }
-        // An arrowhead is a fill: the line stops at its base.
-        let corner = |k: usize| {
-            let high = wire.fill_tris[k];
-            let low = wire.fill_tris_low.get(k).copied().unwrap_or([0.0; 3]);
-            glam::dvec2(high[0] as f64 + low[0] as f64, high[1] as f64 + low[1] as f64)
+        let covers = |tris: &[[f32; 3]], lows: &[[f32; 3]]| {
+            let corner = |k: usize| {
+                let high = tris[k];
+                let low = lows.get(k).copied().unwrap_or([0.0; 3]);
+                glam::dvec2(high[0] as f64 + low[0] as f64, high[1] as f64 + low[1] as f64)
+            };
+            (0..tris.len() / 3).any(|t| {
+                let [a, b, c] = [corner(3 * t), corner(3 * t + 1), corner(3 * t + 2)];
+                let side = |from: glam::DVec2, to: glam::DVec2| (to - from).perp_dot(p - from);
+                let (u, v, w) = (side(a, b), side(b, c), side(c, a));
+                (b - a).perp_dot(c - a) != 0.0 && ((u >= 0.0 && v >= 0.0 && w >= 0.0) || (u <= 0.0 && v <= 0.0 && w <= 0.0))
+            })
         };
-        let filled = (0..wire.fill_tris.len() / 3).any(|t| {
-            let [a, b, c] = [corner(3 * t), corner(3 * t + 1), corner(3 * t + 2)];
-            let side = |from: glam::DVec2, to: glam::DVec2| (to - from).perp_dot(p - from);
-            let (u, v, w) = (side(a, b), side(b, c), side(c, a));
-            (b - a).perp_dot(c - a) != 0.0 && ((u >= 0.0 && v >= 0.0 && w >= 0.0) || (u <= 0.0 && v <= 0.0 && w <= 0.0))
-        });
-        if filled {
+        // An arrowhead is a fill: the line stops at its base. A wide polyline's
+        // band is what a click on it tests.
+        let wide = matches!(document.get_entity(handle), Some(document::EntityType::LwPolyline(_)));
+        if covers(&wire.fill_tris, &wire.fill_tris_low) || (wide && covers(&wire.pick_tris, &wire.pick_tris_low)) {
             return Some(handle);
         }
         for index in 1..wire.points.len() {

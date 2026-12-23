@@ -1431,7 +1431,29 @@ pub fn known_save_format(format: &str) -> Option<&'static str> {
         .find(|candidate| candidate.eq_ignore_ascii_case(format))
 }
 
+/// The name of the drawing that a recovery copy was written for: `plan.dxf`
+/// for `plan.dxf.0a1b2c3d.ocs-recovered.sv$`, or without the number, as earlier
+/// versions named it. The copy itself can be a DWG.
+fn copied_drawing(path: &Path) -> Option<&Path> {
+    let name = path.file_name()?.to_str()?;
+    let name = name
+        .strip_suffix(".ocs-autosave.sv$")
+        .or_else(|| name.strip_suffix(".ocs-recovered.sv$"))?;
+    let drawing = match name.rsplit_once('.') {
+        Some((drawing, number))
+            if number.len() == 8 && number.bytes().all(|byte| byte.is_ascii_hexdigit()) =>
+        {
+            drawing
+        }
+        _ => name,
+    };
+    Some(Path::new(drawing)).filter(|drawing| drawing.extension().is_some())
+}
+
 pub fn source_is_dxf(path: Option<&Path>, document: &Document) -> bool {
+    if let Some(drawing) = path.and_then(copied_drawing) {
+        return source_is_dxf(Some(drawing), document);
+    }
     match path
         .and_then(Path::extension)
         .and_then(|extension| extension.to_str())
@@ -1444,6 +1466,80 @@ pub fn source_is_dxf(path: Option<&Path>, document: &Document) -> bool {
         Some(extension) if ocs_save::external_format(extension).is_some() => false,
         _ => document.dwg_source_version.is_none(),
     }
+}
+
+/// Whether the drawing opened from or saved to `path` is an IFCCAD drawing. A
+/// recovery copy names its drawing. A backup hides the format behind its
+/// extension; one read from IFCCAD has a session with what it was read from.
+pub fn source_is_ifccad(path: Option<&Path>, session: Option<&ocs_save::IfccadSession>) -> bool {
+    if let Some(drawing) = path.and_then(copied_drawing) {
+        return source_is_ifccad(Some(drawing), session);
+    }
+    match path.and_then(Path::extension).and_then(|extension| extension.to_str()) {
+        Some(extension)
+            if extension.eq_ignore_ascii_case("sv$") || extension.eq_ignore_ascii_case("bak") =>
+        {
+            session.is_some_and(ocs_save::IfccadSession::has_native_context)
+        }
+        Some(extension) => ocs_save::is_ifccad_extension(extension),
+        None => false,
+    }
+}
+
+/// How to write the recovery copy of a drawing.
+pub struct RecoveryCopy {
+    pub ext: &'static str,
+    /// The copy itself, when finding its format out already made it.
+    bytes: Option<Vec<u8>>,
+    /// What the copy misses, when no format holds the whole drawing.
+    pub incomplete: Option<String>,
+}
+
+/// The recovery copy of `document`, opened from or saved to `path`: in the
+/// format of that file, or as DWG when that format would lose something and a
+/// DWG does not: after a crash nobody can be asked what may go. A drawing
+/// without a file goes as DWG. IFCCAD goes in its binary form, which writes
+/// fastest.
+pub fn recovery_copy(
+    path: Option<&Path>,
+    document: &Document,
+    version: document::DxfVersion,
+    session: Option<&ocs_save::IfccadSession>,
+) -> Result<RecoveryCopy, String> {
+    let dwg_loss = || {
+        if let Some(Err(error)) = session.map(|session| session.check_destination(document, "dwg")) {
+            return Some(error);
+        }
+        (!ocs_save::dwg_holds_all(document, version))
+            .then(|| "objects that a DWG of this version cannot store".to_string())
+    };
+    let copy = |ext, incomplete| RecoveryCopy { ext, bytes: None, incomplete };
+    if source_is_ifccad(path, session) {
+        let format = ocs_save::external_format("cbor").ok_or("IFCCAD is unavailable")?;
+        let write = |allow_loss| {
+            ocs_save::write_external_for_edit(document, format, allow_loss, session)
+        };
+        let (bytes, incomplete) = match write(false) {
+            Ok(bytes) => (bytes, None),
+            Err(_) if dwg_loss().is_none() => return Ok(copy("dwg", None)),
+            Err(loss) => (write(true)?, Some(loss)),
+        };
+        return Ok(RecoveryCopy { ext: "cbor", bytes: Some(bytes), incomplete });
+    }
+    let dwg_loss = dwg_loss();
+    if path.is_some() && source_is_dxf(path, document) {
+        let whole = ocs_save::records_lost_in_dxf(document).is_empty();
+        if whole || dwg_loss.is_some() {
+            let loss = (!whole).then(|| "objects that a DXF cannot store".to_string());
+            return Ok(copy("dxf", loss));
+        }
+    }
+    Ok(copy("dwg", dwg_loss))
+}
+
+/// The message for a recovery copy that misses something.
+fn incomplete_recovery_copy(loss: &str) -> String {
+    format!("the recovery copy is incomplete, save the drawing itself ({loss})")
 }
 
 /// Parse a format string like "DWG 2013" or "DXF 2007" into
@@ -1577,36 +1673,38 @@ pub fn dropped_on_save_count(
     target_version: document::DxfVersion,
     is_dxf: bool,
 ) -> usize {
-    let rebuilt_ole = doc
-        .entities()
-        .filter(
-            |e| matches!(e, document::EntityType::Ole2Frame(ole) if ole.rewrites_source_storage()),
-        )
-        .count();
-    if !is_dxf && doc.dwg_source_version == Some(target_version) {
+    if is_dxf {
+        return dropped_in_dxf(doc).count();
+    }
+    let rebuilt_ole = doc.entities().filter(|entity| is_rebuilt_ole(entity)).count();
+    if doc.dwg_source_version == Some(target_version) {
         return rebuilt_ole;
     }
+    let objects = doc.objects.values().filter(|object| ocs_save::dwg_skips_object(object, target_version));
+    let entities = doc.entities().filter(|entity| ocs_save::dwg_skips_entity(entity, target_version));
+    objects.count() + entities.count() + rebuilt_ole
+}
 
-    let mut n = doc
-        .objects
-        .values()
-        .filter(|object| match object {
-            document::objects::ObjectType::Unknown { raw_dxf_codes, .. } if is_dxf => {
-                raw_dxf_codes.is_none()
-            }
-            _ => !is_dxf && ocs_save::dwg_skips_object(object, target_version),
-        })
-        .count();
-    for e in doc.entities() {
-        let dropped = match e {
-            document::EntityType::Unknown(entity) if is_dxf => entity.raw_dxf_codes.is_none(),
-            _ => !is_dxf && ocs_save::dwg_skips_entity(e, target_version),
-        };
-        if dropped {
-            n += 1;
-        }
+fn is_rebuilt_ole(entity: &document::EntityType) -> bool {
+    matches!(entity, document::EntityType::Ole2Frame(ole) if ole.rewrites_source_storage())
+}
+
+fn dropped_in_dxf(doc: &document::Document) -> impl Iterator<Item = &str> {
+    let ole = doc.entities().filter(|entity| is_rebuilt_ole(entity)).map(|_| "OLE2FRAME");
+    ocs_save::records_lost_in_dxf(doc).into_iter().chain(ole)
+}
+
+/// What [`dropped_on_save_count`] counts for a save as DXF, one line per type
+/// of object: civil objects, for one, have no DXF form.
+pub fn dropped_on_dxf_save(doc: &document::Document) -> Vec<String> {
+    let mut types = std::collections::BTreeMap::<&str, usize>::new();
+    for name in dropped_in_dxf(doc) {
+        *types.entry(name).or_default() += 1;
     }
-    n + rebuilt_ole
+    types
+        .into_iter()
+        .map(|(name, count)| crate::tf!("{count} {name} object(s)").into_owned())
+        .collect()
 }
 
 /// MTEXT data the pinned codec's writer has no place for in an older target.
@@ -1998,17 +2096,22 @@ mod save_failure_tests {
         name: &str,
         expected: Option<super::edit_lock::FileFingerprint>,
     ) -> Result<(), super::SaveFailure> {
+        let version = document::DxfVersion::AC1032;
+        save(document::Document::new(), &folder.join(name), version, true, expected)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn save(
+        doc: document::Document,
+        path: &std::path::Path,
+        version: document::DxfVersion,
+        backup: bool,
+        expected: Option<super::edit_lock::FileFingerprint>,
+    ) -> Result<(), super::SaveFailure> {
+        // IFCCAD cannot carry the annotation scale of an empty drawing.
+        let allow_loss = true;
         super::save_owned_as_version_atomic(
-            document::Document::new(),
-            &folder.join(name),
-            document::DxfVersion::AC1032,
-            true,
-            expected,
-            None,
-            false,
-            false,
-            None,
-            None,
+            doc, path, version, backup, expected, None, allow_loss, false, None, None,
         )
     }
 
@@ -2020,6 +2123,110 @@ mod save_failure_tests {
             .collect();
         names.sort();
         names
+    }
+
+    thread_local! {
+        static REFUSED: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+    }
+
+    /// Stands in for a network drive that took every write of a file with
+    /// `REFUSED` in its name, and at the end keeps half of it.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn refuse_late(file: &std::fs::File, path: &std::path::Path) -> std::io::Result<()> {
+        match REFUSED.get() {
+            Some(part) if path.to_string_lossy().contains(part) => {
+                file.set_len(file.metadata()?.len() / 2)?;
+                Err(std::io::ErrorKind::StorageFull.into())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// A drive that refuses a file only once all of it is written: the drawing
+    /// and its previous backup both stay whole.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_save_refused_at_the_end_keeps_the_drawing_and_its_backup() {
+        for name in ["plan.dwg", "plan.dxf", "plan.ifcx", "plan.sv$"] {
+            let folder = tempfile::tempdir().unwrap();
+            let read = |name| std::fs::read(folder.path().join(name)).unwrap();
+            std::fs::write(folder.path().join(name), b"the drawing").unwrap();
+            std::fs::write(folder.path().join("plan.bak"), b"the backup").unwrap();
+
+            REFUSED.set(Some(".ocs-save-"));
+            let error = save_over(folder.path(), name, None).expect_err(name);
+            assert_eq!(error.message, "the drawing is not saved: no storage space", "{name}");
+            assert_eq!(read(name), b"the drawing", "{name}");
+            assert_eq!(read("plan.bak"), b"the backup", "{name}");
+            assert_eq!(names_in(folder.path()), ["plan.bak", name]);
+
+            REFUSED.set(Some(".ocs-backup-"));
+            save_over(folder.path(), name, None).expect(name);
+            assert_ne!(read(name), b"the drawing", "{name}");
+            assert_eq!(read("plan.bak"), b"the backup", "{name}");
+
+            REFUSED.set(None);
+            let saved = read(name);
+            save_over(folder.path(), name, None).expect(name);
+            assert_eq!(read("plan.bak"), saved, "{name}");
+            assert_eq!(names_in(folder.path()), ["plan.bak", name]);
+        }
+    }
+
+    /// The last bytes of a save do not fit on the disk: the save says so and
+    /// the drawing on the disk stays as it was. A limit on the file size stands
+    /// in for the full disk; it holds for a whole process, so the save runs in
+    /// one of its own.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_full_disk_keeps_the_drawing_and_is_an_error() {
+        use document::DxfVersion::{AC1009, AC1015, AC1032};
+        const DRAWING: &str = "OCS_TEST_DRAWING_ON_A_FULL_DISK";
+        let save_lines = |path: &std::path::Path, version| {
+            let mut doc = document::Document::new();
+            for i in 0..400 {
+                let line = document::entities::Line::from_coords(i as f64, 0., 0., 0.5, 1., 0.);
+                doc.add_entity(document::EntityType::Line(line)).unwrap();
+            }
+            save(doc, path, version, false, None)
+        };
+        let cases = [
+            ("r12.dwg", AC1009),
+            ("r2000.dwg", AC1015),
+            ("r2018.dwg", AC1032),
+            ("r2018.dxf", AC1032),
+            ("r2018.ifcx", AC1032),
+        ];
+        if let Some(path) = std::env::var_os(DRAWING).map(std::path::PathBuf::from) {
+            let (_, version) = cases.into_iter().find(|(name, _)| path.ends_with(name)).unwrap();
+            let error = save_lines(&path, version)
+                .expect_err("a file without its last bytes counted as saved");
+            eprintln!("{}", error.message);
+            return;
+        }
+        for (name, version) in cases {
+            let folder = tempfile::tempdir().unwrap();
+            let path = folder.path().join(name);
+            save_lines(&path, version).unwrap();
+            let blocks = (std::fs::metadata(&path).unwrap().len() - 1) / 512;
+            std::fs::write(&path, b"the drawing before the save").unwrap();
+
+            let output = std::process::Command::new("sh")
+                .args(["-c", "trap '' XFSZ; ulimit -f \"$0\"; exec \"$@\""])
+                .arg(blocks.to_string())
+                .arg(std::env::current_exe().unwrap())
+                .args(["a_full_disk_keeps_the_drawing_and_is_an_error", "--nocapture"])
+                .env(DRAWING, &path)
+                .output()
+                .unwrap();
+
+            let said = String::from_utf8_lossy(&output.stderr);
+            assert!(output.status.success(), "{name}: {said}");
+            assert!(said.contains("the drawing is not saved: "), "{name}: {said}");
+            assert!(said.contains("File too large"), "{name}: {said}");
+            assert_eq!(std::fs::read(&path).unwrap(), b"the drawing before the save", "{name}");
+            assert_eq!(names_in(folder.path()), [name]);
+        }
     }
 
     /// The check before the replace fails: the drawing stays as it was, and
@@ -2333,6 +2540,8 @@ macro_rules! pick_image_handle {
 
 const IMAGE_PICK_EXTENSIONS: &[&str] = &[
     "png", "jpg", "jpeg", "bmp", "tiff", "tif", "webp", "gif", "jp2",
+    #[cfg(not(target_arch = "wasm32"))]
+    "ecw",
 ];
 
 const EMBED_IMAGE_PICK_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "bmp", "tiff", "tif", "jp2"];
@@ -2590,6 +2799,14 @@ where
         .extension()
         .map(|e| e.to_string_lossy().to_lowercase())
         .unwrap_or_default();
+    let mut recovery = (ext == "sv$")
+        .then(|| {
+            let source = doc.source_path.as_deref().map(Path::new);
+            recovery_copy(source, &doc, doc.version, ifccad_session)
+        })
+        .transpose()
+        .map_err(SaveFailure::other)?;
+    let ext = recovery.as_ref().map_or(ext, |copy| copy.ext.to_string());
     if let Some(session) = ifccad_session {
         session
             .check_destination(&doc, &ext)
@@ -2612,7 +2829,7 @@ where
         // Save As warning already told the user they are dropped (#4379).
         ocs_save::prune_unwritable_dwg_records(&mut doc, version);
     }
-    let result = match ext.as_str() {
+    let written = write_save_temp(&temp_path, |file| match ext.as_str() {
         "dxf" => {
             let options = take_dxf_save_options(path);
             if !options.preview {
@@ -2626,21 +2843,32 @@ where
                 writer = writer.with_precision(places);
             }
             writer.set_binary(options.binary);
-            writer.write_to_file(&temp_path).map_err(|e| SaveFailure::other(e.to_string()))
+            writer.write_to_writer(file).map_err(|e| e.to_string())
         }
         other => match ocs_save::external_format(other) {
             Some(format) => {
-                ocs_save::write_external_for_edit(&doc, format, allow_loss, ifccad_session)
-                    .and_then(|bytes| std::fs::write(&temp_path, bytes).map_err(|e| e.to_string()))
-                    .map_err(SaveFailure::other)
+                let converted = recovery.as_mut().and_then(|copy| copy.bytes.take());
+                converted
+                    .map_or_else(
+                        || {
+                            ocs_save::write_external_for_edit(
+                                &doc,
+                                format,
+                                allow_loss,
+                                ifccad_session,
+                            )
+                        },
+                        Ok,
+                    )
+                    .and_then(|bytes| {
+                        std::io::Write::write_all(file, &bytes).map_err(|e| e.to_string())
+                    })
             }
-            None => DwgWriter::write_to_file(&temp_path, &doc)
-                .map_err(|e| SaveFailure::other(e.to_string())),
+            None => DwgWriter::write_to_writer(file, &doc).map_err(|e| e.to_string()),
         },
-    };
-    if let Err(error) = result {
-        let _ = std::fs::remove_file(&temp_path);
-        return Err(error);
+    });
+    if let Err(error) = written {
+        return Err(SaveFailure::other(format!("the drawing is not saved: {error}")));
     }
     if let Err(error) = before_replace(path) {
         let _ = std::fs::remove_file(&temp_path);
@@ -2656,8 +2884,12 @@ where
         }
         return Err(SaveFailure::replacing(path, error));
     }
+    // The new name on the disk too. Without it the old drawing is still whole,
+    // so a file system that cannot do this is no reason to fail the save.
+    #[cfg(unix)]
+    let _ = std::fs::File::open(save_folder(path)).and_then(|folder| folder.sync_all());
     remove_stale_save_temps(path);
-    if ext == "dwg" {
+    if ext == "dwg" && recovery.is_none() {
         crate::entities::civil::write_file_grids(&doc, path);
     }
     if perf {
@@ -2673,7 +2905,57 @@ where
             path.display(),
         );
     }
+    match recovery.and_then(|copy| copy.incomplete) {
+        Some(loss) => Err(SaveFailure::other(incomplete_recovery_copy(&loss))),
+        None => Ok(()),
+    }
+}
+
+/// Syncs and closes the new `file` at `path`. Disks and network drives may
+/// refuse bytes they took earlier at either of the two, so nothing old may be
+/// replaced before this is `Ok`.
+fn finish_file(file: std::fs::File, path: &Path) -> std::io::Result<()> {
+    #[cfg(test)]
+    save_failure_tests::refuse_late(&file, path)?;
+    #[cfg(not(test))]
+    let _ = path;
+    match file.sync_all() {
+        // A file system without this request; the close still answers.
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::Unsupported | std::io::ErrorKind::InvalidInput
+            ) => {}
+        result => result?,
+    }
+    // Dropping a `File` closes it too, and loses the error.
+    // SAFETY: `into_raw_fd` gives up the only owner, so it is closed once.
+    #[cfg(unix)]
+    if unsafe { libc::close(std::os::fd::IntoRawFd::into_raw_fd(file)) } != 0 {
+        let error = std::io::Error::last_os_error();
+        if error.kind() != std::io::ErrorKind::Interrupted {
+            return Err(error);
+        }
+    }
     Ok(())
+}
+
+/// Creates `temp_path` with what `write` puts in it, whole on the disk and
+/// ready to replace the drawing. On an error no file is left behind.
+fn write_save_temp(
+    temp_path: &Path,
+    write: impl FnOnce(&mut std::io::BufWriter<std::fs::File>) -> Result<(), String>,
+) -> Result<(), String> {
+    let file = std::fs::File::create(temp_path).map_err(|e| e.to_string())?;
+    let mut file = std::io::BufWriter::new(file);
+    let result = write(&mut file).and_then(|()| {
+        let file = file.into_inner().map_err(|e| e.to_string())?;
+        finish_file(file, temp_path).map_err(|e| e.to_string())
+    });
+    if result.is_err() {
+        let _ = std::fs::remove_file(temp_path);
+    }
+    result
 }
 
 pub fn save_temp_path(path: &Path) -> PathBuf {
@@ -3369,6 +3651,22 @@ pub fn prepare_save_batch<T>(
     snapshots
         .into_iter()
         .map(|(context, document, version)| (context, prepare_document_for_save(document, version)))
+}
+
+/// The bytes of a web autosave snapshot, and the warning for one that misses
+/// something.
+#[cfg(target_arch = "wasm32")]
+pub async fn serialize_recovery_copy(
+    path: Option<&Path>,
+    prepared: &Document,
+    ifccad_session: Option<&ocs_save::IfccadSession>,
+) -> Result<(Vec<u8>, Option<String>), String> {
+    let copy = recovery_copy(path, prepared, prepared.version, ifccad_session)?;
+    let bytes = match copy.bytes {
+        Some(bytes) => bytes,
+        None => serialize_prepared_document(prepared, copy.ext, false, ifccad_session).await?,
+    };
+    Ok((bytes, copy.incomplete.as_deref().map(incomplete_recovery_copy)))
 }
 
 /// Web SAVE/AUTOSAVE: offload the DWG/DXF writer pass to the browser worker.

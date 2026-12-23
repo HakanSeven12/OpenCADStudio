@@ -98,13 +98,19 @@ pub(crate) mod commands;
 #[cfg(any(test, not(target_arch = "wasm32")))]
 pub use commands::ModelImportBenchHarness;
 #[cfg(test)]
+mod constraint_edit_tests;
+#[cfg(test)]
 mod dim_constraint_value_tests;
+#[cfg(test)]
+mod region_profile_tests;
 mod dim_variables;
 pub(crate) mod dim_viewport;
 #[cfg(test)]
 mod dimension_convert_tests;
 #[cfg(test)]
 mod dimension_polyline_reference_tests;
+#[cfg(test)]
+mod dimension_snapped_point_tests;
 #[cfg(test)]
 mod dimension_preview_tests;
 mod dock;
@@ -155,6 +161,7 @@ mod objects_query;
 mod meshing;
 mod surfacing;
 mod sysvars;
+pub(crate) mod xref_pick;
 
 mod solid_edit_ops;
 mod mtext_editor;
@@ -1297,11 +1304,20 @@ pub(crate) struct DialogStates {
     /// The CHANGEELEVATION window.
     pub(crate) change_elevation_dialog: Option<crate::ui::window::change_elevation::State>,
     pub(crate) change_elevation_job: Option<crate::app::commands::change_elevation::Job>,
+    /// The SECTIONVOLUMES panel and its work.
+    pub(crate) section_volumes_dialog: Option<crate::ui::window::section_volumes::State>,
+    pub(crate) section_volumes_job: Option<crate::app::commands::section_volumes::Job>,
+    /// POINTCLOUDCLASSIFY: its settings and its run.
+    pub(crate) pointcloud_classify: crate::app::commands::pointcloud_classify::Classify,
+    /// STOCKPILEVOLUME: its settings and its run.
+    pub(crate) stockpile_volume: crate::app::commands::stockpile_volume::Stockpile,
     conform_string_dialog: Option<crate::ui::window::conform_string::State>,
     /// The EXTENDGRADE panel.
     pub(crate) extend_grade_dialog: Option<crate::ui::window::extend_grade::State>,
     /// What the EXTENDGRADE panel's preview worked out, for its section.
     extend_grade_worked: Option<std::sync::Arc<crate::app::commands::extend_grade::Worked>>,
+    /// The ALIGNMENTREPORT panel.
+    pub(crate) alignment_report_dialog: Option<crate::ui::window::alignment_report::State>,
     conform_drainage_dialog: Option<crate::ui::window::conform_drainage::State>,
     mc_export_dialog: Option<crate::ui::window::mc_export::State>,
     conform_point_dialog: Option<crate::ui::window::conform_point::State>,
@@ -1633,6 +1649,8 @@ struct PluginSelectionProperties {
     revision: u64,
     fingerprint: u64,
     sections: Vec<ocs_plugin_api::host::PropertySection>,
+    /// Its editable rows (`HostApi::set_editable_selection_properties`).
+    editable: Vec<ocs_plugin_api::host::EditablePropertySection>,
 }
 
 /// The plugin manager and plugin panels: repositories, releases, loaded plugins and the panels' surfaces.
@@ -2961,6 +2979,9 @@ pub(super) struct PendingPluginEmbedPicture {
 /// changes of the rest, then quits.
 #[derive(Debug, Clone, Default)]
 pub(super) struct QuitList {
+    /// Drawings saved during this quit flow (kept visible as "Saved" while
+    /// remaining drawings finish or if a later save fails).
+    pub(super) saved: std::collections::HashSet<u64>,
     /// Drawings the user unticked: Apply drops their changes.
     pub(super) unticked: std::collections::HashSet<u64>,
     /// Apply is running.
@@ -3283,9 +3304,14 @@ impl OpenCADStudio {
                 cutfill_map_dialog: None,
                 change_elevation_dialog: None,
                 change_elevation_job: None,
+                section_volumes_dialog: None,
+                section_volumes_job: None,
+                pointcloud_classify: Default::default(),
+                stockpile_volume: Default::default(),
                 conform_string_dialog: None,
                 extend_grade_dialog: None,
                 extend_grade_worked: None,
+                alignment_report_dialog: None,
                 conform_drainage_dialog: None,
                 mc_export_dialog: None,
                 conform_point_dialog: None,

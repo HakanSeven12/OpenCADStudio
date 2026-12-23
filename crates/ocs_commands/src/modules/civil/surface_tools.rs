@@ -321,7 +321,13 @@ impl SurfaceToolCommand {
 
     fn take(&mut self, text: &str) -> CmdResult {
         let Some(k) = self.picked else { return CmdResult::NeedPoint };
-        let bad = || CmdResult::ReportError(crate::tr!("surface-tools", "bad-value"));
+        // An elevation and a height may be zero or below.
+        let bad = || {
+            CmdResult::ReportError(match self.kind {
+                Kind::AddPoint | Kind::Raise => crate::t!("Requires a number.").into_owned(),
+                _ => crate::tr!("surface-tools", "bad-value"),
+            })
+        };
         match self.kind {
             Kind::AddPoint | Kind::Raise => {
                 let text = text.trim();
@@ -444,11 +450,13 @@ impl CadCommand for SurfaceToolCommand {
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         self.picked?;
-        Some(self.take(text))
+        // The outline is an object, not a value.
+        (self.kind != Kind::BoundedVolume).then(|| self.take(text))
     }
 
     fn on_enter(&mut self) -> CmdResult {
         match self.picked {
+            Some(_) if self.kind == Kind::BoundedVolume => CmdResult::Cancel,
             Some(_) if self.kind == Kind::Extract => self.take(&self.extract_default()),
             Some(_) => self.take(self.kind.default_value()),
             None => CmdResult::Cancel,
@@ -591,6 +599,28 @@ mod tests {
         let report = bounded_volume_report(&doc, [40.0, 40.0], outline).unwrap();
         assert!(report.contains("1800.000") && report.contains("800.000") && report.contains("-1000.000") && report.contains("2000.000"), "{report}");
         assert!(bounded_volume_report(&doc, [500.0, 500.0], outline).is_err());
+    }
+
+    /// Enter or a number at the outline prompt draws nothing.
+    #[test]
+    fn a_bounded_volume_without_an_outline_draws_nothing() {
+        let mut c = command(Kind::BoundedVolume);
+        assert!(matches!(c.on_point(DVec3::new(3.0, 3.0, 0.0)), CmdResult::NeedPoint));
+        assert!(c.needs_entity_pick());
+        assert!(c.on_text_input("5").is_none());
+        assert!(matches!(c.on_enter(), CmdResult::Cancel));
+    }
+
+    /// A surface can be lowered, so a wrong height does not ask for a
+    /// positive one.
+    #[test]
+    fn a_wrong_height_asks_for_a_number() {
+        for (kind, message) in [(Kind::Raise, "Requires a number."), (Kind::AddPoint, "Requires a number."), (Kind::Smooth, "Enter a positive number.")] {
+            let mut c = command(kind);
+            c.on_point(DVec3::new(3.0, 3.0, 0.0));
+            let Some(CmdResult::ReportError(error)) = c.on_text_input("x") else { panic!("an error") };
+            assert_eq!(error, message);
+        }
     }
 
     #[test]

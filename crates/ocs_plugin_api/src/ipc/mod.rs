@@ -745,6 +745,57 @@ mod tests {
     }
 
     #[test]
+    fn joining_undo_group_request_tag_is_eighty_two() {
+        use crate::ipc::protocol::PluginRequest;
+        let request = PluginRequest::BeginUndoGroupJoining {
+            label: "Close gap".into(),
+            tab_id: 2,
+            version: 41,
+        };
+        let bytes = bincode::serialize(&request).unwrap();
+        assert_eq!(bytes[0], 82);
+        match bincode::deserialize::<PluginRequest>(&bytes).unwrap() {
+            PluginRequest::BeginUndoGroupJoining { label, tab_id: 2, version: 41 } => {
+                assert_eq!(label, "Close gap");
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn editable_selection_properties_request_tag_is_eighty_three() {
+        use crate::host::{
+            EditablePropertyRow, EditablePropertySection, PropertyEditor, PropertyValue,
+        };
+        use crate::ipc::protocol::{Handle, PluginRequest};
+        let sent = vec![EditablePropertySection {
+            id: "marks".into(),
+            title: "Elevation marks".into(),
+            targets: vec![Handle::new(0xA9), Handle::new(0xBE)],
+            rows: vec![EditablePropertyRow {
+                id: "height".into(),
+                label: "Text height".into(),
+                value: PropertyValue::Mixed,
+                display: String::new(),
+                editor: PropertyEditor::Number { min: Some(0.0), max: None },
+            }],
+        }];
+        let request = PluginRequest::SetEditableSelectionProperties {
+            tab_id: 3,
+            revision: 7,
+            sections: sent.clone(),
+        };
+        let bytes = bincode::serialize(&request).unwrap();
+        assert_eq!(bytes[0], 83);
+        match bincode::deserialize::<PluginRequest>(&bytes).unwrap() {
+            PluginRequest::SetEditableSelectionProperties { tab_id: 3, revision: 7, sections } => {
+                assert_eq!(sections, sent);
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[test]
     fn selection_properties_request_tag_is_eighty_one() {
         use crate::host::{PropertyRow, PropertySection};
         use crate::ipc::protocol::PluginRequest;

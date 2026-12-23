@@ -393,7 +393,29 @@ impl OpenCADStudio {
         set_current_path: bool,
     ) -> Result<(), crate::io::SaveFailure> {
         let version = self.tabs[i].scene.session.document.version;
-        self.save_tab_synchronously_protected_as(i, path, version, set_current_path, false)
+        self.save_tab_unattended(i, path, version, set_current_path)
+    }
+
+    /// A synchronous save with nobody to ask first: when the DXF it writes
+    /// cannot hold everything, the command line says what is not in it.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::app) fn save_tab_unattended(
+        &mut self,
+        i: usize,
+        path: std::path::PathBuf,
+        version: document::DxfVersion,
+        set_current_path: bool,
+    ) -> Result<(), crate::io::SaveFailure> {
+        let is_dxf = path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("dxf"));
+        let name = path.display().to_string();
+        self.save_tab_synchronously_protected_as(i, path, version, set_current_path, false)?;
+        if is_dxf {
+            let dropped = crate::io::dropped_on_dxf_save(&self.tabs[i].scene.session.document);
+            if !dropped.is_empty() {
+                self.command_line.push_error(&format!("{name} would lose {}", dropped.join(", ")));
+            }
+        }
+        Ok(())
     }
 
     /// Synchronous protected save with an explicit output version. Automation
@@ -760,6 +782,7 @@ impl OpenCADStudio {
                             .as_ref(),
                     );
                 }
+                crate::io::xref::XrefStatus::Deferred => {},
                 crate::io::xref::XrefStatus::Unloaded => {
                     self.command_line.push_info(
                         crate::tf!("XREF  Unloaded (skipped): \"{}\"", info.name).as_ref(),
@@ -878,9 +901,6 @@ impl OpenCADStudio {
                     crate::tf!("IFCCAD entity {id} retained without geometry: {reason}").as_ref(),
                 );
             }
-            self.command_line.push_info(
-                crate::t!("Autosave is disabled for this drawing because it contains retained IFCCAD entities. Save as IFCCAD to keep them.").as_ref(),
-            );
         }
         // A walk belongs to the drawing it was opened on. Loading a document
         // into this tab ends any walk it still held, so the new drawing can

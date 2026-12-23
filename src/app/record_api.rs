@@ -1713,7 +1713,7 @@ impl OpenCADStudio {
             "api":"ocs-cad-automation",
             "version":1,
             "concurrency":{"document_id":true,"revision":true,"request_id":true},
-            "transactions":{"undo":true,"redo":true,"atomic_property_updates":true,"batch":true},
+            "transactions":{"undo":true,"redo":true,"atomic_property_updates":true,"batch":true,"atomic_batches":true,"held_transactions":true,"checkpoints":true},
             "geometry":{"query":true,"kernel_measurements":true,"spatial_filters":true,"interactive_commands":true},
             "operations":{
                 "batch":true,

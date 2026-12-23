@@ -112,8 +112,8 @@ impl CadCommand for DimCenterCommand {
                 let lines = Self::build_cross(center, radius, x, y);
                 CmdResult::Edit(DocumentEdit::ReplaceMany(vec![], lines))
             }
-            // Picked something that is not a circle or arc — keep prompting.
-            None => CmdResult::NeedPoint,
+            // Picked something that is not a circle or arc: say so, ask again.
+            None => CmdResult::ReportError(t!("Select an arc or a circle.").into_owned()),
         }
     }
 

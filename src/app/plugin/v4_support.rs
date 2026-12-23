@@ -329,6 +329,22 @@ pub fn publish_surface_event_to_plugin(
     });
 }
 
+/// Deliver an edit of a plugin's Properties row
+/// (`HostNotification::SelectionPropertyEdited`, API v88) to the plugin
+/// that gave the row, and to no other. Best effort like every notification;
+/// the runner's gate keeps it from a runner older than v88.
+pub fn publish_selection_property_edit(plugin_id: &str, notification: HostNotification) {
+    #[cfg(test)]
+    record_test_dispatch(&notification);
+    crate::plugin::external::with_manager(|mgr| {
+        if let Some((process, api_version, alive)) = mgr.grip_endpoint(plugin_id) {
+            if alive && api_version >= 88 {
+                let _ = process.notify_plugin(None, notification);
+            }
+        }
+    });
+}
+
 /// Deliver a quad cursor menu pick to the OWNING plugin only (API v15).
 ///
 /// The quad is not an active command: the pick path resolves the item's
@@ -634,6 +650,17 @@ fn record_test_dispatch(notification: &HostNotification) {
         }
         // API v65: one entry per tab that came in front.
         HostNotification::TabActivated { tab_id } => format!("TabActivated({tab_id})"),
+        HostNotification::SelectionPropertyEdited {
+            tab_id,
+            section_id,
+            row_id,
+            targets,
+            value,
+            ..
+        } => format!(
+            "SelectionPropertyEdited({tab_id}, {section_id}, {row_id}, {} targets, {value:?})",
+            targets.len()
+        ),
         _ => "Other".to_string(),
     };
     TEST_DISPATCH_LOG.with(|log| log.borrow_mut().push(kind));

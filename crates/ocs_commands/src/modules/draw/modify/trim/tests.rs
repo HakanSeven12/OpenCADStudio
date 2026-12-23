@@ -479,7 +479,7 @@ fn trim_click_erases_standalone_circular_hatch_not_plain_rectangle() {
     assert!(
         matches!(
             cmd.on_entity_pick(Handle::new(91), DVec3::new(1.0, 1.0, 0.0)),
-            CmdResult::NeedPoint
+            CmdResult::ReportError(_)
         ),
         "ordinary polygon hatch without cutting boundary must survive"
     );
@@ -812,6 +812,140 @@ fn trim_can_select_a_polyline2d_as_cutting_edge() {
 }
 
 #[test]
+fn survey_trim_and_extend_mark_the_exact_interval() {
+    let (x, y) = (6_517_637.1566, 6_568_363.3497);
+    let at = |dx: f64| DVec3::new(x + dx, y, 0.0);
+    let edge = |dx: f64, id| xline_at(x + dx, y - 0.5, x + dx, y + 0.5, id);
+    let h = Handle::new(1);
+    let mut cmd = TrimCommand::with_cutting_edges(
+        vec![xline_at(x - 1.0, y, x + 1.0, y, 1), edge(-0.1, 2), edge(0.1, 3)],
+        vec![Handle::new(2), Handle::new(3)],
+    );
+    let wires = cmd.on_hover_entity(h, at(0.0));
+    assert_eq!(wires.len(), 1);
+    assert!(wires[0].is_halo());
+    assert!(wires[0].point_world(0, 2.0).distance(at(-0.1)) < 1e-6);
+    assert!(wires[0].point_world(1, 2.0).distance(at(0.1)) < 1e-6);
+
+    let mut extend = ExtendCommand::with_boundary_edges(
+        vec![xline_at(x - 1.0, y, x, y, 1), edge(0.2, 2)],
+        vec![Handle::new(2)],
+    );
+    let wires = extend.on_hover_entity(h, at(0.0));
+    let tail = wires.iter().find(|w| w.name == "extend_tail").unwrap();
+    assert!(tail.point_world(0, 2.0).distance(at(0.0)) < 1e-6);
+    assert!(tail.point_world(1, 2.0).distance(at(0.2)) < 1e-6);
+}
+
+#[test]
+fn survey_spline_extension_keeps_the_curve_on_both_sides() {
+    let (x, y) = (6_517_637.1566, 6_568_363.3497);
+    let mut spline = SplineEnt::new();
+    spline.common.handle = Handle::new(1);
+    spline.degree = 3;
+    spline.knots = vec![2., 2., 2., 2., 3., 5., 5., 5., 5.];
+    spline.control_points = [(-1., 0.), (-0.5, 0.), (0., 1.), (0.5, 0.), (1., 0.)]
+        .map(|(dx, dy)| Vector3::new(x + dx, y + dy, 3.25))
+        .to_vec();
+    spline.weights = vec![1.0, 0.75, 1.5, 0.75, 1.0];
+    spline.flags.rational = true;
+    let original = spline_to_nurbs(&spline).unwrap();
+    for side in [-1.0, 1.0] {
+        let limit = x + side * 1.2;
+        let edge = xline_at(limit, y - 0.5, limit, y + 0.5, 2);
+        let pick = if side < 0.0 { 0.0 } else { 1.0 };
+        let result = extend_spline(&spline, pick, &build_geos(&[edge])).unwrap();
+        let EntityType::Spline(ref ext) = result else { panic!("expected a spline") };
+        let after = spline_to_nurbs(ext).unwrap();
+        for i in 0..=80 {
+            let t = 2.0 + 3.0 * i as f64 / 80.0;
+            let [a, b] = original.point_at_knot(t);
+            let [c, d] = after.point_at_knot(t);
+            assert!((a - c).hypot(b - d) < 1e-7, "original span changed at {t}");
+        }
+        let [a, b] = after.point_at(pick);
+        assert!((a - limit).hypot(b - y) < 1e-7);
+        assert_eq!(ext.control_points.len(), ext.weights.len());
+        assert!(ext.control_points.iter().all(|p| p.z == 3.25));
+    }
+}
+
+#[test]
+fn survey_xline_trim_has_no_spurious_gap_at_the_virtual_extent() {
+    let (x, y) = (6_517_637.1566, 6_568_363.3497);
+    let line = XLineEnt::new(Vector3::new(x, y, 0.0), Vector3::new(1.0, -0.405, 0.0));
+    for pick in [-0.5, 0.0, 0.5] {
+        let pieces = trim_xline(&line, &[-0.2, 0.2], pick);
+        let wires = trim_result_preview(&EntityType::XLine(line.clone()), &pieces);
+        assert_eq!(wires.len(), 1);
+        let cut = |t: f64| {
+            DVec3::new(x + t * line.direction.x, y + t * line.direction.y, 0.0)
+        };
+        if pick >= 0.0 {
+            let from = if pick > 0.0 { 0.2 } else { -0.2 };
+            assert!(wires[0].point_world(0, 2.0).distance(cut(from)) < 1e-6);
+        }
+        if pick <= 0.0 {
+            let to = if pick < 0.0 { -0.2 } else { 0.2 };
+            let last = wires[0].points.len() - 1;
+            assert!(wires[0].point_world(last, 2.0).distance(cut(to)) < 1e-6);
+        }
+    }
+}
+
+#[test]
+fn survey_fence_box_and_implied_guide_preserve_short_distances() {
+    let (x, y) = (6_517_637.1566, 6_568_363.3497);
+    let corner = [x, y];
+    let cursor = [x + 0.2, y + 0.1];
+    let mut fence = FencePick::fence();
+    fence.push(corner);
+    let path = fence.preview(cursor, "test");
+    let rect = crossing_box_preview(corner, cursor, "test");
+    for (wire, i) in [(path, 1), (rect, 2)] {
+        let p = DVec3::new(cursor[0], cursor[1], 0.0);
+        assert!(wire.point_world(i, 2.0).distance(p) < 1e-6);
+    }
+    let boundary = xline_at(x, y + 0.2, x, y + 0.5, 2);
+    let guides = implied_cut_guides(&[boundary], Handle::new(1), &[corner]);
+    assert_eq!(guides.len(), 1);
+    let from = DVec3::new(x, y + 0.2, 0.0);
+    let to = DVec3::new(x, y, 0.0);
+    assert!(guides[0].point_world(0, 2.0).distance(from) < 1e-6);
+    assert!(guides[0].point_world(1, 2.0).distance(to) < 1e-6);
+}
+
+#[test]
+fn survey_circle_trim_marks_both_sides_of_the_seam() {
+    let centre = DVec3::new(6_517_637.1566, 6_568_363.3497, 0.0);
+    let mut circle = CircleEnt::new();
+    circle.common.handle = Handle::new(1);
+    circle.center = Vector3::new(centre.x, centre.y, 0.0);
+    circle.radius = 0.4;
+    let edge = xline_at(centre.x, centre.y - 0.8, centre.x, centre.y + 0.8, 2);
+    let mut cmd = TrimCommand::with_cutting_edges(
+        vec![EntityType::Circle(circle), edge],
+        vec![Handle::new(2)],
+    );
+    for side in [-1.0, 1.0] {
+        let wires = cmd.on_hover_entity(Handle::new(1), centre + DVec3::X * (side * 0.4));
+        assert!(!wires.is_empty());
+        let mut ends = [false; 2];
+        for wire in wires {
+            assert!(wire.is_halo());
+            for i in 0..wire.points.len() {
+                let p = wire.point_world(i, 2.0) - centre;
+                assert!((p.length() - 0.4).abs() < 1e-6 && side * p.x > -1e-6, "{p}");
+                if p.x.abs() < 1e-6 {
+                    ends[usize::from(p.y > 0.0)] = true;
+                }
+            }
+        }
+        assert_eq!(ends, [true; 2]);
+    }
+}
+
+#[test]
 fn trim_line_removed_preview_marks_only_the_deleted_end_or_gap_in_gray() {
     let line = match xline_at(0.0, 0.0, 10.0, 0.0, 1) {
         EntityType::Line(line) => line,
@@ -843,7 +977,7 @@ fn quick_trim_without_intersection_previews_and_erases_line() {
     standard.mode = TrimMode::Pick;
     assert!(matches!(
         standard.on_entity_pick(Handle::new(1), glam::DVec3::new(5.0, 0.0, 0.0)),
-        CmdResult::NeedPoint
+        CmdResult::ReportError(_)
     ));
 
     let mut command = TrimCommand::new(all);
@@ -912,7 +1046,7 @@ fn virtual_block_reference_is_not_a_trim_hover_or_pick_target() {
     assert!(command.hover_cut_cache.is_empty());
     assert!(matches!(
         command.on_entity_pick(virtual_handle, point),
-        CmdResult::NeedPoint
+        CmdResult::ReportError(_)
     ));
     // The block is still a valid cutting boundary for a real LINE.
     assert_eq!(
@@ -3002,10 +3136,10 @@ fn fence_keeps_the_self_crossing_cut_of_a_polyline() {
 /// third, reaching the cuts.
 #[test]
 fn trim_preview_marks_only_the_removed_part() {
-    let arc = |from: f32, to: f32, n: usize| -> Vec<[f32; 3]> {
+    let arc = |from: f64, to: f64, n: usize| -> Vec<[f64; 3]> {
         (0..=n)
             .map(|i| {
-                let a = from + (to - from) * i as f32 / n as f32;
+                let a = from + (to - from) * i as f64 / n as f64;
                 [10.0 * a.cos(), 10.0 * a.sin(), 0.0]
             })
             .collect()
@@ -3016,7 +3150,7 @@ fn trim_preview_marks_only_the_removed_part() {
     let runs = uncovered_runs(&whole, &[&first, &last]);
     assert_eq!(runs.len(), 1);
     let run = &runs[0];
-    let angle = |p: [f32; 3]| p[1].atan2(p[0]);
+    let angle = |p: [f64; 3]| p[1].atan2(p[0]);
     assert!((angle(run[0]) - 1.0).abs() < 0.06, "{}", angle(run[0]));
     assert!((angle(*run.last().unwrap()) - 2.0).abs() < 0.06);
     // Everything covered: nothing to mark; no cover: all of it.
@@ -3040,14 +3174,28 @@ fn trim_preview_marks_only_the_removed_part() {
     assert!((runs[0].last().unwrap()[0] - 6.0).abs() < 0.1, "{:?}", runs[0]);
 
     let wires = vec![
-        WireModel::solid("trim_rm".into(), whole.clone(), TRIM_REMOVE_GRAY, false),
-        WireModel::solid("trim_keep_0".into(), first, WireModel::CYAN, false),
-        WireModel::solid("trim_keep_1".into(), last, WireModel::CYAN, false),
+        WireModel::solid_f64("trim_rm".into(), whole.clone(), TRIM_REMOVE_GRAY, false),
+        WireModel::solid_f64("trim_keep_0".into(), first, WireModel::CYAN, false),
+        WireModel::solid_f64("trim_keep_1".into(), last, WireModel::CYAN, false),
     ];
     let marked = trim_removed_only(wires);
     assert_eq!(marked.len(), 1);
     assert_eq!(&*marked[0].name, "halo:trim_rm_0");
     assert_eq!(marked[0].color, WireModel::remove());
+}
+
+/// Where a polyline crosses itself one point has two places on it: the mark
+/// covers the removed loop or tail, not the piece that stays.
+#[test]
+fn trim_preview_marks_the_right_part_of_a_self_crossing() {
+    let path = [[0.0, 0.0, 0.0], [10.0, 10.0, 0.0], [10.0, 0.0, 0.0], [0.0, 10.0, 0.0]];
+    let cross = [5.0, 5.0, 0.0];
+    // The tail goes: everything up to the second pass of the crossing stays.
+    let runs = uncovered_runs(&path, &[&[path[0], path[1], path[2], cross]]);
+    assert_eq!(runs, vec![vec![cross, path[3]]]);
+    // The piece from the corner to the crossing goes.
+    let runs = uncovered_runs(&path, &[&path[..3], &[cross, path[3]]]);
+    assert_eq!(runs, vec![vec![path[2], cross]]);
 }
 
 /// #5359: the mark ends at the cuts, not at the last sample before them,
@@ -3066,17 +3214,17 @@ fn trim_preview_mark_ends_at_the_cuts() {
     assert!((last[0] - 10.0).abs() < 1e-4 && (last[1] - 6.0).abs() < 0.05, "{last:?}");
 
     // An arc cut at 1 and 2 radians, its kept pieces sampled apart.
-    let arc = |from: f32, to: f32, n: usize| -> Vec<[f32; 3]> {
+    let arc = |from: f64, to: f64, n: usize| -> Vec<[f64; 3]> {
         (0..=n)
             .map(|i| {
-                let a = from + (to - from) * i as f32 / n as f32;
+                let a = from + (to - from) * i as f64 / n as f64;
                 [10.0 * a.cos(), 10.0 * a.sin(), 0.0]
             })
             .collect()
     };
     let runs = uncovered_runs(&arc(0.0, 3.0, 60), &[&arc(0.0, 1.0, 17), &arc(2.0, 3.0, 23)]);
     assert_eq!(runs.len(), 1);
-    let angle = |p: [f32; 3]| p[1].atan2(p[0]);
+    let angle = |p: [f64; 3]| p[1].atan2(p[0]);
     assert!((angle(runs[0][0]) - 1.0).abs() < 0.01, "{}", angle(runs[0][0]));
     let end = angle(*runs[0].last().unwrap());
     assert!((end - 2.0).abs() < 0.01, "{end}");

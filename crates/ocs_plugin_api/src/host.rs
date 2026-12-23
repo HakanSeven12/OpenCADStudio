@@ -1021,6 +1021,25 @@ pub enum HostNotification {
     /// per endpoint to plugins that declare v65 (`notification_api_version`
     /// gate). Discriminant 18.
     TabActivated { tab_id: u64 },
+    /// v88: the user changed a row the plugin gave with
+    /// [`HostApi::set_editable_selection_properties`] and committed it
+    /// (Enter, leaving the field, or a pick in a choice list). Sent to that
+    /// plugin only, once per commit, for the changed row only: `section_id`
+    /// and `row_id` are the ids it gave, `targets` the section's objects
+    /// and `revision` the selection the rows were given for. The host has
+    /// checked the value against the row's editor, that the selection is
+    /// still that one and that no target is on a locked layer; the plugin
+    /// checks its own data again, applies the change as one undo step
+    /// (`update_entities_transaction`) or refuses with `push_error`, and
+    /// gives the rows again. Discriminant 19.
+    SelectionPropertyEdited {
+        tab_id: u64,
+        revision: u64,
+        section_id: String,
+        row_id: String,
+        targets: Vec<Handle>,
+        value: PropertyValue,
+    },
     /// Fallback for notification variants added in future minor revisions.
     /// Carries the raw bincode payload so an older peer can ignore it without
     /// failing deserialization.
@@ -1064,7 +1083,8 @@ impl HostNotification {
             | Self::SelectionChangedDigest { tab_id, .. }
             | Self::DocumentChangedDelta { tab_id, .. }
             | Self::EntityActivated { tab_id, .. }
-            | Self::TabActivated { tab_id, .. } => Some(*tab_id),
+            | Self::TabActivated { tab_id, .. }
+            | Self::SelectionPropertyEdited { tab_id, .. } => Some(*tab_id),
             _ => None,
         }
     }
@@ -1212,6 +1232,21 @@ impl Serialize for HostNotification {
                 bincode::serialize_into(&mut bytes, tab_id).map_err(serde::ser::Error::custom)?;
                 bincode::serialize_into(&mut bytes, handle).map_err(serde::ser::Error::custom)?;
                 bincode::serialize_into(&mut bytes, kind).map_err(serde::ser::Error::custom)?;
+            }
+            HostNotification::SelectionPropertyEdited {
+                tab_id,
+                revision,
+                section_id,
+                row_id,
+                targets,
+                value,
+            } => {
+                bytes.push(19);
+                bincode::serialize_into(
+                    &mut bytes,
+                    &(tab_id, revision, section_id, row_id, targets, value),
+                )
+                .map_err(serde::ser::Error::custom)?;
             }
         }
         bytes.serialize(serializer)
@@ -1361,6 +1396,18 @@ impl<'de> Deserialize<'de> for HostNotification {
                 .map_err(serde::de::Error::custom),
             18 => bincode::deserialize(rest)
                 .map(|tab_id| HostNotification::TabActivated { tab_id })
+                .map_err(serde::de::Error::custom),
+            19 => bincode::deserialize(rest)
+                .map(|(tab_id, revision, section_id, row_id, targets, value)| {
+                    HostNotification::SelectionPropertyEdited {
+                        tab_id,
+                        revision,
+                        section_id,
+                        row_id,
+                        targets,
+                        value,
+                    }
+                })
                 .map_err(serde::de::Error::custom),
             _ => Ok(HostNotification::Unknown(bytes)),
         }
@@ -2471,6 +2518,32 @@ pub trait HostApi {
     /// plugin here; the default opens the group unbound.
     fn begin_undo_group_for_plugin(&mut self, _plugin_id: &str, label: &str) {
         self.begin_undo_group(label);
+    }
+
+    /// [`HostApi::begin_undo_group`] for a follow-up to a change the plugin
+    /// was told of (API v87): `tab_id` and `version` are those of the
+    /// [`HostNotification::DocumentChangedDelta`] the handler answers. When
+    /// [`HostApi::end_undo_group`] closes the group and that change is still
+    /// the newest step of the drawing, the group joins it: one undo takes
+    /// back both, one redo repeats both. With anything in between (another
+    /// command, another group, an undo), an unknown or old `version`, or a
+    /// group that changed nothing, the group is a step of its own, as with
+    /// `begin_undo_group`, which is the default.
+    fn begin_undo_group_joining(&mut self, label: &str, _tab_id: u64, _version: u64) {
+        self.begin_undo_group(label);
+    }
+
+    /// [`HostApi::begin_undo_group_joining`] bound to the plugin `plugin_id`,
+    /// as [`HostApi::begin_undo_group_for_plugin`] binds a plain group.
+    fn begin_undo_group_joining_for_plugin(
+        &mut self,
+        plugin_id: &str,
+        label: &str,
+        tab_id: u64,
+        version: u64,
+    ) {
+        let _ = (tab_id, version);
+        self.begin_undo_group_for_plugin(plugin_id, label);
     }
 
     /// Close the undo group `plugin_id` still holds open on this session's
@@ -3671,6 +3744,38 @@ pub trait HostApi {
     ) -> bool {
         self.set_selection_properties(tab_id, revision, sections)
     }
+
+    /// Show `sections` of editable rows in the Properties palette for the
+    /// selection of the drawing `tab_id` (API v88), next to the read-only
+    /// rows of [`Self::set_selection_properties`], which stay as they are.
+    /// Each section names its `targets`, all of them selected objects; the
+    /// palette shows how many of the selection they are. A committed edit
+    /// comes back as [`HostNotification::SelectionPropertyEdited`]. Calling
+    /// again replaces the plugin's editable rows; no sections removes them.
+    /// `false` when refused: for an older `revision`, nothing selected, a
+    /// target that is not selected, an empty or repeated id, more than
+    /// [`MAX_SELECTION_PROPERTY_ROWS`] rows or a text over
+    /// [`MAX_SELECTION_PROPERTY_TEXT`] bytes.
+    fn set_editable_selection_properties(
+        &mut self,
+        _tab_id: u64,
+        _revision: u64,
+        _sections: Vec<EditablePropertySection>,
+    ) -> bool {
+        false
+    }
+
+    /// [`Self::set_editable_selection_properties`] for the transport's
+    /// authenticated `plugin_id`.
+    fn set_editable_selection_properties_for_plugin(
+        &mut self,
+        _plugin_id: &str,
+        tab_id: u64,
+        revision: u64,
+        sections: Vec<EditablePropertySection>,
+    ) -> bool {
+        self.set_editable_selection_properties(tab_id, revision, sections)
+    }
 }
 
 /// The most rows one plugin may show for a selection
@@ -3693,6 +3798,55 @@ pub struct PropertySection {
 pub struct PropertyRow {
     pub label: String,
     pub value: String,
+}
+
+/// A titled group of editable rows a plugin shows in the Properties palette
+/// for some of the selected objects
+/// ([`HostApi::set_editable_selection_properties`], API v88).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EditablePropertySection {
+    /// The plugin's id for the section, sent back with an edit.
+    pub id: String,
+    pub title: String,
+    /// The selected objects the section's rows stand for.
+    pub targets: Vec<Handle>,
+    pub rows: Vec<EditablePropertyRow>,
+}
+
+/// One row of an [`EditablePropertySection`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EditablePropertyRow {
+    /// The plugin's id for the row, sent back with an edit; the label can
+    /// change with the language, the id does not.
+    pub id: String,
+    pub label: String,
+    /// The value the targets share, or [`PropertyValue::Mixed`].
+    pub value: PropertyValue,
+    /// What the row shows for the value (`+6,425`, `5 mm`); empty shows the
+    /// value itself.
+    pub display: String,
+    pub editor: PropertyEditor,
+}
+
+/// The value of an [`EditablePropertyRow`], and of an edit of it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum PropertyValue {
+    /// The targets do not share one value: the row shows *VARIES* and
+    /// changes nothing until a value is typed or picked.
+    Mixed,
+    Text(String),
+    Number(f64),
+}
+
+/// How an [`EditablePropertyRow`] is edited.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum PropertyEditor {
+    ReadOnly,
+    Text,
+    /// A number, refused outside `min..=max` where given.
+    Number { min: Option<f64>, max: Option<f64> },
+    /// One of these texts, from a list.
+    Choice(Vec<String>),
 }
 
 /// The answer of a host without surface support: `InvalidSurface` for an
@@ -4740,6 +4894,26 @@ mod notification_tab_tests {
         assert_eq!(bytes[8], 18);
         let back: HostNotification = bincode::deserialize(&bytes).expect("deserialize");
         assert!(matches!(back, HostNotification::TabActivated { tab_id: 5 }));
+    }
+
+    /// The edit of a plugin's Properties row is pinned at tag 19 and
+    /// round-trips with every field.
+    #[test]
+    fn the_selection_property_edit_notification_is_tag_nineteen() {
+        use super::{Handle, PropertyValue};
+        let notification = HostNotification::SelectionPropertyEdited {
+            tab_id: 7,
+            revision: 42,
+            section_id: "marks".to_owned(),
+            row_id: "height".to_owned(),
+            targets: vec![Handle::new(0xA9), Handle::new(0xD3)],
+            value: PropertyValue::Number(3.5),
+        };
+        let bytes = bincode::serialize(&notification).expect("serialize");
+        assert_eq!(bytes[8], 19);
+        let back: HostNotification = bincode::deserialize(&bytes).expect("deserialize");
+        assert_eq!(back, notification);
+        assert_eq!(back.tab(), Some(7));
     }
 
     #[test]

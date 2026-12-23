@@ -47,22 +47,8 @@ impl OpenCADStudio {
         // document) — so Save-As round-trips the format instead of silently
         // re-targeting it. A new/unsaved drawing has no source format, so it
         // uses the application-wide default chosen in Options (#529).
-        let converter = self.tabs[tab_idx]
-            .current_path
-            .as_ref()
-            .and_then(|path| path.extension())
-            .and_then(|ext| ocs_save::external_format(&ext.to_string_lossy()));
-        self.save_dialog.save_dialog_format = if let Some(converter) = converter {
-            ocs_save::external_format_label(converter).to_string()
-        } else if let Some(path) = &self.tabs[tab_idx].current_path {
-            let document = &self.tabs[tab_idx].scene.session.document;
-            let is_dxf = crate::io::source_is_dxf(Some(path), document);
-            let version = if is_dxf {
-                document.version
-            } else {
-                document.dwg_source_version.unwrap_or(document.version)
-            };
-            crate::io::format_for_version(version, is_dxf)
+        self.save_dialog.save_dialog_format = if self.tabs[tab_idx].current_path.is_some() {
+            self.source_save_format(tab_idx)
         } else {
             self.new_drawing_format().0.to_string()
         };
@@ -100,15 +86,12 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn open_unsaved_dialog_window(&mut self) -> Task<Message> {
-        // The list comes back while Apply runs only when a save stopped
-        // (failed, or its Save As was cancelled): stop Apply, mark that line.
+        // The list comes back while Apply runs when Save As is cancelled:
+        // pause Apply without marking the drawing as failed (real save errors
+        // mark `failed` in `restore_failed_save_continuation`).
         if self.pending.quit_list.applying {
             self.pending.quit_list.applying = false;
-            if let Some(id) = self.pending.quit_list.current.take() {
-                if self.tabs.iter().any(|tab| tab.id == id && tab.dirty) {
-                    self.pending.quit_list.failed.insert(id);
-                }
-            }
+            self.pending.quit_list.current = None;
         }
         self.active_modal = Some(crate::app::ModalKind::Unsaved);
         // Native prompts open in their own window after measurement. A main
@@ -1047,6 +1030,12 @@ impl OpenCADStudio {
                 .push_info(crate::t!("Select a reference first.").as_ref());
             return;
         }
+        if matches!(op, XrefPaletteOp::Unload | XrefPaletteOp::Reload)
+            && picked.iter().all(|(_, _, _, nested)| *nested)
+        {
+            self.toggle_nested_drawings(i, &picked, matches!(op, XrefPaletteOp::Unload));
+            return;
+        }
         let needs_host = matches!(
             op,
             XrefPaletteOp::Reload
@@ -1322,6 +1311,67 @@ impl OpenCADStudio {
         self.refresh_xref_manager();
     }
 
+    /// One root per operation keeps session changes atomic. A nested key
+    /// hashes the entire chain, so a sibling drawing keeps its own copy.
+    fn toggle_nested_drawings(
+        &mut self,
+        i: usize,
+        picked: &[(u64, String, crate::io::xref_model::RefKind, bool)],
+        hide: bool,
+    ) {
+        use crate::io::xref_model::{RefKind, RefStatus, UnloadKey};
+        let Some(path) = self.tabs[i].current_path.clone() else {
+            self.command_line.push_error(crate::t!("XREF  Save the drawing first to resolve relative XREF paths.").as_ref());
+            return;
+        };
+        let Some(base) = path.parent() else { return };
+        let entries = &self.xref_ui.xref_manager.entries;
+        let mut root = None;
+        let mut next = self.tabs[i].xref_unloaded.clone();
+        for (key, name, kind, _) in picked {
+            let Some(entry) = entries.iter().find(|e| e.key == *key && e.parent_key.is_some()) else {
+                return;
+            };
+            let state = UnloadKey::Nested(*key);
+            if *kind != RefKind::DwgXref
+                || (hide && !matches!(entry.status, RefStatus::Loaded | RefStatus::Stale))
+                || (!hide && !next.is_unloaded_key(state))
+            {
+                self.command_line.push_error(crate::tf!("Cannot change nested reference '{}' in this session.", name).as_ref());
+                return;
+            }
+            let mut parent = entry;
+            for _ in 0..entries.len() {
+                let Some(id) = parent.parent_key else { break };
+                let Some(found) = entries.iter().find(|e| e.key == id) else { return };
+                parent = found;
+            }
+            if parent.parent_key.is_some() || root.is_some_and(|r| r != parent.key) {
+                self.command_line.push_error(crate::t!("Select nested drawings under one parent.").as_ref());
+                return;
+            }
+            root = Some(parent.key);
+            if hide { next.add_key(state); } else { next.remove_key(&state); }
+        }
+        let Some(root) = root else { return };
+        let dirty = self.tabs[i].dirty;
+        self.push_undo_snapshot(i, if hide { "XREF-UNLOAD" } else { "XREF-RELOAD" });
+        match crate::io::xref::refresh_nested_dwg(&mut self.tabs[i].scene.session.document, base, root, &next) {
+            Ok(()) => {
+                self.tabs[i].xref_unloaded = next;
+                self.tabs[i].scene.bump_geometry();
+                self.tabs[i].scene.reseed_underlays();
+                self.post_ref_op(i);
+                self.tabs[i].dirty = dirty;
+            }
+            Err(error) => {
+                self.discard_last_undo_entry(i);
+                self.command_line.push_error(&error);
+            }
+        }
+        self.refresh_xref_manager();
+    }
+
     pub(crate) fn xref_reload_selection(&self) -> Vec<(u64, String, crate::io::xref_model::RefKind, bool)> {
         let picked: Vec<(u64, String, crate::io::xref_model::RefKind, bool)> = {
             let mut idx: Vec<usize> = self.xref_ui.xref_manager.selected.iter().copied().collect();
@@ -1441,7 +1491,10 @@ impl OpenCADStudio {
         for info in &infos {
             self.report_xref_status(info);
         }
-        if reloaded {self.post_ref_op(i);}
+        if reloaded {
+            self.tabs[i].xref_unloaded.0.retain(|key| matches!(key, crate::io::xref_model::UnloadKey::Direct(_)));
+            self.post_ref_op(i);
+        }
         self.refresh_xref_manager();
     }
 }

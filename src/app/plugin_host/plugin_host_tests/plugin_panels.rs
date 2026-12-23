@@ -507,6 +507,114 @@ fn a_plugin_shows_rows_in_properties_for_the_selection_it_was_told_about() {
     assert!(!give(&mut app, "acme", none, rows("0.42")), "nothing is selected");
 }
 
+/// A plugin's editable rows show for the objects they stand for; an edit is
+/// checked against the row and the selection and goes to that plugin as one
+/// event for the changed row only (API v88, #5646).
+#[test]
+fn a_plugin_edits_its_rows_in_properties_for_part_of_the_selection() {
+    use crate::app::Message;
+    use crate::scene::model::object::PropValue;
+    use crate::ui::properties::PropMsg;
+    use ocs_plugin_api::host::{
+        EditablePropertyRow, EditablePropertySection, PropertyEditor, PropertyValue,
+    };
+
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let tab_id = app.tabs[0].id;
+    let mut line = || {
+        let line = document::entities::Line::from_points(
+            document::types::Vector3::new(0.0, 0.0, 0.0),
+            document::types::Vector3::new(1.0, 0.0, 0.0),
+        );
+        app.tabs[0].scene.add_entity(EntityType::Line(line))
+    };
+    let (a, b, c) = (line(), line(), line());
+    app.tabs[0].scene.replace_selection_exact(&[a, b, c]);
+    app.refresh_properties();
+    app.notify_plugins_selection_changed();
+    let revision = app.selection_revision(tab_id);
+    let section = |targets: Vec<Handle>| EditablePropertySection {
+        id: "marks".into(),
+        title: "Elevation marks".into(),
+        targets,
+        rows: vec![
+            EditablePropertyRow {
+                id: "height".into(),
+                label: "Text height".into(),
+                value: PropertyValue::Mixed,
+                display: String::new(),
+                editor: PropertyEditor::Number { min: Some(0.0), max: None },
+            },
+            EditablePropertyRow {
+                id: "position".into(),
+                label: "Label position".into(),
+                value: PropertyValue::Text("Above".into()),
+                display: String::new(),
+                editor: PropertyEditor::Choice(vec!["Above".into(), "Below".into()]),
+            },
+        ],
+    };
+    let give = |app: &mut OpenCADStudio, sections| {
+        HostSession::new(app, 0)
+            .set_editable_selection_properties_for_plugin("acme", tab_id, revision, sections)
+    };
+    let stray = Handle::new(0xFFFF);
+    assert!(!give(&mut app, vec![section(vec![a, stray])]), "a target that is not selected");
+    let mut twice = section(vec![a]);
+    twice.rows[1].id = "height".into();
+    assert!(!give(&mut app, vec![twice]), "a repeated row id");
+    assert!(give(&mut app, vec![section(vec![a, b])]));
+
+    let shown = app.tabs[0]
+        .properties
+        .sections
+        .iter()
+        .find(|section| section.title == "Elevation marks (2/3)")
+        .expect("the section, with how many of the selection it stands for")
+        .props
+        .clone();
+    let key = match &shown[0].value {
+        PropValue::PluginEdit { key, mixed: true, options, .. } if options.is_empty() => key.clone(),
+        other => panic!("a mixed number row: {other:?}"),
+    };
+    assert!(matches!(&shown[1].value, PropValue::PluginEdit { options, mixed: false, .. } if options.len() == 2));
+
+    // Only the edits: the message boundary announces other things as well.
+    let edits = || {
+        let log = crate::plugin::v4_support::take_test_dispatch_log();
+        log.into_iter().filter(|entry| entry.starts_with("SelectionPropertyEdited")).collect::<Vec<_>>()
+    };
+    edits();
+    let commit = |app: &mut OpenCADStudio, value: &str| {
+        let _ = app.update(Message::Prop(PropMsg::PluginEditInput { key: key.clone(), value: value.into() }));
+        let _ = app.update(Message::Prop(PropMsg::PluginEditCommit(key.clone())));
+        edits()
+    };
+    assert!(commit(&mut app, "abc").is_empty(), "not a number");
+    assert!(commit(&mut app, "-1").is_empty(), "below the minimum");
+    let _ = app.update(Message::Prop(PropMsg::PluginEditCommit(key.clone())));
+    assert!(edits().is_empty(), "nothing typed, nothing sent");
+    assert_eq!(
+        commit(&mut app, " 3.5 "),
+        [format!("SelectionPropertyEdited({tab_id}, marks, height, 2 targets, Number(3.5))")]
+    );
+    let position = match &shown[1].value {
+        PropValue::PluginEdit { key, .. } => key.clone(),
+        _ => unreachable!(),
+    };
+    let _ = app.update(Message::Prop(PropMsg::PluginEditPick { key: position.clone(), value: "Above".into() }));
+    assert!(edits().is_empty(), "the value it already has");
+    let _ = app.update(Message::Prop(PropMsg::PluginEditPick { key: position, value: "Below".into() }));
+    assert_eq!(edits().len(), 1);
+
+    app.tabs[0].scene.replace_selection_exact(&[a]);
+    app.refresh_properties();
+    app.notify_plugins_selection_changed();
+    assert!(commit(&mut app, "4").is_empty(), "rows of another selection send nothing");
+    assert!(!app.tabs[0].properties.sections.iter().any(|section| section.title.starts_with("Elevation marks")));
+}
+
 #[test]
 fn api17_update_panel_for_plugin_allows_owned_modal_dialog() {
     use ocs_plugin_api::dialog::{DialogControl, DialogDef, DialogValue};
@@ -637,4 +745,51 @@ fn a_dialog_shown_after_a_prompt_opens() {
     assert!(!app.dialog_open(crate::app::ModalKind::PluginDialog));
     assert!(app.tabs[0].active_cmd.is_some());
     assert_eq!(asked(&app, "Base point"), 1);
+}
+
+/// Enter in a text field of a plugin's panel stays in the field. The program
+/// gives a key no widget takes to the command line, where Enter repeats the
+/// last command.
+#[test]
+fn enter_in_a_text_field_of_a_panel_stays_in_the_field() {
+    use iced::event::Status;
+    use iced::keyboard::key::Named;
+    use ocs_plugin_api::dialog::{DialogControl, PanelDef, PanelStyle};
+
+    let (id, label) = (|| "field".to_string(), || "Field".to_string());
+    let fields = [
+        DialogControl::Text { id: id(), label: label(), default: "1".into() },
+        DialogControl::Number { id: id(), label: label(), default: 1.0, min: None, max: None, step: None },
+        DialogControl::Password { id: id(), label: label(), default: "1".into() },
+        DialogControl::Date { id: id(), label: label(), default: "2026-01-01".into(), format: String::new() },
+        DialogControl::Table {
+            id: id(),
+            label: None,
+            headers: vec!["Name".into(), "Width".into()],
+            rows: vec![vec!["a".into(), "1".into()]],
+            allow_add: false,
+            allow_delete: false,
+        },
+    ];
+
+    let _one = crate::headless_ui_lock();
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    for style in [PanelStyle::Palette, PanelStyle::Form] {
+        for field in &fields {
+            let panel = PanelDef::new("panel", "Panel").with_control(field.clone()).with_style(style);
+            assert!(HostSession::new(&mut app, 0).register_panel_for_plugin("OWNER", panel));
+            let view = app.plugin_panels["panel"].view(1, 300.0, Default::default());
+            let mut ui =
+                iced_test::Simulator::with_size(iced::Settings::default(), (300.0, 200.0), view);
+            // Down the panel until a click lands in a field that takes typing.
+            let typed = (0..50).any(|step| {
+                ui.point_at(iced::Point::new(220.0, 4.0 * step as f32));
+                ui.simulate(iced_test::simulator::click());
+                ui.typewrite("2") == Status::Captured
+            });
+            assert!(typed, "no field to type in: {style:?} {field:?}");
+            assert_eq!(ui.tap_key(Named::Enter), Status::Captured, "{style:?} {field:?}");
+        }
+    }
 }

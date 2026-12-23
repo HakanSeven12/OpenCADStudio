@@ -9,6 +9,7 @@ use iced::futures::StreamExt;
 use std::path::{Path, PathBuf};
 use crate::ui::messages::SaveMsg;
 use crate::ui::messages::ExternalChangeMsg;
+use crate::ui::messages::FileOpenMsg;
 use crate::ui::messages::TabMsg;
 use crate::ui::messages::UnsavedDialogMsg;
 
@@ -36,12 +37,17 @@ impl Drop for Scratch {
 /// An app with one edited drawing saved at `plan.dxf`, and its recovery
 /// copies in the `recovery` folder of `scratch`.
 fn app_with_saved_drawing(scratch: &Scratch) -> (OpenCADStudio, PathBuf) {
+    app_with_drawing_saved_as(scratch, "dxf")
+}
+
+fn app_with_drawing_saved_as(scratch: &Scratch, ext: &str) -> (OpenCADStudio, PathBuf) {
     let mut app = OpenCADStudio::new_for_test();
     app.prefs.save_file_path = scratch.0.join("recovery").to_string_lossy().into_owned();
     app.tabs
         .push(crate::app::tab_document::DocumentTab::new_drawing(1));
     app.active_tab = app.tabs.len() - 1;
-    let drawing = scratch.0.join("plan.dxf");
+    let drawing = scratch.0.join("plan").with_extension(ext);
+    app.save_warnings.conversion_loss_allowed = true;
     let saved = save(&mut app, &drawing, SavePurpose::SaveAs);
     assert!(saved.result.is_ok(), "{:?}", saved.result);
     let _ = app.on_save_finished(saved);
@@ -49,6 +55,26 @@ fn app_with_saved_drawing(scratch: &Scratch) -> (OpenCADStudio, PathBuf) {
     assert_eq!(app.tabs[i].current_path.as_deref(), Some(drawing.as_path()));
     app.tabs[i].dirty = true;
     (app, drawing)
+}
+
+fn add_alignment(app: &mut OpenCADStudio) {
+    let i = app.active_tab;
+    let line = app.tabs[i].scene.add_entity(document::EntityType::LwPolyline(
+        document::entities::LwPolyline::from_points(vec![
+            document::types::Vector2::new(0.0, 0.0),
+            document::types::Vector2::new(100.0, 0.0),
+            document::types::Vector2::new(100.0, 80.0),
+        ]),
+    ));
+    let request = crate::modules::surface::command::SurfaceRequest {
+        command: "CREATEALIGNMENT",
+        objects: [vec![line], Vec::new(), Vec::new()],
+        values: std::collections::HashMap::from([("radius", 20.0)]),
+        ..Default::default()
+    };
+    app.civil(i, &request).unwrap();
+    assert_eq!(alignments(app), 1);
+    app.tabs[i].dirty = true;
 }
 
 /// Runs the save worker of `task` and returns its result, not yet given to
@@ -110,6 +136,165 @@ fn a_failed_save_as_keeps_the_path_the_edited_mark_and_the_recovery_copy() {
     let _ = app.on_save_finished(saved);
     assert!(!app.tabs[i].dirty);
     assert!(!copy.exists(), "a saved drawing has no recovery copy");
+}
+
+#[test]
+fn the_recovery_copy_has_the_format_of_the_drawing() {
+    for ext in ["dwg", "dxf", "ifccad"] {
+        let scratch = Scratch::new(ext);
+        let (mut app, _) = app_with_drawing_saved_as(&scratch, ext);
+        app.automation_op(r#"{"op":"run","cmd":"CIRCLE 5,5 2"}"#);
+        let copy = app.autosave_target(app.active_tab);
+        let autosaved = autosave(&mut app);
+        assert!(autosaved.result.is_ok(), "{ext}: {:?}", autosaved.result);
+
+        assert_eq!(crate::io::sniff_dwg_or_dxf(&copy), ext);
+        let recovered = crate::io::load_file(&copy).unwrap();
+        let circles = recovered
+            .entities()
+            .filter(|entity| matches!(entity, document::EntityType::Circle(_)));
+        assert_eq!(circles.count(), 1, "{ext}");
+
+        // After a crash the user opens the copy: Save As offers the format of
+        // the drawing, and the copy of the copy keeps it too.
+        let kept = scratch.0.join(format!("plan.{ext}.ocs-recovered.sv$"));
+        std::fs::rename(&copy, &kept).unwrap();
+        drop(app);
+        let mut app = OpenCADStudio::new_for_test();
+        app.prefs.save_file_path = scratch.0.join("recovery").to_string_lossy().into_owned();
+        let task = app.update(Message::FileOpen(FileOpenMsg::OpenRecent(kept.clone())));
+        app.drive_headless_task(task).unwrap();
+        let i = app.active_tab;
+        assert_eq!(app.tabs[i].current_path.as_deref(), Some(kept.as_path()));
+        assert!(app.tabs[i].recovery_save_as_required, "{ext}");
+        let _ = app.open_save_dialog_window(i);
+        let format = app.save_dialog.save_dialog_format.clone();
+        assert_eq!(crate::io::parse_save_format(&format).0, ext, "{format}");
+        assert!(app.save_dialog.save_dialog_filename.ends_with(&format!("_recovered.{ext}")));
+
+        app.automation_op(r#"{"op":"run","cmd":"CIRCLE 8,8 2"}"#);
+        let copy = app.autosave_target(i);
+        let autosaved = autosave(&mut app);
+        assert!(autosaved.result.is_ok(), "{ext}: {:?}", autosaved.result);
+        assert_eq!(crate::io::sniff_dwg_or_dxf(&copy), ext);
+    }
+}
+
+fn alignments(app: &OpenCADStudio) -> usize {
+    app.tabs[app.active_tab]
+        .scene
+        .session
+        .document
+        .entities()
+        .filter(|entity| crate::entities::civil::civil_class(entity) == Some("AECC_ALIGNMENT"))
+        .count()
+}
+
+#[test]
+fn a_save_as_dxf_asks_before_it_drops_a_civil_object() {
+    let scratch = Scratch::new("dxf-alignment");
+    let (mut app, drawing) = app_with_saved_drawing(&scratch);
+    add_alignment(&mut app);
+    let i = app.active_tab;
+    let version = app.tabs[i].scene.session.document.version;
+    let before = std::fs::read(&drawing).unwrap();
+    let copy = scratch.0.join("copy.dxf");
+
+    for (path, purpose) in [
+        (drawing.clone(), SavePurpose::Manual),
+        (copy.clone(), SavePurpose::SaveAs),
+    ] {
+        let none = SaveContinuation::None;
+        let task = app.queue_native_save(i, path, version, purpose, none, true, false);
+        app.drive_headless_task(task).unwrap();
+        assert_eq!(app.active_modal, Some(ModalKind::ConversionLoss));
+        let losses = &app.save_warnings.conversion_losses;
+        assert!(losses.iter().any(|loss| loss.contains("AECC_ALIGNMENT")), "{losses:?}");
+        assert!(app.tabs[i].dirty);
+    }
+    assert_eq!(std::fs::read(&drawing).unwrap(), before);
+    assert!(!copy.exists());
+
+    let request = serde_json::json!({ "path": copy.to_string_lossy() });
+    let refused = app.save_verified_request(&request).unwrap_err();
+    assert_eq!(refused["code"], "lossy_conversion_not_acknowledged", "{refused}");
+    assert!(!copy.exists());
+
+    let task = app.on_conversion_loss_proceed();
+    app.drive_headless_task(task).unwrap();
+    assert!(copy.exists());
+
+    let scripted = scratch.0.join("scripted.dxf");
+    let line = format!("SAVEAS DXF {}", scripted.display());
+    app.automation_op(&serde_json::json!({ "op": "run", "cmd": line }).to_string());
+    assert!(scripted.exists());
+    let said = app.command_line.history_plain_text();
+    assert!(said.contains("scripted.dxf would lose 1 AECC_ALIGNMENT object(s)"), "{said}");
+
+    let source = scratch.0.join("source.dwg");
+    crate::io::save(&app.tabs[i].scene.session.document, &source).unwrap();
+    let exported = scratch.0.join("exported.dxf");
+    let export = |allow| crate::app::automation::export_headless(&source, &exported, None, allow);
+    assert_eq!(export(false), 3);
+    assert!(!exported.exists());
+    assert_eq!(export(true), 0);
+    assert!(exported.exists());
+}
+
+/// An alignment is a DWG object: neither IFCCAD nor DXF can store it.
+#[test]
+fn a_recovery_copy_keeps_what_the_format_of_the_drawing_cannot() {
+    for ext in ["ifccad", "dxf"] {
+        let scratch = Scratch::new(&format!("alignment-{ext}"));
+        let (saved, drawing) = app_with_drawing_saved_as(&scratch, ext);
+        drop(saved);
+        let mut app = OpenCADStudio::new_for_test();
+        app.prefs.save_file_path = scratch.0.join("recovery").to_string_lossy().into_owned();
+        let task = app.update(Message::FileOpen(FileOpenMsg::OpenRecent(drawing.clone())));
+        app.drive_headless_task(task).unwrap();
+        let i = app.active_tab;
+        assert_eq!(app.tabs[i].current_path.as_deref(), Some(drawing.as_path()));
+        add_alignment(&mut app);
+
+        let copy = app.autosave_target(i);
+        let autosaved = autosave(&mut app);
+        assert!(autosaved.result.is_ok(), "{ext}: {:?}", autosaved.result);
+        assert_eq!(crate::io::sniff_dwg_or_dxf(&copy), "dwg", "{ext}");
+
+        // The program ends without a save; the user opens the copy.
+        let name = copy.file_name().unwrap().to_string_lossy().into_owned();
+        let kept = copy.with_file_name(name.replace(".ocs-autosave.", ".ocs-recovered."));
+        std::fs::rename(&copy, &kept).unwrap();
+        drop(app);
+        let mut app = OpenCADStudio::new_for_test();
+        app.prefs.save_file_path = scratch.0.join("recovery").to_string_lossy().into_owned();
+        let task = app.update(Message::FileOpen(FileOpenMsg::OpenRecent(kept)));
+        app.drive_headless_task(task).unwrap();
+        assert_eq!(alignments(&app), 1, "{ext}: the alignment is still there");
+
+        // The drawing keeps its own format, and the save to it asks first.
+        let i = app.active_tab;
+        let _ = app.open_save_dialog_window(i);
+        let format = app.save_dialog.save_dialog_format.clone();
+        assert_eq!(crate::io::parse_save_format(&format).0, ext, "{format}");
+        if ext == "ifccad" {
+            let target = scratch.0.join("recovered.ifccad");
+            let version = app.tabs[i].scene.session.document.version;
+            let task = app.queue_native_save(
+                i,
+                target.clone(),
+                version,
+                SavePurpose::SaveAs,
+                SaveContinuation::None,
+                true,
+                false,
+            );
+            app.drive_headless_task(task).unwrap();
+            assert_eq!(app.active_modal, Some(ModalKind::ConversionLoss));
+            assert!(!app.save_warnings.conversion_losses.is_empty());
+            assert!(!target.exists());
+        }
+    }
 }
 
 #[test]
@@ -548,20 +733,23 @@ fn run_saves(app: &mut OpenCADStudio, mut task: iced::Task<Message>) {
 }
 
 #[test]
-fn quitting_lists_every_drawing_with_its_state() {
+fn quitting_lists_only_unsaved_drawings_and_excludes_clean_and_new_tabs() {
     let scratch = Scratch::new("quit-list");
     let (mut app, _, ids) = app_with_three_drawings(&scratch);
+    // Also open a brand-new unmodified drawing with no path on disk.
+    app.tabs
+        .push(crate::app::tab_document::DocumentTab::new_drawing(99));
     let _ = app.request_quit_with_block_edits();
     assert_eq!(app.active_modal, Some(ModalKind::Unsaved));
     assert!(app.quit_list_shown());
     let lines = app.quit_list_lines();
-    assert_eq!(lines.iter().map(|l| l.id).collect::<Vec<_>>(), ids);
+    // Only the two dirty drawings appear; clean `c.dxf` and untouched new tab are excluded.
+    assert_eq!(lines.iter().map(|l| l.id).collect::<Vec<_>>(), vec![ids[0], ids[1]]);
     assert_eq!(
         states(&app),
         [
             State::Unsaved { save: true },
             State::Unsaved { save: true },
-            State::Saved
         ]
     );
     assert_eq!(lines[0].name, "a.dxf");
@@ -635,4 +823,43 @@ fn a_save_that_fails_during_apply_brings_the_list_back_marked() {
     assert!(!app.pending.quit_list.applying);
     assert_eq!(states(&app)[0], State::Failed { save: true });
     assert_eq!(states(&app)[1], State::Unsaved { save: true }, "b waits");
+}
+
+#[test]
+fn saved_drawing_stays_listed_when_a_later_drawing_fails_during_apply() {
+    let scratch = Scratch::new("quit-list-partial-save");
+    let (mut app, _, ids) = app_with_three_drawings(&scratch);
+    // `a` saves normally, `b` fails because its parent folder is a file.
+    let gone = scratch.0.join("gone");
+    std::fs::write(&gone, b"not a folder").unwrap();
+    let b_idx = tab_of(&app, ids[1]);
+    app.tabs[b_idx].current_path = Some(gone.join("b.dxf"));
+
+    let _ = app.request_quit_with_block_edits();
+    let task = app.update(Message::UnsavedDialog(UnsavedDialogMsg::Apply));
+    run_saves(&mut app, task);
+
+    assert!(!app.lifecycle.exit_requested);
+    assert_eq!(app.active_modal, Some(ModalKind::Unsaved));
+    assert!(!app.pending.quit_list.applying);
+    // `a` stays visible as Saved, `b` shows Save failed, clean `c` stays excluded.
+    let lines = app.quit_list_lines();
+    assert_eq!(lines.iter().map(|l| l.id).collect::<Vec<_>>(), vec![ids[0], ids[1]]);
+    assert_eq!(states(&app), [State::Saved, State::Failed { save: true }]);
+}
+
+#[test]
+fn cancelling_save_as_during_quit_reopens_list_without_marking_failed() {
+    let scratch = Scratch::new("quit-list-cancel-save-as");
+    let mut app = app_with_untitled_drawing(&scratch);
+    let _ = app.request_quit_with_block_edits();
+    assert_eq!(app.active_modal, Some(ModalKind::Unsaved));
+    let _ = app.update(Message::UnsavedDialog(UnsavedDialogMsg::Apply));
+    assert!(app.pending.quit_list.applying);
+
+    // User cancels the OS Save-As dialog: list reopens, Apply stops, drawing is NOT marked failed.
+    let _ = app.on_save_dialog_path_picked(None);
+    assert_eq!(app.active_modal, Some(ModalKind::Unsaved));
+    assert!(!app.pending.quit_list.applying);
+    assert_eq!(states(&app), [State::Unsaved { save: true }]);
 }

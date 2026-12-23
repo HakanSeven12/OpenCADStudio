@@ -27,10 +27,12 @@ pub struct Profile {
 }
 
 /// An entity-level planar curve suitable for either a solid profile or an
-/// open surface profile.
+/// open surface profile. A region with holes answers with its first loop;
+/// `region_profiles` has them all.
 pub fn extrusion_profile_of(entity: &EntityType) -> Option<(Profile, bool)> {
-    if let Some(profile) = region_loop(entity) {
-        return Some((profile, true));
+    if let Some((plane, loops)) = exact_region_loops(entity) {
+        let pieces = loop_pieces(loops.first()?)?;
+        return Some((Profile { plane, pieces }, true));
     }
     let planar = entity_curve(entity).or_else(|| planar_polygon_entity(entity))?;
     let closed = planar.curve.is_closed();
@@ -48,6 +50,16 @@ pub fn extrusion_profile_of(entity: &EntityType) -> Option<(Profile, bool)> {
 /// edges (its display wires hold one wire per edge), a lone closed edge split
 /// as a closed curve is.
 pub fn region_loop(entity: &EntityType) -> Option<Profile> {
+    let (plane, loops) = exact_region_loops(entity)?;
+    let [boundary] = loops.as_slice() else {
+        return None;
+    };
+    let pieces = loop_pieces(boundary)?;
+    Some(Profile { plane, pieces })
+}
+
+/// The boundary loops of a region that holds modeler data.
+fn exact_region_loops(entity: &EntityType) -> Option<(Plane, Vec<Vec<Curve>>)> {
     let EntityType::Region(region) = entity else {
         return None;
     };
@@ -55,16 +67,18 @@ pub fn region_loop(entity: &EntityType) -> Option<Profile> {
         return None;
     }
     let (plane, loops, _) = profile_geometry(entity)?;
-    let [boundary] = loops.as_slice() else {
-        return None;
-    };
+    (!loops.is_empty()).then_some((plane, loops))
+}
+
+fn loop_pieces(boundary: &[Curve]) -> Option<Vec<Curve>> {
     let single = boundary.len() == 1;
-    let pieces = boundary
-        .iter()
-        .map(|piece| profile_pieces(piece, single))
-        .collect::<Option<Vec<_>>>()?
-        .concat();
-    Some(Profile { plane, pieces })
+    Some(
+        boundary
+            .iter()
+            .map(|piece| profile_pieces(piece, single))
+            .collect::<Option<Vec<_>>>()?
+            .concat(),
+    )
 }
 
 /// Whether a region has more than one boundary loop.

@@ -263,6 +263,14 @@ pub fn handle_plugin_request(
             host.end_undo_group();
             PluginResponse::Ok
         }
+        BeginUndoGroupJoining {
+            label,
+            tab_id,
+            version,
+        } => {
+            host.begin_undo_group_joining_for_plugin(plugin_id, &label, tab_id, version);
+            PluginResponse::Ok
+        }
         QueryEntities { query } => PluginResponse::EntityPage(host.query_entities(&query)),
         SetDirty => {
             host.set_dirty();
@@ -539,6 +547,17 @@ pub fn handle_plugin_request(
             host.set_selection_properties(tab_id, revision, sections)
         } else {
             host.set_selection_properties_for_plugin(plugin_id, tab_id, revision, sections)
+        }),
+        SetEditableSelectionProperties {
+            tab_id,
+            revision,
+            sections,
+        } => PluginResponse::Bool(if plugin_id.is_empty() {
+            host.set_editable_selection_properties(tab_id, revision, sections)
+        } else {
+            host.set_editable_selection_properties_for_plugin(
+                plugin_id, tab_id, revision, sections,
+            )
         }),
         RefreshPanelTable { panel_id } => PluginResponse::Bool(if plugin_id.is_empty() {
             host.refresh_table(&panel_id)

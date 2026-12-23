@@ -1285,23 +1285,55 @@ fn boundary_polyline(
     tolerance: f64,
 ) -> Option<EntityType> {
     let (points, edge_curves) = refined_boundary_ring(ring, sources, tolerance);
-    if points.len() < 3 {
+    let count = points.len();
+    if count < 3 {
         return None;
+    }
+    // The ring follows an arc or circle in many short pieces: a run of them
+    // on one source is one bulged segment, so the polyline has a vertex at
+    // each end of the arc and not one per piece (#5637).
+    let on_arc = |index: usize| match edge_curves.get(index).and_then(Option::as_ref) {
+        Some(curve @ (Curve::Arc(_) | Curve::Circle(_))) => Some(curve),
+        _ => None,
+    };
+    let joins = |index: usize, next: usize| on_arc(index).is_some() && on_arc(index) == on_arc(next);
+    let start = (0..count).find(|index| !joins((index + count - 1) % count, *index)).unwrap_or(0);
+    let mut runs = Vec::new();
+    let mut consumed = 0;
+    while consumed < count {
+        let first = (start + consumed) % count;
+        let mut length = 1;
+        while consumed + length < count && joins(first, (first + length) % count) {
+            length += 1;
+        }
+        if length == count {
+            // A whole circle: two halves, as a polyline holds one.
+            runs.push((first, count / 2));
+            runs.push(((first + count / 2) % count, count - count / 2));
+        } else {
+            runs.push((first, length));
+        }
+        consumed += length;
     }
     let mut polyline = document::entities::LwPolyline::new();
     polyline.is_closed = true;
-    polyline.vertices = points
-        .iter()
-        .enumerate()
-        .map(|(index, point)| {
+    polyline.vertices = runs
+        .into_iter()
+        .map(|(first, length)| {
+            let point = points[first];
             let mut vertex = document::entities::LwVertex::new(document::types::Vector2::new(
                 point[0], point[1],
             ));
-            vertex.bulge = edge_curves
-                .get(index)
-                .and_then(|curve| curve.as_ref())
-                .map(|curve| curve_edge_bulge(curve, *point, points[(index + 1) % points.len()]))
-                .unwrap_or(0.0);
+            // The run's sweep is the sum of its pieces' sweeps.
+            let sweep: f64 = (0..length)
+                .filter_map(|k| {
+                    let index = (first + k) % count;
+                    let curve = edge_curves.get(index)?.as_ref()?;
+                    let bulge = curve_edge_bulge(curve, points[index], points[(index + 1) % count]);
+                    Some(4.0 * bulge.atan())
+                })
+                .sum();
+            vertex.bulge = (sweep * 0.25).tan();
             vertex
         })
         .collect();

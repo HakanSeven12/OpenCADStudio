@@ -1627,7 +1627,7 @@ fn row_menu_for(
     dwg_type: Option<crate::io::xref_model::RefType>,
 ) -> Element<'static, Message> {
     let op = |label: &str, op: XrefPaletteOp| {
-        let enabled = !nested || matches!(op, XrefPaletteOp::Open);
+        let enabled = !nested || matches!(op, XrefPaletteOp::Open | XrefPaletteOp::Unload | XrefPaletteOp::Reload);
         Item::new(label, Message::Xref(XrefMsg::RowOp(id.clone(), op))).enabled(enabled)
     };
     let pathtype = |label: &str, pt: Pathtype| {
@@ -1640,7 +1640,11 @@ fn row_menu_for(
     let mut items = vec![
         op(&crate::t!("Open"), XrefPaletteOp::Open),
         op(&crate::t!("Attach..."), XrefPaletteOp::Attach),
-        op(&crate::t!("Unload"), XrefPaletteOp::Unload),
+        if nested {
+            op(&crate::t!("Unload for this session"), XrefPaletteOp::Unload)
+        } else {
+            op(&crate::t!("Unload"), XrefPaletteOp::Unload)
+        },
         op(&crate::t!("Reload"), XrefPaletteOp::Reload),
         op(&crate::t!("Detach"), XrefPaletteOp::Detach),
     ];

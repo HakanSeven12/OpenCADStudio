@@ -2,14 +2,17 @@
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{mpsc, Arc, Mutex, TryLockError};
+use std::sync::{mpsc, Arc, Mutex, MutexGuard, TryLockError};
+use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
 use interprocess::local_socket::Stream;
 use interprocess::TryClone;
 
 use crate::host::{CommandSource, ExecutionResult, HostApi, HostNotification, PluginNotification};
-use crate::ipc::protocol::{HostRequest, HostResponse, PluginRequest, PluginResponse};
+use crate::ipc::protocol::{
+    HostRequest, HostResponse, InteractiveEvent, PluginRequest, PluginResponse,
+};
 use crate::ipc::server::handle_plugin_request;
 use crate::ipc::transport::send;
 use crate::ipc::v4::protocol::{HostToPluginV4, NotificationEnvelope};
@@ -187,11 +190,54 @@ struct Detached {
     hard_deadline: Option<Instant>,
 }
 
+/// Holds [`V4Connection::call_lock`] and says which thread does.
+struct CallGuard<'a> {
+    holder: &'a Mutex<Option<ThreadId>>,
+    _lock: MutexGuard<'a, ()>,
+}
+
+impl<'a> CallGuard<'a> {
+    fn new(lock: MutexGuard<'a, ()>, holder: &'a Mutex<Option<ThreadId>>) -> Self {
+        *holder.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::thread::current().id());
+        Self {
+            holder,
+            _lock: lock,
+        }
+    }
+}
+
+impl Drop for CallGuard<'_> {
+    fn drop(&mut self) {
+        *self.holder.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
+
+/// Whether `req` tells the plugin that an interactive command of its ended.
+/// Nothing depends on the answer, and a plugin that never hears it waits for
+/// good, so the connection sends it later if it cannot now.
+fn ends_a_command(req: &HostRequest) -> bool {
+    matches!(
+        req,
+        HostRequest::DropInteractive { .. }
+            | HostRequest::InteractiveEvent {
+                event: InteractiveEvent::Cancel,
+                ..
+            }
+    )
+}
+
 pub(crate) struct V4Connection {
     shared: Arc<V4HostShared>,
     incoming: Mutex<mpsc::Receiver<HostIncoming>>,
     deferred: Mutex<VecDeque<DeferredRequest>>,
     call_lock: Mutex<()>,
+    /// The thread that holds `call_lock`. What the host does for a request of
+    /// the plugin can call the plugin again (`CommandRequest::Cancel` ends the
+    /// plugin's own command): on this thread that call would wait for good.
+    call_holder: Mutex<Option<ThreadId>>,
+    /// The ends of commands ([`ends_a_command`]) that could not be sent yet,
+    /// for [`Self::next_owed`].
+    owed: Mutex<VecDeque<HostRequest>>,
     next_id: AtomicU64,
     reader_handle: Mutex<Option<std::thread::JoinHandle<()>>>,
     /// Identity of the plugin process on this connection. Served requests
@@ -254,6 +300,8 @@ impl V4Connection {
             incoming: Mutex::new(incoming_rx),
             deferred: Mutex::new(VecDeque::new()),
             call_lock: Mutex::new(()),
+            call_holder: Mutex::new(None),
+            owed: Mutex::new(VecDeque::new()),
             next_id: AtomicU64::new(1),
             reader_handle: Mutex::new(Some(handle)),
             plugin_id: Mutex::new(String::new()),
@@ -330,6 +378,35 @@ impl V4Connection {
         self.call_serving(host, req, &mut |_| {}, true)
     }
 
+    /// Take the connection for a call; an error if this thread has it.
+    #[allow(clippy::result_large_err)]
+    fn hold(&self) -> Result<CallGuard<'_>, PluginError> {
+        if self.held_here() {
+            return Err(PluginError::Runner(
+                "the host is still answering a request of this plugin; try again after it".into(),
+            ));
+        }
+        let lock = self.call_lock.lock().unwrap_or_else(|e| e.into_inner());
+        Ok(CallGuard::new(lock, &self.call_holder))
+    }
+
+    fn held_here(&self) -> bool {
+        *self.call_holder.lock().unwrap_or_else(|e| e.into_inner())
+            == Some(std::thread::current().id())
+    }
+
+    /// The next request that had to wait ([`ends_a_command`]), once the plugin
+    /// can be called again.
+    pub fn next_owed(&self) -> Option<HostRequest> {
+        if self.dispatch_running() || self.held_here() {
+            return None;
+        }
+        self.owed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .pop_front()
+    }
+
     #[allow(clippy::result_large_err)]
     fn call_serving(
         &self,
@@ -338,6 +415,16 @@ impl V4Connection {
         on_start_interactive: &mut dyn FnMut(u64),
         in_step: bool,
     ) -> Result<HostResponse, PluginError> {
+        if ends_a_command(&req) && (self.dispatch_running() || self.held_here()) {
+            self.owed
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push_back(req);
+            crate::process::note_background_work();
+            return Err(PluginError::Runner(
+                "the plugin is told that its command ended once it can be called".into(),
+            ));
+        }
         if self.dispatch_running() {
             // Its frames belong to `poll_dispatch`; waiting here would take
             // them (and the serving thread may be this one).
@@ -345,7 +432,7 @@ impl V4Connection {
                 "a command of this plugin is still running; try again when it ends".into(),
             ));
         }
-        let _call_guard = self.call_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _call_guard = self.hold()?;
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let kind = request_kind(&req);
         let timeout = request_timeout(kind);
@@ -549,7 +636,7 @@ impl V4Connection {
         if !self.is_alive() {
             return Err(PluginError::Runner("V4 connection is dead".into()));
         }
-        let _call_guard = self.call_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _call_guard = self.hold()?;
         let mut detached = self.detached.lock().unwrap_or_else(|e| e.into_inner());
         if detached.is_some() {
             return Err(PluginError::Runner(
@@ -611,7 +698,7 @@ impl V4Connection {
         host: &mut dyn HostApi,
         on_start_interactive: &mut dyn FnMut(u64),
     ) -> Result<Option<HostResponse>, PluginError> {
-        let _call_guard = self.call_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _call_guard = self.hold()?;
         let Some(mut state) = *self.detached.lock().unwrap_or_else(|e| e.into_inner()) else {
             return Err(PluginError::Runner(
                 "no command of this plugin is running".into(),
@@ -773,8 +860,10 @@ impl V4Connection {
             return Ok(());
         }
         let _call_guard = match self.call_lock.try_lock() {
-            Ok(guard) => guard,
-            Err(TryLockError::Poisoned(error)) => error.into_inner(),
+            Ok(lock) => CallGuard::new(lock, &self.call_holder),
+            Err(TryLockError::Poisoned(error)) => {
+                CallGuard::new(error.into_inner(), &self.call_holder)
+            }
             Err(TryLockError::WouldBlock) => {
                 crate::process::note_background_work();
                 return Ok(());
@@ -883,7 +972,7 @@ impl V4Connection {
         if !self.is_alive() {
             return Err(PluginError::Runner("V4 connection is dead".into()));
         }
-        let _call_guard = self.call_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _call_guard = self.hold()?;
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         {
             let mut writer = self.shared.writer.lock().unwrap_or_else(|e| e.into_inner());
@@ -961,7 +1050,7 @@ impl V4Connection {
         host: &mut dyn HostApi,
         wait: Duration,
     ) -> Result<Option<(u64, HostResponse)>, PluginError> {
-        let _call_guard = self.call_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _call_guard = self.hold()?;
         let deadline = Instant::now() + wait;
         // Deferred first: the answer may have arrived during a drain tick.
         {

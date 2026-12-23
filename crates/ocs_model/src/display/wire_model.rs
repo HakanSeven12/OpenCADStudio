@@ -1952,35 +1952,40 @@ impl WireModel {
 
     /// Return a clone with every point translated by `delta`.
     pub fn translated(&self, delta: glam::Vec3) -> Self {
+        self.translated_precise(delta.as_dvec3())
+    }
+
+    /// Keep a translation in world precision until each new vertex is split.
+    pub fn translated_precise(&self, delta: glam::DVec3) -> Self {
         let mut out = self.clone();
         out.name = self.name.prefixed("preview_");
         out.color = Self::CYAN;
         out.selected = false;
         // Identity preview (first MOVE frame): keep the shared geometry
         // instead of deep-cloning every buffer via geom_mut for a +0 map.
-        if delta == glam::Vec3::ZERO {
+        if delta == glam::DVec3::ZERO {
             return out;
         }
         {
             let geom = out.geom_mut();
             map_points(&mut geom.points, geom.points_low.dense_mut(), |point| {
-                point + delta.as_dvec3()
+                point + delta
             });
             // Mutate the clone's tangents in place instead of collecting a
             // fresh Vec and dropping the cloned one. Guard on extras so plain
             // wires never allocate `WireExtras`.
             if let Some(extras) = geom.extras.as_deref_mut() {
                 for tg in &mut extras.tangent_geoms {
-                    let moved = tg.translated(delta.as_dvec3());
+                    let moved = tg.translated(delta);
                     *tg = moved;
                 }
             }
         }
         if let Some(marker) = &mut out.point_marker {
-            marker.origin += delta.as_dvec3();
+            marker.origin += delta;
         }
         {
-            let (dx, dy, dz) = (delta.x as f64, delta.y as f64, delta.z as f64);
+            let (dx, dy, dz) = (delta.x, delta.y, delta.z);
             out.map_text_layout(&|p| [p[0] + dx, p[1] + dy, p[2] + dz], 1.0, 0.0);
         }
         out
@@ -2153,6 +2158,16 @@ impl WireModel {
         p2: glam::Vec3,
         working_normal: glam::Vec3,
     ) -> Self {
+        self.mirrored_in_plane_precise(p1.as_dvec3(), p2.as_dvec3(), working_normal.as_dvec3())
+    }
+
+    /// A short mirror axis may collapse entirely with single-precision coordinates.
+    pub fn mirrored_in_plane_precise(
+        &self,
+        p1: glam::DVec3,
+        p2: glam::DVec3,
+        working_normal: glam::DVec3,
+    ) -> Self {
         let plane_normal = (p2 - p1)
             .cross(working_normal.normalize_or_zero())
             .normalize_or_zero();
@@ -2163,20 +2178,14 @@ impl WireModel {
         if plane_normal.length_squared() < 1e-12 {
             return out;
         }
-        for p in &mut out.points {
-            let point = glam::Vec3::from_array(*p);
-            *p = (point - 2.0 * plane_normal.dot(point - p1) * plane_normal).to_array();
-        }
-        // World position is the double-single sum `points + points_low` (text /
-        // UTM wires split it), so the residual must reflect too — as a direction
-        // (linear reflection about the axis, no `p1` offset).
-        for p in out.points_low.dense_mut() {
-            let point = glam::Vec3::from_array(*p);
-            *p = (point - 2.0 * plane_normal.dot(point) * plane_normal).to_array();
+        {
+            let geom = out.geom_mut();
+            map_points(&mut geom.points, geom.points_low.dense_mut(), |point| {
+                point - 2.0 * plane_normal.dot(point - p1) * plane_normal
+            });
         }
         if let Some(marker) = &mut out.point_marker {
-            let p1 = p1.as_dvec3();
-            let normal = plane_normal.as_dvec3();
+            let normal = plane_normal;
             marker.origin -= 2.0 * normal.dot(marker.origin - p1) * normal;
             marker.normal = (marker.normal - 2.0 * normal.dot(marker.normal) * normal)
                 .normalize_or(glam::DVec3::Z);
@@ -2189,8 +2198,7 @@ impl WireModel {
         // text through here for MIRRTEXT-on; MIRRTEXT-off relocates via
         // `translated` so glyphs stay readable.
         if !out.text_verts.is_empty() {
-            let p1 = p1.as_dvec3();
-            let normal = plane_normal.as_dvec3();
+            let normal = plane_normal;
             out.text_verts = map_text_verts(&self.text_verts, |x, y, z| {
                 let point = glam::DVec3::new(x, y, z);
                 let mapped = point - 2.0 * normal.dot(point - p1) * normal;
@@ -2201,7 +2209,7 @@ impl WireModel {
             out.tangent_geoms = self
                 .tangent_geoms
                 .iter()
-                .map(|tg| tg.mirrored(p1.as_dvec3(), plane_normal.as_dvec3()))
+                .map(|tg| tg.mirrored(p1, plane_normal))
                 .collect();
         }
         out.node_snap_from_dot = false;

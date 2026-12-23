@@ -121,6 +121,9 @@ mod offset_appearance_tests;
 #[cfg(test)]
 mod last_object_tests;
 
+#[cfg(test)]
+mod paste_block_undo_tests;
+
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod delobj_tests {
     use super::super::*;
@@ -5391,10 +5394,35 @@ mod typed_point_picks_drawn_objects_tests {
             &["MLINE J Z S 1 0,0 10,0 \"\"", "ERASE 5,0.5 \"\""],
             &["WIPEOUT 0,0 10,0 10,10 \"\"", "ERASE 5,0 \"\""],
             &["TABLE 2 2 0,0", "ERASE 0,0 \"\""],
+            &["HELIX 0,0 10 10 T 3 30", "ERASE 10,0 \"\""],
+            &["HELIX 0,0 10 10 T 3 30", "ERASE 0,10 \"\""],
+            // Splines out of plane.
+            &["SPLINE 0,0,0 20,10,5 40,-10,20 60,0,0 \"\" \"\" \"\"", "ERASE 0,0 \"\""],
+            &["SPLINE 0,0,0 20,10,5 40,-10,20 60,0,0 \"\" \"\" \"\"", "ERASE 20,10 \"\""],
+            // On the band, off the centre line.
+            &["PLINE 0,0 W 4 4 50,0 \"\"", "ERASE 25,1.5 \"\""],
+            &["DONUT 5 10 0,0 \"\"", "ERASE 4.5,0 \"\""],
+            &["-ATTDEF \"\" TAG prompt val 0,0 2 0", "ERASE 1,1 \"\""],
         ] {
             let (left, said) = left_after(lines);
             assert_eq!(left, 0, "{lines:?}: {said}");
         }
+    }
+
+    /// A miss would leave the path prompt without a word.
+    #[test]
+    fn sweep_takes_a_typed_point_on_a_helix() {
+        let (volume, said) =
+            volume_after(&["CIRCLE 150,0 1", "HELIX 0,0 10 10 T 3 30", "SWEEP 151,0 \"\" 10,0"]);
+        // The circle's area times the length of three turns, about 191.
+        let length = (3.0 * std::f64::consts::TAU * 10.0_f64).hypot(30.0);
+        assert!((volume / (std::f64::consts::PI * length) - 1.0).abs() < 0.02, "{volume}: {said}");
+    }
+
+    #[test]
+    fn a_point_inside_a_donut_hole_finds_nothing() {
+        let (left, _) = left_after(&["DONUT 5 10 0,0 \"\"", "ERASE 0,0 1,1 \"\""]);
+        assert_eq!(left, 1);
     }
 
     #[test]
@@ -5406,10 +5434,139 @@ mod typed_point_picks_drawn_objects_tests {
     }
 
     #[test]
+    fn a_command_ended_with_enter_is_not_reported_as_cancelled() {
+        let said = |lines: &[&str]| {
+            let mut app = OpenCADStudio::new_for_test();
+            app.automation_op(r#"{"op":"new"}"#);
+            for line in lines {
+                let task = app.run_command_line(line);
+                app.drive_headless_task(task).unwrap();
+            }
+            assert!(app.tabs[app.active_tab].active_cmd.is_none(), "{lines:?} has ended");
+            app.command_line.history_plain_text()
+        };
+        for lines in [
+            &["LINE 0,0 10,0 \"\""][..],
+            &["LINE 0,0 10,0 X"],
+            &["RAY 0,0 10,0 \"\""],
+            &["XLINE 0,0 10,0 \"\""],
+            &["LINE 0,0 10,0 \"\"", "LINE 5,-5 5,5 \"\"", "TRIM 9,0 \"\""],
+        ] {
+            assert!(!said(lines).contains("Command cancelled."), "{lines:?}: {}", said(lines));
+        }
+        // Nothing was drawn yet: still a cancellation.
+        assert!(said(&["LINE 0,0 \"\""]).contains("Command cancelled."));
+    }
+
+    #[test]
     fn a_line_over_a_solid_is_still_found_first() {
         let (left, _) = left_after(&["LINE 0,0 10,0 \"\"", "BOX 0,0 10,10 5", "ERASE 5,0 \"\""]);
         assert_eq!(left, 1);
     }
+    /// The solids after `lines`: handle, layer, colour and box of each.
+    fn solids_after(lines: &[&str]) -> Vec<(document::Handle, String, document::Color, [[f64; 3]; 2])> {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        for line in lines {
+            let task = app.run_command_line(line);
+            app.drive_headless_task(task).unwrap();
+        }
+        let i = app.active_tab;
+        let found: Vec<_> = app.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .filter(|entity| matches!(entity, document::EntityType::Solid3D(_)))
+            .map(|entity| (entity.common().handle, entity.common().layer.clone(), entity.common().color))
+            .collect();
+        found
+            .into_iter()
+            .map(|(handle, layer, color)| {
+                app.tabs[i].scene.restore_solid_models(&[handle]);
+                let body = &app.tabs[i].scene.models.solid_models[&handle];
+                let (low, high) = crate::scene::model::solid_model::extent(body).expect("an extent");
+                (handle, layer, color, [low, high])
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_3d_transforms_keep_the_solid_and_its_layer() {
+        let drawn = ["-LAYER N Walls S Walls \"\"", "COLOR 1", "BOX 0,0,0 10,20,0 30", "-LAYER S 0 \"\"", "COLOR BYLAYER"];
+        let after = |last: &str| solids_after(&[&drawn[..], &["SELECT ALL \"\"", last][..]].concat());
+        let near = |got: [[f64; 3]; 2], want: [[f64; 3]; 2]| {
+            got.iter().flatten().zip(want.iter().flatten()).all(|(a, b)| (a - b).abs() < 1e-6)
+        };
+        let before = solids_after(&drawn);
+        assert_eq!(before.len(), 1);
+        assert_eq!(before[0].1, "Walls");
+        assert_eq!(before[0].2, document::Color::Index(1));
+
+        for (line, extent) in [
+            // About X through the middle (5,10,15): Y and Z change places.
+            ("3DROTATE X 90", [[0.0, -5.0, 5.0], [10.0, 25.0, 25.0]]),
+            ("ROTATE3D 90", [[-5.0, 5.0, 0.0], [15.0, 15.0, 30.0]]),
+            // X goes to Y and Y to -X, from the origin to (100,0,0).
+            (
+                "3DALIGN 0 0 0 1 0 0 0 1 0 100 0 0 100 1 0 99 0 0",
+                [[80.0, 0.0, 0.0], [100.0, 10.0, 30.0]],
+            ),
+            (
+                "3DALIGN 0,0,0 1,0,0 0,1,0 100,0,0 100,1,0 99,0,0",
+                [[80.0, 0.0, 0.0], [100.0, 10.0, 30.0]],
+            ),
+        ] {
+            let solids = after(line);
+            assert_eq!(solids.len(), 1, "{line}");
+            assert_eq!(solids[0].0, before[0].0, "{line}: the same object");
+            assert_eq!(solids[0].1, "Walls", "{line}");
+            assert_eq!(solids[0].2, document::Color::Index(1), "{line}");
+            assert!(near(solids[0].3, extent), "{line}: {:?}", solids[0].3);
+        }
+
+        for axis in ["X", "Y", "Z"] {
+            let solids = after(&format!("3DMIRROR {axis}"));
+            assert_eq!(solids.len(), 2, "{axis}");
+            for (_, layer, color, extent) in &solids {
+                assert_eq!(layer, "Walls", "{axis}");
+                assert_eq!(*color, document::Color::Index(1), "{axis}");
+                assert!(near(*extent, before[0].3), "{axis}: {extent:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_3d_mirror_copy_is_reflected() {
+        // The low edge of the wedge changes ends across X only.
+        let share = |line: &str| {
+            let mut app = OpenCADStudio::new_for_test();
+            app.automation_op(r#"{"op":"new"}"#);
+            let i = app.active_tab;
+            for line in ["WEDGE 0,0,0 10,20,0 30", "SELECT ALL \"\"", line, "UNION ALL \"\""] {
+                let task = app.run_command_line(line);
+                app.drive_headless_task(task).unwrap();
+                // The copy stays selected, and UNION would take it alone.
+                if line.starts_with("3DMIRROR") {
+                    app.tabs[i].scene.session.deselect_all();
+                }
+            }
+            let handle = app.tabs[i]
+                .scene
+                .session
+                .document
+                .entities()
+                .find(|entity| matches!(entity, document::EntityType::Solid3D(_)))
+                .map(|entity| entity.common().handle)
+                .expect("the union");
+            app.tabs[i].scene.restore_solid_models(&[handle]);
+            ocs_solid::model::volume(&app.tabs[i].scene.models.solid_models[&handle]).expect("a volume")
+        };
+        // Half of the box, and with its mirror image three quarters of it.
+        assert!((share("3DMIRROR X") - 4500.0).abs() < 1e-3);
+        assert!((share("3DMIRROR Z") - 4500.0).abs() < 1e-3);
+    }
+
     /// The volume of the only solid, and what the command line said.
     fn volume_after(lines: &[&str]) -> (f64, String) {
         let mut app = OpenCADStudio::new_for_test();
@@ -5432,9 +5589,57 @@ mod typed_point_picks_drawn_objects_tests {
     }
 
     #[test]
+    fn chamferedge_takes_two_edges_of_either_face() {
+        // Both edges meet at a corner of the solid; what the two bevels take
+        // away overlaps by a third there.
+        for picks in ["5,0,5 10,5,5", "10,5,5 5,0,5", "5,0,5 0,0,2", "0,0,2 5,0,5", "10,5,5 10,0,2", "10,0,2 10,5,5"] {
+            let line = format!("CHAMFEREDGE D 1 1 {picks} \"\" \"\"");
+            let (volume, said) = volume_after(&["BOX 0,0 10,10 5", &line]);
+            let taken = if picks.contains(",2") { 5.0 * 0.5 + 5.0 } else { 10.0 } - 1.0 / 3.0;
+            assert!((volume - (500.0 - taken)).abs() < 1.0e-6, "{picks}: {volume}: {said}");
+        }
+        // No face has both of these.
+        let (volume, said) = volume_after(&["BOX 0,0 10,10 5", "CHAMFEREDGE D 1 1 5,0,5 5,10,0 \"\" \"\""]);
+        assert!(said.contains("The edge is not on the same face as the edges already selected."), "{said}");
+        assert!((volume - 495.0).abs() < 1.0e-6, "{volume}: {said}");
+    }
+
+    #[test]
+    fn sweep_says_why_a_path_is_refused() {
+        let said = |pick: &str| {
+            let mut app = OpenCADStudio::new_for_test();
+            app.automation_op(r#"{"op":"new"}"#);
+            for line in ["CIRCLE 0,0 2", "POINT 30,30", &format!("SWEEP 2,0 \"\" {pick}")] {
+                let task = app.run_command_line(line);
+                app.drive_headless_task(task).unwrap();
+            }
+            app.command_line.history_plain_text()
+        };
+        for (pick, expected) in [
+            ("50,50", "Nothing found at that point."),
+            ("30,30", "The selected path curve is not valid."),
+            ("2,0", "The selected path curve is not valid."),
+        ] {
+            assert!(said(pick).contains(expected), "{pick}: {}", said(pick));
+        }
+    }
+
+    #[test]
     fn a_point_on_a_face_picks_that_face() {
         let (volume, said) = volume_after(&["BOX 0,0 10,10 5", "SOLIDEDIT F E 5,5,5 \"\" 3"]);
         assert!((volume - 800.0).abs() < 1.0e-6, "{volume}: {said}");
+    }
+
+    #[test]
+    fn deleting_a_face_closes_the_solid_or_leaves_it_alone() {
+        let hole = ["BOX 0,0 10,10 5", "CYLINDER 5,5 2 8", "SUBTRACT 10,10,5 \"\" 7,5,8 \"\""];
+        let (volume, said) = volume_after(&hole);
+        assert!((volume - (500.0 - 20.0 * std::f64::consts::PI)).abs() < 1.0e-3, "{volume}: {said}");
+        let (volume, said) = volume_after(&[&hole[..], &["SOLIDEDIT F D 7,5,2 \"\""]].concat());
+        assert!((volume - 500.0).abs() < 1.0e-6, "{volume}: {said}");
+        let (volume, said) = volume_after(&["BOX 0,0 10,10 5", "SOLIDEDIT F D 5,5,5 \"\""]);
+        assert!((volume - 500.0).abs() < 1.0e-6, "{volume}: {said}");
+        assert!(said.contains("it was left unchanged"), "{said}");
     }
 
     #[test]

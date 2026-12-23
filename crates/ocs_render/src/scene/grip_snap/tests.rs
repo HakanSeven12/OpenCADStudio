@@ -70,9 +70,8 @@ fn screen() -> iced::Rectangle {
 }
 
 fn local(scene: &Scene, view: Handle, point: DVec3) -> InteractionCandidates {
-    scene
-        .cold_grip_snap(view, point, Mat4::IDENTITY, screen(), 8., &[])
-        .expect("cold viewport")
+    assert_eq!(scene.session.active_viewport, Some(view));
+    scene.grip_snap_candidates_near(&mut None, point, Mat4::IDENTITY, DVec3::ZERO, screen(), 8.)
 }
 
 fn has(c: &InteractionCandidates, pt: DVec3) -> bool {
@@ -84,240 +83,67 @@ fn has(c: &InteractionCandidates, pt: DVec3) -> bool {
     })
 }
 
-fn model_with_viewport() -> (Scene, Handle, Handle) {
-    let (mut scene, view, layer) = fixture();
-    scene.session.active_viewport = None;
-    scene.set_current_layout("Model".into());
-    scene.view_state.bg_color = [0., 0., 0., 1.];
-    scene.view_state.paper_bg_color = [1.; 4];
-    scene.display_settings.display_options.xref = 70;
-    assert!(scene.sets_follow_background());
-    (scene, view, layer)
-}
-
 #[test]
-fn first_grip_borrows_model_definitions_without_publishing_them_for_display() {
-    let (mut scene, view, layer) = model_with_viewport();
-    let model = scene.block_cache_arc_for(None, true, None);
-    scene.set_current_layout("Sheet".into());
-    scene.session.active_viewport = Some(view);
-    let source = scene.block_cache_for_use(None, false, Some(view), true);
-    assert!(Arc::ptr_eq(&source, &model));
-    let target = DVec3::new(6000., 0., 0.);
-    assert!(has(&local(&scene, view, target), target));
-    let Some(EntityType::Viewport(vp)) = scene.session.document.get_entity_mut(view) else {
-        unreachable!()
-    };
-    vp.frozen_layers = vec![layer];
-    assert!(!has(&local(&scene, view, target), target));
-    assert_eq!(scene.caches.block_defn_cache.borrow().len(), 1);
-    let display = scene.block_cache_arc_for(None, false, Some(view));
-    assert!(!Arc::ptr_eq(&display, &model));
-    assert!(Arc::ptr_eq(
-        &scene.block_cache_for_use(None, false, Some(view), true),
-        &display
-    ));
-}
-
-#[test]
-fn viewport_overrides_and_block_edits_prevent_reusing_the_old_definition() {
-    use document::objects::{KnownXRecordKind, XRecordValue};
-    let (mut scene, view, layer) = model_with_viewport();
-    scene.session.document.set_layer_viewport_override(
-        layer,
-        KnownXRecordKind::LayerViewportColorOverride,
-        view,
-        XRecordValue::Int32(
-            crate::scene::view::render::pack_layer_override_color(
-                &document::types::Color::from_index(1),
-            )
-            .unwrap(),
-        ),
-    );
-    let model = scene.block_cache_arc_for(None, true, None);
-    scene.set_current_layout("Sheet".into());
-    scene.session.active_viewport = Some(view);
-    let styled = scene.block_cache_for_use(None, false, Some(view), true);
-    assert_ne!(model.defn_ptr("PART"), styled.defn_ptr("PART"));
-    scene.bump_geometry();
-    let fresh = scene.block_cache_for_use(None, false, None, true);
-    assert_ne!(model.defn_ptr("PART"), fresh.defn_ptr("PART"));
-}
-
-#[test]
-fn grip_rebuilds_only_annotative_definitions_for_the_sheet_scale() {
-    use crate::scene::annotative::{create_annotation_context, ensure_scale_object};
-    use document::objects::Scale;
-    let (mut scene, view, _) = model_with_viewport();
-    let mut label = document::entities::Text::new();
-    label.value = "detail".into();
-    scene.define_block_raw("LABEL", Vector3::ZERO, vec![EntityType::Text(label)]);
-    scene.add_entity(EntityType::Insert(Insert::new("LABEL", Vector3::ZERO)));
-    let doc = &mut scene.session.document;
-    let owner = doc.block_records.get("LABEL").unwrap().entity_handles[0];
-    let one = ensure_scale_object(doc, &Scale::new("1:1", 1., 1.));
-    let fifty = ensure_scale_object(doc, &Scale::new("1:50", 1., 50.));
-    assert!(create_annotation_context(doc, owner, one));
-    scene.bump_geometry();
-    let model = scene.block_cache_arc_for(Some(one), true, None);
-    assert!(!model.defn("LABEL").unwrap().subs.is_empty());
-    scene.set_current_layout("Sheet".into());
-    scene.session.active_viewport = Some(view);
-    let source = scene.block_cache_for_use(Some(fifty), false, Some(view), true);
-    assert_eq!(model.defn_ptr("PART"), source.defn_ptr("PART"));
-    assert!(source.defn("LABEL").unwrap().subs.is_empty());
-    assert!(!model.defn("LABEL").unwrap().subs.is_empty());
-    // Moving out of one snap window must not retessellate the same labels.
-    let next = scene.block_cache_for_use(Some(fifty), false, Some(view), true);
-    assert!(Arc::ptr_eq(&source, &next));
-    assert_ne!(source.defn_ptr("LABEL"), model.defn_ptr("LABEL"));
-    let display = scene.block_cache_arc_for(Some(fifty), false, Some(view));
-    assert!(display.defn("LABEL").unwrap().subs.is_empty());
-    assert!(!Arc::ptr_eq(&display, &source));
-    scene.set_current_layout("Model".into());
-    scene.session.active_viewport = None;
-    assert!(Arc::ptr_eq(
-        &scene.block_cache_arc_for(Some(one), true, None),
-        &model
-    ));
-    assert!(Arc::ptr_eq(
-        &scene.block_cache_arc_for(Some(fifty), false, None),
-        &source
-    ));
-}
-
-fn check_sparse_annotation_grip(reveal: bool) {
-    use crate::scene::annotative::{create_annotation_context, ensure_scale_object};
-    use crate::scene::cache::block_cache::{BlockDefn, LocalSub};
-    use document::objects::Scale;
-
-    let (mut scene, view, _) = model_with_viewport();
-    let mut entities: Vec<_> = (0..4101)
-        .map(|k| EntityType::Line(Line::from_coords(k as f64, 0., 0., k as f64, 1., 0.)))
-        .collect();
-    for i in [0, 2047, 4100] {
-        let mut label = document::entities::Text::new();
-        label.value = "detail".into();
-        entities[i] = EntityType::Text(label);
-    }
-    entities[1024] = EntityType::Insert(Insert::new("PART", Vector3::ZERO));
-    scene.define_block_raw("REFERENCE", Vector3::ZERO, entities);
-    scene.add_entity(EntityType::Insert(Insert::new("REFERENCE", Vector3::ZERO)));
-    let doc = &mut scene.session.document;
-    let handles = doc
-        .block_records
-        .get("REFERENCE")
-        .unwrap()
-        .entity_handles
-        .clone();
-    let one = ensure_scale_object(doc, &Scale::new("1:1", 1., 1.));
-    let fifty = ensure_scale_object(doc, &Scale::new("1:50", 1., 50.));
-    for i in [0, 2047, 4100] {
-        assert!(create_annotation_context(doc, handles[i], one));
-    }
-    scene.bump_geometry();
-    let (from, to) = if reveal { (fifty, one) } else { (one, fifty) };
-    let model = scene.block_cache_arc_for(Some(from), false, None);
-    scene.set_current_layout("Sheet".into());
-    scene.session.active_viewport = Some(view);
-    let snap = scene.block_cache_for_use(Some(to), false, Some(view), true);
-    assert_eq!(scene.caches.block_defn_cache.borrow().len(), 1);
-    let again = scene.block_cache_for_use(Some(to), false, Some(view), true);
-    assert!(Arc::ptr_eq(&snap, &again));
-    let display = scene.block_cache_arc_for(Some(to), false, Some(view));
-    assert!(!Arc::ptr_eq(&snap, &display));
-
-    fn geometry(defn: &BlockDefn) -> Vec<Vec<[f32; 3]>> {
-        defn.members()
-            .map(|sub| match sub {
-                LocalSub::Wire(w) => w.points.clone(),
-                LocalSub::Nested(n) => {
-                    assert_eq!(n.block_name, "PART");
-                    vec![]
-                }
-            })
-            .collect()
-    }
-    let source = model.defn("REFERENCE").unwrap();
-    let projected = snap.defn("REFERENCE").unwrap();
-    let reference = display.defn("REFERENCE").unwrap();
-    assert!(projected.subs.len() < 100);
-    assert_ne!(source.members().count(), reference.members().count());
-    assert_eq!(geometry(projected), geometry(reference));
-    assert_eq!(projected.metrics.aabb_local, reference.metrics.aabb_local);
-    scene.bump_geometry();
-    let fresh = scene.block_cache_for_use(Some(to), false, Some(view), true);
-    assert_ne!(fresh.defn_ptr("REFERENCE"), snap.defn_ptr("REFERENCE"));
-}
-
-#[test]
-fn grip_reuses_large_reference_runs_and_hides_off_scale_members() {
-    check_sparse_annotation_grip(false);
-}
-
-#[test]
-fn grip_restores_previously_hidden_members_in_source_order() {
-    check_sparse_annotation_grip(true);
-}
-
-#[test]
-fn first_grip_move_finds_the_second_placement_without_populating_a_display_set() {
+fn grip_uses_the_same_geometry_as_the_displayed_viewport() {
     let (scene, view, _) = fixture();
-    let target = DVec3::new(6000., 0., 0.);
-    let near = local(&scene, view, target);
-    assert!(has(&near, target));
-    let cached = scene
-        .tessellation
-        .grip_snap
-        .borrow()
-        .as_ref()
-        .unwrap()
-        .wires
-        .clone();
-    assert!(cached.len() < 100);
-    assert!(scene.tessellation.resident_wire_sets.borrow().is_empty());
-    let _ = local(&scene, view, target + DVec3::X * 0.01);
-    assert!(Arc::ptr_eq(
-        &cached,
-        &scene
-            .tessellation
-            .grip_snap
-            .borrow()
-            .as_ref()
-            .unwrap()
-            .wires
-    ));
-    let first = DVec3::new(5000., 0., 0.);
-    assert!(has(&local(&scene, view, first), first));
-    assert!(!Arc::ptr_eq(
-        &cached,
-        &scene
-            .tessellation
-            .grip_snap
-            .borrow()
-            .as_ref()
-            .unwrap()
-            .wires
-    ));
-    let full = scene.model_wires_for_viewport_arc(view, 800.);
-    for pt in [target, first] {
-        let reference = scene.interaction_candidates_near(
-            full.clone(),
-            pt,
-            Mat4::IDENTITY,
-            DVec3::ZERO,
-            screen(),
-            8.,
-        );
-        assert!(has(&reference, pt));
+    let full = scene.model_wires_for_viewport_arc(view, screen().height);
+    for target in [DVec3::new(5000., 0., 0.), DVec3::new(6000., 0., 0.)] {
+        assert!(has(&local(&scene, view, target), target));
     }
-    assert!(scene
-        .cold_grip_snap(view, target, Mat4::IDENTITY, screen(), 8., &[])
-        .is_none());
+    let next = scene.model_wires_for_viewport_arc(view, screen().height);
+    assert!(Arc::ptr_eq(&full.wires, &next.wires));
 }
 
 #[test]
-fn a_frozen_member_and_tilted_views_do_not_use_the_previous_candidates() {
+fn grip_query_outside_a_picture_does_not_rebuild_invisible_lines() {
+    use document::entities::{table::Table, Dimension, DimensionLinear};
+    let (mut scene, view, _) = fixture();
+    scene.session.active_viewport = None;
+    scene.set_current_layout("Model".into());
+
+    // Both definitions would put a corner at (150, 50). Their stored
+    // pictures end at x = 110, well outside that snap aperture.
+    for name in ["*D1", "*T1"] {
+        scene.define_block_raw(
+            name,
+            Vector3::ZERO,
+            vec![EntityType::Line(Line::from_coords(
+                10., 0., 0., 110., 0., 0.,
+            ))],
+        );
+    }
+    let mut dim = DimensionLinear::new(Vector3::ZERO, Vector3::new(150., 0., 0.));
+    dim.definition_point = Vector3::new(0., 50., 0.);
+    dim.base.block_name = "*D1".into();
+    dim.base.actual_measurement = 100.;
+    scene.add_entity(EntityType::Dimension(Box::new(Dimension::Linear(dim))));
+    let mut table = Table::new(Vector3::new(0., 50., 0.), 1, 1);
+    table.columns[0].width = 150.;
+    table.rows[0].height = 10.;
+    table.block_name = "*T1".into();
+    table.block_record_handle = Some(
+        scene
+            .session
+            .document
+            .block_records
+            .get("*T1")
+            .unwrap()
+            .handle,
+    );
+    scene.add_entity(EntityType::Table(Box::new(table)));
+
+    scene.set_current_layout("Sheet".into());
+    scene.session.active_viewport = Some(view);
+    let absent = DVec3::new(150., 50., 0.);
+    assert!(!has(&local(&scene, view, absent), absent));
+    for y in [0., 50.] {
+        let drawn = DVec3::new(110., y, 0.);
+        assert!(has(&local(&scene, view, drawn), drawn));
+    }
+}
+
+#[test]
+fn a_frozen_member_is_not_a_grip_candidate() {
     let (mut scene, view, hidden) = fixture();
     let target = DVec3::new(6000., 0., 0.);
     assert!(has(&local(&scene, view, target), target));
@@ -326,9 +152,7 @@ fn a_frozen_member_and_tilted_views_do_not_use_the_previous_candidates() {
     };
     vp.frozen_layers = vec![hidden];
     assert!(!has(&local(&scene, view, target), target));
-    assert!(scene
-        .cold_grip_snap(view, target, Mat4::from_rotation_x(0.5), screen(), 8., &[])
-        .is_none());
+    assert!(Scene::grip_rects(target, Mat4::from_rotation_x(0.5), screen(), 8., 12.).is_none());
 }
 
 #[test]
@@ -344,7 +168,7 @@ fn arc_centre_outside_the_visible_stroke_stays_available() {
 }
 
 #[test]
-fn grip_snap_rechecks_added_geometry_and_releases_idle_data() {
+fn grip_snap_rechecks_added_geometry() {
     let (mut scene, view, _) = fixture();
     let target = DVec3::new(6000., 0.1, 0.);
     assert!(!has(&local(&scene, view, target), target));
@@ -359,7 +183,6 @@ fn grip_snap_rechecks_added_geometry_and_releases_idle_data() {
     assert!(has(&local(&scene, view, target), target));
     assert!(scene.retained_view_bytes() > 0);
     scene.discard_views_beside_model();
-    assert!(scene.tessellation.grip_snap.borrow().is_none());
 }
 
 #[test]
@@ -369,20 +192,11 @@ fn first_sheet_grip_builds_definitions_only_when_the_sheet_uses_them() {
     scene.add_entity(EntityType::Line(Line::from_coords(3., 1., 0., 4., 1., 0.)));
     scene.caches.block_defn_cache.borrow_mut().clear();
     let near = |scene: &Scene, point| {
-        scene.grip_snap_candidates_near(
-            &mut None,
-            point,
-            Mat4::IDENTITY,
-            DVec3::ZERO,
-            screen(),
-            8.,
-            &[],
-        )
+        scene.grip_snap_candidates_near(&mut None, point, Mat4::IDENTITY, DVec3::ZERO, screen(), 8.)
     };
     let endpoint = DVec3::new(4., 1., 0.);
     assert!(has(&near(&scene, endpoint), endpoint));
     assert!(scene.caches.block_defn_cache.borrow().is_empty());
-    assert!(scene.tessellation.grip_snap.borrow().is_none());
 
     scene.add_entity(EntityType::Insert(Insert::new(
         "PART",
@@ -436,7 +250,6 @@ fn grip_snap_follows_the_cursor_across_points_stored_as_rows() {
             DVec3::ZERO,
             iced::Rectangle::with_size(iced::Size::new(400.0, 300.0)),
             10.0,
-            &[],
         );
         // Before the wire index is ready the broad phase may return
         // ordinary lines too. The point table already filters its rows.
@@ -496,44 +309,6 @@ fn grip_snap_reuses_the_region_but_requeries_the_aperture_and_preserves_snap_bud
 }
 
 #[test]
-fn switching_to_a_cold_viewport_drops_the_resident_grip_cache() {
-    let (scene, view, _) = fixture();
-    let stub = stub_wire(
-        Arc::new(vec![segment("1", 0.)]),
-        [0., -0.5, 0., 0.5],
-        [0.; 3],
-        0.,
-    );
-    let mut wires = vec![stub];
-    wires.resize_with(Scene::INTERACTION_INDEX_MIN_WIRES, WireModel::default);
-    let mut cache = None;
-    let _ = scene.resident_grip_snap_xy(
-        &mut cache,
-        Arc::new(wires),
-        [-0.1, -0.1, 0.1, 0.1],
-        [-1., -1., 1., 1.],
-    );
-    assert!(cache.as_ref().unwrap().expanded.is_some());
-    let target = DVec3::new(6000., 0., 0.);
-    let snap = |cache: &mut Option<Box<GripSnapCache>>| {
-        scene.grip_snap_candidates_near(
-            cache,
-            target,
-            Mat4::IDENTITY,
-            DVec3::ZERO,
-            screen(),
-            8.,
-            &[],
-        )
-    };
-    assert!(has(&snap(&mut cache), target));
-    assert!(cache.is_none());
-    assert!(scene.tessellation.resident_wire_sets.borrow().is_empty());
-    let _full = scene.model_wires_for_viewport_arc(view, 800.);
-    assert!(has(&snap(&mut cache), target));
-}
-
-#[test]
 fn dense_neighbourhood_rechecks_the_exact_query_without_retaining_the_expansion() {
     let scene = Scene::new();
     let mut leaves = vec![segment("1", 0.0)];
@@ -561,5 +336,61 @@ fn dense_neighbourhood_rechecks_the_exact_query_without_retaining_the_expansion(
             }
         );
         assert!(hits.iter().all(|w| w.point_world(0, 2.).x == x));
+    }
+}
+
+#[test]
+fn nested_grip_expansion_stops_before_cloning_a_leaf_over_budget() {
+    let area = [-1., -1., 1., 1.];
+    let child = stub_wire(
+        Arc::new(vec![segment("1", 0.); 256]),
+        [-1., -1., 1., 1.],
+        [0.; 3],
+        0.,
+    );
+    let parent = stub_wire(Arc::new(vec![child; 16]), [-1., -1., 1., 1.], [0.; 3], 0.);
+    let mut expanded = Vec::new();
+    let mut visited = 0;
+    let complete = crate::scene::model::instance_model::try_expand_stub_selected_into(
+        &parent,
+        Some(area),
+        &|_, _| None,
+        &mut expanded,
+        &mut |_| {
+            visited += 1;
+            visited <= 3
+        },
+    );
+    assert!(!complete);
+    assert_eq!((visited, expanded.len()), (4, 3));
+    let candidates = InteractionCandidates::all_near(Arc::new(vec![parent]), area);
+    assert!(candidates.try_grip_neighbourhood(4096, 1).is_none());
+    assert!(candidates.try_grip_neighbourhood(3, usize::MAX).is_none());
+}
+
+#[test]
+fn changing_geometry_uses_only_the_current_grip_aperture() {
+    let mut scene = Scene::new();
+    let mut cache = None;
+    for step in 0..3 {
+        let x = step as f32 * 0.25;
+        let mut wires = vec![stub_wire(
+            Arc::new(vec![segment("1", x), segment("2", 0.8)]),
+            [0., -0.5, 0.8, 0.5],
+            [0.; 3],
+            0.,
+        )];
+        wires.resize_with(Scene::INTERACTION_INDEX_MIN_WIRES, WireModel::default);
+        let x = f64::from(x);
+        let hits = scene.resident_grip_snap_xy(
+            &mut cache,
+            Arc::new(wires),
+            [x - 0.08, -0.08, x + 0.08, 0.08],
+            [-1., -1., 1., 1.],
+        );
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits.iter().next().unwrap().point_world(0, 2.).x, x);
+        assert_eq!(cache.as_ref().unwrap().expanded.is_some(), step == 0);
+        scene.epochs.geometry_epoch += 1;
     }
 }

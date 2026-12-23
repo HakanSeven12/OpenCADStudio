@@ -96,6 +96,34 @@ fn dxf_skips_object(object: &ObjectType, doc: &Document) -> bool {
     }
 }
 
+/// The type of every record of `doc` that a DXF file cannot hold: one kept
+/// only as DWG bytes has no DXF groups, so at most its picture is written.
+pub fn records_lost_in_dxf(doc: &Document) -> Vec<&str> {
+    fn lost<'a, T>(name: &'a str, codes: &Option<Vec<T>>) -> Option<&'a str> {
+        codes.as_ref().is_none_or(|codes| codes.is_empty()).then_some(name)
+    }
+    let entities = doc.entities().filter_map(|entity| match entity {
+        EntityType::Unknown(entity) => lost(&entity.dxf_name, &entity.raw_dxf_codes),
+        EntityType::Extended(entity) => match &entity.data {
+            ExtendedEntityData::Arch(arch) => lost(&arch.dxf_name, &arch.raw_dxf_codes),
+            _ => None,
+        },
+        _ => None,
+    });
+    let objects = doc.objects.values().filter_map(|object| match object {
+        ObjectType::Unknown { type_name, raw_dxf_codes, .. } => lost(type_name, raw_dxf_codes),
+        ObjectType::Arch(arch) => lost(&arch.dxf_name, &arch.raw_dxf_codes),
+        _ => None,
+    });
+    entities.chain(objects).collect()
+}
+
+/// Whether a DWG file of `version` holds every record of `doc`.
+pub fn dwg_holds_all(doc: &Document, version: DxfVersion) -> bool {
+    !doc.entities().any(|entity| dwg_skips_entity(entity, version))
+        && !doc.objects.values().any(|object| dwg_skips_object(object, version))
+}
+
 /// A record the DWG writer refuses for `version`: kept only as raw bytes of
 /// another version (or none at all, read from DXF), so it has no encoding.
 fn raw_dwg_incompatible(raw: bool, source: Option<DxfVersion>, version: DxfVersion) -> bool {

@@ -509,7 +509,7 @@ impl OpenCADStudio {
                 if matches!(
                     ext.as_str(),
                     "png" | "jpg" | "jpeg" | "bmp" | "tif" | "tiff" | "webp" | "gif" | "jp2"
-                ) {
+                ) || (cfg!(not(target_arch = "wasm32")) && ext == "ecw") {
                     return self.read_image_for_attach(path);
                 }
                 if !matches!(ext.as_str(), "dwg" | "dxf" | "bak" | "sv$")
@@ -2063,20 +2063,26 @@ impl OpenCADStudio {
             && matches!(self.pending.pending_close, Some(crate::app::PendingClose::Quit))
     }
 
-    /// The list's lines: every open drawing, block tests and the start page left out.
+    /// The list's lines: only drawings with unsaved changes (plus any drawing
+    /// actively saving or saved during this quit flow).
     pub(in crate::app) fn quit_list_lines(&self) -> Vec<crate::ui::window::close_drawings::Line> {
         use crate::ui::window::close_drawings::{Line, State};
         let list = &self.pending.quit_list;
         self.tabs
             .iter()
-            .filter(|tab| !tab.is_start && tab.block_test.is_none())
-            .map(|tab| {
-                let save = !list.unticked.contains(&tab.id);
+            .filter_map(|tab| {
+                if tab.is_start || tab.block_test.is_some() {
+                    return None;
+                }
                 #[cfg(not(target_arch = "wasm32"))]
                 let saving = self.file_jobs.active_save_jobs.contains_key(&tab.id)
                     && !self.autosave_is_running(tab.id);
                 #[cfg(target_arch = "wasm32")]
                 let saving = false;
+                if !tab.dirty && !saving && !list.saved.contains(&tab.id) {
+                    return None;
+                }
+                let save = !list.unticked.contains(&tab.id);
                 let state = if saving {
                     State::Saving
                 } else if !tab.dirty {
@@ -2086,7 +2092,7 @@ impl OpenCADStudio {
                 } else {
                     State::Unsaved { save }
                 };
-                Line {
+                Some(Line {
                     id: tab.id,
                     name: tab.tab_display_name(),
                     folder: tab
@@ -2096,7 +2102,7 @@ impl OpenCADStudio {
                         .map(|p| p.display().to_string())
                         .unwrap_or_default(),
                     state,
-                }
+                })
             })
             .collect()
     }

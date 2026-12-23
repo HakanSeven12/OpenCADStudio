@@ -369,12 +369,6 @@ pub struct BlockMetrics {
 #[derive(Clone, Debug)]
 pub struct BlockDefn {
     pub subs: Vec<LocalSub>,
-    // Each large definition keeps the end of each run of source members.
-    // These are sub offsets, not entity indices: a member may emit zero,
-    // one or several wires or nested references.
-    member_ends: Box<[usize]>,
-    grip_parts: Option<Arc<GripParts>>,
-    grip_bounds: std::sync::OnceLock<Option<[f32; 4]>>,
     pub metrics: BlockMetrics,
     /// Point cost when this whole subtree is safe and cheap to fold into its
     /// parent's batches. `None` keeps the regular instanced expansion path.
@@ -403,9 +397,6 @@ impl Default for BlockDefn {
     fn default() -> Self {
         Self {
             subs: Vec::new(),
-            member_ends: Box::default(),
-            grip_parts: None,
-            grip_bounds: std::sync::OnceLock::new(),
             metrics: BlockMetrics::default(),
             inline_point_cost: None,
             child_count: 0,
@@ -418,49 +409,12 @@ impl Default for BlockDefn {
     }
 }
 
-// A viewport can change the representation of a few annotations in a
-// reference containing hundreds of thousands of otherwise identical wires.
-// Keep the original runs by reference and only tessellate the affected runs.
-// This view is used exclusively for snapping, never for a display prototype.
-const GRIP_RUN: usize = 8;
-const LARGE_DEFINITION: usize = 4096;
-
-#[derive(Debug)]
-struct GripParts {
-    source: Arc<BlockDefn>,
-    // In source order, each pair describes an unchanged source slice
-    // followed by a slice of the replacement geometry.
-    runs: Vec<(std::ops::Range<usize>, std::ops::Range<usize>)>,
-}
-
-impl BlockDefn {
-    fn runs(&self) -> impl Iterator<Item = &[LocalSub]> {
-        self.grip_parts
-            .is_none()
-            .then_some(self.subs.as_slice())
-            .into_iter()
-            .chain(self.grip_parts.iter().flat_map(|parts| {
-                parts.runs.iter().flat_map(|(old, new)| {
-                    [&parts.source.subs[old.clone()], &self.subs[new.clone()]]
-                })
-            }))
-    }
-
-    pub(in crate::scene) fn members(&self) -> impl Iterator<Item = &LocalSub> {
-        self.runs().flatten()
-    }
-}
-
 #[derive(Debug)]
 pub struct BlockCache {
     defns: HashMap<String, Arc<BlockDefn>>,
     /// Uppercase index matching `defns` for O(1) case-insensitive lookup.
     defns_upper: HashMap<String, Arc<BlockDefn>>,
     prototypes_enabled: bool,
-    grip_window: Option<[f32; 4]>,
-    // At most one derived snap scale per source. Releasing or invalidating
-    // the source also releases the borrowed runs, even without another drag.
-    grip_scale: std::sync::Mutex<Option<(u64, Arc<BlockCache>)>>,
     clip_prototypes: std::sync::Mutex<lru::LruCache<(u64, Vec<i64>), u64>>,
     cycle_warnings: std::sync::Mutex<HashSet<String>>,
     /// [`crate::catalog::linetypes::defines_complex_lt`] at build time. Drawings with
@@ -771,21 +725,6 @@ impl BlockCache {
         }
     }
 
-    /// Share the definitions but keep placement-specific snap geometry
-    /// out of the rendering caches, including the clip prototype table.
-    pub(in crate::scene) fn for_grip(&self, window: [f32; 4]) -> Self {
-        Self {
-            defns: self.defns.clone(),
-            defns_upper: self.defns_upper.clone(),
-            prototypes_enabled: false,
-            grip_window: Some(window),
-            complex_possible: self.complex_possible,
-            viewport: self.viewport,
-            scale_handle: self.scale_handle,
-            ..Self::new()
-        }
-    }
-
     pub fn disable_prototypes(&mut self) {
         self.prototypes_enabled = false;
     }
@@ -816,8 +755,6 @@ impl BlockCache {
             defns: HashMap::default(),
             defns_upper: HashMap::default(),
             prototypes_enabled: true,
-            grip_window: None,
-            grip_scale: std::sync::Mutex::new(None),
             clip_prototypes: std::sync::Mutex::new(lru::LruCache::new(
                 std::num::NonZeroUsize::new(MAX_CLIP_PROTOTYPES).unwrap_or(std::num::NonZeroUsize::MIN),
             )),
@@ -938,7 +875,6 @@ impl BlockCache {
                         complex_possible,
                         *is_prototype,
                         display_options,
-                        None,
                     )),
                 )
             })
@@ -997,29 +933,6 @@ impl BlockCache {
         )
     }
 
-    pub(in crate::scene) fn for_grip_scale(
-        &self,
-        key: u64,
-        build: impl FnOnce() -> Arc<Self>,
-    ) -> Arc<Self> {
-        {
-            let slot = self.grip_scale.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some((_, ready)) = slot.as_ref().filter(|(k, _)| *k == key) {
-                return Arc::clone(ready);
-            }
-        }
-        let scaled = build();
-        let mut slot = self.grip_scale.lock().unwrap_or_else(|e| e.into_inner());
-        *slot = Some((key, Arc::clone(&scaled)));
-        scaled
-    }
-
-    pub(in crate::scene) fn can_share_grip_runs(&self, names: &HashSet<String>) -> bool {
-        names.iter().any(|name| {
-            self.defn(name).is_some_and(|defn| !defn.member_ends.is_empty())
-        })
-    }
-
     /// This cache with the definitions named in `changed` rebuilt from `doc`
     /// and the rest shared, for an edit that can only change those (a layer
     /// switched on or off). The metrics of every definition that nests a
@@ -1029,27 +942,6 @@ impl BlockCache {
         &self,
         doc: &Document,
         changed: &HashSet<String>,
-        anno_scale: f32,
-        annotation_scale_handle: Option<Handle>,
-        all_visible: bool,
-        bg_color: [f32; 4],
-        viewport: Option<Handle>,
-        depth_map: &crate::scene::slot_table::DrawDepthMap,
-        solid_snaps: &HashMap<Handle, Vec<(glam::DVec3, SnapHint)>>,
-        display_options: crate::scene::cache::block_cache::DisplayOptions,
-    ) -> Self {
-        self.rebuild_definitions(
-            doc, changed, false, anno_scale, annotation_scale_handle, all_visible,
-            bg_color, viewport, depth_map, solid_snaps, display_options,
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(in crate::scene) fn rebuild_definitions(
-        &self,
-        doc: &Document,
-        changed: &HashSet<String>,
-        grip_scale_only: bool,
         anno_scale: f32,
         annotation_scale_handle: Option<Handle>,
         all_visible: bool,
@@ -1133,7 +1025,6 @@ impl BlockCache {
                         complex_possible,
                         is_prototype,
                         display_options,
-                        self.defn(name).filter(|_| grip_scale_only),
                     )),
                 )
             })
@@ -1147,7 +1038,7 @@ impl BlockCache {
             let mut parents: HashMap<&str, Vec<&str>> = HashMap::default();
             for (name, defn) in &cache.defns {
                 if defn.has_nested {
-                    for sub in defn.members() {
+                    for sub in &defn.subs {
                         if let LocalSub::Nested(reference) = sub {
                             parents
                                 .entry(reference.block_name.as_str())
@@ -1231,7 +1122,6 @@ impl BlockCache {
                         complex_possible,
                         false,
                         display_options,
-                        None,
                     )),
                 )
             })
@@ -1291,7 +1181,7 @@ impl BlockCache {
         let result = (|| {
             let mut cost = 0usize;
             let mut nested_costs = HashMap::<&str, usize>::default();
-            for sub in defn.members() {
+            for sub in &defn.subs {
                 let sub_cost = match sub {
                     LocalSub::Wire(wire) => inline_wire_point_cost(wire)?,
                     LocalSub::Nested(nested)
@@ -1333,7 +1223,7 @@ impl BlockCache {
         visited.push(block_name.to_string());
         let mut metrics = BlockMetrics::default();
         let mut nested_metrics = HashMap::<&str, BlockMetrics>::default();
-        for sub in defn.members() {
+        for sub in &defn.subs {
             match sub {
                 LocalSub::Wire(wire) => {
                     metrics.aabb_local = aabb_union(metrics.aabb_local, wire.aabb_local);
@@ -1567,7 +1457,6 @@ fn build_defn(
     complex_possible: bool,
     is_prototype: bool,
     display_options: crate::scene::cache::block_cache::DisplayOptions,
-    grip_source: Option<&Arc<BlockDefn>>,
 ) -> BlockDefn {
     let Some(br) = crate::scene::render_graph::block_record_by_name(doc, block_name) else {
         return BlockDefn::default();
@@ -1586,22 +1475,7 @@ fn build_defn(
         complex_possible,
         is_prototype,
         display_options,
-        grip_source,
     )
-}
-
-// An off-scale member can disappear, a hidden one can reappear, and
-// attributes of a non-annotative insert may have their own contexts.
-fn grip_member_may_change(doc: &Document, handle: Handle) -> bool {
-    let Some(entity) = doc.get_entity(handle) else {
-        return false;
-    };
-    entity.common().xdictionary_handle.is_some_and(|h| !h.is_null())
-        || crate::scene::annotative::is_annotative(doc, entity)
-        || matches!(entity, EntityType::MultiLeader(_) | EntityType::Dimension(_)
-            | EntityType::Leader(_) | EntityType::Tolerance(_) | EntityType::Table(_))
-        || matches!(entity, EntityType::Insert(ins) if !ins.attributes.is_empty()
-            || crate::scene::annotative::block_is_annotative(doc, &ins.block_name))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1619,7 +1493,6 @@ fn build_defn_from_record(
     complex_possible: bool,
     is_prototype: bool,
     display_options: crate::scene::cache::block_cache::DisplayOptions,
-    grip_source: Option<&Arc<BlockDefn>>,
 ) -> BlockDefn {
     use crate::par::prelude::*;
 
@@ -1666,102 +1539,42 @@ fn build_defn_from_record(
     };
 
     let cap = br.entity_handles.len();
-    let mut subs = Vec::new();
+    let mut subs: Vec<LocalSub> = Vec::with_capacity(cap);
     // How many subs each member contributed, in member order.
-    let mut member_ends = Box::default();
-    let mut grip_parts = None;
-    if let Some(source) = grip_source.filter(|source| {
-        !source.member_ends.is_empty() && source.child_count == cap
-    }) {
-        let changes: Vec<_> = br
+    let mut produced: Vec<u32> = Vec::with_capacity(cap);
+    if cap >= 128 {
+        let chunks: Vec<(Vec<LocalSub>, Vec<u32>)> = br
             .entity_handles
-            .par_chunks(GRIP_RUN)
-            .enumerate()
-            .filter_map(|(i, chunk)| {
-                if !chunk.iter().any(|&h| grip_member_may_change(doc, h)) {
-                    return None;
-                }
-                let mut local = Vec::new();
+            .par_chunks(64)
+            .map(|chunk| {
+                let mut local = Vec::with_capacity(chunk.len());
+                let mut counts = Vec::with_capacity(chunk.len());
                 for &eh in chunk {
+                    let before = local.len();
                     append(eh, &mut local);
+                    counts.push((local.len() - before) as u32);
                 }
-                Some((i, local))
+                (local, counts)
             })
             .collect();
-        let mut runs = Vec::with_capacity(changes.len() + 1);
-        let mut start = 0;
-        for (i, chunk) in changes {
-            let from = if i == 0 { 0 } else { source.member_ends[i - 1] };
-            let first = subs.len();
+        for (chunk, counts) in chunks {
             subs.extend(chunk);
-            runs.push((start..from, first..subs.len()));
-            start = source.member_ends[i];
+            produced.extend(counts);
         }
-        runs.push((start..source.subs.len(), 0..0));
-        if crate::perf::enabled() {
-            crate::perf_record!(
-                "[perf] grip-runs members={cap} rebuilt={} of={}",
-                runs.len() - 1,
-                source.member_ends.len(),
-            );
-        }
-        grip_parts = Some(Arc::new(GripParts { source: Arc::clone(source), runs }));
     } else {
-        subs.reserve_exact(cap);
-        let mut produced: Vec<u32> = Vec::with_capacity(cap);
-        if cap >= 128 {
-            let chunks: Vec<(Vec<LocalSub>, Vec<u32>)> = br
-                .entity_handles
-                .par_chunks(64)
-                .map(|chunk| {
-                    let mut local = Vec::with_capacity(chunk.len());
-                    let mut counts = Vec::with_capacity(chunk.len());
-                    for &eh in chunk {
-                        let before = local.len();
-                        append(eh, &mut local);
-                        counts.push((local.len() - before) as u32);
-                    }
-                    (local, counts)
-                })
-                .collect();
-            for (chunk, counts) in chunks {
-                subs.extend(chunk);
-                produced.extend(counts);
-            }
-        } else {
-            for &eh in &br.entity_handles {
-                let before = subs.len();
-                append(eh, &mut subs);
-                produced.push((subs.len() - before) as u32);
-            }
-        }
-        mark_stroke_runs(&mut subs, &br.entity_handles, &produced, depth_map);
-        if cap >= LARGE_DEFINITION && excluded.is_empty() {
-            let mut end = 0;
-            member_ends = produced
-                .chunks(GRIP_RUN)
-                .map(|counts| {
-                    end += counts.iter().map(|&n| n as usize).sum::<usize>();
-                    end
-                })
-                .collect();
+        for &eh in &br.entity_handles {
+            let before = subs.len();
+            append(eh, &mut subs);
+            produced.push((subs.len() - before) as u32);
         }
     }
+    mark_stroke_runs(&mut subs, &br.entity_handles, &produced, depth_map);
 
-    let mut defn = BlockDefn {
-        subs,
-        member_ends,
-        grip_parts,
-        child_count: cap,
-        is_xref: br.flags.is_xref || br.flags.is_xref_overlay,
-        is_prototype,
-        ..BlockDefn::default()
-    };
     let mut has_nested = false;
     let mut has_masks = false;
     let mut flat_metrics = BlockMetrics::default();
     let mut flat_cost = Some(0usize);
-    for sub in defn.members() {
+    for sub in &subs {
         match sub {
             LocalSub::Wire(wire) => {
                 has_masks |= wire.canvas_color;
@@ -1780,13 +1593,21 @@ fn build_defn_from_record(
         }
     }
 
-    defn.has_nested = has_nested;
-    defn.has_masks = has_masks;
-    if !has_nested {
-        defn.metrics = flat_metrics;
-        defn.inline_point_cost = flat_cost;
+    BlockDefn {
+        subs,
+        metrics: if has_nested {
+            BlockMetrics::default()
+        } else {
+            flat_metrics
+        },
+        inline_point_cost: if has_nested { None } else { flat_cost },
+        child_count: br.entity_handles.len(),
+        has_nested,
+        has_masks,
+        is_xref: br.flags.is_xref || br.flags.is_xref_overlay,
+        is_prototype,
+        prototypes: BlockPrototypeCache::default(),
     }
-    defn
 }
 
 /// A stroke and nothing else: no fill, band, text, marker or pattern walk of
@@ -2907,9 +2728,7 @@ pub fn expand_insert_with_defn(
         plot_visible: ins_layer_plottable,
         selected,
         pslt_factor,
-        // An array translates its first expansion into the other cells.
-        // Keep that source complete even if only a later cell is near.
-        view_aabb: cache.grip_window.filter(|_| offsets.len() == 1),
+        view_aabb: None,
         world_per_pixel: None,
         is_xref,
         bg_color,
@@ -3155,14 +2974,6 @@ fn nested_prototype_key(
         matrix[2][2].to_bits(),
     ];
     let mut style = Vec::with_capacity(32);
-    // Two translated instances need not have the same members inside
-    // the aperture. The cache for this expansion lives for one walk.
-    if ctx.view_aabb.is_some() {
-        for component in transform_translation(transform) {
-            let bits = component.to_bits();
-            style.extend([bits as u32, (bits >> 32) as u32]);
-        }
-    }
     style.extend(ctx.ins_color.map(f32::to_bits));
     style.push(ctx.ins_pat_len.to_bits());
     style.extend(ctx.ins_pat.map(f32::to_bits));
@@ -3724,103 +3535,6 @@ fn style_key(
     }
 }
 
-/// A display box alone omits snap-only points and the centres of arcs.
-/// Be conservative with inclined insertions and analytical curves.
-fn planar_grip_transform(transform: &Transform) -> bool {
-    let m = &transform.matrix.m;
-    m[0][2] == 0.0 && m[1][2] == 0.0 && m[2][0] == 0.0 && m[2][1] == 0.0
-}
-
-fn grip_wire_bounds(wire: &LocalWire) -> Option<[f32; 4]> {
-    if wire.follows_scale || wire.point_marker.is_some() {
-        return None;
-    }
-    let mut bounds = wire.aabb_local;
-    let mut include = |[x, y, _]: [f64; 3]| {
-        bounds[0] = bounds[0].min(x as f32);
-        bounds[1] = bounds[1].min(y as f32);
-        bounds[2] = bounds[2].max(x as f32);
-        bounds[3] = bounds[3].max(y as f32);
-    };
-    for &p in &wire.key_vertices {
-        include(p);
-    }
-    for (p, _) in &wire.snap_pts {
-        include(p.to_array());
-    }
-    for geom in &wire.tangent_geoms {
-        let (center, r) = match *geom {
-            TangentGeom::Line { p1, p2 } => {
-                include(p1.map(f64::from));
-                include(p2.map(f64::from));
-                continue;
-            }
-            TangentGeom::Circle { center, radius } => (center.map(f64::from), radius as f64),
-            TangentGeom::Arc { center, radius, .. }
-            | TangentGeom::PlanarCircle { center, radius, .. } => (center, radius),
-            TangentGeom::PlanarEllipse {
-                center,
-                major_axis,
-                minor_axis_ratio,
-                ..
-            } => (
-                center,
-                glam::DVec3::from_array(major_axis).length() * minor_axis_ratio.abs().max(1.0),
-            ),
-        };
-        include([center[0] - r, center[1] - r, 0.0]);
-        include([center[0] + r, center[1] + r, 0.0]);
-    }
-    let [a, b, c, d] = bounds;
-    let padded = [a.next_down(), b.next_down(), c.next_up(), d.next_up()];
-    padded.iter().all(|v| v.is_finite()).then_some(padded)
-}
-
-fn outside_grip_window(bounds: [f32; 4], transform: &Transform, view: [f32; 4]) -> bool {
-    let world = transform_aabb_xy(bounds, transform);
-    world.iter().all(|v| v.is_finite()) && aabb_disjoint_xy(world, view)
-}
-
-// Before building per-placement styles and prototypes, reject a distant
-// leaf only if every one of its snap features lies outside the window.
-// Attributes belong to the parent. Arrays, tilted transforms and dynamic
-// point markers keep the ordinary per-member walk.
-fn distant_grip_leaf(
-    nref: &NestedRef,
-    parent: &Transform,
-    cache: &BlockCache,
-    view: [f32; 4],
-) -> bool {
-    let [offset] = nref.instance_offsets.as_slice() else {
-        return false;
-    };
-    if !nref.attachments.is_empty() || nref.clip_poly.is_some() {
-        return false;
-    }
-    let Some(defn) = cache.defn(&nref.block_name) else {
-        return false;
-    };
-    if defn.has_nested || defn.child_count >= LARGE_DEFINITION {
-        return false;
-    }
-    let transform = nested_instance_transform(nref, *offset).then(parent);
-    if !planar_grip_transform(&transform) {
-        return false;
-    }
-    let bounds = defn.grip_bounds.get_or_init(|| {
-        let mut bounds = None;
-        for sub in defn.members() {
-            let LocalSub::Wire(wire) = sub else {
-                return None;
-            };
-            let b = grip_wire_bounds(wire)?;
-            bounds = Some(bounds.map_or(b, |prev| aabb_union(prev, b)));
-        }
-        bounds
-    });
-    bounds.is_some_and(|b| outside_grip_window(b, &transform, view))
-}
-
 fn expand_defn(
     defn: &BlockDefn,
     accum_xform: &Transform,
@@ -3840,26 +3554,28 @@ fn expand_defn(
     }
     // A run of strokes belongs to one walk of one definition.
     out.stroke_run = None;
-    for (run, index, sub) in defn.runs().flat_map(|run| {
-        run.iter().enumerate().map(move |(i, sub)| (run, i, sub))
-    }) {
+    for (index, sub) in defn.subs.iter().enumerate() {
         match sub {
             LocalSub::Wire(lw) => {
                 if suppress_root_points && lw.is_point {
                     continue;
                 }
-                // The grip bounds already include the visible stroke.
-                // Transforming its box first would walk the same corners twice.
+                // `lw.aabb_local` is in the defn's offset frame; re-add
+                // `defn_lo` (in f64) before composing with `accum_xform`
+                // so culling uses correct world-space corners.
+                let world = transform_aabb_xy(lw.aabb_local, accum_xform);
+                let local = [
+                    world[0] as f32,
+                    world[1] as f32,
+                    world[2] as f32,
+                    world[3] as f32,
+                ];
                 if let Some(view) = ctx.view_aabb {
-                    if planar_grip_transform(accum_xform)
-                        && grip_wire_bounds(lw)
-                            .is_some_and(|b| outside_grip_window(b, accum_xform, view))
-                    {
+                    if aabb_disjoint_xy(local, view) {
                         continue;
                     }
                 }
                 if let Some(wpp) = ctx.world_per_pixel {
-                    let local = transform_aabb_xy(lw.aabb_local, accum_xform);
                     // SDF text wires carry glyph quads but no points; they
                     // render at every zoom (no text LOD), so exempt them from
                     // the sub-pixel cull that drops tiny stroke / fill geometry.
@@ -3868,9 +3584,7 @@ fn expand_defn(
                         continue;
                     }
                 }
-                // A replacement may have added or removed the preceding stroke.
-                // Do not join across the boundary of a borrowed run.
-                let previous = match index.checked_sub(1).map(|before| &run[before]) {
+                let previous = match index.checked_sub(1).map(|before| &defn.subs[before]) {
                     Some(LocalSub::Wire(previous)) if lw.follows_previous_stroke => Some(previous),
                     _ => None,
                 };
@@ -3878,11 +3592,6 @@ fn expand_defn(
             }
             LocalSub::Nested(nref) => {
                 out.stroke_run = None;
-                if ctx.view_aabb.is_some_and(|view| {
-                    distant_grip_leaf(nref, accum_xform, ctx.cache, view)
-                }) {
-                    continue;
-                }
                 let parent_style = crate::scene::render_graph::BlockStyle {
                     insert: (
                         ctx.ins_color,
@@ -3946,7 +3655,7 @@ fn expand_defn(
                     plot_visible: ctx.plot_visible && nested_layer_plottable,
                     selected: ctx.selected,
                     pslt_factor: ctx.pslt_factor,
-                    view_aabb: ctx.view_aabb.filter(|_| nref.instance_offsets.len() == 1),
+                    view_aabb: ctx.view_aabb,
                     world_per_pixel: ctx.world_per_pixel,
                     is_xref: ctx.is_xref,
                     bg_color: ctx.bg_color,
@@ -4001,19 +3710,23 @@ fn expand_defn(
                     is_xref: inner_ctx.is_xref || nested_defn.is_xref,
                     ..inner_ctx
                 };
-                // A definition's visual bounds need not contain an arc
-                // centre or all its snap points. Test the leaves instead.
+                let world = nref
+                    .instance_offsets
+                    .iter()
+                    .fold([0.0_f32; 4], |aabb, offset| {
+                        let composed = nested_instance_transform(nref, *offset).then(accum_xform);
+                        aabb_union(
+                            aabb,
+                            transform_aabb_xy(nested_defn.metrics.aabb_local, &composed),
+                        )
+                    });
+                let local = [world[0], world[1], world[2], world[3]];
+                if let Some(view) = ctx.view_aabb {
+                    if aabb_disjoint_xy(local, view) {
+                        continue;
+                    }
+                }
                 if let Some(wpp) = ctx.world_per_pixel {
-                    let local = nref
-                        .instance_offsets
-                        .iter()
-                        .fold([0.0_f32; 4], |aabb, offset| {
-                            let composed = nested_instance_transform(nref, *offset).then(accum_xform);
-                            aabb_union(
-                                aabb,
-                                transform_aabb_xy(nested_defn.metrics.aabb_local, &composed),
-                            )
-                        });
                     if aabb_pixel_size(local, wpp) < MIN_PIXEL_SIZE {
                         continue;
                     }
@@ -5910,51 +5623,6 @@ mod compact_nested_tests {
     fn add_owned(document: &mut Document, owner: Handle, mut entity: EntityType) {
         entity.common_mut().owner_handle = owner;
         document.add_entity(entity).unwrap();
-    }
-
-    #[test]
-    fn grip_culls_translated_leaves_only_with_complete_bounds() {
-        let mut document = Document::new();
-        let leaf = add_block(&mut document, "LEAF");
-        add_owned(
-            &mut document,
-            leaf,
-            EntityType::Line(Line::from_coords(0., 0., 0., 1., 0., 0.)),
-        );
-        let root = add_block(&mut document, "ROOT");
-        add_owned(
-            &mut document,
-            root,
-            EntityType::Insert(Insert::new("LEAF", Vector3::new(100., 0., 0.))),
-        );
-        let cache = BlockCache::build_for_block(
-            &document,
-            "ROOT",
-            1.0,
-            None,
-            true,
-            [0.; 4],
-            None,
-            &crate::scene::slot_table::DrawDepthMap::default(),
-            Default::default(),
-        );
-        let LocalSub::Nested(reference) = &cache.defn("ROOT").unwrap().subs[0] else {
-            unreachable!()
-        };
-        let mut n = reference.clone();
-        let view = [-1., -1., 2., 1.];
-        let id = Transform::identity();
-        let shift = Transform::from_translation(Vector3::new(-100., 0., 0.));
-        assert!(distant_grip_leaf(&n, &id, &cache, view));
-        assert!(!distant_grip_leaf(&n, &shift, &cache, view));
-        n.instance_offsets.push([-100., 0., 0.]);
-        assert!(!distant_grip_leaf(&n, &id, &cache, view));
-        n.instance_offsets.pop();
-        let LocalSub::Wire(wire) = &cache.defn("LEAF").unwrap().subs[0] else {
-            unreachable!()
-        };
-        n.attachments.push(wire.clone());
-        assert!(!distant_grip_leaf(&n, &id, &cache, view));
     }
 
     #[test]

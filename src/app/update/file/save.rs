@@ -1718,7 +1718,7 @@ impl OpenCADStudio {
                     self.open_unsaved_dialog_window()
                 }
                 crate::app::SaveContinuation::Quit => {
-                    self.pending.pending_close = Some(crate::app::PendingClose::Quit);
+                    self.restore_failed_save_continuation(outcome.continuation, i);
                     self.open_unsaved_dialog_window()
                 }
                 crate::app::SaveContinuation::None => Task::none(),
@@ -1767,6 +1767,9 @@ impl OpenCADStudio {
                     self.tabs[i].current_path = Some(outcome.path.clone());
                     self.persist_session_drawings();
                     self.tabs[i].scene.session.document.version = outcome.version;
+                    if path_changed {
+                        self.adopt_saved_path(i, &outcome.path);
+                    }
                     if matches!(
                         outcome.purpose,
                         crate::app::SavePurpose::SaveAs | crate::app::SavePurpose::SaveAsNew
@@ -1821,6 +1824,11 @@ impl OpenCADStudio {
                     tasks.push(self.close_unsaved_dialog_window());
                     tasks.push(self.exit_from_command_line());
                 } else if self.pending.quit_list.applying {
+                    // Keep this drawing visible as Saved while the remaining
+                    // drawings finish (or if a subsequent save fails).
+                    let saved_id = self.tabs[i].id;
+                    self.pending.quit_list.saved.insert(saved_id);
+                    self.pending.quit_list.failed.remove(&saved_id);
                     // The quit list's Apply goes on to the next drawing.
                     tasks.push(self.continue_quit_list());
                 } else if self.next_unsaved_at_quit().is_some() {
@@ -2097,15 +2105,7 @@ impl OpenCADStudio {
             self.save_dialog.save_plain_reuse_fs_handle = true;
         }
         self.save_dialog.save_dialog_format = if self.tabs[tab_idx].recovery_save_as_required {
-            let document = &self.tabs[tab_idx].scene.session.document;
-            let is_dxf =
-                crate::io::source_is_dxf(self.tabs[tab_idx].current_path.as_deref(), document);
-            let version = if is_dxf {
-                document.version
-            } else {
-                document.dwg_source_version.unwrap_or(document.version)
-            };
-            crate::io::format_for_version(version, is_dxf)
+            self.source_save_format(tab_idx)
         } else if let Some(format) = self.current_file_format(tab_idx) {
             // A drawing that already has a file keeps that file's format;
             // the configured default is for new drawings (#2215).
@@ -2130,6 +2130,31 @@ impl OpenCADStudio {
         }
         self.save_warnings.aec_drop_acknowledged = false;
         self.on_save_dialog_confirm()
+    }
+
+    /// The save format the tab's drawing was read in, with its version. A
+    /// recovery copy or a backup has the format of its drawing.
+    pub(in crate::app) fn source_save_format(&self, tab_idx: usize) -> String {
+        let tab = &self.tabs[tab_idx];
+        let path = tab.current_path.as_deref();
+        let extension = if crate::io::source_is_ifccad(path, tab.ifccad_session.as_ref())
+            && tab.recovery_save_as_required
+        {
+            Some("ifccad")
+        } else {
+            path.and_then(|path| path.extension()).and_then(|ext| ext.to_str())
+        };
+        if let Some(converter) = extension.and_then(ocs_save::external_format) {
+            return ocs_save::external_format_label(converter).to_string();
+        }
+        let document = &tab.scene.session.document;
+        let is_dxf = crate::io::source_is_dxf(path, document);
+        let version = if is_dxf {
+            document.version
+        } else {
+            document.dwg_source_version.unwrap_or(document.version)
+        };
+        crate::io::format_for_version(version, is_dxf)
     }
 
     /// The save format of the tab's current file, by its extension: the
@@ -2165,13 +2190,16 @@ impl OpenCADStudio {
         // Warn before a lossy Save-As that would drop unsupported
         // (AEC / application) objects kept only as verbatim
         // source-version bytes — let the user keep them by saving in the
-        // source version, or proceed and drop them.
-        if !self.save_warnings.aec_drop_acknowledged && ocs_save::external_format(ext).is_none() {
-            let is_dxf = ext.eq_ignore_ascii_case("dxf");
+        // source version, or proceed and drop them. A save as DXF, also one
+        // without this dialog, asks in `conversion_losses_to_confirm`.
+        if !self.save_warnings.aec_drop_acknowledged
+            && ocs_save::external_format(ext).is_none()
+            && !ext.eq_ignore_ascii_case("dxf")
+        {
             let n = crate::io::dropped_on_save_count(
                 &self.tabs[self.active_tab].scene.session.document,
                 version,
-                is_dxf,
+                false,
             );
             if n > 0 {
                 self.save_warnings.aec_drop_count = n;
@@ -2532,6 +2560,9 @@ impl OpenCADStudio {
                 );
                 losses.extend(crate::io::review_note_losses_on_save(doc, ext, version));
             }
+            if ext == "dxf" {
+                losses.extend(crate::io::dropped_on_dxf_save(&self.tabs[i].scene.session.document));
+            }
             return (!losses.is_empty()).then_some(losses);
         };
         let prepared =
@@ -2687,15 +2718,7 @@ impl OpenCADStudio {
     /// AEC-drop warning → "Save in source version": switch the target to the
     /// document's source type and version, then save.
     pub(in crate::app) fn on_aec_drop_same_version(&mut self) -> Task<Message> {
-        let tab = &self.tabs[self.active_tab];
-        let document = &tab.scene.session.document;
-        let is_dxf = crate::io::source_is_dxf(tab.current_path.as_deref(), document);
-        let src = if is_dxf {
-            document.version
-        } else {
-            document.dwg_source_version.unwrap_or(document.version)
-        };
-        self.save_dialog.save_dialog_format = crate::io::format_for_version(src, is_dxf);
+        self.save_dialog.save_dialog_format = self.source_save_format(self.active_tab);
         // Strip the old extension so the confirm path appends the source type.
         let stem = std::path::Path::new(&self.save_dialog.save_dialog_filename)
             .file_stem()

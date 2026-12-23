@@ -35,6 +35,9 @@ pub enum XrefStatus {
     /// XRef is marked Unloaded in the host DWG — opening honors that and
     /// skips resolving the external file. The user can re-load via UI.
     Unloaded,
+    /// An unplaced definition already present through a loaded nested DWG.
+    /// Its saved path and load flag are unchanged.
+    Deferred,
 }
 
 /// Keeps no entity alive and contains no second copy of the projection.

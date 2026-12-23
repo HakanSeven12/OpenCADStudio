@@ -467,9 +467,17 @@ impl OpenCADStudio {
                                         }
                                     },
                                 );
-                                self.tabs[i]
-                                    .scene
-                                    .attach_dimension_association(handle, sources.clone());
+                                // A point snapped to a midpoint, a centre or a
+                                // crossing has no end point to infer from.
+                                let snaps = self.accepted_snaps().to_vec();
+                                let scene = &mut self.tabs[i].scene;
+                                if source.is_some()
+                                    || !scene.attach_snapped_dimension_association(
+                                        handle, &sources, &snaps,
+                                    )
+                                {
+                                    scene.attach_dimension_association(handle, sources.clone());
+                                }
                                 changes.extend(
                                     sources
                                         .into_iter()

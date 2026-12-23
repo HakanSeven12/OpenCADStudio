@@ -634,6 +634,24 @@ pub enum PluginRequest {
         revision: u64,
         sections: Vec<crate::host::PropertySection>,
     },
+    /// v87 (additive; appended at the tail):
+    /// `HostApi::begin_undo_group_joining`, answered with
+    /// [`PluginResponse::Ok`]. A peer that predates the tag never decodes
+    /// it, so a plugin that sends it declares v87.
+    BeginUndoGroupJoining {
+        label: String,
+        tab_id: u64,
+        version: u64,
+    },
+    /// v88 (additive; appended at the tail):
+    /// `HostApi::set_editable_selection_properties`, answered with
+    /// [`PluginResponse::Bool`]. A peer that predates the tag never decodes
+    /// it, so a plugin that sends it declares v88.
+    SetEditableSelectionProperties {
+        tab_id: u64,
+        revision: u64,
+        sections: Vec<crate::host::EditablePropertySection>,
+    },
 }
 
 /// Responses the host sends back for `PluginRequest`.

@@ -41,6 +41,10 @@ use crate::ui::messages::ChromeMsg;
 
 const VARIES_LABEL: &str = "*VARIES*";
 
+/// The field of every row a plugin gives for the selection to edit
+/// (API v88); `FieldKey::PluginEdit` and `open_plugin_choice` tell them apart.
+pub const PLUGIN_EDIT_FIELD: &str = "plugin_selection_edit";
+
 // ── Linetype item (name + ASCII art for combo_box) ───────────────────────
 
 #[derive(Clone, PartialEq, Debug)]
@@ -458,6 +462,9 @@ pub enum FieldKey {
     /// A plugin class parameter value field (API v14), keyed by the
     /// declared parameter name.
     PluginParam(String),
+    /// A plugin's editable selection row (API v88), keyed by its
+    /// `PropValue::PluginEdit` key.
+    PluginEdit(String),
     /// One column of one named-parameter row, keyed by its stable
     /// `ParameterTable::iter()` position (see `PropValue::ParamRow`'s doc
     /// comment for why index rather than name).
@@ -483,6 +490,7 @@ impl FieldKey {
             )),
             FieldKey::Attr(tag, nth) => prop_attr_field_id(tag, *nth),
             FieldKey::PluginParam(name) => prop_plugin_param_field_id(name),
+            FieldKey::PluginEdit(key) => iced::widget::Id::from(format!("props-plugin-edit-{key}")),
             FieldKey::Param(index, field) => prop_param_field_id(*index, *field),
         }
     }
@@ -581,6 +589,9 @@ fn prop_field_keys(prop: &crate::scene::model::object::Property) -> Vec<FieldKey
             editable: true,
             ..
         } => vec![FieldKey::PluginParam(name.clone())],
+        PropValue::PluginEdit { key, options, .. } if options.is_empty() => {
+            vec![FieldKey::PluginEdit(key.clone())]
+        }
         PropValue::BlockNumber { key, .. } => vec![FieldKey::BlockParameter(*key)],
         PropValue::ParamRow { index, .. } => {
             use crate::ui::window::named_parameters::ParamField;
@@ -739,6 +750,9 @@ pub struct PropertiesPanel {
     /// widget state, so the list opens under its own cell and its height
     /// follows the options it holds.
     pub open_choice: Option<(&'static str, bool)>,
+    /// Which plugin choice row (API v88) is open while `open_choice` holds
+    /// [`PLUGIN_EDIT_FIELD`]: those rows share that one field.
+    pub open_plugin_choice: Option<String>,
     /// The open dropdown belongs to Quick Properties, not the docked panel:
     /// both render these rows, and two open copies swallow each other's
     /// clicks (#1766).
@@ -793,6 +807,7 @@ impl Default for PropertiesPanel {
             edit_choice_open: None,
             open_block_picker: None,
             open_choice: None,
+            open_plugin_choice: None,
             picker_in_quick: false,
             rendering_quick: std::cell::Cell::new(false),
             rendering_width: std::cell::Cell::new(0.0),
@@ -1243,6 +1258,18 @@ impl PropertiesPanel {
                     self.render_plugin_param_row(name, value)
                 } else {
                     render_ro_row(label, value)
+                }
+            }
+            PropValue::PluginEdit {
+                key,
+                value,
+                mixed,
+                options,
+            } => {
+                if options.is_empty() {
+                    self.render_plugin_edit_row(label, key, value, *mixed)
+                } else {
+                    self.render_plugin_choice_row(label, key, value, *mixed, options)
                 }
             }
             PropValue::EntityLink {
@@ -1890,6 +1917,96 @@ impl PropertiesPanel {
             .width(Length::Fill);
 
         prop_row_with_active(name, ti.into(), active)
+    }
+
+    /// A plugin's editable text or number row (API v88). A mixed row shows
+    /// *VARIES* as its placeholder and holds nothing to commit until typed.
+    fn render_plugin_edit_row<'a>(
+        &'a self,
+        label: &'a str,
+        key: &'a str,
+        value: &'a str,
+        mixed: bool,
+    ) -> Element<'a, Message> {
+        let field = FieldKey::PluginEdit(key.to_string());
+        let display = self.edit_buf.get(&field).map(String::as_str).unwrap_or(value);
+        let varies = crate::tr!("common", "varies");
+        let typed = key.to_string();
+        let input = text_input(if mixed { &varies } else { "" }, display)
+            .id(field.widget_id())
+            .on_input(move |value| {
+                Message::Prop(PropMsg::PluginEditInput {
+                    key: typed.clone(),
+                    value,
+                })
+            })
+            .on_submit(Message::Prop(PropMsg::PluginEditCommit(key.to_string())))
+            .size(ui_text::UI)
+            .line_height(crate::ui::style::text::line())
+            .style(text_input_style)
+            .padding(crate::ui::kit::FIELD_PAD)
+            .width(Length::Fill);
+        prop_row_with_active(label, input.into(), self.active_field.as_ref() == Some(&field))
+    }
+
+    /// A plugin's choice row (API v88): the generic choice list, opened by
+    /// its key under the shared [`PLUGIN_EDIT_FIELD`].
+    fn render_plugin_choice_row<'a>(
+        &'a self,
+        label: &'a str,
+        key: &'a str,
+        current: &'a str,
+        mixed: bool,
+        options: &'a [String],
+    ) -> Element<'a, Message> {
+        let quick = self.rendering_quick.get();
+        let field = PLUGIN_EDIT_FIELD;
+        let open = self.open_choice == Some((field, quick))
+            && self.open_plugin_choice.as_deref() == Some(key);
+        let shown = if mixed { VARIES_LABEL.to_string() } else { current.to_string() };
+        let head = crate::ui::kit::dropdown_head(
+            shown,
+            mixed,
+            open,
+            Message::Prop(PropMsg::PluginEditToggle {
+                key: key.to_string(),
+                quick,
+            }),
+        );
+        let mut rows = Vec::new();
+        let mut selected = None;
+        for (index, option) in options.iter().enumerate().filter(|_| open) {
+            let is_current = !mixed && option == current;
+            if is_current {
+                selected = Some(index);
+            }
+            rows.push(crate::ui::kit::dropdown_option(
+                option.clone(),
+                option.clone(),
+                Message::Prop(PropMsg::PluginEditPick {
+                    key: key.to_string(),
+                    value: option.clone(),
+                }),
+                is_current,
+            ));
+        }
+        let list_w = if open {
+            self.list_width(options.iter().map(String::as_str))
+        } else {
+            0.0
+        };
+        let list = crate::ui::dropdown_list::DropdownList::new(rows)
+            .selected(selected)
+            .select_first_by_default(selected.is_some())
+            .on_escape(Message::Prop(PropMsg::ChoiceDismiss { field, quick }));
+        let value = crate::ui::kit::dropdown(
+            head,
+            list,
+            list_w,
+            Message::Prop(PropMsg::ChoiceDismiss { field, quick }),
+            open,
+        );
+        prop_row_widget(label, value)
     }
 
     fn render_attr_row<'a>(
@@ -2795,6 +2912,23 @@ pub enum PropMsg {
     },
     /// User committed a plugin class parameter value edit (Enter pressed).
     PluginParamCommit(String),
+    /// Typing in a plugin's editable selection row (API v88), by its key.
+    PluginEditInput {
+        key: String,
+        value: String,
+    },
+    /// Enter in a plugin's editable selection row (API v88).
+    PluginEditCommit(String),
+    /// Open or close a plugin's choice row (API v88).
+    PluginEditToggle {
+        key: String,
+        quick: bool,
+    },
+    /// A pick in a plugin's choice row (API v88).
+    PluginEditPick {
+        key: String,
+        value: String,
+    },
     /// Reports the currently keyboard-focused widget (if any) after a
     /// [`sync_active_field_task`](sync_active_field_task)
     /// sweep, so the update handler can keep the active-row marker reconciled

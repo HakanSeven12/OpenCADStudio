@@ -510,6 +510,16 @@ impl HostApi for PluginHostApi {
         }
     }
 
+    fn begin_undo_group_joining(&mut self, label: &str, tab_id: u64, version: u64) {
+        if let Err(e) = self.client.request(PluginRequest::BeginUndoGroupJoining {
+            label: label.to_string(),
+            tab_id,
+            version,
+        }) {
+            eprintln!("[plugin] begin_undo_group_joining failed: {e}");
+        }
+    }
+
     fn query_entities(&mut self, query: &str) -> Result<crate::host::EntityPage, String> {
         match self.client.request(PluginRequest::QueryEntities {
             query: query.to_string(),
@@ -1233,6 +1243,29 @@ impl HostApi for PluginHostApi {
             }
             Err(e) => {
                 eprintln!("[plugin] SetSelectionProperties request failed: {e}");
+                false
+            }
+        }
+    }
+
+    fn set_editable_selection_properties(
+        &mut self,
+        tab_id: u64,
+        revision: u64,
+        sections: Vec<crate::host::EditablePropertySection>,
+    ) -> bool {
+        match self.client.request(PluginRequest::SetEditableSelectionProperties {
+            tab_id,
+            revision,
+            sections,
+        }) {
+            Ok(PluginResponse::Bool(shown)) => shown,
+            Ok(other) => {
+                eprintln!("[plugin] unexpected SetEditableSelectionProperties response: {other:?}");
+                false
+            }
+            Err(e) => {
+                eprintln!("[plugin] SetEditableSelectionProperties request failed: {e}");
                 false
             }
         }

@@ -1243,13 +1243,18 @@ impl OpenCADStudio {
                 let needs_entity_click = entity_pick.is_some();
                 let entity_click_takes_points =
                     entity_pick.is_some_and(|command| command.entity_pick_options().is_some_and(|c| c.entity_pick_accepts_points()));
+                let entity_click_skips_hover =
+                    entity_pick.is_some_and(|command| command.entity_pick_options().is_some_and(|c| c.entity_pick_skips_hover()));
                 let is_gathering = self.tabs[i]
                     .active_cmd
                     .as_ref()
                     .is_some_and(|c| c.selection_gathering().is_some_and(|cap| cap.is_selection_gathering()));
-                // An entity pick or a selection gather never snaps, so it
-                // skips the snap candidate query too.
-                let skips_snap = (needs_entity_click && !entity_click_takes_points) || is_gathering;
+                // An entity pick (unless it also takes snapped points) or a
+                // selection gather never snaps, so it skips the snap candidate
+                // query too.
+                let skips_snap = (needs_entity_click
+                    && (!entity_click_takes_points || entity_click_skips_hover))
+                    || is_gathering;
                 let click_source_started = crate::perf::enabled().then(Instant::now);
                 let all_wires =
                     if let (Some(_), Some(h)) = (&edit_cam, self.tabs[i].scene.session.active_viewport) {
@@ -1568,7 +1573,9 @@ impl OpenCADStudio {
                     }
                     u
                 };
-                if entity_click_takes_points {
+                if entity_click_skips_hover {
+                    raw
+                } else if entity_click_takes_points {
                     snap_hit.map_or(raw, |hit| hit.world)
                 } else {
                     pt
@@ -1917,11 +1924,12 @@ impl OpenCADStudio {
                         return Task::none();
                     }
                     let shift = self.keys.shift_down;
+                    let refusal = self.entity_pick_refusal(i, handle);
                     let result = self.tabs[i].active_cmd.as_mut().map(|c| {
                         // Shift-swap state for TRIM/EXTEND (#336).
                         if let Some(c) = c.modifier_keys_mut() { c.set_shift(shift) }
                         if let Some(c) = c.entity_pick_options_mut() { c.set_entity_pick_direction(entity_pick_direction) }
-                        c.on_entity_pick(handle, entity_pick_point)
+                        refusal.unwrap_or_else(|| c.on_entity_pick(handle, entity_pick_point))
                     });
                     self.record_dimension_entity_points(i, None, handle, block_path);
                     // HATCHEDIT: after pick, inject hatch model data into the command.

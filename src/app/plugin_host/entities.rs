@@ -661,17 +661,106 @@ impl<'a> HostSession<'a> {
         {
             return false;
         }
-        let given = crate::app::PluginSelectionProperties {
-            revision,
-            fingerprint: self.app.tabs[tab].scene.selection_fingerprint(),
-            sections,
+        self.keep_selection_properties(plugin_id, tab, revision, |given| given.sections = sections);
+        true
+    }
+
+    /// Keep the editable Properties rows `plugin_id` gives for the selection
+    /// it was told about as `revision`, and show them (API v88). See
+    /// `HostApi::set_editable_selection_properties` for what is refused.
+    pub fn set_editable_selection_properties_for_plugin(
+        &mut self,
+        plugin_id: &str,
+        tab_id: u64,
+        revision: u64,
+        mut sections: Vec<ocs_plugin_api::host::EditablePropertySection>,
+    ) -> bool {
+        use ocs_plugin_api::host::{
+            PropertyEditor, PropertyValue, MAX_SELECTION_PROPERTY_ROWS, MAX_SELECTION_PROPERTY_TEXT,
         };
+        let Some(tab) = self.app.tabs.iter().position(|tab| tab.id == tab_id) else {
+            return false;
+        };
+        sections.retain(|section| !section.rows.is_empty());
+        let selected: rustc_hash::FxHashSet<Handle> =
+            self.app.tabs[tab].scene.selected_handles_in_order().into_iter().collect();
+        let rows = sections.iter().map(|section| section.rows.len()).sum::<usize>();
+        let separator = crate::app::properties::PLUGIN_EDIT_KEY_SEPARATOR;
+        let fits = |text: &str| text.len() <= MAX_SELECTION_PROPERTY_TEXT;
+        let id = |id: &str| !id.is_empty() && fits(id) && !id.contains(separator);
+        let unique = |ids: Vec<&str>| {
+            let count = ids.len();
+            ids.into_iter().collect::<rustc_hash::FxHashSet<_>>().len() == count
+        };
+        let row_fits = |row: &ocs_plugin_api::host::EditablePropertyRow| {
+            let value = match &row.value {
+                PropertyValue::Mixed => true,
+                PropertyValue::Text(text) => fits(text),
+                PropertyValue::Number(number) => number.is_finite(),
+            };
+            let editor = match &row.editor {
+                PropertyEditor::Number { min, max } => {
+                    min.zip(*max).is_none_or(|(min, max)| min <= max)
+                }
+                PropertyEditor::Choice(options) => {
+                    !options.is_empty() && options.iter().all(|option| fits(option))
+                }
+                PropertyEditor::ReadOnly | PropertyEditor::Text => true,
+            };
+            id(&row.id) && fits(&row.label) && fits(&row.display) && value && editor
+        };
+        if revision != self.app.selection_revision(tab_id)
+            || selected.is_empty()
+            || rows > MAX_SELECTION_PROPERTY_ROWS
+            || !unique(sections.iter().map(|section| section.id.as_str()).collect())
+            || !sections.iter().all(|section| {
+                id(&section.id)
+                    && fits(&section.title)
+                    && !section.targets.is_empty()
+                    && section.targets.iter().all(|handle| selected.contains(handle))
+                    && unique(section.rows.iter().map(|row| row.id.as_str()).collect())
+                    && section.rows.iter().all(row_fits)
+            })
+        {
+            return false;
+        }
+        self.keep_selection_properties(plugin_id, tab, revision, |given| given.editable = sections);
+        true
+    }
+
+    /// Store what `plugin_id` gives for the selection of tab `tab` as
+    /// `revision`, the rest of what it gave for that same selection kept,
+    /// and show it.
+    fn keep_selection_properties(
+        &mut self,
+        plugin_id: &str,
+        tab: usize,
+        revision: u64,
+        set: impl FnOnce(&mut crate::app::PluginSelectionProperties),
+    ) {
+        let tab_id = self.app.tabs[tab].id;
+        let fingerprint = self.app.tabs[tab].scene.selection_fingerprint();
         let open: Vec<u64> = self.app.tabs.iter().map(|tab| tab.id).collect();
         let kept = &mut self.app.plugin_ui.selection_properties;
         kept.retain(|(tab, _), _| open.contains(tab));
-        kept.insert((tab_id, plugin_id.to_owned()), given);
+        let given = kept
+            .entry((tab_id, plugin_id.to_owned()))
+            .or_insert_with(|| crate::app::PluginSelectionProperties {
+                revision,
+                fingerprint,
+                sections: Vec::new(),
+                editable: Vec::new(),
+            });
+        if given.revision != revision || given.fingerprint != fingerprint {
+            *given = crate::app::PluginSelectionProperties {
+                revision,
+                fingerprint,
+                sections: Vec::new(),
+                editable: Vec::new(),
+            };
+        }
+        set(given);
         self.app.show_plugin_selection_properties(tab);
-        true
     }
 
     /// Erase through the plugin path while keeping reference-only designations
@@ -868,7 +957,7 @@ impl<'a> HostSession<'a> {
         if !self.write_record_quiet(handle, record) {
             return false;
         }
-        self.bump_geometry();
+        self.app.tabs[self.tab].scene.bump_geometry_after_named_changes();
         self.set_dirty();
         self.publish_document_view();
         true

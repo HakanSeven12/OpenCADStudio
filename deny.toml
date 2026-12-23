@@ -79,5 +79,6 @@ allow-git = [
     "https://github.com/OpenAEC-Foundation/open-bim-drawing.git",
     "https://github.com/hakanaktt/acadrust.git",
     "https://github.com/iced-rs/cryoglyph.git",
+    "https://github.com/itamarwe/ecw2tiff.git",
     "https://github.com/tangency-labs/solidcore.git",
 ]

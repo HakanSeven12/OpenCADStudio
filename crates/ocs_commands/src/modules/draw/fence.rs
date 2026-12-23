@@ -94,11 +94,8 @@ impl FencePick {
         if dashed_line {
             return dashed(path, name, WireModel::CYAN);
         }
-        let points: Vec<[f32; 3]> = path
-            .into_iter()
-            .map(|p| [p[0] as f32, p[1] as f32, 0.0])
-            .collect();
-        WireModel::solid(name.into(), points, WireModel::CYAN, false)
+        let points = path.into_iter().map(|[x, y]| [x, y, 0.0]).collect();
+        WireModel::solid_f64(name.into(), points, WireModel::CYAN, false)
     }
 }
 
@@ -119,11 +116,8 @@ pub fn crossing_box_preview(corner: [f64; 2], cursor: [f64; 2], name: &str) -> W
 }
 
 fn dashed(path: Vec<[f64; 2]>, name: &str, color: [f32; 4]) -> WireModel {
-    let points: Vec<[f32; 3]> = path
-        .into_iter()
-        .map(|p| [p[0] as f32, p[1] as f32, 0.0])
-        .collect();
-    let mut wire = WireModel::solid(name.into(), points, color, false);
+    let points = path.into_iter().map(|[x, y]| [x, y, 0.0]).collect();
+    let mut wire = WireModel::solid_f64(name.into(), points, color, false);
     wire.set_dash_pattern(DASH_LENGTH, DASH_PATTERN);
     wire
 }

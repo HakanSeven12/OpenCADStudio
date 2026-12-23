@@ -2457,7 +2457,7 @@ impl InteractionCandidates {
 
     /// Use the resident slot directory before opening individual wire
     /// payloads. The tail carries synthesized scene markers with no run.
-    pub(in crate::scene) fn grip_window(
+    pub(in crate::scene) fn near_with_slot_bounds(
         wires: Arc<Vec<WireModel>>,
         area: [f64; 4],
         bounds: &[[f32; 4]],
@@ -2816,6 +2816,44 @@ impl InteractionCandidates {
         }
     }
 
+    /// A drag can reuse the larger neighbourhood only if every nearby leaf
+    /// fits. Stop inside nested INSERTs and discard the partial result.
+    pub(in crate::scene) fn try_grip_neighbourhood(
+        &self,
+        mut count: usize,
+        mut bytes: usize,
+    ) -> Option<Arc<Vec<WireModel>>> {
+        let mut expanded = Vec::new();
+        let mut accept = |wire: &WireModel| {
+            if count == 0 {
+                return false;
+            }
+            count -= 1;
+            let Some(left) = bytes.checked_sub(wire.estimated_resident_bytes()) else {
+                return false;
+            };
+            bytes = left;
+            true
+        };
+        for wire in self.iter() {
+            if wire.stub().is_none()
+                && self.query_aabb.is_some_and(|q| holds_nothing(wire) || misses_query(wire, q))
+            {
+                continue;
+            }
+            if !crate::scene::model::instance_model::try_expand_stub_selected_into(
+                wire,
+                self.query_aabb,
+                &|_, _| None,
+                &mut expanded,
+                &mut accept,
+            ) {
+                return None;
+            }
+        }
+        Some(Arc::new(expanded))
+    }
+
     /// Reapply the ordinary unindexed aperture to a locally expanded
     /// drawing. Retain the same snap budgets as a fresh stub expansion.
     pub(in crate::scene) fn from_grip_neighbourhood(
@@ -3086,7 +3124,7 @@ fn misses_query(wire: &WireModel, query: [f64; 4]) -> bool {
 // per index build. Prototype arcs remain alive throughout the build.
 type PrototypeHeights = rustc_hash::FxHashMap<*const Vec<WireModel>, [f64; 2]>;
 
-/// Conservative XY bounds for the cold grip query. Only a coarse rejection:
+/// Conservative XY bounds for the resident grip query. Only a coarse rejection:
 /// the surviving slots still go through the same f64 tests and expansion.
 /// Cast both the bounds and the query to f32, so rounding can only add hits.
 pub(in crate::scene) fn grip_snap_bounds(wire: &WireModel) -> [f32; 4] {
@@ -3474,7 +3512,7 @@ mod spatial_bvh2_tests {
 #[cfg(test)]
 mod area_query_tests {
     #[test]
-    fn grip_window_preserves_translated_leaves_and_large_coordinate_snaps() {
+    fn resident_bounds_preserve_translated_leaves_and_large_coordinate_snaps() {
         let x = 6_517_637.1566;
         let y = 6_568_363.3497;
         let mut copy = crate::scene::model::instance_model::stub_wire(
@@ -3501,7 +3539,7 @@ mod area_query_tests {
         for (u, v) in [(x, y), (x + 0.5, y + 0.5), (0., 0.), (100., 100.)] {
             let area = [u - 0.001, v - 0.001, u + 0.001, v + 0.001];
             let full = InteractionCandidates::all_near(Arc::clone(&wires), area).materialize_stubs();
-            let fast = InteractionCandidates::grip_window(Arc::clone(&wires), area, &bounds).materialize_stubs();
+            let fast = InteractionCandidates::near_with_slot_bounds(Arc::clone(&wires), area, &bounds).materialize_stubs();
             assert_eq!(names(&fast), names(&full));
         }
     }
@@ -4198,7 +4236,7 @@ mod area_query_tests {
         let aperture = [-5.0, -5.0, 5.0, 5.0];
         let local = InteractionCandidates::all_near(Arc::clone(&arc), aperture).materialize_stubs();
         let bounds: Vec<_> = arc.iter().map(grip_snap_bounds).collect();
-        let fast = InteractionCandidates::grip_window(Arc::clone(&arc), aperture, &bounds)
+        let fast = InteractionCandidates::near_with_slot_bounds(Arc::clone(&arc), aperture, &bounds)
             .materialize_stubs();
         assert_eq!(names(&fast), names(&local));
         assert_eq!(

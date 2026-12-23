@@ -1,5 +1,6 @@
 use crate::t;
 use document::entities::{Ray, XLine};
+use document::types::Vector3;
 
 use crate::entities::common::{edit_prop as edit, format_length, ro_prop as ro, square_grip};
 use crate::entities::curve::{point_along, unit_direction};
@@ -37,28 +38,37 @@ fn decade_points(bp: [f64; 3], dir: [f64; 3], sign: f64) -> Vec<[f64; 3]> {
         .collect()
 }
 
+/// Shared by the resident drawing and command previews. Keep the same
+/// intermediate vertices at close zoom and normalize imported directions.
+pub fn display_points(base: Vector3, dir: Vector3, both_directions: bool) -> Option<Vec<[f64; 3]>> {
+    let len = (dir.x * dir.x + dir.y * dir.y + dir.z * dir.z).sqrt();
+    if len < 1e-10 {
+        return None;
+    }
+    let unit = [dir.x / len, dir.y / len, dir.z / len];
+    let base = [base.x, base.y, base.z];
+    let mut run = if both_directions {
+        decade_points(base, unit, -1.0)
+    } else {
+        Vec::new()
+    };
+    run.push(base);
+    run.extend(decade_points(base, unit, 1.0));
+    Some(run)
+}
+
 // ── Ray (semi-infinite line) ──────────────────────────────────────────────────
 
 impl RenderConvertible for Ray {
     fn to_render(&self, _document: &document::Document) -> Option<RenderEntity> {
         let bp = self.base_point;
-        let dir = self.direction;
-        // Normalize direction to avoid f32 overflow when DXF stores
-        // unnormalized direction vectors (garbage data in some exporters).
-        let len = (dir.x * dir.x + dir.y * dir.y + dir.z * dir.z).sqrt();
-        if len < 1e-10 {
-            return None;
-        }
-        let (nx, ny, nz) = (dir.x / len, dir.y / len, dir.z / len);
-        let start: [f64; 3] = [bp.x, bp.y, bp.z];
-        let mut run = vec![start];
-        run.extend(decade_points(start, [nx, ny, nz], 1.0));
+        let run = display_points(bp, self.direction, false)?;
         Some(RenderEntity {
             pick_tris: Vec::new(),
             object: RenderObject::Lines(run),
             snap_pts: vec![],
             tangent_geoms: vec![],
-            key_vertices: vec![start],
+            key_vertices: vec![[bp.x, bp.y, bp.z]],
             fill_tris: vec![],
         })
     }
@@ -201,17 +211,7 @@ impl Transformable for Ray {
 impl RenderConvertible for XLine {
     fn to_render(&self, _document: &document::Document) -> Option<RenderEntity> {
         let bp = self.base_point;
-        let dir = self.direction;
-        let len = (dir.x * dir.x + dir.y * dir.y + dir.z * dir.z).sqrt();
-        if len < 1e-10 {
-            return None;
-        }
-        let (nx, ny, nz) = (dir.x / len, dir.y / len, dir.z / len);
-        let base: [f64; 3] = [bp.x, bp.y, bp.z];
-        let unit = [nx, ny, nz];
-        let mut run = decade_points(base, unit, -1.0);
-        run.push(base);
-        run.extend(decade_points(base, unit, 1.0));
+        let run = display_points(bp, self.direction, true)?;
         Some(RenderEntity {
             pick_tris: Vec::new(),
             object: RenderObject::Lines(run),

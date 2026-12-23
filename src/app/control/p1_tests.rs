@@ -4964,11 +4964,7 @@ fn ifccad_blocked_mline_survives_studio_edit_save_and_reopen() {
         let result = request(app, request_json);
         assert_eq!(result["ok"], true, "{result}");
     };
-    let history_before_open = app.command_line.history.len();
     req(&mut app, json!({"op":"open","path":input}));
-    assert!(app.command_line.history[history_before_open..]
-        .iter()
-        .any(|entry| { entry.text.contains("Autosave is disabled") }));
     check_live_style(&app);
     let original = live_mline(&app).vertices[0].position;
     let handle = live_mline(&app).common.handle;

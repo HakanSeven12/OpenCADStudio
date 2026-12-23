@@ -3492,6 +3492,10 @@ draw =
     .ellipse-specify-minor-axis-point-or-type-half = ELLIPSE  Specify minor axis point or type half-length  [major r=__ocs_fmt_0__]:
     .ellipse-axis-specify-first-endpoint-of-major-a = ELLIPSE (Axis)  Specify first endpoint of major axis:
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (Axis)  Specify minor axis point or type half-length  [major r=__ocs_fmt_0__]:
+    .ellipse-specify-rotation = ELLIPSE  Specify rotation around major axis:
+    .ellipse-axis-specify-rotation = ELLIPSE (Axis)  Specify rotation around major axis:
+    .ellipse-arc-specify-rotation = ELLIPSE ARC  Specify rotation around major axis:
+    .ellipse-rotation-below = Rotation must be below 89.4 degrees.
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (Axis)  Specify second endpoint of major axis:
     .ellipse-arc-specify-center = ELLIPSE ARC  Specify center:
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Specify end angle point or type an angle  [start=__ocs_arg_sa__]:

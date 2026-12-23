@@ -3808,6 +3808,10 @@ draw =
     .arc-specify-tangent-direction-for-the-start-point-of-arc = ARC  Ορίστε διεύθυνση εφαπτομένης στην αρχή του τόξου:
     .arc-specify-radius-of-arc = ARC  Ορίστε ακτίνα τόξου:
     .chord-length = Μήκος χορδής
+    .ellipse-specify-rotation = ELLIPSE  Specify rotation around major axis:
+    .ellipse-axis-specify-rotation = ELLIPSE (Axis)  Specify rotation around major axis:
+    .ellipse-arc-specify-rotation = ELLIPSE ARC  Specify rotation around major axis:
+    .ellipse-rotation-below = Rotation must be below 89.4 degrees.
 
 modify =
     .count-objects = (__ocs_arg_count__ αντικείμενα)
